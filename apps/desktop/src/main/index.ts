@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { activateCore, createCoreRegistries } from '@three-studio/core';
-import { IPC_EVENTS } from '@three-studio/host-api';
+import { EVENTS, sendEvent, type HostEvent } from '@three-studio/host-api';
 import * as particlesCore from '@three-studio/particles/core';
 import { BrowserWindow, app, session } from 'electron';
 import { DeviceServer } from './devices/DeviceServer';
@@ -76,9 +76,9 @@ void app.whenReady().then(() => {
 
   // What the device server says goes to every editor window alike: each one
   // shows the server, and any of them may be the one whose Console is open.
-  const toEditors = (channel: string, payload: unknown): void => {
+  const toEditors = <T>(event: HostEvent<T>, payload: T): void => {
     for (const win of editorWindows()) {
-      if (!win.isDestroyed()) win.webContents.send(channel, payload);
+      if (!win.isDestroyed()) sendEvent(win.webContents, event, payload);
     }
   };
 
@@ -92,10 +92,10 @@ void app.whenReady().then(() => {
     // in development, the workspace build.
     templateRoots: [process.resourcesPath, app.getAppPath()],
     onChange: (status) => {
-      toEditors(IPC_EVENTS.devicesChanged, status);
+      toEditors(EVENTS.devicesChanged, status);
       smokeDevice?.(status);
     },
-    onLog: (logs) => toEditors(IPC_EVENTS.devicesLog, logs),
+    onLog: (logs) => toEditors(EVENTS.devicesLog, logs),
     trace: (line) => {
       if (isDev) console.log(`[devices] ${line}`);
     },

@@ -23,7 +23,36 @@ import type {
   SceneEntry,
   SceneId,
   ShortcutPreferences,
+  DecodePath,
+  Decoded,
 } from '@three-studio/core';
+import {
+  checks,
+  decodeProjectFile,
+  decodeRefusedFile,
+  decodeSceneEntry,
+  listDecoder,
+  listOf,
+  oneOf,
+  RecordReader,
+} from '@three-studio/core';
+
+/** What a member takes and answers: a pair of types, never a value. */
+export interface Call<A extends readonly unknown[], R> {
+  readonly args: A;
+  readonly reply: R;
+}
+
+/**
+ * A table of calls, as the mapped types below read one. The tables are type
+ * aliases, not interfaces, for this: an alias of an object type is assignable to
+ * a record of calls, an interface is not, and a mapped type reads `C[M]['args']`
+ * only of a `C` it knows to be one.
+ */
+export type Calls = Readonly<Record<string, Call<readonly unknown[], unknown>>>;
+
+/** A table's calls as a window makes them: each member a function answering a promise. */
+export type Invocations<C extends Calls> = { [M in keyof C]: (...args: C[M]['args']) => Promise<C[M]['reply']> };
 
 /**
  * Contract for the Electron preload bridge.
@@ -60,7 +89,7 @@ export interface SceneChange extends ProjectContents {
   scene: SceneEntry;
 }
 
-export interface ProjectApi {
+export type ProjectCalls = {
   /**
    * Opens a project in the editor window, and closes the launcher.
    *
@@ -69,47 +98,43 @@ export interface ProjectApi {
    * destroyed would be work thrown away, and would leave the main process
    * serving assets for a project nobody has open.
    */
-  launch: (projectPath: string) => Promise<void>;
+  launch: Call<[projectPath: string], void>;
   /**
    * Native picker for a project folder. Resolves `null` when dismissed.
    *
    * Distinct from `browseAndOpen`, which also opens what it picked: the
    * launcher only needs the path, and hands it to `launch`.
    */
-  browseForProject: () => Promise<string | null>;
-  listRecent: () => Promise<ProjectSummary[]>;
+  browseForProject: Call<[], string | null>;
+  listRecent: Call<[], ProjectSummary[]>;
   /** Native directory picker. Resolves `null` when the user cancels. */
-  pickDirectory: () => Promise<string | null>;
-  create: (input: { name: string; directory: string }) => Promise<OpenProject>;
-  /** @param sceneId A scene of the project, instead of its start scene. */
-  open: (projectPath: string, sceneId?: SceneId | null) => Promise<OpenProject>;
+  pickDirectory: Call<[], string | null>;
+  create: Call<[input: { name: string; directory: string }], OpenProject>;
+  /** @param sceneId A scene of the project, instead of its start scene; `null` for its start scene. */
+  open: Call<[projectPath: string, sceneId: SceneId | null], OpenProject>;
   /**
    * Reloads this window on another scene, unsaved-changes prompt included.
    *
    * Resolves `false` when the user cancelled at that prompt. A reload rather
    * than a swap in place: see `switchScene` in `windows.ts`.
    */
-  switchScene: (sceneId: SceneId) => Promise<boolean>;
+  switchScene: Call<[sceneId: SceneId], boolean>;
   /**
    * Opens a scene of this project in a window of its own.
    *
    * Focuses the window that already has it rather than showing one scene
    * twice: two documents over one file means whichever saves last wins.
    */
-  openSceneWindow: (sceneId: SceneId) => Promise<void>;
+  openSceneWindow: Call<[sceneId: SceneId], void>;
   /** Native file picker scoped to project files, then opens it. */
-  browseAndOpen: () => Promise<OpenProject | null>;
-  saveScene: (input: {
-    projectPath: string;
-    scenePath: string;
-    contents: string;
-  }) => Promise<void>;
+  browseAndOpen: Call<[], OpenProject | null>;
+  saveScene: Call<[input: { projectPath: string; scenePath: string; contents: string }], void>;
   /**
    * Reads a scene of the open project: for a game moving to the next one, and
    * for Revert Scene, which reads the window's own file back. Refused, in
    * words, when nothing is there.
    */
-  readScene: (scenePath: string) => Promise<string>;
+  readScene: Call<[scenePath: string], string>;
 
   /*
    * The five things that can be done to the scenes of a project. None of it
@@ -121,7 +146,7 @@ export interface ProjectApi {
    * name already taken is refused rather than made unique — see `sceneName`.
    */
   /**
-   * Creates a scene: empty — or, given `contents`, holding this window's
+   * Creates a scene: empty, given `null` — or, given `contents`, holding this window's
    * document, which is Save As.
    *
    * The file then carries the new scene's own id and name, never the ones in
@@ -129,9 +154,9 @@ export interface ProjectApi {
    * before any other window hears the scene exists. So `contents` is for a
    * window moving onto the scene it creates, and for nothing else.
    */
-  createScene: (name: string, contents?: string) => Promise<SceneChange>;
+  createScene: Call<[name: string, contents: string | null], SceneChange>;
   /** Copies a scene under a new name, with its own document id. */
-  duplicateScene: (sceneId: SceneId, name: string) => Promise<SceneChange>;
+  duplicateScene: Call<[sceneId: SceneId, name: string], SceneChange>;
   /**
    * Renames a scene, which moves its file: the file name is the name.
    *
@@ -139,16 +164,14 @@ export interface ProjectApi {
    * the scene has to take the new path out of the result, or its next save
    * would write the file back under the name it had.
    */
-  renameScene: (sceneId: SceneId, name: string) => Promise<SceneChange>;
+  renameScene: Call<[sceneId: SceneId, name: string], SceneChange>;
   /** Refused for the last scene: a project without one cannot be opened. */
-  deleteScene: (sceneId: SceneId) => Promise<ProjectContents>;
-  setStartScene: (sceneId: SceneId) => Promise<ProjectContents>;
+  deleteScene: Call<[sceneId: SceneId], ProjectContents>;
+  setStartScene: Call<[sceneId: SceneId], ProjectContents>;
   /** Drops a project from the recents list without touching the files. */
-  forget: (projectPath: string) => Promise<void>;
+  forget: Call<[projectPath: string], void>;
   /** Clears the main process's notion of the open project. */
-  close: () => Promise<void>;
-  /** Lets the main process warn before closing with unsaved work. */
-  setDirty: (dirty: boolean) => void;
+  close: Call<[], void>;
   /**
    * Merges a patch into the project's settings and returns the saved file.
    *
@@ -156,7 +179,12 @@ export interface ProjectApi {
    * moment it opened, and an export running behind it writes the folder it
    * used into the same file. Sending the whole thing back would undo that.
    */
-  updateSettings: (patch: Partial<ProjectSettings>) => Promise<ProjectFile>;
+  updateSettings: Call<[patch: Partial<ProjectSettings>], ProjectFile>;
+};
+
+export type ProjectApi = Invocations<ProjectCalls> & {
+  /** Lets the main process warn before closing with unsaved work. */
+  setDirty: (dirty: boolean) => void;
   /**
    * Fires when another window changed the project. Returns an unsubscribe.
    *
@@ -166,9 +194,9 @@ export interface ProjectApi {
    * name nobody uses any more.
    */
   onProjectChanged: (listener: (contents: ProjectContents) => void) => () => void;
-}
+};
 
-export interface BuildApi {
+export type BuildCalls = {
   /**
    * Produces a build from the active profile, into the folder that profile
    * names.
@@ -179,7 +207,7 @@ export interface BuildApi {
    * already saved by the time the export runs — passing it again would let the
    * two disagree, with the dialog's copy winning over the file's.
    */
-  export: () => Promise<ExportResult>;
+  export: Call<[], ExportResult>;
   /**
    * Native folder picker for a profile's output folder, opened where the last
    * one was. `null` when dismissed.
@@ -188,19 +216,22 @@ export interface BuildApi {
    * profile, in the editor's data and never in the project: it is a path on
    * this computer. See `BuildProfile`.
    */
-  chooseOutputDir: (profileId: string) => Promise<string | null>;
+  chooseOutputDir: Call<[profileId: string], string | null>;
   /** The open project's output folders on this computer, by profile id. */
-  outputDirs: () => Promise<Record<string, string>>;
-  /** Phase updates while an export runs. Returns an unsubscribe. */
-  onProgress: (listener: (progress: ExportProgress) => void) => () => void;
+  outputDirs: Call<[], Record<string, string>>;
   /**
    * Opens a finished build in the OS file browser.
    *
    * Only a folder this session has exported to: the renderer must not be able
    * to name an arbitrary path and have the main process open it.
    */
-  revealOutput: (outputDir: string) => Promise<void>;
-}
+  revealOutput: Call<[outputDir: string], void>;
+};
+
+export type BuildApi = Invocations<BuildCalls> & {
+  /** Phase updates while an export runs. Returns an unsubscribe. */
+  onProgress: (listener: (progress: ExportProgress) => void) => () => void;
+};
 
 export interface ExportProgress {
   /** `0..1`. */
@@ -254,9 +285,9 @@ export interface ExportResult {
   warnings: string[];
 }
 
-export interface AssetApi {
+export type AssetCalls = {
   /** Rebuilt by scanning `assets/`; the sidecars are the source of truth. */
-  list: () => Promise<AssetManifest>;
+  list: Call<[], AssetManifest>;
   /**
    * Reads what was dropped and stages it, **without writing anything**.
    *
@@ -264,34 +295,28 @@ export interface AssetApi {
    * an importer, hashed and checked against what the project already has, and
    * the result is held in memory until `commitImport` or `cancelImport`.
    */
-  openImport: (
-    sourcePaths: readonly string[],
-    folder?: string,
-  ) => Promise<ImportSessionState>;
+  openImport: Call<[sourcePaths: readonly string[], folder: string], ImportSessionState>;
   /** Native file picker, then the same staging. */
-  browseAndOpenImport: (folder?: string) => Promise<ImportSessionState>;
+  browseAndOpenImport: Call<[folder: string], ImportSessionState>;
   /** Copies the staged files in and writes their sidecars. Ends the session. */
-  commitImport: (
-    sessionId: string,
-    plan: readonly ImportPlanItem[],
-  ) => Promise<AssetImportResult>;
+  commitImport: Call<[sessionId: string, plan: readonly ImportPlanItem[]], AssetImportResult>;
   /** Drops the session. Nothing was written, so there is nothing to undo. */
-  cancelImport: (sessionId: string) => Promise<void>;
+  cancelImport: Call<[sessionId: string], void>;
   /** Deletes the file and its sidecar. Takes a project-relative path. */
-  remove: (assetPath: string) => Promise<AssetChange>;
+  remove: Call<[assetPath: string], AssetChange>;
   /** Moves an asset and its sidecar; returns the new project-relative path. */
-  move: (assetPath: string, targetFolder: string) => Promise<AssetChange>;
+  move: Call<[assetPath: string, targetFolder: string], AssetChange>;
   /** Creates a folder under `assets/`; returns the path it actually got. */
-  createFolder: (folder: string) => Promise<AssetChange>;
+  createFolder: Call<[folder: string], AssetChange>;
   /**
    * Renames a folder under `assets/`; returns its new path.
    *
    * Safe for references: ids live in the sidecars, which move with their files.
    */
-  renameFolder: (folder: string, name: string) => Promise<AssetChange>;
+  renameFolder: Call<[folder: string, name: string], AssetChange>;
   /** Removes a folder under `assets/`. Rejects one that is not empty. */
-  removeFolder: (folder: string) => Promise<AssetChange>;
-  updateSettings: (assetPath: string, settings: AssetSettings) => Promise<void>;
+  removeFolder: Call<[folder: string], AssetChange>;
+  updateSettings: Call<[assetPath: string, settings: AssetSettings], void>;
   /**
    * Every preset material in the project, by asset id.
    *
@@ -300,33 +325,33 @@ export interface AssetApi {
    * frame. They are a few hundred bytes each. A record, as a message is; the
    * window reads it into a Map with `idMapOf`.
    */
-  readMaterials: () => Promise<Record<string, MaterialDef>>;
+  readMaterials: Call<[], Record<string, MaterialDef>>;
   /** Writes a new material asset and returns its id. */
-  createMaterial: (name: string, material: MaterialDef) => Promise<AssetId>;
+  createMaterial: Call<[name: string, material: MaterialDef], AssetId>;
   /**
    * Every prefab in the project, by asset id, each as the JSON of its document.
    * Read in one go, like materials. Text because a document holds Maps, which
    * Electron does not promise its bridge carries: the window reads each with
    * `decodePrefab`, under its key.
    */
-  readPrefabs: () => Promise<Record<string, string>>;
+  readPrefabs: Call<[], Record<string, string>>;
   /**
    * Writes a new prefab asset from its document's JSON under `assetId`, and
    * returns it: the id the document was made with, or — for the redo of an
    * undone creation — the one the entity already names. A prefab's JSON holds
    * no id of its own.
    */
-  createPrefab: (name: string, prefabJson: string, assetId: AssetId) => Promise<AssetId>;
+  createPrefab: Call<[name: string, prefabJson: string, assetId: AssetId], AssetId>;
   /** Overwrites an existing material asset, by project-relative path. */
-  saveMaterial: (assetPath: string, material: MaterialDef) => Promise<void>;
+  saveMaterial: Call<[assetPath: string, material: MaterialDef], void>;
   /** Every physics material in the project, by asset id. Read in one go, like materials. */
-  readPhysicsMaterials: () => Promise<Record<string, PhysicsMaterialDef>>;
+  readPhysicsMaterials: Call<[], Record<string, PhysicsMaterialDef>>;
   /** Writes a new physics material asset and returns its id. */
-  createPhysicsMaterial: (name: string, material: PhysicsMaterialDef) => Promise<AssetId>;
+  createPhysicsMaterial: Call<[name: string, material: PhysicsMaterialDef], AssetId>;
   /** Overwrites an existing physics material asset, by project-relative path. */
-  savePhysicsMaterial: (assetPath: string, material: PhysicsMaterialDef) => Promise<void>;
+  savePhysicsMaterial: Call<[assetPath: string, material: PhysicsMaterialDef], void>;
   /** Overwrites an existing prefab asset, by project-relative path, with its document's JSON, read under its asset id. */
-  savePrefab: (assetPath: string, prefabJson: string, assetId: AssetId) => Promise<void>;
+  savePrefab: Call<[assetPath: string, prefabJson: string, assetId: AssetId], void>;
   /**
    * Opens the containing folder in the OS file browser, the file selected.
    *
@@ -334,7 +359,10 @@ export interface AssetApi {
    * in words, when nothing is there: the file manager itself says nothing
    * either way.
    */
-  revealInFileManager: (assetPath: string) => Promise<void>;
+  revealInFileManager: Call<[assetPath: string], void>;
+};
+
+export type AssetApi = Invocations<AssetCalls> & {
   /**
    * Absolute path of a dropped `File`.
    *
@@ -342,7 +370,7 @@ export interface AssetApi {
    * replacement and the only way an OS drag-and-drop can name a real file.
    */
   pathForFile: (file: File) => string;
-}
+};
 
 export interface ScriptBuildResult {
   /** ES module source, imported by the renderer as a blob. */
@@ -352,27 +380,31 @@ export interface ScriptBuildResult {
   scriptCount: number;
 }
 
-export interface ScriptApi {
+export type ScriptCalls = {
   /** Compiles every script in the project into one module. */
-  build: () => Promise<ScriptBuildResult>;
+  build: Call<[], ScriptBuildResult>;
   /** Creates a script file from a template and returns its asset path. */
-  create: (name: string) => Promise<string>;
+  create: Call<[name: string], string>;
   /**
    * Writes the scripts' typings into the open project, as the window generated
    * them: from the registries it runs, which know what each module gives
    * scripts. The main process activates core alone, and cannot.
    */
-  writeTypings: (text: string) => Promise<void>;
-}
+  writeTypings: Call<[text: string], void>;
+};
 
-export interface PreferencesApi {
+export type ScriptApi = Invocations<ScriptCalls>;
+
+export type PreferenceCalls = {
   /** Window layouts, stored in the app's data directory. */
-  loadLayouts: () => Promise<LayoutPreferences>;
-  saveLayouts: (preferences: LayoutPreferences) => Promise<void>;
+  loadLayouts: Call<[], LayoutPreferences>;
+  saveLayouts: Call<[preferences: LayoutPreferences], void>;
   /** Remapped key bindings, stored beside the layouts. */
-  loadShortcuts: () => Promise<ShortcutPreferences>;
-  saveShortcuts: (preferences: ShortcutPreferences) => Promise<void>;
-}
+  loadShortcuts: Call<[], ShortcutPreferences>;
+  saveShortcuts: Call<[preferences: ShortcutPreferences], void>;
+};
+
+export type PreferencesApi = Invocations<PreferenceCalls>;
 
 /**
  * The device server: a phone on the same network runs what is on screen.
@@ -383,12 +415,12 @@ export interface PreferencesApi {
  * serve, and what is served is decided there. A screenshot is written where
  * the person says, in a dialog the main process shows.
  */
-export interface DevicesApi {
-  status: () => Promise<DeviceServerStatus>;
+export type DeviceCalls = {
+  status: Call<[], DeviceServerStatus>;
   /** Listens, on the kept port or the next free one above it. */
-  start: () => Promise<DeviceServerStatus>;
+  start: Call<[], DeviceServerStatus>;
   /** Closes the server and every connection, and forgets the launch and every device, each told first. */
-  stop: () => Promise<DeviceServerStatus>;
+  stop: Call<[], DeviceServerStatus>;
   /**
    * Serves what is on screen: the snapshot Play would run, unsaved edits
    * included, and restarts every connected device on it. Starts the server
@@ -400,32 +432,32 @@ export interface DevicesApi {
    * prepared. That is how a window knows whether the devices run its launch,
    * which a status of the moment cannot say.
    */
-  launch: (snapshot: LaunchSnapshotJson) => Promise<DeviceServerStatus | null>;
+  launch: Call<[snapshot: LaunchSnapshotJson], DeviceServerStatus | null>;
   /**
    * Writes what the renderer may change — the port, the address a link is made
    * of, the transport, live reload — and moves a running server onto a new
    * port, or under the other transport.
    */
-  saveSettings: (patch: DeviceSettingsPatch) => Promise<DeviceServerStatus>;
+  saveSettings: Call<[patch: DeviceSettingsPatch], DeviceServerStatus>;
   /**
    * Moves a server that slid back onto the kept port. When another Three
    * Studio holds it, the main process asks in a native dialog before quitting
    * it: no process id crosses the bridge, so a script calling this gets the
    * dialog, never a kill.
    */
-  reclaimPort: () => Promise<DeviceServerStatus>;
+  reclaimPort: Call<[], DeviceServerStatus>;
   /**
    * A new link: a new token, made and written in the main process. A running
    * server answers it at once, and no longer the old one — every link a device
    * saved stops working.
    */
-  regenerateToken: () => Promise<DeviceServerStatus>;
+  regenerateToken: Call<[], DeviceServerStatus>;
   /**
    * Restarts one device on the current launch, as Launch restarts them all —
    * without taking a new snapshot. Refused before anything is launched, and
    * for a device with no stream to be told on.
    */
-  restart: (device: string) => Promise<DeviceServerStatus>;
+  restart: Call<[device: string], DeviceServerStatus>;
   /**
    * Takes the next frame a device running the current launch draws, then asks
    * the person where to save it, in a native Save dialog, and saves it there.
@@ -433,9 +465,12 @@ export interface DevicesApi {
    * the dialog. Refused for a device that is not running the game, and when
    * no frame comes back in time.
    */
-  screenshot: (device: string) => Promise<DeviceScreenshot | null>;
+  screenshot: Call<[device: string], DeviceScreenshot | null>;
   /** Shows a screenshot in the file manager: only one this session saved. */
-  revealScreenshot: (path: string) => Promise<void>;
+  revealScreenshot: Call<[path: string], void>;
+};
+
+export type DevicesApi = Invocations<DeviceCalls> & {
   /** Every new status of the server, in order. Returns an unsubscribe. */
   onChanged: (listener: (status: DeviceServerStatus) => void) => () => void;
   /**
@@ -444,9 +479,13 @@ export interface DevicesApi {
    * Returns an unsubscribe.
    */
   onLog: (listener: (logs: DeviceLogs) => void) => () => void;
-}
+};
 
-export interface StudioBridge {
+/**
+ * What a window is, read from what it was handed when it was made: through argv
+ * and the URL, never over IPC — see `WindowRole`.
+ */
+export interface WindowIdentity {
   readonly platform: Platform;
   /** Which window this is. Known before the first render; see `WindowRole`. */
   readonly windowRole: WindowRole;
@@ -475,6 +514,9 @@ export interface StudioBridge {
    * Fixed for the window's life, so it travels in argv like the role.
    */
   readonly smoke: boolean;
+}
+
+export interface StudioBridge extends WindowIdentity {
   readonly project: ProjectApi;
   readonly assets: AssetApi;
   readonly scripts: ScriptApi;
@@ -483,184 +525,93 @@ export interface StudioBridge {
   readonly devices: DevicesApi;
 }
 
-/*
- * The wiring, derived from the type above.
- *
- * The *type* of the bridge has always been here, and the file says why. The
- * wiring was not: forty-seven channel names were string literals written twice,
- * once in `ipc.ts` and once in the preload, and nothing tied a handler's
- * signature to the member it answers for. A typo was `No handler registered` at
- * run time rather than a red squiggle, and neither side could tell you that a
- * member had no handler at all.
- *
- * What follows is three small mapped types and one table. The table is the only
- * place a channel name is written; the mapped types are what make a missing
- * handler a compile error in `ipc.ts`.
- */
-
-/**
- * The members of a namespace that cross as a call and a reply.
- *
- * Everything returning a promise. The six that do not are deliberate and each
- * has its reason: `setDirty` is fire-and-forget, `onProjectChanged`,
- * `onProgress`, `onChanged` and `onLog` are subscriptions, and `pathForFile`
- * never leaves the renderer — `webUtils.getPathForFile` is synchronous and
- * local.
- */
-type Invocable<T> = {
-  [K in keyof T as T[K] extends (...args: never[]) => Promise<unknown> ? K : never]: T[K];
+/** Every call a window may make of its host, by group: the contract the channels, the client and the handlers derive from. */
+export type HostCalls = {
+  project: ProjectCalls;
+  assets: AssetCalls;
+  scripts: ScriptCalls;
+  build: BuildCalls;
+  preferences: PreferenceCalls;
+  devices: DeviceCalls;
 };
 
-/**
- * The bridge's namespaces: everything on it that is not one of the six values.
- *
- * Named as an exclusion rather than as a shape, and that is not a taste. An
- * `interface` has no implicit index signature, so `ProjectApi extends
- * Record<string, …>` is **false** — the obvious filter selects nothing, every
- * mapped type below collapses to `{}`, and every check in this file passes
- * vacuously. It was written that way first and caught by deleting a channel and
- * watching the build stay green.
- *
- * Excluding instead means a member added to `StudioBridge` is assumed to be an
- * API until someone says otherwise, and does not compile until it has channels
- * and a handler. That is the direction to fail in.
- */
-type ApiGroups = Omit<
-  StudioBridge,
-  'platform' | 'windowRole' | 'projectPath' | 'sceneId' | 'versions' | 'smoke'
->;
+// ------------------------------------------------------------- the bridge's own payloads
 
-/** One channel name per invocable member, and the compiler counts them. */
-export type InvokeChannels = {
-  [G in keyof ApiGroups]: { [M in keyof Invocable<ApiGroups[G]>]: string };
-};
+const isPlatformName = oneOf(['darwin', 'win32', 'linux']);
 
-/**
- * Every request/reply channel, once.
- *
- * `satisfies` rather than an annotation so the literal strings survive for a
- * reader, while the check stays total: a member added to an API above does not
- * compile until it has a channel here, and a channel here that names no member
- * does not compile either.
- *
- * The names are not derived from the members — `revealInFileManager` answers on
- * `assets:reveal` — because they are a wire format. Renaming a method should
- * not be able to rename a channel by accident.
- */
-export const IPC_INVOKE = {
-  project: {
-    listRecent: 'project:listRecent',
-    pickDirectory: 'project:pickDirectory',
-    create: 'project:create',
-    open: 'project:open',
-    switchScene: 'project:switchScene',
-    openSceneWindow: 'project:openSceneWindow',
-    browseAndOpen: 'project:browseAndOpen',
-    launch: 'project:launch',
-    browseForProject: 'project:browseForProject',
-    saveScene: 'project:saveScene',
-    readScene: 'project:readScene',
-    createScene: 'project:createScene',
-    duplicateScene: 'project:duplicateScene',
-    renameScene: 'project:renameScene',
-    deleteScene: 'project:deleteScene',
-    setStartScene: 'project:setStartScene',
-    forget: 'project:forget',
-    close: 'project:close',
-    updateSettings: 'project:updateSettings',
-  },
-  assets: {
-    list: 'assets:list',
-    openImport: 'assets:openImport',
-    browseAndOpenImport: 'assets:browseAndOpenImport',
-    commitImport: 'assets:commitImport',
-    cancelImport: 'assets:cancelImport',
-    remove: 'assets:remove',
-    move: 'assets:move',
-    createFolder: 'assets:createFolder',
-    renameFolder: 'assets:renameFolder',
-    removeFolder: 'assets:removeFolder',
-    updateSettings: 'assets:updateSettings',
-    readMaterials: 'assets:readMaterials',
-    createMaterial: 'assets:createMaterial',
-    readPrefabs: 'assets:readPrefabs',
-    createPrefab: 'assets:createPrefab',
-    saveMaterial: 'assets:saveMaterial',
-    savePrefab: 'assets:savePrefab',
-    readPhysicsMaterials: 'assets:readPhysicsMaterials',
-    createPhysicsMaterial: 'assets:createPhysicsMaterial',
-    savePhysicsMaterial: 'assets:savePhysicsMaterial',
-    revealInFileManager: 'assets:reveal',
-  },
-  scripts: {
-    build: 'scripts:build',
-    create: 'scripts:create',
-    writeTypings: 'scripts:writeTypings',
-  },
-  build: {
-    export: 'build:export',
-    chooseOutputDir: 'build:chooseOutputDir',
-    outputDirs: 'build:outputDirs',
-    revealOutput: 'build:revealOutput',
-  },
-  preferences: {
-    loadLayouts: 'prefs:loadLayouts',
-    saveLayouts: 'prefs:saveLayouts',
-    loadShortcuts: 'prefs:loadShortcuts',
-    saveShortcuts: 'prefs:saveShortcuts',
-  },
-  devices: {
-    status: 'devices:status',
-    start: 'devices:start',
-    stop: 'devices:stop',
-    launch: 'devices:launch',
-    saveSettings: 'devices:saveSettings',
-    reclaimPort: 'devices:reclaimPort',
-    regenerateToken: 'devices:regenerateToken',
-    restart: 'devices:restart',
-    screenshot: 'devices:screenshot',
-    revealScreenshot: 'devices:revealScreenshot',
-  },
-} as const satisfies InvokeChannels;
+/** The platform Node names, checked: the preload reads `process.platform`, which names more than three. */
+export function isPlatform(value: unknown): value is Platform {
+  return isPlatformName.is(value);
+}
 
-/**
- * The five channels that are not a call and a reply.
- *
- * Four are the main process talking first — a project that changed under
- * another window, an export reporting progress, the device server's status,
- * and the lines a device logged — and one is the renderer telling and not
- * asking. They are listed rather than derived because there are five of them
- * and no shape to derive from.
- */
-export const IPC_EVENTS = {
-  projectChanged: 'project:changed',
-  buildProgress: 'build:progress',
-  setDirty: 'project:setDirty',
-  devicesChanged: 'devices:changed',
-  devicesLog: 'devices:log',
-} as const;
+const decodeSceneEntries = listDecoder(decodeSceneEntry);
+const decodeRefusedFiles = listDecoder(decodeRefusedFile);
 
-/**
- * What the main process must provide, one function per invocable member.
- *
- * Total: leave one out and this does not compile; add a member to an API above
- * and this does not compile until it has a handler. The event comes first
- * because a handler often needs to know which window asked — which scene to
- * switch, which dialog to parent — and `ipcMain.handle` hands it over anyway.
- *
- * `Event` is a parameter so that this package names no Electron type. It is
- * `IpcMainInvokeEvent` at the one call site.
- */
-export type BridgeHandlers<Event> = {
-  [G in keyof ApiGroups]: {
-    [M in keyof Invocable<ApiGroups[G]>]: Handler<Invocable<ApiGroups[G]>[M], Event>;
+/** What a call that changed the scenes answers: the project's contents, and the one scene. */
+export function decodeSceneChange(value: unknown, path: DecodePath = []): Decoded<SceneChange> {
+  const change = new RecordReader(value, path);
+  const project = change.decode('project', decodeProjectFile);
+  const scenes = change.decode('scenes', decodeSceneEntries) ?? [];
+  const refusedScenes = change.decode('refusedScenes', decodeRefusedFiles) ?? [];
+  const scene = change.decode('scene', decodeSceneEntry);
+  if (project === undefined || scene === undefined) return change.refused();
+  return change.done({ project, scenes, refusedScenes, scene });
+}
+
+/** A phase of an export, as the window's progress bar reads it. */
+export function decodeExportProgress(value: unknown, path: DecodePath = []): Decoded<ExportProgress> {
+  const progress = new RecordReader(value, path);
+  return progress.done({
+    fraction: progress.read('fraction', checks.number),
+    step: progress.read('step', checks.string),
+  });
+}
+
+function readBuildSize(size: RecordReader): BuildSize {
+  const assets = size.record('assets');
+  return {
+    total: size.read('total', checks.number),
+    player: size.read('player', checks.number),
+    scenes: size.read('scenes', checks.number),
+    scripts: size.read('scripts', checks.number),
+    // Every kind, as the export counts them: a kind left out is a row the
+    // report would show as nothing.
+    assets: {
+      model: assets.read('model', checks.number),
+      texture: assets.read('texture', checks.number),
+      material: assets.read('material', checks.number),
+      physicsMaterial: assets.read('physicsMaterial', checks.number),
+      prefab: assets.read('prefab', checks.number),
+      shader: assets.read('shader', checks.number),
+      audio: assets.read('audio', checks.number),
+      script: assets.read('script', checks.number),
+    },
   };
-};
+}
 
-/** A handler may answer a promise or the value itself; `ipcMain` awaits either. */
-type Handler<F, Event> = F extends (...args: infer A) => infer R
-  ? (event: Event, ...args: A) => R | Awaited<R>
-  : never;
+/** What an export wrote, and what it weighs. */
+export function decodeExportResult(value: unknown, path: DecodePath = []): Decoded<ExportResult> {
+  const result = new RecordReader(value, path);
+  return result.done({
+    outputDir: result.read('outputDir', checks.string),
+    sceneCount: result.read('sceneCount', checks.number),
+    assetCount: result.read('assetCount', checks.number),
+    scriptCount: result.read('scriptCount', checks.number),
+    size: readBuildSize(result.record('size')),
+    warnings: result.read('warnings', listOf(checks.string)),
+  });
+}
+
+/** The scripts compiled into one module, with what the compiler said. */
+export function decodeScriptBuildResult(value: unknown, path: DecodePath = []): Decoded<ScriptBuildResult> {
+  const result = new RecordReader(value, path);
+  return result.done({
+    code: result.read('code', checks.string),
+    errors: result.read('errors', listOf(checks.string)),
+    warnings: result.read('warnings', listOf(checks.string)),
+    scriptCount: result.read('scriptCount', checks.number),
+  });
+}
 
 declare global {
   interface Window {

@@ -9,7 +9,6 @@ import {
   LAUNCH_SNAPSHOT_VERSION,
   SCENES_DIR,
   assertDefined,
-  conformLaunchSnapshot,
   createDeviceLaunchOptions,
   createEmptyScene,
   createMeshEntity,
@@ -22,6 +21,7 @@ import {
   type DeviceLaunchOptions,
   type LaunchSnapshot,
   unwrap,
+  receiveLaunch,
 } from '@three-studio/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { scanAssets } from '../src/main/assetScan';
@@ -250,7 +250,7 @@ beforeAll(async () => {
   const prepared = await prepareLaunch(
     registries,
     root,
-    conformLaunchSnapshot(registries, encodeLaunchSnapshot(registries, snapshot)),
+    receiveLaunch(registries, encodeLaunchSnapshot(registries, snapshot)),
   );
 
   // A scaled copy, given by hand: what a device should download in place of

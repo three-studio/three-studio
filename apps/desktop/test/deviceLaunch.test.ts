@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import {
   ASSETS_DIR,
   LAUNCH_SNAPSHOT_VERSION,
-  conformLaunchSnapshot,
   createMeshEntity,
   decodeScene,
   encodeLaunchSnapshot,
@@ -12,6 +11,7 @@ import {
   insertEntity,
   type ReceivedLaunch,
   unwrap,
+  receiveLaunch,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import { scanAssets } from '../src/main/assetScan';
@@ -75,7 +75,7 @@ async function snapshot(root: string): Promise<ReceivedLaunch> {
   crate.entity.name = 'Unsaved Crate';
   insertEntity(scene, crate);
   const { settings } = await readProject(root);
-  return conformLaunchSnapshot(
+  return receiveLaunch(
     registries,
     encodeLaunchSnapshot(registries, {
       version: LAUNCH_SNAPSHOT_VERSION,

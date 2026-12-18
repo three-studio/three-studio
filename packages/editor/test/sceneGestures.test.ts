@@ -590,7 +590,7 @@ describe('the gestures that reload the window, from Prefab Mode during Play', ()
   });
 
   it.each([
-    ['New Scene', () => newScene(registries), ['createScene', 'Fresh'], 'c'],
+    ['New Scene', () => newScene(registries), ['createScene', 'Fresh', null], 'c'],
     ['Duplicate', () => duplicateCurrentScene(registries), ['duplicateScene', 'a', 'Fresh'], 'd'],
   ])('%s saves the prefab once it has its name', async (_, gesture, call, created) => {
     await inAnEditedPrefabWhilePlaying();

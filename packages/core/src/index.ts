@@ -36,7 +36,6 @@ export {
   SCENES_DIR,
   SCENE_FILE_SUFFIX,
   basePathProblem,
-  conformPhysicsSettings,
   createBuildProfiles,
   createPhysicsSettings,
   createRenderingSettings,
@@ -148,14 +147,11 @@ export type {
  */
 export { field, fieldOptions } from './fields';
 /* What the renderer sends, made safe before it reaches the disk. */
-export { conform, conformPatch, isRecord } from './conform';
+export { conform, isRecord } from './conform';
 export { assertDefined } from './assert';
 export {
   conformAssetSettings,
-  conformLayoutPreferences,
-  conformShortcutPreferences,
   conformMaterial,
-  conformSettingsPatch,
 } from './guards';
 export type {
   FieldAction,
@@ -460,7 +456,6 @@ export { liveScene, mergeScene } from './scene/live';
 /* What a device launch runs: the editor's in-memory state, as Play would run it. */
 export {
   LAUNCH_SNAPSHOT_VERSION,
-  conformLaunchSnapshot,
   decodeLaunchSnapshotJson,
   encodeLaunchSnapshot,
   receiveLaunch,
@@ -471,7 +466,6 @@ export {
   DEFAULT_DEVICE_PORT,
   DEVICE_SETTINGS_VERSION,
   conformDeviceSettings,
-  conformDeviceSettingsPatch,
   createDeviceLaunchOptions,
   decodeDeviceLogs,
   decodeDeviceScreenshot,

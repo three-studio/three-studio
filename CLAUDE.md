@@ -130,6 +130,14 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   (`tsconfig.kernel.json`), et un composant dont le module manque reste dans la scène tel qu'il a été
   trouvé. `test/architecture.test.ts` vérifie ces règles, et aucune assertion de type n'est admise dans un
   module.
+- **Une fenêtre parle à l'hôte par des canaux décodés aux deux bouts.** Le contrat est dans `@three-studio/host-api` :
+  des tables d'appels (`HostCalls`), d'où dérivent l'API d'une fenêtre (`StudioBridge`), les canaux (`CHANNELS`, chacun
+  avec le décodeur de ses arguments et celui de sa réponse) et les handlers de l'hôte (`BridgeHandlers`, total). Le
+  preload construit le client (`createStudioBridge`), qui décode chaque réponse et chaque événement avant que la fenêtre
+  ne les voie ; `ipc.ts` enregistre par `serveChannels`, qui décode les arguments avant le handler. Un refus rejette
+  l'appel avec le nom du canal et chaque faute à sa place (`[1].side: …`). Aucun paramètre optionnel ne traverse ; un
+  payload se décode à côté de son type (dans core pour les siens), et un document reste du texte, décodé là où sont les
+  registres.
 - **Les paquets du noyau suivent un ordre, pas une pile.** `packages/core` n'importe rien d'autre que `.` et `node:` ;
   `packages/host-api` — le contrat entre l'app de bureau et ses fenêtres — n'importe que core ; `packages/runtime`
   n'importe que core, jamais host-api ni l'éditeur ; l'éditeur importe les trois ; aucun paquet n'importe une app.

@@ -378,6 +378,16 @@ export class RecordReader {
     return this.diagnostics.length === 0 ? { ok: true, value } : { ok: false, diagnostics: this.diagnostics };
   }
 
+  /**
+   * Every fault found, unread keys included, for a decoder that cannot write
+   * its value: a part read by its own decoder (`decode`) was refused, and there
+   * is nothing to stand in for it. Asked instead of `done`, once.
+   */
+  refused(): Decoded<never> {
+    this.refuseUnread();
+    return { ok: false, diagnostics: this.diagnostics };
+  }
+
   /** The value at `key`, counted as read; `ABSENT`, its fault recorded, when the record does not hold it. */
   private take(key: string): unknown {
     if (this.held === null) return ABSENT;

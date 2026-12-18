@@ -77,34 +77,6 @@ export function conform<T>(value: unknown, model: T): T {
 }
 
 /**
- * The fields of a patch that the model names, each conformed; the rest dropped.
- *
- * A patch is not a whole value — `updateSettings` sends the one setting a dialog
- * changed — so a missing field must stay missing rather than being filled from
- * the model, or every partial update would write the defaults over everything
- * else.
- */
-export function conformPatch<T extends object>(value: unknown, model: T): Partial<T> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
-
-  const source = value as Record<string, unknown>;
-  const out: Record<string, unknown> = {};
-  for (const [key, expected] of Object.entries(model as Record<string, unknown>)) {
-    if (!(key in source)) continue;
-    const given = source[key];
-    if (typeof expected === 'object' && expected !== null && !Array.isArray(expected)) {
-      out[key] = conform(given, expected);
-    } else if (fits(given, expected)) {
-      out[key] = given;
-    }
-    // A field of the wrong kind is left out of the patch rather than replaced
-    // by the default: the caller asked to change one thing, and the honest
-    // answer to nonsense is to change nothing.
-  }
-  return out as Partial<T>;
-}
-
-/**
  * Whether a value is a member of the union a label record names.
  *
  * An *own* key, because `in` walks the prototype: `'constructor' in labels` is

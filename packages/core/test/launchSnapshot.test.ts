@@ -2,7 +2,6 @@ import {
   LAUNCH_SNAPSHOT_VERSION,
   PREFAB_FORMAT_VERSION,
   assertDefined,
-  conformLaunchSnapshot,
   createDefaultLayer,
   createMaterial,
   createPhysicsMaterial,
@@ -42,7 +41,6 @@ const STONE = fixedId('asset', 'stone');
 const ICE = fixedId('asset', 'ice');
 const CRATE = fixedId('asset', 'crate');
 const TREE = fixedId('asset', 'tree');
-const BROKEN = fixedId('asset', 'broken');
 
 /** A crate whose one entity is its root, under ids that are the same at every call. */
 function crate(): PrefabDoc {
@@ -90,120 +88,6 @@ describe('a launch snapshot, as it is sent', () => {
     expect(wire.prefabs).toEqual({ [CRATE]: expect.any(String) });
     expect(wire.materials).toEqual(Object.fromEntries(original.materials));
     expect(wire.loadingScene).toBe('loading');
-  });
-});
-
-describe('a launch snapshot, where it arrives', () => {
-  it('comes back as it was sent when it is well formed, with the entry scene as it arrived', () => {
-    const original = snapshot();
-    const wire = encodeLaunchSnapshot(registries, original);
-
-    const received = conformLaunchSnapshot(registries, structuredClone(wire));
-
-    expect(received.snapshot).toEqual(original);
-    expect(received.entryJson).toBe(wire.entry.sceneJson);
-  });
-
-  it.each([
-    ['a version it does not know', { ...sent(), version: 1 }],
-    ['no version', { ...sent(), version: undefined }],
-    ['an entry without an id', { ...sent(), entry: { name: 'Level', sceneJson: sent().entry.sceneJson } }],
-    ['an entry without a name', { ...sent(), entry: { id: 'scene-1', sceneJson: sent().entry.sceneJson } }],
-    ['an entry scene that is not text', { ...sent(), entry: { ...sent().entry, sceneJson: createStarterScene() } }],
-    ['an entry scene that is not JSON', { ...sent(), entry: { ...sent().entry, sceneJson: '{ not json' } }],
-    ['an entry scene that is not a scene', { ...sent(), entry: { ...sent().entry, sceneJson: '[]' } }],
-    ['the documents as objects, as version 1 sent them', { ...sent(), entry: { id: 'scene-1', name: 'Level', scene: createStarterScene() } }],
-    ['no entry', { ...sent(), entry: null }],
-    ['not an object', 'snapshot'],
-  ])('is refused with %s', (_why, value) => {
-    expect(() => conformLaunchSnapshot(registries, value)).toThrow();
-  });
-
-  it('conforms each material', () => {
-    const wire = {
-      ...sent(),
-      materials: { stone: { ...createMaterial(), side: 'sideways', trap: 1 } },
-    };
-
-    const { materials } = conformLaunchSnapshot(registries, wire).snapshot;
-    const material = assertDefined(materials.get(STONE), 'the stone material');
-
-    expect(material.side).toBe(createMaterial().side);
-    expect(material).not.toHaveProperty('trap');
-  });
-
-  it('conforms each physics material', () => {
-    const { physicsMaterials } = conformLaunchSnapshot(registries, {
-      ...sent(),
-      physicsMaterials: { ice: { restitution: 0.5, frictionCombine: 'sum' }, broken: 'nothing' },
-    }).snapshot;
-
-    // The rule read as Average, the missing friction the factory's.
-    expect(physicsMaterials.get(ICE)).toEqual({ ...createPhysicsMaterial(), restitution: 0.5 });
-    expect(physicsMaterials.get(BROKEN)).toEqual(createPhysicsMaterial());
-  });
-
-  it('falls back on the factories’ settings, and on no loading scene', () => {
-    const { snapshot: conformed } = conformLaunchSnapshot(registries, { ...sent(), rendering: 'x', loadingScene: 3 });
-
-    expect(conformed.rendering).toEqual(createRenderingSettings());
-    expect(conformed.loadingScene).toBeNull();
-  });
-
-  it('refuses an entry whose id is not an id, and has no loading scene when that is not one', () => {
-    const wire = sent();
-
-    // A scene's id is a text that is not empty, and what a window sends is
-    // whatever a script on the other side of the bridge made of it.
-    expect(() =>
-      conformLaunchSnapshot(registries, { ...wire, entry: { ...wire.entry, id: '' } }),
-    ).toThrow('by id and name');
-    expect(() =>
-      conformLaunchSnapshot(registries, { ...wire, entry: { ...wire.entry, id: 7 } }),
-    ).toThrow('by id and name');
-    expect(conformLaunchSnapshot(registries, { ...wire, loadingScene: '' }).snapshot.loadingScene).toBeNull();
-  });
-
-  it('reads each prefab under the id it arrived by, and drops one that is not text', () => {
-    const { prefabs } = conformLaunchSnapshot(registries, {
-      ...sent(),
-      prefabs: { tree: sent().prefabs[CRATE], broken: { not: 'text' } },
-    }).snapshot;
-
-    const tree = assertDefined(prefabs.get(TREE), 'the tree prefab');
-    expect(tree.version).toBe(PREFAB_FORMAT_VERSION);
-    // Under the id it arrived by, whatever the text said of its own.
-    expect(tree.id).toBe(TREE);
-    expect(prefabs.has(BROKEN)).toBe(false);
-  });
-
-  it('refuses a prefab of another format, which nothing converts, as it refuses a scene', () => {
-    const older = JSON.stringify({ ...JSON.parse(sent().prefabs[CRATE] ?? '{}'), version: PREFAB_FORMAT_VERSION - 1 });
-
-    expect(() => conformLaunchSnapshot(registries, { ...sent(), prefabs: { tree: older } })).toThrow(
-      `Prefab tree\nversion: written in format ${PREFAB_FORMAT_VERSION - 1}`,
-    );
-  });
-
-  it('refuses a prefab whose text is not JSON, as it refuses a scene', () => {
-    expect(() =>
-      conformLaunchSnapshot(registries, { ...sent(), prefabs: { tree: '{ not json' } }),
-    ).toThrow('Prefab tree\nis not JSON');
-  });
-
-  it('drops a field it does not know', () => {
-    expect(conformLaunchSnapshot(registries, { ...sent(), trap: 1 }).snapshot).not.toHaveProperty('trap');
-  });
-
-  it('reads its layer table entry by entry', () => {
-    const wire = sent();
-    const { physics } = conformLaunchSnapshot(registries, {
-      ...wire,
-      physics: { ...wire.physics, layers: [{ id: 'player', name: 'Player', ignores: [] }, 'oops'] },
-    }).snapshot;
-
-    expect(physics.layers).toEqual([createDefaultLayer(), { id: 'player', name: 'Player', ignores: [] }]);
-    expect(physics.gravity).toEqual([0, -3, 0]);
   });
 });
 

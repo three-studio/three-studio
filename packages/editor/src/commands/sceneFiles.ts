@@ -135,7 +135,7 @@ export async function newScene(registries: CoreRegistries): Promise<void> {
   try {
     // Saved and left open, as for Open Scene: the reload below ends them.
     await usePrefabModeStore.getState().saveAll(registries);
-    const { scene } = await window.studio.project.createScene(name);
+    const { scene } = await window.studio.project.createScene(name, null);
     // Switched to rather than merely created: an author who asks for a new
     // scene means to start working in it.
     await window.studio.project.switchScene(scene.id);

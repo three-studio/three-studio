@@ -24,13 +24,12 @@ import {
   prefabJsonOf,
   serializePrefab,
   serializeScene,
-  type AssetManifest,
-  type DeviceServerStatus,
+  formatDiagnostics,
+  type Decoder,
   type ProjectContents,
-  type ProjectFile,
   unwrap,
 } from '@three-studio/core';
-import { IPC_EVENTS, IPC_INVOKE, type SceneChange } from '@three-studio/host-api';
+import { CHANNELS, EVENTS } from '@three-studio/host-api';
 import type { BrowserWindow } from 'electron';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { builtInRegistries } from './registries';
@@ -40,12 +39,12 @@ const registries = builtInRegistries();
 /*
  * The handler table, driven.
  *
- * `ipc.ts` is the trust boundary, and it is the one file in the main process
- * that had no test at all. The guards in `core/guards.ts` are covered field by
- * field, and so is every function the handlers call — but nothing had ever
- * checked that a handler *reaches* a guard. `conformMaterial(material)` is one
- * argument inside one line; dropping it changes no type, breaks no test, and
- * turns the boundary off for that channel.
+ * `ipc.ts` is the trust boundary. Each channel's decoders are covered on their
+ * own, and so is every function the handlers call — what is checked here is
+ * that the two ends meet: the table registered through `serveChannels`, which
+ * decodes the arguments before a handler runs, and each reply read by the
+ * decoder the window's client runs. A value a channel refuses is refused
+ * before anything is written.
  *
  * Electron is why it went untested, so Electron is what is replaced: `ipcMain`
  * keeps the handlers instead of registering them, and the four other members
@@ -97,7 +96,7 @@ vi.mock('electron', () => ({
 
 const { registerIpcHandlers } = await import('../src/main/ipc');
 const { DeviceServer } = await import('../src/main/devices/DeviceServer');
-const { createProject, discoverScenes, readProject } = await import('../src/main/project');
+const { createProject, discoverScenes } = await import('../src/main/project');
 const { adoptProject, noteScreenshot, releaseProject } = await import('../src/main/session');
 
 /**
@@ -196,158 +195,135 @@ async function project(): Promise<string> {
   return root;
 }
 
-/** One call, as `ipcMain` would make it: the asking window, then the arguments. */
-async function invoke<T>(channel: string, from: number, ...args: unknown[]): Promise<T> {
-  const handler = stub.handlers.get(channel);
-  if (!handler) throw new Error(`nothing is registered on ${channel}`);
-  return (await handler(
-    { sender: { id: from, isDestroyed: () => false, send: () => undefined } },
-    ...args,
-  )) as T;
+/**
+ * One call, as a window makes it, through both ends: the arguments as `ipcMain`
+ * hands them to what `serveChannels` registered, which decodes them, and the
+ * reply through the decoder the window's client runs. The asking window first.
+ */
+async function invoke<R>(channel: { name: string; reply: Decoder<R> }, from: number, ...args: unknown[]): Promise<R> {
+  const handler = stub.handlers.get(channel.name);
+  if (!handler) throw new Error(`nothing is registered on ${channel.name}`);
+  const reply = channel.reply(
+    await handler({ sender: { id: from, isDestroyed: () => false, send: () => undefined } }, ...args),
+    [],
+  );
+  if (!reply.ok) throw new Error(formatDiagnostics(`${channel.name}: reply refused`, reply.diagnostics));
+  return reply.value;
 }
 
 describe('the table that is registered', () => {
   it('answers on every channel the bridge names, and on no other', () => {
-    // `BridgeHandlers` makes the table total at compile time; this is the loop
-    // that walks it. It reads each channel out of a second table by name and
-    // asserts the result, so a group present in one and not the other would
-    // register the channel `undefined` and fail nowhere.
-    const named = Object.values(IPC_INVOKE)
-      .flatMap((group) => Object.values(group))
+    // `BridgeHandlers` makes the table total at compile time; this is the
+    // registration that walks it, each channel once.
+    const named = Object.values(CHANNELS)
+      .flatMap((group) => Object.values(group).map((channel) => channel.name))
       .sort();
 
     expect([...stub.handlers.keys()].sort()).toEqual(named);
   });
 });
 
-describe('the guards are reached, not merely written', () => {
-  it('conforms a material on the way in, before it becomes a file', async () => {
+describe('what a window sends is refused before anything is written', () => {
+  /*
+   * Each channel decodes its arguments before its handler runs. What a window
+   * sends is whatever runs there — a project's own script can call the bridge —
+   * and it lands in a file, so a value its decoder refuses is refused whole,
+   * named, and nothing is written: neither filled from a factory nor dropped.
+   */
+  const refusal = (channel: { name: string }, ...faults: string[]) =>
+    // Each fault a line of its own, in order, each named by how it starts.
+    new RegExp(`^${channel.name}: arguments refused\\n${faults.map((fault) => fault.replace(/[[\]().]/g, '\\$&')).join('[^\\n]*\\n')}`);
+
+  it('refuses a material that is not one, and writes nothing', async () => {
     await project();
 
-    const id = await invoke<string>(IPC_INVOKE.assets.createMaterial, 1, 'Brick', {
-      ...createMaterial(),
-      side: 'sideways',
-      roughness: 'lots',
-      trap: 1,
-    });
+    await expect(
+      invoke(CHANNELS.assets.createMaterial, 1, 'Brick', { ...createMaterial(), side: 'sideways', trap: 1 }),
+    ).rejects.toThrow(refusal(CHANNELS.assets.createMaterial, '[1].side: expected one of'));
 
-    // Read back through the channel that reads the file, so what is checked is
-    // what a scene will be given, not what the handler was handed.
-    const written = assertDefined(
-      (await invoke<Record<string, Record<string, unknown>>>(IPC_INVOKE.assets.readMaterials, 1))[id],
-      'the material written',
-    );
-    // `side` is a closed union, so a member nobody declared falls back to the
-    // factory's; `roughness` is a number and a string does not fit; and a field
-    // the model does not name is dropped rather than carried into the file.
-    expect(written['side']).toBe('front');
-    expect(written['roughness']).toBe(0.75);
-    expect(written).not.toHaveProperty('trap');
+    expect(await invoke(CHANNELS.assets.readMaterials, 1)).toEqual({});
   });
 
-  it('conforms it again on the way back out, which is a second call site', async () => {
+  it('refuses it again on the way back, which is a second call site, and leaves the file', async () => {
     await project();
-    const id = await invoke<string>(
-      IPC_INVOKE.assets.createMaterial,
-      1,
-      'Brick',
-      createMaterial(),
-    );
-    const manifest = await invoke<AssetManifest>(IPC_INVOKE.assets.list, 1);
+    const id = await invoke(CHANNELS.assets.createMaterial, 1, 'Brick', createMaterial('#00ff00'));
+    const manifest = await invoke(CHANNELS.assets.list, 1);
     const entry = assertDefined(
       manifest.assets.find((asset) => asset.id === id),
       'the material in the manifest',
     );
 
-    await invoke(IPC_INVOKE.assets.saveMaterial, 1, entry.path, {
-      ...createMaterial('#ff0000'),
-      wrap: 'sideways',
-      trap: 1,
-    });
+    await expect(
+      invoke(CHANNELS.assets.saveMaterial, 1, entry.path, { ...createMaterial('#ff0000'), wrap: 'sideways' }),
+    ).rejects.toThrow(refusal(CHANNELS.assets.saveMaterial, '[1].wrap: expected one of'));
 
-    const written = assertDefined(
-      (await invoke<Record<string, Record<string, unknown>>>(IPC_INVOKE.assets.readMaterials, 1))[id],
-      'the material read back',
-    );
-    expect(written['color']).toBe('#ff0000');
-    expect(written['wrap']).toBe(createMaterial().wrap);
-    expect(written).not.toHaveProperty('trap');
+    const written = assertDefined((await invoke(CHANNELS.assets.readMaterials, 1))[id], 'the material read back');
+    expect(written.color).toBe('#00ff00');
   });
 
-  it('writes a physics material only once it has been conformed', async () => {
+  it('writes a physics material only as one, and refuses what is not', async () => {
     const root = await project();
     const path = 'assets/physics-materials/Ice.physics-material.json';
     const file = join(root, ...path.split('/'));
-    const stored = async () => JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
+    const stored = async (): Promise<unknown> => JSON.parse(await readFile(file, 'utf8'));
 
-    const id = await invoke<string>(IPC_INVOKE.assets.createPhysicsMaterial, 1, 'Ice', {
-      friction: 'slippery',
-      restitutionCombine: 'sum',
-    });
+    await expect(
+      invoke(CHANNELS.assets.createPhysicsMaterial, 1, 'Ice', { friction: 'slippery', restitutionCombine: 'sum' }),
+    ).rejects.toThrow(refusal(CHANNELS.assets.createPhysicsMaterial, '[1].friction: expected a finite number'));
+    await expect(stat(file)).rejects.toThrow();
+
+    const id = await invoke(CHANNELS.assets.createPhysicsMaterial, 1, 'Ice', createPhysicsMaterial());
+    expect(await stored()).toEqual({ version: PHYSICS_MATERIAL_ASSET_VERSION, material: createPhysicsMaterial() });
+    expect(JSON.parse(await readFile(`${file}.meta.json`, 'utf8'))).toMatchObject({ id, kind: 'physicsMaterial' });
+
+    await expect(
+      invoke(CHANNELS.assets.savePhysicsMaterial, 1, path, { ...createPhysicsMaterial(), friction: 0.05, trap: 1 }),
+    ).rejects.toThrow(refusal(CHANNELS.assets.savePhysicsMaterial, '[1].trap: is no field this build reads'));
+    await invoke(CHANNELS.assets.savePhysicsMaterial, 1, path, { ...createPhysicsMaterial(), friction: 0.05 });
     expect(await stored()).toEqual({
       version: PHYSICS_MATERIAL_ASSET_VERSION,
-      material: createPhysicsMaterial(),
-    });
-    expect(JSON.parse(await readFile(`${file}.meta.json`, 'utf8'))).toMatchObject({
-      id,
-      kind: 'physicsMaterial',
+      material: { ...createPhysicsMaterial(), friction: 0.05 },
     });
 
-    await invoke(IPC_INVOKE.assets.savePhysicsMaterial, 1, path, {
-      friction: 0.05,
-      restitutionCombine: 'sum',
-      trap: 1,
-    });
-    expect((await stored())['material']).toEqual({ ...createPhysicsMaterial(), friction: 0.05 });
-
-    await invoke(IPC_INVOKE.assets.createMaterial, 1, 'Brick', createMaterial());
+    await invoke(CHANNELS.assets.createMaterial, 1, 'Brick', createMaterial());
     await expect(
-      invoke(IPC_INVOKE.assets.savePhysicsMaterial, 1, 'assets/materials/Brick.material.json', {}),
+      invoke(CHANNELS.assets.savePhysicsMaterial, 1, 'assets/materials/Brick.material.json', createPhysicsMaterial()),
     ).rejects.toThrow('is not a physics material asset');
   });
 
-  it('conforms a settings patch, so `profiles: "oops"` does not mint four profiles', async () => {
+  it('refuses a settings patch whose profile table is a string, and leaves project.json', async () => {
     const root = await project();
-    const before = Object.keys((await readProject(root)).settings.build.profiles);
+    const before = await readFile(join(root, PROJECT_FILE_NAME), 'utf8');
 
-    await invoke(IPC_INVOKE.project.updateSettings, 1, { build: { profiles: 'oops' } });
+    // `Object.entries` walks a string one character at a time: unchecked, this
+    // once wrote four profiles into `project.json` under the ids `0`…`3`.
+    await expect(
+      invoke(CHANNELS.project.updateSettings, 1, { build: { active: 'web', profiles: 'oops' } }),
+    ).rejects.toThrow(refusal(CHANNELS.project.updateSettings, '[0].build.profiles: expected an object'));
+    await expect(invoke(CHANNELS.project.updateSettings, 1, { evil: 1 })).rejects.toThrow(
+      refusal(CHANNELS.project.updateSettings, '[0].evil: is no field this build reads'),
+    );
 
-    // `Object.entries` walks a string one character at a time. Unconformed,
-    // this wrote four profiles into `project.json` under the ids `0`…`3`, each
-    // a copy of the model, and the Package dialog then offered them.
-    const after = await readProject(root);
-    expect(Object.keys(after.settings.build.profiles)).toEqual(before);
+    expect(await readFile(join(root, PROJECT_FILE_NAME), 'utf8')).toBe(before);
   });
 
-  it('conforms a launch snapshot before a phone is served it', async () => {
+  it('refuses a launch snapshot with a material that is not one, before a phone is served anything', async () => {
     const root = await project();
-    const [entry] = (await discoverScenes(root)).scenes;
+    const entry = assertDefined((await discoverScenes(root)).scenes[0], 'the project’s scene');
 
-    const status = await invoke<DeviceServerStatus>(IPC_INVOKE.devices.launch, 1, {
-      version: LAUNCH_SNAPSHOT_VERSION,
-      entry: {
-        id: entry!.id,
-        name: entry!.name,
-        sceneJson: await readFile(join(root, entry!.path), 'utf8'),
-      },
-      materials: { stone: { ...createMaterial(), side: 'sideways', trap: 1 } },
-      prefabs: {},
-      rendering: createRenderingSettings(),
-      physics: createPhysicsSettings(),
-      loadingScene: null,
-      trap: 1,
-    });
-
-    // Read back from the server, as a phone reads it: what is checked is what
-    // a device is given, not what the handler was handed.
-    const local = status.urls.find((url) => url.address === 'localhost')!.url;
-    const manifest = `${local.replace('localhost', '127.0.0.1')}${BUILD_LAYOUT.manifest}`;
-    const build = (await (await fetch(manifest)).json()) as {
-      materials: Record<string, Record<string, unknown>>;
-    };
-    const stone = assertDefined(build.materials['stone'], 'the stone material');
-    expect(stone['side']).toBe('front');
-    expect(build.materials['stone']).not.toHaveProperty('trap');
+    await expect(
+      invoke(CHANNELS.devices.launch, 1, {
+        version: LAUNCH_SNAPSHOT_VERSION,
+        entry: { id: entry.id, name: entry.name, sceneJson: await readFile(join(root, entry.path), 'utf8') },
+        materials: { stone: { ...createMaterial(), side: 'sideways' } },
+        physicsMaterials: {},
+        prefabs: {},
+        rendering: createRenderingSettings(),
+        physics: createPhysicsSettings(),
+        loadingScene: null,
+      }),
+    ).rejects.toThrow(refusal(CHANNELS.devices.launch, '[0].materials.stone.side: expected one of'));
+    expect((await invoke(CHANNELS.devices.status, 1)).launch).toBeNull();
   });
 
   it('serves the entry scene exactly as the window wrote it, and refuses a snapshot from before documents were text', async () => {
@@ -369,7 +345,7 @@ describe('the guards are reached, not merely written', () => {
       loadingScene: null,
     };
 
-    const status = await invoke<DeviceServerStatus>(IPC_INVOKE.devices.launch, 1, snapshot);
+    const status = assertDefined(await invoke(CHANNELS.devices.launch, 1, snapshot), 'the launch');
 
     const local = assertDefined(
       status.urls.find((url) => url.address === 'localhost'),
@@ -381,7 +357,9 @@ describe('the guards are reached, not merely written', () => {
     expect(served).toBe(sceneJson);
 
     const before = { ...snapshot, version: 1, entry: { id: entry.id, name: entry.name, scene: {} } };
-    await expect(invoke(IPC_INVOKE.devices.launch, 1, before)).rejects.toThrow('version 1');
+    await expect(invoke(CHANNELS.devices.launch, 1, before)).rejects.toThrow(
+      refusal(CHANNELS.devices.launch, '[0].version: written in format 1'),
+    );
   });
 
   it('takes a prefab as text, writes the codec’s bytes, and reads it back equal', async () => {
@@ -392,7 +370,7 @@ describe('the guards are reached, not merely written', () => {
     const sent = jsonOf(prefabJsonOf(registries, prefab));
     const file = join(root, 'assets', 'prefabs', 'Crate.prefab.json');
 
-    const id = await invoke<string>(IPC_INVOKE.assets.createPrefab, 1, 'Crate', sent, prefab.id);
+    const id = await invoke(CHANNELS.assets.createPrefab, 1, 'Crate', sent, prefab.id);
 
     // The file is the codec's, key-sorted for a diff, whatever order it arrived in.
     const created = await readFile(file, 'utf8');
@@ -401,7 +379,7 @@ describe('the guards are reached, not merely written', () => {
 
     const renamed = { ...unwrap(decodePrefab(registries, sent, prefab.id), 'Prefab file'), name: 'Renamed' };
     await invoke(
-      IPC_INVOKE.assets.savePrefab,
+      CHANNELS.assets.savePrefab,
       1,
       'assets/prefabs/Crate.prefab.json',
       jsonOf(prefabJsonOf(registries, renamed)),
@@ -409,7 +387,7 @@ describe('the guards are reached, not merely written', () => {
     );
     expect(await readFile(file, 'utf8')).toBe(serializePrefab(registries, renamed));
 
-    const read = await invoke<Record<string, string>>(IPC_INVOKE.assets.readPrefabs, 1);
+    const read = await invoke(CHANNELS.assets.readPrefabs, 1);
     expect(Object.keys(read)).toEqual([id]);
     expect(unwrap(decodePrefab(registries, assertDefined(read[id], 'the prefab read'), prefab.id), 'Prefab file')).toEqual(
       renamed,
@@ -421,11 +399,11 @@ describe('the guards are reached, not merely written', () => {
     const crate = createMeshEntity('box');
     const prefab = createPrefabDoc('Crate', [crate.entity], crate.entity.id);
 
-    await expect(invoke(IPC_INVOKE.assets.createPrefab, 1, 'Crate', '{ not json', prefab.id)).rejects.toThrow(
+    await expect(invoke(CHANNELS.assets.createPrefab, 1, 'Crate', '{ not json', prefab.id)).rejects.toThrow(
       'is not JSON',
     );
     await expect(
-      invoke(IPC_INVOKE.assets.createPrefab, 1, 'Crate', jsonOf(prefabJsonOf(registries, prefab)), ''),
+      invoke(CHANNELS.assets.createPrefab, 1, 'Crate', jsonOf(prefabJsonOf(registries, prefab)), ''),
     ).rejects.toThrow('asset id');
     await expect(readFile(join(root, 'assets', 'prefabs', 'Crate.prefab.json'), 'utf8')).rejects.toThrow();
   });
@@ -439,11 +417,11 @@ describe('the guards are reached, not merely written', () => {
     const root = await project();
     const typings = join(root, CACHE_DIR, 'studio-runtime.d.ts');
 
-    await invoke(IPC_INVOKE.scripts.writeTypings, 1, "declare module '@three-studio/runtime' {}\n");
+    await invoke(CHANNELS.scripts.writeTypings, 1, "declare module '@three-studio/runtime' {}\n");
     expect(await readFile(typings, 'utf8')).toBe("declare module '@three-studio/runtime' {}\n");
 
-    await expect(invoke(IPC_INVOKE.scripts.writeTypings, 1, { text: 'declare const x: 1;' })).rejects.toThrow(
-      'Script typings are text.',
+    await expect(invoke(CHANNELS.scripts.writeTypings, 1, { text: 'declare const x: 1;' })).rejects.toThrow(
+      refusal(CHANNELS.scripts.writeTypings, '[0]: expected a string'),
     );
     expect(await readFile(typings, 'utf8')).toBe("declare module '@three-studio/runtime' {}\n");
   });
@@ -459,7 +437,7 @@ describe('the guards are reached, not merely written', () => {
     const crate = createMeshEntity('box');
     const prefab = createPrefabDoc('Crate', [crate.entity], crate.entity.id);
 
-    const id = await invoke<string>(IPC_INVOKE.assets.createPrefab, 1, 'Crate', jsonOf(prefabJsonOf(registries, prefab)), prefab.id);
+    const id = await invoke(CHANNELS.assets.createPrefab, 1, 'Crate', jsonOf(prefabJsonOf(registries, prefab)), prefab.id);
 
     const file = join(root, 'assets', 'prefabs', 'Crate.prefab.json');
     expect(id).toBe(prefab.id);
@@ -473,7 +451,7 @@ describe('the guards are reached, not merely written', () => {
     const prefab = createPrefabDoc('Crate', [crate.entity], crate.entity.id);
     const given = createAssetId();
 
-    const id = await invoke<string>(IPC_INVOKE.assets.createPrefab, 1, 'Crate', jsonOf(prefabJsonOf(registries, prefab)), given);
+    const id = await invoke(CHANNELS.assets.createPrefab, 1, 'Crate', jsonOf(prefabJsonOf(registries, prefab)), given);
 
     const file = join(root, 'assets', 'prefabs', 'Crate.prefab.json');
     expect(id).toBe(given);
@@ -492,14 +470,14 @@ describe('the guards are reached, not merely written', () => {
     const barrel = createMeshEntity('cylinder');
     const barrels = createPrefabDoc('Barrel', [barrel.entity], barrel.entity.id);
     for (const prefab of [crates, barrels]) {
-      await invoke(IPC_INVOKE.assets.createPrefab, 1, prefab.name, jsonOf(prefabJsonOf(registries, prefab)), prefab.id);
+      await invoke(CHANNELS.assets.createPrefab, 1, prefab.name, jsonOf(prefabJsonOf(registries, prefab)), prefab.id);
     }
     // A file edited by hand, or written by a build before this one, with an id of its own.
     const file = join(root, 'assets', 'prefabs', 'Crate.prefab.json');
     const edited = JSON.stringify({ ...JSON.parse(await readFile(file, 'utf8')), id: 'a-name-from-the-past' });
     await writeFile(file, edited, 'utf8');
 
-    const read = await invoke<Record<string, string>>(IPC_INVOKE.assets.readPrefabs, 1);
+    const read = await invoke(CHANNELS.assets.readPrefabs, 1);
 
     expect(Object.keys(read).sort()).toEqual([barrels.id, crates.id].sort());
     expect(read[crates.id]).toBe(edited);
@@ -509,57 +487,39 @@ describe('the guards are reached, not merely written', () => {
     expect(decodePrefab(registries, edited, crates.id).ok).toBe(false);
   });
 
-  it('never lets a settings patch choose the token or the version', async () => {
-    await invoke(IPC_INVOKE.devices.saveSettings, 1, {
-      token: 'ZYXWVUTSRQPONMLKJIHGFEDCBA',
-      version: 9,
-      port: 70000,
-    });
-
+  it('never lets a settings patch choose the token or the version, and writes nothing', async () => {
     // The token is the one secret a phone's link carries; a script that could
     // set it would hold a link it already knows.
+    await expect(
+      invoke(CHANNELS.devices.saveSettings, 1, { token: 'ZYXWVUTSRQPONMLKJIHGFEDCBA', version: 9, port: 70000 }),
+    ).rejects.toThrow(
+      refusal(
+        CHANNELS.devices.saveSettings,
+        '[0].port: expected a port, an integer from 1 to 65535, found 70000',
+        '[0].token: is no field this build reads',
+        '[0].version: is no field this build reads',
+      ),
+    );
     expect(await readFile(devicesFile.path, 'utf8')).toBe(devicesFile.contents);
   });
 
-  it('lets a settings patch choose an address, and nothing that is not one', async () => {
-    await invoke(IPC_INVOKE.devices.saveSettings, 1, { address: 'en0' });
-
+  it.each([
+    ['an address', { address: 'en0' }, '[0].address: expected an IPv4 address or null'],
+    ['a transport this build does not serve', { transport: 'gopher' }, '[0].transport: expected one of'],
+    ['live reload that is no boolean', { liveReload: 'yes' }, '[0].liveReload: expected true or false'],
+    ['a pixel-ratio cap that is no number', { launchOptions: { maxPixelRatio: '2' } }, '[0].launchOptions.maxPixelRatio: expected a pixel ratio'],
+  ])('refuses a settings patch with %s that is not one, and writes nothing', async (_what, patch, fault) => {
+    await expect(invoke(CHANNELS.devices.saveSettings, 1, patch)).rejects.toThrow(refusal(CHANNELS.devices.saveSettings, fault));
     expect(await readFile(devicesFile.path, 'utf8')).toBe(devicesFile.contents);
+  });
 
-    await invoke(IPC_INVOKE.devices.saveSettings, 1, { address: '192.168.1.42' });
+  it('lets a settings patch choose an address, a transport and live reload', async () => {
+    await invoke(CHANNELS.devices.saveSettings, 1, { address: '192.168.1.42', transport: 'https', liveReload: true });
 
     expect(JSON.parse(await readFile(devicesFile.path, 'utf8'))).toEqual({
       ...JSON.parse(devicesFile.contents),
       address: '192.168.1.42',
-    });
-    // Put back, so that every other test here finds the file it was given.
-    await writeFile(devicesFile.path, devicesFile.contents, 'utf8');
-  });
-
-  it('lets a settings patch choose a transport this build serves, and no other', async () => {
-    await invoke(IPC_INVOKE.devices.saveSettings, 1, { transport: 'gopher' });
-
-    expect(await readFile(devicesFile.path, 'utf8')).toBe(devicesFile.contents);
-
-    await invoke(IPC_INVOKE.devices.saveSettings, 1, { transport: 'https' });
-
-    expect(JSON.parse(await readFile(devicesFile.path, 'utf8'))).toEqual({
-      ...JSON.parse(devicesFile.contents),
       transport: 'https',
-    });
-    // Put back, so that every other test here finds the file it was given.
-    await writeFile(devicesFile.path, devicesFile.contents, 'utf8');
-  });
-
-  it('lets a settings patch turn live reload on, and nothing that is not a boolean', async () => {
-    await invoke(IPC_INVOKE.devices.saveSettings, 1, { liveReload: 'yes' });
-
-    expect(await readFile(devicesFile.path, 'utf8')).toBe(devicesFile.contents);
-
-    await invoke(IPC_INVOKE.devices.saveSettings, 1, { liveReload: true });
-
-    expect(JSON.parse(await readFile(devicesFile.path, 'utf8'))).toEqual({
-      ...JSON.parse(devicesFile.contents),
       liveReload: true,
     });
     // Put back, so that every other test here finds the file it was given.
@@ -567,16 +527,10 @@ describe('the guards are reached, not merely written', () => {
   });
 
   it('lets a settings patch change the launch options it names, and keeps the others', async () => {
-    // A string is what a `null` field takes anywhere else at the boundary; a
-    // cap has to be a number a project could choose.
-    await invoke(IPC_INVOKE.devices.saveSettings, 1, { launchOptions: { maxPixelRatio: '2' } });
-
-    expect(await readFile(devicesFile.path, 'utf8')).toBe(devicesFile.contents);
-
     const found = { ...JSON.parse(devicesFile.contents), launchOptions: { maxPixelRatio: 2, stats: true } };
     await writeFile(devicesFile.path, JSON.stringify(found), 'utf8');
 
-    await invoke(IPC_INVOKE.devices.saveSettings, 1, { launchOptions: { forceWebGL: true } });
+    await invoke(CHANNELS.devices.saveSettings, 1, { launchOptions: { forceWebGL: true } });
 
     expect(JSON.parse(await readFile(devicesFile.path, 'utf8'))).toEqual({
       ...found,
@@ -586,41 +540,42 @@ describe('the guards are reached, not merely written', () => {
     await writeFile(devicesFile.path, devicesFile.contents, 'utf8');
   });
 
-  it('conforms layout preferences before they reach the file', async () => {
-    await invoke(IPC_INVOKE.preferences.saveLayouts, 1, {
-      version: LAYOUT_PREFERENCES_VERSION,
-      working: 'not an object',
-      templates: 'not a list',
-      trap: 1,
-    });
+  it('refuses layout preferences dockview could not read back, and writes nothing', async () => {
+    const file = join(stub.userData, 'layouts.json');
+    const before = await readFile(file, 'utf8').catch(() => null);
 
-    const written = JSON.parse(
-      await readFile(join(stub.userData, 'layouts.json'), 'utf8'),
-    ) as Record<string, unknown>;
-    // These are handed straight back to dockview on the next launch, so the
-    // shapes it cannot read have to be gone before they are stored.
-    expect(written['working']).toBeNull();
-    expect(written['templates']).toEqual([]);
-    expect(written).not.toHaveProperty('trap');
+    await expect(
+      invoke(CHANNELS.preferences.saveLayouts, 1, {
+        version: LAYOUT_PREFERENCES_VERSION,
+        working: null,
+        templates: 'not a list',
+        trap: 1,
+      }),
+    ).rejects.toThrow(
+      refusal(CHANNELS.preferences.saveLayouts, '[0].templates: expected a list', '[0].trap: is no field this build reads'),
+    );
+    expect(await readFile(file, 'utf8').catch(() => null)).toBe(before);
   });
 });
 
 describe('restarting a device', () => {
   it('names a device by its id, and nothing else', async () => {
-    await expect(invoke(IPC_INVOKE.devices.restart, 1, '../x')).rejects.toThrow('Unknown device.');
-    await expect(invoke(IPC_INVOKE.devices.restart, 1, { device: 'abc12345' })).rejects.toThrow(
-      'Unknown device.',
+    await expect(invoke(CHANNELS.devices.restart, 1, '../x')).rejects.toThrow(
+      'devices:restart: arguments refused\n[0]: expected a device id, found "../x"',
+    );
+    await expect(invoke(CHANNELS.devices.restart, 1, { device: 'abc12345' })).rejects.toThrow(
+      'devices:restart: arguments refused',
     );
   });
 });
 
 describe('a device’s screenshot', () => {
   it('names a device by its id, and nothing else', async () => {
-    await expect(invoke(IPC_INVOKE.devices.screenshot, 1, '../x')).rejects.toThrow(
-      'Unknown device.',
+    await expect(invoke(CHANNELS.devices.screenshot, 1, '../x')).rejects.toThrow(
+      'devices:screenshot: arguments refused\n[0]: expected a device id, found "../x"',
     );
-    await expect(invoke(IPC_INVOKE.devices.screenshot, 1, { device: 'abc12345' })).rejects.toThrow(
-      'Unknown device.',
+    await expect(invoke(CHANNELS.devices.screenshot, 1, { device: 'abc12345' })).rejects.toThrow(
+      'devices:screenshot: arguments refused',
     );
   });
 
@@ -628,16 +583,16 @@ describe('a device’s screenshot', () => {
     stub.shown.length = 0;
     const saved = join(tmpdir(), 'Level 1 — iPhone · Safari — 2026-10-01 at 14.32.05.png');
 
-    await expect(invoke(IPC_INVOKE.devices.revealScreenshot, 1, saved)).rejects.toThrow(
+    await expect(invoke(CHANNELS.devices.revealScreenshot, 1, saved)).rejects.toThrow(
       'That file was not saved by this session.',
     );
-    await expect(invoke(IPC_INVOKE.devices.revealScreenshot, 1, { path: saved })).rejects.toThrow(
-      'That file was not saved by this session.',
+    await expect(invoke(CHANNELS.devices.revealScreenshot, 1, { path: saved })).rejects.toThrow(
+      'devices:revealScreenshot: arguments refused',
     );
     expect(stub.shown).toEqual([]);
 
     noteScreenshot(saved);
-    await invoke(IPC_INVOKE.devices.revealScreenshot, 1, saved);
+    await invoke(CHANNELS.devices.revealScreenshot, 1, saved);
     expect(stub.shown).toEqual([saved]);
   });
 });
@@ -648,7 +603,7 @@ describe('showing a file in the file manager', () => {
     const scene = (await discoverScenes(root)).scenes[0]!;
     stub.shown.length = 0;
 
-    await invoke(IPC_INVOKE.assets.revealInFileManager, 1, scene.path);
+    await invoke(CHANNELS.assets.revealInFileManager, 1, scene.path);
 
     expect(stub.shown).toEqual([join(root, scene.path)]);
   });
@@ -660,7 +615,7 @@ describe('showing a file in the file manager', () => {
     stub.shown.length = 0;
 
     await expect(
-      invoke(IPC_INVOKE.assets.revealInFileManager, 1, 'scenes/gone.scene.json'),
+      invoke(CHANNELS.assets.revealInFileManager, 1, 'scenes/gone.scene.json'),
     ).rejects.toThrow('There is no file at scenes/gone.scene.json');
     expect(stub.shown).toEqual([]);
   });
@@ -671,9 +626,9 @@ describe('showing a file in the file manager', () => {
     const root = await project();
     const scene = (await discoverScenes(root)).scenes[0]!;
 
-    const read = await invoke<string>(IPC_INVOKE.project.readScene, 1, scene.path);
+    const read = await invoke(CHANNELS.project.readScene, 1, scene.path);
     expect(unwrap(decodeScene(registries, read), 'Scene file').id).toBe(scene.id);
-    await expect(invoke(IPC_INVOKE.project.readScene, 1, 'scenes/gone.scene.json')).rejects.toThrow(
+    await expect(invoke(CHANNELS.project.readScene, 1, 'scenes/gone.scene.json')).rejects.toThrow(
       'There is no file at scenes/gone.scene.json',
     );
   });
@@ -682,7 +637,7 @@ describe('showing a file in the file manager', () => {
     await project();
     stub.shown.length = 0;
 
-    await expect(invoke(IPC_INVOKE.assets.revealInFileManager, 1, '../outside')).rejects.toThrow(
+    await expect(invoke(CHANNELS.assets.revealInFileManager, 1, '../outside')).rejects.toThrow(
       'outside the project',
     );
     expect(stub.shown).toEqual([]);
@@ -693,7 +648,7 @@ describe('a new device link', () => {
   it('changes nothing in the file but the token', async () => {
     const found = JSON.parse(devicesFile.contents) as Record<string, unknown>;
 
-    await invoke(IPC_INVOKE.devices.regenerateToken, 1);
+    await invoke(CHANNELS.devices.regenerateToken, 1);
 
     const written = JSON.parse(await readFile(devicesFile.path, 'utf8')) as Record<string, unknown>;
     expect(written['token']).not.toBe(found['token']);
@@ -709,7 +664,7 @@ describe('the refusals that exist only at the boundary', () => {
     const scene = (await discoverScenes(root)).scenes[0]!;
     sceneOpenElsewhere = true;
 
-    await expect(invoke(IPC_INVOKE.project.deleteScene, 1, scene.id)).rejects.toThrow(
+    await expect(invoke(CHANNELS.project.deleteScene, 1, scene.id)).rejects.toThrow(
       'open in another window',
     );
 
@@ -722,7 +677,7 @@ describe('the refusals that exist only at the boundary', () => {
   it('will not reveal a folder this session did not export to', async () => {
     await project();
 
-    await expect(invoke(IPC_INVOKE.build.revealOutput, 1, tmpdir())).rejects.toThrow(
+    await expect(invoke(CHANNELS.build.revealOutput, 1, tmpdir())).rejects.toThrow(
       'not produced by this session',
     );
   });
@@ -733,8 +688,8 @@ describe('the refusals that exist only at the boundary', () => {
     const root = await project();
     stub.picked = join(stub.userData, 'Races for the web');
 
-    expect(await invoke(IPC_INVOKE.build.chooseOutputDir, 1, 'web')).toBe(stub.picked);
-    expect(await invoke(IPC_INVOKE.build.outputDirs, 1)).toEqual({ web: stub.picked });
+    expect(await invoke(CHANNELS.build.chooseOutputDir, 1, 'web')).toBe(stub.picked);
+    expect(await invoke(CHANNELS.build.outputDirs, 1)).toEqual({ web: stub.picked });
     expect(await readFile(join(root, PROJECT_FILE_NAME), 'utf8')).not.toContain('Races for the web');
   });
 });
@@ -744,12 +699,12 @@ describe('what the other windows are told', () => {
     await project();
     windows = [editorWindow(1), editorWindow(2), editorWindow(3)];
 
-    await invoke(IPC_INVOKE.project.createScene, 1, 'Boss');
+    await invoke(CHANNELS.project.createScene, 1, 'Boss', null);
 
     // The asker already has the answer as the call's return value; sending it
     // again would be a second render of a change it has already applied.
     expect(windows[0]!.told).toEqual([]);
-    expect(windows[1]!.told.map((entry) => entry.channel)).toEqual([IPC_EVENTS.projectChanged]);
+    expect(windows[1]!.told.map((entry) => entry.channel)).toEqual([EVENTS.projectChanged.name]);
     expect(windows[2]!.told).toHaveLength(1);
   });
 
@@ -758,7 +713,7 @@ describe('what the other windows are told', () => {
     const gone = editorWindow(2, true);
     windows = [editorWindow(1), gone];
 
-    await invoke(IPC_INVOKE.project.createScene, 1, 'Boss');
+    await invoke(CHANNELS.project.createScene, 1, 'Boss', null);
 
     expect(gone.told).toEqual([]);
   });
@@ -767,8 +722,8 @@ describe('what the other windows are told', () => {
     await project();
     windows = [editorWindow(1), editorWindow(2)];
 
-    const { scene } = await invoke<SceneChange>(
-      IPC_INVOKE.project.createScene,
+    const { scene } = await invoke(
+      CHANNELS.project.createScene,
       1,
       'Copy',
       serializeScene(registries, createEmptyScene('Races')),
@@ -778,7 +733,7 @@ describe('what the other windows are told', () => {
     // shows it, and build a second window onto the file window 1 is editing.
     expect(timeline).toEqual([
       ['noted', 1, scene.id],
-      ['told', 2, IPC_EVENTS.projectChanged],
+      ['told', 2, EVENTS.projectChanged.name],
     ]);
   });
 
@@ -786,16 +741,16 @@ describe('what the other windows are told', () => {
     await project();
     windows = [editorWindow(1), editorWindow(2)];
 
-    await invoke(IPC_INVOKE.project.createScene, 1, 'Boss');
+    await invoke(CHANNELS.project.createScene, 1, 'Boss', null);
 
-    expect(timeline).toEqual([['told', 2, IPC_EVENTS.projectChanged]]);
+    expect(timeline).toEqual([['told', 2, EVENTS.projectChanged.name]]);
   });
 
   it('broadcasts the scene list even when only the settings changed', async () => {
     await project();
     windows = [editorWindow(1), editorWindow(2)];
 
-    const returned = await invoke<ProjectFile>(IPC_INVOKE.project.updateSettings, 1, {
+    const returned = await invoke(CHANNELS.project.updateSettings, 1, {
       loadingScene: 'splash',
     });
 

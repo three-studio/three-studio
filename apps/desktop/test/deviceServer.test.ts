@@ -11,13 +11,13 @@ import {
   ASSETS_DIR,
   DEVICE_BODY_LIMIT,
   LAUNCH_SNAPSHOT_VERSION,
-  conformLaunchSnapshot,
   decodeScene,
   encodeLaunchSnapshot,
   type DeviceLogs,
   type DeviceServerStatus,
   type ReceivedLaunch,
   unwrap,
+  receiveLaunch,
 } from '@three-studio/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DeviceServer } from '../src/main/devices/DeviceServer';
@@ -267,7 +267,7 @@ async function project(script?: string): Promise<string> {
 async function snapshot(root: string, exposure = 1): Promise<ReceivedLaunch> {
   const [entry] = (await discoverScenes(root)).scenes;
   const { settings } = await readProject(root);
-  return conformLaunchSnapshot(
+  return receiveLaunch(
     registries,
     encodeLaunchSnapshot(registries, {
       version: LAUNCH_SNAPSHOT_VERSION,

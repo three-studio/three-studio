@@ -2,7 +2,6 @@ import {
   DEFAULT_DEVICE_PORT,
   DEVICE_SETTINGS_VERSION,
   conformDeviceSettings,
-  conformDeviceSettingsPatch,
   createDeviceLaunchOptions,
   createDeviceSettings,
   isUsableDeviceToken,
@@ -150,66 +149,3 @@ describe('what a server runs on', () => {
   });
 });
 
-describe('a patch from the renderer', () => {
-  it('keeps a port that can be listened on', () => {
-    expect(conformDeviceSettingsPatch({ port: 7800 })).toEqual({ port: 7800 });
-  });
-
-  it('never carries the token or the version, and drops a port out of range', () => {
-    // The token is the secret a phone's link carries; the renderer is where a
-    // project's own scripts run, so it may not choose it.
-    expect(
-      conformDeviceSettingsPatch({ token: 'abcdefghijKLMNOPQRST_-0123', version: 2, port: 70000 }),
-    ).toEqual({});
-    expect(conformDeviceSettingsPatch({ port: 0 })).toEqual({});
-    expect(conformDeviceSettingsPatch({ port: '7800' })).toEqual({});
-    expect(conformDeviceSettingsPatch('port')).toEqual({});
-  });
-
-  it('keeps a transport this build serves, and drops anything else', () => {
-    expect(conformDeviceSettingsPatch({ transport: 'https' })).toEqual({ transport: 'https' });
-    expect(conformDeviceSettingsPatch({ transport: 'http' })).toEqual({ transport: 'http' });
-    // Written to the file, a transport no build serves would be read back as
-    // plain HTTP anyway: the honest answer is to change nothing.
-    expect(conformDeviceSettingsPatch({ transport: 'ftp' })).toEqual({});
-    expect(conformDeviceSettingsPatch({ transport: 3 })).toEqual({});
-  });
-
-  it('keeps an address, or going back to none, and drops anything else', () => {
-    expect(conformDeviceSettingsPatch({ address: '10.0.0.7' })).toEqual({ address: '10.0.0.7' });
-    expect(conformDeviceSettingsPatch({ address: null })).toEqual({ address: null });
-    // A string is what a `null` field accepts anywhere else at the boundary,
-    // so the address needs a check of its own.
-    expect(conformDeviceSettingsPatch({ address: 'en0' })).toEqual({});
-  });
-
-  it('keeps live reload turned on or off, and drops anything else', () => {
-    expect(conformDeviceSettingsPatch({ liveReload: true })).toEqual({ liveReload: true });
-    expect(conformDeviceSettingsPatch({ liveReload: false })).toEqual({ liveReload: false });
-    expect(conformDeviceSettingsPatch({ liveReload: 'on' })).toEqual({});
-  });
-
-  it('keeps the launch options it names, and fills in none it does not', () => {
-    // Filled in, an option nobody touched would be written over the file's.
-    expect(conformDeviceSettingsPatch({ launchOptions: { forceWebGL: true } })).toEqual({
-      launchOptions: { forceWebGL: true },
-    });
-    expect(conformDeviceSettingsPatch({ launchOptions: { maxPixelRatio: 2.5, stats: true } })).toEqual({
-      launchOptions: { maxPixelRatio: 2.5, stats: true },
-    });
-    expect(conformDeviceSettingsPatch({ launchOptions: { maxPixelRatio: null } })).toEqual({
-      launchOptions: { maxPixelRatio: null },
-    });
-  });
-
-  it('never names a screenshot folder: the main process writes them as it saves', () => {
-    expect(conformDeviceSettingsPatch({ screenshotFolders: { '/p': '/elsewhere' } })).toEqual({});
-  });
-
-  it('drops launch options that change nothing it knows', () => {
-    expect(conformDeviceSettingsPatch({ launchOptions: { maxPixelRatio: 9 } })).toEqual({});
-    expect(conformDeviceSettingsPatch({ launchOptions: { maxPixelRatio: '2' } })).toEqual({});
-    expect(conformDeviceSettingsPatch({ launchOptions: { stats: 'on', future: 1 } })).toEqual({});
-    expect(conformDeviceSettingsPatch({ launchOptions: 'x' })).toEqual({});
-  });
-});

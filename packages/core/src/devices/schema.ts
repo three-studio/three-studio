@@ -1,5 +1,4 @@
-import { conform, conformPatch, isRecord } from '../conform';
-import { conformMaterial } from '../guards';
+import { conform, isRecord } from '../conform';
 import {
   checks,
   invalid,
@@ -16,10 +15,9 @@ import {
   type DecodePath,
   type Decoded,
 } from '../decoded';
-import { createId, idMapOf, isAssetId, isSceneId, type AssetId, type SceneId } from '../ids';
+import { createId, idMapOf, isAssetId, type AssetId, type SceneId } from '../ids';
 import { jsonOf } from '../json';
 import {
-  conformPhysicsSettings,
   createPhysicsSettings,
   createRenderingSettings,
   decodePhysicsSettings,
@@ -28,7 +26,7 @@ import {
   type RenderingSettings,
 } from '../project/schema';
 import { decodeMaterial } from '../scene/material';
-import { conformPhysicsMaterial, decodePhysicsMaterial, type PhysicsMaterialDef } from '../scene/physicsMaterial';
+import { decodePhysicsMaterial, type PhysicsMaterialDef } from '../scene/physicsMaterial';
 import type { CoreRegistries } from '../registries';
 import { decodePrefab, prefabJsonOf, type PrefabDoc } from '../scene/prefab';
 import type { MaterialDef, SceneDoc } from '../scene/schema';
@@ -126,75 +124,6 @@ export function encodeLaunchSnapshot(registries: CoreRegistries, snapshot: Launc
     rendering: snapshot.rendering,
     physics: snapshot.physics,
     loadingScene: snapshot.loadingScene,
-  };
-}
-
-/**
- * A library that arrived from elsewhere, read by asset id: empty when it is not
- * a record, and without the keys that are no id.
- */
-function libraryOf(value: unknown): Map<AssetId, unknown> {
-  return idMapOf(isRecord(value) ? value : {}, isAssetId);
-}
-
-/**
- * A snapshot, made safe where it arrives in the main process.
- *
- * Whatever the renderer sent: a project's own script can call the bridge with
- * anything, and what it sends becomes the files a phone downloads. Each part
- * goes through the reading its kind already has — a scene and a prefab as a
- * file is read, which keeps a component of a type this build does not define
- * as found; a material and the settings against their factories, which drop a
- * field they do not know: nothing here is kept on disk, and the renderer that
- * sends it ships in the same build.
- *
- * Refused outright when it cannot be read as a launch at all: a version this
- * build does not know, which includes version 1's documents sent as objects; an
- * entry scene with no id and name to serve it under; a scene or a prefab its
- * decoder refuses.
- */
-export function conformLaunchSnapshot(registries: CoreRegistries, value: unknown): ReceivedLaunch {
-  if (!isRecord(value)) {
-    throw new Error('A launch snapshot is an object.');
-  }
-  if (value['version'] !== LAUNCH_SNAPSHOT_VERSION) {
-    throw new Error(`This build cannot launch a snapshot of version ${String(value['version'])}.`);
-  }
-  const given = value['entry'];
-  const { id, name, sceneJson } = isRecord(given) ? given : {};
-  if (!isSceneId(id) || typeof name !== 'string') {
-    throw new Error('A launch snapshot names its entry scene by id and name.');
-  }
-  if (typeof sceneJson !== 'string') {
-    throw new Error('A launch snapshot carries its entry scene as text.');
-  }
-
-  const materials = new Map<AssetId, MaterialDef>();
-  for (const [assetId, material] of libraryOf(value['materials'])) {
-    materials.set(assetId, conformMaterial(material));
-  }
-  const physicsMaterials = new Map<AssetId, PhysicsMaterialDef>();
-  for (const [assetId, material] of libraryOf(value['physicsMaterials'])) {
-    physicsMaterials.set(assetId, conformPhysicsMaterial(material));
-  }
-  const prefabs = new Map<AssetId, PrefabDoc>();
-  for (const [assetId, text] of libraryOf(value['prefabs'])) {
-    if (typeof text === 'string') prefabs.set(assetId, unwrap(decodePrefab(registries, text, assetId), `Prefab ${assetId}`));
-  }
-  const loadingScene = value['loadingScene'];
-
-  return {
-    snapshot: {
-      version: LAUNCH_SNAPSHOT_VERSION,
-      entry: { id, name, scene: unwrap(decodeScene(registries, sceneJson), `Scene ${name}`) },
-      materials,
-      physicsMaterials,
-      prefabs,
-      rendering: conform(value['rendering'], createRenderingSettings()),
-      physics: conformPhysicsSettings(value['physics']),
-      loadingScene: isSceneId(loadingScene) ? loadingScene : null,
-    },
-    entryJson: sceneJson,
   };
 }
 
@@ -489,50 +418,6 @@ export function conformDeviceSettings(value: unknown): DeviceSettings {
 export type DeviceSettingsPatch = Partial<
   Pick<DeviceSettings, 'port' | 'address' | 'transport' | 'liveReload'>
 > & { launchOptions?: Partial<DeviceLaunchOptions> };
-
-/**
- * The launch options a patch names, each conformed; the rest left out.
- *
- * Conformed apart from the settings' patch, which would conform them as one
- * whole value: every option the caller did not name would come back as the
- * factory's, and be written over the file's.
- */
-function conformLaunchOptionsPatch(value: unknown): Partial<DeviceLaunchOptions> {
-  const patch: Partial<DeviceLaunchOptions> = conformPatch(value, createDeviceLaunchOptions());
-  delete patch.maxPixelRatio;
-  if (isRecord(value) && 'maxPixelRatio' in value) {
-    const cap = value['maxPixelRatio'];
-    if (isPixelRatioCap(cap)) patch.maxPixelRatio = cap;
-  }
-  return patch;
-}
-
-/**
- * A patch, reduced to what it may change.
- *
- * A port out of range, or an address that is not one, is left out rather than
- * replaced by the factory's: the caller asked to change one thing, and the
- * honest answer to nonsense is to change nothing. `null` stays: it is how the
- * choice of an address is given back to the server.
- */
-export function conformDeviceSettingsPatch(value: unknown): DeviceSettingsPatch {
-  const model: Required<Omit<DeviceSettingsPatch, 'launchOptions'>> = {
-    port: DEFAULT_DEVICE_PORT,
-    address: null,
-    transport: 'http',
-    liveReload: false,
-  };
-  const patch: DeviceSettingsPatch = conformPatch(value, model);
-  if (patch.port !== undefined && !isPort(patch.port)) delete patch.port;
-  if (typeof patch.address === 'string' && !isDeviceAddress(patch.address)) delete patch.address;
-  if (patch.transport !== undefined && !isDeviceTransport(patch.transport)) delete patch.transport;
-  if (isRecord(value) && 'launchOptions' in value) {
-    const launchOptions = conformLaunchOptionsPatch(value['launchOptions']);
-    // Options that change nothing this build knows are no change at all.
-    if (Object.keys(launchOptions).length > 0) patch.launchOptions = launchOptions;
-  }
-  return patch;
-}
 
 /*
  * --------------------------------------------------------------- the status
