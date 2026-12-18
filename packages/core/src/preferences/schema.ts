@@ -1,3 +1,15 @@
+import {
+  checked,
+  checks,
+  listDecoder,
+  nullable,
+  RecordReader,
+  recordDecoder,
+  type Check,
+  type DecodePath,
+  type Decoded,
+} from '../decoded';
+
 export const LAYOUT_PREFERENCES_VERSION = 1;
 
 /**
@@ -59,4 +71,46 @@ export interface ShortcutPreferences {
 
 export function emptyShortcutPreferences(): ShortcutPreferences {
   return { version: SHORTCUT_PREFERENCES_VERSION, bindings: {} };
+}
+
+// ------------------------------------------------------------- what crosses to a window
+
+/** Whatever dockview wrote: kept as found, since only dockview reads it. */
+const dockviewBlob: Check<SerializedLayout> = {
+  expected: 'a layout',
+  is: (value): value is SerializedLayout => value !== undefined,
+  standIn: null,
+};
+
+function decodeTemplate(value: unknown, path: DecodePath): Decoded<LayoutTemplateRecord> {
+  const template = new RecordReader(value, path);
+  return template.done({
+    id: template.read('id', checks.string),
+    name: template.read('name', checks.string),
+    layout: template.read('layout', dockviewBlob),
+    savedAt: template.read('savedAt', checks.number),
+  });
+}
+
+const decodeTemplates = listDecoder(decodeTemplate);
+
+/** The panel layouts, as the host read them and as a window saves them: the dockview blobs kept as found. */
+export function decodeLayoutPreferences(value: unknown, path: DecodePath = []): Decoded<LayoutPreferences> {
+  const preferences = new RecordReader(value, path);
+  return preferences.done({
+    version: preferences.read('version', checks.number),
+    working: preferences.read('working', dockviewBlob),
+    templates: preferences.decode('templates', decodeTemplates) ?? [],
+  });
+}
+
+const decodeBindings = recordDecoder(checks.string, checked(nullable(checks.string)));
+
+/** The shortcuts rebound, by command: a key, or `null` for one unbound. */
+export function decodeShortcutPreferences(value: unknown, path: DecodePath = []): Decoded<ShortcutPreferences> {
+  const preferences = new RecordReader(value, path);
+  return preferences.done({
+    version: preferences.read('version', checks.number),
+    bindings: preferences.decode('bindings', decodeBindings) ?? {},
+  });
 }

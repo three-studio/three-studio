@@ -6,6 +6,7 @@ import {
   listOf,
   nullable,
   oneOf,
+  orNull,
   RecordReader,
   shown,
   type DecodePath,
@@ -165,9 +166,7 @@ function decodeConflict(value: unknown, path: DecodePath): Decoded<ImportConflic
   }
 }
 
-function decodeSettingsOrNull(value: unknown, path: DecodePath): Decoded<AssetSettings | null> {
-  return value === null ? { ok: true, value: null } : decodeAssetSettings(value, path);
-}
+const decodeSettingsOrNull = orNull(decodeAssetSettings);
 
 function decodeStagedFile(value: unknown, path: DecodePath): Decoded<StagedFile> {
   const file = new RecordReader(value, path);

@@ -184,7 +184,9 @@ export {
   missing,
   nullable,
   oneOf,
+  orNull,
   RecordReader,
+  recordDecoder,
   unwrap,
   versionRefusal,
 } from './decoded';
@@ -407,6 +409,8 @@ export type { ExpandedScene, PrefabDoc, PrefabLibrary } from './scene/prefab';
 export {
   LAYOUT_PREFERENCES_VERSION,
   SHORTCUT_PREFERENCES_VERSION,
+  decodeLayoutPreferences,
+  decodeShortcutPreferences,
   emptyLayoutPreferences,
   emptyShortcutPreferences,
 } from './preferences/schema';
@@ -454,7 +458,13 @@ export {
 export { liveScene, mergeScene } from './scene/live';
 
 /* What a device launch runs: the editor's in-memory state, as Play would run it. */
-export { LAUNCH_SNAPSHOT_VERSION, conformLaunchSnapshot, encodeLaunchSnapshot } from './devices/schema';
+export {
+  LAUNCH_SNAPSHOT_VERSION,
+  conformLaunchSnapshot,
+  decodeLaunchSnapshotJson,
+  encodeLaunchSnapshot,
+  receiveLaunch,
+} from './devices/schema';
 export type { LaunchSnapshot, LaunchSnapshotJson, ReceivedLaunch } from './devices/schema';
 /* The device server's settings: per machine, never in a project. */
 export {
@@ -463,6 +473,10 @@ export {
   conformDeviceSettings,
   conformDeviceSettingsPatch,
   createDeviceLaunchOptions,
+  decodeDeviceLogs,
+  decodeDeviceScreenshot,
+  decodeDeviceServerStatus,
+  decodeDeviceSettingsPatch,
   createDeviceSettings,
   createDeviceToken,
   isUsableDeviceToken,

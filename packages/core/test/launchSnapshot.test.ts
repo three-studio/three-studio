@@ -11,10 +11,13 @@ import {
   createPrefabDoc,
   createRenderingSettings,
   createStarterScene,
+  decodeLaunchSnapshotJson,
   encodeLaunchSnapshot,
   decodeScene,
+  receiveLaunch,
   fixedId,
   serializeScene,
+  type Decoded,
   type LaunchSnapshot,
   type PrefabDoc,
   unwrap,
@@ -201,5 +204,71 @@ describe('a launch snapshot, where it arrives', () => {
 
     expect(physics.layers).toEqual([createDefaultLayer(), { id: 'player', name: 'Player', ignores: [] }]);
     expect(physics.gravity).toEqual([0, -3, 0]);
+  });
+});
+
+describe('a launch snapshot, decoded where it arrives and received with its documents', () => {
+  const faults = <T>(decoded: Decoded<T>): string[] =>
+    decoded.ok ? [] : decoded.diagnostics.map((fault) => `${fault.path.join('.')}: ${fault.message}`);
+  const received = (value: unknown) => receiveLaunch(registries, unwrap(decodeLaunchSnapshotJson(value), 'Launch'));
+
+  it('comes back as it was sent, with the entry scene as it arrived', () => {
+    const original = snapshot();
+    const wire = encodeLaunchSnapshot(registries, original);
+
+    expect(decodeLaunchSnapshotJson(structuredClone(wire))).toEqual({ ok: true, value: wire });
+    const { snapshot: back, entryJson } = received(structuredClone(wire));
+    expect(back).toEqual(original);
+    expect(entryJson).toBe(wire.entry.sceneJson);
+  });
+
+  it('refuses a snapshot of another version in one line, before anything else in it', () => {
+    expect(faults(decodeLaunchSnapshotJson({ ...sent(), version: 1, entry: null }))).toEqual([
+      `version: written in format 1; this build reads format ${LAUNCH_SNAPSHOT_VERSION} and does not convert it`,
+    ]);
+  });
+
+  it('refuses an entry without an id or a name, and an entry scene that is not text, at their paths', () => {
+    const { entry } = sent();
+    expect(faults(decodeLaunchSnapshotJson({ ...sent(), entry: { name: 'Level', sceneJson: entry.sceneJson } }))).toEqual([
+      'entry.id: is missing',
+    ]);
+    expect(faults(decodeLaunchSnapshotJson({ ...sent(), entry: { ...entry, id: '', name: 3 } }))).toEqual([
+      'entry.id: expected a scene id, found ""',
+      'entry.name: expected a string, found 3',
+    ]);
+    expect(faults(decodeLaunchSnapshotJson({ ...sent(), entry: { ...entry, sceneJson: createStarterScene() } }))[0]).toMatch(
+      /^entry\.sceneJson: expected a string/,
+    );
+  });
+
+  it('refuses rather than fills or drops: a material out of its schema, a library key that is no id, a field it does not know', () => {
+    expect(faults(decodeLaunchSnapshotJson({ ...sent(), materials: { stone: { ...createMaterial(), side: 'sideways' } } }))[0]).toMatch(
+      /^materials\.stone\.side: expected one of/,
+    );
+    expect(faults(decodeLaunchSnapshotJson({ ...sent(), physicsMaterials: { '': createPhysicsMaterial() } }))).toEqual([
+      'physicsMaterials.: expected a key that is an asset id, found ""',
+    ]);
+    expect(faults(decodeLaunchSnapshotJson({ ...sent(), prefabs: { tree: { not: 'text' } } }))).toEqual([
+      'prefabs.tree: expected a prefab as text, found {"not":"text"}',
+    ]);
+    expect(faults(decodeLaunchSnapshotJson({ ...sent(), rendering: 'x', trap: 1 }))).toEqual([
+      'rendering: expected an object, found "x"',
+      'trap: is no field this build reads',
+    ]);
+  });
+
+  it('refuses an entry scene or a prefab its decoder refuses, in words naming it', () => {
+    const { entry } = sent();
+    expect(() => received({ ...sent(), entry: { ...entry, sceneJson: '[]' } })).toThrow('Scene Level');
+    const older = JSON.stringify({ ...JSON.parse(sent().prefabs[CRATE] ?? '{}'), version: PREFAB_FORMAT_VERSION - 1 });
+    expect(() => received({ ...sent(), prefabs: { tree: older } })).toThrow(
+      `Prefab tree\nversion: written in format ${PREFAB_FORMAT_VERSION - 1}`,
+    );
+  });
+
+  it('reads each prefab under the id it arrived by', () => {
+    const { prefabs } = received({ ...sent(), prefabs: { tree: sent().prefabs[CRATE] } }).snapshot;
+    expect(assertDefined(prefabs.get(TREE), 'the tree prefab').id).toBe(TREE);
   });
 });

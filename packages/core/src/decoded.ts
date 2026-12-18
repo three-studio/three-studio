@@ -252,6 +252,33 @@ export function listDecoder<T>(decoder: Decoder<T>): Decoder<T[]> {
   };
 }
 
+/** A decoder that also takes `null`: a value a payload may hold nothing in — a staged file's settings, a device's stats. */
+export function orNull<T>(decoder: Decoder<T>): Decoder<T | null> {
+  return (value, path) => (value === null ? { ok: true, value: null } : decoder(value, path));
+}
+
+/**
+ * A record keyed by ids, each key checked by `key` and each value read by
+ * `decoder`: a library of materials by asset id, the output folders by profile.
+ * It stays a record — the JSON form the payload has —, its keys read back as
+ * ids through `idMapOf` where code needs them so.
+ */
+export function recordDecoder<T>(key: Check<string>, decoder: Decoder<T>): Decoder<Record<string, T>> {
+  return (value, path) => {
+    const record = new RecordReader(value, path);
+    const read: Record<string, T> = {};
+    for (const id of record.keys()) {
+      if (!key.is(id)) {
+        record.refuse(id, 'field.invalid', `expected a key that is ${key.expected}, found ${shown(id)}`);
+        continue;
+      }
+      const item = record.decode(id, decoder);
+      if (item !== undefined) read[id] = item;
+    }
+    return record.done(read);
+  };
+}
+
 // ------------------------------------------------------------- the record reader
 
 /** A key nobody can name: what a reader answers for a field the record does not hold. */

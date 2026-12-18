@@ -1,20 +1,40 @@
 import { conform, conformPatch, isRecord } from '../conform';
 import { conformMaterial } from '../guards';
-import { unwrap } from '../decoded';
+import {
+  checks,
+  invalid,
+  listDecoder,
+  listOf,
+  nullable,
+  oneOf,
+  orNull,
+  RecordReader,
+  recordDecoder,
+  unwrap,
+  versionRefusal,
+  type Check,
+  type DecodePath,
+  type Decoded,
+} from '../decoded';
 import { createId, idMapOf, isAssetId, isSceneId, type AssetId, type SceneId } from '../ids';
 import { jsonOf } from '../json';
 import {
   conformPhysicsSettings,
+  createPhysicsSettings,
   createRenderingSettings,
+  decodePhysicsSettings,
+  decodeRenderingSettings,
   type PhysicsSettings,
   type RenderingSettings,
 } from '../project/schema';
-import { conformPhysicsMaterial, type PhysicsMaterialDef } from '../scene/physicsMaterial';
+import { decodeMaterial } from '../scene/material';
+import { conformPhysicsMaterial, decodePhysicsMaterial, type PhysicsMaterialDef } from '../scene/physicsMaterial';
 import type { CoreRegistries } from '../registries';
 import { decodePrefab, prefabJsonOf, type PrefabDoc } from '../scene/prefab';
 import type { MaterialDef, SceneDoc } from '../scene/schema';
 import { decodeScene, sceneJsonOf } from '../scene/serialization';
 import {
+  DEVICE_TRANSPORTS,
   isDeviceTransport,
   type DeviceBackend,
   type DeviceLogLine,
@@ -181,6 +201,72 @@ export function conformLaunchSnapshot(registries: CoreRegistries, value: unknown
 /*
  * ------------------------------------------------------------- the settings
  */
+
+// ------------------------------------------------------------- a launch, decoded
+
+const entryJsonOf = (value: unknown, path: DecodePath): Decoded<LaunchSnapshotJson['entry']> => {
+  const entry = new RecordReader(value, path);
+  return entry.done({
+    id: entry.read('id', checks.sceneId),
+    name: entry.read('name', checks.string),
+    sceneJson: entry.read('sceneJson', checks.string),
+  });
+};
+
+const decodeMaterials = recordDecoder(checks.assetId, decodeMaterial);
+const decodePhysicsMaterials = recordDecoder(checks.assetId, decodePhysicsMaterial);
+const decodePrefabTexts = recordDecoder(checks.assetId, (value, path) =>
+  typeof value === 'string' ? { ok: true, value } : { ok: false, diagnostics: [invalid(path, 'a prefab as text', value)] },
+);
+
+/**
+ * A launch as a window sends it, decoded where it arrives: its version first,
+ * alone, then every part strict — the documents as text, each library by asset
+ * id, the settings as `project.json` reads them. The documents are decoded with
+ * the registries, by `receiveLaunch`.
+ */
+export function decodeLaunchSnapshotJson(value: unknown, path: DecodePath = []): Decoded<LaunchSnapshotJson> {
+  if (isRecord(value) && value['version'] !== LAUNCH_SNAPSHOT_VERSION) {
+    return versionRefusal(value['version'], LAUNCH_SNAPSHOT_VERSION, path);
+  }
+  const launch = new RecordReader(value, path);
+  return launch.done({
+    version: launch.read('version', oneOf([LAUNCH_SNAPSHOT_VERSION])),
+    entry: launch.decode('entry', entryJsonOf) ?? { id: checks.sceneId.standIn, name: '', sceneJson: '' },
+    materials: launch.decode('materials', decodeMaterials) ?? {},
+    physicsMaterials: launch.decode('physicsMaterials', decodePhysicsMaterials) ?? {},
+    prefabs: launch.decode('prefabs', decodePrefabTexts) ?? {},
+    rendering: launch.decode('rendering', decodeRenderingSettings) ?? createRenderingSettings(),
+    physics: launch.decode('physics', decodePhysicsSettings) ?? createPhysicsSettings(),
+    loadingScene: launch.read('loadingScene', nullable(checks.sceneId)),
+  });
+}
+
+/**
+ * A decoded launch, its documents read with the registries: the entry scene and
+ * each prefab as a file is read, which keeps a component of a type this build
+ * does not define as found. A document its decoder refuses refuses the launch,
+ * in words naming it — nothing here is filled in.
+ */
+export function receiveLaunch(registries: CoreRegistries, json: LaunchSnapshotJson): ReceivedLaunch {
+  const prefabs = new Map<AssetId, PrefabDoc>();
+  for (const [assetId, text] of idMapOf(json.prefabs, isAssetId)) {
+    prefabs.set(assetId, unwrap(decodePrefab(registries, text, assetId), `Prefab ${assetId}`));
+  }
+  return {
+    snapshot: {
+      version: json.version,
+      entry: { id: json.entry.id, name: json.entry.name, scene: unwrap(decodeScene(registries, json.entry.sceneJson), `Scene ${json.entry.name}`) },
+      materials: idMapOf(json.materials, isAssetId),
+      physicsMaterials: idMapOf(json.physicsMaterials, isAssetId),
+      prefabs,
+      rendering: json.rendering,
+      physics: json.physics,
+      loadingScene: json.loadingScene,
+    },
+    entryJson: json.entry.sceneJson,
+  };
+}
 
 export const DEVICE_SETTINGS_VERSION = 1;
 
@@ -602,4 +688,196 @@ export interface DeviceScreenshot {
   height: number;
   /** The file's size. */
   bytes: number;
+}
+
+// ------------------------------------------------------------- what crosses to a window
+
+/*
+ * What the host and a window say about devices, decoded where it arrives:
+ * strict, nothing filled, nothing dropped. A patch's values are checked by the
+ * rule the server's settings keep — refused rather than dropped, since the host
+ * and the window ship in one build and a wrong one is a defect or a script's.
+ */
+
+const port: Check<number> = {
+  expected: 'a port, an integer from 1 to 65535',
+  is: (value): value is number => typeof value === 'number' && isPort(value),
+  standIn: DEFAULT_DEVICE_PORT,
+};
+const address: Check<string | null> = nullable({ expected: 'an IPv4 address', is: isDeviceAddress, standIn: '' });
+const transport = oneOf(DEVICE_TRANSPORTS);
+const pixelRatioCap: Check<number | null> = {
+  expected: 'a pixel ratio from 1 to 3, or null',
+  is: isPixelRatioCap,
+  standIn: null,
+};
+
+function readLaunchOptions(options: RecordReader): DeviceLaunchOptions {
+  return {
+    forceWebGL: options.read('forceWebGL', checks.boolean),
+    maxPixelRatio: options.read('maxPixelRatio', pixelRatioCap),
+    stats: options.read('stats', checks.boolean),
+  };
+}
+
+/**
+ * What a window asks to change of the server's settings: the fields it names,
+ * each by its rule, and the launch options it names, each alone. The token, the
+ * version and the screenshot folders are no fields of a patch, so a project's
+ * script cannot choose them.
+ */
+export function decodeDeviceSettingsPatch(value: unknown, path: DecodePath = []): Decoded<DeviceSettingsPatch> {
+  const patch = new RecordReader(value, path);
+  return patch.done({
+    ...(patch.has('port') ? { port: patch.read('port', port) } : {}),
+    ...(patch.has('address') ? { address: patch.read('address', address) } : {}),
+    ...(patch.has('transport') ? { transport: patch.read('transport', transport) } : {}),
+    ...(patch.has('liveReload') ? { liveReload: patch.read('liveReload', checks.boolean) } : {}),
+    ...(patch.has('launchOptions') ? { launchOptions: readLaunchOptionsPatch(patch.record('launchOptions')) } : {}),
+  });
+}
+
+function readLaunchOptionsPatch(options: RecordReader): Partial<DeviceLaunchOptions> {
+  return {
+    ...(options.has('forceWebGL') ? { forceWebGL: options.read('forceWebGL', checks.boolean) } : {}),
+    ...(options.has('maxPixelRatio') ? { maxPixelRatio: options.read('maxPixelRatio', pixelRatioCap) } : {}),
+    ...(options.has('stats') ? { stats: options.read('stats', checks.boolean) } : {}),
+  };
+}
+
+function decodeStats(value: unknown, path: DecodePath): Decoded<DeviceStats> {
+  const stats = new RecordReader(value, path);
+  return stats.done({
+    fps: stats.read('fps', checks.number),
+    p95: stats.read('p95', checks.number),
+    frames: stats.read('frames', checks.number),
+    drawCalls: stats.read('drawCalls', checks.number),
+    triangles: stats.read('triangles', checks.number),
+    textures: stats.read('textures', checks.number),
+    gpuMemory: stats.read('gpuMemory', checks.number),
+    pixelRatio: stats.read('pixelRatio', checks.number),
+    width: stats.read('width', checks.number),
+    height: stats.read('height', checks.number),
+    pinned30: stats.read('pinned30', checks.boolean),
+  });
+}
+
+function decodeDevice(value: unknown, path: DecodePath): Decoded<DeviceInfo> {
+  const device = new RecordReader(value, path);
+  const screen = device.record('screen');
+  return device.done({
+    id: device.read('id', checks.string),
+    name: device.read('name', checks.string),
+    browser: device.read('browser', checks.string),
+    userAgent: device.read('userAgent', checks.string),
+    address: device.read('address', checks.string),
+    screen: {
+      width: screen.read('width', checks.number),
+      height: screen.read('height', checks.number),
+      dpr: screen.read('dpr', checks.number),
+    },
+    secureContext: device.read('secureContext', checks.boolean),
+    launch: device.read('launch', nullable(checks.string)),
+    state: device.read('state', oneOf(['waiting', 'booting', 'running', 'failed'])),
+    backend: device.read('backend', nullable(oneOf(['webgpu', 'webgl']))),
+    error: device.read('error', nullable(checks.string)),
+    connected: device.read('connected', checks.boolean),
+    stats: device.decode('stats', orNull(decodeStats)) ?? null,
+    reloads: device.read('reloads', checks.number),
+  });
+}
+
+function decodeUrl(value: unknown, path: DecodePath): Decoded<DeviceUrl> {
+  const url = new RecordReader(value, path);
+  return url.done({
+    address: url.read('address', checks.string),
+    label: url.read('label', checks.string),
+    url: url.read('url', checks.string),
+  });
+}
+
+function decodePortHolder(value: unknown, path: DecodePath): Decoded<PortHolder> {
+  const holder = new RecordReader(value, path);
+  return holder.done({
+    pid: holder.read('pid', checks.number),
+    program: holder.read('program', nullable(checks.string)),
+    sameApp: holder.read('sameApp', checks.boolean),
+  });
+}
+
+function decodeCertificate(value: unknown, path: DecodePath): Decoded<DeviceCertificateStatus> {
+  const certificate = new RecordReader(value, path);
+  return certificate.done({
+    fingerprint: certificate.read('fingerprint', checks.string),
+    renewed: certificate.read('renewed', checks.boolean),
+    refusedBy: certificate.read('refusedBy', listOf(checks.string)),
+  });
+}
+
+function decodeLaunchShown(value: unknown, path: DecodePath): Decoded<DeviceServerStatus['launch']> {
+  const launch = new RecordReader(value, path);
+  return launch.done({
+    id: launch.read('id', checks.string),
+    at: launch.read('at', checks.number),
+    sceneName: launch.read('sceneName', checks.string),
+  });
+}
+
+const decodeDevices = listDecoder(decodeDevice);
+const decodeUrls = listDecoder(decodeUrl);
+
+/** The device server, as the editor shows it: its state, its links, its devices. */
+export function decodeDeviceServerStatus(value: unknown, path: DecodePath = []): Decoded<DeviceServerStatus> {
+  const status = new RecordReader(value, path);
+  return status.done({
+    state: status.read('state', oneOf(['stopped', 'starting', 'running', 'error'])),
+    ...(status.has('error') ? { error: status.read('error', checks.string) } : {}),
+    transport: status.read('transport', transport),
+    port: status.read('port', checks.number),
+    requestedPort: status.read('requestedPort', checks.number),
+    portHolder: status.decode('portHolder', orNull(decodePortHolder)) ?? null,
+    urls: status.decode('urls', decodeUrls) ?? [],
+    selectedUrl: status.read('selectedUrl', nullable(checks.string)),
+    launch: status.decode('launch', orNull(decodeLaunchShown)) ?? null,
+    reachedFromNetwork: status.read('reachedFromNetwork', checks.boolean),
+    address: status.read('address', nullable(checks.string)),
+    liveReload: status.read('liveReload', checks.boolean),
+    launchOptions: readLaunchOptions(status.record('launchOptions')),
+    devices: status.decode('devices', decodeDevices) ?? [],
+    certificate: status.decode('certificate', orNull(decodeCertificate)) ?? null,
+  });
+}
+
+function decodeLogLine(value: unknown, path: DecodePath): Decoded<DeviceLogLine> {
+  const line = new RecordReader(value, path);
+  return line.done({
+    level: line.read('level', oneOf(['log', 'warn', 'error'])),
+    text: line.read('text', checks.string),
+    count: line.read('count', checks.number),
+  });
+}
+
+const decodeLogLines = listDecoder(decodeLogLine);
+
+/** A batch of the lines a device logged. */
+export function decodeDeviceLogs(value: unknown, path: DecodePath = []): Decoded<DeviceLogs> {
+  const logs = new RecordReader(value, path);
+  return logs.done({
+    device: logs.read('device', checks.string),
+    name: logs.read('name', checks.string),
+    browser: logs.read('browser', checks.string),
+    lines: logs.decode('lines', decodeLogLines) ?? [],
+    dropped: logs.read('dropped', checks.number),
+  });
+}
+
+/** A screenshot a device took, as the host saved it. */
+export function decodeDeviceScreenshot(value: unknown, path: DecodePath = []): Decoded<DeviceScreenshot> {
+  const shot = new RecordReader(value, path);
+  return shot.done({
+    path: shot.read('path', checks.string),
+    width: shot.read('width', checks.number),
+    height: shot.read('height', checks.number),
+    bytes: shot.read('bytes', checks.number),
+  });
 }
