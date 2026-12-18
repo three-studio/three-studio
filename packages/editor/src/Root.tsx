@@ -7,7 +7,6 @@ import { watchLiveReload } from './shell/liveReload';
 import { loadKeyboardLayout, loadShortcutBindings } from './shell/shortcutBindings';
 import { captureConsole } from './state/consoleStore';
 import { watchDevices } from './state/deviceStore';
-import { LauncherApp } from './launcher/LauncherApp';
 import type { EditorRegistries } from './registries';
 import { RegistriesContext, useRegistries } from './registriesContext';
 import { useProjectStore } from './state/projectStore';
@@ -17,13 +16,9 @@ import { watchUnsaved } from './state/unsaved';
 captureConsole();
 
 /**
- * Renders whichever window this is, with the registries its composition root
- * made and activated.
- *
- * Two windows, not two views of one: a launcher that picks a project and an
- * editor that edits it. The role arrives through the preload before the first
- * render, so neither shell is ever painted in the wrong window — which is what
- * asking for it over IPC would have cost.
+ * The editor window, with the registries its composition root made and
+ * activated. The launcher is the desktop app's own window, which its root
+ * picks instead of this from the window's role.
  */
 export function Root({ registries }: { registries: EditorRegistries }) {
   // Once the registries are in hand, which is here: the devtools publish them
@@ -31,7 +26,7 @@ export function Root({ registries }: { registries: EditorRegistries }) {
   useEffect(() => installDevtools(registries), [registries]);
   return (
     <RegistriesContext.Provider value={registries}>
-      {window.studio.windowRole === 'launcher' ? <LauncherApp /> : <EditorWindow />}
+      <EditorWindow />
     </RegistriesContext.Provider>
   );
 }

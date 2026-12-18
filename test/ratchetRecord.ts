@@ -111,7 +111,6 @@ export const RECORD: ReadonlyMap<string, Counts> = new Map([
   ['packages/editor/src/inspector/buildInspector.ts', { as: 1 }],
   ['packages/editor/src/inspector/declaredFields.ts', { as: 2 }],
   ['packages/editor/src/inspector/target.ts', { as: 1 }],
-  ['packages/editor/src/launcher/LauncherScene.ts', { nonNull: 1 }],
   ['packages/editor/src/panels/ConsolePanel.tsx', { as: 1 }],
   ['packages/editor/src/panels/ViewportPanel.tsx', { as: 1, nonNull: 1 }],
   ['packages/editor/src/panels/project/kinds.ts', { as: 1 }],

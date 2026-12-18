@@ -1,4 +1,5 @@
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
+import { assertDefined } from '@three-studio/core';
 import { RenderHost } from '@three-studio/runtime';
 import { color } from 'three/tsl';
 import {
@@ -248,7 +249,7 @@ export class LauncherScene {
 
     const half = (GRID - 1) / 2;
     for (let index = 0; index < this.distances.length; index++) {
-      const distance = this.distances[index]!;
+      const distance = assertDefined(this.distances[index], 'the distance of a block in range');
       const falloff = 1 / (1 + distance * 0.05);
       const wave = Math.sin(distance * 0.72 - elapsed * 1.1) * 0.5 * falloff;
       // A second, slower ring at a different frequency, so the pattern does not

@@ -1,8 +1,8 @@
 import { ENGINE_NAME, ENGINE_VERSION, type ProjectSummary } from '@three-studio/core';
+import type { StudioBridge } from '@three-studio/host-api';
+import { tooltip, TooltipHost } from '@three-studio/ui';
 import { FolderOpen, Plus, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { isMac } from '../platform';
-import { tooltip, TooltipHost } from '@three-studio/ui';
 import { LauncherScene } from './LauncherScene';
 import { StudioLogo } from './StudioLogo';
 
@@ -15,16 +15,20 @@ type Mode = 'list' | 'create';
  * builds the editor window that will do the reading. This window is destroyed
  * moments later, so anything it loaded would be thrown away — and the project
  * would be registered as open in a renderer that no longer exists.
+ *
+ * Handed its host rather than reaching for `window.studio`: everything it asks
+ * — the recent projects, a folder, the launch — and the platform it is drawn
+ * for come from what the root gives it, and nothing else.
  */
-export function LauncherApp() {
+export function LauncherApp({ host }: { host: StudioBridge }) {
   const [recent, setRecent] = useState<ProjectSummary[]>([]);
   const [mode, setMode] = useState<Mode>('list');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
-    void window.studio.project.listRecent().then(setRecent);
-  }, []);
+    void host.project.listRecent().then(setRecent);
+  }, [host]);
 
   useEffect(refresh, [refresh]);
 
@@ -53,14 +57,14 @@ export function LauncherApp() {
 
   const launch = (projectPath: string) =>
     run(async () => {
-      await window.studio.project.launch(projectPath);
+      await host.project.launch(projectPath);
       return { launched: true };
     });
 
   return (
     <div className="flex h-full w-full bg-surface-0">
       <section className="flex min-w-0 flex-1 flex-col">
-        <div className="app-drag h-9 shrink-0" style={{ paddingLeft: isMac ? 78 : 8 }} />
+        <div className="app-drag h-9 shrink-0" style={{ paddingLeft: host.platform === 'darwin' ? 78 : 8 }} />
 
         <div className="flex min-h-0 flex-1 flex-col gap-5 px-9 pb-9">
           <header className="flex items-end gap-3">
@@ -84,12 +88,13 @@ export function LauncherApp() {
 
           {mode === 'create' ? (
             <CreateProjectForm
+              host={host}
               busy={busy}
               onCancel={() => setMode('list')}
               onSubmit={(name, directory) =>
                 run(async () => {
-                  const created = await window.studio.project.create({ name, directory });
-                  await window.studio.project.launch(created.summary.path);
+                  const created = await host.project.create({ name, directory });
+                  await host.project.launch(created.summary.path);
                   return { launched: true };
                 })
               }
@@ -110,9 +115,9 @@ export function LauncherApp() {
                 disabled={busy}
                 onClick={() =>
                   run(async () => {
-                    const picked = await window.studio.project.browseForProject();
+                    const picked = await host.project.browseForProject();
                     if (picked === null) return { launched: false };
-                    await window.studio.project.launch(picked);
+                    await host.project.launch(picked);
                     return { launched: true };
                   })
                 }
@@ -148,7 +153,7 @@ export function LauncherApp() {
                       {...tooltip('Remove from list')}
                       onClick={() =>
                         run(async () => {
-                          await window.studio.project.forget(entry.path);
+                          await host.project.forget(entry.path);
                           return { launched: false };
                         })
                       }
@@ -216,10 +221,12 @@ function Illustration() {
 }
 
 function CreateProjectForm({
+  host,
   busy,
   onCancel,
   onSubmit,
 }: {
+  host: StudioBridge;
   busy: boolean;
   onCancel: () => void;
   onSubmit: (name: string, directory: string) => void;
@@ -259,7 +266,7 @@ function CreateProjectForm({
           <button
             type="button"
             onClick={() => {
-              void window.studio.project.pickDirectory().then((picked) => {
+              void host.project.pickDirectory().then((picked) => {
                 if (picked) setDirectory(picked);
               });
             }}

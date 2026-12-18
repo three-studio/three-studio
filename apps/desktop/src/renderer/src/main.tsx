@@ -1,5 +1,5 @@
 import { activateCore } from '@three-studio/core';
-import { Root, activateEditor, createEditorRegistries } from '@three-studio/editor';
+import { Root, activateEditor, createEditorRegistries, type EditorRegistries } from '@three-studio/editor';
 import * as particlesCore from '@three-studio/particles/core';
 import * as particlesEditor from '@three-studio/particles/editor';
 import * as particlesRuntime from '@three-studio/particles/runtime';
@@ -8,6 +8,7 @@ import { OverlayProvider, createOverlayStack } from '@three-studio/ui';
 import '@fontsource-variable/inter';
 import './styles.css';
 import { createRoot } from 'react-dom/client';
+import { LauncherApp } from './launcher/LauncherApp';
 
 const container = document.getElementById('root');
 if (!container) throw new Error('#root is missing from index.html');
@@ -19,24 +20,34 @@ if (!container) throw new Error('#root is missing from index.html');
 //
 // Layer by layer, the kernel's parts before the modules': a module registers
 // into what the kernel has filled, and its line here is all that names it.
-const registries = createEditorRegistries();
-activateCore(registries);
-particlesCore.activate(registries);
-activateRuntime(registries);
-particlesRuntime.activate(registries);
-activateEditor(registries);
-particlesEditor.activate(registries);
+function editorRegistries(): EditorRegistries {
+  const registries = createEditorRegistries();
+  activateCore(registries);
+  particlesCore.activate(registries);
+  activateRuntime(registries);
+  particlesRuntime.activate(registries);
+  activateEditor(registries);
+  particlesEditor.activate(registries);
+  return registries;
+}
 
 // The window's one overlay stack: every surface that covers it — a dialog, a
 // menu, the asset picker — joins it, and the shortcuts, the tooltips and the
 // viewport's draws read it.
 const overlays = createOverlayStack();
 
+// Two windows, not two views of one: a launcher that picks a project and an
+// editor that edits it. The role arrives through the preload before the first
+// render, so neither is ever painted in the wrong window — which is what asking
+// for it over IPC would have cost. The launcher needs no registries: it reads
+// no document, and is handed the host it asks.
+//
 // Deliberately no <StrictMode>: the viewport owns imperative GPU resources
 // (renderer, device, physics world) and StrictMode's double mount would create
 // and leak a second one on every remount.
+const host = window.studio;
 createRoot(container).render(
   <OverlayProvider stack={overlays}>
-    <Root registries={registries} />
+    {host.windowRole === 'launcher' ? <LauncherApp host={host} /> : <Root registries={editorRegistries()} />}
   </OverlayProvider>,
 );

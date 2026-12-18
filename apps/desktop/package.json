@@ -33,12 +33,17 @@
     "meshoptimizer": "1.1.1"
   },
   "//dependencies": "esbuild is a runtime dependency, not a build tool here: the app compiles user scripts while it runs. Being a dependency keeps electron-vite from bundling it, which matters because its JS API locates a native binary by a path relative to its own package.",
+  "//devDependencies": "What the renderer imports — the launcher's react, lucide-react and three — is bundled by Vite, so it is a development dependency: as a dependency, electron-builder would copy it into the app beside the bundle that already holds it.",
   "devDependencies": {
     "@tailwindcss/vite": "4.3.3",
     "@vitejs/plugin-react": "5.2.0",
     "electron": "43.2.0",
     "electron-builder": "26.15.3",
     "electron-vite": "5.0.0",
+    "lucide-react": "1.28.0",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "three": "0.185.1",
     "vite": "7.3.6"
   }
 }

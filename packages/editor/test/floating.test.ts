@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 /*
  * Everything that floats above the editor is drawn by the kit's `Floating`,
- * asserted rather than documented — in the editor and in the kit itself.
+ * asserted rather than documented — in the editor, the kit and the desktop's windows.
  *
  * On macOS the page's own title bar drags the window, and over a drag region the
  * OS takes the pointer whatever is painted on top. A surface gets the pointer
@@ -20,7 +20,7 @@ import { describe, expect, it } from 'vitest';
  */
 
 const repo = fileURLToPath(new URL('../../..', import.meta.url));
-const SOURCES = ['packages/editor/src', 'packages/ui/src'].map((dir) => join(repo, dir));
+const SOURCES = ['packages/editor/src', 'packages/ui/src', 'apps/desktop/src/renderer/src'].map((dir) => join(repo, dir));
 const FLOATING = join(repo, 'packages/ui/src/Floating.tsx');
 
 const FLOATS: readonly RegExp[] = [
