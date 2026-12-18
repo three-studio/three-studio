@@ -1,6 +1,6 @@
 import { rm } from 'node:fs/promises';
 import { basename, join, posix } from 'node:path';
-import { ASSETS_DIR, CACHE_DIR, isRecord } from '@three-studio/core';
+import { ASSETS_DIR, CACHE_DIR, decodeAssetManifest, formatDiagnostics, isRecord } from '@three-studio/core';
 import { readMaterialAssets, readPhysicsMaterialAssets, readPrefabAssets } from '../../../apps/desktop/src/main/assetLibraries';
 import { moveAsset, renameAssetFolder } from '../../../apps/desktop/src/main/assetMutations';
 import { scanAssets } from '../../../apps/desktop/src/main/assetScan';
@@ -22,6 +22,11 @@ import { checkExit } from './readings';
  * The bytes are taken in Node, with the very functions the IPC handlers call
  * with the project's path: `window.studio` is frozen, so the renderer cannot
  * be shown what crossed, and the main process's answer is what crosses.
+ *
+ * The window's preload decodes every reply before the page sees it, and the
+ * manifest is by far the largest: `ipc.listMs` includes that decoding, and
+ * `node.decodeListMs` reads it alone, so that a rise in the list can be told
+ * apart from a rise in the decoder.
  */
 
 /**
@@ -41,10 +46,14 @@ const SCAN_WARMUPS = 3;
 const SCANS = 9;
 const COLD_SCANS = 5;
 const LISTS = 9;
+/** The decoder's untimed passes, then its timed ones: the same JIT warm-up as the scan's. */
+const DECODE_WARMUPS = 3;
+const DECODES = 9;
 
 const METRICS: ReadonlyMap<string, MetricSpec> = new Map<string, MetricSpec>([
   ['node.scanWarmMs', { kind: 'timing', unit: 'ms' }],
   ['node.scanColdMs', { kind: 'timing', unit: 'ms' }],
+  ['node.decodeListMs', { kind: 'timing', unit: 'ms' }],
   ['ipc.listMs', { kind: 'timing', unit: 'ms' }],
   ['ipc.listBytes', { kind: 'count', unit: 'B' }],
   // Shown, not judged: a move takes 5.6 ms, and on one commit against itself
@@ -127,6 +136,29 @@ async function scanTimings(project: string): Promise<{ warm: number; cold: numbe
     cold.push(await timed());
   }
   return { warm: median(warm), cold: median(cold) };
+}
+
+/**
+ * The median time the preload's decoder takes on the project's manifest. It
+ * decodes what came out of a JSON round trip, as the window's reply does after
+ * structured cloning: fresh objects, none the scan still holds. A manifest the
+ * decoder refuses throws — the window would refuse it too, and the editor
+ * would not open the project.
+ */
+export async function decodeListTiming(project: string): Promise<number> {
+  const manifest: unknown = JSON.parse(JSON.stringify(await scanAssets(builtInRegistries(), project)));
+  const decode = (): void => {
+    const decoded = decodeAssetManifest(manifest);
+    if (!decoded.ok) throw new Error(formatDiagnostics('the scanned manifest', decoded.diagnostics));
+  };
+  for (let n = 0; n < DECODE_WARMUPS; n += 1) decode();
+  const times: number[] = [];
+  for (let n = 0; n < DECODES; n += 1) {
+    const started = performance.now();
+    decode();
+    times.push(performance.now() - started);
+  }
+  return median(times);
 }
 
 async function measureEditor(
@@ -219,10 +251,12 @@ export async function assetsScenario(context: ScenarioContext): Promise<Scenario
     const launches: Record<string, number>[] = [];
     for (let n = 1; n <= context.launches; n += 1) {
       const scan = await scanTimings(ready.project);
+      const decodeListMs = await decodeListTiming(ready.project);
       const editor = await measureEditor(context, ready.project, ready.subject, `S5-${n}`);
       launches.push({
         'node.scanWarmMs': scan.warm,
         'node.scanColdMs': scan.cold,
+        'node.decodeListMs': decodeListMs,
         'ipc.listBytes': ready.bytes.list,
         'move.bytes': ready.bytes.move,
         'renameFolder.bytes': ready.bytes.renameFolder,
