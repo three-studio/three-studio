@@ -1,6 +1,6 @@
 import { ChevronRight, Trash2, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { useOverlay } from '../state/overlayStore';
+import { useOverlay } from './overlays';
 import { Floating, useAnchorRect } from './Floating';
 import { tooltip } from './Tooltip';
 

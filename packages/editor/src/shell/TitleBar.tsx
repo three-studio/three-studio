@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
 import { isMac } from '../platform';
-import { useOverlayStore } from '../state/overlayStore';
 import { useWindowUnsaved } from '../state/unsaved';
 import { Floating } from '../ui/Floating';
+import { useCovered } from '../ui/overlays';
 import { StudioWordmark } from './StudioWordmark';
 import { windowTitle } from './windowTitle';
 
@@ -60,7 +60,7 @@ export function TitleBar({ project, scene }: TitleBarProps) {
    * recomputes the drag region after a layout, and a class changing is not one.
    * `ui/Floating` tells that part.
    */
-  const popoverOpen = useOverlayStore((s) => s.stack.some((overlay) => overlay.kind === 'popover'));
+  const popoverOpen = useCovered('popover');
 
   useEffect(() => {
     document.title = windowTitle(project, scene, unsaved);

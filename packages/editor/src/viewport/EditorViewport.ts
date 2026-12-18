@@ -28,7 +28,7 @@ import {
   useAssetStore,
 } from '../state/assetStore';
 import { audioPreview } from '../audio/preview';
-import { useOverlayStore } from '../state/overlayStore';
+import type { OverlayStack } from '../ui/overlays';
 import { timescaleFor } from './timescale';
 import { useDocumentStore } from '../state/documentStore';
 import { expandedScene } from '../state/expansion';
@@ -160,7 +160,7 @@ export class EditorViewport {
   private lastFrameTime = 0;
   private disposed = false;
 
-  static async create(registries: EditorRegistries): Promise<EditorViewport> {
+  static async create(registries: EditorRegistries, overlays: OverlayStack): Promise<EditorViewport> {
     /*
      * The project's own settings, so the viewport shows what a build will —
      * read once, here, and carried from here to everything this viewport
@@ -170,7 +170,7 @@ export class EditorViewport {
      */
     const rendering =
       useProjectStore.getState().project?.settings.rendering ?? createRenderingSettings();
-    return new EditorViewport(await ViewportRenderer.create(rendering), rendering, registries);
+    return new EditorViewport(await ViewportRenderer.create(rendering), rendering, registries, overlays);
   }
 
   private constructor(
@@ -187,6 +187,8 @@ export class EditorViewport {
      * what Play builds its game from. Public because `PlayHost` names it.
      */
     readonly registries: EditorRegistries,
+    /** The window's surfaces: under a modal there is nothing to draw for. */
+    private readonly overlays: OverlayStack,
   ) {
     this.view = view;
     this.assets = new AssetCache(registries, {
@@ -529,7 +531,7 @@ export class EditorViewport {
   /**
    * Whether something owns the whole window, so there is nothing to draw for.
    *
-   * A modal is defined by `overlayStore` as a surface that "owns the whole
+   * A modal is defined by the window's overlay stack as a surface that "owns the whole
    * window until it is answered". The scene is behind an opaque panel then, and
    * drawing four thousand draw calls nobody can see is pure waste.
    *
@@ -551,7 +553,7 @@ export class EditorViewport {
    * the one-renderer rule lives, in `Presentation`.
    */
   private shouldSkipRender(): boolean {
-    return useOverlayStore.getState().stack.some((overlay) => overlay.kind === 'modal');
+    return this.overlays.covers('modal');
   }
 
   private tick(time: number): void {

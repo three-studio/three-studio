@@ -27,26 +27,29 @@ import { STOP_TO_EDIT, isSceneLocked, useSceneLocked } from '../state/sceneLock'
 import { useScriptStore } from '../state/scriptStore';
 import { useTuningStore } from '../state/tuning';
 import { DropdownMenu } from '../ui/Menu';
+import { useOverlayStack } from '../ui/overlays';
 import { tooltip } from '../ui/Tooltip';
 
 export function InspectorPanel() {
   const registries = useRegistries();
+  const overlays = useOverlayStack();
   /*
    * What the Inspector's asset slots cannot reach for themselves.
    *
    * The panel is where they come from because it is the outermost thing that owns
    * an Inspector: a Tweakpane control reaching into the import store closed an
    * import cycle, and one reaching into the dock decided which panel is in front
-   * — neither is a field table's business. Kept for as long as the registries
-   * rather than rebuilt per render: those are the window's and do not change, and
-   * a new object each render would rebuild the pane.
+   * — neither is a field table's business. Kept for as long as the registries and
+   * the overlay stack rather than rebuilt per render: those are the window's and do
+   * not change, and a new object each render would rebuild the pane.
    */
   const actions = useMemo<AssetFieldActions>(
     () => ({
+      overlays,
       importAssets: async () => (await browseAndImport())?.imported ?? [],
       reveal: (assetId: AssetId) => commandById('revealAsset').run(contextForAsset(registries, assetId)),
     }),
-    [registries],
+    [registries, overlays],
   );
   const selection = useEditorStore((s) => s.selection);
   // The environment alone, not the document: immer keeps the identity of what a

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { AlertProps } from '../ui/Alert';
+import type { Toast, ToastInput } from '../ui/Toasts';
 
 /**
  * The editor's transient messages.
@@ -16,23 +16,8 @@ import type { AlertProps } from '../ui/Alert';
  *   - the stack is capped. Twenty toasts is a log, and we have a Console.
  */
 
-export type ToastInput = Omit<AlertProps, 'onDismiss'> & {
-  /**
-   * Milliseconds before it disappears. Defaults to 5s for `info` and
-   * `success`, and to never for anything else.
-   */
-  duration?: number | null;
-};
-
-export interface Toast extends ToastInput {
-  id: string;
-  createdAt: number;
-}
-
 /** Older ones fall off the bottom; the newest is always the one you can read. */
 const MAX_VISIBLE = 5;
-
-const DEFAULT_DURATION_MS = 5000;
 
 interface ToastState {
   toasts: Toast[];
@@ -42,13 +27,6 @@ interface ToastState {
   update: (id: string, toast: Partial<ToastInput>) => void;
   dismiss: (id: string) => void;
   clear: () => void;
-}
-
-function defaultDuration(toast: ToastInput): number | null {
-  if (toast.duration !== undefined) return toast.duration;
-  // A task in flight has no business expiring, and a failure has to be read.
-  if (toast.kind === 'progress' || toast.kind === 'error' || toast.kind === 'warning') return null;
-  return DEFAULT_DURATION_MS;
 }
 
 export const useToastStore = create<ToastState>()((set, get) => ({
@@ -109,5 +87,3 @@ export function toastSlot(): { show(toast: ToastInput): void; dismiss(): void } 
     },
   };
 }
-
-export { defaultDuration };

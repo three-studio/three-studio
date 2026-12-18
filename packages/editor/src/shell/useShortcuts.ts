@@ -4,7 +4,7 @@ import { useRegistries } from '../registriesContext';
 import { bindingOf, commandForBinding, isFunctionKey } from './shortcutBindings';
 import { hasModifier, isTypingTarget } from '../platform';
 import { useEditorStore, type TransformMode } from '../state/editorStore';
-import { topOverlay } from '../state/overlayStore';
+import { useOverlayStack } from '../ui/overlays';
 import { peekViewport } from '../viewport/viewportHost';
 
 /**
@@ -108,12 +108,13 @@ function runBound(id: CommandId, event: KeyboardEvent, ctx: EditorContext): void
  */
 export function useShortcuts(): void {
   const registries = useRegistries();
+  const overlays = useOverlayStack();
   useEffect(() => {
     function onKeyDownBeforeTheGame(event: KeyboardEvent) {
       if (!landedInGame(event)) return;
       const binding = bindingOf(event);
       const action = binding === null ? null : commandForBinding(binding);
-      const context = { typing: isTypingTarget(event.target), covered: topOverlay() !== null, gameHasKeys: true };
+      const context = { typing: isTypingTarget(event.target), covered: overlays.top() !== null, gameHasKeys: true };
       if (action === null || !shortcutsApply(context, action)) return;
       // Cancelled even when the command refuses — Step while the game plays:
       // the key is the editor's for as long as a game runs. Stopped at
@@ -128,7 +129,7 @@ export function useShortcuts(): void {
       // Typed into the game: the game's, but for what the capture listener
       // above has already taken.
       if (landedInGame(event)) return;
-      const top = topOverlay();
+      const top = overlays.top();
 
       // Escape belongs to whatever is on top, and to it alone. Every surface
       // used to capture it on `document` for itself, so two open at once both
@@ -214,5 +215,5 @@ export function useShortcuts(): void {
       window.removeEventListener('keydown', onKeyDownBeforeTheGame, true);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [registries]);
+  }, [registries, overlays]);
 }

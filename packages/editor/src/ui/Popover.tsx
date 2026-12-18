@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
-import { useOverlay } from '../state/overlayStore';
+import { useOverlay } from './overlays';
 import { Floating, useAnchorRect } from './Floating';
 
 /** How close to the window's edges a popover may come, in pixels. */

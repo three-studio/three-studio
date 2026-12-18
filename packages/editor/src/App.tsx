@@ -2,8 +2,10 @@ import { useCallback, useState } from 'react';
 import { DockLayout } from './shell/DockLayout';
 import { MenuBar } from './shell/MenuBar';
 import { CommandPalette } from './shell/CommandPalette';
+import { PromptHost } from './shell/PromptHost';
 import { StatusBar } from './shell/StatusBar';
 import { TitleBar } from './shell/TitleBar';
+import { ToastHost } from './shell/ToastHost';
 import { Toolbar } from './shell/Toolbar';
 import { clearLayout } from './shell/layoutStorage';
 import { useShortcuts } from './shell/useShortcuts';
@@ -11,8 +13,6 @@ import { selectSceneName, useProjectStore } from './state/projectStore';
 import { useViewportStore } from './state/viewportStore';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import { ImportDialog } from './import/ImportDialog';
-import { PromptDialog } from './ui/PromptDialog';
-import { ToastHost } from './ui/ToastHost';
 import { TooltipHost, tooltip } from './ui/Tooltip';
 
 export function App() {
@@ -70,7 +70,7 @@ export function App() {
       )}
       <StatusBar />
       <CommandPalette />
-      <PromptDialog />
+      <PromptHost />
       <ImportDialog />
       <ToastHost />
       <TooltipHost />

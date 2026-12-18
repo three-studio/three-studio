@@ -20,8 +20,8 @@ import {
 import { assetKindMime, droppedAssetId } from '../assets/assetDrag';
 import type { AssetSlotParams } from './fields';
 import { useAssetStore } from '../state/assetStore';
-import { useOverlayStore } from '../state/overlayStore';
 import { floatElement } from '../ui/Floating';
+import type { OverlayStack } from '../ui/overlays';
 
 /**
  * A Tweakpane control for referencing a project asset.
@@ -66,6 +66,8 @@ export type AssetFieldParams = AssetSlotParams & BaseInputParams;
  * handed in when the plugin is built, by the panel that owns the Inspector.
  */
 export interface AssetFieldActions {
+  /** The window's surfaces, which the picker joins while it is open. */
+  overlays: OverlayStack;
   /** Opens the import dialog; resolves with everything that came in. */
   importAssets: () => Promise<readonly AssetEntry[]>;
   /** Shows an asset where the author can see it. */
@@ -168,6 +170,8 @@ class PreviewTooltip {
 class AssetPicker {
   private element: HTMLElement | null = null;
 
+  constructor(private readonly overlays: OverlayStack) {}
+
   open(
     anchor: HTMLElement,
     kind: AssetKind,
@@ -256,7 +260,7 @@ class AssetPicker {
     element.style.left = `${Math.max(4, Math.min(rect.left, window.innerWidth - box.width - 4))}px`;
 
     const dismiss = (event: PointerEvent) => {
-      if (!element.contains(event.target as Node)) this.close();
+      if (!(event.target instanceof Node && element.contains(event.target))) this.close();
     };
     // Captured, so the menu closes before the click lands behind it.
     document.addEventListener('pointerdown', dismiss, true);
@@ -266,7 +270,7 @@ class AssetPicker {
     // the stack, and — the reason this matters at all — the editor's shortcuts
     // stop firing while the picker has the keyboard.
     const overlayId = `asset-picker:${createId()}`;
-    useOverlayStore.getState().open({
+    this.overlays.open({
       id: overlayId,
       kind: 'popover',
       close: () => this.close(),
@@ -274,7 +278,7 @@ class AssetPicker {
 
     this.teardown = () => {
       document.removeEventListener('pointerdown', dismiss, true);
-      useOverlayStore.getState().close(overlayId);
+      this.overlays.close(overlayId);
     };
 
     search.focus({ preventScroll: true });
@@ -389,7 +393,7 @@ class AssetFieldController implements ValueController<string, AssetFieldView> {
   readonly viewProps: ViewProps;
   private readonly kind: AssetKind;
   private readonly emptyLabel: string;
-  private readonly picker = new AssetPicker();
+  private readonly picker: AssetPicker;
 
   constructor(
     document: Document,
@@ -405,6 +409,7 @@ class AssetFieldController implements ValueController<string, AssetFieldView> {
     this.viewProps = config.viewProps;
     this.kind = config.kind;
     this.emptyLabel = config.emptyLabel;
+    this.picker = new AssetPicker(actions.overlays);
     this.view = new AssetFieldView(document, config.kind, config.emptyLabel, config.viewProps);
 
     this.view.name.addEventListener('click', () => {
@@ -461,7 +466,7 @@ class AssetFieldController implements ValueController<string, AssetFieldView> {
 
     element.addEventListener('dragleave', (event) => {
       // Moving between the row's own children fires dragleave; ignore those.
-      if (element.contains(event.relatedTarget as Node)) return;
+      if (event.relatedTarget instanceof Node && element.contains(event.relatedTarget)) return;
       this.view.setDropTarget(false);
     });
 

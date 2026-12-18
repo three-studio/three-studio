@@ -1,5 +1,5 @@
 import { activateCore } from '@three-studio/core';
-import { Root, activateEditor, createEditorRegistries } from '@three-studio/editor';
+import { OverlayProvider, Root, activateEditor, createEditorRegistries, createOverlayStack } from '@three-studio/editor';
 import * as particlesCore from '@three-studio/particles/core';
 import * as particlesEditor from '@three-studio/particles/editor';
 import * as particlesRuntime from '@three-studio/particles/runtime';
@@ -26,7 +26,16 @@ particlesRuntime.activate(registries);
 activateEditor(registries);
 particlesEditor.activate(registries);
 
+// The window's one overlay stack: every surface that covers it — a dialog, a
+// menu, the asset picker — joins it, and the shortcuts, the tooltips and the
+// viewport's draws read it.
+const overlays = createOverlayStack();
+
 // Deliberately no <StrictMode>: the viewport owns imperative GPU resources
 // (renderer, device, physics world) and StrictMode's double mount would create
 // and leak a second one on every remount.
-createRoot(container).render(<Root registries={registries} />);
+createRoot(container).render(
+  <OverlayProvider stack={overlays}>
+    <Root registries={registries} />
+  </OverlayProvider>,
+);

@@ -1,16 +1,48 @@
 import { useEffect, useRef, useState } from 'react';
-import { defaultDuration, useToastStore, type Toast } from '../state/toastStore';
-import { Alert } from './Alert';
+import { Alert, type AlertProps } from './Alert';
 import { Floating } from './Floating';
+
+export type ToastInput = Omit<AlertProps, 'onDismiss'> & {
+  /**
+   * Milliseconds before it disappears. Defaults to 5s for `info` and
+   * `success`, and to never for anything else.
+   */
+  duration?: number | null;
+};
+
+export interface Toast extends ToastInput {
+  id: string;
+  createdAt: number;
+}
+
+const DEFAULT_DURATION_MS = 5000;
+
+/**
+ * How long a toast stays: information and success dismiss themselves; warnings
+ * and errors do not — something went wrong is not a message to time out from
+ * under someone. Presentation, so the kit's, beside the timer that applies it.
+ */
+export function defaultDuration(toast: ToastInput): number | null {
+  if (toast.duration !== undefined) return toast.duration;
+  // A task in flight has no business expiring, and a failure has to be read.
+  if (toast.kind === 'progress' || toast.kind === 'error' || toast.kind === 'warning') return null;
+  return DEFAULT_DURATION_MS;
+}
 
 /**
  * Where transient messages appear: bottom right, newest at the bottom. Drawn by
- * `Floating`, like everything that floats above the editor.
+ * `Floating`, like everything that floats above the window. What they say and
+ * when they go are the caller's: it hands the toasts in and hears each dismissal.
  */
-export function ToastHost() {
-  const toasts = useToastStore((s) => s.toasts);
-  const dismiss = useToastStore((s) => s.dismiss);
-  const clear = useToastStore((s) => s.clear);
+export function Toasts({
+  toasts,
+  onDismiss,
+  onClear,
+}: {
+  toasts: readonly Toast[];
+  onDismiss: (id: string) => void;
+  onClear: () => void;
+}) {
   const [paused, setPaused] = useState(false);
 
   if (toasts.length === 0) return null;
@@ -27,7 +59,7 @@ export function ToastHost() {
       {toasts.length > 1 && (
         <button
           type="button"
-          onClick={clear}
+          onClick={onClear}
           className="pointer-events-auto rounded-xs bg-surface-2/90 px-2 py-1 text-2xs text-ink-dim shadow-lg shadow-black/40 hover:text-ink"
         >
           Clear all
@@ -36,7 +68,7 @@ export function ToastHost() {
 
       {toasts.map((toast) => (
         <div key={toast.id} className="pointer-events-auto">
-          <TimedToast toast={toast} paused={paused} onDismiss={() => dismiss(toast.id)} />
+          <TimedToast toast={toast} paused={paused} onDismiss={() => onDismiss(toast.id)} />
         </div>
       ))}
     </Floating>

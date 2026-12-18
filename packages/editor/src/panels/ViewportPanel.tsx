@@ -10,6 +10,7 @@ import { useEditorStore } from '../state/editorStore';
 import { usePrefabModeStore } from '../state/prefabModeStore';
 import { useViewportStore } from '../state/viewportStore';
 import { useRegistries } from '../registriesContext';
+import { useOverlayStack } from '../ui/overlays';
 import { acquireViewport, peekViewport } from '../viewport/viewportHost';
 import { captureHintText, viewState, type GameHold } from '../viewport/viewState';
 import { assetKindMime, droppedAssetId } from '../assets/assetDrag';
@@ -46,17 +47,18 @@ const FULL_SCREEN_HINT_MS = 4000;
  */
 export function ViewportPanel(props: IDockviewPanelProps) {
   const registries = useRegistries();
+  const overlays = useOverlayStack();
   // What the box cannot say: dockview parks an inactive tab at full size, so a
   // hidden panel goes on being drawn unless something tells the viewport. The
   // dock is the only thing that knows, and it publishes it here, for both of
   // the views this tab holds.
   useEffect(() => {
     const push = (onScreen: boolean) =>
-      void acquireViewport(registries).then((v) => v.setOnScreen(onScreen));
+      void acquireViewport(registries, overlays).then((v) => v.setOnScreen(onScreen));
     push(props.api.isVisible);
     const sub = props.api.onDidVisibilityChange((event) => push(event.isVisible));
     return () => sub.dispose();
-  }, [props.api, registries]);
+  }, [props.api, registries, overlays]);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const editHostRef = useRef<HTMLDivElement>(null);
@@ -78,7 +80,7 @@ export function ViewportPanel(props: IDockviewPanelProps) {
   useEffect(() => {
     let cancelled = false;
 
-    void acquireViewport(registries)
+    void acquireViewport(registries, overlays)
       .then((viewport) => {
         if (cancelled || !editHostRef.current || !gameHostRef.current) return;
         viewport.attach({ edit: editHostRef.current, game: gameHostRef.current });

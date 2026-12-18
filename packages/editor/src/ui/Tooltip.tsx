@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { hasOverlay } from '../state/overlayStore';
 import { Floating } from './Floating';
+import { useOverlayStack } from './overlays';
 
 /** How long the pointer rests on a control before its tooltip shows, in ms. */
 export const DELAY_MS = 500;
@@ -124,7 +124,7 @@ function anchorOf(target: EventTarget | null): HTMLElement | null {
 
 /**
  * Draws the tooltip of whatever control the pointer rests on, for the whole
- * window. Mounted once per window, as `ToastHost` is.
+ * window. Mounted once per window, as the toasts are.
  *
  * It listens on the document rather than on each control, and that covers a
  * disabled button too: Chromium sends a disabled control every pointer event
@@ -138,6 +138,7 @@ function anchorOf(target: EventTarget | null): HTMLElement | null {
  * resize, the window losing focus, and when the control itself goes.
  */
 export function TooltipHost() {
+  const overlays = useOverlayStack();
   const [shown, setShown] = useState<Shown | null>(null);
 
   useEffect(() => {
@@ -178,7 +179,7 @@ export function TooltipHost() {
        * over the rows. A dialog's scrim already keeps the pointer off the
        * chrome behind it; a menu has none.
        */
-      if (hasOverlay() && element.closest('[data-layer]') === null) return;
+      if (overlays.covers() && element.closest('[data-layer]') === null) return;
       const content = contentOf(element);
       if (content === null) return;
       open = element;
@@ -269,7 +270,7 @@ export function TooltipHost() {
       window.removeEventListener('resize', dismiss);
       window.removeEventListener('blur', dismiss);
     };
-  }, []);
+  }, [overlays]);
 
   const ref = useRef<HTMLDivElement>(null);
   // Tagged with what it was measured for, so a tooltip whose words changed is

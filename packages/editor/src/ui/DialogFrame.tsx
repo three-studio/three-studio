@@ -1,6 +1,6 @@
 import { X } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useOverlay } from '../state/overlayStore';
+import { useOverlay } from './overlays';
 import { Floating } from './Floating';
 import { tooltip } from './Tooltip';
 

@@ -1,4 +1,5 @@
 import type { EditorRegistries } from '../registries';
+import type { OverlayStack } from '../ui/overlays';
 import type { EditorViewport } from './EditorViewport';
 import { EditorViewport as Viewport } from './EditorViewport';
 
@@ -13,12 +14,12 @@ let current: EditorViewport | null = null;
  * commands that place or frame — so the instance is memoised here rather than
  * owned by whichever React component happened to mount first.
  *
- * Every caller hands over the window's registries, since any of them may be
- * the one that creates it; there is one such object per window, so the first
- * caller's is everyone's.
+ * Every caller hands over the window's registries and overlay stack, since any
+ * of them may be the one that creates it; there is one of each per window, so
+ * the first caller's are everyone's.
  */
-export function acquireViewport(registries: EditorRegistries): Promise<EditorViewport> {
-  pending ??= Viewport.create(registries).then((viewport) => {
+export function acquireViewport(registries: EditorRegistries, overlays: OverlayStack): Promise<EditorViewport> {
+  pending ??= Viewport.create(registries, overlays).then((viewport) => {
     current = viewport;
     return viewport;
   });

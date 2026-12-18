@@ -1,29 +1,45 @@
 import { useEffect, useState } from 'react';
-import { useOverlay } from '../state/overlayStore';
-import { useDialogStore } from '../state/dialogStore';
 import { Floating } from './Floating';
+import { useOverlay } from './overlays';
 
-/**
- * The single text prompt for the whole editor, driven by `askForText`.
- *
- * Rendered once near the root so any part of the UI can ask for a name without
- * owning a dialog of its own. Both prompts are drawn by `Floating`, scrim
- * included: they are modals, and the topmost of them.
- */
-export function PromptDialog() {
-  return (
-    <>
-      <TextPrompt />
-      <ConfirmPrompt />
-    </>
-  );
+export interface TextPromptOptions {
+  title: string;
+  label?: string;
+  defaultValue?: string;
+  placeholder?: string;
+  confirmLabel?: string;
+  /** Return a message to block confirmation, or `null` to allow it. */
+  validate?: (value: string) => string | null;
 }
 
-function TextPrompt() {
-  const prompt = useDialogStore((s) => s.prompt);
-  const submit = useDialogStore((s) => s.submit);
-  const cancel = useDialogStore((s) => s.cancel);
+export interface ConfirmOptions {
+  title: string;
+  /** What is about to happen, in the terms the user thinks in. */
+  message: string;
+  /** Lines of detail — what would break, what would be lost. */
+  details?: readonly string[];
+  confirmLabel?: string;
+  /** Colours the confirm button as a destructive action. */
+  destructive?: boolean;
+}
 
+/**
+ * A prompt for one line of text, shown while `prompt` is set.
+ *
+ * Mounted once near a window's root, always in the tree, so any part of the UI
+ * can ask for a name without owning a dialog of its own; the caller holds the
+ * question and hears the answer. Both prompts are drawn by `Floating`, scrim
+ * included: they are modals, and the topmost of them.
+ */
+export function TextPrompt({
+  prompt,
+  onSubmit: submit,
+  onCancel: cancel,
+}: {
+  prompt: TextPromptOptions | null;
+  onSubmit: (value: string) => void;
+  onCancel: () => void;
+}) {
   const [value, setValue] = useState('');
 
   useEffect(() => {
@@ -93,10 +109,15 @@ function TextPrompt() {
  * Cancel is the default focus and Escape cancels: the dangerous button should
  * never be the one a reflex press lands on.
  */
-function ConfirmPrompt() {
-  const confirm = useDialogStore((s) => s.confirm);
-  const accept = useDialogStore((s) => s.accept);
-  const cancel = useDialogStore((s) => s.cancel);
+export function ConfirmPrompt({
+  confirm,
+  onAccept: accept,
+  onCancel: cancel,
+}: {
+  confirm: ConfirmOptions | null;
+  onAccept: () => void;
+  onCancel: () => void;
+}) {
 
   useOverlay('modal', cancel, confirm !== null);
 

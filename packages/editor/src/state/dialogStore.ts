@@ -1,28 +1,8 @@
 import { create } from 'zustand';
-
-export interface TextPromptOptions {
-  title: string;
-  label?: string;
-  defaultValue?: string;
-  placeholder?: string;
-  confirmLabel?: string;
-  /** Return a message to block confirmation, or `null` to allow it. */
-  validate?: (value: string) => string | null;
-}
+import type { ConfirmOptions, TextPromptOptions } from '../ui/Prompts';
 
 interface PendingPrompt extends TextPromptOptions {
   resolve: (value: string | null) => void;
-}
-
-export interface ConfirmOptions {
-  title: string;
-  /** What is about to happen, in the terms the user thinks in. */
-  message: string;
-  /** Lines of detail — what would break, what would be lost. */
-  details?: readonly string[];
-  confirmLabel?: string;
-  /** Colours the confirm button as a destructive action. */
-  destructive?: boolean;
 }
 
 interface PendingConfirm extends ConfirmOptions {
