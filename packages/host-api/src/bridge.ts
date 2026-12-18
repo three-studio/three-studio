@@ -1,36 +1,36 @@
 import type {
   AssetChange,
+  AssetId,
   AssetImportResult,
   AssetKind,
   AssetManifest,
   AssetSettings,
-} from './assets/schema';
-import type { ImportPlanItem, ImportSessionState } from './assets/import/session';
-import type {
   DeviceLogs,
   DeviceScreenshot,
   DeviceServerStatus,
   DeviceSettingsPatch,
+  ImportPlanItem,
+  ImportSessionState,
   LaunchSnapshotJson,
-} from './devices/schema';
-import type { AssetId, SceneId } from './ids';
-import type { LayoutPreferences, ShortcutPreferences } from './preferences/schema';
-import type {
+  LayoutPreferences,
+  MaterialDef,
   OpenProject,
+  PhysicsMaterialDef,
   ProjectContents,
   ProjectFile,
   ProjectSettings,
   ProjectSummary,
   SceneEntry,
-} from './project/schema';
-import type { PhysicsMaterialDef } from './scene/physicsMaterial';
-import type { MaterialDef } from './scene/schema';
+  SceneId,
+  ShortcutPreferences,
+} from '@three-studio/core';
 
 /**
  * Contract for the Electron preload bridge.
  *
- * Lives in @three-studio/core so the preload script and the editor UI compile against
- * exactly the same shape. It is types only — no runtime code crosses here.
+ * Its own package so the preload script, the main process and the editor UI compile
+ * against exactly the same shape, and so that core — the data layer an exported game
+ * ships — carries nothing about the desktop app's windows.
  *
  * The surface stays deliberately small: the renderer is sandboxed with no file
  * system access, and every method added here widens what a malicious project
@@ -648,7 +648,7 @@ export const IPC_EVENTS = {
  * because a handler often needs to know which window asked — which scene to
  * switch, which dialog to parent — and `ipcMain.handle` hands it over anyway.
  *
- * `Event` is a parameter so that `core` names no Electron type. It is
+ * `Event` is a parameter so that this package names no Electron type. It is
  * `IpcMainInvokeEvent` at the one call site.
  */
 export type BridgeHandlers<Event> = {

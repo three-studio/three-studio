@@ -182,44 +182,89 @@ const show = (file: string): string => relative(repoRoot, file);
 // ----------------------------------------------------------------- the layers
 
 /*
- * Lower may not reach higher. That single ordering is the four rules at once:
- * core reaches neither runtime nor the editor nor an app, runtime reaches
- * neither the editor nor an app, and the editor reaches no app.
+ * The kernel order: which kernel packages each layer may import, besides its
+ * own. That single table is every layer rule at once: core reaches nothing,
+ * host-api and runtime reach core and nothing else — runtime is what an
+ * exported game ships, and the desktop app's windows are none of its business
+ * —, the editor reaches what it builds on, and no package reaches an app.
+ *
+ * A table and not a depth, because the packages no longer stand in one line:
+ * host-api and runtime are side by side, and neither may reach the other.
  *
  * Nothing is said about one app reaching another, because nothing has ever
  * needed to say it. A rule with no violation to prevent is a rule that gets
  * deleted the first time it is inconvenient.
  */
-const LAYERS = ['core', 'runtime', 'editor', 'app'] as const;
+const LAYERS = ['core', 'host-api', 'runtime', 'editor', 'app'] as const;
 type Layer = (typeof LAYERS)[number];
 
-function layerOf(file: string): Layer {
-  const path = show(file);
+const MAY_IMPORT: Readonly<Record<Layer, readonly Layer[]>> = {
+  core: [],
+  'host-api': ['core'],
+  runtime: ['core'],
+  editor: ['core', 'host-api', 'runtime'],
+  app: ['core', 'host-api', 'runtime', 'editor'],
+};
+
+/** Whether a file of the layer named `from` may import one of `to`'s. A name that is no layer may import nothing. */
+function mayImport(from: string, to: string): boolean {
+  const layer = LAYERS.find((known) => known === from);
+  return from === to || (layer !== undefined && MAY_IMPORT[layer].some((allowed) => allowed === to));
+}
+
+/** The layer of a file, by its path from the repository's root. */
+function layerOf(path: string): Layer {
   for (const layer of LAYERS) {
     if (path.startsWith(`packages/${layer}/`)) return layer;
   }
-  // A module's part sits in the layer it is named after, so the one ordering
+  // A module's part sits in the layer it is named after, so the one table
   // holds a module's core off the runtime exactly as it holds the kernel's.
   // Its tests, like any test, may reach everything.
   const part = /^modules\/[^/]+\/src\/([^/]+)\//.exec(path)?.[1];
   return LAYERS.find((layer) => layer === part) ?? 'app';
 }
 
-const depth = (layer: Layer): number => LAYERS.indexOf(layer);
+/** The imports that break the kernel order, a line each. Paths are from the repository's root. */
+function layerProblems(imports: readonly (readonly [from: string, to: string])[]): string[] {
+  const problems: string[] = [];
+  for (const [file, target] of imports) {
+    const from = layerOf(file);
+    const to = layerOf(target);
+    if (!mayImport(from, to)) problems.push(`${from}: ${file} -> ${to}: ${target}`);
+  }
+  return problems;
+}
 
-describe('the layers only ever point downwards', () => {
-  it('has no import from a lower layer into a higher one', () => {
-    const offenders: string[] = [];
-    for (const [file, imports] of graph) {
-      const from = layerOf(file);
-      for (const target of imports) {
-        const to = layerOf(target);
-        if (depth(to) > depth(from)) {
-          offenders.push(`${from}: ${show(file)} -> ${to}: ${show(target)}`);
-        }
-      }
-    }
-    expect(offenders).toEqual([]);
+describe('the layers keep the kernel order', () => {
+  it('reports a package that imports one it does not build on', () => {
+    expect(
+      layerProblems([
+        ['packages/host-api/src/channels.ts', 'packages/runtime/src/index.ts'],
+        ['packages/runtime/src/game/Game.ts', 'packages/host-api/src/index.ts'],
+        ['packages/core/src/ids.ts', 'packages/editor/src/index.ts'],
+        ['packages/editor/src/App.tsx', 'apps/desktop/src/main/ipc.ts'],
+      ]),
+    ).toEqual([
+      'host-api: packages/host-api/src/channels.ts -> runtime: packages/runtime/src/index.ts',
+      'runtime: packages/runtime/src/game/Game.ts -> host-api: packages/host-api/src/index.ts',
+      'core: packages/core/src/ids.ts -> editor: packages/editor/src/index.ts',
+      'editor: packages/editor/src/App.tsx -> app: apps/desktop/src/main/ipc.ts',
+    ]);
+  });
+
+  it('lets each layer import its own and what it builds on, and an app anything', () => {
+    expect(
+      layerProblems([
+        ['packages/host-api/src/bridge.ts', 'packages/core/src/index.ts'],
+        ['packages/editor/src/platform.ts', 'packages/host-api/src/index.ts'],
+        ['modules/sparks/src/editor/index.ts', 'packages/host-api/src/index.ts'],
+        ['apps/desktop/src/preload/index.ts', 'packages/host-api/src/index.ts'],
+      ]),
+    ).toEqual([]);
+  });
+
+  it('finds none in the tree', () => {
+    expect(layerProblems([...graph].flatMap(([file, imports]) => imports.map((target) => [show(file), show(target)] as const)))).toEqual([]);
   });
 
   it('keeps core dependency-free, not merely workspace-free', () => {
@@ -231,6 +276,20 @@ describe('the layers only ever point downwards', () => {
     const offenders: string[] = [];
     for (const file of files) {
       if (!show(file).startsWith('packages/core/src/')) continue;
+      for (const spec of specifiers(file)) {
+        if (!allowed.test(spec)) offenders.push(`${show(file)} -> ${spec}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('keeps host-api to core: its sources import nothing else', () => {
+    // The same reason as core's: the main process, the preload and the editor
+    // all install it, and the preload bundles it whole into every window.
+    const allowed = /^(\.|@three-studio\/core$)/;
+    const offenders: string[] = [];
+    for (const file of files) {
+      if (!show(file).startsWith('packages/host-api/src/')) continue;
       for (const spec of specifiers(file)) {
         if (!allowed.test(spec)) offenders.push(`${show(file)} -> ${spec}`);
       }
@@ -425,7 +484,6 @@ interface ModuleManifest {
 
 const SCOPE = '@three-studio/';
 const KERNEL_PACKAGES: readonly string[] = WORKSPACE_PACKAGE_NAMES;
-const partDepth = (part: string): number => MODULE_PARTS.findIndex((known) => known === part);
 
 /** A module's manifest, decoded from its `package.json`; what the file gets wrong is reported instead. */
 function manifestOf(id: string, parts: readonly string[], json: unknown): ModuleManifest | string {
@@ -479,9 +537,9 @@ function moduleImportProblems(
         if (!target.startsWith(`modules/${owner.id}/src/${part}/`)) problems.push(`${path}: ${spec} leaves its part`);
       } else if (scoped !== undefined && KERNEL_PACKAGES.includes(scoped)) {
         if (rest !== undefined) problems.push(`${path}: ${spec} reaches past the entry point of ${SCOPE}${scoped}`);
-        else if (partDepth(scoped) > partDepth(part)) problems.push(`${path}: ${spec} is above its layer`);
+        else if (!mayImport(part, scoped)) problems.push(`${path}: ${spec} is above its layer`);
       } else if (namesModule) {
-        const lower = rest !== undefined && partDepth(rest) >= 0 && partDepth(rest) <= partDepth(part);
+        const lower = rest !== undefined && MODULE_PARTS.some((known) => known === rest) && mayImport(part, rest);
         if (scoped === owner.id) {
           if (rest === part || !lower) problems.push(`${path}: ${spec} is not one of its own lower parts`);
         } else if (!owner.modules.includes(scoped ?? '')) {

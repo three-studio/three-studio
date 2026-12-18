@@ -130,8 +130,11 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   (`tsconfig.kernel.json`), et un composant dont le module manque reste dans la scène tel qu'il a été
   trouvé. `test/architecture.test.ts` vérifie ces règles, et aucune assertion de type n'est admise dans un
   module.
-- `packages/core` n'importe rien d'autre que `.` et `node:`. `packages/runtime` n'importe jamais
-  l'éditeur. Ces deux règles sont vérifiées par des tests.
+- **Les paquets du noyau suivent un ordre, pas une pile.** `packages/core` n'importe rien d'autre que `.` et `node:` ;
+  `packages/host-api` — le contrat entre l'app de bureau et ses fenêtres — n'importe que core ; `packages/runtime`
+  n'importe que core, jamais host-api ni l'éditeur ; l'éditeur importe les trois ; aucun paquet n'importe une app.
+  `test/architecture.test.ts` vérifie cet ordre. Les paquets publiés portent la version de la racine, se nomment à
+  cette version exacte et se construisent dans l'ordre (`build:packages`), ce que `test/packages.test.ts` vérifie.
 - `npm run typecheck && npm test` doit être au vert à chaque commit.
 - **Node se prend dans `.nvmrc`.** La version par défaut de nvm sur cette machine n'est pas celle du dépôt, et sous une
   autre version `worldAllocations.test.ts` échoue (V8 n'alloue pas pareil), ce qui a déjà été pris pour une machine

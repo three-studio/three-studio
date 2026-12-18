@@ -4,9 +4,9 @@ import {
   BUILD_LAYOUT,
   assetKindInfo,
   type AssetKind,
-  type BuildSize,
   type CoreRegistries,
 } from '@three-studio/core';
+import type { BuildSize } from '@three-studio/host-api';
 import { AssetError } from '../assetFiles';
 import { foldKey, toBuildPath } from './buildPath';
 import { digestOfFile, type PlannedFile } from './buildPlan';

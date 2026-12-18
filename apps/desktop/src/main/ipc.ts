@@ -9,7 +9,6 @@ import {
   type AssetSettings,
   type ImportPlanItem,
   type ImportSessionState,
-  type ExportResult,
   type MaterialDef,
   type PhysicsMaterialDef,
   type ProjectContents,
@@ -26,11 +25,7 @@ import {
   type OpenProject,
   type PortHolder,
   type ProjectSummary,
-  type SceneChange,
   type SceneId,
-  type ScriptBuildResult,
-  IPC_EVENTS,
-  IPC_INVOKE,
   conformLayoutPreferences,
   conformShortcutPreferences,
   conformMaterial,
@@ -42,9 +37,16 @@ import {
   isAssetId,
   isDeviceId,
   unwrap,
-  type BridgeHandlers,
   type PrefabDoc,
 } from '@three-studio/core';
+import {
+  type BridgeHandlers,
+  type ExportResult,
+  IPC_EVENTS,
+  IPC_INVOKE,
+  type SceneChange,
+  type ScriptBuildResult,
+} from '@three-studio/host-api';
 import { BrowserWindow, app, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron';
 
 /**

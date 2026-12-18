@@ -9,9 +9,9 @@ import {
   type DeviceServerStatus,
   type DeviceState,
   type DeviceTransport,
-  type Platform,
   type RenderingSettings,
 } from '@three-studio/core';
+import type { Platform } from '@three-studio/host-api';
 import {
   canCapture,
   deviceLink,

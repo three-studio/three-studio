@@ -2,8 +2,8 @@ import {
   createEmptyScene,
   createMeshEntity,
   type AssetKind,
-  type ExportResult,
 } from '@three-studio/core';
+import type { ExportResult } from '@three-studio/host-api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runExport } from '../src/commands/exportCommands';
 import { addEntity } from '../src/commands/sceneCommands';

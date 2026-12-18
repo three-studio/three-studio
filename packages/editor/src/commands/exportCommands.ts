@@ -1,4 +1,5 @@
-import type { AssetKind, BuildSize } from '@three-studio/core';
+import type { AssetKind } from '@three-studio/core';
+import type { BuildSize } from '@three-studio/host-api';
 import { formatBytes } from '../import/preview/facts';
 import { showInFileManagerLabel } from '../platform';
 import { useProjectStore } from '../state/projectStore';

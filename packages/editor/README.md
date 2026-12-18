@@ -9,13 +9,13 @@ component's declared schema, a command registry driving the menu bar, the toolba
 and the import dialog with its live previews.
 
 ```bash
-npm install @three-studio/editor @three-studio/core @three-studio/runtime react react-dom three
+npm install @three-studio/editor @three-studio/core @three-studio/host-api @three-studio/runtime react react-dom three
 ```
 
 ## Read this first
 
 This package is the shell of a specific application, not a general-purpose editor widget. It expects
-a **platform bridge** on the host — the object `@three-studio/core` types as `StudioBridge`, which
+a **platform bridge** on the host — the object `@three-studio/host-api` types as `StudioBridge`, which
 reads and writes projects, imports assets, compiles scripts and exports builds. Electron supplies it
 in Three Studio. Mounting `Root` without one gets you the launcher and nothing behind it.
 

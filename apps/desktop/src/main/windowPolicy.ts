@@ -14,7 +14,8 @@
  * still attached.
  */
 
-import type { SceneId, WindowRole } from '@three-studio/core';
+import type { SceneId } from '@three-studio/core';
+import type { WindowRole } from '@three-studio/host-api';
 
 /** One open scene, as the rules need to see it: an `Editor` without its window. */
 export interface OpenScene {

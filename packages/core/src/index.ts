@@ -26,23 +26,6 @@ export type { AssetId, ComponentId, EntityId, Id, ImporterId, SceneId, ScriptMem
 export { Registry } from './Registry';
 export { combineDisposables } from './disposable';
 export type { Disposable } from './disposable';
-export type {
-  Platform,
-  ProjectApi,
-  ScriptApi,
-  BuildApi,
-  DevicesApi,
-  BuildSize,
-  ExportProgress,
-  ExportResult,
-  SceneChange,
-  ScriptBuildResult,
-  StudioBridge,
-  WindowRole,
-} from './bridge';
-/* The wiring the two sides of the boundary derive from, rather than repeat. */
-export type { BridgeHandlers, InvokeChannels } from './bridge';
-export { IPC_EVENTS, IPC_INVOKE } from './bridge';
 
 export {
   ASSETS_DIR,

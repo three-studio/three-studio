@@ -15,12 +15,11 @@ import {
   type BuildProfile,
   type BuildProfiles,
   type CoreRegistries,
-  type ExportProgress,
-  type ExportResult,
   type SceneDoc,
   type SceneEntry,
   type SceneId,
 } from '@three-studio/core';
+import type { ExportProgress, ExportResult } from '@three-studio/host-api';
 import { AssetError } from '../assetFiles';
 import { readMaterialAssets, readPhysicsMaterialAssets, readPrefabAssets } from '../assetLibraries';
 import { scanAssets } from '../assetScan';

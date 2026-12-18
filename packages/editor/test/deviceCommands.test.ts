@@ -10,9 +10,9 @@ import {
   type DeviceInfo,
   type DeviceLogs,
   type DeviceServerStatus,
-  type DevicesApi,
   type ProjectFile,
 } from '@three-studio/core';
+import type { DevicesApi } from '@three-studio/host-api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEVICE_COMMANDS,

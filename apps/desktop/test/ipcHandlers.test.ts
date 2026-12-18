@@ -5,8 +5,6 @@ import { join } from 'node:path';
 import {
   BUILD_LAYOUT,
   CACHE_DIR,
-  IPC_EVENTS,
-  IPC_INVOKE,
   LAUNCH_SNAPSHOT_VERSION,
   LAYOUT_PREFERENCES_VERSION,
   PHYSICS_MATERIAL_ASSET_VERSION,
@@ -30,9 +28,9 @@ import {
   type DeviceServerStatus,
   type ProjectContents,
   type ProjectFile,
-  type SceneChange,
   unwrap,
 } from '@three-studio/core';
+import { IPC_EVENTS, IPC_INVOKE, type SceneChange } from '@three-studio/host-api';
 import type { BrowserWindow } from 'electron';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { builtInRegistries } from './registries';

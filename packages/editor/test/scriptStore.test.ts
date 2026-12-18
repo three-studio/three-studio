@@ -1,4 +1,4 @@
-import type { ScriptBuildResult } from '@three-studio/core';
+import type { ScriptBuildResult } from '@three-studio/host-api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /*

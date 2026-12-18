@@ -1,5 +1,6 @@
 import { join } from 'node:path';
-import { IPC_EVENTS, activateCore, createCoreRegistries } from '@three-studio/core';
+import { activateCore, createCoreRegistries } from '@three-studio/core';
+import { IPC_EVENTS } from '@three-studio/host-api';
 import * as particlesCore from '@three-studio/particles/core';
 import { BrowserWindow, app, session } from 'electron';
 import { DeviceServer } from './devices/DeviceServer';

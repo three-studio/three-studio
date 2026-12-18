@@ -6,28 +6,31 @@ import type {
   DeviceScreenshot,
   DeviceServerStatus,
   ImportSessionState,
-  ExportProgress,
-  ExportResult,
   AssetChange,
   LayoutPreferences,
   ShortcutPreferences,
   MaterialDef,
   OpenProject,
   PhysicsMaterialDef,
-  Platform,
   ProjectContents,
   ProjectFile,
   ProjectSummary,
-  SceneChange,
-  ScriptBuildResult,
-  StudioBridge,
 } from '@three-studio/core';
 /*
  * The channel names, from the one table that has them. Written here as
  * literals until now, and written again in `ipc.ts` — forty-seven of them,
  * twice, with a typo landing as `No handler registered` at run time.
  */
-import { IPC_EVENTS, IPC_INVOKE } from '@three-studio/core';
+import {
+  type ExportProgress,
+  type ExportResult,
+  IPC_EVENTS,
+  IPC_INVOKE,
+  type Platform,
+  type SceneChange,
+  type ScriptBuildResult,
+  type StudioBridge,
+} from '@three-studio/host-api';
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { windowIdentity } from './windowIdentity';
 

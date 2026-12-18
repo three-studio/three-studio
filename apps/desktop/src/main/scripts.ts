@@ -6,8 +6,8 @@ import {
   isRecord,
   type AssetEntry,
   type CoreRegistries,
-  type ScriptBuildResult,
 } from '@three-studio/core';
+import type { ScriptBuildResult } from '@three-studio/host-api';
 import type { Plugin } from 'esbuild';
 import { scanAssets } from './assetScan';
 import { atomicWrite } from './atomicWrite';

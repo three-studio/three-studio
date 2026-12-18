@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { BrowserWindow, app, dialog, screen, shell } from 'electron';
-import type { SceneId, WindowRole } from '@three-studio/core';
+import type { SceneId } from '@three-studio/core';
+import type { WindowRole } from '@three-studio/host-api';
 import { forgetWindow, isDirty } from './session';
 import {
   isSceneOpenElsewhere as sceneIsOpenElsewhere,

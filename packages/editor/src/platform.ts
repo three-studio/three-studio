@@ -1,4 +1,4 @@
-import type { Platform, StudioBridge } from '@three-studio/core';
+import type { Platform, StudioBridge } from '@three-studio/host-api';
 
 /**
  * The editor also has to render outside Electron (storybook-style harnesses,

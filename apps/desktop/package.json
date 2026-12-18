@@ -26,6 +26,7 @@
   "dependencies": {
     "@three-studio/core": "*",
     "@three-studio/editor": "*",
+    "@three-studio/host-api": "*",
     "@three-studio/runtime": "*",
     "esbuild": "0.28.1",
     "meshoptimizer": "1.1.1"
