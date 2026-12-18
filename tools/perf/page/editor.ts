@@ -134,14 +134,15 @@ export function windowShape(): Record<string, number> {
 export function pressPlay(): Promise<Record<string, number>> {
   return new Promise((resolve, reject) => {
     const stores = window.__studioStores;
-    if (!stores) {
-      reject(new Error('no stores'));
+    const play = window.__studioServices?.play;
+    if (!stores || !play) {
+      reject(new Error('no stores or services'));
       return;
     }
     const pressed = performance.now();
-    stores.editor.getState().play();
+    play.play();
     const check = (): void => {
-      if (stores.viewport.getState().gameShown) resolve({ gameShownMs: performance.now() - pressed, pressedAt: pressed });
+      if (play.store.getState().gameShown) resolve({ gameShownMs: performance.now() - pressed, pressedAt: pressed });
       else if (stores.viewport.getState().rendererError !== null) reject(new Error('the renderer failed during Play'));
       else if (performance.now() - pressed > 120_000) reject(new Error('the game never showed'));
       else requestAnimationFrame(check);
@@ -153,12 +154,13 @@ export function pressPlay(): Promise<Record<string, number>> {
 /** Presses Stop, and resolves once the editor is stopped. */
 export function pressStop(): Promise<Record<string, number>> {
   return new Promise((resolve) => {
-    const stores = window.__studioStores;
-    if (!stores) throw new Error('no stores');
+    const play = window.__studioServices?.play;
+    if (!play) throw new Error('no services');
     const pressed = performance.now();
-    stores.editor.getState().stop();
+    play.stop();
     const check = (): void => {
-      if (stores.editor.getState().playState === 'stopped' && !stores.viewport.getState().gameShown) {
+      const { playState, gameShown } = play.store.getState();
+      if (playState === 'stopped' && !gameShown) {
         resolve({ stoppedMs: performance.now() - pressed });
       } else {
         requestAnimationFrame(check);
@@ -515,10 +517,10 @@ export function switchScenes(args: {
   loadingId: string;
 }): Promise<number[]> {
   return new Promise((resolve, reject) => {
-    const stores = window.__studioStores;
+    const play = window.__studioServices?.play;
     const api = window.__perfScenes;
-    if (!stores || !api) {
-      reject(new Error('no stores, or no scene API published'));
+    if (!play || !api) {
+      reject(new Error('no services, or no scene API published'));
       return;
     }
     const times: number[] = [];
@@ -530,7 +532,7 @@ export function switchScenes(args: {
       }
       const started = performance.now();
       const shown = (): void => {
-        const running = stores.viewport.getState().runningScene;
+        const running = play.store.getState().runningScene;
         if (running === args.loadingId) reject(new Error('the loading scene ran between two switches'));
         else if (running === target.id) {
           requestAnimationFrame(() => {
@@ -564,10 +566,10 @@ export function switchScenes(args: {
  */
 export function goThroughLoading(args: { target: { name: string; id: string }; loadingId: string }): Promise<Record<string, number>> {
   return new Promise((resolve, reject) => {
-    const stores = window.__studioStores;
+    const play = window.__studioServices?.play;
     const api = window.__perfScenes;
-    if (!stores || !api) {
-      reject(new Error('no stores, or no scene API published'));
+    if (!play || !api) {
+      reject(new Error('no services, or no scene API published'));
       return;
     }
     const started = performance.now();
@@ -585,7 +587,7 @@ export function goThroughLoading(args: { target: { name: string; id: string }; l
       longest = Math.max(longest, now - last);
       last = now;
       frames += 1;
-      const running = stores.viewport.getState().runningScene;
+      const running = play.store.getState().runningScene;
       if (running === args.loadingId) sawLoading = 1;
       if (running === args.target.id) {
         requestAnimationFrame(() => {

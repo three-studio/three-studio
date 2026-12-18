@@ -9,8 +9,10 @@ import { composedPrefabMode, usePrefabModeStore } from '../src/state/prefabModeS
 import { useToastStore } from '../src/state/toastStore';
 import { sceneUnsaved, windowUnsaved } from '../src/state/unsaved';
 import { builtInRegistries } from './registries';
+import { testServices } from './services';
 
 const registries = builtInRegistries();
+const services = testServices({ registries });
 
 /*
  * Opening a prefab sets the scene aside; leaving it must give back everything
@@ -125,13 +127,13 @@ describe('a prefab while the game runs', () => {
   const toastTitles = () => useToastStore.getState().toasts.map((toast) => toast.title);
 
   afterEach(() => {
-    useEditorStore.getState().stop();
+    services.play.stop();
     useToastStore.getState().clear();
   });
 
   it('is refused until the game stops', async () => {
     const scene = doc().scene;
-    useEditorStore.getState().play();
+    services.play.play();
 
     await usePrefabModeStore.getState().open(ASSET_ID);
 
@@ -140,11 +142,11 @@ describe('a prefab while the game runs', () => {
     expect(toastTitles()).toContain('Stop the game to open a prefab');
 
     // Paused is still a game Stop will end.
-    useEditorStore.getState().togglePause();
+    services.play.togglePause();
     await usePrefabModeStore.getState().open(ASSET_ID);
     expect(usePrefabModeStore.getState().stack).toEqual([]);
 
-    useEditorStore.getState().stop();
+    services.play.stop();
     await usePrefabModeStore.getState().open(ASSET_ID);
     expect(usePrefabModeStore.getState().stack).toHaveLength(1);
   });

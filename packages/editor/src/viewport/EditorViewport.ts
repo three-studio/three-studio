@@ -267,7 +267,7 @@ export class EditorViewport {
     this.input.installSelection();
 
     useViewportStore.getState().setBackend(view.backend);
-    this.play = new PlaySession(this);
+    this.play = new PlaySession(this, services);
     this.play.watch();
     // Who holds the keys and the mouse, said for the Viewport: the game hears
     // keys only while its canvas holds the focus.
@@ -385,8 +385,7 @@ export class EditorViewport {
 
   /** What the Viewport shows now, read the way the panel reads it. */
   private viewNow(): ViewState {
-    const { gameShown, gameHasKeys, gameHasMouse } = useViewportStore.getState();
-    return viewState({ playState: useEditorStore.getState().playState, gameShown, gameHasKeys, gameHasMouse });
+    return viewState(this.services.play.store.getState());
   }
 
   /** The running game, or `null` when stopped. Read-only; use the transport. */
@@ -474,12 +473,12 @@ export class EditorViewport {
    */
   private readonly publishGameKeys = () => {
     const canvas = this.view.gameView.canvas;
-    useViewportStore.getState().setGameHasKeys(document.hasFocus() && document.activeElement === canvas);
+    this.services.play.setGameHasKeys(document.hasFocus() && document.activeElement === canvas);
   };
 
   /** Whether the pointer is locked to the game's canvas, read afresh at each change. */
   private readonly publishGameMouse = () => {
-    useViewportStore.getState().setGameHasMouse(document.pointerLockElement === this.view.gameView.canvas);
+    this.services.play.setGameHasMouse(document.pointerLockElement === this.view.gameView.canvas);
   };
 
   /** Frame a world-space sphere; used by the F shortcut and by selection. */
@@ -610,7 +609,7 @@ export class EditorViewport {
     // three's render lists, which would otherwise keep what they last drew.
     if (this.assets.beginFrame() > 0) forgetRenderLists(this.view.renderer);
 
-    const { playState } = useEditorStore.getState();
+    const { playState } = this.services.play.store.getState();
     // What the Viewport shows, and who has its input: read once, for the whole
     // frame.
     const view = this.viewNow();

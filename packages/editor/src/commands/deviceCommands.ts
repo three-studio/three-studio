@@ -26,7 +26,7 @@ import { askForText, askToConfirm } from '../state/dialogStore';
 import { useProjectStore } from '../state/projectStore';
 import { useToastStore } from '../state/toastStore';
 import type { ToastInput } from '@three-studio/ui';
-import { launchSnapshot } from '../viewport/PlaySession';
+import type { ViewportServices } from '../viewport/viewportServices';
 import { defineCommand } from './command';
 import { ipcErrorMessage } from './ipcError';
 
@@ -211,12 +211,12 @@ async function sendLaunch(registries: CoreRegistries, snapshot: LaunchSnapshot):
  * One toast for the whole of it, as an export has: the launch takes a compile
  * and a scan, and the running message becomes the result.
  */
-export async function launchOnDevices(registries: CoreRegistries): Promise<void> {
+export async function launchOnDevices(registries: CoreRegistries, services: ViewportServices): Promise<void> {
   const id = useToastStore
     .getState()
     .push({ kind: 'progress', title: 'Launching on devices…', progress: null });
   try {
-    const status = await sendLaunch(registries, launchSnapshot());
+    const status = await sendLaunch(registries, services.play.launchSnapshot());
     if (status === null) {
       // Dropped: the newer launch reports for itself, and a stop was asked
       // for. Nothing of this one happened, so nothing is said of it.
@@ -241,7 +241,11 @@ export async function launchOnDevices(registries: CoreRegistries): Promise<void>
  * compile: files, which no change in the editor fixes, so a relaunch on every
  * pause would be refused — and a toast raised — every time.
  */
-export async function relaunchOnDevices(registries: CoreRegistries, snapshot: LaunchSnapshot): Promise<void> {
+export async function relaunchOnDevices(
+  registries: CoreRegistries,
+  services: ViewportServices,
+  snapshot: LaunchSnapshot,
+): Promise<void> {
   let status: DeviceServerStatus | null;
   try {
     status = await sendLaunch(registries, snapshot);
@@ -255,7 +259,7 @@ export async function relaunchOnDevices(registries: CoreRegistries, snapshot: La
       progress: undefined,
       details: message,
       detailsOpen: false,
-      actions: [{ label: 'Launch', primary: true, onClick: () => void launchOnDevices(registries) }],
+      actions: [{ label: 'Launch', primary: true, onClick: () => void launchOnDevices(registries, services) }],
     });
     useConsoleStore
       .getState()
@@ -633,7 +637,7 @@ export const DEVICE_COMMANDS = {
     // What is launched is the open project's: the main process refuses
     // without one, and saying so here greys the entry instead.
     can: () => useProjectStore.getState().summary !== null,
-    run: (ctx) => launchOnDevices(ctx.registries),
+    run: (ctx) => launchOnDevices(ctx.registries, ctx.services),
   }),
   stopDeviceServer: defineCommand({
     label: () => 'Stop Device Server',

@@ -50,8 +50,8 @@ const selection = () => useEditorStore.getState().selection;
 /** The entity a drop selected. */
 const placed = () => assertDefined(selection()[0], 'the entity a drop selected');
 const toasts = () => useToastStore.getState().toasts;
-const play = () => useEditorStore.getState().play();
-const stop = () => useEditorStore.getState().stop();
+const play = () => services.play.play();
+const stop = () => services.play.stop();
 const realManifest = useAssetStore.getState().manifest;
 const realPrefabs = useAssetStore.getState().prefabs;
 

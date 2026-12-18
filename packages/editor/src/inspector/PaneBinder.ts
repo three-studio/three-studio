@@ -211,7 +211,7 @@ export class PaneBinder {
    * dragged by its knob either.
    *
    * But a tunable row: it tunes the running game, and the document is not what
-   * it writes (`state/tuning`).
+   * it writes (the play service tunes it).
    */
   setReadOnly(readOnly: boolean): void {
     const walk = (blades: readonly BladeApi[]): void => {

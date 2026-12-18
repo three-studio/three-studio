@@ -1,6 +1,7 @@
 import type { StudioBridge } from '@three-studio/host-api';
 import type { OverlayStack } from '@three-studio/ui';
 import type { ViewportRegistries } from '../viewport/viewportRegistries';
+import { createPlayService } from './createPlayService';
 import type { EditorServices } from './services';
 import { createViewportService } from './viewport';
 
@@ -19,6 +20,7 @@ export function createEditorServices(
   const services: EditorServices = {
     host,
     overlays,
+    play: createPlayService(registries),
     viewport: createViewportService(registries, () => services),
   };
   return services;

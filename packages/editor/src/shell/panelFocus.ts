@@ -1,5 +1,7 @@
 import { useAssetStore } from '../state/assetStore';
+import type { PlayService } from '../services/play';
 import { useEditorStore } from '../state/editorStore';
+import type { ViewportServices } from '../viewport/viewportServices';
 import { showPanel } from './dockApi';
 
 /*
@@ -81,9 +83,9 @@ export function panelForChange(before: FocusInputs, after: FocusInputs): string 
   return null;
 }
 
-function inputs(): FocusInputs {
+function inputs(play: PlayService): FocusInputs {
   return {
-    playing: useEditorStore.getState().playState !== 'stopped',
+    playing: play.store.getState().playState !== 'stopped',
     revealed: useAssetStore.getState().revealed,
     sceneSettings: useEditorStore.getState().sceneSettingsRequests,
     console: useEditorStore.getState().consoleRequests,
@@ -93,22 +95,23 @@ function inputs(): FocusInputs {
 /**
  * Watches for those changes while the dock is mounted.
  *
- * Two subscriptions rather than a selector each, because the decision reads both
- * stores and has to see them together. Every store change reads four fields and
+ * A subscription per store rather than a selector each, because the decision reads
+ * them all and has to see them together. Every store change reads four fields and
  * compares them, which is nothing beside what a store change already costs in
  * React.
  */
-export function watchPanelFocus(): () => void {
-  let previous = inputs();
+export function watchPanelFocus(services: ViewportServices): () => void {
+  const { play } = services;
+  let previous = inputs(play);
 
   const react = (): void => {
-    const next = inputs();
+    const next = inputs(play);
     const panel = panelForChange(previous, next);
     previous = next;
     if (panel !== null) showPanel(panel);
   };
 
-  const stops = [useEditorStore.subscribe(react), useAssetStore.subscribe(react)];
+  const stops = [useEditorStore.subscribe(react), useAssetStore.subscribe(react), play.store.subscribe(react)];
   return () => {
     for (const stop of stops) stop();
   };

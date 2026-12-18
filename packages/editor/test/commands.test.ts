@@ -591,25 +591,23 @@ describe('the palette is a view over the table, not a feature', () => {
 describe('transport', () => {
   it('offers exactly one of play and stop, whichever applies', async () => {
     const { commandById } = await import('../src/commands/registry');
-    const store = useEditorStore.getState();
-
-    expect(store.playState).toBe('stopped');
+    expect(services.play.store.getState().playState).toBe('stopped');
     expect(commandById('play').can(context())).toBe(true);
     expect(commandById('stop').can(context())).toBe(false);
 
     commandById('play').run(context());
-    expect(useEditorStore.getState().playState).toBe('playing');
+    expect(services.play.store.getState().playState).toBe('playing');
     expect(commandById('play').can(context())).toBe(false);
     expect(commandById('stop').can(context())).toBe(true);
 
     // Paused counts as running: it is Stop that gets you out of either.
     commandById('togglePause').run(context());
-    expect(useEditorStore.getState().playState).toBe('paused');
+    expect(services.play.store.getState().playState).toBe('paused');
     expect(commandById('play').can(context())).toBe(false);
     expect(commandById('stop').can(context())).toBe(true);
 
     commandById('stop').run(context());
-    expect(useEditorStore.getState().playState).toBe('stopped');
+    expect(services.play.store.getState().playState).toBe('stopped');
   });
 
   it('plays full screen through a command of its own, which Stop ends', async () => {
@@ -618,17 +616,17 @@ describe('transport', () => {
     expect(commandById('playFullScreen').label(context())).toBe('Play Full Screen');
     expect(commandById('playFullScreen').can(context())).toBe(true);
     commandById('playFullScreen').run(context());
-    expect(useEditorStore.getState()).toMatchObject({ playState: 'playing', fullScreen: true });
+    expect(services.play.store.getState()).toMatchObject({ playState: 'playing', fullScreen: true });
     // One session at a time, whichever way it was started.
     expect(commandById('playFullScreen').can(context())).toBe(false);
     expect(commandById('play').can(context())).toBe(false);
 
     commandById('stop').run(context());
-    expect(useEditorStore.getState()).toMatchObject({ playState: 'stopped', fullScreen: false });
+    expect(services.play.store.getState()).toMatchObject({ playState: 'stopped', fullScreen: false });
 
     // Play is the panel, not the screen, even right after a full-screen run.
     commandById('play').run(context());
-    expect(useEditorStore.getState().fullScreen).toBe(false);
+    expect(services.play.store.getState().fullScreen).toBe(false);
     commandById('stop').run(context());
   });
 
@@ -648,18 +646,18 @@ describe('transport', () => {
 
     expect(pause.can(context())).toBe(false);
     pause.run(context());
-    expect(useEditorStore.getState().playState).toBe('stopped');
+    expect(services.play.store.getState().playState).toBe('stopped');
 
     commandById('play').run(context());
     expect(pause.can(context())).toBe(true);
     expect(pause.label(context())).toBe('Pause');
     pause.run(context());
-    expect(useEditorStore.getState().playState).toBe('paused');
+    expect(services.play.store.getState().playState).toBe('paused');
 
     expect(pause.can(context())).toBe(true);
     expect(pause.label(context())).toBe('Resume');
     pause.run(context());
-    expect(useEditorStore.getState().playState).toBe('playing');
+    expect(services.play.store.getState().playState).toBe('playing');
 
     commandById('stop').run(context());
   });
@@ -667,7 +665,7 @@ describe('transport', () => {
   it('steps one frame only while paused', async () => {
     const { commandById } = await import('../src/commands/registry');
     const step = commandById('stepFrame');
-    const stepped = () => useEditorStore.getState().consumeStep();
+    const stepped = () => services.play.consumeStep();
 
     expect(step.label(context())).toBe('Step One Frame');
     expect(step.can(context())).toBe(false);

@@ -1,7 +1,4 @@
 import {
-  LAUNCH_SNAPSHOT_VERSION,
-  createPhysicsSettings,
-  createRenderingSettings,
   decodeScene,
   formatLogArgs,
   resolveScene,
@@ -24,18 +21,15 @@ import {
   type World,
 } from '@three-studio/runtime';
 import type { WebGPURenderer } from 'three/webgpu';
-import { currentSceneName } from '../commands/sceneFiles';
 import { editorAudioContext } from '../audio/context';
-import { useAssetStore } from '../state/assetStore';
 import { useDocumentStore } from '../state/documentStore';
 import { useEditorStore } from '../state/editorStore';
-import { composedPrefabMode, inPrefabMode, usePrefabModeStore } from '../state/prefabModeStore';
+import { inPrefabMode, usePrefabModeStore } from '../state/prefabModeStore';
 import { useProjectStore } from '../state/projectStore';
 import { useScriptStore } from '../state/scriptStore';
 import { toastSlot } from '../state/toastStore';
-import { dropTuning, offerTuning, tuningWorld } from '../state/tuning';
-import { useViewportStore } from '../state/viewportStore';
 import type { Presentation } from './Presentation';
+import type { ViewportServices } from './viewportServices';
 
 /**
  * What running a game needs from the viewport, and it is deliberately little.
@@ -68,59 +62,6 @@ export interface PlayHost {
    */
   onPlayPressed(): void;
   onPlayStopped(): void;
-}
-
-/**
- * What Play runs, read from the editor's stores in one place.
- *
- * A device launch reads the same, so that a phone runs what Play would: two
- * readings drift, and a device that runs something else cannot be trusted to
- * show what is on screen.
- *
- * In Prefab Mode, the scene the prefab was opened from, with every open
- * prefab's unsaved edits composed in — without leaving the mode or saving
- * anything, which Play does on its way in but a launch may not.
- *
- * `entry.scene` is the document itself, not a copy: immer never changes a
- * published document in place, and from the press of Play the scene lock holds
- * it still, so Play keeps it as it is. Whoever hands it on copies it — the
- * scene source for the game, the main process across IPC.
- */
-export function readPlayInputs(): LaunchSnapshot {
-  const { project, sceneId } = useProjectStore.getState();
-  const assets = useAssetStore.getState();
-  const composed = composedPrefabMode();
-  const scene = composed?.scene ?? useDocumentStore.getState().scene;
-  return {
-    version: LAUNCH_SNAPSHOT_VERSION,
-    // The window's id, never the document's: the window's is the one the
-    // project's scene list and every reference use. The document's own is
-    // only a fallback for a window with no project, which a test alone reaches.
-    entry: { id: sceneId ?? scene.id, name: currentSceneName(), scene },
-    materials: assets.materials,
-    physicsMaterials: assets.physicsMaterials,
-    prefabs: composed?.prefabs ?? assets.prefabs,
-    rendering: project?.settings.rendering ?? createRenderingSettings(),
-    physics: project?.settings.physics ?? createPhysicsSettings(),
-    loadingScene: project?.settings.loadingScene ?? null,
-  };
-}
-
-/**
- * The inputs of the game running in this window, `null` when stopped.
- *
- * Module-level rather than on the session, because a launch asks without a
- * session to hand — and a window has one viewport, so one session.
- */
-let running: LaunchSnapshot | null = null;
-
-/**
- * What a device launch sends: while the editor plays, what Play started from —
- * never a world the running game has mutated, nor an edit made since; otherwise
- * what Play would run now.
- */
-export function launchSnapshot(): LaunchSnapshot {
-  return running ?? readPlayInputs();
 }
 
 /**
@@ -218,7 +159,14 @@ export class PlaySession {
   /** A failed Play, said once and never stacked; the next press takes it away. */
   private readonly failure = toastSlot();
 
-  constructor(private readonly host: PlayHost) {}
+  /**
+   * @param services The window's: Play's own service, which this session
+   *   follows and reports to, read per frame from this field.
+   */
+  constructor(
+    private readonly host: PlayHost,
+    private readonly services: ViewportServices,
+  ) {}
 
   /** The running game, or `null` when stopped. Read-only; use the transport. */
   get playWorld(): World | null {
@@ -235,9 +183,10 @@ export class PlaySession {
     const game = this.game;
     const world = this.world;
     if (game === null || world === null) return;
-    const { playState, consumeStep } = useEditorStore.getState();
+    const play = this.services.play;
+    const { playState } = play.store.getState();
     if (playState === 'playing') game.update(delta);
-    else if (consumeStep()) {
+    else if (play.consumeStep()) {
       // One tick of the project's step, as the world reads it. A constant
       // here was 1/60 whatever the project said: at 30 Hz every other Step
       // ran no tick, and at 120 Hz every Step ran two.
@@ -262,17 +211,18 @@ export class PlaySession {
    * stage.
    */
   watch(): void {
-    let previous = useEditorStore.getState().playState;
+    const play = this.services.play;
+    let previous = play.store.getState().playState;
     // What a Play tuned is against the scene it ran: another scene in the
     // window drops it, its offer at Stop included.
     let sceneId = useProjectStore.getState().sceneId;
     this.unsubscribeScene = useProjectStore.subscribe((state) => {
       if (state.sceneId === sceneId) return;
       sceneId = state.sceneId;
-      dropTuning();
+      play.dropTuning();
     });
 
-    this.unsubscribePlayState = useEditorStore.subscribe((state) => {
+    this.unsubscribePlayState = play.store.subscribe((state) => {
       const next = state.playState;
       if (next === previous) return;
 
@@ -285,12 +235,12 @@ export class PlaySession {
         // Play this one replaces, whether or not this one goes any better.
         this.failure.dismiss();
         this.session += 1;
-        useViewportStore.getState().setGameShown(false);
+        play.setGameShown(false);
         // Named from the press, before the compile and the load: what starts
         // is the window's scene, from Prefab Mode too.
-        useViewportStore.getState().setRunningScene(useProjectStore.getState().sceneId);
+        play.setRunningScene(useProjectStore.getState().sceneId);
         // What the last Play tuned is about a game that has gone.
-        dropTuning();
+        play.dropTuning();
         this.host.onPlayPressed();
         void this.beginPlay(this.session);
       }
@@ -308,6 +258,7 @@ export class PlaySession {
    */
   private async beginPlay(session: number): Promise<void> {
     const current = () => this.session === session;
+    const play = this.services.play;
     try {
       // Play means run the game, and a prefab on its own is not one — it usually
       // has no camera and no light, so it would come up black and warn about it.
@@ -327,9 +278,9 @@ export class PlaySession {
       // lock holds it still until Stop. It is what Stop checks the document
       // against, what a restarted level is answered with — copied by the scene
       // source at every read — and what a launch made during Play sends.
-      const inputs = readPlayInputs();
+      const inputs = play.readInputs();
       this.startedFrom = inputs.entry.scene;
-      running = inputs;
+      play.setRunning(inputs);
 
       // Compiled fresh on every Play, so editing a script and pressing Play is
       // the whole loop — no build step to remember.
@@ -344,7 +295,7 @@ export class PlaySession {
         // problems laid over the running game — and there is no running game
         // after a refusal, so nothing was ever said. The errors themselves are
         // in the Console already: the build writes them there.
-        useEditorStore.getState().stop();
+        play.stop();
         const count = useScriptStore.getState().errors.length;
         this.sayFailure(
           'Scripts did not compile',
@@ -359,7 +310,7 @@ export class PlaySession {
       // the document being edited, not `startScene`: pressing Play means "run
       // what is on screen".
       const source = playSceneSource(this.host.registries, inputs.entry, (path) =>
-        window.studio.project.readScene(path),
+        this.services.host.project.readScene(path),
       );
       const game = new Game({
         source,
@@ -435,8 +386,8 @@ export class PlaySession {
       // its id, whatever the game asked for it by; the scene list is read as
       // it is at each change, a scene added meanwhile included.
       const sceneIdOf = (asked: string) => playSceneId(inputs.entry, useProjectStore.getState().scenes, asked);
-      game.onSceneChanged = (asked, next) => this.run(next, sceneIdOf(asked));
-      this.run(world, sceneIdOf(inputs.entry.name));
+      game.onSceneChanged = (asked, next) => this.run(next, sceneIdOf(asked), inputs.entry.id);
+      this.run(world, sceneIdOf(inputs.entry.name), inputs.entry.id);
       // Pressing Play is the user gesture, which is the only moment a browser
       // will start an audio context. Missing it means a game that is silent
       // until something else happens to be clicked, with nothing to say why.
@@ -452,7 +403,7 @@ export class PlaySession {
       // written as the renderer's failure, which took the whole Viewport over
       // with "The renderer failed to start." for good, over a renderer that
       // worked.
-      useEditorStore.getState().stop();
+      play.stop();
       this.sayFailure('The game could not start', formatLogArgs([cause]).split('\n')[0] ?? '');
     }
   }
@@ -463,8 +414,8 @@ export class PlaySession {
    * is a world there was nothing to draw, and this says nothing.
    */
   gameDrawn(): void {
-    if (this.world === null || useViewportStore.getState().gameShown) return;
-    useViewportStore.getState().setGameShown(true);
+    if (this.world === null || this.services.play.store.getState().gameShown) return;
+    this.services.play.setGameShown(true);
   }
 
   /**
@@ -477,19 +428,21 @@ export class PlaySession {
    * raises later. The game clears those of the scene left as it goes, so they
    * are never listed over the next one's. The exported player says them again
    * at every scene; so does this.
+   *
+   * `entryId` is the scene Play started from: the window's, the one the
+   * Inspector tunes.
    */
-  private run(world: World, sceneId: SceneId | null): void {
+  private run(world: World, sceneId: SceneId | null, entryId: SceneId): void {
+    const play = this.services.play;
     this.world = world;
-    useViewportStore.getState().setRunningScene(sceneId);
+    play.setRunningScene(sceneId);
     // The Inspector tunes the window's scene: another scene's world is handed
     // nothing, and the window's, restarted or come back to, all of it.
-    tuningWorld(this.host.registries, sceneId !== null && sceneId === running?.entry.id ? world : null);
+    play.setTuningWorld(sceneId !== null && sceneId === entryId ? world : null);
     // A copy, and a live subscription: warnings raised later must reach the
     // panel, and React only redraws on a new reference.
-    world.onWarning = (warnings) => {
-      useViewportStore.getState().setPlayWarnings(warnings);
-    };
-    useViewportStore.getState().setPlayWarnings([...world.warnings]);
+    world.onWarning = (warnings) => play.setWarnings(warnings);
+    play.setWarnings([...world.warnings]);
     this.syncAspect(world);
   }
 
@@ -518,14 +471,15 @@ export class PlaySession {
     this.game?.dispose();
     this.game = null;
     this.world = null;
-    running = null;
-    tuningWorld(this.host.registries, null);
+    const play = this.services.play;
+    play.setRunning(null);
+    play.setTuningWorld(null);
     // What the Play tuned, offered back now that the document can take it.
-    offerTuning(this.host.registries);
+    play.offerTuning();
     this.host.onPlayStopped();
-    useViewportStore.getState().setPlayWarnings([]);
-    useViewportStore.getState().setGameShown(false);
-    useViewportStore.getState().setRunningScene(null);
+    play.setWarnings([]);
+    play.setGameShown(false);
+    play.setRunningScene(null);
 
     // The document Stop finds is the one Play started from: the lock held it
     // still and the game played a copy. Putting it back anyway, as Stop did
@@ -566,7 +520,7 @@ export class PlaySession {
     this.game?.dispose();
     this.game = null;
     this.world = null;
-    running = null;
-    useViewportStore.getState().setRunningScene(null);
+    this.services.play.setRunning(null);
+    this.services.play.setRunningScene(null);
   }
 }

@@ -211,7 +211,7 @@ const stops: (() => void)[] = [];
 beforeEach(async () => {
   await prefabMode().exit(registries);
   usePrefabModeStore.setState({ stack: [] });
-  editor().stop();
+  services.play.stop();
 
   // The document carries the id of the file it was read from, as a loaded one does.
   doc().replaceScene({ ...createEmptyScene('Main'), id: MAIN.id });
@@ -239,7 +239,7 @@ beforeEach(async () => {
   });
 
   stops.push(
-    useEditorStore.subscribe((state, before) => {
+    services.play.store.subscribe((state, before) => {
       // With the document's id at that moment: Stop puts back the document Play
       // started from when it finds another, identity included.
       if (state.playState === 'stopped' && before.playState !== 'stopped') {
@@ -267,9 +267,9 @@ describe('back to the scene', () => {
   it('leaves Prefab Mode before it stops the game', async () => {
     await openCrate();
     renameEntity(registries, crateRoot, 'Edited');
-    editor().play();
+    services.play.play();
 
-    await backToTheScene(registries, { stopPlay: true });
+    await backToTheScene(registries, services, { stopPlay: true });
 
     // The order Play itself follows: out of the prefab, then the game. An older
     // Stop put back the scene Play started from into whatever the document
@@ -283,12 +283,12 @@ describe('back to the scene', () => {
 
   it('leaves the game running when not asked to stop it', async () => {
     await openCrate();
-    editor().play();
+    services.play.play();
 
-    await backToTheScene(registries, { stopPlay: false });
+    await backToTheScene(registries, services, { stopPlay: false });
 
     expect(log).toEqual([['savePrefab', CRATE]]);
-    expect(editor().playState).toBe('playing');
+    expect(services.play.store.getState().playState).toBe('playing');
   });
 });
 
@@ -296,7 +296,7 @@ describe('Save As, Rename and Delete from Prefab Mode', () => {
   it('saves the scene as a new file, not the prefab', async () => {
     await openCrate();
 
-    const done = saveSceneAs(registries);
+    const done = saveSceneAs(registries, services);
     await answerName('Copy');
     await done;
 
@@ -312,13 +312,13 @@ describe('Save As, Rename and Delete from Prefab Mode', () => {
     [
       'the prompt',
       async () => {
-        const done = renameCurrentSceneWithPrompt(registries);
+        const done = renameCurrentSceneWithPrompt(registries, services);
         await answerName('Renamed');
         await done;
       },
     ],
     // The Inspector's Name field calls it on blur, with no prompt of its own.
-    ['the Inspector', () => renameCurrentScene(registries, 'Renamed')],
+    ['the Inspector', () => renameCurrentScene(registries, services, 'Renamed')],
   ])('renames the scene, not the prefab, through %s', async (_, rename) => {
     await openCrate();
 
@@ -342,7 +342,7 @@ describe('Save As, Rename and Delete from Prefab Mode', () => {
     stops.push(watchUnsaved());
     log.length = 0;
 
-    const done = deleteCurrentScene(registries);
+    const done = deleteCurrentScene(registries, services);
     await confirm();
     await done;
 
@@ -357,12 +357,12 @@ describe('Save As, Rename and Delete from Prefab Mode', () => {
   });
 
   it.each([
-    ['Save As', () => saveSceneAs(registries)],
-    ['Rename', () => renameCurrentSceneWithPrompt(registries)],
-    ['Delete', () => deleteCurrentScene(registries)],
+    ['Save As', () => saveSceneAs(registries, services)],
+    ['Rename', () => renameCurrentSceneWithPrompt(registries, services)],
+    ['Delete', () => deleteCurrentScene(registries, services)],
   ])('leaves the prefab open and the game running when %s is cancelled', async (_, gesture) => {
     await openCrate();
-    editor().play();
+    services.play.play();
 
     const done = gesture();
     await cancel();
@@ -370,13 +370,13 @@ describe('Save As, Rename and Delete from Prefab Mode', () => {
 
     expect(log).toEqual([]);
     expect(prefabMode().stack).toHaveLength(1);
-    expect(editor().playState).toBe('playing');
+    expect(services.play.store.getState().playState).toBe('playing');
   });
 
   it.each([
-    ['Save As', () => saveSceneAs(registries), () => answerName('Copy')],
-    ['Rename', () => renameCurrentSceneWithPrompt(registries), () => answerName('Renamed')],
-    ['Delete', () => deleteCurrentScene(registries), confirm],
+    ['Save As', () => saveSceneAs(registries, services), () => answerName('Copy')],
+    ['Rename', () => renameCurrentSceneWithPrompt(registries, services), () => answerName('Renamed')],
+    ['Delete', () => deleteCurrentScene(registries, services), confirm],
   ])('stops at a prefab that fails to save, before %s asks anything else', async (_, gesture, answer) => {
     useAssetStore.setState({
       savePrefab: async (assetId) => {
@@ -399,15 +399,15 @@ describe('Save As, Rename and Delete from Prefab Mode', () => {
 
 describe('Save As, Rename and Delete during Play', () => {
   it.each([
-    ['Save As', () => saveSceneAs(registries), () => answerName('Copy'), ['createScene']],
-    ['Rename', () => renameCurrentSceneWithPrompt(registries), () => answerName('Renamed'), ['renameScene']],
-    ['Delete', () => deleteCurrentScene(registries), confirm, ['deleteScene', 'switchScene']],
+    ['Save As', () => saveSceneAs(registries, services), () => answerName('Copy'), ['createScene']],
+    ['Rename', () => renameCurrentSceneWithPrompt(registries, services), () => answerName('Renamed'), ['renameScene']],
+    ['Delete', () => deleteCurrentScene(registries, services), confirm, ['deleteScene', 'switchScene']],
   ])('stops the game once %s has its answer', async (_, gesture, answer, calls) => {
-    editor().play();
+    services.play.play();
 
     const done = gesture();
     // Asking first: a cancel has to find the game still running.
-    expect(editor().playState).toBe('playing');
+    expect(services.play.store.getState().playState).toBe('playing');
     await answer();
     await done;
 
@@ -424,32 +424,32 @@ describe('Save As, Rename and Delete during Play', () => {
     // has to be out of its reach.
     const atPlay = doc().scene;
     stops.push(
-      useEditorStore.subscribe((state, before) => {
+      services.play.store.subscribe((state, before) => {
         if (state.playState === 'stopped' && before.playState !== 'stopped') {
           doc().replaceScene(atPlay, { keepHistory: true });
         }
       }),
     );
-    editor().play();
+    services.play.play();
 
-    await renameCurrentScene(registries, 'Played');
+    await renameCurrentScene(registries, services, 'Played');
 
-    expect(editor().playState).toBe('stopped');
+    expect(services.play.store.getState().playState).toBe('stopped');
     expect(doc().scene.name).toBe('Played');
   });
 
   it("takes the copy's identity once the game has stopped, which Stop cannot then take back", async () => {
     const atPlay = doc().scene;
     stops.push(
-      useEditorStore.subscribe((state, before) => {
+      services.play.store.subscribe((state, before) => {
         if (state.playState === 'stopped' && before.playState !== 'stopped') {
           doc().replaceScene(atPlay, { keepHistory: true });
         }
       }),
     );
-    editor().play();
+    services.play.play();
 
-    const done = saveSceneAs(registries);
+    const done = saveSceneAs(registries, services);
     await answerName('Copy');
     await done;
 
@@ -473,7 +473,7 @@ describe('Save As makes a scene of its own', () => {
   });
 
   async function saveAs(name: string): Promise<void> {
-    const done = saveSceneAs(registries);
+    const done = saveSceneAs(registries, services);
     await answerName(name);
     await done;
   }
@@ -550,7 +550,7 @@ describe('the gestures that reload the window, from Prefab Mode during Play', ()
   async function inAnEditedPrefabWhilePlaying(): Promise<void> {
     await openCrate();
     renameEntity(registries, crateRoot, 'Edited');
-    editor().play();
+    services.play.play();
     stops.push(watchUnsaved());
     log.length = 0;
   }
@@ -567,7 +567,7 @@ describe('the gestures that reload the window, from Prefab Mode during Play', ()
     ]);
     // Left to the reload, which a Cancel at the main process's prompt stops.
     expect(prefabMode().stack).toHaveLength(1);
-    expect(editor().playState).toBe('playing');
+    expect(services.play.store.getState().playState).toBe('playing');
   });
 
   it("leaves the main process holding the scene's unsaved work, for its prompt", async () => {
@@ -617,7 +617,7 @@ describe('the gestures that reload the window, from Prefab Mode during Play', ()
 
     expect(log).toEqual([]);
     expect(prefabMode().stack).toHaveLength(1);
-    expect(editor().playState).toBe('playing');
+    expect(services.play.store.getState().playState).toBe('playing');
   });
 });
 
@@ -649,12 +649,12 @@ describe('showing a file', () => {
   });
 
   it('leaves the game running', async () => {
-    editor().play();
+    services.play.play();
 
     await revealCurrentScene();
 
     expect(log).toEqual([['revealInFileManager', MAIN.path]]);
-    expect(editor().playState).toBe('playing');
+    expect(services.play.store.getState().playState).toBe('playing');
   });
 
   it('says what the main process said when the file has gone', async () => {
@@ -715,7 +715,7 @@ describe('Scene Settings', () => {
     await openCrate();
     const before = requests();
 
-    await showSceneSettings(registries);
+    await showSceneSettings(registries, services);
 
     expect(log).toEqual([['savePrefab', CRATE]]);
     expect(prefabMode().stack).toEqual([]);
@@ -725,13 +725,13 @@ describe('Scene Settings', () => {
 
   it('leaves the game running', async () => {
     editor().setSelection([wall]);
-    editor().play();
+    services.play.play();
     const before = requests();
 
-    await showSceneSettings(registries);
+    await showSceneSettings(registries, services);
 
     expect(log).toEqual([]);
-    expect(editor().playState).toBe('playing');
+    expect(services.play.store.getState().playState).toBe('playing');
     expect(editor().selection).toEqual([]);
     expect(requests()).toBe(before + 1);
   });
@@ -739,8 +739,8 @@ describe('Scene Settings', () => {
   it('asks again with nothing in the way: a second request is a request', async () => {
     const before = requests();
 
-    await showSceneSettings(registries);
-    await showSceneSettings(registries);
+    await showSceneSettings(registries, services);
+    await showSceneSettings(registries, services);
 
     expect(log).toEqual([]);
     expect(requests()).toBe(before + 2);
@@ -757,7 +757,7 @@ describe('Scene Settings', () => {
     const selected = editor().selection;
     const before = requests();
 
-    await showSceneSettings(registries);
+    await showSceneSettings(registries, services);
 
     expect(prefabMode().stack).toHaveLength(1);
     expect(editor().selection).toEqual(selected);
@@ -778,7 +778,7 @@ describe('Revert Scene', () => {
   const can = () => commandById('revertScene').can(currentContext(registries, services));
 
   async function revert(): Promise<void> {
-    const done = revertCurrentScene(registries);
+    const done = revertCurrentScene(registries, services);
     await confirm();
     await done;
   }
@@ -791,7 +791,7 @@ describe('Revert Scene', () => {
   function restoreAtStop(): void {
     const atPlay = doc().scene;
     stops.push(
-      useEditorStore.subscribe((state, before) => {
+      services.play.store.subscribe((state, before) => {
         if (state.playState === 'stopped' && before.playState !== 'stopped') {
           doc().replaceScene(atPlay, { keepHistory: true });
         }
@@ -848,7 +848,7 @@ describe('Revert Scene', () => {
   it('asks first, in words that say what stays', async () => {
     renameEntity(registries, wall, 'Edited wall');
 
-    const done = revertCurrentScene(registries);
+    const done = revertCurrentScene(registries, services);
     await vi.waitFor(() => expect(useDialogStore.getState().confirm).not.toBeNull());
     const asked = useDialogStore.getState().confirm!;
     useDialogStore.getState().cancel();
@@ -864,7 +864,7 @@ describe('Revert Scene', () => {
       await openCrate();
       log.length = 0;
 
-      const done = revertCurrentScene(registries);
+      const done = revertCurrentScene(registries, services);
       await cancel();
       await done;
 
@@ -875,14 +875,14 @@ describe('Revert Scene', () => {
 
     it('during Play', async () => {
       renameEntity(registries, wall, 'Edited wall');
-      editor().play();
+      services.play.play();
 
-      const done = revertCurrentScene(registries);
+      const done = revertCurrentScene(registries, services);
       await cancel();
       await done;
 
       expect(log).toEqual([]);
-      expect(editor().playState).toBe('playing');
+      expect(services.play.store.getState().playState).toBe('playing');
       expect(doc().scene.entities.get(wall)?.name).toBe('Edited wall');
     });
   });
@@ -908,7 +908,7 @@ describe('Revert Scene', () => {
   it('stops the game before it loads, so Stop cannot put the edits back', async () => {
     renameEntity(registries, wall, 'Edited wall');
     restoreAtStop();
-    editor().play();
+    services.play.play();
     log.length = 0;
 
     await revert();
@@ -917,7 +917,7 @@ describe('Revert Scene', () => {
       ['readScene', MAIN.path],
       ['stop', 'a'],
     ]);
-    expect(editor().playState).toBe('stopped');
+    expect(services.play.store.getState().playState).toBe('stopped');
     expect(doc().scene.entities.get(wall)?.name).toBe('Wall');
     expect(selectDirty(doc())).toBe(false);
   });
@@ -977,7 +977,7 @@ describe('Revert Scene', () => {
     // A rename moves the file and writes the new name into the document as an
     // edit, which stays unsaved until the next save — so the file still holds
     // the old one. What Cmd+Z of the rename would give, too.
-    await renameCurrentScene(registries, 'Renamed');
+    await renameCurrentScene(registries, services, 'Renamed');
     log.length = 0;
 
     await revert();

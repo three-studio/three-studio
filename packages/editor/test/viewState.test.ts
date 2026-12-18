@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { PlayState } from '../src/state/editorStore';
+import type { PlayState } from '../src/services/play';
 import { captureHintText, gameTakesFocus, viewState } from '../src/viewport/viewState';
 
 /*

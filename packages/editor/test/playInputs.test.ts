@@ -13,45 +13,39 @@ import {
   serializeScene,
   type PrefabDoc,
   type ProjectFile,
+  type Vec3,
 } from '@three-studio/core';
-import { AssetCache, NULL_ASSET_RESOLVER } from '@three-studio/runtime';
-import type { WebGPURenderer } from 'three/webgpu';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { prefabWith } from '../../core/test/fixtures';
 import { addEntity } from '../src/commands/sceneCommands';
 import { useAssetStore } from '../src/state/assetStore';
 import { useDocumentStore } from '../src/state/documentStore';
-import { useEditorStore } from '../src/state/editorStore';
 import { usePrefabModeStore } from '../src/state/prefabModeStore';
 import { useProjectStore } from '../src/state/projectStore';
-import { useScriptStore } from '../src/state/scriptStore';
-import {
-  PlaySession,
-  launchSnapshot,
-  playSceneSource,
-  readPlayInputs,
-  type PlayHost,
-} from '../src/viewport/PlaySession';
-import type { Presentation } from '../src/viewport/Presentation';
+import { playSceneSource } from '../src/viewport/PlaySession';
 import { builtInRegistries } from './registries';
-import { StudioTime } from '@three-studio/runtime/time/StudioTime';
+import { testServices } from './services';
 
 const registries = builtInRegistries();
 
 /*
- * What Play runs and what a device launch sends are one reading of the editor's
- * stores. Two readings drift: a device that runs something other than what Play
- * would is a device that cannot be trusted to show what is on screen.
+ * What Play runs and what a device launch sends are one reading of the window,
+ * the play service's. Two readings drift: a device that runs something other
+ * than what Play would is a device that cannot be trusted to show what is on
+ * screen. What a launch sends while the game runs is `playSession.test.ts`'s.
  */
 
 const doc = () => useDocumentStore.getState();
+/** What Play would run now, read by a window's play service. */
+const readPlayInputs = () => testServices({ registries }).play.readInputs();
 
 const SCENE_ID = fixedId('scene', 'window-scene');
 const PREFAB_ID = fixedId('asset', 'prefab-under-test');
 const MATERIAL_ID = fixedId('asset', 'material-under-test');
 
 const rendering = { ...createRenderingSettings(), exposure: 1.5 };
-const physics = { ...createPhysicsSettings(), gravity: [0, -3, 0] as [number, number, number] };
+const gravity: Vec3 = [0, -3, 0];
+const physics = { ...createPhysicsSettings(), gravity };
 
 const project: ProjectFile = {
   version: PROJECT_FORMAT_VERSION,
@@ -66,14 +60,11 @@ const project: ProjectFile = {
   },
 };
 
-const saved: [string, PrefabDoc][] = [];
 const realSavePrefab = useAssetStore.getState().savePrefab;
-const realBuild = useScriptStore.getState().build;
 
 beforeEach(async () => {
   await usePrefabModeStore.getState().exit(registries);
   usePrefabModeStore.setState({ stack: [] });
-  useEditorStore.getState().stop();
   // The document carries an id of its own that is not the window's, which is
   // exactly the case the entry's id must not be read from.
   useDocumentStore.getState().replaceScene(createEmptyScene());
@@ -89,19 +80,25 @@ beforeEach(async () => {
     physicsMaterials: new Map([[fixedId('asset', 'ice'), createPhysicsMaterial()]]),
     // Filed under its own id, as the main process reads a prefab.
     prefabs: new Map([[PREFAB_ID, { ...prefabWith('Crate', [root], root.entity.id), id: PREFAB_ID }]]),
-    savePrefab: async (_registries, assetId, prefab) => {
-      saved.push([assetId, prefab]);
-    },
   });
-  saved.length = 0;
 });
 
 afterEach(() => {
   useAssetStore.setState({ savePrefab: realSavePrefab });
-  useScriptStore.setState({ build: realBuild });
 });
 
 describe('what Play runs, read in one place', () => {
+  const saved: [string, PrefabDoc][] = [];
+
+  beforeEach(() => {
+    saved.length = 0;
+    useAssetStore.setState({
+      savePrefab: async (_registries, assetId, prefab) => {
+        saved.push([assetId, prefab]);
+      },
+    });
+  });
+
   it('reads the scene on screen under the window’s id and name, with the project’s settings', () => {
     const inputs = readPlayInputs();
 
@@ -132,92 +129,6 @@ describe('what Play runs, read in one place', () => {
     expect(inputs.prefabs.get(PREFAB_ID)?.entities.get(inside.entity.id)).toBeDefined();
     expect(saved).toEqual([]);
     expect(usePrefabModeStore.getState().stack).toHaveLength(1);
-  });
-});
-
-describe('what a launch sends while the editor plays', () => {
-  function stubHost(): PlayHost {
-    return {
-      time: new StudioTime(),
-      renderer: {} as WebGPURenderer,
-      gameView: { canvas: {}, visible: false, width: 1, height: 1 } as unknown as Presentation,
-      gameHost: { show() {}, compile: async () => {} },
-      rendering,
-      registries: builtInRegistries(),
-      assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-      onPlayPressed: () => {},
-      onPlayStopped: () => {},
-    };
-  }
-
-  it('is what Play started from, until Stop', async () => {
-    // The compile held open, so Play stays at the point where it has taken its
-    // inputs and nothing has run yet: no renderer is needed to get there.
-    let finishBuild: (compiled: boolean) => void = () => {};
-    useScriptStore.setState({
-      build: () => new Promise<boolean>((resolve) => (finishBuild = resolve)),
-    });
-    const session = new PlaySession(stubHost());
-    session.watch();
-
-    useEditorStore.getState().play();
-    await Promise.resolve();
-    const atPress = launchSnapshot();
-    // The document itself, with no copy taken at the press: the scene lock
-    // holds it still until Stop.
-    const scene = doc().scene;
-    expect(atPress.entry.scene).toBe(scene);
-
-    // The scene is locked during Play: an entity added now is refused, and the
-    // document stays the one Play started from.
-    const refused = vi.spyOn(console, 'error').mockImplementation(() => {});
-    addEntity(createMeshEntity('box'));
-    refused.mockRestore();
-    expect(doc().scene).toBe(scene);
-
-    // What Play still lets change is the asset tables. A material written now
-    // is in what Play would run, and not in what a launch sends, which keeps
-    // the table from the press.
-    const LATER = fixedId('asset', 'material-written-during-play');
-    useAssetStore.setState((state) => ({
-      materials: new Map(state.materials).set(LATER, createMaterial('#ff0000')),
-    }));
-    expect(readPlayInputs().materials.get(LATER)).toBeDefined();
-    expect(launchSnapshot().materials.get(LATER)).toBeUndefined();
-    expect(launchSnapshot().materials).toBe(atPress.materials);
-    expect(launchSnapshot().entry.scene).toBe(atPress.entry.scene);
-
-    useEditorStore.getState().stop();
-    expect(launchSnapshot().materials.get(LATER)).toBeDefined();
-    expect(launchSnapshot().entry.scene).toBe(doc().scene);
-
-    finishBuild(false);
-    await Promise.resolve();
-    session.dispose();
-  });
-
-  it('is the document again when Stop comes while Prefab Mode is being left', async () => {
-    // Play leaves Prefab Mode before it reads anything, and leaving saves. A
-    // Stop pressed during that save is handled before Play has taken its
-    // inputs, so nothing after it would clear what Play then takes.
-    let finishSave: () => void = () => {};
-    useAssetStore.setState({
-      savePrefab: () => new Promise<void>((resolve) => (finishSave = resolve)),
-    });
-    useScriptStore.setState({ build: () => new Promise<boolean>(() => {}) });
-    await usePrefabModeStore.getState().open(PREFAB_ID);
-    const session = new PlaySession(stubHost());
-    session.watch();
-
-    useEditorStore.getState().play();
-    useEditorStore.getState().stop();
-    finishSave();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    expect(usePrefabModeStore.getState().stack).toHaveLength(0);
-    addEntity(createMeshEntity('box'));
-    expect(launchSnapshot().entry.scene).toBe(doc().scene);
-    session.dispose();
   });
 });
 

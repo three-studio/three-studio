@@ -1,9 +1,10 @@
 import { findScene } from '@three-studio/core';
 import { Box, ChartNoAxesColumn, Pause, Play } from 'lucide-react';
-import { useEditorStore } from '../state/editorStore';
 import { useProjectStore } from '../state/projectStore';
-import { useViewportStore } from '../state/viewportStore';
+import { useServices } from '../servicesContext';
+import { useEditorStore } from '../state/editorStore';
 import { ToolButton, tooltip } from '@three-studio/ui';
+import { useStore } from 'zustand';
 import { ViewHeader } from './PanelShell';
 
 /**
@@ -75,7 +76,7 @@ export function PlayBar() {
  * pressed — before the game's first frame too.
  */
 function PlayGlyph() {
-  const paused = useEditorStore((s) => s.playState === 'paused');
+  const paused = useStore(useServices().play.store, (s) => s.playState === 'paused');
   const Glyph = paused ? Pause : Play;
   return <Glyph size={12} aria-hidden className={`shrink-0 fill-current ${paused ? 'text-pause' : 'text-play'}`} />;
 }
@@ -89,6 +90,6 @@ function PlayGlyph() {
  * scene or the scene is renamed, and at no other change of the list.
  */
 function useRunningSceneName(): string | null {
-  const id = useViewportStore((s) => s.runningScene);
+  const id = useStore(useServices().play.store, (s) => s.runningScene);
   return useProjectStore((s) => (id === null ? null : (findScene(s.scenes, id)?.name ?? null)));
 }

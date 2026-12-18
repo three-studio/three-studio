@@ -40,10 +40,11 @@ import { useDocumentStore } from '../src/state/documentStore';
 import { useEditorStore } from '../src/state/editorStore';
 import { usePrefabModeStore } from '../src/state/prefabModeStore';
 import { useProjectStore } from '../src/state/projectStore';
-import { launchSnapshot } from '../src/viewport/PlaySession';
 import { builtInRegistries } from './registries';
+import { testServices } from './services';
 
 const registries = builtInRegistries();
+const services = testServices({ registries });
 
 /*
  * Live reload: every device relaunched a second after the last change, from
@@ -389,10 +390,10 @@ function moveCube(x: number): void {
 function watch(target: EventTarget = new EventTarget()): EventTarget {
   useDeviceStore.setState({
     status: running('L1'),
-    ownLaunch: { id: 'L1', snapshot: launchSnapshot() },
+    ownLaunch: { id: 'L1', snapshot: services.play.launchSnapshot() },
     liveReloadRefused: null,
   });
-  stops.push(watchLiveReload(registries, target));
+  stops.push(watchLiveReload(registries, services, target));
   return target;
 }
 
@@ -416,7 +417,7 @@ describe('watching the window', () => {
     });
     await usePrefabModeStore.getState().exit(registries);
     usePrefabModeStore.setState({ stack: [] });
-    useEditorStore.getState().stop();
+    services.play.stop();
     useProjectStore.setState({
       project,
       sceneId: SCENE_ID,
@@ -632,7 +633,7 @@ describe('watching the window', () => {
     it('holds a change made during it, until a second after Stop', () => {
       watch();
 
-      useEditorStore.getState().play();
+      services.play.play();
       // A material, since the scene is locked during Play and the asset tables
       // are not.
       useAssetStore.setState((state) => ({
@@ -641,7 +642,7 @@ describe('watching the window', () => {
       vi.advanceTimersByTime(3_000);
       expect(sent).toEqual([]);
 
-      useEditorStore.getState().stop();
+      services.play.stop();
       vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS - 1);
       expect(sent).toEqual([]);
       vi.advanceTimersByTime(1);
@@ -653,11 +654,11 @@ describe('watching the window', () => {
 
       moveCube(4);
       vi.advanceTimersByTime(500);
-      useEditorStore.getState().play();
+      services.play.play();
       vi.advanceTimersByTime(3_000);
       expect(sent).toEqual([]);
 
-      useEditorStore.getState().stop();
+      services.play.stop();
       vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
       expect(sent).toHaveLength(1);
     });

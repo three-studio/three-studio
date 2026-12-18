@@ -3,10 +3,9 @@ import { relaunchOnDevices } from '../commands/deviceCommands';
 import { useAssetStore } from '../state/assetStore';
 import { liveReloadState, useDeviceStore } from '../state/deviceStore';
 import { useDocumentStore } from '../state/documentStore';
-import { useEditorStore } from '../state/editorStore';
 import { usePrefabModeStore } from '../state/prefabModeStore';
 import { useProjectStore } from '../state/projectStore';
-import { launchSnapshot } from '../viewport/PlaySession';
+import type { ViewportServices } from '../viewport/viewportServices';
 
 /*
  * Live reload: every device relaunched a second after the last change made in
@@ -185,7 +184,12 @@ function isActive(): boolean {
  *
  * Returns what removes every listener and subscription, and ends the pause.
  */
-export function watchLiveReload(registries: CoreRegistries, target: EventTarget = window): () => void {
+export function watchLiveReload(
+  registries: CoreRegistries,
+  services: ViewportServices,
+  target: EventTarget = window,
+): () => void {
+  const play = services.play;
   const pointers = new Set<number>();
   let dragging = false;
   const held = (): boolean => pointers.size > 0 || dragging;
@@ -193,10 +197,10 @@ export function watchLiveReload(registries: CoreRegistries, target: EventTarget 
   const live = createLiveReload({
     active: isActive,
     held,
-    playing: () => useEditorStore.getState().playState !== 'stopped',
-    read: launchSnapshot,
+    playing: () => play.store.getState().playState !== 'stopped',
+    read: () => play.launchSnapshot(),
     launched: () => useDeviceStore.getState().ownLaunch?.snapshot ?? null,
-    relaunch: (snapshot) => relaunchOnDevices(registries, snapshot),
+    relaunch: (snapshot) => relaunchOnDevices(registries, services, snapshot),
   });
 
   /** The release that ends the last hold starts the pause again. */
@@ -261,7 +265,7 @@ export function watchLiveReload(registries: CoreRegistries, target: EventTarget 
     usePrefabModeStore.subscribe((state, before) => {
       if (state.stack !== before.stack) poke();
     }),
-    useEditorStore.subscribe((state, before) => {
+    play.store.subscribe((state, before) => {
       if (state.playState === 'stopped' && before.playState !== 'stopped') poke();
     }),
     useDeviceStore.subscribe((state, before) => {

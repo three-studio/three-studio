@@ -105,9 +105,9 @@ describe('a linked physics material', () => {
   it('a collider linked to a physics material shows its values, and an edit goes to the asset in one undo step', () => {
     const cube = cubeLinking(ICE);
 
-    const effective = effectiveComponent(registries, cube, colliderOf(cube));
+    const effective = effectiveComponent(registries, services.play, cube, colliderOf(cube));
     expect(effective.type === 'collider' && effective.material).toEqual(ice);
-    const linked = assertDefined(linkedAsset(registries, colliderOf(cube), ['material', 'friction']), 'the link');
+    const linked = assertDefined(linkedAsset(registries, services.play, colliderOf(cube), ['material', 'friction']), 'the link');
     expect(linked).toMatchObject({ kind: 'physicsMaterial', assetId: ICE, path: ['friction'], noun: 'physics material' });
 
     editLinkedAsset(linked, 'Friction', 0.1);
@@ -124,13 +124,13 @@ describe('a linked physics material', () => {
   it('a link the project cannot answer edits the collider’s own values', () => {
     const cube = cubeLinking(GONE);
 
-    expect(linkedAsset(registries, colliderOf(cube), ['material', 'friction'])).toBeNull();
-    const effective = effectiveComponent(registries, cube, colliderOf(cube));
+    expect(linkedAsset(registries, services.play, colliderOf(cube), ['material', 'friction'])).toBeNull();
+    const effective = effectiveComponent(registries, services.play, cube, colliderOf(cube));
     expect(effective.type === 'collider' && effective.material.friction).toBe(0.7);
   });
 
   it('the asset slot beside the object is the component’s own row, linked or not', () => {
-    expect(linkedAsset(registries, colliderOf(cubeLinking(ICE)), ['materialId'])).toBeNull();
+    expect(linkedAsset(registries, services.play, colliderOf(cubeLinking(ICE)), ['materialId'])).toBeNull();
   });
 });
 
@@ -138,10 +138,10 @@ describe('a linked material', () => {
   it('a mesh’s linked material shows its values, and keeps its edit going to its asset', () => {
     const cube = meshLinking(STONE);
 
-    const effective = effectiveComponent(registries, cube, meshOf(cube));
+    const effective = effectiveComponent(registries, services.play, cube, meshOf(cube));
     expect(effective.type === 'mesh' && effective.material).toEqual(stone);
 
-    editLinkedAsset(assertDefined(linkedAsset(registries, meshOf(cube), ['material', 'roughness']), 'the link'), 'Roughness', 0.2);
+    editLinkedAsset(assertDefined(linkedAsset(registries, services.play, meshOf(cube), ['material', 'roughness']), 'the link'), 'Roughness', 0.2);
     expect(saves.saveMaterial).toHaveBeenLastCalledWith(STONE, { ...stone, roughness: 0.2 });
     expect(doc().undoLabel()).toBe('Edit material Roughness');
     doc().undo();
@@ -151,8 +151,8 @@ describe('a linked material', () => {
   it('a mesh whose material the project lacks shows and edits its own', () => {
     const cube = meshLinking(GONE);
 
-    expect(linkedAsset(registries, meshOf(cube), ['material', 'roughness'])).toBeNull();
-    const effective = effectiveComponent(registries, cube, meshOf(cube));
+    expect(linkedAsset(registries, services.play, meshOf(cube), ['material', 'roughness'])).toBeNull();
+    const effective = effectiveComponent(registries, services.play, cube, meshOf(cube));
     expect(effective.type === 'mesh' && effective.material).toEqual(meshOf(cube).material);
   });
 });
@@ -165,9 +165,9 @@ describe('an object a type links', () => {
     const using = registriesOf(finish satisfies ComponentDefinition);
     const cube = meshLinking(STONE);
 
-    const effective = effectiveComponent(using, cube, meshOf(cube));
+    const effective = effectiveComponent(using, services.play, cube, meshOf(cube));
     expect(effective.type === 'mesh' && effective.material).toEqual(stone);
-    editLinkedAsset(assertDefined(linkedAsset(using, meshOf(cube), ['material', 'roughness']), 'the link'), 'Roughness', 0.2);
+    editLinkedAsset(assertDefined(linkedAsset(using, services.play, meshOf(cube), ['material', 'roughness']), 'the link'), 'Roughness', 0.2);
     expect(saves.saveMaterial).toHaveBeenLastCalledWith(STONE, { ...stone, roughness: 0.2 });
     expect(doc().undoLabel()).toBe('Edit finish Roughness');
   });
@@ -176,8 +176,8 @@ describe('an object a type links', () => {
     const using = registriesOf({ ...colliderType, links: [] } satisfies ComponentDefinition);
     const cube = cubeLinking(ICE);
 
-    expect(linkedAsset(using, colliderOf(cube), ['material', 'friction'])).toBeNull();
-    const effective = effectiveComponent(using, cube, colliderOf(cube));
+    expect(linkedAsset(using, services.play, colliderOf(cube), ['material', 'friction'])).toBeNull();
+    const effective = effectiveComponent(using, services.play, cube, colliderOf(cube));
     expect(effective.type === 'collider' && effective.material.friction).toBe(0.7);
   });
 
@@ -186,7 +186,7 @@ describe('an object a type links', () => {
     const entity = createEntity('Body', [body]);
     doc().replaceScene(sceneWith([entity]));
 
-    expect(effectiveComponent(registries, entity.entity.id, body)).toBe(body);
+    expect(effectiveComponent(registries, services.play, entity.entity.id, body)).toBe(body);
   });
 });
 

@@ -10,7 +10,6 @@ import { create } from 'zustand';
 import { useEditorStore } from './editorStore';
 import { pushEdit, type ExternalEdit, type HistoryEntry, type HistoryStash } from './history';
 import { revisionLog, type Changes } from './revisionLog';
-import { isSceneLocked, refuseWhileLocked } from './sceneLock';
 
 /*
  * The document, and nothing else. Its history is `history.ts` and what changed
@@ -131,15 +130,28 @@ function assertHierarchy(scene: SceneDoc, patches: readonly Patch[], label: stri
  * all the same, in the one toast. Named in development, so that it gets fixed
  * where it starts.
  */
-function refusedWhileLocked(label: string): boolean {
-  if (!isSceneLocked()) return false;
+function refusedWhileLocked(lock: SceneLock | null, label: string): boolean {
+  if (lock === null) return false;
   if (import.meta.env.DEV) {
     console.error(
       `[document] "${label}" reached the document while the game runs; whatever asked for it should have asked the scene lock first.`,
     );
   }
-  refuseWhileLocked();
+  lock.refuse();
   return true;
+}
+
+/**
+ * What holds the scene still while the game runs, and says a refusal.
+ *
+ * Play's, pushed here at the press and taken back at Stop. The document is a
+ * module store until it has a service of its own, so it cannot ask Play: Play
+ * tells it. Every gesture asks the lock here (`sceneLock.ts`), and this store's
+ * backstop too.
+ */
+export interface SceneLock {
+  /** Says a refused gesture, in the one toast that names the way out. */
+  refuse(): void;
 }
 
 /** How much history is kept. Each entry holds patches, not scene snapshots. */
@@ -147,6 +159,10 @@ function refusedWhileLocked(label: string): boolean {
 
 interface DocumentState {
   scene: SceneDoc;
+  /** Who holds the scene still — Play, from its press to its Stop — or `null` while anything may edit it. */
+  lockedBy: SceneLock | null;
+  lock: (holder: SceneLock) => void;
+  unlock: () => void;
   past: HistoryEntry[];
   future: HistoryEntry[];
   /**
@@ -272,6 +288,9 @@ export const selectRedoLabel = (state: DocumentState): string | null =>
 
 export const useDocumentStore = create<DocumentState>()((set, get) => ({
   scene: createEmptyScene(),
+  lockedBy: null,
+  lock: (lockedBy) => set({ lockedBy }),
+  unlock: () => set({ lockedBy: null }),
   past: [],
   future: [],
   revision: 0,
@@ -282,7 +301,7 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
   mutate: (label, recipe, options) => {
     // Before the recipe runs: a refused edit leaves nothing behind, the edit
     // outside the document it carries included.
-    if (refusedWhileLocked(label)) return;
+    if (refusedWhileLocked(get().lockedBy, label)) return;
     const state = get();
     const [scene, patches, inverse] = produceWithPatches(state.scene, recipe);
     if (patches.length === 0) {
@@ -358,7 +377,7 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     // it is reverted, which would otherwise leave the asset and the scene
     // apart — and after the entry is found: with nothing to take back there is
     // nothing to refuse, and a refusal said for it would be about nothing.
-    if (refusedWhileLocked(`undo ${entry.label}`)) return;
+    if (refusedWhileLocked(get().lockedBy, `undo ${entry.label}`)) return;
 
     entry.external?.revert();
 
@@ -393,7 +412,7 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     const state = get();
     const [entry, ...rest] = state.future;
     if (!entry) return;
-    if (refusedWhileLocked(`redo ${entry.label}`)) return;
+    if (refusedWhileLocked(get().lockedBy, `redo ${entry.label}`)) return;
 
     entry.external?.apply();
 

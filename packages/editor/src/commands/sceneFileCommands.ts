@@ -101,7 +101,7 @@ export const SCENE_FILE_COMMANDS = {
   saveSceneAs: defineCommand({
     label: () => 'Save Scene As…',
     can: () => project().summary !== null,
-    run: (ctx) => saveSceneAs(ctx.registries),
+    run: (ctx) => saveSceneAs(ctx.registries, ctx.services),
   }),
 
   /** The document, put back the way its file has it — after asking. */
@@ -110,7 +110,7 @@ export const SCENE_FILE_COMMANDS = {
     // `sceneUnsaved`, not `windowUnsaved`: an edited prefab is saved on the way
     // out, not reverted, so an untouched scene behind it has nothing to go back to.
     can: () => hasScene() && sceneUnsaved(),
-    run: (ctx) => revertCurrentScene(ctx.registries),
+    run: (ctx) => revertCurrentScene(ctx.registries, ctx.services),
   }),
 
   duplicateScene: defineCommand({
@@ -122,7 +122,7 @@ export const SCENE_FILE_COMMANDS = {
   renameScene: defineCommand({
     label: () => 'Rename Scene…',
     can: hasScene,
-    run: (ctx) => renameCurrentSceneWithPrompt(ctx.registries),
+    run: (ctx) => renameCurrentSceneWithPrompt(ctx.registries, ctx.services),
   }),
 
   /**
@@ -189,7 +189,7 @@ export const SCENE_FILE_COMMANDS = {
   sceneSettings: defineCommand({
     label: () => 'Scene Settings…',
     can: hasScene,
-    run: (ctx) => showSceneSettings(ctx.registries),
+    run: (ctx) => showSceneSettings(ctx.registries, ctx.services),
   }),
 
   /**
@@ -210,6 +210,6 @@ export const SCENE_FILE_COMMANDS = {
      * early enough to grey the entry instead of raising a toast after the click.
      */
     can: () => hasScene() && project().scenes.length > 1,
-    run: (ctx) => deleteCurrentScene(ctx.registries),
+    run: (ctx) => deleteCurrentScene(ctx.registries, ctx.services),
   }),
 };

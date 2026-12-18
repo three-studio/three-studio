@@ -3,8 +3,8 @@ import { useState, type ReactNode } from 'react';
 import { commandById, currentContext } from '../commands/registry';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
-import { useEditorStore } from '../state/editorStore';
 import { MenuTrigger, ToolButton } from '@three-studio/ui';
+import { useStore } from 'zustand';
 import { DeviceButton } from './DeviceButton';
 import { buildLayoutMenu } from './layoutMenu';
 import { shortcutHint } from './shortcutBindings';
@@ -32,7 +32,9 @@ export function Toolbar({ onResetLayout, menuSlot, statusSlot }: ToolbarProps) {
   // a save or a delete.
   const [, setLayoutVersion] = useState(0);
 
-  const playState = useEditorStore((s) => s.playState);
+  const registries = useRegistries();
+  const services = useServices();
+  const playState = useStore(services.play.store, (s) => s.playState);
 
   const isStopped = playState === 'stopped';
   const transportId = isStopped ? 'play' : 'stop';
@@ -42,8 +44,6 @@ export function Toolbar({ onResetLayout, menuSlot, statusSlot }: ToolbarProps) {
   const step = commandById('stepFrame');
   // The words and verdicts of this render; a click reads its own context, as a
   // gesture is read at the moment it is made.
-  const registries = useRegistries();
-  const services = useServices();
   const context = currentContext(registries, services);
 
   return (

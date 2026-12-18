@@ -12,7 +12,6 @@ import { usePrefabModeStore } from './state/prefabModeStore';
 import { useProjectStore } from './state/projectStore';
 import { useScriptStore } from './state/scriptStore';
 import { useViewportStore } from './state/viewportStore';
-import { launchSnapshot } from './viewport/PlaySession';
 import type { EditorServices } from './services/services';
 
 /** The stores `installDevtools` puts on `window.__studioStores`. */
@@ -40,10 +39,9 @@ declare global {
     __studioStores?: StudioDevtools;
     /** The window's registries, which the store actions that decode or expand take. */
     __studioRegistries?: EditorRegistries;
-    /** The window's services: the viewport (`viewport.current()`), and its clock through it. */
+    /** The window's services: the viewport (`viewport.current()`) and its clock through it, Play. */
     __studioServices?: EditorServices;
     __studioAudioPreview?: typeof audioPreview;
-    __studioLaunchSnapshot?: typeof launchSnapshot;
     readonly __studioDockApi?: DockviewApi | null;
   }
 }
@@ -68,6 +66,10 @@ export function installDevtools(registries: EditorRegistries, services: EditorSe
   // The viewport among them, read through `viewport.current()`, which never
   // creates it — creation asks for a GPU device — and answers null until
   // something has; and the clock every node material reads, as its `time`.
+  // Play too: pressed and stopped, its facts read, and what a device launch
+  // would send (`play.launchSnapshot()`) — nothing else can say whether a
+  // launch from Prefab Mode or during Play carries the unsaved edits it should,
+  // short of a phone.
   window.__studioServices = services;
   window.__studioStores = {
     asset: useAssetStore,
@@ -88,11 +90,6 @@ export function installDevtools(registries: EditorRegistries, services: EditorSe
   // ask "is the editor making a noise, and about which asset". Without it a
   // headless check can press Play and learn nothing.
   window.__studioAudioPreview = audioPreview;
-
-  // What a device launch would send, read the way a launch reads it. Nothing
-  // else can say whether a launch from Prefab Mode or during Play carries the
-  // unsaved edits it should, short of a phone.
-  window.__studioLaunchSnapshot = launchSnapshot;
 
   // Dockview owns the layout imperatively and publishes nothing to React, so
   // this is the only way to inspect it or to open a panel from a check. Null

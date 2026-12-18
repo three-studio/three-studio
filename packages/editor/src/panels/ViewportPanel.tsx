@@ -9,6 +9,8 @@ import { useAssetStore } from '../state/assetStore';
 import { useEditorStore } from '../state/editorStore';
 import { usePrefabModeStore } from '../state/prefabModeStore';
 import { useViewportStore } from '../state/viewportStore';
+import { useStore } from 'zustand';
+import { useShallow } from 'zustand/react/shallow';
 import { useRegistries } from '../registriesContext';
 import { tooltip } from '@three-studio/ui';
 import { useServices } from '../servicesContext';
@@ -51,7 +53,7 @@ const FULL_SCREEN_HINT_MS = 4000;
  */
 export function ViewportPanel(props: IDockviewPanelProps) {
   const registries = useRegistries();
-  const { viewport: viewports } = useServices();
+  const { viewport: viewports, play } = useServices();
   // What the box cannot say: dockview parks an inactive tab at full size, so a
   // hidden panel goes on being drawn unless something tells the viewport. The
   // dock is the only thing that knows, and it publishes it here, for both of
@@ -69,16 +71,21 @@ export function ViewportPanel(props: IDockviewPanelProps) {
   const gameHostRef = useRef<HTMLDivElement>(null);
   const rendererError = useViewportStore((s) => s.rendererError);
   const showStats = useEditorStore((s) => s.showStats);
-  const playState = useEditorStore((s) => s.playState);
-  // A boolean, so the panel renders when the game's first frame is in and at
-  // Stop, never per frame.
-  const gameShown = useViewportStore((s) => s.gameShown);
-  // Booleans too: the panel renders when the game takes or loses the keyboard
-  // or the mouse, which the capture hint says.
-  const gameHasKeys = useViewportStore((s) => s.gameHasKeys);
-  const gameHasMouse = useViewportStore((s) => s.gameHasMouse);
+  // What decides the view, as primitives compared one by one: the panel
+  // renders when the transport moves, when the game's first frame is in and at
+  // Stop, and when the game takes or loses the keyboard or the mouse, which the
+  // capture hint says — never per frame, nor at a tune.
+  const inputs = useStore(
+    play.store,
+    useShallow((s) => ({
+      playState: s.playState,
+      gameShown: s.gameShown,
+      gameHasKeys: s.gameHasKeys,
+      gameHasMouse: s.gameHasMouse,
+    })),
+  );
   const [dropping, setDropping] = useState(false);
-  const view = viewState({ playState, gameShown, gameHasKeys, gameHasMouse });
+  const view = viewState(inputs);
   const holdingScreen = usePlayFullScreen(stageRef);
 
   useEffect(() => {
@@ -259,8 +266,8 @@ function StartingPill() {
 function usePlayFullScreen(stageRef: RefObject<HTMLDivElement | null>): boolean {
   const registries = useRegistries();
   const services = useServices();
-  const isRunning = useEditorStore((s) => s.playState !== 'stopped');
-  const fullScreen = useEditorStore((s) => s.fullScreen);
+  const isRunning = useStore(services.play.store, (s) => s.playState !== 'stopped');
+  const fullScreen = useStore(services.play.store, (s) => s.fullScreen);
   const [holdingScreen, setHoldingScreen] = useState(false);
 
   useEffect(() => {
@@ -271,7 +278,7 @@ function usePlayFullScreen(stageRef: RefObject<HTMLDivElement | null>): boolean 
     const onChange = () => {
       const holding = document.fullscreenElement === stage;
       setHoldingScreen(holding);
-      if (!holding && useEditorStore.getState().playState !== 'stopped') {
+      if (!holding && services.play.store.getState().playState !== 'stopped') {
         commandById('stop').run(currentContext(registries, services));
       }
     };
@@ -305,7 +312,7 @@ function usePlayFullScreen(stageRef: RefObject<HTMLDivElement | null>): boolean 
       if (document.fullscreenElement === stage) void document.exitFullscreen();
       setHoldingScreen(false);
     };
-  }, [registries, isRunning, fullScreen, stageRef]);
+  }, [registries, services, isRunning, fullScreen, stageRef]);
 
   return holdingScreen;
 }
@@ -324,7 +331,7 @@ function PausedBadge() {
  * tucked away: every one of them fails silently in the simulation.
  */
 function SceneProblems() {
-  const warnings = useViewportStore((s) => s.playWarnings);
+  const warnings = useStore(useServices().play.store, (s) => s.warnings);
   if (warnings.length === 0) return null;
 
   return (

@@ -12,7 +12,7 @@ import {
 } from '@three-studio/core';
 import { removeComponent, setComponentNestedField } from '../commands/sceneCommands';
 import { expandedScene } from '../state/expansion';
-import { tuneComponentField, tunedComponent } from '../state/tuning';
+import type { PlayService } from '../services/play';
 
 /**
  * What the Inspector edits, whether that is one entity or forty.
@@ -67,7 +67,7 @@ export interface ComponentTarget {
   write(path: readonly string[], value: unknown, options?: WriteOptions): void;
   /**
    * The value tuned on the running game, during Play: the world takes it,
-   * `state/tuning` keeps it, and the document is not written.
+   * the play service keeps it, and the document is not written.
    */
   tune(path: readonly string[], value: unknown): void;
   remove(): void;
@@ -97,6 +97,7 @@ export function readPath(source: unknown, path: readonly string[]): unknown {
 export class SingleTarget implements EntityTarget {
   constructor(
     private readonly registries: CoreRegistries,
+    private readonly play: PlayService,
     private readonly entityId: EntityId,
   ) {}
 
@@ -107,7 +108,7 @@ export class SingleTarget implements EntityTarget {
   components(): readonly ComponentTarget[] {
     if (!this.entity) return [];
     return componentsOf(this.registries, expandedScene(this.registries).scene, this.entityId).map(
-      (component) => new SingleComponentTarget(this.registries, this.entityId, component.id, component),
+      (component) => new SingleComponentTarget(this.registries, this.play, this.entityId, component.id, component),
     );
   }
 }
@@ -127,6 +128,7 @@ export class SingleTarget implements EntityTarget {
 export class MultiTarget implements EntityTarget {
   constructor(
     private readonly registries: CoreRegistries,
+    private readonly play: PlayService,
     private readonly entityIds: readonly EntityId[],
   ) {}
 
@@ -167,6 +169,7 @@ export class MultiTarget implements EntityTarget {
       shared.push(
         new MultiComponentTarget(
           this.registries,
+          this.play,
           this.entityIds.slice(0, entities.length),
           component.type,
           nth,
@@ -182,6 +185,7 @@ export class MultiTarget implements EntityTarget {
 class MultiComponentTarget implements ComponentTarget {
   constructor(
     private readonly registries: CoreRegistries,
+    private readonly play: PlayService,
     private readonly entityIds: readonly EntityId[],
     readonly type: ComponentType,
     private readonly nth: number,
@@ -203,7 +207,7 @@ class MultiComponentTarget implements ComponentTarget {
   /** The first one's, re-resolved: the panel holds this object across frames. As tuned, during Play. */
   read(path: readonly string[]): unknown {
     const first = this.each()[0];
-    return readPath(first && tunedComponent(first.entityId, first.component), path);
+    return readPath(first && this.play.tunedComponent(first.entityId, first.component), path);
   }
 
   write(path: readonly string[], value: unknown, options?: WriteOptions): void {
@@ -216,7 +220,7 @@ class MultiComponentTarget implements ComponentTarget {
 
   tune(path: readonly string[], value: unknown): void {
     for (const { entityId, component } of this.each()) {
-      tuneComponentField(this.registries, entityId, component.id, path, value);
+      this.play.tuneComponentField(entityId, component.id, path, value);
     }
   }
 
@@ -240,6 +244,7 @@ function nthOfType(
 class SingleComponentTarget implements ComponentTarget {
   constructor(
     private readonly registries: CoreRegistries,
+    private readonly play: PlayService,
     private readonly entityId: EntityId,
     private readonly componentId: ComponentId,
     readonly representative: ComponentDoc,
@@ -256,7 +261,7 @@ class SingleComponentTarget implements ComponentTarget {
 
   read(path: readonly string[]): unknown {
     const live = this.live;
-    return readPath(live && tunedComponent(this.entityId, live), path);
+    return readPath(live && this.play.tunedComponent(this.entityId, live), path);
   }
 
   write(path: readonly string[], value: unknown, options?: WriteOptions): void {
@@ -264,7 +269,7 @@ class SingleComponentTarget implements ComponentTarget {
   }
 
   tune(path: readonly string[], value: unknown): void {
-    tuneComponentField(this.registries, this.entityId, this.componentId, path, value);
+    this.play.tuneComponentField(this.entityId, this.componentId, path, value);
   }
 
   remove(): void {

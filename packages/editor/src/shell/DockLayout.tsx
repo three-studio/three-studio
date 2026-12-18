@@ -127,7 +127,7 @@ function DockviewHost() {
   // game starts, the Project panel when an asset is revealed, the Inspector
   // when Scene Settings… is asked for. It used to be `commands/` calling
   // `showPanel` itself — see `panelFocus.ts`.
-  useEffect(() => watchPanelFocus(), []);
+  useEffect(() => watchPanelFocus(services), [services]);
 
   const onReady = useCallback((event: DockviewReadyEvent) => {
     setDockApi(event.api);

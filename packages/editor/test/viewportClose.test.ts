@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { showPanel } from '../src/shell/dockApi';
 import { watchViewportClose, type WatchedDock } from '../src/shell/viewportClose';
-import { useEditorStore } from '../src/state/editorStore';
 import { builtInRegistries } from './registries';
 import { testServices } from './services';
 
@@ -47,16 +46,16 @@ function fakeDock(...initial: string[]) {
 }
 
 const ALL = ['viewport', 'hierarchy', 'inspector', 'project', 'console'];
-const playState = () => useEditorStore.getState().playState;
+const playState = () => services.play.store.getState().playState;
 /** What `watchViewportClose` queues: it lands after dockview's own dispatch. */
 const microtask = () => new Promise<void>((resolve) => queueMicrotask(resolve));
 
 beforeEach(() => {
   vi.mocked(showPanel).mockClear();
-  useEditorStore.getState().play();
+  services.play.play();
 });
 afterEach(() => {
-  useEditorStore.getState().stop();
+  services.play.stop();
 });
 
 describe('closing the Viewport', () => {
@@ -68,7 +67,7 @@ describe('closing the Viewport', () => {
   });
 
   it('does nothing while stopped', () => {
-    useEditorStore.getState().stop();
+    services.play.stop();
     const { dock, mutate } = fakeDock(...ALL);
     watchViewportClose(registries, services, dock);
     expect(() => mutate('remove', (panels) => panels.delete('viewport'))).not.toThrow();

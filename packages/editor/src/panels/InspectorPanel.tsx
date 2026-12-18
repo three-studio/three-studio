@@ -8,6 +8,7 @@ import {
 } from '@three-studio/core';
 import { Boxes, Plus, RotateCcw } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { commandById, contextFor, contextForAsset } from '../commands/registry';
 import { addComponentWithDependencies } from '../commands/sceneCommands';
@@ -26,7 +27,6 @@ import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
 import { STOP_TO_EDIT, isSceneLocked, useSceneLocked } from '../state/sceneLock';
 import { useScriptStore } from '../state/scriptStore';
-import { useTuningStore } from '../state/tuning';
 import { DropdownMenu, tooltip } from '@three-studio/ui';
 
 export function InspectorPanel() {
@@ -113,7 +113,7 @@ export function InspectorPanel() {
    * behind it — and its undo would wait for Stop with the rest.
    *
    * But the rows of the fields a type marks tunable, which write the running
-   * world and not the document (`state/tuning`).
+   * world and not the document (the play service's tuning).
    */
   const locked = useSceneLocked();
   // What was tuned during Play: a kind tuned brings its rows, and a value tuned
@@ -121,7 +121,7 @@ export function InspectorPanel() {
   // the rows show what was tuned only while the game runs, and the document's
   // again from Stop. Left on screen after it, a tuned Y beside a Z then edited
   // went into the document with the Z, as the row writes its whole vector.
-  const tuningRevision = useTuningStore((s) => s.revision);
+  const tuningRevision = useStore(services.play.store, (s) => s.tuningRevision);
 
   // The pane is rebuilt only when the *shape* of the entity changes; ordinary
   // value edits are pushed through `refresh`, which keeps focus and drag state.

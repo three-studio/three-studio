@@ -1,4 +1,4 @@
-import type { PlayState } from '../state/editorStore';
+import type { PlayState } from '../services/play';
 
 /*
  * What the Viewport shows, decided in one place.
@@ -17,13 +17,13 @@ import type { PlayState } from '../state/editorStore';
 
 /** What the decision is made from. */
 export interface ViewInputs {
-  /** `editorStore.playState`. */
+  /** `play.playState`. */
   playState: PlayState;
-  /** The running game has drawn a frame: `viewportStore.gameShown`. */
+  /** The running game has drawn a frame: `play.gameShown`. */
   gameShown: boolean;
-  /** The game's canvas holds the focus: `viewportStore.gameHasKeys`. */
+  /** The game's canvas holds the focus: `play.gameHasKeys`. */
   gameHasKeys: boolean;
-  /** The pointer is locked to the game's canvas: `viewportStore.gameHasMouse`. */
+  /** The pointer is locked to the game's canvas: `play.gameHasMouse`. */
   gameHasMouse: boolean;
 }
 

@@ -27,11 +27,9 @@ export type TransformSpace = 'world' | 'local' | 'parent';
 export const TRANSFORM_SPACES: readonly TransformSpace[] = ['world', 'local', 'parent'];
 /** Whether the gizmo sits on the bounds centre or on the object's origin. */
 export type PivotMode = 'center' | 'pivot';
-export type PlayState = 'stopped' | 'playing' | 'paused';
 
 /**
- * Ephemeral editor state: what is selected, which tool is active, whether the
- * game is running. Nothing here is saved to the project file — that belongs to
+ * Ephemeral editor state: what is selected, which tool is active. Nothing here is saved to the project file — that belongs to
  * the scene document.
  */
 interface EditorState {
@@ -64,14 +62,6 @@ interface EditorState {
    * Kept from one Play to the next while the editor is open.
    */
   showPhysicsDebug: boolean;
-  playState: PlayState;
-  /**
-   * Whether the running session asked for the whole screen: Play Full Screen
-   * sets it, Stop clears it. The Viewport's stage holds the screen while it is
-   * set, and leaving the screen ends the session, as it does in Unreal.
-   */
-  fullScreen: boolean;
-  stepRequested: boolean;
   selection: readonly EntityId[];
   /**
    * The entity a view has been asked to put into inline edit, or `null`.
@@ -142,13 +132,6 @@ interface EditorState {
   closePalette: () => void;
   requestSceneSettings: () => void;
   requestConsole: () => void;
-
-  play: (options?: { fullScreen?: boolean }) => void;
-  togglePause: () => void;
-  stop: () => void;
-  /** Advances one frame while paused. Consumed by the viewport's loop. */
-  requestStep: () => void;
-  consumeStep: () => boolean;
 }
 
 export const useEditorStore = create<EditorState>()((set) => ({
@@ -160,9 +143,6 @@ export const useEditorStore = create<EditorState>()((set) => ({
   showGrid: true,
   showStats: true,
   showPhysicsDebug: false,
-  playState: 'stopped',
-  fullScreen: false,
-  stepRequested: false,
   selection: [],
   renaming: null,
   paletteOpen: false,
@@ -191,17 +171,4 @@ export const useEditorStore = create<EditorState>()((set) => ({
   togglePhysicsDebug: () => set((s) => ({ showPhysicsDebug: !s.showPhysicsDebug })),
   setSelection: (selection) => set({ selection }),
   clearSelection: () => set({ selection: [] }),
-
-  play: (options) => set({ playState: 'playing', fullScreen: options?.fullScreen ?? false }),
-  togglePause: () =>
-    set((s) => ({
-      playState: s.playState === 'playing' ? 'paused' : s.playState === 'paused' ? 'playing' : s.playState,
-    })),
-  stop: () => set({ playState: 'stopped', fullScreen: false }),
-  requestStep: () => set({ stepRequested: true }),
-  consumeStep: () => {
-    if (!useEditorStore.getState().stepRequested) return false;
-    set({ stepRequested: false });
-    return true;
-  },
 }));

@@ -2,6 +2,7 @@ import { fixedId } from '@three-studio/core';
 import { describe, expect, it, vi } from 'vitest';
 import { showPanel } from '../src/shell/dockApi';
 import { panelForChange, watchPanelFocus, type FocusInputs } from '../src/shell/panelFocus';
+import { testServices } from './services';
 import { useEditorStore } from '../src/state/editorStore';
 
 vi.mock('../src/shell/dockApi', () => ({ showPanel: vi.fn() }));
@@ -97,7 +98,7 @@ describe('what the stores ask for', () => {
     // the Inspector would come forward on every deselect, over whatever tab the
     // author had in front. Through the watcher, since a field the decision does
     // not read cannot be handed to it.
-    const stop = watchPanelFocus();
+    const stop = watchPanelFocus(testServices());
     try {
       useEditorStore.getState().setSelection([fixedId('entity', 'crate')]);
       useEditorStore.getState().clearSelection();
@@ -112,7 +113,7 @@ describe('what the stores ask for', () => {
 
   it('brings the Console forward on a request', () => {
     vi.mocked(showPanel).mockClear();
-    const stop = watchPanelFocus();
+    const stop = watchPanelFocus(testServices());
     try {
       useEditorStore.getState().requestConsole();
       expect(vi.mocked(showPanel).mock.calls).toEqual([['console']]);

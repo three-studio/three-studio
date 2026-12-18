@@ -10,7 +10,7 @@ import { watchDevices } from './state/deviceStore';
 import type { EditorRegistries } from './registries';
 import { RegistriesContext, useRegistries } from './registriesContext';
 import type { EditorServices } from './services/services';
-import { ServicesContext } from './servicesContext';
+import { ServicesContext, useServices } from './servicesContext';
 import { useProjectStore } from './state/projectStore';
 import { watchUnsaved } from './state/unsaved';
 
@@ -38,6 +38,7 @@ export function Root({ registries, services }: { registries: EditorRegistries; s
 
 function EditorWindow() {
   const registries = useRegistries();
+  const services = useServices();
   const summary = useProjectStore((s) => s.summary);
   const adopt = useProjectStore((s) => s.adopt);
   const adoptContents = useProjectStore((s) => s.adoptContents);
@@ -92,7 +93,7 @@ function EditorWindow() {
 
   // Relaunches the devices a second after each change made here, while live
   // reload is on and the devices run this window's launch.
-  useEffect(() => watchLiveReload(registries), [registries]);
+  useEffect(() => watchLiveReload(registries, services), [registries, services]);
 
   // The main process needs the unsaved state to warn before closing; it has no
   // other view into the document.

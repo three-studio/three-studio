@@ -1,4 +1,4 @@
-import type { PlayState } from '../state/editorStore';
+import type { PlayState } from '../services/play';
 
 /*
  * When the clock runs, and how fast.

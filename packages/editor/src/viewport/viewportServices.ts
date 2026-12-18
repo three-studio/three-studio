@@ -1,5 +1,6 @@
 import type { StudioBridge } from '@three-studio/host-api';
 import type { OverlayStack } from '@three-studio/ui';
+import type { PlayService } from '../services/play';
 
 /**
  * The window's services but the viewport's own: what the viewport, and Play
@@ -16,4 +17,6 @@ export interface ViewportServices {
   readonly host: StudioBridge;
   /** Every surface that covers the window — a dialog, a menu, the asset picker. */
   readonly overlays: OverlayStack;
+  /** Play, Pause and Stop, the running game's facts, and what a Play tunes. */
+  readonly play: PlayService;
 }

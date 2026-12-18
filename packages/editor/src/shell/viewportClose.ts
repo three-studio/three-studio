@@ -1,7 +1,6 @@
 import type { RuntimeRegistries } from '@three-studio/runtime';
 import type { EditorServices } from '../services/services';
 import { commandById, currentContext } from '../commands/registry';
-import { useEditorStore } from '../state/editorStore';
 import { showPanel } from './dockApi';
 
 /*
@@ -60,7 +59,7 @@ export function watchViewportClose(
   const did = dock.onDidMutateLayout((event) => {
     const closed = openBefore && !isOpen();
     openBefore = false;
-    if (!closed || useEditorStore.getState().playState === 'stopped') return;
+    if (!closed || services.play.store.getState().playState === 'stopped') return;
 
     // Its tab's close button or Window ▸ Viewport: closed.
     if (event.kind === 'remove') {
@@ -80,7 +79,7 @@ export function watchViewportClose(
      */
     if (event.kind === 'load' && dock.panels.length > 0) {
       queueMicrotask(() => {
-        if (useEditorStore.getState().playState !== 'stopped' && !isOpen()) showPanel(VIEWPORT);
+        if (services.play.store.getState().playState !== 'stopped' && !isOpen()) showPanel(VIEWPORT);
       });
     }
   });

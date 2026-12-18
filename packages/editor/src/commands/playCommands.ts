@@ -1,6 +1,5 @@
-import { useEditorStore } from '../state/editorStore';
-import { hasTuning, keepTuning } from '../state/tuning';
-import { defineCommand } from './command';
+import type { PlayState } from '../services/play';
+import { defineCommand, type EditorContext } from './command';
 
 /*
  * Entering and leaving play mode.
@@ -25,19 +24,16 @@ import { defineCommand } from './command';
  * with the Viewport's stage holding the whole screen until the session ends.
  */
 
-function startPlay(fullScreen = false): void {
-  useEditorStore.getState().play({ fullScreen });
-}
-
-function stopPlay(): void {
-  useEditorStore.getState().stop();
+/** Where the transport stands, read now from the window's play service. */
+function stateIn(ctx: EditorContext): PlayState {
+  return ctx.services.play.store.getState().playState;
 }
 
 export const PLAY_COMMANDS = {
   play: defineCommand({
     label: () => 'Play',
-    can: () => useEditorStore.getState().playState === 'stopped',
-    run: () => startPlay(),
+    can: (ctx) => stateIn(ctx) === 'stopped',
+    run: (ctx) => ctx.services.play.play(),
   }),
 
   /**
@@ -48,28 +44,28 @@ export const PLAY_COMMANDS = {
    */
   playFullScreen: defineCommand({
     label: () => 'Play Full Screen',
-    can: () => useEditorStore.getState().playState === 'stopped',
-    run: () => startPlay(true),
+    can: (ctx) => stateIn(ctx) === 'stopped',
+    run: (ctx) => ctx.services.play.play({ fullScreen: true }),
   }),
 
   /** Paused counts as running: it is Stop that gets you out of either. */
   stop: defineCommand({
     label: () => 'Stop',
-    can: () => useEditorStore.getState().playState !== 'stopped',
-    run: () => stopPlay(),
+    can: (ctx) => stateIn(ctx) !== 'stopped',
+    run: (ctx) => ctx.services.play.stop(),
   }),
 
   togglePause: defineCommand({
-    label: () => (useEditorStore.getState().playState === 'paused' ? 'Resume' : 'Pause'),
-    can: () => useEditorStore.getState().playState !== 'stopped',
-    run: () => useEditorStore.getState().togglePause(),
+    label: (ctx) => (stateIn(ctx) === 'paused' ? 'Resume' : 'Pause'),
+    can: (ctx) => stateIn(ctx) !== 'stopped',
+    run: (ctx) => ctx.services.play.togglePause(),
   }),
 
   /** One fixed step of the simulation, which the frame loop takes at its next frame. */
   stepFrame: defineCommand({
     label: () => 'Step One Frame',
-    can: () => useEditorStore.getState().playState === 'paused',
-    run: () => useEditorStore.getState().requestStep(),
+    can: (ctx) => stateIn(ctx) === 'paused',
+    run: (ctx) => ctx.services.play.requestStep(),
   }),
 
   /**
@@ -80,7 +76,7 @@ export const PLAY_COMMANDS = {
   keepTuning: defineCommand({
     label: () => 'Keep Tuned Values',
     writesScene: true,
-    can: () => hasTuning(),
-    run: (ctx) => keepTuning(ctx.registries),
+    can: (ctx) => ctx.services.play.hasTuning(),
+    run: (ctx) => ctx.services.play.keepTuning(),
   }),
 };

@@ -1,0 +1,799 @@
+import {
+  assertDefined,
+  colliderType,
+  createColliderShape,
+  createEmptyScene,
+  createEntity,
+  createMeshEntity,
+  createModelEntity,
+  createPhysicsMaterial,
+  createPrefabInstance,
+  findComponent,
+  findComponentById,
+  fixedId,
+  instancedId,
+  rigidbodyType,
+  type AssetId,
+  type ComponentDoc,
+  type EntityId,
+  type EntityTemplate,
+} from '@three-studio/core';
+import type { Toast } from '@three-studio/ui';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock, type MockInstance } from 'vitest';
+import { prefabWith, sceneWith } from '../../core/test/fixtures';
+import {
+  commandById,
+  commandIds,
+  contextFor,
+  currentContext,
+  type CommandId,
+  type EditorContext,
+} from '../src/commands/registry';
+import { effectiveComponent, inspectorSignature, linkedAsset } from '../src/inspector/buildInspector';
+import { paneEntriesFor } from '../src/inspector/panes';
+import type { EditorServices } from '../src/services/services';
+import { commandEntry } from '../src/shell/commandEntry';
+import { useAssetStore } from '../src/state/assetStore';
+import { useDialogStore } from '../src/state/dialogStore';
+import { useDocumentStore } from '../src/state/documentStore';
+import { useEditorStore } from '../src/state/editorStore';
+import { expandedScene } from '../src/state/expansion';
+import { STOP_TO_EDIT, isSceneLocked, refuseWhileLocked } from '../src/state/sceneLock';
+import { useToastStore } from '../src/state/toastStore';
+import { builtInRegistries } from './registries';
+import { testServices } from './services';
+
+const registries = builtInRegistries();
+
+/*
+ * The play service: the transport, the scene lock it pushes into the document,
+ * the one toast that says a refusal, and what a Play tunes.
+ *
+ * From the press of Play until Stop, nothing edits the scene document. Stop
+ * used to put back a copy taken at the press and keep the history, so an edit
+ * made during Play vanished at Stop while its undo entry stayed, ready to apply
+ * its patches to a document they were never made against. The document now
+ * refuses the edit, and says so once, in a toast that goes at Stop. What it
+ * still takes during Play is what does not edit the scene: an asset edit riding
+ * the scene's stack, a load, a restore, a save.
+ *
+ * Each test makes its own window's services. The document is still a module
+ * store, so each test's Stop leaves it unlocked for the next.
+ */
+
+const doc = () => useDocumentStore.getState();
+const toasts = () => useToastStore.getState().toasts;
+const toast = (at = 0): Toast => assertDefined(toasts()[at], `toast ${at}`);
+const entityOf = (id: EntityId) => assertDefined(doc().scene.entities.get(id), 'the entity');
+const x = (id: EntityId) => entityOf(id).transform.position[0];
+
+interface Spied {
+  apply: Mock<() => void>;
+  revert: Mock<() => void>;
+}
+const spied = (): Spied => ({ apply: vi.fn(), revert: vi.fn() });
+
+const PREFAB_ID = fixedId('asset', 'crate-prefab');
+const ICE = fixedId('asset', 'ice');
+const real = (({ savePrefab, saveMaterial, savePhysicsMaterial, createPrefab, createMaterial }) => ({
+  savePrefab,
+  saveMaterial,
+  savePhysicsMaterial,
+  createPrefab,
+  createMaterial,
+}))(useAssetStore.getState());
+
+/** A Cube with a Rigid Body of mass 1 and a Collider, as Add Component makes them. */
+function cube(name = 'Cube'): EntityTemplate {
+  const template = createMeshEntity('box');
+  template.entity.name = name;
+  template.components.push(rigidbodyType.create(), colliderType.create());
+  return template;
+}
+
+function componentOf<T extends ComponentDoc['type']>(template: EntityTemplate, type: T) {
+  const found = template.components.find((component): component is Extract<ComponentDoc, { type: T }> => component.type === type);
+  if (!found) throw new Error(`"${template.entity.name}" has no ${type}.`);
+  return found;
+}
+
+describe('the play service', () => {
+  let services: EditorServices;
+  const play = () => services.play.play();
+  const pause = () => services.play.togglePause();
+  const stop = () => services.play.stop();
+  const playState = () => services.play.store.getState().playState;
+
+  let first: EntityId;
+  let second: EntityId;
+  /** A prefab instance carrying an override. */
+  let crate: EntityId;
+  /** The entity that instance produces, by its expanded id. */
+  let produced: EntityId;
+  /** A model entity that still draws its whole file. */
+  let chair: EntityId;
+  /** The external edits riding the two entries, the one Undo would take and the one Redo would. */
+  let undoable: Spied;
+  let redoable: Spied;
+  /** The asset writes a scene-writing gesture can make before it reaches the document. */
+  let recorded: {
+    savePrefab: Mock<() => Promise<void>>;
+    saveMaterial: Mock<() => Promise<void>>;
+    createPrefab: Mock<() => Promise<AssetId>>;
+    createMaterial: Mock<() => Promise<AssetId>>;
+  };
+  let consoleError: MockInstance<typeof console.error>;
+
+  beforeEach(() => {
+    services = testServices({ registries });
+    useToastStore.getState().clear();
+    useDialogStore.getState().cancel();
+    useEditorStore.getState().endRename();
+    useEditorStore.getState().clearSelection();
+
+    const inside = createMeshEntity('box');
+    recorded = {
+      savePrefab: vi.fn(async () => {}),
+      saveMaterial: vi.fn(async () => {}),
+      createPrefab: vi.fn(async () => fixedId('asset', 'new-prefab')),
+      createMaterial: vi.fn(async () => fixedId('asset', 'new-material')),
+    };
+    useAssetStore.setState({
+      // Filed under its own id, as the main process reads a prefab.
+      prefabs: new Map([[PREFAB_ID, { ...prefabWith('Crate', [inside], inside.entity.id), id: PREFAB_ID }]]),
+      physicsMaterials: new Map(),
+      ...recorded,
+    });
+
+    const a = createMeshEntity('box');
+    const b = createMeshEntity('sphere');
+    const instance = createEntity('Crate', [
+      { ...createPrefabInstance(PREFAB_ID), overrides: { [inside.entity.id]: { name: 'Renamed' } } },
+    ]);
+    const model = createModelEntity(fixedId('asset', 'chair-model'), 'Chair');
+    first = a.entity.id;
+    second = b.entity.id;
+    crate = instance.entity.id;
+    produced = instancedId(crate, inside.entity.id);
+    chair = model.entity.id;
+    doc().replaceScene(sceneWith([a, b, instance, model]));
+    // Two edits, the second undone: Undo and Redo both have something to act on.
+    undoable = spied();
+    redoable = spied();
+    doc().mutate('Move first', (scene) => void (entityIn(scene, first).transform.position[0] = 1), { external: undoable });
+    doc().mutate('Move second', (scene) => void (entityIn(scene, second).transform.position[0] = 2), { external: redoable });
+    doc().undo();
+    vi.clearAllMocks();
+    consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    stop();
+    useAssetStore.setState(real);
+    vi.restoreAllMocks();
+  });
+
+  const entityIn = (scene: ReturnType<typeof doc>['scene'], id: EntityId) =>
+    assertDefined(scene.entities.get(id), 'the entity');
+
+  /** What the document holds, by identity. */
+  function held() {
+    const { scene, past, future, revision } = doc();
+    return { scene, past, future, revision };
+  }
+
+  describe('the transport', () => {
+    it('locks the scene from the press of Play until Stop, through Pause', () => {
+      expect(isSceneLocked()).toBe(false);
+      play();
+      expect(isSceneLocked()).toBe(true);
+      expect(doc().lockedBy).toBe(services.play);
+      pause();
+      expect(playState()).toBe('paused');
+      expect(isSceneLocked()).toBe(true);
+      pause();
+      expect(playState()).toBe('playing');
+      stop();
+      expect(isSceneLocked()).toBe(false);
+      expect(playState()).toBe('stopped');
+    });
+
+    it('locks the document before anyone hears the press, and unlocks it before anyone hears Stop', () => {
+      const heard: [string, boolean][] = [];
+      services.play.store.subscribe((state) => heard.push([state.playState, isSceneLocked()]));
+
+      play();
+      stop();
+
+      expect(heard).toEqual([
+        ['playing', true],
+        ['stopped', false],
+      ]);
+    });
+
+    it('pauses nothing while stopped, and asks for full screen with Play Full Screen alone', () => {
+      pause();
+      expect(playState()).toBe('stopped');
+
+      services.play.play({ fullScreen: true });
+      expect(services.play.store.getState().fullScreen).toBe(true);
+      stop();
+      expect(services.play.store.getState().fullScreen).toBe(false);
+    });
+
+    it('takes one step when asked, once', () => {
+      expect(services.play.consumeStep()).toBe(false);
+      services.play.requestStep();
+      expect(services.play.consumeStep()).toBe(true);
+      expect(services.play.consumeStep()).toBe(false);
+    });
+
+    it('is a window’s own: another window’s Play locks nothing of this one’s transport', () => {
+      const other = testServices({ registries });
+      other.play.play();
+      expect(playState()).toBe('stopped');
+      expect(other.play.store.getState().playState).toBe('playing');
+      other.play.stop();
+    });
+
+    it('sends the inputs the press read while running, and what Play would run otherwise', () => {
+      const pressed = services.play.readInputs();
+      services.play.setRunning(pressed);
+      expect(services.play.launchSnapshot()).toBe(pressed);
+
+      services.play.setRunning(null);
+      expect(services.play.launchSnapshot()).not.toBe(pressed);
+      expect(services.play.launchSnapshot().entry.scene).toBe(doc().scene);
+    });
+  });
+
+  describe('the document while the game runs', () => {
+    it.each([
+      ['playing', () => play()],
+      ['paused', () => (play(), pause())],
+    ])('refuses an edit while %s, before its recipe runs', (_state, enter) => {
+      enter();
+      const before = held();
+      const recipe = vi.fn();
+      const external = spied();
+
+      doc().mutate('Probe', recipe, { external });
+
+      expect(recipe).not.toHaveBeenCalled();
+      expect(external.apply).not.toHaveBeenCalled();
+      expect(held()).toEqual(before);
+      expect(doc().scene).toBe(before.scene);
+      expect(doc().past).toBe(before.past);
+      expect(doc().future).toBe(before.future);
+      expect(toasts()).toHaveLength(1);
+      expect(toast()).toMatchObject({ kind: 'warning', title: 'Stop the game to edit the scene' });
+      expect(toast().actions).toEqual([{ label: 'Stop', primary: true, onClick: expect.any(Function) }]);
+      // The backstop names what reached it: every gesture is meant to ask the
+      // lock first, so whatever arrives here is one that forgot.
+      expect(consoleError).toHaveBeenCalledTimes(1);
+      expect(String(consoleError.mock.calls[0]?.[0])).toContain('"Probe"');
+    });
+
+    it('takes the same edit once stopped', () => {
+      play();
+      doc().mutate('Probe', (scene) => void (entityIn(scene, first).transform.position[0] = 7));
+      expect(x(first)).toBe(1);
+
+      stop();
+      const revision = doc().revision;
+      doc().mutate('Probe', (scene) => void (entityIn(scene, first).transform.position[0] = 7));
+
+      expect(x(first)).toBe(7);
+      expect(doc().revision).toBe(revision + 1);
+      expect(doc().past.at(-1)?.label).toBe('Probe');
+    });
+
+    it('neither undoes nor redoes, and calls out to no edit outside it', () => {
+      play();
+      const before = held();
+
+      doc().undo();
+      doc().redo();
+
+      expect(held()).toEqual(before);
+      expect(doc().scene).toBe(before.scene);
+      expect(x(first)).toBe(1);
+      expect(x(second)).toBe(0);
+      expect(undoable.revert).not.toHaveBeenCalled();
+      expect(redoable.apply).not.toHaveBeenCalled();
+      expect(toasts()).toHaveLength(1);
+    });
+
+    it('undoes and redoes again once stopped', () => {
+      play();
+      doc().undo();
+      doc().redo();
+      stop();
+
+      doc().undo();
+      expect(x(first)).toBe(0);
+      expect(undoable.revert).toHaveBeenCalledTimes(1);
+
+      doc().redo();
+      doc().redo();
+      expect(x(first)).toBe(1);
+      expect(x(second)).toBe(2);
+      expect(undoable.apply).toHaveBeenCalledTimes(1);
+      expect(redoable.apply).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('what the lock leaves alone while the game runs', () => {
+    it('an asset edit riding the scene’s stack', () => {
+      play();
+      const revision = doc().revision;
+      const external = spied();
+
+      doc().recordExternal('Edit material Stone', external);
+
+      expect(doc().past.at(-1)).toMatchObject({ label: 'Edit material Stone', external });
+      expect(doc().future).toEqual([]);
+      expect(doc().revision).toBe(revision + 1);
+      expect(toasts()).toEqual([]);
+    });
+
+    it('a restore, a history put back, an identity adopted and a save', () => {
+      const stash = doc().historyStash();
+      const other = sceneWith([createMeshEntity('box')]);
+      play();
+
+      doc().replaceScene(other, { keepHistory: true });
+      expect(doc().scene).toBe(other);
+
+      doc().restoreHistory({ ...stash, past: [], future: [] });
+      expect(doc().past).toEqual([]);
+
+      doc().adoptIdentity({ id: fixedId('scene', 'copy'), name: 'Copy' });
+      expect(doc().scene).toMatchObject({ id: 'copy', name: 'Copy' });
+
+      doc().markClean();
+      expect(doc().savedRevision).toBe(doc().revision);
+
+      expect(toasts()).toEqual([]);
+      expect(consoleError).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the toast that says it', () => {
+    const refuse = () => doc().mutate('Probe', () => {});
+
+    it('is one toast however many refusals, replaced where it stands', () => {
+      play();
+      refuse();
+      const shown = toast().id;
+
+      refuse();
+      doc().undo();
+
+      expect(toasts()).toHaveLength(1);
+      expect(toast().id).toBe(shown);
+    });
+
+    it('stops the game from its action, and goes with the lock', () => {
+      play();
+      refuse();
+
+      assertDefined(toast().actions?.[0], 'Stop').onClick();
+
+      expect(playState()).toBe('stopped');
+      expect(isSceneLocked()).toBe(false);
+      expect(toasts()).toEqual([]);
+    });
+
+    it('goes at Stop, and comes back with a refusal in the next Play', () => {
+      play();
+      refuse();
+      pause();
+      expect(toasts()).toHaveLength(1);
+
+      stop();
+      expect(toasts()).toEqual([]);
+
+      play();
+      expect(toasts()).toEqual([]);
+      refuse();
+      expect(toasts()).toHaveLength(1);
+    });
+
+    it('is shown anew at the next refusal once the person has closed it', () => {
+      play();
+      refuse();
+      const closed = toast().id;
+      useToastStore.getState().dismiss(closed);
+
+      refuse();
+
+      expect(toasts()).toHaveLength(1);
+      expect(toast().id).not.toBe(closed);
+    });
+
+    it('is not said while stopped: nobody holds the lock', () => {
+      refuseWhileLocked();
+      expect(toasts()).toEqual([]);
+    });
+  });
+
+  /*
+   * The commands. A gesture that writes the scene is refused by its `can()`,
+   * before anything is asked or written: Create Prefab asks for a name and
+   * writes the prefab, Apply Overrides writes the prefab, Unpack Model loads the
+   * file and may ask to confirm — all before they reach the document, whose
+   * refusal would come too late for any of it.
+   */
+  describe('the commands that write the scene', () => {
+    /** Each command that writes the scene, in a context of the fixture where it acts. */
+    const writers = (): (readonly [CommandId, EditorContext])[] => [
+      ['undo', currentContext(registries, services)],
+      ['redo', currentContext(registries, services)],
+      ['duplicate', contextFor(registries, services, [first])],
+      ['delete', contextFor(registries, services, [first])],
+      ['toggleVisibility', contextFor(registries, services, [first])],
+      ['group', contextFor(registries, services, [first])],
+      ['rename', contextFor(registries, services, [first])],
+      ['createPrefab', contextFor(registries, services, [first])],
+      ['applyPrefabOverrides', contextFor(registries, services, [crate])],
+      ['revertPrefabOverrides', contextFor(registries, services, [crate])],
+      ['unpackPrefab', contextFor(registries, services, [crate])],
+      ['revertEntityOverride', contextFor(registries, services, [produced])],
+      ['unpackModel', contextFor(registries, services, [chair])],
+      ['keepTuning', currentContext(registries, services)],
+    ];
+    /**
+     * Every other command. A command added later joins one of the two lists,
+     * or the first test below fails: which side it is on is a decision, not a
+     * default.
+     */
+    const OTHERS: readonly CommandId[] = [
+      'save',
+      'openCommandPalette',
+      'createPrefabVariant',
+      'selectPrefabInstances',
+      'newScene',
+      'saveSceneAs',
+      'revertScene',
+      'duplicateScene',
+      'renameScene',
+      'openScene',
+      'openSceneInNewWindow',
+      'setStartScene',
+      'sceneSettings',
+      'revealScene',
+      'deleteScene',
+      'revealAsset',
+      'deleteAsset',
+      'runExport',
+      'play',
+      'playFullScreen',
+      'stop',
+      'togglePause',
+      'stepFrame',
+      'launchOnDevices',
+      'stopDeviceServer',
+      'deviceServerPort',
+      'reclaimDevicePort',
+      'copyDeviceLink',
+      'openDevicePage',
+      'newDeviceLink',
+      'toggleLiveReload',
+      'toggleDeviceStats',
+      'captureDevices',
+      'toggleForceWebGL',
+    ];
+
+    // With something tuned to keep, for Keep Tuned Values to act on.
+    beforeEach(() => services.play.tuneComponentField(first, fixedId('component', 'any'), ['castShadow'], false));
+
+    it('are fourteen, and every other command is listed as one that does not', () => {
+      const ids = writers().map(([id]) => id);
+      expect(ids).toHaveLength(14);
+      expect(OTHERS).toHaveLength(34);
+      expect([...ids, ...OTHERS].sort()).toEqual([...commandIds()].sort());
+    });
+
+    it('wait for Stop: refused before anything is asked or written, and said in one toast', () => {
+      for (const [id, context] of writers()) expect(commandById(id).can(context), id).toBe(true);
+
+      play();
+      const before = held();
+      for (const [id, context] of writers()) {
+        const command = commandById(id);
+        expect(command.can(context), id).toBe(false);
+        expect(command.waitsForStop(context), id).toBe(true);
+        command.run(context);
+      }
+
+      expect(held()).toEqual(before);
+      expect(doc().scene).toBe(before.scene);
+      expect(doc().past).toBe(before.past);
+      expect(doc().future).toBe(before.future);
+      for (const [name, recorder] of Object.entries(recorded)) expect(recorder, name).not.toHaveBeenCalled();
+      expect(useDialogStore.getState().prompt).toBeNull();
+      expect(useDialogStore.getState().confirm).toBeNull();
+      expect(useEditorStore.getState().renaming).toBeNull();
+      expect(toasts()).toHaveLength(1);
+      expect(toast().title).toBe('Stop the game to edit the scene');
+      // Refused by their `can()`: nothing reached the document's backstop.
+      expect(consoleError).not.toHaveBeenCalled();
+
+      stop();
+      for (const [id, context] of writers()) expect(commandById(id).can(context), id).toBe(true);
+    });
+
+    it('say nothing during Play when they would not act anyway', () => {
+      play();
+      const nothing = contextFor(registries, services, []);
+      const remove = commandById('delete');
+
+      expect(remove.can(nothing)).toBe(false);
+      expect(remove.waitsForStop(nothing)).toBe(false);
+      expect(commandEntry('delete', nothing).detail).toBeUndefined();
+      remove.run(nothing);
+
+      expect(toasts()).toEqual([]);
+    });
+
+    it('grey their menu rows during Play, beside Stop to edit', () => {
+      for (const [id, context] of writers()) {
+        const row = commandEntry(id, context);
+        expect(row.disabled, id).toBe(false);
+        expect(row.detail, id).toBeUndefined();
+      }
+
+      play();
+      for (const [id, context] of writers()) {
+        const row = commandEntry(id, context);
+        expect(row.disabled, id).toBe(true);
+        expect(row.detail, id).toBe(STOP_TO_EDIT);
+      }
+
+      stop();
+      for (const [id, context] of writers()) expect(commandEntry(id, context).detail, id).toBeUndefined();
+    });
+
+    it('leave every other command as it was, Save offered', () => {
+      const context = () => contextFor(registries, services, [first]);
+      const stopped = OTHERS.map((id) => commandById(id).can(context()));
+
+      play();
+      const playing = OTHERS.map((id) => commandById(id).can(context()));
+
+      for (const id of OTHERS) expect(commandById(id).waitsForStop(context()), id).toBe(false);
+      // Step One Frame is not among them: it waits for a pause, playing as stopped.
+      expect(OTHERS.filter((_, index) => stopped[index] !== playing[index])).toEqual([
+        'play',
+        'playFullScreen',
+        'stop',
+        'togglePause',
+      ]);
+      // The document during Play is the one Play started from, and it is unsaved.
+      expect(commandById('save').can(currentContext(registries, services))).toBe(true);
+    });
+
+    it('drop out of the palette during Play, which keeps Save and Stop, and offers Pause', () => {
+      useEditorStore.getState().setSelection([first]);
+      const palette = () => commandIds().filter((id) => commandById(id).can(currentContext(registries, services)));
+      expect(palette()).toEqual(expect.arrayContaining(['undo', 'redo', 'duplicate', 'delete', 'save']));
+      expect(palette()).not.toContain('togglePause');
+
+      play();
+      const listed = palette();
+
+      for (const [id] of writers()) expect(listed, id).not.toContain(id);
+      expect(listed).toEqual(expect.arrayContaining(['save', 'stop', 'togglePause']));
+      expect(listed).not.toContain('stepFrame');
+
+      pause();
+      expect(palette()).toEqual(expect.arrayContaining(['stop', 'togglePause', 'stepFrame']));
+    });
+
+    it('ask the play service, so a window’s own Play is the one they follow', () => {
+      const other = testServices({ registries });
+      other.play.play();
+      // The document is the module's until it has a service of its own, so the
+      // other window's lock holds it; the transport is each window's.
+      expect(commandById('play').can(currentContext(registries, services))).toBe(true);
+      expect(commandById('stop').can(currentContext(registries, other))).toBe(true);
+      other.play.stop();
+    });
+  });
+
+  /*
+   * What a Play tunes, kept here and handed to the running world, never written
+   * to the document until it is kept. The world's side is `playSession.test.ts`'s.
+   */
+  describe('what a Play tunes', () => {
+    beforeEach(() => doc().replaceScene(createEmptyScene()));
+
+    it('is what the Inspector reads during Play, and the document’s value after Stop', () => {
+      const box = cube();
+      doc().replaceScene(sceneWith([box]));
+      const body = componentOf(box, 'rigidbody');
+      play();
+
+      services.play.tuneComponentField(box.entity.id, body.id, ['mass'], 5);
+
+      const during = effectiveComponent(registries, services.play, box.entity.id, body);
+      expect(during.type === 'rigidbody' && during.mass).toBe(5);
+      stop();
+      const after = effectiveComponent(registries, services.play, box.entity.id, body);
+      expect(after.type === 'rigidbody' && after.mass).toBe(1);
+    });
+
+    it('brings a kind’s rows when the kind is tuned', () => {
+      const box = cube();
+      doc().replaceScene(sceneWith([box]));
+      const collider = componentOf(box, 'collider');
+      play();
+      const before = inspectorSignature(registries, services, box.entity.id);
+
+      services.play.tuneComponentField(box.entity.id, collider.id, ['shape'], createColliderShape('sphere'));
+
+      expect(inspectorSignature(registries, services, box.entity.id)).not.toBe(before);
+      const effective = effectiveComponent(registries, services.play, box.entity.id, collider);
+      const labels = paneEntriesFor(registries, services, effective).entries.flatMap((entry) =>
+        'path' in entry ? [entry.label] : [],
+      );
+      expect(labels).toContain('Radius');
+    });
+
+    it('replaces, at a path, the values tuned under it', () => {
+      const box = cube();
+      const collider = componentOf(box, 'collider');
+      collider.shape = createColliderShape('sphere');
+      doc().replaceScene(sceneWith([box]));
+      play();
+
+      services.play.tuneComponentField(box.entity.id, collider.id, ['shape', 'radius'], 0.7);
+      services.play.tuneComponentField(box.entity.id, collider.id, ['shape'], createColliderShape('box'));
+      services.play.tuneComponentField(box.entity.id, collider.id, ['shape'], createColliderShape('sphere'));
+      services.play.tuneComponentField(box.entity.id, collider.id, ['shape', 'radius'], 0.9);
+
+      const effective = effectiveComponent(registries, services.play, box.entity.id, collider);
+      expect(effective.type === 'collider' && effective.shape).toEqual({ ...createColliderShape('sphere'), radius: 0.9 });
+      expect(services.play.store.getState().tuned.map(({ path }) => path.join('.'))).toEqual(['shape', 'shape.radius']);
+    });
+
+    it('tunes a linked physics material’s values, and writes no file', () => {
+      const ice = { ...createPhysicsMaterial(), friction: 0.05 };
+      const save = vi.fn(async () => {});
+      useAssetStore.setState({ physicsMaterials: new Map([[ICE, ice]]), savePhysicsMaterial: save });
+      const box = cube();
+      const collider = componentOf(box, 'collider');
+      collider.materialId = ICE;
+      doc().replaceScene(sceneWith([box]));
+      play();
+
+      const linked = assertDefined(linkedAsset(registries, services.play, collider, ['material', 'friction']), 'the link');
+      services.play.tuneLinkedAsset(linked.kind, linked.assetId, linked.path, 0);
+
+      expect(save).not.toHaveBeenCalled();
+      const effective = effectiveComponent(registries, services.play, box.entity.id, collider);
+      expect(effective.type === 'collider' && effective.material.friction).toBe(0);
+      expect(services.play.tunedAssetValues('physicsMaterial', ICE)).toEqual({ ...ice, friction: 0 });
+      stop();
+      expect(services.play.tunedAssetValues('physicsMaterial', ICE)).toBe(ice);
+    });
+
+    it('is offered back in one toast, and nothing is offered when nothing was tuned', () => {
+      const box = cube();
+      doc().replaceScene(sceneWith([box]));
+      play();
+      stop();
+      services.play.offerTuning();
+      expect(toasts()).toEqual([]);
+
+      play();
+      services.play.tuneComponentField(box.entity.id, componentOf(box, 'rigidbody').id, ['mass'], 5);
+      stop();
+      services.play.offerTuning();
+
+      expect(toasts()).toHaveLength(1);
+      expect(toast()).toMatchObject({
+        kind: 'info',
+        title: 'Keep the values tuned during Play?',
+        description: 'Tuned on 1 entity. Edit ▸ Keep Tuned Values keeps them until the next Play.',
+      });
+      expect(toast().actions?.map(({ label }) => label)).toEqual(['Keep']);
+
+      services.play.dropTuning();
+      expect(toasts()).toEqual([]);
+      expect(services.play.hasTuning()).toBe(false);
+    });
+
+    it('is kept as one undo step, an instance’s field as its override and a physics material’s file included', () => {
+      const ice = { ...createPhysicsMaterial(), friction: 0.05 };
+      const save = vi.fn(async () => {});
+      const inside = createMeshEntity('sphere');
+      inside.components.push({ ...colliderType.create(), shape: createColliderShape('sphere') });
+      const BALL = fixedId('asset', 'ball');
+      useAssetStore.setState({
+        physicsMaterials: new Map([[ICE, ice]]),
+        // Filed under its own id, as the main process reads a prefab.
+        prefabs: new Map([[BALL, { ...prefabWith('Ball', [inside], inside.entity.id), id: BALL }]]),
+        savePhysicsMaterial: save,
+      });
+      const box = cube();
+      componentOf(box, 'collider').materialId = ICE;
+      const instance = createEntity('Ball', [createPrefabInstance(BALL)]);
+      instance.entity.transform.position = [3, 0, 0];
+      doc().replaceScene(sceneWith([box, instance]));
+      const ballEntity = instancedId(instance.entity.id, inside.entity.id);
+      const ball = componentOf(inside, 'collider');
+      play();
+
+      services.play.tuneComponentField(box.entity.id, componentOf(box, 'rigidbody').id, ['mass'], 5);
+      // A kind, then a measure of it: one field, written whole.
+      services.play.tuneComponentField(ballEntity, ball.id, ['shape'], createColliderShape('capsule'));
+      services.play.tuneComponentField(ballEntity, ball.id, ['shape', 'radius'], 0.8);
+      services.play.tuneLinkedAsset('physicsMaterial', ICE, ['friction'], 0);
+      // Refused while the game runs: the lock holds the document.
+      services.play.keepTuning();
+      expect(doc().undoLabel()).not.toBe('Keep tuned values');
+      stop();
+      services.play.offerTuning();
+      expect(toast().description).toBe(
+        'Tuned on 2 entities and 1 asset. Edit ▸ Keep Tuned Values keeps them until the next Play.',
+      );
+      services.play.keepTuning();
+
+      const mass = () => findComponent(doc().scene, box.entity.id, 'rigidbody')?.mass;
+      const override = () =>
+        findComponent(doc().scene, instance.entity.id, 'prefabInstance')?.overrides[inside.entity.id]?.components?.[ball.id];
+      const shape = () => {
+        const collider = findComponentById(expandedScene(registries).scene, ballEntity, ball.id);
+        return collider?.type === 'collider' ? collider.shape : null;
+      };
+      expect(mass()).toBe(5);
+      expect(override()).toBeDefined();
+      expect(shape()).toEqual({ ...createColliderShape('capsule'), radius: 0.8 });
+      expect(save).toHaveBeenLastCalledWith(ICE, { ...ice, friction: 0 });
+      expect(doc().undoLabel()).toBe('Keep tuned values');
+      // Kept, it is dropped, and its offer with it.
+      expect(services.play.hasTuning()).toBe(false);
+      expect(toasts()).toEqual([]);
+
+      doc().undo();
+      expect(mass()).toBe(1);
+      expect(override()).toBeUndefined();
+      expect(shape()).toEqual(createColliderShape('sphere'));
+      expect(save).toHaveBeenLastCalledWith(ICE, ice);
+
+      doc().redo();
+      expect(mass()).toBe(5);
+      expect(shape()).toEqual({ ...createColliderShape('capsule'), radius: 0.8 });
+      expect(save).toHaveBeenLastCalledWith(ICE, { ...ice, friction: 0 });
+    });
+
+    it('moves the revision the Inspector reads at every tune and every drop', () => {
+      const box = cube();
+      doc().replaceScene(sceneWith([box]));
+      const revision = () => services.play.store.getState().tuningRevision;
+      const before = revision();
+
+      services.play.tuneComponentField(box.entity.id, componentOf(box, 'rigidbody').id, ['mass'], 5);
+      expect(revision()).toBe(before + 1);
+      services.play.dropTuning();
+      expect(revision()).toBe(before + 2);
+    });
+  });
+});
+
+describe('the rows that tune', () => {
+  it('are every row of the Rigid Body’s, the Collider’s and the Joint’s panes, read from their fields, and no other type’s', () => {
+    const services = testServices({ registries });
+    const byType = registries.components.values().map((definition) => {
+      const rows = paneEntriesFor(registries, services, definition.create()).entries.flatMap((entry) => ('path' in entry ? [entry] : []));
+      return { type: definition.id, rows: rows.length, tunable: rows.filter((row) => row.tunable === true).length };
+    });
+
+    expect(byType.filter(({ tunable }) => tunable > 0).map(({ type }) => type).sort()).toEqual(['collider', 'joint', 'rigidbody']);
+    for (const { type, rows, tunable } of byType) {
+      if (tunable > 0) expect({ type, tunable }).toEqual({ type, tunable: rows });
+    }
+  });
+});

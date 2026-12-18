@@ -11,6 +11,8 @@ export interface TestHost {
   readonly bridge: StudioBridge;
   /** Every message the window sent, by its wire name, in order. */
   readonly sent: readonly (readonly [name: string, value: unknown])[];
+  /** Every call the window made, by its wire name, with its arguments, in order. */
+  readonly invoked: readonly (readonly [name: string, args: readonly unknown[]])[];
   /** Fires a host event at the window's listeners, as the host would; decoded first, as there. */
   fire(name: string, value: unknown): void;
 }
@@ -33,10 +35,13 @@ const IDENTITY: WindowIdentity = {
  */
 export function testHost(answers: Readonly<Record<string, unknown>> = {}, identity: Partial<WindowIdentity> = {}): TestHost {
   const sent: [string, unknown][] = [];
+  const invoked: [string, readonly unknown[]][] = [];
   const listeners = new Map<string, Set<(value: unknown) => void>>();
   const transport: HostTransport = {
-    invoke: (name) =>
-      name in answers ? Promise.resolve(answers[name]) : Promise.reject(new Error(`${name}: no answer in this test`)),
+    invoke: (name, args) => {
+      invoked.push([name, args]);
+      return name in answers ? Promise.resolve(answers[name]) : Promise.reject(new Error(`${name}: no answer in this test`));
+    },
     send: (name, value) => void sent.push([name, value]),
     on: (name, listener) => {
       const heard = listeners.get(name) ?? new Set();
@@ -49,6 +54,7 @@ export function testHost(answers: Readonly<Record<string, unknown>> = {}, identi
   return {
     bridge: createStudioBridge(transport, { ...IDENTITY, ...identity }),
     sent,
+    invoked,
     fire: (name, value) => listeners.get(name)?.forEach((listener) => listener(value)),
   };
 }

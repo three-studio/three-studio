@@ -26,7 +26,6 @@ import {
 import { currentSceneName, renameCurrentScene } from '../commands/sceneFiles';
 import { saveAssetValues } from '../state/assetStore';
 import { isSceneLocked } from '../state/sceneLock';
-import { tuneLinkedAsset, tunedAssetValues, tunedComponent } from '../state/tuning';
 import { assetFieldBundle, type AssetFieldActions } from './assetField';
 import { PaneBinder, numeric, type FieldIO, type Holder } from './PaneBinder';
 import {
@@ -40,6 +39,7 @@ import { useDocumentStore } from '../state/documentStore';
 import { expandedScene } from '../state/expansion';
 import { inPrefabMode } from '../state/prefabModeStore';
 import type { EditorRegistries } from '../registries';
+import type { PlayService } from '../services/play';
 import type { EditorServices } from '../services/services';
 import { paneEntriesFor, unknownTypesOn } from './panes';
 import { SCENE_SCHEMA, isAction, isSeparator, sceneFieldPath, type FieldSpec } from './schema';
@@ -140,7 +140,7 @@ export class InspectorBinding {
    * multiple-object inspector starts at the components.
    */
   private buildMulti(ids: readonly EntityId[]): void {
-    const target = new MultiTarget(this.registries, ids);
+    const target = new MultiTarget(this.registries, this.services.play, ids);
     const folder = this.binder.pane.addFolder({ title: `${ids.length} objects selected` });
     folder.addBinding({ value: ids.length }, 'value', { label: 'Objects', readonly: true });
 
@@ -157,7 +157,7 @@ export class InspectorBinding {
 
     // Through the target, so `buildComponent` does not know whether it is
     // editing one entity or forty: `buildMulti` hands it a `MultiTarget`.
-    const target = new SingleTarget(this.registries, entity.id);
+    const target = new SingleTarget(this.registries, this.services.play, entity.id);
     for (const component of target.components()) {
       this.buildComponent(entity.id, component, target);
     }
@@ -210,7 +210,7 @@ export class InspectorBinding {
                 // is already taken — changes nothing in the document, so
                 // nothing else would pull the field back off the name that was
                 // typed, and the panel would go on showing a name no scene has.
-                if (last) void renameCurrentScene(this.registries, String(value)).then(() => this.refresh());
+                if (last) void renameCurrentScene(this.registries, this.services, String(value)).then(() => this.refresh());
                 return;
               case 'environment':
                 this.binder.edit(() =>
@@ -319,7 +319,7 @@ export class InspectorBinding {
     // the rows of the asset's values, not of the component's own copy. And the
     // rows are the tuned kind's during Play: a collider tuned to a sphere shows
     // a radius.
-    const effective = effectiveComponent(this.registries, entityId, component);
+    const effective = effectiveComponent(this.registries, this.services.play, entityId, component);
     // The same list `inspectorSignature` measures, from the same call: the shape
     // it decides to rebuild on has to be the shape this then builds.
     const { entries } = paneEntriesFor(this.registries, this.services, effective);
@@ -363,11 +363,11 @@ export class InspectorBinding {
     /** The component as the game runs it during Play, as it is otherwise. */
     const current = (): ComponentDoc | undefined => {
       const component = currentComponent(this.registries, entityId, componentId);
-      return component && tunedComponent(entityId, component);
+      return component && this.services.play.tunedComponent(entityId, component);
     };
     /** The asset this row edits in place of the component, when its object is one an asset fills. */
     const linkedOf = (component: ComponentDoc | undefined): LinkedAsset | null =>
-      component === undefined ? null : linkedAsset(this.registries, component, spec.path);
+      component === undefined ? null : linkedAsset(this.registries, this.services.play, component, spec.path);
     const io: FieldIO = {
       read: () => {
         if (multiple) {
@@ -382,13 +382,13 @@ export class InspectorBinding {
       },
       write: (value, { last, generation }) => {
         // During Play only a tunable row is enabled, and it tunes the running
-        // game: the world takes the value, `state/tuning` keeps it, and the
+        // game: the world takes the value, the play service keeps it, and the
         // document is not written. A row of an object an asset fills tunes the
         // asset, every component linking it, as it edits its file when stopped.
         if (isSceneLocked()) {
           const linked = multiple ? null : linkedOf(current());
           this.binder.edit(() => {
-            if (linked) tuneLinkedAsset(linked.kind, linked.assetId, linked.path, value);
+            if (linked) this.services.play.tuneLinkedAsset(linked.kind, linked.assetId, linked.path, value);
             else target.tune(spec.path, value);
           });
           return;
@@ -456,10 +456,15 @@ function currentComponent(
  * answer leaves the component's own values, which are what it draws or plays
  * with. The component itself, where nothing replaces anything.
  */
-export function effectiveComponent(registries: CoreRegistries, entityId: EntityId, component: ComponentDoc): ComponentDoc {
-  const tuned = tunedComponent(entityId, component);
+export function effectiveComponent(
+  registries: CoreRegistries,
+  play: PlayService,
+  entityId: EntityId,
+  component: ComponentDoc,
+): ComponentDoc {
+  const tuned = play.tunedComponent(entityId, component);
   const filled = (registries.components.get(tuned.type)?.links ?? []).flatMap((link) => {
-    const asset = assetOf(tuned, link);
+    const asset = assetOf(play, tuned, link);
     return asset === null ? [] : [{ object: link.object, values: asset.values }];
   });
   if (filled.length === 0) return tuned;
@@ -487,13 +492,14 @@ export interface LinkedAsset {
  */
 export function linkedAsset(
   registries: CoreRegistries,
+  play: PlayService,
   component: ComponentDoc,
   path: readonly string[],
 ): LinkedAsset | null {
   for (const link of registries.components.get(component.type)?.links ?? []) {
     const under = path.length > link.object.length && link.object.every((key, at) => path[at] === key);
     if (!under) continue;
-    const asset = assetOf(component, link);
+    const asset = assetOf(play, component, link);
     if (asset === null) return null;
     return { kind: link.kind, ...asset, path: path.slice(link.object.length), noun: link.label.toLowerCase() };
   }
@@ -515,12 +521,13 @@ export function editLinkedAsset(linked: LinkedAsset, label: string, value: unkno
 
 /** The asset `link` names in `component`, with its values as the game runs them; `null` while it names none the project holds. */
 function assetOf(
+  play: PlayService,
   component: ComponentDoc,
   link: LinkedObject,
 ): { readonly assetId: AssetId; readonly values: object } | null {
   const assetId = readPath(component, link.by);
   if (!isAssetId(assetId)) return null;
-  const values = tunedAssetValues(link.kind, assetId);
+  const values = play.tunedAssetValues(link.kind, assetId);
   return values === null ? null : { assetId, values };
 }
 
@@ -548,7 +555,7 @@ export function inspectorSignature(
   const scene = expandedScene(registries).scene;
   if (entityId === undefined || !scene.entities.has(entityId)) return '';
   const parts = componentsOf(registries, scene, entityId).map((component) => {
-    const effective = effectiveComponent(registries, entityId, component);
+    const effective = effectiveComponent(registries, services.play, entityId, component);
     const { key, entries } = paneEntriesFor(registries, services, effective);
     return `${key}/${shapeOf(entries, effective)}`;
   });
