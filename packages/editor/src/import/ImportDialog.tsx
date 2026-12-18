@@ -19,7 +19,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { DialogFrame } from '../ui/DialogFrame';
+import { DialogFrame, tooltip, useOverlayStack } from '@three-studio/ui';
 import { DestinationBrowser } from './DestinationBrowser';
 import { fieldsFor, useImportStore } from './importStore';
 import type { ImportRow } from './plan';
@@ -27,9 +27,7 @@ import { summarise } from './plan';
 import { describeFacts, formatBytes, formatUnits, hasPreview } from './preview/facts';
 import { previewFor, type PreviewSurface } from './preview/PreviewSurface';
 import { useRegistries } from '../registriesContext';
-import { useOverlayStack } from '../ui/overlays';
 import { ImportSettingsPane, type SettingsDraft } from './settingsPane';
-import { tooltip } from '../ui/Tooltip';
 
 const KIND_ICON: Record<AssetKind, LucideIcon> = {
   model: Box,

@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { OverlayProvider, createOverlayStack, useOverlayStack, type OverlayKind } from '../src/ui/overlays';
+import { OverlayProvider, createOverlayStack, useOverlayStack, type OverlayKind } from '../src/overlays';
 
 /*
  * The stack is what tells the editor's shortcuts that a key is not theirs. It

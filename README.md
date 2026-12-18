@@ -157,7 +157,7 @@ project folder — the editor window opens on it, with renderer HMR live.
 | `npm run dist` | Build + package for **this** machine into `apps/desktop/release` |
 | `npm run dist:mac` / `dist:win` / `dist:linux` | Same, targeting one platform explicitly |
 | `npm run build:web` | Builds the exported-game player into `apps/web-template/dist`, and the device client into `apps/web-template/dist-device` |
-| `npm run build:packages` | Builds the three library packages for npm into `packages/*/dist` |
+| `npm run build:packages` | Builds the five library packages for npm into `packages/*/dist` |
 | `npm run typecheck` | `tsc --noEmit` across every workspace |
 | `npm test` | Vitest (includes the package-boundary assertions) |
 | `npm run test:watch` | Vitest in watch mode |
@@ -246,22 +246,25 @@ packages/host-api    @three-studio/host-api — The contract between the desktop
                      Depends on core alone.
 packages/runtime     @three-studio/runtime — The game engine: three.js + Rapier + audio + script host.
                      Never imports the editor.
+packages/ui          @three-studio/ui — The kit the windows are drawn with: dialogs, menus, tooltips, toasts, prompts,
+                     the overlay stack, the tokens and the stylesheet. Imports no workspace package.
 packages/editor      @three-studio/editor — Editor UI: React shell, dock layout, viewport tooling, inspector, commands.
 apps/desktop         Electron main / preload / renderer, import sessions, packaging.
 apps/web-template    The player an exported game ships with.
 ```
 
-Inside the monorepo the four packages are consumed as **TypeScript source**: Vite, electron-vite and
+Inside the monorepo the five packages are consumed as **TypeScript source**: Vite, electron-vite and
 Vitest all alias `@three-studio/*` onto `packages/*/src`, mirroring the `paths` in
 `tsconfig.base.json`. Nothing here reads a build.
 
 They do have one, and it exists only for npm — `npm run build:packages` writes an ESM bundle and a
 declaration tree into each `packages/*/dist`, which is what `npm publish` ships. It runs core →
-host-api → runtime → editor, in that order: the build configs clear the root `paths`, so each package resolves
+host-api → runtime → ui → editor, in that order: the build configs clear the root `paths`, so each package resolves
 its siblings the way a consumer does.
 
 `test/architecture.test.ts` keeps the order: `core` dependency-free, `host-api` on `core` alone,
-`runtime` on `core` alone, the editor on the three of them, and no package on an app.
+`runtime` on `core` alone, `ui` on no workspace package, the editor on the four of them, and no package on an
+app.
 
 ## 🤝 Contributing
 
@@ -272,9 +275,9 @@ unknown type is kept exactly as found.
 
 ## 📄 License
 
-[MIT](LICENSE). The four library packages — [`@three-studio/core`](packages/core),
-[`@three-studio/host-api`](packages/host-api), [`@three-studio/runtime`](packages/runtime) and
-[`@three-studio/editor`](packages/editor) — are published under the `@three-studio` npm scope, at one version and pinned to each other, as ESM with type declarations. `three`, `react` and
+[MIT](LICENSE). The five library packages — [`@three-studio/core`](packages/core),
+[`@three-studio/host-api`](packages/host-api), [`@three-studio/runtime`](packages/runtime),
+[`@three-studio/ui`](packages/ui) and [`@three-studio/editor`](packages/editor) — are published under the `@three-studio` npm scope, at one version and pinned to each other, as ESM with type declarations. `three`, `react` and
 `react-dom` are peer dependencies, and a consumer has to alias `three` to `three/webgpu`: three's own
 addons import the bare specifier, and a second copy of three makes every `instanceof` across the
 boundary fail. Each package's README says what else it expects.

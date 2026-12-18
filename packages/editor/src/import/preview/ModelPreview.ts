@@ -1,7 +1,7 @@
 import type { AssetSettings, ModelSettings } from '@three-studio/core';
 import { disposeModel, loadModelFromUrl } from '@three-studio/runtime';
 import type { EditorRegistries } from '../../registries';
-import type { OverlayStack } from '../../ui/overlays';
+import type { OverlayStack } from '@three-studio/ui';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
   Box3,

@@ -19,7 +19,7 @@ import { showInFileManagerLabel } from '../../platform';
 import { useAssetStore } from '../../state/assetStore';
 import { usePrefabModeStore } from '../../state/prefabModeStore';
 import { KIND_ICON, audioLine, formatBytes } from './kinds';
-import { tooltip } from '../../ui/Tooltip';
+import { tooltip } from '@three-studio/ui';
 
 /**
  * One folder in the grid, and a drop target for an asset dragged onto it.

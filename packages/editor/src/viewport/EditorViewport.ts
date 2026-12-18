@@ -28,7 +28,7 @@ import {
   useAssetStore,
 } from '../state/assetStore';
 import { audioPreview } from '../audio/preview';
-import type { OverlayStack } from '../ui/overlays';
+import type { OverlayStack } from '@three-studio/ui';
 import { timescaleFor } from './timescale';
 import { useDocumentStore } from '../state/documentStore';
 import { expandedScene } from '../state/expansion';

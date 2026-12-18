@@ -1,6 +1,6 @@
 import { decodeQR } from 'qr/decode.js';
 import { describe, expect, it } from 'vitest';
-import { qrMatrix, qrPath } from '../src/ui/qrMatrix';
+import { qrMatrix, qrPath } from '../src/qrMatrix';
 
 /*
  * The code a phone's camera turns into the device link. Read back by the
@@ -24,7 +24,7 @@ function rasterize(matrix: readonly (readonly boolean[])[]): {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
-      const value = matrix[Math.floor(y / SCALE)]![Math.floor(x / SCALE)] ? 0 : 255;
+      const value = matrix[Math.floor(y / SCALE)]?.[Math.floor(x / SCALE)] ? 0 : 255;
       data.fill(value, (y * width + x) * 4, (y * width + x) * 4 + 3);
       data[(y * width + x) * 4 + 3] = 255;
     }
@@ -48,12 +48,12 @@ describe('the code of a link', () => {
     const last = matrix.length - 1;
 
     for (let ring = 0; ring < 4; ring += 1) {
-      expect(matrix[ring]!.some(Boolean)).toBe(false);
-      expect(matrix[last - ring]!.some(Boolean)).toBe(false);
+      expect(matrix[ring]?.some(Boolean)).toBe(false);
+      expect(matrix[last - ring]?.some(Boolean)).toBe(false);
       expect(matrix.some((row) => row[ring] || row[last - ring])).toBe(false);
     }
     // Just inside it, the corner of a finder pattern.
-    expect(matrix[4]![4]).toBe(true);
+    expect(matrix[4]?.[4]).toBe(true);
   });
 });
 

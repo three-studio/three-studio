@@ -4,7 +4,7 @@ import { useRegistries } from '../registriesContext';
 import { bindingOf, commandForBinding, isFunctionKey } from './shortcutBindings';
 import { hasModifier, isTypingTarget } from '../platform';
 import { useEditorStore, type TransformMode } from '../state/editorStore';
-import { useOverlayStack } from '../ui/overlays';
+import { useOverlayStack } from '@three-studio/ui';
 import { peekViewport } from '../viewport/viewportHost';
 
 /**

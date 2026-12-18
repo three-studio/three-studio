@@ -186,7 +186,9 @@ const show = (file: string): string => relative(repoRoot, file);
  * own. That single table is every layer rule at once: core reaches nothing,
  * host-api and runtime reach core and nothing else — runtime is what an
  * exported game ships, and the desktop app's windows are none of its business
- * —, the editor reaches what it builds on, and no package reaches an app.
+ * —, the kit reaches no kernel package — it draws what it is handed, and knows
+ * no document, no world and no host —, the editor reaches what it builds on,
+ * and no package reaches an app.
  *
  * A table and not a depth, because the packages no longer stand in one line:
  * host-api and runtime are side by side, and neither may reach the other.
@@ -195,15 +197,16 @@ const show = (file: string): string => relative(repoRoot, file);
  * needed to say it. A rule with no violation to prevent is a rule that gets
  * deleted the first time it is inconvenient.
  */
-const LAYERS = ['core', 'host-api', 'runtime', 'editor', 'app'] as const;
+const LAYERS = ['core', 'host-api', 'runtime', 'ui', 'editor', 'app'] as const;
 type Layer = (typeof LAYERS)[number];
 
 const MAY_IMPORT: Readonly<Record<Layer, readonly Layer[]>> = {
   core: [],
   'host-api': ['core'],
   runtime: ['core'],
-  editor: ['core', 'host-api', 'runtime'],
-  app: ['core', 'host-api', 'runtime', 'editor'],
+  ui: [],
+  editor: ['core', 'host-api', 'runtime', 'ui'],
+  app: ['core', 'host-api', 'runtime', 'ui', 'editor'],
 };
 
 /** Whether a file of the layer named `from` may import one of `to`'s. A name that is no layer may import nothing. */
@@ -243,12 +246,16 @@ describe('the layers keep the kernel order', () => {
         ['packages/runtime/src/game/Game.ts', 'packages/host-api/src/index.ts'],
         ['packages/core/src/ids.ts', 'packages/editor/src/index.ts'],
         ['packages/editor/src/App.tsx', 'apps/desktop/src/main/ipc.ts'],
+        ['packages/ui/src/Menu.tsx', 'packages/core/src/index.ts'],
+        ['modules/sparks/src/runtime/index.ts', 'packages/ui/src/index.ts'],
       ]),
     ).toEqual([
       'host-api: packages/host-api/src/channels.ts -> runtime: packages/runtime/src/index.ts',
       'runtime: packages/runtime/src/game/Game.ts -> host-api: packages/host-api/src/index.ts',
       'core: packages/core/src/ids.ts -> editor: packages/editor/src/index.ts',
       'editor: packages/editor/src/App.tsx -> app: apps/desktop/src/main/ipc.ts',
+      'ui: packages/ui/src/Menu.tsx -> core: packages/core/src/index.ts',
+      'runtime: modules/sparks/src/runtime/index.ts -> ui: packages/ui/src/index.ts',
     ]);
   });
 
@@ -259,6 +266,9 @@ describe('the layers keep the kernel order', () => {
         ['packages/editor/src/platform.ts', 'packages/host-api/src/index.ts'],
         ['modules/sparks/src/editor/index.ts', 'packages/host-api/src/index.ts'],
         ['apps/desktop/src/preload/index.ts', 'packages/host-api/src/index.ts'],
+        ['packages/editor/src/App.tsx', 'packages/ui/src/index.ts'],
+        ['modules/sparks/src/editor/index.ts', 'packages/ui/src/index.ts'],
+        ['apps/desktop/src/renderer/src/main.tsx', 'packages/ui/src/index.ts'],
       ]),
     ).toEqual([]);
   });
@@ -290,6 +300,21 @@ describe('the layers keep the kernel order', () => {
     const offenders: string[] = [];
     for (const file of files) {
       if (!show(file).startsWith('packages/host-api/src/')) continue;
+      for (const spec of specifiers(file)) {
+        if (!allowed.test(spec)) offenders.push(`${show(file)} -> ${spec}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('keeps the kit to what its package.json declares: react, react-dom, lucide-react and qr', () => {
+    // It imports no workspace package, so any window — the launcher as well as
+    // the editor's — can be drawn with it, and its npm users install no more
+    // than it says.
+    const allowed = /^(\.|react$|react-dom$|lucide-react$|qr$)/;
+    const offenders: string[] = [];
+    for (const file of files) {
+      if (!show(file).startsWith('packages/ui/src/')) continue;
       for (const spec of specifiers(file)) {
         if (!allowed.test(spec)) offenders.push(`${show(file)} -> ${spec}`);
       }

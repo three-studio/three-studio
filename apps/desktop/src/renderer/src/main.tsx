@@ -1,9 +1,10 @@
 import { activateCore } from '@three-studio/core';
-import { OverlayProvider, Root, activateEditor, createEditorRegistries, createOverlayStack } from '@three-studio/editor';
+import { Root, activateEditor, createEditorRegistries } from '@three-studio/editor';
 import * as particlesCore from '@three-studio/particles/core';
 import * as particlesEditor from '@three-studio/particles/editor';
 import * as particlesRuntime from '@three-studio/particles/runtime';
 import { activateRuntime } from '@three-studio/runtime';
+import { OverlayProvider, createOverlayStack } from '@three-studio/ui';
 import '@fontsource-variable/inter';
 import './styles.css';
 import { createRoot } from 'react-dom/client';

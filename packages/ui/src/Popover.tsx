@@ -52,7 +52,7 @@ export function Popover({ anchor, label, width, onClose, children }: PopoverProp
   useEffect(() => {
     function onPointerDown(event: PointerEvent): void {
       if (!isTopmost()) return;
-      const target = event.target as Node;
+      const target = event.target instanceof Node ? event.target : null;
       if (ref.current?.contains(target) || anchor.current?.contains(target)) return;
       onClose();
     }

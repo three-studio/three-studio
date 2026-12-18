@@ -6,7 +6,7 @@ import { Selection } from '../state/selection';
 import { useProjectStore } from '../state/projectStore';
 import { useSceneLocked } from '../state/sceneLock';
 import { useWindowUnsaved } from '../state/unsaved';
-import { MenuTrigger, type MenuEntry } from '../ui/Menu';
+import { type MenuEntry, MenuTrigger } from '@three-studio/ui';
 import { buildAddMenu } from './addMenu';
 import { commandEntry } from './commandEntry';
 import { PackageDialog } from './PackageDialog';

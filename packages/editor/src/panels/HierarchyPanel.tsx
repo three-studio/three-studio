@@ -39,8 +39,7 @@ import { useEditorStore } from '../state/editorStore';
 import { selectSceneName, useProjectStore } from '../state/projectStore';
 import { useRegistries } from '../registriesContext';
 import { STOP_TO_EDIT, isSceneLocked, refuseWhileLocked, useSceneLocked } from '../state/sceneLock';
-import { ContextMenu, type MenuEntry } from '../ui/Menu';
-import { tooltip } from '../ui/Tooltip';
+import { ContextMenu, type MenuEntry, tooltip } from '@three-studio/ui';
 import { PanelToolbar } from './PanelShell';
 
 const DRAG_MIME = 'application/x-studio-entity';

@@ -12,8 +12,7 @@ import { commandById, currentContext } from '../commands/registry';
 import { useRegistries } from '../registriesContext';
 import { useProjectStore } from '../state/projectStore';
 import { notify } from '../state/toastStore';
-import { Field, Modal, type ModalSection } from '../ui/Modal';
-import { tooltip } from '../ui/Tooltip';
+import { Field, Modal, type ModalSection, tooltip } from '@three-studio/ui';
 
 /**
  * Configures and starts a build.

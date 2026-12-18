@@ -1,8 +1,7 @@
 import { useEffect } from 'react';
 import { isMac } from '../platform';
 import { useWindowUnsaved } from '../state/unsaved';
-import { Floating } from '../ui/Floating';
-import { useCovered } from '../ui/overlays';
+import { Floating, useCovered } from '@three-studio/ui';
 import { StudioWordmark } from './StudioWordmark';
 import { windowTitle } from './windowTitle';
 
@@ -58,7 +57,7 @@ export function TitleBar({ project, scene }: TitleBarProps) {
    *
    * A box appearing, rather than this strip giving up its `app-drag`: Chromium
    * recomputes the drag region after a layout, and a class changing is not one.
-   * `ui/Floating` tells that part.
+   * The kit's `Floating` tells that part.
    */
   const popoverOpen = useCovered('popover');
 

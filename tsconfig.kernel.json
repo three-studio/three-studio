@@ -9,6 +9,8 @@
       "@three-studio/host-api/*": ["./packages/host-api/src/*"],
       "@three-studio/runtime": ["./packages/runtime/src/index.ts"],
       "@three-studio/runtime/*": ["./packages/runtime/src/*"],
+      "@three-studio/ui": ["./packages/ui/src/index.ts"],
+      "@three-studio/ui/*": ["./packages/ui/src/*"],
       "@three-studio/editor": ["./packages/editor/src/index.ts"],
       "@three-studio/editor/*": ["./packages/editor/src/*"]
     }

@@ -2,7 +2,7 @@ import { Ban, CircleAlert, Info, Search, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useConsoleStore, type LogEntry, type LogLevel } from '../state/consoleStore';
 import { PanelToolbar } from './PanelShell';
-import { tooltip } from '../ui/Tooltip';
+import { tooltip } from '@three-studio/ui';
 
 const LEVEL_STYLE: Record<LogLevel, { icon: typeof Info; className: string; label: string }> = {
   log: { icon: Info, className: 'text-ink-muted', label: 'Messages' },

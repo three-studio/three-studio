@@ -25,7 +25,7 @@ import {
 import { askForText, askToConfirm } from '../state/dialogStore';
 import { useProjectStore } from '../state/projectStore';
 import { useToastStore } from '../state/toastStore';
-import type { ToastInput } from '../ui/Toasts';
+import type { ToastInput } from '@three-studio/ui';
 import { launchSnapshot } from '../viewport/PlaySession';
 import { defineCommand } from './command';
 import { ipcErrorMessage } from './ipcError';

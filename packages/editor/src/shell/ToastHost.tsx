@@ -1,5 +1,5 @@
 import { useToastStore } from '../state/toastStore';
-import { Toasts } from '../ui/Toasts';
+import { Toasts } from '@three-studio/ui';
 
 /** The editor's toasts, as `toastStore` holds them, drawn by the kit. */
 export function ToastHost() {

@@ -21,9 +21,7 @@ import {
 import { commandById, currentContext, type CommandId } from '../commands/registry';
 import { useRegistries } from '../registriesContext';
 import { refreshDevices } from '../state/deviceStore';
-import { Popover } from '../ui/Popover';
-import { QrCode } from '../ui/QrCode';
-import { tooltip } from '../ui/Tooltip';
+import { Popover, QrCode, tooltip } from '@three-studio/ui';
 import type { CertificateView, DeviceDot, DeviceRow, DeviceView } from './deviceView';
 
 /**

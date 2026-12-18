@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { ConfirmOptions, TextPromptOptions } from '../ui/Prompts';
+import type { ConfirmOptions, TextPromptOptions } from '@three-studio/ui';
 
 interface PendingPrompt extends TextPromptOptions {
   resolve: (value: string | null) => void;

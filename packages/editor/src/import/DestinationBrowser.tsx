@@ -6,7 +6,7 @@ import { childFolders, useAssetStore } from '../state/assetStore';
 import { useImportStore } from './importStore';
 import type { ImportRow } from './plan';
 import { useRegistries } from '../registriesContext';
-import { tooltip } from '../ui/Tooltip';
+import { tooltip } from '@three-studio/ui';
 
 const ACTION = 'w-5 shrink-0 text-ink-dim opacity-0 group-hover:opacity-100';
 

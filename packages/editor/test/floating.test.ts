@@ -4,8 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 /*
- * Everything that floats above the editor is drawn by `ui/Floating`, asserted
- * rather than documented.
+ * Everything that floats above the editor is drawn by the kit's `Floating`,
+ * asserted rather than documented — in the editor and in the kit itself.
  *
  * On macOS the page's own title bar drags the window, and over a drag region the
  * OS takes the pointer whatever is painted on top. A surface gets the pointer
@@ -19,8 +19,9 @@ import { describe, expect, it } from 'vitest';
  * element appended to the body, and a place on the z-index scale.
  */
 
-const editorSrc = fileURLToPath(new URL('../src', import.meta.url));
-const FLOATING = join(editorSrc, 'ui', 'Floating.tsx');
+const repo = fileURLToPath(new URL('../../..', import.meta.url));
+const SOURCES = ['packages/editor/src', 'packages/ui/src'].map((dir) => join(repo, dir));
+const FLOATING = join(repo, 'packages/ui/src/Floating.tsx');
 
 const FLOATS: readonly RegExp[] = [
   /\bcreatePortal\s*\(/,
@@ -43,13 +44,13 @@ function sourceFiles(dir: string): string[] {
 describe('the floating layer', () => {
   it('is the only place anything floats from', () => {
     const offenders: string[] = [];
-    for (const file of sourceFiles(editorSrc).sort()) {
+    for (const file of SOURCES.flatMap(sourceFiles).sort()) {
       if (file === FLOATING) continue;
       readFileSync(file, 'utf8')
         .split('\n')
         .forEach((line, index) => {
           if (FLOATS.some((pattern) => pattern.test(line))) {
-            offenders.push(`${relative(editorSrc, file)}:${index + 1}: ${line.trim()}`);
+            offenders.push(`${relative(repo, file)}:${index + 1}: ${line.trim()}`);
           }
         });
     }

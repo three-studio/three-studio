@@ -45,11 +45,11 @@
     "@three-studio/core": "0.6.0",
     "@three-studio/host-api": "0.6.0",
     "@three-studio/runtime": "0.6.0",
+    "@three-studio/ui": "0.6.0",
     "@tweakpane/core": "2.0.5",
     "dockview-react": "7.0.4",
     "immer": "11.1.15",
     "lucide-react": "1.28.0",
-    "qr": "0.7.0",
     "tweakpane": "4.0.5",
     "zustand": "5.0.14"
   },

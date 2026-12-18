@@ -1,7 +1,7 @@
 import { SCENES_DIR, findScene, type SceneEntry, type SceneId } from '@three-studio/core';
 import { contextForScene, type EditorContext } from '../commands/registry';
 import { isStartScene } from '../commands/sceneFiles';
-import type { MenuEntry, MenuItem } from '../ui/Menu';
+import type { MenuEntry, MenuItem } from '@three-studio/ui';
 import { commandEntry } from './commandEntry';
 
 /*

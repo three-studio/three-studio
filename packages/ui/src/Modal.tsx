@@ -1,8 +1,6 @@
 import type { ReactNode } from 'react';
 import { DialogFrame } from './DialogFrame';
 
-export { Field } from './DialogFrame';
-
 export interface ModalSection {
   id: string;
   label: string;

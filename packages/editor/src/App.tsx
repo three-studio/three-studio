@@ -11,9 +11,8 @@ import { clearLayout } from './shell/layoutStorage';
 import { useShortcuts } from './shell/useShortcuts';
 import { selectSceneName, useProjectStore } from './state/projectStore';
 import { useViewportStore } from './state/viewportStore';
-import { ErrorBoundary } from './ui/ErrorBoundary';
 import { ImportDialog } from './import/ImportDialog';
-import { TooltipHost, tooltip } from './ui/Tooltip';
+import { ErrorBoundary, TooltipHost, tooltip } from '@three-studio/ui';
 
 export function App() {
   const [layoutResetToken, setLayoutResetToken] = useState(0);

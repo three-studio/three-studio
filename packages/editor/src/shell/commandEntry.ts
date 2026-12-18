@@ -1,6 +1,6 @@
 import { commandById, type CommandId, type EditorContext } from '../commands/registry';
 import { STOP_TO_EDIT } from '../state/sceneLock';
-import type { MenuItem } from '../ui/Menu';
+import type { MenuItem } from '@three-studio/ui';
 import { shortcutHint } from './shortcutBindings';
 
 /**

@@ -2,7 +2,7 @@ import { ENGINE_NAME, ENGINE_VERSION, type ProjectSummary } from '@three-studio/
 import { FolderOpen, Plus, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isMac } from '../platform';
-import { TooltipHost, tooltip } from '../ui/Tooltip';
+import { tooltip, TooltipHost } from '@three-studio/ui';
 import { LauncherScene } from './LauncherScene';
 import { StudioLogo } from './StudioLogo';
 

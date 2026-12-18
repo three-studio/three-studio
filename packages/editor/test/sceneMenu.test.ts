@@ -21,7 +21,7 @@ import { shortcutHint } from '../src/shell/shortcutBindings';
 import { useDocumentStore } from '../src/state/documentStore';
 import { useEditorStore } from '../src/state/editorStore';
 import { useProjectStore } from '../src/state/projectStore';
-import type { MenuEntry, MenuItem } from '../src/ui/Menu';
+import type { MenuEntry, MenuItem } from '@three-studio/ui';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();

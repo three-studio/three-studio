@@ -1,5 +1,5 @@
 import type { EditorRegistries } from '../registries';
-import type { OverlayStack } from '../ui/overlays';
+import type { OverlayStack } from '@three-studio/ui';
 import type { EditorViewport } from './EditorViewport';
 import { EditorViewport as Viewport } from './EditorViewport';
 

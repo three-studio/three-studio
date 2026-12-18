@@ -3,8 +3,7 @@ import { Box, ChartNoAxesColumn, Pause, Play } from 'lucide-react';
 import { useEditorStore } from '../state/editorStore';
 import { useProjectStore } from '../state/projectStore';
 import { useViewportStore } from '../state/viewportStore';
-import { ToolButton } from '../ui/ToolButton';
-import { tooltip } from '../ui/Tooltip';
+import { ToolButton, tooltip } from '@three-studio/ui';
 import { ViewHeader } from './PanelShell';
 
 /**

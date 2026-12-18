@@ -4,8 +4,7 @@ import { commandById, currentContext } from '../commands/registry';
 import { useRegistries } from '../registriesContext';
 import { setDevicePopoverOpen, useDeviceStore } from '../state/deviceStore';
 import { useProjectStore } from '../state/projectStore';
-import { toolTone } from '../ui/ToolButton';
-import { tooltip } from '../ui/Tooltip';
+import { tooltip, toolTone } from '@three-studio/ui';
 import { DevicePopover, StateCount, StateDot } from './DevicePopover';
 import { deviceView } from './deviceView';
 

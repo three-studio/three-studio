@@ -1,0 +1,59 @@
+{
+  "name": "@three-studio/ui",
+  "version": "0.6.0",
+  "type": "module",
+  "license": "MIT",
+  "homepage": "https://github.com/three-studio/three-studio#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/three-studio/three-studio.git",
+    "directory": "packages/ui"
+  },
+  "bugs": {
+    "url": "https://github.com/three-studio/three-studio/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "description": "The kit Three Studio's windows are drawn with: dialogs, menus, tooltips, toasts, prompts, the overlay stack, the tokens.",
+  "keywords": ["three-studio", "react", "ui-kit", "tailwind", "editor"],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "//sideEffects": "The stylesheet is the side effect: `import '@three-studio/ui/styles.css'` must survive tree shaking.",
+  "sideEffects": ["*.css"],
+  "//files": "`src` ships for the stylesheet alone: it is Tailwind source, compiled by whoever imports it with the classes of their own markup, which a precompiled sheet could not know.",
+  "files": ["dist", "src"],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./styles.css": "./src/styles.css",
+    "./package.json": "./package.json"
+  },
+  "//build": "Two passes, because the repo's TypeScript is the native compiler: it emits declarations but has no JS API, so the usual dts bundlers are out. tsc writes the type tree, esbuild bundles the JS. Bundling is not an optimisation — the sources use extensionless relative imports (moduleResolution: bundler), which no consumer's Node could resolve if they survived into the output.",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && esbuild src/index.ts --bundle --tsconfig=tsconfig.build.json --format=esm --platform=browser --target=es2023 --jsx=automatic --packages=external --outfile=dist/index.js",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "lucide-react": "1.28.0",
+    "qr": "0.7.0"
+  },
+  "//peerDependencies": "A second React makes hooks throw: react and react-dom are the consumer's.",
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.4",
+    "esbuild": "0.28.1",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  }
+}

@@ -26,9 +26,7 @@ import { useRegistries } from '../registriesContext';
 import { STOP_TO_EDIT, isSceneLocked, useSceneLocked } from '../state/sceneLock';
 import { useScriptStore } from '../state/scriptStore';
 import { useTuningStore } from '../state/tuning';
-import { DropdownMenu } from '../ui/Menu';
-import { useOverlayStack } from '../ui/overlays';
-import { tooltip } from '../ui/Tooltip';
+import { DropdownMenu, tooltip, useOverlayStack } from '@three-studio/ui';
 
 export function InspectorPanel() {
   const registries = useRegistries();

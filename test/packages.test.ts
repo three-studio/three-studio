@@ -7,8 +7,8 @@ import { describe, expect, it } from 'vitest';
 /*
  * The published packages move in step.
  *
- * The kernel is published as several packages — core, host-api, runtime, the
- * editor — that are only ever tested together, at one version, from source. A
+ * The kernel is published as several packages — core, host-api, runtime, ui,
+ * the editor — that are only ever tested together, at one version, from source. A
  * consumer installs them from npm instead, each resolving the others through
  * its own `dependencies`. A package left at an older version, or one that
  * accepts a range, lets npm pair an editor with a core it was never built

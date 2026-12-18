@@ -7,7 +7,7 @@ import { setAssetDragPayload } from '../../assets/assetDrag';
 import { showInFileManagerLabel } from '../../platform';
 import { useAssetStore, type AssetSortKey } from '../../state/assetStore';
 import { KIND_ICON, formatBytes } from './kinds';
-import { tooltip } from '../../ui/Tooltip';
+import { tooltip } from '@three-studio/ui';
 
 /**
  * The same assets as a table, for the times a name and a size matter more than

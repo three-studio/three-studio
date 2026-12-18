@@ -1,6 +1,6 @@
 import type { AssetKind, AssetSettings } from '@three-studio/core';
 import type { EditorRegistries } from '../../registries';
-import type { OverlayStack } from '../../ui/overlays';
+import type { OverlayStack } from '@three-studio/ui';
 import type { AssetFacts } from './facts';
 
 /**

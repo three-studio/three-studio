@@ -1,5 +1,5 @@
 import { useDialogStore } from '../state/dialogStore';
-import { ConfirmPrompt, TextPrompt } from '../ui/Prompts';
+import { ConfirmPrompt, TextPrompt } from '@three-studio/ui';
 
 /** The editor's one text prompt and one confirmation, asked through `askForText` and `askToConfirm`. */
 export function PromptHost() {

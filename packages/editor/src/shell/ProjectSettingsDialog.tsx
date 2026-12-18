@@ -16,8 +16,7 @@ import { useRegistries } from '../registriesContext';
 import { isStartScene } from '../commands/sceneFiles';
 import { notify } from '../state/toastStore';
 import { useProjectStore } from '../state/projectStore';
-import { Field, Modal, type ModalSection } from '../ui/Modal';
-import { tooltip } from '../ui/Tooltip';
+import { Field, Modal, type ModalSection, tooltip } from '@three-studio/ui';
 
 /**
  * What the project is and how it behaves, as against what is in it.

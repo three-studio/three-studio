@@ -83,7 +83,7 @@ function Menu({
     // hangs from for a press outside, and closed the whole menu.
     if (nested) return;
     function onPointerDown(event: PointerEvent) {
-      const target = event.target as Node;
+      const target = event.target instanceof Node ? event.target : null;
       // A press on the anchor is the anchor's to answer, as it is for
       // `Popover`. Closing here as well meant the title's own click opened the
       // menu again straight after this closed it, so a menu could not be

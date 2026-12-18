@@ -1,6 +1,6 @@
 import { ENGINE_VERSION } from '@three-studio/core';
 import { useEditorStore } from '../state/editorStore';
-import { tooltip } from '../ui/Tooltip';
+import { tooltip } from '@three-studio/ui';
 
 export function StatusBar() {
   const selection = useEditorStore((s) => s.selection);

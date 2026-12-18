@@ -3,7 +3,7 @@ import type { AddMenuEntry, AddMenuGroup } from '../components/registry';
 import { addEntityInView, canAddInView } from '../commands/placeEntity';
 import type { EditorContext } from '../commands/registry';
 import { STOP_TO_EDIT } from '../state/sceneLock';
-import type { MenuEntry, MenuItem } from '../ui/Menu';
+import type { MenuEntry, MenuItem } from '@three-studio/ui';
 import { commandEntry } from './commandEntry';
 
 /*

@@ -1,5 +1,5 @@
 import { askForText } from '../state/dialogStore';
-import type { MenuEntry } from '../ui/Menu';
+import type { MenuEntry } from '@three-studio/ui';
 import { applyLayout, captureLayout } from './dockApi';
 import { deleteTemplate, listTemplates, saveTemplate, type LayoutTemplate } from './layoutStorage';
 

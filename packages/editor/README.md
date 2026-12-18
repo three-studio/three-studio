@@ -9,7 +9,7 @@ component's declared schema, a command registry driving the menu bar, the toolba
 and the import dialog with its live previews.
 
 ```bash
-npm install @three-studio/editor @three-studio/core @three-studio/host-api @three-studio/runtime react react-dom three
+npm install @three-studio/editor @three-studio/core @three-studio/host-api @three-studio/runtime @three-studio/ui react react-dom three
 ```
 
 ## Read this first
@@ -26,23 +26,36 @@ package's README for why.
 ## Use
 
 ```tsx
-import { Root } from '@three-studio/editor';
+import { activateCore } from '@three-studio/core';
+import { Root, activateEditor, createEditorRegistries } from '@three-studio/editor';
+import { activateRuntime } from '@three-studio/runtime';
+import { OverlayProvider, createOverlayStack } from '@three-studio/ui';
 import '@three-studio/editor/styles.css';
 import '@fontsource-variable/inter'; // the chrome asks for Inter Variable
 import { createRoot } from 'react-dom/client';
 
+// The window's registries, filled layer by layer, and its overlay stack.
+const registries = createEditorRegistries();
+activateCore(registries);
+activateRuntime(registries);
+activateEditor(registries);
+
 // Deliberately no <StrictMode>: the viewport owns imperative GPU resources
 // (renderer, device, physics world) and the double mount leaks a second one.
-createRoot(document.getElementById('root')!).render(<Root />);
+createRoot(document.getElementById('root')!).render(
+  <OverlayProvider stack={createOverlayStack()}>
+    <Root registries={registries} />
+  </OverlayProvider>,
+);
 ```
 
-`styles.css` ships compiled — the Tailwind build, the design tokens and dockview's stylesheet in one
-file. If you write your own markup against the editor's utility classes, run Tailwind over your
+`styles.css` ships compiled — the Tailwind build, the kit's design tokens and dockview's stylesheet in
+one file. If you write your own markup against the editor's utility classes, run Tailwind over your
 sources on your side; this stylesheet only carries what the editor itself uses.
 
 ## Status
 
-A proof of concept, and the most application-specific of the three packages. See the
+A proof of concept, and the most application-specific of the packages. See the
 [project README](https://github.com/three-studio/three-studio#-project-status).
 
 ## License

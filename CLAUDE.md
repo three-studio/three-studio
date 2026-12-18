@@ -140,9 +140,16 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   registres.
 - **Les paquets du noyau suivent un ordre, pas une pile.** `packages/core` n'importe rien d'autre que `.` et `node:` ;
   `packages/host-api` — le contrat entre l'app de bureau et ses fenêtres — n'importe que core ; `packages/runtime`
-  n'importe que core, jamais host-api ni l'éditeur ; l'éditeur importe les trois ; aucun paquet n'importe une app.
-  `test/architecture.test.ts` vérifie cet ordre. Les paquets publiés portent la version de la racine, se nomment à
+  n'importe que core, jamais host-api ni l'éditeur ; `packages/ui` — le kit — n'importe aucun paquet du dépôt ;
+  l'éditeur importe les quatre ; aucun paquet n'importe une app. `test/architecture.test.ts` vérifie cet ordre. Les paquets publiés portent la version de la racine, se nomment à
   cette version exacte et se construisent dans l'ordre (`build:packages`), ce que `test/packages.test.ts` vérifie.
+- **Le kit ne connaît que ce qu'on lui donne.** `@three-studio/ui` dessine les fenêtres — dialogues, menus, popovers,
+  tooltips, toasts, prompts — et n'importe que react, react-dom, lucide-react et qr, ce que
+  `test/architecture.test.ts` vérifie : ce qu'une surface montre lui arrive en props, et l'éditeur branche ses stores
+  dans `shell/` (`ToastHost`, `PromptHost`). Chaque surface qui couvre la fenêtre rejoint sa pile d'overlays, une par
+  fenêtre, faite par sa racine (`createOverlayStack`, `OverlayProvider`) et passée en paramètre à ce qui vit hors de
+  React (`acquireViewport(registries, overlays)`, `AssetFieldActions.overlays`) — jamais un état de module. Les tokens
+  et la base sont `@three-studio/ui/styles.css`, livré en source Tailwind ; tout ce qui flotte passe par `Floating`.
 - `npm run typecheck && npm test` doit être au vert à chaque commit.
 - **Node se prend dans `.nvmrc`.** La version par défaut de nvm sur cette machine n'est pas celle du dépôt, et sous une
   autre version `worldAllocations.test.ts` échoue (V8 n'alloue pas pareil), ce qui a déjà été pris pour une machine

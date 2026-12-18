@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DELAY_MS, WARM_MS, delayFor, placeTooltip, tooltip } from '../src/ui/Tooltip';
+import { DELAY_MS, WARM_MS, delayFor, placeTooltip, tooltip } from '../src/Tooltip';
 
 /*
  * The editor's own tooltips: what a control carries, how long one waits, and

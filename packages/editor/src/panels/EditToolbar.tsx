@@ -24,7 +24,7 @@ import {
 import { useViewportStore } from '../state/viewportStore';
 import { positionalKeyLabel } from '../shell/shortcutBindings';
 import { SPACE_KEY, TOOL_KEYS } from '../shell/useShortcuts';
-import { ToolButton, ToolSplitToggle, ToolToggle, ToolbarSeparator } from '../ui/ToolButton';
+import { ToolbarSeparator, ToolButton, ToolSplitToggle, ToolToggle } from '@three-studio/ui';
 import { ViewHeader } from './PanelShell';
 
 interface TransformTool {

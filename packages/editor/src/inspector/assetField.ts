@@ -20,8 +20,7 @@ import {
 import { assetKindMime, droppedAssetId } from '../assets/assetDrag';
 import type { AssetSlotParams } from './fields';
 import { useAssetStore } from '../state/assetStore';
-import { floatElement } from '../ui/Floating';
-import type { OverlayStack } from '../ui/overlays';
+import { floatElement, type OverlayStack } from '@three-studio/ui';
 
 /**
  * A Tweakpane control for referencing a project asset.
@@ -94,7 +93,7 @@ const ICONS = {
 function iconButton(document: Document, name: keyof typeof ICONS, title: string): HTMLButtonElement {
   const button = document.createElement('button');
   button.type = 'button';
-  // The editor's tooltip, which `ui/Tooltip`'s host reads off any element,
+  // The editor's tooltip, which the kit's `TooltipHost` reads off any element,
   // React's or not — a `title` would have macOS draw one of its own as well.
   // The label keeps the name the `title` used to give the button.
   button.dataset['tooltip'] = title;

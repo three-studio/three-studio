@@ -2,8 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { commandById, commandIds, currentContext } from '../commands/registry';
 import { useRegistries } from '../registriesContext';
 import { useEditorStore } from '../state/editorStore';
-import { useOverlay } from '../ui/overlays';
-import { Floating } from '../ui/Floating';
+import { Floating, useOverlay } from '@three-studio/ui';
 import { shortcutHint } from './shortcutBindings';
 
 /**

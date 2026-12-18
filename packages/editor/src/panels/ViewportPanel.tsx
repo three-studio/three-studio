@@ -10,13 +10,12 @@ import { useEditorStore } from '../state/editorStore';
 import { usePrefabModeStore } from '../state/prefabModeStore';
 import { useViewportStore } from '../state/viewportStore';
 import { useRegistries } from '../registriesContext';
-import { useOverlayStack } from '../ui/overlays';
+import { tooltip, useOverlayStack } from '@three-studio/ui';
 import { acquireViewport, peekViewport } from '../viewport/viewportHost';
 import { captureHintText, viewState, type GameHold } from '../viewport/viewState';
 import { assetKindMime, droppedAssetId } from '../assets/assetDrag';
 import { EditToolbar } from './EditToolbar';
 import { PlayBar } from './PlayBar';
-import { tooltip } from '../ui/Tooltip';
 
 /**
  * The Keyboard Lock API, which TypeScript's DOM library does not carry: only

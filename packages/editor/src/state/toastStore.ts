@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Toast, ToastInput } from '../ui/Toasts';
+import type { Toast, ToastInput } from '@three-studio/ui';
 
 /**
  * The editor's transient messages.

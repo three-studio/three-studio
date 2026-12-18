@@ -26,7 +26,7 @@ import { AssetList } from './project/AssetList';
 import { Breadcrumbs } from './project/Breadcrumbs';
 import { KIND_FILTERS, SORT_LABELS } from './project/kinds';
 import { AssetTile, FolderTile } from './project/tiles';
-import { tooltip } from '../ui/Tooltip';
+import { tooltip } from '@three-studio/ui';
 
 /** What the two view buttons are called: their tooltips, and their names, since they show only an icon. */
 const VIEW_LABELS = { grid: 'Grid view', list: 'List view' } as const;
