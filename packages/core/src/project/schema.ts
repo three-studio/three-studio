@@ -18,7 +18,19 @@
  */
 import { conform, isRecord } from '../conform';
 import { PROJECT_FORMAT_VERSION } from '../constants';
-import { checks, listOf, nullable, oneOf, RecordReader, versionRefusal, type Decoded, type RefusedFile } from '../decoded';
+import {
+  checks,
+  decodeRefusedFile,
+  listDecoder,
+  listOf,
+  nullable,
+  oneOf,
+  RecordReader,
+  versionRefusal,
+  type DecodePath,
+  type Decoded,
+  type RefusedFile,
+} from '../decoded';
 import { isSceneId, type SceneId } from '../ids';
 import type { Vec3 } from '../scene/schema';
 import { conformLayers, createDefaultLayer, decodeLayers, type CollisionLayer } from './layers';
@@ -433,11 +445,11 @@ export const CACHE_DIR = '.studio';
  * interface, so a setting added to an interface and not read here does not
  * compile.
  */
-export function decodeProjectFile(value: unknown): Decoded<ProjectFile> {
+export function decodeProjectFile(value: unknown, path: DecodePath = []): Decoded<ProjectFile> {
   if (isRecord(value) && value['version'] !== PROJECT_FORMAT_VERSION) {
-    return versionRefusal(value['version'], PROJECT_FORMAT_VERSION);
+    return versionRefusal(value['version'], PROJECT_FORMAT_VERSION, path);
   }
-  const file = new RecordReader(value);
+  const file = new RecordReader(value, path);
   return file.done({
     version: file.read('version', checks.number),
     name: file.read('name', checks.string),
@@ -493,4 +505,120 @@ function readBuildProfiles(build: RecordReader): BuildProfiles {
     };
   }
   return { active, profiles: read };
+}
+
+// ------------------------------------------------------------- what crosses to a window
+
+/*
+ * What the host hands a window about a project, decoded where it arrives.
+ *
+ * The host and the window ship in one build, so a refusal here is a defect or
+ * a script's doing, never an older format: strict as every decoder is, nothing
+ * filled and nothing dropped. A scene stays text (`sceneJson`): it is decoded
+ * with the registries, by the window that has them.
+ */
+
+/** A recent project, as the launcher lists it. */
+export function decodeProjectSummary(value: unknown, path: DecodePath = []): Decoded<ProjectSummary> {
+  const summary = new RecordReader(value, path);
+  return summary.done({
+    name: summary.read('name', checks.string),
+    path: summary.read('path', checks.string),
+    lastOpenedAt: summary.read('lastOpenedAt', checks.number),
+  });
+}
+
+/** One scene found on disk. */
+export function decodeSceneEntry(value: unknown, path: DecodePath = []): Decoded<SceneEntry> {
+  const entry = new RecordReader(value, path);
+  return entry.done({
+    id: entry.read('id', checks.sceneId),
+    name: entry.read('name', checks.string),
+    path: entry.read('path', checks.string),
+    shadowedBy: entry.read('shadowedBy', nullable(checks.string)),
+  });
+}
+
+const decodeSceneEntries = listDecoder(decodeSceneEntry);
+const decodeRefusedFiles = listDecoder(decodeRefusedFile);
+
+/**
+ * What a refused read answers in place of a project, so that the decoder can
+ * write its result as one literal. Never kept: the refusal is what is answered.
+ */
+function refusedProjectFile(): ProjectFile {
+  return {
+    version: PROJECT_FORMAT_VERSION,
+    name: '',
+    engineVersion: '',
+    startScene: checks.sceneId.standIn,
+    settings: {
+      loadingScene: null,
+      rendering: createRenderingSettings(),
+      physics: createPhysicsSettings(),
+      build: createBuildProfiles(''),
+    },
+  };
+}
+
+function readContents(contents: RecordReader): ProjectContents {
+  return {
+    project: contents.decode('project', decodeProjectFile) ?? refusedProjectFile(),
+    scenes: contents.decode('scenes', decodeSceneEntries) ?? [],
+    refusedScenes: contents.decode('refusedScenes', decodeRefusedFiles) ?? [],
+  };
+}
+
+/** A project file and the scenes found beside it. */
+export function decodeProjectContents(value: unknown, path: DecodePath = []): Decoded<ProjectContents> {
+  const contents = new RecordReader(value, path);
+  return contents.done(readContents(contents));
+}
+
+/** A project opened in a window, its scene as text. */
+export function decodeOpenProject(value: unknown, path: DecodePath = []): Decoded<OpenProject> {
+  const open = new RecordReader(value, path);
+  return open.done({
+    ...readContents(open),
+    summary: open.decode('summary', decodeProjectSummary) ?? { name: '', path: '', lastOpenedAt: 0 },
+    scenePath: open.read('scenePath', checks.string),
+    sceneId: open.read('sceneId', checks.sceneId),
+    sceneJson: open.read('sceneJson', checks.string),
+  });
+}
+
+/** The rendering section, read alone: what a launch carries. */
+export function decodeRenderingSettings(value: unknown, path: DecodePath = []): Decoded<RenderingSettings> {
+  const rendering = new RecordReader(value, path);
+  return rendering.done(readRendering(rendering));
+}
+
+/** The physics section, read alone: what a launch carries. */
+export function decodePhysicsSettings(value: unknown, path: DecodePath = []): Decoded<PhysicsSettings> {
+  const physics = new RecordReader(value, path);
+  return physics.done(readPhysics(physics));
+}
+
+/**
+ * What a window asks to change of the project's settings: whole sections, each
+ * read as `project.json` reads it, and only those it names. A key that is no
+ * section is refused, as is a build table with no profile in it — an export
+ * would have nothing to run, and no editor sends one.
+ */
+export function decodeSettingsPatch(value: unknown, path: DecodePath = []): Decoded<Partial<ProjectSettings>> {
+  const patch = new RecordReader(value, path);
+  return patch.done({
+    ...(patch.has('loadingScene') ? { loadingScene: patch.read('loadingScene', nullable(checks.sceneId)) } : {}),
+    ...(patch.has('rendering') ? { rendering: readRendering(patch.record('rendering')) } : {}),
+    ...(patch.has('physics') ? { physics: readPhysics(patch.record('physics')) } : {}),
+    ...(patch.has('build') ? { build: readBuildPatch(patch.record('build')) } : {}),
+  });
+}
+
+function readBuildPatch(build: RecordReader): BuildProfiles {
+  const read = readBuildProfiles(build);
+  if (Object.keys(read.profiles).length === 0) {
+    build.refuse('profiles', 'field.invalid', 'expected at least one profile, found none');
+  }
+  return read;
 }

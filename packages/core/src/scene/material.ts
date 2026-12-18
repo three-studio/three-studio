@@ -1,3 +1,4 @@
+import type { DecodePath, Decoded } from '../decoded';
 import { planFields, type Infer, type Schema } from '../fieldSchema';
 import type { AssetId } from '../ids';
 
@@ -144,6 +145,11 @@ export type TextureWrap = MaterialDef['wrap'];
 
 /** The material's fields, planned once: its defaults, and the assets one names. */
 const materialPlan = planFields(materialFields);
+
+/** A material read from outside — a window's, a file's —, strict as its plan decodes: nothing filled, nothing dropped. */
+export function decodeMaterial(value: unknown, path: DecodePath = []): Decoded<MaterialDef> {
+  return materialPlan.decode(value, path);
+}
 
 /** A material at its defaults, in `color`. */
 export function createMaterial(color = '#b7b7b7'): MaterialDef {

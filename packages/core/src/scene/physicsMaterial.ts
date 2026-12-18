@@ -1,4 +1,5 @@
 import { conform } from '../conform';
+import type { DecodePath, Decoded } from '../decoded';
 import { planFields, type Infer, type Schema } from '../fieldSchema';
 import type { AssetId } from '../ids';
 
@@ -40,6 +41,11 @@ export type PhysicsMaterialDef = Infer<typeof physicsMaterialFields>;
 export type CombineRule = PhysicsMaterialDef['frictionCombine'];
 
 const physicsMaterialPlan = planFields(physicsMaterialFields);
+
+/** A physics material read from outside — a window's, a file's —, strict as its plan decodes: nothing filled, nothing dropped. */
+export function decodePhysicsMaterial(value: unknown, path: DecodePath = []): Decoded<PhysicsMaterialDef> {
+  return physicsMaterialPlan.decode(value, path);
+}
 
 /** A physics material at its defaults. */
 export function createPhysicsMaterial(): PhysicsMaterialDef {

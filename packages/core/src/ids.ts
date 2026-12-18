@@ -30,7 +30,8 @@ export type SceneId = Id<'scene'>;
 /**
  * An importer's: the format it reads, stable across versions, which the layers
  * that cannot live in `core` key their half of the format by. The built-ins name
- * themselves with `fixedId('importer', …)`; nothing reads one from outside yet.
+ * themselves with `fixedId('importer', …)`; a staged import names its importer
+ * to the window, and the window's reply is checked (`isImporterId`).
  */
 export type ImporterId = Id<'importer'>;
 /**
@@ -113,6 +114,10 @@ export function isAssetId(value: unknown): value is AssetId {
 
 export function isSceneId(value: unknown): value is SceneId {
   return isIdOf<'scene'>(value);
+}
+
+export function isImporterId(value: unknown): value is ImporterId {
+  return isIdOf<'importer'>(value);
 }
 
 /**

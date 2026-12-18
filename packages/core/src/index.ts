@@ -19,6 +19,7 @@ export {
   isComponentId,
   isComponentTypeId,
   isEntityId,
+  isImporterId,
   isSceneId,
 } from './ids';
 export type { AssetId, ComponentId, EntityId, Id, ImporterId, SceneId, ScriptMembersId, SubsystemId } from './ids';
@@ -39,7 +40,14 @@ export {
   createBuildProfiles,
   createPhysicsSettings,
   createRenderingSettings,
+  decodeOpenProject,
+  decodePhysicsSettings,
+  decodeProjectContents,
   decodeProjectFile,
+  decodeProjectSummary,
+  decodeRenderingSettings,
+  decodeSceneEntry,
+  decodeSettingsPatch,
   findScene,
   normalizeBasePath,
   resolveScene,
@@ -63,7 +71,13 @@ export {
   BUILD_LAYOUT,
   MATERIAL_ASSET_VERSION,
   PHYSICS_MATERIAL_ASSET_VERSION,
+  ASSET_KINDS,
   applyAssetChange,
+  decodeAssetChange,
+  decodeAssetEntry,
+  decodeAssetImportResult,
+  decodeAssetManifest,
+  decodeAssetSettings,
   emptyAssetChange,
   emptyManifest,
   hasImagePreview,
@@ -108,6 +122,8 @@ export {
   assetDisplayName,
   assetKindForFile,
   assetKindInfo,
+  decodeImportPlanItem,
+  decodeImportSessionState,
   defaultSettings,
   importerForFile,
   importerForKind,
@@ -155,10 +171,15 @@ export { schemaTypeText } from './schemaTypes';
 /* What a type written as a schema is typed as, in the kernel or in a module. */
 export type { Component } from './scene/primitives';
 export {
+  checked,
   checks,
+  DIAGNOSTIC_CODES,
+  decodeDiagnostic,
   decodeJson,
+  decodeRefusedFile,
   formatDiagnostics,
   invalid,
+  listDecoder,
   listOf,
   missing,
   nullable,
@@ -167,7 +188,7 @@ export {
   unwrap,
   versionRefusal,
 } from './decoded';
-export type { Check, DecodePath, Decoded, Diagnostic, DiagnosticCode, LeafChecks, RefusedFile } from './decoded';
+export type { Check, DecodePath, Decoded, Decoder, Diagnostic, DiagnosticCode, LeafChecks, RefusedFile } from './decoded';
 
 export {
   collectSceneAssets,
@@ -269,10 +290,11 @@ export { createEnvironment, decodeEnvironment, environmentAssets, environmentSch
 export { createEntity, createTransform } from './scene/entity';
 /* The two shared vocabularies a component is built out of. */
 export { createGeometry, geometryField, restingOffsetY } from './scene/geometry';
-export { createMaterial, materialAssets, materialFields } from './scene/material';
+export { createMaterial, decodeMaterial, materialAssets, materialFields } from './scene/material';
 export {
   conformPhysicsMaterial,
   createPhysicsMaterial,
+  decodePhysicsMaterial,
   linkedPhysicsMaterial,
 } from './scene/physicsMaterial';
 export type { EntityTemplate } from './scene/entity';

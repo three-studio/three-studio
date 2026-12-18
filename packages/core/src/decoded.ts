@@ -4,10 +4,12 @@ import {
   isAssetId,
   isComponentId,
   isEntityId,
+  isImporterId,
   isSceneId,
   type AssetId,
   type ComponentId,
   type EntityId,
+  type ImporterId,
   type SceneId,
 } from './ids';
 import type { Hex, Vec2, Vec3 } from './scene/primitives';
@@ -44,16 +46,20 @@ export type DecodePath = readonly (string | number)[];
  * - `table.unversioned`: a file's component table with no version recorded, or a version with no table;
  * - `layers.invalid`: a collision layer table no editor writes.
  */
-export type DiagnosticCode =
-  | 'format.version'
-  | 'field.missing'
-  | 'field.invalid'
-  | 'field.unexpected'
-  | 'variant.unknown'
-  | 'type.version'
-  | 'key.mismatch'
-  | 'table.unversioned'
-  | 'layers.invalid';
+export const DIAGNOSTIC_CODES = [
+  'format.version',
+  'field.missing',
+  'field.invalid',
+  'field.unexpected',
+  'variant.unknown',
+  'type.version',
+  'key.mismatch',
+  'table.unversioned',
+  'layers.invalid',
+] as const;
+
+/** One of `DIAGNOSTIC_CODES`: a list as well as a type, since a refusal crosses to a window and is decoded there. */
+export type DiagnosticCode = (typeof DIAGNOSTIC_CODES)[number];
 
 /** One fault in what was read. */
 export interface Diagnostic {
@@ -77,6 +83,13 @@ export interface RefusedFile {
 export type Decoded<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly diagnostics: readonly Diagnostic[] };
+
+/**
+ * What reads a value of `T` from outside, at a path in what was read: the
+ * shape of a schema field's own decoder, and of every payload's. The path is
+ * where the value sits, so that a fault deep in a reply names its place.
+ */
+export type Decoder<T> = (value: unknown, path: DecodePath) => Decoded<T>;
 
 /**
  * A value as a message quotes it. `JSON.stringify` alone writes `NaN` as
@@ -159,6 +172,7 @@ export interface LeafChecks {
   readonly componentId: Check<ComponentId>;
   readonly assetId: Check<AssetId>;
   readonly sceneId: Check<SceneId>;
+  readonly importerId: Check<ImporterId>;
 }
 
 /**
@@ -180,6 +194,7 @@ export const checks: LeafChecks = {
   componentId: { expected: 'a component id', is: isComponentId, standIn: fixedId('component', '(refused)') },
   assetId: { expected: 'an asset id', is: isAssetId, standIn: fixedId('asset', '(refused)') },
   sceneId: { expected: 'a scene id', is: isSceneId, standIn: fixedId('scene', '(refused)') },
+  importerId: { expected: 'an importer id', is: isImporterId, standIn: fixedId('importer', '(refused)') },
 };
 
 /** A check that also takes `null`: an asset slot or an entity field with nothing chosen. */
@@ -211,6 +226,29 @@ export function oneOf<const T extends string | number | boolean | null>(values: 
     expected: `one of ${values.map(shown).join(', ')}`,
     is: (value): value is T => values.some((option) => option === value),
     standIn: first,
+  };
+}
+
+/** A check as a decoder: the value, or the one fault that it is not what the check takes. */
+export function checked<T>(check: Check<T>): Decoder<T> {
+  return (value, path) => (check.is(value) ? { ok: true, value } : { ok: false, diagnostics: [invalid(path, check.expected, value)] });
+}
+
+/**
+ * A list whose every item `decoder` reads: a project's scenes, a manifest's
+ * assets. Each item at its index, every fault of every item kept.
+ */
+export function listDecoder<T>(decoder: Decoder<T>): Decoder<T[]> {
+  return (value, path) => {
+    if (!Array.isArray(value)) return { ok: false, diagnostics: [invalid(path, 'a list', value)] };
+    const items: T[] = [];
+    const diagnostics: Diagnostic[] = [];
+    value.forEach((item: unknown, index) => {
+      const decoded = decoder(item, [...path, index]);
+      if (decoded.ok) items.push(decoded.value);
+      else diagnostics.push(...decoded.diagnostics);
+    });
+    return diagnostics.length === 0 ? { ok: true, value: items } : { ok: false, diagnostics };
   };
 }
 
@@ -264,6 +302,15 @@ export class RecordReader {
     if (check.is(value)) return value;
     this.diagnostics.push(invalid([...this.path, key], check.expected, value));
     return check.standIn;
+  }
+
+  /**
+   * Whether the record holds `key`, for a field that may be absent: a patch's
+   * section, an optional fact. Reading nothing, it counts nothing as read; the
+   * caller reads the field when it is there.
+   */
+  has(key: string): boolean {
+    return this.held !== null && Object.hasOwn(this.held, key);
   }
 
   /** The record at `key`, to be read in turn. */
@@ -333,6 +380,30 @@ export class RecordReader {
 
 // ---------------------------------------------------------------- the refusals
 
+const isPathStep = (value: unknown): value is string | number => typeof value === 'string' || isUsableNumber(value);
+const pathCheck: Check<DecodePath> = listOf({ expected: 'a key or an index', is: isPathStep, standIn: '' });
+
+/** One fault, as a reply carries it to a window. */
+export function decodeDiagnostic(value: unknown, path: DecodePath = []): Decoded<Diagnostic> {
+  const fault = new RecordReader(value, path);
+  return fault.done({
+    code: fault.read('code', oneOf(DIAGNOSTIC_CODES)),
+    message: fault.read('message', checks.string),
+    path: fault.read('path', pathCheck),
+  });
+}
+
+const decodeDiagnostics = listDecoder(decodeDiagnostic);
+
+/** A refused file, as a reply carries it to a window: the scene the project could not list, and why. */
+export function decodeRefusedFile(value: unknown, path: DecodePath = []): Decoded<RefusedFile> {
+  const file = new RecordReader(value, path);
+  return file.done({
+    path: file.read('path', checks.string),
+    diagnostics: file.decode('diagnostics', decodeDiagnostics) ?? [],
+  });
+}
+
 /**
  * A text read as JSON: the value, or the one fault that it is none, in the
  * parser's own words. What a file's decoder reads first.
@@ -353,14 +424,22 @@ export function decodeJson(text: string): Decoded<unknown> {
  * line, not one per field that moved since — which would be thousands for a
  * large scene, and would read as damage rather than age.
  */
-export function versionRefusal(found: unknown, reads: number): Extract<Decoded<never>, { readonly ok: false }> {
+export function versionRefusal(
+  found: unknown,
+  reads: number,
+  path: DecodePath = [],
+): Extract<Decoded<never>, { readonly ok: false }> {
   const written = isUsableNumber(found)
     ? `written in format ${found}`
     : `written in no format this build knows (found ${shown(found)})`;
   return {
     ok: false,
     diagnostics: [
-      { code: 'format.version', message: `${written}; this build reads format ${reads} and does not convert it`, path: ['version'] },
+      {
+        code: 'format.version',
+        message: `${written}; this build reads format ${reads} and does not convert it`,
+        path: [...path, 'version'],
+      },
     ],
   };
 }

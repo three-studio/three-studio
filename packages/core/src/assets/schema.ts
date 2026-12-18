@@ -2,8 +2,22 @@ import type { PhysicsMaterialDef } from '../scene/physicsMaterial';
 import type { AssetId, SceneId } from '../ids';
 import { ASSETS_DIR, type PhysicsSettings, type RenderingSettings } from '../project/schema';
 import type { MaterialDef } from '../scene/schema';
-import type { AssetKind } from './kind';
+import { isRecord } from '../conform';
+import {
+  checks,
+  invalid,
+  listDecoder,
+  listOf,
+  nullable,
+  oneOf,
+  RecordReader,
+  shown,
+  type DecodePath,
+  type Decoded,
+} from '../decoded';
+import { ASSET_KINDS, type AssetKind } from './kind';
 
+export { ASSET_KINDS } from './kind';
 export type { AssetKind } from './kind';
 
 export const MATERIAL_ASSET_VERSION = 1;
@@ -622,4 +636,185 @@ export function hasImagePreview(asset: { kind: AssetKind; path: string }): boole
 
 export function emptyManifest(): AssetManifest {
   return { version: ASSET_MANIFEST_VERSION, assets: [], folders: [] };
+}
+
+// ------------------------------------------------------------- what crosses to a window
+
+/*
+ * What the host hands a window about the project's assets, decoded where it
+ * arrives: strict, nothing filled, nothing dropped. The host and the window ship
+ * in one build, so a refusal is a defect or a script's doing.
+ */
+
+const assetKind = oneOf(ASSET_KINDS);
+
+/**
+ * An asset's settings, by its kind, a model's by its format: a kind or a format
+ * this build does not know is one fault, at `kind` or `format`, rather than one
+ * per field read against the wrong variant. An audio file's three facts are
+ * optional — the main process cannot read them, the window that decodes the
+ * file writes them — and read only when there.
+ */
+export function decodeAssetSettings(value: unknown, path: DecodePath = []): Decoded<AssetSettings> {
+  if (!isRecord(value)) return { ok: false, diagnostics: [invalid(path, 'an object', value)] };
+  const kind = value['kind'];
+  if (!assetKind.is(kind)) return unknownVariant(path, 'kind', assetKind.expected, kind);
+  const settings = new RecordReader(value, path);
+  switch (kind) {
+    case 'texture':
+      return settings.done({
+        kind: settings.read('kind', oneOf(['texture'])),
+        colorSpace: settings.read('colorSpace', oneOf(['srgb', 'linear'])),
+        wrap: settings.read('wrap', oneOf(['clamp', 'repeat', 'mirror'])),
+        flipY: settings.read('flipY', checks.boolean),
+        encoding: settings.read('encoding', oneOf(['sdr', 'hdr', 'ultrahdr'])),
+        generateMipmaps: settings.read('generateMipmaps', checks.boolean),
+        anisotropy: settings.read('anisotropy', checks.number),
+        maxSize: settings.read('maxSize', checks.number),
+      });
+    case 'model':
+      return decodeModelSettings(value, settings, path);
+    case 'script':
+      return settings.done({ kind: settings.read('kind', oneOf(['script'])) });
+    case 'prefab':
+      return settings.done({ kind: settings.read('kind', oneOf(['prefab'])) });
+    case 'physicsMaterial':
+      return settings.done({ kind: settings.read('kind', oneOf(['physicsMaterial'])) });
+    case 'material':
+      return settings.done({
+        kind: settings.read('kind', oneOf(['material'])),
+        authoring: settings.read('authoring', oneOf(['preset', 'tsl'])),
+      });
+    case 'shader':
+      return settings.done({
+        kind: settings.read('kind', oneOf(['shader'])),
+        stage: settings.read('stage', oneOf(['render', 'compute'])),
+      });
+    case 'audio':
+      return settings.done({
+        kind: settings.read('kind', oneOf(['audio'])),
+        loadMode: settings.read('loadMode', oneOf(['decode', 'stream'])),
+        gain: settings.read('gain', checks.number),
+        forceMono: settings.read('forceMono', checks.boolean),
+        ...(settings.has('seconds') ? { seconds: settings.read('seconds', checks.number) } : {}),
+        ...(settings.has('channels') ? { channels: settings.read('channels', checks.number) } : {}),
+        ...(settings.has('sampleRate') ? { sampleRate: settings.read('sampleRate', checks.number) } : {}),
+      });
+  }
+}
+
+const modelFormat = oneOf(['fbx', 'gltf', 'obj']);
+
+function decodeModelSettings(
+  value: Readonly<Record<string, unknown>>,
+  settings: RecordReader,
+  path: DecodePath,
+): Decoded<ModelSettings> {
+  const format = value['format'];
+  if (!modelFormat.is(format)) return unknownVariant(path, 'format', modelFormat.expected, format);
+  const base = {
+    kind: settings.read('kind', oneOf(['model'])),
+    scale: settings.read('scale', checks.number),
+    upAxis: settings.read('upAxis', oneOf(['y', 'z'])),
+    generateColliders: settings.read('generateColliders', checks.boolean),
+    importMaterials: settings.read('importMaterials', checks.boolean),
+    importAnimations: settings.read('importAnimations', checks.boolean),
+    maxTextureSize: settings.read('maxTextureSize', checks.number),
+    compressGeometry: settings.read('compressGeometry', checks.boolean),
+  };
+  switch (format) {
+    case 'fbx':
+      return settings.done({
+        ...base,
+        format: settings.read('format', oneOf(['fbx'])),
+        collisionMeshes: settings.read('collisionMeshes', oneOf(['ignore', 'keep'])),
+      });
+    case 'gltf':
+      return settings.done({
+        ...base,
+        format: settings.read('format', oneOf(['gltf'])),
+        importCameras: settings.read('importCameras', checks.boolean),
+        importLights: settings.read('importLights', checks.boolean),
+      });
+    case 'obj':
+      return settings.done({
+        ...base,
+        format: settings.read('format', oneOf(['obj'])),
+        computeNormals: settings.read('computeNormals', checks.boolean),
+      });
+  }
+}
+
+/** A union's discriminant that names none of its variants: one fault, where it sits. */
+function unknownVariant(path: DecodePath, key: string, expected: string, found: unknown): Decoded<never> {
+  return { ok: false, diagnostics: [{ code: 'variant.unknown', message: `expected ${expected}, found ${shown(found)}`, path: [...path, key] }] };
+}
+
+/** One asset of the manifest. */
+export function decodeAssetEntry(value: unknown, path: DecodePath = []): Decoded<AssetEntry> {
+  const entry = new RecordReader(value, path);
+  return entry.done({
+    id: entry.read('id', checks.assetId),
+    name: entry.read('name', checks.string),
+    kind: entry.read('kind', assetKind),
+    path: entry.read('path', checks.string),
+    folder: entry.read('folder', checks.string),
+    sizeBytes: entry.read('sizeBytes', checks.number),
+    modifiedAt: entry.read('modifiedAt', checks.number),
+    importedAt: entry.read('importedAt', checks.number),
+    hash: entry.read('hash', checks.string),
+    settings: entry.decode('settings', decodeAssetSettings) ?? { kind: 'script' },
+    importedPath: entry.read('importedPath', nullable(checks.string)),
+  });
+}
+
+const decodeAssetEntries = listDecoder(decodeAssetEntry);
+const strings = listOf(checks.string);
+
+/** Every asset of the project and its folders, as a window lists them. */
+export function decodeAssetManifest(value: unknown, path: DecodePath = []): Decoded<AssetManifest> {
+  const manifest = new RecordReader(value, path);
+  return manifest.done({
+    version: manifest.read('version', checks.number),
+    assets: manifest.decode('assets', decodeAssetEntries) ?? [],
+    folders: manifest.read('folders', strings),
+  });
+}
+
+function decodeMove(value: unknown, path: DecodePath): Decoded<{ from: string; to: string }> {
+  const move = new RecordReader(value, path);
+  return move.done({ from: move.read('from', checks.string), to: move.read('to', checks.string) });
+}
+
+const decodeMoves = listDecoder(decodeMove);
+
+/** What a change to the asset folder did, as the window applies it to its manifest. */
+export function decodeAssetChange(value: unknown, path: DecodePath = []): Decoded<AssetChange> {
+  const change = new RecordReader(value, path);
+  return change.done({
+    moved: change.decode('moved', decodeMoves) ?? [],
+    removed: change.read('removed', strings),
+    addedFolders: change.read('addedFolders', strings),
+    removedFolders: change.read('removedFolders', strings),
+  });
+}
+
+function decodeDuplicate(value: unknown, path: DecodePath): Decoded<{ fileName: string; existingPath: string }> {
+  const duplicate = new RecordReader(value, path);
+  return duplicate.done({
+    fileName: duplicate.read('fileName', checks.string),
+    existingPath: duplicate.read('existingPath', checks.string),
+  });
+}
+
+const decodeDuplicates = listDecoder(decodeDuplicate);
+
+/** What an import wrote, skipped as a duplicate, and could not read. */
+export function decodeAssetImportResult(value: unknown, path: DecodePath = []): Decoded<AssetImportResult> {
+  const result = new RecordReader(value, path);
+  return result.done({
+    imported: result.decode('imported', decodeAssetEntries) ?? [],
+    duplicates: result.decode('duplicates', decodeDuplicates) ?? [],
+    unsupported: result.read('unsupported', strings),
+  });
 }

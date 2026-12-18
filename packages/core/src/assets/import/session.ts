@@ -1,5 +1,19 @@
-import type { AssetKind, AssetSettings } from '../schema';
+import { isRecord } from '../../conform';
+import {
+  checks,
+  invalid,
+  listDecoder,
+  listOf,
+  nullable,
+  oneOf,
+  RecordReader,
+  shown,
+  type DecodePath,
+  type Decoded,
+} from '../../decoded';
 import type { ImporterId } from '../../ids';
+import { ASSET_KINDS } from '../kind';
+import { decodeAssetSettings, type AssetKind, type AssetSettings } from '../schema';
 
 /**
  * What is already in the project that this file would collide with.
@@ -120,4 +134,76 @@ export function parseImportPreviewUrl(raw: string): ImportPreviewRequest | null 
   if (!sessionId || !fileId || segments.length === 0) return null;
 
   return { sessionId, fileId, relativePath: segments.join('/') };
+}
+
+// ------------------------------------------------------------- what crosses to a window
+
+/** A staged file's conflict, by its kind; a kind this build does not know is one fault, at `kind`. */
+function decodeConflict(value: unknown, path: DecodePath): Decoded<ImportConflict | null> {
+  if (value === null) return { ok: true, value: null };
+  if (!isRecord(value)) return { ok: false, diagnostics: [invalid(path, 'an object or null', value)] };
+  const conflict = new RecordReader(value, path);
+  switch (value['kind']) {
+    case 'duplicate':
+      return conflict.done({
+        kind: conflict.read('kind', oneOf(['duplicate'])),
+        existingPath: conflict.read('existingPath', checks.string),
+        existingId: conflict.read('existingId', checks.string),
+      });
+    case 'name':
+      return conflict.done({
+        kind: conflict.read('kind', oneOf(['name'])),
+        existingPath: conflict.read('existingPath', checks.string),
+      });
+    default:
+      return {
+        ok: false,
+        diagnostics: [
+          { code: 'variant.unknown', message: `expected "duplicate" or "name", found ${shown(value['kind'])}`, path: [...path, 'kind'] },
+        ],
+      };
+  }
+}
+
+function decodeSettingsOrNull(value: unknown, path: DecodePath): Decoded<AssetSettings | null> {
+  return value === null ? { ok: true, value: null } : decodeAssetSettings(value, path);
+}
+
+function decodeStagedFile(value: unknown, path: DecodePath): Decoded<StagedFile> {
+  const file = new RecordReader(value, path);
+  return file.done({
+    id: file.read('id', checks.string),
+    fileName: file.read('fileName', checks.string),
+    sourcePath: file.read('sourcePath', checks.string),
+    sizeBytes: file.read('sizeBytes', checks.number),
+    importerId: file.read('importerId', nullable(checks.importerId)),
+    kind: file.read('kind', nullable(oneOf(ASSET_KINDS))),
+    formatLabel: file.read('formatLabel', checks.string),
+    settings: file.decode('settings', decodeSettingsOrNull) ?? null,
+    conflict: file.decode('conflict', decodeConflict) ?? null,
+    companions: file.read('companions', listOf(checks.string)),
+  });
+}
+
+const decodeStagedFiles = listDecoder(decodeStagedFile);
+
+/** An import session as the host staged it, for the window's dialog. */
+export function decodeImportSessionState(value: unknown, path: DecodePath = []): Decoded<ImportSessionState> {
+  const session = new RecordReader(value, path);
+  return session.done({
+    sessionId: session.read('sessionId', checks.string),
+    files: session.decode('files', decodeStagedFiles) ?? [],
+    folder: session.read('folder', checks.string),
+  });
+}
+
+/** One file of the plan a window commits: where it goes, under which name, with which settings. */
+export function decodeImportPlanItem(value: unknown, path: DecodePath = []): Decoded<ImportPlanItem> {
+  const item = new RecordReader(value, path);
+  return item.done({
+    fileId: item.read('fileId', checks.string),
+    folder: item.read('folder', checks.string),
+    fileName: item.read('fileName', checks.string),
+    settings: item.decode('settings', decodeAssetSettings) ?? { kind: 'script' },
+  });
 }
