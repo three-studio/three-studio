@@ -1,5 +1,6 @@
 import type { AssetId, EntityId, SceneId } from '@three-studio/core';
 import type { RuntimeRegistries } from '@three-studio/runtime';
+import type { EditorServices } from '../services/services';
 import { expandedScene } from '../state/expansion';
 import { isSceneLocked, refuseWhileLocked } from '../state/sceneLock';
 import { Selection } from '../state/selection';
@@ -32,6 +33,8 @@ export interface EditorContext {
    * them, and nothing holds them in a module.
    */
   readonly registries: RuntimeRegistries;
+  /** The window's services, for the same reason: what a gesture shows, asks or reaches beyond the document. */
+  readonly services: EditorServices;
   /**
    * The asset a gesture was aimed at, when it was aimed at one.
    *
@@ -60,23 +63,23 @@ export interface EditorContext {
   readonly sceneId?: SceneId;
 }
 
-export function currentContext(registries: RuntimeRegistries): EditorContext {
-  return { selection: Selection.current(registries), registries };
+export function currentContext(registries: RuntimeRegistries, services: EditorServices): EditorContext {
+  return { selection: Selection.current(registries), registries, services };
 }
 
 /** The context for a specific set of ids — a right-click outside the selection. */
-export function contextFor(registries: RuntimeRegistries, ids: readonly EntityId[]): EditorContext {
-  return { selection: Selection.of(ids, expandedScene(registries).scene), registries };
+export function contextFor(registries: RuntimeRegistries, services: EditorServices, ids: readonly EntityId[]): EditorContext {
+  return { selection: Selection.of(ids, expandedScene(registries).scene), registries, services };
 }
 
 /** The context for a gesture aimed at one asset — a tile, a row, an Inspector slot. */
-export function contextForAsset(registries: RuntimeRegistries, assetId: AssetId): EditorContext {
-  return { ...currentContext(registries), assetId };
+export function contextForAsset(registries: RuntimeRegistries, services: EditorServices, assetId: AssetId): EditorContext {
+  return { ...currentContext(registries, services), assetId };
 }
 
 /** The context for a gesture aimed at one scene — a row of the Scene menu. */
-export function contextForScene(registries: RuntimeRegistries, sceneId: SceneId): EditorContext {
-  return { ...currentContext(registries), sceneId };
+export function contextForScene(registries: RuntimeRegistries, services: EditorServices, sceneId: SceneId): EditorContext {
+  return { ...currentContext(registries, services), sceneId };
 }
 
 /**

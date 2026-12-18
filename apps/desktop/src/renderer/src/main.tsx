@@ -1,5 +1,11 @@
 import { activateCore } from '@three-studio/core';
-import { Root, activateEditor, createEditorRegistries, type EditorRegistries } from '@three-studio/editor';
+import {
+  Root,
+  activateEditor,
+  createEditorRegistries,
+  createEditorServices,
+  type EditorRegistries,
+} from '@three-studio/editor';
 import * as particlesCore from '@three-studio/particles/core';
 import * as particlesEditor from '@three-studio/particles/editor';
 import * as particlesRuntime from '@three-studio/particles/runtime';
@@ -45,9 +51,18 @@ const overlays = createOverlayStack();
 // Deliberately no <StrictMode>: the viewport owns imperative GPU resources
 // (renderer, device, physics world) and StrictMode's double mount would create
 // and leak a second one on every remount.
+//
+// An editor window's services are made here too, from its registries, the host
+// the preload built and the overlay stack, before the first render: they live
+// as long as the window, as the registries do.
 const host = window.studio;
 createRoot(container).render(
   <OverlayProvider stack={overlays}>
-    {host.windowRole === 'launcher' ? <LauncherApp host={host} /> : <Root registries={editorRegistries()} />}
+    {host.windowRole === 'launcher' ? <LauncherApp host={host} /> : editorWindow()}
   </OverlayProvider>,
 );
+
+function editorWindow() {
+  const registries = editorRegistries();
+  return <Root registries={registries} services={createEditorServices(registries, host, overlays)} />;
+}

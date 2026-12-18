@@ -1,6 +1,5 @@
 import { audioPreview } from '../../audio/preview';
 import { extendPane } from '../../inspector/fields';
-import { peekViewport } from '../../viewport/viewportHost';
 
 /**
  * An audio source's pane is derived from its fields, its clip first because
@@ -17,9 +16,10 @@ export const pane = extendPane('audioSource', {
         kind: 'action',
         label: 'Preview',
         title: '▶  Play',
-        run: ({ entityId, componentId, component }) => {
+        run: ({ services, entityId, componentId, component }) => {
           if (component.type !== 'audioSource') return;
-          audioPreview.playSource(entityId, componentId, component, peekViewport()?.binder.containerFor(entityId) ?? null);
+          const container = services.viewport.current()?.binder.containerFor(entityId) ?? null;
+          audioPreview.playSource(entityId, componentId, component, container);
         },
       },
       {

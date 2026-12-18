@@ -9,6 +9,8 @@ import { captureConsole } from './state/consoleStore';
 import { watchDevices } from './state/deviceStore';
 import type { EditorRegistries } from './registries';
 import { RegistriesContext, useRegistries } from './registriesContext';
+import type { EditorServices } from './services/services';
+import { ServicesContext } from './servicesContext';
 import { useProjectStore } from './state/projectStore';
 import { watchUnsaved } from './state/unsaved';
 
@@ -17,16 +19,19 @@ captureConsole();
 
 /**
  * The editor window, with the registries its composition root made and
- * activated. The launcher is the desktop app's own window, which its root
- * picks instead of this from the window's role.
+ * activated and the services it made from them. The launcher is the desktop
+ * app's own window, which its root picks instead of this from the window's
+ * role.
  */
-export function Root({ registries }: { registries: EditorRegistries }) {
-  // Once the registries are in hand, which is here: the devtools publish them
-  // beside the stores, whose actions take them.
-  useEffect(() => installDevtools(registries), [registries]);
+export function Root({ registries, services }: { registries: EditorRegistries; services: EditorServices }) {
+  // Once both are in hand, which is here: the devtools publish them beside the
+  // stores, whose actions take them.
+  useEffect(() => installDevtools(registries, services), [registries, services]);
   return (
     <RegistriesContext.Provider value={registries}>
-      <EditorWindow />
+      <ServicesContext.Provider value={services}>
+        <EditorWindow />
+      </ServicesContext.Provider>
     </RegistriesContext.Provider>
   );
 }

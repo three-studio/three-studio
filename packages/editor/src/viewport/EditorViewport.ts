@@ -1,4 +1,5 @@
-import type { EditorRegistries } from '../registries';
+import type { ViewportRegistries } from './viewportRegistries';
+import type { ViewportServices } from './viewportServices';
 import {
   capabilitiesOf,
   componentsOfType,
@@ -28,7 +29,6 @@ import {
   useAssetStore,
 } from '../state/assetStore';
 import { audioPreview } from '../audio/preview';
-import type { OverlayStack } from '@three-studio/ui';
 import { timescaleFor } from './timescale';
 import { useDocumentStore } from '../state/documentStore';
 import { expandedScene } from '../state/expansion';
@@ -160,7 +160,7 @@ export class EditorViewport {
   private lastFrameTime = 0;
   private disposed = false;
 
-  static async create(registries: EditorRegistries, overlays: OverlayStack): Promise<EditorViewport> {
+  static async create(registries: ViewportRegistries, services: ViewportServices): Promise<EditorViewport> {
     /*
      * The project's own settings, so the viewport shows what a build will —
      * read once, here, and carried from here to everything this viewport
@@ -170,7 +170,7 @@ export class EditorViewport {
      */
     const rendering =
       useProjectStore.getState().project?.settings.rendering ?? createRenderingSettings();
-    return new EditorViewport(await ViewportRenderer.create(rendering), rendering, registries, overlays);
+    return new EditorViewport(await ViewportRenderer.create(rendering), rendering, registries, services);
   }
 
   private constructor(
@@ -186,9 +186,12 @@ export class EditorViewport {
      * The window's registries: what the edit view draws each type with, and
      * what Play builds its game from. Public because `PlayHost` names it.
      */
-    readonly registries: EditorRegistries,
-    /** The window's surfaces: under a modal there is nothing to draw for. */
-    private readonly overlays: OverlayStack,
+    readonly registries: ViewportRegistries,
+    /**
+     * The window's services, kept from construction: what the frame loop and
+     * Play read per frame comes from here, through a field, never looked up.
+     */
+    private readonly services: ViewportServices,
   ) {
     this.view = view;
     this.assets = new AssetCache(registries, {
@@ -553,7 +556,7 @@ export class EditorViewport {
    * the one-renderer rule lives, in `Presentation`.
    */
   private shouldSkipRender(): boolean {
-    return this.overlays.covers('modal');
+    return this.services.overlays.covers('modal');
   }
 
   private tick(time: number): void {

@@ -11,7 +11,7 @@ export function editorHandles(): Record<string, number> {
   return {
     smoke: window.studio.smoke ? 1 : 0,
     stores: window.__studioStores === undefined ? 0 : 1,
-    viewport: window.__studioViewport ? 1 : 0,
+    viewport: window.__studioServices?.viewport.current() ? 1 : 0,
     dock: window.__studioDockApi ? 1 : 0,
     focused: document.hasFocus() ? 1 : 0,
   };
@@ -27,7 +27,7 @@ export function sceneLoaded(): Promise<Record<string, number>> {
   return new Promise((resolve, reject) => {
     const started = performance.now();
     const check = (): void => {
-      const viewport = window.__studioViewport;
+      const viewport = window.__studioServices?.viewport.current();
       if (viewport) {
         void viewport.binder.whenLoaded().then(() => resolve({ loadedAt: performance.now() }), reject);
       } else if (performance.now() - started > 120_000) {
@@ -52,7 +52,7 @@ export function poseEditorCamera(pose: {
   rotation: readonly [number, number, number];
   fov: number;
 }): Record<string, number> {
-  const viewport = window.__studioViewport;
+  const viewport = window.__studioServices?.viewport.current();
   if (!viewport) throw new Error('no viewport');
   viewport.camera.position.set(...pose.position);
   viewport.camera.rotation.set(...pose.rotation);
@@ -68,7 +68,7 @@ export function poseEditorCamera(pose: {
  */
 export function settleDraws(frames: number): Promise<Record<string, number>> {
   return new Promise((resolve, reject) => {
-    const viewport = window.__studioViewport;
+    const viewport = window.__studioServices?.viewport.current();
     if (!viewport) {
       reject(new Error('no viewport'));
       return;
@@ -94,7 +94,7 @@ export function settleDraws(frames: number): Promise<Record<string, number>> {
  * frames they hold a whole frame: every view and pass it drew.
  */
 export function rendererCounts(): Record<string, number> {
-  const viewport = window.__studioViewport;
+  const viewport = window.__studioServices?.viewport.current();
   if (!viewport) throw new Error('no viewport');
   const { render, memory } = viewport.renderer.info;
   return {
@@ -194,7 +194,7 @@ export function firstFrameWithModel(entityId: EntityId): Promise<Record<string, 
   return new Promise((resolve, reject) => {
     const hasMesh = (): boolean => {
       let found = false;
-      window.__studioViewport?.binder.getObject(entityId)?.traverse((child) => {
+      window.__studioServices?.viewport.current()?.binder.getObject(entityId)?.traverse((child) => {
         if ('isMesh' in child && child.isMesh === true) found = true;
       });
       return found;
@@ -250,7 +250,7 @@ export function undoUntilModel(entityId: EntityId): Promise<Record<string, numbe
   return new Promise((resolve, reject) => {
     const hasMesh = (): boolean => {
       let found = false;
-      window.__studioViewport?.binder.getObject(entityId)?.traverse((child) => {
+      window.__studioServices?.viewport.current()?.binder.getObject(entityId)?.traverse((child) => {
         if ('isMesh' in child && child.isMesh === true) found = true;
       });
       return found;
@@ -274,7 +274,7 @@ export function undoUntilModel(entityId: EntityId): Promise<Record<string, numbe
 export function firstFrameWithEntities(ids: readonly EntityId[]): Promise<Record<string, number>> {
   return new Promise((resolve, reject) => {
     const allBound = (): boolean => {
-      const binder = window.__studioViewport?.binder;
+      const binder = window.__studioServices?.viewport.current()?.binder;
       return binder !== undefined && ids.every((id) => binder.getObject(id) !== undefined);
     };
     const late = allBound() ? 1 : 0;
@@ -325,7 +325,7 @@ export function editAndSave(entityId: EntityId): Promise<Record<string, number>>
 export function duplicateAndUndo(ids: readonly EntityId[]): Promise<Record<string, number>> {
   return new Promise((resolve, reject) => {
     const stores = window.__studioStores;
-    const binder = window.__studioViewport?.binder;
+    const binder = window.__studioServices?.viewport.current()?.binder;
     if (!stores || !binder) {
       reject(new Error('no stores or no viewport'));
       return;
@@ -575,7 +575,7 @@ export function goThroughLoading(args: { target: { name: string; id: string }; l
     let longest = 0;
     let frames = 0;
     let sawLoading = 0;
-    const programs = (): number => window.__studioViewport?.renderer.info.memory.programs ?? Number.NaN;
+    const programs = (): number => window.__studioServices?.viewport.current()?.renderer.info.memory.programs ?? Number.NaN;
     // Read at every frame before the store names the target, not at the frame
     // it does: the store hears of the switch after the frame that first draws
     // the target, so a reading there already holds that frame's programs.
@@ -630,7 +630,7 @@ export function spawnCrates(field: {
   spacing: number;
   height: number;
 }): Record<string, number> {
-  const world = window.__studioViewport?.playWorld;
+  const world = window.__studioServices?.viewport.current()?.playWorld;
   if (!world) throw new Error('no running world');
   const rows = Math.ceil(field.count / field.columns);
   const crates: EntityId[] = [];
@@ -658,7 +658,7 @@ export function spawnCrates(field: {
 
 /** Destroys what `spawnCrates` placed, then runs the world's pass, in one task: how long, in ms. */
 export function destroyCrates(): Record<string, number> {
-  const world = window.__studioViewport?.playWorld;
+  const world = window.__studioServices?.viewport.current()?.playWorld;
   const crates = window.__perfCrates;
   if (!world || !crates) throw new Error('no running world, or no crates placed');
   const started = performance.now();
@@ -720,7 +720,7 @@ export function churnCrates(args: {
   ms: number;
 }): Promise<number[]> {
   return new Promise((resolve, reject) => {
-    const world = window.__studioViewport?.playWorld;
+    const world = window.__studioServices?.viewport.current()?.playWorld;
     const crates = window.__perfCrates;
     if (!world || !crates || crates.length !== args.count) {
       reject(new Error(`no running world, or not ${args.count} crates placed`));

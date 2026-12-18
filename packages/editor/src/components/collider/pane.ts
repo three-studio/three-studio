@@ -14,7 +14,6 @@ import { useAssetStore } from '../../state/assetStore';
 import { askForText } from '../../state/dialogStore';
 import { expandedScene } from '../../state/expansion';
 import { useProjectStore } from '../../state/projectStore';
-import { peekViewport } from '../../viewport/viewportHost';
 
 /**
  * Writes the collider's own values out as a physics material and links it, as
@@ -63,8 +62,8 @@ export const pane = extendPane('collider', {
         // A mesh collider is its meshes already.
         visibleWhen: (component) => component.type === 'collider' && component.shape.kind !== 'mesh',
         // The edit view's binder: the meshes as it draws them.
-        run: ({ registries, entityId, componentId }) => {
-          const binder = peekViewport()?.binder;
+        run: ({ registries, services, entityId, componentId }) => {
+          const binder = services.viewport.current()?.binder;
           if (binder) fitColliderToMesh(registries, entityId, componentId, binder);
         },
       },

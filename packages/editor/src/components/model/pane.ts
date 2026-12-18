@@ -29,7 +29,7 @@ export const pane = extendPane('model', {
         // Through its command, as the prefab instance's actions go: calling
         // `unpackModel` here went past the command's `can()`, so neither the
         // padlock nor the scene lock was ever asked.
-        run: ({ registries, entityId }) => commandById('unpackModel').run(contextFor(registries, [entityId])),
+        run: ({ registries, services, entityId }) => commandById('unpackModel').run(contextFor(registries, services, [entityId])),
       },
     ],
   },

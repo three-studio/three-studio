@@ -22,8 +22,10 @@ import { useDocumentStore } from '../src/state/documentStore';
 import { useEditorStore } from '../src/state/editorStore';
 import { Selection } from '../src/state/selection';
 import { builtInRegistries } from './registries';
+import { testServices } from './services';
 
 const registries = builtInRegistries();
+const services = testServices({ registries });
 
 /*
  * One description per gesture, and every caller derives from it.
@@ -46,7 +48,7 @@ const PREFAB = fixedId('asset', 'p1');
 
 const doc = () => useDocumentStore.getState();
 /** What a gesture is asked and run against, read at the moment it is: the selection as it stands. */
-const context = () => currentContext(registries);
+const context = () => currentContext(registries, services);
 
 beforeEach(() => {
   doc().replaceScene(createEmptyScene());
@@ -229,7 +231,7 @@ describe('a gesture aimed at an asset', () => {
     // asset in mind at all.
     for (const id of ['revealAsset', 'deleteAsset'] as const) {
       expect(commandById(id).can(context()), `${id}, no target`).toBe(false);
-      expect(commandById(id).can(contextForAsset(registries, NO_SUCH_ASSET)), `${id}, missing`).toBe(false);
+      expect(commandById(id).can(contextForAsset(registries, services, NO_SUCH_ASSET)), `${id}, missing`).toBe(false);
     }
   });
 
@@ -253,7 +255,7 @@ describe('a gesture aimed at an asset', () => {
       manifest: { version: 1, assets: [asset], folders: ['textures'] },
     } as never);
 
-    const ctx = contextForAsset(registries, TEXTURE);
+    const ctx = contextForAsset(registries, services, TEXTURE);
     expect(commandById('deleteAsset').can(ctx)).toBe(true);
     // The label names what it would act on, the way `undo` names what it would
     // take back — which is what a command palette shows.
@@ -348,16 +350,16 @@ describe('hiding is a target and nothing else, which is what makes it a command'
     expect(commandById('toggleVisibility').can(context())).toBe(false);
 
     const id = addEntity(createMeshEntity('box'));
-    const ctx = contextFor(registries, [id]);
+    const ctx = contextFor(registries, services, [id]);
     expect(commandById('toggleVisibility').can(ctx)).toBe(true);
     expect(commandById('toggleVisibility').label(ctx)).toBe('Hide');
 
     commandById('toggleVisibility').run(ctx);
     expect(doc().scene.entities.get(id)?.visible).toBe(false);
     // The label follows the state, the way `undo` names what it would take back.
-    expect(commandById('toggleVisibility').label(contextFor(registries, [id]))).toBe('Show');
+    expect(commandById('toggleVisibility').label(contextFor(registries, services, [id]))).toBe('Show');
 
-    commandById('toggleVisibility').run(contextFor(registries, [id]));
+    commandById('toggleVisibility').run(contextFor(registries, services, [id]));
     expect(doc().scene.entities.get(id)?.visible).toBe(true);
   });
 
@@ -368,7 +370,7 @@ describe('hiding is a target and nothing else, which is what makes it a command'
 
     // Hiding a whole selection would need one `mutate` over all of it; looping
     // would write an undo entry per object. No caller asks for it yet.
-    expect(commandById('toggleVisibility').can(contextFor(registries, [first, second]))).toBe(false);
+    expect(commandById('toggleVisibility').can(contextFor(registries, services, [first, second]))).toBe(false);
   });
 });
 
@@ -401,20 +403,20 @@ describe('a gesture aimed at a scene', () => {
 
     // `b` names the copy. No context can aim at `scenes/Boss.scene.json`: the
     // Scene menu builds that file's row itself (`sceneMenu.test.ts`).
-    expect(commandById('openScene').can(contextForScene(registries, BOSS))).toBe(true);
-    expect(commandById('openScene').label(contextForScene(registries, BOSS))).toBe('Boss copy');
-    expect(commandById('openScene').can(contextForScene(registries, LEVEL2))).toBe(true);
+    expect(commandById('openScene').can(contextForScene(registries, services, BOSS))).toBe(true);
+    expect(commandById('openScene').label(contextForScene(registries, services, BOSS))).toBe('Boss copy');
+    expect(commandById('openScene').can(contextForScene(registries, services, LEVEL2))).toBe(true);
     // The label is the scene's name, which is what the menu row shows.
-    expect(commandById('openScene').label(contextForScene(registries, LEVEL2))).toBe('Level2');
-    expect(commandById('openScene').can(contextForScene(registries, GONE))).toBe(false);
+    expect(commandById('openScene').label(contextForScene(registries, services, LEVEL2))).toBe('Level2');
+    expect(commandById('openScene').can(contextForScene(registries, services, GONE))).toBe(false);
     expect(commandById('openScene').can(context()), 'no target').toBe(false);
 
     // A second window on the scene this window already holds is not a second
     // window. The menu said this in a `.filter` and the shadow rule in a
     // `disabled`, in two different sets of words.
-    expect(commandById('openSceneInNewWindow').can(contextForScene(registries, MAIN)), 'current').toBe(false);
-    expect(commandById('openSceneInNewWindow').can(contextForScene(registries, LEVEL2))).toBe(true);
-    expect(commandById('openSceneInNewWindow').can(contextForScene(registries, BOSS))).toBe(true);
+    expect(commandById('openSceneInNewWindow').can(contextForScene(registries, services, MAIN)), 'current').toBe(false);
+    expect(commandById('openSceneInNewWindow').can(contextForScene(registries, services, LEVEL2))).toBe(true);
+    expect(commandById('openSceneInNewWindow').can(contextForScene(registries, services, BOSS))).toBe(true);
   });
 });
 
@@ -460,7 +462,7 @@ describe('Set as Start Scene', () => {
   it('refuses the scene that already is the start scene', async () => {
     const { commandById, contextForScene } = await import('../src/commands/registry');
     await onMain(LEVEL2);
-    expect(commandById('setStartScene').can(contextForScene(registries, LEVEL2))).toBe(false);
+    expect(commandById('setStartScene').can(contextForScene(registries, services, LEVEL2))).toBe(false);
 
     await onMain(MAIN);
     expect(commandById('setStartScene').can(context())).toBe(false);
@@ -471,7 +473,7 @@ describe('Set as Start Scene', () => {
     await onMain(LEVEL2);
 
     // A radio was clicked for that scene; Main is not what anyone picked.
-    expect(commandById('setStartScene').can(contextForScene(registries, GONE))).toBe(false);
+    expect(commandById('setStartScene').can(contextForScene(registries, services, GONE))).toBe(false);
   });
 
   it("makes the window's scene the start scene", async () => {
@@ -503,7 +505,7 @@ describe('rename is a command that finishes', () => {
     // handed, so a right-click outside the selection would have renamed the
     // wrong row. It never surfaced because `run` did nothing at all: the module
     // slot it called was filled by no one.
-    commandById('rename').run(contextFor(registries, [clicked]));
+    commandById('rename').run(contextFor(registries, services, [clicked]));
     expect(useEditorStore.getState().renaming).toBe(clicked);
 
     useEditorStore.getState().endRename();
@@ -515,11 +517,11 @@ describe('rename is a command that finishes', () => {
     const first = addEntity(createMeshEntity('box'));
     const second = addEntity(createMeshEntity('sphere'));
 
-    expect(commandById('rename').can(contextFor(registries, [first, second]))).toBe(false);
-    expect(commandById('rename').can(contextFor(registries, [first]))).toBe(true);
+    expect(commandById('rename').can(contextFor(registries, services, [first, second]))).toBe(false);
+    expect(commandById('rename').can(contextFor(registries, services, [first]))).toBe(true);
 
     // And a refusal leaves nothing half-started: `run` re-checks `can` itself.
-    commandById('rename').run(contextFor(registries, [first, second]));
+    commandById('rename').run(contextFor(registries, services, [first, second]));
     expect(useEditorStore.getState().renaming).toBeNull();
   });
 });
@@ -548,7 +550,7 @@ describe('the palette is a view over the table, not a feature', () => {
     useEditorStore.getState().clearSelection();
     useProjectStore.setState({ summary: null, sceneId: null, scenes: [] } as never);
 
-    const ctx = currentContext(registries);
+    const ctx = currentContext(registries, services);
     const offered = commandIds().filter((id) => commandById(id).can(ctx));
 
     // The palette itself always can, and it is the only one here that does not

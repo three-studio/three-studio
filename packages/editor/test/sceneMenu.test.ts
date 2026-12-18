@@ -23,8 +23,10 @@ import { useEditorStore } from '../src/state/editorStore';
 import { useProjectStore } from '../src/state/projectStore';
 import type { MenuEntry, MenuItem } from '@three-studio/ui';
 import { builtInRegistries } from './registries';
+import { testServices } from './services';
 
 const registries = builtInRegistries();
+const services = testServices({ registries });
 
 /*
  * The Scene menu holds every scene gesture, and decides none of them: each row
@@ -115,7 +117,7 @@ function open(
     sceneId,
     saving: false,
   });
-  return { scenes, sceneId, startScene, context: currentContext(registries) };
+  return { scenes, sceneId, startScene, context: currentContext(registries, services) };
 }
 
 /** Edits the document, so that it has something to save. */
@@ -230,7 +232,7 @@ describe('no guard of its own', () => {
     const menu = buildSceneMenu(STATES[state]!());
     // Every row that is not a submenu's heading runs a command.
     const rows = menu.filter((entry): entry is MenuItem => entry !== null && entry.submenu === undefined);
-    expect(rows.map(shown)).toEqual(BOUND.map((id) => shown(commandEntry(id, currentContext(registries)))));
+    expect(rows.map(shown)).toEqual(BOUND.map((id) => shown(commandEntry(id, currentContext(registries, services)))));
   });
 
   it('greys Revert Scene on a clean scene, and offers it once edited', () => {

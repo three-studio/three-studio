@@ -24,6 +24,7 @@ import {
   type FieldDef,
 } from '@three-studio/core';
 import type { RuntimeRegistries } from '@three-studio/runtime';
+import type { EditorServices } from '../services/services';
 
 /**
  * `Omit` that survives a union.
@@ -141,9 +142,13 @@ export interface ActionSpec {
    */
   label?: string;
   visibleWhen?: (component: ComponentDoc) => boolean;
-  /** Given the window's registries with the component, for what the action expands, creates or asks. */
+  /**
+   * Given the window's registries and services with the component, for what
+   * the action expands, creates, asks or reaches beyond the document.
+   */
   run: (context: {
     registries: RuntimeRegistries;
+    services: EditorServices;
     entityId: EntityId;
     componentId: ComponentId;
     component: ComponentDoc;
@@ -218,11 +223,14 @@ export interface PaneExtension {
    * properties are rows; the project's layers, which a Collider's Layer row
    * lists.
    */
-  readonly paneKey?: (component: ComponentDoc) => string;
+  readonly paneKey?: (component: ComponentDoc, services: EditorServices) => string;
 }
 
-/** Rows in place of a field's own; see `PaneExtension.drawers`. */
-type Drawer<C> = (row: FieldSpec | null, component: C) => readonly PaneRow[];
+/**
+ * Rows in place of a field's own; see `PaneExtension.drawers`. Handed the
+ * window's services, for a choice the project or the scripts supply.
+ */
+type Drawer<C> = (row: FieldSpec | null, component: C, services: EditorServices) => readonly PaneRow[];
 
 /** A type's own fields: what an extension's drawers and entries are keyed by. */
 type FieldKey<C> = Exclude<keyof C & string, 'id' | 'type'>;
@@ -237,7 +245,7 @@ export function extendPane<T extends ComponentType>(
   extension: {
     readonly drawers?: { readonly [K in FieldKey<ComponentOfType<T>>]?: Drawer<ComponentOfType<T>> };
     readonly after?: { readonly [K in FieldKey<ComponentOfType<T>>]?: readonly PaneRow[] };
-    readonly paneKey?: (component: ComponentOfType<T>) => string;
+    readonly paneKey?: (component: ComponentOfType<T>, services: EditorServices) => string;
   },
 ): PaneExtension {
   const { drawers, after, paneKey } = extension;
@@ -246,7 +254,9 @@ export function extendPane<T extends ComponentType>(
   // is assignable to: a loop over its own keys cannot be typed by them.
   const typed: { readonly [key: string]: Drawer<ComponentOfType<T>> | undefined } = drawers ?? {};
   for (const [key, draw] of Object.entries(typed)) {
-    if (draw !== undefined) drawn[key] = (row, component) => (isComponentOfType(component, id) ? draw(row, component) : []);
+    if (draw !== undefined) {
+      drawn[key] = (row, component, services) => (isComponentOfType(component, id) ? draw(row, component, services) : []);
+    }
   }
   return {
     id,
@@ -254,7 +264,10 @@ export function extendPane<T extends ComponentType>(
     ...(after === undefined ? {} : { after }),
     ...(paneKey === undefined
       ? {}
-      : { paneKey: (component: ComponentDoc) => (isComponentOfType(component, id) ? paneKey(component) : '') }),
+      : {
+          paneKey: (component: ComponentDoc, services: EditorServices) =>
+            isComponentOfType(component, id) ? paneKey(component, services) : '',
+        }),
   };
 }
 

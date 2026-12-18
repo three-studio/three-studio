@@ -34,8 +34,10 @@ import { SCENE_SCHEMA } from '../src/inspector/schema';
 import { useDocumentStore } from '../src/state/documentStore';
 import { useScriptStore } from '../src/state/scriptStore';
 import { builtInRegistries } from './registries';
+import { testServices } from './services';
 
 const registries = builtInRegistries();
+const services = testServices({ registries });
 
 /** A physics material's combine rules, as the pane offers them. */
 const RULES = [
@@ -62,13 +64,13 @@ const RULES = [
  * reads it row by row.
  */
 function rows(component: ComponentDoc): unknown {
-  const entries = paneEntriesFor(registries, component).entries;
+  const entries = paneEntriesFor(registries, services, component).entries;
   return JSON.parse(JSON.stringify(entries, (key: string, value: unknown) => (key === 'tunable' ? undefined : value)));
 }
 
 /** The labels of the rows a component shows, a rule as `—`. */
 function shown(component: ComponentDoc): string[] {
-  return paneEntriesFor(registries, component).entries.flatMap((entry) => {
+  return paneEntriesFor(registries, services, component).entries.flatMap((entry) => {
     if (isSeparator(entry)) return ['—'];
     if (entry.visibleWhen && !entry.visibleWhen(component)) return [];
     return ['path' in entry ? entry.label : entry.title];
@@ -77,12 +79,12 @@ function shown(component: ComponentDoc): string[] {
 
 /** How many field rows a component's pane gives, and how many of them tune the running game in Play. */
 function tunable(component: ComponentDoc): { rows: number; tunable: number } {
-  const fields = paneEntriesFor(registries, component).entries.flatMap((entry) => ('path' in entry ? [entry] : []));
+  const fields = paneEntriesFor(registries, services, component).entries.flatMap((entry) => ('path' in entry ? [entry] : []));
   return { rows: fields.length, tunable: fields.filter((field) => field.tunable === true).length };
 }
 
 function row(component: ComponentDoc, field: string): FieldSpec {
-  const found = paneEntriesFor(registries, component).entries.find(
+  const found = paneEntriesFor(registries, services, component).entries.find(
     (entry): entry is FieldSpec => 'path' in entry && entry.path.join('.') === field,
   );
   return assertDefined(found, `the row of ${field}`);
@@ -382,7 +384,7 @@ describe('the mesh\'s pane', () => {
       { kind: 'action', title: 'Make Unique' },
       ...MATERIAL_ROWS,
     ]);
-    expect(paneEntriesFor(registries, mesh).key).toBe(`mesh:${kind}`);
+    expect(paneEntriesFor(registries, services, mesh).key).toBe(`mesh:${kind}`);
   });
 
   const BOX = ['Cast shadows', 'Receive shadows', '—', 'Width', 'Height', 'Depth', 'Segments X', 'Segments Y', 'Segments Z', '—', 'Material'];
@@ -456,7 +458,7 @@ describe('the water\'s pane', () => {
     expect(shown(waterType.create())).toEqual([...SURFACE, ...RENDER]);
     expect(shown(lit)).toEqual([...SURFACE, ...RENDER]);
     expect(shown(custom)).toEqual([...SURFACE, 'Sun direction', 'Sun colour', ...RENDER]);
-    expect([waterType.create(), lit, custom].map((water) => paneEntriesFor(registries, water).key)).toEqual([
+    expect([waterType.create(), lit, custom].map((water) => paneEntriesFor(registries, services, water).key)).toEqual([
       'water:sky',
       'water:light',
       'water:custom',
@@ -567,7 +569,7 @@ describe('the collider\'s pane', () => {
       ...MATERIAL_ROWS,
     ]);
     // Then the project's layers, which its Layer row lists: a new project's here.
-    expect(paneEntriesFor(registries, collider(shapeKindOf(kind))).key).toBe(`collider:${kind}:default:Default`);
+    expect(paneEntriesFor(registries, services, collider(shapeKindOf(kind))).key).toBe(`collider:${kind}:default:Default`);
   });
 
   const AFTER = ['Is sensor', 'Layer', '—', 'Material'];
@@ -641,7 +643,7 @@ describe('the joint\'s pane', () => {
     ],
   ] satisfies [JointKind, unknown[]][])('is, for a %s, what was written by hand, its rows under Type', (kind, own) => {
     expect(rows(joint(kind))).toEqual([TYPE, ...own, ...AROUND]);
-    expect(paneEntriesFor(registries, joint(kind)).key).toBe(`joint:${kind}`);
+    expect(paneEntriesFor(registries, services, joint(kind)).key).toBe(`joint:${kind}`);
   });
 
   it('shows the limits and the motor\'s settings while each is on', () => {
@@ -793,7 +795,7 @@ describe('the audio source\'s pane', () => {
   });
 
   it('writes the switch as the two ends of the dial', () => {
-    const spatialize = paneEntriesFor(registries, audioSourceType.create()).entries.find(
+    const spatialize = paneEntriesFor(registries, services, audioSourceType.create()).entries.find(
       (entry): entry is FieldSpec => 'path' in entry && entry.label === 'Spatialize',
     );
 

@@ -16,8 +16,10 @@ import { paneEntriesFor } from '../src/inspector/panes';
 import { SCENE_SCHEMA, sceneSignature } from '../src/inspector/schema';
 import { shapeOf } from '../src/inspector/signature';
 import { builtInRegistries } from './registries';
+import { testServices } from './services';
 
 const registries = builtInRegistries();
+const services = testServices({ registries });
 /** Every type the window knows, in the order it registered them. */
 const TYPES = registries.components.values().map((definition) => definition.id);
 
@@ -34,7 +36,7 @@ const TYPES = registries.components.values().map((definition) => definition.id);
 
 /** The shape a component's pane would take, as the panel computes it. */
 function shape(component: ComponentDoc): string {
-  const { key, entries } = paneEntriesFor(registries, component);
+  const { key, entries } = paneEntriesFor(registries, services, component);
   return `${key}/${shapeOf(entries, component)}`;
 }
 
@@ -52,7 +54,7 @@ describe('every component type is measured, not defaulted', () => {
     // had a shape that could never change. Every type now answers with as many
     // bits as it has rows, which is the shape being read rather than guessed.
     for (const type of TYPES) {
-      const { entries } = paneEntriesFor(registries, createComponent(registries, type));
+      const { entries } = paneEntriesFor(registries, services, createComponent(registries, type));
       expect(shapeOf(entries, createComponent(registries, type))).toHaveLength(entries.length);
     }
   });
@@ -62,7 +64,7 @@ describe('every component type is measured, not defaulted', () => {
     // kind, a water surface's sun —, a script's declared properties and the
     // project's layers a collider lists change the list itself, which no
     // arrangement of bits can express. Everything else does.
-    const keys = TYPES.map((type) => paneEntriesFor(registries, createComponent(registries, type)).key);
+    const keys = TYPES.map((type) => paneEntriesFor(registries, services, createComponent(registries, type)).key);
     expect(keys.filter((key) => key.includes(':')).sort()).toEqual([
       'collider:box:default:Default',
       'joint:hinge',
@@ -102,7 +104,7 @@ describe('a light', () => {
      * answer depends on the kind — and that is the whole difference between
      * restating a declaration and reading it.
      */
-    const tick = paneEntriesFor(registries, light('rectArea')).entries.find(
+    const tick = paneEntriesFor(registries, services, light('rectArea')).entries.find(
       (entry) => 'path' in entry && entry.path[0] === 'castShadow',
     );
     expect(tick?.visibleWhen?.(light('rectArea'))).toBe(false);

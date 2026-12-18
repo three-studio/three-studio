@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { commandById, commandIds, currentContext } from '../commands/registry';
 import { useRegistries } from '../registriesContext';
+import { useServices } from '../servicesContext';
 import { useEditorStore } from '../state/editorStore';
 import { Floating, useOverlay } from '@three-studio/ui';
 import { shortcutHint } from './shortcutBindings';
@@ -20,6 +21,7 @@ import { shortcutHint } from './shortcutBindings';
  */
 export function CommandPalette() {
   const registries = useRegistries();
+  const services = useServices();
   const open = useEditorStore((s) => s.paletteOpen);
   const close = useEditorStore((s) => s.closePalette);
   const [query, setQuery] = useState('');
@@ -39,7 +41,7 @@ export function CommandPalette() {
    */
   const entries = useMemo(() => {
     if (!open) return [];
-    const ctx = currentContext(registries);
+    const ctx = currentContext(registries, services);
     return commandIds()
       .map((id) => ({ id, command: commandById(id) }))
       // `can()` decides, exactly as it does for a menu entry. A palette showing

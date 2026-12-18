@@ -48,8 +48,10 @@ import { useProjectStore } from '../src/state/projectStore';
 import { useToastStore } from '../src/state/toastStore';
 import { launchSnapshot } from '../src/viewport/PlaySession';
 import { builtInRegistries } from './registries';
+import { testServices } from './services';
 
 const registries = builtInRegistries();
+const services = testServices({ registries });
 
 /*
  * The device server's gestures, against a bridge written by hand: what each
@@ -186,7 +188,7 @@ const toasts = () => useToastStore.getState().toasts;
 const lastToast = () => toasts().at(-1)!;
 const lastEntry = () => useConsoleStore.getState().entries.at(-1)!;
 /** What a command is asked and run against: the selection as it stands, which no device gesture reads. */
-const context = () => currentContext(registries);
+const context = () => currentContext(registries, services);
 
 beforeEach(() => {
   useToastStore.getState().clear();

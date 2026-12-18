@@ -1,4 +1,5 @@
 import type { RuntimeRegistries } from '@three-studio/runtime';
+import type { EditorServices } from '../services/services';
 import { commandById, currentContext } from '../commands/registry';
 import { useEditorStore } from '../state/editorStore';
 import { showPanel } from './dockApi';
@@ -42,7 +43,11 @@ export interface WatchedDock {
  * Once per dock: a Reset Layout disposes the dock and its emitters with it, and
  * the new dock is watched by a call of its own.
  */
-export function watchViewportClose(registries: RuntimeRegistries, dock: WatchedDock): () => void {
+export function watchViewportClose(
+  registries: RuntimeRegistries,
+  services: EditorServices,
+  dock: WatchedDock,
+): () => void {
   const isOpen = () => dock.getPanel(VIEWPORT) !== undefined;
   let openBefore = false;
 
@@ -59,7 +64,7 @@ export function watchViewportClose(registries: RuntimeRegistries, dock: WatchedD
 
     // Its tab's close button or Window ▸ Viewport: closed.
     if (event.kind === 'remove') {
-      commandById('stop').run(currentContext(registries));
+      commandById('stop').run(currentContext(registries, services));
       return;
     }
 

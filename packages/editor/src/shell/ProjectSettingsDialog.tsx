@@ -13,6 +13,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { commandById, contextForScene } from '../commands/registry';
 import { useRegistries } from '../registriesContext';
+import { useServices } from '../servicesContext';
 import { isStartScene } from '../commands/sceneFiles';
 import { notify } from '../state/toastStore';
 import { useProjectStore } from '../state/projectStore';
@@ -38,6 +39,7 @@ const INPUT =
 
 export function ProjectSettingsDialog({ onClose }: { onClose: () => void }) {
   const registries = useRegistries();
+  const services = useServices();
   const project = useProjectStore((s) => s.project);
   const scenes = useProjectStore((s) => s.scenes);
   const [section, setSection] = useState('project');
@@ -145,7 +147,7 @@ export function ProjectSettingsDialog({ onClose }: { onClose: () => void }) {
                     disabled={scene.shadowedBy !== null}
                     // Written straight through rather than into the draft: it
                     // is a property of the project, not of its settings.
-                    onChange={() => commandById('setStartScene').run(contextForScene(registries, scene.id))}
+                    onChange={() => commandById('setStartScene').run(contextForScene(registries, services, scene.id))}
                   />
                   <span className="flex-1">{scene.name}</span>
                   {/* Keyed and labelled by path, because two files can now be

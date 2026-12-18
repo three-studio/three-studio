@@ -53,8 +53,10 @@ import { PlaySession, playSceneId, type PlayHost } from '../src/viewport/PlaySes
 import type { Presentation } from '../src/viewport/Presentation';
 import { builtInRegistries } from './registries';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
+import { testServices } from './services';
 
 const registries = builtInRegistries();
+const services = testServices({ registries });
 
 /*
  * What pressing Play does, and what Stop undoes — above all when the game never
@@ -915,11 +917,11 @@ describe('an edit tried during Play, then Stop', () => {
     watching();
 
     play();
-    commandById('delete').run(currentContext(registries));
-    commandById('duplicate').run(currentContext(registries));
-    commandById('undo').run(currentContext(registries));
+    commandById('delete').run(currentContext(registries, services));
+    commandById('duplicate').run(currentContext(registries, services));
+    commandById('undo').run(currentContext(registries, services));
     doc().mutate('Probe', (draft) => void (assertDefined(draft.entities.get(a.entity.id), 'the box').name = 'Probed'));
-    addEntityInView(registries, createMeshEntity('box'));
+    addEntityInView(registries, services.viewport, createMeshEntity('box'));
     placeDroppedAsset(registries, PREFAB_ID, [0, 0, 0]);
     reparentSelection(Selection.of([b.entity.id], expandedScene(registries).scene), a.entity.id);
     expect(toasts().map((toast) => toast.title)).toEqual(['Stop the game to edit the scene']);
@@ -975,7 +977,7 @@ describe('Save during Play', () => {
     watching();
 
     play();
-    commandById('save').run(currentContext(registries));
+    commandById('save').run(currentContext(registries, services));
     await until(() => written.length === 1 && !useProjectStore.getState().saving, 'the save');
 
     expect(written).toEqual([serializeScene(registries, scene)]);

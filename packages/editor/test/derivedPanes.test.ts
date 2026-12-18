@@ -13,6 +13,9 @@ import { sceneWith } from '../../core/test/fixtures';
 import { derivedPane } from '../src/inspector/derivePane';
 import { extendPane, isSeparator, type FieldSpec, type PaneRow } from '../src/inspector/fields';
 import { useDocumentStore } from '../src/state/documentStore';
+import { testServices } from './services';
+
+const services = testServices();
 
 /*
  * A pane derived from a schema, whatever its fields hold: a row per leaf, an
@@ -63,7 +66,7 @@ describe('a leaf', () => {
     body: { type: 'entity', label: 'Body', emptyLabel: 'World' },
     props: { type: 'custom', label: 'Properties', default: {}, decode: (value) => ({ ok: true, value }) },
   } as const satisfies Schema;
-  const { entries } = derivedPane('light', leaves, undefined, light('point'));
+  const { entries } = derivedPane('light', leaves, undefined, light('point'), services);
 
   it('is a row each, with only what its kind declares, and none for data shaped elsewhere', () => {
     expect(written(entries)).toEqual([
@@ -121,7 +124,7 @@ describe('an object', () => {
       },
     },
   } as const satisfies Schema;
-  const { entries } = derivedPane('light', lit, undefined, light('spot'));
+  const { entries } = derivedPane('light', lit, undefined, light('spot'), services);
 
   it('gives its fields\' rows at their paths, a rule before the first', () => {
     expect(written(entries)).toEqual([
@@ -142,7 +145,7 @@ describe('an object', () => {
   it('draws none of its rows when it is not shown itself', () => {
     const hidden = { ...lit, shadow: { ...lit.shadow, shown: false } } satisfies Schema;
 
-    expect(shown(derivedPane('light', hidden, undefined, light('spot')).entries, light('spot'))).toEqual(['Cast shadow']);
+    expect(shown(derivedPane('light', hidden, undefined, light('spot'), services).entries, light('spot'))).toEqual(['Cast shadow']);
   });
 });
 
@@ -170,12 +173,12 @@ describe('a union', () => {
   const sphere: ComponentDoc = { ...colliderType.create(), shape: createColliderShape('sphere') };
 
   it('is a selector of its variants, then the rows of the one the component holds', () => {
-    expect(written(derivedPane('collider', shaped, undefined, box).entries)).toEqual([
+    expect(written(derivedPane('collider', shaped, undefined, box, services).entries)).toEqual([
       { path: ['shape'], label: 'Shape', type: 'enum', options: [{ value: 'box', label: 'Box' }, { value: 'sphere', label: 'Sphere' }] },
       { path: ['shape', 'size'], label: 'Size', type: 'vec3' },
       { path: ['isSensor'], label: 'Is sensor' },
     ]);
-    expect(shown(derivedPane('collider', shaped, undefined, sphere).entries, sphere)).toEqual([
+    expect(shown(derivedPane('collider', shaped, undefined, sphere, services).entries, sphere)).toEqual([
       'Shape',
       'Radius',
       'Center',
@@ -184,27 +187,27 @@ describe('a union', () => {
   });
 
   it('reads the kind, and writes the chosen variant whole at its defaults, as one value', () => {
-    const selector = row(derivedPane('collider', shaped, undefined, box).entries, 'Shape');
+    const selector = row(derivedPane('collider', shaped, undefined, box, services).entries, 'Shape');
 
     expect(selector.toModel?.(createColliderShape('box'))).toBe('box');
     expect(selector.fromModel?.('sphere')).toEqual({ kind: 'sphere', radius: 0.5, center: [0, 0, 0] });
   });
 
   it('keys the pane by its type and the variant held, so another variant is another list', () => {
-    expect(derivedPane('collider', shaped, undefined, box).key).toBe('collider:box');
-    expect(derivedPane('collider', shaped, undefined, sphere).key).toBe('collider:sphere');
-    expect(derivedPane('light', { on: { type: 'boolean', label: 'On', default: true } }, undefined, light('spot')).key).toBe('light');
+    expect(derivedPane('collider', shaped, undefined, box, services).key).toBe('collider:box');
+    expect(derivedPane('collider', shaped, undefined, sphere, services).key).toBe('collider:sphere');
+    expect(derivedPane('light', { on: { type: 'boolean', label: 'On', default: true } }, undefined, light('spot'), services).key).toBe('light');
   });
 
   it('draws no selector when it is not shown, and still the rows of its variant', () => {
     const hidden = { ...shaped, shape: { ...shaped.shape, shown: false } } satisfies Schema;
 
-    expect(shown(derivedPane('collider', hidden, undefined, sphere).entries, sphere)).toEqual(['Radius', 'Center', 'Is sensor']);
+    expect(shown(derivedPane('collider', hidden, undefined, sphere, services).entries, sphere)).toEqual(['Radius', 'Center', 'Is sensor']);
   });
 
   it('is derived once per variant: asked again, the same rows', () => {
-    expect(derivedPane('collider', shaped, undefined, box)).toBe(derivedPane('collider', shaped, undefined, colliderType.create()));
-    expect(derivedPane('collider', shaped, undefined, box)).not.toBe(derivedPane('collider', shaped, undefined, sphere));
+    expect(derivedPane('collider', shaped, undefined, box, services)).toBe(derivedPane('collider', shaped, undefined, colliderType.create(), services));
+    expect(derivedPane('collider', shaped, undefined, box, services)).not.toBe(derivedPane('collider', shaped, undefined, sphere, services));
   });
 });
 
@@ -233,7 +236,7 @@ describe('a tunable field', () => {
   } as const satisfies Schema;
 
   it('marks every row it gives, and no other', () => {
-    const { entries } = derivedPane('collider', tuned, undefined, colliderType.create());
+    const { entries } = derivedPane('collider', tuned, undefined, colliderType.create(), services);
 
     expect(entries.flatMap((entry) => ('path' in entry ? [[entry.label, entry.tunable === true]] : []))).toEqual([
       ['Shape', true],
@@ -273,7 +276,7 @@ describe('a type\'s extension', () => {
       drawers: { layer: (layer) => (layer === null ? [] : [{ ...layer, optionsProvider: () => ({ Default: 'default' }) }]) },
       after: { shape: [fit], material: [save] },
     });
-    const { entries } = derivedPane('collider', shaped, extension, sphere);
+    const { entries } = derivedPane('collider', shaped, extension, sphere, services);
 
     expect(shown(entries, sphere)).toEqual(['Shape', 'Radius', 'Fit to Mesh', 'Layer', 'Friction', 'Save as Asset…', 'Is sensor']);
     expect(row(entries, 'Layer').optionsProvider?.()).toEqual({ Default: 'default' });
@@ -284,7 +287,7 @@ describe('a type\'s extension', () => {
       drawers: { shape: () => [{ path: ['shape'], label: 'Form' }] },
     });
 
-    expect(shown(derivedPane('collider', shaped, extension, sphere).entries, sphere)).toEqual([
+    expect(shown(derivedPane('collider', shaped, extension, sphere, services).entries, sphere)).toEqual([
       'Form',
       'Radius',
       'Layer',
@@ -296,8 +299,8 @@ describe('a type\'s extension', () => {
   it('adds its own key', () => {
     const extension = extendPane('collider', { paneKey: (collider) => (collider.isSensor ? 'sensor' : 'solid') });
 
-    expect(derivedPane('collider', shaped, extension, sphere).key).toBe('collider:sphere:solid');
-    expect(derivedPane('collider', shaped, extension, { ...sphere, isSensor: true }).key).toBe('collider:sphere:sensor');
+    expect(derivedPane('collider', shaped, extension, sphere, services).key).toBe('collider:sphere:solid');
+    expect(derivedPane('collider', shaped, extension, { ...sphere, isSensor: true }, services).key).toBe('collider:sphere:sensor');
   });
 
   it('draws rows that tune as the field they stand for does', () => {
@@ -306,7 +309,7 @@ describe('a type\'s extension', () => {
       drawers: { layer: (layer) => (layer === null ? [] : [{ ...layer, label: 'Layer (drawn)' }, { path: ['layer'], label: 'Layer (new)' }]) },
       after: { layer: [fit] },
     });
-    const { entries } = derivedPane('collider', tuned, extension, sphere);
+    const { entries } = derivedPane('collider', tuned, extension, sphere, services);
 
     expect(row(entries, 'Layer (drawn)').tunable).toBe(true);
     expect(row(entries, 'Layer (new)').tunable).toBe(true);
@@ -316,7 +319,7 @@ describe('a type\'s extension', () => {
   it('is asked of its own type alone', () => {
     const extension = extendPane('collider', { paneKey: () => 'mine' });
 
-    expect(extension.paneKey?.(light('spot'))).toBe('');
-    expect(extension.paneKey?.(sphere)).toBe('mine');
+    expect(extension.paneKey?.(light('spot'), services)).toBe('');
+    expect(extension.paneKey?.(sphere, services)).toBe('mine');
   });
 });

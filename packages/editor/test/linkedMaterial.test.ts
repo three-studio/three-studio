@@ -28,8 +28,10 @@ import { useAssetStore } from '../src/state/assetStore';
 import { useDialogStore } from '../src/state/dialogStore';
 import { useDocumentStore } from '../src/state/documentStore';
 import { builtInRegistries } from './registries';
+import { testServices } from './services';
 
 const registries = builtInRegistries();
+const services = testServices({ registries });
 
 /*
  * An object an asset fills is edited where it is linked: the Inspector shows
@@ -191,11 +193,11 @@ describe('an object a type links', () => {
 describe('the collider’s two actions', () => {
   const run = (entityId: EntityId, title: string): void => {
     const component = colliderOf(entityId);
-    const action = paneEntriesFor(registries, component).entries.find(
+    const action = paneEntriesFor(registries, services, component).entries.find(
       (entry): entry is ActionSpec => isAction(entry) && entry.title === title,
     );
     if (!action) throw new Error(`no ${title} action`);
-    action.run({ registries, entityId, componentId: component.id, component });
+    action.run({ registries, services, entityId, componentId: component.id, component });
   };
 
   it('Save as Asset… links a collider to a new physics material of its own values; Make Unique copies them back and unlinks', async () => {

@@ -3,6 +3,7 @@ import { Folder, FolderOpen, Pencil, Trash2 } from 'lucide-react';
 import { deleteFolder, renameFolder, showAssetFile } from '../../commands/assetCommands';
 import { commandById, contextForAsset } from '../../commands/registry';
 import { useRegistries } from '../../registriesContext';
+import { useServices } from '../../servicesContext';
 import { setAssetDragPayload } from '../../assets/assetDrag';
 import { showInFileManagerLabel } from '../../platform';
 import { useAssetStore, type AssetSortKey } from '../../state/assetStore';
@@ -29,10 +30,11 @@ export function AssetList({
   revealed: string | null;
 }) {
   const registries = useRegistries();
+  const services = useServices();
   const onSort = useAssetStore((s) => s.setSort);
   const onOpenFolder = useAssetStore((s) => s.setFolder);
   const onRemove = (asset: AssetEntry) =>
-    commandById('deleteAsset').run(contextForAsset(registries, asset.id));
+    commandById('deleteAsset').run(contextForAsset(registries, services, asset.id));
   const columns: readonly { key: AssetSortKey; label: string; className: string }[] = [
     { key: 'name', label: 'Name', className: 'flex-1' },
     { key: 'kind', label: 'Type', className: 'w-16' },

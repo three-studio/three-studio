@@ -14,7 +14,7 @@ import { askToConfirm } from '../state/dialogStore';
 import { useDocumentStore } from '../state/documentStore';
 import { defineCommand } from './command';
 import { notify } from '../state/toastStore';
-import { peekViewport } from '../viewport/viewportHost';
+import type { ViewportService } from '../services/viewport';
 
 /*
  * Taking an imported model apart.
@@ -42,7 +42,11 @@ const CONFIRM_ABOVE = 200;
  * the `model` goes, replaced by the sub-tree it was drawing, and with it what
  * each type says goes with the drawing — a copy of it on every piece that draws.
  */
-export async function unpackModel(registries: CoreRegistries, entityId: EntityId): Promise<void> {
+export async function unpackModel(
+  registries: CoreRegistries,
+  viewport: ViewportService,
+  entityId: EntityId,
+): Promise<void> {
   const document = useDocumentStore.getState();
   const host = document.scene.entities.get(entityId);
   const component = findComponent(document.scene, entityId, 'model');
@@ -66,7 +70,7 @@ export async function unpackModel(registries: CoreRegistries, entityId: EntityId
    * and the failure would be an unpacked model whose pieces are the wrong
    * pieces — which reads as a corrupt file rather than as a mismatch.
    */
-  const binder = peekViewport()?.binder;
+  const binder = viewport.current()?.binder;
   if (!binder) return;
 
   let shape;
@@ -168,7 +172,7 @@ export const MODEL_COMMANDS = {
     },
     run: async (ctx) => {
       const entityId = ctx.selection.primary;
-      if (entityId !== null) await unpackModel(ctx.registries, entityId);
+      if (entityId !== null) await unpackModel(ctx.registries, ctx.services.viewport, entityId);
     },
   }),
 };

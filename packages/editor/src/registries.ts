@@ -1,7 +1,8 @@
 import { Registry, type ComponentTypeId } from '@three-studio/core';
-import { createRuntimeRegistries, type RuntimeRegistries } from '@three-studio/runtime';
-import type { AddMenuGroup, EntityOverlay, HierarchyIcon } from './components/registry';
+import { createRuntimeRegistries } from '@three-studio/runtime';
+import type { AddMenuGroup, HierarchyIcon } from './components/registry';
 import type { PaneExtension } from './inspector/fields';
+import type { ViewportRegistries } from './viewport/viewportRegistries';
 
 /**
  * What the editor knows by registration, on top of what the runtime does: what
@@ -18,11 +19,10 @@ import type { PaneExtension } from './inspector/fields';
  * commands and the stores read these registries, and the parts are written
  * with all three. The activation that lists the parts is `activate.ts`.
  */
-export interface EditorRegistries extends RuntimeRegistries {
+export interface EditorRegistries extends ViewportRegistries {
   /** What a type adds to the pane derived from its schema. */
   readonly panes: Registry<ComponentTypeId, PaneExtension>;
   readonly addMenu: Registry<ComponentTypeId, AddMenuGroup>;
-  readonly overlays: Registry<ComponentTypeId, EntityOverlay>;
   readonly icons: Registry<ComponentTypeId, HierarchyIcon>;
 }
 

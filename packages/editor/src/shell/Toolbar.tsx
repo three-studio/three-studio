@@ -2,6 +2,7 @@ import { ChevronDown, MonitorPlay, Pause, Play, SkipForward, Square } from 'luci
 import { useState, type ReactNode } from 'react';
 import { commandById, currentContext } from '../commands/registry';
 import { useRegistries } from '../registriesContext';
+import { useServices } from '../servicesContext';
 import { useEditorStore } from '../state/editorStore';
 import { MenuTrigger, ToolButton } from '@three-studio/ui';
 import { DeviceButton } from './DeviceButton';
@@ -42,7 +43,8 @@ export function Toolbar({ onResetLayout, menuSlot, statusSlot }: ToolbarProps) {
   // The words and verdicts of this render; a click reads its own context, as a
   // gesture is read at the moment it is made.
   const registries = useRegistries();
-  const context = currentContext(registries);
+  const services = useServices();
+  const context = currentContext(registries, services);
 
   return (
     <div className="relative flex shrink-0 items-center gap-0.5 bg-surface-0 px-2">
@@ -64,7 +66,7 @@ export function Toolbar({ onResetLayout, menuSlot, statusSlot }: ToolbarProps) {
             active={!isStopped}
             activeClassName="bg-play/15 text-play"
             takesNoFocus
-            onClick={() => transport.run(currentContext(registries))}
+            onClick={() => transport.run(currentContext(registries, services))}
           />
           {/*
             Three slots, filled differently stopped and running, and always
@@ -81,7 +83,7 @@ export function Toolbar({ onResetLayout, menuSlot, statusSlot }: ToolbarProps) {
                 label={fullScreen.label(context)}
                 shortcut={shortcutHint('playFullScreen')}
                 takesNoFocus
-                onClick={() => fullScreen.run(currentContext(registries))}
+                onClick={() => fullScreen.run(currentContext(registries, services))}
               />
               <span aria-hidden className="h-7 w-7" />
             </>
@@ -95,7 +97,7 @@ export function Toolbar({ onResetLayout, menuSlot, statusSlot }: ToolbarProps) {
                 shortcut={shortcutHint('togglePause')}
                 active={playState === 'paused'}
                 takesNoFocus
-                onClick={() => pause.run(currentContext(registries))}
+                onClick={() => pause.run(currentContext(registries, services))}
               />
               <ToolButton
                 icon={SkipForward}
@@ -104,7 +106,7 @@ export function Toolbar({ onResetLayout, menuSlot, statusSlot }: ToolbarProps) {
                 hint={step.can(context) ? undefined : 'Pause first'}
                 disabled={!step.can(context)}
                 takesNoFocus
-                onClick={() => step.run(currentContext(registries))}
+                onClick={() => step.run(currentContext(registries, services))}
               />
             </>
           )}

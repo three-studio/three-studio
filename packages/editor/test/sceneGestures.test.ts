@@ -46,8 +46,10 @@ import { Selection } from '../src/state/selection';
 import { useToastStore } from '../src/state/toastStore';
 import { sceneUnsaved, watchUnsaved, windowUnsaved } from '../src/state/unsaved';
 import { builtInRegistries } from './registries';
+import { testServices } from './services';
 
 const registries = builtInRegistries();
+const services = testServices({ registries });
 
 /*
  * The scene gestures act on the scene, whatever stands in front of it.
@@ -773,7 +775,7 @@ describe('Revert Scene', () => {
    * file is read before anything is left, so a file that cannot be used leaves
    * Prefab Mode and the game where they were.
    */
-  const can = () => commandById('revertScene').can(currentContext(registries));
+  const can = () => commandById('revertScene').can(currentContext(registries, services));
 
   async function revert(): Promise<void> {
     const done = revertCurrentScene(registries);

@@ -1,4 +1,4 @@
-import { createEntity, type ComponentTypeId, type CoreRegistries, type EntityTemplate, type Registry } from '@three-studio/core';
+import { createEntity, type ComponentTypeId, type EntityTemplate, type Registry } from '@three-studio/core';
 import type { AddMenuEntry, AddMenuGroup } from '../components/registry';
 import { addEntityInView, canAddInView } from '../commands/placeEntity';
 import type { EditorContext } from '../commands/registry';
@@ -23,10 +23,14 @@ const placing = (): Pick<MenuItem, 'disabled' | 'detail'> =>
   canAddInView() ? {} : { disabled: true, detail: STOP_TO_EDIT };
 
 /** One thing a slice offers, as a menu entry that places it. */
-const offer = (registries: CoreRegistries, entry: AddMenuEntry): MenuEntry =>
+const offer = (context: EditorContext, entry: AddMenuEntry): MenuEntry =>
   entry === null
     ? null
-    : { label: entry.label, ...placing(), onSelect: () => addEntityInView(registries, entry.create()) };
+    : {
+        label: entry.label,
+        ...placing(),
+        onSelect: () => addEntityInView(context.registries, context.services.viewport, entry.create()),
+      };
 
 /**
  * The submenus, in the order they declared, with the types that named the same
@@ -62,8 +66,8 @@ export function addMenuGroups(
  * and `addMenu` is what the registered types offer.
  */
 export function buildAddMenu(context: EditorContext, addMenu: Registry<ComponentTypeId, AddMenuGroup>): MenuEntry[] {
-  const { registries } = context;
-  const add = (factory: () => EntityTemplate) => () => addEntityInView(registries, factory());
+  const add = (factory: () => EntityTemplate) => () =>
+    addEntityInView(context.registries, context.services.viewport, factory());
 
   return [
     // three calls this a Group; Unity calls it an Empty. Both names are in the
@@ -80,7 +84,7 @@ export function buildAddMenu(context: EditorContext, addMenu: Registry<Component
     null,
     ...addMenuGroups(addMenu).map((group) => ({
       label: group.label,
-      submenu: group.entries.map((entry) => offer(registries, entry)),
+      submenu: group.entries.map((entry) => offer(context, entry)),
     })),
   ];
 }

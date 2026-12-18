@@ -20,6 +20,7 @@ import {
 } from '../commands/deviceCommands';
 import { commandById, currentContext, type CommandId } from '../commands/registry';
 import { useRegistries } from '../registriesContext';
+import { useServices } from '../servicesContext';
 import { refreshDevices } from '../state/deviceStore';
 import { Popover, QrCode, tooltip } from '@three-studio/ui';
 import type { CertificateView, DeviceDot, DeviceRow, DeviceView } from './deviceView';
@@ -173,13 +174,14 @@ function Action({
   className?: string;
 }) {
   const registries = useRegistries();
+  const services = useServices();
   const command = commandById(id);
   return (
     <button
       type="button"
       {...tooltip(title)}
-      disabled={!command.can(currentContext(registries))}
-      onClick={() => command.run(currentContext(registries))}
+      disabled={!command.can(currentContext(registries, services))}
+      onClick={() => command.run(currentContext(registries, services))}
       className={`${BUTTON_TONES[tone]} ${className}`}
     >
       {Icon !== undefined && <Icon size={11} aria-hidden />}

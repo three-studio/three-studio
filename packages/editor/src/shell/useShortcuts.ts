@@ -4,8 +4,8 @@ import { useRegistries } from '../registriesContext';
 import { bindingOf, commandForBinding, isFunctionKey } from './shortcutBindings';
 import { hasModifier, isTypingTarget } from '../platform';
 import { useEditorStore, type TransformMode } from '../state/editorStore';
-import { useOverlayStack } from '@three-studio/ui';
-import { peekViewport } from '../viewport/viewportHost';
+import type { ViewportService } from '../services/viewport';
+import { useServices } from '../servicesContext';
 
 /**
  * Tool keys are matched on `event.code`, i.e. physical position.
@@ -73,8 +73,8 @@ export function shortcutsApply({ typing, covered, gameHasKeys }: ShortcutContext
 }
 
 /** Whether a key was typed into the running game: it landed on the game's canvas. */
-function landedInGame(event: KeyboardEvent): boolean {
-  const game = peekViewport()?.gameView.canvas;
+function landedInGame(viewport: ViewportService, event: KeyboardEvent): boolean {
+  const game = viewport.current()?.gameView.canvas;
   return game !== undefined && event.target === game;
 }
 
@@ -108,10 +108,11 @@ function runBound(id: CommandId, event: KeyboardEvent, ctx: EditorContext): void
  */
 export function useShortcuts(): void {
   const registries = useRegistries();
-  const overlays = useOverlayStack();
+  const services = useServices();
   useEffect(() => {
+    const { overlays, viewport } = services;
     function onKeyDownBeforeTheGame(event: KeyboardEvent) {
-      if (!landedInGame(event)) return;
+      if (!landedInGame(viewport, event)) return;
       const binding = bindingOf(event);
       const action = binding === null ? null : commandForBinding(binding);
       const context = { typing: isTypingTarget(event.target), covered: overlays.top() !== null, gameHasKeys: true };
@@ -122,13 +123,13 @@ export function useShortcuts(): void {
       // tooltips' among them; only the page below never sees it.
       event.preventDefault();
       event.stopPropagation();
-      runBound(action, event, currentContext(registries));
+      runBound(action, event, currentContext(registries, services));
     }
 
     function onKeyDown(event: KeyboardEvent) {
       // Typed into the game: the game's, but for what the capture listener
       // above has already taken.
-      if (landedInGame(event)) return;
+      if (landedInGame(viewport, event)) return;
       const top = overlays.top();
 
       // Escape belongs to whatever is on top, and to it alone. Every surface
@@ -156,7 +157,7 @@ export function useShortcuts(): void {
 
       if (action !== null) {
         const command = commandById(action);
-        const ctx = currentContext(registries);
+        const ctx = currentContext(registries, services);
         // A modifier binding is the editor's whether or not the command will
         // act — Cmd+S must not open the browser's save dialog on a clean
         // document. A bare one is only swallowed when something will happen: a
@@ -180,7 +181,7 @@ export function useShortcuts(): void {
       if (tool !== undefined) {
         // W/A/S/D belong to the fly camera while the right button is held;
         // switching tools mid-flight would be maddening.
-        if (!event.repeat && peekViewport()?.controls.isNavigating !== true) {
+        if (!event.repeat && viewport.current()?.controls.isNavigating !== true) {
           store.setTransformMode(tool);
         }
         return;
@@ -215,5 +216,5 @@ export function useShortcuts(): void {
       window.removeEventListener('keydown', onKeyDownBeforeTheGame, true);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [registries, overlays]);
+  }, [registries, services]);
 }

@@ -1082,6 +1082,52 @@ describe('input', () => {
   });
 });
 
+// ------------------------------------------------------------ the editor's stores
+
+/*
+ * A React read of a store names what it reads. A hook without a selector
+ * subscribes to the whole store and renders on every change of it: that is how
+ * the Hierarchy came to rebuild every row on each nudge of a gizmo, 422 ms a
+ * frame. zustand's `useStore(store)` and a bound hook called bare are both that.
+ */
+
+/** The editor's files that subscribe to a whole store, a line each. */
+function wholeStoreProblems(sources: readonly (readonly [path: string, source: string])[]): string[] {
+  const problems: string[] = [];
+  for (const [path, source] of sources) {
+    const editor = path.startsWith('packages/editor/src/') || /^modules\/[^/]+\/src\/editor\//.test(path);
+    if (!editor) continue;
+    const ast = parse(source, { sourceType: 'module', plugins: path.endsWith('.tsx') ? ['typescript', 'jsx'] : ['typescript'] });
+    traverseFast(ast, (node) => {
+      if (node.type !== 'CallExpression' || node.callee.type !== 'Identifier') return;
+      const { name } = node.callee;
+      const selectors = name === 'useStore' ? node.arguments.length - 1 : /^use\w*Store$/.test(name) ? node.arguments.length : 1;
+      if (selectors < 1) problems.push(`${path}: ${name} without a selector subscribes to the whole store`);
+    });
+  }
+  return problems;
+}
+
+describe("the editor's stores", () => {
+  it('reports a store read without a selector, in the editor and in a module\'s editor part', () => {
+    const found = (path: string, source: string) => wholeStoreProblems([[path, source]]);
+
+    expect(found('packages/editor/src/panels/Probe.tsx', 'const all = useStore(services.play.store);')).toEqual([
+      'packages/editor/src/panels/Probe.tsx: useStore without a selector subscribes to the whole store',
+    ]);
+    expect(found('modules/probe/src/editor/Panel.tsx', 'const all = useDocumentStore();')).toEqual([
+      'modules/probe/src/editor/Panel.tsx: useDocumentStore without a selector subscribes to the whole store',
+    ]);
+    expect(found('packages/editor/src/panels/Probe.tsx', 'useStore(services.play.store, (s) => s.state); useEditorStore((s) => s.selection);')).toEqual([]);
+    // A comment may say it; only a call counts.
+    expect(found('packages/editor/src/panels/Probe.tsx', '// it used to be `useAssetStore()`')).toEqual([]);
+  });
+
+  it('finds none in the tree', () => {
+    expect(wholeStoreProblems(files.map((file) => [show(file), readFileSync(file, 'utf8')]))).toEqual([]);
+  });
+});
+
 describe('the kernel alone', () => {
   it('is what tsconfig.kernel.json compiles: every package, their paths, and no module', () => {
     // `npm run typecheck` compiles this config after the whole repository's. A

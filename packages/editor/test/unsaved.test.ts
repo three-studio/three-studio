@@ -9,8 +9,10 @@ import { useEditorStore } from '../src/state/editorStore';
 import { usePrefabModeStore } from '../src/state/prefabModeStore';
 import { sceneUnsaved, watchUnsaved, windowUnsaved } from '../src/state/unsaved';
 import { builtInRegistries } from './registries';
+import { testServices } from './services';
 
 const registries = builtInRegistries();
+const services = testServices({ registries });
 
 /*
  * Two questions about unsaved work, which Prefab Mode makes different.
@@ -115,7 +117,7 @@ describe('what is unsaved', () => {
     edit();
     await prefabMode().open(CRATE);
 
-    expect(commandById('save').can(currentContext(registries))).toBe(true);
+    expect(commandById('save').can(currentContext(registries, services))).toBe(true);
   });
 });
 

@@ -57,8 +57,10 @@ import { PlaySession, type PlayHost } from '../src/viewport/PlaySession';
 import type { Presentation } from '../src/viewport/Presentation';
 import { builtInRegistries } from './registries';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
+import { testServices } from './services';
 
 const registries = builtInRegistries();
+const services = testServices({ registries });
 
 /*
  * The Inspector tunes the running game during Play: a physics row's value goes
@@ -237,12 +239,12 @@ describe('tuning during Play', () => {
     useDocumentStore.getState().replaceScene(sceneWith([box]));
     const collider = componentOf(box, 'collider');
     await playing();
-    const before = inspectorSignature(registries, box.entity.id);
+    const before = inspectorSignature(registries, services, box.entity.id);
 
     tuneComponentField(registries, box.entity.id, collider.id, ['shape'], createColliderShape('sphere'));
 
-    expect(inspectorSignature(registries, box.entity.id)).not.toBe(before);
-    const labels = paneEntriesFor(registries, effectiveComponent(registries, box.entity.id, collider)).entries.flatMap((entry) =>
+    expect(inspectorSignature(registries, services, box.entity.id)).not.toBe(before);
+    const labels = paneEntriesFor(registries, services, effectiveComponent(registries, box.entity.id, collider)).entries.flatMap((entry) =>
       'path' in entry ? [entry.label] : [],
     );
     expect(labels).toContain('Radius');
@@ -299,7 +301,7 @@ describe('tuning during Play', () => {
     const world = await playing();
     const tune = vi.spyOn(world, 'putComponent');
 
-    const rows = paneEntriesFor({ components, panes: new Registry<ComponentTypeId, PaneExtension>('pane') }, light).entries;
+    const rows = paneEntriesFor({ components, panes: new Registry<ComponentTypeId, PaneExtension>('pane') }, services, light).entries;
     expect(rows.find((entry) => 'path' in entry && entry.path.join('.') === 'intensity')).toMatchObject({ tunable: true });
     expect(rows.filter((entry) => 'path' in entry && entry.tunable === true)).toHaveLength(1);
     tuneComponentField(registries, lamp.entity.id, light.id, ['intensity'], 3);
@@ -448,14 +450,14 @@ describe('keeping what was tuned', () => {
       description: 'Tuned on 1 entity. Edit ▸ Keep Tuned Values keeps them until the next Play.',
     });
     expect(toasts()[0]!.actions?.map(({ label }) => label)).toEqual(['Keep']);
-    expect(commandById('keepTuning').can(currentContext(registries))).toBe(true);
-    expect(commandById('keepTuning').label(currentContext(registries))).toBe('Keep Tuned Values');
+    expect(commandById('keepTuning').can(currentContext(registries, services))).toBe(true);
+    expect(commandById('keepTuning').label(currentContext(registries, services))).toBe('Keep Tuned Values');
 
     play();
     expect(toasts()).toEqual([]);
     await until(() => session?.playWorld != null, 'the next world');
     stop();
-    expect(commandById('keepTuning').can(currentContext(registries))).toBe(false);
+    expect(commandById('keepTuning').can(currentContext(registries, services))).toBe(false);
     expect(toasts()).toEqual([]);
   });
 
@@ -468,7 +470,7 @@ describe('keeping what was tuned', () => {
 
     useProjectStore.setState({ sceneId: BOSS.id });
 
-    expect(commandById('keepTuning').can(currentContext(registries))).toBe(false);
+    expect(commandById('keepTuning').can(currentContext(registries, services))).toBe(false);
     expect(toasts()).toEqual([]);
   });
 
@@ -479,14 +481,14 @@ describe('keeping what was tuned', () => {
     stop();
 
     expect(toasts()).toEqual([]);
-    expect(commandById('keepTuning').can(currentContext(registries))).toBe(false);
+    expect(commandById('keepTuning').can(currentContext(registries, services))).toBe(false);
   });
 });
 
 describe('the rows that tune', () => {
   it('are every row of the Rigid Body’s, the Collider’s and the Joint’s panes, read from their fields, and no other type’s', () => {
     const byType = registries.components.values().map((definition) => {
-      const rows = paneEntriesFor(registries, definition.create()).entries.flatMap((entry) => ('path' in entry ? [entry] : []));
+      const rows = paneEntriesFor(registries, services, definition.create()).entries.flatMap((entry) => ('path' in entry ? [entry] : []));
       return { type: definition.id, rows: rows.length, tunable: rows.filter((row) => row.tunable === true).length };
     });
 

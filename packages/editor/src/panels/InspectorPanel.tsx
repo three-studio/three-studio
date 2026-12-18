@@ -23,14 +23,15 @@ import { useEditorStore } from '../state/editorStore';
 import { usePrefabModeStore } from '../state/prefabModeStore';
 import { selectSceneName, useProjectStore } from '../state/projectStore';
 import { useRegistries } from '../registriesContext';
+import { useServices } from '../servicesContext';
 import { STOP_TO_EDIT, isSceneLocked, useSceneLocked } from '../state/sceneLock';
 import { useScriptStore } from '../state/scriptStore';
 import { useTuningStore } from '../state/tuning';
-import { DropdownMenu, tooltip, useOverlayStack } from '@three-studio/ui';
+import { DropdownMenu, tooltip } from '@three-studio/ui';
 
 export function InspectorPanel() {
   const registries = useRegistries();
-  const overlays = useOverlayStack();
+  const services = useServices();
   /*
    * What the Inspector's asset slots cannot reach for themselves.
    *
@@ -38,16 +39,16 @@ export function InspectorPanel() {
    * an Inspector: a Tweakpane control reaching into the import store closed an
    * import cycle, and one reaching into the dock decided which panel is in front
    * — neither is a field table's business. Kept for as long as the registries and
-   * the overlay stack rather than rebuilt per render: those are the window's and do
+   * the services rather than rebuilt per render: those are the window's and do
    * not change, and a new object each render would rebuild the pane.
    */
   const actions = useMemo<AssetFieldActions>(
     () => ({
-      overlays,
+      overlays: services.overlays,
       importAssets: async () => (await browseAndImport())?.imported ?? [],
-      reveal: (assetId: AssetId) => commandById('revealAsset').run(contextForAsset(registries, assetId)),
+      reveal: (assetId: AssetId) => commandById('revealAsset').run(contextForAsset(registries, services, assetId)),
     }),
-    [registries, overlays],
+    [registries, services],
   );
   const selection = useEditorStore((s) => s.selection);
   // The environment alone, not the document: immer keeps the identity of what a
@@ -154,7 +155,7 @@ export function InspectorPanel() {
       return `${sceneSignature(environment, prefabOpen)}#${assetRevision}`;
     }
     if (entityId !== undefined) {
-      return `${inspectorSignature(registries, entityId)}#${assetRevision}#${scriptRevision}`;
+      return `${inspectorSignature(registries, services, entityId)}#${assetRevision}#${scriptRevision}`;
     }
 
     /*
@@ -164,7 +165,7 @@ export function InspectorPanel() {
      * when any one of them gains or loses one — and the ids are in it too, since
      * selecting a different set of the same shapes is a different pane.
      */
-    const shapes = selection.map((id) => `${id}:${inspectorSignature(registries, id)}`).join('|');
+    const shapes = selection.map((id) => `${id}:${inspectorSignature(registries, services, id)}`).join('|');
     return `${shapes}#${assetRevision}#${scriptRevision}`;
     // `componentRevision` moves on every write under `components`, including a
     // slider mid-drag. That costs one string rebuild: the value comes out the
@@ -172,6 +173,7 @@ export function InspectorPanel() {
     // what a drag wants anyway — reaches the pane.
   }, [
     registries,
+    services,
     selection,
     entityId,
     environment,
@@ -192,6 +194,7 @@ export function InspectorPanel() {
 
     const binding = new InspectorBinding(
       registries,
+      services,
       container,
       entityId !== undefined
         ? { kind: 'entity', entityId }
@@ -211,7 +214,7 @@ export function InspectorPanel() {
       bindingRef.current = null;
       binding.dispose();
     };
-  }, [registries, actions, signature, entityId, selection]);
+  }, [registries, services, actions, signature, entityId, selection]);
 
   // The libraries are in here as well as the scene: undoing an edit to a
   // linked asset changes no entity, so without them the panel kept showing the
@@ -300,6 +303,7 @@ export function InspectorPanel() {
  */
 function PrefabBanner({ id, depth, locked }: { id: EntityId; depth: number; locked: boolean }) {
   const registries = useRegistries();
+  const services = useServices();
   return (
     <div className="flex shrink-0 items-center gap-2 border-b border-line bg-prefab/10 px-2 py-1.5">
       <Boxes size={12} className="shrink-0 text-prefab" />
@@ -313,7 +317,7 @@ function PrefabBanner({ id, depth, locked }: { id: EntityId; depth: number; lock
           type="button"
           disabled={locked}
           {...tooltip('Revert to the prefab', { hint: locked ? STOP_TO_EDIT : undefined })}
-          onClick={() => commandById('revertEntityOverride').run(contextFor(registries, [id]))}
+          onClick={() => commandById('revertEntityOverride').run(contextFor(registries, services, [id]))}
           className="flex h-5 shrink-0 items-center gap-1 rounded-sm px-1.5 text-2xs text-ink-dim enabled:hover:bg-surface-3 enabled:hover:text-ink disabled:opacity-50"
         >
           <RotateCcw size={11} />

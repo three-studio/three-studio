@@ -30,8 +30,10 @@ import { STOP_TO_EDIT } from '../src/state/sceneLock';
 import { useToastStore } from '../src/state/toastStore';
 import type { MenuEntry, MenuItem } from '@three-studio/ui';
 import { builtInRegistries } from './registries';
+import { testServices } from './services';
 
 const registries = builtInRegistries();
+const services = testServices({ registries });
 
 /*
  * Where an object added from the menu ends up.
@@ -96,7 +98,7 @@ describe('the transform a template needs to land on a point', () => {
 
 /** The id the Add menu gives an entity it placed. */
 function addedInView(template: EntityTemplate): EntityId {
-  return assertDefined(addEntityInView(registries, template), 'the entity the Add menu placed');
+  return assertDefined(addEntityInView(registries, services.viewport, template), 'the entity the Add menu placed');
 }
 
 describe('adding from the menu', () => {
@@ -151,8 +153,8 @@ describe('adding from the menu while the game runs', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     play();
 
-    expect(addEntityInView(registries, createMeshEntity('box'))).toBeNull();
-    expect(addEntityInView(registries, createMeshEntity('sphere'))).toBeNull();
+    expect(addEntityInView(registries, services.viewport, createMeshEntity('box'))).toBeNull();
+    expect(addEntityInView(registries, services.viewport, createMeshEntity('sphere'))).toBeNull();
 
     expect(doc().scene.rootOrder).toEqual([]);
     expect(toasts()).toHaveLength(1);
@@ -161,13 +163,13 @@ describe('adding from the menu while the game runs', () => {
     expect(error).not.toHaveBeenCalled();
 
     stop();
-    expect(addEntityInView(registries, createMeshEntity('box'))).toEqual(expect.any(String));
+    expect(addEntityInView(registries, services.viewport, createMeshEntity('box'))).toEqual(expect.any(String));
   });
 
   it('greys every row that places, Group included, saying why', () => {
     // Something selected, so Group would act: greyed only for the game's sake.
     useEditorStore.getState().setSelection([addEntity(createMeshEntity('box'))]);
-    const menu = () => buildAddMenu(currentContext(registries), registries.addMenu);
+    const menu = () => buildAddMenu(currentContext(registries, services), registries.addMenu);
     /** The rows that place something: the leaves, under their headings. */
     const placing = (entries: readonly MenuEntry[]): MenuItem[] =>
       entries.flatMap((entry) => (entry === null ? [] : entry.submenu ? placing(entry.submenu) : [entry]));

@@ -10,6 +10,7 @@ import { Copy, FolderOpen, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { commandById, currentContext } from '../commands/registry';
 import { useRegistries } from '../registriesContext';
+import { useServices } from '../servicesContext';
 import { useProjectStore } from '../state/projectStore';
 import { notify } from '../state/toastStore';
 import { Field, Modal, type ModalSection, tooltip } from '@three-studio/ui';
@@ -53,6 +54,7 @@ const INPUT =
 
 export function PackageDialog({ onClose }: { onClose: () => void }) {
   const registries = useRegistries();
+  const services = useServices();
   const project = useProjectStore((s) => s.project);
   // Only the ones a profile can actually name; a file whose id another file
   // claimed first would ship that other file. See `SceneEntry.shadowedBy`.
@@ -116,7 +118,7 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
     void persist({ ...draft, active: activeId })
       .then(() => {
         onClose();
-        commandById('runExport').run(currentContext(registries));
+        commandById('runExport').run(currentContext(registries, services));
       })
       .catch((cause: unknown) => {
         notify({

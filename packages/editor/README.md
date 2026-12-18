@@ -27,24 +27,28 @@ package's README for why.
 
 ```tsx
 import { activateCore } from '@three-studio/core';
-import { Root, activateEditor, createEditorRegistries } from '@three-studio/editor';
+import { Root, activateEditor, createEditorRegistries, createEditorServices } from '@three-studio/editor';
 import { activateRuntime } from '@three-studio/runtime';
 import { OverlayProvider, createOverlayStack } from '@three-studio/ui';
 import '@three-studio/editor/styles.css';
 import '@fontsource-variable/inter'; // the chrome asks for Inter Variable
 import { createRoot } from 'react-dom/client';
 
-// The window's registries, filled layer by layer, and its overlay stack.
+// The window's registries, filled layer by layer, its overlay stack, and the
+// services made from them and the host's client (`window.studio`, which
+// Three Studio's preload builds).
 const registries = createEditorRegistries();
 activateCore(registries);
 activateRuntime(registries);
 activateEditor(registries);
+const overlays = createOverlayStack();
+const services = createEditorServices(registries, window.studio, overlays);
 
 // Deliberately no <StrictMode>: the viewport owns imperative GPU resources
 // (renderer, device, physics world) and the double mount leaks a second one.
 createRoot(document.getElementById('root')!).render(
-  <OverlayProvider stack={createOverlayStack()}>
-    <Root registries={registries} />
+  <OverlayProvider stack={overlays}>
+    <Root registries={registries} services={services} />
   </OverlayProvider>,
 );
 ```

@@ -13,7 +13,7 @@ import {
 } from '@three-studio/core';
 import { useAssetStore } from '../state/assetStore';
 import { isSceneLocked, refuseWhileLocked } from '../state/sceneLock';
-import { peekViewport } from '../viewport/viewportHost';
+import type { ViewportService } from '../services/viewport';
 import { instantiatePrefab } from './prefabCommands';
 import { addEntity } from './sceneCommands';
 
@@ -72,14 +72,18 @@ export function canAddInView(): boolean {
  * `null` while the game runs: refused, said in the toast, with nothing measured
  * or added — the menu greys its entries, and this is the refusal itself.
  */
-export function addEntityInView(registries: CoreRegistries, template: EntityTemplate): EntityId | null {
+export function addEntityInView(
+  registries: CoreRegistries,
+  viewport: ViewportService,
+  template: EntityTemplate,
+): EntityId | null {
   if (!canAddInView()) {
     refuseWhileLocked();
     return null;
   }
   // No viewport means no view to place against — under vitest, or before the
   // canvas exists. The factory's own offset is then the whole answer.
-  const hit = isPlaceable(registries, template) ? peekViewport()?.placementPoint() : undefined;
+  const hit = isPlaceable(registries, template) ? viewport.current()?.placementPoint() : undefined;
   if (hit) {
     // Positioned before insertion so the whole add stays one undo step.
     template.entity.transform = placedAt(template.entity.transform, [hit.x, hit.y, hit.z]);

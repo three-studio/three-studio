@@ -1,4 +1,3 @@
-import type { StudioTime } from '@three-studio/runtime';
 import type { EditorRegistries } from './registries';
 import type { DockviewApi } from 'dockview-react';
 import { audioPreview } from './audio/preview';
@@ -13,9 +12,8 @@ import { usePrefabModeStore } from './state/prefabModeStore';
 import { useProjectStore } from './state/projectStore';
 import { useScriptStore } from './state/scriptStore';
 import { useViewportStore } from './state/viewportStore';
-import type { EditorViewport } from './viewport/EditorViewport';
 import { launchSnapshot } from './viewport/PlaySession';
-import { peekViewport } from './viewport/viewportHost';
+import type { EditorServices } from './services/services';
 
 /** The stores `installDevtools` puts on `window.__studioStores`. */
 export interface StudioDevtools {
@@ -42,16 +40,16 @@ declare global {
     __studioStores?: StudioDevtools;
     /** The window's registries, which the store actions that decode or expand take. */
     __studioRegistries?: EditorRegistries;
+    /** The window's services: the viewport (`viewport.current()`), and its clock through it. */
+    __studioServices?: EditorServices;
     __studioAudioPreview?: typeof audioPreview;
-    readonly __studioTime?: StudioTime | null;
     __studioLaunchSnapshot?: typeof launchSnapshot;
-    readonly __studioViewport?: EditorViewport | null;
     readonly __studioDockApi?: DockviewApi | null;
   }
 }
 
 /**
- * Exposes the stores, the viewport and the dock on `window`, in development and
+ * Exposes the services, the stores and the dock on `window`, in development and
  * in a window the smoke harness drives.
  *
  * Zustand stores are module singletons with no DOM presence, so without this
@@ -61,12 +59,16 @@ declare global {
  * GPU memory nor Play can be read there. A production window the harness does
  * not drive installs nothing.
  */
-export function installDevtools(registries: EditorRegistries): void {
+export function installDevtools(registries: EditorRegistries, services: EditorServices): void {
   if (!import.meta.env.DEV && !window.studio.smoke) return;
 
   // Beside the stores, because a page function driving them needs them: the
   // actions that read a prefab or a scene — `refresh`, `adopt` — take them.
   window.__studioRegistries = registries;
+  // The viewport among them, read through `viewport.current()`, which never
+  // creates it — creation asks for a GPU device — and answers null until
+  // something has; and the clock every node material reads, as its `time`.
+  window.__studioServices = services;
   window.__studioStores = {
     asset: useAssetStore,
     console: useConsoleStore,
@@ -87,21 +89,10 @@ export function installDevtools(registries: EditorRegistries): void {
   // headless check can press Play and learn nothing.
   window.__studioAudioPreview = audioPreview;
 
-  // Not a store either, and the same reason: every node material in the document
-  // reads this clock, so "is the viewport animating, and at what rate" is a
-  // question only it can answer — a screenshot of water cannot. The viewport's,
-  // read through it: null until there is one.
-  Object.defineProperty(window, '__studioTime', { get: () => peekViewport()?.time ?? null, configurable: true });
-
   // What a device launch would send, read the way a launch reads it. Nothing
   // else can say whether a launch from Prefab Mode or during Play carries the
   // unsaved edits it should, short of a phone.
   window.__studioLaunchSnapshot = launchSnapshot;
-
-  // The scene graph, otherwise unreachable from outside. A getter, so reading
-  // it never creates the viewport — creation asks for a GPU device — and it
-  // answers null until something has.
-  Object.defineProperty(window, '__studioViewport', { get: peekViewport, configurable: true });
 
   // Dockview owns the layout imperatively and publishes nothing to React, so
   // this is the only way to inspect it or to open a panel from a check. Null

@@ -10,8 +10,8 @@ import { useEditorStore } from '../state/editorStore';
 import { usePrefabModeStore } from '../state/prefabModeStore';
 import { useViewportStore } from '../state/viewportStore';
 import { useRegistries } from '../registriesContext';
-import { tooltip, useOverlayStack } from '@three-studio/ui';
-import { acquireViewport, peekViewport } from '../viewport/viewportHost';
+import { tooltip } from '@three-studio/ui';
+import { useServices } from '../servicesContext';
 import { captureHintText, viewState, type GameHold } from '../viewport/viewState';
 import { assetKindMime, droppedAssetId } from '../assets/assetDrag';
 import { EditToolbar } from './EditToolbar';
@@ -26,8 +26,13 @@ interface KeyboardLock {
   unlock(): void;
 }
 
+/** Whether this navigator carries the Keyboard Lock API; Chromium's does. */
+function hasKeyboardLock(nav: Navigator): nav is Navigator & { readonly keyboard: KeyboardLock } {
+  return 'keyboard' in nav;
+}
+
 function keyboardLock(): KeyboardLock | undefined {
-  return (navigator as Navigator & { keyboard?: KeyboardLock }).keyboard;
+  return hasKeyboardLock(navigator) ? navigator.keyboard : undefined;
 }
 
 /** How long the full-screen hint stays before it fades, in milliseconds. */
@@ -46,18 +51,18 @@ const FULL_SCREEN_HINT_MS = 4000;
  */
 export function ViewportPanel(props: IDockviewPanelProps) {
   const registries = useRegistries();
-  const overlays = useOverlayStack();
+  const { viewport: viewports } = useServices();
   // What the box cannot say: dockview parks an inactive tab at full size, so a
   // hidden panel goes on being drawn unless something tells the viewport. The
   // dock is the only thing that knows, and it publishes it here, for both of
   // the views this tab holds.
   useEffect(() => {
     const push = (onScreen: boolean) =>
-      void acquireViewport(registries, overlays).then((v) => v.setOnScreen(onScreen));
+      void viewports.acquire().then((v) => v.setOnScreen(onScreen));
     push(props.api.isVisible);
     const sub = props.api.onDidVisibilityChange((event) => push(event.isVisible));
     return () => sub.dispose();
-  }, [props.api, registries, overlays]);
+  }, [props.api, viewports]);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const editHostRef = useRef<HTMLDivElement>(null);
@@ -79,7 +84,8 @@ export function ViewportPanel(props: IDockviewPanelProps) {
   useEffect(() => {
     let cancelled = false;
 
-    void acquireViewport(registries, overlays)
+    void viewports
+      .acquire()
       .then((viewport) => {
         if (cancelled || !editHostRef.current || !gameHostRef.current) return;
         viewport.attach({ edit: editHostRef.current, game: gameHostRef.current });
@@ -95,19 +101,19 @@ export function ViewportPanel(props: IDockviewPanelProps) {
       // The canvases outlive this component — a Reset Layout or a template
       // remounts the panel — so hand them back rather than leaving them
       // parented to containers React is about to drop.
-      peekViewport()?.detach();
+      viewports.current()?.detach();
     };
     // Play state is not in here: both canvases stay on the stage for as long as
     // the panel lives, and Play changes only which one is on top. Nothing is
     // moved, re-parented or resized at the press.
-  }, [registries]);
+  }, [viewports]);
 
   // The game has just come on top, and Play gives it the keyboard. A layout
   // effect, so that its host has been made visible: a hidden element takes no
   // focus, and the game hears keys only while its canvas holds it.
   useLayoutEffect(() => {
-    if (view.canvas === 'game') peekViewport()?.gameCameOnTop();
-  }, [view.canvas]);
+    if (view.canvas === 'game') viewports.current()?.gameCameOnTop();
+  }, [viewports, view.canvas]);
 
   // The only failure that takes the view: without a renderer there is no view
   // to keep. A Play that fails is said in a toast, over the edit view.
@@ -132,7 +138,7 @@ export function ViewportPanel(props: IDockviewPanelProps) {
     if (assetId === null) return;
     event.preventDefault();
 
-    const viewport = peekViewport();
+    const viewport = viewports.current();
     if (!viewport) return;
     // Measured on the edit canvas, which keeps its box on the stage during Play.
     const point = viewport.dropPoint(event.clientX, event.clientY);
@@ -252,6 +258,7 @@ function StartingPill() {
  */
 function usePlayFullScreen(stageRef: RefObject<HTMLDivElement | null>): boolean {
   const registries = useRegistries();
+  const services = useServices();
   const isRunning = useEditorStore((s) => s.playState !== 'stopped');
   const fullScreen = useEditorStore((s) => s.fullScreen);
   const [holdingScreen, setHoldingScreen] = useState(false);
@@ -265,7 +272,7 @@ function usePlayFullScreen(stageRef: RefObject<HTMLDivElement | null>): boolean 
       const holding = document.fullscreenElement === stage;
       setHoldingScreen(holding);
       if (!holding && useEditorStore.getState().playState !== 'stopped') {
-        commandById('stop').run(currentContext(registries));
+        commandById('stop').run(currentContext(registries, services));
       }
     };
     document.addEventListener('fullscreenchange', onChange);
@@ -436,9 +443,9 @@ function PrefabModeBar() {
   const prefabs = useAssetStore((s) => s.prefabs);
   const registries = useRegistries();
 
-  if (stack.length === 0) return null;
+  const deepest = stack.at(-1);
+  if (deepest === undefined) return null;
 
-  const deepest = stack.at(-1)!;
   const deepestPrefab = prefabs.get(deepest.assetId);
   const base = deepestPrefab ? variantBaseOf(deepestPrefab) : null;
   const baseName = base ? (prefabs.get(base)?.name ?? 'a missing prefab') : null;

@@ -23,8 +23,10 @@ import { addMenuGroups } from '../src/shell/addMenu';
 import { useDocumentStore } from '../src/state/documentStore';
 import { markerRules } from '../src/viewport/overlay/markerStyles';
 import { builtInRegistries } from './registries';
+import { testServices } from './services';
 
 const registries = builtInRegistries();
+const services = testServices({ registries });
 
 /*
  * What each component type shows in the editor is registered, where it was four
@@ -197,7 +199,7 @@ describe('the pane of a type written as a schema', () => {
   } as const satisfies Schema;
 
   it('is a row per field in their order, a rule where a field asks for one, and only the bounds a field gives', () => {
-    const pane = derivedPane('light', schema, undefined, createLight('point'));
+    const pane = derivedPane('light', schema, undefined, createLight('point'), services);
 
     // Through JSON, which drops the functions: the conditions are checked below.
     expect(pane.key).toBe('light');
@@ -213,7 +215,7 @@ describe('the pane of a type written as a schema', () => {
   });
 
   it('shows a conditional row only while the field it names holds the value', () => {
-    const [, reach] = derivedPane('light', schema, undefined, createLight('point')).entries;
+    const [, reach] = derivedPane('light', schema, undefined, createLight('point'), services).entries;
     // Asked of a light, which holds a `kind`: the pane reads any component by the key the condition names.
     const shown = (component: ComponentDoc): boolean | undefined =>
       reach !== undefined && 'path' in reach ? reach.visibleWhen?.(component) : undefined;
@@ -223,7 +225,7 @@ describe('the pane of a type written as a schema', () => {
   });
 
   it('is none for a type nobody registered', () => {
-    expect(paneEntriesFor(createEditorRegistries(), createLight('point')).entries).toEqual([]);
+    expect(paneEntriesFor(createEditorRegistries(), services, createLight('point')).entries).toEqual([]);
   });
 });
 
@@ -250,9 +252,9 @@ describe('a component of a type this editor does not define', () => {
     const carrying = unwrap(decodeScene(registries, stableJson(file)), 'Scene file');
 
     useDocumentStore.getState().replaceScene(plain);
-    const without = inspectorSignature(registries, cube.entity.id);
+    const without = inspectorSignature(registries, services, cube.entity.id);
     useDocumentStore.getState().replaceScene(carrying);
-    const withOne = inspectorSignature(registries, cube.entity.id);
+    const withOne = inspectorSignature(registries, services, cube.entity.id);
 
     expect(withOne).toBe(`${without},?plugin.flicker`);
   });

@@ -22,8 +22,10 @@ import { paneEntriesFor } from '../src/inspector/panes';
 import { useAssetStore } from '../src/state/assetStore';
 import { useDocumentStore } from '../src/state/documentStore';
 import { builtInRegistries } from './registries';
+import { testServices } from './services';
 
 const registries = builtInRegistries();
+const services = testServices({ registries });
 
 /*
  * The one adapter, exercised by both producers.
@@ -221,7 +223,7 @@ describe('an importer declares in the same words', () => {
 
 describe('a component pane declares in the same words', () => {
   /** A cube's rows, as its pane derives them. */
-  const CUBE = paneEntriesFor(builtInRegistries(), createMeshComponent('box')).entries.filter(
+  const CUBE = paneEntriesFor(registries, services, createMeshComponent('box')).entries.filter(
     (entry): entry is FieldSpec => 'path' in entry,
   );
 

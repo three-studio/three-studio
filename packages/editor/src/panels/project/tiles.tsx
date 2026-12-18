@@ -11,6 +11,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { deleteFolder, renameFolder, showAssetFile } from '../../commands/assetCommands';
 import { commandById, contextForAsset } from '../../commands/registry';
 import { useRegistries } from '../../registriesContext';
+import { useServices } from '../../servicesContext';
 import { ASSET_PATH_MIME, setAssetDragPayload } from '../../assets/assetDrag';
 import { clipPeaks } from '../../audio/peaks';
 import { audioPreview } from '../../audio/preview';
@@ -170,7 +171,8 @@ export const AssetTile = memo(function AssetTile({
   revealed: boolean;
 }) {
   const registries = useRegistries();
-  const onRemove = () => commandById('deleteAsset').run(contextForAsset(registries, asset.id));
+  const services = useServices();
+  const onRemove = () => commandById('deleteAsset').run(contextForAsset(registries, services, asset.id));
   const clearRevealed = useAssetStore((s) => s.clearRevealed);
   // Scrolled to and flashed, then forgotten: a highlight that stayed would
   // still be there next time the panel opened, meaning nothing.

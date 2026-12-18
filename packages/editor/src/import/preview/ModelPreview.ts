@@ -1,10 +1,9 @@
-import type { AssetSettings, ModelSettings } from '@three-studio/core';
+import type { AssetSettings } from '@three-studio/core';
 import { disposeModel, loadModelFromUrl } from '@three-studio/runtime';
-import type { EditorRegistries } from '../../registries';
-import type { OverlayStack } from '@three-studio/ui';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
   Box3,
+  BufferGeometry,
   Color,
   DirectionalLight,
   Group,
@@ -14,11 +13,10 @@ import {
   PerspectiveCamera,
   Scene,
   Vector3,
-  type Mesh,
   type Object3D,
 } from 'three/webgpu';
 import type { EditorViewport } from '../../viewport/EditorViewport';
-import { acquireViewport } from '../../viewport/viewportHost';
+import type { ViewportService } from '../../services/viewport';
 import type { ModelFacts } from './facts';
 import type { PreviewSurface } from './PreviewSurface';
 
@@ -61,18 +59,15 @@ export class ModelPreview implements PreviewSurface {
   private model: Object3D | null = null;
   private disposed = false;
 
-  /** `registries` and `overlays` make the window's viewport, if the dock has not made it yet. */
-  constructor(
-    private readonly registries: EditorRegistries,
-    private readonly overlays: OverlayStack,
-  ) {}
+  /** The window's viewport service, which makes the viewport if the dock has not asked for it yet. */
+  constructor(private readonly viewports: ViewportService) {}
 
   async open(container: HTMLElement, url: string): Promise<ModelFacts | null> {
     // The one viewport of this window, created if the dock has not asked for it
     // yet. Nothing here needs it to be showing anything: a viewport with no
     // panel measures a zero box for the edit view and the game's canvas, and
     // sizes its surface to whatever else is asking, which is this.
-    const viewport = await acquireViewport(this.registries, this.overlays);
+    const viewport = await this.viewports.acquire();
     if (this.disposed) return null;
     this.viewport = viewport;
 
@@ -105,7 +100,7 @@ export class ModelPreview implements PreviewSurface {
   update(settings: AssetSettings): void {
     const object = this.model;
     if (settings.kind !== 'model' || object === null) return;
-    const model = settings as ModelSettings;
+    const model = settings;
 
     this.pivot.scale.setScalar(model.scale);
     // A quarter turn back about X, which is what "the file calls Z up" means
@@ -181,13 +176,15 @@ function measure(model: Object3D, animations: number): ModelFacts {
   const materials = new Set<unknown>();
 
   model.traverse((child) => {
-    const mesh = child as Partial<Mesh>;
-    if (!mesh.geometry) return;
+    // Whatever draws geometry, read by what it holds: a mesh, and a line or
+    // points as well, as the count always has.
+    if (!('geometry' in child) || !(child.geometry instanceof BufferGeometry)) return;
     meshes += 1;
-    const index = mesh.geometry.getIndex();
-    const position = mesh.geometry.getAttribute('position');
+    const index = child.geometry.getIndex();
+    const position = child.geometry.getAttribute('position');
     triangles += Math.floor((index?.count ?? position?.count ?? 0) / 3);
-    for (const material of [mesh.material ?? []].flat()) materials.add(material);
+    const drawn = 'material' in child ? child.material : undefined;
+    for (const material of Array.isArray(drawn) ? drawn : drawn === undefined ? [] : [drawn]) materials.add(material);
   });
 
   const box = new Box3().setFromObject(model);

@@ -131,7 +131,7 @@ function sceneRows(
        */
       return { key: entry.path, label: entry.name, detail, disabled: true };
     }
-    return { ...commandEntry(command, contextForScene(context.registries, entry.id)), key: entry.path, detail };
+    return { ...commandEntry(command, contextForScene(context.registries, context.services, entry.id)), key: entry.path, detail };
   });
 }
 

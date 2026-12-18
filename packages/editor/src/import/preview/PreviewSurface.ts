@@ -1,6 +1,5 @@
 import type { AssetKind, AssetSettings } from '@three-studio/core';
-import type { EditorRegistries } from '../../registries';
-import type { OverlayStack } from '@three-studio/ui';
+import type { ViewportService } from '../../services/viewport';
 import type { AssetFacts } from './facts';
 
 /**
@@ -31,17 +30,13 @@ export interface PreviewSurface {
  * model preview pulls in a renderer and the loaders, which is not something a
  * dialog full of PNGs should pay for.
  *
- * `registries` and `overlays` for the model preview, which may be the first to
- * need the window's viewport and so the one that makes it.
+ * `viewport` for the model preview, which may be the first to need the
+ * window's viewport and so the one that makes it.
  */
-export async function previewFor(
-  registries: EditorRegistries,
-  overlays: OverlayStack,
-  kind: AssetKind | null,
-): Promise<PreviewSurface | null> {
+export async function previewFor(viewport: ViewportService, kind: AssetKind | null): Promise<PreviewSurface | null> {
   switch (kind) {
     case 'model':
-      return new (await import('./ModelPreview')).ModelPreview(registries, overlays);
+      return new (await import('./ModelPreview')).ModelPreview(viewport);
     case 'texture':
       return new (await import('./ImagePreview')).ImagePreview();
     case 'audio':

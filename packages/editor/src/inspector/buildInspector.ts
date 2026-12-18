@@ -40,6 +40,7 @@ import { useDocumentStore } from '../state/documentStore';
 import { expandedScene } from '../state/expansion';
 import { inPrefabMode } from '../state/prefabModeStore';
 import type { EditorRegistries } from '../registries';
+import type { EditorServices } from '../services/services';
 import { paneEntriesFor, unknownTypesOn } from './panes';
 import { SCENE_SCHEMA, isAction, isSeparator, sceneFieldPath, type FieldSpec } from './schema';
 import { shapeOf } from './signature';
@@ -53,6 +54,17 @@ const UNKNOWN_TYPE_NOTICE = 'Module not installed.\nKept with its entity,\nand s
 
 const RAD_TO_DEG = 180 / Math.PI;
 const DEG_TO_RAD = Math.PI / 180;
+
+/**
+ * A point row's value, read rather than assumed: Tweakpane hands a change's
+ * value untyped, and a row that is not the three-axis one it was bound as
+ * writes nothing.
+ */
+function vectorOf(value: unknown): { x: number; y: number; z: number } | null {
+  if (typeof value !== 'object' || value === null || !('x' in value && 'y' in value && 'z' in value)) return null;
+  const { x, y, z } = value;
+  return typeof x === 'number' && typeof y === 'number' && typeof z === 'number' ? { x, y, z } : null;
+}
 
 /**
  * What a pane is showing.
@@ -80,12 +92,15 @@ export class InspectorBinding {
   /**
    * @param registries The window's, which the expansion is read through and an
    *   action is handed.
+   * @param services The window's, which an extension's key, drawers and actions
+   *   are handed.
    * @param actions What the asset slot cannot reach for itself; see
    *   `AssetFieldActions`. Handed down rather than imported, because the edge
    *   from a field control to the import store was an import cycle.
    */
   constructor(
     private readonly registries: EditorRegistries,
+    private readonly services: EditorServices,
     container: HTMLElement,
     target: InspectorTarget,
     actions: AssetFieldActions,
@@ -273,7 +288,8 @@ export class InspectorBinding {
       .on('change', (event) => {
         if (this.binder.refreshing) return;
 
-        const raw = event.value as { x: number; y: number; z: number };
+        const raw = vectorOf(event.value);
+        if (raw === null) return;
         const inverse = key === 'rotation' ? DEG_TO_RAD : 1;
         this.binder.edit(() =>
           setTransform(
@@ -306,7 +322,7 @@ export class InspectorBinding {
     const effective = effectiveComponent(this.registries, entityId, component);
     // The same list `inspectorSignature` measures, from the same call: the shape
     // it decides to rebuild on has to be the shape this then builds.
-    const { entries } = paneEntriesFor(this.registries, effective);
+    const { entries } = paneEntriesFor(this.registries, this.services, effective);
     for (const spec of entries) {
       if (isSeparator(spec)) {
         folder.addBlade({ view: 'separator' });
@@ -319,6 +335,7 @@ export class InspectorBinding {
           .on('click', () =>
             spec.run({
               registries: this.registries,
+              services: this.services,
               entityId,
               componentId,
               component: currentComponent(this.registries, entityId, componentId) ?? component,
@@ -523,12 +540,16 @@ function assetOf(
  * an object an asset fills shows the asset's values' rows, so the predicates
  * have to be asked about the values actually on screen.
  */
-export function inspectorSignature(registries: EditorRegistries, entityId: EntityId | undefined): string {
+export function inspectorSignature(
+  registries: EditorRegistries,
+  services: EditorServices,
+  entityId: EntityId | undefined,
+): string {
   const scene = expandedScene(registries).scene;
   if (entityId === undefined || !scene.entities.has(entityId)) return '';
   const parts = componentsOf(registries, scene, entityId).map((component) => {
     const effective = effectiveComponent(registries, entityId, component);
-    const { key, entries } = paneEntriesFor(registries, effective);
+    const { key, entries } = paneEntriesFor(registries, services, effective);
     return `${key}/${shapeOf(entries, effective)}`;
   });
   // Each of them is a folder, so the pane is rebuilt when one comes or goes.

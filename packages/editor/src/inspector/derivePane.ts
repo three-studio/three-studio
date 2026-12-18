@@ -11,6 +11,7 @@ import {
 import { useDocumentStore } from '../state/documentStore';
 import { entityChoices } from './declaredFields';
 import { assetSlot, type FieldSpec, type PaneExtension, type PaneRow } from './fields';
+import type { EditorServices } from '../services/services';
 import { readPath } from './target';
 
 /*
@@ -295,19 +296,22 @@ const derived = new WeakMap<object, Map<string, PaneRows>>();
  * or put after a field's last row.
  *
  * Its key is the type, each union's variant, then the extension's own key.
+ * The window's services are what that key and the drawers read; the rows are
+ * kept by key alone, since the key names everything a drawer read.
  */
 export function derivedPane(
   id: ComponentTypeId,
   schema: Schema,
   extension: PaneExtension | undefined,
   component: ComponentDoc,
+  services: EditorServices,
 ): PaneRows {
   let unions = unionsOf.get(schema);
   if (unions === undefined) {
     unions = unionsIn(schema, []);
     unionsOf.set(schema, unions);
   }
-  const extra = extension?.paneKey?.(component);
+  const extra = extension?.paneKey?.(component, services);
   const variants = withKinds(id, unions, component);
   const key = extra === undefined ? variants : `${variants}:${extra}`;
   const source: object = extension ?? schema;
@@ -323,7 +327,7 @@ export function derivedPane(
   for (const field of fieldRows(schema, component)) {
     const draw = extension?.drawers?.[field.key];
     // A drawer's rows stand for the field's own, so they tune as it does.
-    const drawn = draw === undefined ? null : draw(field.own, component).map((row) => tuned(row, field.tunable));
+    const drawn = draw === undefined ? null : draw(field.own, component, services).map((row) => tuned(row, field.tunable));
     const own = drawn ?? (field.own === null ? [] : [field.own]);
     const rows = [...own, ...field.nested, ...(extension?.after?.[field.key] ?? [])];
     if (field.separatorBefore && rows.length > 0) entries.push({ kind: 'separator' });

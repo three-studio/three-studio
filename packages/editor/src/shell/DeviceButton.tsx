@@ -2,6 +2,7 @@ import { ChevronDown, Smartphone } from 'lucide-react';
 import { useRef } from 'react';
 import { commandById, currentContext } from '../commands/registry';
 import { useRegistries } from '../registriesContext';
+import { useServices } from '../servicesContext';
 import { setDevicePopoverOpen, useDeviceStore } from '../state/deviceStore';
 import { useProjectStore } from '../state/projectStore';
 import { tooltip, toolTone } from '@three-studio/ui';
@@ -19,6 +20,7 @@ import { deviceView } from './deviceView';
  */
 export function DeviceButton({ className = '' }: { className?: string }) {
   const registries = useRegistries();
+  const services = useServices();
   const anchor = useRef<HTMLDivElement>(null);
   const status = useDeviceStore((s) => s.status);
   const open = useDeviceStore((s) => s.popoverOpen);
@@ -49,8 +51,8 @@ export function DeviceButton({ className = '' }: { className?: string }) {
         type="button"
         aria-label="Launch on Devices"
         {...tooltip(view.title)}
-        disabled={!launch.can(currentContext(registries))}
-        onClick={() => launch.run(currentContext(registries))}
+        disabled={!launch.can(currentContext(registries, services))}
+        onClick={() => launch.run(currentContext(registries, services))}
         className={`relative flex h-7 w-7 items-center justify-center rounded-l-sm transition-colors ${toolTone(false)} disabled:text-ink-dim disabled:hover:bg-transparent`}
       >
         <Smartphone size={15} strokeWidth={1.75} />

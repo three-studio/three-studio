@@ -38,6 +38,7 @@ import { useDocumentStore } from '../state/documentStore';
 import { useEditorStore } from '../state/editorStore';
 import { selectSceneName, useProjectStore } from '../state/projectStore';
 import { useRegistries } from '../registriesContext';
+import { useServices } from '../servicesContext';
 import { STOP_TO_EDIT, isSceneLocked, refuseWhileLocked, useSceneLocked } from '../state/sceneLock';
 import { ContextMenu, type MenuEntry, tooltip } from '@three-studio/ui';
 import { PanelToolbar } from './PanelShell';
@@ -57,6 +58,7 @@ function entityIcon(ranked: readonly HierarchyIcon[], scene: SceneDoc, entityId:
 
 export function HierarchyPanel() {
   const registries = useRegistries();
+  const services = useServices();
   // Ranked once for the window: its registries are filled before it draws and
   // never change, and this is asked for every row of a list four thousand long.
   const rankedIcons = useMemo(
@@ -192,7 +194,7 @@ export function HierarchyPanel() {
     // Built against `targets`, which is the clicked row when it is not in the
     // selection — the reason a command's context can be supplied rather than
     // only read. Labels, verdicts and bodies all come from the registry.
-    const ctx = { selection: targets, registries };
+    const ctx = { selection: targets, registries, services };
     const entry = (id: CommandId): MenuEntry => commandEntry(id, ctx);
 
     // A produced entity belongs to a prefab, not to the scene. Renaming it is an
@@ -211,7 +213,7 @@ export function HierarchyPanel() {
           label: 'Show Prefab in Project',
           disabled: owner === null || owner.missing,
           onSelect: () => {
-            if (owner && owner.assetId !== null) commandById('revealAsset').run(contextForAsset(registries, owner.assetId));
+            if (owner && owner.assetId !== null) commandById('revealAsset').run(contextForAsset(registries, services, owner.assetId));
           },
         },
       ];
@@ -235,7 +237,7 @@ export function HierarchyPanel() {
               disabled: many || prefabInfo === null || prefabInfo.missing,
               onSelect: () => {
                 if (prefabInfo && prefabInfo.assetId !== null) {
-                  commandById('revealAsset').run(contextForAsset(registries, prefabInfo.assetId));
+                  commandById('revealAsset').run(contextForAsset(registries, services, prefabInfo.assetId));
                 }
               },
             },
@@ -381,7 +383,7 @@ export function HierarchyPanel() {
               onClick={(event) => onRowClick(event, entity.id)}
               // Through the command, like the menu entry: the double-click used
               // to walk straight past `can('rename')`.
-              onDoubleClick={() => commandById('rename').run(contextFor(registries, [entity.id]))}
+              onDoubleClick={() => commandById('rename').run(contextFor(registries, services, [entity.id]))}
               onContextMenu={(event) => openMenu(event, entity.id)}
               // The height is the windowing's, not a class of its own: `h-6`
               // beside a `ROW_HEIGHT` of 24 was one number in two languages,
@@ -455,7 +457,7 @@ export function HierarchyPanel() {
                   // Through the command, like the delete button below it. The
                   // row's own entity, not the selection: this eye belongs to
                   // this line.
-                  commandById('toggleVisibility').run(contextFor(registries, [entity.id]));
+                  commandById('toggleVisibility').run(contextFor(registries, services, [entity.id]));
                 }}
                 className={`shrink-0 ${entity.visible ? 'opacity-0 group-hover:opacity-60' : 'opacity-60'} enabled:hover:opacity-100`}
               >
@@ -477,6 +479,7 @@ export function HierarchyPanel() {
                   commandById('delete').run(
                     contextFor(
                       registries,
+                      services,
                       selected.has(entity.id) ? [...selected.ids] : [entity.id],
                     ),
                   );
