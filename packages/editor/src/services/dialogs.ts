@@ -6,8 +6,11 @@ interface PendingPrompt extends TextPromptOptions {
   readonly resolve: (value: string | null) => void;
 }
 
+/** How a confirmation was answered: its button, the alternative's, or neither. */
+type ConfirmAnswer = 'accept' | 'alternative' | 'cancel';
+
 interface PendingConfirm extends ConfirmOptions {
-  readonly resolve: (confirmed: boolean) => void;
+  readonly resolve: (answer: ConfirmAnswer) => void;
 }
 
 /** The one text prompt and the one confirmation a window may be asking, which `PromptHost` draws. */
@@ -15,6 +18,9 @@ export interface DialogsState {
   readonly prompt: PendingPrompt | null;
   readonly confirm: PendingConfirm | null;
 }
+
+/** What to do with unsaved work before it would be lost. */
+export type SaveAnswer = 'save' | 'discard' | 'cancel';
 
 export interface DialogsService {
   readonly store: ReadonlyStore<DialogsState>;
@@ -33,14 +39,36 @@ export interface DialogsService {
    * Cmd+Z brings it back. Dismissing without choosing is a no.
    */
   askToConfirm(options: ConfirmOptions): Promise<boolean>;
+  /**
+   * Asks what becomes of unsaved work: Save, Don't Save or Cancel. Dismissing
+   * without choosing is a Cancel, as is a second question asked over this one.
+   */
+  askToSave(options: Pick<ConfirmOptions, 'title' | 'message'>): Promise<SaveAnswer>;
   submit(value: string): void;
   accept(): void;
+  /** The confirmation's alternative: Don't Save. */
+  alternate(): void;
   cancel(): void;
 }
+
+const SAVE_ANSWERS: Readonly<Record<ConfirmAnswer, SaveAnswer>> = {
+  accept: 'save',
+  alternative: 'discard',
+  cancel: 'cancel',
+};
 
 export function createDialogsService(): DialogsService {
   const store = createStore<DialogsState>()(() => ({ prompt: null, confirm: null }));
   const { getState: get, setState: set } = store;
+  /** Puts a confirmation up, answering the one it replaces as cancelled. */
+  const confirm = (options: ConfirmOptions): Promise<ConfirmAnswer> => {
+    get().confirm?.resolve('cancel');
+    return new Promise((resolve) => set({ confirm: { ...options, resolve } }));
+  };
+  const answer = (given: ConfirmAnswer): void => {
+    get().confirm?.resolve(given);
+    set({ confirm: null });
+  };
   return {
     store,
     // A second request replaces the first rather than stacking dialogs: the
@@ -49,22 +77,21 @@ export function createDialogsService(): DialogsService {
       get().prompt?.resolve(null);
       return new Promise((resolve) => set({ prompt: { ...options, resolve } }));
     },
-    askToConfirm: (options) => {
-      get().confirm?.resolve(false);
-      return new Promise((resolve) => set({ confirm: { ...options, resolve } }));
-    },
+    askToConfirm: async (options) => (await confirm(options)) === 'accept',
+    askToSave: async (options) =>
+      SAVE_ANSWERS[
+        await confirm({ ...options, confirmLabel: 'Save', alternative: { label: "Don't Save" } })
+      ],
     submit: (value) => {
       get().prompt?.resolve(value);
       set({ prompt: null });
     },
-    accept: () => {
-      get().confirm?.resolve(true);
-      set({ confirm: null });
-    },
+    accept: () => answer('accept'),
+    alternate: () => answer('alternative'),
     cancel: () => {
       get().prompt?.resolve(null);
-      get().confirm?.resolve(false);
-      set({ prompt: null, confirm: null });
+      set({ prompt: null });
+      answer('cancel');
     },
   };
 }

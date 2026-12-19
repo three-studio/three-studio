@@ -194,6 +194,7 @@ export const CHANNELS: Channels = {
     pickDirectory: { name: 'project:pickDirectory', args: noArguments(), reply: textOrNull },
     create: { name: 'project:create', args: oneArgument(projectCreation), reply: decodeOpenProject },
     open: { name: 'project:open', args: twoArguments(text, checked(nullable(checks.sceneId))), reply: decodeOpenProject },
+    focusScene: { name: 'project:focusScene', args: oneArgument(sceneId), reply: flag },
     switchScene: { name: 'project:switchScene', args: oneArgument(sceneId), reply: flag },
     openSceneWindow: { name: 'project:openSceneWindow', args: oneArgument(sceneId), reply: nothing },
     browseAndOpen: { name: 'project:browseAndOpen', args: noArguments(), reply: orNull(decodeOpenProject) },

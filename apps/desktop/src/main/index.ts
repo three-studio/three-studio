@@ -11,6 +11,7 @@ import { applyContentSecurityPolicy } from './security';
 import { followWithSmokeDevice, runSmokeTest } from './smoke';
 import {
   editorWindows,
+  focusScene,
   isSceneOpenElsewhere,
   isTransitioning,
   noteScene,
@@ -102,6 +103,7 @@ void app.whenReady().then(() => {
   });
   registerIpcHandlers({
     openEditor,
+    focusScene,
     switchScene,
     openSceneWindow,
     noteScene,

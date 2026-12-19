@@ -270,8 +270,8 @@ export function undoUntilModel(entityId: EntityId): Promise<Record<string, numbe
 
 /**
  * Resolves at the first frame drawn with every one of these entities bound:
- * when, in ms since navigation and in epoch ms (`firstFrameEpochMs`, for a
- * frame drawn in another document than the one that asked). `late` is 1 when
+ * when, in ms since navigation and in epoch ms (`firstFrameEpochMs`, the terms
+ * `requestSceneSwitch` answers in). `late` is 1 when
  * they all were already bound when this was asked — the start was missed.
  */
 export function firstFrameWithEntities(ids: readonly EntityId[]): Promise<Record<string, number>> {
@@ -297,17 +297,16 @@ export function firstFrameWithEntities(ids: readonly EntityId[]): Promise<Record
 
 /**
  * Asks the editor for another scene, as Open Scene does, and answers at once
- * when it asked, in epoch ms. At once, and the switch on a timer: today the
- * switch reloads the window, which takes this document with it, and a call
- * still waiting on it would be refused. In epoch ms, because the first frame
- * of the target is drawn in the new document, whose `performance.now()`
- * starts again from zero.
+ * when it asked, in epoch ms — `firstFrameWithEntities` answers the frame in
+ * the same terms. Not awaited: the driver is already waiting on that frame,
+ * asked before this, so the switch cannot be drawn before anyone looks.
  */
 export function requestSceneSwitch(sceneId: SceneId): Record<string, number> {
-  const host = window.__studioServices?.host;
-  if (!host) throw new Error('no services');
-  setTimeout(() => void host.project.switchScene(sceneId), 0);
-  return { requestedAt: performance.timeOrigin + performance.now() };
+  const project = window.__studioServices?.project;
+  if (!project) throw new Error('no services');
+  const requestedAt = performance.timeOrigin + performance.now();
+  void project.openScene(sceneId);
+  return { requestedAt };
 }
 
 /**

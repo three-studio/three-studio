@@ -10,7 +10,6 @@ import {
   freePort,
   recordAt,
   runInPage,
-  runInPageThroughReloads,
   stringAt,
 } from '../launch/cdp';
 import { launchEditor } from '../launch/electron';
@@ -141,10 +140,10 @@ async function entitiesOf(project: string, id: SceneId): Promise<EntityId[]> {
 /**
  * The editor's own switch, ten times between `A` and `B`, in a launch of its
  * own so that the readings above keep theirs: from the request to the first
- * frame with every entity of the target bound. The request and the frame are
- * read in epoch ms, and the wait goes on through a reload, because today the
- * switch reloads the window. Memory after the second switch and after the
- * tenth, both on `A`: what the window kept in between is the growth.
+ * frame with every entity of the target bound, both read in epoch ms. Memory
+ * after the second switch and after the tenth, both on `A`: what the window
+ * kept in between is the growth — with no reload to free it, whatever a switch
+ * leaves behind shows there.
  */
 async function measureEditorSwitches(
   context: ScenarioContext,
@@ -173,10 +172,11 @@ async function measureEditorSwitches(
     let second = { heap: Number.NaN, gpu: Number.NaN };
     for (let n = 1; n <= EDITOR_SWITCHES; n += 1) {
       const target = sceneId(subject, n % 2 === 1 ? 'B' : 'A');
+      // The wait first: CDP runs the two calls in the order sent, so the frame
+      // is looked for before the switch is asked for, and none is missed.
+      const drawn = runInPage(editor.session, firstFrameWithEntities, entities(target), 300_000);
       const requested = decodeNumbers(await runInPage(editor.session, requestSceneSwitch, target));
-      const shown = decodeNumbers(
-        await runInPageThroughReloads(editor.session, firstFrameWithEntities, entities(target), 300_000),
-      );
+      const shown = decodeNumbers(await drawn);
       if (shown['late'] === 1) throw new Error(`${label}: switch ${n} was drawn before the driver asked`);
       times.push((shown['firstFrameEpochMs'] ?? Number.NaN) - (requested['requestedAt'] ?? Number.NaN));
       if (n === 2) second = await memoryNow(editor.session);

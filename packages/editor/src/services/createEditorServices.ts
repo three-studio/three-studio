@@ -25,7 +25,8 @@ import { createViewportService } from './viewport';
  * Made in the order they depend on one another, the viewport last: it is made
  * with all the others, itself included, and handed the whole object as a
  * function, read long after it is made. The documents come after Play, whose
- * state is their lock, and before the project, which loads and saves them.
+ * state is their lock, and before the project, which loads, saves and replaces
+ * them, asking through the dialogs and stopping Play on a switch.
  */
 export function createEditorServices(
   registries: ViewportRegistries,
@@ -38,12 +39,13 @@ export function createEditorServices(
   const assets = createAssetsService(registries, host);
   const play = createPlayService({ assets, notifications });
   const documents = createDocumentsService({ registries, play, assets, notifications });
-  const project = createProjectService(registries, host, { assets, scripts, notifications, documents });
+  const dialogs = createDialogsService();
+  const project = createProjectService(registries, host, { assets, scripts, notifications, documents, dialogs, play });
   const services: EditorServices = {
     host,
     overlays,
     notifications,
-    dialogs: createDialogsService(),
+    dialogs,
     console,
     scripts,
     assets,

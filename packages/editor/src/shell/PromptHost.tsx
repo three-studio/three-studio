@@ -10,7 +10,12 @@ export function PromptHost() {
   return (
     <>
       <TextPrompt prompt={prompt} onSubmit={dialogs.submit} onCancel={dialogs.cancel} />
-      <ConfirmPrompt confirm={confirm} onAccept={dialogs.accept} onCancel={dialogs.cancel} />
+      <ConfirmPrompt
+        confirm={confirm}
+        onAccept={dialogs.accept}
+        onAlternative={dialogs.alternate}
+        onCancel={dialogs.cancel}
+      />
     </>
   );
 }

@@ -19,6 +19,7 @@ import {
   createPrefabDoc,
   createRenderingSettings,
   decodePrefab,
+  fixedId,
   decodeScene,
   jsonOf,
   prefabJsonOf,
@@ -165,7 +166,14 @@ beforeAll(async () => {
   });
   registerIpcHandlers({
     openEditor: () => undefined,
-    switchScene: () => true,
+    focusScene: (from, sceneId) => {
+      timeline.push(['focused', from.id, sceneId]);
+      return false;
+    },
+    switchScene: (from, sceneId) => {
+      timeline.push(['claimed', from.id, sceneId]);
+      return true;
+    },
     openSceneWindow: () => undefined,
     noteScene: (from, sceneId) => void timeline.push(['noted', from.id, sceneId]),
     isSceneOpenElsewhere: () => sceneOpenElsewhere,
@@ -735,6 +743,24 @@ describe('what the other windows are told', () => {
       ['noted', 1, scene.id],
       ['told', 2, EVENTS.projectChanged.name],
     ]);
+  });
+
+  it('asks the windows, then claims the scene, for the window asking: nothing is reloaded', async () => {
+    const boss = fixedId('scene', 'boss');
+
+    expect(await invoke(CHANNELS.project.focusScene, 1, boss)).toBe(false);
+    expect(await invoke(CHANNELS.project.switchScene, 1, boss)).toBe(true);
+
+    expect(timeline).toEqual([
+      ['focused', 1, boss],
+      ['claimed', 1, boss],
+    ]);
+  });
+
+  it('refuses to focus or claim what is not a scene id, before the windows hear of it', async () => {
+    await expect(invoke(CHANNELS.project.focusScene, 1, 42)).rejects.toThrow(/^project:focusScene: arguments refused/);
+    await expect(invoke(CHANNELS.project.switchScene, 1, 42)).rejects.toThrow(/^project:switchScene: arguments refused/);
+    expect(timeline).toEqual([]);
   });
 
   it('notes no window for a new scene, which its own switch moves onto', async () => {

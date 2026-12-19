@@ -21,6 +21,7 @@ function handlers(ran: [string, readonly unknown[]][]): BridgeHandlers<string> {
       pickDirectory: answer('pickDirectory', samples.project.pickDirectory.reply),
       create: answer('create', samples.project.create.reply),
       open: answer('open', samples.project.open.reply),
+      focusScene: answer('focusScene', samples.project.focusScene.reply),
       switchScene: answer('switchScene', samples.project.switchScene.reply),
       openSceneWindow: answer('openSceneWindow', undefined),
       browseAndOpen: answer('browseAndOpen', samples.project.browseAndOpen.reply),

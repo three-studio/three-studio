@@ -12,8 +12,8 @@ import type { ReadonlyStore } from './store';
 
 /*
  * The project service's shape, apart from the factory that makes it
- * (`createProjectService.ts`), which reaches the document and Prefab Mode: see
- * `play.ts` for why the two are kept in two files.
+ * (`createProjectService.ts`), which reaches the documents, Play and the
+ * dialogs: see `play.ts` for why the two are kept in two files.
  */
 
 export interface ProjectState {
@@ -72,10 +72,8 @@ export interface ProjectService {
   /**
    * Same document, new file: after a Save As.
    *
-   * No reload — nothing about what is on screen has changed, and reloading
-   * would cost the undo history. The URL is rewritten in place so that a later
-   * reload still finds the scene this window is on; see `windows.ts` for why the
-   * scene lives in the URL at all. By the time Save As calls this, the document
+   * The URL is rewritten in place so that a later reload still finds the scene
+   * this window is on. By the time Save As calls this, the document
    * has taken the copy's id, so the URL and the document name the same scene,
    * and the file a reload opens is the copy.
    *
@@ -84,6 +82,19 @@ export interface ProjectService {
    * that kept the old path would write the scene back under the name it had.
    */
   retarget(contents: ProjectContents, scene: SceneEntry): void;
+  /**
+   * Shows another scene of the project in this window, in place.
+   *
+   * What Open Scene, New Scene, Duplicate and Delete reach. A scene another
+   * window shows brings that window forward, and nothing else happens. Otherwise
+   * the open prefabs are saved, the scene's unsaved work asked about — Save,
+   * Don't Save, Cancel —, the target read, and the scene claimed from the main
+   * process; then the game stops and the scene document is replaced, clean and
+   * empty, the prefabs open over it dropped. Everything else the window holds
+   * stays: panels, Console, camera, edit world and the cache, which keeps the
+   * scene left idle within its budget, so a switch back finds its files.
+   */
+  openScene(sceneId: SceneId): Promise<void>;
   /** Writes the document to the scene's file, a table recorded for every type the window's registries hold. */
   save(): Promise<void>;
   setError(error: string | null): void;

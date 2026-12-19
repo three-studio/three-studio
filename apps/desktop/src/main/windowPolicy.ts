@@ -4,7 +4,7 @@
  * `windows.ts` is all policy and it had no test, because every rule in it was
  * written inside a `BrowserWindow` callback: focusing the window that already
  * shows a scene, going back to the picker when the last editor closes but not
- * while a project switch is half done, reloading a window onto another scene.
+ * while a project switch is half done, noting a window on another scene.
  * None of that needs a window — it needs the list of them, which is data.
  *
  * So the rules take that list and answer with a plan, and `windows.ts` is what
@@ -99,16 +99,15 @@ export function planSceneWindow<T extends OpenScene>(
 }
 
 /**
- * What pointing a window at another scene comes to.
+ * What a window asking for another scene comes to.
  *
  * `nothing` for a window this list does not know, which is a message from a
  * renderer whose window has already gone. `focus` when another window has that
  * scene — one file edited in two documents is the failure this exists to
- * prevent, and it is worth more than honouring the request literally. A window
- * asked to switch to the scene it is already on reloads, which is what
- * "reload this scene" would mean anyway.
+ * prevent, and it is worth more than honouring the request literally. `switch`
+ * otherwise: the window shows the scene in place, and the list notes it there.
  */
-export type SwitchPlan<T> = { do: 'focus'; entry: T } | { do: 'reload'; entry: T } | { do: 'nothing' };
+export type SwitchPlan<T> = { do: 'focus'; entry: T } | { do: 'switch'; entry: T } | { do: 'nothing' };
 
 export function planSwitchScene<T extends OpenScene>(
   editors: readonly T[],
@@ -120,7 +119,7 @@ export function planSwitchScene<T extends OpenScene>(
 
   const already = showing(editors, sceneId);
   if (already && already.contentsId !== entry.contentsId) return { do: 'focus', entry: already };
-  return { do: 'reload', entry };
+  return { do: 'switch', entry };
 }
 
 /**
@@ -187,11 +186,11 @@ export function placeBeside(
 }
 
 /**
- * Whether unsaved work has to be confirmed away before it is.
+ * Whether unsaved work has to be confirmed away before a window closes.
  *
  * The smoke harness drives the real application with no one to answer a modal,
- * so it says so and the prompt is skipped. It is the one way past this, and it
- * is named here rather than written out at each of the two places that ask.
+ * so it says so and the prompt is skipped. It is the one way past this. A scene
+ * switch no longer asks here: the window asks its own question, Save included.
  */
 export function needsDiscardPrompt(dirty: boolean, smokeTest: boolean): boolean {
   return dirty && !smokeTest;

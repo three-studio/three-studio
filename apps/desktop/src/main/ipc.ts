@@ -139,10 +139,12 @@ function prefabFromWindow(deps: IpcDeps, prefabJson: string, assetId: AssetId): 
  */
 export interface IpcDeps {
   openEditor: (projectPath: string) => void;
+  /** Brings forward the window showing a scene, other than the asker; `false` when there is none. */
+  focusScene: (from: Electron.WebContents, sceneId: SceneId) => boolean;
   /**
-   * Reloads the asking window on another scene.
+   * Claims a scene for the asking window, which shows it in place.
    *
-   * `false` when the user cancelled at the unsaved-changes prompt. The window
+   * `false` when another window shows it, brought forward instead. The window
    * is passed because with several open there is no such thing as "the editor".
    */
   switchScene: (from: Electron.WebContents, sceneId: SceneId) => boolean;
@@ -361,11 +363,15 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     },
 
   /*
-   * Changing scene reloads the window on another one, prompt included. The
-   * renderer cannot do this itself: the guard has to be able to say no, and a
-   * renderer asking permission to destroy itself would be asking the thing it
-   * is about to destroy.
+   * A window changes scene itself, in place, having asked about its own unsaved
+   * work. What it cannot do itself is know which scenes the other windows show:
+   * it asks first whether another one does, and claims the scene last, when the
+   * main notes it there — or refuses, if another window came to show it since.
    */
+    focusScene: (event, sceneId: SceneId): boolean => {
+      return deps.focusScene(event.sender, sceneId);
+    },
+
     switchScene: (event, sceneId: SceneId): boolean => {
       return deps.switchScene(event.sender, sceneId);
     },
@@ -389,7 +395,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       // other window hears of the scene while the table says nobody shows it —
       // it would open it a second time. A new scene is not noted: its window
       // switches to it next, `switchScene` notes that, and a Cancel at the
-      // prompt leaves the window where it was.
+      // window's prompt leaves it where it was.
       if (contents !== null) deps.noteScene(event.sender, change.scene.id);
       return announce(change, event.sender, change);
     },

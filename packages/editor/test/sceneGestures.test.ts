@@ -27,9 +27,6 @@ import {
   backToTheScene,
   currentSceneName,
   deleteCurrentScene,
-  duplicateCurrentScene,
-  newScene,
-  openScene,
   renameCurrentScene,
   renameCurrentSceneWithPrompt,
   revealCurrentScene,
@@ -148,8 +145,11 @@ const services = testServices({
       scenes: [LEVEL_2],
       refusedScenes: [],
     })),
+    'project:focusScene': record('focusScene', (_sceneId: string) => false),
     'project:switchScene': record('switchScene', (_sceneId: string) => true),
-    'project:readScene': record('readScene', (_path: string) => {
+    // The window's own file, or the scene a Delete moves it to.
+    'project:readScene': record('readScene', (path: string) => {
+      if (path === LEVEL_2.path) return serializeScene(registries, { ...createEmptyScene('Level 2'), id: LEVEL_2.id });
       if (file instanceof Error) throw file;
       return file;
     }),
@@ -346,14 +346,17 @@ describe('Save As, Rename and Delete from Prefab Mode', () => {
     await confirm();
     await done;
 
-    // "Clean" reaches the main process before the switch, so it does not offer
-    // to discard the edits of a scene that has just been deleted.
+    // "Clean" comes before the switch, so it does not offer to save the edits
+    // of a scene that has just been deleted.
     expect(log).toEqual([
       ['savePrefab', CRATE],
       ['deleteScene', 'a'],
       ['setDirty', false],
+      ['focusScene', 'b'],
+      ['readScene', LEVEL_2.path],
       ['switchScene', 'b'],
     ]);
+    expect(services.dialogs.store.getState().confirm).toBeNull();
   });
 
   it.each([
@@ -399,7 +402,7 @@ describe('Save As, Rename and Delete during Play', () => {
   it.each([
     ['Save As', () => saveSceneAs(registries, services), () => answerName('Copy'), ['createScene']],
     ['Rename', () => renameCurrentSceneWithPrompt(services), () => answerName('Renamed'), ['renameScene']],
-    ['Delete', () => deleteCurrentScene(services), confirm, ['deleteScene', 'switchScene']],
+    ['Delete', () => deleteCurrentScene(services), confirm, ['deleteScene', 'focusScene', 'readScene', 'switchScene']],
   ])('stops the game once %s has its answer', async (_, gesture, answer, calls) => {
     services.play.play();
 
@@ -511,91 +514,6 @@ describe('Save As makes a scene of its own', () => {
     expect(services.notifications.store.getState().toasts.map((toast) => toast.title)).toContain(
       'Could not do that to the scene',
     );
-  });
-});
-
-describe('the gestures that reload the window, from Prefab Mode during Play', () => {
-  /*
-   * Open Scene, New Scene and Duplicate end with a reload, which ends Prefab
-   * Mode and the game by itself, and the main process's unsaved-changes prompt
-   * comes with that reload. Leaving or stopping before it would leave the
-   * window out of its prefab, its game stopped, behind a Cancel. What the
-   * reload would lose is the open prefabs' edits, so those are saved, where
-   * they stand.
-   */
-
-  /** A prefab open over the scene and edited, the game running, the main process told. */
-  async function inAnEditedPrefabWhilePlaying(): Promise<void> {
-    await openCrate();
-    renameEntity(services.documents, registries, crateRoot, 'Edited');
-    services.play.play();
-    stops.push(watchUnsaved(services.host, services.documents));
-    log.length = 0;
-  }
-
-  it('saves the prefab, says the window is clean, then opens the other scene', async () => {
-    await inAnEditedPrefabWhilePlaying();
-
-    await openScene(services, LEVEL_2.id);
-
-    expect(log).toEqual([
-      ['savePrefab', CRATE],
-      ['setDirty', false],
-      ['switchScene', 'b'],
-    ]);
-    // Left to the reload, which a Cancel at the main process's prompt stops.
-    expect(openPrefabs()).toHaveLength(1);
-    expect(services.play.store.getState().playState).toBe('playing');
-  });
-
-  it("leaves the main process holding the scene's unsaved work, for its prompt", async () => {
-    renameEntity(services.documents, registries, wall, 'Edited wall');
-    await inAnEditedPrefabWhilePlaying();
-
-    await openScene(services, LEVEL_2.id);
-
-    expect(log).toEqual([
-      ['savePrefab', CRATE],
-      ['switchScene', 'b'],
-    ]);
-  });
-
-  it("does nothing for the window's own scene", async () => {
-    await inAnEditedPrefabWhilePlaying();
-
-    await openScene(services, MAIN.id);
-
-    expect(log).toEqual([]);
-    expect(openPrefabs()).toHaveLength(1);
-  });
-
-  it.each([
-    ['New Scene', () => newScene(services), ['createScene', 'Fresh', null], 'c'],
-    ['Duplicate', () => duplicateCurrentScene(services), ['duplicateScene', 'a', 'Fresh'], 'd'],
-  ])('%s saves the prefab once it has its name', async (_, gesture, call, created) => {
-    await inAnEditedPrefabWhilePlaying();
-
-    const done = gesture();
-    expect(log).toEqual([]);
-    await answerName('Fresh');
-    await done;
-
-    expect(log).toEqual([['savePrefab', CRATE], ['setDirty', false], call, ['switchScene', created]]);
-  });
-
-  it.each([
-    ['New Scene', () => newScene(services)],
-    ['Duplicate', () => duplicateCurrentScene(services)],
-  ])('%s cancelled at its name leaves everything as it was', async (_, gesture) => {
-    await inAnEditedPrefabWhilePlaying();
-
-    const done = gesture();
-    await cancel();
-    await done;
-
-    expect(log).toEqual([]);
-    expect(openPrefabs()).toHaveLength(1);
-    expect(services.play.store.getState().playState).toBe('playing');
   });
 });
 

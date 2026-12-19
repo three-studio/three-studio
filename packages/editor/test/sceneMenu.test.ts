@@ -276,21 +276,23 @@ describe('Open Scene ▸', () => {
   });
 
   it('switches to the scene a row names, and not to the one already open', async () => {
-    const switchScene = vi.fn(async (_sceneId: string) => true);
-    vi.spyOn(services.host.project, 'switchScene').mockImplementation(switchScene);
+    // Shown elsewhere, so the switch goes no further than its first question.
+    const focusScene = vi.fn(async (_sceneId: string) => true);
+    vi.spyOn(services.host.project, 'focusScene').mockImplementation(focusScene);
     const [level2, main] = submenu(buildSceneMenu(open([LEVEL_2, MAIN], MAIN.id)), 'Open Scene');
 
     main?.onSelect?.();
-    expect(switchScene).not.toHaveBeenCalled();
+    expect(focusScene).not.toHaveBeenCalled();
 
-    // Not at once: an open prefab is saved before the switch is asked for.
+    // Not at once: the window asks the main process first.
     level2?.onSelect?.();
-    await vi.waitFor(() => expect(switchScene.mock.calls).toEqual([['level-2']]));
+    await vi.waitFor(() => expect(focusScene.mock.calls).toEqual([['level-2']]));
   });
 
   it('gives a shadowed file a row of its own, greyed, under its own name', async () => {
-    const switchScene = vi.fn(async (_sceneId: string) => true);
-    vi.spyOn(services.host.project, 'switchScene').mockImplementation(switchScene);
+    // Shown elsewhere, so the switch goes no further than its first question.
+    const focusScene = vi.fn(async (_sceneId: string) => true);
+    vi.spyOn(services.host.project, 'focusScene').mockImplementation(focusScene);
     const rows = rowsIn(buildSceneMenu(open(COPY, A)), 'Open Scene');
 
     // The middle row used to read `Boss copy`, offered, and open the copy: it
@@ -303,12 +305,13 @@ describe('Open Scene ▸', () => {
     expect(rows[1]!.onSelect).toBeUndefined();
 
     rows[0]!.onSelect?.();
-    await vi.waitFor(() => expect(switchScene.mock.calls).toEqual([['b']]));
+    await vi.waitFor(() => expect(focusScene.mock.calls).toEqual([['b']]));
   });
 
   it('names the folder of homonyms, and of them only', async () => {
-    const switchScene = vi.fn(async (_sceneId: string) => true);
-    vi.spyOn(services.host.project, 'switchScene').mockImplementation(switchScene);
+    // Shown elsewhere, so the switch goes no further than its first question.
+    const focusScene = vi.fn(async (_sceneId: string) => true);
+    vi.spyOn(services.host.project, 'focusScene').mockImplementation(focusScene);
     const rows = rowsIn(buildSceneMenu(open(HOMONYMS, A)), 'Open Scene');
 
     // No folder for the Boss at the top of `scenes/`: the other one's is
@@ -321,7 +324,7 @@ describe('Open Scene ▸', () => {
 
     rows[0]!.onSelect?.();
     rows[2]!.onSelect?.();
-    await vi.waitFor(() => expect(switchScene.mock.calls).toEqual([['b'], ['d']]));
+    await vi.waitFor(() => expect(focusScene.mock.calls).toEqual([['b'], ['d']]));
   });
 
   it('keys every row by its path, since names repeat', () => {

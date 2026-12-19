@@ -25,15 +25,16 @@ import { setSceneName } from './sceneCommands';
  *
  * Three different operations, easy to confuse:
  *
- * - **Retarget** — same document, new file (Save As, and a rename). No reload:
- *   what is on screen has not changed, and reloading would throw away the undo
- *   history. After a Save As the document also takes the new scene's id and
- *   name, which the file already holds.
- * - **Switch** — different document (open another scene, delete this one). A
- *   reload, through the main process, with the unsaved-changes prompt on the
- *   way.
+ * - **Retarget** — same document, new file (Save As, and a rename). The
+ *   document keeps its history: what is on screen has not changed. After a
+ *   Save As the document also takes the new scene's id and name, which the
+ *   file already holds.
+ * - **Switch** — different document (open another scene, delete this one).
+ *   `project.openScene`: the window asks about its unsaved work, the main
+ *   process notes the window on the scene, and the document is replaced in
+ *   place, clean and with no history.
  * - **Revert** — same file, read back into the document, in place. A load,
- *   which drops the history and leaves the document clean, without the reload.
+ *   which drops the history and leaves the document clean.
  */
 
 function report(services: ViewportServices, cause: unknown, title = 'Could not do that to the scene'): void {
@@ -83,27 +84,6 @@ export async function backToTheScene(services: ViewportServices, options: { stop
   if (options.stopPlay && services.play.store.getState().playState !== 'stopped') services.play.stop();
 }
 
-/**
- * Reloads this window on another scene, prompt included.
- *
- * Neither Prefab Mode nor the game is ended here: the reload ends both, and
- * the main process's unsaved-changes prompt comes with it, after anything done
- * here — leaving first would leave the window out of its prefab, its game
- * stopped, behind a Cancel. What the reload would lose is the open prefabs'
- * edits, so those are saved where they stand; what is still unsaved then is the
- * scene's work, which is what the prompt is about.
- */
-export async function openScene(services: ViewportServices, sceneId: SceneId): Promise<void> {
-  // The checked row: nothing to open, so nothing to save either.
-  if (sceneId === services.project.store.getState().sceneId) return;
-  try {
-    await services.documents.savePrefabs();
-    await services.host.project.switchScene(sceneId);
-  } catch (cause) {
-    report(services, cause);
-  }
-}
-
 /** The same scene, in a second window. Focuses the window that already has it. */
 export async function openSceneInNewWindow(services: ViewportServices, sceneId: SceneId): Promise<void> {
   try {
@@ -123,12 +103,14 @@ export async function newScene(services: ViewportServices): Promise<void> {
   if (name === null) return;
 
   try {
-    // Saved and left open, as for Open Scene: the reload below ends them.
-    await services.documents.savePrefabs();
-    const { scene } = await services.host.project.createScene(name, null);
+    const change = await services.host.project.createScene(name, null);
+    // Listed first, as every window hears of it: the switch reads the scene's
+    // file from the list.
+    services.project.adoptContents(change);
     // Switched to rather than merely created: an author who asks for a new
-    // scene means to start working in it.
-    await services.host.project.switchScene(scene.id);
+    // scene means to start working in it. A Cancel at the switch's prompt
+    // leaves the file, and the window where it was.
+    await services.project.openScene(change.scene.id);
   } catch (cause) {
     report(services, cause);
   }
@@ -237,10 +219,9 @@ export async function duplicateCurrentScene(services: ViewportServices): Promise
   if (name === null) return;
 
   try {
-    // Saved and left open, as for Open Scene: the reload below ends them.
-    await services.documents.savePrefabs();
-    const { scene } = await services.host.project.duplicateScene(sceneId, name);
-    await services.host.project.switchScene(scene.id);
+    const change = await services.host.project.duplicateScene(sceneId, name);
+    services.project.adoptContents(change);
+    await services.project.openScene(change.scene.id);
   } catch (cause) {
     report(services, cause);
   }
@@ -265,21 +246,20 @@ export async function deleteCurrentScene(services: ViewportServices): Promise<vo
   if (!confirmed) return;
 
   try {
-    // Prefab Mode is left first, saving the open prefabs: unsaved work in one
-    // would make the main process offer to discard it, in a window whose scene
-    // has just been deleted. The game stops too: the reload would end it, but when another window already
-    // shows the next scene the switch only brings that one forward, and this
-    // one would go on running a deleted scene.
+    // Prefab Mode is left first, saving the open prefabs, and the game stops:
+    // when another window already shows the next scene the switch only brings
+    // that one forward, and this one would go on running a deleted scene.
     await backToTheScene(services, { stopPlay: true });
-    const { project, scenes } = await services.host.project.deleteScene(sceneId);
-    // Before the switch, or its guard would offer to save a document whose
-    // file has just been removed.
+    const contents = await services.host.project.deleteScene(sceneId);
+    services.project.adoptContents(contents);
+    // Before the switch, or it would offer to save a document whose file has
+    // just been removed — and the main process would warn of it at a close.
     services.documents.sceneSaved(services.documents.store.getState().scene.revision);
 
-    const next = project.startScene || scenes[0]?.id;
+    const next = contents.project.startScene || contents.scenes[0]?.id;
     // Nothing left to show: deleting the last scene is refused, so this can
     // only be a project that was already broken on disk.
-    if (next !== undefined && next !== '') await services.host.project.switchScene(next);
+    if (next !== undefined && next !== '') await services.project.openScene(next);
   } catch (cause) {
     report(services, cause);
   }
@@ -288,11 +268,8 @@ export async function deleteCurrentScene(services: ViewportServices): Promise<vo
 /**
  * Drops the scene's unsaved work: the document becomes what its file holds.
  *
- * In place rather than through the main process's reload of this window,
- * which it would offer for its own scene: that prompt speaks of opening another
- * scene, the window goes blank for a second, and nothing a reload tears down
- * belongs to the work being dropped. A load gives the document what a reload
- * would — clean, with no history, the file's own id and name.
+ * A load, as a switch makes one: clean, with no history, the file's own id and
+ * name. Not a switch to its own scene, which does nothing.
  *
  * The file is read before anything is left, so a file that is gone, that does
  * not read, or that now holds another scene leaves the document, the open

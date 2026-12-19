@@ -322,44 +322,6 @@ export async function runInPage<A>(
   return recordAt(reply, 'result')['value'];
 }
 
-/*
- * What `Runtime.evaluate` is refused with when the page's document is replaced
- * under it. A call waiting on a promise when the editor reloaded its window
- * came back "Promise was collected" (Electron 43); the others are what CDP
- * answers for a call sent while the old document goes or before the new one
- * has a context.
- */
-const REPLACED_CONTEXT =
-  /Promise was collected|Execution context was destroyed|Cannot find context with specified id|Inspected target navigated or closed/;
-
-/**
- * `runInPage`, sent again each time a reload replaces the page under it, until
- * `timeoutMs` has passed in all. For a page function that waits across a
- * window's reload — the editor's scene switch reloads its window — so it must
- * also wait while the new document starts, before the editor's handles exist.
- */
-export async function runInPageThroughReloads<A>(
-  session: Pick<CdpSession, 'send'>,
-  fn: (arg: A) => unknown,
-  arg: A,
-  timeoutMs = 120_000,
-): Promise<unknown> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    try {
-      return await runInPage(session, fn, arg, Math.max(1, deadline - Date.now()));
-    } catch (error) {
-      if (Date.now() >= deadline) {
-        throw new Error(`${fn.name || 'a page function'} had no answer within ${timeoutMs} ms, through reloads`, {
-          cause: error,
-        });
-      }
-      if (!(error instanceof Error) || !REPLACED_CONTEXT.test(error.message)) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-  }
-}
-
 /** A page function's numbers. Anything that is not one is refused, naming the key. */
 export function decodeNumbers(value: unknown): Record<string, number> {
   if (!isRecord(value)) throw new Error('a page function answered something that is not an object');

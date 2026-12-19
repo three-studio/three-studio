@@ -113,10 +113,20 @@ export type ProjectCalls = {
   /** @param sceneId A scene of the project, instead of its start scene; `null` for its start scene. */
   open: Call<[projectPath: string, sceneId: SceneId | null], OpenProject>;
   /**
-   * Reloads this window on another scene, unsaved-changes prompt included.
+   * Brings forward the window that shows this scene, other than this one.
    *
-   * Resolves `false` when the user cancelled at that prompt. A reload rather
-   * than a swap in place: see `switchScene` in `windows.ts`.
+   * `false` when no other window shows it. Asked first by a window about to
+   * switch, so that it says nothing about its unsaved work — and saves no
+   * prefab — for a scene it will not show.
+   */
+  focusScene: Call<[sceneId: SceneId], boolean>;
+  /**
+   * Claims a scene for this window, which then shows it in place: no reload,
+   * and no prompt from the main process, since the window asked its own.
+   *
+   * `false` when another window came to show the scene while this one was
+   * asking and reading it: that window is brought forward, and this one stays
+   * where it was. Two windows never edit one file.
    */
   switchScene: Call<[sceneId: SceneId], boolean>;
   /**

@@ -142,7 +142,12 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   (`createEditorServices(registries, host, overlays)`) avant le premier rendu ; on les lit par `useServices()` en React,
   par `ctx.services` dans une commande, par le contexte d'une extension de pane et en paramètre partout ailleurs, jamais
   par un import. Chacun tient un store privé (`ReadonlyStore`), changé par ses seules méthodes et lu par un sélecteur ;
-  hors du document, aucun module de l'éditeur ne tient de store ni d'état, ce que le ratchet compte. `window.studio`
+  aucun module de l'éditeur ne tient de store ni d'état, ce que le ratchet compte. Une fenêtre tient ses documents
+  (`services.documents`) : la scène et les prefabs ouverts dessus, chacun avec son contenu, son historique et sa
+  sélection ; la vue d'édition et les panneaux montrent le plus profond. Une entrée d'historique peut porter des
+  écritures d'autres fichiers, reprises avec elle mais jamais par-dessus un changement fait depuis. Changer de scène
+  remplace le document de la scène sur place (`project.openScene`), sans rechargement : la fenêtre pose sa question,
+  et le main note sa scène. `window.studio`
   n'est lu que par la racine du renderer de bureau, qui le passe au launcher et à l'éditeur (`services.host`), ce que
   `test/architecture.test.ts` vérifie avec la lecture d'un store sans sélecteur. `EditorRegistries` ne s'importe que
   d'en haut — vues, `activate`, racines — ; services, vue et commandes prennent les registres qu'ils lisent

@@ -9,7 +9,6 @@ import {
   duplicateCurrentScene,
   isStartScene,
   newScene,
-  openScene,
   openSceneInNewWindow,
   renameCurrentSceneWithPrompt,
   revealCurrentScene,
@@ -125,16 +124,16 @@ export const SCENE_FILE_COMMANDS = {
   }),
 
   /**
-   * Reloads this window on another scene.
+   * Shows another scene in this window, in place.
    *
    * The current scene is *not* refused: it is the checked row of what reads as a
    * radio list, and greying the row that says where you are would be strange.
-   * `openScene` returns early for it — see there.
+   * `project.openScene` does nothing for it.
    */
   openScene: defineCommand({
     label: (ctx) => target(ctx)?.name ?? 'Open Scene',
     can: openable,
-    run: (ctx) => (ctx.sceneId === undefined ? undefined : openScene(ctx.services, ctx.sceneId)),
+    run: (ctx) => (ctx.sceneId === undefined ? undefined : ctx.services.project.openScene(ctx.sceneId)),
   }),
 
   /** The same scene in a second window; focuses the one that already has it. */

@@ -71,7 +71,10 @@ export function isDirty(windowId: number): boolean {
   return unsavedByWindow.get(windowId) === true;
 }
 
-/** Called when a window is gone, or reloaded onto another scene. */
+/**
+ * Called when a window is gone. Not when it switches scene: the window reports
+ * its own unsaved state as it changes, and a switch it made leaves it clean.
+ */
 export function forgetWindow(windowId: number): void {
   unsavedByWindow.delete(windowId);
 }

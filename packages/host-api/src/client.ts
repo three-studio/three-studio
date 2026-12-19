@@ -54,6 +54,7 @@ export function createStudioBridge(transport: HostTransport, identity: WindowIde
       pickDirectory: call(project.pickDirectory),
       create: call(project.create),
       open: call(project.open),
+      focusScene: call(project.focusScene),
       switchScene: call(project.switchScene),
       openSceneWindow: call(project.openSceneWindow),
       browseAndOpen: call(project.browseAndOpen),

@@ -21,6 +21,11 @@ export interface ConfirmOptions {
   confirmLabel?: string;
   /** Colours the confirm button as a destructive action. */
   destructive?: boolean;
+  /**
+   * A third answer, set apart on the left: Don't Save beside Save and Cancel.
+   * Heard through `onAlternative`.
+   */
+  alternative?: { label: string };
 }
 
 /**
@@ -112,10 +117,13 @@ export function TextPrompt({
 export function ConfirmPrompt({
   confirm,
   onAccept: accept,
+  onAlternative: alternate,
   onCancel: cancel,
 }: {
   confirm: ConfirmOptions | null;
   onAccept: () => void;
+  /** For a confirmation that offers an `alternative`. */
+  onAlternative?: () => void;
   onCancel: () => void;
 }) {
 
@@ -147,6 +155,17 @@ export function ConfirmPrompt({
         )}
 
         <div className="mt-3 flex justify-end gap-2">
+          {confirm.alternative && (
+            // Apart from the other two, as macOS sets Don't Save: the answer
+            // that loses work is never next to the one that keeps it.
+            <button
+              type="button"
+              onClick={alternate}
+              className="mr-auto rounded-sm px-3 py-1.5 text-2xs text-ink-muted hover:text-ink"
+            >
+              {confirm.alternative.label}
+            </button>
+          )}
           <button
             type="button"
             ref={(element) => element?.focus({ preventScroll: true })}

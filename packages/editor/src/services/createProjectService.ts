@@ -1,4 +1,4 @@
-import { decodeScene, formatDiagnostics, serializeScene } from '@three-studio/core';
+import { decodeScene, findScene, formatDiagnostics, serializeScene, type SceneId } from '@three-studio/core';
 import type { StudioBridge } from '@three-studio/host-api';
 import { AssetCache, scriptTypings, type RuntimeRegistries } from '@three-studio/runtime';
 import { createStore } from 'zustand';
@@ -6,9 +6,11 @@ import { ipcErrorMessage } from '../commands/ipcError';
 import { reportBrokenReferences } from '../state/brokenReport';
 import { reportRefusals } from '../state/refusalReport';
 import type { AssetsService } from './assets';
-import type { DocumentsService } from './documents';
+import type { DialogsService } from './dialogs';
+import { selectSceneUnsaved, type DocumentsService } from './documents';
 import type { NotificationsService } from './notifications';
-import type { ProjectService, ProjectState } from './project';
+import type { PlayService } from './play';
+import { selectSceneName, type ProjectService, type ProjectState } from './project';
 import type { ScriptsService } from './scripts';
 
 /**
@@ -20,7 +22,19 @@ import type { ScriptsService } from './scripts';
  */
 const EDITOR_IDLE_ASSET_BYTES = 256 * 1024 * 1024;
 
-/** The window's project service: it loads the scene document and saves it. */
+/**
+ * Puts a scene in the window's address, so that a reload — in development, or
+ * after a crash — reopens the window on the scene it shows; see `windows.ts`
+ * for why the scene lives in the URL at all. Replaced, not pushed: the window
+ * has no history to go back through.
+ */
+function showInAddress(sceneId: SceneId): void {
+  const url = new URL(window.location.href);
+  url.searchParams.set('scene', sceneId);
+  window.history.replaceState(null, '', url);
+}
+
+/** The window's project service: it loads the scene document, saves it, and switches to another. */
 export function createProjectService(
   registries: RuntimeRegistries,
   host: StudioBridge,
@@ -29,11 +43,15 @@ export function createProjectService(
     scripts,
     notifications,
     documents,
+    dialogs,
+    play,
   }: {
     readonly assets: AssetsService;
     readonly scripts: ScriptsService;
     readonly notifications: NotificationsService;
     readonly documents: DocumentsService;
+    readonly dialogs: DialogsService;
+    readonly play: PlayService;
   },
 ): ProjectService {
   const store = createStore<ProjectState>()(() => ({
@@ -55,10 +73,9 @@ export function createProjectService(
       const path = host.projectPath;
       if (path === null || get().summary !== null) return;
       try {
-        // The scene id comes from the URL, so a window reopened by
-        // `switchScene` lands on the one it was asked for rather than on the
-        // project's start scene. Null falls back to that start scene, which is
-        // the first open.
+        // The scene id comes from the URL, so a window reloaded after a switch
+        // lands on the scene it showed rather than on the project's start
+        // scene. Null falls back to that start scene, which is the first open.
         service.adopt(await host.project.open(path, host.sceneId));
       } catch (cause) {
         // Without the bridge's own words before it: a `project.json` this
@@ -109,10 +126,58 @@ export function createProjectService(
     adoptContents: ({ project, scenes }) => set({ project, scenes }),
 
     retarget({ project, scenes }, scene) {
-      const url = new URL(window.location.href);
-      url.searchParams.set('scene', scene.id);
-      window.history.replaceState(null, '', url);
+      showInAddress(scene.id);
       set({ project, scenes, sceneId: scene.id, scenePath: scene.path });
+    },
+
+    async openScene(sceneId) {
+      // The checked row of Open Scene ▸: nothing to open, so nothing to ask.
+      if (sceneId === get().sceneId) return;
+      try {
+        // Shown in another window, which comes forward: nothing is saved or
+        // asked here for a scene this window will not show.
+        if (await host.project.focusScene(sceneId)) return;
+        // Saved where they stand and left open, so that a Cancel below leaves
+        // the person in them; what is still unsaved is the scene's work.
+        await documents.savePrefabs();
+        if (selectSceneUnsaved(documents.store.getState())) {
+          const answer = await dialogs.askToSave({
+            title: `Save changes to "${selectSceneName(get()) ?? 'Scene'}"?`,
+            message: `Opening "${findScene(get().scenes, sceneId)?.name ?? 'the scene'}" discards them otherwise.`,
+          });
+          if (answer === 'cancel') return;
+          if (answer === 'save') {
+            await service.save();
+            // Said where every failed save is, and the work stays on screen.
+            if (get().error !== null) return;
+          }
+        }
+        const target = findScene(get().scenes, sceneId);
+        if (!target) throw new Error('That scene is not in the project any more.');
+        const decoded = decodeScene(registries, await host.project.readScene(target.path));
+        if (!decoded.ok) {
+          reportRefusals(notifications, [{ path: target.path, diagnostics: decoded.diagnostics }]);
+          return;
+        }
+        // A file edited outside the editor can hold another scene than the one
+        // the list found there; shown, this window would be on an id its
+        // document does not carry, and so would the main's table.
+        if (decoded.value.id !== sceneId) {
+          throw new Error(`${target.path} now holds another scene, "${decoded.value.name}". Nothing was changed.`);
+        }
+        // The claim, last: another window may have come to show the scene
+        // while this one asked and read. That one is brought forward instead.
+        if (!(await host.project.switchScene(sceneId))) return;
+        // The game ran the scene that is leaving. The prefabs, saved above,
+        // go with the scene they were opened over.
+        if (play.store.getState().playState !== 'stopped') play.stop();
+        documents.load(decoded.value);
+        showInAddress(sceneId);
+        set({ sceneId, scenePath: target.path });
+        reportBrokenReferences(registries, documents, assets.store.getState().manifest);
+      } catch (cause) {
+        notifications.push({ kind: 'error', title: 'Could not open the scene', description: ipcErrorMessage(cause) });
+      }
     },
 
     async save() {

@@ -114,6 +114,7 @@ export const samples: { readonly [G in keyof HostCalls]: SamplesOf<HostCalls[G]>
     pickDirectory: { args: [], reply: null },
     create: { args: [{ name: 'Samples', directory: '/projects' }], reply: opened },
     open: { args: ['/projects/Samples', SCENE], reply: opened },
+    focusScene: { args: [SCENE], reply: false },
     switchScene: { args: [SCENE], reply: true },
     openSceneWindow: { args: [SCENE], reply: nothing },
     browseAndOpen: { args: [], reply: null },
