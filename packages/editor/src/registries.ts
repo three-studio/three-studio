@@ -6,6 +6,7 @@ import {
   type MenuSectionId,
   type PanelId,
   type ToolbarItemId,
+  type ViewportToolId,
 } from '@three-studio/core';
 import { createRuntimeRegistries } from '@three-studio/runtime';
 import type { Icon, MenuEntry } from '@three-studio/ui';
@@ -14,6 +15,7 @@ import type { Command, EditorContext } from './commands/command';
 import type { AddMenuGroup, HierarchyIcon } from './components/registry';
 import type { PaneExtension } from './inspector/fields';
 import type { Panel } from './shell/panel';
+import type { ViewportTool } from './tools/tool';
 import type { ViewportRegistries } from './viewport/viewportRegistries';
 
 /**
@@ -117,6 +119,8 @@ export interface EditorRegistries extends ViewportRegistries {
   readonly toolbar: Registry<ToolbarItemId, ToolbarItem>;
   /** The dock's panels, the kernel's first: the Window menu lists them in this order. */
   readonly panels: Registry<PanelId, Panel>;
+  /** The edit view's tools, the kernel's four first: the tool group lists them in this order. */
+  readonly tools: Registry<ViewportToolId, ViewportTool>;
   /** What a type adds to the pane derived from its schema. */
   readonly panes: Registry<ComponentTypeId, PaneExtension>;
   readonly addMenu: Registry<ComponentTypeId, AddMenuGroup>;
@@ -132,6 +136,7 @@ export function createEditorRegistries(): EditorRegistries {
     menuSections: new Registry('menu section'),
     toolbar: new Registry('toolbar item'),
     panels: new Registry('panel'),
+    tools: new Registry('viewport tool'),
     panes: new Registry('pane'),
     addMenu: new Registry('Add menu group'),
     overlays: new Registry('viewport overlay'),

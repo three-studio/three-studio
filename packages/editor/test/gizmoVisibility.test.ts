@@ -5,8 +5,8 @@ import { builtInRegistries } from './registries';
 import { testServices } from './services';
 
 const registries = builtInRegistries();
-/** The tools as a window starts with them: Move, in world space. */
-const tools = testServices({ registries }).viewport.store.getState();
+/** The tools as a window starts with them: Move's handles, in world space. */
+const tools = { ...testServices({ registries }).viewport.store.getState(), gizmo: 'translate' as const };
 
 /*
  * Whether the transform handles are on screen.
@@ -51,7 +51,7 @@ beforeEach(() => {
 
 /** A controller on a camera and no element — nothing here presses anything. */
 function controller() {
-  return new GizmoController(registries, documents, new PerspectiveCamera(), undefined as unknown as HTMLElement);
+  return new GizmoController(registries, documents, new PerspectiveCamera(), null);
 }
 
 /** One cube in the document, and a selection holding it. */
@@ -109,6 +109,17 @@ describe('whether the handles are drawn', () => {
 
     expect(gizmo.helper.visible).toBe(false);
     gizmo.setEnabled(true);
+    expect(gizmo.helper.visible).toBe(false);
+  });
+
+  it('takes them off when the tool asks for none, the selection kept', () => {
+    // Select's, and no tool at all: the tool decides the handles, not the selection.
+    const gizmo = controller();
+    const selection = selected();
+    frame(gizmo, selection);
+
+    gizmo.update(selection, () => new Object3D(), new Box3(), { ...tools, gizmo: null });
+
     expect(gizmo.helper.visible).toBe(false);
   });
 });

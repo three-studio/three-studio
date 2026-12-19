@@ -20,6 +20,10 @@ export {
   usePanel,
 } from './shell/panel';
 export type { Panel, PanelPlace, PanelState } from './shell/panel';
+/* What a module's viewport tool is, what it is handed, and what it answers. */
+export { selectOnClick } from './tools/tool';
+export type { ToolView, ViewportTool } from './tools/tool';
+export type { GizmoMode, SurfaceHit, ToolHandlers, ToolPointer } from './viewport/toolSurface';
 /* What a module's code is contained under, and the icon it hands the editor. */
 export type { Contribution } from './services/console';
 export type { Icon } from '@three-studio/ui';

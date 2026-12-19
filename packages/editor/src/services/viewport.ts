@@ -1,3 +1,4 @@
+import { fixedId } from '@three-studio/core';
 import { createStore } from 'zustand';
 import type { ViewportRegistries } from '../viewport/viewportRegistries';
 import { EditorViewport } from '../viewport/EditorViewport';
@@ -39,7 +40,10 @@ export function createViewportService(
     flySpeed: 10,
     fallbackLighting: false,
     animated: false,
-    transformMode: 'translate',
+    // The kernel's Move, by its id: the tools are above the services, and a
+    // window starts on Move as it always has.
+    tool: fixedId('viewportTool', 'translate'),
+    gizmo: null,
     transformSpace: 'world',
     pivotMode: 'pivot',
     snapEnabled: false,
@@ -52,7 +56,8 @@ export function createViewportService(
 
   const state: ViewportStateService = {
     store,
-    setTransformMode: (transformMode) => set({ transformMode }),
+    setTool: (tool) => set({ tool }),
+    setGizmo: (gizmo) => set({ gizmo }),
     cycleTransformSpace: () => {
       const next = (TRANSFORM_SPACES.indexOf(get().transformSpace) + 1) % TRANSFORM_SPACES.length;
       set({ transformSpace: TRANSFORM_SPACES[next] ?? 'world' });

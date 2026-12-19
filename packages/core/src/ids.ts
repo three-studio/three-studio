@@ -71,6 +71,12 @@ export type ToolbarItemId = Id<'toolbarItem'>;
  * check (`isPanelId`).
  */
 export type PanelId = Id<'panel'>;
+/**
+ * A viewport tool's: what the edit view's pointer is handed to. The kernel's
+ * keep the gizmo's names (`translate`), a module's are prefixed by its id; no
+ * file or message carries one, so there is no check.
+ */
+export type ViewportToolId = Id<'viewportTool'>;
 
 /**
  * Short, collision-resistant text. Uses `crypto.getRandomValues`, available in

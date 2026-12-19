@@ -10,6 +10,7 @@ import { useRegistries } from '../registriesContext';
 import { tooltip } from '@three-studio/ui';
 import { useServices } from '../servicesContext';
 import { usePanel } from '../shell/panel';
+import { followTool } from '../tools/followTool';
 import { captureHintText, viewState, type GameHold } from '../viewport/viewState';
 import { assetKindMime, droppedAssetId } from '../assets/assetDrag';
 import { EditToolbar } from './EditToolbar';
@@ -84,6 +85,7 @@ export function ViewportPanel() {
 
   useEffect(() => {
     let cancelled = false;
+    let stopTool: (() => void) | null = null;
 
     // A viewport that could not be made is said in the service's
     // `rendererError`, which this panel shows in its place.
@@ -91,12 +93,15 @@ export function ViewportPanel() {
       (viewport) => {
         if (cancelled || !editHostRef.current || !gameHostRef.current) return;
         viewport.attach({ edit: editHostRef.current, game: gameHostRef.current });
+        // The tool hears the edit canvas while it is on the panel's stage.
+        stopTool = followTool(registries, services, viewport);
       },
       () => undefined,
     );
 
     return () => {
       cancelled = true;
+      stopTool?.();
       // The canvases outlive this component — a Reset Layout or a template
       // remounts the panel — so hand them back rather than leaving them
       // parented to containers React is about to drop.
@@ -105,7 +110,7 @@ export function ViewportPanel() {
     // Play state is not in here: both canvases stay on the stage for as long as
     // the panel lives, and Play changes only which one is on top. Nothing is
     // moved, re-parented or resized at the press.
-  }, [viewports]);
+  }, [registries, services, viewports]);
 
   // The game has just come on top, and Play gives it the keyboard. A layout
   // effect, so that its host has been made visible: a hidden element takes no

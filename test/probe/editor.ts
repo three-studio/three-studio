@@ -10,9 +10,13 @@ import {
   type EditorRegistries,
   type EditorServices,
   type Panel,
+  type ToolPointer,
+  type ToolView,
+  type ViewportTool,
 } from '@three-studio/editor';
 import { Flag, Radar } from 'lucide-react';
 import { createElement, useSyncExternalStore } from 'react';
+import { Mesh, MeshBasicMaterial, RingGeometry } from 'three/webgpu';
 
 /*
  * The probe: a module's editor part as a module writes it — against the
@@ -30,6 +34,8 @@ export interface ProbeState {
   pings: number;
   flagged: boolean;
   readonly listeners: Set<() => void>;
+  /** How many points each of the brush's finished strokes had. */
+  readonly strokes: number[];
 }
 
 const states = new WeakMap<EditorServices, ProbeState>();
@@ -38,7 +44,7 @@ const states = new WeakMap<EditorServices, ProbeState>();
 export function probeOf(services: EditorServices): ProbeState {
   const known = states.get(services);
   if (known !== undefined) return known;
-  const made = { pings: 0, flagged: false, listeners: new Set<() => void>() };
+  const made = { pings: 0, flagged: false, listeners: new Set<() => void>(), strokes: [] };
   states.set(services, made);
   return made;
 }
@@ -101,6 +107,56 @@ export const probePanel: Panel = {
   place: { beside: [{ panel: INSPECTOR_PANEL, direction: 'within' }], otherwise: 'right' },
 };
 
+/** The brush's icon: an SVG of the probe's own, no icon library behind it. */
+function BrushIcon({ size = 16, className }: { readonly size?: number; readonly className?: string }) {
+  return createElement(
+    'svg',
+    { width: size, height: size, className, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor' },
+    createElement('circle', { cx: 8, cy: 8, r: 5 }),
+  );
+}
+
+/**
+ * A painting tool as a module writes one: a ring on the surface under the
+ * pointer, drawn in the view's own group; a stroke from the press to the
+ * release, a point per move; nothing left behind once it is left.
+ */
+export const brush: ViewportTool = {
+  id: fixedId('viewportTool', 'probe.brush'),
+  label: 'Probe Brush',
+  icon: BrushIcon,
+  activate: (view: ToolView) => {
+    const ring = new Mesh(new RingGeometry(0.4, 0.5, 32), new MeshBasicMaterial());
+    ring.visible = false;
+    view.drawing.add(ring);
+    let points: number | null = null;
+    const follow = (pointer: ToolPointer) => {
+      const hit = view.hit(pointer);
+      ring.visible = hit !== null;
+      if (hit !== null) ring.position.copy(hit.point);
+    };
+    return {
+      press: (pointer) => {
+        points = 1;
+        follow(pointer);
+      },
+      move: (pointer) => {
+        follow(pointer);
+        if (points !== null) points += 1;
+      },
+      release: (_pointer, cancelled) => {
+        if (points !== null && !cancelled) probeOf(view.services).strokes.push(points);
+        points = null;
+      },
+      dispose: () => {
+        view.drawing.remove(ring);
+        ring.geometry.dispose();
+        ring.material.dispose();
+      },
+    };
+  },
+};
+
 export function activate(registries: EditorRegistries): Disposable {
   return combineDisposables([
     registries.commands.register(ping),
@@ -130,6 +186,7 @@ export function activate(registries: EditorRegistries): Disposable {
     }),
     registries.toolbar.register({ id: fixedId('toolbarItem', 'probe.flag'), place: 'main.end', order: 30, show: { component: FlagButton } }),
     registries.panels.register(probePanel),
+    registries.tools.register(brush),
     // On a Hierarchy row, when one entity is aimed at.
     registries.menuSections.register({
       id: fixedId('menuSection', 'probe.row'),

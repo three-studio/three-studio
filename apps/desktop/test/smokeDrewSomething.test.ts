@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { fixedId } from '@three-studio/core';
 import type { ViewportState } from '@three-studio/editor/services/viewportState';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -31,7 +32,8 @@ const INITIAL: ViewportState = {
   flySpeed: 10,
   fallbackLighting: false,
   animated: false,
-  transformMode: 'translate',
+  tool: fixedId('viewportTool', 'translate'),
+  gizmo: null,
   transformSpace: 'world',
   pivotMode: 'pivot',
   snapEnabled: false,

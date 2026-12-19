@@ -6,7 +6,8 @@ import type { EditorRegistries } from '../registries';
 import { useRegistries } from '../registriesContext';
 import { isFunctionKey, type ShortcutBinding, type ShortcutsService } from '../services/shortcuts';
 import { isTypingTarget } from '../platform';
-import type { TransformMode } from '../services/viewportState';
+import type { ViewportToolId } from '@three-studio/core';
+import { MOVE_TOOL, ROTATE_TOOL, SCALE_TOOL, SELECT_TOOL } from '../tools/transformTools';
 import type { ViewportService } from '../services/viewport';
 import { useServices } from '../servicesContext';
 
@@ -18,11 +19,11 @@ import { useServices } from '../servicesContext';
  * what Unity and Blender do, and it keeps the tools under the same fingers on
  * every layout.
  */
-export const TOOL_KEYS: Readonly<Record<string, TransformMode>> = {
-  KeyQ: 'select',
-  KeyW: 'translate',
-  KeyE: 'rotate',
-  KeyR: 'scale',
+export const TOOL_KEYS: Readonly<Record<string, ViewportToolId>> = {
+  KeyQ: SELECT_TOOL,
+  KeyW: MOVE_TOOL,
+  KeyE: ROTATE_TOOL,
+  KeyR: SCALE_TOOL,
 };
 
 /**
@@ -192,7 +193,7 @@ export function useShortcuts(): void {
         // W/A/S/D belong to the fly camera while the right button is held;
         // switching tools mid-flight would be maddening.
         if (!event.repeat && viewport.current()?.controls.isNavigating !== true) {
-          viewport.setTransformMode(tool);
+          viewport.setTool(tool);
         }
         return;
       }
@@ -213,7 +214,7 @@ export function useShortcuts(): void {
        * two tools later, which is worse than a key that does nothing.
        */
       if (event.code === SPACE_KEY) {
-        if (!event.repeat && viewport.store.getState().transformMode !== 'scale') viewport.cycleTransformSpace();
+        if (!event.repeat && viewport.store.getState().gizmo !== 'scale') viewport.cycleTransformSpace();
         return;
       }
 

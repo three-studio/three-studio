@@ -5,7 +5,8 @@ import { transformSelection } from '../commands/sceneCommands';
 import { gestureAxis, gizmoUnit, RotationReadout } from './RotationReadout';
 import type { Selection } from '../state/selection';
 import type { DocumentsService } from '../services/documents';
-import type { PivotMode, TransformMode, TransformSpace, ViewportState } from '../services/viewportState';
+import type { PivotMode, TransformSpace, ViewportState } from '../services/viewportState';
+import type { GizmoMode } from './toolSurface';
 
 /**
  * What `TransformControls` publishes at runtime that `@types/three` leaves out.
@@ -15,8 +16,8 @@ import type { PivotMode, TransformMode, TransformSpace, ViewportState } from '..
  * its own gizmo and plane — which is how those two draw anything at all. Only
  * the type declarations stop at the handful a caller was expected to want.
  *
- * One cast, in one place, so the day the declarations catch up there is a
- * single line to delete rather than five scattered ones.
+ * Read by `in` and checked (`rotationGesture`), so the day the declarations
+ * catch up there is one function to delete.
  */
 interface RotationGestureSource {
   readonly rotationAxis: Vector3;
@@ -24,6 +25,40 @@ interface RotationGestureSource {
   readonly pointStart: Vector3;
   readonly worldPositionStart: Vector3;
   readonly worldQuaternionStart: Quaternion;
+}
+
+/*
+ * By their flags rather than `instanceof`: `TransformControls` is built
+ * against `three`, the editor against `three/webgpu`, and nothing promises the
+ * two hand out one class.
+ */
+function isVector3(value: unknown): value is Vector3 {
+  return typeof value === 'object' && value !== null && 'isVector3' in value && value.isVector3 === true;
+}
+
+function isQuaternion(value: unknown): value is Quaternion {
+  return typeof value === 'object' && value !== null && 'isQuaternion' in value && value.isQuaternion === true;
+}
+
+/** The rotate gesture's fields, or `null` if this three publishes them no longer. */
+function rotationGesture(controls: object): RotationGestureSource | null {
+  if (
+    !('rotationAxis' in controls) ||
+    !('rotationAngle' in controls) ||
+    !('pointStart' in controls) ||
+    !('worldPositionStart' in controls) ||
+    !('worldQuaternionStart' in controls)
+  ) {
+    return null;
+  }
+  const { rotationAxis, rotationAngle, pointStart, worldPositionStart, worldQuaternionStart } = controls;
+  return isVector3(rotationAxis) &&
+    typeof rotationAngle === 'number' &&
+    isVector3(pointStart) &&
+    isVector3(worldPositionStart) &&
+    isQuaternion(worldQuaternionStart)
+    ? { rotationAxis, rotationAngle, pointStart, worldPositionStart, worldQuaternionStart }
+    : null;
 }
 
 const TRANSLATE_SNAP = 0.5;
@@ -69,7 +104,7 @@ const SCALE_SNAP = 0.1;
  * yields the identity there — Global, without a branch saying so.
  */
 export function pivotPose(options: {
-  mode: TransformMode;
+  mode: GizmoMode;
   space: TransformSpace;
   pivotMode: PivotMode;
   /** World bounds of the selection, or `null` when it has none. */
@@ -135,7 +170,8 @@ export class GizmoController {
     private readonly registries: CoreRegistries,
     private readonly documents: DocumentsService,
     camera: PerspectiveCamera,
-    dom: HTMLElement,
+    /** Where the handles hear the pointer; `null` for none, as a test drives them. */
+    dom: HTMLElement | null,
   ) {
     this.camera = camera;
     this.controls = new TransformControls(camera, dom);
@@ -213,19 +249,20 @@ export class GizmoController {
    *
    * @param bounds World bounds of the selection, or `null` when it has none —
    *   the outline has already measured them this frame.
-   * @param tools The viewport service's state, read once for the frame.
+   * @param tools The viewport service's state, read once for the frame: the
+   *   handles the active tool asked for (`gizmo`, `null` for none) and how.
    */
   update(
     selection: Selection,
     resolve: (id: EntityId) => Object3D | undefined,
     bounds: Box3 | null,
-    tools: Pick<ViewportState, 'transformMode' | 'transformSpace' | 'pivotMode' | 'snapEnabled'>,
+    tools: Pick<ViewportState, 'gizmo' | 'transformSpace' | 'pivotMode' | 'snapEnabled'>,
   ): void {
-    const { transformMode: mode, transformSpace, pivotMode, snapEnabled } = tools;
+    const { gizmo: mode, transformSpace, pivotMode, snapEnabled } = tools;
     const movable = selection.transformable();
     // The same rule that greys the menu entry, rather than a condition written
     // again here: a selection with one locked member cannot be moved at all.
-    if (movable.length === 0 || mode === 'select' || !selection.can('translate')) {
+    if (movable.length === 0 || mode === null || !selection.can('translate')) {
       if (this.attached) {
         this.controls.detach();
         this.attached = false;
@@ -312,9 +349,8 @@ export class GizmoController {
    * `rotationAngle` still holds whatever the last one ended on — so the test
    * has to be `dragging`, not "is the angle non-zero".
    */
-  private updateReadout(mode: TransformMode): void {
+  private updateReadout(mode: GizmoMode): void {
     const { axis, dragging, enabled, size, space } = this.controls;
-    const source = this.controls as unknown as RotationGestureSource;
 
     // `enabled` because the readout belongs to the handles: a press that starts
     // a camera gesture mid-drag takes them away, and a sector left hanging where
@@ -323,7 +359,12 @@ export class GizmoController {
     // A gesture that has not swept anything yet is the other case: a zero-width
     // sector is a stray line across the ring, and the number would sit at 0° for
     // as long as the pointer rests on the handle without moving.
-    if (!enabled || mode !== 'rotate' || !dragging || axis === null || source.rotationAngle === 0) {
+    if (!enabled || mode !== 'rotate' || !dragging || axis === null) {
+      this.readout.hide();
+      return;
+    }
+    const source = rotationGesture(this.controls);
+    if (source === null || source.rotationAngle === 0) {
       this.readout.hide();
       return;
     }

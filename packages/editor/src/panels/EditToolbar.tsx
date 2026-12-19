@@ -1,50 +1,12 @@
-import {
-  Box,
-  Globe,
-  ListTree,
-  type LucideIcon,
-  Move3d,
-  MousePointer2,
-  Move,
-  RotateCw,
-  Scale3d,
-} from 'lucide-react';
+import { Box, Globe, ListTree, type LucideIcon, Move3d } from 'lucide-react';
 import { useStore } from 'zustand';
-import {
-  TRANSFORM_SPACES,
-  type PivotMode,
-  type TransformMode,
-  type TransformSpace,
-} from '../services/viewportState';
-import { SPACE_KEY, TOOL_KEYS } from '../shell/useShortcuts';
-import type { ShortcutsService } from '../services/shortcuts';
+import { TRANSFORM_SPACES, type PivotMode, type TransformSpace } from '../services/viewportState';
+import { SPACE_KEY } from '../shell/useShortcuts';
+import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
 import { ToolbarGroup } from '../shell/ToolbarGroup';
 import { ToolbarSeparator, ToolButton, ToolSplitToggle, ToolToggle } from '@three-studio/ui';
 import { ViewHeader } from './PanelShell';
-
-interface TransformTool {
-  mode: TransformMode;
-  icon: LucideIcon;
-  label: string;
-}
-
-const TRANSFORM_TOOLS: readonly TransformTool[] = [
-  { mode: 'select', icon: MousePointer2, label: 'Select' },
-  { mode: 'translate', icon: Move, label: 'Move' },
-  { mode: 'rotate', icon: RotateCw, label: 'Rotate' },
-  { mode: 'scale', icon: Scale3d, label: 'Scale' },
-];
-
-/**
- * The key that picks a tool, as the keyboard in use engraves it: read from the
- * table the key handler listens with, so the two cannot drift, and named by
- * the shortcuts service's `positionalKeyLabel` — A for Select on AZERTY, where the key sits.
- */
-function toolKey(shortcuts: ShortcutsService, mode: TransformMode): string | undefined {
-  const code = Object.keys(TOOL_KEYS).find((key) => TOOL_KEYS[key] === mode);
-  return code === undefined ? undefined : shortcuts.positionalKeyLabel(code);
-}
 
 /**
  * What each handle space is called, drawn as, and does.
@@ -101,18 +63,20 @@ const PIVOT_HINTS: Record<PivotMode, string> = {
  */
 export function EditToolbar() {
   const { shortcuts, viewport } = useServices();
-  const transformMode = useStore(viewport.store, (s) => s.transformMode);
+  const { tools } = useRegistries();
+  const active = useStore(viewport.store, (s) => s.tool);
 
   return (
     <ViewHeader>
-      {TRANSFORM_TOOLS.map((tool) => (
+      {tools.values().map((tool) => (
         <ToolButton
-          key={tool.mode}
+          key={tool.id}
           icon={tool.icon}
           label={tool.label}
-          shortcut={toolKey(shortcuts, tool.mode)}
-          active={transformMode === tool.mode}
-          onClick={() => viewport.setTransformMode(tool.mode)}
+          // As the keyboard in use engraves it: A for Select on AZERTY, where the key sits.
+          shortcut={tool.key === undefined ? undefined : shortcuts.positionalKeyLabel(tool.key)}
+          active={active === tool.id}
+          onClick={() => viewport.setTool(tool.id)}
         />
       ))}
 
@@ -147,12 +111,12 @@ export function PivotToggle() {
  */
 export function SpaceToggle() {
   const { shortcuts, viewport } = useServices();
-  const transformMode = useStore(viewport.store, (s) => s.transformMode);
+  const gizmo = useStore(viewport.store, (s) => s.gizmo);
   const transformSpace = useStore(viewport.store, (s) => s.transformSpace);
 
   // Scale is oriented to the object whatever the button says, so in that mode
   // the button says the truth rather than the store's value.
-  const scaleForcesLocal = transformMode === 'scale';
+  const scaleForcesLocal = gizmo === 'scale';
   const shownSpace: TransformSpace = scaleForcesLocal ? 'local' : transformSpace;
 
   return (

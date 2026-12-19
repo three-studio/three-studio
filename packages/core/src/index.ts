@@ -38,6 +38,7 @@ export type {
   ScriptMembersId,
   SubsystemId,
   ToolbarItemId,
+  ViewportToolId,
 } from './ids';
 /* What every table of definitions is, and what each registration hands back. */
 export { Registry } from './Registry';

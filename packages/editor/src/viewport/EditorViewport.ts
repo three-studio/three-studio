@@ -32,6 +32,7 @@ import { Picker } from './Picker';
 import { createEditorProjection, type EditorProjection } from './editorProjection';
 import type { Presentation } from './Presentation';
 import { ViewportInput } from './ViewportInput';
+import type { ActiveTool, ToolPointer, ToolSurface } from './toolSurface';
 import { PhysicsDebug } from './PhysicsDebug';
 import { PlaySession } from './PlaySession';
 import { ViewportRenderer } from './ViewportRenderer';
@@ -118,8 +119,16 @@ export class EditorViewport {
   private readonly outline: SelectionOutline;
   private readonly grid: Group;
 
-  /** Who gets the pointer: the camera, the gizmo, or the selection. */
+  /** Who gets the pointer: the camera, the gizmo, or the tool. */
   private readonly input: ViewportInput;
+  /**
+   * The edit view as a tool sees it: its camera, the gizmo, picking, the
+   * surface under the pointer and a group to draw in. An object of its own,
+   * so a tool's view is it and the services side by side.
+   */
+  readonly surface: ToolSurface;
+  /** The tool the pointer goes to, and its frame; `null` until one is used. Read at event time; see `InputSubjects`. */
+  tool: ActiveTool | null = null;
 
   /** Play, Pause and Stop, and everything that has to happen around them. */
   private readonly play: PlaySession;
@@ -223,7 +232,7 @@ export class EditorViewport {
     // element run in registration order, so this is the only way the
     // arbitration actually arbitrates. Which is why it is handed `this` — the
     // fields it reads are filled in on the lines below. See `InputSubjects`.
-    this.input = new ViewportInput(this.view.editView.canvas, this, services.documents);
+    this.input = new ViewportInput(this.view.editView.canvas, this);
 
     this.controls = new FlyControls(this.camera, this.view.editView.canvas, services.shortcuts.keys);
     // `locked` was documented as "excluded from picking" and read by
@@ -248,8 +257,18 @@ export class EditorViewport {
     // to, and an object outside the graph never gets one.
     projection.transformGizmo.add(this.gizmo.helper, this.gizmo.pivotObject, this.gizmo.readoutObject);
 
+    const canvas = this.view.editView.canvas;
+    this.surface = {
+      camera: this.camera,
+      setGizmo: (mode) => state.setGizmo(mode),
+      pick: (pointer) =>
+        this.picker.pick(pointer.clientX, pointer.clientY, canvas.getBoundingClientRect(), this.camera) ?? null,
+      hit: (pointer) => this.hit(pointer),
+      drawing: projection.toolDrawing,
+    };
+
     // Last, after the camera's listeners and the gizmo's; see `InputSubjects`.
-    this.input.installSelection();
+    this.input.installTool();
 
     state.setBackend(view.backend);
     this.play = new PlaySession(this, services);
@@ -339,8 +358,31 @@ export class EditorViewport {
   }
 
 
+  /**
+   * Hands the pointer to `next`, or to no tool. A tool left is told first
+   * (`dispose`), its handles taken off and its drawing emptied, so the next
+   * starts from a view with nothing of the last one's. `followTool` leaves the
+   * last tool before it activates the next, whose `activate` may set the
+   * handles and draw: handing its handlers over here then changes nothing else.
+   */
+  useTool(next: ActiveTool | null): void {
+    const left = this.tool;
+    this.tool = null;
+    if (left !== null) {
+      try {
+        left.handlers.dispose?.();
+      } catch (error) {
+        left.fault(error);
+      }
+      this.state.setGizmo(null);
+      this.surface.drawing.clear();
+    }
+    this.tool = next;
+  }
+
   dispose(): void {
     this.disposed = true;
+    this.useTool(null);
     this.view.gameView.canvas.removeEventListener('focus', this.publishGameKeys);
     this.view.gameView.canvas.removeEventListener('blur', this.publishGameKeys);
     document.removeEventListener('pointerlockchange', this.publishGameMouse);
@@ -486,8 +528,8 @@ export class EditorViewport {
    */
   dropPoint(clientX: number, clientY: number): Vector3 {
     const rect = this.view.editView.canvas.getBoundingClientRect();
-    const hit = this.picker.raycast(clientX, clientY, rect, this.camera);
-    if (hit) return hit;
+    const hit = this.picker.surface(clientX, clientY, rect, this.camera);
+    if (hit) return hit.point;
 
     const origin = this.camera.position;
     const direction = this.camera.getWorldDirection(SCRATCH_DIRECTION);
@@ -495,6 +537,16 @@ export class EditorViewport {
     if (onPlane) return onPlane;
 
     return new Vector3().copy(origin).addScaledVector(direction, 10);
+  }
+
+  /** The surface under a tool's pointer; see `ToolSurface.hit`. */
+  private hit(pointer: ToolPointer) {
+    return this.picker.surface(
+      pointer.clientX,
+      pointer.clientY,
+      this.view.editView.canvas.getBoundingClientRect(),
+      this.camera,
+    );
   }
 
   /**
@@ -639,6 +691,16 @@ export class EditorViewport {
       // this sentence, on the screen where that half is the one that matters.
       if (this.state.store.getState().fallbackLighting === lit) this.state.setFallbackLighting(!lit);
       this.syncSelection();
+      // The tool's frame, after the selection is in place and before the draw:
+      // `raw`, as the camera flies on it, never the game's timescale.
+      const tool = this.tool;
+      if (tool?.handlers.frame !== undefined) {
+        try {
+          tool.handlers.frame(raw);
+        } catch (error) {
+          tool.fault(error);
+        }
+      }
     }
     // Only while a handle is held: the gizmo moves the object directly and the
     // document catches up a frame later, so without this a batched object

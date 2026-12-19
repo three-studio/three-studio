@@ -14,6 +14,7 @@ import {
 import type { MenuEntry } from '@three-studio/ui';
 import { activateRuntime } from '@three-studio/runtime';
 import { createElement } from 'react';
+import { Group, PerspectiveCamera, Vector3 } from 'three/webgpu';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { contextFor, currentContext } from '../packages/editor/src/commands/command';
@@ -23,7 +24,7 @@ import { PanelContext, panelOptions } from '../packages/editor/src/shell/panel';
 import { commandSnapshot, toolbarItems } from '../packages/editor/src/shell/toolbars';
 import { builtInRegistries } from '../packages/editor/test/registries';
 import { testHost, testServices } from '../packages/editor/test/services';
-import { FlagButton, PROBE_MENU, activate, flag, ping, probeOf, probePanel } from './probe/editor';
+import { FlagButton, PROBE_MENU, activate, brush, flag, ping, probeOf, probePanel } from './probe/editor';
 import { specifiersIn } from './specifiers';
 
 /*
@@ -57,7 +58,8 @@ function withCommand(keys: readonly string[]): EditorRegistries {
 describe('the probe', () => {
   it('imports the entry points a module may use, and nothing deeper', () => {
     const source = readFileSync(fileURLToPath(new URL('./probe/editor.ts', import.meta.url)), 'utf8');
-    const allowed = ['@three-studio/core', '@three-studio/editor', 'lucide-react', 'react'];
+    // three is the API's own: a tool draws with it, the engine being three's.
+    const allowed = ['@three-studio/core', '@three-studio/editor', 'lucide-react', 'react', 'three/webgpu'];
     for (const specifier of specifiersIn(source)) expect(allowed, specifier).toContain(specifier);
   });
 });
@@ -247,5 +249,75 @@ describe('a module’s panel', () => {
       renderToStaticMarkup(createElement(PanelContext.Provider, { value: { visible } }, createElement(probePanel.component)));
     expect(drawn(true)).toBe('<p>Probe on screen</p>');
     expect(drawn(false)).toBe('<p>Probe hidden</p>');
+  });
+});
+
+describe('a module’s viewport tool', () => {
+  /** A pointer at `x` on the view, nothing held. */
+  const at = (x: number) => ({
+    clientX: x,
+    clientY: 0,
+    button: 0,
+    buttons: 0,
+    shiftKey: false,
+    altKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    pressure: 0.5,
+    pointerType: 'pen',
+  });
+
+  /** The brush on a surface whose hits are at the pointer's x, nothing past 100. */
+  function brushOn() {
+    const registries = withProbe();
+    const services = testServices({ registries });
+    const drawing = new Group();
+    const view = {
+      camera: new PerspectiveCamera(),
+      setGizmo: () => {},
+      pick: () => null,
+      hit: (pointer: { clientX: number }) =>
+        pointer.clientX > 100
+          ? null
+          : { point: new Vector3(pointer.clientX, 0, 0), normal: new Vector3(0, 1, 0), entityId: null },
+      drawing,
+      services,
+      registries,
+    };
+    return { services, drawing, handlers: brush.activate(view), registries };
+  }
+
+  it('is listed among the tools, after the kernel’s', () => {
+    expect(withProbe().tools.values().map((tool) => tool.id)).toEqual(['select', 'translate', 'rotate', 'scale', 'probe.brush']);
+  });
+
+  it('draws its ring where the pointer meets the surface, hovering, and hides it off the surface', () => {
+    const { drawing, handlers } = brushOn();
+    const ring = drawing.children[0];
+
+    handlers.move?.(at(30));
+    expect(ring?.visible).toBe(true);
+    expect(ring?.position.x).toBe(30);
+    handlers.move?.(at(200));
+    expect(ring?.visible).toBe(false);
+  });
+
+  it('makes one stroke from a press to its release, a point per move', () => {
+    const { services, handlers } = brushOn();
+
+    handlers.press?.(at(10));
+    handlers.move?.(at(20));
+    handlers.move?.(at(30));
+    handlers.release?.(at(30), false);
+    // A hover after the release adds nothing.
+    handlers.move?.(at(40));
+
+    expect(probeOf(services).strokes).toEqual([3]);
+  });
+
+  it('takes its ring away when it is left', () => {
+    const { drawing, handlers } = brushOn();
+    handlers.dispose?.();
+    expect(drawing.children).toEqual([]);
   });
 });

@@ -1,3 +1,4 @@
+import { fixedId } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import { TRANSFORM_SPACES } from '../src/services/viewportState';
 import { testServices } from './services';
@@ -10,7 +11,7 @@ import { testServices } from './services';
 describe("the viewport service's state", () => {
   it('starts where a window always has: Move, world space, on the origin, gizmos, grid and stats on', () => {
     expect(testServices().viewport.store.getState()).toMatchObject({
-      transformMode: 'translate',
+      tool: 'translate',
       transformSpace: 'world',
       pivotMode: 'pivot',
       snapEnabled: false,
@@ -38,10 +39,10 @@ describe("the viewport service's state", () => {
     const second = testServices().viewport;
     first.toggleGrid();
     first.togglePhysicsDebug();
-    first.setTransformMode('rotate');
+    first.setTool(fixedId('viewportTool', 'rotate'));
 
-    expect(first.store.getState()).toMatchObject({ showGrid: false, showPhysicsDebug: true, transformMode: 'rotate' });
-    expect(second.store.getState()).toMatchObject({ showGrid: true, showPhysicsDebug: false, transformMode: 'translate' });
+    expect(first.store.getState()).toMatchObject({ showGrid: false, showPhysicsDebug: true, tool: 'rotate' });
+    expect(second.store.getState()).toMatchObject({ showGrid: true, showPhysicsDebug: false, tool: 'translate' });
   });
 
   it('publishes the counters in one write, the fly speed with them', () => {

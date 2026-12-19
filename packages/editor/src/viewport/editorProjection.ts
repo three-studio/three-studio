@@ -29,6 +29,7 @@ export const EDITOR_OVERLAYS = [
   'SelectionHelpers', // Light cones and camera frustums, while selected.
   'SelectionOutline',
   'TransformGizmo',
+  'ToolDrawing', // What the active tool draws: a brush's ring. Empty under the kernel's tools.
   'FallbackLighting', // The only one that changes what is *lit*.
 ] as const;
 
@@ -72,6 +73,8 @@ export interface EditorProjection {
    * missing one of its six only when nobody was holding a mouse.
    */
   readonly transformGizmo: Group;
+  /** What the active tool draws, in the edit view only: never in Play or a build. */
+  readonly toolDrawing: Group;
   readonly fallbackLighting: Group;
   /**
    * Held on to, unlike the other overlays the scene owns outright, for the Scene
@@ -110,6 +113,8 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
   const outline = new SelectionOutline();
   const transformGizmo = new Group();
   transformGizmo.name = 'TransformGizmo';
+  const toolDrawing = new Group();
+  toolDrawing.name = 'ToolDrawing';
   const fallbackLighting = buildFallbackLighting();
   const grid = buildGrid();
 
@@ -127,6 +132,7 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
     overlay.annotations,
     outline.root,
     transformGizmo,
+    toolDrawing,
     fallbackLighting,
   );
 
@@ -217,7 +223,7 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
     return lit;
   };
 
-  return { world, scene, binder, overlay, outline, transformGizmo, fallbackLighting, grid, follow };
+  return { world, scene, binder, overlay, outline, transformGizmo, toolDrawing, fallbackLighting, grid, follow };
 }
 
 /**

@@ -1,4 +1,6 @@
+import type { ViewportToolId } from '@three-studio/core';
 import type { RendererBackend } from '@three-studio/runtime';
+import type { GizmoMode } from '../viewport/toolSurface';
 import type { ReadonlyStore } from './store';
 
 /*
@@ -11,8 +13,6 @@ import type { ReadonlyStore } from './store';
  * viewport, which would name the service — which the architecture test refuses.
  */
 
-/** What the gizmo does with the current selection. Mirrors Unity's Q/W/E/R. */
-export type TransformMode = 'select' | 'translate' | 'rotate' | 'scale';
 /**
  * Which axes the gizmo's handles point along.
  *
@@ -82,7 +82,10 @@ export interface ViewportState extends ViewportStats {
    * mistaken for a running game — see `viewport/timescale`.
    */
   readonly animated: boolean;
-  readonly transformMode: TransformMode;
+  /** The tool the edit view's pointer goes to: the kernel's Move until another is picked. */
+  readonly tool: ViewportToolId;
+  /** The handles the active tool asked for, or `null`: Select's, or no tool active. */
+  readonly gizmo: GizmoMode | null;
   readonly transformSpace: TransformSpace;
   readonly pivotMode: PivotMode;
   readonly snapEnabled: boolean;
@@ -116,7 +119,9 @@ export interface ViewportState extends ViewportStats {
 /** The viewport service but for the viewport it makes: the edit view's state, its tools and toggles. */
 export interface ViewportStateService {
   readonly store: ReadonlyStore<ViewportState>;
-  setTransformMode(mode: TransformMode): void;
+  setTool(tool: ViewportToolId): void;
+  /** The active tool's, through the view's surface. */
+  setGizmo(mode: GizmoMode | null): void;
   /** Steps to the next space in `TRANSFORM_SPACES`, wrapping. */
   cycleTransformSpace(): void;
   setTransformSpace(space: TransformSpace): void;
