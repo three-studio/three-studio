@@ -1,5 +1,5 @@
-import { fixedId, type PanelId } from '@three-studio/core';
-import type { AddPanelOptions } from 'dockview-react';
+import { fixedId, isPanelId, type PanelId } from '@three-studio/core';
+import type { AddPanelOptions, SerializedDockview } from 'dockview-react';
 import { createContext, useContext, type ComponentType } from 'react';
 
 /*
@@ -66,6 +66,44 @@ export function panelOptions(panel: Panel, isOpen: (id: PanelId) => boolean): Ad
   }
   const { otherwise } = panel.place;
   return otherwise === 'active' ? options : { ...options, position: { direction: otherwise } };
+}
+
+/**
+ * The dock's component for a panel no part of this window registers: a tab
+ * that says so, keeping the panel's place (`keepMissingPanels`). Not a panel
+ * of the registry, so the Window menu does not list it.
+ */
+export const MISSING_PANEL = 'missingPanel';
+
+/** A panel as a stored layout holds it. */
+type StoredPanel = SerializedDockview['panels'][string];
+
+/**
+ * A stored layout as this window can show it: each panel no part registers
+ * turned into a missing panel, its id and title kept and its component in its
+ * `params`; each missing panel whose component is registered again turned back
+ * into its own. Pure: the layout handed in is not changed.
+ *
+ * So uninstalling a module never resets a layout — its panel keeps its tab,
+ * saying the module is not loaded, and saved again the layout still names it —
+ * and dockview never meets a component it does not know. It did: `fromJSON`
+ * throws on one only after mounting the panels before it, and its revert left
+ * those mounted, which is why such a layout used to be refused outright.
+ */
+export function keepMissingPanels(layout: SerializedDockview, isRegistered: (id: PanelId) => boolean): SerializedDockview {
+  const kept = (panel: StoredPanel): StoredPanel => {
+    const component = panel.contentComponent;
+    if (component === MISSING_PANEL) {
+      const own: unknown = panel.params?.['component'];
+      return isPanelId(own) && isRegistered(own) ? { ...panel, contentComponent: own, params: {} } : panel;
+    }
+    if (isPanelId(component) && isRegistered(component)) return panel;
+    return { ...panel, contentComponent: MISSING_PANEL, params: { component: component ?? panel.id } };
+  };
+  return {
+    ...layout,
+    panels: Object.fromEntries(Object.entries(layout.panels).map(([id, panel]) => [id, kept(panel)])),
+  };
 }
 
 /*

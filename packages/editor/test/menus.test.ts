@@ -404,7 +404,7 @@ describe('Layouts', () => {
     panels: { viewport: { id: 'viewport', contentComponent: 'viewport', title: 'Viewport' } },
   };
   const layout = () => {
-    if (!isUsableLayout(shown, registries.panels)) throw new Error('a layout this build cannot show');
+    if (!isUsableLayout(shown)) throw new Error('a layout this build cannot show');
     return shown;
   };
 

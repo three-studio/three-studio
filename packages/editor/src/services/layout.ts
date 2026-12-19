@@ -1,6 +1,5 @@
 import {
   emptyLayoutPreferences,
-  isPanelId,
   isRecord,
   type LayoutPreferences,
   type LayoutTemplateRecord,
@@ -10,7 +9,7 @@ import {
 import type { StudioBridge } from '@three-studio/host-api';
 import type { DockviewApi, SerializedDockview } from 'dockview-react';
 import { createStore } from 'zustand';
-import { panelOptions, type Panel } from '../shell/panel';
+import { keepMissingPanels, panelOptions, type Panel } from '../shell/panel';
 import type { ReadonlyStore } from './store';
 
 /**
@@ -89,28 +88,15 @@ export interface LayoutService {
   /**
    * Replaces the arrangement with a saved one.
    *
-   * Returns false if the layout could not be applied — it may name panels this
-   * build no longer has. The caller restores the default rather than leaving
-   * the user with an empty window.
+   * Returns false if the layout could not be applied — it would put nothing on
+   * screen. The caller restores the default rather than leaving the user with
+   * an empty window. A panel no part registers keeps its place, as missing.
    */
   applyLayout(layout: unknown): boolean;
 }
 
 /** The panels a window can show: what a layout's panels are read against. */
 export type Panels = Pick<Registry<PanelId, Panel>, 'get'>;
-
-/**
- * The component a serialised panel names, read where dockview's deserializer
- * reads it: its view's content when it has a view, else `contentComponent`.
- */
-function componentOf(panel: unknown): unknown {
-  if (!isRecord(panel)) return undefined;
-  if (panel['view']) {
-    const view = panel['view'];
-    return isRecord(view) && isRecord(view['content']) ? view['content']['id'] : undefined;
-  }
-  return panel['contentComponent'];
-}
 
 /** How many panels a serialised grid node places, its branches' included. */
 function placedViews(node: unknown): number {
@@ -121,12 +107,23 @@ function placedViews(node: unknown): number {
 }
 
 /**
- * True when a layout would actually put something on screen, and only panels
- * a part of this window registers.
+ * Whether a stored panel is one dockview can read: what the dock and
+ * `keepMissingPanels` read of it — its id, its component — of the types they
+ * read them as.
+ */
+function isStoredPanel(panel: unknown): boolean {
+  if (!isRecord(panel) || typeof panel['id'] !== 'string') return false;
+  const component = panel['contentComponent'];
+  const params = panel['params'];
+  return (component === undefined || typeof component === 'string') && (params === undefined || isRecord(params));
+}
+
+/**
+ * True when a layout would actually put something on screen.
  *
- * The first half has to be checked on the grid, not on `panels`. A panel that
- * fails to construct is removed from its group but stays in the `panels` map,
- * so the serialised layout looks complete while every group is empty:
+ * Checked on the grid, not on `panels`. A panel that fails to construct is
+ * removed from its group but stays in the `panels` map, so the serialised
+ * layout looks complete while every group is empty:
  *
  *     panels: { viewport, hierarchy, inspector, ... }   // all five
  *     grid:   leaves with `views: []`                   // none of them placed
@@ -135,30 +132,15 @@ function placedViews(node: unknown): number {
  * groups, no tabs, no content and no way back except the Window menu. One
  * broken render used to be enough to persist it and break every later start.
  *
- * The second half is checked here rather than left to dockview to refuse, and
- * the refusal is what went wrong. A layout naming a panel this build lacks —
- * every one saved before the Game panel went names `game`, beside the Viewport
- * — makes `fromJSON` throw, but only after it has created and mounted the
- * panels before it in the same group, and its revert removes the panels it
- * had opened, which those were not yet. The Viewport it mounted stayed mounted,
- * off the document, for as long as the dock lived, and nothing remounts the
- * dock at startup: that orphan stopped every Play Full Screen the moment the
- * real stage took the screen, its own having been refused it.
- *
- * What it checks is what can go wrong in a file dockview wrote; the rest of the
- * shape is dockview's to read, and `fromJSON` stays behind a `try`.
+ * A panel no part registers is not a refusal: it is shown as missing
+ * (`keepMissingPanels`). What it checks is what can go wrong in a file dockview
+ * wrote; the rest of the shape is dockview's to read, and `fromJSON` stays
+ * behind a `try`.
  */
-export function isUsableLayout(layout: unknown, panels: Panels): layout is SerializedDockview {
+export function isUsableLayout(layout: unknown): layout is SerializedDockview {
   if (!isRecord(layout)) return false;
-
-  // Every panel the layout carries, placed or not: dockview writes only the
-  // panels it holds, so a layout it wrote carries none it does not place.
-  const carried = layout['panels'];
-  for (const panel of isRecord(carried) ? Object.values(carried) : []) {
-    const component = componentOf(panel);
-    if (!isPanelId(component) || panels.get(component) === undefined) return false;
-  }
-
+  const panels = layout['panels'];
+  if (!isRecord(panels) || !Object.values(panels).every(isStoredPanel)) return false;
   const grid = layout['grid'];
   return placedViews(isRecord(grid) ? grid['root'] : undefined) > 0;
 }
@@ -184,6 +166,7 @@ export function createLayoutService(host: StudioBridge, panels: Panels): LayoutS
   };
   const templates = (): readonly LayoutTemplateRecord[] => store.getState().templates;
   const isPanelOpen = (id: PanelId): boolean => api?.getPanel(id) !== undefined;
+  const isRegistered = (id: PanelId): boolean => panels.get(id) !== undefined;
 
   const showPanel = (id: PanelId): void => {
     if (!api) return;
@@ -207,9 +190,12 @@ export function createLayoutService(host: StudioBridge, panels: Panels): LayoutS
     },
     loaded: () => loaded,
 
-    stored: () => (isUsableLayout(preferences.working, panels) ? preferences.working : null),
+    stored: () => {
+      const { working } = preferences;
+      return isUsableLayout(working) ? keepMissingPanels(working, isRegistered) : null;
+    },
     save: (layout) => {
-      if (!isUsableLayout(layout, panels)) return;
+      if (!isUsableLayout(layout)) return;
       preferences.working = layout;
       persist();
     },
@@ -248,12 +234,11 @@ export function createLayoutService(host: StudioBridge, panels: Panels): LayoutS
     applyLayout: (layout) => {
       if (!api) return false;
       // An empty layout deserialises without complaint and leaves nothing on
-      // screen, and one naming a panel this build lacks throws only once it has
-      // mounted the panels before it: both are rejected here rather than by the
-      // try/catch.
-      if (!isUsableLayout(layout, panels)) return false;
+      // screen: rejected here rather than by the try/catch. A panel no part
+      // registers is shown as missing.
+      if (!isUsableLayout(layout)) return false;
       try {
-        api.fromJSON(layout);
+        api.fromJSON(keepMissingPanels(layout, isRegistered));
         return true;
       } catch {
         return false;

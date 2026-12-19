@@ -1,28 +1,30 @@
-import { emptyLayoutPreferences, type LayoutPreferences } from '@three-studio/core';
+import { decodeLayoutPreferences, emptyLayoutPreferences, fixedId, type LayoutPreferences } from '@three-studio/core';
 import type { SerializedDockview } from 'dockview-react';
 import { describe, expect, it, vi } from 'vitest';
+import type { EditorRegistries } from '../src/registries';
 import { isUsableLayout, type LayoutService } from '../src/services/layout';
+import { MISSING_PANEL } from '../src/shell/panel';
 import { builtInRegistries } from './registries';
 import { testHost, testServices } from './services';
 
-/** The kernel's panels, which the layouts are read against. */
-const { panels } = builtInRegistries();
-
 /** A window's layouts, read from a host whose file holds `stored`; what it writes is kept in `saved`. */
-async function layoutsFrom(stored: LayoutPreferences): Promise<{ layout: LayoutService; saved: unknown[] }> {
+async function layoutsFrom(
+  stored: LayoutPreferences,
+  registries: EditorRegistries = builtInRegistries(),
+): Promise<{ layout: LayoutService; saved: unknown[] }> {
   const saved: unknown[] = [];
   const host = testHost({
     'prefs:loadLayouts': stored,
     'prefs:saveLayouts': (preferences: unknown) => void saved.push(preferences),
   });
-  const { layout } = testServices({ host: host.bridge });
+  const { layout } = testServices({ registries, host: host.bridge });
   await layout.load();
   return { layout, saved };
 }
 
 /** Whatever dockview wrote, through the check the service itself makes. */
 function usable(value: unknown): SerializedDockview {
-  if (!isUsableLayout(value, panels)) throw new Error('a layout this build cannot show');
+  if (!isUsableLayout(value)) throw new Error('a layout this build cannot show');
   return value;
 }
 
@@ -87,7 +89,7 @@ describe('named templates', () => {
 
 describe('layout validity', () => {
   it('accepts a layout that places at least one panel', () => {
-    expect(isUsableLayout(layout({ type: 'branch', data: [leaf(['viewport'])] }), panels)).toBe(true);
+    expect(isUsableLayout(layout({ type: 'branch', data: [leaf(['viewport'])] }))).toBe(true);
   });
 
   /*
@@ -102,13 +104,13 @@ describe('layout validity', () => {
       viewport: { id: 'viewport', contentComponent: 'viewport' },
       hierarchy: { id: 'hierarchy', contentComponent: 'hierarchy' },
     });
-    expect(isUsableLayout(orphaned, panels)).toBe(false);
+    expect(isUsableLayout(orphaned)).toBe(false);
   });
 
   it('rejects null, what is no layout, and an empty grid', () => {
-    expect(isUsableLayout(null, panels)).toBe(false);
-    expect(isUsableLayout('a layout', panels)).toBe(false);
-    expect(isUsableLayout(layout({ type: 'branch', data: [] }), panels)).toBe(false);
+    expect(isUsableLayout(null)).toBe(false);
+    expect(isUsableLayout('a layout')).toBe(false);
+    expect(isUsableLayout(layout({ type: 'branch', data: [] }))).toBe(false);
   });
 
   it('does not hand back a stored layout that would render nothing', async () => {
@@ -119,13 +121,69 @@ describe('layout validity', () => {
     expect(service.stored()).toBeNull();
   });
 
+  it('rejects a layout whose panels dockview could not read', () => {
+    const placed = (panel: unknown) => layout({ type: 'branch', data: [leaf(['a'])] }, { a: panel });
+    expect(isUsableLayout(placed({ id: 'a', contentComponent: 'viewport' }))).toBe(true);
+    expect(isUsableLayout(placed({ contentComponent: 'viewport' }))).toBe(false);
+    expect(isUsableLayout(placed({ id: 'a', contentComponent: 3 }))).toBe(false);
+    expect(isUsableLayout(placed('viewport'))).toBe(false);
+  });
+});
+
+/*
+ * A panel a module adds is named by every layout saved while the module was
+ * there. Without it, the layout keeps the panel's place as a tab saying so,
+ * rather than giving way to the default — and dockview never meets a component
+ * it does not know, which it handled by mounting the panels before it and
+ * leaving them mounted off the document.
+ */
+describe('a panel no part registers', () => {
+  const probe = fixedId('panel', 'probe.panel');
+  const withProbe = () =>
+    layout({ type: 'branch', data: [leaf(['viewport', 'probe.panel'])] }, {
+      viewport: { id: 'viewport', contentComponent: 'viewport', title: 'Viewport' },
+      'probe.panel': { id: 'probe.panel', contentComponent: 'probe.panel', title: 'Probe' },
+    });
+  /** The kernel's registries, and the probe's panel beside them, as its module registers it. */
+  const probed = () => {
+    const registries = builtInRegistries();
+    registries.panels.register({
+      id: probe,
+      title: 'Probe',
+      component: () => null,
+      place: { beside: [], otherwise: 'right' },
+    });
+    return registries;
+  };
+
+  it('keeps its place as a missing panel, its id, its title and its component kept, the rest as it was', async () => {
+    const { layout: service } = await layoutsFrom({ ...emptyLayoutPreferences(), working: withProbe() });
+    expect(service.stored()?.panels).toEqual({
+      viewport: { id: 'viewport', contentComponent: 'viewport', title: 'Viewport' },
+      'probe.panel': { id: 'probe.panel', contentComponent: MISSING_PANEL, title: 'Probe', params: { component: 'probe.panel' } },
+    });
+  });
+
+  it('is its own again, saved as missing and read back with its module', async () => {
+    const { layout: without, saved } = await layoutsFrom({ ...emptyLayoutPreferences(), working: withProbe() });
+    without.save(usable(without.stored()));
+    await vi.waitFor(() => expect(saved).toHaveLength(1));
+    const written = decodeLayoutPreferences(saved[0]);
+    if (!written.ok) throw new Error('no layouts written');
+
+    const { layout: back } = await layoutsFrom(written.value, probed());
+    expect(back.stored()?.panels['probe.panel']).toEqual({
+      id: 'probe.panel',
+      contentComponent: 'probe.panel',
+      title: 'Probe',
+      params: {},
+    });
+  });
+
   /*
    * Every layout saved before the Game panel went names it, beside the
-   * Viewport. Handed to dockview, `fromJSON` mounted the Viewport, threw on
-   * `game`, and its revert left that Viewport mounted off the document for as
-   * long as the dock lived — where it stopped every Play Full Screen. Such a
-   * layout gives way to the default as it always did, only without dockview
-   * ever seeing it.
+   * Viewport: it shows a Game tab saying its module is not loaded, the Viewport
+   * beside it.
    */
   const withGame = () =>
     layout({ type: 'branch', data: [leaf(['viewport', 'game'])] }, {
@@ -133,38 +191,18 @@ describe('layout validity', () => {
       game: { id: 'game', contentComponent: 'game', title: 'Game' },
     });
 
-  it('rejects a layout naming a panel this build does not have', () => {
-    const editorsOwn = layout({ type: 'branch', data: [leaf(['viewport', 'console'])] }, {
-      viewport: { id: 'viewport', contentComponent: 'viewport' },
-      console: { id: 'console', contentComponent: 'console' },
-    });
-
-    expect(isUsableLayout(withGame(), panels)).toBe(false);
-    expect(isUsableLayout(editorsOwn, panels)).toBe(true);
-  });
-
-  it('reads a panel’s component where dockview does: its view’s content first', () => {
-    const panel = (view: unknown) =>
-      layout({ type: 'branch', data: [leaf(['a'])] }, { a: { id: 'a', contentComponent: 'viewport', view } });
-
-    expect(isUsableLayout(panel({ content: { id: 'game' } }), panels)).toBe(false);
-    expect(isUsableLayout(panel({ content: { id: 'inspector' } }), panels)).toBe(true);
-  });
-
-  it('does not hand back a stored layout naming a panel this build does not have', async () => {
+  it('is a missing tab in the arrangement stored, and in a template applied', async () => {
     const { layout: service } = await layoutsFrom({ ...emptyLayoutPreferences(), working: withGame() });
-    expect(service.stored()).toBeNull();
-  });
+    expect(service.stored()?.panels['game']?.contentComponent).toBe(MISSING_PANEL);
 
-  it('does not hand dockview a template naming a panel this build does not have', async () => {
-    const { layout: service } = await layoutsFrom(emptyLayoutPreferences());
     const fromJSON = vi.fn();
     service.attachDock({ fromJSON, getPanel: vi.fn(), addPanel: vi.fn(), panels: [], toJSON: vi.fn() });
-
-    expect(service.applyLayout(withGame())).toBe(false);
-    expect(fromJSON).not.toHaveBeenCalled();
-
-    expect(service.applyLayout(validLayout('kept'))).toBe(true);
+    expect(service.applyLayout(withGame())).toBe(true);
+    expect(fromJSON.mock.calls[0]?.[0]).toMatchObject({
+      panels: { viewport: { contentComponent: 'viewport' }, game: { contentComponent: MISSING_PANEL, params: { component: 'game' } } },
+    });
+    // An empty grid is still refused, for the default.
+    expect(service.applyLayout(layout({ type: 'branch', data: [] }))).toBe(false);
     expect(fromJSON).toHaveBeenCalledTimes(1);
   });
 });

@@ -15,11 +15,13 @@ import {
   CONSOLE_PANEL,
   HIERARCHY_PANEL,
   INSPECTOR_PANEL,
+  MISSING_PANEL,
   PROJECT_PANEL,
   PanelContext,
   VIEWPORT_PANEL,
   type Panel,
 } from './panel';
+import { MissingPanel } from './MissingPanel';
 import { watchPanelFocus } from './panelFocus';
 import { watchViewportClose } from './viewportClose';
 import { useRegistries } from '../registriesContext';
@@ -68,13 +70,14 @@ function docked(panel: Panel): FunctionComponent<IDockviewPanelProps> {
  *
  * Ids are persisted inside every saved layout, the working one and the
  * templates, and nothing migrates them. A layout naming an id no part
- * registers is refused before dockview sees it (`isUsableLayout`), and the
- * default takes its place. Not left to `fromJSON` to refuse: it throws only
- * after mounting the panels before the unknown one, and its revert leaves them
- * mounted.
+ * registers shows that panel as missing (`keepMissingPanels`) before dockview
+ * reads it, so the dock never meets a component it does not know.
  */
 function dockComponents(registries: EditorRegistries): Record<string, FunctionComponent<IDockviewPanelProps>> {
-  return Object.fromEntries(registries.panels.values().map((panel) => [panel.id, docked(panel)]));
+  return {
+    ...Object.fromEntries(registries.panels.values().map((panel) => [panel.id, docked(panel)])),
+    [MISSING_PANEL]: MissingPanel,
+  };
 }
 
 /** The gutter between two panels, and between the panels and the rest of the window, in pixels. */
@@ -177,8 +180,8 @@ function DockviewHost() {
         return;
       } catch {
         // Anything else dockview refuses; start over rather than leaving the
-        // user with an empty window. A layout saved against an older panel set
-        // never gets here: `stored` does not hand it back.
+        // user with an empty window. A panel no part registers never gets
+        // here: `stored` hands it back as missing.
         event.api.clear();
       }
     }
