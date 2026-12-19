@@ -105,7 +105,7 @@ export async function openScene(services: ViewportServices, sceneId: SceneId): P
   if (sceneId === services.project.store.getState().sceneId) return;
   try {
     await usePrefabModeStore.getState().saveAll(services);
-    await window.studio.project.switchScene(sceneId);
+    await services.host.project.switchScene(sceneId);
   } catch (cause) {
     report(services, cause);
   }
@@ -114,7 +114,7 @@ export async function openScene(services: ViewportServices, sceneId: SceneId): P
 /** The same scene, in a second window. Focuses the window that already has it. */
 export async function openSceneInNewWindow(services: ViewportServices, sceneId: SceneId): Promise<void> {
   try {
-    await window.studio.project.openSceneWindow(sceneId);
+    await services.host.project.openSceneWindow(sceneId);
   } catch (cause) {
     report(services, cause);
   }
@@ -132,10 +132,10 @@ export async function newScene(services: ViewportServices): Promise<void> {
   try {
     // Saved and left open, as for Open Scene: the reload below ends them.
     await usePrefabModeStore.getState().saveAll(services);
-    const { scene } = await window.studio.project.createScene(name, null);
+    const { scene } = await services.host.project.createScene(name, null);
     // Switched to rather than merely created: an author who asks for a new
     // scene means to start working in it.
-    await window.studio.project.switchScene(scene.id);
+    await services.host.project.switchScene(scene.id);
   } catch (cause) {
     report(services, cause);
   }
@@ -172,7 +172,7 @@ export async function saveSceneAs(registries: CoreRegistries, services: Viewport
     // back — the original's id and name over the copy's, read as saved against
     // a file they do not match.
     await backToTheScene(services, { stopPlay: true });
-    const change = await window.studio.project.createScene(
+    const change = await services.host.project.createScene(
       name,
       // A message: the main process reads it and writes the copy's file itself.
       jsonOf(sceneJsonOf(registries, useDocumentStore.getState().scene)),
@@ -210,7 +210,7 @@ export async function renameCurrentScene(services: ViewportServices, name: strin
     // name, and the document would keep the old one while the file took the
     // new.
     await backToTheScene(services, { stopPlay: true });
-    const change = await window.studio.project.renameScene(sceneId, name);
+    const change = await services.host.project.renameScene(sceneId, name);
     services.project.retarget(change, change.scene);
     // The name the file settled on, not the one that was typed: it may have
     // had characters a file name cannot hold.
@@ -245,8 +245,8 @@ export async function duplicateCurrentScene(services: ViewportServices): Promise
   try {
     // Saved and left open, as for Open Scene: the reload below ends them.
     await usePrefabModeStore.getState().saveAll(services);
-    const { scene } = await window.studio.project.duplicateScene(sceneId, name);
-    await window.studio.project.switchScene(scene.id);
+    const { scene } = await services.host.project.duplicateScene(sceneId, name);
+    await services.host.project.switchScene(scene.id);
   } catch (cause) {
     report(services, cause);
   }
@@ -278,7 +278,7 @@ export async function deleteCurrentScene(services: ViewportServices): Promise<vo
     // shows the next scene the switch only brings that one forward, and this
     // one would go on running a deleted scene.
     await backToTheScene(services, { stopPlay: true });
-    const { project, scenes } = await window.studio.project.deleteScene(sceneId);
+    const { project, scenes } = await services.host.project.deleteScene(sceneId);
     // Before the switch, or its guard would offer to save a document whose
     // file has just been removed.
     useDocumentStore.getState().markClean();
@@ -286,7 +286,7 @@ export async function deleteCurrentScene(services: ViewportServices): Promise<vo
     const next = project.startScene || scenes[0]?.id;
     // Nothing left to show: deleting the last scene is refused, so this can
     // only be a project that was already broken on disk.
-    if (next !== undefined && next !== '') await window.studio.project.switchScene(next);
+    if (next !== undefined && next !== '') await services.host.project.switchScene(next);
   } catch (cause) {
     report(services, cause);
   }
@@ -320,7 +320,7 @@ export async function revertCurrentScene(registries: CoreRegistries, services: V
   if (!confirmed) return;
 
   try {
-    const saved = unwrap(decodeScene(registries, await window.studio.project.readScene(scenePath)), scenePath);
+    const saved = unwrap(decodeScene(registries, await services.host.project.readScene(scenePath)), scenePath);
     // Since Save As writes a scene of its own, a file carries its window's id
     // unless something outside the editor put another scene there. Loading it
     // would leave this window — its URL, the main process's table — on an id
@@ -369,7 +369,7 @@ export async function showSceneSettings(services: ViewportServices): Promise<voi
 
 export async function chooseStartScene(services: ViewportServices, sceneId: SceneId): Promise<void> {
   try {
-    services.project.adoptContents(await window.studio.project.setStartScene(sceneId));
+    services.project.adoptContents(await services.host.project.setStartScene(sceneId));
   } catch (cause) {
     report(services, cause);
   }
@@ -386,7 +386,7 @@ export async function revealCurrentScene(services: ViewportServices): Promise<vo
   const { scenePath } = services.project.store.getState();
   if (scenePath === null) return;
   try {
-    await window.studio.assets.revealInFileManager(scenePath);
+    await services.host.assets.revealInFileManager(scenePath);
   } catch (cause) {
     report(services, cause, 'Could not show the scene file');
   }

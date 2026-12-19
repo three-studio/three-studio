@@ -138,6 +138,15 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   l'appel avec le nom du canal et chaque faute à sa place (`[1].side: …`). Aucun paramètre optionnel ne traverse ; un
   payload se décode à côté de son type (dans core pour les siens), et un document reste du texte, décodé là où sont les
   registres.
+- **Une fenêtre de l'éditeur tient ses services.** La racine de l'app de bureau les fait
+  (`createEditorServices(registries, host, overlays)`) avant le premier rendu ; on les lit par `useServices()` en React,
+  par `ctx.services` dans une commande, par le contexte d'une extension de pane et en paramètre partout ailleurs, jamais
+  par un import. Chacun tient un store privé (`ReadonlyStore`), changé par ses seules méthodes et lu par un sélecteur ;
+  hors du document, aucun module de l'éditeur ne tient de store ni d'état, ce que le ratchet compte. `window.studio`
+  n'est lu que par la racine du renderer de bureau, qui le passe au launcher et à l'éditeur (`services.host`), ce que
+  `test/architecture.test.ts` vérifie avec la lecture d'un store sans sélecteur. `EditorRegistries` ne s'importe que
+  d'en haut — vues, `activate`, racines — ; services, vue et commandes prennent les registres qu'ils lisent
+  (`RuntimeRegistries`, `ViewportRegistries`).
 - **Les paquets du noyau suivent un ordre, pas une pile.** `packages/core` n'importe rien d'autre que `.` et `node:` ;
   `packages/host-api` — le contrat entre l'app de bureau et ses fenêtres — n'importe que core ; `packages/runtime`
   n'importe que core, jamais host-api ni l'éditeur ; `packages/ui` — le kit — n'importe aucun paquet du dépôt ;

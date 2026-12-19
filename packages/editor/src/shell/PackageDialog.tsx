@@ -66,8 +66,8 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
   const [outputDirs, setOutputDirs] = useState<Readonly<Record<string, string>>>({});
 
   useEffect(() => {
-    void window.studio.build.outputDirs().then(setOutputDirs);
-  }, []);
+    void services.host.build.outputDirs().then(setOutputDirs);
+  }, [services]);
 
   if (!project || !draft) return null;
 
@@ -89,7 +89,7 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
   };
 
   const persist = async (next: BuildProfiles): Promise<void> => {
-    const saved = await window.studio.project.updateSettings({ build: next });
+    const saved = await services.host.project.updateSettings({ build: next });
     services.project.adoptProject(saved);
   };
 
@@ -336,7 +336,7 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
                 onClick={() => {
                   // Remembered by the main process as it is chosen, not saved
                   // with the profile: Save writes the project, and this is not in it.
-                  void window.studio.build
+                  void services.host.build
                     .chooseOutputDir(activeId)
                     // `null` is a dismissed picker: leave what was there.
                     .then((chosen) => chosen && setOutputDirs((dirs) => ({ ...dirs, [activeId]: chosen })));

@@ -76,7 +76,7 @@ export function ProjectPanel() {
     // `File.path` no longer exists in Electron's renderer; the preload exposes
     // `webUtils.getPathForFile`, which is the supported replacement.
     const paths = [...event.dataTransfer.files].map((file) =>
-      window.studio.assets.pathForFile(file),
+      services.host.assets.pathForFile(file),
     );
     if (paths.length > 0) void services.import.open(paths);
   };
@@ -129,7 +129,7 @@ export function ProjectPanel() {
                   : 'A script name becomes a class name: letters, digits and underscores only.',
             }).then((name) => {
               if (!name) return;
-              void window.studio.scripts
+              void services.host.scripts
                 .create(name)
                 .then(() => store.refresh())
                 .then(() => services.scripts.build())

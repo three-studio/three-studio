@@ -9,7 +9,7 @@ import type { AssetId, EntityId, SceneId } from '@three-studio/core';
 /** Which of the editor's handles the window has, and whether it believes it has the focus: 1 or 0 each. */
 export function editorHandles(): Record<string, number> {
   return {
-    smoke: window.studio.smoke ? 1 : 0,
+    smoke: window.__studioServices?.host.smoke ? 1 : 0,
     stores: window.__studioStores === undefined ? 0 : 1,
     viewport: window.__studioServices?.viewport.current() ? 1 : 0,
     dock: window.__studioServices?.layout.dock() ? 1 : 0,
@@ -466,8 +466,10 @@ export function assetsLoaded(count: number): Promise<Record<string, number>> {
 
 /** One `studio.assets.list()` — the scan, over IPC — timed in ms. */
 export async function listAssets(): Promise<Record<string, number>> {
+  const host = window.__studioServices?.host;
+  if (!host) throw new Error('no services');
   const started = performance.now();
-  await window.studio.assets.list();
+  await host.assets.list();
   return { ms: performance.now() - started };
 }
 
@@ -612,8 +614,9 @@ export function goThroughLoading(args: { target: { name: string; id: string }; l
 
 /** Makes a scene the project's loading scene, or none, as the Project Settings dialog does. */
 export async function setLoadingScene(id: SceneId | null): Promise<Record<string, number>> {
-  const saved = await window.studio.project.updateSettings({ loadingScene: id });
-  window.__studioServices?.project.adoptProject(saved);
+  const services = window.__studioServices;
+  if (!services) throw new Error('no services');
+  services.project.adoptProject(await services.host.project.updateSettings({ loadingScene: id }));
   return { set: id === null ? 0 : 1 };
 }
 

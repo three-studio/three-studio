@@ -444,6 +444,7 @@ describe('Set as Start Scene', () => {
   }
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -480,8 +481,9 @@ describe('Set as Start Scene', () => {
     const setStartScene = vi.fn(async (startScene: SceneId) => ({
       project: startingOn(startScene),
       scenes: SCENES,
+      refusedScenes: [],
     }));
-    vi.stubGlobal('window', { studio: { project: { setStartScene } } });
+    vi.spyOn(services.host.project, 'setStartScene').mockImplementation(setStartScene);
 
     commandById('setStartScene').run(context());
 

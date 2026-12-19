@@ -44,18 +44,6 @@ import { sceneUnsaved, watchUnsaved, windowUnsaved } from '../src/state/unsaved'
 import { builtInRegistries } from './registries';
 import { seed, seedAssets, testHost, testServices } from './services';
 
-const registries = builtInRegistries();
-// The project's save goes through the window's host; the other gestures still
-// reach `window.studio`, stubbed below. Both write into the one log.
-const services = testServices({
-  registries,
-  host: testHost({
-    'project:saveScene': (input: { scenePath: string; contents: string }) => {
-      log.push(['saveScene', input.scenePath]);
-      written.push(input.contents);
-    },
-  }).bridge,
-});
 
 /*
  * The scene gestures act on the scene, whatever stands in front of it.
@@ -124,53 +112,64 @@ const entryFor = (id: SceneId, name: string): SceneEntry => ({
   shadowedBy: null,
 });
 
-/** `window`, with what these gestures reach, each call written into the log. */
-function installBridge(): void {
-  const record =
-    <A extends unknown[], R>(method: string, answer: (...args: A) => R) =>
-    async (...args: A): Promise<R> => {
-      log.push([method, ...args]);
-      return answer(...args);
-    };
+/** Writes a host call into the log, then answers it. */
+const record =
+  <A extends unknown[], R>(method: string, answer: (...args: A) => R) =>
+  (...args: A): R => {
+    log.push([method, ...args]);
+    return answer(...args);
+  };
 
+const registries = builtInRegistries();
+// What these gestures ask the window's host, each call written into the log,
+// answered by its channel's wire name as the main process answers it.
+const services = testServices({
+  registries,
+  host: testHost({
+    'project:saveScene': (input: { scenePath: string; contents: string }) => {
+      log.push(['saveScene', input.scenePath]);
+      written.push(input.contents);
+    },
+    'project:createScene': record('createScene', (name: string) => {
+      const scene = entryFor(fixedId('scene', 'c'), name);
+      return { project: startingOn(MAIN.id), scenes: [LEVEL_2, MAIN, scene], refusedScenes: [], scene };
+    }),
+    'project:duplicateScene': record('duplicateScene', (_sceneId: string, name: string) => {
+      const scene = entryFor(fixedId('scene', 'd'), name);
+      return { project: startingOn(MAIN.id), scenes: [LEVEL_2, MAIN, scene], refusedScenes: [], scene };
+    }),
+    'project:renameScene': record('renameScene', (sceneId: SceneId, name: string) => {
+      const scene = entryFor(sceneId, name);
+      return { project: startingOn(MAIN.id), scenes: [LEVEL_2, scene], refusedScenes: [], scene };
+    }),
+    // The main process moves the start scene off the one it deletes.
+    'project:deleteScene': record('deleteScene', (_sceneId: string) => ({
+      project: startingOn(LEVEL_2.id),
+      scenes: [LEVEL_2],
+      refusedScenes: [],
+    })),
+    'project:switchScene': record('switchScene', (_sceneId: string) => true),
+    'project:readScene': record('readScene', (_path: string) => {
+      if (file instanceof Error) throw file;
+      return file;
+    }),
+    'assets:reveal': record('revealInFileManager', (_path: string) => undefined),
+  }).bridge,
+});
+
+/**
+ * The page a reload lands on, which `retarget` rewrites, and the unsaved flag
+ * the window sends, written into the log in its place among the calls.
+ */
+function installBridge(): void {
   vi.stubGlobal('window', {
-    // What `retarget` rewrites, so a reload lands on the file the window is on.
     location: { href: 'file:///index.html?scene=a' },
     history: {
       replaceState: (_state: unknown, _unused: string, url: URL | string) =>
         void addresses.push(String(url)),
     },
-    studio: {
-      project: {
-        createScene: record('createScene', (name: string) => {
-          const scene = entryFor(fixedId('scene', 'c'), name);
-          return { project: startingOn(MAIN.id), scenes: [LEVEL_2, MAIN, scene], scene };
-        }),
-        duplicateScene: record('duplicateScene', (_sceneId: string, name: string) => {
-          const scene = entryFor(fixedId('scene', 'd'), name);
-          return { project: startingOn(MAIN.id), scenes: [LEVEL_2, MAIN, scene], scene };
-        }),
-        renameScene: record('renameScene', (sceneId: SceneId, name: string) => {
-          const scene = entryFor(sceneId, name);
-          return { project: startingOn(MAIN.id), scenes: [LEVEL_2, scene], scene };
-        }),
-        // The main process moves the start scene off the one it deletes.
-        deleteScene: record('deleteScene', (_sceneId: string) => ({
-          project: startingOn(LEVEL_2.id),
-          scenes: [LEVEL_2],
-        })),
-        switchScene: record('switchScene', (_sceneId: string) => true),
-        setDirty: (dirty: boolean) => void log.push(['setDirty', dirty]),
-        readScene: record('readScene', (_path: string) => {
-          if (file instanceof Error) throw file;
-          return file;
-        }),
-      },
-      assets: {
-        revealInFileManager: record('revealInFileManager', (_path: string) => undefined),
-      },
-    },
   });
+  vi.spyOn(services.host.project, 'setDirty').mockImplementation((dirty) => void log.push(['setDirty', dirty]));
 }
 
 async function answerName(name: string): Promise<void> {
@@ -340,7 +339,7 @@ describe('Save As, Rename and Delete from Prefab Mode', () => {
   it('marks the scene clean, and tells the main process, before it switches', async () => {
     renameEntity(registries, wall, 'Edited wall');
     await openCrate();
-    stops.push(watchUnsaved(window.studio));
+    stops.push(watchUnsaved(services.host));
     log.length = 0;
 
     const done = deleteCurrentScene(services);
@@ -467,7 +466,7 @@ describe('Save As makes a scene of its own', () => {
    */
   beforeEach(() => {
     renameEntity(registries, wall, 'Edited wall');
-    stops.push(watchUnsaved(window.studio));
+    stops.push(watchUnsaved(services.host));
     log.length = 0;
   });
 
@@ -517,7 +516,7 @@ describe('Save As makes a scene of its own', () => {
   });
 
   it('leaves everything as it was when the main process refuses the name', async () => {
-    vi.spyOn(window.studio.project, 'createScene').mockRejectedValue(
+    vi.spyOn(services.host.project, 'createScene').mockRejectedValue(
       new Error('This project already has a scene called "Copy".'),
     );
 
@@ -550,7 +549,7 @@ describe('the gestures that reload the window, from Prefab Mode during Play', ()
     await openCrate();
     renameEntity(registries, crateRoot, 'Edited');
     services.play.play();
-    stops.push(watchUnsaved(window.studio));
+    stops.push(watchUnsaved(services.host));
     log.length = 0;
   }
 
@@ -657,7 +656,7 @@ describe('showing a file', () => {
   });
 
   it('says what the main process said when the file has gone', async () => {
-    vi.spyOn(window.studio.assets, 'revealInFileManager').mockRejectedValue(
+    vi.spyOn(services.host.assets, 'revealInFileManager').mockRejectedValue(
       new Error(
         "Error invoking remote method 'assets:reveal': MissingFileError: There is no file at " +
           'scenes/Main.scene.json: it was moved or deleted outside the editor.',
@@ -822,7 +821,7 @@ describe('Revert Scene', () => {
     renameEntity(registries, wall, 'Edited wall');
     const added = addEntity(named('Barrel'));
     editor().setSelection([wall, added]);
-    stops.push(watchUnsaved(window.studio));
+    stops.push(watchUnsaved(services.host));
     log.length = 0;
 
     await revert();

@@ -1128,6 +1128,57 @@ describe("the editor's stores", () => {
   });
 });
 
+// ------------------------------------------------------------- the host's client
+
+/*
+ * The preload exposes the host's client as `window.studio`, and one file reads
+ * it: the desktop renderer's root, which hands it on — to the launcher as a
+ * prop, to an editor window as `services.host`. Read anywhere else, it is a
+ * global again: a test has to stub `window` to reach the code, and two windows'
+ * worth of services in one test share one host.
+ */
+
+/** The one file that reads the preload's `studio`. */
+const HOST_READER = 'apps/desktop/src/renderer/src/main.tsx';
+
+/** The files that read `window.studio`, a line each. */
+function hostGlobalProblems(sources: readonly (readonly [path: string, source: string])[]): string[] {
+  const problems: string[] = [];
+  for (const [path, source] of sources) {
+    if (path === HOST_READER || !source.includes('studio')) continue;
+    const ast = parse(source, { sourceType: 'module', plugins: path.endsWith('.tsx') ? ['typescript', 'jsx'] : ['typescript'] });
+    traverseFast(ast, (node) => {
+      if (node.type !== 'MemberExpression' && node.type !== 'OptionalMemberExpression') return;
+      const { object, property, computed } = node;
+      if (object.type === 'Identifier' && object.name === 'window' && !computed && property.type === 'Identifier' && property.name === 'studio') {
+        problems.push(`${path}: reads window.studio, which only ${HOST_READER} reads`);
+      }
+    });
+  }
+  return problems;
+}
+
+describe("the host's client", () => {
+  it('reports a file that reads window.studio, and not the desktop root', () => {
+    const found = (path: string, source: string) => hostGlobalProblems([[path, source]]);
+
+    expect(found('packages/editor/src/panels/Probe.tsx', 'void window.studio.project.save();')).toEqual([
+      `packages/editor/src/panels/Probe.tsx: reads window.studio, which only ${HOST_READER} reads`,
+    ]);
+    expect(found('modules/probe/src/editor/pane.ts', 'const smoke = window.studio?.smoke;')).toEqual([
+      `modules/probe/src/editor/pane.ts: reads window.studio, which only ${HOST_READER} reads`,
+    ]);
+    expect(found(HOST_READER, 'const host = window.studio;')).toEqual([]);
+    // A comment or a string may name it; only a read counts.
+    expect(found('packages/editor/src/platform.ts', '// it read `window.studio` once\nconst probe = "typeof window.studio";')).toEqual([]);
+  });
+
+  it('finds none in the tree but the desktop root', () => {
+    expect(files.map(show)).toContain(HOST_READER);
+    expect(hostGlobalProblems(files.map((file) => [show(file), readFileSync(file, 'utf8')]))).toEqual([]);
+  });
+});
+
 describe('the kernel alone', () => {
   it('is what tsconfig.kernel.json compiles: every package, their paths, and no module', () => {
     // `npm run typecheck` compiles this config after the whole repository's. A

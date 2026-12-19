@@ -59,7 +59,7 @@ export function ProjectSettingsDialog({ onClose }: { onClose: () => void }) {
 
   const save = () => {
     setSaving(true);
-    void window.studio.project
+    void services.host.project
       // Only the sections this dialog edits. `build` is written by the export
       // as it runs, and sending a copy from when the dialog opened would undo
       // the folder it just remembered.

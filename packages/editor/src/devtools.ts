@@ -46,7 +46,7 @@ declare global {
  * not drive installs nothing.
  */
 export function installDevtools(registries: EditorRegistries, services: EditorServices): void {
-  if (!import.meta.env.DEV && !window.studio.smoke) return;
+  if (!import.meta.env.DEV && !services.host.smoke) return;
 
   // Beside the stores, because a page function driving them needs them: the
   // actions that read a prefab or a scene — `refresh`, `adopt` — take them.

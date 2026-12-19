@@ -112,8 +112,8 @@ export function MenuBar({ onResetLayout }: MenuBarProps) {
         // one — running the unsaved-changes prompt on the way — and opens the
         // next; cancelling at that prompt leaves everything as it was.
         onSelect: () => {
-          void window.studio.project.browseForProject().then((picked) => {
-            if (picked !== null) void window.studio.project.launch(picked);
+          void services.host.project.browseForProject().then((picked) => {
+            if (picked !== null) void services.host.project.launch(picked);
           });
         },
       },

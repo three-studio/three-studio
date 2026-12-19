@@ -612,9 +612,3 @@ export function decodeScriptBuildResult(value: unknown, path: DecodePath = []): 
     scriptCount: result.read('scriptCount', checks.number),
   });
 }
-
-declare global {
-  interface Window {
-    readonly studio: StudioBridge;
-  }
-}

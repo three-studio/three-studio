@@ -6,6 +6,7 @@ import {
   createEditorServices,
   type EditorRegistries,
 } from '@three-studio/editor';
+import type { StudioBridge } from '@three-studio/host-api';
 import * as particlesCore from '@three-studio/particles/core';
 import * as particlesEditor from '@three-studio/particles/editor';
 import * as particlesRuntime from '@three-studio/particles/runtime';
@@ -15,6 +16,18 @@ import '@fontsource-variable/inter';
 import './styles.css';
 import { createRoot } from 'react-dom/client';
 import { LauncherApp } from './launcher/LauncherApp';
+
+/*
+ * The host's client, which the preload builds and exposes as `studio`. Declared
+ * here, by the one file that reads it: every other part of a window is handed
+ * the host — the launcher as a prop, the editor as `services.host` — so that a
+ * test makes a window's worth of it, and nothing reaches for a global.
+ */
+declare global {
+  interface Window {
+    readonly studio: StudioBridge;
+  }
+}
 
 const container = document.getElementById('root');
 if (!container) throw new Error('#root is missing from index.html');

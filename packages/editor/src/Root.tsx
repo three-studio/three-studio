@@ -31,7 +31,7 @@ export function Root({ registries, services }: { registries: EditorRegistries; s
 function EditorWindow() {
   const registries = useRegistries();
   const services = useServices();
-  const { project } = services;
+  const { project, host } = services;
   const summary = useStore(project.store, (s) => s.summary);
   const error = useStore(project.store, (s) => s.error);
   const [layoutsReady, setLayoutsReady] = useState(services.layout.loaded());
@@ -61,7 +61,7 @@ function EditorWindow() {
 
   // Another window may add, rename or remove a scene at any moment, and this
   // window holds a copy of the project taken when it opened.
-  useEffect(() => window.studio.project.onProjectChanged((contents) => project.adoptContents(contents)), [project]);
+  useEffect(() => host.project.onProjectChanged((contents) => project.adoptContents(contents)), [host, project]);
 
   // The device server is the app's, not this window's: another window, or a
   // project's script, may start or stop it at any moment.

@@ -178,6 +178,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -277,8 +278,8 @@ describe('Open Scene ▸', () => {
   });
 
   it('switches to the scene a row names, and not to the one already open', async () => {
-    const switchScene = vi.fn(async (_sceneId: string) => {});
-    vi.stubGlobal('window', { studio: { project: { switchScene } } });
+    const switchScene = vi.fn(async (_sceneId: string) => true);
+    vi.spyOn(services.host.project, 'switchScene').mockImplementation(switchScene);
     const [level2, main] = submenu(buildSceneMenu(open([LEVEL_2, MAIN], MAIN.id)), 'Open Scene');
 
     main?.onSelect?.();
@@ -290,8 +291,8 @@ describe('Open Scene ▸', () => {
   });
 
   it('gives a shadowed file a row of its own, greyed, under its own name', async () => {
-    const switchScene = vi.fn(async (_sceneId: string) => {});
-    vi.stubGlobal('window', { studio: { project: { switchScene } } });
+    const switchScene = vi.fn(async (_sceneId: string) => true);
+    vi.spyOn(services.host.project, 'switchScene').mockImplementation(switchScene);
     const rows = rowsIn(buildSceneMenu(open(COPY, A)), 'Open Scene');
 
     // The middle row used to read `Boss copy`, offered, and open the copy: it
@@ -308,8 +309,8 @@ describe('Open Scene ▸', () => {
   });
 
   it('names the folder of homonyms, and of them only', async () => {
-    const switchScene = vi.fn(async (_sceneId: string) => {});
-    vi.stubGlobal('window', { studio: { project: { switchScene } } });
+    const switchScene = vi.fn(async (_sceneId: string) => true);
+    vi.spyOn(services.host.project, 'switchScene').mockImplementation(switchScene);
     const rows = rowsIn(buildSceneMenu(open(HOMONYMS, A)), 'Open Scene');
 
     // No folder for the Boss at the top of `scenes/`: the other one's is
@@ -383,7 +384,7 @@ describe('Open in New Window ▸', () => {
 
   it('holds the rows of Open Scene ▸ that can act, with their folder and their key', () => {
     const openSceneWindow = vi.fn(async (_sceneId: string) => {});
-    vi.stubGlobal('window', { studio: { project: { openSceneWindow } } });
+    vi.spyOn(services.host.project, 'openSceneWindow').mockImplementation(openSceneWindow);
     const rows = rowsIn(buildSceneMenu(open(HOMONYMS, A)), 'Open in New Window');
 
     expect(rows.map(said)).toEqual([
@@ -464,8 +465,8 @@ describe('Set as Start Scene', () => {
   });
 
   it("makes the window's scene the start scene", () => {
-    const setStartScene = vi.fn(async (_sceneId: string) => ({ project: startingOn(A), scenes: HOMONYMS }));
-    vi.stubGlobal('window', { studio: { project: { setStartScene } } });
+    const setStartScene = vi.fn(async (_sceneId: string) => ({ project: startingOn(A), scenes: HOMONYMS, refusedScenes: [] }));
+    vi.spyOn(services.host.project, 'setStartScene').mockImplementation(setStartScene);
 
     row(buildSceneMenu(open(HOMONYMS, A, B)), 'Set as Start Scene').onSelect?.();
     expect(setStartScene.mock.calls).toEqual([['a']]);
