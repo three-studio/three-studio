@@ -14,12 +14,24 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addEntity } from '../src/commands/sceneCommands';
 import { showInFileManagerLabel } from '../src/platform';
-import { currentContext } from '../src/commands/registry';
+import { currentContext } from '../src/commands/command';
 import { commandEntry } from '../src/shell/commandEntry';
 import { buildSceneMenu, type SceneMenuInput } from '../src/shell/sceneMenu';
 import type { MenuEntry, MenuItem } from '@three-studio/ui';
 import { builtInRegistries } from './registries';
 import { seed, testServices } from './services';
+import { save } from '../src/commands/editCommands';
+import {
+  deleteScene,
+  duplicateScene,
+  newScene,
+  renameScene,
+  revealScene,
+  revertScene,
+  saveSceneAs,
+  sceneSettings,
+  setStartScene,
+} from '../src/commands/sceneFileCommands';
 
 const registries = builtInRegistries();
 const services = testServices({ registries });
@@ -213,23 +225,23 @@ describe('the order', () => {
 
 describe('no guard of its own', () => {
   const BOUND = [
-    'newScene',
-    'save',
-    'saveSceneAs',
-    'revertScene',
-    'duplicateScene',
-    'renameScene',
-    'deleteScene',
-    'setStartScene',
-    'sceneSettings',
-    'revealScene',
-  ] as const;
+    newScene,
+    save,
+    saveSceneAs,
+    revertScene,
+    duplicateScene,
+    renameScene,
+    deleteScene,
+    setStartScene,
+    sceneSettings,
+    revealScene,
+  ];
 
   it.each(Object.keys(STATES))("carries each command's own label, key and verdict: %s", (state) => {
     const menu = buildSceneMenu(STATES[state]!());
     // Every row that is not a submenu's heading runs a command.
     const rows = menu.filter((entry): entry is MenuItem => entry !== null && entry.submenu === undefined);
-    expect(rows.map(shown)).toEqual(BOUND.map((id) => shown(commandEntry(id, currentContext(registries, services)))));
+    expect(rows.map(shown)).toEqual(BOUND.map((command) => shown(commandEntry(command, currentContext(registries, services)))));
   });
 
   it('greys Revert Scene on a clean scene, and offers it once edited', () => {
@@ -247,10 +259,10 @@ describe('no guard of its own', () => {
 
   it('offers Save Scene once the document is edited, and not while it saves', () => {
     const input = open([LEVEL_2, MAIN], MAIN.id);
-    expect(services.shortcuts.hint('save')).toBeDefined();
+    expect(services.shortcuts.hint(save.id)).toBeDefined();
     expect(row(buildSceneMenu(input), 'Save Scene')).toMatchObject({
       disabled: true,
-      shortcut: services.shortcuts.hint('save'),
+      shortcut: services.shortcuts.hint(save.id),
     });
 
     edit();

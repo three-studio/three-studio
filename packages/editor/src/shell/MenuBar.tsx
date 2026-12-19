@@ -12,6 +12,8 @@ import { ProjectSettingsDialog } from './ProjectSettingsDialog';
 import { buildLayoutMenu } from './layoutMenu';
 import { PANEL_DEFS } from './panelDefs';
 import { buildSceneMenu } from './sceneMenu';
+import { deleteSelected, duplicate, group, openCommandPalette, redo, undo } from '../commands/editCommands';
+import { keepTuning } from '../commands/playCommands';
 
 interface MenuBarProps {
   onResetLayout: () => void;
@@ -126,17 +128,17 @@ export function MenuBar({ onResetLayout }: MenuBarProps) {
     Edit: [
       // Every entry below is the command's own label, its own verdict and its
       // own body. Greying an entry and refusing a key are the same line now.
-      commandEntry('openCommandPalette', ctx),
+      commandEntry(openCommandPalette, ctx),
       null,
-      commandEntry('undo', ctx),
-      commandEntry('redo', ctx),
-      commandEntry('keepTuning', ctx),
+      commandEntry(undo, ctx),
+      commandEntry(redo, ctx),
+      commandEntry(keepTuning, ctx),
       null,
-      commandEntry('duplicate', ctx),
-      commandEntry('delete', ctx),
+      commandEntry(duplicate, ctx),
+      commandEntry(deleteSelected, ctx),
       // Group had no menu entry at all: it existed as Cmd+G and nowhere a user
       // could discover it.
-      commandEntry('group', ctx),
+      commandEntry(group, ctx),
       null,
       // Under Edit, where both Unity and Unreal put it.
       { label: 'Project Settings…', onSelect: () => setSettingsOpen(true) },

@@ -85,7 +85,7 @@ export async function backToTheScene(services: ViewportServices, options: { stop
 }
 
 /** The same scene, in a second window. Focuses the window that already has it. */
-export async function openSceneInNewWindow(services: ViewportServices, sceneId: SceneId): Promise<void> {
+export async function openInNewWindow(services: ViewportServices, sceneId: SceneId): Promise<void> {
   try {
     await services.host.project.openSceneWindow(sceneId);
   } catch (cause) {
@@ -93,7 +93,7 @@ export async function openSceneInNewWindow(services: ViewportServices, sceneId: 
   }
 }
 
-export async function newScene(services: ViewportServices): Promise<void> {
+export async function newSceneWithPrompt(services: ViewportServices): Promise<void> {
   const name = await services.dialogs.askForText({
     title: 'New Scene',
     label: 'Name',
@@ -128,7 +128,7 @@ export async function newScene(services: ViewportServices): Promise<void> {
  * hid one — the original, under the default name, which sorts after the copy —
  * and left this window on an id no file carried.
  */
-export async function saveSceneAs(registries: CoreRegistries, services: ViewportServices): Promise<void> {
+export async function saveCurrentSceneAs(registries: CoreRegistries, services: ViewportServices): Promise<void> {
   const { summary } = services.project.store.getState();
   if (!summary) return;
 

@@ -10,7 +10,9 @@ import { Boxes, Plus, RotateCcw } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
-import { commandById, contextFor, contextForAsset } from '../commands/registry';
+import { contextFor, contextForAsset } from '../commands/command';
+import { revealAsset } from '../commands/assetCommands';
+import { revertEntityOverride } from '../commands/prefabCommands';
 import { addComponentWithDependencies } from '../commands/sceneCommands';
 import { InspectorBinding, inspectorSignature } from '../inspector/buildInspector';
 import type { AssetFieldActions } from '../inspector/assetField';
@@ -46,7 +48,7 @@ export function InspectorPanel() {
       overlays: services.overlays,
       assets: services.assets,
       importAssets: async () => (await services.import.browse())?.imported ?? [],
-      reveal: (assetId: AssetId) => commandById('revealAsset').run(contextForAsset(registries, services, assetId)),
+      reveal: (assetId: AssetId) => revealAsset.run(contextForAsset(registries, services, assetId)),
     }),
     [registries, services],
   );
@@ -318,7 +320,7 @@ function PrefabBanner({ id, depth, locked }: { id: EntityId; depth: number; lock
           type="button"
           disabled={locked}
           {...tooltip('Revert to the prefab', { hint: locked ? STOP_TO_EDIT : undefined })}
-          onClick={() => commandById('revertEntityOverride').run(contextFor(registries, services, [id]))}
+          onClick={() => revertEntityOverride.run(contextFor(registries, services, [id]))}
           className="flex h-5 shrink-0 items-center gap-1 rounded-sm px-1.5 text-2xs text-ink-dim enabled:hover:bg-surface-3 enabled:hover:text-ink disabled:opacity-50"
         >
           <RotateCcw size={11} />

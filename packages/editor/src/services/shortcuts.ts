@@ -1,3 +1,4 @@
+import type { CommandId } from '@three-studio/core';
 import type { PlatformKeys } from '../platform';
 
 /**
@@ -37,10 +38,10 @@ export interface KeyPress {
  * handler asks binding → command, and a menu asks command → binding and formats
  * it.
  *
- * A command is named here by its id as text. The id's type is the commands'
- * table's keys, and the commands are handed the services: naming it here would
- * close a loop through the types. The table holds no id this build lacks, so
- * `useShortcuts` narrows what it is handed with `isCommandId` and finds it.
+ * The defaults are the keys each registered command declares (`keys`,
+ * `macKeys`), read once when the window's services are made: the registries are
+ * complete by then, and a module's command brings its key the way it brings its
+ * label. The table holds no id the registry lacks.
  */
 export interface ShortcutsService {
   /** The platform's modifier, from the platform the host says the window runs on. */
@@ -59,17 +60,17 @@ export interface ShortcutsService {
    * readable, and so the check that a remap survives a restart has something to
    * call.
    */
-  rebind(binding: ShortcutBinding, command: string | null): Promise<void>;
+  rebind(binding: ShortcutBinding, command: CommandId | null): Promise<void>;
   /** The binding a key press makes, or `null` for one this layer does not name. */
   bindingOf(event: KeyPress): ShortcutBinding | null;
-  /** The command a binding runs — one this build has —, or `null` for one that runs nothing. */
-  commandForBinding(binding: ShortcutBinding): string | null;
+  /** The command a binding runs — one the registry has —, or `null` for one that runs nothing. */
+  commandForBinding(binding: ShortcutBinding): CommandId | null;
   /** The first binding that runs this command, or `null` when none does. */
-  bindingForCommand(command: string): ShortcutBinding | null;
+  bindingForCommand(command: CommandId): ShortcutBinding | null;
   /** A binding as a menu shows it: `⌘⇧Z` on macOS, `Ctrl+Shift+Z` elsewhere. */
   format(binding: ShortcutBinding): string;
   /** What a menu puts beside a command, or `undefined` when it has no key. */
-  hint(command: string): string | undefined;
+  hint(command: CommandId): string | undefined;
   /**
    * A key named by its place, as its keycap shows it: `KeyQ` is `A` on AZERTY
    * and `Q` on QWERTY, and `Q` while the layout is unknown.
@@ -96,6 +97,57 @@ export function bindingOf(keys: PlatformKeys, event: KeyPress): ShortcutBinding 
   if (key === 'Escape' && event.shiftKey) return 'Shift+Escape';
   if (FUNCTION_KEY.test(key)) return `${event.shiftKey ? 'Shift+' : ''}${key}`;
   return null;
+}
+
+/**
+ * Whether `bindingOf` can make this binding. A command's key that fails this is
+ * a typo — `Ctrl+K` for `Mod+K`, `Mod+z` for `Mod+Z` — which no press would ever
+ * reach: refused when the window starts rather than found missing by hand.
+ */
+export function isBindingForm(binding: ShortcutBinding): boolean {
+  if (binding === 'Delete' || binding === 'Backspace' || binding === 'Shift+Escape') return true;
+  if (FUNCTION_KEY.test(binding.startsWith('Shift+') ? binding.slice('Shift+'.length) : binding)) return true;
+  if (!binding.startsWith('Mod+')) return false;
+  const withoutMod = binding.slice('Mod+'.length);
+  const key = withoutMod.startsWith('Shift+') ? withoutMod.slice('Shift+'.length) : withoutMod;
+  // A character is upper-cased by `bindingOf`; a named key (`Enter`, `F5`,
+  // `ArrowUp`) is as the event names it.
+  return key.length === 1 ? key === key.toUpperCase() : /^[A-Z][A-Za-z0-9]*$/.test(key);
+}
+
+/** What the table reads of a command: its id and the keys it declares. */
+export interface CommandKeys {
+  readonly id: CommandId;
+  readonly keys: readonly ShortcutBinding[];
+  readonly macKeys: readonly ShortcutBinding[];
+}
+
+/**
+ * The keys the commands declare, keyed by binding, in registration order — the
+ * first of a command's keys the one a menu shows.
+ *
+ * Throws on a key two commands claim, or one no press makes, naming the key and
+ * the commands: the window fails at start, as a registry refuses a taken id,
+ * rather than one of the two silently winning. Both platforms are checked
+ * whichever the window runs on, so a clash in a module's `macKeys` is found on
+ * the machine of whoever does not use a Mac too.
+ */
+export function defaultBindings(commands: readonly CommandKeys[], isMac: boolean): ReadonlyMap<ShortcutBinding, CommandId> {
+  const mac = new Map<ShortcutBinding, CommandId>();
+  const other = new Map<ShortcutBinding, CommandId>();
+  const claim = (table: Map<ShortcutBinding, CommandId>, command: CommandId, binding: ShortcutBinding): void => {
+    if (!isBindingForm(binding)) {
+      throw new Error(`The command "${command}" declares the key "${binding}", which no key press makes.`);
+    }
+    const taken = table.get(binding);
+    if (taken !== undefined) throw new Error(`The key "${binding}" is claimed by both "${taken}" and "${command}".`);
+    table.set(binding, command);
+  };
+  for (const command of commands) {
+    for (const binding of command.macKeys) claim(mac, command.id, binding);
+    for (const binding of command.keys) claim(other, command.id, binding);
+  }
+  return isMac ? mac : other;
 }
 
 /** Whether a binding's key is a function key, whatever modifier holds it. */

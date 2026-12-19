@@ -52,17 +52,45 @@ describe('activating the editor', () => {
     );
   });
 
+  /*
+   * The 48 gestures the editor had as a closed table, now registered, family by
+   * family, in the order the palette lists them. The registry refuses an id
+   * taken twice — `delete` and `deleteAsset` are one keystroke apart — so a
+   * family that lost a command, or two that claimed one, shows here.
+   */
+  it('registers the kernel\'s commands first, family by family, each once', () => {
+    expect(registries.commands.values().map((command) => command.id)).toEqual([
+      // edit
+      'undo', 'redo', 'save', 'openCommandPalette', 'duplicate', 'delete', 'toggleVisibility', 'group', 'rename',
+      // scene file
+      'newScene', 'saveSceneAs', 'revertScene', 'duplicateScene', 'renameScene', 'openScene', 'openSceneInNewWindow',
+      'setStartScene', 'sceneSettings', 'revealScene', 'deleteScene',
+      // asset
+      'revealAsset', 'deleteAsset',
+      // prefab
+      'createPrefab', 'createPrefabVariant', 'selectPrefabInstances', 'applyPrefabOverrides', 'revertPrefabOverrides',
+      'unpackPrefab', 'revertEntityOverride',
+      // model, export
+      'unpackModel', 'runExport',
+      // play
+      'play', 'playFullScreen', 'stop', 'togglePause', 'stepFrame', 'keepTuning',
+      // device
+      'launchOnDevices', 'stopDeviceServer', 'deviceServerPort', 'reclaimDevicePort', 'copyDeviceLink', 'openDevicePage',
+      'newDeviceLink', 'toggleLiveReload', 'toggleDeviceStats', 'captureDevices', 'toggleForceWebGL',
+    ]);
+  });
+
   it('registers into registries of its own, and takes it all out again when disposed', () => {
     const own = createEditorRegistries();
     const activation = activateEditor(own);
 
+    expect(own.commands.values()).toHaveLength(48);
     expect(own.panes.values()).toHaveLength(7);
-    expect(() => activateEditor(own)).toThrow('The pane "mesh" is already registered.');
+    expect(() => activateEditor(own)).toThrow('The command "undo" is already registered.');
 
     activation.dispose();
-    expect([own.panes, own.addMenu, own.overlays, own.icons].map((registry) => registry.values().length)).toEqual([
-      0, 0, 0, 0,
-    ]);
+    const all = [own.commands, own.panes, own.addMenu, own.overlays, own.icons];
+    expect(all.map((registry) => registry.values().length)).toEqual([0, 0, 0, 0, 0]);
   });
 });
 

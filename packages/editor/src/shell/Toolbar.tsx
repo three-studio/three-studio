@@ -1,6 +1,7 @@
 import { ChevronDown, MonitorPlay, Pause, Play, SkipForward, Square } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { commandById, currentContext } from '../commands/registry';
+import { currentContext } from '../commands/command';
+import { play, playFullScreen, stepFrame, stop, togglePause } from '../commands/playCommands';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
 import { MenuTrigger, ToolButton } from '@three-studio/ui';
@@ -36,11 +37,7 @@ export function Toolbar({ onResetLayout, menuSlot, statusSlot }: ToolbarProps) {
   const playState = useStore(services.play.store, (s) => s.playState);
 
   const isStopped = playState === 'stopped';
-  const transportId = isStopped ? 'play' : 'stop';
-  const transport = commandById(transportId);
-  const fullScreen = commandById('playFullScreen');
-  const pause = commandById('togglePause');
-  const step = commandById('stepFrame');
+  const transport = isStopped ? play : stop;
   // The words and verdicts of this render; a click reads its own context, as a
   // gesture is read at the moment it is made.
   const context = currentContext(registries, services);
@@ -61,7 +58,7 @@ export function Toolbar({ onResetLayout, menuSlot, statusSlot }: ToolbarProps) {
           <ToolButton
             icon={isStopped ? Play : Square}
             label={transport.label(context)}
-            shortcut={services.shortcuts.hint(transportId)}
+            shortcut={services.shortcuts.hint(transport.id)}
             active={!isStopped}
             activeClassName="bg-play/15 text-play"
             takesNoFocus
@@ -79,10 +76,10 @@ export function Toolbar({ onResetLayout, menuSlot, statusSlot }: ToolbarProps) {
             <>
               <ToolButton
                 icon={MonitorPlay}
-                label={fullScreen.label(context)}
-                shortcut={services.shortcuts.hint('playFullScreen')}
+                label={playFullScreen.label(context)}
+                shortcut={services.shortcuts.hint(playFullScreen.id)}
                 takesNoFocus
-                onClick={() => fullScreen.run(currentContext(registries, services))}
+                onClick={() => playFullScreen.run(currentContext(registries, services))}
               />
               <span aria-hidden className="h-7 w-7" />
             </>
@@ -92,20 +89,20 @@ export function Toolbar({ onResetLayout, menuSlot, statusSlot }: ToolbarProps) {
                   Resume while paused, and stays lit. */}
               <ToolButton
                 icon={Pause}
-                label={pause.label(context)}
-                shortcut={services.shortcuts.hint('togglePause')}
+                label={togglePause.label(context)}
+                shortcut={services.shortcuts.hint(togglePause.id)}
                 active={playState === 'paused'}
                 takesNoFocus
-                onClick={() => pause.run(currentContext(registries, services))}
+                onClick={() => togglePause.run(currentContext(registries, services))}
               />
               <ToolButton
                 icon={SkipForward}
-                label={step.label(context)}
-                shortcut={services.shortcuts.hint('stepFrame')}
-                hint={step.can(context) ? undefined : 'Pause first'}
-                disabled={!step.can(context)}
+                label={stepFrame.label(context)}
+                shortcut={services.shortcuts.hint(stepFrame.id)}
+                hint={stepFrame.can(context) ? undefined : 'Pause first'}
+                disabled={!stepFrame.can(context)}
                 takesNoFocus
-                onClick={() => step.run(currentContext(registries, services))}
+                onClick={() => stepFrame.run(currentContext(registries, services))}
               />
             </>
           )}

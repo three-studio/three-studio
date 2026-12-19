@@ -21,7 +21,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { selectDirty, selectSceneUnsaved, selectSelection, selectUndoLabel, selectWindowUnsaved } from '../src/services/documents';
 import { prefabWith } from '../../core/test/fixtures';
 import { showAssetFile } from '../src/commands/assetCommands';
-import { commandById, currentContext } from '../src/commands/registry';
+import { currentContext } from '../src/commands/command';
+import { revertScene } from '../src/commands/sceneFileCommands';
 import { addEntity, deleteSelection, renameEntity } from '../src/commands/sceneCommands';
 import {
   backToTheScene,
@@ -31,7 +32,7 @@ import {
   renameCurrentSceneWithPrompt,
   revealCurrentScene,
   revertCurrentScene,
-  saveSceneAs,
+  saveCurrentSceneAs,
   showSceneSettings,
 } from '../src/commands/sceneFiles';
 import { Selection } from '../src/state/selection';
@@ -295,7 +296,7 @@ describe('Save As, Rename and Delete from Prefab Mode', () => {
   it('saves the scene as a new file, not the prefab, and stays in the prefab', async () => {
     await openCrate();
 
-    const done = saveSceneAs(registries, services);
+    const done = saveCurrentSceneAs(registries, services);
     await answerName('Copy');
     await done;
 
@@ -360,7 +361,7 @@ describe('Save As, Rename and Delete from Prefab Mode', () => {
   });
 
   it.each([
-    ['Save As', () => saveSceneAs(registries, services)],
+    ['Save As', () => saveCurrentSceneAs(registries, services)],
     ['Rename', () => renameCurrentSceneWithPrompt(services)],
     ['Delete', () => deleteCurrentScene(services)],
   ])('leaves the prefab open and the game running when %s is cancelled', async (_, gesture) => {
@@ -377,7 +378,7 @@ describe('Save As, Rename and Delete from Prefab Mode', () => {
   });
 
   it.each([
-    ['Save As', () => saveSceneAs(registries, services), () => answerName('Copy')],
+    ['Save As', () => saveCurrentSceneAs(registries, services), () => answerName('Copy')],
     ['Rename', () => renameCurrentSceneWithPrompt(services), () => answerName('Renamed')],
     ['Delete', () => deleteCurrentScene(services), confirm],
   ])('stops at a prefab that fails to save, before %s asks anything else', async (_, gesture, answer) => {
@@ -400,7 +401,7 @@ describe('Save As, Rename and Delete from Prefab Mode', () => {
 
 describe('Save As, Rename and Delete during Play', () => {
   it.each([
-    ['Save As', () => saveSceneAs(registries, services), () => answerName('Copy'), ['createScene']],
+    ['Save As', () => saveCurrentSceneAs(registries, services), () => answerName('Copy'), ['createScene']],
     ['Rename', () => renameCurrentSceneWithPrompt(services), () => answerName('Renamed'), ['renameScene']],
     ['Delete', () => deleteCurrentScene(services), confirm, ['deleteScene', 'focusScene', 'readScene', 'switchScene']],
   ])('stops the game once %s has its answer', async (_, gesture, answer, calls) => {
@@ -430,7 +431,7 @@ describe('Save As, Rename and Delete during Play', () => {
   it("takes the copy's identity once the game has stopped", async () => {
     services.play.play();
 
-    const done = saveSceneAs(registries, services);
+    const done = saveCurrentSceneAs(registries, services);
     await answerName('Copy');
     await done;
 
@@ -454,7 +455,7 @@ describe('Save As makes a scene of its own', () => {
   });
 
   async function saveAs(name: string): Promise<void> {
-    const done = saveSceneAs(registries, services);
+    const done = saveCurrentSceneAs(registries, services);
     await answerName(name);
     await done;
   }
@@ -669,7 +670,7 @@ describe('Revert Scene', () => {
    * file is read before anything is left, so a file that cannot be used leaves
    * Prefab Mode and the game where they were.
    */
-  const can = () => commandById('revertScene').can(currentContext(registries, services));
+  const can = () => revertScene.can(currentContext(registries, services));
 
   async function revert(): Promise<void> {
     const done = revertCurrentScene(registries, services);

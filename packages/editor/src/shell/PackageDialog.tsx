@@ -8,7 +8,8 @@ import {
 } from '@three-studio/core';
 import { Copy, FolderOpen, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { commandById, currentContext } from '../commands/registry';
+import { currentContext } from '../commands/command';
+import { runExport } from '../commands/exportCommands';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
 import { useStore } from 'zustand';
@@ -26,6 +27,11 @@ import { Field, Modal, type ModalSection, tooltip } from '@three-studio/ui';
  * the dialog is what makes a second one cheap, and because a picker that
  * appears the day a target lands is a redesign rather than an addition.
  */
+
+/** Whether a `<select>`'s value names a target this dialog offers: the DOM hands back text. */
+function isTarget(value: string): value is BuildTargetId {
+  return Object.hasOwn(TARGETS, value);
+}
 
 const TARGETS: Record<BuildTargetId, { label: string; description: string }> = {
   web: {
@@ -117,7 +123,7 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
     void persist({ ...draft, active: activeId })
       .then(() => {
         onClose();
-        commandById('runExport').run(currentContext(registries, services));
+        runExport.run(currentContext(registries, services));
       })
       .catch((cause: unknown) => {
         services.notifications.push({
@@ -142,7 +148,8 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
   const remove = () => {
     if (ids.length <= 1) return; // A project with no profile could not build.
     const { [activeId]: _removed, ...rest } = draft.profiles;
-    const next = Object.keys(rest)[0]!;
+    const next = Object.keys(rest)[0];
+    if (next === undefined) return;
     setDraft({ ...draft, profiles: rest, active: next });
     setActiveId(next);
   };
@@ -221,7 +228,10 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
           <Field label="Target" hint={TARGETS[profile.target].description}>
             <select
               value={profile.target}
-              onChange={(event) => patch({ target: event.target.value as BuildTargetId })}
+              onChange={(event) => {
+                const target = event.target.value;
+                if (isTarget(target)) patch({ target });
+              }}
               className={INPUT}
             >
               {Object.entries(TARGETS).map(([id, target]) => (

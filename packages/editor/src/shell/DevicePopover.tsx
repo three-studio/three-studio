@@ -14,11 +14,18 @@ import {
   captureDevice,
   chooseDeviceAddress,
   chooseDeviceTransport,
+  copyDeviceLink,
+  deviceServerPort,
+  launchOnDevices,
+  newDeviceLink,
+  openDevicePage,
+  reclaimDevicePort,
   restartDevice,
   setLaunchOptions,
   setLiveReload,
+  stopDeviceServer,
 } from '../commands/deviceCommands';
-import { commandById, currentContext, type CommandId } from '../commands/registry';
+import { currentContext, type Command } from '../commands/command';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
 import { Popover, QrCode, tooltip } from '@three-studio/ui';
@@ -158,14 +165,14 @@ function StatusBadge({ dot, label }: { dot: DeviceDot; label: string }) {
 
 /** A button that runs a command, and is greyed while it cannot. */
 function Action({
-  id,
+  command,
   label,
   title,
   tone = 'plain',
   icon: Icon,
   className = '',
 }: {
-  id: CommandId;
+  command: Command;
   label: string;
   title?: string | undefined;
   tone?: ButtonTone;
@@ -174,7 +181,6 @@ function Action({
 }) {
   const registries = useRegistries();
   const services = useServices();
-  const command = commandById(id);
   return (
     <button
       type="button"
@@ -266,14 +272,14 @@ function PortRow({ view }: { view: DeviceView }) {
       <div className="flex min-w-0 flex-col gap-1.5">
         <div className="flex items-center justify-between gap-2">
           <span className="tabular-nums text-ink">{view.port}</span>
-          <Action id="deviceServerPort" label="Change…" tone="secondary" />
+          <Action command={deviceServerPort} label="Change…" tone="secondary" />
         </div>
         {(view.note !== null || view.takeBack) && (
           <Callout tone="warning">
             {view.note !== null && <p>{view.note}</p>}
             {view.takeBack && (
               <Action
-                id="reclaimDevicePort"
+                command={reclaimDevicePort}
                 label={`Take Back ${view.requestedPort}`}
                 tone="secondary"
                 className="self-start"
@@ -524,7 +530,7 @@ function Help({ help }: { help: DeviceView['help'] }) {
 function Served({ view }: { view: DeviceView }) {
   const open = (
     <Action
-      id="openDevicePage"
+      command={openDevicePage}
       label="Open in Browser"
       title={view.localUrl ?? undefined}
       tone="secondary"
@@ -548,7 +554,7 @@ function Served({ view }: { view: DeviceView }) {
           {view.link}
         </p>
         <div className="flex flex-wrap gap-1.5">
-          <Action id="copyDeviceLink" label="Copy" tone="secondary" icon={Copy} />
+          <Action command={copyDeviceLink} label="Copy" tone="secondary" icon={Copy} />
           {open}
         </div>
       </div>
@@ -741,9 +747,9 @@ export function DevicePopover({
         {/* Held at the bottom: on a short window the popover scrolls, and the
             buttons went out of sight with the text above them. */}
         <footer className="sticky bottom-0 flex items-center gap-2 border-t border-line-soft bg-surface-2 px-3 py-2">
-          <Action id="newDeviceLink" label="New Link…" className="-ml-2 mr-auto" />
-          <Action id="stopDeviceServer" label="Stop" tone="secondary" />
-          <Action id="launchOnDevices" label="Launch" tone="primary" />
+          <Action command={newDeviceLink} label="New Link…" className="-ml-2 mr-auto" />
+          <Action command={stopDeviceServer} label="Stop" tone="secondary" />
+          <Action command={launchOnDevices} label="Launch" tone="primary" />
         </footer>
       </div>
     </Popover>

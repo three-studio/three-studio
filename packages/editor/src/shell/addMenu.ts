@@ -1,7 +1,8 @@
 import { createEntity, type ComponentTypeId, type EntityTemplate, type Registry } from '@three-studio/core';
 import type { AddMenuEntry, AddMenuGroup } from '../components/registry';
+import type { EditorContext } from '../commands/command';
+import { group } from '../commands/editCommands';
 import { addEntityInView, canAddInView } from '../commands/placeEntity';
-import type { EditorContext } from '../commands/registry';
 import { STOP_TO_EDIT } from '../state/sceneLock';
 import type { MenuEntry, MenuItem } from '@three-studio/ui';
 import { commandEntry } from './commandEntry';
@@ -80,7 +81,7 @@ export function buildAddMenu(context: EditorContext, addMenu: Registry<Component
     // Through the registry. This entry once asked
     // `selection.length === 0` while Cmd+G asked `can('group')`, so a locked
     // object was refused by the shortcut and grouped by the menu.
-    commandEntry('group', context),
+    commandEntry(group, context),
     null,
     ...addMenuGroups(addMenu).map((group) => ({
       label: group.label,

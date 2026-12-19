@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contextFor, contextForAsset, currentContext } from '../src/commands/registry';
+import { contextFor, contextForAsset, currentContext } from '../src/commands/command';
 import { builtInRegistries } from './registries';
 import { testHost, testServices } from './services';
 import { fixedId } from '@three-studio/core';

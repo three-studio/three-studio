@@ -1,6 +1,7 @@
 import type { RuntimeRegistries } from '@three-studio/runtime';
 import type { EditorServices } from '../services/services';
-import { commandById, currentContext } from '../commands/registry';
+import { currentContext } from '../commands/command';
+import { stop } from '../commands/playCommands';
 
 /*
  * Closing the Viewport during Play stops the game.
@@ -62,7 +63,7 @@ export function watchViewportClose(
 
     // Its tab's close button or Window ▸ Viewport: closed.
     if (event.kind === 'remove') {
-      commandById('stop').run(currentContext(registries, services));
+      stop.run(currentContext(registries, services));
       return;
     }
 

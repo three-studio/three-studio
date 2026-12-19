@@ -1,13 +1,15 @@
-import { Registry, type ComponentTypeId } from '@three-studio/core';
+import { Registry, type CommandId, type ComponentTypeId } from '@three-studio/core';
 import { createRuntimeRegistries } from '@three-studio/runtime';
+import type { Command } from './commands/command';
 import type { AddMenuGroup, HierarchyIcon } from './components/registry';
 import type { PaneExtension } from './inspector/fields';
 import type { ViewportRegistries } from './viewport/viewportRegistries';
 
 /**
- * What the editor knows by registration, on top of what the runtime does: what
- * each component type shows in the Inspector, offers the Add menu, draws in the
- * viewport and gives its row in the Hierarchy.
+ * What the editor knows by registration, on top of what the runtime does: the
+ * gestures a person can ask for by name, and what each component type shows in
+ * the Inspector, offers the Add menu, draws in the viewport and gives its row in
+ * the Hierarchy.
  *
  * Each was a table written out type by type — `COMPONENT_PANES`, `ADD_MENUS`,
  * `OVERLAYS`, `ICON_PRIORITY` — total over a closed union, so that a type
@@ -20,6 +22,12 @@ import type { ViewportRegistries } from './viewport/viewportRegistries';
  * with all three. The activation that lists the parts is `activate.ts`.
  */
 export interface EditorRegistries extends ViewportRegistries {
+  /**
+   * Every command, the kernel's first: what a menu, a toolbar, a key and the
+   * palette name a gesture by. Read in registration order, which is the
+   * palette's.
+   */
+  readonly commands: Registry<CommandId, Command>;
   /** What a type adds to the pane derived from its schema. */
   readonly panes: Registry<ComponentTypeId, PaneExtension>;
   readonly addMenu: Registry<ComponentTypeId, AddMenuGroup>;
@@ -30,6 +38,7 @@ export interface EditorRegistries extends ViewportRegistries {
 export function createEditorRegistries(): EditorRegistries {
   return {
     ...createRuntimeRegistries(),
+    commands: new Registry('command'),
     panes: new Registry('pane'),
     addMenu: new Registry('Add menu group'),
     overlays: new Registry('viewport overlay'),

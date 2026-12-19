@@ -46,6 +46,14 @@ export type SubsystemId = Id<'subsystem'>;
  * a subsystem is; no file or message carries one, so there is no check.
  */
 export type ScriptMembersId = Id<'scriptMembers'>;
+/**
+ * An editor command's: what a menu row, a toolbar button, a key and the palette
+ * name a gesture by. Open, as a component type's is: the kernel's are written
+ * with `fixedId('command', …)` under their plain names (`undo`), a module's
+ * prefixed by its id (`particles.burst`). The key bindings file names them, so
+ * there is a check (`isCommandId`).
+ */
+export type CommandId = Id<'command'>;
 
 /**
  * Short, collision-resistant text. Uses `crypto.getRandomValues`, available in
@@ -118,6 +126,10 @@ export function isSceneId(value: unknown): value is SceneId {
 
 export function isImporterId(value: unknown): value is ImporterId {
   return isIdOf<'importer'>(value);
+}
+
+export function isCommandId(value: unknown): value is CommandId {
+  return isIdOf<'command'>(value);
 }
 
 /**

@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isFunctionKey, type ShortcutsService } from '../src/services/shortcuts';
 import { KEPT_FROM_THE_GAME, SPACE_KEY, TOOL_KEYS, shortcutsApply } from '../src/shell/useShortcuts';
 import { testHost, testServices } from './services';
+import { deleteSelected, duplicate, openCommandPalette, redo, save, undo } from '../src/commands/editCommands';
+import { stepFrame, stop, togglePause } from '../src/commands/playCommands';
+import { newScene } from '../src/commands/sceneFileCommands';
 
 /** A window's key table on a platform, its host answering with `answers`. */
 const shortcutsOn = (platform: Platform, answers: Readonly<Record<string, unknown>> = {}): ShortcutsService =>
@@ -87,8 +90,8 @@ describe('resolving a key to a command', () => {
   it('pauses on F9 and steps on F10, Godot’s keys', () => {
     expect(windows.commandForBinding('F9')).toBe('togglePause');
     expect(windows.commandForBinding('F10')).toBe('stepFrame');
-    expect(windows.bindingForCommand('togglePause')).toBe('F9');
-    expect(windows.bindingForCommand('stepFrame')).toBe('F10');
+    expect(windows.bindingForCommand(togglePause.id)).toBe('F9');
+    expect(windows.bindingForCommand(stepFrame.id)).toBe('F10');
   });
 
   it('knows a function key, whatever holds it', () => {
@@ -114,11 +117,13 @@ describe('remapping', () => {
   });
 
   it('drops a binding naming a command this build does not have', async () => {
-    // The file is hand-edited today, and a typo must cost a key rather than
-    // throw inside a keydown handler — nor answer to a name every object has.
-    const shortcuts = await loaded('win32', { 'Mod+K': 'summonADragon', 'Mod+J': 'toString' });
+    // The file is hand-edited today, and a typo must cost the rebinding rather
+    // than throw inside a keydown handler — nor answer to a name every object
+    // has. A key that had a default keeps it.
+    const shortcuts = await loaded('win32', { 'Mod+K': 'summonADragon', 'Mod+J': 'toString', 'Mod+Z': '' });
     expect(shortcuts.commandForBinding('Mod+K')).toBeNull();
     expect(shortcuts.commandForBinding('Mod+J')).toBeNull();
+    expect(shortcuts.commandForBinding('Mod+Z')).toBe('undo');
   });
 
   it('writes a rebinding, and the next window reads it back', async () => {
@@ -132,16 +137,16 @@ describe('remapping', () => {
     };
     const first = shortcutsOn('win32', answers);
     await first.load();
-    await first.rebind('Mod+K', 'save');
+    await first.rebind('Mod+K', save.id);
     await first.rebind('Mod+S', null);
 
     const next = shortcutsOn('win32', answers);
-    expect(next.hint('save')).toBe('Ctrl+S');
+    expect(next.hint(save.id)).toBe('Ctrl+S');
     await next.load();
     expect(next.commandForBinding('Mod+K')).toBe('save');
     expect(next.commandForBinding('Mod+S')).toBeNull();
     // And the menus follow the key that moved.
-    expect(next.hint('save')).toBe('Ctrl+K');
+    expect(next.hint(save.id)).toBe('Ctrl+K');
   });
 });
 
@@ -151,18 +156,18 @@ describe('what a menu shows', () => {
     expect(windows.format('Mod+Shift+Z')).toBe('Ctrl+Shift+Z');
     // Spelled out, since the Viewport's capture hint prints it inside a sentence.
     expect(windows.format('Shift+Escape')).toBe('Shift+Esc');
-    expect(windows.bindingForCommand('stop')).toBe('Shift+Escape');
+    expect(windows.bindingForCommand(stop.id)).toBe('Shift+Escape');
     // As the key is engraved.
     expect(windows.format('F9')).toBe('F9');
     expect(windows.format('Shift+F9')).toBe('Shift+F9');
   });
 
   it('finds the key for a command, so no menu types one by hand', () => {
-    expect(windows.bindingForCommand('undo')).toBe('Mod+Z');
-    expect(windows.bindingForCommand('duplicate')).toBe('Mod+D');
+    expect(windows.bindingForCommand(undo.id)).toBe('Mod+Z');
+    expect(windows.bindingForCommand(duplicate.id)).toBe('Mod+D');
     // A command with no key: the menu shows no hint rather than an empty one.
-    expect(windows.bindingForCommand('newScene')).toBeNull();
-    expect(windows.hint('newScene')).toBeUndefined();
+    expect(windows.bindingForCommand(newScene.id)).toBeNull();
+    expect(windows.hint(newScene.id)).toBeUndefined();
   });
 
   /*
@@ -173,16 +178,16 @@ describe('what a menu shows', () => {
    */
   it('shows Backspace first on a Mac, and Delete first elsewhere', () => {
     const mac = shortcutsOn('darwin');
-    expect(mac.bindingForCommand('delete')).toBe('Backspace');
-    expect(mac.hint('delete')).toBe('⌫');
-    expect(windows.bindingForCommand('delete')).toBe('Delete');
-    expect(windows.hint('delete')).toBe('Del');
+    expect(mac.bindingForCommand(deleteSelected.id)).toBe('Backspace');
+    expect(mac.hint(deleteSelected.id)).toBe('⌫');
+    expect(windows.bindingForCommand(deleteSelected.id)).toBe('Delete');
+    expect(windows.hint(deleteSelected.id)).toBe('Del');
   });
 
   it('takes Cmd for the modifier on a Mac, and Ctrl elsewhere', () => {
     const mac = shortcutsOn('darwin');
-    expect(mac.hint('undo')).toBe('⌘Z');
-    expect(mac.hint('redo')).toBe('⌘⇧Z');
+    expect(mac.hint(undo.id)).toBe('⌘Z');
+    expect(mac.hint(redo.id)).toBe('⌘⇧Z');
     expect(mac.bindingOf({ key: 'z', shiftKey: false, metaKey: true, ctrlKey: false })).toBe('Mod+Z');
     // Ctrl+Z on a Mac is no shortcut of the editor's.
     expect(mac.bindingOf(press('z', { mod: true }))).toBeNull();
@@ -243,14 +248,14 @@ describe('shortcutsApply', () => {
   const editor = (typing: boolean, covered: boolean) => ({ typing, covered, gameHasKeys: false });
 
   it('acts when the editor has the window to itself', () => {
-    expect(shortcutsApply(editor(false, false), 'undo')).toBe(true);
+    expect(shortcutsApply(editor(false, false), undo.id)).toBe(true);
     // A tool key, X or Esc: no command, the same answer.
     expect(shortcutsApply(editor(false, false), null)).toBe(true);
   });
 
   it('stands aside for a text field, with nothing open', () => {
     // Renaming an entity in the Inspector: Delete has to delete a character.
-    expect(shortcutsApply(editor(true, false), 'delete')).toBe(false);
+    expect(shortcutsApply(editor(true, false), deleteSelected.id)).toBe(false);
     expect(shortcutsApply(editor(true, false), null)).toBe(false);
   });
 
@@ -258,12 +263,12 @@ describe('shortcutsApply', () => {
     // The reported bug. Tweakpane commits a field and hands focus back to the
     // body, so the next Cmd+Z had no input under it — and a button in a dialog
     // never was one.
-    expect(shortcutsApply(editor(false, true), 'undo')).toBe(false);
+    expect(shortcutsApply(editor(false, true), undo.id)).toBe(false);
     expect(shortcutsApply(editor(false, true), null)).toBe(false);
   });
 
   it('needs both to be clear, not either', () => {
-    expect(shortcutsApply(editor(true, true), 'undo')).toBe(false);
+    expect(shortcutsApply(editor(true, true), undo.id)).toBe(false);
     expect(shortcutsApply(editor(true, true), null)).toBe(false);
   });
 
@@ -275,8 +280,8 @@ describe('shortcutsApply', () => {
     for (const typing of [false, true]) {
       for (const covered of [false, true]) {
         const game = { typing, covered, gameHasKeys: true };
-        for (const id of ['stop', 'togglePause', 'stepFrame'] as const) expect(shortcutsApply(game, id), id).toBe(true);
-        for (const id of ['delete', 'undo', 'save', 'openCommandPalette'] as const) {
+        for (const { id } of [stop, togglePause, stepFrame]) expect(shortcutsApply(game, id), id).toBe(true);
+        for (const { id } of [deleteSelected, undo, save, openCommandPalette]) {
           expect(shortcutsApply(game, id), id).toBe(false);
         }
         expect(shortcutsApply(game, null)).toBe(false);

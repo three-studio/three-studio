@@ -3,7 +3,8 @@ import { Boxes, ChevronLeft, MousePointerClick, TriangleAlert } from 'lucide-rea
 import type { IDockviewPanelProps } from 'dockview-react';
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type RefObject } from 'react';
 import { DROPPABLE_KINDS, placeDroppedAsset } from '../commands/placeEntity';
-import { commandById, currentContext } from '../commands/registry';
+import { currentContext } from '../commands/command';
+import { stop } from '../commands/playCommands';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { useRegistries } from '../registriesContext';
@@ -273,7 +274,7 @@ function usePlayFullScreen(stageRef: RefObject<HTMLDivElement | null>): boolean 
       const holding = document.fullscreenElement === stage;
       setHoldingScreen(holding);
       if (!holding && services.play.store.getState().playState !== 'stopped') {
-        commandById('stop').run(currentContext(registries, services));
+        stop.run(currentContext(registries, services));
       }
     };
     document.addEventListener('fullscreenchange', onChange);
@@ -347,7 +348,7 @@ function SceneProblems() {
 
 /** What a click, or Esc, will do now, and how to stop: `captureHintText`'s words. */
 function CaptureHint({ holds, holdingScreen }: { holds: GameHold; holdingScreen: boolean }) {
-  const text = captureHintText(holds, { fullScreen: holdingScreen, stopKey: useServices().shortcuts.hint('stop') });
+  const text = captureHintText(holds, { fullScreen: holdingScreen, stopKey: useServices().shortcuts.hint(stop.id) });
   const [shown, setShown] = useState(true);
 
   // Full screen is the game as a player sees it, so the hint goes after a

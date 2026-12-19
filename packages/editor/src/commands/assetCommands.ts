@@ -1,13 +1,14 @@
 import {
-  FORBIDDEN_FILE_NAME_CHARS,
-  findAssetUsage,
-  isUsed,
-  totalUses,
   type AssetEntry,
   type CoreRegistries,
+  findAssetUsage,
+  fixedId,
+  FORBIDDEN_FILE_NAME_CHARS,
+  isUsed,
   type SceneDoc,
+  totalUses,
 } from '@three-studio/core';
-import { defineCommand, type EditorContext } from './command';
+import { defineCommand, type Command, type EditorContext } from './command';
 import { ipcErrorMessage } from './ipcError';
 import type { AssetsService } from '../services/assets';
 import type { ViewportServices } from '../viewport/viewportServices';
@@ -23,7 +24,7 @@ import type { ViewportServices } from '../viewport/viewportServices';
  *
  * Not exported, for the reason `revealAsset` is not: one door.
  */
-async function deleteAsset(registries: CoreRegistries, services: ViewportServices, asset: AssetEntry): Promise<void> {
+async function removeAsset(registries: CoreRegistries, services: ViewportServices, asset: AssetEntry): Promise<void> {
   const { assets, dialogs, notifications, documents } = services;
   const { materials, prefabs } = assets.store.getState();
   const scene = documents.content();
@@ -241,15 +242,15 @@ function describe(assets: AssetsService, scene: SceneDoc, usage: ReturnType<type
 }
 
 /*
- * The two asset gestures that go through the registry, declared beside the
- * gestures themselves rather than in a file of their own: this module is 219
- * lines and the table is forty, where `sceneFiles.ts` was big enough that its
- * table earned a module.
+ * The two asset gestures that are commands, declared beside the gestures
+ * themselves rather than in a file of their own: this module is 219 lines and
+ * the commands are forty, where `sceneFiles.ts` was big enough that its
+ * commands earned a module.
  *
  * **Neither removes a divergence, and that is worth saying plainly.** The Edit
  * and scene-file families each found callers guarding in their own words and
  * getting it wrong; here the three call sites already went through one function
- * and asked nothing. What the table buys is that a gesture with an id, a label
+ * and asked nothing. What a command buys is that a gesture with an id, a label
  * and a verdict is one the command palette can list and a script can name — and
  * the target-carrying context these two need is the same one the remaining
  * families will use.
@@ -265,40 +266,45 @@ function target(ctx: EditorContext) {
   return ctx.assetId === undefined ? undefined : ctx.services.assets.byId(ctx.assetId);
 }
 
-export const ASSET_COMMANDS = {
-  revealAsset: defineCommand({
-    label: (ctx) => {
-      const asset = target(ctx);
-      return asset ? `Reveal "${asset.name}" in Project` : 'Reveal in Project';
-    },
-    can: (ctx) => target(ctx) !== undefined,
-    /*
-     * The assets service, and nothing else. There were once two ways to reveal an asset
-     * and each did half the job: a gesture here cleared the folder and the
-     * filters and brought the panel forward without ever setting `revealed`, so
-     * nothing was highlighted, while the prefab buttons called the store's `reveal`
-     * and left the Project tab behind whatever was in front of it. There is one
-     * now, and the panel coming forward is `shell/panelFocus.ts` reacting to it.
-     */
-    run: (ctx) => {
-      if (ctx.assetId !== undefined) ctx.services.assets.reveal(ctx.assetId);
-    },
-  }),
+export const revealAsset = defineCommand({
+  id: fixedId('command', 'revealAsset'),
+  label: (ctx) => {
+    const asset = target(ctx);
+    return asset ? `Reveal "${asset.name}" in Project` : 'Reveal in Project';
+  },
+  can: (ctx) => target(ctx) !== undefined,
+  /*
+   * The assets service, and nothing else. There were once two ways to reveal an asset
+   * and each did half the job: a gesture here cleared the folder and the
+   * filters and brought the panel forward without ever setting `revealed`, so
+   * nothing was highlighted, while the prefab buttons called the store's `reveal`
+   * and left the Project tab behind whatever was in front of it. There is one
+   * now, and the panel coming forward is `shell/panelFocus.ts` reacting to it.
+   */
+  run: (ctx) => {
+    if (ctx.assetId !== undefined) ctx.services.assets.reveal(ctx.assetId);
+  },
+});
 
-  deleteAsset: defineCommand({
-    label: (ctx) => {
-      const asset = target(ctx);
-      return asset ? `Delete "${asset.name}"` : 'Delete Asset';
-    },
-    /**
-     * Only that the asset is still there. Being *used* is not a refusal — the
-     * gesture says what it would take with it and lets the author decide, which
-     * is the whole argument in `deleteAsset` above.
-     */
-    can: (ctx) => target(ctx) !== undefined,
-    run: async (ctx) => {
-      const asset = target(ctx);
-      if (asset) await deleteAsset(ctx.registries, ctx.services, asset);
-    },
-  }),
-};
+export const deleteAsset = defineCommand({
+  id: fixedId('command', 'deleteAsset'),
+  label: (ctx) => {
+    const asset = target(ctx);
+    return asset ? `Delete "${asset.name}"` : 'Delete Asset';
+  },
+  /**
+   * Only that the asset is still there. Being *used* is not a refusal — the
+   * gesture says what it would take with it and lets the author decide, which
+   * is the whole argument in `deleteAsset` above.
+   */
+  can: (ctx) => target(ctx) !== undefined,
+  run: async (ctx) => {
+    const asset = target(ctx);
+    if (asset) await removeAsset(ctx.registries, ctx.services, asset);
+  },
+});
+
+export const ASSET_COMMANDS: readonly Command[] = [
+  revealAsset,
+  deleteAsset,
+];

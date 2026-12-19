@@ -43,7 +43,7 @@ import {
  * its own inverse.
  *
  * **Almost nothing here is a command, and the line is not where it looks.**
- * `commands/registry.ts` holds what a person can ask for by name; this file
+ * A command (`defineCommand`) is what a person can ask for by name; this file
  * holds what the editor does when they ask. The two are not the same set, and
  * the test is not "does it take arguments" — `deleteAsset` takes a target and is
  * a command. It is **what kind** of argument:

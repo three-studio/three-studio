@@ -22,7 +22,7 @@ import { close, prefabWith } from '../../core/test/fixtures';
 import { addEntityInView, placeDroppedAsset, placedAt } from '../src/commands/placeEntity';
 import { addEntity } from '../src/commands/sceneCommands';
 import { worldPosition } from '../src/commands/transformSpace';
-import { currentContext } from '../src/commands/registry';
+import { currentContext } from '../src/commands/command';
 import { buildAddMenu } from '../src/shell/addMenu';
 import { STOP_TO_EDIT } from '../src/state/sceneLock';
 import type { MenuEntry, MenuItem } from '@three-studio/ui';

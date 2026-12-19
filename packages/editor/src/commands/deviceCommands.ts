@@ -1,11 +1,12 @@
 import {
-  deviceLabel,
-  encodeLaunchSnapshot,
   type CoreRegistries,
   type DeviceInfo,
+  deviceLabel,
   type DeviceLaunchOptions,
   type DeviceServerStatus,
   type DeviceTransport,
+  encodeLaunchSnapshot,
+  fixedId,
   type LaunchSnapshot,
 } from '@three-studio/core';
 import { formatBytes } from '../import/preview/facts';
@@ -16,7 +17,7 @@ import type { ToastInput } from '@three-studio/ui';
 import type { ViewportServices } from '../viewport/viewportServices';
 import { canCapture, deviceLink, hasSlid, holderName, localDeviceUrl } from '../services/devices';
 import type { ProjectService } from '../services/project';
-import { defineCommand } from './command';
+import { defineCommand, type Command } from './command';
 import { ipcErrorMessage } from './ipcError';
 import { launchSnapshot } from '../viewport/PlaySession';
 
@@ -125,7 +126,7 @@ function showServed(
   toastId?: string,
 ): void {
   let id = toastId;
-  const toast = servedToast(services, status, title, notes, () => void reclaimDevicePort(services, id));
+  const toast = servedToast(services, status, title, notes, () => void takeBackPort(services, id));
   if (id === undefined) id = services.notifications.push(toast);
   else services.notifications.update(id, toast);
 
@@ -207,7 +208,7 @@ async function sendLaunch(
  * One toast for the whole of it, as an export has: the launch takes a compile
  * and a scan, and the running message becomes the result.
  */
-export async function launchOnDevices(registries: CoreRegistries, services: ViewportServices): Promise<void> {
+export async function launchProject(registries: CoreRegistries, services: ViewportServices): Promise<void> {
   const id = services.notifications.push({ kind: 'progress', title: 'Launching on devices…', progress: null });
   try {
     const status = await sendLaunch(registries, services, launchSnapshot(services));
@@ -226,7 +227,7 @@ export async function launchOnDevices(registries: CoreRegistries, services: View
 /**
  * Relaunches what is on screen, for live reload — a second after each change,
  * so quietly: no toast, and one Console line, which folds into the one before
- * it when nothing came between them. Not in the table below: its argument is
+ * it when nothing came between them. Not a command: its argument is
  * the snapshot live reload read, and only live reload dispatches it. Never
  * rejects.
  *
@@ -253,7 +254,7 @@ export async function relaunchOnDevices(
       progress: undefined,
       details: message,
       detailsOpen: false,
-      actions: [{ label: 'Launch', primary: true, onClick: () => void launchOnDevices(registries, services) }],
+      actions: [{ label: 'Launch', primary: true, onClick: () => void launchProject(registries, services) }],
     });
     services.console.append('error', `Live reload paused — the launch was refused: ${message}`);
     return;
@@ -262,8 +263,8 @@ export async function relaunchOnDevices(
 }
 
 /**
- * Restarts one device on the current launch: ↻ on its row. Not in the table
- * below: its argument is a row's, and only a row can dispatch it. Says nothing
+ * Restarts one device on the current launch: ↻ on its row. Not a command:
+ * its argument is a row's, and only a row can dispatch it. Says nothing
  * when it works — the row already shows the device starting.
  */
 export async function restartDevice(services: ViewportServices, id: string): Promise<void> {
@@ -276,7 +277,7 @@ export async function restartDevice(services: ViewportServices, id: string): Pro
 
 /**
  * Takes a screenshot on one device: the camera on its row, and each device
- * *Take Screenshots on Devices* reaches. Not in the table below: its argument
+ * *Take Screenshots on Devices* reaches. Not a command: its argument
  * is a row's.
  *
  * One toast for the whole of it, as a launch has: the frame comes first, then
@@ -333,7 +334,7 @@ export async function captureDevice(services: ViewportServices, id: string): Pro
  * frames are taken at the same moment, and their Save dialogs open one after
  * the other. A device this window is already taking one of is not asked again.
  */
-export async function captureDevices(services: ViewportServices): Promise<void> {
+export async function captureFrames(services: ViewportServices): Promise<void> {
   const { status, capturing } = services.devices.store.getState();
   const devices = (status?.devices ?? []).filter(
     (device) => canCapture(device, status) && !capturing.includes(device.id),
@@ -341,7 +342,7 @@ export async function captureDevices(services: ViewportServices): Promise<void> 
   await Promise.all(devices.map((device) => captureDevice(services, device.id)));
 }
 
-export async function stopDeviceServer(services: ViewportServices): Promise<void> {
+export async function stopServer(services: ViewportServices): Promise<void> {
   try {
     await services.host.devices.stop();
     services.notifications.push({ kind: 'info', title: 'Device server stopped' });
@@ -409,7 +410,7 @@ export async function chooseDevicePort(services: ViewportServices): Promise<void
  * nothing more when the answer is no — nor does this. From the launch's toast,
  * that toast becomes the launch's success at the kept port.
  */
-export async function reclaimDevicePort(services: ViewportServices, toastId?: string): Promise<void> {
+export async function takeBackPort(services: ViewportServices, toastId?: string): Promise<void> {
   const kept = statusOf(services)?.requestedPort;
   try {
     const status = await services.host.devices.reclaimPort();
@@ -427,7 +428,7 @@ export async function reclaimDevicePort(services: ViewportServices, toastId?: st
 }
 
 /** Puts the link a phone opens on the clipboard: for a message, a note, a phone the code cannot reach. */
-export async function copyDeviceLink(services: ViewportServices): Promise<void> {
+export async function copyLink(services: ViewportServices): Promise<void> {
   const link = deviceLink(statusOf(services));
   if (link === null) return;
   try {
@@ -446,7 +447,7 @@ export async function copyDeviceLink(services: ViewportServices): Promise<void> 
  * follows, and that browser asks once to accept the certificate, as a phone
  * does.
  */
-export function openDevicePage(services: ViewportServices): void {
+export function openPage(services: ViewportServices): void {
   const url = localDeviceUrl(statusOf(services));
   if (url !== null) window.open(url, '_blank', 'noopener');
 }
@@ -455,7 +456,7 @@ export function openDevicePage(services: ViewportServices): void {
  * Replaces the link with a new one, once the person agrees: the way to take
  * back a link that leaked — a screenshot of the code is enough.
  */
-export async function newDeviceLink(services: ViewportServices): Promise<void> {
+export async function makeNewLink(services: ViewportServices): Promise<void> {
   const confirmed = await services.dialogs.askToConfirm({
     title: 'Make a new device link?',
     message:
@@ -490,7 +491,7 @@ export async function newDeviceLink(services: ViewportServices): Promise<void> {
 
 /**
  * Picks the address the link is made of; `null` gives the choice back to the
- * server. Not in the table below: its argument is a value the address picker
+ * server. Not a command: its argument is a value the address picker
  * produced, and only the picker can dispatch it.
  */
 export async function chooseDeviceAddress(services: ViewportServices, address: string | null): Promise<void> {
@@ -505,7 +506,7 @@ export async function chooseDeviceAddress(services: ViewportServices, address: s
 const TRANSPORT_NAMES: Readonly<Record<DeviceTransport, string>> = { http: 'HTTP', https: 'HTTPS' };
 
 /**
- * Picks the protocol devices are served over. Not in the table below: its
+ * Picks the protocol devices are served over. Not a command: its
  * argument is a value the protocol picker produced, and only the picker can
  * dispatch it.
  *
@@ -545,7 +546,7 @@ export async function chooseDeviceTransport(services: ViewportServices, transpor
 
 /**
  * Turns live reload on or off, for every window: the setting is kept with the
- * device settings, per machine. Not in the table below: its argument is the
+ * device settings, per machine. Not a command: its argument is the
  * checkbox's value; the palette has `toggleLiveReload`.
  *
  * Turning it on lifts a pause: someone who turns it on again means it to run.
@@ -585,7 +586,7 @@ function launchOptionTitle(project: ProjectService, patch: Partial<DeviceLaunchO
 
 /**
  * Changes what every device is launched with — one option at a time, the
- * others kept as the settings have them. Not in the table below: its argument
+ * others kept as the settings have them. Not a command: its argument
  * is a value a checkbox or the pixel-ratio picker produced; the palette has
  * the two toggles.
  *
@@ -621,85 +622,118 @@ export async function setLaunchOptions(services: ViewportServices, patch: Partia
  * The device server's gestures. Choosing the port asks for its value itself,
  * as creating a scene asks for a name, so it is a gesture like the others.
  */
-export const DEVICE_COMMANDS = {
-  launchOnDevices: defineCommand({
-    label: () => 'Launch on Devices',
-    // What is launched is the open project's: the main process refuses
-    // without one, and saying so here greys the entry instead.
-    can: (ctx) => ctx.services.project.store.getState().summary !== null,
-    run: (ctx) => launchOnDevices(ctx.registries, ctx.services),
-  }),
-  stopDeviceServer: defineCommand({
-    label: () => 'Stop Device Server',
-    can: (ctx) => {
-      const state = statusOf(ctx.services)?.state;
-      return state === 'running' || state === 'starting';
-    },
-    run: (ctx) => stopDeviceServer(ctx.services),
-  }),
-  deviceServerPort: defineCommand({
-    label: () => 'Device Server Port…',
-    // The port is kept per machine, not per project, so it can be chosen
-    // whether or not the server runs.
-    can: () => true,
-    run: (ctx) => chooseDevicePort(ctx.services),
-  }),
-  reclaimDevicePort: defineCommand({
-    label: (ctx) => `Take Back Port ${statusOf(ctx.services)?.requestedPort ?? ''}`.trim(),
-    can: (ctx) => hasSlid(statusOf(ctx.services)),
-    run: (ctx) => reclaimDevicePort(ctx.services),
-  }),
-  copyDeviceLink: defineCommand({
-    label: () => 'Copy Device Link',
-    can: (ctx) => deviceLink(statusOf(ctx.services)) !== null,
-    run: (ctx) => copyDeviceLink(ctx.services),
-  }),
-  openDevicePage: defineCommand({
-    label: () => 'Open Device Page in Browser',
-    can: (ctx) => localDeviceUrl(statusOf(ctx.services)) !== null,
-    run: (ctx) => openDevicePage(ctx.services),
-  }),
-  newDeviceLink: defineCommand({
-    label: () => 'New Device Link…',
-    // The token is kept per machine, as the port is: a new one can be made
-    // whether or not the server runs.
-    can: () => true,
-    run: (ctx) => newDeviceLink(ctx.services),
-  }),
-  toggleLiveReload: defineCommand({
-    // Names the action, as Hide and Show do.
-    label: (ctx) =>
-      statusOf(ctx.services)?.liveReload === true
-        ? 'Turn Off Live Reload on Devices'
-        : 'Turn On Live Reload on Devices',
-    // Whether it is on is the server's to say: until a status has been read,
-    // the label could only guess.
-    can: (ctx) => statusOf(ctx.services) !== null,
-    run: (ctx) => setLiveReload(ctx.services, statusOf(ctx.services)?.liveReload !== true),
-  }),
-  toggleDeviceStats: defineCommand({
-    label: (ctx) =>
-      statusOf(ctx.services)?.launchOptions.stats === true ? 'Hide Stats on Devices' : 'Show Stats on Devices',
-    // The options are the server's to say, as live reload is.
-    can: (ctx) => statusOf(ctx.services) !== null,
-    run: (ctx) => setLaunchOptions(ctx.services, { stats: statusOf(ctx.services)?.launchOptions.stats !== true }),
-  }),
-  captureDevices: defineCommand({
-    label: () => 'Take Screenshots on Devices',
-    // A frame is a running device's, which only the server can name.
-    can: (ctx) => {
-      const status = statusOf(ctx.services);
-      return status !== null && status.devices.some((device) => canCapture(device, status));
-    },
-    run: (ctx) => captureDevices(ctx.services),
-  }),
-  toggleForceWebGL: defineCommand({
-    label: (ctx) =>
-      statusOf(ctx.services)?.launchOptions.forceWebGL === true
-        ? 'Stop Forcing WebGL2 on Devices'
-        : 'Force WebGL2 on Devices',
-    can: (ctx) => statusOf(ctx.services) !== null,
-    run: (ctx) =>
-      setLaunchOptions(ctx.services, { forceWebGL: statusOf(ctx.services)?.launchOptions.forceWebGL !== true }),
-  }),
-};
+export const launchOnDevices = defineCommand({
+  id: fixedId('command', 'launchOnDevices'),
+  label: () => 'Launch on Devices',
+  // What is launched is the open project's: the main process refuses
+  // without one, and saying so here greys the entry instead.
+  can: (ctx) => ctx.services.project.store.getState().summary !== null,
+  run: (ctx) => launchProject(ctx.registries, ctx.services),
+});
+
+export const stopDeviceServer = defineCommand({
+  id: fixedId('command', 'stopDeviceServer'),
+  label: () => 'Stop Device Server',
+  can: (ctx) => {
+    const state = statusOf(ctx.services)?.state;
+    return state === 'running' || state === 'starting';
+  },
+  run: (ctx) => stopServer(ctx.services),
+});
+
+export const deviceServerPort = defineCommand({
+  id: fixedId('command', 'deviceServerPort'),
+  label: () => 'Device Server Port…',
+  // The port is kept per machine, not per project, so it can be chosen
+  // whether or not the server runs.
+  can: () => true,
+  run: (ctx) => chooseDevicePort(ctx.services),
+});
+
+export const reclaimDevicePort = defineCommand({
+  id: fixedId('command', 'reclaimDevicePort'),
+  label: (ctx) => `Take Back Port ${statusOf(ctx.services)?.requestedPort ?? ''}`.trim(),
+  can: (ctx) => hasSlid(statusOf(ctx.services)),
+  run: (ctx) => takeBackPort(ctx.services),
+});
+
+export const copyDeviceLink = defineCommand({
+  id: fixedId('command', 'copyDeviceLink'),
+  label: () => 'Copy Device Link',
+  can: (ctx) => deviceLink(statusOf(ctx.services)) !== null,
+  run: (ctx) => copyLink(ctx.services),
+});
+
+export const openDevicePage = defineCommand({
+  id: fixedId('command', 'openDevicePage'),
+  label: () => 'Open Device Page in Browser',
+  can: (ctx) => localDeviceUrl(statusOf(ctx.services)) !== null,
+  run: (ctx) => openPage(ctx.services),
+});
+
+export const newDeviceLink = defineCommand({
+  id: fixedId('command', 'newDeviceLink'),
+  label: () => 'New Device Link…',
+  // The token is kept per machine, as the port is: a new one can be made
+  // whether or not the server runs.
+  can: () => true,
+  run: (ctx) => makeNewLink(ctx.services),
+});
+
+export const toggleLiveReload = defineCommand({
+  id: fixedId('command', 'toggleLiveReload'),
+  // Names the action, as Hide and Show do.
+  label: (ctx) =>
+    statusOf(ctx.services)?.liveReload === true
+      ? 'Turn Off Live Reload on Devices'
+      : 'Turn On Live Reload on Devices',
+  // Whether it is on is the server's to say: until a status has been read,
+  // the label could only guess.
+  can: (ctx) => statusOf(ctx.services) !== null,
+  run: (ctx) => setLiveReload(ctx.services, statusOf(ctx.services)?.liveReload !== true),
+});
+
+export const toggleDeviceStats = defineCommand({
+  id: fixedId('command', 'toggleDeviceStats'),
+  label: (ctx) =>
+    statusOf(ctx.services)?.launchOptions.stats === true ? 'Hide Stats on Devices' : 'Show Stats on Devices',
+  // The options are the server's to say, as live reload is.
+  can: (ctx) => statusOf(ctx.services) !== null,
+  run: (ctx) => setLaunchOptions(ctx.services, { stats: statusOf(ctx.services)?.launchOptions.stats !== true }),
+});
+
+export const captureDevices = defineCommand({
+  id: fixedId('command', 'captureDevices'),
+  label: () => 'Take Screenshots on Devices',
+  // A frame is a running device's, which only the server can name.
+  can: (ctx) => {
+    const status = statusOf(ctx.services);
+    return status !== null && status.devices.some((device) => canCapture(device, status));
+  },
+  run: (ctx) => captureFrames(ctx.services),
+});
+
+export const toggleForceWebGL = defineCommand({
+  id: fixedId('command', 'toggleForceWebGL'),
+  label: (ctx) =>
+    statusOf(ctx.services)?.launchOptions.forceWebGL === true
+      ? 'Stop Forcing WebGL2 on Devices'
+      : 'Force WebGL2 on Devices',
+  can: (ctx) => statusOf(ctx.services) !== null,
+  run: (ctx) =>
+    setLaunchOptions(ctx.services, { forceWebGL: statusOf(ctx.services)?.launchOptions.forceWebGL !== true }),
+});
+
+export const DEVICE_COMMANDS: readonly Command[] = [
+  launchOnDevices,
+  stopDeviceServer,
+  deviceServerPort,
+  reclaimDevicePort,
+  copyDeviceLink,
+  openDevicePage,
+  newDeviceLink,
+  toggleLiveReload,
+  toggleDeviceStats,
+  captureDevices,
+  toggleForceWebGL,
+];

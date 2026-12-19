@@ -51,7 +51,9 @@ import { selectDirty, selectUndoLabel } from '../src/services/documents';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
 import { serveModels, stubImages } from '../../runtime/test/assetFixtures';
 import { addEntityInView, placeDroppedAsset } from '../src/commands/placeEntity';
-import { commandById, currentContext } from '../src/commands/registry';
+import { currentContext } from '../src/commands/command';
+import { deleteSelected, duplicate, save, undo } from '../src/commands/editCommands';
+import { keepTuning } from '../src/commands/playCommands';
 import { addEntity, reparentSelection } from '../src/commands/sceneCommands';
 import { linkedAsset } from '../src/inspector/buildInspector';
 import type { PaneExtension } from '../src/inspector/fields';
@@ -979,9 +981,9 @@ describe('a play session', () => {
       watching();
 
       play();
-      commandById('delete').run(currentContext(registries, services));
-      commandById('duplicate').run(currentContext(registries, services));
-      commandById('undo').run(currentContext(registries, services));
+      deleteSelected.run(currentContext(registries, services));
+      duplicate.run(currentContext(registries, services));
+      undo.run(currentContext(registries, services));
       services.documents.mutate('Probe', (draft) => void (assertDefined(draft.entities.get(a.entity.id), 'the box').name = 'Probed'));
       addEntityInView(registries, services, createMeshEntity('box'));
       placeDroppedAsset(registries, services, PREFAB_ID, [0, 0, 0]);
@@ -1027,7 +1029,7 @@ describe('a play session', () => {
       watching();
 
       play();
-      commandById('save').run(currentContext(registries, services));
+      save.run(currentContext(registries, services));
       await until(() => saves().length === 1 && !services.project.store.getState().saving, 'the save');
 
       expect(saves()).toEqual([expect.objectContaining({ contents: serializeScene(registries, scene) })]);
@@ -1270,14 +1272,14 @@ describe('a play session', () => {
 
       expect(toasts()).toHaveLength(1);
       expect(toast()).toMatchObject({ kind: 'info', title: 'Keep the values tuned during Play?' });
-      expect(commandById('keepTuning').can(currentContext(registries, services))).toBe(true);
-      expect(commandById('keepTuning').label(currentContext(registries, services))).toBe('Keep Tuned Values');
+      expect(keepTuning.can(currentContext(registries, services))).toBe(true);
+      expect(keepTuning.label(currentContext(registries, services))).toBe('Keep Tuned Values');
 
       play();
       expect(toasts()).toEqual([]);
       await until(() => session?.playWorld != null, 'the next world');
       stop();
-      expect(commandById('keepTuning').can(currentContext(registries, services))).toBe(false);
+      expect(keepTuning.can(currentContext(registries, services))).toBe(false);
       expect(toasts()).toEqual([]);
     });
 
@@ -1290,7 +1292,7 @@ describe('a play session', () => {
 
       seed(services.project.store, { sceneId: BOSS.id });
 
-      expect(commandById('keepTuning').can(currentContext(registries, services))).toBe(false);
+      expect(keepTuning.can(currentContext(registries, services))).toBe(false);
       expect(toasts()).toEqual([]);
     });
 
@@ -1301,7 +1303,7 @@ describe('a play session', () => {
       stop();
 
       expect(toasts()).toEqual([]);
-      expect(commandById('keepTuning').can(currentContext(registries, services))).toBe(false);
+      expect(keepTuning.can(currentContext(registries, services))).toBe(false);
     });
 
     it('keeps an instance’s tuned field as its override', async () => {

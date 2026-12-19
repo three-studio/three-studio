@@ -1,6 +1,8 @@
 import { createEmptyScene, createMeshEntity } from '@three-studio/core';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { contextFor, currentContext } from '../src/commands/registry';
+import { contextFor, currentContext } from '../src/commands/command';
+import { toggleVisibility, undo } from '../src/commands/editCommands';
+import { newScene } from '../src/commands/sceneFileCommands';
 import { addEntity } from '../src/commands/sceneCommands';
 import { commandEntry } from '../src/shell/commandEntry';
 import { builtInRegistries } from './registries';
@@ -16,7 +18,6 @@ const services = testServices({ registries });
  * what the command says — no more, and against the context it was handed.
  */
 
-
 beforeEach(() => {
   services.documents.load(createEmptyScene());
   services.documents.select([]);
@@ -24,22 +25,22 @@ beforeEach(() => {
 
 describe('a row says what its command says', () => {
   it('follows undo from greyed to the gesture it would take back', () => {
-    const before = commandEntry('undo', currentContext(registries, services));
+    const before = commandEntry(undo, currentContext(registries, services));
     expect(before.label).toBe('Undo');
     expect(before.disabled).toBe(true);
-    expect(before.shortcut).toBe(services.shortcuts.hint('undo'));
+    expect(before.shortcut).toBe(services.shortcuts.hint(undo.id));
     expect(before.shortcut).toBeDefined();
 
     const cube = createMeshEntity('box');
     addEntity(services.documents, cube);
 
-    const after = commandEntry('undo', currentContext(registries, services));
+    const after = commandEntry(undo, currentContext(registries, services));
     expect(after.label).toBe(`Undo Add ${cube.entity.name}`);
     expect(after.disabled).toBe(false);
   });
 
   it('gives a command bound to no key no hint', () => {
-    expect(commandEntry('newScene', currentContext(registries, services)).shortcut).toBeUndefined();
+    expect(commandEntry(newScene, currentContext(registries, services)).shortcut).toBeUndefined();
   });
 });
 
@@ -50,7 +51,7 @@ describe('the context it is given is the one it acts on', () => {
     // context, the way a right-click outside the selection does.
     services.documents.select([]);
 
-    const row = commandEntry('toggleVisibility', contextFor(registries, services, [id]));
+    const row = commandEntry(toggleVisibility, contextFor(registries, services, [id]));
     expect(row.label).toBe('Hide');
     expect(row.disabled).toBe(false);
 
@@ -58,6 +59,6 @@ describe('the context it is given is the one it acts on', () => {
     expect(services.documents.content().entities.get(id)?.visible).toBe(false);
 
     // Without a context the row reads the selection, which is empty.
-    expect(commandEntry('toggleVisibility', currentContext(registries, services)).disabled).toBe(true);
+    expect(commandEntry(toggleVisibility, currentContext(registries, services)).disabled).toBe(true);
   });
 });

@@ -1,16 +1,17 @@
 import {
   componentsFollowingDrawing,
   componentsOf,
+  type CoreRegistries,
   deleteComponent,
   entitiesFromNodes,
+  type EntityId,
   findComponent,
   findComponents,
+  fixedId,
   insertEntity,
-  type CoreRegistries,
-  type EntityId,
   type ModelNode,
 } from '@three-studio/core';
-import { defineCommand } from './command';
+import { defineCommand, type Command } from './command';
 import type { EditorServices } from '../services/services';
 
 /*
@@ -39,7 +40,7 @@ const CONFIRM_ABOVE = 200;
  * the `model` goes, replaced by the sub-tree it was drawing, and with it what
  * each type says goes with the drawing — a copy of it on every piece that draws.
  */
-export async function unpackModel(
+export async function unpackModelEntity(
   registries: CoreRegistries,
   services: EditorServices,
   entityId: EntityId,
@@ -146,30 +147,28 @@ export async function unpackModel(
   });
 }
 
-/*
- * One gesture, one family. A module rather than a line in someone else's table
- * for the reason the others are modules: a family that is not spread into
- * `registry.ts` disappears from `CommandId`, and the callers naming its ids stop
- * compiling — which only works if it is a module of its own.
- */
-export const MODEL_COMMANDS = {
-  unpackModel: defineCommand({
-    label: () => 'Unpack Model',
-    writesScene: true,
-    /**
-     * Three conditions the hierarchy was computing for itself, under the name
-     * `unpackable`. The last one is the one nobody would guess: a piece of an
-     * already-unpacked model carries a `model` component too, and there is
-     * nothing left inside it to take apart — `nodePath` is what tells them apart.
-     */
-    can: (ctx) => {
-      const entityId = ctx.selection.isSingle ? ctx.selection.primary : null;
-      if (entityId === null || !ctx.selection.can('unpackModel')) return false;
-      return findComponent(ctx.services.documents.content(), entityId, 'model')?.nodePath === '';
-    },
-    run: async (ctx) => {
-      const entityId = ctx.selection.primary;
-      if (entityId !== null) await unpackModel(ctx.registries, ctx.services, entityId);
-    },
-  }),
-};
+/* One gesture, one family: the model's, beside the body it runs. */
+export const unpackModel = defineCommand({
+  id: fixedId('command', 'unpackModel'),
+  label: () => 'Unpack Model',
+  writesScene: true,
+  /**
+   * Three conditions the hierarchy was computing for itself, under the name
+   * `unpackable`. The last one is the one nobody would guess: a piece of an
+   * already-unpacked model carries a `model` component too, and there is
+   * nothing left inside it to take apart — `nodePath` is what tells them apart.
+   */
+  can: (ctx) => {
+    const entityId = ctx.selection.isSingle ? ctx.selection.primary : null;
+    if (entityId === null || !ctx.selection.can('unpackModel')) return false;
+    return findComponent(ctx.services.documents.content(), entityId, 'model')?.nodePath === '';
+  },
+  run: async (ctx) => {
+    const entityId = ctx.selection.primary;
+    if (entityId !== null) await unpackModelEntity(ctx.registries, ctx.services, entityId);
+  },
+});
+
+export const MODEL_COMMANDS: readonly Command[] = [
+  unpackModel,
+];

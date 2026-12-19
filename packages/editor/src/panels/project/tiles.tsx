@@ -9,7 +9,8 @@ import {
 } from 'lucide-react';
 import { memo, useEffect, useRef, useState } from 'react';
 import { deleteFolder, renameFolder, showAssetFile } from '../../commands/assetCommands';
-import { commandById, contextForAsset } from '../../commands/registry';
+import { contextForAsset } from '../../commands/command';
+import { deleteAsset } from '../../commands/assetCommands';
 import { useRegistries } from '../../registriesContext';
 import { useServices } from '../../servicesContext';
 import { ASSET_PATH_MIME, setAssetDragPayload } from '../../assets/assetDrag';
@@ -171,7 +172,7 @@ export const AssetTile = memo(function AssetTile({
 }) {
   const registries = useRegistries();
   const services = useServices();
-  const onRemove = () => commandById('deleteAsset').run(contextForAsset(registries, services, asset.id));
+  const onRemove = () => deleteAsset.run(contextForAsset(registries, services, asset.id));
   const { clearRevealed } = services.assets;
   // Scrolled to and flashed, then forgotten: a highlight that stayed would
   // still be there next time the panel opened, meaning nothing.

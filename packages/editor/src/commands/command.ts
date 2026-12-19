@@ -1,16 +1,17 @@
-import type { AssetId, EntityId, SceneId } from '@three-studio/core';
+import type { AssetId, CommandId, EntityId, SceneId } from '@three-studio/core';
 import type { RuntimeRegistries } from '@three-studio/runtime';
 import type { EditorServices } from '../services/services';
+import type { ShortcutBinding } from '../services/shortcuts';
 import { Selection } from '../state/selection';
 
 /*
  * What a command is, and nothing about which commands exist.
  *
- * Split from `registry.ts` so a family of gestures can be declared in its own
- * module without importing the table that will hold it. The table imports the
- * families; the families import this. That is the shape `core`'s component
- * registry already has, and it is the shape that has no cycle in it — three of
- * those have been paid for on this refactor.
+ * Each family declares its gestures in its own module and imports this; the
+ * window's registry (`EditorRegistries.commands`) holds them, filled by an
+ * `activate`. Nothing here imports a family or the registries, which is the
+ * shape `core`'s component registry already has, and the one with no cycle in
+ * it — three of those have been paid for on this refactor.
  */
 
 /**
@@ -26,7 +27,7 @@ export interface EditorContext {
   /**
    * The window's registries: what a gesture decodes, expands and creates with.
    *
-   * In the context because a command is a value in a table, built before any
+   * In the context because a command is a definition, made before any
    * window exists, and has no other way to them: the composition root made
    * them, and nothing holds them in a module.
    */
@@ -88,6 +89,12 @@ export function contextForScene(registries: RuntimeRegistries, services: EditorS
  * context is read from, rather than looked up here for a caller that gave none.
  */
 export interface Command {
+  /**
+   * What a menu, a toolbar, a key and the palette name it by. Kernel code that
+   * runs a kernel gesture imports the command itself instead: no lookup, and a
+   * typo is the compiler's.
+   */
+  readonly id: CommandId;
   /** A function, because "Undo Move" names the gesture it would take back. */
   label(ctx: EditorContext): string;
   /** Blender's `poll()`, Unreal's `CanEditChange`. */
@@ -100,10 +107,18 @@ export interface Command {
    * says nothing, playing or not.
    */
   waitsForStop(ctx: EditorContext): boolean;
+  /**
+   * The keys that run it out of the box, the first the one a menu shows. The
+   * window's table is derived from every registered command's, on the host's
+   * platform: `macKeys` on macOS, `keys` elsewhere.
+   */
+  readonly keys: readonly ShortcutBinding[];
+  readonly macKeys: readonly ShortcutBinding[];
 }
 
 /** What a gesture is declared as, before `run` is wrapped in its own guard. */
 interface CommandSpec {
+  readonly id: CommandId;
   label: (ctx: EditorContext) => string;
   /**
    * The command writes the scene document, so it waits for Stop: from the press
@@ -131,17 +146,19 @@ interface CommandSpec {
    * unhandled rejection, which is the sign of a gesture that forgot to.
    */
   run: (ctx: EditorContext) => void | Promise<void>;
+  /**
+   * Its default keys, declared with it rather than in a table of their own: a
+   * module's command brings its key the way it brings its label. A clash with
+   * another command's, or a key no press can make, fails the window at start,
+   * naming both (the shortcuts service).
+   */
+  keys?: readonly ShortcutBinding[];
+  /** Where macOS differs — only the order, so far: Delete's `⌫` comes first there. */
+  macKeys?: readonly ShortcutBinding[];
 }
 
 /**
  * Declares a gesture.
- *
- * **No `id` and no `shortcut`.** The key it is filed under in the table is its
- * id, written once; declaring it here as well would be the same string in two
- * places, and two places is where the list this whole refactor removes comes
- * back from. The shortcut went for a sharper reason — the field was here, and
- * **nothing ever read it**, while three other spellings of the same fact decided
- * what the keys did. It lives in the shortcuts service's table now, once.
  *
  * `can` is required rather than optional. An optional guard is a guard somebody
  * forgets, which is the same argument that makes the selection required on a
@@ -150,7 +167,11 @@ interface CommandSpec {
  */
 export function defineCommand(spec: CommandSpec): Command {
   const locked = (ctx: EditorContext): boolean => spec.writesScene === true && ctx.services.documents.locked();
+  const keys = spec.keys ?? [];
   return {
+    id: spec.id,
+    keys,
+    macKeys: spec.macKeys ?? keys,
     label: (ctx) => spec.label(ctx),
     can: (ctx) => !locked(ctx) && spec.can(ctx),
     waitsForStop: (ctx) => locked(ctx) && spec.can(ctx),

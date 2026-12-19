@@ -15,21 +15,31 @@ import {
 import type { DevicesApi } from '@three-studio/host-api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  DEVICE_COMMANDS,
   captureDevice,
   captureDevices,
+  captureFrames,
   chooseDeviceAddress,
   chooseDevicePort,
   chooseDeviceTransport,
   copyDeviceLink,
+  copyLink,
+  deviceServerPort,
   launchOnDevices,
+  launchProject,
+  makeNewLink,
   newDeviceLink,
   openDevicePage,
+  openPage,
   reclaimDevicePort,
   relaunchOnDevices,
   restartDevice,
   setLaunchOptions,
   setLiveReload,
+  stopDeviceServer,
+  takeBackPort,
+  toggleDeviceStats,
+  toggleForceWebGL,
+  toggleLiveReload,
 } from '../src/commands/deviceCommands';
 import { currentContext } from '../src/commands/command';
 import { liveReloadState } from '../src/services/devices';
@@ -203,7 +213,7 @@ describe('Launch on Devices', () => {
   it('sends what Play would run, read the way a launch reads it', async () => {
     const bridge = install({ launch: async () => status() });
 
-    await launchOnDevices(registries, services);
+    await launchProject(registries, services);
 
     expect(bridge.calls.map((call) => call.method)).toEqual(['launch']);
     expect(bridge.calls[0]?.args[0]).toEqual(encodeLaunchSnapshot(registries, launchSnapshot(services)));
@@ -214,7 +224,7 @@ describe('Launch on Devices', () => {
       launch: async () => status({ launch: { id: 'launch-7', at: 7, sceneName: 'Level' } }),
     });
 
-    await launchOnDevices(registries, services);
+    await launchProject(registries, services);
 
     const own = services.devices.store.getState().ownLaunch;
     expect(own?.id).toBe('launch-7');
@@ -226,7 +236,7 @@ describe('Launch on Devices', () => {
     // The newer launch reports for itself, and a stop was asked for.
     install({ launch: async () => null });
 
-    await launchOnDevices(registries, services);
+    await launchProject(registries, services);
 
     expect(toasts()).toEqual([]);
     expect(services.console.store.getState().entries).toEqual([]);
@@ -236,7 +246,7 @@ describe('Launch on Devices', () => {
   it('shows the link to type, and keeps every link in the Console', async () => {
     install({ launch: async () => status() });
 
-    await launchOnDevices(registries, services);
+    await launchProject(registries, services);
 
     expect(toasts()).toHaveLength(1);
     expect(lastToast()).toMatchObject({
@@ -264,7 +274,7 @@ describe('Launch on Devices', () => {
         }),
     });
 
-    await launchOnDevices(registries, services);
+    await launchProject(registries, services);
 
     expect(lastToast().title).toBe('Launched “Level” on 2 devices');
     const entry = lastEntry().text;
@@ -276,7 +286,7 @@ describe('Launch on Devices', () => {
   it('says how a phone joins when none was there to restart', async () => {
     install({ launch: async () => status() });
 
-    await launchOnDevices(registries, services);
+    await launchProject(registries, services);
 
     const hint = 'Open the link on a phone: it restarts on every launch.';
     expect(lastToast().title).toBe('Launched “Level”');
@@ -287,7 +297,7 @@ describe('Launch on Devices', () => {
   it('says a phone accepts the certificate once, under HTTPS', async () => {
     install({ launch: async () => status({ transport: 'https' }) });
 
-    await launchOnDevices(registries, services);
+    await launchProject(registries, services);
 
     const hint =
       'Open the link on a phone and accept its certificate once: it restarts on every launch.';
@@ -298,7 +308,7 @@ describe('Launch on Devices', () => {
   it('no longer asks for each page to be reloaded', async () => {
     install({ launch: async () => status({ devices: [device()] }) });
 
-    await launchOnDevices(registries, services);
+    await launchProject(registries, services);
 
     expect(lastToast().details).not.toContain('Reload the page');
     expect(lastEntry().text).not.toContain('Reload the page');
@@ -312,7 +322,7 @@ describe('Launch on Devices', () => {
     const bridge = install({ launch: async () => slid, reclaimPort: async () => status() });
     seed(services.devices.store, { status: slid });
 
-    await launchOnDevices(registries, services);
+    await launchProject(registries, services);
 
     const toast = lastToast();
     expect(toast.kind).toBe('warning');
@@ -341,7 +351,7 @@ describe('Launch on Devices', () => {
         status({ port: 7701, portHolder: { pid: 99, program: '/usr/local/bin/node', sameApp: false } }),
     });
 
-    await launchOnDevices(registries, services);
+    await launchProject(registries, services);
 
     expect(lastToast().kind).toBe('warning');
     expect(lastToast().description).toContain('node (process 99)');
@@ -352,7 +362,7 @@ describe('Launch on Devices', () => {
 
   it('gives the Windows command on Windows', async () => {
     const windows = onWindows({ 'devices:launch': status({ port: 7701 }) });
-    await launchOnDevices(registries, windows);
+    await launchProject(registries, windows);
 
     expect(lastToast(windows).description).toContain('another program');
     expect(lastEntry(windows).text).toContain('netstat -ano | findstr :7700');
@@ -367,7 +377,7 @@ describe('Launch on Devices', () => {
         }),
     });
 
-    await launchOnDevices(registries, services);
+    await launchProject(registries, services);
 
     expect(lastToast().kind).toBe('warning');
     expect(lastToast().description).toBe('No network address — only this computer can reach it.');
@@ -383,7 +393,7 @@ describe('Launch on Devices', () => {
       },
     });
 
-    await launchOnDevices(registries, services);
+    await launchProject(registries, services);
 
     expect(toasts()).toHaveLength(1);
     expect(lastToast()).toMatchObject({
@@ -567,7 +577,7 @@ describe('turning live reload on and off', () => {
   });
 
   it('is a command whose label says what it would do, once the server has been read', () => {
-    const toggle = DEVICE_COMMANDS.toggleLiveReload;
+    const toggle = toggleLiveReload;
 
     expect(toggle.can(context())).toBe(false);
 
@@ -583,7 +593,7 @@ describe('turning live reload on and off', () => {
     const bridge = install({ saveSettings: async () => status({ liveReload: false }) });
     seed(services.devices.store, { status: status({ liveReload: true }) });
 
-    await DEVICE_COMMANDS.toggleLiveReload.run(context());
+    await toggleLiveReload.run(context());
 
     expect(bridge.calls).toEqual([{ method: 'saveSettings', args: [{ liveReload: false }] }]);
   });
@@ -680,8 +690,8 @@ describe('the launch options', () => {
   });
 
   it('are two commands whose labels say what they would do, once the server has been read', () => {
-    const stats = DEVICE_COMMANDS.toggleDeviceStats;
-    const webgl = DEVICE_COMMANDS.toggleForceWebGL;
+    const stats = toggleDeviceStats;
+    const webgl = toggleForceWebGL;
 
     expect(stats.can(context())).toBe(false);
     expect(webgl.can(context())).toBe(false);
@@ -704,8 +714,8 @@ describe('the launch options', () => {
     const bridge = install({ saveSettings: async () => status() });
     seed(services.devices.store, { status: status({ launchOptions: { ...forcing, stats: true } }) });
 
-    await DEVICE_COMMANDS.toggleDeviceStats.run(context());
-    await DEVICE_COMMANDS.toggleForceWebGL.run(context());
+    await toggleDeviceStats.run(context());
+    await toggleForceWebGL.run(context());
 
     expect(bridge.calls.map((call) => call.args)).toEqual([
       [{ launchOptions: { stats: false } }],
@@ -871,7 +881,7 @@ describe('Take Screenshots on Devices', () => {
     const answers: ((value: unknown) => void)[] = [];
     const bridge = install({ screenshot: () => new Promise((resolve) => answers.push(resolve)) });
 
-    const taking = captureDevices(services);
+    const taking = captureFrames(services);
     expect(bridge.calls).toEqual([
       { method: 'screenshot', args: ['aaaa0000'] },
       { method: 'screenshot', args: ['bbbb0000'] },
@@ -886,18 +896,18 @@ describe('Take Screenshots on Devices', () => {
     seed(services.devices.store, { status: status({ devices }), capturing: ['aaaa0000'] });
     const bridge = install({ screenshot: async () => shot });
 
-    await captureDevices(services);
+    await captureFrames(services);
 
     expect(bridge.calls).toEqual([{ method: 'screenshot', args: ['bbbb0000'] }]);
   });
 
   it('is offered once a status has been read, while a device can give a frame', () => {
-    expect(DEVICE_COMMANDS.captureDevices.can(context())).toBe(false);
+    expect(captureDevices.can(context())).toBe(false);
     seed(services.devices.store, { status: status({ devices: devices.slice(2) }) });
-    expect(DEVICE_COMMANDS.captureDevices.can(context())).toBe(false);
+    expect(captureDevices.can(context())).toBe(false);
     seed(services.devices.store, { status: status({ devices }) });
-    expect(DEVICE_COMMANDS.captureDevices.can(context())).toBe(true);
-    expect(DEVICE_COMMANDS.captureDevices.label(context())).toBe('Take Screenshots on Devices');
+    expect(captureDevices.can(context())).toBe(true);
+    expect(captureDevices.label(context())).toBe('Take Screenshots on Devices');
   });
 });
 
@@ -930,7 +940,7 @@ describe('Take Back Port', () => {
     seed(services.devices.store, { status: slid });
     install({ reclaimPort: async () => slid });
 
-    await reclaimDevicePort(services);
+    await takeBackPort(services);
 
     expect(toasts()).toEqual([]);
   });
@@ -945,7 +955,7 @@ describe('Take Back Port', () => {
       },
     });
 
-    await reclaimDevicePort(services);
+    await takeBackPort(services);
 
     expect(lastToast()).toMatchObject({
       kind: 'error',
@@ -957,31 +967,31 @@ describe('Take Back Port', () => {
 
 describe('what each gesture can do', () => {
   it('launches only with a project open', () => {
-    expect(DEVICE_COMMANDS.launchOnDevices.can(context())).toBe(true);
+    expect(launchOnDevices.can(context())).toBe(true);
     seed(services.project.store, { summary: null });
-    expect(DEVICE_COMMANDS.launchOnDevices.can(context())).toBe(false);
+    expect(launchOnDevices.can(context())).toBe(false);
   });
 
   it('stops only a server that runs, or is starting', () => {
-    expect(DEVICE_COMMANDS.stopDeviceServer.can(context())).toBe(false);
+    expect(stopDeviceServer.can(context())).toBe(false);
     seed(services.devices.store, { status: status({ state: 'stopped', urls: [], selectedUrl: null }) });
-    expect(DEVICE_COMMANDS.stopDeviceServer.can(context())).toBe(false);
+    expect(stopDeviceServer.can(context())).toBe(false);
     seed(services.devices.store, { status: status({ state: 'starting', urls: [], selectedUrl: null }) });
-    expect(DEVICE_COMMANDS.stopDeviceServer.can(context())).toBe(true);
+    expect(stopDeviceServer.can(context())).toBe(true);
     seed(services.devices.store, { status: status() });
-    expect(DEVICE_COMMANDS.stopDeviceServer.can(context())).toBe(true);
+    expect(stopDeviceServer.can(context())).toBe(true);
   });
 
   it('takes back only a port the server slid away from, and names it', () => {
     seed(services.devices.store, { status: status() });
-    expect(DEVICE_COMMANDS.reclaimDevicePort.can(context())).toBe(false);
+    expect(reclaimDevicePort.can(context())).toBe(false);
     seed(services.devices.store, { status: status({ port: 7701 }) });
-    expect(DEVICE_COMMANDS.reclaimDevicePort.can(context())).toBe(true);
-    expect(DEVICE_COMMANDS.reclaimDevicePort.label(context())).toBe('Take Back Port 7700');
+    expect(reclaimDevicePort.can(context())).toBe(true);
+    expect(reclaimDevicePort.label(context())).toBe('Take Back Port 7700');
   });
 
   it('lets the port be chosen whether or not the server runs', () => {
-    expect(DEVICE_COMMANDS.deviceServerPort.can(context())).toBe(true);
+    expect(deviceServerPort.can(context())).toBe(true);
   });
 });
 
@@ -1010,7 +1020,7 @@ describe('Copy Device Link', () => {
     install({});
     const written = clipboard();
 
-    await copyDeviceLink(services);
+    await copyLink(services);
 
     expect(written).toEqual([`http://192.168.1.42:7700/${TOKEN}/`]);
     expect(lastToast()).toMatchObject({
@@ -1021,11 +1031,11 @@ describe('Copy Device Link', () => {
 
   it('cannot run while the server is stopped, nor while only this computer can reach it', () => {
     seed(services.devices.store, { status: status({ state: 'stopped', urls: [], selectedUrl: null }) });
-    expect(DEVICE_COMMANDS.copyDeviceLink.can(context())).toBe(false);
+    expect(copyDeviceLink.can(context())).toBe(false);
     seed(services.devices.store, { status: status(LOCAL_ONLY) });
-    expect(DEVICE_COMMANDS.copyDeviceLink.can(context())).toBe(false);
+    expect(copyDeviceLink.can(context())).toBe(false);
     seed(services.devices.store, { status: status() });
-    expect(DEVICE_COMMANDS.copyDeviceLink.can(context())).toBe(true);
+    expect(copyDeviceLink.can(context())).toBe(true);
   });
 
   it('says so when the clipboard refuses', async () => {
@@ -1033,7 +1043,7 @@ describe('Copy Device Link', () => {
     install({});
     clipboard(true);
 
-    await copyDeviceLink(services);
+    await copyLink(services);
 
     expect(lastToast()).toMatchObject({
       kind: 'error',
@@ -1048,18 +1058,18 @@ describe('Open Device Page in Browser', () => {
     seed(services.devices.store, { status: status() });
     const bridge = install({});
 
-    openDevicePage(services);
+    openPage(services);
 
     // `localhost` is a secure context to the browser, where a LAN address is not.
     expect(bridge.opened).toEqual([[`http://localhost:7700/${TOKEN}/`, '_blank', 'noopener']]);
   });
 
   it('can run while the server runs, network or not', () => {
-    expect(DEVICE_COMMANDS.openDevicePage.can(context())).toBe(false);
+    expect(openDevicePage.can(context())).toBe(false);
     seed(services.devices.store, { status: status({ state: 'stopped', urls: [], selectedUrl: null }) });
-    expect(DEVICE_COMMANDS.openDevicePage.can(context())).toBe(false);
+    expect(openDevicePage.can(context())).toBe(false);
     seed(services.devices.store, { status: status(LOCAL_ONLY) });
-    expect(DEVICE_COMMANDS.openDevicePage.can(context())).toBe(true);
+    expect(openDevicePage.can(context())).toBe(true);
   });
 });
 
@@ -1075,7 +1085,7 @@ describe('New Device Link…', () => {
   it('asks first, and does nothing when declined', async () => {
     const bridge = install({ regenerateToken: async () => status() });
 
-    const making = newDeviceLink(services);
+    const making = makeNewLink(services);
     await vi.waitFor(() => expect(services.dialogs.store.getState().confirm).not.toBeNull());
     expect(services.dialogs.store.getState().confirm).toMatchObject({
       title: 'Make a new device link?',
@@ -1099,7 +1109,7 @@ describe('New Device Link…', () => {
     });
     const bridge = install({ regenerateToken: async () => renewed });
 
-    const making = newDeviceLink(services);
+    const making = makeNewLink(services);
     await answer(true);
     await making;
 
@@ -1116,7 +1126,7 @@ describe('New Device Link…', () => {
       regenerateToken: async () => status({ state: 'stopped', urls: [], selectedUrl: null }),
     });
 
-    const making = newDeviceLink(services);
+    const making = makeNewLink(services);
     await answer(true);
     await making;
 
@@ -1133,7 +1143,7 @@ describe('New Device Link…', () => {
       },
     });
 
-    const making = newDeviceLink(services);
+    const making = makeNewLink(services);
     await answer(true);
     await making;
 
@@ -1141,7 +1151,7 @@ describe('New Device Link…', () => {
   });
 
   it('can always run', () => {
-    expect(DEVICE_COMMANDS.newDeviceLink.can(context())).toBe(true);
+    expect(newDeviceLink.can(context())).toBe(true);
   });
 });
 
@@ -1249,7 +1259,7 @@ describe('the code, from the launch toast', () => {
   it('is offered with a link a phone can open, and opens the popover', async () => {
     install({ launch: async () => status() });
 
-    await launchOnDevices(registries, services);
+    await launchProject(registries, services);
 
     expect(labels()).toEqual(['Show QR Code']);
     firstAction().onClick();
@@ -1259,7 +1269,7 @@ describe('the code, from the launch toast', () => {
   it('is not offered when only this computer can open the page', async () => {
     install({ launch: async () => status(LOCAL_ONLY) });
 
-    await launchOnDevices(registries, services);
+    await launchProject(registries, services);
 
     expect(labels()).toEqual([]);
   });
@@ -1270,7 +1280,7 @@ describe('the code, from the launch toast', () => {
         status({ port: 7701, portHolder: { pid: 4242, program: null, sameApp: true } }),
     });
 
-    await launchOnDevices(registries, services);
+    await launchProject(registries, services);
 
     expect(labels()).toEqual(['Quit the Other Three Studio', 'Show QR Code']);
   });

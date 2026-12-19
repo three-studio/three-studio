@@ -477,7 +477,7 @@ export class PlaySession {
     play.setRunning(null);
     play.setTuningWorld(null);
     // What the Play tuned, offered back now that the document can take it.
-    play.offerTuning(() => keepTuning(this.host.registries, this.services));
+    play.offerTuning(() => keepTunedValues(this.host.registries, this.services));
     this.host.onPlayStopped();
     play.setWarnings([]);
     play.setGameShown(false);
@@ -568,7 +568,7 @@ export function launchSnapshot(services: Pick<ViewportServices, 'play' | 'docume
  * Over the window's services rather than Play's own: the documents take Play,
  * so Play cannot write them.
  */
-export function keepTuning(
+export function keepTunedValues(
   registries: CoreRegistries,
   { play, documents, assets, notifications }: Pick<ViewportServices, 'play' | 'documents' | 'assets' | 'notifications'>,
 ): void {

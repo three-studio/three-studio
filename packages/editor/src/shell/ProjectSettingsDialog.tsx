@@ -11,7 +11,8 @@ import {
 } from '@three-studio/core';
 import { Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { commandById, contextForScene } from '../commands/registry';
+import { contextForScene } from '../commands/command';
+import { setStartScene } from '../commands/sceneFileCommands';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
 import { useStore } from 'zustand';
@@ -146,7 +147,7 @@ export function ProjectSettingsDialog({ onClose }: { onClose: () => void }) {
                     disabled={scene.shadowedBy !== null}
                     // Written straight through rather than into the draft: it
                     // is a property of the project, not of its settings.
-                    onChange={() => commandById('setStartScene').run(contextForScene(registries, services, scene.id))}
+                    onChange={() => setStartScene.run(contextForScene(registries, services, scene.id))}
                   />
                   <span className="flex-1">{scene.name}</span>
                   {/* Keyed and labelled by path, because two files can now be
@@ -280,8 +281,13 @@ export function ProjectSettingsDialog({ onClose }: { onClose: () => void }) {
                   aria-label={`Gravity ${axis}`}
                   value={draft.physics.gravity[index]}
                   onChange={(event) => {
-                    const gravity = [...draft.physics.gravity] as [number, number, number];
-                    gravity[index] = Number(event.target.value);
+                    const [x, y, z] = draft.physics.gravity;
+                    const value = Number(event.target.value);
+                    const gravity: [number, number, number] = [
+                      index === 0 ? value : x,
+                      index === 1 ? value : y,
+                      index === 2 ? value : z,
+                    ];
                     patch('physics', { gravity });
                   }}
                   className={INPUT}
@@ -300,14 +306,9 @@ export function ProjectSettingsDialog({ onClose }: { onClose: () => void }) {
               }
               className={INPUT}
             >
-              {[
-                [1 / 30, '30 Hz'],
-                [1 / 50, '50 Hz'],
-                [1 / 60, '60 Hz'],
-                [1 / 120, '120 Hz'],
-              ].map(([value, label]) => (
-                <option key={label} value={value as number}>
-                  {label as string}
+              {[30, 50, 60, 120].map((hertz) => (
+                <option key={hertz} value={1 / hertz}>
+                  {hertz} Hz
                 </option>
               ))}
             </select>

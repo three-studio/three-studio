@@ -26,6 +26,15 @@ import { pane as waterPane } from './components/water/pane';
 import { menu as waterMenu } from './components/water/menu';
 import { overlay as waterOverlay } from './components/water/overlay';
 import { HIERARCHY_ICONS } from './components/icons';
+import { ASSET_COMMANDS } from './commands/assetCommands';
+import type { Command } from './commands/command';
+import { DEVICE_COMMANDS } from './commands/deviceCommands';
+import { EDIT_COMMANDS } from './commands/editCommands';
+import { EXPORT_COMMANDS } from './commands/exportCommands';
+import { MODEL_COMMANDS } from './commands/modelCommands';
+import { PLAY_COMMANDS } from './commands/playCommands';
+import { PREFAB_COMMANDS } from './commands/prefabCommands';
+import { SCENE_FILE_COMMANDS } from './commands/sceneFileCommands';
 import type { AddMenuGroup, EntityOverlay } from './components/registry';
 import type { PaneExtension } from './inspector/fields';
 import type { EditorRegistries } from './registries';
@@ -38,6 +47,21 @@ import type { EditorRegistries } from './registries';
  * name one submenu are listed in it in this order, the audio source above the
  * listener.
  */
+
+/**
+ * The kernel's gestures, family by family. Their order is the palette's, and a
+ * module's come after them all.
+ */
+const COMMANDS: readonly Command[] = [
+  ...EDIT_COMMANDS,
+  ...SCENE_FILE_COMMANDS,
+  ...ASSET_COMMANDS,
+  ...PREFAB_COMMANDS,
+  ...MODEL_COMMANDS,
+  ...EXPORT_COMMANDS,
+  ...PLAY_COMMANDS,
+  ...DEVICE_COMMANDS,
+];
 
 /**
  * What each kernel type adds to the pane derived from its fields. A type that
@@ -80,9 +104,13 @@ const OVERLAYS: readonly EntityOverlay[] = [
   waterOverlay,
 ];
 
-/** Registers the kernel's panes, Add menu groups, viewport overlays and Hierarchy icons. Disposing takes them out again. */
+/**
+ * Registers the kernel's commands, panes, Add menu groups, viewport overlays and
+ * Hierarchy icons. Disposing takes them out again.
+ */
 export function activateEditor(registries: EditorRegistries): Disposable {
   return combineDisposables([
+    ...COMMANDS.map((command) => registries.commands.register(command)),
     ...PANES.map((pane) => registries.panes.register(pane)),
     ...ADD_MENUS.map((group) => registries.addMenu.register(group)),
     ...OVERLAYS.map((overlay) => registries.overlays.register(overlay)),

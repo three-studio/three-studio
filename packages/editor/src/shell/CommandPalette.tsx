@@ -1,19 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { commandById, commandIds, currentContext } from '../commands/registry';
+import { currentContext } from '../commands/command';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
 import { useStore } from 'zustand';
 import { Floating, useOverlay } from '@three-studio/ui';
+import { paletteEntries } from './palette';
 
 /**
  * Every gesture that can act right now, filtered by what has been typed.
  *
  * **This is a view over data, not a feature.** The palette falls out of the
  * registry: the labels are `label(ctx)`, the greying is `can(ctx)`, the keys
- * down the right are the binding table's, and the list is `commandIds()`. There
- * is nothing here about *which* gestures exist — adding one to any family puts
- * it in this list with no change to this file, which is the point of the
- * registry.
+ * down the right are the binding table's, and the list is the registered
+ * commands (`paletteEntries`). There is nothing here about *which* gestures
+ * exist — registering one, in the kernel or in a module, puts it in this list
+ * with no change to this file, which is the point of the registry.
  *
  * Drawn by `Floating`, scrim included, as `DialogFrame` is: it is a modal, and
  * owns the window while it is open.
@@ -40,20 +41,7 @@ export function CommandPalette() {
    */
   const entries = useMemo(() => {
     if (!open) return [];
-    const ctx = currentContext(registries, services);
-    return commandIds()
-      .map((id) => ({ id, command: commandById(id) }))
-      // `can()` decides, exactly as it does for a menu entry. A palette showing
-      // twenty greyed rows is a worse palette, and the gestures that need a
-      // target — an asset, a scene — answer `false` here on their own, because
-      // the context names none.
-      .filter(({ command }) => command.can(ctx))
-      .map(({ id, command }) => ({
-        id,
-        label: command.label(ctx),
-        hint: services.shortcuts.hint(id),
-        run: () => command.run(ctx),
-      }));
+    return paletteEntries(registries, currentContext(registries, services));
   }, [registries, services, open]);
 
   const matches = useMemo(() => {

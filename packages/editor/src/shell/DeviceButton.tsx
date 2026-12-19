@@ -1,6 +1,7 @@
 import { ChevronDown, Smartphone } from 'lucide-react';
 import { useRef } from 'react';
-import { commandById, currentContext } from '../commands/registry';
+import { currentContext } from '../commands/command';
+import { launchOnDevices } from '../commands/deviceCommands';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
 import { useStore } from 'zustand';
@@ -33,7 +34,7 @@ export function DeviceButton({ className = '' }: { className?: string }) {
   // Whether the project forces WebGL2 itself, which a row says.
   const rendering = useStore(services.project.store, (s) => s.project?.settings.rendering ?? null);
 
-  const launch = commandById('launchOnDevices');
+  const launch = launchOnDevices;
   const view = deviceView(status, {
     platform: services.host.platform,
     dev: import.meta.env.DEV,

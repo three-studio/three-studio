@@ -16,13 +16,24 @@ export {
   fixedId,
   idMapOf,
   isAssetId,
+  isCommandId,
   isComponentId,
   isComponentTypeId,
   isEntityId,
   isImporterId,
   isSceneId,
 } from './ids';
-export type { AssetId, ComponentId, EntityId, Id, ImporterId, SceneId, ScriptMembersId, SubsystemId } from './ids';
+export type {
+  AssetId,
+  CommandId,
+  ComponentId,
+  EntityId,
+  Id,
+  ImporterId,
+  SceneId,
+  ScriptMembersId,
+  SubsystemId,
+} from './ids';
 /* What every table of definitions is, and what each registration hands back. */
 export { Registry } from './Registry';
 export { combineDisposables } from './disposable';

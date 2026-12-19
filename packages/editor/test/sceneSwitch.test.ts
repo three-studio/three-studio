@@ -16,7 +16,7 @@ import {
 } from '@three-studio/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prefabWith } from '../../core/test/fixtures';
-import { deleteCurrentScene, duplicateCurrentScene, newScene } from '../src/commands/sceneFiles';
+import { deleteCurrentScene, duplicateCurrentScene, newSceneWithPrompt } from '../src/commands/sceneFiles';
 import { addEntity, renameEntity } from '../src/commands/sceneCommands';
 import { selectSceneUnsaved, selectWindowUnsaved } from '../src/services/documents';
 import type { EditorServices } from '../src/services/services';
@@ -360,7 +360,7 @@ describe('after a switch', () => {
 
 describe('the gestures that change scene go through it', () => {
   it.each([
-    ['New Scene', newScene, 'project:createScene', fixedId('scene', 'new')],
+    ['New Scene', newSceneWithPrompt, 'project:createScene', fixedId('scene', 'new')],
     ['Duplicate', duplicateCurrentScene, 'project:duplicateScene', fixedId('scene', 'copy')],
   ])('%s creates the file, then shows it', async (_, gesture, created, sceneId) => {
     const { services, documents, calls } = windowOnMain();
@@ -380,7 +380,7 @@ describe('the gestures that change scene go through it', () => {
     const { services, wall, calls } = windowOnMain();
     renameEntity(services.documents, registries, wall, 'Edited wall');
 
-    const done = newScene(services);
+    const done = newSceneWithPrompt(services);
     await vi.waitFor(() => expect(services.dialogs.store.getState().prompt).not.toBeNull());
     services.dialogs.submit('Fresh');
     await vi.waitFor(() => expect(services.dialogs.store.getState().confirm).not.toBeNull());

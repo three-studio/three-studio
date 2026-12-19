@@ -27,23 +27,74 @@ import type { Toast } from '@three-studio/ui';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock, type MockInstance } from 'vitest';
 import { selectUndoLabel } from '../src/services/documents';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
+import { contextFor, currentContext, type Command, type EditorContext } from '../src/commands/command';
 import {
-  commandById,
-  commandIds,
-  contextFor,
-  currentContext,
-  type CommandId,
-  type EditorContext,
-} from '../src/commands/registry';
+  deleteSelected,
+  duplicate,
+  group,
+  openCommandPalette,
+  redo,
+  rename,
+  save,
+  toggleVisibility,
+  undo,
+} from '../src/commands/editCommands';
 import { effectiveComponent, inspectorSignature, linkedAsset } from '../src/inspector/buildInspector';
 import { paneEntriesFor } from '../src/inspector/panes';
 import type { EditorServices } from '../src/services/services';
 import type { FileWrite } from '../src/state/history';
 import { commandEntry } from '../src/shell/commandEntry';
+import { paletteEntries } from '../src/shell/palette';
 import { STOP_TO_EDIT } from '../src/state/sceneLock';
-import { keepTuning, launchSnapshot, readPlayInputs } from '../src/viewport/PlaySession';
+import { keepTunedValues, launchSnapshot, readPlayInputs } from '../src/viewport/PlaySession';
 import { builtInRegistries } from './registries';
 import { seed, testServices } from './services';
+import { deleteAsset, revealAsset } from '../src/commands/assetCommands';
+import {
+  captureDevices,
+  copyDeviceLink,
+  deviceServerPort,
+  launchOnDevices,
+  newDeviceLink,
+  openDevicePage,
+  reclaimDevicePort,
+  stopDeviceServer,
+  toggleDeviceStats,
+  toggleForceWebGL,
+  toggleLiveReload,
+} from '../src/commands/deviceCommands';
+import { runExport } from '../src/commands/exportCommands';
+import { unpackModel } from '../src/commands/modelCommands';
+import {
+  keepTuning,
+  play as playCommand,
+  playFullScreen,
+  stepFrame,
+  stop as stopCommand,
+  togglePause,
+} from '../src/commands/playCommands';
+import {
+  applyPrefabOverrides,
+  createPrefab,
+  createPrefabVariant,
+  revertEntityOverride,
+  revertPrefabOverrides,
+  selectPrefabInstances,
+  unpackPrefab,
+} from '../src/commands/prefabCommands';
+import {
+  deleteScene,
+  duplicateScene,
+  newScene,
+  openScene,
+  openSceneInNewWindow,
+  renameScene,
+  revealScene,
+  revertScene,
+  saveSceneAs,
+  sceneSettings,
+  setStartScene,
+} from '../src/commands/sceneFileCommands';
 
 const registries = builtInRegistries();
 
@@ -420,62 +471,62 @@ describe('the play service', () => {
    */
   describe('the commands that write the scene', () => {
     /** Each command that writes the scene, in a context of the fixture where it acts. */
-    const writers = (): (readonly [CommandId, EditorContext])[] => [
-      ['undo', currentContext(registries, services)],
-      ['redo', currentContext(registries, services)],
-      ['duplicate', contextFor(registries, services, [first])],
-      ['delete', contextFor(registries, services, [first])],
-      ['toggleVisibility', contextFor(registries, services, [first])],
-      ['group', contextFor(registries, services, [first])],
-      ['rename', contextFor(registries, services, [first])],
-      ['createPrefab', contextFor(registries, services, [first])],
-      ['applyPrefabOverrides', contextFor(registries, services, [crate])],
-      ['revertPrefabOverrides', contextFor(registries, services, [crate])],
-      ['unpackPrefab', contextFor(registries, services, [crate])],
-      ['revertEntityOverride', contextFor(registries, services, [produced])],
-      ['unpackModel', contextFor(registries, services, [chair])],
-      ['keepTuning', currentContext(registries, services)],
+    const writers = (): (readonly [Command, EditorContext])[] => [
+      [undo, currentContext(registries, services)],
+      [redo, currentContext(registries, services)],
+      [duplicate, contextFor(registries, services, [first])],
+      [deleteSelected, contextFor(registries, services, [first])],
+      [toggleVisibility, contextFor(registries, services, [first])],
+      [group, contextFor(registries, services, [first])],
+      [rename, contextFor(registries, services, [first])],
+      [createPrefab, contextFor(registries, services, [first])],
+      [applyPrefabOverrides, contextFor(registries, services, [crate])],
+      [revertPrefabOverrides, contextFor(registries, services, [crate])],
+      [unpackPrefab, contextFor(registries, services, [crate])],
+      [revertEntityOverride, contextFor(registries, services, [produced])],
+      [unpackModel, contextFor(registries, services, [chair])],
+      [keepTuning, currentContext(registries, services)],
     ];
     /**
      * Every other command. A command added later joins one of the two lists,
      * or the first test below fails: which side it is on is a decision, not a
      * default.
      */
-    const OTHERS: readonly CommandId[] = [
-      'save',
-      'openCommandPalette',
-      'createPrefabVariant',
-      'selectPrefabInstances',
-      'newScene',
-      'saveSceneAs',
-      'revertScene',
-      'duplicateScene',
-      'renameScene',
-      'openScene',
-      'openSceneInNewWindow',
-      'setStartScene',
-      'sceneSettings',
-      'revealScene',
-      'deleteScene',
-      'revealAsset',
-      'deleteAsset',
-      'runExport',
-      'play',
-      'playFullScreen',
-      'stop',
-      'togglePause',
-      'stepFrame',
-      'launchOnDevices',
-      'stopDeviceServer',
-      'deviceServerPort',
-      'reclaimDevicePort',
-      'copyDeviceLink',
-      'openDevicePage',
-      'newDeviceLink',
-      'toggleLiveReload',
-      'toggleDeviceStats',
-      'captureDevices',
-      'toggleForceWebGL',
+    const OTHERS: readonly Command[] = [
+      save,
+      openCommandPalette,
+      createPrefabVariant,
+      selectPrefabInstances,
+      newScene,
+      saveSceneAs,
+      revertScene,
+      duplicateScene,
+      renameScene,
+      openScene,
+      openSceneInNewWindow,
+      setStartScene,
+      sceneSettings,
+      revealScene,
+      deleteScene,
+      revealAsset,
+      deleteAsset,
+      runExport,
+      playCommand,
+      playFullScreen,
+      stopCommand,
+      togglePause,
+      stepFrame,
+      launchOnDevices,
+      stopDeviceServer,
+      deviceServerPort,
+      reclaimDevicePort,
+      copyDeviceLink,
+      openDevicePage,
+      newDeviceLink,
+      toggleLiveReload,
+      toggleDeviceStats,
+      captureDevices,
+      toggleForceWebGL,
     ];
 
     // With something tuned to keep, for Keep Tuned Values to act on.
@@ -484,21 +535,21 @@ describe('the play service', () => {
     );
 
     it('are fourteen, and every other command is listed as one that does not', () => {
-      const ids = writers().map(([id]) => id);
+      const ids = writers().map(([command]) => command.id);
       expect(ids).toHaveLength(14);
       expect(OTHERS).toHaveLength(34);
-      expect([...ids, ...OTHERS].sort()).toEqual([...commandIds()].sort());
+      const all = registries.commands.values().map((command) => command.id);
+      expect([...ids, ...OTHERS.map((command) => command.id)].sort()).toEqual(all.sort());
     });
 
     it('wait for Stop: refused before anything is asked or written, and said in one toast', () => {
-      for (const [id, context] of writers()) expect(commandById(id).can(context), id).toBe(true);
+      for (const [command, context] of writers()) expect(command.can(context), command.id).toBe(true);
 
       play();
       const before = held();
-      for (const [id, context] of writers()) {
-        const command = commandById(id);
-        expect(command.can(context), id).toBe(false);
-        expect(command.waitsForStop(context), id).toBe(true);
+      for (const [command, context] of writers()) {
+        expect(command.can(context), command.id).toBe(false);
+        expect(command.waitsForStop(context), command.id).toBe(true);
         command.run(context);
       }
 
@@ -516,69 +567,68 @@ describe('the play service', () => {
       expect(consoleError).not.toHaveBeenCalled();
 
       stop();
-      for (const [id, context] of writers()) expect(commandById(id).can(context), id).toBe(true);
+      for (const [command, context] of writers()) expect(command.can(context), command.id).toBe(true);
     });
 
     it('say nothing during Play when they would not act anyway', () => {
       play();
       const nothing = contextFor(registries, services, []);
-      const remove = commandById('delete');
-
-      expect(remove.can(nothing)).toBe(false);
-      expect(remove.waitsForStop(nothing)).toBe(false);
-      expect(commandEntry('delete', nothing).detail).toBeUndefined();
-      remove.run(nothing);
+      expect(deleteSelected.can(nothing)).toBe(false);
+      expect(deleteSelected.waitsForStop(nothing)).toBe(false);
+      expect(commandEntry(deleteSelected, nothing).detail).toBeUndefined();
+      deleteSelected.run(nothing);
 
       expect(toasts()).toEqual([]);
     });
 
     it('grey their menu rows during Play, beside Stop to edit', () => {
-      for (const [id, context] of writers()) {
-        const row = commandEntry(id, context);
-        expect(row.disabled, id).toBe(false);
-        expect(row.detail, id).toBeUndefined();
+      for (const [command, context] of writers()) {
+        const row = commandEntry(command, context);
+        expect(row.disabled, command.id).toBe(false);
+        expect(row.detail, command.id).toBeUndefined();
       }
 
       play();
-      for (const [id, context] of writers()) {
-        const row = commandEntry(id, context);
-        expect(row.disabled, id).toBe(true);
-        expect(row.detail, id).toBe(STOP_TO_EDIT);
+      for (const [command, context] of writers()) {
+        const row = commandEntry(command, context);
+        expect(row.disabled, command.id).toBe(true);
+        expect(row.detail, command.id).toBe(STOP_TO_EDIT);
       }
 
       stop();
-      for (const [id, context] of writers()) expect(commandEntry(id, context).detail, id).toBeUndefined();
+      for (const [command, context] of writers()) expect(commandEntry(command, context).detail, command.id).toBeUndefined();
     });
 
     it('leave every other command as it was, Save offered', () => {
       const context = () => contextFor(registries, services, [first]);
-      const stopped = OTHERS.map((id) => commandById(id).can(context()));
+      const stopped = OTHERS.map((command) => command.can(context()));
 
       play();
-      const playing = OTHERS.map((id) => commandById(id).can(context()));
+      const playing = OTHERS.map((command) => command.can(context()));
 
-      for (const id of OTHERS) expect(commandById(id).waitsForStop(context()), id).toBe(false);
+      for (const command of OTHERS) expect(command.waitsForStop(context()), command.id).toBe(false);
       // Step One Frame is not among them: it waits for a pause, playing as stopped.
-      expect(OTHERS.filter((_, index) => stopped[index] !== playing[index])).toEqual([
+      const changed = OTHERS.filter((_, index) => stopped[index] !== playing[index]);
+      expect(changed.map((command) => command.id)).toEqual([
         'play',
         'playFullScreen',
         'stop',
         'togglePause',
       ]);
       // The document during Play is the one Play started from, and it is unsaved.
-      expect(commandById('save').can(currentContext(registries, services))).toBe(true);
+      expect(save.can(currentContext(registries, services))).toBe(true);
     });
 
     it('drop out of the palette during Play, which keeps Save and Stop, and offers Pause', () => {
       services.documents.select([first]);
-      const palette = () => commandIds().filter((id) => commandById(id).can(currentContext(registries, services)));
+      const palette = () => paletteEntries(registries, currentContext(registries, services)).map((entry) => entry.id);
       expect(palette()).toEqual(expect.arrayContaining(['undo', 'redo', 'duplicate', 'delete', 'save']));
       expect(palette()).not.toContain('togglePause');
 
       play();
       const listed = palette();
 
-      for (const [id] of writers()) expect(listed, id).not.toContain(id);
+      for (const [command] of writers()) expect(listed, command.id).not.toContain(command.id);
       expect(listed).toEqual(expect.arrayContaining(['save', 'stop', 'togglePause']));
       expect(listed).not.toContain('stepFrame');
 
@@ -591,8 +641,8 @@ describe('the play service', () => {
       other.play.play();
       // The document is the module's until it has a service of its own, so the
       // other window's lock holds it; the transport is each window's.
-      expect(commandById('play').can(currentContext(registries, services))).toBe(true);
-      expect(commandById('stop').can(currentContext(registries, other))).toBe(true);
+      expect(playCommand.can(currentContext(registries, services))).toBe(true);
+      expect(stopCommand.can(currentContext(registries, other))).toBe(true);
       other.play.stop();
     });
   });
@@ -680,13 +730,13 @@ describe('the play service', () => {
       services.documents.load(sceneWith([box]));
       play();
       stop();
-      services.play.offerTuning(() => keepTuning(registries, services));
+      services.play.offerTuning(() => keepTunedValues(registries, services));
       expect(toasts()).toEqual([]);
 
       play();
       services.play.tuneComponentField(box.entity.id, componentOf(box, 'rigidbody'), ['mass'], 5);
       stop();
-      services.play.offerTuning(() => keepTuning(registries, services));
+      services.play.offerTuning(() => keepTunedValues(registries, services));
 
       expect(toasts()).toHaveLength(1);
       expect(toast()).toMatchObject({
@@ -731,14 +781,14 @@ describe('the play service', () => {
       services.play.tuneComponentField(ballEntity, ball, ['shape', 'radius'], 0.8);
       services.play.tuneLinkedAsset('physicsMaterial', ICE, ['friction'], 0);
       // Refused while the game runs: the lock holds the document.
-      keepTuning(registries, services);
+      keepTunedValues(registries, services);
       expect(selectUndoLabel(services.documents.store.getState())).not.toBe('Keep tuned values');
       stop();
-      services.play.offerTuning(() => keepTuning(registries, services));
+      services.play.offerTuning(() => keepTunedValues(registries, services));
       expect(toast().description).toBe(
         'Tuned on 2 entities and 1 asset. Edit ▸ Keep Tuned Values keeps them until the next Play.',
       );
-      keepTuning(registries, services);
+      keepTunedValues(registries, services);
       await settle();
 
       const mass = () => findComponent(services.documents.content(), box.entity.id, 'rigidbody')?.mass;

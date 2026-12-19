@@ -5,7 +5,7 @@ import {
 } from '@three-studio/core';
 import type { ExportResult } from '@three-studio/host-api';
 import { describe, expect, it, vi } from 'vitest';
-import { runExport } from '../src/commands/exportCommands';
+import { exportProject } from '../src/commands/exportCommands';
 import type { EditorServices } from '../src/services/services';
 import { addEntity } from '../src/commands/sceneCommands';
 import { builtInRegistries } from './registries';
@@ -61,7 +61,7 @@ describe('packaging a window with unsaved edits', () => {
   it('says the build was made from the saved files', async () => {
     const services = editorWindow();
     addEntity(services.documents, createMeshEntity('box'));
-    runExport(services);
+    exportProject(services);
 
     await vi.waitFor(() => expect(toastOf(services).kind).toBe('warning'));
     expect(toastOf(services).details).toMatch(/unsaved changes\. The build was made from the saved files/);
@@ -72,7 +72,7 @@ describe('packaging a window with unsaved edits', () => {
 
   it('says nothing of the kind when everything is saved', async () => {
     const services = editorWindow();
-    runExport(services);
+    exportProject(services);
 
     await vi.waitFor(() => expect(toastOf(services).kind).toBe('success'));
     expect(toastOf(services).details).not.toMatch(/unsaved/);

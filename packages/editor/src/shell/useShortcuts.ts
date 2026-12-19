@@ -1,5 +1,8 @@
+import type { CommandId } from '@three-studio/core';
 import { useEffect } from 'react';
-import { commandById, currentContext, isCommandId, type CommandId, type EditorContext } from '../commands/registry';
+import { currentContext, type Command, type EditorContext } from '../commands/command';
+import { stepFrame, stop, togglePause } from '../commands/playCommands';
+import type { EditorRegistries } from '../registries';
 import { useRegistries } from '../registriesContext';
 import { isFunctionKey, type ShortcutBinding, type ShortcutsService } from '../services/shortcuts';
 import { isTypingTarget } from '../platform';
@@ -45,7 +48,7 @@ export interface ShortcutContext {
  * pause or step itself in the editor and in no build. By command rather than
  * by key, so that a Stop rebound to another key is kept on that key.
  */
-export const KEPT_FROM_THE_GAME: ReadonlySet<CommandId> = new Set<CommandId>(['stop', 'togglePause', 'stepFrame']);
+export const KEPT_FROM_THE_GAME: ReadonlySet<CommandId> = new Set([stop.id, togglePause.id, stepFrame.id]);
 
 /**
  * Whether an editor shortcut may act on this key press. `command` is what its
@@ -78,14 +81,14 @@ function landedInGame(viewport: ViewportService, event: KeyboardEvent): boolean 
   return game !== undefined && event.target === game;
 }
 
-/**
- * The command a binding runs, or `null` for one that runs nothing. The table
- * names it as text (see `ShortcutsService`) and holds none this build lacks:
- * `isCommandId` gives it back its type.
- */
-function commandFor(shortcuts: ShortcutsService, binding: ShortcutBinding | null): CommandId | null {
-  const command = binding === null ? null : shortcuts.commandForBinding(binding);
-  return command !== null && isCommandId(command) ? command : null;
+/** The command a binding runs, or `null` for one that runs nothing. */
+function commandFor(
+  shortcuts: ShortcutsService,
+  commands: EditorRegistries['commands'],
+  binding: ShortcutBinding | null,
+): Command | null {
+  const id = binding === null ? null : shortcuts.commandForBinding(binding);
+  return id === null ? null : (commands.get(id) ?? null);
 }
 
 /**
@@ -94,9 +97,9 @@ function commandFor(shortcuts: ShortcutsService, binding: ShortcutBinding | null
  * pause and resume at the repeat rate, landing wherever the key happened to be
  * let go. Step, held, steps at that rate, which is what holding it is for.
  */
-function runBound(id: CommandId, event: KeyboardEvent, ctx: EditorContext): void {
-  if (event.repeat && id === 'togglePause') return;
-  commandById(id).run(ctx);
+function runBound(command: Command, event: KeyboardEvent, ctx: EditorContext): void {
+  if (event.repeat && command === togglePause) return;
+  command.run(ctx);
 }
 
 /**
@@ -123,9 +126,9 @@ export function useShortcuts(): void {
     const { overlays, viewport, shortcuts } = services;
     function onKeyDownBeforeTheGame(event: KeyboardEvent) {
       if (!landedInGame(viewport, event)) return;
-      const action = commandFor(shortcuts, shortcuts.bindingOf(event));
+      const action = commandFor(shortcuts, registries.commands, shortcuts.bindingOf(event));
       const context = { typing: isTypingTarget(event.target), covered: overlays.top() !== null, gameHasKeys: true };
-      if (action === null || !shortcutsApply(context, action)) return;
+      if (action === null || !shortcutsApply(context, action.id)) return;
       // Cancelled even when the command refuses — Step while the game plays:
       // the key is the editor's for as long as a game runs. Stopped at
       // `window`, the key still reaches the other listeners there, the
@@ -151,7 +154,7 @@ export function useShortcuts(): void {
       }
 
       const binding = shortcuts.bindingOf(event);
-      const action = commandFor(shortcuts, binding);
+      const action = commandFor(shortcuts, registries.commands, binding);
       // A bound function key is the editor's whether or not its command acts,
       // in a text field or behind a dialog too. On Windows a key the page leaves
       // alone goes on to the window, and F10 there opens the window's menu bar,
@@ -159,11 +162,11 @@ export function useShortcuts(): void {
       // until something else was pressed.
       if (binding !== null && action !== null && isFunctionKey(binding)) event.preventDefault();
 
-      if (!shortcutsApply({ typing: isTypingTarget(event.target), covered: top !== null, gameHasKeys: false }, action)) {
+      const apply = { typing: isTypingTarget(event.target), covered: top !== null, gameHasKeys: false };
+      if (!shortcutsApply(apply, action?.id ?? null)) {
         return;
       }
       if (action !== null) {
-        const command = commandById(action);
         const ctx = currentContext(registries, services);
         // A modifier binding is the editor's whether or not the command will
         // act — Cmd+S must not open the browser's save dialog on a clean
@@ -172,7 +175,7 @@ export function useShortcuts(): void {
         // else. A command that waits for Stop counts as something happening:
         // its refusal is answered, in the toast `run` raises, so the key was
         // the editor's.
-        if (shortcuts.keys.hasModifier(event) || command.can(ctx) || command.waitsForStop(ctx)) event.preventDefault();
+        if (shortcuts.keys.hasModifier(event) || action.can(ctx) || action.waitsForStop(ctx)) event.preventDefault();
 
         // Resolved, not decided. Every guard this used to hold — and the two it
         // was missing, `undo` and `save` — is the command's own `can()`, which

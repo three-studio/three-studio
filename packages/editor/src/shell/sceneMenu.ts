@@ -1,5 +1,19 @@
 import { SCENES_DIR, findScene, type SceneEntry, type SceneId } from '@three-studio/core';
-import { contextForScene, type EditorContext } from '../commands/registry';
+import { contextForScene, type Command, type EditorContext } from '../commands/command';
+import { save } from '../commands/editCommands';
+import {
+  deleteScene,
+  duplicateScene,
+  newScene,
+  openScene,
+  openSceneInNewWindow,
+  renameScene,
+  revealScene,
+  revertScene,
+  saveSceneAs,
+  sceneSettings,
+  setStartScene,
+} from '../commands/sceneFileCommands';
 import { isStartScene } from '../commands/sceneFiles';
 import type { MenuEntry, MenuItem } from '@three-studio/ui';
 import { commandEntry } from './commandEntry';
@@ -52,16 +66,16 @@ export function buildSceneMenu(input: SceneMenuInput): MenuEntry[] {
   // file's, which nothing can open. Not a `.filter` writing those conditions in
   // its own words, which is where they were, beside a `disabled` that said only
   // half of them.
-  const elsewhere = sceneRows(input, 'openSceneInNewWindow').filter((row) => !row.disabled);
+  const elsewhere = sceneRows(input, openSceneInNewWindow).filter((row) => !row.disabled);
 
   return [
-    commandEntry('newScene', context),
+    commandEntry(newScene, context),
     {
       label: 'Open Scene',
       // One row per file, the window's checked and still offered. A submenu
       // rather than rows at the top, so that the actions keep their places
       // however many scenes the project has; it is there with one scene too.
-      submenu: sceneRows(input, 'openScene').map((row) => ({
+      submenu: sceneRows(input, openScene).map((row) => ({
         ...row,
         checked: row.key === current?.path,
       })),
@@ -72,37 +86,37 @@ export function buildSceneMenu(input: SceneMenuInput): MenuEntry[] {
     // window's.
     ...(elsewhere.length > 0 ? [{ label: 'Open in New Window', submenu: elsewhere }] : []),
     null,
-    commandEntry('save', context),
+    commandEntry(save, context),
     // Not `${modKey}${shiftKey}S`: that is Save All in every editor that has
     // both, and this project has no Save All to be confused with yet.
-    commandEntry('saveSceneAs', context),
+    commandEntry(saveSceneAs, context),
     // Greyed while the scene has no unsaved work: there is nothing to drop.
-    commandEntry('revertScene', context),
+    commandEntry(revertScene, context),
     null,
     // Three entries that used to write their own guards in the menu, or none at
     // all: Duplicate and Rename had no `disabled` while both gestures open with
     // `if (sceneId === null) return`, and Delete carried the last-scene rule in
     // the menu rather than in the gesture. Each one is now the command's own
     // label and the command's own verdict.
-    commandEntry('duplicateScene', context),
-    commandEntry('renameScene', context),
-    commandEntry('deleteScene', context),
+    commandEntry(duplicateScene, context),
+    commandEntry(renameScene, context),
+    commandEntry(deleteScene, context),
     null,
     // Aimed at the window's scene, the one the title names, and checked while
     // it is the start one — greyed then too, by the command: there is nothing
     // to set. Another scene becomes the start one by opening it, or from
     // Project Settings, which lists them all.
     {
-      ...commandEntry('setStartScene', context),
+      ...commandEntry(setStartScene, context),
       checked: current !== undefined && isStartScene(current, startScene),
     },
     // Its name, background, environment, sky and fog: the Inspector's pane with
     // nothing selected, which nothing else in the bar leads to.
-    commandEntry('sceneSettings', context),
+    commandEntry(sceneSettings, context),
     // The file this window saves to, in the file manager, in the platform's
     // words. Last, because it is the one entry that takes the person out of the
     // editor.
-    commandEntry('revealScene', context),
+    commandEntry(revealScene, context),
   ];
 }
 
@@ -115,7 +129,7 @@ export function buildSceneMenu(input: SceneMenuInput): MenuEntry[] {
  */
 function sceneRows(
   { scenes, startScene, context }: SceneMenuInput,
-  command: 'openScene' | 'openSceneInNewWindow',
+  command: Command,
 ): MenuItem[] {
   const homonyms = repeatedNames(scenes);
   return scenes.map((entry) => {

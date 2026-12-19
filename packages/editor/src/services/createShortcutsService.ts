@@ -1,52 +1,14 @@
-import { emptyShortcutPreferences } from '@three-studio/core';
+import { emptyShortcutPreferences, isCommandId, type CommandId } from '@three-studio/core';
 import type { StudioBridge } from '@three-studio/host-api';
-import { isCommandId, type CommandId } from '../commands/registry';
 import { platformKeys } from '../platform';
-import { bindingOf, formatBinding, type ShortcutBinding, type ShortcutsService } from './shortcuts';
-
-/**
- * What the product binds out of the box.
- *
- * Keyed by binding so one command can answer to several keys — redo takes both
- * `Mod+Shift+Z` and `Mod+Y`, and delete both `Delete` and `Backspace`.
- */
-function defaultBindings(isMac: boolean): Readonly<Record<ShortcutBinding, CommandId>> {
-  return {
-    'Mod+Z': 'undo',
-    'Mod+Shift+Z': 'redo',
-    'Mod+Y': 'redo',
-    'Mod+D': 'duplicate',
-    'Mod+G': 'group',
-    'Mod+S': 'save',
-    // What VS Code, Unity and Blender all put it on. `Mod+P` alone is "go to
-    // file" in most of them, and this project has no files to go to.
-    'Mod+Shift+P': 'openCommandPalette',
-    /*
-     * Ends a test, in the Viewport or full screen. Unreal stops Play on Esc,
-     * and teams whose games use Esc for a menu move it to Shift+Esc, as Lyra
-     * does. That is the key here from the start: plain Esc frees the mouse in the
-     * panel, and in full screen it is the game's.
-     */
-    'Shift+Escape': 'stop',
-    /*
-     * Pause and Step, on Godot's keys. On a Mac keyboard F9 and F10 are media keys
-     * unless fn is held or the system's setting gives the function keys back — as
-     * for VS Code's F9 and F10 — and the tooltips name them as engraved.
-     */
-    F9: 'togglePause',
-    F10: 'stepFrame',
-    /*
-     * Both keys delete, and their order is not cosmetic: `bindingForCommand`
-     * returns the first, and that is the one a menu draws. A Mac keyboard's
-     * delete key *is* Backspace and every Mac menu shows `⌫` for it; a PC has a
-     * separate Del and shows that. The menus used to say this as
-     * `isMac ? '⌫' : 'Del'` written into each of them by hand.
-     */
-    ...(isMac
-      ? { Backspace: 'delete', Delete: 'delete' }
-      : { Delete: 'delete', Backspace: 'delete' }),
-  };
-}
+import {
+  bindingOf,
+  defaultBindings,
+  formatBinding,
+  type CommandKeys,
+  type ShortcutBinding,
+  type ShortcutsService,
+} from './shortcuts';
 
 /** The Keyboard API's one call, which the DOM's types do not carry. */
 interface KeyboardLayoutSource {
@@ -61,17 +23,25 @@ declare global {
 }
 
 /**
- * The window's key bindings, on the platform the host names.
+ * The window's key bindings, on the platform the host names, from the keys the
+ * registered commands declare.
  *
  * Plain fields rather than a store: nothing re-renders on them, they are read
  * inside a `keydown` handler, and they change once a session at most. `load`
  * fills them before the first render.
  */
-export function createShortcutsService(host: StudioBridge): ShortcutsService {
+export function createShortcutsService(host: StudioBridge, commands: readonly CommandKeys[]): ShortcutsService {
   const keys = platformKeys(host.platform);
-  const defaults = defaultBindings(keys.isMac);
-  /** The author's overrides, laid over the defaults. */
+  const defaults = defaultBindings(commands, keys.isMac);
+  const known: ReadonlySet<CommandId> = new Set(commands.map((command) => command.id));
+  /**
+   * The author's overrides as the file holds them, an entry naming a command
+   * this build lacks included: written back as found, so a module absent today
+   * finds its key again when it returns.
+   */
   let overrides: Readonly<Record<ShortcutBinding, string | null>> = {};
+  /** Every binding in force: the defaults, with the author's laid over them. */
+  let table: ReadonlyMap<ShortcutBinding, CommandId | null> = defaults;
   /**
    * What each key position types on the keyboard in use, keyed by
    * `event.code`; `null` while unknown.
@@ -84,8 +54,20 @@ export function createShortcutsService(host: StudioBridge): ShortcutsService {
    */
   let layout: ReadonlyMap<string, string> | null = null;
 
-  /** Every binding in force: the defaults, with the author's laid over them. */
-  const effective = (): Record<ShortcutBinding, string | null> => ({ ...defaults, ...overrides });
+  /**
+   * Lays the overrides over the defaults. One naming no command this build has
+   * is dropped, and the key keeps its default: the file is hand-edited today,
+   * and a typo must cost nothing worse than the rebinding, never a crash inside
+   * a `keydown` handler nor a key answering to a name every object has.
+   */
+  const lay = (): void => {
+    const next = new Map<ShortcutBinding, CommandId | null>(defaults);
+    for (const [binding, command] of Object.entries(overrides)) {
+      if (command === null) next.set(binding, null);
+      else if (isCommandId(command) && known.has(command)) next.set(binding, command);
+    }
+    table = next;
+  };
 
   /**
    * Reads what each key types on the keyboard in use, beside the bindings, so
@@ -105,8 +87,8 @@ export function createShortcutsService(host: StudioBridge): ShortcutsService {
     }
   };
 
-  const bindingForCommand = (command: string): ShortcutBinding | null => {
-    for (const [binding, bound] of Object.entries(effective())) {
+  const bindingForCommand = (command: CommandId): ShortcutBinding | null => {
+    for (const [binding, bound] of table) {
       if (bound === command) return binding;
     }
     return null;
@@ -121,6 +103,7 @@ export function createShortcutsService(host: StudioBridge): ShortcutsService {
       await Promise.allSettled([
         host.preferences.loadShortcuts().then((preferences) => {
           overrides = preferences.bindings;
+          lay();
         }),
         loadKeyboardLayout(),
       ]);
@@ -128,20 +111,13 @@ export function createShortcutsService(host: StudioBridge): ShortcutsService {
 
     rebind: async (binding, command) => {
       overrides = { ...overrides, [binding]: command };
+      lay();
       await host.preferences.saveShortcuts({ ...emptyShortcutPreferences(), bindings: overrides });
     },
 
     bindingOf: (event) => bindingOf(keys, event),
 
-    /*
-     * An override naming a command this build does not have is dropped rather
-     * than trusted: the file is hand-edited today, and a typo must cost a key
-     * rather than a crash inside a `keydown` handler.
-     */
-    commandForBinding: (binding) => {
-      const command = effective()[binding];
-      return typeof command === 'string' && isCommandId(command) ? command : null;
-    },
+    commandForBinding: (binding) => table.get(binding) ?? null,
 
     bindingForCommand,
 

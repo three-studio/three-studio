@@ -18,13 +18,24 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { useStore } from 'zustand';
-import { commandById, contextFor, contextForAsset, type CommandId } from '../commands/registry';
+import { contextFor, contextForAsset, type Command } from '../commands/command';
+import { revealAsset } from '../commands/assetCommands';
+import { deleteSelected, duplicate, rename, toggleVisibility } from '../commands/editCommands';
+import { unpackModel } from '../commands/modelCommands';
 import type { HierarchyIcon } from '../components/registry';
 import {
   renameEntity,
   reparentSelection,
 } from '../commands/sceneCommands';
-import { instanceInfo } from '../commands/prefabCommands';
+import {
+  applyPrefabOverrides,
+  createPrefab,
+  instanceInfo,
+  revertEntityOverride,
+  revertPrefabOverrides,
+  selectPrefabInstances,
+  unpackPrefab,
+} from '../commands/prefabCommands';
 import { commandEntry } from '../shell/commandEntry';
 import { brokenRows, knownAssetIds } from '../state/brokenReport';
 import { draggedEntityIds, isBetweenRows, insertionAt, rangeSelection } from './hierarchyGestures';
@@ -200,7 +211,7 @@ export function HierarchyPanel() {
     // selection — the reason a command's context can be supplied rather than
     // only read. Labels, verdicts and bodies all come from the registry.
     const ctx = { selection: targets, registries, services };
-    const entry = (id: CommandId): MenuEntry => commandEntry(id, ctx);
+    const entry = (command: Command): MenuEntry => commandEntry(command, ctx);
 
     // A produced entity belongs to a prefab, not to the scene. Renaming it is an
     // override and works; adding or removing one is a change to the asset, and
@@ -208,8 +219,8 @@ export function HierarchyPanel() {
     if (instance) {
       const owner = instanceInfo(services, instance.owner);
       return [
-        entry('rename'),
-        entry('revertEntityOverride'),
+        entry(rename),
+        entry(revertEntityOverride),
         null,
         { label: 'Select Prefab Instance', onSelect: () => setSelection([instance.owner]) },
         // The owner's asset, not this row's: the context here names the produced
@@ -218,7 +229,7 @@ export function HierarchyPanel() {
           label: 'Show Prefab in Project',
           disabled: owner === null || owner.missing,
           onSelect: () => {
-            if (owner && owner.assetId !== null) commandById('revealAsset').run(contextForAsset(registries, services, owner.assetId));
+            if (owner && owner.assetId !== null) revealAsset.run(contextForAsset(registries, services, owner.assetId));
           },
         },
       ];
@@ -228,28 +239,28 @@ export function HierarchyPanel() {
       // No shortcut shown: renaming is bound to double-click, not a key.
       // Label, verdict and body all the command's now — the body used to stay
       // here because the registry had no way to ask a view for a text field.
-      entry('rename'),
-      entry('duplicate'),
-      entry('delete'),
+      entry(rename),
+      entry(duplicate),
+      entry(deleteSelected),
       null,
       ...(isPrefabHost
         ? ([
             // The count in the label is the command's now, so the Inspector's
             // button carries it too.
-            entry('selectPrefabInstances'),
+            entry(selectPrefabInstances),
             {
               label: 'Show Prefab in Project',
               disabled: many || prefabInfo === null || prefabInfo.missing,
               onSelect: () => {
                 if (prefabInfo && prefabInfo.assetId !== null) {
-                  commandById('revealAsset').run(contextForAsset(registries, services, prefabInfo.assetId));
+                  revealAsset.run(contextForAsset(registries, services, prefabInfo.assetId));
                 }
               },
             },
             null,
-            entry('applyPrefabOverrides'),
-            entry('revertPrefabOverrides'),
-            entry('unpackPrefab'),
+            entry(applyPrefabOverrides),
+            entry(revertPrefabOverrides),
+            entry(unpackPrefab),
           ] satisfies MenuEntry[])
         : []),
       // Left out rather than greyed, because it applies to almost nothing: the
@@ -257,15 +268,15 @@ export function HierarchyPanel() {
       // command rather than recomputed here — this row used to carry its own
       // copy of the three conditions. Kept, greyed, while it only waits for
       // Stop: a row that vanished at Play would say nothing about why.
-      ...(commandById('unpackModel').can(ctx) || commandById('unpackModel').waitsForStop(ctx)
+      ...(unpackModel.can(ctx) || unpackModel.waitsForStop(ctx)
         ? ([
             // Unity's "Unpack Prefab", for a file: one entity per node, each
             // movable, hideable and re-materialable on its own.
-            entry('unpackModel'),
+            entry(unpackModel),
             null,
           ] satisfies MenuEntry[])
         : []),
-      entry('createPrefab'),
+      entry(createPrefab),
     ];
   };
 
@@ -388,7 +399,7 @@ export function HierarchyPanel() {
               onClick={(event) => onRowClick(event, entity.id)}
               // Through the command, like the menu entry: the double-click used
               // to walk straight past `can('rename')`.
-              onDoubleClick={() => commandById('rename').run(contextFor(registries, services, [entity.id]))}
+              onDoubleClick={() => rename.run(contextFor(registries, services, [entity.id]))}
               onContextMenu={(event) => openMenu(event, entity.id)}
               // The height is the windowing's, not a class of its own: `h-6`
               // beside a `ROW_HEIGHT` of 24 was one number in two languages,
@@ -462,7 +473,7 @@ export function HierarchyPanel() {
                   // Through the command, like the delete button below it. The
                   // row's own entity, not the selection: this eye belongs to
                   // this line.
-                  commandById('toggleVisibility').run(contextFor(registries, services, [entity.id]));
+                  toggleVisibility.run(contextFor(registries, services, [entity.id]));
                 }}
                 className={`shrink-0 ${entity.visible ? 'opacity-0 group-hover:opacity-60' : 'opacity-60'} enabled:hover:opacity-100`}
               >
@@ -481,7 +492,7 @@ export function HierarchyPanel() {
                   event.stopPropagation();
                   // Through the command, like the menu entry above it: a
                   // padlock has to stop the row button too.
-                  commandById('delete').run(
+                  deleteSelected.run(
                     contextFor(
                       registries,
                       services,

@@ -16,3 +16,6 @@ export type { ReadonlyStore } from './services/store';
 export { useServices } from './servicesContext';
 /* What a component type's editor part registers, in the kernel or in a module. */
 export type { AddMenuEntry, AddMenuGroup, EntityMarker, EntityOverlay, HierarchyIcon } from './components/registry';
+/* What a module's editor part declares a gesture with, and reads it against. */
+export { defineCommand } from './commands/command';
+export type { Command, EditorContext } from './commands/command';

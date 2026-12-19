@@ -1,10 +1,10 @@
-import type { AssetKind } from '@three-studio/core';
+import { ASSET_KINDS, fixedId, type AssetKind } from '@three-studio/core';
 import type { BuildSize } from '@three-studio/host-api';
 import { formatBytes } from '../import/preview/facts';
 import { showInFileManagerLabel } from '../platform';
 import { selectWindowUnsaved } from '../services/documents';
 import type { ViewportServices } from '../viewport/viewportServices';
-import { defineCommand } from './command';
+import { defineCommand, type Command } from './command';
 
 /**
  * What each asset kind is called in the report.
@@ -43,19 +43,14 @@ function breakdown(size: BuildSize): string {
     ['Scenes', size.scenes],
     ['Scripts', size.scripts],
   ];
-  for (const [kind, bytes] of Object.entries(size.assets)) {
-    rows.push([KIND_LABELS[kind as AssetKind], bytes]);
-  }
+  for (const kind of ASSET_KINDS) rows.push([KIND_LABELS[kind], size.assets[kind]]);
 
   const shown = rows.filter(([, bytes]) => bytes > 0).sort(([, a], [, b]) => b - a);
   shown.push(['Total', size.total]);
 
   const labels = Math.max(...shown.map(([label]) => label.length));
-  const amounts = shown.map(([, bytes]) => formatBytes(bytes));
-  const width = Math.max(...amounts.map((amount) => amount.length));
-  const lines = shown.map(
-    ([label], index) => `${label.padEnd(labels)}  ${amounts[index]!.padStart(width)}`,
-  );
+  const width = Math.max(...shown.map(([, bytes]) => formatBytes(bytes).length));
+  const lines = shown.map(([label, bytes]) => `${label.padEnd(labels)}  ${formatBytes(bytes).padStart(width)}`);
   // A rule above the total, so the eye stops there rather than reading it as
   // one more category.
   lines.splice(lines.length - 1, 0, '-'.repeat(labels + 2 + width));
@@ -91,7 +86,7 @@ const UNSAVED_WARNING =
  * action. The success carries a shortcut to the folder — a shortcut, not the
  * only way there, since the path is also in the message.
  */
-export function runExport({ host, notifications, documents }: ViewportServices): void {
+export function exportProject({ host, notifications, documents }: ViewportServices): void {
   // Asked as the export starts, which is when it reads the project.
   const unsaved = selectWindowUnsaved(documents.store.getState());
   const id = notifications.push({
@@ -163,12 +158,15 @@ export function runExport({ host, notifications, documents }: ViewportServices):
  * One gesture, one family — see the note in `modelCommands.ts` for why a module
  * rather than a line in another table.
  */
-export const EXPORT_COMMANDS = {
-  runExport: defineCommand({
-    label: () => 'Package…',
-    // The build reads the project off disk, so there has to be one open. The
-    // main process refuses without it; saying so here greys the entry instead.
-    can: (ctx) => ctx.services.project.store.getState().summary !== null,
-    run: (ctx) => runExport(ctx.services),
-  }),
-};
+export const runExport = defineCommand({
+  id: fixedId('command', 'runExport'),
+  label: () => 'Package…',
+  // The build reads the project off disk, so there has to be one open. The
+  // main process refuses without it; saying so here greys the entry instead.
+  can: (ctx) => ctx.services.project.store.getState().summary !== null,
+  run: (ctx) => exportProject(ctx.services),
+});
+
+export const EXPORT_COMMANDS: readonly Command[] = [
+  runExport,
+];

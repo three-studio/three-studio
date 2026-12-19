@@ -1,6 +1,7 @@
 import type { StudioBridge } from '@three-studio/host-api';
 import type { OverlayStack } from '@three-studio/ui';
 import type { ViewportRegistries } from '../viewport/viewportRegistries';
+import type { CommandKeys } from './shortcuts';
 import { createAudioService } from './audio';
 import { createAssetsService } from './createAssetsService';
 import { createConsoleService } from './console';
@@ -29,7 +30,11 @@ import { createViewportService } from './viewport';
  * them, asking through the dialogs and stopping Play on a switch.
  */
 export function createEditorServices(
-  registries: ViewportRegistries,
+  /**
+   * The commands read for their keys alone, so no service names a command:
+   * the commands are handed the services, and the types would close a loop.
+   */
+  registries: ViewportRegistries & { readonly commands: { values(): readonly CommandKeys[] } },
   host: StudioBridge,
   overlays: OverlayStack,
 ): EditorServices {
@@ -56,7 +61,7 @@ export function createEditorServices(
     audio: createAudioService(assets.resolver, documents),
     devices: createDevicesService(host, console),
     layout: createLayoutService(host),
-    shortcuts: createShortcutsService(host),
+    shortcuts: createShortcutsService(host, registries.commands.values()),
     ui: createUiService(),
     viewport: createViewportService(registries, () => services),
   };
