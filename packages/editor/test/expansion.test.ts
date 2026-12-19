@@ -8,7 +8,6 @@ import {
 } from '@three-studio/core';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
-import { useAssetStore } from '../src/state/assetStore';
 import { useDocumentStore } from '../src/state/documentStore';
 import { expandedScene } from '../src/state/expansion';
 import { builtInRegistries } from './registries';
@@ -45,7 +44,7 @@ function sceneWithInstance() {
 }
 
 beforeEach(() => {
-  useAssetStore.setState({ prefabs: new Map([[TREE, tree]]) });
+  useDocumentStore.getState().notePrefabs(new Map([[TREE, tree]]));
   useDocumentStore.setState({ scene: sceneWithInstance() });
 });
 
@@ -64,9 +63,10 @@ describe('the expansion everything shares', () => {
 
   it('recomputes when the prefab library moves', () => {
     // Editing a prefab changes what a scene shows without touching a single
-    // entity in it. The store replaces the table, so this sees a new identity.
+    // entity in it. The assets service pushes a new table into the document,
+    // so this sees a new identity.
     const first = expandedScene(registries);
-    useAssetStore.setState({ prefabs: new Map([[TREE, treePrefab()]]) });
+    useDocumentStore.getState().notePrefabs(new Map([[TREE, treePrefab()]]));
     expect(expandedScene(registries)).not.toBe(first);
   });
 

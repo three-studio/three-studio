@@ -6,7 +6,7 @@ import { useRegistries } from '../../registriesContext';
 import { useServices } from '../../servicesContext';
 import { setAssetDragPayload } from '../../assets/assetDrag';
 import { showInFileManagerLabel } from '../../platform';
-import { useAssetStore, type AssetSortKey } from '../../state/assetStore';
+import type { AssetSortKey } from '../../services/assets';
 import { KIND_ICON, formatBytes } from './kinds';
 import { tooltip } from '@three-studio/ui';
 
@@ -15,7 +15,7 @@ import { tooltip } from '@three-studio/ui';
  * a thumbnail.
  *
  * Not memoised, unlike the tiles: this is one component drawing every row, so
- * there is nothing for a memo to spare. It reaches the store for its actions
+ * there is nothing for a memo to spare. It reaches the window's assets for its actions
  * for the same reason they do.
  */
 export function AssetList({
@@ -31,8 +31,7 @@ export function AssetList({
 }) {
   const registries = useRegistries();
   const services = useServices();
-  const onSort = useAssetStore((s) => s.setSort);
-  const onOpenFolder = useAssetStore((s) => s.setFolder);
+  const { setSort: onSort, setFolder: onOpenFolder } = services.assets;
   const onRemove = (asset: AssetEntry) =>
     commandById('deleteAsset').run(contextForAsset(registries, services, asset.id));
   const columns: readonly { key: AssetSortKey; label: string; className: string }[] = [
@@ -73,7 +72,7 @@ export function AssetList({
             type="button"
             aria-label="Rename folder"
             {...tooltip('Rename folder')}
-            onClick={() => void renameFolder(path)}
+            onClick={() => void renameFolder(services.assets, path)}
             className="w-5 text-ink-dim opacity-0 hover:text-ink group-hover:opacity-100"
           >
             <Pencil size={11} />
@@ -82,7 +81,7 @@ export function AssetList({
             type="button"
             aria-label="Delete folder"
             {...tooltip('Delete folder')}
-            onClick={() => void deleteFolder(path)}
+            onClick={() => void deleteFolder(services.assets, path)}
             className="w-5 text-ink-dim opacity-0 hover:text-error group-hover:opacity-100"
           >
             <Trash2 size={11} />

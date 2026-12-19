@@ -1,4 +1,4 @@
-import type { AssetSettings, FieldRow } from '@three-studio/core';
+import type { FieldRow } from '@three-studio/core';
 import type { FolderApi } from 'tweakpane';
 import { specFor } from '../inspector/declaredFields';
 import { PaneBinder } from '../inspector/PaneBinder';
@@ -70,6 +70,3 @@ export class ImportSettingsPane {
     }
   }
 }
-
-/** Every settings object an import row can hold, as a plain record. */
-export type SettingsDraft = AssetSettings & Record<string, unknown>;

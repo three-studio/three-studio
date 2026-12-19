@@ -14,9 +14,9 @@ import { useState } from 'react';
 import { commandById, contextForScene } from '../commands/registry';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
+import { useStore } from 'zustand';
 import { isStartScene } from '../commands/sceneFiles';
 import { notify } from '../state/toastStore';
-import { useProjectStore } from '../state/projectStore';
 import { Field, Modal, type ModalSection, tooltip } from '@three-studio/ui';
 
 /**
@@ -40,8 +40,8 @@ const INPUT =
 export function ProjectSettingsDialog({ onClose }: { onClose: () => void }) {
   const registries = useRegistries();
   const services = useServices();
-  const project = useProjectStore((s) => s.project);
-  const scenes = useProjectStore((s) => s.scenes);
+  const project = useStore(services.project.store, (s) => s.project);
+  const scenes = useStore(services.project.store, (s) => s.scenes);
   const [section, setSection] = useState('project');
   const [draft, setDraft] = useState<ProjectSettings | null>(project?.settings ?? null);
   const [saving, setSaving] = useState(false);
@@ -70,7 +70,7 @@ export function ProjectSettingsDialog({ onClose }: { onClose: () => void }) {
         loadingScene: draft.loadingScene,
       })
       .then((saved) => {
-        useProjectStore.getState().adoptProject(saved);
+        services.project.adoptProject(saved);
         // Named rather than implied: several of these only take effect on the
         // next renderer, and a change that silently does nothing until an
         // unrelated action reads as broken.

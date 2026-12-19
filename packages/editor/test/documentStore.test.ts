@@ -47,7 +47,6 @@ import {
 } from '../src/commands/sceneCommands';
 import { unpackPrefabInstance } from '../src/commands/prefabCommands';
 import { fitColliderToMesh } from '../src/components/collider/fit';
-import { useAssetStore } from '../src/state/assetStore';
 import { pruneSelection, selectDirty, useDocumentStore } from '../src/state/documentStore';
 import { useEditorStore } from '../src/state/editorStore';
 import { Selection } from '../src/state/selection';
@@ -912,7 +911,7 @@ describe('the companions a player controller brings', () => {
  * a body whose colliders are on its children has one already: it rides them.
  */
 describe('the companions a rigid body brings', () => {
-  afterEach(() => useAssetStore.setState({ prefabs: new Map() }));
+  afterEach(() => useDocumentStore.getState().notePrefabs(new Map()));
 
   /** An empty entity "Cart", in the document, with these under it. */
   function cartOver(...children: ReturnType<typeof createEntity>[]): EntityId {
@@ -956,9 +955,9 @@ describe('the companions a rigid body brings', () => {
   it('sees the colliders inside a prefab placed under it', () => {
     const crate = withCollider();
     const CRATE = fixedId('asset', 'crate');
-    useAssetStore.setState({
-      prefabs: new Map([[CRATE, { ...prefabWith('Crate', [crate], crate.entity.id), id: CRATE }]]),
-    });
+    useDocumentStore.getState().notePrefabs(
+      new Map([[CRATE, { ...prefabWith('Crate', [crate], crate.entity.id), id: CRATE }]]),
+    );
     const cart = cartOver(createEntity('Crate', [createPrefabInstance(CRATE)]));
 
     addComponentWithDependencies(registries, cart, 'rigidbody');
@@ -1007,7 +1006,7 @@ describe('the companions a joint brings', () => {
  * prefab expansion already does.
  */
 describe('references to the entities copied with them', () => {
-  afterEach(() => useAssetStore.setState({ prefabs: new Map() }));
+  afterEach(() => useDocumentStore.getState().notePrefabs(new Map()));
 
   /** A Frame, and a Door jointed to it. */
   function doorway(): { frame: EntityId; door: EntityId } {
@@ -1081,11 +1080,9 @@ describe('references to the entities copied with them', () => {
     frame.entity.children = [door.entity.id];
     door.entity.parent = frame.entity.id;
     const DOORWAY = fixedId('asset', 'doorway');
-    useAssetStore.setState({
-      prefabs: new Map([
-        [DOORWAY, { ...prefabWith('Doorway', [frame, door], frame.entity.id), id: DOORWAY }],
-      ]),
-    });
+    useDocumentStore.getState().notePrefabs(
+      new Map([[DOORWAY, { ...prefabWith('Doorway', [frame, door], frame.entity.id), id: DOORWAY }]]),
+    );
     const host = addEntity(createEntity('Doorway', [createPrefabInstance(DOORWAY)]));
 
     unpackPrefabInstance(registries, host);

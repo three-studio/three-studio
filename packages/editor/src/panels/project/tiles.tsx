@@ -13,11 +13,8 @@ import { commandById, contextForAsset } from '../../commands/registry';
 import { useRegistries } from '../../registriesContext';
 import { useServices } from '../../servicesContext';
 import { ASSET_PATH_MIME, setAssetDragPayload } from '../../assets/assetDrag';
-import { clipPeaks } from '../../audio/peaks';
-import { audioPreview } from '../../audio/preview';
 import { drawPeaks } from '../../audio/waveform';
 import { showInFileManagerLabel } from '../../platform';
-import { useAssetStore } from '../../state/assetStore';
 import { usePrefabModeStore } from '../../state/prefabModeStore';
 import { KIND_ICON, audioLine, formatBytes } from './kinds';
 import { tooltip } from '@three-studio/ui';
@@ -29,12 +26,13 @@ import { tooltip } from '@three-studio/ui';
  * `onOpen={() => store.setFolder(path)}` is handed a new function on every
  * render of the panel, which is every keystroke in the search box, and `memo`
  * then compares two different functions and re-renders anyway. Reaching the
- * store here costs nothing and is what makes the memo real.
+ * window's assets here costs nothing and is what makes the memo real.
  */
 export const FolderTile = memo(function FolderTile({ path }: { path: string }) {
+  const { assets } = useServices();
   const [over, setOver] = useState(false);
-  const onOpen = () => useAssetStore.getState().setFolder(path);
-  const onDropAsset = (assetPath: string) => void useAssetStore.getState().move(assetPath, path);
+  const onOpen = () => assets.setFolder(path);
+  const onDropAsset = (assetPath: string) => void assets.move(assetPath, path);
   const name = path.split('/').pop() ?? path;
 
   // A `div` with a `button` inside rather than one big button: the rename and
@@ -72,7 +70,7 @@ export const FolderTile = memo(function FolderTile({ path }: { path: string }) {
         type="button"
         aria-label="Delete folder"
         {...tooltip('Delete folder')}
-        onClick={() => void deleteFolder(path)}
+        onClick={() => void deleteFolder(assets, path)}
         className="absolute right-0.5 top-0.5 rounded-sm bg-surface-2/80 p-1 text-ink-dim opacity-0 hover:text-error group-hover:opacity-100"
       >
         <Trash2 size={11} />
@@ -81,7 +79,7 @@ export const FolderTile = memo(function FolderTile({ path }: { path: string }) {
         type="button"
         aria-label="Rename folder"
         {...tooltip('Rename folder')}
-        onClick={() => void renameFolder(path)}
+        onClick={() => void renameFolder(assets, path)}
         className="absolute left-0.5 top-0.5 rounded-sm bg-surface-2/80 p-1 text-ink-dim opacity-0 hover:text-ink group-hover:opacity-100"
       >
         <Pencil size={11} />
@@ -106,6 +104,7 @@ export const FolderTile = memo(function FolderTile({ path }: { path: string }) {
  * broken tile.
  */
 function ClipWaveform({ assetId, Icon }: { assetId: AssetId; Icon: LucideIcon }) {
+  const { audio } = useServices();
   const canvas = useRef<HTMLCanvasElement>(null);
   const peaks = useRef<Float32Array | null>(null);
   const [drawn, setDrawn] = useState(false);
@@ -125,7 +124,7 @@ function ClipWaveform({ assetId, Icon }: { assetId: AssetId; Icon: LucideIcon })
     const onScreen = new IntersectionObserver((entries) => {
       if (!entries.some((entry) => entry.isIntersecting)) return;
       onScreen.disconnect();
-      void clipPeaks.peaks(assetId).then((measured) => {
+      void audio.peaks.peaks(assetId).then((measured) => {
         if (cancelled || measured === null) return;
         peaks.current = measured;
         setDrawn(true);
@@ -145,7 +144,7 @@ function ClipWaveform({ assetId, Icon }: { assetId: AssetId; Icon: LucideIcon })
       onScreen.disconnect();
       resized.disconnect();
     };
-  }, [assetId]);
+  }, [audio, assetId]);
 
   return (
     <div className="relative flex min-h-0 w-full flex-1 items-center justify-center">
@@ -173,7 +172,7 @@ export const AssetTile = memo(function AssetTile({
   const registries = useRegistries();
   const services = useServices();
   const onRemove = () => commandById('deleteAsset').run(contextForAsset(registries, services, asset.id));
-  const clearRevealed = useAssetStore((s) => s.clearRevealed);
+  const { clearRevealed } = services.assets;
   // Scrolled to and flashed, then forgotten: a highlight that stayed would
   // still be there next time the panel opened, meaning nothing.
   const ref = useRef<HTMLDivElement>(null);
@@ -199,7 +198,7 @@ export const AssetTile = memo(function AssetTile({
       onDoubleClick={() => {
         // Unity opens a prefab on double-click; anything else has no second
         // action worth guessing at.
-        if (asset.kind === 'prefab') void usePrefabModeStore.getState().open(asset.id);
+        if (asset.kind === 'prefab') void usePrefabModeStore.getState().open(services, asset.id);
       }}
       {...tooltip(
         `${asset.path}\n${formatBytes(asset.sizeBytes)} · imported ${new Date(asset.importedAt).toLocaleDateString()}`,
@@ -245,8 +244,9 @@ export const AssetTile = memo(function AssetTile({
           // panel that plays on selection makes arrow-key browsing a cacophony.
           onClick={(event) => {
             event.stopPropagation();
-            if (audioPreview.assetId === asset.id) audioPreview.stop();
-            else audioPreview.playClip(asset.id);
+            const { preview } = services.audio;
+            if (preview.assetId === asset.id) preview.stop();
+            else preview.playClip(asset.id);
           }}
           className="absolute bottom-0.5 right-0.5 rounded-sm bg-surface-2/80 p-1 text-ink-dim opacity-0 hover:text-accent group-hover:opacity-100"
         >

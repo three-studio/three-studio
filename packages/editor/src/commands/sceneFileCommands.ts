@@ -1,6 +1,5 @@
 import { findScene, type SceneEntry } from '@three-studio/core';
 import { showInFileManagerLabel } from '../platform';
-import { useProjectStore } from '../state/projectStore';
 import { sceneUnsaved } from '../state/unsaved';
 import { defineCommand, type EditorContext } from './command';
 import {
@@ -41,13 +40,13 @@ import {
  * selection.
  */
 
-const project = () => useProjectStore.getState();
+const project = (ctx: EditorContext) => ctx.services.project.store.getState();
 
 /**
  * A window with a scene open. It is `null` before a project has loaded, which is
  * the state every guard below was written against.
  */
-const hasScene = (): boolean => project().sceneId !== null;
+const hasScene = (ctx: EditorContext): boolean => project(ctx).sceneId !== null;
 
 /**
  * The scene this context names, when it names one that exists.
@@ -57,7 +56,7 @@ const hasScene = (): boolean => project().sceneId !== null;
  * — deleted in the Finder, or by another window.
  */
 function target(ctx: EditorContext): SceneEntry | undefined {
-  return ctx.sceneId === undefined ? undefined : findScene(project().scenes, ctx.sceneId);
+  return ctx.sceneId === undefined ? undefined : findScene(project(ctx).scenes, ctx.sceneId);
 }
 
 /**
@@ -85,7 +84,7 @@ function openable(ctx: EditorContext): boolean {
  * the one on screen would act on a scene nobody picked.
  */
 function targetOrCurrent(ctx: EditorContext): SceneEntry | undefined {
-  return ctx.sceneId === undefined ? (currentScene() ?? undefined) : target(ctx);
+  return ctx.sceneId === undefined ? (currentScene(ctx.services.project) ?? undefined) : target(ctx);
 }
 
 export const SCENE_FILE_COMMANDS = {
@@ -94,13 +93,13 @@ export const SCENE_FILE_COMMANDS = {
     // The file lands under `scenes/` in the open project, so there has to be
     // one. `sceneId` is not the question here: a project whose scene failed to
     // load can still take a new one.
-    can: () => project().summary !== null,
-    run: (ctx) => newScene(ctx.registries),
+    can: (ctx) => project(ctx).summary !== null,
+    run: (ctx) => newScene(ctx.services),
   }),
 
   saveSceneAs: defineCommand({
     label: () => 'Save Scene As…',
-    can: () => project().summary !== null,
+    can: (ctx) => project(ctx).summary !== null,
     run: (ctx) => saveSceneAs(ctx.registries, ctx.services),
   }),
 
@@ -109,20 +108,20 @@ export const SCENE_FILE_COMMANDS = {
     label: () => 'Revert Scene',
     // `sceneUnsaved`, not `windowUnsaved`: an edited prefab is saved on the way
     // out, not reverted, so an untouched scene behind it has nothing to go back to.
-    can: () => hasScene() && sceneUnsaved(),
+    can: (ctx) => hasScene(ctx) && sceneUnsaved(),
     run: (ctx) => revertCurrentScene(ctx.registries, ctx.services),
   }),
 
   duplicateScene: defineCommand({
     label: () => 'Duplicate Scene…',
     can: hasScene,
-    run: (ctx) => duplicateCurrentScene(ctx.registries),
+    run: (ctx) => duplicateCurrentScene(ctx.services),
   }),
 
   renameScene: defineCommand({
     label: () => 'Rename Scene…',
     can: hasScene,
-    run: (ctx) => renameCurrentSceneWithPrompt(ctx.registries, ctx.services),
+    run: (ctx) => renameCurrentSceneWithPrompt(ctx.services),
   }),
 
   /**
@@ -135,7 +134,7 @@ export const SCENE_FILE_COMMANDS = {
   openScene: defineCommand({
     label: (ctx) => target(ctx)?.name ?? 'Open Scene',
     can: openable,
-    run: (ctx) => (ctx.sceneId === undefined ? undefined : openScene(ctx.registries, ctx.sceneId)),
+    run: (ctx) => (ctx.sceneId === undefined ? undefined : openScene(ctx.services, ctx.sceneId)),
   }),
 
   /** The same scene in a second window; focuses the one that already has it. */
@@ -144,7 +143,7 @@ export const SCENE_FILE_COMMANDS = {
     // Every window holds one scene, so the scene this window is on has no second
     // window to be opened in. The menu used to say this in a `.filter`, in its
     // own words, beside a `disabled` that said the `shadowedBy` half.
-    can: (ctx) => openable(ctx) && ctx.sceneId !== project().sceneId,
+    can: (ctx) => openable(ctx) && ctx.sceneId !== project(ctx).sceneId,
     run: (ctx) => (ctx.sceneId === undefined ? undefined : openSceneInNewWindow(ctx.sceneId)),
   }),
 
@@ -168,11 +167,11 @@ export const SCENE_FILE_COMMANDS = {
      */
     can: (ctx) => {
       const scene = targetOrCurrent(ctx);
-      return scene !== undefined && !isStartScene(scene, project().project?.startScene ?? null);
+      return scene !== undefined && !isStartScene(scene, project(ctx).project?.startScene ?? null);
     },
     run: (ctx) => {
       const scene = targetOrCurrent(ctx);
-      return scene === undefined ? undefined : chooseStartScene(scene.id);
+      return scene === undefined ? undefined : chooseStartScene(ctx.services, scene.id);
     },
   }),
 
@@ -189,7 +188,7 @@ export const SCENE_FILE_COMMANDS = {
   sceneSettings: defineCommand({
     label: () => 'Scene Settings…',
     can: hasScene,
-    run: (ctx) => showSceneSettings(ctx.registries, ctx.services),
+    run: (ctx) => showSceneSettings(ctx.services),
   }),
 
   /**
@@ -199,7 +198,7 @@ export const SCENE_FILE_COMMANDS = {
   revealScene: defineCommand({
     label: () => showInFileManagerLabel(),
     can: hasScene,
-    run: () => revealCurrentScene(),
+    run: (ctx) => revealCurrentScene(ctx.services),
   }),
 
   deleteScene: defineCommand({
@@ -209,7 +208,7 @@ export const SCENE_FILE_COMMANDS = {
      * cannot reopen is the one refusal it keeps — so this is the same rule said
      * early enough to grey the entry instead of raising a toast after the click.
      */
-    can: () => hasScene() && project().scenes.length > 1,
-    run: (ctx) => deleteCurrentScene(ctx.registries, ctx.services),
+    can: (ctx) => hasScene(ctx) && project(ctx).scenes.length > 1,
+    run: (ctx) => deleteCurrentScene(ctx.services),
   }),
 };

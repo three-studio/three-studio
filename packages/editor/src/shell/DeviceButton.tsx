@@ -3,8 +3,8 @@ import { useRef } from 'react';
 import { commandById, currentContext } from '../commands/registry';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
+import { useStore } from 'zustand';
 import { setDevicePopoverOpen, useDeviceStore } from '../state/deviceStore';
-import { useProjectStore } from '../state/projectStore';
 import { tooltip, toolTone } from '@three-studio/ui';
 import { DevicePopover, StateCount, StateDot } from './DevicePopover';
 import { deviceView } from './deviceView';
@@ -29,9 +29,9 @@ export function DeviceButton({ className = '' }: { className?: string }) {
   const capturing = useDeviceStore((s) => s.capturing);
   // Read so that the button re-renders when it changes: whether a launch can
   // run is the open project's question.
-  useProjectStore((s) => s.summary);
+  useStore(services.project.store, (s) => s.summary);
   // Whether the project forces WebGL2 itself, which a row says.
-  const rendering = useProjectStore((s) => s.project?.settings.rendering ?? null);
+  const rendering = useStore(services.project.store, (s) => s.project?.settings.rendering ?? null);
 
   const launch = commandById('launchOnDevices');
   const view = deviceView(status, {

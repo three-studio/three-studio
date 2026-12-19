@@ -1,6 +1,5 @@
 import { useDocumentStore } from '../state/documentStore';
 import { useEditorStore } from '../state/editorStore';
-import { useProjectStore } from '../state/projectStore';
 import { windowUnsaved } from '../state/unsaved';
 import { defineCommand, type EditorContext } from './command';
 import {
@@ -71,9 +70,9 @@ export const EDIT_COMMANDS = {
      * unsaved behind an untouched prefab. Save Scene writes both — leaving
      * Prefab Mode saves the prefabs, then the scene is written.
      */
-    can: () => !useProjectStore.getState().saving && windowUnsaved(),
+    can: (ctx) => !ctx.services.project.store.getState().saving && windowUnsaved(),
     run: (ctx) => {
-      void useProjectStore.getState().save(ctx.registries);
+      void ctx.services.project.save();
     },
   }),
 

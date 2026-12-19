@@ -34,14 +34,12 @@ import {
   watchLiveReload,
   type LiveReloadEnv,
 } from '../src/shell/liveReload';
-import { useAssetStore } from '../src/state/assetStore';
 import { useDeviceStore } from '../src/state/deviceStore';
 import { useDocumentStore } from '../src/state/documentStore';
 import { useEditorStore } from '../src/state/editorStore';
 import { usePrefabModeStore } from '../src/state/prefabModeStore';
-import { useProjectStore } from '../src/state/projectStore';
 import { builtInRegistries } from './registries';
-import { testServices } from './services';
+import { seed, seedAssets, testServices } from './services';
 
 const registries = builtInRegistries();
 const services = testServices({ registries });
@@ -361,7 +359,7 @@ function running(launch: string, overrides: Partial<DeviceServerStatus> = {}): D
 }
 
 const doc = () => useDocumentStore.getState();
-const realSavePrefab = useAssetStore.getState().savePrefab;
+const assets = () => services.assets.store.getState();
 
 /** What each relaunch sent, in order, as it crossed the bridge: its documents are text. */
 let sent: LaunchSnapshotJson[] = [];
@@ -415,25 +413,25 @@ describe('watching the window', () => {
         },
       },
     });
-    await usePrefabModeStore.getState().exit(registries);
+    await usePrefabModeStore.getState().exit(services);
     usePrefabModeStore.setState({ stack: [] });
     services.play.stop();
-    useProjectStore.setState({
+    seed(services.project.store, {
       project,
       sceneId: SCENE_ID,
       scenes: [{ id: SCENE_ID, name: 'Level One', path: 'scenes/level-one.scene.json', shadowedBy: null }],
     });
     const root = createMeshEntity('box');
     root.entity.name = 'Crate';
-    useAssetStore.setState({
+    seedAssets(services.assets, {
       materials: new Map([[MATERIAL_ID, createMaterial()]]),
       physicsMaterials: new Map([[ICE, createPhysicsMaterial()]]),
       // Filed under its own id, as the main process reads a prefab.
       prefabs: new Map([[PREFAB_ID, { ...prefabWith('Crate', [root], root.entity.id), id: PREFAB_ID }]]),
-      // As the store's own does once the file is written: the table takes it.
-      savePrefab: async (_registries, assetId: AssetId, prefab: PrefabDoc) => {
-        useAssetStore.setState((state) => ({ prefabs: new Map(state.prefabs).set(assetId, prefab) }));
-      },
+    });
+    // As the service's own does once the file is written: the table takes it.
+    vi.spyOn(services.assets, 'savePrefab').mockImplementation(async (assetId: AssetId, prefab: PrefabDoc) => {
+      seedAssets(services.assets, { prefabs: new Map(assets().prefabs).set(assetId, prefab) });
     });
     doc().replaceScene(createEmptyScene());
     cube = addEntity(createMeshEntity('box'));
@@ -443,8 +441,8 @@ describe('watching the window', () => {
 
   afterEach(async () => {
     for (const stop of stops.splice(0)) stop();
-    await usePrefabModeStore.getState().exit(registries);
-    useAssetStore.setState({ savePrefab: realSavePrefab });
+    await usePrefabModeStore.getState().exit(services);
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -477,9 +475,9 @@ describe('watching the window', () => {
     it('a material changed', () => {
       watch();
 
-      useAssetStore.setState((state) => ({
-        materials: new Map(state.materials).set(MATERIAL_ID, createMaterial('#ff0000')),
-      }));
+      seedAssets(services.assets, {
+        materials: new Map(assets().materials).set(MATERIAL_ID, createMaterial('#ff0000')),
+      });
       vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
 
       expect(sent).toHaveLength(1);
@@ -488,7 +486,7 @@ describe('watching the window', () => {
     it('a physics material changed', () => {
       watch();
 
-      useAssetStore.setState({ physicsMaterials: new Map([[ICE, { ...createPhysicsMaterial(), friction: 0 }]]) });
+      seedAssets(services.assets, { physicsMaterials: new Map([[ICE, { ...createPhysicsMaterial(), friction: 0 }]]) });
       vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
 
       expect(sent).toHaveLength(1);
@@ -497,7 +495,7 @@ describe('watching the window', () => {
     it('the project adopted again with another gravity', () => {
       watch();
 
-      useProjectStore.getState().adoptProject({
+      services.project.adoptProject({
         ...project,
         settings: {
           ...project.settings,
@@ -522,14 +520,14 @@ describe('watching the window', () => {
       [
         'the asset tables made anew, as a refresh makes them',
         () =>
-          useAssetStore.setState((state) => ({
-            materials: structuredClone(state.materials),
-            prefabs: structuredClone(state.prefabs),
-          })),
+          seedAssets(services.assets, {
+            materials: structuredClone(assets().materials),
+            prefabs: structuredClone(assets().prefabs),
+          }),
       ],
       [
         'the project adopted again unchanged',
-        () => useProjectStore.getState().adoptProject(structuredClone(project)),
+        () => services.project.adoptProject(structuredClone(project)),
       ],
     ])('%s', (_what, change) => {
       watch();
@@ -543,11 +541,11 @@ describe('watching the window', () => {
     it('a prefab opened, then left without an edit', async () => {
       watch();
 
-      await usePrefabModeStore.getState().open(PREFAB_ID);
+      await usePrefabModeStore.getState().open(services, PREFAB_ID);
       vi.advanceTimersByTime(5_000);
       expect(sent).toEqual([]);
 
-      await usePrefabModeStore.getState().exit(registries);
+      await usePrefabModeStore.getState().exit(services);
       vi.advanceTimersByTime(5_000);
       expect(sent).toEqual([]);
     });
@@ -557,7 +555,7 @@ describe('watching the window', () => {
     const scene = doc().scene;
     watch();
 
-    await usePrefabModeStore.getState().open(PREFAB_ID);
+    await usePrefabModeStore.getState().open(services, PREFAB_ID);
     const inside = addEntity(createMeshEntity('sphere'));
     vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
 
@@ -636,9 +634,9 @@ describe('watching the window', () => {
       services.play.play();
       // A material, since the scene is locked during Play and the asset tables
       // are not.
-      useAssetStore.setState((state) => ({
-        materials: new Map(state.materials).set(MATERIAL_ID, createMaterial('#ff0000')),
-      }));
+      seedAssets(services.assets, {
+        materials: new Map(assets().materials).set(MATERIAL_ID, createMaterial('#ff0000')),
+      });
       vi.advanceTimersByTime(3_000);
       expect(sent).toEqual([]);
 

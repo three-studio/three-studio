@@ -39,7 +39,6 @@ import {
 import {
   AssetCache,
   Behaviour,
-  NO_SCRIPTS,
   NULL_ASSET_RESOLVER,
   Game,
   World,
@@ -53,26 +52,24 @@ import { serveModels, stubImages } from '../../runtime/test/assetFixtures';
 import { addEntityInView, placeDroppedAsset } from '../src/commands/placeEntity';
 import { commandById, currentContext } from '../src/commands/registry';
 import { addEntity, reparentSelection } from '../src/commands/sceneCommands';
-import { useAssetStore } from '../src/state/assetStore';
 import { selectDirty, useDocumentStore } from '../src/state/documentStore';
 import { linkedAsset } from '../src/inspector/buildInspector';
 import type { PaneExtension } from '../src/inspector/fields';
 import { paneEntriesFor } from '../src/inspector/panes';
 import { MultiTarget } from '../src/inspector/target';
+import type { ScriptsService } from '../src/services/scripts';
 import type { EditorServices } from '../src/services/services';
 import { useEditorStore } from '../src/state/editorStore';
 import { expandedScene } from '../src/state/expansion';
 import { Selection } from '../src/state/selection';
 import { usePrefabModeStore } from '../src/state/prefabModeStore';
-import { useProjectStore } from '../src/state/projectStore';
-import { useScriptStore } from '../src/state/scriptStore';
 import { useToastStore } from '../src/state/toastStore';
 import { useViewportStore } from '../src/state/viewportStore';
 import { PlaySession, playSceneId, type PlayHost } from '../src/viewport/PlaySession';
 import type { Presentation } from '../src/viewport/Presentation';
 import { builtInRegistries } from './registries';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
-import { testHost, testServices, type TestHost } from './services';
+import { seed, seedAssets, testHost, testServices, type TestHost } from './services';
 
 const registries = builtInRegistries();
 
@@ -98,10 +95,6 @@ const project: ProjectFile = {
     build: createBuildProfiles('Session'),
   },
 };
-
-const realSavePrefab = useAssetStore.getState().savePrefab;
-const realBuild = useScriptStore.getState().build;
-const realSavePhysicsMaterial = useAssetStore.getState().savePhysicsMaterial;
 
 const toasts = () => useToastStore.getState().toasts;
 const toast = (at = 0) => assertDefined(toasts()[at], `toast ${at}`);
@@ -145,23 +138,21 @@ function stubHost(): StubHost {
 }
 
 
-/** Every compile fails, with these errors where `scriptStore.build` leaves them. */
-function compilesFail(errors: string[]): void {
-  useScriptStore.setState({
-    build: async () => {
-      useScriptStore.setState({ errors });
-      return false;
-    },
+/** Every compile fails, with these errors where the scripts' `build` leaves them. */
+function compilesFail(scripts: ScriptsService, errors: string[]): void {
+  vi.spyOn(scripts, 'build').mockImplementation(async () => {
+    seed(scripts.store, { errors });
+    return false;
   });
 }
 
 /** Every compile waits: `finish(n, …)` ends the n-th one asked for. */
-function compilesHeld(): { finish: (index: number, compiled: boolean, errors?: string[]) => Promise<void> } {
+function compilesHeld(scripts: ScriptsService): { finish: (index: number, compiled: boolean, errors?: string[]) => Promise<void> } {
   const pending: ((compiled: boolean) => void)[] = [];
-  useScriptStore.setState({ build: () => new Promise<boolean>((resolve) => pending.push(resolve)) });
+  vi.spyOn(scripts, 'build').mockImplementation(() => new Promise<boolean>((resolve) => pending.push(resolve)));
   return {
     finish: async (index, compiled, errors = []) => {
-      useScriptStore.setState({ errors });
+      seed(scripts.store, { errors });
       assertDefined(pending[index], `compile ${index}`)(compiled);
       await settle();
     },
@@ -203,21 +194,23 @@ describe('a play session', () => {
   }
 
   beforeEach(() => {
-    windowHost = testHost({ 'project:readScene': serializeScene(registries, bossScene()) });
+    windowHost = testHost({
+      'project:readScene': serializeScene(registries, bossScene()),
+      'project:saveScene': undefined,
+    });
     services = testServices({ registries, host: windowHost.bridge });
     usePrefabModeStore.setState({ stack: [] });
     useDocumentStore.getState().replaceScene(createEmptyScene());
-    useProjectStore.setState({
+    seed(services.project.store, {
       project,
       sceneId: SCENE_ID,
       scenes: [{ id: SCENE_ID, name: 'Level One', path: 'scenes/level-one.scene.json', shadowedBy: null }],
     });
     const root = createMeshEntity('box');
-    useAssetStore.setState({
-      physicsMaterials: new Map(),
+    seedAssets(services.assets, {
       prefabs: new Map([[PREFAB_ID, { ...prefabWith('Crate', [root], root.entity.id), id: PREFAB_ID }]]),
-      savePrefab: async () => {},
     });
+    vi.spyOn(services.assets, 'savePrefab').mockResolvedValue(undefined);
     useViewportStore.setState({ rendererError: null });
     useToastStore.getState().clear();
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -227,14 +220,12 @@ describe('a play session', () => {
     stop();
     session?.dispose();
     session = null;
-    useAssetStore.setState({ savePrefab: realSavePrefab, savePhysicsMaterial: realSavePhysicsMaterial });
-    useScriptStore.setState({ build: realBuild, errors: [] });
     vi.restoreAllMocks();
   });
 
   describe('a Play that fails', () => {
     it('says a compile failure in a toast, and gives the view back', async () => {
-      compilesFail(['Player.ts(3,1): error TS1005', 'Enemy.ts(9,4): error TS2304']);
+      compilesFail(services.scripts, ['Player.ts(3,1): error TS1005', 'Enemy.ts(9,4): error TS2304']);
       const host = watching();
 
       play();
@@ -257,7 +248,7 @@ describe('a play session', () => {
     });
 
     it('counts one error as one', async () => {
-      compilesFail(['Player.ts(3,1): error TS1005']);
+      compilesFail(services.scripts, ['Player.ts(3,1): error TS1005']);
       watching();
 
       play();
@@ -270,9 +261,9 @@ describe('a play session', () => {
       // Leaving Prefab Mode saves, and it is the first thing a start does: a save
       // that fails is a start that throws before anything else has run.
       const cause = new Error('the prefab could not be saved');
-      useAssetStore.setState({ savePrefab: () => Promise.reject(cause) });
-      await usePrefabModeStore.getState().open(PREFAB_ID);
-      compilesFail([]);
+      vi.spyOn(services.assets, 'savePrefab').mockRejectedValue(cause);
+      await usePrefabModeStore.getState().open(services, PREFAB_ID);
+      compilesFail(services.scripts, []);
       const host = watching();
 
       play();
@@ -294,7 +285,7 @@ describe('a play session', () => {
     });
 
     it('keeps one failure toast, and the next press takes it away at once', async () => {
-      compilesFail(['Player.ts(3,1): error TS1005']);
+      compilesFail(services.scripts, ['Player.ts(3,1): error TS1005']);
       watching();
       play();
       await until(() => playState() === 'stopped', 'the first stop');
@@ -303,7 +294,7 @@ describe('a play session', () => {
 
       expect(toasts()).toHaveLength(1);
 
-      compilesHeld();
+      compilesHeld(services.scripts);
       play();
 
       // Before anything is awaited: the toast is about a Play this press replaces.
@@ -311,7 +302,7 @@ describe('a play session', () => {
     });
 
     it('says nothing for a start nobody waits for any more', async () => {
-      const compiles = compilesHeld();
+      const compiles = compilesHeld(services.scripts);
       watching();
 
       play();
@@ -327,7 +318,7 @@ describe('a play session', () => {
       // Play, Stop, Play, all during the first compile: that compile failing is
       // about a Play that has been replaced, and must neither stop the second nor
       // say anything.
-      const compiles = compilesHeld();
+      const compiles = compilesHeld(services.scripts);
       watching();
 
       play();
@@ -345,7 +336,7 @@ describe('a play session', () => {
     });
 
     it('offers the Console, where the details are', async () => {
-      compilesFail(['Player.ts(3,1): error TS1005']);
+      compilesFail(services.scripts, ['Player.ts(3,1): error TS1005']);
       watching();
       play();
       await until(() => playState() === 'stopped', 'the stop');
@@ -362,7 +353,7 @@ describe('a play session', () => {
       // From the press the view's pointer is the game's: the fly controls and the
       // handles go then, not once the world has arrived — the edit image is
       // still on screen for the whole start, to be pressed on.
-      const compiles = compilesHeld();
+      const compiles = compilesHeld(services.scripts);
       const host = watching();
 
       play();
@@ -430,15 +421,14 @@ describe('a play session', () => {
     afterAll(takeTheBrowserBack);
 
     beforeEach(() => {
-      useProjectStore.setState({
+      seed(services.project.store, {
         scenes: [{ id: SCENE_ID, name: 'Level One', path: 'scenes/level-one.scene.json', shadowedBy: null }, BOSS],
       });
-      // Compiled, with nothing to import: a test puts its classes in the store.
-      useScriptStore.setState({ build: async () => true });
+      // Compiled, with nothing to import: a test puts its classes in the service's state.
+      vi.spyOn(services.scripts, 'build').mockResolvedValue(true);
     });
 
     afterEach(() => {
-      useScriptStore.setState({ scripts: NO_SCRIPTS });
       GoToBoss.target = 'Boss';
     });
 
@@ -447,7 +437,7 @@ describe('a play session', () => {
 
   /** The document becomes one entity whose script moves to Boss from its first frame. */
   function directedToBoss(): void {
-    useScriptStore.setState({ scripts: new Map([[GO_TO_BOSS, GoToBoss]]) });
+    seed(services.scripts.store, { scripts: new Map([[GO_TO_BOSS, GoToBoss]]) });
     const director: ScriptComponent = { ...scriptType.create(), assetId: GO_TO_BOSS };
     useDocumentStore.getState().replaceScene(sceneWith([createEntity('Director', [director])]));
   }
@@ -528,7 +518,7 @@ describe('a play session', () => {
       cube.entity.name = 'Cube';
       cube.components.push({ ...colliderType.create(), materialId: ICE });
       useDocumentStore.getState().replaceScene(sceneWith([cube]));
-      useAssetStore.setState({ physicsMaterials: new Map([[ICE, { ...createPhysicsMaterial(), friction: 0 }]]) });
+      seedAssets(services.assets, { physicsMaterials: new Map([[ICE, { ...createPhysicsMaterial(), friction: 0 }]]) });
       watching();
 
       play();
@@ -652,7 +642,7 @@ describe('a play session', () => {
 
     it('is the window’s from the press, then each scene the game moves to, and nothing at Stop', async () => {
       directedToBoss();
-      const compiles = compilesHeld();
+      const compiles = compilesHeld(services.scripts);
       watching();
       expect(runningScene()).toBeNull();
 
@@ -695,7 +685,7 @@ describe('a play session', () => {
     });
 
     it('is nothing after a start that failed', async () => {
-      compilesFail(['Player.ts(3,1): error TS1005']);
+      compilesFail(services.scripts, ['Player.ts(3,1): error TS1005']);
       watching();
 
       play();
@@ -717,7 +707,7 @@ describe('a play session', () => {
     const gameShown = () => facts().gameShown;
 
     it('is nothing from the press until the frame loop has drawn the game, and nothing at Stop', async () => {
-      const compiles = compilesHeld();
+      const compiles = compilesHeld(services.scripts);
       watching();
 
       play();
@@ -739,7 +729,7 @@ describe('a play session', () => {
     });
 
     it('is nothing after a start that failed', async () => {
-      compilesFail(['Player.ts(3,1): error TS1005']);
+      compilesFail(services.scripts, ['Player.ts(3,1): error TS1005']);
       watching();
 
       play();
@@ -760,9 +750,9 @@ describe('a play session', () => {
       // The compile held open, so Play stays at the point where it has taken its
       // inputs and nothing has run yet: no renderer is needed to get there.
       let finishBuild: (compiled: boolean) => void = () => {};
-      useScriptStore.setState({
-        build: () => new Promise<boolean>((resolve) => (finishBuild = resolve)),
-      });
+      vi.spyOn(services.scripts, 'build').mockImplementation(
+        () => new Promise<boolean>((resolve) => (finishBuild = resolve)),
+      );
       watching();
 
       play();
@@ -784,9 +774,9 @@ describe('a play session', () => {
       // is in what Play would run, and not in what a launch sends, which keeps
       // the table from the press.
       const LATER = fixedId('asset', 'material-written-during-play');
-      useAssetStore.setState((state) => ({
-        materials: new Map(state.materials).set(LATER, createMaterial('#ff0000')),
-      }));
+      seedAssets(services.assets, {
+        materials: new Map(services.assets.store.getState().materials).set(LATER, createMaterial('#ff0000')),
+      });
       expect(readPlayInputs().materials.get(LATER)).toBeDefined();
       expect(launchSnapshot().materials.get(LATER)).toBeUndefined();
       expect(launchSnapshot().materials).toBe(atPress.materials);
@@ -805,11 +795,11 @@ describe('a play session', () => {
       // Stop pressed during that save is handled before Play has taken its
       // inputs, so nothing after it would clear what Play then takes.
       let finishSave: () => void = () => {};
-      useAssetStore.setState({
-        savePrefab: () => new Promise<void>((resolve) => (finishSave = resolve)),
-      });
-      useScriptStore.setState({ build: () => new Promise<boolean>(() => {}) });
-      await usePrefabModeStore.getState().open(PREFAB_ID);
+      vi.spyOn(services.assets, 'savePrefab').mockImplementation(
+        () => new Promise<void>((resolve) => (finishSave = resolve)),
+      );
+      vi.spyOn(services.scripts, 'build').mockImplementation(() => new Promise<boolean>(() => {}));
+      await usePrefabModeStore.getState().open(services, PREFAB_ID);
       watching();
 
       play();
@@ -833,7 +823,7 @@ describe('a play session', () => {
      * scene round the lock.
      */
     it('leaves the document it finds alone, and nothing re-reads it', async () => {
-      const compiles = compilesHeld();
+      const compiles = compilesHeld(services.scripts);
       watching();
       const scene = doc().scene;
       const since = doc().changesSince(0).revision;
@@ -853,7 +843,7 @@ describe('a play session', () => {
     });
 
     it('puts back the document Play started from when something wrote round the lock, and says so', async () => {
-      const compiles = compilesHeld();
+      const compiles = compilesHeld(services.scripts);
       watching();
       const scene = doc().scene;
       const past = doc().past;
@@ -911,12 +901,9 @@ describe('a play session', () => {
     afterAll(takeTheBrowserBack);
 
     beforeEach(() => {
-      useScriptStore.setState({ build: async () => true, scripts: new Map([[MOVER, Mover]]) });
+      vi.spyOn(services.scripts, 'build').mockResolvedValue(true);
+      seed(services.scripts.store, { scripts: new Map([[MOVER, Mover]]) });
       Object.assign(record, { started: false, name: '', frames: 0, offset: [] });
-    });
-
-    afterEach(() => {
-      useScriptStore.setState({ scripts: NO_SCRIPTS });
     });
 
     /** The scene as a file opens it — read, so never produced by immer and not frozen — and a copy of it. */
@@ -978,14 +965,8 @@ describe('a play session', () => {
      * copy never was, and the scene read as unsaved, or saved, for edits nobody
      * could see any more.
      */
-    const realManifest = useAssetStore.getState().manifest;
-
-    afterEach(() => {
-      useAssetStore.setState({ manifest: realManifest });
-    });
-
     it('leaves the history, the revision and the unsaved state exactly as they were before Play', async () => {
-      const compiles = compilesHeld();
+      const compiles = compilesHeld(services.scripts);
       const a = createMeshEntity('box');
       const b = createMeshEntity('sphere');
       doc().replaceScene(sceneWith([a, b]));
@@ -994,7 +975,7 @@ describe('a play session', () => {
         (draft) => void (assertDefined(draft.entities.get(a.entity.id), 'the box').transform.position[0] = 3),
       );
       useEditorStore.getState().setSelection([a.entity.id]);
-      useAssetStore.setState({
+      seedAssets(services.assets, {
         manifest: {
           version: ASSET_MANIFEST_VERSION,
           folders: [],
@@ -1025,7 +1006,7 @@ describe('a play session', () => {
       commandById('undo').run(currentContext(registries, services));
       doc().mutate('Probe', (draft) => void (assertDefined(draft.entities.get(a.entity.id), 'the box').name = 'Probed'));
       addEntityInView(registries, services.viewport, createMeshEntity('box'));
-      placeDroppedAsset(registries, PREFAB_ID, [0, 0, 0]);
+      placeDroppedAsset(registries, services.assets, PREFAB_ID, [0, 0, 0]);
       reparentSelection(Selection.of([b.entity.id], expandedScene(registries).scene), a.entity.id);
       expect(toasts().map((toast) => toast.title)).toEqual(['Stop the game to edit the scene']);
 
@@ -1048,32 +1029,19 @@ describe('a play session', () => {
   });
 
   describe('Save during Play', () => {
-    const written: string[] = [];
+    /** Each scene save the window asked of its host. */
+    const saves = () => windowHost.invoked.flatMap(([name, args]) => (name === 'project:saveScene' ? [args[0]] : []));
 
     beforeEach(() => {
-      written.length = 0;
-      vi.stubGlobal('window', {
-        studio: {
-          project: {
-            saveScene: async ({ contents }: { contents: string }) => {
-              written.push(contents);
-            },
-          },
-        },
-      });
-      useProjectStore.setState({
+      seed(services.project.store, {
         summary: { name: 'Session', path: '/projects/Session', lastOpenedAt: 1 },
         scenePath: 'scenes/level-one.scene.json',
       });
     });
 
-    afterEach(() => {
-      vi.unstubAllGlobals();
-      useProjectStore.setState({ summary: null, scenePath: null });
-    });
 
     it('writes the document Play started from, which reads as saved after Stop', async () => {
-      const compiles = compilesHeld();
+      const compiles = compilesHeld(services.scripts);
       doc().mutate('Add', (draft) => void (draft.name = 'Edited before Play'));
       expect(selectDirty(doc())).toBe(true);
       const scene = doc().scene;
@@ -1081,9 +1049,9 @@ describe('a play session', () => {
 
       play();
       commandById('save').run(currentContext(registries, services));
-      await until(() => written.length === 1 && !useProjectStore.getState().saving, 'the save');
+      await until(() => saves().length === 1 && !services.project.store.getState().saving, 'the save');
 
-      expect(written).toEqual([serializeScene(registries, scene)]);
+      expect(saves()).toEqual([expect.objectContaining({ contents: serializeScene(registries, scene) })]);
 
       stop();
       await compiles.finish(0, false);
@@ -1102,7 +1070,7 @@ describe('a play session', () => {
 
     beforeEach(() => {
       // Compiled, with nothing to import.
-      useScriptStore.setState({ build: async () => true });
+      vi.spyOn(services.scripts, 'build').mockResolvedValue(true);
     });
 
     afterEach(() => {
@@ -1211,7 +1179,8 @@ describe('a play session', () => {
     it('plays a linked physics material with the values tuned on it', async () => {
       const ice = { ...createPhysicsMaterial(), friction: 0.05 };
       const save = vi.fn(async () => {});
-      useAssetStore.setState({ physicsMaterials: new Map([[ICE, ice]]), savePhysicsMaterial: save });
+      seedAssets(services.assets, { physicsMaterials: new Map([[ICE, ice]]) });
+      vi.spyOn(services.assets, 'savePhysicsMaterial').mockImplementation(save);
       const box = cube();
       const collider = componentOf(box, 'collider');
       collider.materialId = ICE;
@@ -1275,7 +1244,7 @@ describe('a play session', () => {
         }
       }
       const DIRECTOR = fixedId('asset', 'script-director');
-      useScriptStore.setState({ scripts: new Map([[DIRECTOR, Director]]) });
+      seed(services.scripts.store, { scripts: new Map([[DIRECTOR, Director]]) });
       const director: ScriptComponent = { ...scriptType.create(), assetId: DIRECTOR };
       const box = cube();
       doc().replaceScene(sceneWith([box, createEntity('Director', [director])]));
@@ -1340,7 +1309,7 @@ describe('a play session', () => {
       tune(box, 5);
       stop();
 
-      useProjectStore.setState({ sceneId: BOSS.id });
+      seed(services.project.store, { sceneId: BOSS.id });
 
       expect(commandById('keepTuning').can(currentContext(registries, services))).toBe(false);
       expect(toasts()).toEqual([]);
@@ -1360,7 +1329,7 @@ describe('a play session', () => {
       const inside = createMeshEntity('sphere');
       inside.components.push({ ...colliderType.create(), shape: createColliderShape('sphere') });
       const BALL = fixedId('asset', 'ball');
-      useAssetStore.setState({ prefabs: new Map([[BALL, { ...prefabWith('Ball', [inside], inside.entity.id), id: BALL }]]) });
+      seedAssets(services.assets, { prefabs: new Map([[BALL, { ...prefabWith('Ball', [inside], inside.entity.id), id: BALL }]]) });
       const instance = createEntity('Ball', [createPrefabInstance(BALL)]);
       doc().replaceScene(sceneWith([instance]));
       const ball = componentOf(inside, 'collider');

@@ -11,7 +11,7 @@ import { useEffect, useState } from 'react';
 import { commandById, currentContext } from '../commands/registry';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
-import { useProjectStore } from '../state/projectStore';
+import { useStore } from 'zustand';
 import { notify } from '../state/toastStore';
 import { Field, Modal, type ModalSection, tooltip } from '@three-studio/ui';
 
@@ -55,10 +55,10 @@ const INPUT =
 export function PackageDialog({ onClose }: { onClose: () => void }) {
   const registries = useRegistries();
   const services = useServices();
-  const project = useProjectStore((s) => s.project);
+  const project = useStore(services.project.store, (s) => s.project);
   // Only the ones a profile can actually name; a file whose id another file
   // claimed first would ship that other file. See `SceneEntry.shadowedBy`.
-  const known = useProjectStore((s) => s.scenes).filter((scene) => scene.shadowedBy === null);
+  const known = useStore(services.project.store, (s) => s.scenes).filter((scene) => scene.shadowedBy === null);
   const [draft, setDraft] = useState<BuildProfiles | null>(project?.settings.build ?? null);
   const [activeId, setActiveId] = useState(project?.settings.build.active ?? 'web');
   const [busy, setBusy] = useState(false);
@@ -91,7 +91,7 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
 
   const persist = async (next: BuildProfiles): Promise<void> => {
     const saved = await window.studio.project.updateSettings({ build: next });
-    useProjectStore.getState().adoptProject(saved);
+    services.project.adoptProject(saved);
   };
 
   const save = () => {

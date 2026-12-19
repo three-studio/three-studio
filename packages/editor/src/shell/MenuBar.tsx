@@ -3,8 +3,8 @@ import { useEditorStore } from '../state/editorStore';
 import { expandedScene } from '../state/expansion';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
+import { useStore } from 'zustand';
 import { Selection } from '../state/selection';
-import { useProjectStore } from '../state/projectStore';
 import { useSceneLocked } from '../state/sceneLock';
 import { useWindowUnsaved } from '../state/unsaved';
 import { type MenuEntry, MenuTrigger } from '@three-studio/ui';
@@ -38,6 +38,7 @@ export function MenuBar({ onResetLayout }: MenuBarProps) {
   const openPanels = useMemo(() => openPanelIds(), [openMenu, panelVersion]);
   const close = () => setOpenMenu(null);
 
+  const services = useServices();
   const selection = useEditorStore((s) => s.selection);
   // Labels and booleans, not the `past`/`future` arrays: those get a new
   // identity on every mutation, so subscribing to them re-rendered this bar once
@@ -60,7 +61,7 @@ export function MenuBar({ onResetLayout }: MenuBarProps) {
    * bar has to re-render when the answer changes. Deleting it as unused would
    * leave "Save Scene" greyed out for the rest of the session after one save.
    */
-  useProjectStore((s) => s.saving);
+  useStore(services.project.store, (s) => s.saving);
   /*
    * Subscribed to but never read here either: the Edit and Add entries ask the
    * scene lock, and they are built in render, so the bar has to re-render when
@@ -73,7 +74,7 @@ export function MenuBar({ onResetLayout }: MenuBarProps) {
    * summary, and that prop was what re-rendered this bar when a project
    * opened. The title is the title bar's now, so the bar asks for itself.
    */
-  useProjectStore((s) => s.summary !== null);
+  useStore(services.project.store, (s) => s.summary !== null);
 
   /*
    * The context of the Edit, Add and Scene entries, built here once per render
@@ -83,22 +84,21 @@ export function MenuBar({ onResetLayout }: MenuBarProps) {
    * gizmo drag, as it once did.
    */
   const registries = useRegistries();
-  const services = useServices();
   const ctx = { selection: Selection.of(selection, expandedScene(registries).scene), registries, services };
 
   // Subscribed to the list rather than to the project: the two used to be one
   // object, and the list is now replaced on its own whenever a scene appears or
   // goes — including when another window is what made it happen.
-  const scenes = useProjectStore((s) => s.scenes);
+  const scenes = useStore(services.project.store, (s) => s.scenes);
   // Which row of Open Scene ▸ is checked, and what Duplicate, Rename, Delete and
   // Open in New Window ▸ ask before they offer themselves.
-  const sceneId = useProjectStore((s) => s.sceneId);
+  const sceneId = useStore(services.project.store, (s) => s.sceneId);
   // The start scene alone rather than the project: saving the settings replaces
   // the project object (`adoptProject`) and nothing in the bar changes then. It
   // moves from this menu, from Project Settings or from another window
   // (`onProjectChanged`); the Scene menu marks it, and Set as Start Scene asks
   // it before it offers itself.
-  const startScene = useProjectStore((s) => s.project?.startScene ?? null);
+  const startScene = useStore(services.project.store, (s) => s.project?.startScene ?? null);
 
   const menus: Record<string, readonly MenuEntry[]> = {
     File: [

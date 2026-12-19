@@ -1,6 +1,5 @@
 import { findScene } from '@three-studio/core';
 import { Box, ChartNoAxesColumn, Pause, Play } from 'lucide-react';
-import { useProjectStore } from '../state/projectStore';
 import { useServices } from '../servicesContext';
 import { useEditorStore } from '../state/editorStore';
 import { ToolButton, tooltip } from '@three-studio/ui';
@@ -90,6 +89,7 @@ function PlayGlyph() {
  * scene or the scene is renamed, and at no other change of the list.
  */
 function useRunningSceneName(): string | null {
-  const id = useStore(useServices().play.store, (s) => s.runningScene);
-  return useProjectStore((s) => (id === null ? null : (findScene(s.scenes, id)?.name ?? null)));
+  const { play, project } = useServices();
+  const id = useStore(play.store, (s) => s.runningScene);
+  return useStore(project.store, (s) => (id === null ? null : (findScene(s.scenes, id)?.name ?? null)));
 }

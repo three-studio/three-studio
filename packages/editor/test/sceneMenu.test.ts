@@ -20,10 +20,9 @@ import { buildSceneMenu, type SceneMenuInput } from '../src/shell/sceneMenu';
 import { shortcutHint } from '../src/shell/shortcutBindings';
 import { useDocumentStore } from '../src/state/documentStore';
 import { useEditorStore } from '../src/state/editorStore';
-import { useProjectStore } from '../src/state/projectStore';
 import type { MenuEntry, MenuItem } from '@three-studio/ui';
 import { builtInRegistries } from './registries';
-import { testServices } from './services';
+import { seed, testServices } from './services';
 
 const registries = builtInRegistries();
 const services = testServices({ registries });
@@ -110,7 +109,7 @@ function open(
   sceneId: SceneId | null,
   startScene: SceneId | null = null,
 ): SceneMenuInput {
-  useProjectStore.setState({
+  seed(services.project.store, {
     summary: { name: 'Races', path: '/projects/Races', lastOpenedAt: 1 },
     project: startScene === null ? null : startingOn(startScene),
     scenes: [...scenes],
@@ -138,7 +137,7 @@ const STATES: Record<string, () => SceneMenuInput> = {
   'a save in flight': () => {
     const input = open([LEVEL_2, MAIN], MAIN.id);
     edit();
-    useProjectStore.setState({ saving: true });
+    seed(services.project.store, { saving: true });
     return input;
   },
   'a sceneId that names no entry': () => open([LEVEL_2, MAIN], GONE),
@@ -259,7 +258,7 @@ describe('no guard of its own', () => {
     edit();
     expect(row(buildSceneMenu(input), 'Save Scene').disabled).toBe(false);
 
-    useProjectStore.setState({ saving: true });
+    seed(services.project.store, { saving: true });
     expect(row(buildSceneMenu(input), 'Save Scene').disabled).toBe(true);
   });
 });

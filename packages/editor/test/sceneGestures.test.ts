@@ -36,20 +36,28 @@ import {
   saveSceneAs,
   showSceneSettings,
 } from '../src/commands/sceneFiles';
-import { useAssetStore } from '../src/state/assetStore';
 import { useDialogStore } from '../src/state/dialogStore';
 import { selectDirty, useDocumentStore } from '../src/state/documentStore';
 import { useEditorStore } from '../src/state/editorStore';
 import { usePrefabModeStore } from '../src/state/prefabModeStore';
-import { useProjectStore } from '../src/state/projectStore';
 import { Selection } from '../src/state/selection';
 import { useToastStore } from '../src/state/toastStore';
 import { sceneUnsaved, watchUnsaved, windowUnsaved } from '../src/state/unsaved';
 import { builtInRegistries } from './registries';
-import { testServices } from './services';
+import { seed, seedAssets, testHost, testServices } from './services';
 
 const registries = builtInRegistries();
-const services = testServices({ registries });
+// The project's save goes through the window's host; the other gestures still
+// reach `window.studio`, stubbed below. Both write into the one log.
+const services = testServices({
+  registries,
+  host: testHost({
+    'project:saveScene': (input: { scenePath: string; contents: string }) => {
+      log.push(['saveScene', input.scenePath]);
+      written.push(input.contents);
+    },
+  }).bridge,
+});
 
 /*
  * The scene gestures act on the scene, whatever stands in front of it.
@@ -140,10 +148,6 @@ function installBridge(): void {
           const scene = entryFor(fixedId('scene', 'c'), name);
           return { project: startingOn(MAIN.id), scenes: [LEVEL_2, MAIN, scene], scene };
         }),
-        saveScene: async (input: { scenePath: string; contents: string }) => {
-          log.push(['saveScene', input.scenePath]);
-          written.push(input.contents);
-        },
         duplicateScene: record('duplicateScene', (_sceneId: string, name: string) => {
           const scene = entryFor(fixedId('scene', 'd'), name);
           return { project: startingOn(MAIN.id), scenes: [LEVEL_2, MAIN, scene], scene };
@@ -201,15 +205,14 @@ function named(name: string) {
 }
 
 async function openCrate(): Promise<void> {
-  await prefabMode().open(CRATE);
+  await prefabMode().open(services, CRATE);
 }
 
-const realSavePrefab = useAssetStore.getState().savePrefab;
 /** Subscriptions a test made, ended after it whether it passed or not. */
 const stops: (() => void)[] = [];
 
 beforeEach(async () => {
-  await prefabMode().exit(registries);
+  await prefabMode().exit(services);
   usePrefabModeStore.setState({ stack: [] });
   services.play.stop();
 
@@ -220,7 +223,7 @@ beforeEach(async () => {
   file = serializeScene(registries, doc().scene);
   editor().clearSelection();
 
-  useProjectStore.setState({
+  seed(services.project.store, {
     summary: { name: 'Races', path: '/projects/Races', lastOpenedAt: 1 },
     project: startingOn(MAIN.id),
     scenes: [LEVEL_2, MAIN],
@@ -230,12 +233,12 @@ beforeEach(async () => {
 
   const root = named('Crate');
   crateRoot = root.entity.id;
-  useAssetStore.setState({
+  seedAssets(services.assets, {
     prefabs: new Map([[CRATE, { ...prefabWith('Crate', [root], crateRoot), id: CRATE }]]),
-    savePrefab: async (_registries, assetId, prefab) => {
-      log.push(['savePrefab', assetId]);
-      savedPrefabs.push(prefab);
-    },
+  });
+  vi.spyOn(services.assets, 'savePrefab').mockImplementation(async (assetId, prefab) => {
+    log.push(['savePrefab', assetId]);
+    savedPrefabs.push(prefab);
   });
 
   stops.push(
@@ -259,7 +262,7 @@ afterEach(() => {
   for (const stop of stops.splice(0)) stop();
   useDialogStore.getState().cancel();
   useToastStore.getState().clear();
-  useAssetStore.setState({ savePrefab: realSavePrefab });
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -269,7 +272,7 @@ describe('back to the scene', () => {
     renameEntity(registries, crateRoot, 'Edited');
     services.play.play();
 
-    await backToTheScene(registries, services, { stopPlay: true });
+    await backToTheScene(services, { stopPlay: true });
 
     // The order Play itself follows: out of the prefab, then the game. An older
     // Stop put back the scene Play started from into whatever the document
@@ -285,7 +288,7 @@ describe('back to the scene', () => {
     await openCrate();
     services.play.play();
 
-    await backToTheScene(registries, services, { stopPlay: false });
+    await backToTheScene(services, { stopPlay: false });
 
     expect(log).toEqual([['savePrefab', CRATE]]);
     expect(services.play.store.getState().playState).toBe('playing');
@@ -305,20 +308,20 @@ describe('Save As, Rename and Delete from Prefab Mode', () => {
     expect(copy.entities.get(wall)).toBeDefined();
     expect(copy.entities.get(crateRoot)).toBeUndefined();
     expect(prefabMode().stack).toEqual([]);
-    expect(useProjectStore.getState().scenePath).toBe('scenes/Copy.scene.json');
+    expect(services.project.store.getState().scenePath).toBe('scenes/Copy.scene.json');
   });
 
   it.each([
     [
       'the prompt',
       async () => {
-        const done = renameCurrentSceneWithPrompt(registries, services);
+        const done = renameCurrentSceneWithPrompt(services);
         await answerName('Renamed');
         await done;
       },
     ],
     // The Inspector's Name field calls it on blur, with no prompt of its own.
-    ['the Inspector', () => renameCurrentScene(registries, services, 'Renamed')],
+    ['the Inspector', () => renameCurrentScene(services, 'Renamed')],
   ])('renames the scene, not the prefab, through %s', async (_, rename) => {
     await openCrate();
 
@@ -333,7 +336,7 @@ describe('Save As, Rename and Delete from Prefab Mode', () => {
     expect(doc().scene.name).toBe('Renamed');
     expect(doc().undoLabel()).toBe('Rename scene');
     expect(savedPrefabs[0]?.name).toBe('Crate');
-    expect(useProjectStore.getState().scenePath).toBe('scenes/Renamed.scene.json');
+    expect(services.project.store.getState().scenePath).toBe('scenes/Renamed.scene.json');
   });
 
   it('marks the scene clean, and tells the main process, before it switches', async () => {
@@ -342,7 +345,7 @@ describe('Save As, Rename and Delete from Prefab Mode', () => {
     stops.push(watchUnsaved());
     log.length = 0;
 
-    const done = deleteCurrentScene(registries, services);
+    const done = deleteCurrentScene(services);
     await confirm();
     await done;
 
@@ -358,8 +361,8 @@ describe('Save As, Rename and Delete from Prefab Mode', () => {
 
   it.each([
     ['Save As', () => saveSceneAs(registries, services)],
-    ['Rename', () => renameCurrentSceneWithPrompt(registries, services)],
-    ['Delete', () => deleteCurrentScene(registries, services)],
+    ['Rename', () => renameCurrentSceneWithPrompt(services)],
+    ['Delete', () => deleteCurrentScene(services)],
   ])('leaves the prefab open and the game running when %s is cancelled', async (_, gesture) => {
     await openCrate();
     services.play.play();
@@ -375,14 +378,12 @@ describe('Save As, Rename and Delete from Prefab Mode', () => {
 
   it.each([
     ['Save As', () => saveSceneAs(registries, services), () => answerName('Copy')],
-    ['Rename', () => renameCurrentSceneWithPrompt(registries, services), () => answerName('Renamed')],
-    ['Delete', () => deleteCurrentScene(registries, services), confirm],
+    ['Rename', () => renameCurrentSceneWithPrompt(services), () => answerName('Renamed')],
+    ['Delete', () => deleteCurrentScene(services), confirm],
   ])('stops at a prefab that fails to save, before %s asks anything else', async (_, gesture, answer) => {
-    useAssetStore.setState({
-      savePrefab: async (assetId) => {
-        log.push(['savePrefab', assetId]);
-        throw new Error('disk full');
-      },
+    vi.spyOn(services.assets, 'savePrefab').mockImplementation(async (assetId) => {
+      log.push(['savePrefab', assetId]);
+      throw new Error('disk full');
     });
     await openCrate();
 
@@ -400,8 +401,8 @@ describe('Save As, Rename and Delete from Prefab Mode', () => {
 describe('Save As, Rename and Delete during Play', () => {
   it.each([
     ['Save As', () => saveSceneAs(registries, services), () => answerName('Copy'), ['createScene']],
-    ['Rename', () => renameCurrentSceneWithPrompt(registries, services), () => answerName('Renamed'), ['renameScene']],
-    ['Delete', () => deleteCurrentScene(registries, services), confirm, ['deleteScene', 'switchScene']],
+    ['Rename', () => renameCurrentSceneWithPrompt(services), () => answerName('Renamed'), ['renameScene']],
+    ['Delete', () => deleteCurrentScene(services), confirm, ['deleteScene', 'switchScene']],
   ])('stops the game once %s has its answer', async (_, gesture, answer, calls) => {
     services.play.play();
 
@@ -432,7 +433,7 @@ describe('Save As, Rename and Delete during Play', () => {
     );
     services.play.play();
 
-    await renameCurrentScene(registries, services, 'Played');
+    await renameCurrentScene(services, 'Played');
 
     expect(services.play.store.getState().playState).toBe('stopped');
     expect(doc().scene.name).toBe('Played');
@@ -499,8 +500,8 @@ describe('Save As makes a scene of its own', () => {
     expect({ length: doc().past.length, label: doc().undoLabel() }).toEqual(before);
     expect(windowUnsaved()).toBe(false);
 
-    expect(useProjectStore.getState().sceneId).toBe('c');
-    expect(useProjectStore.getState().scenePath).toBe('scenes/Copy.scene.json');
+    expect(services.project.store.getState().sceneId).toBe('c');
+    expect(services.project.store.getState().scenePath).toBe('scenes/Copy.scene.json');
     expect(addresses.map(sceneInAddress)).toEqual(['c']);
   });
 
@@ -508,7 +509,7 @@ describe('Save As makes a scene of its own', () => {
     await saveAs('Copy');
     renameEntity(registries, wall, 'Edited after Save As');
 
-    await useProjectStore.getState().save(registries);
+    await services.project.save();
 
     expect(log.at(-2)).toEqual(['saveScene', 'scenes/Copy.scene.json']);
     const saved = unwrap(decodeScene(registries, written[0]!), 'Scene file');
@@ -527,8 +528,8 @@ describe('Save As makes a scene of its own', () => {
     expect(doc().scene.id).toBe('a');
     expect(doc().scene.name).toBe('Main');
     expect(windowUnsaved()).toBe(true);
-    expect(useProjectStore.getState().sceneId).toBe('a');
-    expect(useProjectStore.getState().scenePath).toBe(MAIN.path);
+    expect(services.project.store.getState().sceneId).toBe('a');
+    expect(services.project.store.getState().scenePath).toBe(MAIN.path);
     expect(addresses).toEqual([]);
     expect(useToastStore.getState().toasts.map((toast) => toast.title)).toContain(
       'Could not do that to the scene',
@@ -558,7 +559,7 @@ describe('the gestures that reload the window, from Prefab Mode during Play', ()
   it('saves the prefab, says the window is clean, then opens the other scene', async () => {
     await inAnEditedPrefabWhilePlaying();
 
-    await openScene(registries, LEVEL_2.id);
+    await openScene(services, LEVEL_2.id);
 
     expect(log).toEqual([
       ['savePrefab', CRATE],
@@ -574,7 +575,7 @@ describe('the gestures that reload the window, from Prefab Mode during Play', ()
     renameEntity(registries, wall, 'Edited wall');
     await inAnEditedPrefabWhilePlaying();
 
-    await openScene(registries, LEVEL_2.id);
+    await openScene(services, LEVEL_2.id);
 
     expect(log).toEqual([
       ['savePrefab', CRATE],
@@ -585,15 +586,15 @@ describe('the gestures that reload the window, from Prefab Mode during Play', ()
   it("does nothing for the window's own scene", async () => {
     await inAnEditedPrefabWhilePlaying();
 
-    await openScene(registries, MAIN.id);
+    await openScene(services, MAIN.id);
 
     expect(log).toEqual([]);
     expect(prefabMode().stack).toHaveLength(1);
   });
 
   it.each([
-    ['New Scene', () => newScene(registries), ['createScene', 'Fresh', null], 'c'],
-    ['Duplicate', () => duplicateCurrentScene(registries), ['duplicateScene', 'a', 'Fresh'], 'd'],
+    ['New Scene', () => newScene(services), ['createScene', 'Fresh', null], 'c'],
+    ['Duplicate', () => duplicateCurrentScene(services), ['duplicateScene', 'a', 'Fresh'], 'd'],
   ])('%s saves the prefab once it has its name', async (_, gesture, call, created) => {
     await inAnEditedPrefabWhilePlaying();
 
@@ -606,8 +607,8 @@ describe('the gestures that reload the window, from Prefab Mode during Play', ()
   });
 
   it.each([
-    ['New Scene', () => newScene(registries)],
-    ['Duplicate', () => duplicateCurrentScene(registries)],
+    ['New Scene', () => newScene(services)],
+    ['Duplicate', () => duplicateCurrentScene(services)],
   ])('%s cancelled at its name leaves everything as it was', async (_, gesture) => {
     await inAnEditedPrefabWhilePlaying();
 
@@ -632,9 +633,9 @@ describe('showing a file', () => {
     // so the copy wins `a`. This window still saves to its own file, which is the
     // one a person goes looking for.
     const copy: SceneEntry = { ...MAIN, name: 'Main copy', path: 'scenes/Main copy.scene.json' };
-    useProjectStore.setState({ scenes: [LEVEL_2, copy, { ...MAIN, shadowedBy: copy.path }] });
+    seed(services.project.store, { scenes: [LEVEL_2, copy, { ...MAIN, shadowedBy: copy.path }] });
 
-    await revealCurrentScene();
+    await revealCurrentScene(services);
 
     expect(log).toEqual([['revealInFileManager', MAIN.path]]);
   });
@@ -642,7 +643,7 @@ describe('showing a file', () => {
   it('leaves Prefab Mode open', async () => {
     await openCrate();
 
-    await revealCurrentScene();
+    await revealCurrentScene(services);
 
     expect(log).toEqual([['revealInFileManager', MAIN.path]]);
     expect(prefabMode().stack).toHaveLength(1);
@@ -651,7 +652,7 @@ describe('showing a file', () => {
   it('leaves the game running', async () => {
     services.play.play();
 
-    await revealCurrentScene();
+    await revealCurrentScene(services);
 
     expect(log).toEqual([['revealInFileManager', MAIN.path]]);
     expect(services.play.store.getState().playState).toBe('playing');
@@ -665,7 +666,7 @@ describe('showing a file', () => {
       ),
     );
 
-    await revealCurrentScene();
+    await revealCurrentScene(services);
 
     expect(useToastStore.getState().toasts).toMatchObject([
       {
@@ -715,7 +716,7 @@ describe('Scene Settings', () => {
     await openCrate();
     const before = requests();
 
-    await showSceneSettings(registries, services);
+    await showSceneSettings(services);
 
     expect(log).toEqual([['savePrefab', CRATE]]);
     expect(prefabMode().stack).toEqual([]);
@@ -728,7 +729,7 @@ describe('Scene Settings', () => {
     services.play.play();
     const before = requests();
 
-    await showSceneSettings(registries, services);
+    await showSceneSettings(services);
 
     expect(log).toEqual([]);
     expect(services.play.store.getState().playState).toBe('playing');
@@ -739,25 +740,23 @@ describe('Scene Settings', () => {
   it('asks again with nothing in the way: a second request is a request', async () => {
     const before = requests();
 
-    await showSceneSettings(registries, services);
-    await showSceneSettings(registries, services);
+    await showSceneSettings(services);
+    await showSceneSettings(services);
 
     expect(log).toEqual([]);
     expect(requests()).toBe(before + 2);
   });
 
   it('stops at a prefab that fails to save, the pane not asked for', async () => {
-    useAssetStore.setState({
-      savePrefab: async (assetId) => {
-        log.push(['savePrefab', assetId]);
-        throw new Error('disk full');
-      },
+    vi.spyOn(services.assets, 'savePrefab').mockImplementation(async (assetId) => {
+      log.push(['savePrefab', assetId]);
+      throw new Error('disk full');
     });
     await openCrate();
     const selected = editor().selection;
     const before = requests();
 
-    await showSceneSettings(registries, services);
+    await showSceneSettings(services);
 
     expect(prefabMode().stack).toHaveLength(1);
     expect(editor().selection).toEqual(selected);
@@ -977,14 +976,14 @@ describe('Revert Scene', () => {
     // A rename moves the file and writes the new name into the document as an
     // edit, which stays unsaved until the next save — so the file still holds
     // the old one. What Cmd+Z of the rename would give, too.
-    await renameCurrentScene(registries, services, 'Renamed');
+    await renameCurrentScene(services, 'Renamed');
     log.length = 0;
 
     await revert();
 
     expect(log).toEqual([['readScene', 'scenes/Renamed.scene.json']]);
     expect(doc().scene.name).toBe('Main');
-    expect(currentSceneName()).toBe('Renamed');
+    expect(currentSceneName(services.project)).toBe('Renamed');
   });
 
   it('says again what the file points at and cannot find', async () => {

@@ -4,13 +4,12 @@ import {
   isUsed,
   totalUses,
   type AssetEntry,
-  type AssetId,
   type CoreRegistries,
 } from '@three-studio/core';
-import { defineCommand } from './command';
+import { defineCommand, type EditorContext } from './command';
 import { ipcErrorMessage } from './ipcError';
+import type { AssetsService } from '../services/assets';
 import { askForText, askToConfirm } from '../state/dialogStore';
-import { useAssetStore } from '../state/assetStore';
 import { useDocumentStore } from '../state/documentStore';
 import { notify } from '../state/toastStore';
 
@@ -25,17 +24,11 @@ import { notify } from '../state/toastStore';
  *
  * Not exported, for the reason `revealAsset` is not: one door.
  */
-async function deleteAsset(registries: CoreRegistries, asset: AssetEntry): Promise<void> {
-  const store = useAssetStore.getState();
-  const usage = findAssetUsage(
-    registries,
-    asset.id,
-    useDocumentStore.getState().scene,
-    store.materials,
-    store.prefabs,
-  );
+async function deleteAsset(registries: CoreRegistries, assets: AssetsService, asset: AssetEntry): Promise<void> {
+  const { materials, prefabs } = assets.store.getState();
+  const usage = findAssetUsage(registries, asset.id, useDocumentStore.getState().scene, materials, prefabs);
 
-  const details = describe(usage);
+  const details = describe(assets, usage);
   const confirmed = await askToConfirm({
     title: `Delete "${asset.name}"?`,
     message: isUsed(usage)
@@ -47,7 +40,7 @@ async function deleteAsset(registries: CoreRegistries, asset: AssetEntry): Promi
   });
   if (!confirmed) return;
 
-  await store.remove(asset.path);
+  await assets.remove(asset.path);
   notify({ kind: 'success', title: `Deleted "${asset.name}"` });
 }
 
@@ -74,8 +67,8 @@ async function deleteAsset(registries: CoreRegistries, asset: AssetEntry): Promi
  */
 
 /** Everything under a folder, itself included. */
-function subtreeOf(path: string): { assets: AssetEntry[]; folders: string[] } {
-  const manifest = useAssetStore.getState().manifest;
+function subtreeOf(store: AssetsService, path: string): { assets: AssetEntry[]; folders: string[] } {
+  const manifest = store.store.getState().manifest;
   const prefix = `${path}/`;
   return {
     assets: manifest.assets.filter(
@@ -93,7 +86,7 @@ function subtreeOf(path: string): { assets: AssetEntry[]; folders: string[] } {
  * outside the editor is not, and the author is the only one who knows whether
  * something did.
  */
-export async function renameFolder(path: string): Promise<string | null> {
+export async function renameFolder(store: AssetsService, path: string): Promise<string | null> {
   const current = path.split('/').pop() ?? path;
 
   const name = await askForText({
@@ -110,7 +103,7 @@ export async function renameFolder(path: string): Promise<string | null> {
   });
   if (name === null || name.trim() === current) return null;
 
-  const { assets } = subtreeOf(path);
+  const { assets } = subtreeOf(store, path);
   if (assets.length > 0) {
     const confirmed = await askToConfirm({
       title: `Rename "${current}"?`,
@@ -121,7 +114,7 @@ export async function renameFolder(path: string): Promise<string | null> {
     if (!confirmed) return null;
   }
 
-  const renamed = await useAssetStore.getState().renameFolder(path, name.trim());
+  const renamed = await store.renameFolder(path, name.trim());
   if (renamed === null) return null;
   notify({ kind: 'success', title: `Renamed to "${renamed.split('/').pop()}"` });
   return renamed;
@@ -134,9 +127,9 @@ export async function renameFolder(path: string): Promise<string | null> {
  * folder with anything in it is emptied first, one asset at a time, where
  * `deleteAsset` can report what each one would take with it.
  */
-export async function deleteFolder(path: string): Promise<boolean> {
+export async function deleteFolder(store: AssetsService, path: string): Promise<boolean> {
   const name = path.split('/').pop() ?? path;
-  const { assets, folders } = subtreeOf(path);
+  const { assets, folders } = subtreeOf(store, path);
 
   if (assets.length > 0 || folders.length > 0) {
     const holds = [
@@ -164,8 +157,8 @@ export async function deleteFolder(path: string): Promise<boolean> {
   });
   if (!confirmed) return false;
 
-  await useAssetStore.getState().removeFolder(path);
-  if (useAssetStore.getState().manifest.folders.includes(path)) return false;
+  await store.removeFolder(path);
+  if (store.store.getState().manifest.folders.includes(path)) return false;
   notify({ kind: 'success', title: `Deleted "${name}"` });
   return true;
 }
@@ -176,7 +169,7 @@ export async function deleteFolder(path: string): Promise<boolean> {
  * Returns the created path rather than the requested one because the name is
  * suffixed on collision — navigating into what was asked for lands nowhere.
  */
-export async function createFolder(parent: string): Promise<string | null> {
+export async function createFolder(assets: AssetsService, parent: string): Promise<string | null> {
   const name = await askForText({
     title: 'New Folder',
     label: 'Name',
@@ -192,7 +185,7 @@ export async function createFolder(parent: string): Promise<string | null> {
   if (name === null) return null;
 
   const wanted = parent === '' ? name.trim() : `${parent}/${name.trim()}`;
-  return useAssetStore.getState().createFolder(wanted);
+  return assets.createFolder(wanted);
 }
 
 /**
@@ -211,19 +204,19 @@ export async function showAssetFile(path: string): Promise<void> {
 }
 
 /** One readable line per user, capped: a wall of ids helps nobody decide. */
-function describe(usage: ReturnType<typeof findAssetUsage>): string[] {
+function describe(assets: AssetsService, usage: ReturnType<typeof findAssetUsage>): string[] {
   const scene = useDocumentStore.getState().scene;
-  const store = useAssetStore.getState();
+  const { prefabs } = assets.store.getState();
   const lines: string[] = [];
 
   for (const id of usage.entities.slice(0, 12)) {
     lines.push(`Object · ${scene.entities.get(id)?.name ?? id}`);
   }
   for (const id of usage.materials.slice(0, 6)) {
-    lines.push(`Material · ${store.byId(id)?.name ?? id}`);
+    lines.push(`Material · ${assets.byId(id)?.name ?? id}`);
   }
   for (const id of usage.prefabs.slice(0, 6)) {
-    lines.push(`Prefab · ${store.prefabs.get(id)?.name ?? id}`);
+    lines.push(`Prefab · ${prefabs.get(id)?.name ?? id}`);
   }
   // Never truncated, because there is only ever one of it — and because it is
   // the use nothing in the viewport points at: an entity that loses a texture
@@ -262,33 +255,33 @@ function describe(usage: ReturnType<typeof findAssetUsage>): string[] {
  */
 
 /** The asset this context names, or `undefined` if it names none or it is gone. */
-function target(assetId: AssetId | undefined) {
-  return assetId === undefined ? undefined : useAssetStore.getState().byId(assetId);
+function target(ctx: EditorContext) {
+  return ctx.assetId === undefined ? undefined : ctx.services.assets.byId(ctx.assetId);
 }
 
 export const ASSET_COMMANDS = {
   revealAsset: defineCommand({
     label: (ctx) => {
-      const asset = target(ctx.assetId);
+      const asset = target(ctx);
       return asset ? `Reveal "${asset.name}" in Project` : 'Reveal in Project';
     },
-    can: (ctx) => target(ctx.assetId) !== undefined,
+    can: (ctx) => target(ctx) !== undefined,
     /*
-     * The store, and nothing else. There were once two ways to reveal an asset
+     * The assets service, and nothing else. There were once two ways to reveal an asset
      * and each did half the job: a gesture here cleared the folder and the
      * filters and brought the panel forward without ever setting `revealed`, so
-     * nothing was highlighted, while the prefab buttons called `assetStore.reveal`
+     * nothing was highlighted, while the prefab buttons called the store's `reveal`
      * and left the Project tab behind whatever was in front of it. There is one
      * now, and the panel coming forward is `shell/panelFocus.ts` reacting to it.
      */
     run: (ctx) => {
-      if (ctx.assetId !== undefined) useAssetStore.getState().reveal(ctx.assetId);
+      if (ctx.assetId !== undefined) ctx.services.assets.reveal(ctx.assetId);
     },
   }),
 
   deleteAsset: defineCommand({
     label: (ctx) => {
-      const asset = target(ctx.assetId);
+      const asset = target(ctx);
       return asset ? `Delete "${asset.name}"` : 'Delete Asset';
     },
     /**
@@ -296,10 +289,10 @@ export const ASSET_COMMANDS = {
      * gesture says what it would take with it and lets the author decide, which
      * is the whole argument in `deleteAsset` above.
      */
-    can: (ctx) => target(ctx.assetId) !== undefined,
+    can: (ctx) => target(ctx) !== undefined,
     run: async (ctx) => {
-      const asset = target(ctx.assetId);
-      if (asset) await deleteAsset(ctx.registries, asset);
+      const asset = target(ctx);
+      if (asset) await deleteAsset(ctx.registries, ctx.services.assets, asset);
     },
   }),
 };

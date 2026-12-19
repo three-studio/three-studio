@@ -3,17 +3,17 @@ import {
   findMissingEntities,
   findPrefabInstances,
   type AssetId,
+  type AssetManifest,
   type CoreRegistries,
   type EntityId,
   type RefusedFile,
   type SceneDoc,
 } from '@three-studio/core';
-import { useAssetStore } from './assetStore';
 import { expandedScene } from './expansion';
 
 /** Every asset id the project holds — materials and prefabs included. */
-export function knownAssetIds(): ReadonlySet<AssetId> {
-  return new Set(useAssetStore.getState().manifest.assets.map((asset) => asset.id));
+export function knownAssetIds(manifest: AssetManifest): ReadonlySet<AssetId> {
+  return new Set(manifest.assets.map((asset) => asset.id));
 }
 
 /**
@@ -71,12 +71,12 @@ const SHOWN = 5;
  * shows. `console.warn` because `captureConsole` is what puts it in the Console
  * panel, and this belongs beside the rest of what a scene said as it loaded.
  *
- * Called after the manifest has landed, never before: `refresh()` is what fills
- * it, and asking first would report every asset in the project as missing.
+ * Called with the manifest once it has landed, never before: `refresh()` is what
+ * fills it, and asking first would report every asset in the project as missing.
  */
-export function reportBrokenReferences(registries: CoreRegistries): void {
+export function reportBrokenReferences(registries: CoreRegistries, manifest: AssetManifest): void {
   const scene = expandedScene(registries).scene;
-  const broken = findBrokenReferences(registries, scene, knownAssetIds());
+  const broken = findBrokenReferences(registries, scene, knownAssetIds(manifest));
   if (broken.length === 0) return;
 
   const named = broken

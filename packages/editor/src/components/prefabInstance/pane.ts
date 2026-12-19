@@ -30,9 +30,9 @@ export const pane = extendPane('prefabInstance', {
         // Where a change to the prefab itself is made — adding a child, or
         // overriding something a scene cannot reach because it sits two
         // prefabs deep.
-        run: ({ entityId }) => {
+        run: ({ services, entityId }) => {
           const info = instanceInfo(entityId);
-          if (info && !info.missing && info.assetId !== null) void usePrefabModeStore.getState().open(info.assetId);
+          if (info && !info.missing && info.assetId !== null) void usePrefabModeStore.getState().open(services, info.assetId);
         },
       },
       {

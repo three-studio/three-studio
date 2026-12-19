@@ -11,9 +11,9 @@ import {
   type Transform,
   type Vec3,
 } from '@three-studio/core';
-import { useAssetStore } from '../state/assetStore';
 import { isSceneLocked, refuseWhileLocked } from '../state/sceneLock';
 import type { ViewportService } from '../services/viewport';
+import type { AssetsService } from '../services/assets';
 import { instantiatePrefab } from './prefabCommands';
 import { addEntity } from './sceneCommands';
 
@@ -112,8 +112,13 @@ export const DROPPABLE_KINDS: readonly AssetKind[] = ['prefab', 'model', 'audio'
  * While the game runs a placeable drop is refused, in the toast, where the view
  * used to place it — the drop came through the dock during Play as well.
  */
-export function placeDroppedAsset(registries: CoreRegistries, assetId: AssetId, point: Vec3): void {
-  const asset = useAssetStore.getState().byId(assetId);
+export function placeDroppedAsset(
+  registries: CoreRegistries,
+  assets: AssetsService,
+  assetId: AssetId,
+  point: Vec3,
+): void {
+  const asset = assets.byId(assetId);
   if (!asset || !DROPPABLE_KINDS.includes(asset.kind)) return;
   if (isSceneLocked()) {
     refuseWhileLocked();

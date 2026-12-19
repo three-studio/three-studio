@@ -1,8 +1,12 @@
 import { createStudioBridge, type HostTransport, type StudioBridge, type WindowIdentity } from '@three-studio/host-api';
 import { createOverlayStack } from '@three-studio/ui';
+import type { StoreApi } from 'zustand';
 import type { EditorRegistries } from '../src/registries';
+import type { AssetsService, AssetsState } from '../src/services/assets';
 import { createEditorServices } from '../src/services/createEditorServices';
 import type { EditorServices } from '../src/services/services';
+import type { ReadonlyStore } from '../src/services/store';
+import { useDocumentStore } from '../src/state/documentStore';
 import { builtInRegistries } from './registries';
 
 /** The host a test window talks to, and what the window said to it. */
@@ -28,7 +32,9 @@ const IDENTITY: WindowIdentity = {
 
 /**
  * A host answering each call by its channel's wire name (`project:open`) from
- * `answers`, and rejecting one it has no answer for, naming it.
+ * `answers`, and rejecting one it has no answer for, naming it. An answer that
+ * is a function is called with the call's arguments, for a reply that depends
+ * on them or changes from one call to the next; one that throws rejects.
  *
  * Over the real client rather than a stub of `StudioBridge`, so that an answer
  * of the wrong shape is refused where a real reply would be.
@@ -40,7 +46,9 @@ export function testHost(answers: Readonly<Record<string, unknown>> = {}, identi
   const transport: HostTransport = {
     invoke: (name, args) => {
       invoked.push([name, args]);
-      return name in answers ? Promise.resolve(answers[name]) : Promise.reject(new Error(`${name}: no answer in this test`));
+      if (!(name in answers)) return Promise.reject(new Error(`${name}: no answer in this test`));
+      const answer = answers[name];
+      return Promise.resolve().then(() => (typeof answer === 'function' ? answer(...args) : answer));
     },
     send: (name, value) => void sent.push([name, value]),
     on: (name, listener) => {
@@ -72,4 +80,27 @@ export function testServices(
     options.host ?? testHost().bridge,
     createOverlayStack(),
   );
+}
+
+/** Whether a service's store is the zustand store it was made as, which every service's is. */
+function isWritable<S>(store: ReadonlyStore<S>): store is StoreApi<S> {
+  return 'setState' in store && typeof store.setState === 'function';
+}
+
+/**
+ * Writes a service's state for a test to start from, where reaching it through
+ * the service's own methods would mean answering every host call they make.
+ *
+ * Tests only: a window's code changes a service's state through its methods,
+ * which is what keeps a change to one place to be looked for.
+ */
+export function seed<S>(store: ReadonlyStore<S>, state: Partial<S>): void {
+  if (!isWritable(store)) throw new Error('a service store that cannot be written');
+  store.setState(state);
+}
+
+/** `seed` for the assets, with the prefab table pushed into the document as the service pushes it. */
+export function seedAssets(assets: AssetsService, state: Partial<AssetsState>): void {
+  seed(assets.store, state);
+  if (state.prefabs) useDocumentStore.getState().notePrefabs(state.prefabs);
 }

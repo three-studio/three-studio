@@ -90,7 +90,7 @@ export class SharedMaterial implements Disposable {
  * **The queue is paced on the frame, never on the sync.** That is the cadence, and the
  * comment it replaced claimed the queue was "a frame old now" — true only if
  * syncs come one per frame, which two paths break in opposite directions.
- * `assetStore.refresh()` fires `onMaterialsChanged` then `onPrefabsChanged` back
+ * The editor's asset refresh fires `onMaterialsChanged` then `onPrefabsChanged` back
  * to back and each syncs, so one sync retired and the next freed **in the same
  * microtask with no render between them** — the crash this queue exists to
  * prevent. And a sync that finds nothing dirty returns early, so anything

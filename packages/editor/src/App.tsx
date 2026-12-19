@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { useStore } from 'zustand';
 import { DockLayout } from './shell/DockLayout';
 import { MenuBar } from './shell/MenuBar';
 import { CommandPalette } from './shell/CommandPalette';
@@ -9,16 +10,18 @@ import { ToastHost } from './shell/ToastHost';
 import { Toolbar } from './shell/Toolbar';
 import { clearLayout } from './shell/layoutStorage';
 import { useShortcuts } from './shell/useShortcuts';
-import { selectSceneName, useProjectStore } from './state/projectStore';
+import { selectSceneName } from './services/project';
+import { useServices } from './servicesContext';
 import { useViewportStore } from './state/viewportStore';
 import { ImportDialog } from './import/ImportDialog';
 import { ErrorBoundary, TooltipHost, tooltip } from '@three-studio/ui';
 
 export function App() {
   const [layoutResetToken, setLayoutResetToken] = useState(0);
-  const summary = useProjectStore((s) => s.summary);
-  const sceneName = useProjectStore(selectSceneName);
-  const saveError = useProjectStore((s) => s.error);
+  const { project } = useServices();
+  const summary = useStore(project.store, (s) => s.summary);
+  const sceneName = useStore(project.store, selectSceneName);
+  const saveError = useStore(project.store, (s) => s.error);
 
   useShortcuts();
 

@@ -2,7 +2,9 @@ import {
   createEmptyScene,
   splitInstancedId,
   validateHierarchy,
+  type AssetId,
   type EntityId,
+  type PrefabDoc,
   type SceneDoc,
 } from '@three-studio/core';
 import { applyPatches, enableMapSet, enablePatches, produceWithPatches, type Patch } from 'immer';
@@ -258,8 +260,20 @@ interface DocumentState {
    * log answers all of them independently.
    */
   changesSince: (since: number) => Changes;
-  /** Called by the asset store when one of the asset tables moves. */
+  /** Called by the assets service when the materials move. */
   noteLibraryChange: (table: 'materials' | 'prefabs') => void;
+  /**
+   * The project's prefabs, as the assets service last read or wrote them: what
+   * every instance in the document expands from.
+   *
+   * Held here, pushed by the assets service, because the document is a module
+   * store until it has a service of its own and cannot reach the window's: the
+   * expansion, the selection and Prefab Mode read the table from the document
+   * they expand, and the assets service tells it each time the table moves.
+   */
+  prefabs: ReadonlyMap<AssetId, PrefabDoc>;
+  /** Takes the assets service's table, and notes the move as a library change. */
+  notePrefabs: (prefabs: ReadonlyMap<AssetId, PrefabDoc>) => void;
 
   canUndo: () => boolean;
   canRedo: () => boolean;
@@ -486,6 +500,11 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
 
   changesSince: (since) => revisionLog.since(since),
   noteLibraryChange: (table) => revisionLog.noteLibrary(table),
+  prefabs: new Map(),
+  notePrefabs: (prefabs) => {
+    set({ prefabs });
+    revisionLog.noteLibrary('prefabs');
+  },
 
   canUndo: () => get().past.length > 0,
   canRedo: () => get().future.length > 0,

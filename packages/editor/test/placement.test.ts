@@ -23,14 +23,13 @@ import { addEntity } from '../src/commands/sceneCommands';
 import { worldPosition } from '../src/commands/transformSpace';
 import { currentContext } from '../src/commands/registry';
 import { buildAddMenu } from '../src/shell/addMenu';
-import { useAssetStore } from '../src/state/assetStore';
 import { useDocumentStore } from '../src/state/documentStore';
 import { useEditorStore } from '../src/state/editorStore';
 import { STOP_TO_EDIT } from '../src/state/sceneLock';
 import { useToastStore } from '../src/state/toastStore';
 import type { MenuEntry, MenuItem } from '@three-studio/ui';
 import { builtInRegistries } from './registries';
-import { testServices } from './services';
+import { seedAssets, testServices } from './services';
 
 const registries = builtInRegistries();
 const services = testServices({ registries });
@@ -52,8 +51,7 @@ const placed = () => assertDefined(selection()[0], 'the entity a drop selected')
 const toasts = () => useToastStore.getState().toasts;
 const play = () => services.play.play();
 const stop = () => services.play.stop();
-const realManifest = useAssetStore.getState().manifest;
-const realPrefabs = useAssetStore.getState().prefabs;
+const { manifest: realManifest, prefabs: realPrefabs } = services.assets.store.getState();
 
 beforeEach(() => {
   stop();
@@ -64,7 +62,7 @@ beforeEach(() => {
 
 afterEach(() => {
   stop();
-  useAssetStore.setState({ manifest: realManifest, prefabs: realPrefabs });
+  seedAssets(services.assets, { manifest: realManifest, prefabs: realPrefabs });
   vi.restoreAllMocks();
 });
 
@@ -222,7 +220,7 @@ describe('a drop on the view', () => {
 
   beforeEach(() => {
     const inside = createMeshEntity('box');
-    useAssetStore.setState({
+    seedAssets(services.assets, {
       manifest: {
         version: ASSET_MANIFEST_VERSION,
         assets: [
@@ -241,7 +239,7 @@ describe('a drop on the view', () => {
   it('places a prefab as an instance where it was let go, selected inside its undo step', () => {
     const before = addEntity(createEntity('Before'));
 
-    placeDroppedAsset(registries, CRATE, [1, 2, 3]);
+    placeDroppedAsset(registries, services.assets, CRATE, [1, 2, 3]);
 
     const id = placed();
     expect(id).not.toBe(before);
@@ -259,9 +257,9 @@ describe('a drop on the view', () => {
   });
 
   it('places a sound as an audio source, and a model as a model', () => {
-    placeDroppedAsset(registries, CHIME, [0, 1, 0]);
+    placeDroppedAsset(registries, services.assets, CHIME, [0, 1, 0]);
     const sound = placed();
-    placeDroppedAsset(registries, CHAIR, [4, 0, 0]);
+    placeDroppedAsset(registries, services.assets, CHAIR, [4, 0, 0]);
     const model = placed();
 
     expect(findComponent(doc().scene, sound, 'audioSource')?.assetId).toBe(CHIME);
@@ -271,7 +269,7 @@ describe('a drop on the view', () => {
   });
 
   it('places a model with the Collider its import settings ask for, in one undo step', () => {
-    placeDroppedAsset(registries, RUINS, [0, 0, 0]);
+    placeDroppedAsset(registries, services.assets, RUINS, [0, 0, 0]);
     const ruins = placed();
 
     // The one Add Component gives a model: a mesh built from its triangles.
@@ -283,7 +281,7 @@ describe('a drop on the view', () => {
   });
 
   it('places a model with none when its settings do not ask', () => {
-    placeDroppedAsset(registries, CHAIR, [0, 0, 0]);
+    placeDroppedAsset(registries, services.assets, CHAIR, [0, 0, 0]);
     const chair = placed();
 
     expect(findComponent(doc().scene, chair, 'model')?.assetId).toBe(CHAIR);
@@ -295,7 +293,7 @@ describe('a drop on the view', () => {
     // could never load anything, and said nothing about why.
     const revision = doc().revision;
 
-    placeDroppedAsset(registries, BRICK, [0, 0, 0]);
+    placeDroppedAsset(registries, services.assets, BRICK, [0, 0, 0]);
 
     expect(doc().scene.rootOrder).toEqual([]);
     expect(doc().revision).toBe(revision);
@@ -306,8 +304,8 @@ describe('a drop on the view', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     play();
 
-    placeDroppedAsset(registries, CRATE, [1, 2, 3]);
-    placeDroppedAsset(registries, CHAIR, [1, 2, 3]);
+    placeDroppedAsset(registries, services.assets, CRATE, [1, 2, 3]);
+    placeDroppedAsset(registries, services.assets, CHAIR, [1, 2, 3]);
 
     expect(doc().scene.rootOrder).toEqual([]);
     expect(toasts()).toHaveLength(1);

@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { App } from './App';
-import { ipcErrorMessage } from './commands/ipcError';
 import { installDevtools } from './devtools';
 import { layoutsLoaded, loadLayoutPreferences } from './shell/layoutStorage';
 import { watchLiveReload } from './shell/liveReload';
@@ -11,8 +10,8 @@ import type { EditorRegistries } from './registries';
 import { RegistriesContext, useRegistries } from './registriesContext';
 import type { EditorServices } from './services/services';
 import { ServicesContext, useServices } from './servicesContext';
-import { useProjectStore } from './state/projectStore';
 import { watchUnsaved } from './state/unsaved';
+import { useStore } from 'zustand';
 
 // Captured at module scope so nothing logged during start-up is missed.
 captureConsole();
@@ -39,11 +38,9 @@ export function Root({ registries, services }: { registries: EditorRegistries; s
 function EditorWindow() {
   const registries = useRegistries();
   const services = useServices();
-  const summary = useProjectStore((s) => s.summary);
-  const adopt = useProjectStore((s) => s.adopt);
-  const adoptContents = useProjectStore((s) => s.adoptContents);
-  const error = useProjectStore((s) => s.error);
-  const setError = useProjectStore((s) => s.setError);
+  const { project } = services;
+  const summary = useStore(project.store, (s) => s.summary);
+  const error = useStore(project.store, (s) => s.error);
   const [layoutsReady, setLayoutsReady] = useState(layoutsLoaded());
 
   // Read once, up front. dockview builds its arrangement synchronously, so
@@ -69,23 +66,11 @@ function EditorWindow() {
   // The window is created for one project and opens it itself. The launcher
   // deliberately does not: it is about to be destroyed, and reading a project
   // into a renderer with seconds to live is work thrown away.
-  useEffect(() => {
-    const path = window.studio.projectPath;
-    if (path === null || summary !== null) return;
-    void window.studio.project
-      // The scene id comes from the URL, so a window reopened by `switchScene`
-      // lands on the one it was asked for rather than on the project's start
-      // scene. Null falls back to that start scene, which is the first open.
-      .open(path, window.studio.sceneId)
-      .then((opened) => adopt(registries, opened))
-      // Without the bridge's own words before it: a `project.json` this build
-      // refuses reads as a refused scene does, the file then each fault.
-      .catch((cause: unknown) => setError(ipcErrorMessage(cause)));
-  }, [registries, adopt, setError, summary]);
+  useEffect(() => void project.open(), [project]);
 
   // Another window may add, rename or remove a scene at any moment, and this
   // window holds a copy of the project taken when it opened.
-  useEffect(() => window.studio.project.onProjectChanged(adoptContents), [adoptContents]);
+  useEffect(() => window.studio.project.onProjectChanged((contents) => project.adoptContents(contents)), [project]);
 
   // The device server is the app's, not this window's: another window, or a
   // project's script, may start or stop it at any moment.

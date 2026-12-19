@@ -1,30 +1,21 @@
 import type { EditorRegistries } from './registries';
 import type { DockviewApi } from 'dockview-react';
-import { audioPreview } from './audio/preview';
 import { dockApi } from './shell/dockApi';
-import { useAssetStore } from './state/assetStore';
-import { openImportDialog, useImportStore } from './import/importStore';
 import { useConsoleStore } from './state/consoleStore';
 import { useDeviceStore } from './state/deviceStore';
 import { useDocumentStore } from './state/documentStore';
 import { useEditorStore } from './state/editorStore';
 import { usePrefabModeStore } from './state/prefabModeStore';
-import { useProjectStore } from './state/projectStore';
-import { useScriptStore } from './state/scriptStore';
 import { useViewportStore } from './state/viewportStore';
 import type { EditorServices } from './services/services';
 
 /** The stores `installDevtools` puts on `window.__studioStores`. */
 export interface StudioDevtools {
-  readonly asset: typeof useAssetStore;
   readonly console: typeof useConsoleStore;
   readonly devices: typeof useDeviceStore;
   readonly document: typeof useDocumentStore;
   readonly editor: typeof useEditorStore;
-  readonly import: typeof useImportStore & { readonly open: typeof openImportDialog };
   readonly prefabMode: typeof usePrefabModeStore;
-  readonly project: typeof useProjectStore;
-  readonly script: typeof useScriptStore;
   readonly viewport: typeof useViewportStore;
 }
 
@@ -39,9 +30,12 @@ declare global {
     __studioStores?: StudioDevtools;
     /** The window's registries, which the store actions that decode or expand take. */
     __studioRegistries?: EditorRegistries;
-    /** The window's services: the viewport (`viewport.current()`) and its clock through it, Play. */
+    /**
+     * The window's services: the viewport (`viewport.current()`) and its clock
+     * through it, Play, the project, the assets, the import dialog, the scripts
+     * and the audio.
+     */
     __studioServices?: EditorServices;
-    __studioAudioPreview?: typeof audioPreview;
     readonly __studioDockApi?: DockviewApi | null;
   }
 }
@@ -69,27 +63,19 @@ export function installDevtools(registries: EditorRegistries, services: EditorSe
   // Play too: pressed and stopped, its facts read, and what a device launch
   // would send (`play.launchSnapshot()`) — nothing else can say whether a
   // launch from Prefab Mode or during Play carries the unsaved edits it should,
-  // short of a phone.
+  // short of a phone. The import dialog's `open`, the one path assets take into
+  // a project, so the headless check can start one; and the audition
+  // (`audio.preview`), the only way to ask "is the editor making a noise, and
+  // about which asset".
   window.__studioServices = services;
   window.__studioStores = {
-    asset: useAssetStore,
     console: useConsoleStore,
     devices: useDeviceStore,
     document: useDocumentStore,
     editor: useEditorStore,
-    // With the one action that opens it: the dialog is the only path assets
-    // take into a project, so the headless check has to be able to start one.
-    import: Object.assign(useImportStore, { open: openImportDialog }),
     prefabMode: usePrefabModeStore,
-    project: useProjectStore,
-    script: useScriptStore,
     viewport: useViewportStore,
   };
-
-  // Not a store — an object owning an audio graph — but it is the only way to
-  // ask "is the editor making a noise, and about which asset". Without it a
-  // headless check can press Play and learn nothing.
-  window.__studioAudioPreview = audioPreview;
 
   // Dockview owns the layout imperatively and publishes nothing to React, so
   // this is the only way to inspect it or to open a panel from a check. Null

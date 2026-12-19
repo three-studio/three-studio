@@ -1,6 +1,5 @@
-import { specFor } from '../../inspector/declaredFields';
+import { assetChoices, specFor } from '../../inspector/declaredFields';
 import { extendPane } from '../../inspector/fields';
-import { useScriptStore } from '../../state/scriptStore';
 
 /**
  * A script's pane is derived from its fields: its script, as an asset slot.
@@ -16,15 +15,21 @@ import { useScriptStore } from '../../state/scriptStore';
  */
 export const pane = extendPane('script', {
   drawers: {
-    props: (_row, script) =>
+    props: (_row, script, services) =>
       script.assetId === null
         ? []
-        : Object.entries(useScriptStore.getState().propertiesFor(script.assetId)).map(([key, def]) =>
-            specFor({ ...def, key }, ['props', key]),
-          ),
+        : Object.entries(services.scripts.propertiesFor(script.assetId)).map(([key, def]) => {
+            const spec = specFor({ ...def, key }, ['props', key]);
+            // The project's assets of the kind it names, read when the pane is
+            // built, as every dropdown of what exists is.
+            return def.type === 'asset'
+              ? { ...spec, optionsProvider: () => assetChoices(services.assets.store.getState().manifest.assets, def.kind) }
+              : spec;
+          }),
   },
   // Another script is another list, and so is the same script rebuilt: the
   // rows are derived once per key, and a recompile can change which properties
   // it declares without changing the script it is.
-  paneKey: (script) => (script.assetId === null ? '' : `${script.assetId}@${useScriptStore.getState().revision}`),
+  paneKey: (script, services) =>
+    script.assetId === null ? '' : `${script.assetId}@${services.scripts.store.getState().revision}`,
 });

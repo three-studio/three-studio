@@ -11,6 +11,7 @@ import { useDocumentStore } from '../src/state/documentStore';
 import { usePrefabModeStore } from '../src/state/prefabModeStore';
 import { useToastStore } from '../src/state/toastStore';
 import { builtInRegistries } from './registries';
+import { testServices } from './services';
 
 const registries = builtInRegistries();
 
@@ -51,7 +52,7 @@ function result(): ExportResult {
 const toast = () => useToastStore.getState().toasts.at(-1)!;
 
 beforeEach(async () => {
-  await usePrefabModeStore.getState().exit(registries);
+  await usePrefabModeStore.getState().exit(testServices({ registries }));
   usePrefabModeStore.setState({ stack: [] });
   useDocumentStore.getState().replaceScene(createEmptyScene());
   useToastStore.setState({ toasts: [] });

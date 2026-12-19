@@ -19,16 +19,15 @@ import {
   type MeshComponent,
   type PhysicsMaterialDef,
 } from '@three-studio/core';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sceneWith } from '../../core/test/fixtures';
 import { paneEntriesFor } from '../src/inspector/panes';
 import { editLinkedAsset, effectiveComponent, linkedAsset } from '../src/inspector/buildInspector';
 import { isAction, type ActionSpec } from '../src/inspector/schema';
-import { useAssetStore } from '../src/state/assetStore';
 import { useDialogStore } from '../src/state/dialogStore';
 import { useDocumentStore } from '../src/state/documentStore';
 import { builtInRegistries } from './registries';
-import { testServices } from './services';
+import { seedAssets, testServices } from './services';
 
 const registries = builtInRegistries();
 const services = testServices({ registries });
@@ -48,31 +47,22 @@ const STONE = fixedId('asset', 'stone');
 const GONE = fixedId('asset', 'gone');
 const NEW_PHYSICS_MATERIAL = fixedId('asset', 'new-physics-material');
 
-const real = (({ saveMaterial, savePhysicsMaterial, createPhysicsMaterial }) => ({
-  saveMaterial,
-  savePhysicsMaterial,
-  createPhysicsMaterial,
-}))(useAssetStore.getState());
-
-/** The store's writes, recorded rather than sent to a main process. */
+/** The window's asset writes, recorded rather than sent to a main process. */
 const saves = {
-  saveMaterial: vi.fn(async (_assetId: AssetId, _material: MaterialDef) => {}),
-  savePhysicsMaterial: vi.fn(async (_assetId: AssetId, _material: PhysicsMaterialDef) => {}),
-  createPhysicsMaterial: vi.fn(async () => NEW_PHYSICS_MATERIAL),
+  saveMaterial: vi.spyOn(services.assets, 'saveMaterial').mockImplementation(async (_assetId: AssetId, _material: MaterialDef) => {}),
+  savePhysicsMaterial: vi
+    .spyOn(services.assets, 'savePhysicsMaterial')
+    .mockImplementation(async (_assetId: AssetId, _material: PhysicsMaterialDef) => {}),
+  createPhysicsMaterial: vi.spyOn(services.assets, 'createPhysicsMaterial').mockImplementation(async () => NEW_PHYSICS_MATERIAL),
 };
 
 beforeEach(() => {
   for (const save of Object.values(saves)) save.mockClear();
-  useAssetStore.setState({
+  seedAssets(services.assets, {
     materials: new Map([[STONE, stone]]),
     physicsMaterials: new Map([[ICE, ice]]),
-    ...saves,
   });
   useDialogStore.getState().cancel();
-});
-
-afterEach(() => {
-  useAssetStore.setState(real);
 });
 
 /** Registries holding this one definition, for a type declared otherwise than the built-in. */
@@ -110,7 +100,7 @@ describe('a linked physics material', () => {
     const linked = assertDefined(linkedAsset(registries, services.play, colliderOf(cube), ['material', 'friction']), 'the link');
     expect(linked).toMatchObject({ kind: 'physicsMaterial', assetId: ICE, path: ['friction'], noun: 'physics material' });
 
-    editLinkedAsset(linked, 'Friction', 0.1);
+    editLinkedAsset(services.assets, linked, 'Friction', 0.1);
     expect(saves.savePhysicsMaterial).toHaveBeenLastCalledWith(ICE, { ...ice, friction: 0.1 });
     expect(colliderOf(cube).material.friction).toBe(0.7);
     expect(doc().undoLabel()).toBe('Edit physics material Friction');
@@ -141,7 +131,7 @@ describe('a linked material', () => {
     const effective = effectiveComponent(registries, services.play, cube, meshOf(cube));
     expect(effective.type === 'mesh' && effective.material).toEqual(stone);
 
-    editLinkedAsset(assertDefined(linkedAsset(registries, services.play, meshOf(cube), ['material', 'roughness']), 'the link'), 'Roughness', 0.2);
+    editLinkedAsset(services.assets, assertDefined(linkedAsset(registries, services.play, meshOf(cube), ['material', 'roughness']), 'the link'), 'Roughness', 0.2);
     expect(saves.saveMaterial).toHaveBeenLastCalledWith(STONE, { ...stone, roughness: 0.2 });
     expect(doc().undoLabel()).toBe('Edit material Roughness');
     doc().undo();
@@ -167,7 +157,7 @@ describe('an object a type links', () => {
 
     const effective = effectiveComponent(using, services.play, cube, meshOf(cube));
     expect(effective.type === 'mesh' && effective.material).toEqual(stone);
-    editLinkedAsset(assertDefined(linkedAsset(using, services.play, meshOf(cube), ['material', 'roughness']), 'the link'), 'Roughness', 0.2);
+    editLinkedAsset(services.assets, assertDefined(linkedAsset(using, services.play, meshOf(cube), ['material', 'roughness']), 'the link'), 'Roughness', 0.2);
     expect(saves.saveMaterial).toHaveBeenLastCalledWith(STONE, { ...stone, roughness: 0.2 });
     expect(doc().undoLabel()).toBe('Edit finish Roughness');
   });
@@ -209,10 +199,10 @@ describe('the collider’s two actions', () => {
     expect(useDialogStore.getState().prompt?.defaultValue).toBe('Cube Physics Material');
     useDialogStore.getState().submit('Ice');
     await vi.waitFor(() => expect(colliderOf(cube).materialId).toBe(NEW_PHYSICS_MATERIAL));
-    expect(saves.createPhysicsMaterial).toHaveBeenCalledWith(registries, 'Ice', own);
+    expect(saves.createPhysicsMaterial).toHaveBeenCalledWith('Ice', own);
 
     // The table as a refresh leaves it, the asset holding Ice's values.
-    useAssetStore.setState({
+    seedAssets(services.assets, {
       physicsMaterials: new Map([
         [ICE, ice],
         [NEW_PHYSICS_MATERIAL, ice],

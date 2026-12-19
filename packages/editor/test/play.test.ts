@@ -33,7 +33,6 @@ import { effectiveComponent, inspectorSignature, linkedAsset } from '../src/insp
 import { paneEntriesFor } from '../src/inspector/panes';
 import type { EditorServices } from '../src/services/services';
 import { commandEntry } from '../src/shell/commandEntry';
-import { useAssetStore } from '../src/state/assetStore';
 import { useDialogStore } from '../src/state/dialogStore';
 import { useDocumentStore } from '../src/state/documentStore';
 import { useEditorStore } from '../src/state/editorStore';
@@ -41,7 +40,7 @@ import { expandedScene } from '../src/state/expansion';
 import { STOP_TO_EDIT, isSceneLocked, refuseWhileLocked } from '../src/state/sceneLock';
 import { useToastStore } from '../src/state/toastStore';
 import { builtInRegistries } from './registries';
-import { testServices } from './services';
+import { seedAssets, testServices } from './services';
 
 const registries = builtInRegistries();
 
@@ -75,13 +74,6 @@ const spied = (): Spied => ({ apply: vi.fn(), revert: vi.fn() });
 
 const PREFAB_ID = fixedId('asset', 'crate-prefab');
 const ICE = fixedId('asset', 'ice');
-const real = (({ savePrefab, saveMaterial, savePhysicsMaterial, createPrefab, createMaterial }) => ({
-  savePrefab,
-  saveMaterial,
-  savePhysicsMaterial,
-  createPrefab,
-  createMaterial,
-}))(useAssetStore.getState());
 
 /** A Cube with a Rigid Body of mass 1 and a Collider, as Add Component makes them. */
 function cube(name = 'Cube'): EntityTemplate {
@@ -138,12 +130,14 @@ describe('the play service', () => {
       createPrefab: vi.fn(async () => fixedId('asset', 'new-prefab')),
       createMaterial: vi.fn(async () => fixedId('asset', 'new-material')),
     };
-    useAssetStore.setState({
+    seedAssets(services.assets, {
       // Filed under its own id, as the main process reads a prefab.
       prefabs: new Map([[PREFAB_ID, { ...prefabWith('Crate', [inside], inside.entity.id), id: PREFAB_ID }]]),
-      physicsMaterials: new Map(),
-      ...recorded,
     });
+    vi.spyOn(services.assets, 'savePrefab').mockImplementation(recorded.savePrefab);
+    vi.spyOn(services.assets, 'saveMaterial').mockImplementation(recorded.saveMaterial);
+    vi.spyOn(services.assets, 'createPrefab').mockImplementation(recorded.createPrefab);
+    vi.spyOn(services.assets, 'createMaterial').mockImplementation(recorded.createMaterial);
 
     const a = createMeshEntity('box');
     const b = createMeshEntity('sphere');
@@ -169,7 +163,6 @@ describe('the play service', () => {
 
   afterEach(() => {
     stop();
-    useAssetStore.setState(real);
     vi.restoreAllMocks();
   });
 
@@ -661,7 +654,8 @@ describe('the play service', () => {
     it('tunes a linked physics material’s values, and writes no file', () => {
       const ice = { ...createPhysicsMaterial(), friction: 0.05 };
       const save = vi.fn(async () => {});
-      useAssetStore.setState({ physicsMaterials: new Map([[ICE, ice]]), savePhysicsMaterial: save });
+      seedAssets(services.assets, { physicsMaterials: new Map([[ICE, ice]]) });
+      vi.spyOn(services.assets, 'savePhysicsMaterial').mockImplementation(save);
       const box = cube();
       const collider = componentOf(box, 'collider');
       collider.materialId = ICE;
@@ -711,12 +705,12 @@ describe('the play service', () => {
       const inside = createMeshEntity('sphere');
       inside.components.push({ ...colliderType.create(), shape: createColliderShape('sphere') });
       const BALL = fixedId('asset', 'ball');
-      useAssetStore.setState({
+      seedAssets(services.assets, {
         physicsMaterials: new Map([[ICE, ice]]),
         // Filed under its own id, as the main process reads a prefab.
         prefabs: new Map([[BALL, { ...prefabWith('Ball', [inside], inside.entity.id), id: BALL }]]),
-        savePhysicsMaterial: save,
       });
+      vi.spyOn(services.assets, 'savePhysicsMaterial').mockImplementation(save);
       const box = cube();
       componentOf(box, 'collider').materialId = ICE;
       const instance = createEntity('Ball', [createPrefabInstance(BALL)]);

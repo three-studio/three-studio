@@ -14,12 +14,11 @@ import { produce } from 'immer';
 import { createStore } from 'zustand';
 import { writeComponentPath, writePath } from '../commands/sceneCommands';
 import { currentSceneName } from '../commands/sceneFiles';
-import { assetValues, saveAssetValues, useAssetStore } from '../state/assetStore';
 import { useDocumentStore } from '../state/documentStore';
 import { expandedScene } from '../state/expansion';
 import { composedPrefabMode } from '../state/prefabModeStore';
-import { useProjectStore } from '../state/projectStore';
 import { toastSlot } from '../state/toastStore';
+import type { ViewportServices } from '../viewport/viewportServices';
 import type { PlayFacts, PlayService } from './play';
 
 /*
@@ -44,7 +43,10 @@ import type { PlayFacts, PlayService } from './play';
  * document is a module store until it has a service of its own, and asking
  * this one back would make it reach the window's services.
  */
-export function createPlayService(registries: CoreRegistries): PlayService {
+export function createPlayService(
+  registries: CoreRegistries,
+  { project, assets }: Pick<ViewportServices, 'project' | 'assets'>,
+): PlayService {
   const store = createStore<PlayFacts>()(() => ({
     playState: 'stopped',
     fullScreen: false,
@@ -143,8 +145,8 @@ export function createPlayService(registries: CoreRegistries): PlayService {
      * — the scene source for the game, the main process across IPC.
      */
     readInputs() {
-      const { project, sceneId } = useProjectStore.getState();
-      const assets = useAssetStore.getState();
+      const { project: file, sceneId } = project.store.getState();
+      const { materials, physicsMaterials, prefabs } = assets.store.getState();
       const composed = composedPrefabMode();
       const scene = composed?.scene ?? useDocumentStore.getState().scene;
       return {
@@ -152,13 +154,13 @@ export function createPlayService(registries: CoreRegistries): PlayService {
         // The window's id, never the document's: the window's is the one the
         // project's scene list and every reference use. The document's own is
         // only a fallback for a window with no project, which a test alone reaches.
-        entry: { id: sceneId ?? scene.id, name: currentSceneName(), scene },
-        materials: assets.materials,
-        physicsMaterials: assets.physicsMaterials,
-        prefabs: composed?.prefabs ?? assets.prefabs,
-        rendering: project?.settings.rendering ?? createRenderingSettings(),
-        physics: project?.settings.physics ?? createPhysicsSettings(),
-        loadingScene: project?.settings.loadingScene ?? null,
+        entry: { id: sceneId ?? scene.id, name: currentSceneName(project), scene },
+        materials,
+        physicsMaterials,
+        prefabs: composed?.prefabs ?? prefabs,
+        rendering: file?.settings.rendering ?? createRenderingSettings(),
+        physics: file?.settings.physics ?? createPhysicsSettings(),
+        loadingScene: file?.settings.loadingScene ?? null,
       };
     },
     launchSnapshot: () => running ?? service.readInputs(),
@@ -215,7 +217,7 @@ export function createPlayService(registries: CoreRegistries): PlayService {
 
     tunedAssetValues(kind, assetId) {
       const tuned = locked() ? store.getState().tunedAssets.get(assetId)?.values : undefined;
-      return tuned ?? assetValues(kind, assetId);
+      return tuned ?? assets.values(kind, assetId);
     },
 
     hasTuning() {
@@ -250,11 +252,11 @@ export function createPlayService(registries: CoreRegistries): PlayService {
       }
 
       const files = [...tunedAssets].flatMap(([assetId, { kind, values: after }]) => {
-        const before = assetValues(kind, assetId);
+        const before = assets.values(kind, assetId);
         return before ? [{ kind, assetId, before, after }] : [];
       });
       const save = (which: 'before' | 'after') => {
-        for (const file of files) void saveAssetValues(file.kind, file.assetId, file[which]);
+        for (const file of files) void assets.saveValues(file.kind, file.assetId, file[which]);
       };
       save('after');
       useDocumentStore.getState().mutate(

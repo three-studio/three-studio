@@ -1,15 +1,14 @@
 import { createEmptyScene, createMeshEntity, fixedId, type AssetId, type PrefabDoc } from '@three-studio/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { prefabWith } from '../../core/test/fixtures';
 import { addEntity, renameEntity } from '../src/commands/sceneCommands';
-import { useAssetStore } from '../src/state/assetStore';
 import { selectDirty, useDocumentStore } from '../src/state/documentStore';
 import { useEditorStore } from '../src/state/editorStore';
 import { composedPrefabMode, usePrefabModeStore } from '../src/state/prefabModeStore';
 import { useToastStore } from '../src/state/toastStore';
 import { sceneUnsaved, windowUnsaved } from '../src/state/unsaved';
 import { builtInRegistries } from './registries';
-import { testServices } from './services';
+import { seedAssets, testServices } from './services';
 
 const registries = builtInRegistries();
 const services = testServices({ registries });
@@ -23,9 +22,9 @@ const services = testServices({ registries });
  * an unlucky double-click on a prefab erased an hour of scene undos with nothing
  * to restore from. The fourth went wrong too: coming back forced the document clean.
  *
- * The prefab is put straight into the asset store and left out of the manifest,
- * so `savePrefab` returns before it reaches `window.studio` — there is no bridge
- * under vitest, and stubbing one would test the stub.
+ * The prefab is put straight into the window's assets and left out of the
+ * manifest, so `savePrefab` returns before it reaches the host — answering it
+ * would test the answers.
  */
 
 const doc = () => useDocumentStore.getState();
@@ -38,11 +37,11 @@ function givenAPrefab(): void {
   const root = createMeshEntity('box');
   root.entity.name = 'Crate';
   const prefab = { ...prefabWith('Crate', [root], root.entity.id), id: ASSET_ID };
-  useAssetStore.setState({ prefabs: new Map([[ASSET_ID, prefab]]) });
+  seedAssets(services.assets, { prefabs: new Map([[ASSET_ID, prefab]]) });
 }
 
 beforeEach(async () => {
-  await usePrefabModeStore.getState().exit(registries);
+  await usePrefabModeStore.getState().exit(services);
   usePrefabModeStore.setState({ stack: [] });
   useDocumentStore.getState().replaceScene(createEmptyScene());
   useEditorStore.getState().clearSelection();
@@ -57,12 +56,12 @@ describe('a round trip through Prefab Mode', () => {
     const depth = doc().past.length;
     expect(depth).toBe(2);
 
-    await usePrefabModeStore.getState().open(ASSET_ID);
+    await usePrefabModeStore.getState().open(services, ASSET_ID);
     // The prefab starts with a clean stack of its own: an undo in Prefab Mode
     // taking back a scene edit made ten minutes ago is the surprise this avoids.
     expect(doc().canUndo()).toBe(false);
 
-    await usePrefabModeStore.getState().exit(registries);
+    await usePrefabModeStore.getState().exit(services);
 
     expect(doc().past).toHaveLength(depth);
     expect(doc().undoLabel()).toBe('Rename entity');
@@ -76,8 +75,8 @@ describe('a round trip through Prefab Mode', () => {
     addEntity(createMeshEntity('box'));
     expect(dirty()).toBe(true);
 
-    await usePrefabModeStore.getState().open(ASSET_ID);
-    await usePrefabModeStore.getState().exit(registries);
+    await usePrefabModeStore.getState().open(services, ASSET_ID);
+    await usePrefabModeStore.getState().exit(services);
 
     // The same thing through the other door: leaving Prefab Mode restores a document, and a
     // restore has no business declaring it saved.
@@ -88,8 +87,8 @@ describe('a round trip through Prefab Mode', () => {
     addEntity(createMeshEntity('box'));
     doc().markClean();
 
-    await usePrefabModeStore.getState().open(ASSET_ID);
-    await usePrefabModeStore.getState().exit(registries);
+    await usePrefabModeStore.getState().open(services, ASSET_ID);
+    await usePrefabModeStore.getState().exit(services);
 
     expect(dirty()).toBe(false);
   });
@@ -99,8 +98,8 @@ describe('a round trip through Prefab Mode', () => {
     addEntity(cube);
     expect(useEditorStore.getState().selection).toEqual([cube.entity.id]);
 
-    await usePrefabModeStore.getState().open(ASSET_ID);
-    await usePrefabModeStore.getState().exit(registries);
+    await usePrefabModeStore.getState().open(services, ASSET_ID);
+    await usePrefabModeStore.getState().exit(services);
 
     expect(useEditorStore.getState().selection).toEqual([cube.entity.id]);
   });
@@ -109,10 +108,10 @@ describe('a round trip through Prefab Mode', () => {
     const cube = createMeshEntity('box');
     addEntity(cube);
 
-    await usePrefabModeStore.getState().open(ASSET_ID);
+    await usePrefabModeStore.getState().open(services, ASSET_ID);
     expect(doc().scene.entities.get(cube.entity.id)).toBeUndefined();
 
-    await usePrefabModeStore.getState().exit(registries);
+    await usePrefabModeStore.getState().exit(services);
     expect(doc().scene.entities.get(cube.entity.id)).toBeDefined();
   });
 });
@@ -135,7 +134,7 @@ describe('a prefab while the game runs', () => {
     const scene = doc().scene;
     services.play.play();
 
-    await usePrefabModeStore.getState().open(ASSET_ID);
+    await usePrefabModeStore.getState().open(services, ASSET_ID);
 
     expect(usePrefabModeStore.getState().stack).toEqual([]);
     expect(doc().scene).toBe(scene);
@@ -143,11 +142,11 @@ describe('a prefab while the game runs', () => {
 
     // Paused is still a game Stop will end.
     services.play.togglePause();
-    await usePrefabModeStore.getState().open(ASSET_ID);
+    await usePrefabModeStore.getState().open(services, ASSET_ID);
     expect(usePrefabModeStore.getState().stack).toEqual([]);
 
     services.play.stop();
-    await usePrefabModeStore.getState().open(ASSET_ID);
+    await usePrefabModeStore.getState().open(services, ASSET_ID);
     expect(usePrefabModeStore.getState().stack).toHaveLength(1);
   });
 });
@@ -161,26 +160,23 @@ describe('Prefab Mode composed without being left', () => {
    */
   const OUTER_ID = fixedId('asset', 'prefab-outer');
   const saved: [AssetId, PrefabDoc][] = [];
-  const realSavePrefab = useAssetStore.getState().savePrefab;
 
   beforeEach(() => {
     saved.length = 0;
-    useAssetStore.setState({
-      savePrefab: async (_registries, assetId, prefab) => {
-        saved.push([assetId, prefab]);
-      },
+    vi.spyOn(services.assets, 'savePrefab').mockImplementation(async (assetId, prefab) => {
+      saved.push([assetId, prefab]);
     });
   });
 
   afterEach(() => {
-    useAssetStore.setState({ savePrefab: realSavePrefab });
+    vi.restoreAllMocks();
   });
 
   function givenAnOuterPrefab(): void {
     const root = createMeshEntity('box');
     root.entity.name = 'Room';
-    useAssetStore.setState({
-      prefabs: new Map(useAssetStore.getState().prefabs).set(OUTER_ID, {
+    seedAssets(services.assets, {
+      prefabs: new Map(services.assets.store.getState().prefabs).set(OUTER_ID, {
         ...prefabWith('Room', [root], root.entity.id),
         id: OUTER_ID,
       }),
@@ -196,7 +192,7 @@ describe('Prefab Mode composed without being left', () => {
     addEntity(cube);
     const scene = doc().scene;
 
-    await usePrefabModeStore.getState().open(ASSET_ID);
+    await usePrefabModeStore.getState().open(services, ASSET_ID);
     const inside = createMeshEntity('box');
     addEntity(inside);
     const document = doc().scene;
@@ -214,16 +210,16 @@ describe('Prefab Mode composed without being left', () => {
     givenAnOuterPrefab();
     const scene = doc().scene;
 
-    await usePrefabModeStore.getState().open(OUTER_ID);
+    await usePrefabModeStore.getState().open(services, OUTER_ID);
     addEntity(createMeshEntity('box'));
-    await usePrefabModeStore.getState().open(ASSET_ID);
+    await usePrefabModeStore.getState().open(services, ASSET_ID);
     addEntity(createMeshEntity('box'));
 
     const composed = composedPrefabMode()!;
     expect(saved).toEqual([]);
     expect(composed.scene).toBe(scene);
 
-    await usePrefabModeStore.getState().exit(registries);
+    await usePrefabModeStore.getState().exit(services);
 
     // Innermost first, as leaving goes; each one the same as composed.
     expect(saved.map(([id]) => id)).toEqual([ASSET_ID, OUTER_ID]);
@@ -240,9 +236,9 @@ describe('Prefab Mode composed without being left', () => {
     /** A room with a crate opened inside it, both edited. */
     async function inBothEdited(): Promise<void> {
       givenAnOuterPrefab();
-      await usePrefabModeStore.getState().open(OUTER_ID);
+      await usePrefabModeStore.getState().open(services, OUTER_ID);
       addEntity(createMeshEntity('box'));
-      await usePrefabModeStore.getState().open(ASSET_ID);
+      await usePrefabModeStore.getState().open(services, ASSET_ID);
       addEntity(createMeshEntity('box'));
     }
 
@@ -253,7 +249,7 @@ describe('Prefab Mode composed without being left', () => {
       const past = doc().past;
       const selection = useEditorStore.getState().selection;
 
-      await usePrefabModeStore.getState().saveAll(registries);
+      await usePrefabModeStore.getState().saveAll(services);
 
       expect(saved.map(([id]) => id)).toEqual([ASSET_ID, OUTER_ID]);
       for (const [id, prefab] of saved) expect(prefab).toEqual(composed.prefabs.get(id));
@@ -265,13 +261,13 @@ describe('Prefab Mode composed without being left', () => {
 
     it('leaves unsaved only what it did not save: the scene', async () => {
       await inBothEdited();
-      await usePrefabModeStore.getState().saveAll(registries);
+      await usePrefabModeStore.getState().saveAll(services);
       expect(windowUnsaved()).toBe(false);
 
-      await usePrefabModeStore.getState().exit(registries);
+      await usePrefabModeStore.getState().exit(services);
       addEntity(createMeshEntity('box'));
       await inBothEdited();
-      await usePrefabModeStore.getState().saveAll(registries);
+      await usePrefabModeStore.getState().saveAll(services);
       expect(windowUnsaved()).toBe(true);
       expect(sceneUnsaved()).toBe(true);
     });
@@ -279,10 +275,10 @@ describe('Prefab Mode composed without being left', () => {
     it('lets leaving afterwards save the same again and give the scene back', async () => {
       const scene = doc().scene;
       await inBothEdited();
-      await usePrefabModeStore.getState().saveAll(registries);
+      await usePrefabModeStore.getState().saveAll(services);
       const first = saved.map(([, prefab]) => prefab);
 
-      await usePrefabModeStore.getState().exit(registries);
+      await usePrefabModeStore.getState().exit(services);
 
       expect(saved.slice(2).map(([id]) => id)).toEqual([ASSET_ID, OUTER_ID]);
       expect(saved.slice(2).map(([, prefab]) => prefab)).toEqual(first);

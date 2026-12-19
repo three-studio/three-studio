@@ -2,7 +2,6 @@ import type { AssetKind } from '@three-studio/core';
 import type { BuildSize } from '@three-studio/host-api';
 import { formatBytes } from '../import/preview/facts';
 import { showInFileManagerLabel } from '../platform';
-import { useProjectStore } from '../state/projectStore';
 import { useToastStore } from '../state/toastStore';
 import { windowUnsaved } from '../state/unsaved';
 import { defineCommand } from './command';
@@ -170,7 +169,7 @@ export const EXPORT_COMMANDS = {
     label: () => 'Package…',
     // The build reads the project off disk, so there has to be one open. The
     // main process refuses without it; saying so here greys the entry instead.
-    can: () => useProjectStore.getState().summary !== null,
+    can: (ctx) => ctx.services.project.store.getState().summary !== null,
     run: () => runExport(),
   }),
 };

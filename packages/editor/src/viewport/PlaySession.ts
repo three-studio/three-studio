@@ -21,12 +21,10 @@ import {
   type World,
 } from '@three-studio/runtime';
 import type { WebGPURenderer } from 'three/webgpu';
-import { editorAudioContext } from '../audio/context';
+import type { ProjectService } from '../services/project';
 import { useDocumentStore } from '../state/documentStore';
 import { useEditorStore } from '../state/editorStore';
 import { inPrefabMode, usePrefabModeStore } from '../state/prefabModeStore';
-import { useProjectStore } from '../state/projectStore';
-import { useScriptStore } from '../state/scriptStore';
 import { toastSlot } from '../state/toastStore';
 import type { Presentation } from './Presentation';
 import type { ViewportServices } from './viewportServices';
@@ -81,13 +79,14 @@ export interface PlayHost {
  */
 export function playSceneSource(
   registries: CoreRegistries,
+  project: ProjectService,
   entry: LaunchSnapshot['entry'],
   readFile: (path: string) => Promise<string>,
 ): SceneSource {
   return {
     read: async (idOrName) => {
       if (namesEntry(entry, idOrName)) return structuredClone(entry.scene);
-      const scene = resolveScene(useProjectStore.getState().scenes, idOrName);
+      const scene = resolveScene(project.store.getState().scenes, idOrName);
       if (!scene) throw new Error(`No scene "${idOrName}" in this project.`);
       return unwrap(decodeScene(registries, await readFile(scene.path)), scene.path);
     },
@@ -211,12 +210,12 @@ export class PlaySession {
    * stage.
    */
   watch(): void {
-    const play = this.services.play;
+    const { play, project } = this.services;
     let previous = play.store.getState().playState;
     // What a Play tuned is against the scene it ran: another scene in the
     // window drops it, its offer at Stop included.
-    let sceneId = useProjectStore.getState().sceneId;
-    this.unsubscribeScene = useProjectStore.subscribe((state) => {
+    let sceneId = project.store.getState().sceneId;
+    this.unsubscribeScene = project.store.subscribe((state) => {
       if (state.sceneId === sceneId) return;
       sceneId = state.sceneId;
       play.dropTuning();
@@ -238,7 +237,7 @@ export class PlaySession {
         play.setGameShown(false);
         // Named from the press, before the compile and the load: what starts
         // is the window's scene, from Prefab Mode too.
-        play.setRunningScene(useProjectStore.getState().sceneId);
+        play.setRunningScene(project.store.getState().sceneId);
         // What the last Play tuned is about a game that has gone.
         play.dropTuning();
         this.host.onPlayPressed();
@@ -263,7 +262,7 @@ export class PlaySession {
       // Play means run the game, and a prefab on its own is not one — it usually
       // has no camera and no light, so it would come up black and warn about it.
       // Closing saves the prefab, so nothing is lost by leaving on the way.
-      if (inPrefabMode()) await usePrefabModeStore.getState().exit(this.host.registries);
+      if (inPrefabMode()) await usePrefabModeStore.getState().exit(this.services);
       // Stopped while Prefab Mode was being left: `endPlay` has run already, and
       // nothing after it would clear what is taken below — every launch would
       // send a scene the person has since gone on editing.
@@ -284,7 +283,8 @@ export class PlaySession {
 
       // Compiled fresh on every Play, so editing a script and pressing Play is
       // the whole loop — no build step to remember.
-      const compiled = await useScriptStore.getState().build();
+      const { scripts, project } = this.services;
+      const compiled = await scripts.build();
       if (!current()) return;
       if (!compiled) {
         // Refused rather than started, as Unity refuses to enter play mode on a
@@ -296,7 +296,7 @@ export class PlaySession {
         // after a refusal, so nothing was ever said. The errors themselves are
         // in the Console already: the build writes them there.
         play.stop();
-        const count = useScriptStore.getState().errors.length;
+        const count = scripts.store.getState().errors.length;
         this.sayFailure(
           'Scripts did not compile',
           `${count} ${count === 1 ? 'error' : 'errors'}, listed in the Console.`,
@@ -309,7 +309,7 @@ export class PlaySession {
       // be testable without exporting a build first. The scene it starts on is
       // the document being edited, not `startScene`: pressing Play means "run
       // what is on screen".
-      const source = playSceneSource(this.host.registries, inputs.entry, (path) =>
+      const source = playSceneSource(this.host.registries, project, inputs.entry, (path) =>
         this.services.host.project.readScene(path),
       );
       const game = new Game({
@@ -317,7 +317,7 @@ export class PlaySession {
         registries: this.host.registries,
         // The classes of the bundle just compiled, which every scene this game
         // moves to runs.
-        scripts: useScriptStore.getState().scripts,
+        scripts: scripts.store.getState().scripts,
         loadingScene: inputs.loadingScene,
         // The window's own: the game holds what the edit view already loaded,
         // and its materials are copies of its own.
@@ -354,7 +354,7 @@ export class PlaySession {
         // The editor's one context, shared with the preview and kept apart from
         // it by a root gain each. `undefined` where there is no Web
         // Audio, which makes the game silent rather than broken.
-        audioContext: editorAudioContext() ?? undefined,
+        audioContext: this.services.audio.context() ?? undefined,
       });
       this.game = game;
 
@@ -385,7 +385,7 @@ export class PlaySession {
       // the game runs, in its one world. Each one by
       // its id, whatever the game asked for it by; the scene list is read as
       // it is at each change, a scene added meanwhile included.
-      const sceneIdOf = (asked: string) => playSceneId(inputs.entry, useProjectStore.getState().scenes, asked);
+      const sceneIdOf = (asked: string) => playSceneId(inputs.entry, project.store.getState().scenes, asked);
       game.onSceneChanged = (asked, next) => this.run(next, sceneIdOf(asked), inputs.entry.id);
       this.run(world, sceneIdOf(inputs.entry.name), inputs.entry.id);
       // Pressing Play is the user gesture, which is the only moment a browser

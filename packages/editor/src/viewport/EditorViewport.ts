@@ -9,8 +9,8 @@ import {
   type RenderingSettings,
 } from '@three-studio/core';
 import {
-  AssetCache,
   StudioTime,
+  type AssetCache,
   forgetRenderLists,
   type RenderHost,
   physicsDebugLines,
@@ -24,16 +24,10 @@ import {
   type Scene,
   type WebGPURenderer,
 } from 'three/webgpu';
-import {
-  editorAssetResolver,
-  useAssetStore,
-} from '../state/assetStore';
-import { audioPreview } from '../audio/preview';
 import { timescaleFor } from './timescale';
 import { useDocumentStore } from '../state/documentStore';
 import { expandedScene } from '../state/expansion';
 import { Selection } from '../state/selection';
-import { useProjectStore } from '../state/projectStore';
 import { useEditorStore } from '../state/editorStore';
 import { useViewportStore } from '../state/viewportStore';
 import { FlyControls } from './FlyControls';
@@ -52,14 +46,6 @@ import type { ViewportOverlay } from './overlay/ViewportOverlay';
 
 /** Guards against runaway movement after the window was backgrounded. */
 const MAX_FRAME_DELTA = 0.1;
-/**
- * What the window's asset cache keeps of the files nothing holds any more.
- *
- * An undo of a delete, or Stop then Play again, then finds a common model
- * where it was, with no reload; a model bigger than this is freed at once, so
- * that one huge file does not sit in memory for the rest of the session.
- */
-const EDITOR_IDLE_ASSET_BYTES = 256 * 1024 * 1024;
 /** Reused per frame to keep the selection sync allocation-free. */
 const SCRATCH_SIZE = new Vector3();
 const SCRATCH_DIRECTION = new Vector3();
@@ -101,10 +87,9 @@ export class EditorViewport {
 
   /**
    * The project's loaded files, for every world this window draws: the edit
-   * view, and Play, which finds the edit view's models already loaded. Made
-   * here because every world of the window is this viewport's, and a window
-   * opens one project, once; freed with it. Its resolver reads the asset store
-   * lazily, so it stays correct as assets are imported.
+   * view, and Play, which finds the edit view's models already loaded. The
+   * project service's, which outlives this viewport: the window's end is its
+   * end.
    */
   readonly assets: AssetCache;
   /**
@@ -169,7 +154,7 @@ export class EditorViewport {
      * already showing. That is the whole of this task: one reading, one answer.
      */
     const rendering =
-      useProjectStore.getState().project?.settings.rendering ?? createRenderingSettings();
+      services.project.store.getState().project?.settings.rendering ?? createRenderingSettings();
     return new EditorViewport(await ViewportRenderer.create(rendering), rendering, registries, services);
   }
 
@@ -194,10 +179,7 @@ export class EditorViewport {
     private readonly services: ViewportServices,
   ) {
     this.view = view;
-    this.assets = new AssetCache(registries, {
-      resolver: editorAssetResolver,
-      idleBudgetBytes: EDITOR_IDLE_ASSET_BYTES,
-    });
+    this.assets = services.project.cache;
 
     /*
      * Built here rather than as a field initialiser, because a field
@@ -219,7 +201,7 @@ export class EditorViewport {
       renderer: view.renderer,
       // Shared materials are pushed in rather than pulled: the binder builds a
       // mesh synchronously, so it cannot await one.
-      materials: useAssetStore.getState().materials,
+      materials: services.assets.store.getState().materials,
       time: this.time,
     });
     this.world = projection.world;
@@ -367,9 +349,6 @@ export class EditorViewport {
     this.overlay.dispose();
     this.physicsDebug.dispose();
     this.world.dispose();
-    // After every world that held from it, and before the device its buffers
-    // live on.
-    this.assets.dispose();
     // Last, and it takes the loop, the observer, the three canvases and the
     // device with it.
     this.view.dispose();
@@ -642,7 +621,7 @@ export class EditorViewport {
       // previewed, because the preview builds its engine lazily. Not while the
       // game runs: the ear is the game's then, and two writers of one listener
       // is a mixing bug that sounds like a bad scene.
-      audioPreview.setListener(...cameraPose(this.camera));
+      this.services.audio.preview.setListener(...cameraPose(this.camera));
     }
 
     // The document and the selection are pulled into the edit view only while
@@ -820,7 +799,7 @@ export class EditorViewport {
      * drawn — the expansion reads the prefab table as well as the document. It
      * used to be handled by two out-of-band `binder.sync(expandedScene().scene)`
      * calls with no dirty set at all, i.e. a full reconcile per material tint;
-     * and `assetStore.refresh` fires both in one microtask, so the second freed
+     * and the assets service's `refresh` fires both in one microtask, so the second freed
      * what the first had retired. That was the other half of it.
      */
     /*
@@ -834,7 +813,7 @@ export class EditorViewport {
      * full. Which is why the channel carries the two tables apart.
      */
     const invalidated = changes.materials
-      ? this.binder.setMaterialLibrary(useAssetStore.getState().materials)
+      ? this.binder.setMaterialLibrary(this.services.assets.store.getState().materials)
       : new Set<EntityId>();
 
     const dirty = changes.prefabs ? undefined : this.expandDirty(entities, expanded.sources);

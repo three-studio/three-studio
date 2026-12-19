@@ -6,9 +6,12 @@ import {
   createPhysicsSettings,
   createPrefabInstance,
   createRenderingSettings,
+  defaultSettings,
+  emptyManifest,
   findComponent,
   fixedId,
   putComponent,
+  type AssetEntry,
   type EntityDoc,
   type EntityId,
   type ProjectFile,
@@ -22,7 +25,7 @@ import { useDocumentStore } from '../src/state/documentStore';
 import { useEditorStore } from '../src/state/editorStore';
 import { Selection } from '../src/state/selection';
 import { builtInRegistries } from './registries';
-import { testServices } from './services';
+import { seed, seedAssets, testServices } from './services';
 
 const registries = builtInRegistries();
 const services = testServices({ registries });
@@ -237,9 +240,8 @@ describe('a gesture aimed at an asset', () => {
 
   it('names the asset in its label once there is one', async () => {
     const { commandById, contextForAsset } = await import('../src/commands/registry');
-    const { useAssetStore } = await import('../src/state/assetStore');
 
-    const asset = {
+    const asset: AssetEntry = {
       id: TEXTURE,
       name: 'brick',
       kind: 'texture',
@@ -249,11 +251,10 @@ describe('a gesture aimed at an asset', () => {
       modifiedAt: 0,
       importedAt: 0,
       hash: '',
-      settings: {},
+      settings: defaultSettings(registries, 'texture', 'assets/textures/brick.png'),
+      importedPath: null,
     };
-    useAssetStore.setState({
-      manifest: { version: 1, assets: [asset], folders: ['textures'] },
-    } as never);
+    seedAssets(services.assets, { manifest: { ...emptyManifest(), assets: [asset], folders: ['textures'] } });
 
     const ctx = contextForAsset(registries, services, TEXTURE);
     expect(commandById('deleteAsset').can(ctx)).toBe(true);
@@ -267,12 +268,11 @@ describe('a gesture aimed at an asset', () => {
 describe('the two prefab menus ask one question', () => {
   /** A cube that is an instance of prefab `p1`, selected, with no overrides yet. */
   async function instanceOfAPrefab(): Promise<EntityId> {
-    const { useAssetStore } = await import('../src/state/assetStore');
     const id = addEntity(createMeshEntity('box'));
     doc().mutate('Instance', (draft) => {
       putComponent(draft, id, createPrefabInstance(PREFAB));
     });
-    useAssetStore.setState({
+    seedAssets(services.assets, {
       prefabs: new Map([
         [
           PREFAB,
@@ -377,7 +377,6 @@ describe('hiding is a target and nothing else, which is what makes it a command'
 describe('a gesture aimed at a scene', () => {
   it('acts on the file an id names, and refuses an id that names none', async () => {
     const { commandById, contextForScene } = await import('../src/commands/registry');
-    const { useProjectStore } = await import('../src/state/projectStore');
 
     /*
      * A list `discoverScenes` can produce. Two files under `scenes/` carrying
@@ -391,7 +390,7 @@ describe('a gesture aimed at a scene', () => {
      * while the menu, on a real list, offered the shadowed file's row under the
      * winner's name and opened the winner.
      */
-    useProjectStore.setState({
+    seed(services.project.store, {
       sceneId: MAIN,
       scenes: [
         { id: BOSS, name: 'Boss copy', path: 'scenes/Boss copy.scene.json', shadowedBy: null },
@@ -441,8 +440,7 @@ describe('Set as Start Scene', () => {
 
   /** A window on Main, in a project that starts on `startScene`. */
   async function onMain(startScene: SceneId): Promise<void> {
-    const { useProjectStore } = await import('../src/state/projectStore');
-    useProjectStore.setState({ sceneId: MAIN, scenes: SCENES, project: startingOn(startScene) });
+    seed(services.project.store, { sceneId: MAIN, scenes: SCENES, project: startingOn(startScene) });
   }
 
   afterEach(() => {
@@ -478,7 +476,6 @@ describe('Set as Start Scene', () => {
 
   it("makes the window's scene the start scene", async () => {
     const { commandById } = await import('../src/commands/registry');
-    const { useProjectStore } = await import('../src/state/projectStore');
     await onMain(LEVEL2);
     const setStartScene = vi.fn(async (startScene: SceneId) => ({
       project: startingOn(startScene),
@@ -489,7 +486,7 @@ describe('Set as Start Scene', () => {
     commandById('setStartScene').run(context());
 
     expect(setStartScene.mock.calls).toEqual([['a']]);
-    await vi.waitFor(() => expect(useProjectStore.getState().project?.startScene).toBe('a'));
+    await vi.waitFor(() => expect(services.project.store.getState().project?.startScene).toBe('a'));
   });
 });
 
@@ -543,12 +540,11 @@ describe('the palette is a view over the table, not a feature', () => {
 
   it('lists only what can act, which is what the palette shows', async () => {
     const { commandById, commandIds, currentContext } = await import('../src/commands/registry');
-    const { useProjectStore } = await import('../src/state/projectStore');
 
     // Nothing selected, no project: the state the editor is in before anything
     // has been opened.
     useEditorStore.getState().clearSelection();
-    useProjectStore.setState({ summary: null, sceneId: null, scenes: [] } as never);
+    seed(services.project.store, { summary: null, sceneId: null, scenes: [] });
 
     const ctx = currentContext(registries, services);
     const offered = commandIds().filter((id) => commandById(id).can(ctx));

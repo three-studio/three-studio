@@ -17,6 +17,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
+import { useStore } from 'zustand';
 import { commandById, contextFor, contextForAsset, type CommandId } from '../commands/registry';
 import type { HierarchyIcon } from '../components/registry';
 import {
@@ -32,11 +33,10 @@ import { draggedEntityIds, isBetweenRows, insertionAt, rangeSelection } from './
 import { buildRows } from './hierarchyRows';
 import { ROW_HEIGHT, rowWindow } from './hierarchyWindow';
 import { Selection } from '../state/selection';
-import { useAssetStore } from '../state/assetStore';
+import { selectSceneName } from '../services/project';
 import { usePrefabModeStore } from '../state/prefabModeStore';
 import { useDocumentStore } from '../state/documentStore';
 import { useEditorStore } from '../state/editorStore';
-import { selectSceneName, useProjectStore } from '../state/projectStore';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
 import { STOP_TO_EDIT, isSceneLocked, refuseWhileLocked, useSceneLocked } from '../state/sceneLock';
@@ -76,11 +76,12 @@ export function HierarchyPanel() {
   const structureRevision = useDocumentStore((s) => s.structureRevision);
   const componentRevision = useDocumentStore((s) => s.componentRevision);
   // Subscribed to, not just read: editing a prefab asset changes what this tree
-  // shows without changing a single entity in the document.
-  const prefabs = useAssetStore((s) => s.prefabs);
+  // shows without changing a single entity in the document. The document's
+  // table, which is what its instances expand from.
+  const prefabs = useDocumentStore((s) => s.prefabs);
   // Likewise for what the project holds: deleting an asset breaks the rows that
   // name it, and nothing about the document changes when it goes.
-  const assetRevision = useAssetStore((s) => s.revision);
+  const assetRevision = useStore(services.assets.store, (s) => s.revision);
   const selection = useEditorStore((s) => s.selection);
   const setSelection = useEditorStore((s) => s.setSelection);
   // One value for the whole render, memoised on `(ids, scene)`: `has()` is asked
@@ -121,8 +122,11 @@ export function HierarchyPanel() {
    * Body again clears its mark at once.
    */
   const brokenBy = useMemo(
-    () => brokenRows(registries, expandedScene(registries).scene, knownAssetIds(), useAssetStore.getState().refusedPrefabs),
-    [registries, structureRevision, componentRevision, prefabs, assetRevision],
+    () => {
+      const { manifest, refusedPrefabs } = services.assets.store.getState();
+      return brokenRows(registries, expandedScene(registries).scene, knownAssetIds(manifest), refusedPrefabs);
+    },
+    [registries, services, structureRevision, componentRevision, prefabs, assetRevision],
   );
 
   /* Only the rows that fit are rendered; the arithmetic is `rowWindow`. */
@@ -531,7 +535,7 @@ export function HierarchyPanel() {
  * rows and nothing else.
  */
 function SceneHeader({ onDrop }: { onDrop: (event: DragEvent) => void }) {
-  const sceneName = useProjectStore(selectSceneName);
+  const sceneName = useStore(useServices().project.store, selectSceneName);
   // With a prefab open the document is the prefab, and so is the list under
   // this line: naming the scene there would name something not on screen.
   const prefabName = usePrefabModeStore((s) => s.stack.at(-1)?.name ?? null);

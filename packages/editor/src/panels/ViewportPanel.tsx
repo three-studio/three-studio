@@ -5,7 +5,6 @@ import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type RefO
 import { DROPPABLE_KINDS, placeDroppedAsset } from '../commands/placeEntity';
 import { commandById, currentContext } from '../commands/registry';
 import { shortcutHint } from '../shell/shortcutBindings';
-import { useAssetStore } from '../state/assetStore';
 import { useEditorStore } from '../state/editorStore';
 import { usePrefabModeStore } from '../state/prefabModeStore';
 import { useViewportStore } from '../state/viewportStore';
@@ -53,7 +52,7 @@ const FULL_SCREEN_HINT_MS = 4000;
  */
 export function ViewportPanel(props: IDockviewPanelProps) {
   const registries = useRegistries();
-  const { viewport: viewports, play } = useServices();
+  const { viewport: viewports, play, assets } = useServices();
   // What the box cannot say: dockview parks an inactive tab at full size, so a
   // hidden panel goes on being drawn unless something tells the viewport. The
   // dock is the only thing that knows, and it publishes it here, for both of
@@ -149,7 +148,7 @@ export function ViewportPanel(props: IDockviewPanelProps) {
     if (!viewport) return;
     // Measured on the edit canvas, which keeps its box on the stage during Play.
     const point = viewport.dropPoint(event.clientX, event.clientY);
-    placeDroppedAsset(registries, assetId, [point.x, point.y, point.z]);
+    placeDroppedAsset(registries, assets, assetId, [point.x, point.y, point.z]);
   };
 
   return (
@@ -447,8 +446,8 @@ function ViewportStats({ editStats }: { editStats: boolean }) {
 function PrefabModeBar() {
   const stack = usePrefabModeStore((s) => s.stack);
   const closeTo = usePrefabModeStore((s) => s.closeTo);
-  const prefabs = useAssetStore((s) => s.prefabs);
-  const registries = useRegistries();
+  const services = useServices();
+  const prefabs = useStore(services.assets.store, (s) => s.prefabs);
 
   const deepest = stack.at(-1);
   if (deepest === undefined) return null;
@@ -461,7 +460,7 @@ function PrefabModeBar() {
     <div className="absolute inset-x-0 top-0 z-10 flex h-7 items-center gap-1 border-b border-prefab/40 bg-prefab/15 px-2 backdrop-blur-sm">
       <button
         type="button"
-        onClick={() => void closeTo(registries, 0)}
+        onClick={() => void closeTo(services, 0)}
         {...tooltip('Back to the scene — every prefab is saved on the way out')}
         className="flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-2xs text-ink-muted hover:bg-surface-3 hover:text-ink"
       >
@@ -482,7 +481,7 @@ function PrefabModeBar() {
                 type="button"
                 // Leaving to a frame saves everything below it, so clicking a
                 // crumb is a way back rather than a way to lose work.
-                onClick={() => void closeTo(registries, index + 1)}
+                onClick={() => void closeTo(services, index + 1)}
                 className="rounded-sm px-1 py-0.5 text-2xs text-ink-muted hover:bg-surface-3 hover:text-ink"
               >
                 {frame.name}

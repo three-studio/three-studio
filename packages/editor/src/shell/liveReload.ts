@@ -1,10 +1,8 @@
 import type { CoreRegistries, LaunchSnapshot } from '@three-studio/core';
 import { relaunchOnDevices } from '../commands/deviceCommands';
-import { useAssetStore } from '../state/assetStore';
 import { liveReloadState, useDeviceStore } from '../state/deviceStore';
 import { useDocumentStore } from '../state/documentStore';
 import { usePrefabModeStore } from '../state/prefabModeStore';
-import { useProjectStore } from '../state/projectStore';
 import type { ViewportServices } from '../viewport/viewportServices';
 
 /*
@@ -250,7 +248,7 @@ export function watchLiveReload(
     useDocumentStore.subscribe((state, before) => {
       if (state.scene !== before.scene) poke();
     }),
-    useAssetStore.subscribe((state, before) => {
+    services.assets.store.subscribe((state, before) => {
       if (
         state.materials !== before.materials ||
         state.physicsMaterials !== before.physicsMaterials ||
@@ -259,7 +257,7 @@ export function watchLiveReload(
         poke();
       }
     }),
-    useProjectStore.subscribe((state, before) => {
+    services.project.store.subscribe((state, before) => {
       if (state.project !== before.project || state.scenes !== before.scenes) poke();
     }),
     usePrefabModeStore.subscribe((state, before) => {

@@ -10,7 +10,7 @@ import {
   Volume2,
   type LucideIcon,
 } from 'lucide-react';
-import type { AssetSortKey } from '../../state/assetStore';
+import type { AssetSortKey } from '../../services/assets';
 
 export const KIND_ICON: Record<AssetKind, LucideIcon> = {
   model: Box,

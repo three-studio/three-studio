@@ -14,19 +14,17 @@ import { commandById, contextFor, contextForAsset } from '../commands/registry';
 import { addComponentWithDependencies } from '../commands/sceneCommands';
 import { InspectorBinding, inspectorSignature } from '../inspector/buildInspector';
 import type { AssetFieldActions } from '../inspector/assetField';
-import { browseAndImport } from '../import/importStore';
 import { sceneSignature } from '../inspector/schema';
-import { selectLibraries, useAssetStore } from '../state/assetStore';
+import { selectLibraries } from '../services/assets';
+import { selectSceneName } from '../services/project';
 import { useDocumentStore } from '../state/documentStore';
 import { expandedScene } from '../state/expansion';
 import { Selection } from '../state/selection';
 import { useEditorStore } from '../state/editorStore';
 import { usePrefabModeStore } from '../state/prefabModeStore';
-import { selectSceneName, useProjectStore } from '../state/projectStore';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
 import { STOP_TO_EDIT, isSceneLocked, useSceneLocked } from '../state/sceneLock';
-import { useScriptStore } from '../state/scriptStore';
 import { DropdownMenu, tooltip } from '@three-studio/ui';
 
 export function InspectorPanel() {
@@ -45,7 +43,8 @@ export function InspectorPanel() {
   const actions = useMemo<AssetFieldActions>(
     () => ({
       overlays: services.overlays,
-      importAssets: async () => (await browseAndImport())?.imported ?? [],
+      assets: services.assets,
+      importAssets: async () => (await services.import.browse())?.imported ?? [],
       reveal: (assetId: AssetId) => commandById('revealAsset').run(contextForAsset(registries, services, assetId)),
     }),
     [registries, services],
@@ -62,7 +61,7 @@ export function InspectorPanel() {
   // document — the file name is the name — so nothing else here moves when Save
   // As or Rename Scene… changes it, and the field went on naming the scene the
   // window had just left. A string, so walking the list again re-renders nothing.
-  const sceneName = useProjectStore(selectSceneName);
+  const sceneName = useStore(services.project.store, selectSceneName);
   // Named rather than recomputed: `isSingle` is one of the three cases nobody
   // had a word for, and the panel is where the missing word was most obvious.
   const selected = Selection.of(selection, expandedScene(registries).scene);
@@ -98,7 +97,7 @@ export function InspectorPanel() {
   // values: an edit or its undo changes them and no entity, and they decide
   // which of its rows show. The prefabs: an instance's contents are
   // selectable, and editing a prefab changes what fields exist.
-  const libraries = useAssetStore(useShallow(selectLibraries));
+  const libraries = useStore(services.assets.store, useShallow(selectLibraries));
   const entity = entityId === undefined ? undefined : expandedScene(registries).scene.entities.get(entityId);
   const instance = entityId === undefined ? null : splitInstancedId(entityId);
 
@@ -127,17 +126,17 @@ export function InspectorPanel() {
   // value edits are pushed through `refresh`, which keeps focus and drag state.
   // The script build revision is part of that shape, so recompiling brings new
   // script properties into the panel — see the signature below.
-  const scriptRevision = useScriptStore((s) => s.revision);
+  const scriptRevision = useStore(services.scripts.store, (s) => s.revision);
   // So are the assets themselves: a dropdown's options are computed when the
   // pane is built, so importing a texture has to rebuild it or the new file
   // cannot be chosen without deselecting and selecting again.
-  const assetRevision = useAssetStore((s) => s.revision);
+  const assetRevision = useStore(services.assets.store, (s) => s.revision);
   // And the project's settings, which a pane may list choices from when it is
   // built — the collision layers — and key itself by: a setting changed asks
   // for the signature again, and only a pane keyed on it is rebuilt. Without
   // it, a layer renamed in Project Settings kept its old name in the list
   // until something else rebuilt the pane.
-  const settings = useProjectStore((s) => s.project?.settings);
+  const settings = useStore(services.project.store, (s) => s.project?.settings);
   // With nothing selected the pane is the scene's own — Blender's Scene tab —
   // so the shape that decides a rebuild is the scene's, not an entity's. Both
   // signatures carry what they identify, so one key serves both panes.

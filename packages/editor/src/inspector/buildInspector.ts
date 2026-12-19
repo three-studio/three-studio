@@ -24,7 +24,7 @@ import {
   writePath,
 } from '../commands/sceneCommands';
 import { currentSceneName, renameCurrentScene } from '../commands/sceneFiles';
-import { saveAssetValues } from '../state/assetStore';
+import type { AssetsService } from '../services/assets';
 import { isSceneLocked } from '../state/sceneLock';
 import { assetFieldBundle, type AssetFieldActions } from './assetField';
 import { PaneBinder, numeric, type FieldIO, type Holder } from './PaneBinder';
@@ -195,7 +195,7 @@ export class InspectorBinding {
           read: () =>
             // A scene's name is its file name, not the label inside the
             // document — the file name is the name — so this one field reads the address.
-            spec.on === 'scene' ? currentSceneName() : readPath(currentScene(), path),
+            spec.on === 'scene' ? currentSceneName(this.services.project) : readPath(currentScene(), path),
           write: (value, { last, generation }) => {
             switch (spec.on) {
               case 'scene':
@@ -210,7 +210,7 @@ export class InspectorBinding {
                 // is already taken — changes nothing in the document, so
                 // nothing else would pull the field back off the name that was
                 // typed, and the panel would go on showing a name no scene has.
-                if (last) void renameCurrentScene(this.registries, this.services, String(value)).then(() => this.refresh());
+                if (last) void renameCurrentScene(this.services, String(value)).then(() => this.refresh());
                 return;
               case 'environment':
                 this.binder.edit(() =>
@@ -410,7 +410,7 @@ export class InspectorBinding {
           // Only on `last`, which also makes the undo step exact: nothing is
           // written during the drag, so the stored asset is still the value
           // the gesture started from.
-          if (last) editLinkedAsset(linked, spec.label, value);
+          if (last) editLinkedAsset(this.services.assets, linked, spec.label, value);
           return;
         }
         this.binder.edit(() =>
@@ -511,11 +511,11 @@ export function linkedAsset(
  * after its object and the row. The document is not written: the values are
  * the asset's, and every component linking it shows them.
  */
-export function editLinkedAsset(linked: LinkedAsset, label: string, value: unknown): void {
+export function editLinkedAsset(assets: AssetsService, linked: LinkedAsset, label: string, value: unknown): void {
   const after = structuredClone(linked.values);
   writePath(after, linked.path, value);
   setLinkedAssetField(linked.noun, label, linked.values, after, (values) =>
-    saveAssetValues(linked.kind, linked.assetId, values),
+    assets.saveValues(linked.kind, linked.assetId, values),
   );
 }
 

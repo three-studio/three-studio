@@ -21,7 +21,6 @@ import {
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import { paneEntriesFor } from '../src/inspector/panes';
-import { useProjectStore } from '../src/state/projectStore';
 import { declaredControl } from '../src/inspector/declaredFields';
 import {
   SCENE_SCHEMA,
@@ -33,7 +32,7 @@ import {
 } from '../src/inspector/schema';
 import { readPath } from '../src/inspector/target';
 import { builtInRegistries } from './registries';
-import { testServices } from './services';
+import { seed, testServices } from './services';
 
 const registries = builtInRegistries();
 const services = testServices({ registries });
@@ -118,7 +117,7 @@ function jointOfKind(kind: JointKind): ComponentDoc {
 describe('the Collider pane', () => {
   /** The project open in the window, holding these layers beside the default one. */
   const projectWith = (...layers: { id: string; name: string }[]): void => {
-    useProjectStore.setState({
+    seed(services.project.store, {
       project: {
         version: PROJECT_FORMAT_VERSION,
         name: 'Layers',
@@ -146,7 +145,7 @@ describe('the Collider pane', () => {
     projectWith({ id: 'p1', name: 'Player' });
     expect(row.optionsProvider?.()).toEqual({ Default: 'default', Player: 'p1' });
 
-    useProjectStore.setState({ project: null });
+    seed(services.project.store, { project: null });
     expect(row.optionsProvider?.()).toEqual({ Default: 'default' });
   });
 
@@ -159,7 +158,7 @@ describe('the Collider pane', () => {
     projectWith({ id: 'p1', name: 'Hero' });
     expect(keyed()).toBe('collider:box:default:Default|p1:Hero');
 
-    useProjectStore.setState({ project: null });
+    seed(services.project.store, { project: null });
   });
 });
 

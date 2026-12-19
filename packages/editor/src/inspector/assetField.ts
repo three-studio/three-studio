@@ -19,7 +19,7 @@ import {
 } from '@tweakpane/core';
 import { assetKindMime, droppedAssetId } from '../assets/assetDrag';
 import type { AssetSlotParams } from './fields';
-import { useAssetStore } from '../state/assetStore';
+import type { AssetsService } from '../services/assets';
 import { floatElement, type OverlayStack } from '@three-studio/ui';
 
 /**
@@ -58,8 +58,8 @@ export type AssetFieldParams = AssetSlotParams & BaseInputParams;
 /**
  * The two things this control does that are not its own business.
  *
- * It used to reach for them: `browseAndImport` from the import store and
- * `showPanel` from the dock. That was the last edge of an import cycle, and it
+ * It used to reach for them: the import dialog from its store and `showPanel`
+ * from the dock. That was the last edge of an import cycle, and it
  * was the wrong direction besides — a declarative field table does not drive
  * the import dialog and does not decide which panel is in front. They are
  * handed in when the plugin is built, by the panel that owns the Inspector.
@@ -67,6 +67,8 @@ export type AssetFieldParams = AssetSlotParams & BaseInputParams;
 export interface AssetFieldActions {
   /** The window's surfaces, which the picker joins while it is open. */
   overlays: OverlayStack;
+  /** The project's assets, which the slot names and the picker lists. */
+  assets: AssetsService;
   /** Opens the import dialog; resolves with everything that came in. */
   importAssets: () => Promise<readonly AssetEntry[]>;
   /** Shows an asset where the author can see it. */
@@ -169,7 +171,10 @@ class PreviewTooltip {
 class AssetPicker {
   private element: HTMLElement | null = null;
 
-  constructor(private readonly overlays: OverlayStack) {}
+  constructor(
+    private readonly overlays: OverlayStack,
+    private readonly assets: AssetsService,
+  ) {}
 
   open(
     anchor: HTMLElement,
@@ -198,7 +203,7 @@ class AssetPicker {
     list.style.cssText = 'flex:1 1 auto;overflow-y:auto;';
     element.appendChild(list);
 
-    const assets = useAssetStore.getState().byKind(kind);
+    const assets = this.assets.byKind(kind);
     const render = () => {
       const needle = search.value.trim().toLowerCase();
       const matches = assets.filter((asset) => asset.name.toLowerCase().includes(needle));
@@ -307,6 +312,7 @@ class AssetFieldView implements View {
     kind: AssetKind,
     private readonly emptyLabel: string,
     private readonly viewProps: ViewProps,
+    private readonly assets: AssetsService,
   ) {
     this.element = document.createElement('div');
     this.element.classList.add('tp-asset');
@@ -345,7 +351,7 @@ class AssetFieldView implements View {
   render(assetId: string): void {
     // The pane hands over text: an id, or `NONE`, and neither names an entry
     // unless it is an id.
-    const entry = isAssetId(assetId) ? useAssetStore.getState().byId(assetId) : undefined;
+    const entry = isAssetId(assetId) ? this.assets.byId(assetId) : undefined;
     const empty = assetId === NONE;
 
     this.name.textContent = empty ? this.emptyLabel : (entry?.name ?? '(missing)');
@@ -408,8 +414,8 @@ class AssetFieldController implements ValueController<string, AssetFieldView> {
     this.viewProps = config.viewProps;
     this.kind = config.kind;
     this.emptyLabel = config.emptyLabel;
-    this.picker = new AssetPicker(actions.overlays);
-    this.view = new AssetFieldView(document, config.kind, config.emptyLabel, config.viewProps);
+    this.picker = new AssetPicker(actions.overlays, actions.assets);
+    this.view = new AssetFieldView(document, config.kind, config.emptyLabel, config.viewProps, actions.assets);
 
     this.view.name.addEventListener('click', () => {
       this.picker.open(this.view.element, this.kind, this.emptyLabel, this.value.rawValue, (id) => {

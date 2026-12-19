@@ -9,9 +9,9 @@ import {
   type OpenProject,
 } from '@three-studio/core';
 import { scriptTypings } from '@three-studio/runtime';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { useProjectStore } from '../src/state/projectStore';
+import { describe, expect, it } from 'vitest';
 import { builtInRegistries } from './registries';
+import { testHost, testServices } from './services';
 
 const registries = builtInRegistries();
 
@@ -21,10 +21,6 @@ const registries = builtInRegistries();
  * knows what a module gives scripts, since the main process activates core
  * alone.
  */
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
 
 /** A project opened on `sceneJson`, as the main process answers. */
 function opened(sceneJson: string): OpenProject {
@@ -52,28 +48,38 @@ function opened(sceneJson: string): OpenProject {
 }
 
 /** What the window asks of the main process as it opens a project, none of it settling but the typings' write. */
-function bridge(written: unknown[]) {
+function host() {
   const pending = () => new Promise<never>(() => {});
-  return {
-    studio: {
-      assets: { list: pending, readMaterials: pending, readPhysicsMaterials: pending, readPrefabs: pending },
-      scripts: {
-        build: pending,
-        writeTypings: async (text: unknown) => {
-          written.push(text);
-        },
-      },
-    },
-  };
+  return testHost({
+    'assets:list': pending,
+    'assets:readMaterials': pending,
+    'assets:readPhysicsMaterials': pending,
+    'assets:readPrefabs': pending,
+    'scripts:build': pending,
+    'scripts:writeTypings': undefined,
+  });
 }
 
 describe('a project opened in the window', () => {
   it('has the main process write the script typings of the registries the window runs, once', () => {
-    const written: unknown[] = [];
-    vi.stubGlobal('window', bridge(written));
+    const window = host();
+    const { project } = testServices({ registries, host: window.bridge });
 
-    useProjectStore.getState().adopt(registries, opened(serializeScene(registries, createEmptyScene())));
+    project.adopt(opened(serializeScene(registries, createEmptyScene())));
 
-    expect(written).toEqual([scriptTypings(registries)]);
+    const typings = window.invoked.filter(([name]) => name === 'scripts:writeTypings');
+    expect(typings).toEqual([['scripts:writeTypings', [scriptTypings(registries)]]]);
+  });
+
+  it('opens what the window was handed, and says why when it cannot', async () => {
+    const { project } = testServices({
+      registries,
+      host: testHost({ 'project:open': () => Promise.reject(new Error('the project moved')) }, { projectPath: '/projects/typed' }).bridge,
+    });
+
+    await project.open();
+
+    expect(project.store.getState().error).toContain('the project moved');
+    expect(project.store.getState().project).toBeNull();
   });
 });

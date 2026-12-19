@@ -72,8 +72,8 @@ interface EditorState {
    * mutable module slot in `commands/` — a command registry containing a
    * callback registry — filled by nobody, so `rename.run()` did nothing at all.
    *
-   * A field a command writes and a view reads is the same shape `assetStore`
-   * already uses for `revealed`, and it is deliberately **not** an event bus: it
+   * A field a command writes and a view reads is the same shape the assets
+   * service already uses for `revealed`, and it is deliberately **not** an event bus: it
    * holds no queue, nothing subscribes to a channel, and a view that is not
    * mounted simply never reads it. What it is, is the answer to "which row is
    * being edited", which is a question about the editor and not about the panel
@@ -94,7 +94,7 @@ interface EditorState {
    *
    * A request to the dock, which `shell/panelFocus.ts` answers by bringing the
    * Inspector forward — a field a command writes and the shell reads, like
-   * `assetStore.revealed`. A count rather than a flag: nothing has to clear it,
+   * the assets' `revealed`. A count rather than a flag: nothing has to clear it,
    * and a second request while a flag was still set would be no change at all.
    * Not "the selection became empty" either: that happens on every click into
    * empty space, and would pull the Inspector forward each time.

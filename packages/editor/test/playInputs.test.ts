@@ -15,16 +15,14 @@ import {
   type ProjectFile,
   type Vec3,
 } from '@three-studio/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { prefabWith } from '../../core/test/fixtures';
 import { addEntity } from '../src/commands/sceneCommands';
-import { useAssetStore } from '../src/state/assetStore';
 import { useDocumentStore } from '../src/state/documentStore';
 import { usePrefabModeStore } from '../src/state/prefabModeStore';
-import { useProjectStore } from '../src/state/projectStore';
 import { playSceneSource } from '../src/viewport/PlaySession';
 import { builtInRegistries } from './registries';
-import { testServices } from './services';
+import { seed, seedAssets, testServices } from './services';
 
 const registries = builtInRegistries();
 
@@ -36,8 +34,9 @@ const registries = builtInRegistries();
  */
 
 const doc = () => useDocumentStore.getState();
-/** What Play would run now, read by a window's play service. */
-const readPlayInputs = () => testServices({ registries }).play.readInputs();
+const services = testServices({ registries });
+/** What Play would run now, read by the window's play service. */
+const readPlayInputs = () => services.play.readInputs();
 
 const SCENE_ID = fixedId('scene', 'window-scene');
 const PREFAB_ID = fixedId('asset', 'prefab-under-test');
@@ -60,22 +59,20 @@ const project: ProjectFile = {
   },
 };
 
-const realSavePrefab = useAssetStore.getState().savePrefab;
-
 beforeEach(async () => {
-  await usePrefabModeStore.getState().exit(registries);
+  await usePrefabModeStore.getState().exit(services);
   usePrefabModeStore.setState({ stack: [] });
   // The document carries an id of its own that is not the window's, which is
   // exactly the case the entry's id must not be read from.
   useDocumentStore.getState().replaceScene(createEmptyScene());
-  useProjectStore.setState({
+  seed(services.project.store, {
     project,
     sceneId: SCENE_ID,
     scenes: [{ id: SCENE_ID, name: 'Level One', path: 'scenes/level-one.scene.json', shadowedBy: null }],
   });
   const root = createMeshEntity('box');
   root.entity.name = 'Crate';
-  useAssetStore.setState({
+  seedAssets(services.assets, {
     materials: new Map([[MATERIAL_ID, createMaterial()]]),
     physicsMaterials: new Map([[fixedId('asset', 'ice'), createPhysicsMaterial()]]),
     // Filed under its own id, as the main process reads a prefab.
@@ -84,7 +81,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  useAssetStore.setState({ savePrefab: realSavePrefab });
+  vi.restoreAllMocks();
 });
 
 describe('what Play runs, read in one place', () => {
@@ -92,10 +89,8 @@ describe('what Play runs, read in one place', () => {
 
   beforeEach(() => {
     saved.length = 0;
-    useAssetStore.setState({
-      savePrefab: async (_registries, assetId, prefab) => {
-        saved.push([assetId, prefab]);
-      },
+    vi.spyOn(services.assets, 'savePrefab').mockImplementation(async (assetId, prefab) => {
+      saved.push([assetId, prefab]);
     });
   });
 
@@ -110,14 +105,14 @@ describe('what Play runs, read in one place', () => {
     expect(inputs.rendering).toEqual(rendering);
     expect(inputs.physics).toEqual(physics);
     expect(inputs.loadingScene).toBe('loading-scene');
-    expect(inputs.materials).toBe(useAssetStore.getState().materials);
-    expect(inputs.physicsMaterials).toBe(useAssetStore.getState().physicsMaterials);
-    expect(inputs.prefabs).toBe(useAssetStore.getState().prefabs);
+    expect(inputs.materials).toBe(services.assets.store.getState().materials);
+    expect(inputs.physicsMaterials).toBe(services.assets.store.getState().physicsMaterials);
+    expect(inputs.prefabs).toBe(services.assets.store.getState().prefabs);
   });
 
   it('reads the scene set aside in Prefab Mode, with the prefab as edited, and saves nothing', async () => {
     const scene = doc().scene;
-    await usePrefabModeStore.getState().open(PREFAB_ID);
+    await usePrefabModeStore.getState().open(services, PREFAB_ID);
     const inside = createMeshEntity('box');
     addEntity(inside);
 
@@ -142,7 +137,7 @@ describe('the scenes a running game reaches', () => {
   const OTHER = { id: fixedId('scene', 'other-scene'), name: 'Boss', path: 'scenes/boss.scene.json', shadowedBy: null };
 
   function givenTwoScenes(): { reads: string[]; readFile: (path: string) => Promise<string> } {
-    useProjectStore.setState({
+    seed(services.project.store, {
       scenes: [
         { id: SCENE_ID, name: 'Level One', path: 'scenes/level-one.scene.json', shadowedBy: null },
         OTHER,
@@ -165,7 +160,7 @@ describe('the scenes a running game reaches', () => {
     const unsaved = createMeshEntity('box');
     addEntity(unsaved);
     const entry = readPlayInputs().entry;
-    const source = playSceneSource(registries, entry, readFile);
+    const source = playSceneSource(registries, services.project, entry, readFile);
 
     const byId = await source.read(SCENE_ID);
     const byName = await source.read('Level One');
@@ -181,7 +176,7 @@ describe('the scenes a running game reaches', () => {
 
   it('reads any other scene from its file, by id or by name', async () => {
     const { reads, readFile } = givenTwoScenes();
-    const source = playSceneSource(registries, readPlayInputs().entry, readFile);
+    const source = playSceneSource(registries, services.project, readPlayInputs().entry, readFile);
 
     expect((await source.read('Boss')).name).toBe('Boss');
     expect((await source.read(OTHER.id)).name).toBe('Boss');
@@ -190,7 +185,7 @@ describe('the scenes a running game reaches', () => {
 
   it('refuses a scene the project does not have, and names it', async () => {
     const { readFile } = givenTwoScenes();
-    const source = playSceneSource(registries, readPlayInputs().entry, readFile);
+    const source = playSceneSource(registries, services.project, readPlayInputs().entry, readFile);
 
     await expect(source.read('Nowhere')).rejects.toThrow('No scene "Nowhere"');
   });

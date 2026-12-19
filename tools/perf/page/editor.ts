@@ -450,14 +450,14 @@ export function hierarchyScroll(args: { rowCount: number; rowHeight: number }): 
   return { firstRow: Math.floor(list.scrollTop / args.rowHeight), rows: Math.round(list.scrollHeight / args.rowHeight) };
 }
 
-/** Resolves once the Project panel's store holds `count` assets: the project's scan has arrived. */
+/** Resolves once the window's assets hold `count`: the project's scan has arrived. */
 export function assetsLoaded(count: number): Promise<Record<string, number>> {
   return new Promise((resolve, reject) => {
     const started = performance.now();
     const check = (): void => {
-      const assets = window.__studioStores?.asset.getState().manifest.assets.length ?? 0;
+      const assets = window.__studioServices?.assets.store.getState().manifest.assets.length ?? 0;
       if (assets >= count) resolve({ assets, loadedAt: performance.now() });
-      else if (performance.now() - started > 120_000) reject(new Error(`the store holds ${assets} assets, not ${count}`));
+      else if (performance.now() - started > 120_000) reject(new Error(`the window holds ${assets} assets, not ${count}`));
       else setTimeout(check, 50);
     };
     check();
@@ -472,22 +472,21 @@ export async function listAssets(): Promise<Record<string, number>> {
 }
 
 /**
- * One store action, as the Project panel calls it, timed in ms: the IPC, the
- * main process's work, and the store adopting what came back. Refused when
- * the store says it failed, since a failed move times nothing.
+ * One assets action, as the Project panel calls it, timed in ms: the IPC, the
+ * main process's work, and the service adopting what came back. Refused when
+ * the service says it failed, since a failed move times nothing.
  */
 export async function assetAction(
   action: { kind: 'move'; path: string; folder: string } | { kind: 'renameFolder'; folder: string; name: string } | { kind: 'refresh' },
 ): Promise<Record<string, number>> {
-  const store = window.__studioStores?.asset;
-  const registries = window.__studioRegistries;
-  if (!store || !registries) throw new Error('no stores');
+  const assets = window.__studioServices?.assets;
+  if (!assets) throw new Error('no services');
   const started = performance.now();
-  if (action.kind === 'move') await store.getState().move(action.path, action.folder);
-  else if (action.kind === 'renameFolder') await store.getState().renameFolder(action.folder, action.name);
-  else await store.getState().refresh(registries);
+  if (action.kind === 'move') await assets.move(action.path, action.folder);
+  else if (action.kind === 'renameFolder') await assets.renameFolder(action.folder, action.name);
+  else await assets.refresh();
   const ms = performance.now() - started;
-  const error = store.getState().error;
+  const error = assets.store.getState().error;
   if (error !== null) throw new Error(`${action.kind} failed: ${error}`);
   return { ms };
 }
@@ -614,7 +613,7 @@ export function goThroughLoading(args: { target: { name: string; id: string }; l
 /** Makes a scene the project's loading scene, or none, as the Project Settings dialog does. */
 export async function setLoadingScene(id: SceneId | null): Promise<Record<string, number>> {
   const saved = await window.studio.project.updateSettings({ loadingScene: id });
-  window.__studioStores?.project.getState().adoptProject(saved);
+  window.__studioServices?.project.adoptProject(saved);
   return { set: id === null ? 0 : 1 };
 }
 

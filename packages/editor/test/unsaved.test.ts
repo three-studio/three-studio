@@ -3,13 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { prefabWith } from '../../core/test/fixtures';
 import { commandById, currentContext } from '../src/commands/registry';
 import { addEntity } from '../src/commands/sceneCommands';
-import { useAssetStore } from '../src/state/assetStore';
 import { selectDirty, useDocumentStore } from '../src/state/documentStore';
 import { useEditorStore } from '../src/state/editorStore';
 import { usePrefabModeStore } from '../src/state/prefabModeStore';
 import { sceneUnsaved, watchUnsaved, windowUnsaved } from '../src/state/unsaved';
 import { builtInRegistries } from './registries';
-import { testServices } from './services';
+import { seedAssets, testServices } from './services';
 
 const registries = builtInRegistries();
 const services = testServices({ registries });
@@ -46,11 +45,11 @@ const edit = (): void => {
 };
 
 beforeEach(async () => {
-  await prefabMode().exit(registries);
+  await prefabMode().exit(services);
   usePrefabModeStore.setState({ stack: [] });
   doc().replaceScene(createEmptyScene());
   useEditorStore.getState().clearSelection();
-  useAssetStore.setState({
+  seedAssets(services.assets, {
     prefabs: new Map([
       [CRATE, prefabNamed('Crate', CRATE)],
       [ROOM, prefabNamed('Room', ROOM)],
@@ -71,7 +70,7 @@ describe('what is unsaved', () => {
 
   it('counts the scene set aside behind an untouched prefab', async () => {
     edit();
-    await prefabMode().open(CRATE);
+    await prefabMode().open(services, CRATE);
 
     // What the dot read: the prefab, loaded clean.
     expect(selectDirty(doc())).toBe(false);
@@ -80,7 +79,7 @@ describe('what is unsaved', () => {
   });
 
   it('tells an edited prefab apart from the scene', async () => {
-    await prefabMode().open(CRATE);
+    await prefabMode().open(services, CRATE);
     edit();
 
     // Revert would have nothing of the scene's to drop; closing the window
@@ -90,9 +89,9 @@ describe('what is unsaved', () => {
   });
 
   it('counts a prefab set aside behind another', async () => {
-    await prefabMode().open(ROOM);
+    await prefabMode().open(services, ROOM);
     edit();
-    await prefabMode().open(CRATE);
+    await prefabMode().open(services, CRATE);
 
     expect(selectDirty(doc())).toBe(false);
     expect(sceneUnsaved()).toBe(false);
@@ -101,9 +100,9 @@ describe('what is unsaved', () => {
 
   it('is the scene again once Prefab Mode is left', async () => {
     edit();
-    await prefabMode().open(CRATE);
+    await prefabMode().open(services, CRATE);
     edit();
-    await prefabMode().exit(registries);
+    await prefabMode().exit(services);
 
     expect(sceneUnsaved()).toBe(true);
     expect(windowUnsaved()).toBe(true);
@@ -115,7 +114,7 @@ describe('what is unsaved', () => {
 
   it('lets Save Scene save a scene edited behind an untouched prefab', async () => {
     edit();
-    await prefabMode().open(CRATE);
+    await prefabMode().open(services, CRATE);
 
     expect(commandById('save').can(currentContext(registries, services))).toBe(true);
   });
@@ -165,9 +164,9 @@ describe('the main process, told as the answer changes', () => {
     // The work moves between the document and a frame, and is never in
     // neither: an "unsaved: false" in between would be a window the main
     // process lets close without a word.
-    await prefabMode().open(ROOM);
-    await prefabMode().open(CRATE);
-    await prefabMode().exit(registries);
+    await prefabMode().open(services, ROOM);
+    await prefabMode().open(services, CRATE);
+    await prefabMode().exit(services);
     expect(reports).toEqual([true]);
   });
 });

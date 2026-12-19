@@ -7,7 +7,6 @@ import {
   type PrefabDoc,
   type SceneDoc,
 } from '@three-studio/core';
-import { useAssetStore } from './assetStore';
 import { useDocumentStore } from './documentStore';
 
 /*
@@ -26,11 +25,11 @@ import { useDocumentStore } from './documentStore';
  * cannot say *what it is memoised on*. Three named identity checks say it
  * better than a set of callbacks does.
  */
-let expanded: ExpandedScene | undefined;
-let from: {
-  scene: SceneDoc;
-  prefabs: ReadonlyMap<AssetId, PrefabDoc>;
-  registries: CoreRegistries;
+let memo: {
+  readonly scene: SceneDoc;
+  readonly prefabs: ReadonlyMap<AssetId, PrefabDoc>;
+  readonly registries: CoreRegistries;
+  readonly expanded: ExpandedScene;
 } | null = null;
 
 /**
@@ -63,15 +62,13 @@ let from: {
  * cannot express.
  */
 export function expandedScene(registries: CoreRegistries): ExpandedScene {
-  const scene = useDocumentStore.getState().scene;
-  const prefabs = useAssetStore.getState().prefabs;
+  const { scene, prefabs } = useDocumentStore.getState();
 
-  if (from !== null && from.scene === scene && from.prefabs === prefabs && from.registries === registries) {
-    return expanded as ExpandedScene;
+  if (memo !== null && memo.scene === scene && memo.prefabs === prefabs && memo.registries === registries) {
+    return memo.expanded;
   }
-  from = { scene, prefabs, registries };
-  expanded = expandPrefabs(registries, scene, prefabs, expanded);
-  return expanded;
+  memo = { scene, prefabs, registries, expanded: expandPrefabs(registries, scene, prefabs, memo?.expanded) };
+  return memo.expanded;
 }
 
 /** The entity as it is drawn — an instance's contents included. */

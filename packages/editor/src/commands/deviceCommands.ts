@@ -23,10 +23,10 @@ import {
   useDeviceStore,
 } from '../state/deviceStore';
 import { askForText, askToConfirm } from '../state/dialogStore';
-import { useProjectStore } from '../state/projectStore';
 import { useToastStore } from '../state/toastStore';
 import type { ToastInput } from '@three-studio/ui';
 import type { ViewportServices } from '../viewport/viewportServices';
+import type { ProjectService } from '../services/project';
 import { defineCommand } from './command';
 import { ipcErrorMessage } from './ipcError';
 
@@ -581,14 +581,14 @@ export async function setLiveReload(on: boolean): Promise<void> {
 }
 
 /** What a toast calls the option a patch changed, as it is now. */
-function launchOptionTitle(patch: Partial<DeviceLaunchOptions>): string {
+function launchOptionTitle(project: ProjectService, patch: Partial<DeviceLaunchOptions>): string {
   if (patch.forceWebGL !== undefined) {
     return patch.forceWebGL ? 'WebGL2 forced on devices' : 'WebGL2 no longer forced';
   }
   if (patch.maxPixelRatio !== undefined) {
     if (patch.maxPixelRatio !== null) return `Pixel ratio on devices: ${patch.maxPixelRatio}×`;
-    const project = useProjectStore.getState().project?.settings.rendering.maxPixelRatio;
-    return `Pixel ratio on devices: the project’s${project === undefined ? '' : ` (${project}×)`}`;
+    const own = project.store.getState().project?.settings.rendering.maxPixelRatio;
+    return `Pixel ratio on devices: the project’s${own === undefined ? '' : ` (${own}×)`}`;
   }
   return patch.stats === true ? 'Stats shown on devices' : 'Stats hidden on devices';
 }
@@ -603,7 +603,7 @@ function launchOptionTitle(patch: Partial<DeviceLaunchOptions>): string {
  * launch at once, in the main process; stats on screen reach each page with
  * no restart. The toast says which, and how many devices it touched.
  */
-export async function setLaunchOptions(patch: Partial<DeviceLaunchOptions>): Promise<void> {
+export async function setLaunchOptions(services: ViewportServices, patch: Partial<DeviceLaunchOptions>): Promise<void> {
   let status: DeviceServerStatus;
   try {
     status = await window.studio.devices.saveSettings({ launchOptions: patch });
@@ -611,7 +611,7 @@ export async function setLaunchOptions(patch: Partial<DeviceLaunchOptions>): Pro
     showFailure('Could not change the launch options', cause);
     return;
   }
-  const title = launchOptionTitle(patch);
+  const title = launchOptionTitle(services.project, patch);
   let description: string | undefined;
   if (!isRunning(status) || status.launch === null) {
     description = 'It takes effect at the next launch.';
@@ -636,7 +636,7 @@ export const DEVICE_COMMANDS = {
     label: () => 'Launch on Devices',
     // What is launched is the open project's: the main process refuses
     // without one, and saying so here greys the entry instead.
-    can: () => useProjectStore.getState().summary !== null,
+    can: (ctx) => ctx.services.project.store.getState().summary !== null,
     run: (ctx) => launchOnDevices(ctx.registries, ctx.services),
   }),
   stopDeviceServer: defineCommand({
@@ -694,8 +694,8 @@ export const DEVICE_COMMANDS = {
         : 'Show Stats on Devices',
     // The options are the server's to say, as live reload is.
     can: () => useDeviceStore.getState().status !== null,
-    run: () =>
-      setLaunchOptions({ stats: useDeviceStore.getState().status?.launchOptions.stats !== true }),
+    run: (ctx) =>
+      setLaunchOptions(ctx.services, { stats: useDeviceStore.getState().status?.launchOptions.stats !== true }),
   }),
   captureDevices: defineCommand({
     label: () => 'Take Screenshots on Devices',
@@ -712,8 +712,8 @@ export const DEVICE_COMMANDS = {
         ? 'Stop Forcing WebGL2 on Devices'
         : 'Force WebGL2 on Devices',
     can: () => useDeviceStore.getState().status !== null,
-    run: () =>
-      setLaunchOptions({
+    run: (ctx) =>
+      setLaunchOptions(ctx.services, {
         forceWebGL: useDeviceStore.getState().status?.launchOptions.forceWebGL !== true,
       }),
   }),

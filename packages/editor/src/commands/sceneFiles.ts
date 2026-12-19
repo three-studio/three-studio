@@ -13,8 +13,8 @@ import { askForText, askToConfirm } from '../state/dialogStore';
 import { pruneSelection, useDocumentStore } from '../state/documentStore';
 import { useEditorStore } from '../state/editorStore';
 import { inPrefabMode, usePrefabModeStore } from '../state/prefabModeStore';
-import { useProjectStore } from '../state/projectStore';
 import { notify } from '../state/toastStore';
+import type { ProjectService } from '../services/project';
 import { ipcErrorMessage } from './ipcError';
 import type { ViewportServices } from '../viewport/viewportServices';
 import { setSceneName } from './sceneCommands';
@@ -46,14 +46,14 @@ function report(cause: unknown, title = 'Could not do that to the scene'): void 
 }
 
 /** The scene this window is on, or `null` before a project has opened. */
-export function currentScene(): SceneEntry | null {
-  const { scenes, sceneId } = useProjectStore.getState();
+export function currentScene(project: ProjectService): SceneEntry | null {
+  const { scenes, sceneId } = project.store.getState();
   if (sceneId === null) return null;
   return findScene(scenes, sceneId) ?? null;
 }
 
-export function currentSceneName(): string {
-  return currentScene()?.name ?? 'Scene';
+export function currentSceneName(project: ProjectService): string {
+  return currentScene(project)?.name ?? 'Scene';
 }
 
 /**
@@ -87,12 +87,8 @@ export function isStartScene(entry: SceneEntry, startScene: SceneId | null): boo
  * Play's own `stop`, not the `stop` command: this file importing the registry
  * would close a cycle, since the registry imports the commands built on it.
  */
-export async function backToTheScene(
-  registries: CoreRegistries,
-  services: ViewportServices,
-  options: { stopPlay: boolean },
-): Promise<void> {
-  if (inPrefabMode()) await usePrefabModeStore.getState().exit(registries);
+export async function backToTheScene(services: ViewportServices, options: { stopPlay: boolean }): Promise<void> {
+  if (inPrefabMode()) await usePrefabModeStore.getState().exit(services);
   if (options.stopPlay && services.play.store.getState().playState !== 'stopped') services.play.stop();
 }
 
@@ -106,11 +102,11 @@ export async function backToTheScene(
  * edits, so those are saved where they stand; what is still unsaved then is the
  * scene's work, which is what the prompt is about.
  */
-export async function openScene(registries: CoreRegistries, sceneId: SceneId): Promise<void> {
+export async function openScene(services: ViewportServices, sceneId: SceneId): Promise<void> {
   // The checked row: nothing to open, so nothing to save either.
-  if (sceneId === useProjectStore.getState().sceneId) return;
+  if (sceneId === services.project.store.getState().sceneId) return;
   try {
-    await usePrefabModeStore.getState().saveAll(registries);
+    await usePrefabModeStore.getState().saveAll(services);
     await window.studio.project.switchScene(sceneId);
   } catch (cause) {
     report(cause);
@@ -126,7 +122,7 @@ export async function openSceneInNewWindow(sceneId: SceneId): Promise<void> {
   }
 }
 
-export async function newScene(registries: CoreRegistries): Promise<void> {
+export async function newScene(services: ViewportServices): Promise<void> {
   const name = await askForText({
     title: 'New Scene',
     label: 'Name',
@@ -137,7 +133,7 @@ export async function newScene(registries: CoreRegistries): Promise<void> {
 
   try {
     // Saved and left open, as for Open Scene: the reload below ends them.
-    await usePrefabModeStore.getState().saveAll(registries);
+    await usePrefabModeStore.getState().saveAll(services);
     const { scene } = await window.studio.project.createScene(name, null);
     // Switched to rather than merely created: an author who asks for a new
     // scene means to start working in it.
@@ -160,13 +156,13 @@ export async function newScene(registries: CoreRegistries): Promise<void> {
  * and left this window on an id no file carried.
  */
 export async function saveSceneAs(registries: CoreRegistries, services: ViewportServices): Promise<void> {
-  const { summary } = useProjectStore.getState();
+  const { summary } = services.project.store.getState();
   if (!summary) return;
 
   const name = await askForText({
     title: 'Save Scene As',
     label: 'Name',
-    defaultValue: `${currentSceneName()} Copy`,
+    defaultValue: `${currentSceneName(services.project)} Copy`,
     confirmLabel: 'Save',
   });
   if (name === null) return;
@@ -177,7 +173,7 @@ export async function saveSceneAs(registries: CoreRegistries, services: Viewport
     // finds another, so the copy's identity adopted during Play would be taken
     // back — the original's id and name over the copy's, read as saved against
     // a file they do not match.
-    await backToTheScene(registries, services, { stopPlay: true });
+    await backToTheScene(services, { stopPlay: true });
     const change = await window.studio.project.createScene(
       name,
       // A message: the main process reads it and writes the copy's file itself.
@@ -188,7 +184,7 @@ export async function saveSceneAs(registries: CoreRegistries, services: Viewport
     // The name the file settled on, as for a rename.
     useDocumentStore.getState().adoptIdentity({ id: change.scene.id, name: change.scene.name });
     useDocumentStore.getState().markClean();
-    useProjectStore.getState().retarget(change, change.scene);
+    services.project.retarget(change, change.scene);
   } catch (cause) {
     report(cause);
   }
@@ -206,12 +202,8 @@ export async function saveSceneAs(registries: CoreRegistries, services: Viewport
  * the window title, and because a scene should say what it is called even when
  * it is read on its own.
  */
-export async function renameCurrentScene(
-  registries: CoreRegistries,
-  services: ViewportServices,
-  name: string,
-): Promise<void> {
-  const sceneId = useProjectStore.getState().sceneId;
+export async function renameCurrentScene(services: ViewportServices, name: string): Promise<void> {
+  const sceneId = services.project.store.getState().sceneId;
   if (sceneId === null) return;
 
   try {
@@ -219,9 +211,9 @@ export async function renameCurrentScene(
     // over it. And the game stops first: during Play the scene lock refuses the
     // name, and the document would keep the old one while the file took the
     // new.
-    await backToTheScene(registries, services, { stopPlay: true });
+    await backToTheScene(services, { stopPlay: true });
     const change = await window.studio.project.renameScene(sceneId, name);
-    useProjectStore.getState().retarget(change, change.scene);
+    services.project.retarget(change, change.scene);
     // The name the file settled on, not the one that was typed: it may have
     // had characters a file name cannot hold.
     setSceneName(change.scene.name);
@@ -230,31 +222,31 @@ export async function renameCurrentScene(
   }
 }
 
-export async function renameCurrentSceneWithPrompt(registries: CoreRegistries, services: ViewportServices): Promise<void> {
+export async function renameCurrentSceneWithPrompt(services: ViewportServices): Promise<void> {
   const name = await askForText({
     title: 'Rename Scene',
     label: 'Name',
-    defaultValue: currentSceneName(),
+    defaultValue: currentSceneName(services.project),
     confirmLabel: 'Rename',
   });
-  if (name !== null) await renameCurrentScene(registries, services, name);
+  if (name !== null) await renameCurrentScene(services, name);
 }
 
-export async function duplicateCurrentScene(registries: CoreRegistries): Promise<void> {
-  const sceneId = useProjectStore.getState().sceneId;
+export async function duplicateCurrentScene(services: ViewportServices): Promise<void> {
+  const sceneId = services.project.store.getState().sceneId;
   if (sceneId === null) return;
 
   const name = await askForText({
     title: 'Duplicate Scene',
     label: 'Name',
-    defaultValue: `${currentSceneName()} Copy`,
+    defaultValue: `${currentSceneName(services.project)} Copy`,
     confirmLabel: 'Duplicate',
   });
   if (name === null) return;
 
   try {
     // Saved and left open, as for Open Scene: the reload below ends them.
-    await usePrefabModeStore.getState().saveAll(registries);
+    await usePrefabModeStore.getState().saveAll(services);
     const { scene } = await window.studio.project.duplicateScene(sceneId, name);
     await window.studio.project.switchScene(scene.id);
   } catch (cause) {
@@ -268,12 +260,12 @@ export async function duplicateCurrentScene(registries: CoreRegistries): Promise
  * Refused for the last scene by the main process, so the confirmation is about
  * losing a level rather than about breaking the project.
  */
-export async function deleteCurrentScene(registries: CoreRegistries, services: ViewportServices): Promise<void> {
-  const sceneId = useProjectStore.getState().sceneId;
+export async function deleteCurrentScene(services: ViewportServices): Promise<void> {
+  const sceneId = services.project.store.getState().sceneId;
   if (sceneId === null) return;
 
   const confirmed = await askToConfirm({
-    title: `Delete "${currentSceneName()}"?`,
+    title: `Delete "${currentSceneName(services.project)}"?`,
     message: 'The scene file is removed from the project. This cannot be undone.',
     confirmLabel: 'Delete',
     destructive: true,
@@ -287,7 +279,7 @@ export async function deleteCurrentScene(registries: CoreRegistries, services: V
     // game stops too: the reload would end it, but when another window already
     // shows the next scene the switch only brings that one forward, and this
     // one would go on running a deleted scene.
-    await backToTheScene(registries, services, { stopPlay: true });
+    await backToTheScene(services, { stopPlay: true });
     const { project, scenes } = await window.studio.project.deleteScene(sceneId);
     // Before the switch, or its guard would offer to save a document whose
     // file has just been removed.
@@ -316,11 +308,11 @@ export async function deleteCurrentScene(registries: CoreRegistries, services: V
  * prefabs and the game as they were — and Save Scene can still write it.
  */
 export async function revertCurrentScene(registries: CoreRegistries, services: ViewportServices): Promise<void> {
-  const { sceneId, scenePath } = useProjectStore.getState();
+  const { sceneId, scenePath } = services.project.store.getState();
   if (sceneId === null || scenePath === null) return;
 
   const confirmed = await askToConfirm({
-    title: `Revert "${currentSceneName()}"?`,
+    title: `Revert "${currentSceneName(services.project)}"?`,
     message:
       'Its unsaved changes are discarded, and the scene is read again from its file. ' +
       'Changes already written to materials and prefabs stay. This cannot be undone.',
@@ -341,7 +333,7 @@ export async function revertCurrentScene(registries: CoreRegistries, services: V
     // The document is the scene from here on, and the game is stopped: Stop
     // puts back the document Play started from when it finds another, which
     // would bring the dropped work back over the file's.
-    await backToTheScene(registries, services, { stopPlay: true });
+    await backToTheScene(services, { stopPlay: true });
     useDocumentStore.getState().replaceScene(saved);
     // After the document, as an edit prunes. A load prunes nothing, and one
     // selected id naming nothing leaves the Inspector blank.
@@ -349,7 +341,7 @@ export async function revertCurrentScene(registries: CoreRegistries, services: V
     setSelection(pruneSelection(saved, selection));
     // Said again: the file can point at what the session had dealt with — an
     // entity removed since, whose asset is gone, comes back with it.
-    reportBrokenReferences(registries);
+    reportBrokenReferences(registries, services.assets.store.getState().manifest);
   } catch (cause) {
     report(cause, 'Could not revert the scene');
   }
@@ -364,9 +356,9 @@ export async function revertCurrentScene(registries: CoreRegistries, services: V
  * document. The Inspector comes forward through `panelFocus`; this does not
  * reach into the dock.
  */
-export async function showSceneSettings(registries: CoreRegistries, services: ViewportServices): Promise<void> {
+export async function showSceneSettings(services: ViewportServices): Promise<void> {
   try {
-    await backToTheScene(registries, services, { stopPlay: false });
+    await backToTheScene(services, { stopPlay: false });
   } catch (cause) {
     report(cause);
     return;
@@ -378,9 +370,9 @@ export async function showSceneSettings(registries: CoreRegistries, services: Vi
   editor.requestSceneSettings();
 }
 
-export async function chooseStartScene(sceneId: SceneId): Promise<void> {
+export async function chooseStartScene(services: ViewportServices, sceneId: SceneId): Promise<void> {
   try {
-    useProjectStore.getState().adoptContents(await window.studio.project.setStartScene(sceneId));
+    services.project.adoptContents(await window.studio.project.setStartScene(sceneId));
   } catch (cause) {
     report(cause);
   }
@@ -393,8 +385,8 @@ export async function chooseStartScene(sceneId: SceneId): Promise<void> {
  * for. Prefab Mode and the game are left alone: nothing here reads or replaces
  * the document.
  */
-export async function revealCurrentScene(): Promise<void> {
-  const { scenePath } = useProjectStore.getState();
+export async function revealCurrentScene(services: ViewportServices): Promise<void> {
+  const { scenePath } = services.project.store.getState();
   if (scenePath === null) return;
   try {
     await window.studio.assets.revealInFileManager(scenePath);

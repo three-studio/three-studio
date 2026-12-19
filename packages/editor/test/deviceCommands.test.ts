@@ -44,10 +44,9 @@ import {
 } from '../src/state/deviceStore';
 import { useDialogStore } from '../src/state/dialogStore';
 import { useDocumentStore } from '../src/state/documentStore';
-import { useProjectStore } from '../src/state/projectStore';
 import { useToastStore } from '../src/state/toastStore';
 import { builtInRegistries } from './registries';
-import { testServices } from './services';
+import { seed, testServices } from './services';
 
 const registries = builtInRegistries();
 const services = testServices({ registries });
@@ -155,12 +154,12 @@ const project: ProjectFile = {
 };
 
 function openProject(): void {
-  useProjectStore.setState({
+  seed(services.project.store, {
     summary: { name: 'Races', path: '/projects/Races', lastOpenedAt: 1 },
     project,
     sceneId: SCENE_ID,
     scenes: [{ id: SCENE_ID, name: 'Level', path: 'scenes/Level.scene.json', shadowedBy: null }],
-  } as never);
+  });
 }
 
 function device(overrides: Partial<DeviceInfo> = {}): DeviceInfo {
@@ -645,7 +644,7 @@ describe('the launch options', () => {
       saveSettings: async () => status({ launchOptions: forcing, devices: TWO_PHONES }),
     });
 
-    await setLaunchOptions({ forceWebGL: true });
+    await setLaunchOptions(services, { forceWebGL: true });
 
     expect(bridge.calls).toEqual([
       { method: 'saveSettings', args: [{ launchOptions: { forceWebGL: true } }] },
@@ -663,7 +662,7 @@ describe('the launch options', () => {
         status({ launchOptions: createDeviceLaunchOptions(), devices: [device({ connected: false })] }),
     });
 
-    await setLaunchOptions({ forceWebGL: false });
+    await setLaunchOptions(services, { forceWebGL: false });
 
     expect(lastToast()).toMatchObject({
       title: 'WebGL2 no longer forced',
@@ -673,14 +672,14 @@ describe('the launch options', () => {
 
   it('take effect at the next launch while stopped, or before anything is launched', async () => {
     install({ saveSettings: async () => status({ state: 'stopped', launch: null, launchOptions: forcing }) });
-    await setLaunchOptions({ forceWebGL: true });
+    await setLaunchOptions(services, { forceWebGL: true });
     expect(lastToast()).toMatchObject({
       title: 'WebGL2 forced on devices',
       description: 'It takes effect at the next launch.',
     });
 
     install({ saveSettings: async () => status({ launch: null, launchOptions: forcing }) });
-    await setLaunchOptions({ stats: true });
+    await setLaunchOptions(services, { stats: true });
     expect(lastToast()).toMatchObject({
       title: 'Stats shown on devices',
       description: 'It takes effect at the next launch.',
@@ -690,23 +689,23 @@ describe('the launch options', () => {
   it('say the pixel ratio, the project’s included', async () => {
     install({ saveSettings: async () => status({ devices: TWO_PHONES }) });
 
-    await setLaunchOptions({ maxPixelRatio: 1 });
+    await setLaunchOptions(services, { maxPixelRatio: 1 });
     expect(lastToast().title).toBe('Pixel ratio on devices: 1×');
 
-    await setLaunchOptions({ maxPixelRatio: null });
+    await setLaunchOptions(services, { maxPixelRatio: null });
     expect(lastToast().title).toBe('Pixel ratio on devices: the project’s (2×)');
   });
 
   it('say stats are drawn or no longer, and that nothing restarts', async () => {
     install({ saveSettings: async () => status({ devices: TWO_PHONES }) });
 
-    await setLaunchOptions({ stats: true });
+    await setLaunchOptions(services, { stats: true });
     expect(lastToast()).toMatchObject({
       title: 'Stats shown on devices',
       description: 'Each device draws its numbers in a corner, without restarting.',
     });
 
-    await setLaunchOptions({ stats: false });
+    await setLaunchOptions(services, { stats: false });
     expect(lastToast()).toMatchObject({ title: 'Stats hidden on devices', description: undefined });
   });
 
@@ -717,7 +716,7 @@ describe('the launch options', () => {
       },
     });
 
-    await setLaunchOptions({ stats: true });
+    await setLaunchOptions(services, { stats: true });
 
     expect(lastToast()).toMatchObject({
       kind: 'error',
@@ -1072,7 +1071,7 @@ describe('Take Back Port', () => {
 describe('what each gesture can do', () => {
   it('launches only with a project open', () => {
     expect(DEVICE_COMMANDS.launchOnDevices.can(context())).toBe(true);
-    useProjectStore.setState({ summary: null } as never);
+    seed(services.project.store, { summary: null });
     expect(DEVICE_COMMANDS.launchOnDevices.can(context())).toBe(false);
   });
 

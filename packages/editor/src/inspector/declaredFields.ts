@@ -1,5 +1,10 @@
-import { fieldOptions, type EntityDoc, type FieldDef, type SceneDoc } from '@three-studio/core';
-import { useAssetStore } from '../state/assetStore';
+import {
+  fieldOptions,
+  type AssetEntry,
+  type EntityDoc,
+  type FieldDef,
+  type SceneDoc,
+} from '@three-studio/core';
 import { useDocumentStore } from '../state/documentStore';
 import type { BoundSpec, Declared } from './fields';
 
@@ -71,14 +76,20 @@ export function declaredControl(spec: Declared): {
       };
 
     case 'asset':
-      return {
-        optionsProvider: () => {
-          const assets = useAssetStore.getState().manifest.assets;
-          const matching = spec.kind ? assets.filter((a) => a.kind === spec.kind) : assets;
-          return { None: '', ...Object.fromEntries(matching.map((a) => [a.name, a.id])) };
-        },
-      };
+      // The project's assets are the window's, not the type's: the producer
+      // that declares the row lists them (`assetChoices`).
+      return {};
   }
+}
+
+/**
+ * A declared asset row's choices: the project's assets of the kind it names, by
+ * name, after an empty one. The kind is a string, as a script declares it: a
+ * kind no asset has lists nothing but None.
+ */
+export function assetChoices(assets: readonly AssetEntry[], kind: string | undefined): Record<string, string> {
+  const matching = kind ? assets.filter((a) => a.kind === kind) : assets;
+  return { None: '', ...Object.fromEntries(matching.map((a) => [a.name, a.id])) };
 }
 
 /**

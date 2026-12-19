@@ -1,5 +1,3 @@
-import { useAssetStore } from '../state/assetStore';
-import type { PlayService } from '../services/play';
 import { useEditorStore } from '../state/editorStore';
 import type { ViewportServices } from '../viewport/viewportServices';
 import { showPanel } from './dockApi';
@@ -26,7 +24,7 @@ import { showPanel } from './dockApi';
 export interface FocusInputs {
   /** Anything but stopped: paused still shows the game. */
   playing: boolean;
-  /** The asset `assetStore.reveal` last pointed at, or `null`. */
+  /** The asset the assets service's `reveal` last pointed at, or `null`. */
   revealed: string | null;
   /** How many times Scene Settings… was asked for: `editorStore.sceneSettingsRequests`. */
   sceneSettings: number;
@@ -83,10 +81,10 @@ export function panelForChange(before: FocusInputs, after: FocusInputs): string 
   return null;
 }
 
-function inputs(play: PlayService): FocusInputs {
+function inputs({ play, assets }: ViewportServices): FocusInputs {
   return {
     playing: play.store.getState().playState !== 'stopped',
-    revealed: useAssetStore.getState().revealed,
+    revealed: assets.store.getState().revealed,
     sceneSettings: useEditorStore.getState().sceneSettingsRequests,
     console: useEditorStore.getState().consoleRequests,
   };
@@ -101,17 +99,16 @@ function inputs(play: PlayService): FocusInputs {
  * React.
  */
 export function watchPanelFocus(services: ViewportServices): () => void {
-  const { play } = services;
-  let previous = inputs(play);
+  let previous = inputs(services);
 
   const react = (): void => {
-    const next = inputs(play);
+    const next = inputs(services);
     const panel = panelForChange(previous, next);
     previous = next;
     if (panel !== null) showPanel(panel);
   };
 
-  const stops = [useEditorStore.subscribe(react), useAssetStore.subscribe(react), play.store.subscribe(react)];
+  const stops = [useEditorStore.subscribe(react), services.assets.store.subscribe(react), services.play.store.subscribe(react)];
   return () => {
     for (const stop of stops) stop();
   };

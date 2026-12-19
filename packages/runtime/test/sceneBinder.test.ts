@@ -303,7 +303,7 @@ describe('when retired objects are freed', () => {
 
     binder.sync(sceneWith([]));
     binder.sync(sceneWith([]));
-    // Two syncs in a row with no render between them is what `assetStore.refresh`
+    // Two syncs in a row with no render between them is what the editor's asset refresh
     // does — it fires two listeners back to back. Freeing on the second would
     // release a buffer the frame in flight is still encoding.
     expect(binder.poolSizes.geometries).toBe(0);

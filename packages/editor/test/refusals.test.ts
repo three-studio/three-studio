@@ -24,12 +24,11 @@ import {
 } from '@three-studio/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
-import { useAssetStore } from '../src/state/assetStore';
 import { brokenRows } from '../src/state/brokenReport';
-import { useProjectStore } from '../src/state/projectStore';
 import { reportRefusals } from '../src/state/refusalReport';
 import { useToastStore } from '../src/state/toastStore';
 import { builtInRegistries } from './registries';
+import { testHost, testServices } from './services';
 
 const registries = builtInRegistries();
 
@@ -110,15 +109,15 @@ function opened(sceneJson: string): OpenProject {
 
 describe('a scene this build refuses, opened', () => {
   it('puts the window on its page, naming the file and every fault, and opens nothing', () => {
-    useProjectStore.setState({ summary: null, error: null });
+    const { project } = testServices({ registries });
     const older = JSON.stringify({ ...JSON.parse(serializeScene(registries, createEmptyScene())), version: SCENE_FORMAT_VERSION - 1 });
 
-    useProjectStore.getState().adopt(registries, opened(older));
+    project.adopt(opened(older));
 
-    expect(useProjectStore.getState().error).toBe(
+    expect(project.store.getState().error).toBe(
       formatDiagnostics('scenes/main.scene.json', versionRefusal(SCENE_FORMAT_VERSION - 1, SCENE_FORMAT_VERSION).diagnostics),
     );
-    expect(useProjectStore.getState().summary).toBeNull();
+    expect(project.store.getState().summary).toBeNull();
   });
 });
 
@@ -146,24 +145,21 @@ describe('a prefab this build refuses', () => {
     const trunk = createMeshEntity('cylinder');
     const tree = jsonOf(prefabJsonOf(registries, { ...prefabWith('Tree', [trunk], trunk.entity.id), id: TREE }));
     const old = JSON.stringify({ ...JSON.parse(tree), version: PREFAB_FORMAT_VERSION - 1 });
-    vi.stubGlobal('window', {
-      studio: {
-        assets: {
-          list: async () => ({
-            ...emptyManifest(),
-            assets: [prefabAsset(TREE, 'assets/prefabs/Tree.prefab.json'), prefabAsset(OLD, 'assets/prefabs/Old.prefab.json')],
-          }),
-          readMaterials: async () => ({}),
-          readPhysicsMaterials: async () => ({}),
-          readPrefabs: async () => ({ [TREE]: tree, [OLD]: old }),
-        },
+    const host = testHost({
+      'assets:list': {
+        ...emptyManifest(),
+        assets: [prefabAsset(TREE, 'assets/prefabs/Tree.prefab.json'), prefabAsset(OLD, 'assets/prefabs/Old.prefab.json')],
       },
+      'assets:readMaterials': {},
+      'assets:readPhysicsMaterials': {},
+      'assets:readPrefabs': { [TREE]: tree, [OLD]: old },
     });
+    const { assets } = testServices({ registries, host: host.bridge });
 
-    await useAssetStore.getState().refresh(registries);
+    await assets.refresh();
 
-    expect([...useAssetStore.getState().prefabs.keys()]).toEqual([TREE]);
-    expect(useAssetStore.getState().refusedPrefabs).toEqual(
+    expect([...assets.store.getState().prefabs.keys()]).toEqual([TREE]);
+    expect(assets.store.getState().refusedPrefabs).toEqual(
       new Map([
         [
           OLD,

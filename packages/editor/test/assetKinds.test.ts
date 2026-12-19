@@ -1,7 +1,7 @@
 import { defaultSettings, fixedId, type AssetEntry, type AssetId, type AssetKind } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import { assetKindMime } from '../src/assets/assetDrag';
-import { filterAndSortAssets } from '../src/state/assetStore';
+import { filterAndSortAssets } from '../src/services/assets';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();

@@ -1,5 +1,14 @@
-import type { ImportPlanItem, StagedFile } from '@three-studio/core';
-import type { SettingsDraft } from './settingsPane';
+import type { AssetSettings, ImportPlanItem, StagedFile } from '@three-studio/core';
+
+/**
+ * Every settings object an import row can hold, as a plain record.
+ *
+ * Here, with the rows that hold it, rather than with the pane that edits it:
+ * the window's import service names the rows, and the pane reaches the
+ * Inspector's binder, which is handed the window's services — declared there,
+ * the types alone would close a loop.
+ */
+export type SettingsDraft = AssetSettings & Record<string, unknown>;
 
 /** One line of the dialog: a staged file, and what the author has decided. */
 export interface ImportRow {

@@ -1,14 +1,14 @@
 import {
+  assertDefined,
   prefabToScene,
   sceneToPrefab,
   type AssetId,
-  type CoreRegistries,
   type EntityId,
   type PrefabDoc,
   type SceneDoc,
 } from '@three-studio/core';
 import { create } from 'zustand';
-import { useAssetStore } from './assetStore';
+import type { ViewportServices } from '../viewport/viewportServices';
 import { useDocumentStore, type HistoryStash } from './documentStore';
 import { useEditorStore } from './editorStore';
 import { isSceneLocked } from './sceneLock';
@@ -47,14 +47,19 @@ interface PrefabModeState {
   /** Empty when an ordinary scene is open; deepest last. */
   stack: readonly PrefabFrame[];
 
+  /*
+   * Each action is handed the window's services: the prefabs are read from and
+   * saved through its assets service, and what it says, it says through them.
+   */
+
   /** Opens a prefab on top of whatever is open. */
-  open: (assetId: AssetId) => Promise<void>;
-  /** Leaves the deepest one, saving it through the window's registries, which its file records the versions of. */
-  close: (registries: CoreRegistries) => Promise<void>;
+  open: (services: ViewportServices, assetId: AssetId) => Promise<void>;
+  /** Leaves the deepest one, saving it. */
+  close: (services: ViewportServices) => Promise<void>;
   /** Leaves everything down to `depth` frames, saving each on the way. */
-  closeTo: (registries: CoreRegistries, depth: number) => Promise<void>;
+  closeTo: (services: ViewportServices, depth: number) => Promise<void>;
   /** Back to the scene, however deep. */
-  exit: (registries: CoreRegistries) => Promise<void>;
+  exit: (services: ViewportServices) => Promise<void>;
   /**
    * Saves every open prefab and leaves them all open.
    *
@@ -62,13 +67,13 @@ interface PrefabModeState {
    * leaving first would put the scene back for nothing, and leave it there if
    * the main process's unsaved-changes prompt is cancelled.
    */
-  saveAll: (registries: CoreRegistries) => Promise<void>;
+  saveAll: (services: ViewportServices) => Promise<void>;
 }
 
 export const usePrefabModeStore = create<PrefabModeState>()((set, get) => ({
   stack: [],
 
-  open: async (assetId) => {
+  open: async (services, assetId) => {
     // Not while the game runs, for two reasons. Stop puts back the scene Play
     // started from whenever it finds another document, and a prefab opened
     // meanwhile is one: it lost its edits to the scene, kept its undo stack
@@ -84,7 +89,7 @@ export const usePrefabModeStore = create<PrefabModeState>()((set, get) => ({
       return;
     }
 
-    const prefab = useAssetStore.getState().prefabs.get(assetId);
+    const prefab = services.assets.store.getState().prefabs.get(assetId);
     if (!prefab) {
       notify({ kind: 'warning', title: 'That prefab is not in the project' });
       return;
@@ -124,9 +129,9 @@ export const usePrefabModeStore = create<PrefabModeState>()((set, get) => ({
     useEditorStore.getState().setSelection([prefab.root]);
   },
 
-  close: (registries) => get().closeTo(registries, get().stack.length - 1),
+  close: (services) => get().closeTo(services, get().stack.length - 1),
 
-  closeTo: async (registries, depth) => {
+  closeTo: async (services, depth) => {
     const target = Math.max(0, depth);
 
     // Innermost first: each frame stashed the document that was open when it
@@ -134,19 +139,14 @@ export const usePrefabModeStore = create<PrefabModeState>()((set, get) => ({
     // is two edits stale.
     while (get().stack.length > target) {
       const stack = get().stack;
-      const frame = stack.at(-1)!;
+      const frame = assertDefined(stack.at(-1), 'the deepest open prefab');
 
-      const assets = useAssetStore.getState();
-      const original = assets.prefabs.get(frame.assetId);
+      const original = services.assets.store.getState().prefabs.get(frame.assetId);
       if (original) {
         // Saved on the way out rather than on a button. Unity defaults to auto
         // save in Prefab Mode, and the alternative — a mode you can leave
         // having silently lost the last ten minutes — is not worth the toggle.
-        await assets.savePrefab(
-          registries,
-          frame.assetId,
-          sceneToPrefab(useDocumentStore.getState().scene, original),
-        );
+        await services.assets.savePrefab(frame.assetId, sceneToPrefab(useDocumentStore.getState().scene, original));
       }
 
       // `keepHistory`, because this is a restore and not a load: the scene comes
@@ -163,22 +163,21 @@ export const usePrefabModeStore = create<PrefabModeState>()((set, get) => ({
     }
   },
 
-  exit: (registries) => get().closeTo(registries, 0),
+  exit: (services) => get().closeTo(services, 0),
 
-  saveAll: async (registries) => {
+  saveAll: async (services) => {
     const composed = composedPrefabMode();
     if (composed === null) return;
-    const assets = useAssetStore.getState();
 
     // What leaving would save, in the order it would save it: a test holds
     // `composedPrefabMode` equal to what `closeTo` writes.
     const saved = new Set<AssetId>();
     for (const frame of [...get().stack].reverse()) {
-      // Held in the table `composedPrefabMode` copied from the store, so a prefab
-      // the store has lost is not in it.
+      // Held in the table `composedPrefabMode` copied from the project's, so a
+      // prefab the project has lost is not in it.
       const prefab = composed.prefabs.get(frame.assetId);
       if (prefab === undefined) continue;
-      await assets.savePrefab(registries, frame.assetId, prefab);
+      await services.assets.savePrefab(frame.assetId, prefab);
       saved.add(frame.assetId);
     }
 
@@ -227,7 +226,7 @@ export const selectSetAsideUnsaved = (state: Pick<PrefabModeState, 'stack'>): bo
  *
  * For a launch, which runs what is on screen and may neither save nor change
  * what the person is editing. Each open prefab is the document one frame above
- * it — the live document for the deepest — written over the store's original,
+ * it — the live document for the deepest — written over the project's original,
  * which is exactly what `closeTo` saves as it unwinds; a test holds the two
  * together, so a change to one that the other misses fails there.
  */
@@ -238,15 +237,15 @@ export function composedPrefabMode(): {
   const { stack } = usePrefabModeStore.getState();
   if (stack.length === 0) return null;
 
-  const stored = useAssetStore.getState().prefabs;
+  const stored = useDocumentStore.getState().prefabs;
   const prefabs = new Map(stored);
   stack.forEach((frame, index) => {
     const original = stored.get(frame.assetId);
-    // `closeTo` saves nothing for a prefab gone from the store, so neither
+    // `closeTo` saves nothing for a prefab gone from the project, so neither
     // does this.
     if (!original) return;
     const document = stack[index + 1]?.scene ?? useDocumentStore.getState().scene;
     prefabs.set(frame.assetId, sceneToPrefab(document, original));
   });
-  return { scene: stack[0]!.scene, prefabs };
+  return { scene: assertDefined(stack[0], 'the frame Prefab Mode was entered from').scene, prefabs };
 }

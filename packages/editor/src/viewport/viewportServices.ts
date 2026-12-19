@@ -1,6 +1,11 @@
 import type { StudioBridge } from '@three-studio/host-api';
 import type { OverlayStack } from '@three-studio/ui';
+import type { AssetsService } from '../services/assets';
+import type { AudioService } from '../services/audio';
+import type { ImportService } from '../services/import';
 import type { PlayService } from '../services/play';
+import type { ProjectService } from '../services/project';
+import type { ScriptsService } from '../services/scripts';
 
 /**
  * The window's services but the viewport's own: what the viewport, and Play
@@ -19,4 +24,14 @@ export interface ViewportServices {
   readonly overlays: OverlayStack;
   /** Play, Pause and Stop, the running game's facts, and what a Play tunes. */
   readonly play: PlayService;
+  /** The project, its scene, and the cache of its loaded files. */
+  readonly project: ProjectService;
+  /** The manifest, the libraries, the Project panel's browsing, and every write to an asset file. */
+  readonly assets: AssetsService;
+  /** The import dialog. */
+  readonly import: ImportService;
+  /** The project's scripts, compiled and imported. */
+  readonly scripts: ScriptsService;
+  /** The audition and the window's audio context. */
+  readonly audio: AudioService;
 }

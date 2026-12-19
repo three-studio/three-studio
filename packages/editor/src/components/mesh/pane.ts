@@ -1,7 +1,7 @@
 import type { ComponentId, CoreRegistries, EntityId, MaterialDef } from '@three-studio/core';
 import { setComponentNestedField } from '../../commands/sceneCommands';
 import { extendPane } from '../../inspector/fields';
-import { useAssetStore } from '../../state/assetStore';
+import type { AssetsService } from '../../services/assets';
 import { askForText } from '../../state/dialogStore';
 import { expandedScene } from '../../state/expansion';
 
@@ -13,6 +13,7 @@ import { expandedScene } from '../../state/expansion';
  */
 async function extractMaterial(
   registries: CoreRegistries,
+  assets: AssetsService,
   entityId: EntityId,
   componentId: ComponentId,
   material: MaterialDef,
@@ -26,7 +27,7 @@ async function extractMaterial(
   });
   if (name === null) return;
 
-  const assetId = await useAssetStore.getState().createMaterial(registries, name, material);
+  const assetId = await assets.createMaterial(name, material);
   setComponentNestedField(registries, entityId, componentId, ['materialId'], assetId);
 }
 
@@ -46,21 +47,21 @@ export const pane = extendPane('mesh', {
         // create an asset — which is consistent but means a file per tinted
         // cube. Here the file appears when sharing is actually wanted.
         visibleWhen: (component) => component.type === 'mesh' && component.materialId === null,
-        run: ({ registries, entityId, componentId, component }) => {
+        run: ({ registries, services, entityId, componentId, component }) => {
           if (component.type !== 'mesh') return;
-          void extractMaterial(registries, entityId, componentId, component.material);
+          void extractMaterial(registries, services.assets, entityId, componentId, component.material);
         },
       },
       {
         kind: 'action',
         title: 'Make Unique',
         visibleWhen: (component) => component.type === 'mesh' && component.materialId !== null,
-        run: ({ registries, entityId, componentId, component }) => {
+        run: ({ registries, services, entityId, componentId, component }) => {
           if (component.type !== 'mesh' || component.materialId === null) return;
           // Copy the shared values in before unlinking, so the object keeps the
           // look it had. Detaching to whatever was embedded before would look
           // like the material was lost.
-          const shared = useAssetStore.getState().materials.get(component.materialId);
+          const shared = services.assets.store.getState().materials.get(component.materialId);
           if (shared) setComponentNestedField(registries, entityId, componentId, ['material'], { ...shared });
           setComponentNestedField(registries, entityId, componentId, ['materialId'], null);
         },

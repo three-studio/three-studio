@@ -14,9 +14,7 @@ import {
 } from '@three-studio/runtime';
 import type { Object3D } from 'three/webgpu';
 import { findComponentById } from '@three-studio/core';
-import { editorAssetResolver } from '../state/assetStore';
 import { useDocumentStore } from '../state/documentStore';
-import { editorAudioContext } from './context';
 
 /**
  * What the audition needs from the window it is running in.
@@ -29,8 +27,8 @@ import { editorAudioContext } from './context';
  */
 export interface AudioPreviewOptions {
   /** `null` where the window has no Web Audio, which the audition tolerates. */
-  context?: () => AudioContextLike | null;
-  resolver?: AssetResolver;
+  context: () => AudioContextLike | null;
+  resolver: AssetResolver;
   /** Asks for the next frame, and answers with something `cancel` understands. */
   schedule?: (callback: () => void) => number;
   cancel?: (handle: number) => void;
@@ -63,9 +61,9 @@ export class AudioPreview {
   /** How loud auditions are, for an engine that does not exist yet either. */
   private level = 1;
 
-  constructor(options: AudioPreviewOptions = {}) {
-    this.context = options.context ?? editorAudioContext;
-    this.resolver = options.resolver ?? editorAssetResolver;
+  constructor(options: AudioPreviewOptions) {
+    this.context = options.context;
+    this.resolver = options.resolver;
     this.schedule = options.schedule ?? ((callback) => requestAnimationFrame(callback));
     this.cancel = options.cancel ?? ((handle) => cancelAnimationFrame(handle));
   }
@@ -293,6 +291,3 @@ function worldPose(object: Object3D): { position: Vec3Tuple; forward: Vec3Tuple 
     forward: [fx / length, fy / length, fz / length],
   };
 }
-
-/** One audition for the whole editor. */
-export const audioPreview = new AudioPreview();

@@ -412,6 +412,7 @@ function Option({
  * kept, and a stopped server starts on them.
  */
 function LaunchOptions({ view }: { view: DeviceView }) {
+  const services = useServices();
   const options = view.launchOptions;
   return (
     <Disclosure title="Launch options" aside={options.summary}>
@@ -419,7 +420,7 @@ function LaunchOptions({ view }: { view: DeviceView }) {
         label="Force WebGL2"
         checked={options.forceWebGL}
         note="Every device restarts on it."
-        onChange={(forceWebGL) => void setLaunchOptions({ forceWebGL })}
+        onChange={(forceWebGL) => void setLaunchOptions(services, { forceWebGL })}
       />
       <label className={ROW}>
         <span className={ROW_LABEL}>Pixel ratio</span>
@@ -428,7 +429,7 @@ function LaunchOptions({ view }: { view: DeviceView }) {
             value={options.pixelRatio}
             onChange={(event) => {
               const value = event.target.value;
-              void setLaunchOptions({ maxPixelRatio: value === '' ? null : Number(value) });
+              void setLaunchOptions(services, { maxPixelRatio: value === '' ? null : Number(value) });
             }}
             className={SELECT}
           >
@@ -445,7 +446,7 @@ function LaunchOptions({ view }: { view: DeviceView }) {
         label="Stats on screen"
         checked={options.stats}
         note="Each device draws its numbers in a corner, without restarting."
-        onChange={(stats) => void setLaunchOptions({ stats })}
+        onChange={(stats) => void setLaunchOptions(services, { stats })}
       />
     </Disclosure>
   );

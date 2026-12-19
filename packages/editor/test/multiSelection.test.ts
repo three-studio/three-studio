@@ -19,7 +19,6 @@ import {
   transformSelection,
 } from '../src/commands/sceneCommands';
 import { worldPosition } from '../src/commands/transformSpace';
-import { useAssetStore } from '../src/state/assetStore';
 import { useDocumentStore } from '../src/state/documentStore';
 import { useEditorStore } from '../src/state/editorStore';
 import { expandedScene } from '../src/state/expansion';
@@ -45,7 +44,7 @@ beforeEach(() => {
   useEditorStore.getState().clearSelection();
   // The expansion is memoised on the prefab table as well as the scene, so a
   // file that leaves one behind hands it to the next test.
-  useAssetStore.setState({ prefabs: new Map() });
+  useDocumentStore.getState().notePrefabs(new Map());
 });
 
 function three() {
@@ -224,7 +223,7 @@ describe("moving an entity a prefab produced", () => {
 
   it('moves it by the delta rather than to it', () => {
     const { branch, prefab } = tree();
-    useAssetStore.setState({ prefabs: new Map([[TREE, prefab]]) });
+    useDocumentStore.getState().notePrefabs(new Map([[TREE, prefab]]));
 
     const host = createEntity('Tree', [createPrefabInstance(TREE)]);
     host.entity.transform = { ...createTransform(), position: [10, 0, 0] };
@@ -242,7 +241,7 @@ describe("moving an entity a prefab produced", () => {
 
   it('records the move as an override on the instance, not on the asset', () => {
     const { branch, prefab } = tree();
-    useAssetStore.setState({ prefabs: new Map([[TREE, prefab]]) });
+    useDocumentStore.getState().notePrefabs(new Map([[TREE, prefab]]));
 
     const host = createEntity('Tree', [createPrefabInstance(TREE)]);
     addEntity(host);

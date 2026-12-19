@@ -21,9 +21,9 @@ import { commandEntry } from './commandEntry';
  */
 
 export interface SceneMenuInput {
-  /** The project's scenes, in path order — `useProjectStore.scenes`. */
+  /** The project's scenes, in path order — the project service's `scenes`. */
   scenes: readonly SceneEntry[];
-  /** The window's scene — `useProjectStore.sceneId`. */
+  /** The window's scene — the project service's `sceneId`. */
   sceneId: SceneId | null;
   /** The scene a build starts on — `project.startScene`, or `null` with no project open. */
   startScene: SceneId | null;

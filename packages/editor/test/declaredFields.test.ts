@@ -4,7 +4,6 @@ import {
   createEntity,
   createMeshComponent,
   createMeshEntity,
-  emptyManifest,
   field,
   fixedId,
   importerForFile,
@@ -16,10 +15,9 @@ import {
 } from '@three-studio/core';
 import type { ScriptProperties } from '@three-studio/runtime';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { declaredControl, entityChoices, specFor, type KeyedField } from '../src/inspector/declaredFields';
+import { assetChoices, declaredControl, entityChoices, specFor, type KeyedField } from '../src/inspector/declaredFields';
 import type { FieldSpec } from '../src/inspector/fields';
 import { paneEntriesFor } from '../src/inspector/panes';
-import { useAssetStore } from '../src/state/assetStore';
 import { useDocumentStore } from '../src/state/documentStore';
 import { builtInRegistries } from './registries';
 import { testServices } from './services';
@@ -66,7 +64,6 @@ const row = (fields: readonly FieldSpec[], label: string): FieldSpec => {
 
 beforeEach(() => {
   useDocumentStore.setState({ scene: createEmptyScene() });
-  useAssetStore.setState({ manifest: emptyManifest() });
 });
 
 describe('a script property, whichever variant it is', () => {
@@ -174,15 +171,13 @@ describe('a script property, whichever variant it is', () => {
       importedPath: null,
       settings: { kind: 'audio', loadMode: 'decode', gain: 1, forceMono: false },
     });
-    useAssetStore.setState({
-      manifest: {
-        ...emptyManifest(),
-        assets: [asset(STEP, 'Step', 'audio'), asset(BRICK, 'Brick', 'texture')],
-      },
-    });
+    const assets = [asset(STEP, 'Step', 'audio'), asset(BRICK, 'Brick', 'texture')];
 
-    expect(control('clip').optionsProvider?.()).toEqual({ None: '', Step: STEP });
-    expect(control('clip', { type: 'asset' }).optionsProvider?.()).toEqual({
+    // The project's assets are the window's, so the row's choices come from
+    // the script pane, which reads them; the control itself lists none.
+    expect(control('clip').optionsProvider).toBeUndefined();
+    expect(assetChoices(assets, 'audio')).toEqual({ None: '', Step: STEP });
+    expect(assetChoices(assets, undefined)).toEqual({
       None: '',
       Step: STEP,
       Brick: BRICK,

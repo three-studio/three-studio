@@ -32,9 +32,8 @@ import { isSeparator, type FieldSpec } from '../src/inspector/fields';
 import { paneEntriesFor } from '../src/inspector/panes';
 import { SCENE_SCHEMA } from '../src/inspector/schema';
 import { useDocumentStore } from '../src/state/documentStore';
-import { useScriptStore } from '../src/state/scriptStore';
 import { builtInRegistries } from './registries';
-import { testServices } from './services';
+import { seed, testServices } from './services';
 
 const registries = builtInRegistries();
 const services = testServices({ registries });
@@ -808,14 +807,15 @@ describe('the script\'s pane', () => {
   const DOOR = fixedId('asset', 'door-script');
   const door = { ...scriptType.create(), assetId: DOOR };
 
-  /** What a build leaves in the store: the door script, declaring `properties`. */
+  /** What a build leaves in the scripts' state: the door script, declaring `properties`. */
   const built = (properties: ScriptProperties): void => {
     class Door extends Behaviour {
       static override properties = properties;
     }
-    useScriptStore.setState({ scripts: new Map([[DOOR, Door]]), revision: useScriptStore.getState().revision + 1 });
+    const { scripts } = services;
+    seed(scripts.store, { scripts: new Map([[DOOR, Door]]), revision: scripts.store.getState().revision + 1 });
   };
-  afterEach(() => useScriptStore.setState({ scripts: NO_SCRIPTS }));
+  afterEach(() => seed(services.scripts.store, { scripts: NO_SCRIPTS }));
 
   it('is its script, as an asset slot, then a row per property the script declares', () => {
     expect(rows(scriptType.create())).toEqual([{ params: { view: 'asset', assetKind: 'script' }, path: ['assetId'], label: 'Script' }]);
