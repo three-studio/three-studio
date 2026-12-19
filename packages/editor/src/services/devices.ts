@@ -8,7 +8,7 @@ import {
 } from '@three-studio/core';
 import type { StudioBridge } from '@three-studio/host-api';
 import { createStore } from 'zustand';
-import { useConsoleStore, type LogLine } from '../state/consoleStore';
+import type { ConsoleService, LogLine } from './console';
 import type { ReadonlyStore } from './store';
 
 /**
@@ -90,7 +90,7 @@ export interface DevicesService {
   setPopoverOpen(open: boolean): void;
 }
 
-export function createDevicesService(host: StudioBridge): DevicesService {
+export function createDevicesService(host: StudioBridge, log: ConsoleService): DevicesService {
   const store = createStore<DevicesState>()(() => ({
     status: null,
     popoverOpen: false,
@@ -126,7 +126,7 @@ export function createDevicesService(host: StudioBridge): DevicesService {
     const id = status.launch?.id ?? null;
     if (id === null || id === notedLaunch) return;
     notedLaunch = id;
-    useConsoleStore.getState().clearDeviceEntries();
+    log.clearDeviceEntries();
   };
 
   /**
@@ -187,7 +187,7 @@ export function createDevicesService(host: StudioBridge): DevicesService {
         heard += 1;
         hear(status);
       });
-      const unsubscribeLogs = host.devices.onLog(appendDeviceLogs);
+      const unsubscribeLogs = host.devices.onLog((logs) => appendDeviceLogs(log, logs));
       void read();
       return () => {
         unsubscribe();
@@ -220,17 +220,17 @@ export function createDevicesService(host: StudioBridge): DevicesService {
  * A device's batch of lines, into the Console under the device's label, with
  * one warning when lines were lost on the way.
  *
- * Straight into the Console's store, never through `console.*`: the editor's
+ * Straight into the Console service, never through `console.*`: the editor's
  * own capture would take the lines in again as this window's, the smoke
  * harness counts every `console.error` of the window as the editor failing,
  * and the window's devtools would show a phone's lines as its own.
  */
-function appendDeviceLogs(logs: DeviceLogs): void {
+function appendDeviceLogs(log: ConsoleService, logs: DeviceLogs): void {
   const lines: LogLine[] = [...logs.lines];
   // After the batch's own lines: what a page loses is mostly what it logged
   // last, once its queue was full.
   if (logs.dropped > 0) lines.push({ level: 'warn', text: droppedText(logs.dropped), count: 1 });
-  useConsoleStore.getState().appendMany({ id: logs.device, label: deviceLabel(logs) }, lines);
+  log.appendMany({ id: logs.device, label: deviceLabel(logs) }, lines);
 }
 
 function droppedText(dropped: number): string {

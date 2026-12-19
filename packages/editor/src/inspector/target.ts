@@ -12,7 +12,7 @@ import {
 } from '@three-studio/core';
 import { removeComponent, setComponentNestedField } from '../commands/sceneCommands';
 import { expandedScene } from '../state/expansion';
-import type { PlayService } from '../services/play';
+import type { ViewportServices } from '../viewport/viewportServices';
 
 /**
  * What the Inspector edits, whether that is one entity or forty.
@@ -97,7 +97,7 @@ export function readPath(source: unknown, path: readonly string[]): unknown {
 export class SingleTarget implements EntityTarget {
   constructor(
     private readonly registries: CoreRegistries,
-    private readonly play: PlayService,
+    private readonly services: ViewportServices,
     private readonly entityId: EntityId,
   ) {}
 
@@ -108,7 +108,7 @@ export class SingleTarget implements EntityTarget {
   components(): readonly ComponentTarget[] {
     if (!this.entity) return [];
     return componentsOf(this.registries, expandedScene(this.registries).scene, this.entityId).map(
-      (component) => new SingleComponentTarget(this.registries, this.play, this.entityId, component.id, component),
+      (component) => new SingleComponentTarget(this.registries, this.services, this.entityId, component.id, component),
     );
   }
 }
@@ -128,7 +128,7 @@ export class SingleTarget implements EntityTarget {
 export class MultiTarget implements EntityTarget {
   constructor(
     private readonly registries: CoreRegistries,
-    private readonly play: PlayService,
+    private readonly services: ViewportServices,
     private readonly entityIds: readonly EntityId[],
   ) {}
 
@@ -169,7 +169,7 @@ export class MultiTarget implements EntityTarget {
       shared.push(
         new MultiComponentTarget(
           this.registries,
-          this.play,
+          this.services,
           this.entityIds.slice(0, entities.length),
           component.type,
           nth,
@@ -185,7 +185,7 @@ export class MultiTarget implements EntityTarget {
 class MultiComponentTarget implements ComponentTarget {
   constructor(
     private readonly registries: CoreRegistries,
-    private readonly play: PlayService,
+    private readonly services: ViewportServices,
     private readonly entityIds: readonly EntityId[],
     readonly type: ComponentType,
     private readonly nth: number,
@@ -207,20 +207,21 @@ class MultiComponentTarget implements ComponentTarget {
   /** The first one's, re-resolved: the panel holds this object across frames. As tuned, during Play. */
   read(path: readonly string[]): unknown {
     const first = this.each()[0];
-    return readPath(first && this.play.tunedComponent(first.entityId, first.component), path);
+    return readPath(first && this.services.play.tunedComponent(first.entityId, first.component), path);
   }
 
   write(path: readonly string[], value: unknown, options?: WriteOptions): void {
     // Writing the same value to N components lands as N patches in one entry,
     // because `setComponentNestedField` shares the coalesce key.
     for (const { entityId, component } of this.each()) {
-      setComponentNestedField(this.registries, entityId, component.id, path, value, options);
+      const { notifications } = this.services;
+      setComponentNestedField(this.registries, notifications, entityId, component.id, path, value, options);
     }
   }
 
   tune(path: readonly string[], value: unknown): void {
     for (const { entityId, component } of this.each()) {
-      this.play.tuneComponentField(entityId, component.id, path, value);
+      this.services.play.tuneComponentField(entityId, component.id, path, value);
     }
   }
 
@@ -244,7 +245,7 @@ function nthOfType(
 class SingleComponentTarget implements ComponentTarget {
   constructor(
     private readonly registries: CoreRegistries,
-    private readonly play: PlayService,
+    private readonly services: ViewportServices,
     private readonly entityId: EntityId,
     private readonly componentId: ComponentId,
     readonly representative: ComponentDoc,
@@ -261,15 +262,16 @@ class SingleComponentTarget implements ComponentTarget {
 
   read(path: readonly string[]): unknown {
     const live = this.live;
-    return readPath(live && this.play.tunedComponent(this.entityId, live), path);
+    return readPath(live && this.services.play.tunedComponent(this.entityId, live), path);
   }
 
   write(path: readonly string[], value: unknown, options?: WriteOptions): void {
-    setComponentNestedField(this.registries, this.entityId, this.componentId, path, value, options);
+    const { notifications } = this.services;
+    setComponentNestedField(this.registries, notifications, this.entityId, this.componentId, path, value, options);
   }
 
   tune(path: readonly string[], value: unknown): void {
-    this.play.tuneComponentField(this.entityId, this.componentId, path, value);
+    this.services.play.tuneComponentField(this.entityId, this.componentId, path, value);
   }
 
   remove(): void {

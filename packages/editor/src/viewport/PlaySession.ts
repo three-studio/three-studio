@@ -24,7 +24,7 @@ import type { WebGPURenderer } from 'three/webgpu';
 import type { ProjectService } from '../services/project';
 import { useDocumentStore } from '../state/documentStore';
 import { inPrefabMode, usePrefabModeStore } from '../state/prefabModeStore';
-import { toastSlot } from '../state/toastStore';
+import type { ToastSlot } from '../services/notifications';
 import type { Presentation } from './Presentation';
 import type { ViewportServices } from './viewportServices';
 
@@ -155,7 +155,7 @@ export class PlaySession {
    */
   private session = 0;
   /** A failed Play, said once and never stacked; the next press takes it away. */
-  private readonly failure = toastSlot();
+  private readonly failure: ToastSlot;
 
   /**
    * @param services The window's: Play's own service, which this session
@@ -164,7 +164,9 @@ export class PlaySession {
   constructor(
     private readonly host: PlayHost,
     private readonly services: ViewportServices,
-  ) {}
+  ) {
+    this.failure = services.notifications.slot();
+  }
 
   /** The running game, or `null` when stopped. Read-only; use the transport. */
   get playWorld(): World | null {

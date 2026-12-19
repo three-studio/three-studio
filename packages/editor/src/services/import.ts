@@ -17,8 +17,8 @@ import {
   type SettingsDraft,
 } from '../import/plan';
 import type { AssetFacts } from '../import/preview/facts';
-import { notify } from '../state/toastStore';
 import { remapFolder, type AssetsService } from './assets';
+import type { NotificationsService } from './notifications';
 import type { ReadonlyStore } from './store';
 
 export interface ImportState {
@@ -112,7 +112,11 @@ const CLOSED = {
 } as const satisfies Partial<ImportState>;
 
 /** The window's import service: the dialog's session, and the refresh of the assets it brings in. */
-export function createImportService(host: StudioBridge, assets: AssetsService): ImportService {
+export function createImportService(
+  host: StudioBridge,
+  assets: AssetsService,
+  notifications: NotificationsService,
+): ImportService {
   const store = createStore<ImportState>()(() => ({ ...CLOSED, folder: '', browsePath: '' }));
   const { getState: get, setState: set } = store;
   /** Whoever opened the dialog, waiting for what it imported. */
@@ -134,7 +138,7 @@ export function createImportService(host: StudioBridge, assets: AssetsService): 
       session = await open();
     } catch (cause) {
       set({ busy: false });
-      notify({
+      notifications.push({
         kind: 'error',
         title: 'Could not read those files',
         description: cause instanceof Error ? cause.message : String(cause),
@@ -251,7 +255,7 @@ export function createImportService(host: StudioBridge, assets: AssetsService): 
         close();
         resolve?.(result);
         if (result.imported.length > 0) {
-          notify({
+          notifications.push({
             kind: 'success',
             title: `Imported ${result.imported.length} asset${result.imported.length === 1 ? '' : 's'}`,
           });

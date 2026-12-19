@@ -33,12 +33,10 @@ import { effectiveComponent, inspectorSignature, linkedAsset } from '../src/insp
 import { paneEntriesFor } from '../src/inspector/panes';
 import type { EditorServices } from '../src/services/services';
 import { commandEntry } from '../src/shell/commandEntry';
-import { useDialogStore } from '../src/state/dialogStore';
 import { useDocumentStore } from '../src/state/documentStore';
 import { useEditorStore } from '../src/state/editorStore';
 import { expandedScene } from '../src/state/expansion';
 import { STOP_TO_EDIT, isSceneLocked, refuseWhileLocked } from '../src/state/sceneLock';
-import { useToastStore } from '../src/state/toastStore';
 import { builtInRegistries } from './registries';
 import { seedAssets, testServices } from './services';
 
@@ -61,8 +59,6 @@ const registries = builtInRegistries();
  */
 
 const doc = () => useDocumentStore.getState();
-const toasts = () => useToastStore.getState().toasts;
-const toast = (at = 0): Toast => assertDefined(toasts()[at], `toast ${at}`);
 const entityOf = (id: EntityId) => assertDefined(doc().scene.entities.get(id), 'the entity');
 const x = (id: EntityId) => entityOf(id).transform.position[0];
 
@@ -91,6 +87,8 @@ function componentOf<T extends ComponentDoc['type']>(template: EntityTemplate, t
 
 describe('the play service', () => {
   let services: EditorServices;
+  const toasts = () => services.notifications.store.getState().toasts;
+  const toast = (at = 0): Toast => assertDefined(toasts()[at], `toast ${at}`);
   const play = () => services.play.play();
   const pause = () => services.play.togglePause();
   const stop = () => services.play.stop();
@@ -118,8 +116,6 @@ describe('the play service', () => {
 
   beforeEach(() => {
     services = testServices({ registries });
-    useToastStore.getState().clear();
-    useDialogStore.getState().cancel();
     useEditorStore.getState().clearSelection();
 
     const inside = createMeshEntity('box');
@@ -396,7 +392,7 @@ describe('the play service', () => {
       play();
       refuse();
       const closed = toast().id;
-      useToastStore.getState().dismiss(closed);
+      services.notifications.dismiss(closed);
 
       refuse();
 
@@ -504,8 +500,8 @@ describe('the play service', () => {
       expect(doc().past).toBe(before.past);
       expect(doc().future).toBe(before.future);
       for (const [name, recorder] of Object.entries(recorded)) expect(recorder, name).not.toHaveBeenCalled();
-      expect(useDialogStore.getState().prompt).toBeNull();
-      expect(useDialogStore.getState().confirm).toBeNull();
+      expect(services.dialogs.store.getState().prompt).toBeNull();
+      expect(services.dialogs.store.getState().confirm).toBeNull();
       expect(services.ui.store.getState().renaming).toBeNull();
       expect(toasts()).toHaveLength(1);
       expect(toast().title).toBe('Stop the game to edit the scene');

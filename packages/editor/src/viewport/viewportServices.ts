@@ -2,9 +2,12 @@ import type { StudioBridge } from '@three-studio/host-api';
 import type { OverlayStack } from '@three-studio/ui';
 import type { AssetsService } from '../services/assets';
 import type { AudioService } from '../services/audio';
+import type { ConsoleService } from '../services/console';
 import type { DevicesService } from '../services/devices';
+import type { DialogsService } from '../services/dialogs';
 import type { ImportService } from '../services/import';
 import type { LayoutService } from '../services/layout';
+import type { NotificationsService } from '../services/notifications';
 import type { PlayService } from '../services/play';
 import type { ProjectService } from '../services/project';
 import type { ScriptsService } from '../services/scripts';
@@ -46,4 +49,10 @@ export interface ViewportServices {
   readonly shortcuts: ShortcutsService;
   /** A row renamed, the palette, a panel asked for: what a gesture asks of the window's chrome. */
   readonly ui: UiService;
+  /** The toasts. */
+  readonly notifications: NotificationsService;
+  /** The one text prompt and the one confirmation the window may be asking. */
+  readonly dialogs: DialogsService;
+  /** The Console's lines, this window's and the devices'. */
+  readonly console: ConsoleService;
 }

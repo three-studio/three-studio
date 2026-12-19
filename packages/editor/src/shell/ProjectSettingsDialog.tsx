@@ -16,7 +16,6 @@ import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
 import { useStore } from 'zustand';
 import { isStartScene } from '../commands/sceneFiles';
-import { notify } from '../state/toastStore';
 import { Field, Modal, type ModalSection, tooltip } from '@three-studio/ui';
 
 /**
@@ -74,7 +73,7 @@ export function ProjectSettingsDialog({ onClose }: { onClose: () => void }) {
         // Named rather than implied: several of these only take effect on the
         // next renderer, and a change that silently does nothing until an
         // unrelated action reads as broken.
-        notify({
+        services.notifications.push({
           kind: 'success',
           title: 'Project settings saved',
           description: 'Backend and antialiasing apply when the editor restarts.',
@@ -82,7 +81,7 @@ export function ProjectSettingsDialog({ onClose }: { onClose: () => void }) {
         onClose();
       })
       .catch((cause: unknown) => {
-        notify({
+        services.notifications.push({
           kind: 'error',
           title: 'Could not save the settings',
           description: cause instanceof Error ? cause.message : String(cause),

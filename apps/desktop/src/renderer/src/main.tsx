@@ -54,7 +54,9 @@ const overlays = createOverlayStack();
 //
 // An editor window's services are made here too, from its registries, the host
 // the preload built and the overlay stack, before the first render: they live
-// as long as the window, as the registries do.
+// as long as the window, as the registries do. Its Console starts capturing at
+// once, so nothing logged while the window starts is missed; for the window's
+// life, so the capture is never undone.
 const host = window.studio;
 createRoot(container).render(
   <OverlayProvider stack={overlays}>
@@ -64,5 +66,7 @@ createRoot(container).render(
 
 function editorWindow() {
   const registries = editorRegistries();
-  return <Root registries={registries} services={createEditorServices(registries, host, overlays)} />;
+  const services = createEditorServices(registries, host, overlays);
+  services.console.capture();
+  return <Root registries={registries} services={services} />;
 }

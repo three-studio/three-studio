@@ -12,7 +12,6 @@ import { commandById, currentContext } from '../commands/registry';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
 import { useStore } from 'zustand';
-import { notify } from '../state/toastStore';
 import { Field, Modal, type ModalSection, tooltip } from '@three-studio/ui';
 
 /**
@@ -98,11 +97,11 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
     setBusy(true);
     void persist({ ...draft, active: activeId })
       .then(() => {
-        notify({ kind: 'success', title: 'Build profile saved' });
+        services.notifications.push({ kind: 'success', title: 'Build profile saved' });
         onClose();
       })
       .catch((cause: unknown) => {
-        notify({
+        services.notifications.push({
           kind: 'error',
           title: 'Could not save the profile',
           description: cause instanceof Error ? cause.message : String(cause),
@@ -121,7 +120,7 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
         commandById('runExport').run(currentContext(registries, services));
       })
       .catch((cause: unknown) => {
-        notify({
+        services.notifications.push({
           kind: 'error',
           title: 'Could not start the build',
           description: cause instanceof Error ? cause.message : String(cause),

@@ -26,7 +26,6 @@ import { buildAddMenu } from '../src/shell/addMenu';
 import { useDocumentStore } from '../src/state/documentStore';
 import { useEditorStore } from '../src/state/editorStore';
 import { STOP_TO_EDIT } from '../src/state/sceneLock';
-import { useToastStore } from '../src/state/toastStore';
 import type { MenuEntry, MenuItem } from '@three-studio/ui';
 import { builtInRegistries } from './registries';
 import { seedAssets, testServices } from './services';
@@ -48,14 +47,14 @@ const doc = () => useDocumentStore.getState();
 const selection = () => useEditorStore.getState().selection;
 /** The entity a drop selected. */
 const placed = () => assertDefined(selection()[0], 'the entity a drop selected');
-const toasts = () => useToastStore.getState().toasts;
+const toasts = () => services.notifications.store.getState().toasts;
 const play = () => services.play.play();
 const stop = () => services.play.stop();
 const { manifest: realManifest, prefabs: realPrefabs } = services.assets.store.getState();
 
 beforeEach(() => {
   stop();
-  useToastStore.getState().clear();
+  services.notifications.clear();
   doc().replaceScene(createEmptyScene());
   useEditorStore.getState().clearSelection();
 });

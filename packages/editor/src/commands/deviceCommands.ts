@@ -10,9 +10,7 @@ import {
 } from '@three-studio/core';
 import { formatBytes } from '../import/preview/facts';
 import { showInFileManagerLabel } from '../platform';
-import { useConsoleStore, type LogLevel } from '../state/consoleStore';
-import { askForText, askToConfirm } from '../state/dialogStore';
-import { useToastStore } from '../state/toastStore';
+import type { LogLevel } from '../services/console';
 import type { Platform } from '@three-studio/host-api';
 import type { ToastInput } from '@three-studio/ui';
 import type { ViewportServices } from '../viewport/viewportServices';
@@ -127,8 +125,8 @@ function showServed(
 ): void {
   let id = toastId;
   const toast = servedToast(services, status, title, notes, () => void reclaimDevicePort(services, id));
-  if (id === undefined) id = useToastStore.getState().push(toast);
-  else useToastStore.getState().update(id, toast);
+  if (id === undefined) id = services.notifications.push(toast);
+  else services.notifications.update(id, toast);
 
   const warnings = warningsOf(status);
   const lines = [`${title}.`, ...warnings, ...urlLines(status), ...notes];
@@ -136,11 +134,11 @@ function showServed(
     lines.push(`To see what holds port ${status.requestedPort}: ${holderCommand(services.host.platform, status.requestedPort)}`);
   }
   const level: LogLevel = warnings.length > 0 ? 'warn' : 'log';
-  useConsoleStore.getState().append(level, lines.join('\n'));
+  services.console.append(level, lines.join('\n'));
 }
 
 /** A refusal from the main process: its first line in the toast, the whole of it behind the details and in the Console. */
-function showFailure(title: string, cause: unknown, toastId?: string): void {
+function showFailure(services: ViewportServices, title: string, cause: unknown, toastId?: string): void {
   const message = ipcErrorMessage(cause);
   const toast: ToastInput = {
     kind: 'error',
@@ -151,9 +149,9 @@ function showFailure(title: string, cause: unknown, toastId?: string): void {
     detailsOpen: false,
     actions: [],
   };
-  if (toastId === undefined) useToastStore.getState().push(toast);
-  else useToastStore.getState().update(toastId, toast);
-  useConsoleStore.getState().append('error', `${title}: ${message}`);
+  if (toastId === undefined) services.notifications.push(toast);
+  else services.notifications.update(toastId, toast);
+  services.console.append('error', `${title}: ${message}`);
 }
 
 /** The devices a launch reached: those with a stream, every one of which it told to restart. */
@@ -209,20 +207,18 @@ async function sendLaunch(
  * and a scan, and the running message becomes the result.
  */
 export async function launchOnDevices(registries: CoreRegistries, services: ViewportServices): Promise<void> {
-  const id = useToastStore
-    .getState()
-    .push({ kind: 'progress', title: 'Launching on devices…', progress: null });
+  const id = services.notifications.push({ kind: 'progress', title: 'Launching on devices…', progress: null });
   try {
     const status = await sendLaunch(registries, services, services.play.launchSnapshot());
     if (status === null) {
       // Dropped: the newer launch reports for itself, and a stop was asked
       // for. Nothing of this one happened, so nothing is said of it.
-      useToastStore.getState().dismiss(id);
+      services.notifications.dismiss(id);
       return;
     }
     showServed(services, status, launchedTitle(status), launchedNotes(status), id);
   } catch (cause) {
-    showFailure('Could not launch on devices', cause, id);
+    showFailure(services, 'Could not launch on devices', cause, id);
   }
 }
 
@@ -249,7 +245,7 @@ export async function relaunchOnDevices(
   } catch (cause) {
     const message = ipcErrorMessage(cause);
     services.devices.refuseLiveReload(message);
-    useToastStore.getState().push({
+    services.notifications.push({
       kind: 'error',
       title: 'Live reload paused',
       description: message.split('\n')[0],
@@ -258,12 +254,10 @@ export async function relaunchOnDevices(
       detailsOpen: false,
       actions: [{ label: 'Launch', primary: true, onClick: () => void launchOnDevices(registries, services) }],
     });
-    useConsoleStore
-      .getState()
-      .append('error', `Live reload paused — the launch was refused: ${message}`);
+    services.console.append('error', `Live reload paused — the launch was refused: ${message}`);
     return;
   }
-  if (status !== null) useConsoleStore.getState().append('log', launchedTitle(status, 'Relaunched'));
+  if (status !== null) services.console.append('log', launchedTitle(status, 'Relaunched'));
 }
 
 /**
@@ -275,7 +269,7 @@ export async function restartDevice(services: ViewportServices, id: string): Pro
   try {
     await services.host.devices.restart(id);
   } catch (cause) {
-    showFailure('Could not restart the device', cause);
+    showFailure(services, 'Could not restart the device', cause);
   }
 }
 
@@ -292,7 +286,7 @@ export async function restartDevice(services: ViewportServices, id: string): Pro
 export async function captureDevice(services: ViewportServices, id: string): Promise<void> {
   const known = statusOf(services)?.devices.find((device) => device.id === id);
   const label = known === undefined ? 'the device' : deviceLabel(known);
-  const toastId = useToastStore.getState().push({
+  const toastId = services.notifications.push({
     kind: 'progress',
     title: `Screenshot from ${label}`,
     description: 'Waiting for its frame, then for where to save it…',
@@ -302,11 +296,11 @@ export async function captureDevice(services: ViewportServices, id: string): Pro
   try {
     const shot = await services.host.devices.screenshot(id);
     if (shot === null) {
-      useToastStore.getState().dismiss(toastId);
+      services.notifications.dismiss(toastId);
       return;
     }
     const size = `${shot.width}×${shot.height}`;
-    useToastStore.getState().update(toastId, {
+    services.notifications.update(toastId, {
       kind: 'success',
       title: 'Screenshot saved',
       description: `${size} · ${formatBytes(shot.bytes)}`,
@@ -320,14 +314,14 @@ export async function captureDevice(services: ViewportServices, id: string): Pro
           onClick: () => {
             services.host.devices
               .revealScreenshot(shot.path)
-              .catch((cause: unknown) => showFailure('Could not show the screenshot', cause));
+              .catch((cause: unknown) => showFailure(services, 'Could not show the screenshot', cause));
           },
         },
       ],
     });
-    useConsoleStore.getState().append('log', `Screenshot from ${label}, ${size}: ${shot.path}`);
+    services.console.append('log', `Screenshot from ${label}, ${size}: ${shot.path}`);
   } catch (cause) {
-    showFailure(`No screenshot from ${label}`, cause, toastId);
+    showFailure(services, `No screenshot from ${label}`, cause, toastId);
   } finally {
     services.devices.setCapturing(id, false);
   }
@@ -349,10 +343,10 @@ export async function captureDevices(services: ViewportServices): Promise<void> 
 export async function stopDeviceServer(services: ViewportServices): Promise<void> {
   try {
     await services.host.devices.stop();
-    useToastStore.getState().push({ kind: 'info', title: 'Device server stopped' });
-    useConsoleStore.getState().append('log', 'Device server stopped.');
+    services.notifications.push({ kind: 'info', title: 'Device server stopped' });
+    services.console.append('log', 'Device server stopped.');
   } catch (cause) {
-    showFailure('Could not stop the device server', cause);
+    showFailure(services, 'Could not stop the device server', cause);
   }
 }
 
@@ -380,10 +374,10 @@ export async function chooseDevicePort(services: ViewportServices): Promise<void
   try {
     current = statusOf(services) ?? (await services.host.devices.status());
   } catch (cause) {
-    showFailure('Could not read the device server', cause);
+    showFailure(services, 'Could not read the device server', cause);
     return;
   }
-  const answer = await askForText({
+  const answer = await services.dialogs.askForText({
     title: 'Device Server Port',
     label: 'Port',
     defaultValue: String(current.requestedPort),
@@ -397,13 +391,13 @@ export async function chooseDevicePort(services: ViewportServices): Promise<void
     if (isRunning(status)) {
       showServed(services, status, `Devices are served on port ${status.port}`, []);
     } else {
-      useToastStore.getState().push({
+      services.notifications.push({
         kind: 'info',
         title: `The device server will listen on port ${status.requestedPort}`,
       });
     }
   } catch (cause) {
-    showFailure('Could not change the port', cause);
+    showFailure(services, 'Could not change the port', cause);
   }
 }
 
@@ -427,7 +421,7 @@ export async function reclaimDevicePort(services: ViewportServices, toastId?: st
     }
   } catch (cause) {
     const title = kept === undefined ? 'Could not take back the port' : `Could not take back port ${kept}`;
-    showFailure(title, cause, toastId);
+    showFailure(services, title, cause, toastId);
   }
 }
 
@@ -437,10 +431,10 @@ export async function copyDeviceLink(services: ViewportServices): Promise<void> 
   if (link === null) return;
   try {
     await navigator.clipboard.writeText(link);
-    useToastStore.getState().push({ kind: 'info', title: 'Device link copied', description: link });
+    services.notifications.push({ kind: 'info', title: 'Device link copied', description: link });
   } catch (cause) {
     // Chromium refuses a window that does not have the focus.
-    showFailure('Could not copy the device link', cause);
+    showFailure(services, 'Could not copy the device link', cause);
   }
 }
 
@@ -461,7 +455,7 @@ export function openDevicePage(services: ViewportServices): void {
  * back a link that leaked — a screenshot of the code is enough.
  */
 export async function newDeviceLink(services: ViewportServices): Promise<void> {
-  const confirmed = await askToConfirm({
+  const confirmed = await services.dialogs.askToConfirm({
     title: 'Make a new device link?',
     message:
       'The current link stops working at once. Every device that saved it — a bookmark, ' +
@@ -474,7 +468,7 @@ export async function newDeviceLink(services: ViewportServices): Promise<void> {
   try {
     const status = await services.host.devices.regenerateToken();
     if (!isRunning(status)) {
-      useToastStore.getState().push({
+      services.notifications.push({
         kind: 'info',
         title: 'New device link',
         description: 'It takes effect when the server starts.',
@@ -482,14 +476,14 @@ export async function newDeviceLink(services: ViewportServices): Promise<void> {
       return;
     }
     const link = deviceLink(status) ?? localDeviceUrl(status);
-    useToastStore.getState().push({
+    services.notifications.push({
       kind: 'info',
       title: 'New device link',
       description: link ?? undefined,
     });
-    useConsoleStore.getState().append('log', ['New device link.', ...urlLines(status)].join('\n'));
+    services.console.append('log', ['New device link.', ...urlLines(status)].join('\n'));
   } catch (cause) {
-    showFailure('Could not make a new device link', cause);
+    showFailure(services, 'Could not make a new device link', cause);
   }
 }
 
@@ -502,7 +496,7 @@ export async function chooseDeviceAddress(services: ViewportServices, address: s
   try {
     await services.host.devices.saveSettings({ address });
   } catch (cause) {
-    showFailure('Could not change the address', cause);
+    showFailure(services, 'Could not change the address', cause);
   }
 }
 
@@ -525,18 +519,18 @@ export async function chooseDeviceTransport(services: ViewportServices, transpor
   try {
     status = await services.host.devices.saveSettings({ transport });
   } catch (cause) {
-    showFailure('Could not change the protocol', cause);
+    showFailure(services, 'Could not change the protocol', cause);
     return;
   }
   if (!isRunning(status)) {
-    useToastStore.getState().push({
+    services.notifications.push({
       kind: 'info',
       title: `Devices will be served over ${name}`,
       description: 'It takes effect when the server starts.',
     });
     return;
   }
-  useToastStore.getState().push({
+  services.notifications.push({
     kind: 'info',
     title: `Serving devices over ${name}`,
     description:
@@ -545,9 +539,7 @@ export async function chooseDeviceTransport(services: ViewportServices, transpor
           'the certificate. Any other device needs the new code.'
         : 'Connected devices reopen the page by themselves.',
   });
-  useConsoleStore
-    .getState()
-    .append('log', [`Serving devices over ${name}.`, ...urlLines(status)].join('\n'));
+  services.console.append('log', [`Serving devices over ${name}.`, ...urlLines(status)].join('\n'));
 }
 
 /**
@@ -561,11 +553,11 @@ export async function setLiveReload(services: ViewportServices, on: boolean): Pr
   try {
     await services.host.devices.saveSettings({ liveReload: on });
   } catch (cause) {
-    showFailure('Could not change live reload', cause);
+    showFailure(services, 'Could not change live reload', cause);
     return;
   }
   if (on) services.devices.refuseLiveReload(null);
-  useToastStore.getState().push(
+  services.notifications.push(
     on
       ? {
           kind: 'info',
@@ -605,7 +597,7 @@ export async function setLaunchOptions(services: ViewportServices, patch: Partia
   try {
     status = await services.host.devices.saveSettings({ launchOptions: patch });
   } catch (cause) {
-    showFailure('Could not change the launch options', cause);
+    showFailure(services, 'Could not change the launch options', cause);
     return;
   }
   const title = launchOptionTitle(services.project, patch);
@@ -621,7 +613,7 @@ export async function setLaunchOptions(services: ViewportServices, patch: Partia
   } else if (patch.stats === true) {
     description = 'Each device draws its numbers in a corner, without restarting.';
   }
-  useToastStore.getState().push({ kind: 'info', title, description });
+  services.notifications.push({ kind: 'info', title, description });
 }
 
 /*

@@ -2,16 +2,12 @@ import { useEffect, useState } from 'react';
 import { App } from './App';
 import { installDevtools } from './devtools';
 import { watchLiveReload } from './shell/liveReload';
-import { captureConsole } from './state/consoleStore';
 import type { EditorRegistries } from './registries';
 import { RegistriesContext, useRegistries } from './registriesContext';
 import type { EditorServices } from './services/services';
 import { ServicesContext, useServices } from './servicesContext';
 import { watchUnsaved } from './state/unsaved';
 import { useStore } from 'zustand';
-
-// Captured at module scope so nothing logged during start-up is missed.
-captureConsole();
 
 /**
  * The editor window, with the registries its composition root made and

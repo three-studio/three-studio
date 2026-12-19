@@ -36,12 +36,10 @@ import {
   saveSceneAs,
   showSceneSettings,
 } from '../src/commands/sceneFiles';
-import { useDialogStore } from '../src/state/dialogStore';
 import { selectDirty, useDocumentStore } from '../src/state/documentStore';
 import { useEditorStore } from '../src/state/editorStore';
 import { usePrefabModeStore } from '../src/state/prefabModeStore';
 import { Selection } from '../src/state/selection';
-import { useToastStore } from '../src/state/toastStore';
 import { sceneUnsaved, watchUnsaved, windowUnsaved } from '../src/state/unsaved';
 import { builtInRegistries } from './registries';
 import { seed, seedAssets, testHost, testServices } from './services';
@@ -176,21 +174,21 @@ function installBridge(): void {
 }
 
 async function answerName(name: string): Promise<void> {
-  await vi.waitFor(() => expect(useDialogStore.getState().prompt).not.toBeNull());
-  useDialogStore.getState().submit(name);
+  await vi.waitFor(() => expect(services.dialogs.store.getState().prompt).not.toBeNull());
+  services.dialogs.submit(name);
 }
 
 async function confirm(): Promise<void> {
-  await vi.waitFor(() => expect(useDialogStore.getState().confirm).not.toBeNull());
-  useDialogStore.getState().accept();
+  await vi.waitFor(() => expect(services.dialogs.store.getState().confirm).not.toBeNull());
+  services.dialogs.accept();
 }
 
 async function cancel(): Promise<void> {
   await vi.waitFor(() => {
-    const { prompt, confirm } = useDialogStore.getState();
+    const { prompt, confirm } = services.dialogs.store.getState();
     expect(prompt ?? confirm).not.toBeNull();
   });
-  useDialogStore.getState().cancel();
+  services.dialogs.cancel();
 }
 
 const CRATE = fixedId('asset', 'prefab-crate');
@@ -260,8 +258,8 @@ beforeEach(async () => {
 
 afterEach(() => {
   for (const stop of stops.splice(0)) stop();
-  useDialogStore.getState().cancel();
-  useToastStore.getState().clear();
+  services.dialogs.cancel();
+  services.notifications.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -392,7 +390,7 @@ describe('Save As, Rename and Delete from Prefab Mode', () => {
     await done;
 
     expect(methods()).toEqual(['savePrefab']);
-    expect(useToastStore.getState().toasts.map((toast) => toast.title)).toContain(
+    expect(services.notifications.store.getState().toasts.map((toast) => toast.title)).toContain(
       'Could not do that to the scene',
     );
   });
@@ -531,7 +529,7 @@ describe('Save As makes a scene of its own', () => {
     expect(services.project.store.getState().sceneId).toBe('a');
     expect(services.project.store.getState().scenePath).toBe(MAIN.path);
     expect(addresses).toEqual([]);
-    expect(useToastStore.getState().toasts.map((toast) => toast.title)).toContain(
+    expect(services.notifications.store.getState().toasts.map((toast) => toast.title)).toContain(
       'Could not do that to the scene',
     );
   });
@@ -668,7 +666,7 @@ describe('showing a file', () => {
 
     await revealCurrentScene(services);
 
-    expect(useToastStore.getState().toasts).toMatchObject([
+    expect(services.notifications.store.getState().toasts).toMatchObject([
       {
         kind: 'error',
         title: 'Could not show the scene file',
@@ -681,16 +679,16 @@ describe('showing a file', () => {
   it("says so for an asset's file too", async () => {
     // The Project panel's folder buttons, which used to drop the refusal: their
     // call was `void`, so a rejection went nowhere a person could see.
-    vi.spyOn(window.studio.assets, 'revealInFileManager').mockRejectedValue(
+    vi.spyOn(services.host.assets, 'revealInFileManager').mockRejectedValue(
       new Error(
         "Error invoking remote method 'assets:reveal': MissingFileError: There is no file at " +
           'assets/crate.glb: it was moved or deleted outside the editor.',
       ),
     );
 
-    await showAssetFile('assets/crate.glb');
+    await showAssetFile(services, 'assets/crate.glb');
 
-    expect(useToastStore.getState().toasts).toMatchObject([
+    expect(services.notifications.store.getState().toasts).toMatchObject([
       {
         kind: 'error',
         title: 'Could not show the file',
@@ -761,7 +759,7 @@ describe('Scene Settings', () => {
     expect(prefabMode().stack).toHaveLength(1);
     expect(editor().selection).toEqual(selected);
     expect(requests()).toBe(before);
-    expect(useToastStore.getState().toasts.map((toast) => toast.title)).toContain(
+    expect(services.notifications.store.getState().toasts.map((toast) => toast.title)).toContain(
       'Could not do that to the scene',
     );
   });
@@ -798,7 +796,7 @@ describe('Revert Scene', () => {
     );
   }
 
-  const titles = () => useToastStore.getState().toasts.map((toast) => toast.title);
+  const titles = () => services.notifications.store.getState().toasts.map((toast) => toast.title);
 
   describe('is offered only when there is scene work to drop', () => {
     it('not on a clean scene, and once it is edited', () => {
@@ -848,9 +846,9 @@ describe('Revert Scene', () => {
     renameEntity(registries, wall, 'Edited wall');
 
     const done = revertCurrentScene(registries, services);
-    await vi.waitFor(() => expect(useDialogStore.getState().confirm).not.toBeNull());
-    const asked = useDialogStore.getState().confirm!;
-    useDialogStore.getState().cancel();
+    await vi.waitFor(() => expect(services.dialogs.store.getState().confirm).not.toBeNull());
+    const asked = services.dialogs.store.getState().confirm!;
+    services.dialogs.cancel();
     await done;
 
     expect(asked).toMatchObject({ title: 'Revert "Main"?', confirmLabel: 'Revert', destructive: true });
@@ -955,7 +953,7 @@ describe('Revert Scene', () => {
     expect(prefabMode().stack).toHaveLength(1);
     expect(doc().scene).toBe(before);
     expect(sceneUnsaved()).toBe(true);
-    const toast = useToastStore.getState().toasts.find((t) => t.title === 'Could not revert the scene');
+    const toast = services.notifications.store.getState().toasts.find((t) => t.title === 'Could not revert the scene');
     expect(toast?.kind).toBe('error');
     if (said !== undefined) expect(toast?.description).toContain(said);
   });
@@ -992,7 +990,7 @@ describe('Revert Scene', () => {
     const barrel = addEntity(createModelEntity(fixedId('asset', 'gone-model'), 'Barrel'));
     doc().markClean();
     file = serializeScene(registries, doc().scene);
-    deleteSelection(Selection.of([barrel], doc().scene));
+    deleteSelection(services.notifications, Selection.of([barrel], doc().scene));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
     try {

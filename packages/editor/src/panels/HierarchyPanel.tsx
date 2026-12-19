@@ -292,7 +292,7 @@ export function HierarchyPanel() {
     // what dragging one of several highlighted rows plainly means. Read as ids:
     // the payload is text, and an empty piece of it names no entity.
     const ids = draggedEntityIds(dragged);
-    reparentSelection(Selection.of(ids, expandedScene(registries).scene), targetId, index);
+    reparentSelection(services.notifications, Selection.of(ids, expandedScene(registries).scene), targetId, index);
   };
 
   return (

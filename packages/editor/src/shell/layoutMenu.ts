@@ -1,4 +1,4 @@
-import { askForText } from '../state/dialogStore';
+import type { DialogsService } from '../services/dialogs';
 import type { LayoutTemplateRecord } from '@three-studio/core';
 import type { MenuEntry } from '@three-studio/ui';
 import type { LayoutService } from '../services/layout';
@@ -17,7 +17,11 @@ export interface LayoutMenuActions {
  * working when panels are added or renamed in a later version, which a saved
  * copy of an old arrangement would not.
  */
-export function buildLayoutMenu(layout: LayoutService, actions: LayoutMenuActions): MenuEntry[] {
+export function buildLayoutMenu(
+  layout: LayoutService,
+  dialogs: DialogsService,
+  actions: LayoutMenuActions,
+): MenuEntry[] {
   const templates = layout.templates();
 
   const entries: MenuEntry[] = [
@@ -40,7 +44,7 @@ export function buildLayoutMenu(layout: LayoutService, actions: LayoutMenuAction
 
   entries.push(null, {
     label: 'Save Current Layout…',
-    onSelect: () => void saveCurrentLayout(layout, actions),
+    onSelect: () => void saveCurrentLayout(layout, dialogs, actions),
   });
 
   return entries;
@@ -55,11 +59,15 @@ function applyTemplate(layout: LayoutService, template: LayoutTemplateRecord, ac
   }
 }
 
-async function saveCurrentLayout(layout: LayoutService, actions: LayoutMenuActions): Promise<void> {
+async function saveCurrentLayout(
+  layout: LayoutService,
+  dialogs: DialogsService,
+  actions: LayoutMenuActions,
+): Promise<void> {
   const current = layout.captureLayout();
   if (!current) return;
 
-  const name = await askForText({
+  const name = await dialogs.askForText({
     title: 'Save Layout',
     label: 'Name',
     defaultValue: 'My Layout',

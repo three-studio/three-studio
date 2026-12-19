@@ -29,12 +29,11 @@ import {
   type EntityId,
   type PrefabDoc,
 } from '@three-studio/core';
-import type { AssetsService } from '../services/assets';
+import type { NotificationsService } from '../services/notifications';
+import type { ViewportServices } from '../viewport/viewportServices';
 import { defineCommand, type EditorContext } from './command';
 import { useDocumentStore } from '../state/documentStore';
 import { useEditorStore } from '../state/editorStore';
-import { askForText } from '../state/dialogStore';
-import { notify } from '../state/toastStore';
 
 /**
  * Turns a selected entity and its children into a prefab asset, and replaces
@@ -45,12 +44,13 @@ import { notify } from '../state/toastStore';
  * it. Leaving the original as loose entities would mean editing the prefab did
  * nothing to the thing you made it from, which nobody expects.
  */
-export async function createPrefabFromEntity(assets: AssetsService, entityId: EntityId): Promise<void> {
+export async function createPrefabFromEntity(services: ViewportServices, entityId: EntityId): Promise<void> {
+  const { assets, dialogs, notifications } = services;
   const scene = useDocumentStore.getState().scene;
   const entity = scene.entities.get(entityId);
   if (!entity) return;
 
-  const name = await askForText({
+  const name = await dialogs.askForText({
     title: 'Create Prefab',
     label: 'Name',
     defaultValue: entity.name,
@@ -98,9 +98,9 @@ export async function createPrefabFromEntity(assets: AssetsService, entityId: En
       },
     );
 
-    notify({ kind: 'success', title: `Prefab "${name}" created`, description: entity.name });
+    notifications.push({ kind: 'success', title: `Prefab "${name}" created`, description: entity.name });
   } catch (cause) {
-    notify({
+    notifications.push({
       kind: 'error',
       title: 'Could not create the prefab',
       description: cause instanceof Error ? cause.message : String(cause),
@@ -148,14 +148,15 @@ export function instantiatePrefab(
  * and overridden there, which is where an override on a nested instance can be
  * reached at all.
  */
-export async function createPrefabVariant(assets: AssetsService, baseAssetId: AssetId): Promise<AssetId | null> {
+export async function createPrefabVariant(services: ViewportServices, baseAssetId: AssetId): Promise<AssetId | null> {
+  const { assets, dialogs, notifications } = services;
   const base = assets.store.getState().prefabs.get(baseAssetId);
   if (!base) {
-    notify({ kind: 'warning', title: 'That prefab is not in the project' });
+    notifications.push({ kind: 'warning', title: 'That prefab is not in the project' });
     return null;
   }
 
-  const name = await askForText({
+  const name = await dialogs.askForText({
     title: 'Create Prefab Variant',
     label: 'Name',
     defaultValue: `${base.name} Variant`,
@@ -166,14 +167,14 @@ export async function createPrefabVariant(assets: AssetsService, baseAssetId: As
   try {
     const variant = prefabVariantOf(name, baseAssetId);
     const assetId = await assets.createPrefab(name, variant);
-    notify({
+    notifications.push({
       kind: 'success',
       title: `Variant "${name}" created`,
       description: `Follows "${base.name}" until you override something.`,
     });
     return assetId;
   } catch (cause) {
-    notify({
+    notifications.push({
       kind: 'error',
       title: 'Could not create the variant',
       description: cause instanceof Error ? cause.message : String(cause),
@@ -213,9 +214,10 @@ export function revertEntityOverride(expandedId: EntityId): void {
  */
 export async function applyInstanceOverrides(
   registries: CoreRegistries,
-  assets: AssetsService,
+  services: ViewportServices,
   entityId: EntityId,
 ): Promise<void> {
+  const { assets, notifications } = services;
   const scene = useDocumentStore.getState().scene;
   const component = scene.entities.has(entityId) ? prefabInstanceOf(scene, entityId) : undefined;
   if (!component) return;
@@ -223,7 +225,7 @@ export async function applyInstanceOverrides(
   const { assetId } = component;
   const prefab = assetId === null ? undefined : assets.store.getState().prefabs.get(assetId);
   if (assetId === null || !prefab) {
-    notify({
+    notifications.push({
       kind: 'warning',
       title: 'Nothing to apply to',
       description: 'This instance points at a prefab that is not in the project.',
@@ -233,7 +235,7 @@ export async function applyInstanceOverrides(
 
   const count = Object.keys(component.overrides).length;
   if (count === 0) {
-    notify({ kind: 'info', title: 'No overrides to apply' });
+    notifications.push({ kind: 'info', title: 'No overrides to apply' });
     return;
   }
 
@@ -288,7 +290,7 @@ export async function applyInstanceOverrides(
   );
 
   const instances = findPrefabInstances(assetId, scene).length;
-  notify({
+  notifications.push({
     kind: 'success',
     title: `Applied to "${prefab.name}"`,
     description: `${count} override${count === 1 ? '' : 's'}, now on ${instances} instance${instances === 1 ? '' : 's'}.`,
@@ -296,7 +298,7 @@ export async function applyInstanceOverrides(
 }
 
 /** Drops every override on an instance, restoring the prefab as authored. */
-export function revertInstanceOverrides(entityId: EntityId): void {
+export function revertInstanceOverrides(notifications: NotificationsService, entityId: EntityId): void {
   const count = Object.keys(overridesOf(entityId)).length;
   if (count === 0) return;
 
@@ -304,7 +306,7 @@ export function revertInstanceOverrides(entityId: EntityId): void {
     const component = draft.entities.has(entityId) ? prefabInstanceOf(draft, entityId) : undefined;
     if (component) component.overrides = {};
   });
-  notify({ kind: 'success', title: `Reverted ${count} override${count === 1 ? '' : 's'}` });
+  notifications.push({ kind: 'success', title: `Reverted ${count} override${count === 1 ? '' : 's'}` });
 }
 
 /**
@@ -336,12 +338,12 @@ export function instanceInfo(
  * Unity's "Select Instances", and the answer to the question anyone asks before
  * editing a prefab: what exactly am I about to change.
  */
-export function selectPrefabInstances(entityId: EntityId): void {
+export function selectPrefabInstances(notifications: NotificationsService, entityId: EntityId): void {
   const info = instanceInfo(entityId);
   if (!info) return;
 
   useEditorStore.getState().setSelection(info.siblings);
-  notify({
+  notifications.push({
     kind: 'info',
     title: `${info.siblings.length} instance${info.siblings.length === 1 ? '' : 's'} of "${info.name}"`,
   });
@@ -361,7 +363,11 @@ export function overridesOf(entityId: EntityId): Record<string, unknown> {
  * — the alternative, a link that is sometimes live, is the thing nobody can
  * reason about later.
  */
-export function unpackPrefabInstance(registries: CoreRegistries, entityId: EntityId): void {
+export function unpackPrefabInstance(
+  registries: CoreRegistries,
+  notifications: NotificationsService,
+  entityId: EntityId,
+): void {
   const document = useDocumentStore.getState();
   const host = document.scene.entities.get(entityId);
   const component = host === undefined ? undefined : prefabInstanceOf(document.scene, entityId);
@@ -370,7 +376,7 @@ export function unpackPrefabInstance(registries: CoreRegistries, entityId: Entit
   const prefab =
     component.assetId === null ? undefined : document.prefabs.get(component.assetId);
   if (!prefab) {
-    notify({
+    notifications.push({
       kind: 'warning',
       title: 'Nothing to unpack',
       description: 'This instance points at a prefab that is not in the project.',
@@ -450,7 +456,7 @@ export function unpackPrefabInstance(registries: CoreRegistries, entityId: Entit
     }
   });
 
-  notify({ kind: 'success', title: `Unpacked "${prefab.name}"` });
+  notifications.push({ kind: 'success', title: `Unpacked "${prefab.name}"` });
 }
 
 /*
@@ -502,7 +508,7 @@ export const PREFAB_COMMANDS = {
     can: (ctx) => only(ctx) !== undefined,
     run: async (ctx) => {
       const entityId = only(ctx);
-      if (entityId !== undefined) await createPrefabFromEntity(ctx.services.assets, entityId);
+      if (entityId !== undefined) await createPrefabFromEntity(ctx.services, entityId);
     },
   }),
 
@@ -511,7 +517,7 @@ export const PREFAB_COMMANDS = {
     can: (ctx) => instance(ctx)?.missing === false,
     run: async (ctx) => {
       const info = instance(ctx);
-      if (info && !info.missing && info.assetId !== null) await createPrefabVariant(ctx.services.assets, info.assetId);
+      if (info && !info.missing && info.assetId !== null) await createPrefabVariant(ctx.services, info.assetId);
     },
   }),
 
@@ -526,7 +532,7 @@ export const PREFAB_COMMANDS = {
     can: (ctx) => instance(ctx) !== null,
     run: (ctx) => {
       const entityId = only(ctx);
-      if (entityId !== undefined) selectPrefabInstances(entityId);
+      if (entityId !== undefined) selectPrefabInstances(ctx.services.notifications, entityId);
     },
   }),
 
@@ -536,7 +542,7 @@ export const PREFAB_COMMANDS = {
     can: (ctx) => instance(ctx) !== null && hasOverrides(ctx),
     run: async (ctx) => {
       const entityId = only(ctx);
-      if (entityId !== undefined) await applyInstanceOverrides(ctx.registries, ctx.services.assets, entityId);
+      if (entityId !== undefined) await applyInstanceOverrides(ctx.registries, ctx.services, entityId);
     },
   }),
 
@@ -546,7 +552,7 @@ export const PREFAB_COMMANDS = {
     can: (ctx) => instance(ctx) !== null && hasOverrides(ctx),
     run: (ctx) => {
       const entityId = only(ctx);
-      if (entityId !== undefined) revertInstanceOverrides(entityId);
+      if (entityId !== undefined) revertInstanceOverrides(ctx.services.notifications, entityId);
     },
   }),
 
@@ -556,7 +562,7 @@ export const PREFAB_COMMANDS = {
     can: (ctx) => instance(ctx) !== null,
     run: (ctx) => {
       const entityId = only(ctx);
-      if (entityId !== undefined) unpackPrefabInstance(ctx.registries, entityId);
+      if (entityId !== undefined) unpackPrefabInstance(ctx.registries, ctx.services.notifications, entityId);
     },
   }),
 

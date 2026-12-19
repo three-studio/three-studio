@@ -101,7 +101,7 @@ export const EDIT_COMMANDS = {
     label: (ctx) => (ctx.selection.isMultiple ? `Delete ${ctx.selection.size} Objects` : 'Delete'),
     writesScene: true,
     can: (ctx) => ctx.selection.can('delete'),
-    run: (ctx) => deleteSelection(ctx.selection),
+    run: (ctx) => deleteSelection(ctx.services.notifications, ctx.selection),
   }),
 
   /**

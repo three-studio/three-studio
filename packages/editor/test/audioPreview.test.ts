@@ -19,6 +19,7 @@ import {
   type FakeParam,
 } from '../../runtime/test/audio/fakeContext';
 import { builtInRegistries } from './registries';
+import { createNotificationsService } from '../src/services/notifications';
 
 const registries = builtInRegistries();
 
@@ -235,7 +236,7 @@ describe('the editor audition', () => {
     await flush();
     frames.run(1);
 
-    setComponentNestedField(registries, entityId, component.id, ['volume'], 0.25);
+    setComponentNestedField(registries, createNotificationsService(), entityId, component.id, ['volume'], 0.25);
     frames.run(1);
 
     // The voice's own gain, which the mixer's six come before — the same index

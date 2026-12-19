@@ -16,7 +16,6 @@ import { createPhysicsMaterial } from '@three-studio/core';
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { useStore } from 'zustand';
 import { childFolders, filterAndSortAssets } from '../services/assets';
-import { askForText } from '../state/dialogStore';
 import { createFolder } from '../commands/assetCommands';
 import { PanelToolbar } from './PanelShell';
 import { useServices } from '../servicesContext';
@@ -108,7 +107,7 @@ export function ProjectPanel() {
           type="button"
           aria-label="New folder"
           {...tooltip('New folder')}
-          onClick={() => void createFolder(store, folder)}
+          onClick={() => void createFolder(services, folder)}
           className="flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-ink-muted hover:bg-surface-3 hover:text-ink"
         >
           <FolderPlus size={12} />
@@ -119,7 +118,7 @@ export function ProjectPanel() {
           aria-label="New script"
           {...tooltip('New script')}
           onClick={() => {
-            void askForText({
+            void services.dialogs.askForText({
               title: 'New Script',
               label: 'Class name',
               defaultValue: 'NewScript',
@@ -150,7 +149,7 @@ export function ProjectPanel() {
           {...tooltip('New physics material')}
           onClick={() => {
             // Writes no scene, so it is no command, and Play does not refuse it.
-            void askForText({
+            void services.dialogs.askForText({
               title: 'New Physics Material',
               label: 'Name',
               defaultValue: 'Physics Material',

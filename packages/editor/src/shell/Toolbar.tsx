@@ -126,7 +126,7 @@ export function Toolbar({ onResetLayout, menuSlot, statusSlot }: ToolbarProps) {
           onClose={() => setLayoutMenuOpen(false)}
           align="right"
           className="flex h-7 items-center gap-1 rounded-sm px-2 text-2xs hover:bg-surface-3"
-          items={buildLayoutMenu(services.layout, {
+          items={buildLayoutMenu(services.layout, services.dialogs, {
             resetToDefault: onResetLayout,
             onChanged: () => setLayoutVersion((version) => version + 1),
           })}

@@ -18,7 +18,7 @@ import { builtInRegistries } from './registries';
 import { testServices } from './services';
 
 const registries = builtInRegistries();
-const { play } = testServices({ registries });
+const services = testServices({ registries });
 
 /*
  * Several entities presented as one — Godot's `MultiNodeEdit`, Unity's
@@ -55,7 +55,7 @@ function twoCubes() {
 describe('reading across several entities', () => {
   it('reads the first entity’s value, from the document rather than a snapshot', () => {
     const [a, b] = twoCubes();
-    const mesh = new MultiTarget(registries, play, [a.entity.id, b.entity.id]).components()[0];
+    const mesh = new MultiTarget(registries, services, [a.entity.id, b.entity.id]).components()[0];
     expect(mesh?.read(['castShadow'])).toBe(true);
 
     // Re-resolved on every read: the panel holds this object across frames, so
@@ -77,7 +77,7 @@ describe('pairing components across entities', () => {
 
     // Showing a field only some objects have would write it onto the others,
     // which is not what the author asked for.
-    const types = new MultiTarget(registries, play, [a.entity.id, b.entity.id]).components().map((c) => c.type);
+    const types = new MultiTarget(registries, services, [a.entity.id, b.entity.id]).components().map((c) => c.type);
     expect(types).toEqual(['mesh']);
   });
 
@@ -89,19 +89,19 @@ describe('pairing components across entities', () => {
 
     // Ids differ between entities, so the pairing is by type and rank — the very
     // reason `EntityTarget` hands back component objects rather than paths.
-    expect(new MultiTarget(registries, play, [a.entity.id, b.entity.id]).components()).toHaveLength(2);
+    expect(new MultiTarget(registries, services, [a.entity.id, b.entity.id]).components()).toHaveLength(2);
   });
 
   it("shows nothing for a selection of one, which is SingleTarget's job", () => {
     const [a] = twoCubes();
-    expect(new MultiTarget(registries, play, [a.entity.id]).components()).toEqual([]);
+    expect(new MultiTarget(registries, services, [a.entity.id]).components()).toEqual([]);
   });
 });
 
 describe('writing to several entities', () => {
   it('lands as one undo step', () => {
     const [a, b] = twoCubes();
-    const mesh = new MultiTarget(registries, play, [a.entity.id, b.entity.id]).components()[0]!;
+    const mesh = new MultiTarget(registries, services, [a.entity.id, b.entity.id]).components()[0]!;
     const before = doc().past.length;
 
     mesh.write(['castShadow'], false, { coalesceKey: 'multi' });

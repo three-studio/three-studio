@@ -1,8 +1,7 @@
 import { createDeviceLaunchOptions, type DeviceInfo, type DeviceServerStatus } from '@three-studio/core';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { liveReloadState } from '../src/services/devices';
 import type { EditorServices } from '../src/services/services';
-import { useConsoleStore } from '../src/state/consoleStore';
 import { seed, testHost, testServices, type TestHost } from './services';
 
 /*
@@ -100,11 +99,7 @@ function pendingReadings() {
 const settle = () => new Promise((resolve) => setTimeout(resolve));
 
 const stateOf = ({ services }: Following) => services.devices.store.getState().status?.state;
-const texts = () => useConsoleStore.getState().entries.map((entry) => entry.text);
-
-beforeEach(() => {
-  useConsoleStore.getState().clear();
-});
+const texts = ({ services }: Following) => services.console.store.getState().entries.map((entry) => entry.text);
 
 describe('following the server', () => {
   it('keeps a change that arrived while the first reading was on its way', async () => {
@@ -134,7 +129,7 @@ describe('following the server', () => {
     editor.host.fire('devices:log', SHOUT);
 
     expect(stateOf(editor)).toBe('stopped');
-    expect(texts()).toEqual([]);
+    expect(texts(editor)).toEqual([]);
   });
 });
 
@@ -170,32 +165,34 @@ describe('the Console, one launch at a time', () => {
   const launched = (id: string) => status({ launch: { id, at: 1, sceneName: 'Level' } });
 
   it('keeps a device’s lines while its launch is current, and lets them go with the next, whichever window launched', () => {
-    const { host } = followUnread();
+    const editor = followUnread();
+    const { host } = editor;
     host.fire('devices:changed', launched('launch-1'));
-    useConsoleStore.getState().append('log', 'editor line');
+    editor.services.console.append('log', 'editor line');
     host.fire('devices:log', SHOUT);
 
     host.fire('devices:changed', launched('launch-1'));
-    expect(texts()).toEqual(['editor line', 'Shout loaded']);
+    expect(texts(editor)).toEqual(['editor line', 'Shout loaded']);
 
     host.fire('devices:changed', launched('launch-2'));
-    expect(texts()).toEqual(['editor line']);
+    expect(texts(editor)).toEqual(['editor line']);
   });
 
   it('keeps them through a status with no launch', () => {
-    const { host } = followUnread();
+    const editor = followUnread();
+    const { host } = editor;
     host.fire('devices:changed', launched('launch-1'));
     host.fire('devices:log', SHOUT);
 
     host.fire('devices:changed', STOPPED);
 
-    expect(texts()).toEqual(['Shout loaded']);
+    expect(texts(editor)).toEqual(['Shout loaded']);
   });
 });
 
 describe('a device’s lines', () => {
-  const read = () =>
-    useConsoleStore.getState().entries.map(({ level, text, count, source }) => ({
+  const read = ({ services }: Following) =>
+    services.console.store.getState().entries.map(({ level, text, count, source }) => ({
       level,
       text,
       count,
@@ -203,7 +200,8 @@ describe('a device’s lines', () => {
     }));
 
   it('reach the Console under the device’s label, and never through the console', () => {
-    const { host } = followUnread();
+    const editor = followUnread();
+    const { host } = editor;
     const spies = [vi.spyOn(console, 'log'), vi.spyOn(console, 'warn'), vi.spyOn(console, 'error')];
 
     host.fire('devices:log', {
@@ -216,7 +214,7 @@ describe('a device’s lines', () => {
       dropped: 0,
     });
 
-    expect(read()).toEqual([
+    expect(read(editor)).toEqual([
       { level: 'log', text: 'Shout loaded', count: 1, from: 'iPhone · Safari' },
       { level: 'warn', text: 'careful', count: 1, from: 'iPhone · Safari' },
       {
@@ -233,12 +231,13 @@ describe('a device’s lines', () => {
   });
 
   it('say once how many were dropped on the way', () => {
-    const { host } = followUnread();
+    const editor = followUnread();
+    const { host } = editor;
 
     host.fire('devices:log', { ...IPHONE, lines: [], dropped: 120 });
     host.fire('devices:log', { ...IPHONE, lines: [{ level: 'log', text: 'after', count: 1 }], dropped: 1 });
 
-    expect(read()).toEqual([
+    expect(read(editor)).toEqual([
       {
         level: 'warn',
         text: '120 lines from this device were dropped before reaching the editor: it logged more than the link carries.',

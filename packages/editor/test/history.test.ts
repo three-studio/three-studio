@@ -21,6 +21,7 @@ import { useEditorStore } from '../src/state/editorStore';
 import { Selection } from '../src/state/selection';
 import { expandedScene } from '../src/state/expansion';
 import { builtInRegistries } from './registries';
+import { createNotificationsService } from '../src/services/notifications';
 
 const registries = builtInRegistries();
 
@@ -86,13 +87,13 @@ function step(pick: () => number): void {
       return;
     case 2: {
       const id = any();
-      if (id !== undefined) deleteSelection(sel([id]));
+      if (id !== undefined) deleteSelection(createNotificationsService(), sel([id]));
       return;
     }
     case 3: {
       const id = any();
       const parent = any();
-      if (id !== undefined) reparentEntity(id, pick() < 0.3 ? null : (parent ?? null));
+      if (id !== undefined) reparentEntity(createNotificationsService(), id, pick() < 0.3 ? null : (parent ?? null));
       return;
     }
     case 4: {

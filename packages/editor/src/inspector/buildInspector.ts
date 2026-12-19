@@ -140,7 +140,7 @@ export class InspectorBinding {
    * multiple-object inspector starts at the components.
    */
   private buildMulti(ids: readonly EntityId[]): void {
-    const target = new MultiTarget(this.registries, this.services.play, ids);
+    const target = new MultiTarget(this.registries, this.services, ids);
     const folder = this.binder.pane.addFolder({ title: `${ids.length} objects selected` });
     folder.addBinding({ value: ids.length }, 'value', { label: 'Objects', readonly: true });
 
@@ -157,7 +157,7 @@ export class InspectorBinding {
 
     // Through the target, so `buildComponent` does not know whether it is
     // editing one entity or forty: `buildMulti` hands it a `MultiTarget`.
-    const target = new SingleTarget(this.registries, this.services.play, entity.id);
+    const target = new SingleTarget(this.registries, this.services, entity.id);
     for (const component of target.components()) {
       this.buildComponent(entity.id, component, target);
     }

@@ -17,7 +17,6 @@ import { currentSceneName } from '../commands/sceneFiles';
 import { useDocumentStore } from '../state/documentStore';
 import { expandedScene } from '../state/expansion';
 import { composedPrefabMode } from '../state/prefabModeStore';
-import { toastSlot } from '../state/toastStore';
 import type { ViewportServices } from '../viewport/viewportServices';
 import type { PlayFacts, PlayService } from './play';
 
@@ -45,7 +44,7 @@ import type { PlayFacts, PlayService } from './play';
  */
 export function createPlayService(
   registries: CoreRegistries,
-  { project, assets }: Pick<ViewportServices, 'project' | 'assets'>,
+  { project, assets, notifications }: Pick<ViewportServices, 'project' | 'assets' | 'notifications'>,
 ): PlayService {
   const store = createStore<PlayFacts>()(() => ({
     playState: 'stopped',
@@ -67,9 +66,9 @@ export function createPlayService(
    * during Play would otherwise stack copies that say nothing more than one,
    * and push everything else off the five the stack holds. Gone at Stop.
    */
-  const refusal = toastSlot();
+  const refusal = notifications.slot();
   /** The offer at Stop: one toast, replaced where it stands. */
-  const offer = toastSlot();
+  const offer = notifications.slot();
   /** The inputs of the game Play started; `null` while stopped. */
   let running: LaunchSnapshot | null = null;
   /**
@@ -263,7 +262,7 @@ export function createPlayService(
         'Keep tuned values',
         (draft) => {
           for (const { entityId, componentId, key, value } of writes) {
-            writeComponentPath(registries, draft, entityId, componentId, [key], value);
+            writeComponentPath(registries, notifications, draft, entityId, componentId, [key], value);
           }
         },
         files.length === 0 ? undefined : { external: { apply: () => save('after'), revert: () => save('before') } },

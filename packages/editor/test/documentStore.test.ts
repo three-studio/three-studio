@@ -50,12 +50,14 @@ import { fitColliderToMesh } from '../src/components/collider/fit';
 import { pruneSelection, selectDirty, useDocumentStore } from '../src/state/documentStore';
 import { useEditorStore } from '../src/state/editorStore';
 import { Selection } from '../src/state/selection';
-import { useToastStore } from '../src/state/toastStore';
 import { expandedScene } from '../src/state/expansion';
 import { builtInRegistries } from './registries';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
+import { createNotificationsService } from '../src/services/notifications';
 
 const registries = builtInRegistries();
+/** Toasts nobody reads: the tests that read one make their own. */
+const quiet = () => createNotificationsService();
 
 /** A selection over the scene as it is drawn, for commands that take one. */
 const sel = (ids: readonly EntityId[]) => Selection.of(ids, expandedScene(registries).scene);
@@ -96,11 +98,11 @@ describe('what the document refuses to take', () => {
     const component = template.components[0] as AudioSourceComponent;
     const entityId = addEntity(template);
 
-    setComponentNestedField(registries, entityId, component.id, ['spatialBlend'], 0);
+    setComponentNestedField(registries, quiet(), entityId, component.id, ['spatialBlend'], 0);
     expect(read(entityId, component.id).spatialBlend).toBe(0);
 
-    setComponentNestedField(registries, entityId, component.id, ['spatialBlend'], Number.NaN);
-    setComponentNestedField(registries, entityId, component.id, ['spatialBlend'], Number.POSITIVE_INFINITY);
+    setComponentNestedField(registries, quiet(), entityId, component.id, ['spatialBlend'], Number.NaN);
+    setComponentNestedField(registries, quiet(), entityId, component.id, ['spatialBlend'], Number.POSITIVE_INFINITY);
 
     expect(read(entityId, component.id).spatialBlend).toBe(0);
   });
@@ -113,7 +115,7 @@ describe('what the document refuses to take', () => {
     const entityId = addEntity(template);
 
     for (const value of [0, -1200, 0.001, 1]) {
-      setComponentNestedField(registries, entityId, component.id, ['detune'], value);
+      setComponentNestedField(registries, quiet(), entityId, component.id, ['detune'], value);
       expect(read(entityId, component.id).detune).toBe(value);
     }
   });
@@ -155,7 +157,7 @@ describe('document store', () => {
 
     expect(scene().entities.get(parent.entity.id)?.children).toEqual([child.entity.id]);
 
-    deleteSelection(sel([parent.entity.id]));
+    deleteSelection(quiet(), sel([parent.entity.id]));
     expect(scene().entities.get(parent.entity.id)).toBeUndefined();
     // A deleted parent must take its descendants with it, not orphan them.
     expect(scene().entities.get(child.entity.id)).toBeUndefined();
@@ -171,11 +173,11 @@ describe('document store', () => {
     addEntity(a);
     addEntity(b);
 
-    reparentEntity(b.entity.id, a.entity.id);
+    reparentEntity(quiet(), b.entity.id, a.entity.id);
     expect(scene().entities.get(b.entity.id)?.parent).toBe(a.entity.id);
     expect(scene().rootOrder).toEqual([a.entity.id]);
 
-    reparentEntity(b.entity.id, null);
+    reparentEntity(quiet(), b.entity.id, null);
     expect(scene().entities.get(b.entity.id)?.parent).toBeNull();
     expect(scene().rootOrder).toEqual([a.entity.id, b.entity.id]);
   });
@@ -186,7 +188,7 @@ describe('document store', () => {
     addEntity(parent);
     addEntity(child, parent.entity.id);
 
-    reparentEntity(parent.entity.id, child.entity.id);
+    reparentEntity(quiet(), parent.entity.id, child.entity.id);
 
     // The move is rejected outright: allowing it would detach the subtree from
     // the scene with no way to reach it again.
@@ -347,7 +349,7 @@ describe('what a transaction carries', () => {
     addEntity(gone);
     useEditorStore.getState().setSelection([keep.entity.id, gone.entity.id]);
 
-    deleteSelection(sel([gone.entity.id]));
+    deleteSelection(quiet(), sel([gone.entity.id]));
     expect(selection()).toEqual([keep.entity.id]);
 
     doc().undo();
@@ -377,7 +379,7 @@ describe('what a transaction carries', () => {
     useEditorStore.getState().setSelection([child.entity.id]);
 
     // The child goes with its parent, and nothing named it in the command.
-    deleteSelection(sel([parent.entity.id]));
+    deleteSelection(quiet(), sel([parent.entity.id]));
     expect(selection()).toEqual([]);
   });
 
@@ -602,7 +604,7 @@ describe('asking what changed since', () => {
     addEntity(gone);
     const seen = doc().changesSince(0).revision;
 
-    deleteSelection(sel([gone.entity.id]));
+    deleteSelection(quiet(), sel([gone.entity.id]));
 
     // `rootOrder` names nothing: it is an ordering, and it decides what the
     // hierarchy lists rather than what is drawn. What left is named by the
@@ -746,7 +748,7 @@ describe('revision counters', () => {
     const componentId = meshComponentId(cube.entity.id);
     const before = revisions();
 
-    setComponentNestedField(registries, cube.entity.id, componentId, ['material', 'roughness'], 0.3);
+    setComponentNestedField(registries, quiet(), cube.entity.id, componentId, ['material', 'roughness'], 0.3);
 
     // The hierarchy lists nothing that moved — a roughness is not a row, not an
     // icon and not a name.
@@ -795,7 +797,7 @@ describe('revision counters', () => {
     const cube = createMeshEntity('box');
     addEntity(cube);
     const componentId = meshComponentId(cube.entity.id);
-    setComponentNestedField(registries, cube.entity.id, componentId, ['material', 'roughness'], 0.3);
+    setComponentNestedField(registries, quiet(), cube.entity.id, componentId, ['material', 'roughness'], 0.3);
     const before = revisions();
 
     doc().undo();
@@ -1085,7 +1087,7 @@ describe('references to the entities copied with them', () => {
     );
     const host = addEntity(createEntity('Doorway', [createPrefabInstance(DOORWAY)]));
 
-    unpackPrefabInstance(registries, host);
+    unpackPrefabInstance(registries, quiet(), host);
 
     const unpackedFrame = copyOf('Frame');
     expect(unpackedFrame).toBeDefined();
@@ -1159,15 +1161,11 @@ describe('fitting a collider to its mesh', () => {
     return found;
   };
 
-  beforeEach(() => {
-    useToastStore.getState().clear();
-  });
-
   it('fits a Sphere collider to its mesh and keeps everything else, in one undo step', () => {
     const { template, colliderId } = grownSphere();
     const entityId = addEntity(template);
 
-    fitColliderToMesh(registries, entityId, colliderId, drawnBinder());
+    fitColliderToMesh(registries, quiet(), entityId, colliderId, drawnBinder());
 
     const fitted = colliderOf(entityId, colliderId);
     if (fitted.shape.kind !== 'sphere') throw new Error('not a sphere');
@@ -1188,7 +1186,7 @@ describe('fitting a collider to its mesh', () => {
     const entityId = addEntity(template);
     addEntity(above, entityId);
 
-    fitColliderToMesh(registries, entityId, colliderId, drawnBinder());
+    fitColliderToMesh(registries, quiet(), entityId, colliderId, drawnBinder());
 
     const fitted = colliderOf(entityId, colliderId);
     expect(fitted.shape.kind === 'sphere' && Math.abs(fitted.shape.radius - 1)).toBeLessThan(1e-6);
@@ -1199,10 +1197,11 @@ describe('fitting a collider to its mesh', () => {
     const entityId = addEntity(createEntity('Shelf', [collider]));
     const { revision } = doc();
 
-    fitColliderToMesh(registries, entityId, collider.id, drawnBinder());
+    const notifications = createNotificationsService();
+    fitColliderToMesh(registries, notifications, entityId, collider.id, drawnBinder());
 
     expect(doc().revision).toBe(revision);
-    const warnings = useToastStore.getState().toasts.filter((toast) => toast.kind === 'warning');
+    const warnings = notifications.store.getState().toasts.filter((toast) => toast.kind === 'warning');
     expect(warnings).toHaveLength(1);
     expect(`${warnings[0]?.title} ${warnings[0]?.description}`).toContain('"Shelf"');
   });

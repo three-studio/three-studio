@@ -24,7 +24,6 @@ import { sceneWith } from '../../core/test/fixtures';
 import { paneEntriesFor } from '../src/inspector/panes';
 import { editLinkedAsset, effectiveComponent, linkedAsset } from '../src/inspector/buildInspector';
 import { isAction, type ActionSpec } from '../src/inspector/schema';
-import { useDialogStore } from '../src/state/dialogStore';
 import { useDocumentStore } from '../src/state/documentStore';
 import { builtInRegistries } from './registries';
 import { seedAssets, testServices } from './services';
@@ -62,7 +61,7 @@ beforeEach(() => {
     materials: new Map([[STONE, stone]]),
     physicsMaterials: new Map([[ICE, ice]]),
   });
-  useDialogStore.getState().cancel();
+  services.dialogs.cancel();
 });
 
 /** Registries holding this one definition, for a type declared otherwise than the built-in. */
@@ -195,9 +194,9 @@ describe('the collider’s two actions', () => {
     const own = colliderOf(cube).material;
 
     run(cube, 'Save as Asset…');
-    await vi.waitFor(() => expect(useDialogStore.getState().prompt).not.toBeNull());
-    expect(useDialogStore.getState().prompt?.defaultValue).toBe('Cube Physics Material');
-    useDialogStore.getState().submit('Ice');
+    await vi.waitFor(() => expect(services.dialogs.store.getState().prompt).not.toBeNull());
+    expect(services.dialogs.store.getState().prompt?.defaultValue).toBe('Cube Physics Material');
+    services.dialogs.submit('Ice');
     await vi.waitFor(() => expect(colliderOf(cube).materialId).toBe(NEW_PHYSICS_MATERIAL));
     expect(saves.createPhysicsMaterial).toHaveBeenCalledWith('Ice', own);
 

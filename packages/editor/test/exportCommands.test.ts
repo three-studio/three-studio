@@ -1,4 +1,5 @@
 import {
+  assertDefined,
   createEmptyScene,
   createMeshEntity,
   type AssetKind,
@@ -6,10 +7,10 @@ import {
 import type { ExportResult } from '@three-studio/host-api';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { runExport } from '../src/commands/exportCommands';
+import type { EditorServices } from '../src/services/services';
 import { addEntity } from '../src/commands/sceneCommands';
 import { useDocumentStore } from '../src/state/documentStore';
 import { usePrefabModeStore } from '../src/state/prefabModeStore';
-import { useToastStore } from '../src/state/toastStore';
 import { builtInRegistries } from './registries';
 import { testHost, testServices } from './services';
 
@@ -49,29 +50,31 @@ function result(): ExportResult {
   };
 }
 
-const toast = () => useToastStore.getState().toasts.at(-1)!;
+/** The toast the export is told in, which is the last a window's services hold. */
+const toastOf = (services: EditorServices) =>
+  assertDefined(services.notifications.store.getState().toasts.at(-1), 'the export’s toast');
 
 beforeEach(async () => {
   await usePrefabModeStore.getState().exit(testServices({ registries }));
   usePrefabModeStore.setState({ stack: [] });
   useDocumentStore.getState().replaceScene(createEmptyScene());
-  useToastStore.setState({ toasts: [] });
 });
 
 /**
  * Only what packaging reaches. No `project:save`: a call to it would be
  * refused, which is the test that the export never saves on its own.
  */
-const host = () => testHost({ 'build:export': result() }).bridge;
+const editorWindow = () => testServices({ registries, host: testHost({ 'build:export': result() }).bridge });
 
 describe('packaging a window with unsaved edits', () => {
   it('says the build was made from the saved files', async () => {
     addEntity(createMeshEntity('box'));
 
-    runExport(host());
+    const services = editorWindow();
+    runExport(services);
 
-    await vi.waitFor(() => expect(toast().kind).toBe('warning'));
-    expect(toast().details).toMatch(/unsaved changes\. The build was made from the saved files/);
+    await vi.waitFor(() => expect(toastOf(services).kind).toBe('warning'));
+    expect(toastOf(services).details).toMatch(/unsaved changes\. The build was made from the saved files/);
     // Still unsaved: the export never writes the scene for the author.
     expect(useDocumentStore.getState().savedRevision).not.toBe(
       useDocumentStore.getState().revision,
@@ -79,9 +82,10 @@ describe('packaging a window with unsaved edits', () => {
   });
 
   it('says nothing of the kind when everything is saved', async () => {
-    runExport(host());
+    const services = editorWindow();
+    runExport(services);
 
-    await vi.waitFor(() => expect(toast().kind).toBe('success'));
-    expect(toast().details).not.toMatch(/unsaved/);
+    await vi.waitFor(() => expect(toastOf(services).kind).toBe('success'));
+    expect(toastOf(services).details).not.toMatch(/unsaved/);
   });
 });

@@ -1,10 +1,10 @@
-import { useToastStore } from '../state/toastStore';
 import { Toasts } from '@three-studio/ui';
+import { useStore } from 'zustand';
+import { useServices } from '../servicesContext';
 
-/** The editor's toasts, as `toastStore` holds them, drawn by the kit. */
+/** The window's toasts, as its notifications service holds them, drawn by the kit. */
 export function ToastHost() {
-  const toasts = useToastStore((s) => s.toasts);
-  const dismiss = useToastStore((s) => s.dismiss);
-  const clear = useToastStore((s) => s.clear);
-  return <Toasts toasts={toasts} onDismiss={dismiss} onClear={clear} />;
+  const { notifications } = useServices();
+  const toasts = useStore(notifications.store, (s) => s.toasts);
+  return <Toasts toasts={toasts} onDismiss={notifications.dismiss} onClear={notifications.clear} />;
 }

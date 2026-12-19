@@ -1,5 +1,4 @@
 import type { EditorRegistries } from './registries';
-import { useConsoleStore } from './state/consoleStore';
 import { useDocumentStore } from './state/documentStore';
 import { useEditorStore } from './state/editorStore';
 import { usePrefabModeStore } from './state/prefabModeStore';
@@ -7,7 +6,6 @@ import type { EditorServices } from './services/services';
 
 /** The stores `installDevtools` puts on `window.__studioStores`. */
 export interface StudioDevtools {
-  readonly console: typeof useConsoleStore;
   readonly document: typeof useDocumentStore;
   readonly editor: typeof useEditorStore;
   readonly prefabMode: typeof usePrefabModeStore;
@@ -29,7 +27,8 @@ declare global {
      * through it, the edit view's state and counters (`viewport.store`), Play,
      * the project, the assets, the import dialog, the scripts, the audio, the
      * device server as the window follows it, the dock (`layout.dock()`, null
-     * until it has mounted) and the window's chrome (`ui`).
+     * until it has mounted), the window's chrome (`ui`), its toasts, its
+     * prompts and its Console.
      */
     __studioServices?: EditorServices;
   }
@@ -66,7 +65,6 @@ export function installDevtools(registries: EditorRegistries, services: EditorSe
   // only way to inspect it or to open a panel from a check.
   window.__studioServices = services;
   window.__studioStores = {
-    console: useConsoleStore,
     document: useDocumentStore,
     editor: useEditorStore,
     prefabMode: usePrefabModeStore,

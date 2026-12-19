@@ -10,9 +10,8 @@ import {
 import { setComponentNestedField } from '../../commands/sceneCommands';
 import { extendPane } from '../../inspector/fields';
 import { fitColliderToMesh } from './fit';
-import type { AssetsService } from '../../services/assets';
 import type { ProjectService } from '../../services/project';
-import { askForText } from '../../state/dialogStore';
+import type { EditorServices } from '../../services/services';
 import { expandedScene } from '../../state/expansion';
 
 /**
@@ -22,13 +21,13 @@ import { expandedScene } from '../../state/expansion';
  */
 async function extractPhysicsMaterial(
   registries: CoreRegistries,
-  assets: AssetsService,
+  services: EditorServices,
   entityId: EntityId,
   componentId: ComponentId,
   material: PhysicsMaterialDef,
 ): Promise<void> {
   const suggested = expandedScene(registries).scene.entities.get(entityId)?.name ?? 'Collider';
-  const name = await askForText({
+  const name = await services.dialogs.askForText({
     title: 'Save Physics Material as Asset',
     label: 'Name',
     defaultValue: `${suggested} Physics Material`,
@@ -36,8 +35,8 @@ async function extractPhysicsMaterial(
   });
   if (name === null) return;
 
-  const assetId = await assets.createPhysicsMaterial(name, material);
-  setComponentNestedField(registries, entityId, componentId, ['materialId'], assetId);
+  const assetId = await services.assets.createPhysicsMaterial(name, material);
+  setComponentNestedField(registries, services.notifications, entityId, componentId, ['materialId'], assetId);
 }
 
 /** The project's collision layers, or a new project's while none is open. */
@@ -65,7 +64,7 @@ export const pane = extendPane('collider', {
         // The edit view's binder: the meshes as it draws them.
         run: ({ registries, services, entityId, componentId }) => {
           const binder = services.viewport.current()?.binder;
-          if (binder) fitColliderToMesh(registries, entityId, componentId, binder);
+          if (binder) fitColliderToMesh(registries, services.notifications, entityId, componentId, binder);
         },
       },
     ],
@@ -78,7 +77,7 @@ export const pane = extendPane('collider', {
         visibleWhen: (component) => component.type === 'collider' && component.materialId === null,
         run: ({ registries, services, entityId, componentId, component }) => {
           if (component.type !== 'collider') return;
-          void extractPhysicsMaterial(registries, services.assets, entityId, componentId, component.material);
+          void extractPhysicsMaterial(registries, services, entityId, componentId, component.material);
         },
       },
       {
@@ -91,8 +90,12 @@ export const pane = extendPane('collider', {
           // as it did. A link the project cannot answer played its own already.
           const { physicsMaterials } = services.assets.store.getState();
           const shared = linkedPhysicsMaterial(component.materialId, physicsMaterials);
-          if (shared) setComponentNestedField(registries, entityId, componentId, ['material'], { ...shared });
-          setComponentNestedField(registries, entityId, componentId, ['materialId'], null);
+          if (shared) {
+            setComponentNestedField(registries, services.notifications, entityId, componentId, ['material'], {
+              ...shared,
+            });
+          }
+          setComponentNestedField(registries, services.notifications, entityId, componentId, ['materialId'], null);
         },
       },
     ],

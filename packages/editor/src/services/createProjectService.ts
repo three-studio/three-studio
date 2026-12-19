@@ -9,6 +9,7 @@ import { inPrefabMode, usePrefabModeStore } from '../state/prefabModeStore';
 import { reportRefusals } from '../state/refusalReport';
 import type { ViewportServices } from '../viewport/viewportServices';
 import type { AssetsService } from './assets';
+import type { NotificationsService } from './notifications';
 import type { ProjectService, ProjectState } from './project';
 import type { ScriptsService } from './scripts';
 
@@ -34,6 +35,7 @@ export function createProjectService(
   host: StudioBridge,
   assets: AssetsService,
   scripts: ScriptsService,
+  notifications: NotificationsService,
   services: () => ViewportServices,
 ): ProjectService {
   const store = createStore<ProjectState>()(() => ({
@@ -84,7 +86,7 @@ export function createProjectService(
       void assets.refresh().then(() => {
         const { manifest, refusedPrefabs } = assets.store.getState();
         reportBrokenReferences(registries, manifest);
-        reportRefusals([...opened.refusedScenes, ...refusedPrefabs.values()]);
+        reportRefusals(notifications, [...opened.refusedScenes, ...refusedPrefabs.values()]);
       });
       // Compiled on open, not only on Play: the inspector reads a script's
       // declared properties from the compiled class, so without this a script

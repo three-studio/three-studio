@@ -258,16 +258,16 @@ function countIn(assets: readonly { folder: string }[], path: string): number {
 
 /** Creates below the browsed folder and moves both there, whatever it got named. */
 async function newFolder(services: ViewportServices, parent: string): Promise<void> {
-  const created = await createFolder(services.assets, parent);
+  const created = await createFolder(services, parent);
   if (created !== null) services.import.enterFolder(created);
 }
 
 /** Both paths follow the folder, so neither is left naming something gone. */
 async function rename(services: ViewportServices, path: string): Promise<void> {
-  const renamed = await renameFolder(services.assets, path);
+  const renamed = await renameFolder(services, path);
   if (renamed !== null) services.import.followFolder(path, renamed);
 }
 
 async function remove(services: ViewportServices, path: string): Promise<void> {
-  if (await deleteFolder(services.assets, path)) services.import.followFolder(path, null);
+  if (await deleteFolder(services, path)) services.import.followFolder(path, null);
 }

@@ -9,9 +9,8 @@ import {
 import { defineCommand, type EditorContext } from './command';
 import { ipcErrorMessage } from './ipcError';
 import type { AssetsService } from '../services/assets';
-import { askForText, askToConfirm } from '../state/dialogStore';
+import type { ViewportServices } from '../viewport/viewportServices';
 import { useDocumentStore } from '../state/documentStore';
-import { notify } from '../state/toastStore';
 
 /**
  * Deletes an asset, after saying what it would take with it.
@@ -24,12 +23,13 @@ import { notify } from '../state/toastStore';
  *
  * Not exported, for the reason `revealAsset` is not: one door.
  */
-async function deleteAsset(registries: CoreRegistries, assets: AssetsService, asset: AssetEntry): Promise<void> {
+async function deleteAsset(registries: CoreRegistries, services: ViewportServices, asset: AssetEntry): Promise<void> {
+  const { assets, dialogs, notifications } = services;
   const { materials, prefabs } = assets.store.getState();
   const usage = findAssetUsage(registries, asset.id, useDocumentStore.getState().scene, materials, prefabs);
 
   const details = describe(assets, usage);
-  const confirmed = await askToConfirm({
+  const confirmed = await dialogs.askToConfirm({
     title: `Delete "${asset.name}"?`,
     message: isUsed(usage)
       ? `${totalUses(usage)} thing${totalUses(usage) === 1 ? '' : 's'} in this project use it. They will keep the reference and show nothing.`
@@ -41,7 +41,7 @@ async function deleteAsset(registries: CoreRegistries, assets: AssetsService, as
   if (!confirmed) return;
 
   await assets.remove(asset.path);
-  notify({ kind: 'success', title: `Deleted "${asset.name}"` });
+  notifications.push({ kind: 'success', title: `Deleted "${asset.name}"` });
 }
 
 /*
@@ -86,10 +86,11 @@ function subtreeOf(store: AssetsService, path: string): { assets: AssetEntry[]; 
  * outside the editor is not, and the author is the only one who knows whether
  * something did.
  */
-export async function renameFolder(store: AssetsService, path: string): Promise<string | null> {
+export async function renameFolder(services: ViewportServices, path: string): Promise<string | null> {
+  const { assets: store, dialogs, notifications } = services;
   const current = path.split('/').pop() ?? path;
 
-  const name = await askForText({
+  const name = await dialogs.askForText({
     title: `Rename "${current}"`,
     label: 'Name',
     defaultValue: current,
@@ -105,7 +106,7 @@ export async function renameFolder(store: AssetsService, path: string): Promise<
 
   const { assets } = subtreeOf(store, path);
   if (assets.length > 0) {
-    const confirmed = await askToConfirm({
+    const confirmed = await dialogs.askToConfirm({
       title: `Rename "${current}"?`,
       message: `It holds ${assets.length} asset${assets.length === 1 ? '' : 's'}. Scenes reference assets by id, not by path, so none of them break — but anything outside the editor pointing at these files will.`,
       details: assets.slice(0, 12).map((asset) => `${asset.kind} · ${asset.name}`),
@@ -116,7 +117,7 @@ export async function renameFolder(store: AssetsService, path: string): Promise<
 
   const renamed = await store.renameFolder(path, name.trim());
   if (renamed === null) return null;
-  notify({ kind: 'success', title: `Renamed to "${renamed.split('/').pop()}"` });
+  notifications.push({ kind: 'success', title: `Renamed to "${renamed.split('/').pop()}"` });
   return renamed;
 }
 
@@ -127,7 +128,8 @@ export async function renameFolder(store: AssetsService, path: string): Promise<
  * folder with anything in it is emptied first, one asset at a time, where
  * `deleteAsset` can report what each one would take with it.
  */
-export async function deleteFolder(store: AssetsService, path: string): Promise<boolean> {
+export async function deleteFolder(services: ViewportServices, path: string): Promise<boolean> {
+  const { assets: store, dialogs, notifications } = services;
   const name = path.split('/').pop() ?? path;
   const { assets, folders } = subtreeOf(store, path);
 
@@ -137,7 +139,7 @@ export async function deleteFolder(store: AssetsService, path: string): Promise<
       folders.length > 0 && `${folders.length} folder${folders.length === 1 ? '' : 's'}`,
     ].filter((part): part is string => part !== false);
 
-    await askToConfirm({
+    await dialogs.askToConfirm({
       title: `"${name}" is not empty`,
       message: `It holds ${holds.join(' and ')}. Only an empty folder can be deleted here — delete what is inside first, so each asset can tell you what it would take with it.`,
       details: [
@@ -149,7 +151,7 @@ export async function deleteFolder(store: AssetsService, path: string): Promise<
     return false;
   }
 
-  const confirmed = await askToConfirm({
+  const confirmed = await dialogs.askToConfirm({
     title: `Delete "${name}"?`,
     message: 'The folder is empty, so nothing is lost.',
     confirmLabel: 'Delete',
@@ -159,7 +161,7 @@ export async function deleteFolder(store: AssetsService, path: string): Promise<
 
   await store.removeFolder(path);
   if (store.store.getState().manifest.folders.includes(path)) return false;
-  notify({ kind: 'success', title: `Deleted "${name}"` });
+  notifications.push({ kind: 'success', title: `Deleted "${name}"` });
   return true;
 }
 
@@ -169,8 +171,8 @@ export async function deleteFolder(store: AssetsService, path: string): Promise<
  * Returns the created path rather than the requested one because the name is
  * suffixed on collision — navigating into what was asked for lands nowhere.
  */
-export async function createFolder(assets: AssetsService, parent: string): Promise<string | null> {
-  const name = await askForText({
+export async function createFolder(services: ViewportServices, parent: string): Promise<string | null> {
+  const name = await services.dialogs.askForText({
     title: 'New Folder',
     label: 'Name',
     defaultValue: 'New Folder',
@@ -185,7 +187,7 @@ export async function createFolder(assets: AssetsService, parent: string): Promi
   if (name === null) return null;
 
   const wanted = parent === '' ? name.trim() : `${parent}/${name.trim()}`;
-  return assets.createFolder(wanted);
+  return services.assets.createFolder(wanted);
 }
 
 /**
@@ -195,11 +197,15 @@ export async function createFolder(assets: AssetsService, parent: string): Promi
  * refusal of a file moved away outside the editor went nowhere a person could
  * see — and the file manager says nothing about it either.
  */
-export async function showAssetFile(path: string): Promise<void> {
+export async function showAssetFile(services: ViewportServices, path: string): Promise<void> {
   try {
-    await window.studio.assets.revealInFileManager(path);
+    await services.host.assets.revealInFileManager(path);
   } catch (cause) {
-    notify({ kind: 'error', title: 'Could not show the file', description: ipcErrorMessage(cause) });
+    services.notifications.push({
+      kind: 'error',
+      title: 'Could not show the file',
+      description: ipcErrorMessage(cause),
+    });
   }
 }
 
@@ -292,7 +298,7 @@ export const ASSET_COMMANDS = {
     can: (ctx) => target(ctx) !== undefined,
     run: async (ctx) => {
       const asset = target(ctx);
-      if (asset) await deleteAsset(ctx.registries, ctx.services.assets, asset);
+      if (asset) await deleteAsset(ctx.registries, ctx.services, asset);
     },
   }),
 };

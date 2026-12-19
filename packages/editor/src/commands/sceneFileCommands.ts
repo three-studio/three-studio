@@ -144,7 +144,7 @@ export const SCENE_FILE_COMMANDS = {
     // window to be opened in. The menu used to say this in a `.filter`, in its
     // own words, beside a `disabled` that said the `shadowedBy` half.
     can: (ctx) => openable(ctx) && ctx.sceneId !== project(ctx).sceneId,
-    run: (ctx) => (ctx.sceneId === undefined ? undefined : openSceneInNewWindow(ctx.sceneId)),
+    run: (ctx) => (ctx.sceneId === undefined ? undefined : openSceneInNewWindow(ctx.services, ctx.sceneId)),
   }),
 
   /**

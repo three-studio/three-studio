@@ -12,7 +12,6 @@ import type { ViewportServices } from '../viewport/viewportServices';
 import { useDocumentStore, type HistoryStash } from './documentStore';
 import { useEditorStore } from './editorStore';
 import { isSceneLocked } from './sceneLock';
-import { notify } from './toastStore';
 
 /**
  * Editing one prefab on its own, with what was open set aside.
@@ -85,13 +84,13 @@ export const usePrefabModeStore = create<PrefabModeState>()((set, get) => ({
     // The scene lock's rule, asked of the lock, in words of its own: what is
     // refused here is a mode, not an edit of the scene.
     if (isSceneLocked()) {
-      notify({ kind: 'warning', title: 'Stop the game to open a prefab' });
+      services.notifications.push({ kind: 'warning', title: 'Stop the game to open a prefab' });
       return;
     }
 
     const prefab = services.assets.store.getState().prefabs.get(assetId);
     if (!prefab) {
-      notify({ kind: 'warning', title: 'That prefab is not in the project' });
+      services.notifications.push({ kind: 'warning', title: 'That prefab is not in the project' });
       return;
     }
 
@@ -99,7 +98,7 @@ export const usePrefabModeStore = create<PrefabModeState>()((set, get) => ({
     // by hand-editing a file, and a breadcrumb that repeats is a breadcrumb
     // nobody can read their way out of.
     if (get().stack.some((frame) => frame.assetId === assetId)) {
-      notify({
+      services.notifications.push({
         kind: 'warning',
         title: `"${prefab.name}" is already open`,
         description: 'Use the breadcrumb to go back to it.',

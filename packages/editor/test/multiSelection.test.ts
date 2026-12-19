@@ -24,6 +24,7 @@ import { useEditorStore } from '../src/state/editorStore';
 import { expandedScene } from '../src/state/expansion';
 import { Selection } from '../src/state/selection';
 import { builtInRegistries } from './registries';
+import { createNotificationsService } from '../src/services/notifications';
 
 const registries = builtInRegistries();
 
@@ -129,7 +130,7 @@ describe('reparenting several objects at once', () => {
     const worldBefore = cubes.map((cube) => [...at(cube.entity.id)]);
     const base = doc().past.length;
 
-    reparentSelection(sel(cubes.map((c) => c.entity.id)), parent.entity.id);
+    reparentSelection(createNotificationsService(), sel(cubes.map((c) => c.entity.id)), parent.entity.id);
 
     expect(doc().past.length).toBe(base + 1);
     expect(doc().scene.entities.get(parent.entity.id)?.children).toHaveLength(3);
@@ -147,7 +148,7 @@ describe('reparenting several objects at once', () => {
     const [a, b, c] = three();
     // Reordering siblings was impossible before: `reparentEntity` has always
     // taken an index, and the panel never passed one.
-    reparentSelection(sel([b!.entity.id, c!.entity.id]), null, 0);
+    reparentSelection(createNotificationsService(), sel([b!.entity.id, c!.entity.id]), null, 0);
 
     expect(doc().scene.rootOrder).toEqual([b!.entity.id, c!.entity.id, a!.entity.id]);
   });
@@ -160,7 +161,7 @@ describe('reparenting several objects at once', () => {
     const parent = createEntity('Parent');
     addEntity(parent);
 
-    reparentSelection(sel([a!.entity.id, b!.entity.id]), parent.entity.id);
+    reparentSelection(createNotificationsService(), sel([a!.entity.id, b!.entity.id]), parent.entity.id);
 
     // `roots()` keeps it, but `reparentEntity` refuses it — the capability is
     // checked where the edit happens, not only where the menu is greyed.
@@ -188,7 +189,7 @@ describe("a selection mixing the document and a prefab's contents", () => {
     const target = createEntity('Target');
     addEntity(target);
 
-    reparentSelection(sel([instancedId(host.entity.id, INNER)]), target.entity.id);
+    reparentSelection(createNotificationsService(), sel([instancedId(host.entity.id, INNER)]), target.entity.id);
     // Nothing to do, and nothing thrown: the next expansion would undo it anyway.
     expect(doc().scene.entities.get(target.entity.id)?.children).toEqual([]);
   });

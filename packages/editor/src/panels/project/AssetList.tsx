@@ -72,7 +72,7 @@ export function AssetList({
             type="button"
             aria-label="Rename folder"
             {...tooltip('Rename folder')}
-            onClick={() => void renameFolder(services.assets, path)}
+            onClick={() => void renameFolder(services, path)}
             className="w-5 text-ink-dim opacity-0 hover:text-ink group-hover:opacity-100"
           >
             <Pencil size={11} />
@@ -81,7 +81,7 @@ export function AssetList({
             type="button"
             aria-label="Delete folder"
             {...tooltip('Delete folder')}
-            onClick={() => void deleteFolder(services.assets, path)}
+            onClick={() => void deleteFolder(services, path)}
             className="w-5 text-ink-dim opacity-0 hover:text-error group-hover:opacity-100"
           >
             <Trash2 size={11} />
@@ -114,7 +114,7 @@ export function AssetList({
               type="button"
               aria-label={showInFileManagerLabel(services.host.platform)}
               {...tooltip(showInFileManagerLabel(services.host.platform))}
-              onClick={() => void showAssetFile(asset.path)}
+              onClick={() => void showAssetFile(services, asset.path)}
               className="w-5 text-ink-dim opacity-0 hover:text-ink group-hover:opacity-100"
             >
               <FolderOpen size={11} />

@@ -63,7 +63,6 @@ import { useEditorStore } from '../src/state/editorStore';
 import { expandedScene } from '../src/state/expansion';
 import { Selection } from '../src/state/selection';
 import { usePrefabModeStore } from '../src/state/prefabModeStore';
-import { useToastStore } from '../src/state/toastStore';
 import { PlaySession, playSceneId, type PlayHost } from '../src/viewport/PlaySession';
 import type { Presentation } from '../src/viewport/Presentation';
 import { builtInRegistries } from './registries';
@@ -95,10 +94,6 @@ const project: ProjectFile = {
   },
 };
 
-const toasts = () => useToastStore.getState().toasts;
-const toast = (at = 0) => assertDefined(toasts()[at], `toast ${at}`);
-/** What a toast offers first: Show Console, Stop, Keep. */
-const firstAction = (at = 0) => assertDefined(toast(at).actions?.[0], `toast ${at}'s action`);
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /**
@@ -171,6 +166,10 @@ function bossScene() {
 describe('a play session', () => {
   /** The window's services, made anew for each test, Play's among them. */
   let services: EditorServices;
+  const toasts = () => services.notifications.store.getState().toasts;
+  const toast = (at = 0) => assertDefined(toasts()[at], `toast ${at}`);
+  /** What a toast offers first: Show Console, Stop, Keep. */
+  const firstAction = (at = 0) => assertDefined(toast(at).actions?.[0], `toast ${at}'s action`);
   /** The host they talk to, which answers Boss's file and remembers each read. */
   let windowHost: TestHost;
   let session: PlaySession | null = null;
@@ -210,7 +209,7 @@ describe('a play session', () => {
       prefabs: new Map([[PREFAB_ID, { ...prefabWith('Crate', [root], root.entity.id), id: PREFAB_ID }]]),
     });
     vi.spyOn(services.assets, 'savePrefab').mockResolvedValue(undefined);
-    useToastStore.getState().clear();
+    services.notifications.clear();
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
@@ -1005,7 +1004,8 @@ describe('a play session', () => {
       doc().mutate('Probe', (draft) => void (assertDefined(draft.entities.get(a.entity.id), 'the box').name = 'Probed'));
       addEntityInView(registries, services.viewport, createMeshEntity('box'));
       placeDroppedAsset(registries, services.assets, PREFAB_ID, [0, 0, 0]);
-      reparentSelection(Selection.of([b.entity.id], expandedScene(registries).scene), a.entity.id);
+      const selected = Selection.of([b.entity.id], expandedScene(registries).scene);
+      reparentSelection(services.notifications, selected, a.entity.id);
       expect(toasts().map((toast) => toast.title)).toEqual(['Stop the game to edit the scene']);
 
       stop();
@@ -1219,7 +1219,7 @@ describe('a play session', () => {
       doc().replaceScene(sceneWith([left, right]));
       const world = await playing();
 
-      const body = new MultiTarget(registries, services.play, [left.entity.id, right.entity.id])
+      const body = new MultiTarget(registries, services, [left.entity.id, right.entity.id])
         .components()
         .find(({ type }) => type === 'rigidbody');
       body?.tune(['mass'], 3);

@@ -32,12 +32,9 @@ import {
   setLiveReload,
 } from '../src/commands/deviceCommands';
 import { currentContext } from '../src/commands/command';
-import { useConsoleStore } from '../src/state/consoleStore';
-import { useDialogStore } from '../src/state/dialogStore';
 import { liveReloadState } from '../src/services/devices';
 import type { EditorServices } from '../src/services/services';
 import { useDocumentStore } from '../src/state/documentStore';
-import { useToastStore } from '../src/state/toastStore';
 import { builtInRegistries } from './registries';
 import { seed, testHost, testServices } from './services';
 
@@ -178,20 +175,22 @@ function device(overrides: Partial<DeviceInfo> = {}): DeviceInfo {
   };
 }
 
-const toasts = () => useToastStore.getState().toasts;
-const lastToast = () => assertDefined(toasts().at(-1), 'a toast');
-const lastEntry = () => assertDefined(useConsoleStore.getState().entries.at(-1), 'a Console entry');
+/** The toasts of a window: the module's, unless a test made one on another platform. */
+const toasts = (window: EditorServices = services) => window.notifications.store.getState().toasts;
+const lastToast = (window: EditorServices = services) => assertDefined(toasts(window).at(-1), 'a toast');
+const lastEntry = (window: EditorServices = services) =>
+  assertDefined(window.console.store.getState().entries.at(-1), 'a Console entry');
 /** The last toast's first action, as a click reaches it. */
 const firstAction = () => assertDefined(lastToast().actions?.[0], 'the toast’s action');
 /** What a command is asked and run against: the selection as it stands, which no device gesture reads. */
 const context = () => currentContext(registries, services);
 
 beforeEach(() => {
-  useToastStore.getState().clear();
-  useConsoleStore.getState().clear();
+  services.notifications.clear();
+  services.console.clear();
   seed(services.devices.store, services.devices.store.getInitialState());
   install({});
-  useDialogStore.getState().cancel();
+  services.dialogs.cancel();
   useDocumentStore.getState().replaceScene(createStarterScene());
   openProject(services);
 });
@@ -230,7 +229,7 @@ describe('Launch on Devices', () => {
     await launchOnDevices(registries, services);
 
     expect(toasts()).toEqual([]);
-    expect(useConsoleStore.getState().entries).toEqual([]);
+    expect(services.console.store.getState().entries).toEqual([]);
     expect(services.devices.store.getState().ownLaunch).toBeNull();
   });
 
@@ -352,10 +351,11 @@ describe('Launch on Devices', () => {
   });
 
   it('gives the Windows command on Windows', async () => {
-    await launchOnDevices(registries, onWindows({ 'devices:launch': status({ port: 7701 }) }));
+    const windows = onWindows({ 'devices:launch': status({ port: 7701 }) });
+    await launchOnDevices(registries, windows);
 
-    expect(lastToast().description).toContain('another program');
-    expect(lastEntry().text).toContain('netstat -ano | findstr :7700');
+    expect(lastToast(windows).description).toContain('another program');
+    expect(lastEntry(windows).text).toContain('netstat -ano | findstr :7700');
   });
 
   it('warns when only this computer can reach the server', async () => {
@@ -428,7 +428,7 @@ describe('relaunching, for live reload', () => {
     const second = services.play.launchSnapshot();
     await relaunchOnDevices(registries, services, second);
 
-    expect(useConsoleStore.getState().entries).toHaveLength(1);
+    expect(services.console.store.getState().entries).toHaveLength(1);
     expect(lastEntry().count).toBe(2);
     expect(services.devices.store.getState().ownLaunch?.id).toBe('launch-3');
     expect(services.devices.store.getState().ownLaunch?.snapshot).toBe(second);
@@ -450,7 +450,7 @@ describe('relaunching, for live reload', () => {
     await relaunchOnDevices(registries, services, services.play.launchSnapshot());
 
     expect(toasts()).toEqual([]);
-    expect(useConsoleStore.getState().entries).toEqual([]);
+    expect(services.console.store.getState().entries).toEqual([]);
     expect(services.devices.store.getState().ownLaunch).toBe(mine);
   });
 
@@ -494,7 +494,7 @@ describe('relaunching, for live reload', () => {
 });
 
 describe('the Console, one launch at a time', () => {
-  const texts = () => useConsoleStore.getState().entries.map((entry) => entry.text);
+  const texts = () => services.console.store.getState().entries.map((entry) => entry.text);
 
   it('lets a device’s lines go before this window’s relaunch says so, which folds into the line before', async () => {
     let launches = 100;
@@ -509,14 +509,14 @@ describe('the Console, one launch at a time', () => {
 
     await relaunchOnDevices(registries, services, services.play.launchSnapshot());
     // A line from the phone, as the window's following of the server files it.
-    useConsoleStore
-      .getState()
-      .appendMany({ id: 'phone0000', label: 'iPhone · Safari' }, [{ level: 'log', text: 'Shout loaded', count: 1 }]);
+    services.console.appendMany({ id: 'phone0000', label: 'iPhone · Safari' }, [
+      { level: 'log', text: 'Shout loaded', count: 1 },
+    ]);
     expect(texts()).toEqual(['Relaunched “Level” on 1 device', 'Shout loaded']);
 
     await relaunchOnDevices(registries, services, services.play.launchSnapshot());
 
-    expect(useConsoleStore.getState().entries.map(({ text, count }) => [text, count])).toEqual([
+    expect(services.console.store.getState().entries.map(({ text, count }) => [text, count])).toEqual([
       ['Relaunched “Level” on 1 device', 2],
     ]);
   });
@@ -821,7 +821,7 @@ describe('a screenshot on one device', () => {
 
     await captureDevice(windows, 'abc12345');
 
-    expect(lastToast().actions).toMatchObject([{ label: 'Show in Explorer', primary: true }]);
+    expect(lastToast(windows).actions).toMatchObject([{ label: 'Show in Explorer', primary: true }]);
   });
 
   it('leaves nothing behind when the person cancels the dialog', async () => {
@@ -830,7 +830,7 @@ describe('a screenshot on one device', () => {
     await captureDevice(services, 'abc12345');
 
     expect(toasts()).toEqual([]);
-    expect(useConsoleStore.getState().entries).toEqual([]);
+    expect(services.console.store.getState().entries).toEqual([]);
     expect(services.devices.store.getState().capturing).toEqual([]);
   });
 
@@ -907,8 +907,8 @@ describe('Device Server Port…', () => {
     const bridge = install({ saveSettings: async () => status({ port: 7800, requestedPort: 7800 }) });
 
     const choosing = chooseDevicePort(services);
-    await vi.waitFor(() => expect(useDialogStore.getState().prompt).not.toBeNull());
-    const prompt = assertDefined(useDialogStore.getState().prompt, 'the port’s prompt');
+    await vi.waitFor(() => expect(services.dialogs.store.getState().prompt).not.toBeNull());
+    const prompt = assertDefined(services.dialogs.store.getState().prompt, 'the port’s prompt');
     const validate = assertDefined(prompt.validate, 'the port’s check');
 
     expect(prompt.defaultValue).toBe('7700');
@@ -916,7 +916,7 @@ describe('Device Server Port…', () => {
     expect(validate('abc')).not.toBeNull();
     expect(validate('70000')).not.toBeNull();
     expect(validate('7800')).toBeNull();
-    useDialogStore.getState().submit('7800');
+    services.dialogs.submit('7800');
     await choosing;
 
     expect(bridge.calls).toEqual([{ method: 'saveSettings', args: [{ port: 7800 }] }]);
@@ -1067,17 +1067,17 @@ describe('New Device Link…', () => {
   const FRESH = 'ZYXWVUTSRQPONMLKJIHGFE';
 
   async function answer(accept: boolean): Promise<void> {
-    await vi.waitFor(() => expect(useDialogStore.getState().confirm).not.toBeNull());
-    if (accept) useDialogStore.getState().accept();
-    else useDialogStore.getState().cancel();
+    await vi.waitFor(() => expect(services.dialogs.store.getState().confirm).not.toBeNull());
+    if (accept) services.dialogs.accept();
+    else services.dialogs.cancel();
   }
 
   it('asks first, and does nothing when declined', async () => {
     const bridge = install({ regenerateToken: async () => status() });
 
     const making = newDeviceLink(services);
-    await vi.waitFor(() => expect(useDialogStore.getState().confirm).not.toBeNull());
-    expect(useDialogStore.getState().confirm).toMatchObject({
+    await vi.waitFor(() => expect(services.dialogs.store.getState().confirm).not.toBeNull());
+    expect(services.dialogs.store.getState().confirm).toMatchObject({
       title: 'Make a new device link?',
       message:
         'The current link stops working at once. Every device that saved it — a bookmark, ' +

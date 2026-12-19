@@ -29,7 +29,8 @@ import { tooltip } from '@three-studio/ui';
  * window's assets here costs nothing and is what makes the memo real.
  */
 export const FolderTile = memo(function FolderTile({ path }: { path: string }) {
-  const { assets } = useServices();
+  const services = useServices();
+  const { assets } = services;
   const [over, setOver] = useState(false);
   const onOpen = () => assets.setFolder(path);
   const onDropAsset = (assetPath: string) => void assets.move(assetPath, path);
@@ -70,7 +71,7 @@ export const FolderTile = memo(function FolderTile({ path }: { path: string }) {
         type="button"
         aria-label="Delete folder"
         {...tooltip('Delete folder')}
-        onClick={() => void deleteFolder(assets, path)}
+        onClick={() => void deleteFolder(services, path)}
         className="absolute right-0.5 top-0.5 rounded-sm bg-surface-2/80 p-1 text-ink-dim opacity-0 hover:text-error group-hover:opacity-100"
       >
         <Trash2 size={11} />
@@ -79,7 +80,7 @@ export const FolderTile = memo(function FolderTile({ path }: { path: string }) {
         type="button"
         aria-label="Rename folder"
         {...tooltip('Rename folder')}
-        onClick={() => void renameFolder(assets, path)}
+        onClick={() => void renameFolder(services, path)}
         className="absolute left-0.5 top-0.5 rounded-sm bg-surface-2/80 p-1 text-ink-dim opacity-0 hover:text-ink group-hover:opacity-100"
       >
         <Pencil size={11} />
@@ -267,7 +268,7 @@ export const AssetTile = memo(function AssetTile({
         type="button"
         aria-label={showInFileManagerLabel(services.host.platform)}
         {...tooltip(showInFileManagerLabel(services.host.platform))}
-        onClick={() => void showAssetFile(asset.path)}
+        onClick={() => void showAssetFile(services, asset.path)}
         className="absolute left-0.5 top-0.5 rounded-sm bg-surface-2/80 p-1 text-ink-dim opacity-0 hover:text-ink group-hover:opacity-100"
       >
         {/* Same icon as the list row: one action, one look, wherever it appears. */}

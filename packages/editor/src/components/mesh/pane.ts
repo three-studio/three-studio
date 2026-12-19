@@ -1,8 +1,7 @@
 import type { ComponentId, CoreRegistries, EntityId, MaterialDef } from '@three-studio/core';
 import { setComponentNestedField } from '../../commands/sceneCommands';
 import { extendPane } from '../../inspector/fields';
-import type { AssetsService } from '../../services/assets';
-import { askForText } from '../../state/dialogStore';
+import type { EditorServices } from '../../services/services';
 import { expandedScene } from '../../state/expansion';
 
 /**
@@ -13,13 +12,13 @@ import { expandedScene } from '../../state/expansion';
  */
 async function extractMaterial(
   registries: CoreRegistries,
-  assets: AssetsService,
+  services: EditorServices,
   entityId: EntityId,
   componentId: ComponentId,
   material: MaterialDef,
 ): Promise<void> {
   const suggested = expandedScene(registries).scene.entities.get(entityId)?.name ?? 'Material';
-  const name = await askForText({
+  const name = await services.dialogs.askForText({
     title: 'Save Material as Asset',
     label: 'Name',
     defaultValue: `${suggested} Material`,
@@ -27,8 +26,8 @@ async function extractMaterial(
   });
   if (name === null) return;
 
-  const assetId = await assets.createMaterial(name, material);
-  setComponentNestedField(registries, entityId, componentId, ['materialId'], assetId);
+  const assetId = await services.assets.createMaterial(name, material);
+  setComponentNestedField(registries, services.notifications, entityId, componentId, ['materialId'], assetId);
 }
 
 /**
@@ -49,7 +48,7 @@ export const pane = extendPane('mesh', {
         visibleWhen: (component) => component.type === 'mesh' && component.materialId === null,
         run: ({ registries, services, entityId, componentId, component }) => {
           if (component.type !== 'mesh') return;
-          void extractMaterial(registries, services.assets, entityId, componentId, component.material);
+          void extractMaterial(registries, services, entityId, componentId, component.material);
         },
       },
       {
@@ -62,8 +61,12 @@ export const pane = extendPane('mesh', {
           // look it had. Detaching to whatever was embedded before would look
           // like the material was lost.
           const shared = services.assets.store.getState().materials.get(component.materialId);
-          if (shared) setComponentNestedField(registries, entityId, componentId, ['material'], { ...shared });
-          setComponentNestedField(registries, entityId, componentId, ['materialId'], null);
+          if (shared) {
+            setComponentNestedField(registries, services.notifications, entityId, componentId, ['material'], {
+              ...shared,
+            });
+          }
+          setComponentNestedField(registries, services.notifications, entityId, componentId, ['materialId'], null);
         },
       },
     ],

@@ -26,9 +26,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
 import { brokenRows } from '../src/state/brokenReport';
 import { reportRefusals } from '../src/state/refusalReport';
-import { useToastStore } from '../src/state/toastStore';
 import { builtInRegistries } from './registries';
 import { testHost, testServices } from './services';
+import { createNotificationsService } from '../src/services/notifications';
 
 const registries = builtInRegistries();
 
@@ -50,7 +50,6 @@ const CRATE: RefusedFile = {
 };
 
 afterEach(() => {
-  useToastStore.setState({ toasts: [] });
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -59,13 +58,14 @@ describe('the files a project holds that this build refuses', () => {
   it('are each written to the Console, every fault with it, and counted in one warning', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
-    reportRefusals([BOSS, CRATE]);
+    const notifications = createNotificationsService();
+    reportRefusals(notifications, [BOSS, CRATE]);
 
     expect(warn.mock.calls.map(([line]) => line)).toEqual([
       formatDiagnostics(BOSS.path, BOSS.diagnostics),
       formatDiagnostics(CRATE.path, CRATE.diagnostics),
     ]);
-    const toasts = useToastStore.getState().toasts;
+    const toasts = notifications.store.getState().toasts;
     expect(toasts).toHaveLength(1);
     expect(toasts[0]).toMatchObject({ kind: 'warning', title: '2 files could not be read' });
     expect(toasts[0]?.description).toContain(BOSS.path);
@@ -75,10 +75,11 @@ describe('the files a project holds that this build refuses', () => {
   it('say nothing when there are none', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
-    reportRefusals([]);
+    const notifications = createNotificationsService();
+    reportRefusals(notifications, []);
 
     expect(warn).not.toHaveBeenCalled();
-    expect(useToastStore.getState().toasts).toEqual([]);
+    expect(notifications.store.getState().toasts).toEqual([]);
   });
 });
 

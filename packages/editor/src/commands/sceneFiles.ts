@@ -9,11 +9,9 @@ import {
   type SceneId,
 } from '@three-studio/core';
 import { reportBrokenReferences } from '../state/brokenReport';
-import { askForText, askToConfirm } from '../state/dialogStore';
 import { pruneSelection, useDocumentStore } from '../state/documentStore';
 import { useEditorStore } from '../state/editorStore';
 import { inPrefabMode, usePrefabModeStore } from '../state/prefabModeStore';
-import { notify } from '../state/toastStore';
 import type { ProjectService } from '../services/project';
 import { ipcErrorMessage } from './ipcError';
 import type { ViewportServices } from '../viewport/viewportServices';
@@ -41,8 +39,8 @@ import { setSceneName } from './sceneCommands';
  *   which drops the history and leaves the document clean, without the reload.
  */
 
-function report(cause: unknown, title = 'Could not do that to the scene'): void {
-  notify({ kind: 'error', title, description: ipcErrorMessage(cause) });
+function report(services: ViewportServices, cause: unknown, title = 'Could not do that to the scene'): void {
+  services.notifications.push({ kind: 'error', title, description: ipcErrorMessage(cause) });
 }
 
 /** The scene this window is on, or `null` before a project has opened. */
@@ -109,21 +107,21 @@ export async function openScene(services: ViewportServices, sceneId: SceneId): P
     await usePrefabModeStore.getState().saveAll(services);
     await window.studio.project.switchScene(sceneId);
   } catch (cause) {
-    report(cause);
+    report(services, cause);
   }
 }
 
 /** The same scene, in a second window. Focuses the window that already has it. */
-export async function openSceneInNewWindow(sceneId: SceneId): Promise<void> {
+export async function openSceneInNewWindow(services: ViewportServices, sceneId: SceneId): Promise<void> {
   try {
     await window.studio.project.openSceneWindow(sceneId);
   } catch (cause) {
-    report(cause);
+    report(services, cause);
   }
 }
 
 export async function newScene(services: ViewportServices): Promise<void> {
-  const name = await askForText({
+  const name = await services.dialogs.askForText({
     title: 'New Scene',
     label: 'Name',
     defaultValue: 'Scene',
@@ -139,7 +137,7 @@ export async function newScene(services: ViewportServices): Promise<void> {
     // scene means to start working in it.
     await window.studio.project.switchScene(scene.id);
   } catch (cause) {
-    report(cause);
+    report(services, cause);
   }
 }
 
@@ -159,7 +157,7 @@ export async function saveSceneAs(registries: CoreRegistries, services: Viewport
   const { summary } = services.project.store.getState();
   if (!summary) return;
 
-  const name = await askForText({
+  const name = await services.dialogs.askForText({
     title: 'Save Scene As',
     label: 'Name',
     defaultValue: `${currentSceneName(services.project)} Copy`,
@@ -186,7 +184,7 @@ export async function saveSceneAs(registries: CoreRegistries, services: Viewport
     useDocumentStore.getState().markClean();
     services.project.retarget(change, change.scene);
   } catch (cause) {
-    report(cause);
+    report(services, cause);
   }
 }
 
@@ -218,12 +216,12 @@ export async function renameCurrentScene(services: ViewportServices, name: strin
     // had characters a file name cannot hold.
     setSceneName(change.scene.name);
   } catch (cause) {
-    report(cause);
+    report(services, cause);
   }
 }
 
 export async function renameCurrentSceneWithPrompt(services: ViewportServices): Promise<void> {
-  const name = await askForText({
+  const name = await services.dialogs.askForText({
     title: 'Rename Scene',
     label: 'Name',
     defaultValue: currentSceneName(services.project),
@@ -236,7 +234,7 @@ export async function duplicateCurrentScene(services: ViewportServices): Promise
   const sceneId = services.project.store.getState().sceneId;
   if (sceneId === null) return;
 
-  const name = await askForText({
+  const name = await services.dialogs.askForText({
     title: 'Duplicate Scene',
     label: 'Name',
     defaultValue: `${currentSceneName(services.project)} Copy`,
@@ -250,7 +248,7 @@ export async function duplicateCurrentScene(services: ViewportServices): Promise
     const { scene } = await window.studio.project.duplicateScene(sceneId, name);
     await window.studio.project.switchScene(scene.id);
   } catch (cause) {
-    report(cause);
+    report(services, cause);
   }
 }
 
@@ -264,7 +262,7 @@ export async function deleteCurrentScene(services: ViewportServices): Promise<vo
   const sceneId = services.project.store.getState().sceneId;
   if (sceneId === null) return;
 
-  const confirmed = await askToConfirm({
+  const confirmed = await services.dialogs.askToConfirm({
     title: `Delete "${currentSceneName(services.project)}"?`,
     message: 'The scene file is removed from the project. This cannot be undone.',
     confirmLabel: 'Delete',
@@ -290,7 +288,7 @@ export async function deleteCurrentScene(services: ViewportServices): Promise<vo
     // only be a project that was already broken on disk.
     if (next !== undefined && next !== '') await window.studio.project.switchScene(next);
   } catch (cause) {
-    report(cause);
+    report(services, cause);
   }
 }
 
@@ -311,7 +309,7 @@ export async function revertCurrentScene(registries: CoreRegistries, services: V
   const { sceneId, scenePath } = services.project.store.getState();
   if (sceneId === null || scenePath === null) return;
 
-  const confirmed = await askToConfirm({
+  const confirmed = await services.dialogs.askToConfirm({
     title: `Revert "${currentSceneName(services.project)}"?`,
     message:
       'Its unsaved changes are discarded, and the scene is read again from its file. ' +
@@ -343,7 +341,7 @@ export async function revertCurrentScene(registries: CoreRegistries, services: V
     // entity removed since, whose asset is gone, comes back with it.
     reportBrokenReferences(registries, services.assets.store.getState().manifest);
   } catch (cause) {
-    report(cause, 'Could not revert the scene');
+    report(services, cause, 'Could not revert the scene');
   }
 }
 
@@ -360,7 +358,7 @@ export async function showSceneSettings(services: ViewportServices): Promise<voi
   try {
     await backToTheScene(services, { stopPlay: false });
   } catch (cause) {
-    report(cause);
+    report(services, cause);
     return;
   }
   // Emptied once out of Prefab Mode, which puts back the selection the scene
@@ -373,7 +371,7 @@ export async function chooseStartScene(services: ViewportServices, sceneId: Scen
   try {
     services.project.adoptContents(await window.studio.project.setStartScene(sceneId));
   } catch (cause) {
-    report(cause);
+    report(services, cause);
   }
 }
 
@@ -390,6 +388,6 @@ export async function revealCurrentScene(services: ViewportServices): Promise<vo
   try {
     await window.studio.assets.revealInFileManager(scenePath);
   } catch (cause) {
-    report(cause, 'Could not show the scene file');
+    report(services, cause, 'Could not show the scene file');
   }
 }

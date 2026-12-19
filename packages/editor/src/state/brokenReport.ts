@@ -68,8 +68,9 @@ const SHOWN = 5;
  *
  * One line, at the moment the author can act on it, naming the entities rather
  * than the ids: an id is what the file holds, a name is what the hierarchy
- * shows. `console.warn` because `captureConsole` is what puts it in the Console
- * panel, and this belongs beside the rest of what a scene said as it loaded.
+ * shows. `console.warn` because the console service's capture is what puts it
+ * in the Console panel, and this belongs beside the rest of what a scene said as
+ * it loaded.
  *
  * Called with the manifest once it has landed, never before: `refresh()` is what
  * fills it, and asking first would report every asset in the project as missing.

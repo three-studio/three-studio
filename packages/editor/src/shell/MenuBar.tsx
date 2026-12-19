@@ -169,7 +169,7 @@ export function MenuBar({ onResetLayout }: MenuBarProps) {
         // saves, and it would otherwise bury the panel toggles above it.
         // "Reset Layout" is gone from here — it was a second name for
         // "Layouts ▸ Default", and one action should have one name.
-        submenu: buildLayoutMenu(layout, {
+        submenu: buildLayoutMenu(layout, services.dialogs, {
           resetToDefault: onResetLayout,
           onChanged: () => setPanelVersion((version) => version + 1),
         }),

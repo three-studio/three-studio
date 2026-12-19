@@ -26,7 +26,7 @@ import { useDocumentStore, type MutationOptions } from '../state/documentStore';
 import { expandedScene } from '../state/expansion';
 import { Selection } from '../state/selection';
 import { useEditorStore } from '../state/editorStore';
-import { notify } from '../state/toastStore';
+import type { NotificationsService } from '../services/notifications';
 import { editInstance, overrideComponentPath } from './prefabOverrides';
 import {
   localTransformAfterDelta,
@@ -102,7 +102,7 @@ export function addEntity(template: EntityTemplate, parentId: EntityId | null = 
  * here — `documentOnly()` is the same subset four commands used to compute for
  * themselves, each with its own copy of `splitInstancedId(id) === null`.
  */
-export function deleteSelection(selection: Selection): void {
+export function deleteSelection(notifications: NotificationsService, selection: Selection): void {
   const all = selection.ids;
   if (all.length === 0) return;
 
@@ -111,7 +111,7 @@ export function deleteSelection(selection: Selection): void {
   // look like a key that did not register.
   const ids = selection.documentOnly();
   if (ids.length < all.length) {
-    notify({
+    notifications.push({
       kind: 'warning',
       title: 'Part of a prefab',
       description:
@@ -164,7 +164,12 @@ export function setEntityLocked(id: EntityId, locked: boolean): void {
   });
 }
 
-export function reparentEntity(id: EntityId, parentId: EntityId | null, index?: number): void {
+export function reparentEntity(
+  notifications: NotificationsService,
+  id: EntityId,
+  parentId: EntityId | null,
+  index?: number,
+): void {
   const scene = useDocumentStore.getState().scene;
 
   // Said out loud, like `removeEntities` does, because it is a drop the
@@ -172,7 +177,7 @@ export function reparentEntity(id: EntityId, parentId: EntityId | null, index?: 
   // are not the scene's to parent things under. Every other refusal below is a
   // guard against something the interface cannot ask for, and stays silent.
   if (parentId !== null && splitInstancedId(parentId) !== null) {
-    notify({
+    notifications.push({
       kind: 'warning',
       title: 'Part of a prefab',
       description:
@@ -335,6 +340,7 @@ export function transformSelection(
  * placement, as a single reparent does.
  */
 export function reparentSelection(
+  notifications: NotificationsService,
   selection: Selection,
   parentId: EntityId | null,
   index?: number,
@@ -344,7 +350,7 @@ export function reparentSelection(
   if (targets.length === 0) return;
 
   if (parentId !== null && splitInstancedId(parentId) !== null) {
-    notify({
+    notifications.push({
       kind: 'warning',
       title: 'Part of a prefab',
       description:
@@ -446,12 +452,17 @@ export function removeComponent(id: EntityId, componentId: ComponentId): void {
  * unreachable, and the Inspector, which goes through `setComponentNestedField`,
  * swapped a prefab without it ever running.
  */
-function dropOverridesOnPrefabSwap(component: ComponentDoc, path: readonly string[], value: unknown): void {
+function dropOverridesOnPrefabSwap(
+  notifications: NotificationsService,
+  component: ComponentDoc,
+  path: readonly string[],
+  value: unknown,
+): void {
   if (component.type !== 'prefabInstance') return;
   if (path.length !== 1 || path[0] !== 'assetId') return;
   if (component.assetId === value || Object.keys(component.overrides).length === 0) return;
 
-  notify({
+  notifications.push({
     kind: 'warning',
     title: 'Overrides dropped',
     description: 'They belonged to the prefab this instance pointed at before.',
@@ -482,6 +493,7 @@ function dropOverridesOnPrefabSwap(component: ComponentDoc, path: readonly strin
 /** Nested update for material and geometry blocks inside a mesh component. */
 export function setComponentNestedField(
   registries: CoreRegistries,
+  notifications: NotificationsService,
   id: EntityId,
   componentId: ComponentId,
   path: readonly string[],
@@ -491,7 +503,7 @@ export function setComponentNestedField(
   if (typeof value === 'number' && !Number.isFinite(value)) return;
   mutate(
     'Edit component',
-    (scene) => writeComponentPath(registries, scene, id, componentId, path, value),
+    (scene) => writeComponentPath(registries, notifications, scene, id, componentId, path, value),
     options?.coalesceKey === undefined ? undefined : { coalesceKey: options.coalesceKey },
   );
 }
@@ -503,6 +515,7 @@ export function setComponentNestedField(
  */
 export function writeComponentPath(
   registries: CoreRegistries,
+  notifications: NotificationsService,
   scene: SceneDoc,
   entityId: EntityId,
   componentId: ComponentId,
@@ -517,7 +530,7 @@ export function writeComponentPath(
     return;
   }
 
-  dropOverridesOnPrefabSwap(component, path, value);
+  dropOverridesOnPrefabSwap(notifications, component, path, value);
   writePath(component, path, value);
 }
 

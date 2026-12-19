@@ -10,11 +10,9 @@ import {
   type EntityId,
   type ModelNode,
 } from '@three-studio/core';
-import { askToConfirm } from '../state/dialogStore';
 import { useDocumentStore } from '../state/documentStore';
 import { defineCommand } from './command';
-import { notify } from '../state/toastStore';
-import type { ViewportService } from '../services/viewport';
+import type { EditorServices } from '../services/services';
 
 /*
  * Taking an imported model apart.
@@ -44,16 +42,17 @@ const CONFIRM_ABOVE = 200;
  */
 export async function unpackModel(
   registries: CoreRegistries,
-  viewport: ViewportService,
+  services: EditorServices,
   entityId: EntityId,
 ): Promise<void> {
+  const { viewport, dialogs, notifications } = services;
   const document = useDocumentStore.getState();
   const host = document.scene.entities.get(entityId);
   const component = findComponent(document.scene, entityId, 'model');
   if (!host || !component || component.assetId === null) return;
 
   if (component.nodePath !== '') {
-    notify({
+    notifications.push({
       kind: 'warning',
       title: 'Already unpacked',
       description: 'This entity draws a single node of its file.',
@@ -78,7 +77,7 @@ export async function unpackModel(
     shape = await binder.modelShape(component.assetId);
   } catch (cause) {
     console.error(`[unpack] could not read ${component.assetId}`, cause);
-    notify({
+    notifications.push({
       kind: 'warning',
       title: 'Nothing to unpack',
       description: 'This entity points at a model the project cannot load.',
@@ -87,7 +86,7 @@ export async function unpackModel(
   }
 
   if (shape.skinned) {
-    notify({
+    notifications.push({
       kind: 'warning',
       title: 'Skinned models cannot be unpacked',
       description:
@@ -98,7 +97,7 @@ export async function unpackModel(
 
   const nodes: readonly ModelNode[] = shape.nodes;
   if (nodes.length > CONFIRM_ABOVE) {
-    const go = await askToConfirm({
+    const go = await dialogs.askToConfirm({
       title: 'Unpack this model?',
       message: `It will become ${nodes.length} entities in the hierarchy. This cannot be relinked to the file afterwards.`,
       confirmLabel: 'Unpack',
@@ -142,7 +141,7 @@ export async function unpackModel(
     { select: [root.template.entity.id] },
   );
 
-  notify({
+  notifications.push({
     kind: 'success',
     title: `Unpacked into ${unpacked.length} ${unpacked.length === 1 ? 'entity' : 'entities'}`,
   });
@@ -172,7 +171,7 @@ export const MODEL_COMMANDS = {
     },
     run: async (ctx) => {
       const entityId = ctx.selection.primary;
-      if (entityId !== null) await unpackModel(ctx.registries, ctx.services.viewport, entityId);
+      if (entityId !== null) await unpackModel(ctx.registries, ctx.services, entityId);
     },
   }),
 };

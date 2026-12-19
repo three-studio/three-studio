@@ -5,7 +5,6 @@ import { addEntity, renameEntity } from '../src/commands/sceneCommands';
 import { selectDirty, useDocumentStore } from '../src/state/documentStore';
 import { useEditorStore } from '../src/state/editorStore';
 import { composedPrefabMode, usePrefabModeStore } from '../src/state/prefabModeStore';
-import { useToastStore } from '../src/state/toastStore';
 import { sceneUnsaved, windowUnsaved } from '../src/state/unsaved';
 import { builtInRegistries } from './registries';
 import { seedAssets, testServices } from './services';
@@ -123,11 +122,11 @@ describe('a prefab while the game runs', () => {
    * the scene, and leaving saved every entity of the scene into the prefab's
    * file.
    */
-  const toastTitles = () => useToastStore.getState().toasts.map((toast) => toast.title);
+  const toastTitles = () => services.notifications.store.getState().toasts.map((toast) => toast.title);
 
   afterEach(() => {
     services.play.stop();
-    useToastStore.getState().clear();
+    services.notifications.clear();
   });
 
   it('is refused until the game stops', async () => {
