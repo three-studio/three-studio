@@ -16,9 +16,10 @@ import { describe, expect, it } from 'vitest';
 import { contextFor, currentContext } from '../packages/editor/src/commands/command';
 import { addEntity } from '../packages/editor/src/commands/sceneCommands';
 import { paletteEntries } from '../packages/editor/src/shell/palette';
+import { commandSnapshot, toolbarItems } from '../packages/editor/src/shell/toolbars';
 import { builtInRegistries } from '../packages/editor/test/registries';
 import { testHost, testServices } from '../packages/editor/test/services';
-import { PROBE_MENU, activate, flag, ping, probeOf } from './probe/editor';
+import { FlagButton, PROBE_MENU, activate, flag, ping, probeOf } from './probe/editor';
 import { specifiersIn } from './specifiers';
 
 /*
@@ -186,5 +187,32 @@ describe('a module’s menus', () => {
     expect(flagRow()?.checked).toBe(true);
     const listed = paletteEntries(registries, currentContext(registries, services)).find((entry) => entry.id === flag.id);
     expect(listed?.checked).toBe(true);
+  });
+});
+
+describe('a module’s toolbar items', () => {
+  it('places a command’s button and a control of its own among the kernel’s, by order', () => {
+    const registries = withProbe();
+    expect(toolbarItems(registries, 'edit.view').map((item) => item.id)).toEqual([
+      'gizmos',
+      'grid',
+      'probe.ping',
+      'animate',
+      'edit.stats',
+    ]);
+    const end = toolbarItems(registries, 'main.end');
+    expect(end.map((item) => item.id)).toEqual(['backend', 'layouts', 'probe.flag']);
+    expect(end.at(-1)?.show).toEqual({ component: FlagButton });
+  });
+
+  it('shows its command’s answers on its button, which move when the command runs', () => {
+    const registries = withProbe();
+    const services = testServices({ registries });
+    const snapshot = () => commandSnapshot(flag, currentContext(registries, services));
+    const before = snapshot();
+    expect(before).toBe(['Probe: Flag', true, false, false].join('\n'));
+
+    flag.run(currentContext(registries, services));
+    expect(snapshot()).toBe(['Probe: Flag', true, false, true].join('\n'));
   });
 });

@@ -77,6 +77,8 @@ export const togglePause = defineCommand({
   label: (ctx) => (stateIn(ctx) === 'paused' ? 'Resume' : 'Pause'),
   can: (ctx) => stateIn(ctx) !== 'stopped',
   run: (ctx) => ctx.services.play.togglePause(),
+  // Lit while paused, as the transport's button has always been.
+  checked: (ctx) => stateIn(ctx) === 'paused',
 });
 
 /** One fixed step of the simulation, which the frame loop takes at its next frame. */

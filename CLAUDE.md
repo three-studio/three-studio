@@ -152,6 +152,15 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   `test/architecture.test.ts` vérifie avec la lecture d'un store sans sélecteur. `EditorRegistries` ne s'importe que
   d'en haut — vues, `activate`, racines — ; services, vue et commandes prennent les registres qu'ils lisent
   (`RuntimeRegistries`, `ViewportRegistries`).
+- **Ce que l'éditeur offre s'enregistre.** Une commande est une définition (`defineCommand`) à l'id ouvert et brandé
+  (`fixedId('command', …)`, préfixé par son module), avec son libellé, son verdict, son état (`checked`) et ses touches
+  par défaut (`keys`, `macKeys`) ; l'`activate` de sa partie l'enregistre. Un menu est un id rempli par des sections
+  (`menuSections` : un ordre, une condition, des commandes par id, des sous-menus, des lignes construites avec le menu) —
+  ceux de la barre (`menuBar`), leurs sous-menus, les menus contextuels ; une barre d'outils, des éléments placés
+  (`toolbar` : une commande par id et son icône, ou un composant). La barre de menus, les barres d'outils, la palette et
+  les raccourcis se construisent depuis ces registres ; le code du noyau qui lance une commande du noyau l'importe. Un
+  module ajoute une commande, un menu, une section, un élément et une touche sans toucher au noyau, ce que
+  `test/probe.test.ts` vérifie avec le module d'essai de `test/probe/`.
 - **Les paquets du noyau suivent un ordre, pas une pile.** `packages/core` n'importe rien d'autre que `.` et `node:` ;
   `packages/host-api` — le contrat entre l'app de bureau et ses fenêtres — n'importe que core ; `packages/runtime`
   n'importe que core, jamais host-api ni l'éditeur ; `packages/ui` — le kit — n'importe aucun paquet du dépôt ;

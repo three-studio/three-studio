@@ -54,8 +54,8 @@ describe('activating the editor', () => {
 
   /*
    * The 48 gestures the editor had as a closed table, now registered, family by
-   * family, in the order the palette lists them, and the nine rows of the menus
-   * that became commands after them. The registry refuses an id
+   * family, in the order the palette lists them, then the nine rows of the menus
+   * and the six toggles of the view's bars that became commands. The registry refuses an id
    * taken twice — `delete` and `deleteAsset` are one keystroke apart — so a
    * family that lost a command, or two that claimed one, shows here.
    */
@@ -81,6 +81,7 @@ describe('activating the editor', () => {
       'newDeviceLink', 'toggleLiveReload', 'toggleDeviceStats', 'captureDevices', 'toggleForceWebGL',
       // project, view: rows of the menus until they became commands
       'openProject', 'closeProject', 'packageProject', 'projectSettings', 'resetLayout', 'saveLayout',
+      'toggleSnap', 'toggleGizmos', 'toggleGrid', 'toggleAnimated', 'toggleStats', 'togglePhysicsDebug',
     ]);
   });
 
@@ -88,14 +89,15 @@ describe('activating the editor', () => {
     const own = createEditorRegistries();
     const activation = activateEditor(own);
 
-    expect(own.commands.values()).toHaveLength(57);
+    expect(own.commands.values()).toHaveLength(63);
     expect(own.menuBar.values()).toHaveLength(5);
+    expect(own.toolbar.values()).toHaveLength(14);
     expect(own.panes.values()).toHaveLength(7);
     expect(() => activateEditor(own)).toThrow('The command "undo" is already registered.');
 
     activation.dispose();
-    const all = [own.commands, own.menuBar, own.menuSections, own.panes, own.addMenu, own.overlays, own.icons];
-    expect(all.map((registry) => registry.values().length)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    const all = [own.commands, own.menuBar, own.menuSections, own.toolbar, own.panes, own.addMenu, own.overlays, own.icons];
+    expect(all.map((registry) => registry.values().length)).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
   });
 });
 

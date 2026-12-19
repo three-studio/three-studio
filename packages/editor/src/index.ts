@@ -8,7 +8,10 @@ export { Root } from './Root';
 /* What a window's composition root makes and fills, after core's and the runtime's. */
 export { activateEditor } from './activate';
 export { createEditorRegistries } from './registries';
-export type { EditorRegistries, MenuBarMenu, MenuContent, MenuSection } from './registries';
+export type { EditorRegistries, MenuBarMenu, MenuContent, MenuSection, ToolbarItem, ToolbarPlace } from './registries';
+export { CommandButton } from './shell/CommandButton';
+export { ToolbarGroup } from './shell/ToolbarGroup';
+export { commandSnapshot, toolbarItems } from './shell/toolbars';
 export {
   ADD_MENU,
   EDIT_MENU,

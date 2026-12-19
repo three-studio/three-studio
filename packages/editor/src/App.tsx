@@ -1,6 +1,5 @@
 import { useStore } from 'zustand';
 import { DockLayout } from './shell/DockLayout';
-import { MenuBar } from './shell/MenuBar';
 import { CommandPalette } from './shell/CommandPalette';
 import { PackageDialog } from './shell/PackageDialog';
 import { ProjectSettingsDialog } from './shell/ProjectSettingsDialog';
@@ -13,7 +12,7 @@ import { useShortcuts } from './shell/useShortcuts';
 import { selectSceneName } from './services/project';
 import { useServices } from './servicesContext';
 import { ImportDialog } from './import/ImportDialog';
-import { ErrorBoundary, TooltipHost, tooltip } from '@three-studio/ui';
+import { ErrorBoundary, TooltipHost } from '@three-studio/ui';
 
 export function App() {
   const { project, ui } = useServices();
@@ -37,14 +36,7 @@ export function App() {
         <TitleBar project={summary?.name ?? 'Untitled'} scene={scene} />
       </ErrorBoundary>
       <ErrorBoundary area="Toolbar">
-        <Toolbar
-          menuSlot={
-            <ErrorBoundary area="Menu bar">
-              <MenuBar />
-            </ErrorBoundary>
-          }
-          statusSlot={<BackendChip />}
-        />
+        <Toolbar />
       </ErrorBoundary>
       {/* Deliberately not clipped. Dockview's render overlay does park hidden
           panels below the window, but `overflow: clip` on #root already hides
@@ -76,27 +68,3 @@ export function App() {
   );
 }
 
-/**
- * WebGPU is the intended backend; seeing WEBGL here means the device request
- * failed and performance characteristics will differ, so it is called out
- * rather than hidden.
- */
-function BackendChip() {
-  const backend = useStore(useServices().viewport.store, (s) => s.backend);
-  if (!backend) return null;
-
-  return (
-    <span
-      {...tooltip(
-        backend === 'webgpu'
-          ? 'Rendering through the WebGPU backend'
-          : 'WebGPU was unavailable — running on the WebGL2 fallback',
-      )}
-      className={`rounded-sm px-1.5 py-0.5 font-mono text-2xs ${
-        backend === 'webgpu' ? 'bg-play/15 text-play' : 'bg-warn/15 text-warn'
-      }`}
-    >
-      {backend.toUpperCase()}
-    </span>
-  );
-}

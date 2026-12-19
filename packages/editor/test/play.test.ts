@@ -86,7 +86,16 @@ import {
   unpackPrefab,
 } from '../src/commands/prefabCommands';
 import { closeProject, openProject, packageProject, projectSettings } from '../src/commands/projectCommands';
-import { resetLayout, saveLayout } from '../src/commands/viewCommands';
+import {
+  resetLayout,
+  saveLayout,
+  toggleAnimated,
+  toggleGizmos,
+  toggleGrid,
+  togglePhysicsDebug,
+  toggleSnap,
+  toggleStats,
+} from '../src/commands/viewCommands';
 import {
   deleteScene,
   duplicateScene,
@@ -541,6 +550,12 @@ describe('the play service', () => {
       projectSettings,
       resetLayout,
       saveLayout,
+      toggleSnap,
+      toggleGizmos,
+      toggleGrid,
+      toggleAnimated,
+      toggleStats,
+      togglePhysicsDebug,
     ];
 
     // With something tuned to keep, for Keep Tuned Values to act on.
@@ -551,7 +566,7 @@ describe('the play service', () => {
     it('are fifteen, and every other command is listed as one that does not', () => {
       const ids = writers().map(([command]) => command.id);
       expect(ids).toHaveLength(15);
-      expect(OTHERS).toHaveLength(42);
+      expect(OTHERS).toHaveLength(48);
       const all = registries.commands.values().map((command) => command.id);
       expect([...ids, ...OTHERS.map((command) => command.id)].sort()).toEqual(all.sort());
     });

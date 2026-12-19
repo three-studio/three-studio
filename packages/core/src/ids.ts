@@ -62,6 +62,8 @@ export type CommandId = Id<'command'>;
 export type MenuId = Id<'menu'>;
 /** A menu section's: the unit a module adds to a menu. Named and unchecked as a menu's is. */
 export type MenuSectionId = Id<'menuSection'>;
+/** A toolbar item's: a command's button or a control of its own, placed in one of the editor's bars. Unchecked, as a menu's is. */
+export type ToolbarItemId = Id<'toolbarItem'>;
 
 /**
  * Short, collision-resistant text. Uses `crypto.getRandomValues`, available in

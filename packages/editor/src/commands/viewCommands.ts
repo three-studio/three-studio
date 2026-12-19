@@ -3,7 +3,8 @@ import { defineCommand, type Command } from './command';
 
 /*
  * The gestures on the window's view of the work rather than on the work: its
- * layouts. Nothing here writes a document.
+ * layouts, and what the edit view and the game's view draw. Nothing here writes
+ * a document.
  */
 
 /**
@@ -44,7 +45,71 @@ export const saveLayout = defineCommand({
   },
 });
 
+/*
+ * The view's toggles, in the words their buttons have always had, each on while
+ * its state is: a toolbar lights its button, the palette marks it.
+ */
+
+export const toggleSnap = defineCommand({
+  id: fixedId('command', 'toggleSnap'),
+  label: () => 'Snap to grid',
+  can: () => true,
+  checked: (ctx) => ctx.services.viewport.store.getState().snapEnabled,
+  run: (ctx) => ctx.services.viewport.toggleSnap(),
+});
+
+export const toggleGizmos = defineCommand({
+  id: fixedId('command', 'toggleGizmos'),
+  label: () => 'Gizmos',
+  can: () => true,
+  checked: (ctx) => ctx.services.viewport.store.getState().showGizmos,
+  run: (ctx) => ctx.services.viewport.toggleGizmos(),
+});
+
+export const toggleGrid = defineCommand({
+  id: fixedId('command', 'toggleGrid'),
+  label: () => 'Grid',
+  can: () => true,
+  checked: (ctx) => ctx.services.viewport.store.getState().showGrid,
+  run: (ctx) => ctx.services.viewport.toggleGrid(),
+});
+
+/**
+ * Unreal's Realtime, Unity's Always Refresh. Off by default so a moving surface
+ * is never mistaken for a running game — see `viewport/timescale`.
+ */
+export const toggleAnimated = defineCommand({
+  id: fixedId('command', 'toggleAnimated'),
+  label: () => 'Animate in viewport',
+  can: () => true,
+  checked: (ctx) => ctx.services.viewport.store.getState().animated,
+  run: (ctx) => ctx.services.viewport.toggleAnimated(),
+});
+
+export const toggleStats = defineCommand({
+  id: fixedId('command', 'toggleStats'),
+  label: () => 'Stats',
+  can: () => true,
+  checked: (ctx) => ctx.services.viewport.store.getState().showStats,
+  run: (ctx) => ctx.services.viewport.toggleStats(),
+});
+
+/** Rapier's debug view over the running game; full screen keeps it as it was left. */
+export const togglePhysicsDebug = defineCommand({
+  id: fixedId('command', 'togglePhysicsDebug'),
+  label: () => 'Physics',
+  can: () => true,
+  checked: (ctx) => ctx.services.viewport.store.getState().showPhysicsDebug,
+  run: (ctx) => ctx.services.viewport.togglePhysicsDebug(),
+});
+
 export const VIEW_COMMANDS: readonly Command[] = [
   resetLayout,
   saveLayout,
+  toggleSnap,
+  toggleGizmos,
+  toggleGrid,
+  toggleAnimated,
+  toggleStats,
+  togglePhysicsDebug,
 ];

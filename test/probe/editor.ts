@@ -1,11 +1,15 @@
 import { combineDisposables, fixedId, type Disposable } from '@three-studio/core';
 import {
+  CommandButton,
   EDIT_MENU,
   HIERARCHY_ROW_MENU,
   defineCommand,
+  useServices,
   type EditorRegistries,
   type EditorServices,
 } from '@three-studio/editor';
+import { Flag, Radar } from 'lucide-react';
+import { createElement, useSyncExternalStore } from 'react';
 
 /*
  * The probe: a module's editor part as a module writes it — against the
@@ -14,10 +18,15 @@ import {
  * one, and that no kernel file had to change for it.
  */
 
-/** What the probe keeps per window: how often its gestures ran there, and the state its flag toggles. */
+/**
+ * What the probe keeps per window: how often its gestures ran there, the state
+ * its flag toggles, and who follows that state — the window's services cannot
+ * see it, so a view that shows it listens here.
+ */
 export interface ProbeState {
   pings: number;
   flagged: boolean;
+  readonly listeners: Set<() => void>;
 }
 
 const states = new WeakMap<EditorServices, ProbeState>();
@@ -26,7 +35,7 @@ const states = new WeakMap<EditorServices, ProbeState>();
 export function probeOf(services: EditorServices): ProbeState {
   const known = states.get(services);
   if (known !== undefined) return known;
-  const made = { pings: 0, flagged: false };
+  const made = { pings: 0, flagged: false, listeners: new Set<() => void>() };
   states.set(services, made);
   return made;
 }
@@ -51,8 +60,26 @@ export const flag = defineCommand({
   run: (ctx) => {
     const probe = probeOf(ctx.services);
     probe.flagged = !probe.flagged;
+    for (const listener of probe.listeners) listener();
   },
 });
+
+/**
+ * The flag's button, as a module shows a command that reads the module's own
+ * state: a component of its own following that state, the command's button
+ * inside it, rendered again with it.
+ */
+export function FlagButton() {
+  const probe = probeOf(useServices());
+  useSyncExternalStore(
+    (onChange) => {
+      probe.listeners.add(onChange);
+      return () => probe.listeners.delete(onChange);
+    },
+    () => probe.flagged,
+  );
+  return createElement(CommandButton, { command: flag.id, icon: Flag });
+}
 
 /** The probe's own menu in the bar. */
 export const PROBE_MENU = fixedId('menu', 'probe');
@@ -76,6 +103,15 @@ export function activate(registries: EditorRegistries): Disposable {
       order: 25,
       entries: [ping.id],
     }),
+    // A command's button between the edit view's Grid and Animate, and a
+    // component of its own after the Layout button.
+    registries.toolbar.register({
+      id: fixedId('toolbarItem', 'probe.ping'),
+      place: 'edit.view',
+      order: 25,
+      show: { command: ping.id, icon: Radar, hint: 'Counts its presses' },
+    }),
+    registries.toolbar.register({ id: fixedId('toolbarItem', 'probe.flag'), place: 'main.end', order: 30, show: { component: FlagButton } }),
     // On a Hierarchy row, when one entity is aimed at.
     registries.menuSections.register({
       id: fixedId('menuSection', 'probe.row'),

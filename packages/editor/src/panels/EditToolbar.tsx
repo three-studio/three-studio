@@ -1,18 +1,13 @@
 import {
-  Axis3d,
   Box,
-  ChartNoAxesColumn,
   Globe,
-  Grid3x3,
   ListTree,
   type LucideIcon,
-  Magnet,
   Move3d,
   MousePointer2,
   Move,
   RotateCw,
   Scale3d,
-  Timer,
 } from 'lucide-react';
 import { useStore } from 'zustand';
 import {
@@ -24,6 +19,7 @@ import {
 import { SPACE_KEY, TOOL_KEYS } from '../shell/useShortcuts';
 import type { ShortcutsService } from '../services/shortcuts';
 import { useServices } from '../servicesContext';
+import { ToolbarGroup } from '../shell/ToolbarGroup';
 import { ToolbarSeparator, ToolButton, ToolSplitToggle, ToolToggle } from '@three-studio/ui';
 import { ViewHeader } from './PanelShell';
 
@@ -94,9 +90,9 @@ const PIVOT_HINTS: Record<PivotMode, string> = {
 };
 
 /**
- * The edit view's own header: what the handles do on the left, what the view
- * shows on the right. From the press of Play to Stop the play bar takes its
- * place, in the same strip.
+ * The edit view's own header: the tools, then what the handles do, on the
+ * left; what the view shows on the right. From the press of Play to Stop the
+ * play bar takes its place, in the same strip.
  *
  * In the panel rather than in the window's toolbar, because every control here
  * is about this view and no other — Blender heads each 3D view the same way. A
@@ -106,18 +102,6 @@ const PIVOT_HINTS: Record<PivotMode, string> = {
 export function EditToolbar() {
   const { shortcuts, viewport } = useServices();
   const transformMode = useStore(viewport.store, (s) => s.transformMode);
-  const transformSpace = useStore(viewport.store, (s) => s.transformSpace);
-  const pivotMode = useStore(viewport.store, (s) => s.pivotMode);
-  const snapEnabled = useStore(viewport.store, (s) => s.snapEnabled);
-  const showGizmos = useStore(viewport.store, (s) => s.showGizmos);
-  const showGrid = useStore(viewport.store, (s) => s.showGrid);
-  const showStats = useStore(viewport.store, (s) => s.showStats);
-  const animated = useStore(viewport.store, (s) => s.animated);
-
-  // Scale is oriented to the object whatever the button says, so in that mode
-  // the button says the truth rather than the store's value.
-  const scaleForcesLocal = transformMode === 'scale';
-  const shownSpace: TransformSpace = scaleForcesLocal ? 'local' : transformSpace;
 
   return (
     <ViewHeader>
@@ -133,55 +117,68 @@ export function EditToolbar() {
       ))}
 
       <ToolbarSeparator />
-
-      <ToolToggle
-        label={pivotMode === 'center' ? 'Center' : 'Pivot'}
-        hint={PIVOT_HINTS[pivotMode]}
-        icon={Box}
-        active={pivotMode === 'center'}
-        onClick={viewport.togglePivotMode}
-      />
-      {/*
-        Scale has no Global, so the button stops offering one. Three forces
-        local space for scale internally, because a non-uniform scale along a
-        world axis on a rotated object is a shear and position/rotation/scale
-        has nowhere to put shear — `GizmoController` argues it at length and
-        `pivotPose` is where it is enforced. A button announcing "Global"
-        while the gizmo does the opposite is the interface lying; Unity and
-        Unreal grey theirs out for the same reason.
-      */}
-      <ToolSplitToggle
-        label={SPACE_LABELS[shownSpace]}
-        hint={scaleForcesLocal ? SCALE_SPACE_HINT : SPACE_HINTS[shownSpace]}
-        icon={SPACE_ICONS[shownSpace]}
-        shortcut={shortcuts.positionalKeyLabel(SPACE_KEY)}
-        active={shownSpace !== 'world'}
-        disabled={scaleForcesLocal}
-        onCycle={viewport.cycleTransformSpace}
-        items={TRANSFORM_SPACES.map((space) => ({
-          label: SPACE_LABELS[space],
-          icon: SPACE_ICONS[space],
-          checked: space === shownSpace,
-          onSelect: () => viewport.setTransformSpace(space),
-        }))}
-      />
-      <ToolButton icon={Magnet} label="Snap to grid" active={snapEnabled} onClick={viewport.toggleSnap} />
+      <ToolbarGroup place="edit.handles" />
 
       <div className="ml-auto flex items-center gap-0.5">
-        <ToolButton icon={Axis3d} label="Gizmos" active={showGizmos} onClick={viewport.toggleGizmos} />
-        <ToolButton icon={Grid3x3} label="Grid" active={showGrid} onClick={viewport.toggleGrid} />
-        {/*
-          Unreal's Realtime, Unity's Always Refresh. Off by default so a moving
-          surface is never mistaken for a running game — see `viewport/timescale`.
-        */}
-        <ToolButton
-          icon={Timer}
-          label="Animate in viewport"
-          active={animated}
-          onClick={viewport.toggleAnimated}
-        />
-        <ToolButton icon={ChartNoAxesColumn} label="Stats" active={showStats} onClick={viewport.toggleStats} />
+        <ToolbarGroup place="edit.view" />
       </div>
     </ViewHeader>
+  );
+}
+
+/** Pivot or Center: a word that names the mode, so a control of its own rather than a command's icon. */
+export function PivotToggle() {
+  const { viewport } = useServices();
+  const pivotMode = useStore(viewport.store, (s) => s.pivotMode);
+  return (
+    <ToolToggle
+      label={pivotMode === 'center' ? 'Center' : 'Pivot'}
+      hint={PIVOT_HINTS[pivotMode]}
+      icon={Box}
+      active={pivotMode === 'center'}
+      onClick={viewport.togglePivotMode}
+    />
+  );
+}
+
+/**
+ * The handle space: a split button, its face cycling the spaces — the key that
+ * does the same sits by position — and its menu picking one.
+ */
+export function SpaceToggle() {
+  const { shortcuts, viewport } = useServices();
+  const transformMode = useStore(viewport.store, (s) => s.transformMode);
+  const transformSpace = useStore(viewport.store, (s) => s.transformSpace);
+
+  // Scale is oriented to the object whatever the button says, so in that mode
+  // the button says the truth rather than the store's value.
+  const scaleForcesLocal = transformMode === 'scale';
+  const shownSpace: TransformSpace = scaleForcesLocal ? 'local' : transformSpace;
+
+  return (
+    /*
+      Scale has no Global, so the button stops offering one. Three forces
+      local space for scale internally, because a non-uniform scale along a
+      world axis on a rotated object is a shear and position/rotation/scale
+      has nowhere to put shear — `GizmoController` argues it at length and
+      `pivotPose` is where it is enforced. A button announcing "Global"
+      while the gizmo does the opposite is the interface lying; Unity and
+      Unreal grey theirs out for the same reason.
+    */
+    <ToolSplitToggle
+      label={SPACE_LABELS[shownSpace]}
+      hint={scaleForcesLocal ? SCALE_SPACE_HINT : SPACE_HINTS[shownSpace]}
+      icon={SPACE_ICONS[shownSpace]}
+      shortcut={shortcuts.positionalKeyLabel(SPACE_KEY)}
+      active={shownSpace !== 'world'}
+      disabled={scaleForcesLocal}
+      onCycle={viewport.cycleTransformSpace}
+      items={TRANSFORM_SPACES.map((space) => ({
+        label: SPACE_LABELS[space],
+        icon: SPACE_ICONS[space],
+        checked: space === shownSpace,
+        onSelect: () => viewport.setTransformSpace(space),
+      }))}
+    />
   );
 }

@@ -1,6 +1,15 @@
-import { Registry, type CommandId, type ComponentTypeId, type MenuId, type MenuSectionId } from '@three-studio/core';
+import {
+  Registry,
+  type CommandId,
+  type ComponentTypeId,
+  type MenuId,
+  type MenuSectionId,
+  type ToolbarItemId,
+} from '@three-studio/core';
 import { createRuntimeRegistries } from '@three-studio/runtime';
 import type { MenuEntry } from '@three-studio/ui';
+import type { LucideIcon } from 'lucide-react';
+import type { ComponentType } from 'react';
 import type { Command, EditorContext } from './commands/command';
 import type { AddMenuGroup, HierarchyIcon } from './components/registry';
 import type { PaneExtension } from './inspector/fields';
@@ -8,7 +17,7 @@ import type { ViewportRegistries } from './viewport/viewportRegistries';
 
 /**
  * What the editor knows by registration, on top of what the runtime does: the
- * gestures a person can ask for by name, the menus that show them, and what each component type shows in
+ * gestures a person can ask for by name, the menus and bars that show them, and what each component type shows in
  * the Inspector, offers the Add menu, draws in the viewport and gives its row in
  * the Hierarchy.
  *
@@ -61,6 +70,37 @@ export interface MenuSection {
   readonly entries: readonly MenuContent[];
 }
 
+/**
+ * Where a toolbar item sits: a closed set, since each bar knows where its groups
+ * go. The main toolbar's centre (the transport, dead centre), off the centre's
+ * right edge (which keeps the centre centred) and its end; the edit view's
+ * header, after the tools and at its right; the play bar's left and right.
+ */
+export type ToolbarPlace =
+  | 'main.centre'
+  | 'main.beside'
+  | 'main.end'
+  | 'edit.handles'
+  | 'edit.view'
+  | 'play.status'
+  | 'play.view';
+
+/**
+ * A control in one of the editor's bars: a command's button — its label, key,
+ * verdict and state the command's, its icon the item's — or a control of its own,
+ * where its geometry or its widget is the point (the transport's three slots,
+ * the device button, the handle space's split button).
+ */
+export interface ToolbarItem {
+  readonly id: ToolbarItemId;
+  readonly place: ToolbarPlace;
+  /** Left to right within its place, smallest first; ties keep the order they registered in. */
+  readonly order: number;
+  readonly show:
+    | { readonly command: CommandId; readonly icon: LucideIcon; readonly hint?: string }
+    | { readonly component: ComponentType };
+}
+
 export interface EditorRegistries extends ViewportRegistries {
   /**
    * Every command, the kernel's first: what a menu, a toolbar, a key and the
@@ -72,6 +112,8 @@ export interface EditorRegistries extends ViewportRegistries {
   readonly menuBar: Registry<MenuId, MenuBarMenu>;
   /** What every menu holds — the bar's, their submenus, the context menus — by section. */
   readonly menuSections: Registry<MenuSectionId, MenuSection>;
+  /** What the main toolbar, the edit view's header and the play bar hold, by place. */
+  readonly toolbar: Registry<ToolbarItemId, ToolbarItem>;
   /** What a type adds to the pane derived from its schema. */
   readonly panes: Registry<ComponentTypeId, PaneExtension>;
   readonly addMenu: Registry<ComponentTypeId, AddMenuGroup>;
@@ -85,6 +127,7 @@ export function createEditorRegistries(): EditorRegistries {
     commands: new Registry('command'),
     menuBar: new Registry('menu'),
     menuSections: new Registry('menu section'),
+    toolbar: new Registry('toolbar item'),
     panes: new Registry('pane'),
     addMenu: new Registry('Add menu group'),
     overlays: new Registry('viewport overlay'),

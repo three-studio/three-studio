@@ -1,4 +1,5 @@
-import { combineDisposables, type Disposable } from '@three-studio/core';
+import { combineDisposables, fixedId, type Disposable } from '@three-studio/core';
+import { Axis3d, Box, ChartNoAxesColumn, Grid3x3, Magnet, Timer } from 'lucide-react';
 import { menu as audioListenerMenu } from './components/audioListener/menu';
 import { overlay as audioListenerOverlay } from './components/audioListener/overlay';
 import { pane as audioSourcePane } from './components/audioSource/pane';
@@ -36,11 +37,25 @@ import { PLAY_COMMANDS } from './commands/playCommands';
 import { PREFAB_COMMANDS } from './commands/prefabCommands';
 import { PROJECT_COMMANDS } from './commands/projectCommands';
 import { SCENE_FILE_COMMANDS } from './commands/sceneFileCommands';
-import { VIEW_COMMANDS } from './commands/viewCommands';
+import {
+  VIEW_COMMANDS,
+  toggleAnimated,
+  toggleGizmos,
+  toggleGrid,
+  togglePhysicsDebug,
+  toggleSnap,
+  toggleStats,
+} from './commands/viewCommands';
 import type { AddMenuGroup, EntityOverlay } from './components/registry';
 import type { PaneExtension } from './inspector/fields';
-import type { EditorRegistries } from './registries';
+import { PivotToggle, SpaceToggle } from './panels/EditToolbar';
+import { RunningGame } from './panels/PlayBar';
+import type { EditorRegistries, ToolbarItem } from './registries';
+import { BackendChip } from './shell/BackendChip';
+import { DeviceButton } from './shell/DeviceButton';
+import { LayoutButton } from './shell/LayoutButton';
 import { MENU_BAR, MENU_SECTIONS } from './shell/menus';
+import { Transport } from './shell/Transport';
 
 /*
  * The kernel's editor parts, listed, and the one function that registers them.
@@ -68,6 +83,39 @@ const COMMANDS: readonly Command[] = [
   ...DEVICE_COMMANDS,
   ...PROJECT_COMMANDS,
   ...VIEW_COMMANDS,
+];
+
+/**
+ * What the kernel's bars hold. A command's button where the command says it
+ * all; a control of its own where its geometry or its widget is the point.
+ */
+const TOOLBAR_ITEMS: readonly ToolbarItem[] = [
+  { id: fixedId('toolbarItem', 'transport'), place: 'main.centre', order: 10, show: { component: Transport } },
+  { id: fixedId('toolbarItem', 'devices'), place: 'main.beside', order: 10, show: { component: DeviceButton } },
+  { id: fixedId('toolbarItem', 'backend'), place: 'main.end', order: 10, show: { component: BackendChip } },
+  { id: fixedId('toolbarItem', 'layouts'), place: 'main.end', order: 20, show: { component: LayoutButton } },
+  { id: fixedId('toolbarItem', 'pivot'), place: 'edit.handles', order: 10, show: { component: PivotToggle } },
+  { id: fixedId('toolbarItem', 'space'), place: 'edit.handles', order: 20, show: { component: SpaceToggle } },
+  { id: fixedId('toolbarItem', 'snap'), place: 'edit.handles', order: 30, show: { command: toggleSnap.id, icon: Magnet } },
+  { id: fixedId('toolbarItem', 'gizmos'), place: 'edit.view', order: 10, show: { command: toggleGizmos.id, icon: Axis3d } },
+  { id: fixedId('toolbarItem', 'grid'), place: 'edit.view', order: 20, show: { command: toggleGrid.id, icon: Grid3x3 } },
+  { id: fixedId('toolbarItem', 'animate'), place: 'edit.view', order: 30, show: { command: toggleAnimated.id, icon: Timer } },
+  { id: fixedId('toolbarItem', 'edit.stats'), place: 'edit.view', order: 40, show: { command: toggleStats.id, icon: ChartNoAxesColumn } },
+  { id: fixedId('toolbarItem', 'running'), place: 'play.status', order: 10, show: { component: RunningGame } },
+  {
+    id: fixedId('toolbarItem', 'physics'),
+    place: 'play.view',
+    order: 10,
+    // The Collider's icon, on Rapier's view of the colliders.
+    show: {
+      command: togglePhysicsDebug.id,
+      icon: Box,
+      hint: "Rapier's debug view: colliders, bodies and joints, as the solver holds them",
+    },
+  },
+  // Where the edit view has it, the last of the right-hand group: the swap at
+  // the press of Play and at Stop leaves it under the pointer.
+  { id: fixedId('toolbarItem', 'play.stats'), place: 'play.view', order: 20, show: { command: toggleStats.id, icon: ChartNoAxesColumn } },
 ];
 
 /**
@@ -112,14 +160,15 @@ const OVERLAYS: readonly EntityOverlay[] = [
 ];
 
 /**
- * Registers the kernel's commands, menus, panes, Add menu groups, viewport
- * overlays and Hierarchy icons. Disposing takes them out again.
+ * Registers the kernel's commands, menus, toolbar items, panes, Add menu groups,
+ * viewport overlays and Hierarchy icons. Disposing takes them out again.
  */
 export function activateEditor(registries: EditorRegistries): Disposable {
   return combineDisposables([
     ...COMMANDS.map((command) => registries.commands.register(command)),
     ...MENU_BAR.map((menu) => registries.menuBar.register(menu)),
     ...MENU_SECTIONS.map((section) => registries.menuSections.register(section)),
+    ...TOOLBAR_ITEMS.map((item) => registries.toolbar.register(item)),
     ...PANES.map((pane) => registries.panes.register(pane)),
     ...ADD_MENUS.map((group) => registries.addMenu.register(group)),
     ...OVERLAYS.map((overlay) => registries.overlays.register(overlay)),
