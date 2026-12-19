@@ -22,8 +22,9 @@ import {
   type TransformSpace,
 } from '../state/editorStore';
 import { useViewportStore } from '../state/viewportStore';
-import { positionalKeyLabel } from '../shell/shortcutBindings';
 import { SPACE_KEY, TOOL_KEYS } from '../shell/useShortcuts';
+import type { ShortcutsService } from '../services/shortcuts';
+import { useServices } from '../servicesContext';
 import { ToolbarSeparator, ToolButton, ToolSplitToggle, ToolToggle } from '@three-studio/ui';
 import { ViewHeader } from './PanelShell';
 
@@ -43,11 +44,11 @@ const TRANSFORM_TOOLS: readonly TransformTool[] = [
 /**
  * The key that picks a tool, as the keyboard in use engraves it: read from the
  * table the key handler listens with, so the two cannot drift, and named by
- * `positionalKeyLabel` — A for Select on AZERTY, where the key sits.
+ * the shortcuts service's `positionalKeyLabel` — A for Select on AZERTY, where the key sits.
  */
-function toolKey(mode: TransformMode): string | undefined {
+function toolKey(shortcuts: ShortcutsService, mode: TransformMode): string | undefined {
   const code = Object.keys(TOOL_KEYS).find((key) => TOOL_KEYS[key] === mode);
-  return code === undefined ? undefined : positionalKeyLabel(code);
+  return code === undefined ? undefined : shortcuts.positionalKeyLabel(code);
 }
 
 /**
@@ -104,6 +105,7 @@ const PIVOT_HINTS: Record<PivotMode, string> = {
  * starts below it, so no part of the scene is ever under a button.
  */
 export function EditToolbar() {
+  const { shortcuts } = useServices();
   const transformMode = useEditorStore((s) => s.transformMode);
   const transformSpace = useEditorStore((s) => s.transformSpace);
   const pivotMode = useEditorStore((s) => s.pivotMode);
@@ -136,7 +138,7 @@ export function EditToolbar() {
           key={tool.mode}
           icon={tool.icon}
           label={tool.label}
-          shortcut={toolKey(tool.mode)}
+          shortcut={toolKey(shortcuts, tool.mode)}
           active={transformMode === tool.mode}
           onClick={() => setTransformMode(tool.mode)}
         />
@@ -164,7 +166,7 @@ export function EditToolbar() {
         label={SPACE_LABELS[shownSpace]}
         hint={scaleForcesLocal ? SCALE_SPACE_HINT : SPACE_HINTS[shownSpace]}
         icon={SPACE_ICONS[shownSpace]}
-        shortcut={positionalKeyLabel(SPACE_KEY)}
+        shortcut={shortcuts.positionalKeyLabel(SPACE_KEY)}
         active={shownSpace !== 'world'}
         disabled={scaleForcesLocal}
         onCycle={cycleTransformSpace}

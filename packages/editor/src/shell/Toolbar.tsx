@@ -7,7 +7,6 @@ import { MenuTrigger, ToolButton } from '@three-studio/ui';
 import { useStore } from 'zustand';
 import { DeviceButton } from './DeviceButton';
 import { buildLayoutMenu } from './layoutMenu';
-import { shortcutHint } from './shortcutBindings';
 
 interface ToolbarProps {
   onResetLayout: () => void;
@@ -28,7 +27,7 @@ interface ToolbarProps {
 export function Toolbar({ onResetLayout, menuSlot, statusSlot }: ToolbarProps) {
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
   // Saved layouts are kept in the preferences file and served from memory by
-  // `layoutStorage`, not by React state, so the menu is rebuilt on demand after
+  // the layout service, not by React state, so the menu is rebuilt on demand after
   // a save or a delete.
   const [, setLayoutVersion] = useState(0);
 
@@ -62,7 +61,7 @@ export function Toolbar({ onResetLayout, menuSlot, statusSlot }: ToolbarProps) {
           <ToolButton
             icon={isStopped ? Play : Square}
             label={transport.label(context)}
-            shortcut={shortcutHint(transportId)}
+            shortcut={services.shortcuts.hint(transportId)}
             active={!isStopped}
             activeClassName="bg-play/15 text-play"
             takesNoFocus
@@ -81,7 +80,7 @@ export function Toolbar({ onResetLayout, menuSlot, statusSlot }: ToolbarProps) {
               <ToolButton
                 icon={MonitorPlay}
                 label={fullScreen.label(context)}
-                shortcut={shortcutHint('playFullScreen')}
+                shortcut={services.shortcuts.hint('playFullScreen')}
                 takesNoFocus
                 onClick={() => fullScreen.run(currentContext(registries, services))}
               />
@@ -94,7 +93,7 @@ export function Toolbar({ onResetLayout, menuSlot, statusSlot }: ToolbarProps) {
               <ToolButton
                 icon={Pause}
                 label={pause.label(context)}
-                shortcut={shortcutHint('togglePause')}
+                shortcut={services.shortcuts.hint('togglePause')}
                 active={playState === 'paused'}
                 takesNoFocus
                 onClick={() => pause.run(currentContext(registries, services))}
@@ -102,7 +101,7 @@ export function Toolbar({ onResetLayout, menuSlot, statusSlot }: ToolbarProps) {
               <ToolButton
                 icon={SkipForward}
                 label={step.label(context)}
-                shortcut={shortcutHint('stepFrame')}
+                shortcut={services.shortcuts.hint('stepFrame')}
                 hint={step.can(context) ? undefined : 'Pause first'}
                 disabled={!step.can(context)}
                 takesNoFocus
@@ -127,7 +126,7 @@ export function Toolbar({ onResetLayout, menuSlot, statusSlot }: ToolbarProps) {
           onClose={() => setLayoutMenuOpen(false)}
           align="right"
           className="flex h-7 items-center gap-1 rounded-sm px-2 text-2xs hover:bg-surface-3"
-          items={buildLayoutMenu({
+          items={buildLayoutMenu(services.layout, {
             resetToDefault: onResetLayout,
             onChanged: () => setLayoutVersion((version) => version + 1),
           })}

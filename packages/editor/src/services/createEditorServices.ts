@@ -7,7 +7,9 @@ import { createPlayService } from './createPlayService';
 import { createProjectService } from './createProjectService';
 import { createDevicesService } from './devices';
 import { createImportService } from './import';
+import { createLayoutService } from './layout';
 import { createScriptsService } from './scripts';
+import { createShortcutsService } from './createShortcutsService';
 import type { EditorServices } from './services';
 import { createViewportService } from './viewport';
 
@@ -36,6 +38,8 @@ export function createEditorServices(
     import: createImportService(host, assets),
     audio: createAudioService(assets.resolver),
     devices: createDevicesService(host),
+    layout: createLayoutService(host),
+    shortcuts: createShortcutsService(host),
     play: createPlayService(registries, { project, assets }),
     viewport: createViewportService(registries, () => services),
   };

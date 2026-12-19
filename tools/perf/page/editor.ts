@@ -12,7 +12,7 @@ export function editorHandles(): Record<string, number> {
     smoke: window.studio.smoke ? 1 : 0,
     stores: window.__studioStores === undefined ? 0 : 1,
     viewport: window.__studioServices?.viewport.current() ? 1 : 0,
-    dock: window.__studioDockApi ? 1 : 0,
+    dock: window.__studioServices?.layout.dock() ? 1 : 0,
     focused: document.hasFocus() ? 1 : 0,
   };
 }

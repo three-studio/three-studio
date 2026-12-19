@@ -1,5 +1,5 @@
 import type { AssetKind } from '@three-studio/core';
-import type { BuildSize } from '@three-studio/host-api';
+import type { BuildSize, StudioBridge } from '@three-studio/host-api';
 import { formatBytes } from '../import/preview/facts';
 import { showInFileManagerLabel } from '../platform';
 import { useToastStore } from '../state/toastStore';
@@ -91,7 +91,7 @@ const UNSAVED_WARNING =
  * action. The success carries a shortcut to the folder — a shortcut, not the
  * only way there, since the path is also in the message.
  */
-export function runExport(): void {
+export function runExport(host: StudioBridge): void {
   // Asked as the export starts, which is when it reads the project.
   const unsaved = windowUnsaved();
   const toasts = useToastStore.getState();
@@ -102,14 +102,14 @@ export function runExport(): void {
     progress: 0,
   });
 
-  const stopListening = window.studio.build.onProgress((progress) => {
+  const stopListening = host.build.onProgress((progress) => {
     useToastStore.getState().update(id, {
       description: progress.step,
       progress: progress.fraction,
     });
   });
 
-  void window.studio.build
+  void host.build
     .export()
     .then((result) => {
       const warnings = unsaved ? [UNSAVED_WARNING, ...result.warnings] : result.warnings;
@@ -136,9 +136,9 @@ export function runExport(): void {
         detailsOpen: warnings.length > 0,
         actions: [
           {
-            label: showInFileManagerLabel(),
+            label: showInFileManagerLabel(host.platform),
             primary: true,
-            onClick: () => void window.studio.build.revealOutput(result.outputDir),
+            onClick: () => void host.build.revealOutput(result.outputDir),
           },
         ],
       });
@@ -170,6 +170,6 @@ export const EXPORT_COMMANDS = {
     // The build reads the project off disk, so there has to be one open. The
     // main process refuses without it; saying so here greys the entry instead.
     can: (ctx) => ctx.services.project.store.getState().summary !== null,
-    run: () => runExport(),
+    run: (ctx) => runExport(ctx.services.host),
   }),
 };

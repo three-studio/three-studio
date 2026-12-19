@@ -17,7 +17,6 @@ import { showInFileManagerLabel } from '../src/platform';
 import { currentContext } from '../src/commands/registry';
 import { commandEntry } from '../src/shell/commandEntry';
 import { buildSceneMenu, type SceneMenuInput } from '../src/shell/sceneMenu';
-import { shortcutHint } from '../src/shell/shortcutBindings';
 import { useDocumentStore } from '../src/state/documentStore';
 import { useEditorStore } from '../src/state/editorStore';
 import type { MenuEntry, MenuItem } from '@three-studio/ui';
@@ -199,7 +198,7 @@ describe('the order', () => {
       '─',
       'Set as Start Scene',
       'Scene Settings…',
-      showInFileManagerLabel(),
+      showInFileManagerLabel(services.host.platform),
     ]);
   });
 
@@ -249,10 +248,10 @@ describe('no guard of its own', () => {
 
   it('offers Save Scene once the document is edited, and not while it saves', () => {
     const input = open([LEVEL_2, MAIN], MAIN.id);
-    expect(shortcutHint('save')).toBeDefined();
+    expect(services.shortcuts.hint('save')).toBeDefined();
     expect(row(buildSceneMenu(input), 'Save Scene')).toMatchObject({
       disabled: true,
-      shortcut: shortcutHint('save'),
+      shortcut: services.shortcuts.hint('save'),
     });
 
     edit();

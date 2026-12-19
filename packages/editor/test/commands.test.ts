@@ -526,11 +526,10 @@ describe('rename is a command that finishes', () => {
 describe('the palette is a view over the table, not a feature', () => {
   it('opens through a command, so its key comes out of the one binding table', async () => {
     const { commandById } = await import('../src/commands/registry');
-    const { bindingOf, commandForBinding } = await import('../src/shell/shortcutBindings');
-
-    const binding = bindingOf({ key: 'P', shiftKey: true, metaKey: false, ctrlKey: true });
+    // Cmd, since the test window runs on darwin.
+    const binding = services.shortcuts.bindingOf({ key: 'P', shiftKey: true, metaKey: true, ctrlKey: false });
     expect(binding).toBe('Mod+Shift+P');
-    expect(commandForBinding(binding!)).toBe('openCommandPalette');
+    expect(services.shortcuts.commandForBinding('Mod+Shift+P')).toBe('openCommandPalette');
 
     expect(useEditorStore.getState().paletteOpen).toBe(false);
     commandById('openCommandPalette').run(context());

@@ -1,7 +1,6 @@
 import { commandById, type CommandId, type EditorContext } from '../commands/registry';
 import { STOP_TO_EDIT } from '../state/sceneLock';
 import type { MenuItem } from '@three-studio/ui';
-import { shortcutHint } from './shortcutBindings';
 
 /**
  * A menu row from a command: its label, its key, its verdict and its body.
@@ -26,7 +25,7 @@ export function commandEntry(id: CommandId, context: EditorContext): MenuItem {
     // The table's, not typed in here. `${modKey}Z` used to be written once in
     // the menu bar and once in the hierarchy, beside a third spelling in
     // `useShortcuts` that actually decided.
-    shortcut: shortcutHint(id),
+    shortcut: context.services.shortcuts.hint(id),
     disabled: !command.can(context),
     // Why a row is greyed when it is greyed only because the game runs: a menu
     // of greyed edits during Play otherwise reads as an editor that broke.

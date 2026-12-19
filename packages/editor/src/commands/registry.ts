@@ -67,6 +67,11 @@ export function commandById(id: CommandId): Command {
   return COMMANDS[id];
 }
 
+/** Whether a text names a command this build has: a key binding read from the author's file, say. */
+export function isCommandId(value: string): value is CommandId {
+  return Object.hasOwn(COMMANDS, value);
+}
+
 /**
  * Every gesture the editor has, in declaration order.
  *

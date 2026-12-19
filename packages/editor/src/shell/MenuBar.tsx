@@ -11,7 +11,6 @@ import { type MenuEntry, MenuTrigger } from '@three-studio/ui';
 import { buildAddMenu } from './addMenu';
 import { commandEntry } from './commandEntry';
 import { PackageDialog } from './PackageDialog';
-import { openPanelIds, togglePanel } from './dockApi';
 import { ProjectSettingsDialog } from './ProjectSettingsDialog';
 import { buildLayoutMenu } from './layoutMenu';
 import { PANEL_DEFS } from './panelDefs';
@@ -35,10 +34,11 @@ export function MenuBar({ onResetLayout }: MenuBarProps) {
   // Dockview owns the panel list and does not publish it to React, so the tick
   // marks are re-read whenever the menu is opened or a panel is toggled.
   const [panelVersion, setPanelVersion] = useState(0);
-  const openPanels = useMemo(() => openPanelIds(), [openMenu, panelVersion]);
+  const services = useServices();
+  const { layout } = services;
+  const openPanels = useMemo(() => layout.openPanelIds(), [layout, openMenu, panelVersion]);
   const close = () => setOpenMenu(null);
 
-  const services = useServices();
   const selection = useEditorStore((s) => s.selection);
   // Labels and booleans, not the `past`/`future` arrays: those get a new
   // identity on every mutation, so subscribing to them re-rendered this bar once
@@ -158,7 +158,7 @@ export function MenuBar({ onResetLayout }: MenuBarProps) {
         label: def.title,
         checked: openPanels.includes(def.id),
         onSelect: () => {
-          togglePanel(def.id);
+          layout.togglePanel(def.id);
           setPanelVersion((version) => version + 1);
         },
       })),
@@ -169,7 +169,7 @@ export function MenuBar({ onResetLayout }: MenuBarProps) {
         // saves, and it would otherwise bury the panel toggles above it.
         // "Reset Layout" is gone from here — it was a second name for
         // "Layouts ▸ Default", and one action should have one name.
-        submenu: buildLayoutMenu({
+        submenu: buildLayoutMenu(layout, {
           resetToDefault: onResetLayout,
           onChanged: () => setPanelVersion((version) => version + 1),
         }),

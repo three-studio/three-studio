@@ -1,29 +1,35 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import {
-  applyKeyboardLayout,
-  applyShortcutOverrides,
-  bindingForCommand,
-  bindingOf,
-  commandForBinding,
-  formatBinding,
-  isFunctionKey,
-  positionalKeyLabel,
-} from '../src/shell/shortcutBindings';
+import { emptyShortcutPreferences, type ShortcutPreferences } from '@three-studio/core';
+import type { Platform } from '@three-studio/host-api';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { isFunctionKey, type ShortcutsService } from '../src/services/shortcuts';
 import { KEPT_FROM_THE_GAME, SPACE_KEY, TOOL_KEYS, shortcutsApply } from '../src/shell/useShortcuts';
+import { testHost, testServices } from './services';
 
-/** A key press, as the handler sees one. */
+/** A window's key table on a platform, its host answering with `answers`. */
+const shortcutsOn = (platform: Platform, answers: Readonly<Record<string, unknown>> = {}): ShortcutsService =>
+  testServices({ host: testHost(answers, { platform }).bridge }).shortcuts;
+
+/** A window whose author's file holds these overrides, read as the root reads it. */
+async function loaded(platform: Platform, bindings: ShortcutPreferences['bindings']): Promise<ShortcutsService> {
+  const shortcuts = shortcutsOn(platform, { 'prefs:loadShortcuts': { ...emptyShortcutPreferences(), bindings } });
+  await shortcuts.load();
+  return shortcuts;
+}
+
+/*
+ * Most of these run on Windows: Ctrl rather than Cmd, Del rather than `⌫`. It is
+ * the platform nobody develops on, which makes it the one worth pinning; the
+ * Mac's differences have their own test below.
+ */
+const windows = shortcutsOn('win32');
+
+/** A key press, as the handler sees one, with Ctrl for the modifier. */
 const press = (key: string, options: { mod?: boolean; shift?: boolean } = {}) => ({
   key,
   shiftKey: options.shift ?? false,
   metaKey: false,
-  // Ctrl, not Cmd: `isMac` reads the bridge, and there is none in a test, so
-  // the non-mac branch is the one these run against. It is also the one nobody
-  // develops on, which makes it the one worth pinning.
   ctrlKey: options.mod ?? false,
 });
-
-/** The table is module state; a test that remaps has to put it back. */
-afterEach(() => applyShortcutOverrides({}));
 
 /*
  * Modifier shortcuts are resolved from the character a key produces, not from
@@ -32,8 +38,8 @@ afterEach(() => applyShortcutOverrides({}));
  */
 describe('resolving a key to a command', () => {
   const commandFor = (key: string, options?: { mod?: boolean; shift?: boolean }) => {
-    const binding = bindingOf(press(key, options));
-    return binding === null ? null : commandForBinding(binding);
+    const binding = windows.bindingOf(press(key, options));
+    return binding === null ? null : windows.commandForBinding(binding);
   };
 
   it('maps the documented shortcuts', () => {
@@ -56,7 +62,7 @@ describe('resolving a key to a command', () => {
     // Unreal's stop is Esc; here it is Shift+Esc, so the game keeps Esc. Plain
     // Escape is no binding: it closes what is on top, then clears the selection.
     expect(commandFor('Escape', { shift: true })).toBe('stop');
-    expect(bindingOf(press('Escape'))).toBeNull();
+    expect(windows.bindingOf(press('Escape'))).toBeNull();
   });
 
   it('ignores keys with no command, and bare letters entirely', () => {
@@ -64,25 +70,25 @@ describe('resolving a key to a command', () => {
     expect(commandFor('Escape')).toBeNull();
     // A bare letter is a tool key, matched on physical position elsewhere and
     // deliberately not in this table.
-    expect(bindingOf(press('d'))).toBeNull();
+    expect(windows.bindingOf(press('d'))).toBeNull();
   });
 
   it('reads a function key bare, with Shift as a key of its own, and with the modifier', () => {
     // A function key types no character, so Shift cannot be folded into it the
     // way it is into a letter: Shift+F9 is a key of its own, as Shift+Escape is.
-    expect(bindingOf(press('F9'))).toBe('F9');
-    expect(bindingOf(press('F10'))).toBe('F10');
-    expect(bindingOf(press('F9', { shift: true }))).toBe('Shift+F9');
-    expect(bindingOf(press('F9', { mod: true }))).toBe('Mod+F9');
+    expect(windows.bindingOf(press('F9'))).toBe('F9');
+    expect(windows.bindingOf(press('F10'))).toBe('F10');
+    expect(windows.bindingOf(press('F9', { shift: true }))).toBe('Shift+F9');
+    expect(windows.bindingOf(press('F9', { mod: true }))).toBe('Mod+F9');
     // F with Shift is a letter, not a function key.
-    expect(bindingOf(press('F', { shift: true }))).toBeNull();
+    expect(windows.bindingOf(press('F', { shift: true }))).toBeNull();
   });
 
   it('pauses on F9 and steps on F10, Godot’s keys', () => {
-    expect(commandForBinding('F9')).toBe('togglePause');
-    expect(commandForBinding('F10')).toBe('stepFrame');
-    expect(bindingForCommand('togglePause')).toBe('F9');
-    expect(bindingForCommand('stepFrame')).toBe('F10');
+    expect(windows.commandForBinding('F9')).toBe('togglePause');
+    expect(windows.commandForBinding('F10')).toBe('stepFrame');
+    expect(windows.bindingForCommand('togglePause')).toBe('F9');
+    expect(windows.bindingForCommand('stepFrame')).toBe('F10');
   });
 
   it('knows a function key, whatever holds it', () => {
@@ -94,65 +100,109 @@ describe('resolving a key to a command', () => {
 });
 
 describe('remapping', () => {
-  it("lays the author's choice over the product's", () => {
-    applyShortcutOverrides({ 'Mod+K': 'save' });
-    expect(commandForBinding('Mod+K')).toBe('save');
+  it("lays the author's choice over the product's", async () => {
+    const shortcuts = await loaded('win32', { 'Mod+K': 'save' });
+    expect(shortcuts.commandForBinding('Mod+K')).toBe('save');
     // The default is still there: an override adds to the table, it does not
     // replace it.
-    expect(commandForBinding('Mod+S')).toBe('save');
+    expect(shortcuts.commandForBinding('Mod+S')).toBe('save');
   });
 
-  it('frees a key with `null`, which is the only way to take one back', () => {
-    applyShortcutOverrides({ 'Mod+S': null });
-    expect(commandForBinding('Mod+S')).toBeNull();
+  it('frees a key with `null`, which is the only way to take one back', async () => {
+    const shortcuts = await loaded('win32', { 'Mod+S': null });
+    expect(shortcuts.commandForBinding('Mod+S')).toBeNull();
   });
 
-  it('drops a binding naming a command this build does not have', () => {
+  it('drops a binding naming a command this build does not have', async () => {
     // The file is hand-edited today, and a typo must cost a key rather than
-    // throw inside a keydown handler.
-    applyShortcutOverrides({ 'Mod+K': 'summonADragon' });
-    expect(commandForBinding('Mod+K')).toBeNull();
+    // throw inside a keydown handler — nor answer to a name every object has.
+    const shortcuts = await loaded('win32', { 'Mod+K': 'summonADragon', 'Mod+J': 'toString' });
+    expect(shortcuts.commandForBinding('Mod+K')).toBeNull();
+    expect(shortcuts.commandForBinding('Mod+J')).toBeNull();
+  });
+
+  it('writes a rebinding, and the next window reads it back', async () => {
+    // The host's file, as the main process keeps it between two windows.
+    let file: unknown = emptyShortcutPreferences();
+    const answers = {
+      'prefs:loadShortcuts': () => file,
+      'prefs:saveShortcuts': (saved: unknown) => {
+        file = saved;
+      },
+    };
+    const first = shortcutsOn('win32', answers);
+    await first.load();
+    await first.rebind('Mod+K', 'save');
+    await first.rebind('Mod+S', null);
+
+    const next = shortcutsOn('win32', answers);
+    expect(next.hint('save')).toBe('Ctrl+S');
+    await next.load();
+    expect(next.commandForBinding('Mod+K')).toBe('save');
+    expect(next.commandForBinding('Mod+S')).toBeNull();
+    // And the menus follow the key that moved.
+    expect(next.hint('save')).toBe('Ctrl+K');
   });
 });
 
 describe('what a menu shows', () => {
   it('formats a binding the way the platform writes it', () => {
-    expect(formatBinding('Mod+Z')).toBe('Ctrl+Z');
-    expect(formatBinding('Mod+Shift+Z')).toBe('Ctrl+Shift+Z');
+    expect(windows.format('Mod+Z')).toBe('Ctrl+Z');
+    expect(windows.format('Mod+Shift+Z')).toBe('Ctrl+Shift+Z');
     // Spelled out, since the Viewport's capture hint prints it inside a sentence.
-    expect(formatBinding('Shift+Escape')).toBe('Shift+Esc');
-    expect(bindingForCommand('stop')).toBe('Shift+Escape');
+    expect(windows.format('Shift+Escape')).toBe('Shift+Esc');
+    expect(windows.bindingForCommand('stop')).toBe('Shift+Escape');
     // As the key is engraved.
-    expect(formatBinding('F9')).toBe('F9');
-    expect(formatBinding('Shift+F9')).toBe('Shift+F9');
+    expect(windows.format('F9')).toBe('F9');
+    expect(windows.format('Shift+F9')).toBe('Shift+F9');
   });
 
   it('finds the key for a command, so no menu types one by hand', () => {
-    expect(bindingForCommand('undo')).toBe('Mod+Z');
-    expect(bindingForCommand('duplicate')).toBe('Mod+D');
+    expect(windows.bindingForCommand('undo')).toBe('Mod+Z');
+    expect(windows.bindingForCommand('duplicate')).toBe('Mod+D');
     // A command with no key: the menu shows no hint rather than an empty one.
-    expect(bindingForCommand('newScene')).toBeNull();
+    expect(windows.bindingForCommand('newScene')).toBeNull();
+    expect(windows.hint('newScene')).toBeUndefined();
+  });
 
-    // Two keys, and the first is the one shown. Off a Mac that is Del; on one it
-    // is `⌫`, because a Mac keyboard's delete key is Backspace. The menus each
-    // used to carry their own `isMac ? '⌫' : 'Del'`.
-    expect(bindingForCommand('delete')).toBe('Delete');
-    expect(formatBinding('Delete')).toBe('Del');
+  /*
+   * Two keys delete, and the first is the one shown. Off a Mac that is Del; on
+   * one it is `⌫`, because a Mac keyboard's delete key is Backspace. The menus
+   * each used to carry their own `isMac ? '⌫' : 'Del'`, and the order was read
+   * from a bridge no test had, so only the Windows half was ever checked.
+   */
+  it('shows Backspace first on a Mac, and Delete first elsewhere', () => {
+    const mac = shortcutsOn('darwin');
+    expect(mac.bindingForCommand('delete')).toBe('Backspace');
+    expect(mac.hint('delete')).toBe('⌫');
+    expect(windows.bindingForCommand('delete')).toBe('Delete');
+    expect(windows.hint('delete')).toBe('Del');
+  });
+
+  it('takes Cmd for the modifier on a Mac, and Ctrl elsewhere', () => {
+    const mac = shortcutsOn('darwin');
+    expect(mac.hint('undo')).toBe('⌘Z');
+    expect(mac.hint('redo')).toBe('⌘⇧Z');
+    expect(mac.bindingOf({ key: 'z', shiftKey: false, metaKey: true, ctrlKey: false })).toBe('Mod+Z');
+    // Ctrl+Z on a Mac is no shortcut of the editor's.
+    expect(mac.bindingOf(press('z', { mod: true }))).toBeNull();
+    expect(windows.bindingOf({ key: 'z', shiftKey: false, metaKey: true, ctrlKey: false })).toBeNull();
   });
 });
 
-/*
- * Whether a shortcut is the editor's to act on. Two questions rather than one,
- * because the single question that used to be asked — "is the user typing" —
- * let Cmd+Z through an open dialog and undid an edit in the scene behind it.
- */
 /*
  * The tool keys and X match by position, so the letter a tooltip prints for them
  * has to be the one engraved at that position on the keyboard in use — not the
  * US name of the position, which sent an AZERTY user to Q for Select.
  */
 describe('naming a key by its place', () => {
-  afterEach(() => applyKeyboardLayout(null));
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** A window on a keyboard typing `layout` at each position, read as the root reads it. */
+  async function onKeyboard(layout: ReadonlyMap<string, string>): Promise<ShortcutsService> {
+    vi.stubGlobal('navigator', { keyboard: { getLayoutMap: async () => layout } });
+    return loaded('win32', {});
+  }
 
   /** What an AZERTY keyboard types at the positions the editor listens to. */
   const AZERTY = new Map([
@@ -164,26 +214,31 @@ describe('naming a key by its place', () => {
   ]);
 
   it('says the US letter while the layout is unknown', () => {
-    expect(positionalKeyLabel('KeyQ')).toBe('Q');
-    expect(positionalKeyLabel(SPACE_KEY)).toBe('X');
+    expect(windows.positionalKeyLabel('KeyQ')).toBe('Q');
+    expect(windows.positionalKeyLabel(SPACE_KEY)).toBe('X');
   });
 
-  it('says the letter the keyboard in use engraves there', () => {
-    applyKeyboardLayout(AZERTY);
+  it('says the letter the keyboard in use engraves there', async () => {
+    const shortcuts = await onKeyboard(AZERTY);
     const tools = Object.fromEntries(
-      Object.entries(TOOL_KEYS).map(([code, mode]) => [mode, positionalKeyLabel(code)]),
+      Object.entries(TOOL_KEYS).map(([code, mode]) => [mode, shortcuts.positionalKeyLabel(code)]),
     );
     expect(tools).toEqual({ select: 'A', translate: 'Z', rotate: 'E', scale: 'R' });
-    expect(positionalKeyLabel(SPACE_KEY)).toBe('X');
+    expect(shortcuts.positionalKeyLabel(SPACE_KEY)).toBe('X');
   });
 
-  it('falls back to the US letter for a position the layout leaves out', () => {
-    applyKeyboardLayout(new Map([['KeyQ', 'a'], ['KeyW', '']]));
-    expect(positionalKeyLabel('KeyW')).toBe('W');
-    expect(positionalKeyLabel('KeyE')).toBe('E');
+  it('falls back to the US letter for a position the layout leaves out', async () => {
+    const shortcuts = await onKeyboard(new Map([['KeyQ', 'a'], ['KeyW', '']]));
+    expect(shortcuts.positionalKeyLabel('KeyW')).toBe('W');
+    expect(shortcuts.positionalKeyLabel('KeyE')).toBe('E');
   });
 });
 
+/*
+ * Whether a shortcut is the editor's to act on. Two questions rather than one,
+ * because the single question that used to be asked — "is the user typing" —
+ * let Cmd+Z through an open dialog and undid an edit in the scene behind it.
+ */
 describe('shortcutsApply', () => {
   const editor = (typing: boolean, covered: boolean) => ({ typing, covered, gameHasKeys: false });
 

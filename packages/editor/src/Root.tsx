@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react';
 import { App } from './App';
 import { installDevtools } from './devtools';
-import { layoutsLoaded, loadLayoutPreferences } from './shell/layoutStorage';
 import { watchLiveReload } from './shell/liveReload';
-import { loadKeyboardLayout, loadShortcutBindings } from './shell/shortcutBindings';
 import { captureConsole } from './state/consoleStore';
 import type { EditorRegistries } from './registries';
 import { RegistriesContext, useRegistries } from './registriesContext';
@@ -40,7 +38,7 @@ function EditorWindow() {
   const { project } = services;
   const summary = useStore(project.store, (s) => s.summary);
   const error = useStore(project.store, (s) => s.error);
-  const [layoutsReady, setLayoutsReady] = useState(layoutsLoaded());
+  const [layoutsReady, setLayoutsReady] = useState(services.layout.loaded());
 
   // Read once, up front. dockview builds its arrangement synchronously, so
   // waiting until then would show the default layout and swap it a frame later.
@@ -55,12 +53,10 @@ function EditorWindow() {
   // AZERTY. Read late, the first tooltip would have said Q.
   useEffect(() => {
     if (layoutsReady) return;
-    void Promise.allSettled([
-      loadLayoutPreferences(),
-      loadShortcutBindings(),
-      loadKeyboardLayout(),
-    ]).finally(() => setLayoutsReady(true));
-  }, [layoutsReady]);
+    void Promise.allSettled([services.layout.load(), services.shortcuts.load()]).finally(() =>
+      setLayoutsReady(true),
+    );
+  }, [layoutsReady, services]);
 
   // The window is created for one project and opens it itself. The launcher
   // deliberately does not: it is about to be destroyed, and reading a project

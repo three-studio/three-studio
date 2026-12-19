@@ -4,7 +4,6 @@ import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
 import { useEditorStore } from '../state/editorStore';
 import { Floating, useOverlay } from '@three-studio/ui';
-import { shortcutHint } from './shortcutBindings';
 
 /**
  * Every gesture that can act right now, filtered by what has been typed.
@@ -52,10 +51,10 @@ export function CommandPalette() {
       .map(({ id, command }) => ({
         id,
         label: command.label(ctx),
-        hint: shortcutHint(id),
+        hint: services.shortcuts.hint(id),
         run: () => command.run(ctx),
       }));
-  }, [registries, open]);
+  }, [registries, services, open]);
 
   const matches = useMemo(() => {
     const needle = query.trim().toLowerCase();

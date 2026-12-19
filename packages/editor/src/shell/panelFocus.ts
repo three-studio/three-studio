@@ -1,6 +1,5 @@
 import { useEditorStore } from '../state/editorStore';
 import type { ViewportServices } from '../viewport/viewportServices';
-import { showPanel } from './dockApi';
 
 /*
  * Which panel a change of state brings forward.
@@ -105,7 +104,7 @@ export function watchPanelFocus(services: ViewportServices): () => void {
     const next = inputs(services);
     const panel = panelForChange(previous, next);
     previous = next;
-    if (panel !== null) showPanel(panel);
+    if (panel !== null) services.layout.showPanel(panel);
   };
 
   const stops = [useEditorStore.subscribe(react), services.assets.store.subscribe(react), services.play.store.subscribe(react)];

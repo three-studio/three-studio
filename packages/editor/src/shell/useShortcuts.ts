@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
-import { commandById, currentContext, type CommandId, type EditorContext } from '../commands/registry';
+import { commandById, currentContext, isCommandId, type CommandId, type EditorContext } from '../commands/registry';
 import { useRegistries } from '../registriesContext';
-import { bindingOf, commandForBinding, isFunctionKey } from './shortcutBindings';
-import { hasModifier, isTypingTarget } from '../platform';
+import { isFunctionKey, type ShortcutBinding, type ShortcutsService } from '../services/shortcuts';
+import { isTypingTarget } from '../platform';
 import { useEditorStore, type TransformMode } from '../state/editorStore';
 import type { ViewportService } from '../services/viewport';
 import { useServices } from '../servicesContext';
@@ -79,6 +79,16 @@ function landedInGame(viewport: ViewportService, event: KeyboardEvent): boolean 
 }
 
 /**
+ * The command a binding runs, or `null` for one that runs nothing. The table
+ * names it as text (see `ShortcutsService`) and holds none this build lacks:
+ * `isCommandId` gives it back its type.
+ */
+function commandFor(shortcuts: ShortcutsService, binding: ShortcutBinding | null): CommandId | null {
+  const command = binding === null ? null : shortcuts.commandForBinding(binding);
+  return command !== null && isCommandId(command) ? command : null;
+}
+
+/**
  * Runs what a key's binding names, against the context read at the press. A
  * toggle runs once a press, whatever the key's repeats: F9 held would otherwise
  * pause and resume at the repeat rate, landing wherever the key happened to be
@@ -110,11 +120,10 @@ export function useShortcuts(): void {
   const registries = useRegistries();
   const services = useServices();
   useEffect(() => {
-    const { overlays, viewport } = services;
+    const { overlays, viewport, shortcuts } = services;
     function onKeyDownBeforeTheGame(event: KeyboardEvent) {
       if (!landedInGame(viewport, event)) return;
-      const binding = bindingOf(event);
-      const action = binding === null ? null : commandForBinding(binding);
+      const action = commandFor(shortcuts, shortcuts.bindingOf(event));
       const context = { typing: isTypingTarget(event.target), covered: overlays.top() !== null, gameHasKeys: true };
       if (action === null || !shortcutsApply(context, action)) return;
       // Cancelled even when the command refuses — Step while the game plays:
@@ -141,8 +150,8 @@ export function useShortcuts(): void {
         return;
       }
 
-      const binding = bindingOf(event);
-      const action = binding === null ? null : commandForBinding(binding);
+      const binding = shortcuts.bindingOf(event);
+      const action = commandFor(shortcuts, binding);
       // A bound function key is the editor's whether or not its command acts,
       // in a text field or behind a dialog too. On Windows a key the page leaves
       // alone goes on to the window, and F10 there opens the window's menu bar,
@@ -165,7 +174,7 @@ export function useShortcuts(): void {
         // else. A command that waits for Stop counts as something happening:
         // its refusal is answered, in the toast `run` raises, so the key was
         // the editor's.
-        if (hasModifier(event) || command.can(ctx) || command.waitsForStop(ctx)) event.preventDefault();
+        if (shortcuts.keys.hasModifier(event) || command.can(ctx) || command.waitsForStop(ctx)) event.preventDefault();
 
         // Resolved, not decided. Every guard this used to hold — and the two it
         // was missing, `undo` and `save` — is the command's own `can()`, which
@@ -175,7 +184,7 @@ export function useShortcuts(): void {
       }
       // A modifier chord this table does not name belongs to the browser, not
       // to the tool keys below: Cmd+R is a reload, not the Rotate tool.
-      if (hasModifier(event)) return;
+      if (shortcuts.keys.hasModifier(event)) return;
 
       const tool = TOOL_KEYS[event.code];
       if (tool !== undefined) {
@@ -190,8 +199,8 @@ export function useShortcuts(): void {
       /*
        * The handle space, on Unity's key and matched the same way the tool keys
        * are — by position, so it stays under the same finger on AZERTY. It is
-       * not in `DEFAULT_BINDINGS` for the reason given there: it names no
-       * target, so it is not a command, and neither are Q/W/E/R.
+       * not in the binding table for the reason given at `ShortcutBinding`: it
+       * names no target, so it is not a command, and neither are Q/W/E/R.
        *
        * It steps rather than toggles, because there are three now — the order
        * is `TRANSFORM_SPACES`, which the toolbar menu lists in the same order

@@ -112,8 +112,8 @@ export function AssetList({
             </span>
             <button
               type="button"
-              aria-label={showInFileManagerLabel()}
-              {...tooltip(showInFileManagerLabel())}
+              aria-label={showInFileManagerLabel(services.host.platform)}
+              {...tooltip(showInFileManagerLabel(services.host.platform))}
               onClick={() => void showAssetFile(asset.path)}
               className="w-5 text-ink-dim opacity-0 hover:text-ink group-hover:opacity-100"
             >

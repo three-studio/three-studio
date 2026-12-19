@@ -8,7 +8,6 @@ import { StatusBar } from './shell/StatusBar';
 import { TitleBar } from './shell/TitleBar';
 import { ToastHost } from './shell/ToastHost';
 import { Toolbar } from './shell/Toolbar';
-import { clearLayout } from './shell/layoutStorage';
 import { useShortcuts } from './shell/useShortcuts';
 import { selectSceneName } from './services/project';
 import { useServices } from './servicesContext';
@@ -18,7 +17,7 @@ import { ErrorBoundary, TooltipHost, tooltip } from '@three-studio/ui';
 
 export function App() {
   const [layoutResetToken, setLayoutResetToken] = useState(0);
-  const { project } = useServices();
+  const { project, layout } = useServices();
   const summary = useStore(project.store, (s) => s.summary);
   const sceneName = useStore(project.store, selectSceneName);
   const saveError = useStore(project.store, (s) => s.error);
@@ -26,9 +25,9 @@ export function App() {
   useShortcuts();
 
   const resetLayout = useCallback(() => {
-    clearLayout();
+    layout.clear();
     setLayoutResetToken((token) => token + 1);
-  }, []);
+  }, [layout]);
 
   // From the list found on disk, which is where a scene's name comes from now:
   // the file is called what the scene is called.

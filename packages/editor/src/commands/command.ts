@@ -143,7 +143,7 @@ interface CommandSpec {
  * places, and two places is where the list this whole refactor removes comes
  * back from. The shortcut went for a sharper reason — the field was here, and
  * **nothing ever read it**, while three other spellings of the same fact decided
- * what the keys did. It lives in `shell/shortcutBindings.ts` now, once.
+ * what the keys did. It lives in the shortcuts service's table now, once.
  *
  * `can` is required rather than optional. An optional guard is a guard somebody
  * forgets, which is the same argument that makes the selection required on a

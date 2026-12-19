@@ -4,14 +4,14 @@ import {
   type AssetKind,
 } from '@three-studio/core';
 import type { ExportResult } from '@three-studio/host-api';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { runExport } from '../src/commands/exportCommands';
 import { addEntity } from '../src/commands/sceneCommands';
 import { useDocumentStore } from '../src/state/documentStore';
 import { usePrefabModeStore } from '../src/state/prefabModeStore';
 import { useToastStore } from '../src/state/toastStore';
 import { builtInRegistries } from './registries';
-import { testServices } from './services';
+import { testHost, testServices } from './services';
 
 const registries = builtInRegistries();
 
@@ -56,29 +56,19 @@ beforeEach(async () => {
   usePrefabModeStore.setState({ stack: [] });
   useDocumentStore.getState().replaceScene(createEmptyScene());
   useToastStore.setState({ toasts: [] });
-  // Only what packaging reaches. No `save`: a call to it would throw, which is
-  // the test that the export never saves on its own.
-  vi.stubGlobal('window', {
-    studio: {
-      platform: 'darwin',
-      build: {
-        export: async () => result(),
-        onProgress: () => () => undefined,
-        revealOutput: async () => undefined,
-      },
-    },
-  });
 });
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
+/**
+ * Only what packaging reaches. No `project:save`: a call to it would be
+ * refused, which is the test that the export never saves on its own.
+ */
+const host = () => testHost({ 'build:export': result() }).bridge;
 
 describe('packaging a window with unsaved edits', () => {
   it('says the build was made from the saved files', async () => {
     addEntity(createMeshEntity('box'));
 
-    runExport();
+    runExport(host());
 
     await vi.waitFor(() => expect(toast().kind).toBe('warning'));
     expect(toast().details).toMatch(/unsaved changes\. The build was made from the saved files/);
@@ -89,7 +79,7 @@ describe('packaging a window with unsaved edits', () => {
   });
 
   it('says nothing of the kind when everything is saved', async () => {
-    runExport();
+    runExport(host());
 
     await vi.waitFor(() => expect(toast().kind).toBe('success'));
     expect(toast().details).not.toMatch(/unsaved/);

@@ -1,6 +1,6 @@
 import { PressedKeys } from '@three-studio/runtime';
 import { Euler, MathUtils, PerspectiveCamera, Spherical, Vector3 } from 'three/webgpu';
-import { hasModifier, isTypingTarget } from '../platform';
+import { isTypingTarget, type PlatformKeys } from '../platform';
 
 /** `KeyboardEvent.code` values, so the bindings survive AZERTY and QWERTZ. */
 const FORWARD_KEYS = ['KeyW', 'ArrowUp'];
@@ -101,7 +101,12 @@ export class FlyControls {
   private readonly spherical = new Spherical();
   private readonly euler = new Euler(0, 0, 0, 'YXZ');
 
-  constructor(camera: PerspectiveCamera, dom: HTMLElement) {
+  constructor(
+    camera: PerspectiveCamera,
+    dom: HTMLElement,
+    /** The platform's modifier: F frames the pivot only without it, so Cmd+F and Ctrl+F stay the system's. */
+    private readonly platform: PlatformKeys,
+  ) {
     this.camera = camera;
     this.dom = dom;
 
@@ -348,7 +353,7 @@ export class FlyControls {
       event.code === 'KeyF' &&
       this.mode === 'idle' &&
       this.pointerInside &&
-      !hasModifier(event)
+      !this.platform.hasModifier(event)
     ) {
       // Until a selection exists (M4) the pivot is the only focus target, so F
       // recentres the view on it.

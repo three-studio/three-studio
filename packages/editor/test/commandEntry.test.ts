@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { contextFor, currentContext } from '../src/commands/registry';
 import { addEntity } from '../src/commands/sceneCommands';
 import { commandEntry } from '../src/shell/commandEntry';
-import { shortcutHint } from '../src/shell/shortcutBindings';
 import { useDocumentStore } from '../src/state/documentStore';
 import { useEditorStore } from '../src/state/editorStore';
 import { builtInRegistries } from './registries';
@@ -31,7 +30,7 @@ describe('a row says what its command says', () => {
     const before = commandEntry('undo', currentContext(registries, services));
     expect(before.label).toBe('Undo');
     expect(before.disabled).toBe(true);
-    expect(before.shortcut).toBe(shortcutHint('undo'));
+    expect(before.shortcut).toBe(services.shortcuts.hint('undo'));
     expect(before.shortcut).toBeDefined();
 
     const cube = createMeshEntity('box');

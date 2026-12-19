@@ -24,7 +24,6 @@ import {
   renameEntity,
   reparentSelection,
 } from '../commands/sceneCommands';
-import { hasModifier } from '../platform';
 import { instanceInfo } from '../commands/prefabCommands';
 import { commandEntry } from '../shell/commandEntry';
 import { brokenRows, knownAssetIds } from '../state/brokenReport';
@@ -164,7 +163,7 @@ export function HierarchyPanel() {
         return;
       }
     }
-    if (hasModifier(event)) {
+    if (services.shortcuts.keys.hasModifier(event)) {
       setSelection(
         selection.includes(id) ? selection.filter((other) => other !== id) : [...selection, id],
       );

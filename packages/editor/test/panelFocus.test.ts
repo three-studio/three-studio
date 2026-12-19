@@ -1,11 +1,8 @@
 import { fixedId } from '@three-studio/core';
 import { describe, expect, it, vi } from 'vitest';
-import { showPanel } from '../src/shell/dockApi';
 import { panelForChange, watchPanelFocus, type FocusInputs } from '../src/shell/panelFocus';
 import { testServices } from './services';
 import { useEditorStore } from '../src/state/editorStore';
-
-vi.mock('../src/shell/dockApi', () => ({ showPanel: vi.fn() }));
 
 /*
  * Bringing a panel forward is a reaction to a change of state, and it used to be
@@ -98,25 +95,28 @@ describe('what the stores ask for', () => {
     // the Inspector would come forward on every deselect, over whatever tab the
     // author had in front. Through the watcher, since a field the decision does
     // not read cannot be handed to it.
-    const stop = watchPanelFocus(testServices());
+    const services = testServices();
+    const showPanel = vi.spyOn(services.layout, 'showPanel');
+    const stop = watchPanelFocus(services);
     try {
       useEditorStore.getState().setSelection([fixedId('entity', 'crate')]);
       useEditorStore.getState().clearSelection();
       expect(showPanel).not.toHaveBeenCalled();
 
       useEditorStore.getState().requestSceneSettings();
-      expect(vi.mocked(showPanel).mock.calls).toEqual([['inspector']]);
+      expect(showPanel.mock.calls).toEqual([['inspector']]);
     } finally {
       stop();
     }
   });
 
   it('brings the Console forward on a request', () => {
-    vi.mocked(showPanel).mockClear();
-    const stop = watchPanelFocus(testServices());
+    const services = testServices();
+    const showPanel = vi.spyOn(services.layout, 'showPanel');
+    const stop = watchPanelFocus(services);
     try {
       useEditorStore.getState().requestConsole();
-      expect(vi.mocked(showPanel).mock.calls).toEqual([['console']]);
+      expect(showPanel.mock.calls).toEqual([['console']]);
     } finally {
       stop();
     }

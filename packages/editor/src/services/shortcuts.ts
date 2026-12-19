@@ -1,0 +1,123 @@
+import type { PlatformKeys } from '../platform';
+
+/**
+ * A binding, written the way it is stored.
+ *
+ * `Mod` is the platform's primary modifier — Cmd on macOS, Ctrl elsewhere —
+ * which is `hasModifier`'s question and not a second one. The key name is the
+ * **character the key produces**, upper-cased, never its physical position:
+ * matching on `event.code` shipped a bug where Cmd+Z did nothing on AZERTY,
+ * because the key labelled Z reports `KeyW`. Users press the key they can read.
+ *
+ * The viewport keys are the deliberate exception and are not in this table at
+ * all — Q/W/E/R for the tools and X for Global/Local match on position, so they
+ * stay under the same fingers on every layout, which is what Unity and Blender
+ * do. They are also not commands: none of them names a target.
+ */
+export type ShortcutBinding = string;
+
+/** A key press as the table reads it: structural, so React's events and a test's plain object pass. */
+export interface KeyPress {
+  readonly key: string;
+  readonly shiftKey: boolean;
+  readonly metaKey: boolean;
+  readonly ctrlKey: boolean;
+}
+
+/**
+ * Which key runs which command, as data, and how a key is named on this
+ * platform and this keyboard.
+ *
+ * It used to be three separate spellings of one fact: a `switch` in
+ * `useShortcuts` resolving a key to a command, a `shortcut` string on every
+ * `Command` that **nothing read at all**, and the hint strings typed by hand
+ * into each menu — `${modKey}Z` written once in the menu bar and once in the
+ * hierarchy. A remap would have had to find all three, which is why nothing
+ * remapped. Now there is one table, and both directions come out of it: the key
+ * handler asks binding → command, and a menu asks command → binding and formats
+ * it.
+ *
+ * A command is named here by its id as text. The id's type is the commands'
+ * table's keys, and the commands are handed the services: naming it here would
+ * close a loop through the types. The table holds no id this build lacks, so
+ * `useShortcuts` narrows what it is handed with `isCommandId` and finds it.
+ */
+export interface ShortcutsService {
+  /** The platform's modifier, from the platform the host says the window runs on. */
+  readonly keys: PlatformKeys;
+  /**
+   * Reads the author's bindings and what the keyboard in use types at each key.
+   * Called once by the root, before the first render: a menu drawn before them
+   * would show the default key beside a gesture the author has rebound.
+   */
+  load(): Promise<void>;
+  /**
+   * Rebinds one key and writes it, or frees it when given `null`.
+   *
+   * There is no interface for this yet: only `shortcuts.json`, edited by hand.
+   * It exists so that the table is genuinely remappable rather than merely
+   * readable, and so the check that a remap survives a restart has something to
+   * call.
+   */
+  rebind(binding: ShortcutBinding, command: string | null): Promise<void>;
+  /** The binding a key press makes, or `null` for one this layer does not name. */
+  bindingOf(event: KeyPress): ShortcutBinding | null;
+  /** The command a binding runs — one this build has —, or `null` for one that runs nothing. */
+  commandForBinding(binding: ShortcutBinding): string | null;
+  /** The first binding that runs this command, or `null` when none does. */
+  bindingForCommand(command: string): ShortcutBinding | null;
+  /** A binding as a menu shows it: `⌘⇧Z` on macOS, `Ctrl+Shift+Z` elsewhere. */
+  format(binding: ShortcutBinding): string;
+  /** What a menu puts beside a command, or `undefined` when it has no key. */
+  hint(command: string): string | undefined;
+  /**
+   * A key named by its place, as its keycap shows it: `KeyQ` is `A` on AZERTY
+   * and `Q` on QWERTY, and `Q` while the layout is unknown.
+   */
+  positionalKeyLabel(code: string): string;
+}
+
+/** F1 to F24, as `KeyboardEvent.key` names them — never a bare F, nor F25. */
+const FUNCTION_KEY = /^F([1-9]|1[0-9]|2[0-4])$/;
+
+/**
+ * The binding a key press makes, or `null` for one this layer does not name.
+ *
+ * Shift is part of the binding only alongside the modifier: a bare Shift+D is
+ * `D` as far as this is concerned, because the character *is* the shift. Escape
+ * has no shifted character, so Shift+Escape is a key of its own, and so is a
+ * function key with Shift. Escape alone is not a binding at all: it belongs to
+ * whatever is open on top, and then to the selection (`useShortcuts`).
+ */
+export function bindingOf(keys: PlatformKeys, event: KeyPress): ShortcutBinding | null {
+  const key = event.key.length === 1 ? event.key.toUpperCase() : event.key;
+  if (keys.hasModifier(event)) return `Mod+${event.shiftKey ? 'Shift+' : ''}${key}`;
+  if (key === 'Delete' || key === 'Backspace') return key;
+  if (key === 'Escape' && event.shiftKey) return 'Shift+Escape';
+  if (FUNCTION_KEY.test(key)) return `${event.shiftKey ? 'Shift+' : ''}${key}`;
+  return null;
+}
+
+/** Whether a binding's key is a function key, whatever modifier holds it. */
+export function isFunctionKey(binding: ShortcutBinding): boolean {
+  return FUNCTION_KEY.test(binding.slice(binding.lastIndexOf('+') + 1));
+}
+
+/**
+ * A binding as a menu shows it.
+ *
+ * `⌫` for Backspace because that is what the key is engraved with on a Mac, and
+ * what every Mac menu shows for it.
+ */
+export function formatBinding(keys: PlatformKeys, binding: ShortcutBinding): string {
+  if (binding === 'Backspace') return keys.isMac ? '⌫' : 'Backspace';
+  if (binding === 'Delete') return keys.isMac ? '⌦' : 'Del';
+  const withoutMod = binding.startsWith('Mod+') ? binding.slice('Mod+'.length) : binding;
+  const shifted = withoutMod.startsWith('Shift+');
+  const key = shifted ? withoutMod.slice('Shift+'.length) : withoutMod;
+  // `Esc`, as the key is engraved, rather than the `⎋` glyph: the Viewport's
+  // capture hint prints this inside a sentence, where a glyph few people know
+  // is a riddle.
+  const shown = key === 'Escape' ? 'Esc' : key;
+  return `${binding.startsWith('Mod+') ? keys.mod : ''}${shifted ? keys.shift : ''}${shown}`;
+}

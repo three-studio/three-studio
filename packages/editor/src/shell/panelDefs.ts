@@ -13,7 +13,7 @@ export interface PanelDef {
    * order, whereas a lone panel has to find its own place among whatever
    * happens to be open.
    */
-  reopen: (api: DockviewApi) => AddPanelOptions;
+  reopen: (api: Pick<DockviewApi, 'getPanel'>) => AddPanelOptions;
 }
 
 /** Puts a panel beside a sibling if that sibling is open, otherwise on an edge. */

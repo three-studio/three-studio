@@ -4,7 +4,6 @@ import type { IDockviewPanelProps } from 'dockview-react';
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type RefObject } from 'react';
 import { DROPPABLE_KINDS, placeDroppedAsset } from '../commands/placeEntity';
 import { commandById, currentContext } from '../commands/registry';
-import { shortcutHint } from '../shell/shortcutBindings';
 import { useEditorStore } from '../state/editorStore';
 import { usePrefabModeStore } from '../state/prefabModeStore';
 import { useViewportStore } from '../state/viewportStore';
@@ -247,7 +246,7 @@ function StartingPill() {
 /**
  * Play Full Screen: the stage takes the whole screen, and leaving the screen
  * ends the test. Unreal's way, which is Esc there and Shift+Esc here: the stop
- * is a binding (`shortcutBindings`), and plain Esc stays the game's.
+ * is a binding (the shortcuts service's), and plain Esc stays the game's.
  *
  * Plain Esc would otherwise be Chromium's: it leaves full screen before the
  * page hears it. The keyboard lock hands it to the page instead, and holding it
@@ -352,7 +351,7 @@ function SceneProblems() {
 
 /** What a click, or Esc, will do now, and how to stop: `captureHintText`'s words. */
 function CaptureHint({ holds, holdingScreen }: { holds: GameHold; holdingScreen: boolean }) {
-  const text = captureHintText(holds, { fullScreen: holdingScreen, stopKey: shortcutHint('stop') });
+  const text = captureHintText(holds, { fullScreen: holdingScreen, stopKey: useServices().shortcuts.hint('stop') });
   const [shown, setShown] = useState(true);
 
   // Full screen is the game as a player sees it, so the hint goes after a

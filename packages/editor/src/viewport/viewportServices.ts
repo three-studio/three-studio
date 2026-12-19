@@ -4,9 +4,11 @@ import type { AssetsService } from '../services/assets';
 import type { AudioService } from '../services/audio';
 import type { DevicesService } from '../services/devices';
 import type { ImportService } from '../services/import';
+import type { LayoutService } from '../services/layout';
 import type { PlayService } from '../services/play';
 import type { ProjectService } from '../services/project';
 import type { ScriptsService } from '../services/scripts';
+import type { ShortcutsService } from '../services/shortcuts';
 
 /**
  * The window's services but the viewport's own: what the viewport, and Play
@@ -37,4 +39,8 @@ export interface ViewportServices {
   readonly audio: AudioService;
   /** The device server as this window follows it, and its own launches. */
   readonly devices: DevicesService;
+  /** The dock and its arrangements: the one in use, the ones saved under a name. */
+  readonly layout: LayoutService;
+  /** Which key runs which command, and the platform's and the keyboard's names for keys. */
+  readonly shortcuts: ShortcutsService;
 }

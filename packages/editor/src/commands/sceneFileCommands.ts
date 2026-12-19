@@ -196,7 +196,7 @@ export const SCENE_FILE_COMMANDS = {
    * touches no document, so Prefab Mode and the game are left as they are.
    */
   revealScene: defineCommand({
-    label: () => showInFileManagerLabel(),
+    label: (ctx) => showInFileManagerLabel(ctx.services.host.platform),
     can: hasScene,
     run: (ctx) => revealCurrentScene(ctx.services),
   }),

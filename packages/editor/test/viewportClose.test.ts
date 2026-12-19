@@ -1,13 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { showPanel } from '../src/shell/dockApi';
 import { watchViewportClose, type WatchedDock } from '../src/shell/viewportClose';
 import { builtInRegistries } from './registries';
 import { testServices } from './services';
 
-vi.mock('../src/shell/dockApi', () => ({ showPanel: vi.fn() }));
-
 const registries = builtInRegistries();
 const services = testServices({ registries });
+const showPanel = vi.spyOn(services.layout, 'showPanel');
 
 /*
  * Closing the Viewport during Play stops the game. It is the game's only view,
@@ -51,7 +49,7 @@ const playState = () => services.play.store.getState().playState;
 const microtask = () => new Promise<void>((resolve) => queueMicrotask(resolve));
 
 beforeEach(() => {
-  vi.mocked(showPanel).mockClear();
+  showPanel.mockClear();
   services.play.play();
 });
 afterEach(() => {
@@ -113,7 +111,7 @@ describe('a template applied during Play', () => {
     expect(showPanel).not.toHaveBeenCalled();
     await microtask();
     expect(playState()).toBe('playing');
-    expect(vi.mocked(showPanel).mock.calls).toEqual([['viewport']]);
+    expect(showPanel.mock.calls).toEqual([['viewport']]);
   });
 
   it('does nothing when the load left the dock empty: the template could not be read', async () => {

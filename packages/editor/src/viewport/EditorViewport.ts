@@ -222,7 +222,7 @@ export class EditorViewport {
     // fields it reads are filled in on the lines below. See `InputSubjects`.
     this.input = new ViewportInput(this.view.editView.canvas, this);
 
-    this.controls = new FlyControls(this.camera, this.view.editView.canvas);
+    this.controls = new FlyControls(this.camera, this.view.editView.canvas, services.shortcuts.keys);
     // `locked` was documented as "excluded from picking" and read by
     // nobody. One rule, `capabilitiesOf`, answers here and at the gizmo below.
     this.picker = new Picker(

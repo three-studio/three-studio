@@ -1,7 +1,6 @@
 import type { RuntimeRegistries } from '@three-studio/runtime';
 import type { EditorServices } from '../services/services';
 import { commandById, currentContext } from '../commands/registry';
-import { showPanel } from './dockApi';
 
 /*
  * Closing the Viewport during Play stops the game.
@@ -79,7 +78,7 @@ export function watchViewportClose(
      */
     if (event.kind === 'load' && dock.panels.length > 0) {
       queueMicrotask(() => {
-        if (services.play.store.getState().playState !== 'stopped' && !isOpen()) showPanel(VIEWPORT);
+        if (services.play.store.getState().playState !== 'stopped' && !isOpen()) services.layout.showPanel(VIEWPORT);
       });
     }
   });

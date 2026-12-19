@@ -1,7 +1,7 @@
 import { askForText } from '../state/dialogStore';
+import type { LayoutTemplateRecord } from '@three-studio/core';
 import type { MenuEntry } from '@three-studio/ui';
-import { applyLayout, captureLayout } from './dockApi';
-import { deleteTemplate, listTemplates, saveTemplate, type LayoutTemplate } from './layoutStorage';
+import type { LayoutService } from '../services/layout';
 
 export interface LayoutMenuActions {
   /** Rebuilds the built-in arrangement. */
@@ -17,8 +17,8 @@ export interface LayoutMenuActions {
  * working when panels are added or renamed in a later version, which a saved
  * copy of an old arrangement would not.
  */
-export function buildLayoutMenu(actions: LayoutMenuActions): MenuEntry[] {
-  const templates = listTemplates();
+export function buildLayoutMenu(layout: LayoutService, actions: LayoutMenuActions): MenuEntry[] {
+  const templates = layout.templates();
 
   const entries: MenuEntry[] = [
     { label: 'Default', onSelect: actions.resetToDefault },
@@ -29,9 +29,9 @@ export function buildLayoutMenu(actions: LayoutMenuActions): MenuEntry[] {
     for (const template of templates) {
       entries.push({
         label: template.name,
-        onSelect: () => applyTemplate(template, actions),
+        onSelect: () => applyTemplate(layout, template, actions),
         onDelete: () => {
-          deleteTemplate(template.id);
+          layout.deleteTemplate(template.id);
           actions.onChanged();
         },
       });
@@ -40,24 +40,24 @@ export function buildLayoutMenu(actions: LayoutMenuActions): MenuEntry[] {
 
   entries.push(null, {
     label: 'Save Current Layout…',
-    onSelect: () => void saveCurrentLayout(actions),
+    onSelect: () => void saveCurrentLayout(layout, actions),
   });
 
   return entries;
 }
 
-function applyTemplate(template: LayoutTemplate, actions: LayoutMenuActions): void {
+function applyTemplate(layout: LayoutService, template: LayoutTemplateRecord, actions: LayoutMenuActions): void {
   // A template saved by an older build can name panels this one no longer has.
   // Falling back to the default beats leaving an empty window.
-  if (!applyLayout(template.layout)) {
+  if (!layout.applyLayout(template.layout)) {
     console.error(`[layout] "${template.name}" could not be applied; restoring the default.`);
     actions.resetToDefault();
   }
 }
 
-async function saveCurrentLayout(actions: LayoutMenuActions): Promise<void> {
-  const layout = captureLayout();
-  if (!layout) return;
+async function saveCurrentLayout(layout: LayoutService, actions: LayoutMenuActions): Promise<void> {
+  const current = layout.captureLayout();
+  if (!current) return;
 
   const name = await askForText({
     title: 'Save Layout',
@@ -73,6 +73,6 @@ async function saveCurrentLayout(actions: LayoutMenuActions): Promise<void> {
 
   // Saving over an existing name replaces it, which is what reusing a name
   // means; the list stays a set rather than accumulating duplicates.
-  saveTemplate(name, layout);
+  layout.saveTemplate(name, current);
   actions.onChanged();
 }

@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { isMac } from '../platform';
+import { useServices } from '../servicesContext';
 import { useWindowUnsaved } from '../state/unsaved';
 import { Floating, useCovered } from '@three-studio/ui';
 import { StudioWordmark } from './StudioWordmark';
@@ -48,6 +48,7 @@ interface TitleBarProps {
  * title already. There this draws nothing, and only names the window.
  */
 export function TitleBar({ project, scene }: TitleBarProps) {
+  const { host } = useServices();
   const unsaved = useWindowUnsaved();
   /*
    * A press on this strip is the system's, so an open menu would not hear it.
@@ -65,7 +66,7 @@ export function TitleBar({ project, scene }: TitleBarProps) {
     document.title = windowTitle(project, scene, unsaved);
   }, [project, scene, unsaved]);
 
-  if (!isMac) return null;
+  if (host.platform !== 'darwin') return null;
 
   return (
     <>

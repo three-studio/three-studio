@@ -13,9 +13,7 @@ import {
   ProjectPanel,
   ViewportPanel,
 } from '../panels';
-import { setDockApi } from './dockApi';
 import { watchPanelFocus } from './panelFocus';
-import { loadLayout, saveLayout } from './layoutStorage';
 import { watchViewportClose } from './viewportClose';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
@@ -130,7 +128,7 @@ function DockviewHost() {
   useEffect(() => watchPanelFocus(services), [services]);
 
   const onReady = useCallback((event: DockviewReadyEvent) => {
-    setDockApi(event.api);
+    services.layout.attachDock(event.api);
     // Closing the Viewport during Play stops the game. Once per dock: a remount
     // disposes this one, listeners and all, and the next is watched by its own
     // call.
@@ -142,10 +140,10 @@ function DockviewHost() {
     let saveTimer: ReturnType<typeof setTimeout> | undefined;
     event.api.onDidLayoutChange(() => {
       clearTimeout(saveTimer);
-      saveTimer = setTimeout(() => saveLayout(event.api.toJSON()), 250);
+      saveTimer = setTimeout(() => services.layout.save(event.api.toJSON()), 250);
     });
 
-    const stored = loadLayout();
+    const stored = services.layout.stored();
     if (stored) {
       try {
         event.api.fromJSON(stored);
@@ -153,7 +151,7 @@ function DockviewHost() {
       } catch {
         // Anything else dockview refuses; start over rather than leaving the
         // user with an empty window. A layout saved against an older panel set
-        // never gets here: `loadLayout` does not hand it back.
+        // never gets here: `stored` does not hand it back.
         event.api.clear();
       }
     }

@@ -1,6 +1,4 @@
 import type { EditorRegistries } from './registries';
-import type { DockviewApi } from 'dockview-react';
-import { dockApi } from './shell/dockApi';
 import { useConsoleStore } from './state/consoleStore';
 import { useDocumentStore } from './state/documentStore';
 import { useEditorStore } from './state/editorStore';
@@ -31,15 +29,15 @@ declare global {
     /**
      * The window's services: the viewport (`viewport.current()`) and its clock
      * through it, Play, the project, the assets, the import dialog, the scripts,
-     * the audio and the device server as the window follows it.
+     * the audio, the device server as the window follows it, and the dock
+     * (`layout.dock()`, null until it has mounted).
      */
     __studioServices?: EditorServices;
-    readonly __studioDockApi?: DockviewApi | null;
   }
 }
 
 /**
- * Exposes the services, the stores and the dock on `window`, in development and
+ * Exposes the services and the stores on `window`, in development and
  * in a window the smoke harness drives.
  *
  * Zustand stores are module singletons with no DOM presence, so without this
@@ -64,7 +62,9 @@ export function installDevtools(registries: EditorRegistries, services: EditorSe
   // short of a phone. The import dialog's `open`, the one path assets take into
   // a project, so the headless check can start one; and the audition
   // (`audio.preview`), the only way to ask "is the editor making a noise, and
-  // about which asset".
+  // about which asset". And the dock (`layout.dock()`): dockview owns the
+  // arrangement imperatively and publishes nothing to React, so this is the
+  // only way to inspect it or to open a panel from a check.
   window.__studioServices = services;
   window.__studioStores = {
     console: useConsoleStore,
@@ -73,9 +73,4 @@ export function installDevtools(registries: EditorRegistries, services: EditorSe
     prefabMode: usePrefabModeStore,
     viewport: useViewportStore,
   };
-
-  // Dockview owns the layout imperatively and publishes nothing to React, so
-  // this is the only way to inspect it or to open a panel from a check. Null
-  // until the dock has mounted.
-  Object.defineProperty(window, '__studioDockApi', { get: dockApi, configurable: true });
 }

@@ -265,8 +265,8 @@ export const AssetTile = memo(function AssetTile({
       </button>
       <button
         type="button"
-        aria-label={showInFileManagerLabel()}
-        {...tooltip(showInFileManagerLabel())}
+        aria-label={showInFileManagerLabel(services.host.platform)}
+        {...tooltip(showInFileManagerLabel(services.host.platform))}
         onClick={() => void showAssetFile(asset.path)}
         className="absolute left-0.5 top-0.5 rounded-sm bg-surface-2/80 p-1 text-ink-dim opacity-0 hover:text-ink group-hover:opacity-100"
       >
