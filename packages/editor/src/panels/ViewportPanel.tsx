@@ -1,6 +1,5 @@
 import { variantBaseOf } from '@three-studio/core';
 import { Boxes, ChevronLeft, MousePointerClick, TriangleAlert } from 'lucide-react';
-import type { IDockviewPanelProps } from 'dockview-react';
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type RefObject } from 'react';
 import { DROPPABLE_KINDS, placeDroppedAsset } from '../commands/placeEntity';
 import { currentContext } from '../commands/command';
@@ -10,6 +9,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useRegistries } from '../registriesContext';
 import { tooltip } from '@three-studio/ui';
 import { useServices } from '../servicesContext';
+import { usePanel } from '../shell/panel';
 import { captureHintText, viewState, type GameHold } from '../viewport/viewState';
 import { assetKindMime, droppedAssetId } from '../assets/assetDrag';
 import { EditToolbar } from './EditToolbar';
@@ -47,21 +47,18 @@ const FULL_SCREEN_HINT_MS = 4000;
  * draws whichever view is on top and hands its canvas a copy — see
  * `Presentation`.
  */
-export function ViewportPanel(props: IDockviewPanelProps) {
+export function ViewportPanel() {
   const registries = useRegistries();
   const services = useServices();
   const { viewport: viewports, play } = services;
   // What the box cannot say: dockview parks an inactive tab at full size, so a
   // hidden panel goes on being drawn unless something tells the viewport. The
-  // dock is the only thing that knows, and it publishes it here, for both of
-  // the views this tab holds.
+  // dock is the only thing that knows, and it says so through the panel's
+  // state, for both of the views this tab holds.
+  const { visible } = usePanel();
   useEffect(() => {
-    const push = (onScreen: boolean) =>
-      void viewports.acquire().then((v) => v.setOnScreen(onScreen));
-    push(props.api.isVisible);
-    const sub = props.api.onDidVisibilityChange((event) => push(event.isVisible));
-    return () => sub.dispose();
-  }, [props.api, viewports]);
+    void viewports.acquire().then((v) => v.setOnScreen(visible));
+  }, [visible, viewports]);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const editHostRef = useRef<HTMLDivElement>(null);

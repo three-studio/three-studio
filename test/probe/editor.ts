@@ -3,10 +3,13 @@ import {
   CommandButton,
   EDIT_MENU,
   HIERARCHY_ROW_MENU,
+  INSPECTOR_PANEL,
   defineCommand,
+  usePanel,
   useServices,
   type EditorRegistries,
   type EditorServices,
+  type Panel,
 } from '@three-studio/editor';
 import { Flag, Radar } from 'lucide-react';
 import { createElement, useSyncExternalStore } from 'react';
@@ -84,6 +87,20 @@ export function FlagButton() {
 /** The probe's own menu in the bar. */
 export const PROBE_MENU = fixedId('menu', 'probe');
 
+/** What the probe's panel shows: whether its tab is on screen, read as a module's panel reads it. */
+function ProbePanelBody() {
+  const { visible } = usePanel();
+  return createElement('p', null, visible ? 'Probe on screen' : 'Probe hidden');
+}
+
+/** A panel of the probe's own, opened from the Window menu: as a tab of the Inspector, else along the right edge. */
+export const probePanel: Panel = {
+  id: fixedId('panel', 'probe.panel'),
+  title: 'Probe',
+  component: ProbePanelBody,
+  place: { beside: [{ panel: INSPECTOR_PANEL, direction: 'within' }], otherwise: 'right' },
+};
+
 export function activate(registries: EditorRegistries): Disposable {
   return combineDisposables([
     registries.commands.register(ping),
@@ -112,6 +129,7 @@ export function activate(registries: EditorRegistries): Disposable {
       show: { command: ping.id, icon: Radar, hint: 'Counts its presses' },
     }),
     registries.toolbar.register({ id: fixedId('toolbarItem', 'probe.flag'), place: 'main.end', order: 30, show: { component: FlagButton } }),
+    registries.panels.register(probePanel),
     // On a Hierarchy row, when one entity is aimed at.
     registries.menuSections.register({
       id: fixedId('menuSection', 'probe.row'),

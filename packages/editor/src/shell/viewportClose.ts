@@ -2,6 +2,7 @@ import type { RuntimeRegistries } from '@three-studio/runtime';
 import type { EditorServices } from '../services/services';
 import { currentContext } from '../commands/command';
 import { stop } from '../commands/playCommands';
+import { VIEWPORT_PANEL } from './panel';
 
 /*
  * Closing the Viewport during Play stops the game.
@@ -26,8 +27,6 @@ import { stop } from '../commands/playCommands';
  * to the editor's state, and this one is the editor's state reacting to the dock.
  */
 
-const VIEWPORT = 'viewport';
-
 /** The part of the dock the rule reads: structural, so a test drives it with two emitters and a set. */
 export interface WatchedDock {
   readonly onWillMutateLayout: (listener: (event: { kind: string }) => void) => { dispose(): void };
@@ -47,7 +46,7 @@ export function watchViewportClose(
   services: EditorServices,
   dock: WatchedDock,
 ): () => void {
-  const isOpen = () => dock.getPanel(VIEWPORT) !== undefined;
+  const isOpen = () => dock.getPanel(VIEWPORT_PANEL) !== undefined;
   let openBefore = false;
 
   // Nested mutations join the outermost, so this sees one will and one did for
@@ -79,7 +78,7 @@ export function watchViewportClose(
      */
     if (event.kind === 'load' && dock.panels.length > 0) {
       queueMicrotask(() => {
-        if (services.play.store.getState().playState !== 'stopped' && !isOpen()) services.layout.showPanel(VIEWPORT);
+        if (services.play.store.getState().playState !== 'stopped' && !isOpen()) services.layout.showPanel(VIEWPORT_PANEL);
       });
     }
   });

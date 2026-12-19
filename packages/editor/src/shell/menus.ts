@@ -33,7 +33,6 @@ import { contained } from '../services/contained';
 import { addMenuRows } from './addMenu';
 import { commandEntry } from './commandEntry';
 import { layoutRows } from './layoutMenu';
-import { PANEL_DEFS } from './panelDefs';
 import { elsewhereSceneRows, openSceneRows } from './sceneMenu';
 
 /*
@@ -105,16 +104,16 @@ function rowsOf(registries: EditorRegistries, content: MenuContent, ctx: EditorC
 /**
  * Panels are closable, so the Window menu is the way back. A few come back by
  * themselves when something needs them — the Viewport at Play — and the rest
- * only from here. Read when the menu opens: dockview owns the panel list and
+ * only from here. Every registered panel, in registration order: the kernel's,
+ * then a module's. Read when the menu opens: dockview owns the panel list and
  * publishes it to nothing.
  */
-function panelRows(ctx: EditorContext): MenuEntry[] {
+function panelRows(ctx: EditorContext, registries: EditorRegistries): MenuEntry[] {
   const { layout } = ctx.services;
-  const open = layout.openPanelIds();
-  return PANEL_DEFS.map((def) => ({
-    label: def.title,
-    checked: open.includes(def.id),
-    onSelect: () => layout.togglePanel(def.id),
+  return registries.panels.values().map(({ id, title }) => ({
+    label: title,
+    checked: layout.isPanelOpen(id),
+    onSelect: () => layout.togglePanel(id),
   }));
 }
 

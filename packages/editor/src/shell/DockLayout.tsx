@@ -5,39 +5,77 @@ import {
   type DockviewTheme,
   type IDockviewPanelProps,
 } from 'dockview-react';
-import { useCallback, useEffect, type FunctionComponent } from 'react';
+import { TriangleAlert } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useSyncExternalStore, type FunctionComponent } from 'react';
 import { useStore } from 'zustand';
+import { PanelPlaceholder } from '../panels/PanelShell';
+import type { EditorRegistries } from '../registries';
+import { Contained } from './Contained';
 import {
-  ConsolePanel,
-  HierarchyPanel,
-  InspectorPanel,
-  ProjectPanel,
-  ViewportPanel,
-} from '../panels';
+  CONSOLE_PANEL,
+  HIERARCHY_PANEL,
+  INSPECTOR_PANEL,
+  PROJECT_PANEL,
+  PanelContext,
+  VIEWPORT_PANEL,
+  type Panel,
+} from './panel';
 import { watchPanelFocus } from './panelFocus';
 import { watchViewportClose } from './viewportClose';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
 
 /**
- * Panel id -> component. Adding a panel to the editor means adding one entry
- * here, one row in `PANEL_DEFS` and one `api.addPanel` call in
- * `applyDefaultLayout`.
+ * A panel as the dock mounts it: contained, so a panel that throws shows its
+ * failure in its own tab and the dock lives; and told whether its tab is on
+ * screen, which only the dock knows, through `usePanel()` rather than the
+ * dock's own props.
+ */
+function docked(panel: Panel): FunctionComponent<IDockviewPanelProps> {
+  const { component: Body, title } = panel;
+  const contribution = { kind: 'panel', id: panel.id };
+  return function Docked({ api }: IDockviewPanelProps) {
+    const subscribe = useCallback(
+      (onChange: () => void) => {
+        const sub = api.onDidVisibilityChange(onChange);
+        return () => sub.dispose();
+      },
+      [api],
+    );
+    const visible = useSyncExternalStore(subscribe, () => api.isVisible);
+    const state = useMemo(() => ({ visible }), [visible]);
+    // Made once, so a change of visibility renders the panels that read it
+    // and not every panel's whole body.
+    const body = useMemo(
+      () => (
+        <Contained
+          contribution={contribution}
+          fallback={<PanelPlaceholder icon={TriangleAlert} title={`${title} could not be drawn`} milestone="The Console says why." />}
+        >
+          <Body />
+        </Contained>
+      ),
+      [],
+    );
+    return <PanelContext.Provider value={state}>{body}</PanelContext.Provider>;
+  };
+}
+
+/**
+ * Panel id -> component, from the registered panels: a panel's id is its
+ * component's key, which is what a saved layout names. Built once per dock,
+ * after every part has registered.
  *
  * Ids are persisted inside every saved layout, the working one and the
- * templates, and nothing migrates them. A layout naming an id `PANEL_DEFS`
- * lacks is refused before dockview sees it (`isUsableLayout`), and the default
- * takes its place — so renaming or removing an id resets every stored layout.
- * Not left to `fromJSON` to refuse: it throws only after mounting the panels
- * before the unknown one, and its revert leaves them mounted.
+ * templates, and nothing migrates them. A layout naming an id no part
+ * registers is refused before dockview sees it (`isUsableLayout`), and the
+ * default takes its place. Not left to `fromJSON` to refuse: it throws only
+ * after mounting the panels before the unknown one, and its revert leaves them
+ * mounted.
  */
-const PANEL_COMPONENTS: Record<string, FunctionComponent<IDockviewPanelProps>> = {
-  hierarchy: HierarchyPanel,
-  viewport: ViewportPanel,
-  inspector: InspectorPanel,
-  project: ProjectPanel,
-  console: ConsolePanel,
-};
+function dockComponents(registries: EditorRegistries): Record<string, FunctionComponent<IDockviewPanelProps>> {
+  return Object.fromEntries(registries.panels.values().map((panel) => [panel.id, docked(panel)]));
+}
 
 /** The gutter between two panels, and between the panels and the rest of the window, in pixels. */
 const DOCK_GAP = 4;
@@ -64,42 +102,36 @@ const DOCK_THEME: DockviewTheme = {
  * Insertion order matters — the inspector is added before the bottom dock so it
  * spans the full window height rather than stopping above it.
  */
-function applyDefaultLayout(api: DockviewApi): void {
-  api.addPanel({ id: 'viewport', component: 'viewport', title: 'Viewport' });
+function applyDefaultLayout(api: DockviewApi, registries: EditorRegistries): void {
+  const titled = (id: Panel['id']) => ({ id, component: id, title: registries.panels.get(id)?.title ?? id });
+
+  api.addPanel(titled(VIEWPORT_PANEL));
 
   api.addPanel({
-    id: 'hierarchy',
-    component: 'hierarchy',
-    title: 'Hierarchy',
+    ...titled(HIERARCHY_PANEL),
     initialWidth: 240,
-    position: { referencePanel: 'viewport', direction: 'left' },
+    position: { referencePanel: VIEWPORT_PANEL, direction: 'left' },
   });
 
   api.addPanel({
-    id: 'inspector',
-    component: 'inspector',
-    title: 'Inspector',
+    ...titled(INSPECTOR_PANEL),
     initialWidth: 320,
-    position: { referencePanel: 'viewport', direction: 'right' },
+    position: { referencePanel: VIEWPORT_PANEL, direction: 'right' },
   });
 
   api.addPanel({
-    id: 'project',
-    component: 'project',
-    title: 'Project',
+    ...titled(PROJECT_PANEL),
     initialHeight: 220,
-    position: { referencePanel: 'viewport', direction: 'below' },
+    position: { referencePanel: VIEWPORT_PANEL, direction: 'below' },
   });
 
   api.addPanel({
-    id: 'console',
-    component: 'console',
-    title: 'Console',
+    ...titled(CONSOLE_PANEL),
     inactive: true,
-    position: { referencePanel: 'project', direction: 'within' },
+    position: { referencePanel: PROJECT_PANEL, direction: 'within' },
   });
 
-  api.getPanel('viewport')?.api.setActive();
+  api.getPanel(VIEWPORT_PANEL)?.api.setActive();
 }
 
 /**
@@ -115,6 +147,7 @@ export function DockLayout() {
 function DockviewHost() {
   const registries = useRegistries();
   const services = useServices();
+  const components = useMemo(() => dockComponents(registries), [registries]);
   // What the arrangement does about state: bring the Viewport forward when the
   // game starts, the Project panel when an asset is revealed, the Inspector
   // when Scene Settings… is asked for. It used to be `commands/` calling
@@ -149,7 +182,7 @@ function DockviewHost() {
         event.api.clear();
       }
     }
-    applyDefaultLayout(event.api);
+    applyDefaultLayout(event.api, registries);
   }, [registries, services]);
 
   return (
@@ -157,7 +190,7 @@ function DockviewHost() {
     // apart from the panels the way the panels are from each other.
     <div className="h-full w-full" style={{ padding: DOCK_GAP }}>
       <DockviewReact
-        components={PANEL_COMPONENTS}
+        components={components}
         onReady={onReady}
         className="dockview-theme-dark studio-dock h-full w-full"
         theme={DOCK_THEME}

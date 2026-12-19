@@ -21,6 +21,7 @@ export {
   isComponentTypeId,
   isEntityId,
   isImporterId,
+  isPanelId,
   isSceneId,
 } from './ids';
 export type {
@@ -32,6 +33,7 @@ export type {
   ImporterId,
   MenuId,
   MenuSectionId,
+  PanelId,
   SceneId,
   ScriptMembersId,
   SubsystemId,

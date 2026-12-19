@@ -4,6 +4,7 @@ import {
   type ComponentTypeId,
   type MenuId,
   type MenuSectionId,
+  type PanelId,
   type ToolbarItemId,
 } from '@three-studio/core';
 import { createRuntimeRegistries } from '@three-studio/runtime';
@@ -12,6 +13,7 @@ import type { ComponentType } from 'react';
 import type { Command, EditorContext } from './commands/command';
 import type { AddMenuGroup, HierarchyIcon } from './components/registry';
 import type { PaneExtension } from './inspector/fields';
+import type { Panel } from './shell/panel';
 import type { ViewportRegistries } from './viewport/viewportRegistries';
 
 /**
@@ -113,6 +115,8 @@ export interface EditorRegistries extends ViewportRegistries {
   readonly menuSections: Registry<MenuSectionId, MenuSection>;
   /** What the main toolbar, the edit view's header and the play bar hold, by place. */
   readonly toolbar: Registry<ToolbarItemId, ToolbarItem>;
+  /** The dock's panels, the kernel's first: the Window menu lists them in this order. */
+  readonly panels: Registry<PanelId, Panel>;
   /** What a type adds to the pane derived from its schema. */
   readonly panes: Registry<ComponentTypeId, PaneExtension>;
   readonly addMenu: Registry<ComponentTypeId, AddMenuGroup>;
@@ -127,6 +131,7 @@ export function createEditorRegistries(): EditorRegistries {
     menuBar: new Registry('menu'),
     menuSections: new Registry('menu section'),
     toolbar: new Registry('toolbar item'),
+    panels: new Registry('panel'),
     panes: new Registry('pane'),
     addMenu: new Registry('Add menu group'),
     overlays: new Registry('viewport overlay'),

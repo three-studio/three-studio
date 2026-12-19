@@ -10,6 +10,19 @@ export { activateEditor } from './activate';
 export { createEditorRegistries } from './registries';
 export type { EditorRegistries, MenuBarMenu, MenuContent, MenuSection, ToolbarItem, ToolbarPlace } from './registries';
 export { CommandButton } from './shell/CommandButton';
+/* What a module's panel is, and what it reads of its tab. */
+export {
+  CONSOLE_PANEL,
+  HIERARCHY_PANEL,
+  INSPECTOR_PANEL,
+  PROJECT_PANEL,
+  VIEWPORT_PANEL,
+  usePanel,
+} from './shell/panel';
+export type { Panel, PanelPlace, PanelState } from './shell/panel';
+/* What a module's code is contained under, and the icon it hands the editor. */
+export type { Contribution } from './services/console';
+export type { Icon } from '@three-studio/ui';
 export { ToolbarGroup } from './shell/ToolbarGroup';
 export { commandSnapshot, toolbarItems } from './shell/toolbars';
 export {

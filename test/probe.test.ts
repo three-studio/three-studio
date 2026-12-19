@@ -4,6 +4,7 @@ import { activateCore, createMeshEntity, fixedId } from '@three-studio/core';
 import {
   EDIT_MENU,
   HIERARCHY_ROW_MENU,
+  WINDOW_MENU,
   activateEditor,
   buildMenu,
   createEditorRegistries,
@@ -12,14 +13,17 @@ import {
 } from '@three-studio/editor';
 import type { MenuEntry } from '@three-studio/ui';
 import { activateRuntime } from '@three-studio/runtime';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { contextFor, currentContext } from '../packages/editor/src/commands/command';
 import { addEntity } from '../packages/editor/src/commands/sceneCommands';
 import { paletteEntries } from '../packages/editor/src/shell/palette';
+import { PanelContext, panelOptions } from '../packages/editor/src/shell/panel';
 import { commandSnapshot, toolbarItems } from '../packages/editor/src/shell/toolbars';
 import { builtInRegistries } from '../packages/editor/test/registries';
 import { testHost, testServices } from '../packages/editor/test/services';
-import { FlagButton, PROBE_MENU, activate, flag, ping, probeOf } from './probe/editor';
+import { FlagButton, PROBE_MENU, activate, flag, ping, probeOf, probePanel } from './probe/editor';
 import { specifiersIn } from './specifiers';
 
 /*
@@ -214,5 +218,34 @@ describe('a module’s toolbar items', () => {
 
     flag.run(currentContext(registries, services));
     expect(snapshot()).toBe(['Probe: Flag', true, false, true].join('\n'));
+  });
+});
+
+describe('a module’s panel', () => {
+  it('is listed in the Window menu after the kernel’s', () => {
+    const registries = withProbe();
+    const services = testServices({ registries });
+    const rows = buildMenu(registries, WINDOW_MENU, currentContext(registries, services)).map((entry) => entry?.label ?? '─');
+    expect(rows).toEqual(['Viewport', 'Hierarchy', 'Inspector', 'Project', 'Console', 'Probe', '─', 'Layouts']);
+  });
+
+  it('opens where its place says: in the Inspector’s group, else along the right edge', () => {
+    expect(panelOptions(probePanel, (id) => id === 'inspector').position).toEqual({
+      referencePanel: 'inspector',
+      direction: 'within',
+    });
+    expect(panelOptions(probePanel, () => false)).toEqual({
+      id: 'probe.panel',
+      component: 'probe.panel',
+      title: 'Probe',
+      position: { direction: 'right' },
+    });
+  });
+
+  it('reads whether its tab is on screen from `usePanel`, with no dock in its props', () => {
+    const drawn = (visible: boolean) =>
+      renderToStaticMarkup(createElement(PanelContext.Provider, { value: { visible } }, createElement(probePanel.component)));
+    expect(drawn(true)).toBe('<p>Probe on screen</p>');
+    expect(drawn(false)).toBe('<p>Probe hidden</p>');
   });
 });

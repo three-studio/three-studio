@@ -64,6 +64,13 @@ export type MenuId = Id<'menu'>;
 export type MenuSectionId = Id<'menuSection'>;
 /** A toolbar item's: a command's button or a control of its own, placed in one of the editor's bars. Unchecked, as a menu's is. */
 export type ToolbarItemId = Id<'toolbarItem'>;
+/**
+ * An editor panel's: what the Window menu toggles and a saved layout names.
+ * The kernel's keep the names every layout already holds (`viewport`), a
+ * module's are prefixed by its id. A layout file names them, so there is a
+ * check (`isPanelId`).
+ */
+export type PanelId = Id<'panel'>;
 
 /**
  * Short, collision-resistant text. Uses `crypto.getRandomValues`, available in
@@ -140,6 +147,10 @@ export function isImporterId(value: unknown): value is ImporterId {
 
 export function isCommandId(value: unknown): value is CommandId {
   return isIdOf<'command'>(value);
+}
+
+export function isPanelId(value: unknown): value is PanelId {
+  return isIdOf<'panel'>(value);
 }
 
 /**

@@ -367,9 +367,27 @@ describe('Add', () => {
 });
 
 describe('Window', () => {
-  it('lists the panels, then Layouts ▸', () => {
+  it('lists the registered panels, then Layouts ▸', () => {
     // No dock under vitest: no panel is open, so none is checked.
     expect(read(menuOf(WINDOW_MENU))).toEqual(['Viewport', 'Hierarchy', 'Inspector', 'Project', 'Console', '─', 'Layouts ▸']);
+  });
+
+  it('checks the panels the dock holds, and a row toggles its panel', () => {
+    const own = testServices({ registries });
+    const open = new Set(['viewport', 'project']);
+    const close = vi.fn();
+    own.layout.attachDock({
+      getPanel: vi.fn().mockImplementation((id: string) => (open.has(id) ? { id, api: { close } } : undefined)),
+      addPanel: vi.fn(),
+      panels: [],
+      toJSON: vi.fn(),
+      fromJSON: vi.fn(),
+    });
+    const rows = buildMenu(registries, WINDOW_MENU, currentContext(registries, own));
+    expect(read(rows).slice(0, 5)).toEqual(['✓ Viewport', 'Hierarchy', 'Inspector', '✓ Project', 'Console']);
+
+    row(rows, 'Project').onSelect?.();
+    expect(close).toHaveBeenCalledOnce();
   });
 
   it('holds the Layouts menu: the default, the saved layouts, saving the one in use', () => {
@@ -386,7 +404,7 @@ describe('Layouts', () => {
     panels: { viewport: { id: 'viewport', contentComponent: 'viewport', title: 'Viewport' } },
   };
   const layout = () => {
-    if (!isUsableLayout(shown)) throw new Error('a layout this build cannot show');
+    if (!isUsableLayout(shown, registries.panels)) throw new Error('a layout this build cannot show');
     return shown;
   };
 

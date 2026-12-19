@@ -49,6 +49,7 @@ import {
 import type { AddMenuGroup, EntityOverlay } from './components/registry';
 import type { PaneExtension } from './inspector/fields';
 import { PivotToggle, SpaceToggle } from './panels/EditToolbar';
+import { KERNEL_PANELS } from './panels';
 import { RunningGame } from './panels/PlayBar';
 import type { EditorRegistries, ToolbarItem } from './registries';
 import { BackendChip } from './shell/BackendChip';
@@ -160,8 +161,8 @@ const OVERLAYS: readonly EntityOverlay[] = [
 ];
 
 /**
- * Registers the kernel's commands, menus, toolbar items, panes, Add menu groups,
- * viewport overlays and Hierarchy icons. Disposing takes them out again.
+ * Registers the kernel's commands, menus, toolbar items, panels, panes, Add menu
+ * groups, viewport overlays and Hierarchy icons. Disposing takes them out again.
  */
 export function activateEditor(registries: EditorRegistries): Disposable {
   return combineDisposables([
@@ -169,6 +170,7 @@ export function activateEditor(registries: EditorRegistries): Disposable {
     ...MENU_BAR.map((menu) => registries.menuBar.register(menu)),
     ...MENU_SECTIONS.map((section) => registries.menuSections.register(section)),
     ...TOOLBAR_ITEMS.map((item) => registries.toolbar.register(item)),
+    ...KERNEL_PANELS.map((panel) => registries.panels.register(panel)),
     ...PANES.map((pane) => registries.panes.register(pane)),
     ...ADD_MENUS.map((group) => registries.addMenu.register(group)),
     ...OVERLAYS.map((overlay) => registries.overlays.register(overlay)),

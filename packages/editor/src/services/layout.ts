@@ -1,13 +1,16 @@
 import {
   emptyLayoutPreferences,
+  isPanelId,
   isRecord,
   type LayoutPreferences,
   type LayoutTemplateRecord,
+  type PanelId,
+  type Registry,
 } from '@three-studio/core';
 import type { StudioBridge } from '@three-studio/host-api';
 import type { DockviewApi, SerializedDockview } from 'dockview-react';
 import { createStore } from 'zustand';
-import { PANEL_DEFS, panelDef } from '../shell/panelDefs';
+import { panelOptions, type Panel } from '../shell/panel';
 import type { ReadonlyStore } from './store';
 
 /**
@@ -70,9 +73,7 @@ export interface LayoutService {
   attachDock(dock: Dock): void;
   /** The live dock, or `null` before it has mounted. */
   dock(): Dock | null;
-  isPanelOpen(id: string): boolean;
-  /** Ids of the panels currently in the layout. */
-  openPanelIds(): string[];
+  isPanelOpen(id: PanelId): boolean;
   /**
    * Brings a panel to the front, creating it first if it was closed.
    *
@@ -80,9 +81,9 @@ export interface LayoutService {
    * it first" half, closing that tab and pressing Play started the game with
    * nothing on screen to show it — running, invisible, and no way to tell.
    */
-  showPanel(id: string): void;
-  closePanel(id: string): void;
-  togglePanel(id: string): void;
+  showPanel(id: PanelId): void;
+  closePanel(id: PanelId): void;
+  togglePanel(id: PanelId): void;
   /** The current arrangement, for saving as a template. */
   captureLayout(): SerializedDockview | null;
   /**
@@ -95,8 +96,8 @@ export interface LayoutService {
   applyLayout(layout: unknown): boolean;
 }
 
-/** The panels this build can show, by the component key a serialised panel names. */
-const KNOWN_COMPONENTS: ReadonlySet<string> = new Set(PANEL_DEFS.map((def) => def.component));
+/** The panels a window can show: what a layout's panels are read against. */
+export type Panels = Pick<Registry<PanelId, Panel>, 'get'>;
 
 /**
  * The component a serialised panel names, read where dockview's deserializer
@@ -121,7 +122,7 @@ function placedViews(node: unknown): number {
 
 /**
  * True when a layout would actually put something on screen, and only panels
- * this build has.
+ * a part of this window registers.
  *
  * The first half has to be checked on the grid, not on `panels`. A panel that
  * fails to construct is removed from its group but stays in the `panels` map,
@@ -147,15 +148,15 @@ function placedViews(node: unknown): number {
  * What it checks is what can go wrong in a file dockview wrote; the rest of the
  * shape is dockview's to read, and `fromJSON` stays behind a `try`.
  */
-export function isUsableLayout(layout: unknown): layout is SerializedDockview {
+export function isUsableLayout(layout: unknown, panels: Panels): layout is SerializedDockview {
   if (!isRecord(layout)) return false;
 
   // Every panel the layout carries, placed or not: dockview writes only the
   // panels it holds, so a layout it wrote carries none it does not place.
-  const panels = layout['panels'];
-  for (const panel of isRecord(panels) ? Object.values(panels) : []) {
+  const carried = layout['panels'];
+  for (const panel of isRecord(carried) ? Object.values(carried) : []) {
     const component = componentOf(panel);
-    if (typeof component !== 'string' || !KNOWN_COMPONENTS.has(component)) return false;
+    if (!isPanelId(component) || panels.get(component) === undefined) return false;
   }
 
   const grid = layout['grid'];
@@ -168,7 +169,7 @@ export function isUsableLayout(layout: unknown): layout is SerializedDockview {
  * that was application data at another place and format, and it gives way to
  * the default as any other would.
  */
-export function createLayoutService(host: StudioBridge): LayoutService {
+export function createLayoutService(host: StudioBridge, panels: Panels): LayoutService {
   let preferences: LayoutPreferences = emptyLayoutPreferences();
   let loaded = false;
   let api: Dock | null = null;
@@ -182,20 +183,20 @@ export function createLayoutService(host: StudioBridge): LayoutService {
     persist();
   };
   const templates = (): readonly LayoutTemplateRecord[] => store.getState().templates;
-  const isPanelOpen = (id: string): boolean => api?.getPanel(id) !== undefined;
+  const isPanelOpen = (id: PanelId): boolean => api?.getPanel(id) !== undefined;
 
-  const showPanel = (id: string): void => {
+  const showPanel = (id: PanelId): void => {
     if (!api) return;
-    let panel = api.getPanel(id);
-    if (!panel) {
-      const def = panelDef(id);
-      if (!def) return;
-      api.addPanel(def.reopen(api));
-      panel = api.getPanel(id);
+    let open = api.getPanel(id);
+    if (!open) {
+      const panel = panels.get(id);
+      if (!panel) return;
+      api.addPanel(panelOptions(panel, isPanelOpen));
+      open = api.getPanel(id);
     }
-    panel?.api.setActive();
+    open?.api.setActive();
   };
-  const closePanel = (id: string): void => api?.getPanel(id)?.api.close();
+  const closePanel = (id: PanelId): void => api?.getPanel(id)?.api.close();
 
   return {
     store,
@@ -206,9 +207,9 @@ export function createLayoutService(host: StudioBridge): LayoutService {
     },
     loaded: () => loaded,
 
-    stored: () => (isUsableLayout(preferences.working) ? preferences.working : null),
+    stored: () => (isUsableLayout(preferences.working, panels) ? preferences.working : null),
     save: (layout) => {
-      if (!isUsableLayout(layout)) return;
+      if (!isUsableLayout(layout, panels)) return;
       preferences.working = layout;
       persist();
     },
@@ -240,7 +241,6 @@ export function createLayoutService(host: StudioBridge): LayoutService {
     },
     dock: () => api,
     isPanelOpen,
-    openPanelIds: () => api?.panels.map((panel) => panel.id) ?? [],
     showPanel,
     closePanel,
     togglePanel: (id) => (isPanelOpen(id) ? closePanel(id) : showPanel(id)),
@@ -251,7 +251,7 @@ export function createLayoutService(host: StudioBridge): LayoutService {
       // screen, and one naming a panel this build lacks throws only once it has
       // mounted the panels before it: both are rejected here rather than by the
       // try/catch.
-      if (!isUsableLayout(layout)) return false;
+      if (!isUsableLayout(layout, panels)) return false;
       try {
         api.fromJSON(layout);
         return true;

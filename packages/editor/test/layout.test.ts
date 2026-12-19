@@ -2,7 +2,11 @@ import { emptyLayoutPreferences, type LayoutPreferences } from '@three-studio/co
 import type { SerializedDockview } from 'dockview-react';
 import { describe, expect, it, vi } from 'vitest';
 import { isUsableLayout, type LayoutService } from '../src/services/layout';
+import { builtInRegistries } from './registries';
 import { testHost, testServices } from './services';
+
+/** The kernel's panels, which the layouts are read against. */
+const { panels } = builtInRegistries();
 
 /** A window's layouts, read from a host whose file holds `stored`; what it writes is kept in `saved`. */
 async function layoutsFrom(stored: LayoutPreferences): Promise<{ layout: LayoutService; saved: unknown[] }> {
@@ -18,7 +22,7 @@ async function layoutsFrom(stored: LayoutPreferences): Promise<{ layout: LayoutS
 
 /** Whatever dockview wrote, through the check the service itself makes. */
 function usable(value: unknown): SerializedDockview {
-  if (!isUsableLayout(value)) throw new Error('a layout this build cannot show');
+  if (!isUsableLayout(value, panels)) throw new Error('a layout this build cannot show');
   return value;
 }
 
@@ -83,7 +87,7 @@ describe('named templates', () => {
 
 describe('layout validity', () => {
   it('accepts a layout that places at least one panel', () => {
-    expect(isUsableLayout(layout({ type: 'branch', data: [leaf(['viewport'])] }))).toBe(true);
+    expect(isUsableLayout(layout({ type: 'branch', data: [leaf(['viewport'])] }), panels)).toBe(true);
   });
 
   /*
@@ -98,13 +102,13 @@ describe('layout validity', () => {
       viewport: { id: 'viewport', contentComponent: 'viewport' },
       hierarchy: { id: 'hierarchy', contentComponent: 'hierarchy' },
     });
-    expect(isUsableLayout(orphaned)).toBe(false);
+    expect(isUsableLayout(orphaned, panels)).toBe(false);
   });
 
   it('rejects null, what is no layout, and an empty grid', () => {
-    expect(isUsableLayout(null)).toBe(false);
-    expect(isUsableLayout('a layout')).toBe(false);
-    expect(isUsableLayout(layout({ type: 'branch', data: [] }))).toBe(false);
+    expect(isUsableLayout(null, panels)).toBe(false);
+    expect(isUsableLayout('a layout', panels)).toBe(false);
+    expect(isUsableLayout(layout({ type: 'branch', data: [] }), panels)).toBe(false);
   });
 
   it('does not hand back a stored layout that would render nothing', async () => {
@@ -135,16 +139,16 @@ describe('layout validity', () => {
       console: { id: 'console', contentComponent: 'console' },
     });
 
-    expect(isUsableLayout(withGame())).toBe(false);
-    expect(isUsableLayout(editorsOwn)).toBe(true);
+    expect(isUsableLayout(withGame(), panels)).toBe(false);
+    expect(isUsableLayout(editorsOwn, panels)).toBe(true);
   });
 
   it('reads a panel’s component where dockview does: its view’s content first', () => {
     const panel = (view: unknown) =>
       layout({ type: 'branch', data: [leaf(['a'])] }, { a: { id: 'a', contentComponent: 'viewport', view } });
 
-    expect(isUsableLayout(panel({ content: { id: 'game' } }))).toBe(false);
-    expect(isUsableLayout(panel({ content: { id: 'inspector' } }))).toBe(true);
+    expect(isUsableLayout(panel({ content: { id: 'game' } }), panels)).toBe(false);
+    expect(isUsableLayout(panel({ content: { id: 'inspector' } }), panels)).toBe(true);
   });
 
   it('does not hand back a stored layout naming a panel this build does not have', async () => {
