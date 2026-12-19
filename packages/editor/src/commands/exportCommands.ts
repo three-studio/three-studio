@@ -160,7 +160,14 @@ export function exportProject({ host, notifications, documents }: ViewportServic
  */
 export const runExport = defineCommand({
   id: fixedId('command', 'runExport'),
-  label: () => 'Package…',
+  /*
+   * Not `Package…`, which it was called while the dialog had no command: in the
+   * palette that name now belongs to `packageProject`, which opens the dialog as
+   * File ▸ Package… does. Two rows of one name, one building at once and one
+   * asking first, left the reader to guess which ran — and the ellipsis promised
+   * a question this gesture never asks.
+   */
+  label: () => 'Package with Active Profile',
   // The build reads the project off disk, so there has to be one open. The
   // main process refuses without it; saying so here greys the entry instead.
   can: (ctx) => ctx.services.project.store.getState().summary !== null,

@@ -553,6 +553,17 @@ describe('the palette is a view over the registry, not a feature', () => {
     // And the labels are the commands' own, which is what makes the list read.
     expect(openCommandPalette.label(ctx)).toBe('Command Palette…');
   });
+
+  it('never lists two rows that read alike, so a row says which gesture it runs', () => {
+    // A project open and an entity selected: the state where the most commands act.
+    seed(services.project.store, { summary: { name: 'Palette', path: '/projects/palette', lastOpenedAt: 1 } });
+    services.documents.select([addEntity(services.documents, createMeshEntity('box'))]);
+
+    const labels = paletteEntries(registries, context()).map((entry) => entry.label);
+    expect(labels).toContain('Package…');
+    expect(labels).toContain('Package with Active Profile');
+    expect(labels.filter((label, index) => labels.indexOf(label) !== index)).toEqual([]);
+  });
 });
 
 describe('transport', () => {
