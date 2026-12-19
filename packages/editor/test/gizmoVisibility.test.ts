@@ -1,9 +1,12 @@
 import { createEmptyScene, createMeshEntity } from '@three-studio/core';
 import { Box3, Object3D, PerspectiveCamera } from 'three/webgpu';
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { builtInRegistries } from './registries';
+import { testServices } from './services';
 
 const registries = builtInRegistries();
+/** The tools as a window starts with them: Move, in world space. */
+const tools = testServices({ registries }).viewport.store.getState();
 
 /*
  * Whether the transform handles are on screen.
@@ -32,7 +35,7 @@ const registries = builtInRegistries();
 const canvas = { width: 0, height: 0, getContext: () => null };
 
 beforeAll(() => {
-  globalThis.document = { createElement: () => canvas } as unknown as Document;
+  vi.stubGlobal('document', { createElement: () => canvas });
 });
 
 // Imported after the stand-in is in place: the module graph reaches
@@ -63,7 +66,7 @@ function selected() {
 
 /** A frame, as the viewport draws one. */
 const frame = (gizmo: ReturnType<typeof controller>, selection: ReturnType<typeof selected>) =>
-  gizmo.update(selection, () => new Object3D(), new Box3(), 'translate');
+  gizmo.update(selection, () => new Object3D(), new Box3(), tools);
 
 describe('whether the handles are drawn', () => {
   it('draws them once there is something to drag', () => {
@@ -105,7 +108,7 @@ describe('whether the handles are drawn', () => {
     frame(gizmo, selected());
 
     const empty = Selection.of([], expandedScene(registries).scene);
-    gizmo.update(empty, () => undefined, null, 'translate');
+    gizmo.update(empty, () => undefined, null, tools);
 
     expect(gizmo.helper.visible).toBe(false);
     gizmo.setEnabled(true);

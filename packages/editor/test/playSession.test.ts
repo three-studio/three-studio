@@ -64,7 +64,6 @@ import { expandedScene } from '../src/state/expansion';
 import { Selection } from '../src/state/selection';
 import { usePrefabModeStore } from '../src/state/prefabModeStore';
 import { useToastStore } from '../src/state/toastStore';
-import { useViewportStore } from '../src/state/viewportStore';
 import { PlaySession, playSceneId, type PlayHost } from '../src/viewport/PlaySession';
 import type { Presentation } from '../src/viewport/Presentation';
 import { builtInRegistries } from './registries';
@@ -211,7 +210,6 @@ describe('a play session', () => {
       prefabs: new Map([[PREFAB_ID, { ...prefabWith('Crate', [root], root.entity.id), id: PREFAB_ID }]]),
     });
     vi.spyOn(services.assets, 'savePrefab').mockResolvedValue(undefined);
-    useViewportStore.setState({ rendererError: null });
     useToastStore.getState().clear();
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
   });
@@ -242,7 +240,7 @@ describe('a play session', () => {
       ]);
       // Neither of the two places that used to say it: the whole view, or the
       // problems box over a game that never came.
-      expect(useViewportStore.getState().rendererError).toBeNull();
+      expect(services.viewport.store.getState().rendererError).toBeNull();
       expect(facts().warnings).toEqual([]);
       expect(host.calls).toEqual(['pressed', 'stopped']);
     });
@@ -279,7 +277,7 @@ describe('a play session', () => {
         { label: 'Show Console', primary: true, onClick: expect.any(Function) },
       ]);
       expect(consoleError).toHaveBeenCalledWith('[play] The game could not start:', cause);
-      expect(useViewportStore.getState().rendererError).toBeNull();
+      expect(services.viewport.store.getState().rendererError).toBeNull();
       expect(facts().warnings).toEqual([]);
       expect(host.calls).toEqual(['pressed', 'stopped']);
     });
@@ -340,11 +338,11 @@ describe('a play session', () => {
       watching();
       play();
       await until(() => playState() === 'stopped', 'the stop');
-      const before = useEditorStore.getState().consoleRequests;
+      const before = services.ui.store.getState().consoleRequests;
 
       firstAction().onClick();
 
-      expect(useEditorStore.getState().consoleRequests).toBe(before + 1);
+      expect(services.ui.store.getState().consoleRequests).toBe(before + 1);
     });
   });
 

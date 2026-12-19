@@ -1,5 +1,4 @@
 import { useDocumentStore } from '../state/documentStore';
-import { useEditorStore } from '../state/editorStore';
 import { windowUnsaved } from '../state/unsaved';
 import { defineCommand, type EditorContext } from './command';
 import {
@@ -87,7 +86,7 @@ export const EDIT_COMMANDS = {
   openCommandPalette: defineCommand({
     label: () => 'Command Palette…',
     can: () => true,
-    run: () => useEditorStore.getState().openPalette(),
+    run: (ctx) => ctx.services.ui.openPalette(),
   }),
 
   duplicate: defineCommand({
@@ -138,7 +137,7 @@ export const EDIT_COMMANDS = {
 
   /**
    * Renaming asks a view to put a row into edit mode, because only a view has
-   * rows — and it does it by writing `editorStore.renaming`, which is the state
+   * rows — and it does it by writing the ui service's `renaming`, which is the state
    * "this entity is being renamed" rather than a message to a particular panel.
    *
    * It used to call a mutable module slot filled by `setRenameHandler`, which
@@ -160,7 +159,7 @@ export const EDIT_COMMANDS = {
     can: (ctx) => !ctx.selection.isMultiple && ctx.selection.can('rename'),
     run: (ctx) => {
       const id = ctx.selection.primary;
-      if (id !== null) useEditorStore.getState().beginRename(id);
+      if (id !== null) ctx.services.ui.beginRename(id);
     },
   }),
 };

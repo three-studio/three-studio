@@ -1,0 +1,86 @@
+import type { EntityId } from '@three-studio/core';
+import { createStore } from 'zustand';
+import type { ReadonlyStore } from './store';
+
+/**
+ * Requests a gesture makes and a view answers: fields a command writes and a
+ * view reads, deliberately **not** an event bus — nothing here is queued, nothing
+ * subscribes to a channel, and a view that is not mounted simply never reads
+ * them.
+ */
+export interface UiState {
+  /**
+   * The entity a view has been asked to put into inline edit, or `null`.
+   *
+   * Here rather than in the panel's own `useState`, because renaming is the one
+   * gesture a command cannot finish: what it does is put a *row* into edit
+   * mode, and only the hierarchy has rows. That used to be wired through a
+   * mutable module slot in `commands/` — a command registry containing a
+   * callback registry — filled by nobody, so `rename.run()` did nothing at all.
+   * What it is, is the answer to "which row is being edited", which is a
+   * question about the editor and not about the panel that happens to draw it.
+   */
+  readonly renaming: EntityId | null;
+  /**
+   * Whether the command palette is up.
+   *
+   * The same shape as `renaming`: opening it is a gesture, and a gesture reached
+   * from a key has to go through the registry or it needs a fourth spelling of
+   * "which key does what", which is exactly what the binding table removed.
+   */
+  readonly paletteOpen: boolean;
+  /**
+   * How many times Scene Settings… has been asked for.
+   *
+   * A request to the dock, which `shell/panelFocus.ts` answers by bringing the
+   * Inspector forward, like the assets' `revealed`. A count rather than a flag:
+   * nothing has to clear it, and a second request while a flag was still set
+   * would be no change at all. Not "the selection became empty" either: that
+   * happens on every click into empty space, and would pull the Inspector
+   * forward each time.
+   */
+  readonly sceneSettingsRequests: number;
+  /**
+   * How many times the Console was asked for — by a failed Play's toast, whose
+   * details are there and nowhere else.
+   *
+   * The shape of `sceneSettingsRequests`, for the same reason: a request to the
+   * dock, which `shell/panelFocus.ts` answers by bringing the Console forward,
+   * reopening it if it was closed. The play session cannot reach the dock, and
+   * should not: a view that ran into a failure says so, and the shell decides
+   * which panel that brings forward.
+   */
+  readonly consoleRequests: number;
+}
+
+/** The window's chrome as gestures ask for it: a row renamed, the palette, a panel brought forward. */
+export interface UiService {
+  readonly store: ReadonlyStore<UiState>;
+  /** Asks whichever view holds this entity to edit its name in place. */
+  beginRename(entityId: EntityId): void;
+  /** Cleared by the view when the field closes, committed or abandoned. */
+  endRename(): void;
+  openPalette(): void;
+  closePalette(): void;
+  requestSceneSettings(): void;
+  requestConsole(): void;
+}
+
+export function createUiService(): UiService {
+  const store = createStore<UiState>()(() => ({
+    renaming: null,
+    paletteOpen: false,
+    sceneSettingsRequests: 0,
+    consoleRequests: 0,
+  }));
+  const { getState: get, setState: set } = store;
+  return {
+    store,
+    beginRename: (renaming) => set({ renaming }),
+    endRename: () => set({ renaming: null }),
+    openPalette: () => set({ paletteOpen: true }),
+    closePalette: () => set({ paletteOpen: false }),
+    requestSceneSettings: () => set({ sceneSettingsRequests: get().sceneSettingsRequests + 1 }),
+    requestConsole: () => set({ consoleRequests: get().consoleRequests + 1 }),
+  };
+}

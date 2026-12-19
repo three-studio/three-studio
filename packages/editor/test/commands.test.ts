@@ -503,10 +503,10 @@ describe('rename is a command that finishes', () => {
     // wrong row. It never surfaced because `run` did nothing at all: the module
     // slot it called was filled by no one.
     commandById('rename').run(contextFor(registries, services, [clicked]));
-    expect(useEditorStore.getState().renaming).toBe(clicked);
+    expect(services.ui.store.getState().renaming).toBe(clicked);
 
-    useEditorStore.getState().endRename();
-    expect(useEditorStore.getState().renaming).toBeNull();
+    services.ui.endRename();
+    expect(services.ui.store.getState().renaming).toBeNull();
   });
 
   it('refuses a selection of several, because one field edits one name', async () => {
@@ -519,7 +519,7 @@ describe('rename is a command that finishes', () => {
 
     // And a refusal leaves nothing half-started: `run` re-checks `can` itself.
     commandById('rename').run(contextFor(registries, services, [first, second]));
-    expect(useEditorStore.getState().renaming).toBeNull();
+    expect(services.ui.store.getState().renaming).toBeNull();
   });
 });
 
@@ -531,10 +531,10 @@ describe('the palette is a view over the table, not a feature', () => {
     expect(binding).toBe('Mod+Shift+P');
     expect(services.shortcuts.commandForBinding('Mod+Shift+P')).toBe('openCommandPalette');
 
-    expect(useEditorStore.getState().paletteOpen).toBe(false);
+    expect(services.ui.store.getState().paletteOpen).toBe(false);
     commandById('openCommandPalette').run(context());
-    expect(useEditorStore.getState().paletteOpen).toBe(true);
-    useEditorStore.getState().closePalette();
+    expect(services.ui.store.getState().paletteOpen).toBe(true);
+    services.ui.closePalette();
   });
 
   it('lists only what can act, which is what the palette shows', async () => {

@@ -1,5 +1,6 @@
+import { isRecord } from '@three-studio/core';
 import type { TpPluginBundle } from '@tweakpane/core';
-import { Pane, type BladeApi, type FolderApi } from 'tweakpane';
+import { FolderApi, Pane, type BladeApi } from 'tweakpane';
 import { declaredControl } from './declaredFields';
 import type { BoundSpec } from './fields';
 
@@ -26,22 +27,23 @@ export interface FieldIO {
   /**
    * @param last True on the last event of a gesture — a slider released, a
    *   text field blurred.
-   * @param generation Bumped when a gesture ends; part of the coalesce key, so
+   * @param generation New when a gesture ends; part of the coalesce key, so
    *   one drag is one undo entry and the next drag is another.
    */
-  write: (value: unknown, context: { last: boolean; generation: number }) => void;
+  write: (value: unknown, context: { last: boolean; generation: string }) => void;
 }
 
 /**
- * Gestures counted across every binder, so no two hand out the same number.
+ * A gesture's key, unique across every binder.
  *
  * A pane is rebuilt whenever the list of its rows changes — choosing a
  * collider's Shape rebuilds it with the rows of the new kind — and a binder that
  * counted from zero gave the first gesture on the new pane the coalesce key of
  * the first one on the old: five kinds chosen one after another were one undo
- * step.
+ * step. A random id rather than a count shared by every binder, which would be
+ * a module's state; one per gesture, not per frame.
  */
-let gestureCount = 0;
+const newGesture = (): string => crypto.randomUUID();
 
 /**
  * A Tweakpane pane and the rows bound to it, kept in step with a source of
@@ -58,7 +60,7 @@ export class PaneBinder {
   /** The rows that tune the running game, which `setReadOnly` leaves enabled. */
   private readonly tunable = new Set<BladeApi>();
   /** Moved on when a gesture ends so the next one opens a new undo entry. */
-  private gestures = ++gestureCount;
+  private gestures = newGesture();
   /** True while a change originates from this pane, to suppress self-refresh. */
   private writing = false;
   /** True while pulling values in from the source; see `edit`. */
@@ -95,12 +97,12 @@ export class PaneBinder {
     return this.pulling;
   }
 
-  get generation(): number {
+  get generation(): string {
     return this.gestures;
   }
 
   endGesture(): void {
-    this.gestures = ++gestureCount;
+    this.gestures = newGesture();
   }
 
   /** Registers a hand-rolled binding so `refresh()` re-reads it too. */
@@ -216,7 +218,7 @@ export class PaneBinder {
   setReadOnly(readOnly: boolean): void {
     const walk = (blades: readonly BladeApi[]): void => {
       for (const blade of blades) {
-        if ('children' in blade) walk((blade as FolderApi).children);
+        if (blade instanceof FolderApi) walk(blade.children);
         else blade.disabled = readOnly && !this.tunable.has(blade);
       }
     };
@@ -263,9 +265,7 @@ export function numeric(params: Record<string, unknown> | undefined): Record<str
   const axes: Record<string, unknown> = {};
   for (const axis of ['x', 'y', 'z'] as const) {
     const declared = params[axis];
-    if (declared && typeof declared === 'object') {
-      axes[axis] = numeric(declared as Record<string, unknown>);
-    }
+    if (isRecord(declared)) axes[axis] = numeric(declared);
   }
 
   const step = params['step'];

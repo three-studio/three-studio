@@ -120,7 +120,6 @@ describe('the play service', () => {
     services = testServices({ registries });
     useToastStore.getState().clear();
     useDialogStore.getState().cancel();
-    useEditorStore.getState().endRename();
     useEditorStore.getState().clearSelection();
 
     const inside = createMeshEntity('box');
@@ -507,7 +506,7 @@ describe('the play service', () => {
       for (const [name, recorder] of Object.entries(recorded)) expect(recorder, name).not.toHaveBeenCalled();
       expect(useDialogStore.getState().prompt).toBeNull();
       expect(useDialogStore.getState().confirm).toBeNull();
-      expect(useEditorStore.getState().renaming).toBeNull();
+      expect(services.ui.store.getState().renaming).toBeNull();
       expect(toasts()).toHaveLength(1);
       expect(toast().title).toBe('Stop the game to edit the scene');
       // Refused by their `can()`: nothing reached the document's backstop.

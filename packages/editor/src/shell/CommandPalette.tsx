@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { commandById, commandIds, currentContext } from '../commands/registry';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
-import { useEditorStore } from '../state/editorStore';
+import { useStore } from 'zustand';
 import { Floating, useOverlay } from '@three-studio/ui';
 
 /**
@@ -21,8 +21,8 @@ import { Floating, useOverlay } from '@three-studio/ui';
 export function CommandPalette() {
   const registries = useRegistries();
   const services = useServices();
-  const open = useEditorStore((s) => s.paletteOpen);
-  const close = useEditorStore((s) => s.closePalette);
+  const open = useStore(services.ui.store, (s) => s.paletteOpen);
+  const close = services.ui.closePalette;
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);

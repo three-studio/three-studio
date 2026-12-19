@@ -11,7 +11,6 @@ import { Toolbar } from './shell/Toolbar';
 import { useShortcuts } from './shell/useShortcuts';
 import { selectSceneName } from './services/project';
 import { useServices } from './servicesContext';
-import { useViewportStore } from './state/viewportStore';
 import { ImportDialog } from './import/ImportDialog';
 import { ErrorBoundary, TooltipHost, tooltip } from '@three-studio/ui';
 
@@ -85,7 +84,7 @@ export function App() {
  * rather than hidden.
  */
 function BackendChip() {
-  const backend = useViewportStore((s) => s.backend);
+  const backend = useStore(useServices().viewport.store, (s) => s.backend);
   if (!backend) return null;
 
   return (

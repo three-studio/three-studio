@@ -133,17 +133,17 @@ export function windowShape(): Record<string, number> {
  */
 export function pressPlay(): Promise<Record<string, number>> {
   return new Promise((resolve, reject) => {
-    const stores = window.__studioStores;
-    const play = window.__studioServices?.play;
-    if (!stores || !play) {
-      reject(new Error('no stores or services'));
+    const services = window.__studioServices;
+    if (!services) {
+      reject(new Error('no services'));
       return;
     }
+    const { play, viewport } = services;
     const pressed = performance.now();
     play.play();
     const check = (): void => {
       if (play.store.getState().gameShown) resolve({ gameShownMs: performance.now() - pressed, pressedAt: pressed });
-      else if (stores.viewport.getState().rendererError !== null) reject(new Error('the renderer failed during Play'));
+      else if (viewport.store.getState().rendererError !== null) reject(new Error('the renderer failed during Play'));
       else if (performance.now() - pressed > 120_000) reject(new Error('the game never showed'));
       else requestAnimationFrame(check);
     };

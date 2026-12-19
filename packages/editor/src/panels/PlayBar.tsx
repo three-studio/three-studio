@@ -1,7 +1,6 @@
 import { findScene } from '@three-studio/core';
 import { Box, ChartNoAxesColumn, Pause, Play } from 'lucide-react';
 import { useServices } from '../servicesContext';
-import { useEditorStore } from '../state/editorStore';
 import { ToolButton, tooltip } from '@three-studio/ui';
 import { useStore } from 'zustand';
 import { ViewHeader } from './PanelShell';
@@ -28,10 +27,9 @@ import { ViewHeader } from './PanelShell';
  * Full screen, where the bar is not, keeps it as it was left.
  */
 export function PlayBar() {
-  const showStats = useEditorStore((s) => s.showStats);
-  const toggleStats = useEditorStore((s) => s.toggleStats);
-  const showPhysicsDebug = useEditorStore((s) => s.showPhysicsDebug);
-  const togglePhysicsDebug = useEditorStore((s) => s.togglePhysicsDebug);
+  const { viewport } = useServices();
+  const showStats = useStore(viewport.store, (s) => s.showStats);
+  const showPhysicsDebug = useStore(viewport.store, (s) => s.showPhysicsDebug);
   const sceneName = useRunningSceneName();
 
   return (
@@ -59,9 +57,9 @@ export function PlayBar() {
           hint="Rapier's debug view: colliders, bodies and joints, as the solver holds them"
           active={showPhysicsDebug}
           takesNoFocus
-          onClick={togglePhysicsDebug}
+          onClick={viewport.togglePhysicsDebug}
         />
-        <ToolButton icon={ChartNoAxesColumn} label="Stats" active={showStats} takesNoFocus onClick={toggleStats} />
+        <ToolButton icon={ChartNoAxesColumn} label="Stats" active={showStats} takesNoFocus onClick={viewport.toggleStats} />
       </div>
     </ViewHeader>
   );

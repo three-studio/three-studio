@@ -365,9 +365,8 @@ export async function showSceneSettings(services: ViewportServices): Promise<voi
   }
   // Emptied once out of Prefab Mode, which puts back the selection the scene
   // had when the prefab was opened.
-  const editor = useEditorStore.getState();
-  editor.clearSelection();
-  editor.requestSceneSettings();
+  useEditorStore.getState().clearSelection();
+  services.ui.requestSceneSettings();
 }
 
 export async function chooseStartScene(services: ViewportServices, sceneId: SceneId): Promise<void> {

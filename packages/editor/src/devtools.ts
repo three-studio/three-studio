@@ -3,7 +3,6 @@ import { useConsoleStore } from './state/consoleStore';
 import { useDocumentStore } from './state/documentStore';
 import { useEditorStore } from './state/editorStore';
 import { usePrefabModeStore } from './state/prefabModeStore';
-import { useViewportStore } from './state/viewportStore';
 import type { EditorServices } from './services/services';
 
 /** The stores `installDevtools` puts on `window.__studioStores`. */
@@ -12,7 +11,6 @@ export interface StudioDevtools {
   readonly document: typeof useDocumentStore;
   readonly editor: typeof useEditorStore;
   readonly prefabMode: typeof usePrefabModeStore;
-  readonly viewport: typeof useViewportStore;
 }
 
 /*
@@ -28,9 +26,10 @@ declare global {
     __studioRegistries?: EditorRegistries;
     /**
      * The window's services: the viewport (`viewport.current()`) and its clock
-     * through it, Play, the project, the assets, the import dialog, the scripts,
-     * the audio, the device server as the window follows it, and the dock
-     * (`layout.dock()`, null until it has mounted).
+     * through it, the edit view's state and counters (`viewport.store`), Play,
+     * the project, the assets, the import dialog, the scripts, the audio, the
+     * device server as the window follows it, the dock (`layout.dock()`, null
+     * until it has mounted) and the window's chrome (`ui`).
      */
     __studioServices?: EditorServices;
   }
@@ -71,6 +70,5 @@ export function installDevtools(registries: EditorRegistries, services: EditorSe
     document: useDocumentStore,
     editor: useEditorStore,
     prefabMode: usePrefabModeStore,
-    viewport: useViewportStore,
   };
 }

@@ -707,7 +707,7 @@ describe('Scene Settings', () => {
    * that pane is the prefab document's, so the mode is left first, saving the
    * prefab; the game keeps running, since nothing here replaces the document.
    */
-  const requests = () => editor().sceneSettingsRequests;
+  const requests = () => services.ui.store.getState().sceneSettingsRequests;
 
   it('leaves Prefab Mode, saving the prefab, then empties the selection and asks for the pane', async () => {
     // Something selected in the scene, which leaving the prefab puts back: the

@@ -1,5 +1,6 @@
 import type { ViewportRegistries } from './viewportRegistries';
 import type { ViewportServices } from './viewportServices';
+import type { ViewportStateService } from '../services/viewportState';
 import {
   capabilitiesOf,
   componentsOfType,
@@ -29,7 +30,6 @@ import { useDocumentStore } from '../state/documentStore';
 import { expandedScene } from '../state/expansion';
 import { Selection } from '../state/selection';
 import { useEditorStore } from '../state/editorStore';
-import { useViewportStore } from '../state/viewportStore';
 import { FlyControls } from './FlyControls';
 import { GizmoController } from './GizmoController';
 import { horizontalPlaneHit } from './dropPlane';
@@ -145,7 +145,11 @@ export class EditorViewport {
   private lastFrameTime = 0;
   private disposed = false;
 
-  static async create(registries: ViewportRegistries, services: ViewportServices): Promise<EditorViewport> {
+  static async create(
+    registries: ViewportRegistries,
+    services: ViewportServices,
+    state: ViewportStateService,
+  ): Promise<EditorViewport> {
     /*
      * The project's own settings, so the viewport shows what a build will —
      * read once, here, and carried from here to everything this viewport
@@ -155,7 +159,7 @@ export class EditorViewport {
      */
     const rendering =
       services.project.store.getState().project?.settings.rendering ?? createRenderingSettings();
-    return new EditorViewport(await ViewportRenderer.create(rendering), rendering, registries, services);
+    return new EditorViewport(await ViewportRenderer.create(rendering), rendering, registries, services, state);
   }
 
   private constructor(
@@ -177,6 +181,12 @@ export class EditorViewport {
      * Play read per frame comes from here, through a field, never looked up.
      */
     private readonly services: ViewportServices,
+    /**
+     * The viewport service's state, which this viewport reads each frame — the
+     * tools and the toggles — and publishes to: its backend, its counters, its
+     * fallback light.
+     */
+    private readonly state: ViewportStateService,
   ) {
     this.view = view;
     this.assets = services.project.cache;
@@ -248,7 +258,7 @@ export class EditorViewport {
     // Last, after the camera's listeners and the gizmo's; see `InputSubjects`.
     this.input.installSelection();
 
-    useViewportStore.getState().setBackend(view.backend);
+    state.setBackend(view.backend);
     this.play = new PlaySession(this, services);
     this.play.watch();
     // Who holds the keys and the mouse, said for the Viewport: the game hears
@@ -540,10 +550,6 @@ export class EditorViewport {
   private tick(time: number): void {
     if (this.disposed) return;
 
-    // First thing in the frame, so a destroy reported later can be attributed to
-    // this frame's size or to no size change at all. No-op unless armed.
-    this.view.probe();
-
     // Before `beginFrame` and before either render, and *before* the covered
     // check: a viewport parked behind a modal still has to take the new size, or
     // it comes back holding a target built for a box that no longer exists.
@@ -596,7 +602,7 @@ export class EditorViewport {
     // material in the document is about to sample this. Written here rather
     // than on the transport commands because this is where the state is
     // already read, and it is per frame that it has to be right.
-    this.time.timescale = timescaleFor(playState, useViewportStore.getState().animated);
+    this.time.timescale = timescaleFor(playState, this.state.store.getState().animated);
     this.time.advance(raw);
     const delta = this.time.delta;
 
@@ -665,7 +671,7 @@ export class EditorViewport {
       this.view.gameHost.overlay = this.overGame(world);
       if (this.view.draw(this.view.gameView, world.scene, world.cameras.active)) this.play.gameDrawn();
     }
-    this.view.reportStats(time, this.controls.moveSpeed);
+    this.view.reportStats(time, this.controls.moveSpeed, this.state.setStats);
   }
 
   /**
@@ -674,17 +680,18 @@ export class EditorViewport {
    * world hands new arrays at each tick it is read.
    */
   private overGame(world: World): Scene | null {
-    if (!useEditorStore.getState().showPhysicsDebug || !this.view.gameView.visible) return null;
+    if (!this.state.store.getState().showPhysicsDebug || !this.view.gameView.visible) return null;
     const lines = physicsDebugLines(world);
     return lines === null ? null : this.physicsDebug.show(lines);
   }
 
 
   private syncSelection(): void {
-    const { selection, transformMode, showGizmos, showGrid } = useEditorStore.getState();
+    const { selection } = useEditorStore.getState();
+    const tools = this.state.store.getState();
     const resolve = (id: EntityId) => this.binder.getObject(id);
 
-    this.grid.visible = showGrid;
+    this.grid.visible = tools.showGrid;
 
     this.outline.update(selection, resolve);
 
@@ -707,7 +714,7 @@ export class EditorViewport {
     // Never reached during Play: this runs only while the edit view is the one
     // drawn, so the handles `onPlayPressed` switched off stay off until Stop.
     this.gizmo.setEnabled(!this.controls.isNavigating && !this.input.navigating);
-    this.gizmo.update(current, resolve, bounds, transformMode);
+    this.gizmo.update(current, resolve, bounds, tools);
 
     // `current.ids` rather than the store's: an id naming nothing has already
     // been dropped there, and a marker for it would sit at the origin forever.
@@ -719,7 +726,7 @@ export class EditorViewport {
       current.ids,
       this.camera,
       this.view.editView.height,
-      showGizmos,
+      tools.showGizmos,
     );
 
     // Keep the orbit pivot and the F shortcut on the selection.
@@ -843,7 +850,7 @@ export class EditorViewport {
     // And published, because the pair is editor-only: the same document is
     // black in Play and in a build. `World.play` says the other half of this
     // sentence, on the screen where that half is the one that matters.
-    useViewportStore.getState().setFallbackLighting(!hasAuthoredLight);
+    this.state.setFallbackLighting(!hasAuthoredLight);
   }
 }
 

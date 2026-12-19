@@ -14,14 +14,13 @@ import {
   Scale3d,
   Timer,
 } from 'lucide-react';
+import { useStore } from 'zustand';
 import {
   TRANSFORM_SPACES,
-  useEditorStore,
   type PivotMode,
   type TransformMode,
   type TransformSpace,
-} from '../state/editorStore';
-import { useViewportStore } from '../state/viewportStore';
+} from '../services/viewportState';
 import { SPACE_KEY, TOOL_KEYS } from '../shell/useShortcuts';
 import type { ShortcutsService } from '../services/shortcuts';
 import { useServices } from '../servicesContext';
@@ -105,26 +104,15 @@ const PIVOT_HINTS: Record<PivotMode, string> = {
  * starts below it, so no part of the scene is ever under a button.
  */
 export function EditToolbar() {
-  const { shortcuts } = useServices();
-  const transformMode = useEditorStore((s) => s.transformMode);
-  const transformSpace = useEditorStore((s) => s.transformSpace);
-  const pivotMode = useEditorStore((s) => s.pivotMode);
-  const snapEnabled = useEditorStore((s) => s.snapEnabled);
-  const showGizmos = useEditorStore((s) => s.showGizmos);
-  const showGrid = useEditorStore((s) => s.showGrid);
-  const showStats = useEditorStore((s) => s.showStats);
-
-  const setTransformMode = useEditorStore((s) => s.setTransformMode);
-  const cycleTransformSpace = useEditorStore((s) => s.cycleTransformSpace);
-  const setTransformSpace = useEditorStore((s) => s.setTransformSpace);
-  const togglePivotMode = useEditorStore((s) => s.togglePivotMode);
-  const toggleSnap = useEditorStore((s) => s.toggleSnap);
-  const toggleGizmos = useEditorStore((s) => s.toggleGizmos);
-  const toggleGrid = useEditorStore((s) => s.toggleGrid);
-  const toggleStats = useEditorStore((s) => s.toggleStats);
-
-  const animated = useViewportStore((s) => s.animated);
-  const toggleAnimated = useViewportStore((s) => s.toggleAnimated);
+  const { shortcuts, viewport } = useServices();
+  const transformMode = useStore(viewport.store, (s) => s.transformMode);
+  const transformSpace = useStore(viewport.store, (s) => s.transformSpace);
+  const pivotMode = useStore(viewport.store, (s) => s.pivotMode);
+  const snapEnabled = useStore(viewport.store, (s) => s.snapEnabled);
+  const showGizmos = useStore(viewport.store, (s) => s.showGizmos);
+  const showGrid = useStore(viewport.store, (s) => s.showGrid);
+  const showStats = useStore(viewport.store, (s) => s.showStats);
+  const animated = useStore(viewport.store, (s) => s.animated);
 
   // Scale is oriented to the object whatever the button says, so in that mode
   // the button says the truth rather than the store's value.
@@ -140,7 +128,7 @@ export function EditToolbar() {
           label={tool.label}
           shortcut={toolKey(shortcuts, tool.mode)}
           active={transformMode === tool.mode}
-          onClick={() => setTransformMode(tool.mode)}
+          onClick={() => viewport.setTransformMode(tool.mode)}
         />
       ))}
 
@@ -151,7 +139,7 @@ export function EditToolbar() {
         hint={PIVOT_HINTS[pivotMode]}
         icon={Box}
         active={pivotMode === 'center'}
-        onClick={togglePivotMode}
+        onClick={viewport.togglePivotMode}
       />
       {/*
         Scale has no Global, so the button stops offering one. Three forces
@@ -169,19 +157,19 @@ export function EditToolbar() {
         shortcut={shortcuts.positionalKeyLabel(SPACE_KEY)}
         active={shownSpace !== 'world'}
         disabled={scaleForcesLocal}
-        onCycle={cycleTransformSpace}
+        onCycle={viewport.cycleTransformSpace}
         items={TRANSFORM_SPACES.map((space) => ({
           label: SPACE_LABELS[space],
           icon: SPACE_ICONS[space],
           checked: space === shownSpace,
-          onSelect: () => setTransformSpace(space),
+          onSelect: () => viewport.setTransformSpace(space),
         }))}
       />
-      <ToolButton icon={Magnet} label="Snap to grid" active={snapEnabled} onClick={toggleSnap} />
+      <ToolButton icon={Magnet} label="Snap to grid" active={snapEnabled} onClick={viewport.toggleSnap} />
 
       <div className="ml-auto flex items-center gap-0.5">
-        <ToolButton icon={Axis3d} label="Gizmos" active={showGizmos} onClick={toggleGizmos} />
-        <ToolButton icon={Grid3x3} label="Grid" active={showGrid} onClick={toggleGrid} />
+        <ToolButton icon={Axis3d} label="Gizmos" active={showGizmos} onClick={viewport.toggleGizmos} />
+        <ToolButton icon={Grid3x3} label="Grid" active={showGrid} onClick={viewport.toggleGrid} />
         {/*
           Unreal's Realtime, Unity's Always Refresh. Off by default so a moving
           surface is never mistaken for a running game — see `viewport/timescale`.
@@ -190,9 +178,9 @@ export function EditToolbar() {
           icon={Timer}
           label="Animate in viewport"
           active={animated}
-          onClick={toggleAnimated}
+          onClick={viewport.toggleAnimated}
         />
-        <ToolButton icon={ChartNoAxesColumn} label="Stats" active={showStats} onClick={toggleStats} />
+        <ToolButton icon={ChartNoAxesColumn} label="Stats" active={showStats} onClick={viewport.toggleStats} />
       </div>
     </ViewHeader>
   );

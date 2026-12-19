@@ -11,6 +11,7 @@ import { createLayoutService } from './layout';
 import { createScriptsService } from './scripts';
 import { createShortcutsService } from './createShortcutsService';
 import type { EditorServices } from './services';
+import { createUiService } from './ui';
 import { createViewportService } from './viewport';
 
 /**
@@ -40,6 +41,7 @@ export function createEditorServices(
     devices: createDevicesService(host),
     layout: createLayoutService(host),
     shortcuts: createShortcutsService(host),
+    ui: createUiService(),
     play: createPlayService(registries, { project, assets }),
     viewport: createViewportService(registries, () => services),
   };

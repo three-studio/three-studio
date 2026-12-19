@@ -4,12 +4,7 @@ import { Box3, Matrix4, Object3D, Quaternion, Vector3, type PerspectiveCamera } 
 import { transformSelection } from '../commands/sceneCommands';
 import { gestureAxis, gizmoUnit, RotationReadout } from './RotationReadout';
 import type { Selection } from '../state/selection';
-import {
-  useEditorStore,
-  type PivotMode,
-  type TransformMode,
-  type TransformSpace,
-} from '../state/editorStore';
+import type { PivotMode, TransformMode, TransformSpace, ViewportState } from '../services/viewportState';
 
 /**
  * What `TransformControls` publishes at runtime that `@types/three` leaves out.
@@ -216,13 +211,15 @@ export class GizmoController {
    *
    * @param bounds World bounds of the selection, or `null` when it has none —
    *   the outline has already measured them this frame.
+   * @param tools The viewport service's state, read once for the frame.
    */
   update(
     selection: Selection,
     resolve: (id: EntityId) => Object3D | undefined,
     bounds: Box3 | null,
-    mode: TransformMode,
+    tools: Pick<ViewportState, 'transformMode' | 'transformSpace' | 'pivotMode' | 'snapEnabled'>,
   ): void {
+    const { transformMode: mode, transformSpace, pivotMode, snapEnabled } = tools;
     const movable = selection.transformable();
     // The same rule that greys the menu entry, rather than a condition written
     // again here: a selection with one locked member cannot be moved at all.
@@ -239,7 +236,6 @@ export class GizmoController {
 
     this.targets = selection;
 
-    const { transformSpace, pivotMode, snapEnabled } = useEditorStore.getState();
     // Rotation follows the handle-space button, as in Unity. Scale never does —
     // see `pivotPose`, which is where that is argued.
     const space = mode === 'scale' ? 'local' : transformSpace;

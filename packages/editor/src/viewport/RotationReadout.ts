@@ -159,7 +159,7 @@ export interface RotationGesture {
  * The swept sector and the angle, drawn during a rotate drag.
  *
  * Lives in the scene rather than in React, and that is not a preference:
- * `viewportStore` says in as many words that the viewport publishes to React on
+ * `ViewportStats` says in as many words that the viewport publishes to React on
  * a timer "so React re-renders a few times a second instead of sixty". A number
  * that follows the pointer cannot be a few times a second. So the label is a
  * texture the class paints itself — and only when the rounded degree actually

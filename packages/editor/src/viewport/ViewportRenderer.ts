@@ -1,9 +1,8 @@
 import type { RenderingSettings } from '@three-studio/core';
 import { RenderHost, createRenderer, resizeRenderer, type RendererBackend } from '@three-studio/runtime';
 import type { Camera, Scene, WebGPURenderer } from 'three/webgpu';
-import { useViewportStore } from '../state/viewportStore';
+import type { ViewportStats } from '../services/viewportState';
 import { Presentation } from './Presentation';
-import { installRenderProbe, probeFrame, probeResize } from './renderProbe';
 
 const STATS_INTERVAL_MS = 500;
 
@@ -94,8 +93,6 @@ export class ViewportRenderer {
       shadows: rendering.shadows,
       exposure: rendering.exposure,
     });
-    // Off unless `studio.probe.render` is set in localStorage; see `renderProbe`.
-    installRenderProbe(renderer);
     return new ViewportRenderer(surface, renderer, backend);
   }
 
@@ -147,11 +144,6 @@ export class ViewportRenderer {
     return this.sizeDirty;
   }
 
-  /** First thing in a frame, so a destroy reported later can be attributed. */
-  probe(): void {
-    probeFrame(this.renderer, this.editView.host);
-  }
-
   /**
    * Takes every view's box, and sizes the one surface to hold the largest.
    *
@@ -182,16 +174,11 @@ export class ViewportRenderer {
     const width = Math.max(0, ...shown.map((view) => view.width));
     const height = Math.max(0, ...shown.map((view) => view.height));
 
-    // Measured, not acted on. Whether a same-size `setSize` is worth skipping is
-    // the question the probe is here to answer, and skipping it now would change
-    // the behaviour being measured. See `renderProbe`.
     // Nothing moved. `setSize` has no early-out of its own — `CanvasTarget`
     // rewrites `domElement.width`/`height` unconditionally, which reconfigures
     // the WebGPU swap chain even for an identical value — so the one that counts
     // has to live here.
-    const changed = width !== this.lastWidth || height !== this.lastHeight;
-    probeResize(width, height, changed);
-    if (!changed) return editMoved;
+    if (width === this.lastWidth && height === this.lastHeight) return editMoved;
     // Nothing is showing a view at all — every panel closed, or every one of
     // them parked. Resizing to zero would destroy the swap chain and hand back a
     // black canvas when a tab comes forward again, so the surface keeps its
@@ -254,8 +241,12 @@ export class ViewportRenderer {
     return true;
   }
 
-  /** @param flySpeed The camera's, which is not this class's to read. */
-  reportStats(time: number, flySpeed: number): void {
+  /**
+   * @param flySpeed The camera's, which is not this class's to read.
+   * @param publish Where the counters go, a few times a second: the viewport
+   *   service's state, which this class is not handed.
+   */
+  reportStats(time: number, flySpeed: number, publish: (stats: ViewportStats) => void): void {
     this.framesSinceReport += 1;
     if (this.lastReportTime === 0) this.lastReportTime = time;
 
@@ -269,12 +260,12 @@ export class ViewportRenderer {
     // while it is open. While the game starts, nothing is drawn until its
     // first frame, and the counters say so: zero.
     const { render } = this.renderer.info;
-    useViewportStore.getState().setStats({
+    publish({
       fps: Math.round((this.framesSinceReport * 1000) / elapsed),
       drawCalls: render.drawCalls,
       triangles: render.triangles,
+      flySpeed,
     });
-    useViewportStore.getState().setFlySpeed(flySpeed);
 
     this.framesSinceReport = 0;
     this.lastReportTime = time;

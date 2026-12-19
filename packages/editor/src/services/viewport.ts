@@ -1,16 +1,19 @@
+import { createStore } from 'zustand';
 import type { ViewportRegistries } from '../viewport/viewportRegistries';
 import { EditorViewport } from '../viewport/EditorViewport';
 import type { ViewportServices } from '../viewport/viewportServices';
+import { TRANSFORM_SPACES, type ViewportState, type ViewportStateService } from './viewportState';
 
-/** The window's one 3D view, made on first ask. */
-export interface ViewportService {
+/** The window's one 3D view, made on first ask, and the edit view's state. */
+export interface ViewportService extends ViewportStateService {
   /**
    * The viewport, made by the first caller that asks.
    *
    * Creation is async — it waits for a GPU device — and expensive, and more
    * than one part of the window wants it: the Viewport panel, the import
    * dialog's preview, the commands that place or frame. So whichever asks first
-   * makes it, and every later ask is handed the same promise.
+   * makes it, and every later ask is handed the same promise. A creation that
+   * fails is said in `rendererError`, whoever asked.
    */
   acquire(): Promise<EditorViewport>;
   /** The viewport if it already exists, without forcing its creation. */
@@ -27,14 +30,61 @@ export function createViewportService(
   registries: ViewportRegistries,
   services: () => ViewportServices,
 ): ViewportService {
+  const store = createStore<ViewportState>()(() => ({
+    backend: null,
+    rendererError: null,
+    fps: 0,
+    drawCalls: 0,
+    triangles: 0,
+    flySpeed: 10,
+    fallbackLighting: false,
+    animated: false,
+    transformMode: 'translate',
+    transformSpace: 'world',
+    pivotMode: 'pivot',
+    snapEnabled: false,
+    showGizmos: true,
+    showGrid: true,
+    showStats: true,
+    showPhysicsDebug: false,
+  }));
+  const { getState: get, setState: set } = store;
+
+  const state: ViewportStateService = {
+    store,
+    setTransformMode: (transformMode) => set({ transformMode }),
+    cycleTransformSpace: () => {
+      const next = (TRANSFORM_SPACES.indexOf(get().transformSpace) + 1) % TRANSFORM_SPACES.length;
+      set({ transformSpace: TRANSFORM_SPACES[next] ?? 'world' });
+    },
+    setTransformSpace: (transformSpace) => set({ transformSpace }),
+    togglePivotMode: () => set({ pivotMode: get().pivotMode === 'center' ? 'pivot' : 'center' }),
+    toggleSnap: () => set({ snapEnabled: !get().snapEnabled }),
+    toggleGizmos: () => set({ showGizmos: !get().showGizmos }),
+    toggleGrid: () => set({ showGrid: !get().showGrid }),
+    toggleStats: () => set({ showStats: !get().showStats }),
+    togglePhysicsDebug: () => set({ showPhysicsDebug: !get().showPhysicsDebug }),
+    toggleAnimated: () => set({ animated: !get().animated }),
+    setBackend: (backend) => set({ backend }),
+    setStats: (stats) => set(stats),
+    setFallbackLighting: (fallbackLighting) => set({ fallbackLighting }),
+  };
+
   let pending: Promise<EditorViewport> | null = null;
   let made: EditorViewport | null = null;
   return {
+    ...state,
     acquire() {
-      pending ??= EditorViewport.create(registries, services()).then((viewport) => {
-        made = viewport;
-        return viewport;
-      });
+      pending ??= EditorViewport.create(registries, services(), state).then(
+        (viewport) => {
+          made = viewport;
+          return viewport;
+        },
+        (cause: unknown) => {
+          set({ rendererError: cause instanceof Error ? cause.message : String(cause) });
+          throw cause;
+        },
+      );
       return pending;
     },
     current: () => made,

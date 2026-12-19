@@ -9,6 +9,7 @@ import type { PlayService } from '../services/play';
 import type { ProjectService } from '../services/project';
 import type { ScriptsService } from '../services/scripts';
 import type { ShortcutsService } from '../services/shortcuts';
+import type { UiService } from '../services/ui';
 
 /**
  * The window's services but the viewport's own: what the viewport, and Play
@@ -43,4 +44,6 @@ export interface ViewportServices {
   readonly layout: LayoutService;
   /** Which key runs which command, and the platform's and the keyboard's names for keys. */
   readonly shortcuts: ShortcutsService;
+  /** A row renamed, the palette, a panel asked for: what a gesture asks of the window's chrome. */
+  readonly ui: UiService;
 }

@@ -3,7 +3,8 @@ import { commandById, currentContext, isCommandId, type CommandId, type EditorCo
 import { useRegistries } from '../registriesContext';
 import { isFunctionKey, type ShortcutBinding, type ShortcutsService } from '../services/shortcuts';
 import { isTypingTarget } from '../platform';
-import { useEditorStore, type TransformMode } from '../state/editorStore';
+import { useEditorStore } from '../state/editorStore';
+import type { TransformMode } from '../services/viewportState';
 import type { ViewportService } from '../services/viewport';
 import { useServices } from '../servicesContext';
 
@@ -162,8 +163,6 @@ export function useShortcuts(): void {
       if (!shortcutsApply({ typing: isTypingTarget(event.target), covered: top !== null, gameHasKeys: false }, action)) {
         return;
       }
-      const store = useEditorStore.getState();
-
       if (action !== null) {
         const command = commandById(action);
         const ctx = currentContext(registries, services);
@@ -191,7 +190,7 @@ export function useShortcuts(): void {
         // W/A/S/D belong to the fly camera while the right button is held;
         // switching tools mid-flight would be maddening.
         if (!event.repeat && viewport.current()?.controls.isNavigating !== true) {
-          store.setTransformMode(tool);
+          viewport.setTransformMode(tool);
         }
         return;
       }
@@ -212,11 +211,11 @@ export function useShortcuts(): void {
        * two tools later, which is worse than a key that does nothing.
        */
       if (event.code === SPACE_KEY) {
-        if (!event.repeat && store.transformMode !== 'scale') store.cycleTransformSpace();
+        if (!event.repeat && viewport.store.getState().transformMode !== 'scale') viewport.cycleTransformSpace();
         return;
       }
 
-      if (event.key === 'Escape') store.clearSelection();
+      if (event.key === 'Escape') useEditorStore.getState().clearSelection();
     }
 
     window.addEventListener('keydown', onKeyDownBeforeTheGame, true);

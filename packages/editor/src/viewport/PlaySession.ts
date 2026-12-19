@@ -23,7 +23,6 @@ import {
 import type { WebGPURenderer } from 'three/webgpu';
 import type { ProjectService } from '../services/project';
 import { useDocumentStore } from '../state/documentStore';
-import { useEditorStore } from '../state/editorStore';
 import { inPrefabMode, usePrefabModeStore } from '../state/prefabModeStore';
 import { toastSlot } from '../state/toastStore';
 import type { Presentation } from './Presentation';
@@ -458,7 +457,7 @@ export class PlaySession {
       title,
       description,
       actions: [
-        { label: 'Show Console', primary: true, onClick: () => useEditorStore.getState().requestConsole() },
+        { label: 'Show Console', primary: true, onClick: () => this.services.ui.requestConsole() },
       ],
     });
   }

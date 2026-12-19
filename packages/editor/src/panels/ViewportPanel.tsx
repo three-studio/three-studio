@@ -4,9 +4,7 @@ import type { IDockviewPanelProps } from 'dockview-react';
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type RefObject } from 'react';
 import { DROPPABLE_KINDS, placeDroppedAsset } from '../commands/placeEntity';
 import { commandById, currentContext } from '../commands/registry';
-import { useEditorStore } from '../state/editorStore';
 import { usePrefabModeStore } from '../state/prefabModeStore';
-import { useViewportStore } from '../state/viewportStore';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { useRegistries } from '../registriesContext';
@@ -67,8 +65,8 @@ export function ViewportPanel(props: IDockviewPanelProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const editHostRef = useRef<HTMLDivElement>(null);
   const gameHostRef = useRef<HTMLDivElement>(null);
-  const rendererError = useViewportStore((s) => s.rendererError);
-  const showStats = useEditorStore((s) => s.showStats);
+  const rendererError = useStore(viewports.store, (s) => s.rendererError);
+  const showStats = useStore(viewports.store, (s) => s.showStats);
   // What decides the view, as primitives compared one by one: the panel
   // renders when the transport moves, when the game's first frame is in and at
   // Stop, and when the game takes or loses the keyboard or the mouse, which the
@@ -89,17 +87,15 @@ export function ViewportPanel(props: IDockviewPanelProps) {
   useEffect(() => {
     let cancelled = false;
 
-    void viewports
-      .acquire()
-      .then((viewport) => {
+    // A viewport that could not be made is said in the service's
+    // `rendererError`, which this panel shows in its place.
+    void viewports.acquire().then(
+      (viewport) => {
         if (cancelled || !editHostRef.current || !gameHostRef.current) return;
         viewport.attach({ edit: editHostRef.current, game: gameHostRef.current });
-      })
-      .catch((cause: unknown) => {
-        useViewportStore
-          .getState()
-          .setRendererError(cause instanceof Error ? cause.message : String(cause));
-      });
+      },
+      () => undefined,
+    );
 
     return () => {
       cancelled = true;
@@ -385,12 +381,13 @@ function CaptureHint({ holds, holdingScreen }: { holds: GameHold; holdingScreen:
  *   while it starts — the counters above them follow whatever is drawn.
  */
 function ViewportStats({ editStats }: { editStats: boolean }) {
-  const backend = useViewportStore((s) => s.backend);
-  const fps = useViewportStore((s) => s.fps);
-  const drawCalls = useViewportStore((s) => s.drawCalls);
-  const triangles = useViewportStore((s) => s.triangles);
-  const flySpeed = useViewportStore((s) => s.flySpeed);
-  const fallbackLighting = useViewportStore((s) => s.fallbackLighting);
+  const { store } = useServices().viewport;
+  const backend = useStore(store, (s) => s.backend);
+  const fps = useStore(store, (s) => s.fps);
+  const drawCalls = useStore(store, (s) => s.drawCalls);
+  const triangles = useStore(store, (s) => s.triangles);
+  const flySpeed = useStore(store, (s) => s.flySpeed);
+  const fallbackLighting = useStore(store, (s) => s.fallbackLighting);
 
   return (
     <div className="pointer-events-none absolute right-2 top-2 rounded-sm border border-line-soft/60 bg-surface-0/75 px-2 py-1.5 font-mono text-2xs text-ink-muted backdrop-blur-sm">

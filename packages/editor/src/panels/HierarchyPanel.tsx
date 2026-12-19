@@ -92,9 +92,9 @@ export function HierarchyPanel() {
   const [filter, setFilter] = useState('');
   // The store's, not this panel's: a command has to be able to start a rename,
   // and only something outside the panel can be reached from a menu, a key or a
-  // palette. See `editorStore.renaming`.
-  const renaming = useEditorStore((s) => s.renaming);
-  const endRename = useEditorStore((s) => s.endRename);
+  // palette. See the ui service's `renaming`.
+  const renaming = useStore(services.ui.store, (s) => s.renaming);
+  const endRename = services.ui.endRename;
   const [dropTarget, setDropTarget] = useState<EntityId | null>(null);
   /** The row a between-rows drop would land above, for the insertion line. */
   const [dropBetween, setDropBetween] = useState<EntityId | null>(null);

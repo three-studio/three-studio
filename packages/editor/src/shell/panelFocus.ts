@@ -1,4 +1,3 @@
-import { useEditorStore } from '../state/editorStore';
 import type { ViewportServices } from '../viewport/viewportServices';
 
 /*
@@ -13,7 +12,7 @@ import type { ViewportServices } from '../viewport/viewportServices';
  * forward is decided here. A failed Play's Show Console is the fourth, counted
  * the same way.
  *
- * It is the same shape as `editorStore.renaming` and `paletteOpen`: a command
+ * It is the same shape as the ui service's `renaming` and `paletteOpen`: a command
  * writes state, a view reads it. The difference is that a panel cannot bring
  * *itself* forward — a closed one is not mounted to read anything — so the
  * reading happens once, here, for the whole shell.
@@ -25,9 +24,9 @@ export interface FocusInputs {
   playing: boolean;
   /** The asset the assets service's `reveal` last pointed at, or `null`. */
   revealed: string | null;
-  /** How many times Scene Settings… was asked for: `editorStore.sceneSettingsRequests`. */
+  /** How many times Scene Settings… was asked for: the ui service's `sceneSettingsRequests`. */
   sceneSettings: number;
-  /** How many times the Console was asked for: `editorStore.consoleRequests`. */
+  /** How many times the Console was asked for: the ui service's `consoleRequests`. */
   console: number;
 }
 
@@ -80,12 +79,12 @@ export function panelForChange(before: FocusInputs, after: FocusInputs): string 
   return null;
 }
 
-function inputs({ play, assets }: ViewportServices): FocusInputs {
+function inputs({ play, assets, ui }: ViewportServices): FocusInputs {
   return {
     playing: play.store.getState().playState !== 'stopped',
     revealed: assets.store.getState().revealed,
-    sceneSettings: useEditorStore.getState().sceneSettingsRequests,
-    console: useEditorStore.getState().consoleRequests,
+    sceneSettings: ui.store.getState().sceneSettingsRequests,
+    console: ui.store.getState().consoleRequests,
   };
 }
 
@@ -107,7 +106,7 @@ export function watchPanelFocus(services: ViewportServices): () => void {
     if (panel !== null) services.layout.showPanel(panel);
   };
 
-  const stops = [useEditorStore.subscribe(react), services.assets.store.subscribe(react), services.play.store.subscribe(react)];
+  const stops = [services.ui.store.subscribe(react), services.assets.store.subscribe(react), services.play.store.subscribe(react)];
   return () => {
     for (const stop of stops) stop();
   };

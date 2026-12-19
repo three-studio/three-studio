@@ -88,7 +88,7 @@ describe('what a change of state brings forward', () => {
   });
 });
 
-describe('what the stores ask for', () => {
+describe('what the services ask for', () => {
   it('brings nothing forward when the selection empties, and the Inspector on a request', () => {
     // The selection is no input, on purpose. Scene Settings… empties it, and so
     // does every click into empty space: were "nothing selected" the request,
@@ -103,7 +103,7 @@ describe('what the stores ask for', () => {
       useEditorStore.getState().clearSelection();
       expect(showPanel).not.toHaveBeenCalled();
 
-      useEditorStore.getState().requestSceneSettings();
+      services.ui.requestSceneSettings();
       expect(showPanel.mock.calls).toEqual([['inspector']]);
     } finally {
       stop();
@@ -115,7 +115,7 @@ describe('what the stores ask for', () => {
     const showPanel = vi.spyOn(services.layout, 'showPanel');
     const stop = watchPanelFocus(services);
     try {
-      useEditorStore.getState().requestConsole();
+      services.ui.requestConsole();
       expect(showPanel.mock.calls).toEqual([['console']]);
     } finally {
       stop();
