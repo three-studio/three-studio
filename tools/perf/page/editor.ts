@@ -270,8 +270,9 @@ export function undoUntilModel(entityId: EntityId): Promise<Record<string, numbe
 
 /**
  * Resolves at the first frame drawn with every one of these entities bound:
- * when, in ms since navigation. `late` is 1 when they all were already bound
- * when this was asked — the start was missed.
+ * when, in ms since navigation and in epoch ms (`firstFrameEpochMs`, for a
+ * frame drawn in another document than the one that asked). `late` is 1 when
+ * they all were already bound when this was asked — the start was missed.
  */
 export function firstFrameWithEntities(ids: readonly EntityId[]): Promise<Record<string, number>> {
   return new Promise((resolve, reject) => {
@@ -282,12 +283,31 @@ export function firstFrameWithEntities(ids: readonly EntityId[]): Promise<Record
     const late = allBound() ? 1 : 0;
     const asked = performance.now();
     const check = (): void => {
-      if (allBound()) requestAnimationFrame(() => resolve({ firstFrameAt: performance.now(), late }));
-      else if (performance.now() - asked > 300_000) reject(new Error('the entities were never all bound'));
+      if (allBound()) {
+        requestAnimationFrame(() => {
+          const now = performance.now();
+          resolve({ firstFrameAt: now, firstFrameEpochMs: performance.timeOrigin + now, late });
+        });
+      } else if (performance.now() - asked > 300_000) reject(new Error('the entities were never all bound'));
       else requestAnimationFrame(check);
     };
     check();
   });
+}
+
+/**
+ * Asks the editor for another scene, as Open Scene does, and answers at once
+ * when it asked, in epoch ms. At once, and the switch on a timer: today the
+ * switch reloads the window, which takes this document with it, and a call
+ * still waiting on it would be refused. In epoch ms, because the first frame
+ * of the target is drawn in the new document, whose `performance.now()`
+ * starts again from zero.
+ */
+export function requestSceneSwitch(sceneId: SceneId): Record<string, number> {
+  const host = window.__studioServices?.host;
+  if (!host) throw new Error('no services');
+  setTimeout(() => void host.project.switchScene(sceneId), 0);
+  return { requestedAt: performance.timeOrigin + performance.now() };
 }
 
 /**

@@ -1,6 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { isRecord, isSceneId, type SceneId } from '@three-studio/core';
+import { decodeScene, isRecord, isSceneId, unwrap, type EntityId, type SceneId } from '@three-studio/core';
 import { openProject, updateProject } from '../../../apps/desktop/src/main/project';
 import { ballastPaths, writeScriptedProject } from '../generate/projects';
 import {
@@ -10,19 +10,23 @@ import {
   freePort,
   recordAt,
   runInPage,
+  runInPageThroughReloads,
   stringAt,
 } from '../launch/cdp';
 import { launchEditor } from '../launch/electron';
 import {
+  firstFrameWithEntities,
   goThroughLoading,
   pressPlay,
   pressStop,
   rendererCounts,
+  requestSceneSwitch,
   sceneApiFrom,
   sceneLoaded,
   setLoadingScene,
   switchScenes,
 } from '../page/editor';
+import { builtInRegistries } from '../registries';
 import { type MetricSpec, metricsOf, type ScenarioResult } from '../report/results';
 import { median } from '../report/stats';
 import { type ScenarioContext, finished, prepared } from './context';
@@ -32,7 +36,9 @@ import { checkExit, heapReading } from './readings';
  * S6 — Play and scenes: the scripted project of four scenes. Play's start —
  * compile, import, world, first frame — five times; thirty switches between
  * `A` and `B` through the game's own scene API; a switch to `Heavy` behind `Loading`; and
- * ten cycles of a ballast script edited on disk, Play, Stop.
+ * ten cycles of a ballast script edited on disk, Play, Stop. Then, in a launch
+ * of its own, ten switches of the editor's between `A` and `B`, as Open Scene
+ * asks for them.
  *
  * In that order: the switches run with no loading scene, which the `Game`
  * would otherwise put up before every one of them, and Play starts on its
@@ -46,6 +52,7 @@ import { checkExit, heapReading } from './readings';
 const PLAYS = 5;
 const SWITCHES = 30;
 const CYCLES = 10;
+const EDITOR_SWITCHES = 10;
 
 export const METRICS: ReadonlyMap<string, MetricSpec> = new Map<string, MetricSpec>([
   ['play.firstFrameMs', { kind: 'timing', unit: 'ms' }],
@@ -62,6 +69,11 @@ export const METRICS: ReadonlyMap<string, MetricSpec> = new Map<string, MetricSp
   ['cycles.gpuBytes', { kind: 'memory', unit: 'B' }],
   ['cycles.heapGrowthPerCycleBytes', { kind: 'reported', unit: 'B' }],
   ['cycles.gpuGrowthPerCycleBytes', { kind: 'reported', unit: 'B' }],
+  ['editorSwitch.firstFrameMs', { kind: 'timing', unit: 'ms' }],
+  ['editorSwitch.heapBytes', { kind: 'memory', unit: 'B' }],
+  ['editorSwitch.gpuBytes', { kind: 'memory', unit: 'B' }],
+  ['editorSwitch.heapGrowthBytes', { kind: 'reported', unit: 'B' }],
+  ['editorSwitch.gpuGrowthBytes', { kind: 'reported', unit: 'B' }],
 ]);
 
 /** The loading switch's metrics, out of what `goThroughLoading` read in the page. */
@@ -116,6 +128,74 @@ function sceneId(subject: Subject, name: string): SceneId {
   const id = subject.scenes[name];
   if (id === undefined) throw new Error(`the scripted project has no scene ${name}`);
   return id;
+}
+
+/** Every entity of a scene, read from its file as the editor will bind them. */
+async function entitiesOf(project: string, id: SceneId): Promise<EntityId[]> {
+  const entry = (await openProject(project)).scenes.find((scene) => scene.id === id);
+  if (entry === undefined) throw new Error(`the scripted project lists no scene ${id}`);
+  const path = join(project, entry.path);
+  return [...unwrap(decodeScene(builtInRegistries(), await readFile(path, 'utf8')), path).entities.keys()];
+}
+
+/**
+ * The editor's own switch, ten times between `A` and `B`, in a launch of its
+ * own so that the readings above keep theirs: from the request to the first
+ * frame with every entity of the target bound. The request and the frame are
+ * read in epoch ms, and the wait goes on through a reload, because today the
+ * switch reloads the window. Memory after the second switch and after the
+ * tenth, both on `A`: what the window kept in between is the growth.
+ */
+async function measureEditorSwitches(
+  context: ScenarioContext,
+  subject: Subject,
+  label: string,
+): Promise<Record<string, number>> {
+  const targets = new Map<SceneId, EntityId[]>();
+  for (const name of ['A', 'B']) targets.set(sceneId(subject, name), await entitiesOf(subject.project, sceneId(subject, name)));
+  const entities = (id: SceneId): EntityId[] => {
+    const ids = targets.get(id);
+    if (ids === undefined) throw new Error(`no entities read for ${id}`);
+    return ids;
+  };
+  const editor = await launchEditor({
+    repo: context.repo,
+    runDir: context.runDir,
+    project: subject.project,
+    mode: 'display',
+    label,
+    port: await freePort(),
+  });
+  try {
+    // On `A`, or every switch below is to the scene it is already on.
+    await runInPage(editor.session, firstFrameWithEntities, entities(sceneId(subject, 'A')), 120_000);
+    const times: number[] = [];
+    let second = { heap: Number.NaN, gpu: Number.NaN };
+    for (let n = 1; n <= EDITOR_SWITCHES; n += 1) {
+      const target = sceneId(subject, n % 2 === 1 ? 'B' : 'A');
+      const requested = decodeNumbers(await runInPage(editor.session, requestSceneSwitch, target));
+      const shown = decodeNumbers(
+        await runInPageThroughReloads(editor.session, firstFrameWithEntities, entities(target), 300_000),
+      );
+      if (shown['late'] === 1) throw new Error(`${label}: switch ${n} was drawn before the driver asked`);
+      times.push((shown['firstFrameEpochMs'] ?? Number.NaN) - (requested['requestedAt'] ?? Number.NaN));
+      if (n === 2) second = await memoryNow(editor.session);
+    }
+    const tenth = await memoryNow(editor.session);
+    const exit = await editor.finish();
+    checkExit(label, 'display', exit);
+    context.say(`${label}: editor switch ${median(times).toFixed(0)} ms`);
+    return {
+      'editorSwitch.firstFrameMs': median(times),
+      'editorSwitch.heapBytes': tenth.heap,
+      'editorSwitch.gpuBytes': tenth.gpu,
+      'editorSwitch.heapGrowthBytes': tenth.heap - second.heap,
+      'editorSwitch.gpuGrowthBytes': tenth.gpu - second.gpu,
+    };
+  } catch (error) {
+    editor.kill();
+    throw error;
+  }
 }
 
 async function measure(
@@ -181,6 +261,7 @@ async function measure(
     context.say(
       `${label}: Play ${median(plays).toFixed(0)} ms, switch ${median(switches).toFixed(0)} ms, loading ${loading['ms']?.toFixed(0)} ms`,
     );
+    const editorSwitch = await measureEditorSwitches(context, subject, `${label}-editor`);
     return {
       metrics: {
         'play.firstFrameMs': median(plays),
@@ -194,6 +275,7 @@ async function measure(
         'cycles.gpuBytes': cycled.gpu,
         'cycles.heapGrowthPerCycleBytes': (cycled.heap - cyclesBefore.heap) / CYCLES,
         'cycles.gpuGrowthPerCycleBytes': (cycled.gpu - cyclesBefore.gpu) / CYCLES,
+        ...editorSwitch,
       },
       notes: [
         `${SWITCHES} switches between A and B, no frame of Loading among them`,

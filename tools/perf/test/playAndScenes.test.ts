@@ -62,3 +62,13 @@ describe("scenario 6's loading switch", () => {
     expect(METRICS.get('loading.startPrograms')).toEqual({ kind: 'reported', unit: '' });
   });
 });
+
+describe("scenario 6's editor switches", () => {
+  it('declare their five metrics, timed, held in memory and reported', () => {
+    expect(METRICS.get('editorSwitch.firstFrameMs')).toEqual({ kind: 'timing', unit: 'ms' });
+    expect(METRICS.get('editorSwitch.heapBytes')).toEqual({ kind: 'memory', unit: 'B' });
+    expect(METRICS.get('editorSwitch.gpuBytes')).toEqual({ kind: 'memory', unit: 'B' });
+    expect(METRICS.get('editorSwitch.heapGrowthBytes')).toEqual({ kind: 'reported', unit: 'B' });
+    expect(METRICS.get('editorSwitch.gpuGrowthBytes')).toEqual({ kind: 'reported', unit: 'B' });
+  });
+});
