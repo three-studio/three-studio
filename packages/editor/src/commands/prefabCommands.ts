@@ -27,7 +27,6 @@ import {
   type CoreRegistries,
   type EntityDoc,
   type EntityId,
-  type PrefabDoc,
 } from '@three-studio/core';
 import type { DocumentsService } from '../services/documents';
 import type { NotificationsService } from '../services/notifications';
@@ -60,7 +59,9 @@ export async function createPrefabFromEntity(services: ViewportServices, entityI
   try {
     const prefab = prefabFromEntities(name, scene, entityId);
     const assetId = await assets.createPrefab(name, prefab);
-    const path = assets.byId(assetId)?.path ?? null;
+    // The prefab as this window read its file back, which is what an undo
+    // finds there unless something changed it since.
+    const created = assets.store.getState().prefabs.get(assetId) ?? prefab;
 
     documents.mutate(
       'Create prefab',
@@ -85,15 +86,8 @@ export async function createPrefabFromEntity(services: ViewportServices, entityI
         // collects a prefab nothing points at every time someone changes their
         // mind. Redo writes it again under the *same* id — a fresh one would
         // leave the entity, restored by the undo patches, naming a prefab that
-        // no longer answers to it.
-        external: {
-          apply: () => {
-            void assets.createPrefab(name, prefab, assetId);
-          },
-          revert: () => {
-            if (path !== null) void assets.remove(path);
-          },
-        },
+        // no longer answers to it. Written already, so the step writes nothing.
+        writes: [{ kind: 'prefab', asset: assetId, before: null, after: created }],
       },
     );
 
@@ -270,11 +264,6 @@ export async function applyInstanceOverrides(
     }
   }
 
-  const write = (doc: PrefabDoc) => {
-    void assets.savePrefab(assetId, doc);
-  };
-  write(after);
-
   documents.mutate(
     'Apply prefab overrides',
     (draft) => {
@@ -286,7 +275,7 @@ export async function applyInstanceOverrides(
     },
     // One step. Writing the asset and clearing what it replaced is one action
     // to the user, and two entries would need two Cmd+Z to undo cleanly.
-    { external: { apply: () => write(after), revert: () => write(before) } },
+    { writes: [{ kind: 'prefab', asset: assetId, before, after }] },
   );
 
   const instances = findPrefabInstances(assetId, scene).length;

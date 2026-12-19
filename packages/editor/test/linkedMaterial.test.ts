@@ -45,12 +45,25 @@ const STONE = fixedId('asset', 'stone');
 const GONE = fixedId('asset', 'gone');
 const NEW_PHYSICS_MATERIAL = fixedId('asset', 'new-physics-material');
 
-/** The window's asset writes, recorded rather than sent to a main process. */
+/** Every promise already settled has run its callbacks: each file write asked has landed. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/**
+ * The window's asset writes, recorded rather than sent to a main process, and
+ * put into the tables as the service's own writes are: an undo compares the
+ * file with what its step left there.
+ */
 const saves = {
-  saveMaterial: vi.spyOn(services.assets, 'saveMaterial').mockImplementation(async (_assetId: AssetId, _material: MaterialDef) => {}),
+  saveMaterial: vi.spyOn(services.assets, 'saveMaterial').mockImplementation(async (assetId: AssetId, material: MaterialDef) => {
+    seed(services.assets.store, { materials: new Map(services.assets.store.getState().materials).set(assetId, material) });
+  }),
   savePhysicsMaterial: vi
     .spyOn(services.assets, 'savePhysicsMaterial')
-    .mockImplementation(async (_assetId: AssetId, _material: PhysicsMaterialDef) => {}),
+    .mockImplementation(async (assetId: AssetId, material: PhysicsMaterialDef) => {
+      seed(services.assets.store, {
+        physicsMaterials: new Map(services.assets.store.getState().physicsMaterials).set(assetId, material),
+      });
+    }),
   createPhysicsMaterial: vi.spyOn(services.assets, 'createPhysicsMaterial').mockImplementation(async () => NEW_PHYSICS_MATERIAL),
 };
 
@@ -90,7 +103,7 @@ const meshOf = (entityId: EntityId): MeshComponent =>
   assertDefined(findComponent(services.documents.content(), entityId, 'mesh'), 'its mesh');
 
 describe('a linked physics material', () => {
-  it('a collider linked to a physics material shows its values, and an edit goes to the asset in one undo step', () => {
+  it('a collider linked to a physics material shows its values, and an edit goes to the asset in one undo step', async () => {
     const cube = cubeLinking(ICE);
 
     const effective = effectiveComponent(registries, services.play, cube, colliderOf(cube));
@@ -99,13 +112,16 @@ describe('a linked physics material', () => {
     expect(linked).toMatchObject({ kind: 'physicsMaterial', assetId: ICE, path: ['friction'], noun: 'physics material' });
 
     editLinkedAsset(services, linked, 'Friction', 0.1);
+    await settle();
     expect(saves.savePhysicsMaterial).toHaveBeenLastCalledWith(ICE, { ...ice, friction: 0.1 });
     expect(colliderOf(cube).material.friction).toBe(0.7);
     expect(selectUndoLabel(services.documents.store.getState())).toBe('Edit physics material Friction');
 
     services.documents.undo();
+    await settle();
     expect(saves.savePhysicsMaterial).toHaveBeenLastCalledWith(ICE, ice);
     services.documents.redo();
+    await settle();
     expect(saves.savePhysicsMaterial).toHaveBeenLastCalledWith(ICE, { ...ice, friction: 0.1 });
   });
 
@@ -123,16 +139,18 @@ describe('a linked physics material', () => {
 });
 
 describe('a linked material', () => {
-  it('a mesh’s linked material shows its values, and keeps its edit going to its asset', () => {
+  it('a mesh’s linked material shows its values, and keeps its edit going to its asset', async () => {
     const cube = meshLinking(STONE);
 
     const effective = effectiveComponent(registries, services.play, cube, meshOf(cube));
     expect(effective.type === 'mesh' && effective.material).toEqual(stone);
 
     editLinkedAsset(services, assertDefined(linkedAsset(registries, services.play, meshOf(cube), ['material', 'roughness']), 'the link'), 'Roughness', 0.2);
+    await settle();
     expect(saves.saveMaterial).toHaveBeenLastCalledWith(STONE, { ...stone, roughness: 0.2 });
     expect(selectUndoLabel(services.documents.store.getState())).toBe('Edit material Roughness');
     services.documents.undo();
+    await settle();
     expect(saves.saveMaterial).toHaveBeenLastCalledWith(STONE, stone);
   });
 
@@ -146,7 +164,7 @@ describe('a linked material', () => {
 });
 
 describe('an object a type links', () => {
-  it('is what the type declares: its label names the edit', () => {
+  it('is what the type declares: its label names the edit', async () => {
     // The mesh, its link labelled otherwise: the Inspector reads the type's
     // declaration, and holds no name of its own for it.
     const finish = { ...meshType, links: meshType.links.map((link) => ({ ...link, label: 'Finish' })) };
@@ -156,6 +174,7 @@ describe('an object a type links', () => {
     const effective = effectiveComponent(using, services.play, cube, meshOf(cube));
     expect(effective.type === 'mesh' && effective.material).toEqual(stone);
     editLinkedAsset(services, assertDefined(linkedAsset(using, services.play, meshOf(cube), ['material', 'roughness']), 'the link'), 'Roughness', 0.2);
+    await settle();
     expect(saves.saveMaterial).toHaveBeenLastCalledWith(STONE, { ...stone, roughness: 0.2 });
     expect(selectUndoLabel(services.documents.store.getState())).toBe('Edit finish Roughness');
   });

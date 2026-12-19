@@ -1,4 +1,4 @@
-import type { EntityId } from '@three-studio/core';
+import type { AssetId, AssetKind, EntityId, PrefabDoc } from '@three-studio/core';
 import type { Patch } from 'immer';
 
 /*
@@ -14,18 +14,38 @@ import type { Patch } from 'immer';
 const HISTORY_LIMIT = 200;
 
 /**
- * Work that belongs to an undo step but does not live in the document.
+ * A write to a file other than the document's that belongs to an undo step:
+ * what the file held before the step, and what the step left in it.
  *
  * Material assets are the reason: they are files, shared by many entities, so
  * editing one changes nothing in the scene — but it is still an edit the user
  * made and expects Cmd+Z to take back. Rather than a second history stack that
- * would interleave wrongly with the first, such an edit rides in the same
- * entry and is replayed by calling back out.
+ * would interleave wrongly with the first, such a write rides in the same
+ * entry.
+ *
+ * Data rather than a pair of callbacks, because a file is not the document's:
+ * Prefab Mode, another window or the Project panel may change it after the
+ * step. A callback could only write blindly over that; with both sides in hand,
+ * an undo writes `before` only where the file still holds `after`, and a redo
+ * the other way round.
+ *
+ * `null` is a prefab with no file: undoing Create Prefab removes it, and redoing
+ * it writes it again under the same id.
  */
-export interface ExternalEdit {
-  apply: () => void;
-  revert: () => void;
-}
+export type FileWrite =
+  | {
+      readonly kind: 'values';
+      readonly asset: AssetId;
+      readonly assetKind: AssetKind;
+      readonly before: object;
+      readonly after: object;
+    }
+  | {
+      readonly kind: 'prefab';
+      readonly asset: AssetId;
+      readonly before: PrefabDoc | null;
+      readonly after: PrefabDoc | null;
+    };
 
 /**
  * One user action, whole.
@@ -44,7 +64,8 @@ export interface HistoryEntry {
   selectionAfter: readonly EntityId[];
   /** Non-null while the entry may absorb further edits from the same gesture. */
   coalesceKey: string | null;
-  external?: ExternalEdit | undefined;
+  /** Empty for most entries. */
+  writes: readonly FileWrite[];
 }
 
 /**
@@ -93,7 +114,7 @@ export interface NewEntry {
   selectionBefore: readonly EntityId[];
   selectionAfter: readonly EntityId[];
   coalesceKey: string | null;
-  external?: ExternalEdit | undefined;
+  writes: readonly FileWrite[];
 }
 
 /**
@@ -103,13 +124,19 @@ export interface NewEntry {
  * about the stack: does the last entry still belong to the gesture this edit is
  * part of. A drag or a slider scrub shares a key across hundreds of mutations
  * and has to come back as one Cmd+Z.
+ *
+ * An entry with writes never coalesces, nor does an edit with writes join the
+ * one before: a merged entry would take back one gesture's file with
+ * another's edits. No gesture both coalesces and writes a file.
  */
 export function pushEdit(past: readonly HistoryEntry[], edit: NewEntry): HistoryEntry[] {
   const previous = past.at(-1);
   const canCoalesce =
     edit.coalesceKey !== null &&
     previous !== undefined &&
-    previous.coalesceKey === edit.coalesceKey;
+    previous.coalesceKey === edit.coalesceKey &&
+    previous.writes.length === 0 &&
+    edit.writes.length === 0;
 
   const entry: HistoryEntry = canCoalesce
     ? {
@@ -122,7 +149,7 @@ export function pushEdit(past: readonly HistoryEntry[], edit: NewEntry): History
         selectionBefore: previous.selectionBefore,
         selectionAfter: edit.selectionAfter,
         coalesceKey: edit.coalesceKey,
-        external: previous.external,
+        writes: [],
       }
     : { ...edit, patches: [...edit.patches], inverse: [...edit.inverse] };
 

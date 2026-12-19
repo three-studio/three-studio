@@ -59,8 +59,8 @@ import {
  * By that line: `addEntity`, `renameEntity`, `reparentSelection` and
  * `addComponentWithDependencies` stay functions, as does everything the gizmo
  * and the Tweakpane Inspector drive — `setTransform`, `transformSelection`,
- * `setComponentNestedField`, `setEnvironmentField`, `setSkyField`,
- * `setLinkedAssetField`, several of them sixty times a second during a drag.
+ * `setComponentNestedField`, `setEnvironmentField` and `setSkyField`, several
+ * of them sixty times a second during a drag.
  * `setEntityVisible` is the exception, because "hide it" needs a target and
  * nothing else, and it is behind `toggleVisibility` in `editCommands.ts`.
  */
@@ -677,32 +677,3 @@ function nextCopyName(taken: ReadonlySet<string>, name: string): string {
   return `${base} (copy)`;
 }
 
-
-/**
- * Edits the values of an asset an object is filled by as one undo step — a
- * mesh's material, a collider's physics material —, `save` writing the asset
- * and `noun` naming it in the entry.
- *
- * The write goes to a file rather than to the document, so there are no immer
- * patches to invert — the step carries the before and after values instead and
- * replays them by writing again. Without this, editing a linked material was
- * the one thing in the editor Cmd+Z could not take back.
- */
-export function setLinkedAssetField<T>(
-  documents: DocumentsService,
-  noun: string,
-  label: string,
-  before: T,
-  after: T,
-  save: (material: T) => Promise<void>,
-): void {
-  const write = (material: T) => {
-    void save(material);
-  };
-
-  write(after);
-  documents.recordExternal(`Edit ${noun} ${label}`, {
-    apply: () => write(after),
-    revert: () => write(before),
-  });
-}

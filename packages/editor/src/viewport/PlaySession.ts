@@ -31,6 +31,7 @@ import { currentSceneName } from '../commands/sceneFiles';
 import { selectPrefabOpen } from '../services/documents';
 import type { ProjectService } from '../services/project';
 import type { ToastSlot } from '../services/notifications';
+import type { FileWrite } from '../state/history';
 import type { Presentation } from './Presentation';
 import type { ViewportServices } from './viewportServices';
 
@@ -585,14 +586,10 @@ export function keepTuning(
     writes.push({ entityId, componentId, key, value: Reflect.get(play.withTuned(entityId, component), key) });
   }
 
-  const files = [...tunedAssets].flatMap(([assetId, { kind, values: after }]) => {
-    const before = assets.values(kind, assetId);
-    return before ? [{ kind, assetId, before, after }] : [];
+  const files = [...tunedAssets].flatMap(([asset, { kind, values: after }]): FileWrite[] => {
+    const before = assets.values(kind, asset);
+    return before ? [{ kind: 'values', asset, assetKind: kind, before, after }] : [];
   });
-  const save = (which: 'before' | 'after') => {
-    for (const file of files) void assets.saveValues(file.kind, file.assetId, file[which]);
-  };
-  save('after');
   documents.mutate(
     'Keep tuned values',
     (draft) => {
@@ -600,7 +597,7 @@ export function keepTuning(
         writeComponentPath(registries, notifications, scene, draft, entityId, componentId, [key], value);
       }
     },
-    files.length === 0 ? undefined : { external: { apply: () => save('after'), revert: () => save('before') } },
+    { writes: files },
   );
   play.dropTuning();
 }

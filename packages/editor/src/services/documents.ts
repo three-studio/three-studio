@@ -15,8 +15,9 @@ import {
 import type { RuntimeRegistries } from '@three-studio/runtime';
 import { applyPatches, enableMapSet, enablePatches, produceWithPatches, type Patch } from 'immer';
 import { createStore } from 'zustand';
-import { pushEdit, type ExternalEdit, type HistoryEntry } from '../state/history';
+import { pushEdit, type FileWrite, type HistoryEntry } from '../state/history';
 import { createRevisionLog, type Changes } from '../state/revisionLog';
+import { sameData } from '../state/sameData';
 import { Selection } from '../state/selection';
 import type { AssetsService } from './assets';
 import type { NotificationsService } from './notifications';
@@ -111,11 +112,12 @@ export interface MutationOptions {
    */
   coalesceKey?: string;
   /**
-   * An edit outside the document that must be taken back with this one, in a
-   * single step. Writing an asset and clearing what it replaced are one action
+   * Writes to other files that are taken back with this edit, in a single step,
+   * and that this edit makes: the service writes each `after` the file does not
+   * already hold. Writing an asset and clearing what it replaced are one action
    * to the user; two history entries would need two Cmd+Z.
    */
-  external?: ExternalEdit;
+  writes?: readonly FileWrite[];
   /**
    * What is selected once this has happened, written with the content in the
    * same change.
@@ -148,10 +150,10 @@ export interface DocumentsService {
    */
   mutate(label: string, recipe: (draft: SceneDoc) => void, options?: MutationOptions): void;
   /**
-   * Adds an undo step for an edit that happened outside the document. The edit
-   * itself has already been applied; this only records how to take it back.
+   * An undo step made of writes to other files alone, which it makes: a linked
+   * material's field edited, where the document does not move.
    */
-  recordExternal(label: string, external: ExternalEdit): void;
+  recordWrites(label: string, writes: readonly FileWrite[]): void;
   undo(): void;
   redo(): void;
   /**
@@ -286,6 +288,30 @@ function withActive(state: DocumentsState, next: Document): Pick<DocumentsState,
   return { scene: state.scene, prefabs: [...state.prefabs.slice(0, -1), { ...deepest, ...next }] };
 }
 
+type Side = 'before' | 'after';
+
+/** What the file `write` names holds now, as this window last read or wrote it: `null` for a prefab with no file. */
+function heldNow(assets: AssetsService, write: FileWrite): unknown {
+  return write.kind === 'values'
+    ? assets.values(write.assetKind, write.asset)
+    : (assets.store.getState().prefabs.get(write.asset) ?? null);
+}
+
+/** Writes one side of `write` to its file: a prefab `null` there is removed, and one with no file yet is created. */
+async function put(assets: AssetsService, write: FileWrite, side: Side): Promise<void> {
+  if (write.kind === 'values') return assets.saveValues(write.assetKind, write.asset, write[side]);
+  const prefab = write[side];
+  if (prefab === null) {
+    const path = assets.byId(write.asset)?.path;
+    if (path !== undefined) await assets.remove(path);
+  } else if (assets.store.getState().prefabs.has(write.asset)) {
+    await assets.savePrefab(write.asset, prefab);
+  } else {
+    // Under the id it had: the instance an undo's patches put back names it.
+    await assets.createPrefab(prefab.name, prefab, write.asset);
+  }
+}
+
 /**
  * The window's documents service. Takes Play, whose state is the scene lock
  * and whose toast says a refusal; Play takes no document back.
@@ -387,6 +413,61 @@ export function createDocumentsService({
     notifications.push(description === undefined ? { kind: 'warning', title } : { kind: 'warning', title, description });
   };
 
+  /*
+   * Every file write the documents make, one after another: a step's, then its
+   * undo's, then its redo's. Each compares its file with what it expects once
+   * the write before it has landed: an undo asked while the step's own write
+   * was still on its way would find the file as it was before the step, and
+   * leave it there.
+   */
+  let writing: Promise<void> = Promise.resolve();
+
+  const nameOf = (write: FileWrite): string =>
+    assets.byId(write.asset)?.name ??
+    (write.kind === 'prefab' ? (write.after ?? write.before)?.name : undefined) ??
+    'an asset';
+
+  /**
+   * Brings each file of `writes` to its `to` side, after every write asked
+   * before. A file that holds it already is not written: the step's own write,
+   * when the gesture had to make it first — Create Prefab, to learn the id.
+   *
+   * `guarded`, for an undo or a redo: only a file that still holds the other
+   * side is written. One that holds anything else was changed after the step —
+   * by Prefab Mode, another window, the Project panel — and is left as it is,
+   * said once for the step. Compared by content, not identity: a refresh reads
+   * every file into new objects that hold the same values.
+   */
+  const writeFiles = (writes: readonly FileWrite[], to: Side, guarded: boolean): void => {
+    if (writes.length === 0) return;
+    const from: Side = to === 'before' ? 'after' : 'before';
+    // Taken back last write first, as patches are.
+    const ordered = to === 'before' ? [...writes].reverse() : writes;
+    writing = writing.then(async () => {
+      const left: string[] = [];
+      for (const write of ordered) {
+        const held = heldNow(assets, write);
+        if (sameData(held, write[to])) continue;
+        if (guarded && !sameData(held, write[from])) {
+          left.push(`"${nameOf(write)}"`);
+          continue;
+        }
+        try {
+          await put(assets, write, to);
+        } catch (cause) {
+          notifications.push({
+            kind: 'error',
+            title: `Could not write "${nameOf(write)}"`,
+            description: cause instanceof Error ? cause.message : String(cause),
+          });
+        }
+      }
+      if (left.length === 0) return;
+      const [them, they] = left.length === 1 ? ['it is', 'it'] : ['they are', 'they'];
+      warn(`Left ${left.join(', ')} as ${them}: ${they} changed after this step`);
+    });
+  };
+
   const service: DocumentsService = {
     store,
 
@@ -416,16 +497,17 @@ export function createDocumentsService({
     },
 
     mutate(label, recipe, options) {
-      // Before the recipe runs: a refused edit leaves nothing behind, the edit
-      // outside the document it carries included.
+      // Before the recipe runs: a refused edit leaves nothing behind, the
+      // writes to other files it carries included.
       if (refused(label)) return;
+      const writes = options?.writes ?? [];
       const state = store.getState();
       const active = activeDocument(state);
       const [content, patches, inverse] = produceWithPatches(active.content, recipe);
       if (patches.length === 0) {
-        // The document did not move, but the world outside it did — that still
-        // has to be undoable.
-        if (options?.external) service.recordExternal(label, options.external);
+        // The document did not move, but the files did: that still has to be
+        // undoable.
+        if (writes.length > 0) service.recordWrites(label, writes);
         return;
       }
       const asked = typeof options?.select === 'function' ? options.select(content) : options?.select;
@@ -439,15 +521,16 @@ export function createDocumentsService({
         selectionBefore: active.selection,
         selectionAfter: selection,
         coalesceKey: options?.coalesceKey ?? null,
-        external: options?.external,
+        writes,
       });
       moved(state, { ...active, content, past, future: [], revision: active.revision + 1, selection }, patches, label);
+      writeFiles(writes, 'after', false);
     },
 
-    // Not refused while the game runs. The edit is an asset's, already written,
-    // and assets stay editable during Play; it rides the document's stack only
-    // so that one Cmd+Z takes it back. The lock is on the document's content.
-    recordExternal(label, external) {
+    // Not refused while the game runs. The writes are an asset's, and assets
+    // stay editable during Play; they ride the document's stack only so that
+    // one Cmd+Z takes them back. The lock is on the document's content.
+    recordWrites(label, writes) {
       const state = store.getState();
       const active = activeDocument(state);
       // Carries a selection like any other entry: without one, undoing a
@@ -459,13 +542,14 @@ export function createDocumentsService({
         selectionBefore: active.selection,
         selectionAfter: active.selection,
         coalesceKey: null,
-        external,
+        writes,
       };
-      // An external edit is unsaved work too — it wrote a file, and the entry
-      // that would take it back is only in memory.
+      // Unsaved work too: it writes a file, and the entry that would take it
+      // back is only in memory.
       store.setState(
         withActive(state, { ...active, past: pushEdit(active.past, entry), future: [], revision: active.revision + 1 }),
       );
+      writeFiles(writes, 'after', false);
     },
 
     undo() {
@@ -473,12 +557,12 @@ export function createDocumentsService({
       const active = activeDocument(state);
       const entry = active.past.at(-1);
       if (!entry) return;
-      // An undo moves the document like any edit. Asked before the edit outside
-      // it is reverted, which would otherwise leave the asset and the document
+      // An undo moves the document like any edit. Asked before the files are
+      // written back, which would otherwise leave the assets and the document
       // apart — and after the entry is found: with nothing to take back there
       // is nothing to refuse.
       if (refused(`undo ${entry.label}`)) return;
-      entry.external?.revert();
+      writeFiles(entry.writes, 'before', true);
       const content = applyPatches(active.content, entry.inverse);
       moved(
         state,
@@ -507,7 +591,7 @@ export function createDocumentsService({
       const [entry, ...rest] = active.future;
       if (!entry) return;
       if (refused(`redo ${entry.label}`)) return;
-      entry.external?.apply();
+      writeFiles(entry.writes, 'after', true);
       const content = applyPatches(active.content, entry.patches);
       moved(
         state,

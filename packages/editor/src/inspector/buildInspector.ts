@@ -17,13 +17,11 @@ import {
   renameEntity,
   setEntityVisible,
   setEnvironmentField,
-  setLinkedAssetField,
   setSkyField,
   setTransform,
   writePath,
 } from '../commands/sceneCommands';
 import { currentSceneName, renameCurrentScene } from '../commands/sceneFiles';
-import type { AssetsService } from '../services/assets';
 import { assetFieldBundle, type AssetFieldActions } from './assetField';
 import { PaneBinder, numeric, type FieldIO, type Holder } from './PaneBinder';
 import {
@@ -502,19 +500,20 @@ export function linkedAsset(
 /**
  * Writes one of a linked asset's values to its file, as one undo step named
  * after its object and the row. The document is not written: the values are
- * the asset's, and every component linking it shows them.
+ * the asset's, and every component linking it shows them. Without this, editing
+ * a linked material was the one thing in the editor Cmd+Z could not take back.
  */
 export function editLinkedAsset(
-  { assets, documents }: { readonly assets: AssetsService; readonly documents: DocumentsService },
+  { documents }: { readonly documents: DocumentsService },
   linked: LinkedAsset,
   label: string,
   value: unknown,
 ): void {
   const after = structuredClone(linked.values);
   writePath(after, linked.path, value);
-  setLinkedAssetField(documents, linked.noun, label, linked.values, after, (values) =>
-    assets.saveValues(linked.kind, linked.assetId, values),
-  );
+  documents.recordWrites(`Edit ${linked.noun} ${label}`, [
+    { kind: 'values', asset: linked.assetId, assetKind: linked.kind, before: linked.values, after },
+  ]);
 }
 
 /** The asset `link` names in `component`, with its values as the game runs them; `null` while it names none the project holds. */

@@ -4,6 +4,7 @@ import {
   createColliderShape,
   createEmptyScene,
   createEntity,
+  createMaterial,
   createMeshEntity,
   createModelEntity,
   createPhysicsMaterial,
@@ -18,6 +19,8 @@ import {
   type ComponentDoc,
   type EntityId,
   type EntityTemplate,
+  type MaterialDef,
+  type PhysicsMaterialDef,
   type SceneDoc,
 } from '@three-studio/core';
 import type { Toast } from '@three-studio/ui';
@@ -35,6 +38,7 @@ import {
 import { effectiveComponent, inspectorSignature, linkedAsset } from '../src/inspector/buildInspector';
 import { paneEntriesFor } from '../src/inspector/panes';
 import type { EditorServices } from '../src/services/services';
+import type { FileWrite } from '../src/state/history';
 import { commandEntry } from '../src/shell/commandEntry';
 import { STOP_TO_EDIT } from '../src/state/sceneLock';
 import { keepTuning, launchSnapshot, readPlayInputs } from '../src/viewport/PlaySession';
@@ -58,15 +62,18 @@ const registries = builtInRegistries();
  * Each test makes its own window's services.
  */
 
-
-interface Spied {
-  apply: Mock<() => void>;
-  revert: Mock<() => void>;
-}
-const spied = (): Spied => ({ apply: vi.fn(), revert: vi.fn() });
-
 const PREFAB_ID = fixedId('asset', 'crate-prefab');
 const ICE = fixedId('asset', 'ice');
+const STONE = fixedId('asset', 'stone');
+const stone = createMaterial('#777777');
+const rough: MaterialDef = { ...stone, roughness: 0.2 };
+const glossy: MaterialDef = { ...stone, roughness: 0.9 };
+/** The material writes riding the two entries, the one Undo would take back and the one Redo would make again. */
+const undoable: FileWrite = { kind: 'values', asset: STONE, assetKind: 'material', before: stone, after: rough };
+const redoable: FileWrite = { kind: 'values', asset: STONE, assetKind: 'material', before: rough, after: glossy };
+
+/** Every promise already settled has run its callbacks: each file write asked has landed. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** A Cube with a Rigid Body of mass 1 and a Collider, as Add Component makes them. */
 function cube(name = 'Cube'): EntityTemplate {
@@ -101,32 +108,34 @@ describe('the play service', () => {
   let produced: EntityId;
   /** A model entity that still draws its whole file. */
   let chair: EntityId;
-  /** The external edits riding the two entries, the one Undo would take and the one Redo would. */
-  let undoable: Spied;
-  let redoable: Spied;
   /** The asset writes a scene-writing gesture can make before it reaches the document. */
   let recorded: {
     savePrefab: Mock<() => Promise<void>>;
-    saveMaterial: Mock<() => Promise<void>>;
+    saveMaterial: Mock<(assetId: AssetId, material: MaterialDef) => Promise<void>>;
     createPrefab: Mock<() => Promise<AssetId>>;
     createMaterial: Mock<() => Promise<AssetId>>;
   };
   let consoleError: MockInstance<typeof console.error>;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     services = testServices({ registries });
     services.documents.select([]);
 
     const inside = createMeshEntity('box');
     recorded = {
       savePrefab: vi.fn(async () => {}),
-      saveMaterial: vi.fn(async () => {}),
+      // Into the table, as the service's own write does: an undo compares the
+      // file with what its step left there.
+      saveMaterial: vi.fn(async (assetId: AssetId, material: MaterialDef) => {
+        seed(services.assets.store, { materials: new Map(services.assets.store.getState().materials).set(assetId, material) });
+      }),
       createPrefab: vi.fn(async () => fixedId('asset', 'new-prefab')),
       createMaterial: vi.fn(async () => fixedId('asset', 'new-material')),
     };
     seed(services.assets.store, {
       // Filed under its own id, as the main process reads a prefab.
       prefabs: new Map([[PREFAB_ID, { ...prefabWith('Crate', [inside], inside.entity.id), id: PREFAB_ID }]]),
+      materials: new Map([[STONE, stone]]),
     });
     vi.spyOn(services.assets, 'savePrefab').mockImplementation(recorded.savePrefab);
     vi.spyOn(services.assets, 'saveMaterial').mockImplementation(recorded.saveMaterial);
@@ -146,11 +155,10 @@ describe('the play service', () => {
     chair = model.entity.id;
     services.documents.load(sceneWith([a, b, instance, model]));
     // Two edits, the second undone: Undo and Redo both have something to act on.
-    undoable = spied();
-    redoable = spied();
-    services.documents.mutate('Move first', (scene) => void (entityIn(scene, first).transform.position[0] = 1), { external: undoable });
-    services.documents.mutate('Move second', (scene) => void (entityIn(scene, second).transform.position[0] = 2), { external: redoable });
+    services.documents.mutate('Move first', (scene) => void (entityIn(scene, first).transform.position[0] = 1), { writes: [undoable] });
+    services.documents.mutate('Move second', (scene) => void (entityIn(scene, second).transform.position[0] = 2), { writes: [redoable] });
     services.documents.undo();
+    await settle();
     vi.clearAllMocks();
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
   });
@@ -237,16 +245,16 @@ describe('the play service', () => {
     it.each([
       ['playing', () => play()],
       ['paused', () => (play(), pause())],
-    ])('refuses an edit while %s, before its recipe runs', (_state, enter) => {
+    ])('refuses an edit while %s, before its recipe runs', async (_state, enter) => {
       enter();
       const before = held();
       const recipe = vi.fn();
-      const external = spied();
 
-      services.documents.mutate('Probe', recipe, { external });
+      services.documents.mutate('Probe', recipe, { writes: [redoable] });
+      await settle();
 
       expect(recipe).not.toHaveBeenCalled();
-      expect(external.apply).not.toHaveBeenCalled();
+      expect(recorded.saveMaterial).not.toHaveBeenCalled();
       expect(held()).toEqual(before);
       expect(services.documents.content()).toBe(before.scene);
       expect(services.documents.store.getState().scene.past).toBe(before.past);
@@ -274,50 +282,52 @@ describe('the play service', () => {
       expect(services.documents.store.getState().scene.past.at(-1)?.label).toBe('Probe');
     });
 
-    it('neither undoes nor redoes, and calls out to no edit outside it', () => {
+    it('neither undoes nor redoes, and writes no file', async () => {
       play();
       const before = held();
 
       services.documents.undo();
       services.documents.redo();
+      await settle();
 
       expect(held()).toEqual(before);
       expect(services.documents.content()).toBe(before.scene);
       expect(x(first)).toBe(1);
       expect(x(second)).toBe(0);
-      expect(undoable.revert).not.toHaveBeenCalled();
-      expect(redoable.apply).not.toHaveBeenCalled();
+      expect(recorded.saveMaterial).not.toHaveBeenCalled();
       expect(toasts()).toHaveLength(1);
     });
 
-    it('undoes and redoes again once stopped', () => {
+    it('undoes and redoes again once stopped', async () => {
       play();
       services.documents.undo();
       services.documents.redo();
       stop();
 
       services.documents.undo();
+      await settle();
       expect(x(first)).toBe(0);
-      expect(undoable.revert).toHaveBeenCalledTimes(1);
+      expect(recorded.saveMaterial.mock.calls).toEqual([[STONE, stone]]);
 
       services.documents.redo();
       services.documents.redo();
+      await settle();
       expect(x(first)).toBe(1);
       expect(x(second)).toBe(2);
-      expect(undoable.apply).toHaveBeenCalledTimes(1);
-      expect(redoable.apply).toHaveBeenCalledTimes(1);
+      expect(recorded.saveMaterial.mock.calls).toEqual([[STONE, stone], [STONE, rough], [STONE, glossy]]);
     });
   });
 
   describe('what the lock leaves alone while the game runs', () => {
-    it('an asset edit riding the scene’s stack', () => {
+    it('an asset edit riding the scene’s stack', async () => {
       play();
       const revision = services.documents.store.getState().scene.revision;
-      const external = spied();
 
-      services.documents.recordExternal('Edit material Stone', external);
+      services.documents.recordWrites('Edit material Stone', [redoable]);
+      await settle();
 
-      expect(services.documents.store.getState().scene.past.at(-1)).toMatchObject({ label: 'Edit material Stone', external });
+      expect(recorded.saveMaterial).toHaveBeenLastCalledWith(STONE, glossy);
+      expect(services.documents.store.getState().scene.past.at(-1)).toMatchObject({ label: 'Edit material Stone', writes: [redoable] });
       expect(services.documents.store.getState().scene.future).toEqual([]);
       expect(services.documents.store.getState().scene.revision).toBe(revision + 1);
       expect(toasts()).toEqual([]);
@@ -691,9 +701,12 @@ describe('the play service', () => {
       expect(services.play.hasTuning()).toBe(false);
     });
 
-    it('is kept as one undo step, an instance’s field as its override and a physics material’s file included', () => {
+    it('is kept as one undo step, an instance’s field as its override and a physics material’s file included', async () => {
       const ice = { ...createPhysicsMaterial(), friction: 0.05 };
-      const save = vi.fn(async () => {});
+      // Into the table, as the service's own write does.
+      const save = vi.fn(async (assetId: AssetId, material: PhysicsMaterialDef) => {
+        seed(services.assets.store, { physicsMaterials: new Map([[assetId, material]]) });
+      });
       const inside = createMeshEntity('sphere');
       inside.components.push({ ...colliderType.create(), shape: createColliderShape('sphere') });
       const BALL = fixedId('asset', 'ball');
@@ -726,6 +739,7 @@ describe('the play service', () => {
         'Tuned on 2 entities and 1 asset. Edit ▸ Keep Tuned Values keeps them until the next Play.',
       );
       keepTuning(registries, services);
+      await settle();
 
       const mass = () => findComponent(services.documents.content(), box.entity.id, 'rigidbody')?.mass;
       const override = () =>
@@ -744,12 +758,14 @@ describe('the play service', () => {
       expect(toasts()).toEqual([]);
 
       services.documents.undo();
+      await settle();
       expect(mass()).toBe(1);
       expect(override()).toBeUndefined();
       expect(shape()).toEqual(createColliderShape('sphere'));
       expect(save).toHaveBeenLastCalledWith(ICE, ice);
 
       services.documents.redo();
+      await settle();
       expect(mass()).toBe(5);
       expect(shape()).toEqual({ ...createColliderShape('capsule'), radius: 0.8 });
       expect(save).toHaveBeenLastCalledWith(ICE, { ...ice, friction: 0 });
