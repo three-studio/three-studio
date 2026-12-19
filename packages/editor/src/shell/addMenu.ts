@@ -19,8 +19,8 @@ import { commandEntry } from './commandEntry';
  * runs, saying why. A submenu's heading stays live: it only opens rows that say
  * it themselves.
  */
-const placing = (): Pick<MenuItem, 'disabled' | 'detail'> =>
-  canAddInView() ? {} : { disabled: true, detail: STOP_TO_EDIT };
+const placing = (context: EditorContext): Pick<MenuItem, 'disabled' | 'detail'> =>
+  canAddInView(context.services.documents) ? {} : { disabled: true, detail: STOP_TO_EDIT };
 
 /** One thing a slice offers, as a menu entry that places it. */
 const offer = (context: EditorContext, entry: AddMenuEntry): MenuEntry =>
@@ -28,8 +28,8 @@ const offer = (context: EditorContext, entry: AddMenuEntry): MenuEntry =>
     ? null
     : {
         label: entry.label,
-        ...placing(),
-        onSelect: () => addEntityInView(context.registries, context.services.viewport, entry.create()),
+        ...placing(context),
+        onSelect: () => addEntityInView(context.registries, context.services, entry.create()),
       };
 
 /**
@@ -67,13 +67,13 @@ export function addMenuGroups(
  */
 export function buildAddMenu(context: EditorContext, addMenu: Registry<ComponentTypeId, AddMenuGroup>): MenuEntry[] {
   const add = (factory: () => EntityTemplate) => () =>
-    addEntityInView(context.registries, context.services.viewport, factory());
+    addEntityInView(context.registries, context.services, factory());
 
   return [
     // three calls this a Group; Unity calls it an Empty. Both names are in the
     // label because someone who wants a group looks for the word "group", and
     // one that only said "Empty" reads as "there is no group in this editor".
-    { label: 'Empty (Group)', ...placing(), onSelect: add(() => createEntity('Empty')) },
+    { label: 'Empty (Group)', ...placing(context), onSelect: add(() => createEntity('Empty')) },
     // The other half, and the one that is actually asked for: an empty is
     // trivial to make, and dragging five objects into it one at a time is not.
     //

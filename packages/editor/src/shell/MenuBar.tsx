@@ -1,12 +1,9 @@
 import { useMemo, useState } from 'react';
-import { useEditorStore } from '../state/editorStore';
-import { expandedScene } from '../state/expansion';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
 import { useStore } from 'zustand';
-import { Selection } from '../state/selection';
 import { useSceneLocked } from '../state/sceneLock';
-import { useWindowUnsaved } from '../state/unsaved';
+import { selectSelection, selectWindowUnsaved } from '../services/documents';
 import { type MenuEntry, MenuTrigger } from '@three-studio/ui';
 import { buildAddMenu } from './addMenu';
 import { commandEntry } from './commandEntry';
@@ -39,7 +36,8 @@ export function MenuBar({ onResetLayout }: MenuBarProps) {
   const openPanels = useMemo(() => layout.openPanelIds(), [layout, openMenu, panelVersion]);
   const close = () => setOpenMenu(null);
 
-  const selection = useEditorStore((s) => s.selection);
+  // The selection, which the context below is built from.
+  useStore(services.documents.store, selectSelection);
   // Labels and booleans, not the `past`/`future` arrays: those get a new
   // identity on every mutation, so subscribing to them re-rendered this bar once
   // per frame of a gizmo drag. A coalesced drag keeps one label throughout.
@@ -51,11 +49,9 @@ export function MenuBar({ onResetLayout }: MenuBarProps) {
   // document is the prefab, and the scene's edits sat unsaved behind it where
   // asking the document could not see them.
   //
-  // Revert Scene's verdict reads `sceneUnsaved`, which needs no subscription of
-  // its own: it never moves without one of these two booleans. Outside Prefab
-  // Mode it is the document's; in it, nothing writes the scene's frame until
-  // Prefab Mode is left, which hands the answer back to the document.
-  useWindowUnsaved();
+  // Revert Scene's verdict reads the scene's own, which needs no subscription
+  // of its own: it never moves without the window's.
+  useStore(services.documents.store, selectWindowUnsaved);
   /*
    * Subscribed to but never read here: `saveCommand.can()` reads it, and this
    * bar has to re-render when the answer changes. Deleting it as unused would
@@ -84,7 +80,7 @@ export function MenuBar({ onResetLayout }: MenuBarProps) {
    * gizmo drag, as it once did.
    */
   const registries = useRegistries();
-  const ctx = { selection: Selection.of(selection, expandedScene(registries).scene), registries, services };
+  const ctx = { selection: services.documents.selection(), registries, services };
 
   // Subscribed to the list rather than to the project: the two used to be one
   // object, and the list is now replaced on its own whenever a scene appears or

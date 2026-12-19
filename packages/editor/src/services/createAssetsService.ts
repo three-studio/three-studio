@@ -17,7 +17,6 @@ import {
 } from '@three-studio/core';
 import type { StudioBridge } from '@three-studio/host-api';
 import { createStore } from 'zustand';
-import { useDocumentStore } from '../state/documentStore';
 import { remapFolder, type AssetsService, type AssetsState } from './assets';
 
 /**
@@ -50,10 +49,12 @@ export function createAssetsService(registries: CoreRegistries, host: StudioBrid
   }));
   const { getState: get, setState: set } = store;
 
-  /** The prefabs, here and in the document, which notes the move. */
+  /*
+   * The prefabs, a new table whenever one moves: the documents' expansion and
+   * the edit view read it by identity, with nothing pushed to them.
+   */
   const setPrefabs = (prefabs: ReadonlyMap<AssetId, PrefabDoc>, partial: Partial<AssetsState> = {}): void => {
     set({ ...partial, prefabs });
-    useDocumentStore.getState().notePrefabs(prefabs);
   };
 
   /** `guard`, for an action whose result the caller needs. `null` means it failed. */
@@ -149,7 +150,6 @@ export function createAssetsService(registries: CoreRegistries, host: StudioBrid
           refusedPrefabs: new Map(refused),
           revision: get().revision + 1,
         });
-        useDocumentStore.getState().noteLibraryChange('materials');
       }),
 
     createPrefab: async (name, prefab, assetId) => {
@@ -171,7 +171,6 @@ export function createAssetsService(registries: CoreRegistries, host: StudioBrid
       // Update in place as well as re-reading: the round trip is a few
       // milliseconds, and a slider that snaps back in between reads as a bug.
       set({ materials: new Map(get().materials).set(assetId, material) });
-      useDocumentStore.getState().noteLibraryChange('materials');
     },
 
     createPhysicsMaterial: async (name, material) => {
@@ -212,7 +211,6 @@ export function createAssetsService(registries: CoreRegistries, host: StudioBrid
         const kept = <T,>(table: ReadonlyMap<AssetId, T>) => new Map([...table].filter(([id]) => !gone.has(id)));
         const { materials, physicsMaterials, prefabs } = get();
         setPrefabs(kept(prefabs), { materials: kept(materials), physicsMaterials: kept(physicsMaterials) });
-        useDocumentStore.getState().noteLibraryChange('materials');
       }),
 
     move: (assetPath, targetFolder) =>

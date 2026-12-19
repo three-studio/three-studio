@@ -143,10 +143,10 @@ describe('the Collider pane', () => {
     if (!row) throw new Error('no Layer row');
 
     projectWith({ id: 'p1', name: 'Player' });
-    expect(row.optionsProvider?.()).toEqual({ Default: 'default', Player: 'p1' });
+    expect(row.optionsProvider?.(createEmptyScene())).toEqual({ Default: 'default', Player: 'p1' });
 
     seed(services.project.store, { project: null });
-    expect(row.optionsProvider?.()).toEqual({ Default: 'default' });
+    expect(row.optionsProvider?.(createEmptyScene())).toEqual({ Default: 'default' });
   });
 
   it('is keyed by those layers: one renamed is another list, which the Inspector builds again', () => {

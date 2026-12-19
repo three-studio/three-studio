@@ -4,11 +4,9 @@ import { AssetCache, scriptTypings, type RuntimeRegistries } from '@three-studio
 import { createStore } from 'zustand';
 import { ipcErrorMessage } from '../commands/ipcError';
 import { reportBrokenReferences } from '../state/brokenReport';
-import { useDocumentStore } from '../state/documentStore';
-import { inPrefabMode, usePrefabModeStore } from '../state/prefabModeStore';
 import { reportRefusals } from '../state/refusalReport';
-import type { ViewportServices } from '../viewport/viewportServices';
 import type { AssetsService } from './assets';
+import type { DocumentsService } from './documents';
 import type { NotificationsService } from './notifications';
 import type { ProjectService, ProjectState } from './project';
 import type { ScriptsService } from './scripts';
@@ -22,21 +20,21 @@ import type { ScriptsService } from './scripts';
  */
 const EDITOR_IDLE_ASSET_BYTES = 256 * 1024 * 1024;
 
-/**
- * The window's project service.
- *
- * Handed the window's services as a function of none, as the viewport is: a
- * save in Prefab Mode leaves it first, and Prefab Mode is handed the services
- * whole, which do not exist yet when this does. Read at a save, long after the
- * root has made them.
- */
+/** The window's project service: it loads the scene document and saves it. */
 export function createProjectService(
   registries: RuntimeRegistries,
   host: StudioBridge,
-  assets: AssetsService,
-  scripts: ScriptsService,
-  notifications: NotificationsService,
-  services: () => ViewportServices,
+  {
+    assets,
+    scripts,
+    notifications,
+    documents,
+  }: {
+    readonly assets: AssetsService;
+    readonly scripts: ScriptsService;
+    readonly notifications: NotificationsService;
+    readonly documents: DocumentsService;
+  },
 ): ProjectService {
   const store = createStore<ProjectState>()(() => ({
     summary: null,
@@ -79,13 +77,13 @@ export function createProjectService(
         set({ error: formatDiagnostics(opened.scenePath, decoded.diagnostics) });
         return;
       }
-      useDocumentStore.getState().replaceScene(decoded.value);
+      documents.load(decoded.value);
       // Chained rather than fired and forgotten: the reports ask what the
       // project holds, and asking before the manifest lands calls every asset
       // missing — and knows of no prefab it refused.
       void assets.refresh().then(() => {
         const { manifest, refusedPrefabs } = assets.store.getState();
-        reportBrokenReferences(registries, manifest);
+        reportBrokenReferences(registries, documents, manifest);
         reportRefusals(notifications, [...opened.refusedScenes, ...refusedPrefabs.values()]);
       });
       // Compiled on open, not only on Play: the inspector reads a script's
@@ -121,19 +119,17 @@ export function createProjectService(
       const { summary, scenePath } = get();
       if (!summary || scenePath === null) return;
 
-      // The document holds a prefab right now, not the scene. Writing it to the
-      // scene file would replace the level with one barrel — and the scene it
-      // replaced is still sitting in the stash, unsaved.
-      if (inPrefabMode()) await usePrefabModeStore.getState().exit(services());
+      // Prefab Mode is left first, saving each open prefab, so that the person
+      // comes back to the scene they are saving.
+      await documents.closePrefabs();
 
       set({ saving: true, error: null });
       try {
-        await host.project.saveScene({
-          projectPath: summary.path,
-          scenePath,
-          contents: serializeScene(registries, useDocumentStore.getState().scene),
-        });
-        useDocumentStore.getState().markClean();
+        const { content, revision } = documents.store.getState().scene;
+        await host.project.saveScene({ projectPath: summary.path, scenePath, contents: serializeScene(registries, content) });
+        // Clean at what was written: an edit made while the write was awaited
+        // stays unsaved.
+        documents.sceneSaved(revision);
       } catch (cause) {
         set({ error: cause instanceof Error ? cause.message : String(cause) });
       } finally {

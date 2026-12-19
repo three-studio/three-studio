@@ -5,6 +5,7 @@ import type {
   ComponentId,
   EntityId,
   LaunchSnapshot,
+  SceneDoc,
   SceneId,
 } from '@three-studio/core';
 import type { World } from '@three-studio/runtime';
@@ -15,14 +16,22 @@ import type { ReadonlyStore } from './store';
  * (`createPlayService.ts`).
  *
  * Every service is handed to the viewport, so the viewport's types name this
- * one; and the factory reaches the commands, the document and the scene files,
- * which name the services in turn. Were both in one file, the types alone
- * would close a loop — the services naming Play, Play naming the commands, the
- * commands naming the services — which the architecture test refuses.
+ * one; and the factory reaches the commands, which name the services in turn.
+ * Were both in one file, the types alone would close a loop — the services
+ * naming Play, Play naming the commands, the commands naming the services —
+ * which the architecture test refuses.
  */
 
 /** Stopped, running, or running with time held still. */
 export type PlayState = 'stopped' | 'playing' | 'paused';
+
+/**
+ * Whether the scene document is held still: from the press of Play until Stop,
+ * paused included. The one rule every guard asks (`state/sceneLock.ts`).
+ */
+export function sceneLocked(playState: PlayState): boolean {
+  return playState !== 'stopped';
+}
 
 /** A value tuned during Play, at a path of one component, as the Inspector wrote it. */
 export interface Tuned {
@@ -113,14 +122,14 @@ export interface PlayService {
   readonly store: ReadonlyStore<PlayFacts>;
 
   /**
-   * From stopped, locks the scene document before it returns — before anything
-   * is awaited, so no write slips in between the press and the start — and
-   * runs the game.
+   * From stopped, locks the scene document — this state is the lock, so before
+   * anything is awaited no write slips in between the press and the start —
+   * and runs the game.
    */
   play(options?: { readonly fullScreen?: boolean }): void;
   /** Pause while running, Resume while paused; nothing while stopped. */
   togglePause(): void;
-  /** Unlocks the document and takes the refusal away, then stops the game. */
+  /** Takes the refusal away and stops the game, which unlocks the document. */
   stop(): void;
   /** Advances one frame while paused. Consumed by the viewport's loop. */
   requestStep(): void;
@@ -132,18 +141,8 @@ export interface PlayService {
   setGameHasKeys(has: boolean): void;
   setGameHasMouse(has: boolean): void;
 
-  /**
-   * What Play runs, read from the window in one place. A device launch reads
-   * the same, so that a phone runs what Play would.
-   */
-  readInputs(): LaunchSnapshot;
-  /**
-   * What a device launch sends: while the editor plays, what Play started from
-   * — never a world the running game has mutated, nor an edit made since;
-   * otherwise what Play would run now.
-   */
-  launchSnapshot(): LaunchSnapshot;
-  /** The inputs of the game Play started, from its start until Stop; `null` then. */
+  /** The inputs of the game Play started, from its start until Stop; `null` otherwise. */
+  running(): LaunchSnapshot | null;
   setRunning(inputs: LaunchSnapshot | null): void;
 
   /**
@@ -152,8 +151,11 @@ export interface PlayService {
    */
   refuse(): void;
 
-  /** Records a component's value as tuned, and hands the running game the component with it. */
-  tuneComponentField(entityId: EntityId, componentId: ComponentId, path: readonly string[], value: unknown): void;
+  /**
+   * Records a value of `component`, as the Inspector shows it, as tuned, and
+   * hands the running game the component with it.
+   */
+  tuneComponentField(entityId: EntityId, component: ComponentDoc, path: readonly string[], value: unknown): void;
   /**
    * Records a value of an asset an object is filled by as tuned, at `path`
    * inside it, and has the running game play the asset with it. The file is not
@@ -162,19 +164,20 @@ export interface PlayService {
   tuneLinkedAsset(kind: AssetKind, assetId: AssetId, path: readonly string[], value: unknown): void;
   /** The component as the Inspector shows it: during Play with what was tuned on it, otherwise as it is. */
   tunedComponent<C extends ComponentDoc>(entityId: EntityId, component: C): C;
+  /** The component with what was tuned on it, the game running or not: what keeping the values writes. */
+  withTuned<C extends ComponentDoc>(entityId: EntityId, component: C): C;
   /** An asset's values as tuned during Play, or as the project holds them; `null` for an id it lacks. */
   tunedAssetValues(kind: AssetKind, assetId: AssetId): object | null;
   /** Whether something tuned waits to be kept. */
   hasTuning(): boolean;
-  /** Writes what the Play tuned into the scene as one undo step, once stopped, and drops it. */
-  keepTuning(): void;
   /** Drops what was tuned, and its offer. */
   dropTuning(): void;
-  /** At Stop, when something was tuned: the toast offering to keep it. */
-  offerTuning(): void;
+  /** At Stop, when something was tuned: the toast offering to keep it, which `keep` does. */
+  offerTuning(keep: () => void): void;
   /**
-   * The world running the window's scene from now on, or `null`: handed
-   * everything tuned so far, which it takes before its next tick.
+   * The world running the window's scene from now on, with that scene
+   * expanded, or `null`: handed everything tuned so far, which it takes before
+   * its next tick.
    */
-  setTuningWorld(world: World | null): void;
+  setTuningWorld(tuning: { readonly world: World; readonly scene: SceneDoc } | null): void;
 }

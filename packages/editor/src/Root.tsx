@@ -73,7 +73,7 @@ function EditorWindow() {
 
   // The main process needs the unsaved state to warn before closing; it has no
   // other view into the document.
-  useEffect(() => watchUnsaved(services.host), [services]);
+  useEffect(() => watchUnsaved(services.host, services.documents), [services]);
 
   // What stopped the project opening: its file, or the scene's, and every
   // fault in it, as the decoder wrote them — kept to their lines, and

@@ -17,14 +17,15 @@ import type { AssetFieldActions } from '../inspector/assetField';
 import { sceneSignature } from '../inspector/schema';
 import { selectLibraries } from '../services/assets';
 import { selectSceneName } from '../services/project';
-import { useDocumentStore } from '../state/documentStore';
-import { expandedScene } from '../state/expansion';
-import { Selection } from '../state/selection';
-import { useEditorStore } from '../state/editorStore';
-import { usePrefabModeStore } from '../state/prefabModeStore';
+import {
+  selectComponentRevision,
+  selectContent,
+  selectPrefabOpen,
+  selectSelection,
+} from '../services/documents';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
-import { STOP_TO_EDIT, isSceneLocked, useSceneLocked } from '../state/sceneLock';
+import { STOP_TO_EDIT, useSceneLocked } from '../state/sceneLock';
 import { DropdownMenu, tooltip } from '@three-studio/ui';
 
 export function InspectorPanel() {
@@ -49,14 +50,15 @@ export function InspectorPanel() {
     }),
     [registries, services],
   );
-  const selection = useEditorStore((s) => s.selection);
+  const { documents } = services;
+  const selection = useStore(documents.store, selectSelection);
   // The environment alone, not the document: immer keeps the identity of what a
   // mutation did not touch, so moving an entity does not re-key the scene pane.
-  const environment = useDocumentStore((s) => s.scene.environment);
+  const environment = useStore(documents.store, (s) => selectContent(s).environment);
   // The scene pane leaves out the scene's Name while a prefab is open, so
   // opening or leaving one changes its shape. It was rebuilt then only because
   // the selection happened to change identity on the way.
-  const prefabOpen = usePrefabModeStore((s) => s.stack.length > 0);
+  const prefabOpen = useStore(documents.store, selectPrefabOpen);
   // The scene pane's Name reads the window's entry in the scene list, not the
   // document — the file name is the name — so nothing else here moves when Save
   // As or Rename Scene… changes it, and the field went on naming the scene the
@@ -64,7 +66,7 @@ export function InspectorPanel() {
   const sceneName = useStore(services.project.store, selectSceneName);
   // Named rather than recomputed: `isSingle` is one of the three cases nobody
   // had a word for, and the panel is where the missing word was most obvious.
-  const selected = Selection.of(selection, expandedScene(registries).scene);
+  const selected = documents.selection();
   const entityId = selected.isSingle ? selected.primary ?? undefined : undefined;
   /*
    * The selected entity, not the whole scene.
@@ -77,10 +79,10 @@ export function InspectorPanel() {
    * For an id a prefab produced, the document entity is the instance that placed
    * it: that is where an override is written, so it is the right thing to watch.
    */
-  const watched = useDocumentStore((state) => {
+  const watched = useStore(documents.store, (state) => {
     if (entityId === undefined) return undefined;
     const parts = splitInstancedId(entityId);
-    return state.scene.entities.get(parts === null ? entityId : parts.owner);
+    return selectContent(state).entities.get(parts === null ? entityId : parts.owner);
   });
   /*
    * And the components, which the entity above cannot speak for.
@@ -91,14 +93,14 @@ export function InspectorPanel() {
    * it — a gizmo drag, a reselection — and undoing an edit to a component field
    * left the value that had just been taken back on screen.
    */
-  const componentRevision = useDocumentStore((s) => s.componentRevision);
+  const componentRevision = useStore(documents.store, selectComponentRevision);
 
   // The libraries a pane shows without the document moving. A linked asset's
   // values: an edit or its undo changes them and no entity, and they decide
   // which of its rows show. The prefabs: an instance's contents are
   // selectable, and editing a prefab changes what fields exist.
   const libraries = useStore(services.assets.store, useShallow(selectLibraries));
-  const entity = entityId === undefined ? undefined : expandedScene(registries).scene.entities.get(entityId);
+  const entity = entityId === undefined ? undefined : documents.expanded().scene.entities.get(entityId);
   const instance = entityId === undefined ? null : splitInstancedId(entityId);
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -207,7 +209,7 @@ export function InspectorPanel() {
     // folds. A pane rebuilt during Play — an asset imported, a script
     // recompiled — comes up read-only from here; the effect below follows Play
     // and Stop on the pane that stays.
-    binding.setReadOnly(isSceneLocked());
+    binding.setReadOnly(services.documents.locked());
     bindingRef.current = binding;
     return () => {
       bindingRef.current = null;
@@ -248,7 +250,7 @@ export function InspectorPanel() {
   const existing = new Set(
     entityId === undefined
       ? []
-      : componentsOf(registries, expandedScene(registries).scene, entityId).map((component) => component.type),
+      : componentsOf(registries, documents.expanded().scene, entityId).map((component) => component.type),
   );
 
   return (
@@ -285,7 +287,7 @@ export function InspectorPanel() {
                 // most unless it stacks, none beside a type it excludes — as
                 // the command that adds it reads them.
                 disabled: !componentFits(registries, type, existing),
-                onSelect: () => addComponentWithDependencies(registries, entity.id, type),
+                onSelect: () => addComponentWithDependencies(documents, registries, entity.id, type),
               }))}
             />
           )}

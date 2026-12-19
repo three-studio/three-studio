@@ -5,6 +5,7 @@ import type { AudioService } from '../services/audio';
 import type { ConsoleService } from '../services/console';
 import type { DevicesService } from '../services/devices';
 import type { DialogsService } from '../services/dialogs';
+import type { DocumentsService } from '../services/documents';
 import type { ImportService } from '../services/import';
 import type { LayoutService } from '../services/layout';
 import type { NotificationsService } from '../services/notifications';
@@ -31,6 +32,8 @@ export interface ViewportServices {
   readonly overlays: OverlayStack;
   /** Play, Pause and Stop, the running game's facts, and what a Play tunes. */
   readonly play: PlayService;
+  /** The scene and the prefabs opened over it, each with its history and selection; the deepest is what is shown. */
+  readonly documents: DocumentsService;
   /** The project, its scene, and the cache of its loaded files. */
   readonly project: ProjectService;
   /** The manifest, the libraries, the Project panel's browsing, and every write to an asset file. */

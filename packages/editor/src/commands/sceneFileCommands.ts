@@ -1,6 +1,6 @@
 import { findScene, type SceneEntry } from '@three-studio/core';
 import { showInFileManagerLabel } from '../platform';
-import { sceneUnsaved } from '../state/unsaved';
+import { selectSceneUnsaved } from '../services/documents';
 import { defineCommand, type EditorContext } from './command';
 import {
   chooseStartScene,
@@ -106,9 +106,9 @@ export const SCENE_FILE_COMMANDS = {
   /** The document, put back the way its file has it — after asking. */
   revertScene: defineCommand({
     label: () => 'Revert Scene',
-    // `sceneUnsaved`, not `windowUnsaved`: an edited prefab is saved on the way
-    // out, not reverted, so an untouched scene behind it has nothing to go back to.
-    can: (ctx) => hasScene(ctx) && sceneUnsaved(),
+    // The scene's, not the window's: an edited prefab is saved on the way out,
+    // not reverted, so an untouched scene behind it has nothing to go back to.
+    can: (ctx) => hasScene(ctx) && selectSceneUnsaved(ctx.services.documents.store.getState()),
     run: (ctx) => revertCurrentScene(ctx.registries, ctx.services),
   }),
 

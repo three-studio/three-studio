@@ -1,6 +1,5 @@
 import {
   createAudioSourceEntity,
-  createEmptyScene,
   fixedId,
   type AudioSourceComponent,
 } from '@three-studio/core';
@@ -8,7 +7,6 @@ import type { AssetResolver } from '@three-studio/runtime/assets/AssetResolver';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AudioPreview } from '../src/audio/preview';
 import { addEntity, setComponentNestedField } from '../src/commands/sceneCommands';
-import { useDocumentStore } from '../src/state/documentStore';
 // The runtime's fake, reused rather than copied. It is a hundred lines of
 // arithmetic standing in for Web Audio, and a second copy here would drift from
 // the first the moment either engine grew a node.
@@ -19,6 +17,7 @@ import {
   type FakeParam,
 } from '../../runtime/test/audio/fakeContext';
 import { builtInRegistries } from './registries';
+import { testServices } from './services';
 import { createNotificationsService } from '../src/services/notifications';
 
 const registries = builtInRegistries();
@@ -88,13 +87,15 @@ class Frames {
 function harness() {
   const context = new FakeContext();
   const frames = new Frames(context);
+  const { documents } = testServices({ registries });
   const preview = new AudioPreview({
     context: () => context,
     resolver,
     schedule: frames.schedule,
     cancel: frames.cancel,
+    content: () => documents.content(),
   });
-  return { context, frames, preview };
+  return { context, frames, preview, documents };
 }
 
 /** Lets the decode land. `play` answers before the clip has arrived, by design. */
@@ -103,7 +104,6 @@ const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 const originalFetch = globalThis.fetch;
 
 beforeEach(() => {
-  useDocumentStore.getState().replaceScene(createEmptyScene());
   // The audition fetches through the resolver's URL like anything else. There is
   // no server here, so the bytes come from the same little JSON the runtime's
   // fake context knows how to decode.
@@ -225,18 +225,18 @@ describe('the editor audition', () => {
   });
 
   it('follows the document while it plays, which is what makes a slider audible', async () => {
-    const { context, frames, preview } = harness();
+    const { context, frames, preview, documents } = harness();
     const template = createAudioSourceEntity(CLIP);
     const component = template.components[0] as AudioSourceComponent;
     component.volume = 1;
     component.spatialBlend = 0;
-    const entityId = addEntity(template);
+    const entityId = addEntity(documents, template);
 
     preview.playSource(entityId, component.id, component, null);
     await flush();
     frames.run(1);
 
-    setComponentNestedField(registries, createNotificationsService(), entityId, component.id, ['volume'], 0.25);
+    setComponentNestedField(documents, registries, createNotificationsService(), entityId, component.id, ['volume'], 0.25);
     frames.run(1);
 
     // The voice's own gain, which the mixer's six come before — the same index
@@ -252,13 +252,13 @@ describe('the editor audition', () => {
     // audible while it is dragged, and restating a value used to cancel whatever
     // was scheduled on the gain — which is the fade. Sixty frames later the ramp
     // must still be the one `launch` wrote.
-    const { context, frames, preview } = harness();
+    const { context, frames, preview, documents } = harness();
     const template = createAudioSourceEntity(CLIP);
     const component = template.components[0] as AudioSourceComponent;
     component.spatialBlend = 0;
     component.fadeIn = 2;
     component.volume = 1;
-    const entityId = addEntity(template);
+    const entityId = addEntity(documents, template);
 
     preview.playSource(entityId, component.id, component, null);
     await flush();

@@ -9,9 +9,6 @@ import {
   type SceneId,
 } from '@three-studio/core';
 import { reportBrokenReferences } from '../state/brokenReport';
-import { pruneSelection, useDocumentStore } from '../state/documentStore';
-import { useEditorStore } from '../state/editorStore';
-import { inPrefabMode, usePrefabModeStore } from '../state/prefabModeStore';
 import type { ProjectService } from '../services/project';
 import { ipcErrorMessage } from './ipcError';
 import type { ViewportServices } from '../viewport/viewportServices';
@@ -69,24 +66,20 @@ export function isStartScene(entry: SceneEntry, startScene: SceneId | null): boo
 /**
  * Ends what stands between this window and its scene: Prefab Mode, saving
  * every open prefab on the way, then the game when asked. Resolves once the
- * document is the scene.
+ * scene is the active document.
  *
- * For a gesture that acts on the scene through the document — writes it, puts
- * a name in it, marks it clean. In Prefab Mode the document is the prefab, and
- * Save As wrote the prefab out as a scene.
+ * For a gesture that acts on the scene and shows it — renames it, replaces it,
+ * removes it: the person is brought back to what changed.
  *
  * Prefab Mode goes first, then the game: the order Play itself follows on its
  * way in. Both are on at once only while Play is still leaving Prefab Mode,
- * since a prefab cannot be opened while the game runs. The order was chosen
- * when Stop put back the scene Play started from into whatever the document
- * was: stopped first, it put the scene into the prefab, and leaving then saved
- * every entity of the scene into the prefab's file.
+ * since a prefab cannot be opened while the game runs.
  *
  * Play's own `stop`, not the `stop` command: this file importing the registry
  * would close a cycle, since the registry imports the commands built on it.
  */
 export async function backToTheScene(services: ViewportServices, options: { stopPlay: boolean }): Promise<void> {
-  if (inPrefabMode()) await usePrefabModeStore.getState().exit(services);
+  await services.documents.closePrefabs();
   if (options.stopPlay && services.play.store.getState().playState !== 'stopped') services.play.stop();
 }
 
@@ -104,7 +97,7 @@ export async function openScene(services: ViewportServices, sceneId: SceneId): P
   // The checked row: nothing to open, so nothing to save either.
   if (sceneId === services.project.store.getState().sceneId) return;
   try {
-    await usePrefabModeStore.getState().saveAll(services);
+    await services.documents.savePrefabs();
     await services.host.project.switchScene(sceneId);
   } catch (cause) {
     report(services, cause);
@@ -131,7 +124,7 @@ export async function newScene(services: ViewportServices): Promise<void> {
 
   try {
     // Saved and left open, as for Open Scene: the reload below ends them.
-    await usePrefabModeStore.getState().saveAll(services);
+    await services.documents.savePrefabs();
     const { scene } = await services.host.project.createScene(name, null);
     // Switched to rather than merely created: an author who asks for a new
     // scene means to start working in it.
@@ -166,22 +159,20 @@ export async function saveSceneAs(registries: CoreRegistries, services: Viewport
   if (name === null) return;
 
   try {
-    // What gets written is the document, so it has to be the scene. And the
-    // game stops first: Stop puts back the document Play started from when it
-    // finds another, so the copy's identity adopted during Play would be taken
-    // back — the original's id and name over the copy's, read as saved against
-    // a file they do not match.
+    // The game stops first, as for every gesture that moves the window onto
+    // another scene file: the running game was started from the one it leaves.
     await backToTheScene(services, { stopPlay: true });
+    const { content, revision } = services.documents.store.getState().scene;
     const change = await services.host.project.createScene(
       name,
       // A message: the main process reads it and writes the copy's file itself.
-      jsonOf(sceneJsonOf(registries, useDocumentStore.getState().scene)),
+      jsonOf(sceneJsonOf(registries, content)),
     );
     // The copy's file holds this document under the copy's id and name; the
     // document has to say so too, or the next save writes the original's back.
     // The name the file settled on, as for a rename.
-    useDocumentStore.getState().adoptIdentity({ id: change.scene.id, name: change.scene.name });
-    useDocumentStore.getState().markClean();
+    services.documents.adoptIdentity({ id: change.scene.id, name: change.scene.name });
+    services.documents.sceneSaved(revision);
     services.project.retarget(change, change.scene);
   } catch (cause) {
     report(services, cause);
@@ -214,7 +205,7 @@ export async function renameCurrentScene(services: ViewportServices, name: strin
     services.project.retarget(change, change.scene);
     // The name the file settled on, not the one that was typed: it may have
     // had characters a file name cannot hold.
-    setSceneName(change.scene.name);
+    setSceneName(services.documents, change.scene.name);
   } catch (cause) {
     report(services, cause);
   }
@@ -244,7 +235,7 @@ export async function duplicateCurrentScene(services: ViewportServices): Promise
 
   try {
     // Saved and left open, as for Open Scene: the reload below ends them.
-    await usePrefabModeStore.getState().saveAll(services);
+    await services.documents.savePrefabs();
     const { scene } = await services.host.project.duplicateScene(sceneId, name);
     await services.host.project.switchScene(scene.id);
   } catch (cause) {
@@ -271,17 +262,16 @@ export async function deleteCurrentScene(services: ViewportServices): Promise<vo
   if (!confirmed) return;
 
   try {
-    // The `markClean` below has to reach the scene. In Prefab Mode it marked
-    // the prefab clean, and the scene's edits, set aside, made the main
-    // process offer to discard them — the edits of a scene just deleted. The
-    // game stops too: the reload would end it, but when another window already
+    // Prefab Mode is left first, saving the open prefabs: unsaved work in one
+    // would make the main process offer to discard it, in a window whose scene
+    // has just been deleted. The game stops too: the reload would end it, but when another window already
     // shows the next scene the switch only brings that one forward, and this
     // one would go on running a deleted scene.
     await backToTheScene(services, { stopPlay: true });
     const { project, scenes } = await services.host.project.deleteScene(sceneId);
     // Before the switch, or its guard would offer to save a document whose
     // file has just been removed.
-    useDocumentStore.getState().markClean();
+    services.documents.sceneSaved(services.documents.store.getState().scene.revision);
 
     const next = project.startScene || scenes[0]?.id;
     // Nothing left to show: deleting the last scene is refused, so this can
@@ -328,18 +318,16 @@ export async function revertCurrentScene(registries: CoreRegistries, services: V
     if (saved.id !== sceneId) {
       throw new Error(`${scenePath} now holds another scene, "${saved.name}". Nothing was changed.`);
     }
-    // The document is the scene from here on, and the game is stopped: Stop
-    // puts back the document Play started from when it finds another, which
-    // would bring the dropped work back over the file's.
+    // The document is the scene from here on, and the game is stopped: a load
+    // is not an edit and the lock would let it through, but the game would go
+    // on running the work just dropped.
     await backToTheScene(services, { stopPlay: true });
-    useDocumentStore.getState().replaceScene(saved);
-    // After the document, as an edit prunes. A load prunes nothing, and one
-    // selected id naming nothing leaves the Inspector blank.
-    const { selection, setSelection } = useEditorStore.getState();
-    setSelection(pruneSelection(saved, selection));
+    // The selection kept, pruned by the load: one selected id naming nothing
+    // leaves the Inspector blank.
+    services.documents.load(saved, services.documents.store.getState().scene.selection);
     // Said again: the file can point at what the session had dealt with — an
     // entity removed since, whose asset is gone, comes back with it.
-    reportBrokenReferences(registries, services.assets.store.getState().manifest);
+    reportBrokenReferences(registries, services.documents, services.assets.store.getState().manifest);
   } catch (cause) {
     report(services, cause, 'Could not revert the scene');
   }
@@ -363,7 +351,7 @@ export async function showSceneSettings(services: ViewportServices): Promise<voi
   }
   // Emptied once out of Prefab Mode, which puts back the selection the scene
   // had when the prefab was opened.
-  useEditorStore.getState().clearSelection();
+  services.documents.select([]);
   services.ui.requestSceneSettings();
 }
 

@@ -8,7 +8,6 @@ import {
   type SchemaField,
   type ShownWhen,
 } from '@three-studio/core';
-import { useDocumentStore } from '../state/documentStore';
 import { entityChoices } from './declaredFields';
 import { assetSlot, type FieldSpec, type PaneExtension, type PaneRow } from './fields';
 import type { EditorServices } from '../services/services';
@@ -118,7 +117,7 @@ export function leafRow<Subject = ComponentDoc>(field: LeafField, path: readonly
         type: 'entity',
         // Read when the pane is built, as every list of the scene's entities
         // is. The empty choice is carried as `''`, as an asset slot's is.
-        optionsProvider: () => ({ [field.emptyLabel ?? 'None']: '', ...entityChoices(useDocumentStore.getState().scene) }),
+        optionsProvider: (scene) => ({ [field.emptyLabel ?? 'None']: '', ...entityChoices(scene) }),
         toModel: (value) => value ?? '',
         fromModel: (value) => (value === '' ? null : value),
       };

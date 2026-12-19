@@ -434,9 +434,8 @@ function closeAllEditors(): boolean {
  * it is on. A fresh renderer is a teardown nobody can forget to write. The cost
  * is about a second of empty window, and it is accepted.
  *
- * Not because the renderer's `replaceScene` loses work: a load through it is
- * clean and has no history, which is what a document just read from its file
- * is, and a restore (`keepHistory`) keeps both. Revert Scene loads this
+ * Not because the renderer's documents lose work: a load is clean and has no
+ * history, which is what a document just read from its file is. Revert Scene loads this
  * window's own scene that way, in place, where none of the above changes.
  *
  * @param from The window asking. With several open, "the editor" is not a

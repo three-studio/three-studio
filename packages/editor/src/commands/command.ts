@@ -1,8 +1,6 @@
 import type { AssetId, EntityId, SceneId } from '@three-studio/core';
 import type { RuntimeRegistries } from '@three-studio/runtime';
 import type { EditorServices } from '../services/services';
-import { expandedScene } from '../state/expansion';
-import { isSceneLocked, refuseWhileLocked } from '../state/sceneLock';
 import { Selection } from '../state/selection';
 
 /*
@@ -64,12 +62,12 @@ export interface EditorContext {
 }
 
 export function currentContext(registries: RuntimeRegistries, services: EditorServices): EditorContext {
-  return { selection: Selection.current(registries), registries, services };
+  return { selection: services.documents.selection(), registries, services };
 }
 
 /** The context for a specific set of ids — a right-click outside the selection. */
 export function contextFor(registries: RuntimeRegistries, services: EditorServices, ids: readonly EntityId[]): EditorContext {
-  return { selection: Selection.of(ids, expandedScene(registries).scene), registries, services };
+  return { selection: Selection.of(ids, services.documents.expanded().scene), registries, services };
 }
 
 /** The context for a gesture aimed at one asset — a tile, a row, an Inspector slot. */
@@ -151,11 +149,11 @@ interface CommandSpec {
  * shortcut came to disagree.
  */
 export function defineCommand(spec: CommandSpec): Command {
-  const locked = (): boolean => spec.writesScene === true && isSceneLocked();
+  const locked = (ctx: EditorContext): boolean => spec.writesScene === true && ctx.services.documents.locked();
   return {
     label: (ctx) => spec.label(ctx),
-    can: (ctx) => !locked() && spec.can(ctx),
-    waitsForStop: (ctx) => locked() && spec.can(ctx),
+    can: (ctx) => !locked(ctx) && spec.can(ctx),
+    waitsForStop: (ctx) => locked(ctx) && spec.can(ctx),
     /**
      * Checked here as well as by the caller.
      *
@@ -170,8 +168,8 @@ export function defineCommand(spec: CommandSpec): Command {
      */
     run: (ctx) => {
       if (!spec.can(ctx)) return;
-      if (locked()) {
-        refuseWhileLocked();
+      if (locked(ctx)) {
+        ctx.services.play.refuse();
         return;
       }
       void spec.run(ctx);

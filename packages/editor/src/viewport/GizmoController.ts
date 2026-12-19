@@ -4,6 +4,7 @@ import { Box3, Matrix4, Object3D, Quaternion, Vector3, type PerspectiveCamera } 
 import { transformSelection } from '../commands/sceneCommands';
 import { gestureAxis, gizmoUnit, RotationReadout } from './RotationReadout';
 import type { Selection } from '../state/selection';
+import type { DocumentsService } from '../services/documents';
 import type { PivotMode, TransformMode, TransformSpace, ViewportState } from '../services/viewportState';
 
 /**
@@ -132,6 +133,7 @@ export class GizmoController {
 
   constructor(
     private readonly registries: CoreRegistries,
+    private readonly documents: DocumentsService,
     camera: PerspectiveCamera,
     dom: HTMLElement,
   ) {
@@ -366,7 +368,7 @@ export class GizmoController {
     const delta = this.pivot.matrixWorld.clone().multiply(this.previous.clone().invert());
     this.previous.copy(this.pivot.matrixWorld);
 
-    transformSelection(this.registries, selection, delta, {
+    transformSelection(this.documents, this.registries, selection, delta, {
       coalesceKey: `gizmo:${this.dragGeneration}`,
     });
   }

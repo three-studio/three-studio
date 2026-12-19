@@ -1,4 +1,5 @@
 import {
+  createEmptyScene,
   assertDefined,
   audioListenerType,
   audioSourceType,
@@ -31,7 +32,6 @@ import { sceneWith } from '../../core/test/fixtures';
 import { isSeparator, type FieldSpec } from '../src/inspector/fields';
 import { paneEntriesFor } from '../src/inspector/panes';
 import { SCENE_SCHEMA } from '../src/inspector/schema';
-import { useDocumentStore } from '../src/state/documentStore';
 import { builtInRegistries } from './registries';
 import { seed, testServices } from './services';
 
@@ -465,10 +465,9 @@ describe('the water\'s pane', () => {
   });
 
   it('offers the sky, the scene\'s lights and a sun of its own in one dropdown, and writes the one chosen', () => {
-    useDocumentStore.getState().replaceScene(sceneWith([lamp]));
     const sun = row(waterType.create(), 'sun');
 
-    expect(sun.optionsProvider?.()).toEqual({ 'Sky (scene sun)': 'sky', 'Directional Light': lamp.entity.id, Custom: 'custom' });
+    expect(sun.optionsProvider?.(sceneWith([lamp]))).toEqual({ 'Sky (scene sun)': 'sky', 'Directional Light': lamp.entity.id, Custom: 'custom' });
     expect([waterType.create().sun, lit.sun, custom.sun].map((value) => sun.toModel?.(value))).toEqual([
       'sky',
       lamp.entity.id,
@@ -599,7 +598,7 @@ describe('the collider\'s pane', () => {
     const rotation = row(collider('box'), 'shape.rotation');
 
     expect(rotation.toModel?.([Math.PI, 0, Math.PI / 2])).toEqual({ x: 180, y: 0, z: 90 });
-    expect(row(collider('box'), 'layer').optionsProvider?.()).toEqual({ Default: 'default' });
+    expect(row(collider('box'), 'layer').optionsProvider?.(createEmptyScene())).toEqual({ Default: 'default' });
     const { rows, tunable: tuning } = tunable(collider('box'));
     expect(tuning).toBe(rows);
   });
@@ -675,7 +674,7 @@ describe('the joint\'s pane', () => {
     expect(row(joint('hinge'), 'motion.limits.min').toModel?.(-Math.PI / 2)).toBeCloseTo(-90);
     expect(row(joint('hinge'), 'motion.motor.speed').fromModel?.(90)).toBeCloseTo(Math.PI / 2);
     expect(row(joint('slider'), 'motion.limits.min').toModel).toBeUndefined();
-    expect(row(joint('hinge'), 'connectedEntity').optionsProvider?.()).toMatchObject({ World: '' });
+    expect(row(joint('hinge'), 'connectedEntity').optionsProvider?.(createEmptyScene())).toMatchObject({ World: '' });
     const { rows, tunable: tuning } = tunable(joint('hinge'));
     expect(tuning).toBe(rows);
   });

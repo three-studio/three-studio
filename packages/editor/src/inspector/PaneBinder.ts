@@ -1,4 +1,4 @@
-import { isRecord } from '@three-studio/core';
+import { isRecord, type SceneDoc } from '@three-studio/core';
 import type { TpPluginBundle } from '@tweakpane/core';
 import { FolderApi, Pane, type BladeApi } from 'tweakpane';
 import { declaredControl } from './declaredFields';
@@ -86,8 +86,14 @@ export class PaneBinder {
    *   it. The asset slot is one, and it needs an import dialog and a dock —
    *   neither of which a binder should know how to reach. An import settings
    *   pane passes none: an importer declares no asset slot.
+   * @param scene The document a row's choices are read from — the entities an
+   *   entity row lists —, at the moment the row is built.
    */
-  constructor(container: HTMLElement, plugins: readonly TpPluginBundle[]) {
+  constructor(
+    container: HTMLElement,
+    plugins: readonly TpPluginBundle[],
+    private readonly scene: () => SceneDoc,
+  ) {
     this.pane = new Pane({ container });
     for (const plugin of plugins) this.pane.registerPlugin(plugin);
   }
@@ -150,7 +156,8 @@ export class PaneBinder {
 
     // Computed at build time so a dropdown lists the scripts, entities or
     // assets that exist right now, not whatever existed when the schema loaded.
-    const dynamicOptions = (spec.optionsProvider ?? declared.optionsProvider)?.();
+    const provider = spec.optionsProvider ?? declared.optionsProvider;
+    const dynamicOptions = provider?.(this.scene());
     const params = {
       label: spec.label,
       ...numeric({ ...declared.params, ...spec.params }),

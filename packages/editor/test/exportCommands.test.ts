@@ -1,16 +1,13 @@
 import {
   assertDefined,
-  createEmptyScene,
   createMeshEntity,
   type AssetKind,
 } from '@three-studio/core';
 import type { ExportResult } from '@three-studio/host-api';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { runExport } from '../src/commands/exportCommands';
 import type { EditorServices } from '../src/services/services';
 import { addEntity } from '../src/commands/sceneCommands';
-import { useDocumentStore } from '../src/state/documentStore';
-import { usePrefabModeStore } from '../src/state/prefabModeStore';
 import { builtInRegistries } from './registries';
 import { testHost, testServices } from './services';
 
@@ -54,12 +51,6 @@ function result(): ExportResult {
 const toastOf = (services: EditorServices) =>
   assertDefined(services.notifications.store.getState().toasts.at(-1), 'the export’s toast');
 
-beforeEach(async () => {
-  await usePrefabModeStore.getState().exit(testServices({ registries }));
-  usePrefabModeStore.setState({ stack: [] });
-  useDocumentStore.getState().replaceScene(createEmptyScene());
-});
-
 /**
  * Only what packaging reaches. No `project:save`: a call to it would be
  * refused, which is the test that the export never saves on its own.
@@ -68,17 +59,15 @@ const editorWindow = () => testServices({ registries, host: testHost({ 'build:ex
 
 describe('packaging a window with unsaved edits', () => {
   it('says the build was made from the saved files', async () => {
-    addEntity(createMeshEntity('box'));
-
     const services = editorWindow();
+    addEntity(services.documents, createMeshEntity('box'));
     runExport(services);
 
     await vi.waitFor(() => expect(toastOf(services).kind).toBe('warning'));
     expect(toastOf(services).details).toMatch(/unsaved changes\. The build was made from the saved files/);
     // Still unsaved: the export never writes the scene for the author.
-    expect(useDocumentStore.getState().savedRevision).not.toBe(
-      useDocumentStore.getState().revision,
-    );
+    const { scene } = services.documents.store.getState();
+    expect(scene.savedRevision).not.toBe(scene.revision);
   });
 
   it('says nothing of the kind when everything is saved', async () => {

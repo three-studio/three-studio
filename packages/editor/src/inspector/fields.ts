@@ -22,6 +22,7 @@ import {
   type ComponentTypeId,
   type EntityId,
   type FieldDef,
+  type SceneDoc,
 } from '@three-studio/core';
 import type { RuntimeRegistries } from '@three-studio/runtime';
 import type { EditorServices } from '../services/services';
@@ -107,9 +108,10 @@ interface FieldPlacement<Subject> {
   /**
    * Options computed when the pane is built, for choices that depend on the
    * project — the scripts that exist, the entities in the scene, the textures
-   * that have been imported. A declared `enum` covers the fixed case.
+   * that have been imported. A declared `enum` covers the fixed case. Handed
+   * the document the pane edits, which the binder's owner names.
    */
-  optionsProvider?: () => Record<string, string>;
+  optionsProvider?: (scene: SceneDoc) => Record<string, string>;
   /** Shown only when this returns true; used for kind-specific light options. */
   visibleWhen?: (subject: Subject) => boolean;
   /** Document value -> value bound by Tweakpane. Overrides the variant's own. */

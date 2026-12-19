@@ -1,4 +1,5 @@
 import type { PlayState } from '../services/play';
+import { keepTuning } from '../viewport/PlaySession';
 import { defineCommand, type EditorContext } from './command';
 
 /*
@@ -77,6 +78,6 @@ export const PLAY_COMMANDS = {
     label: () => 'Keep Tuned Values',
     writesScene: true,
     can: (ctx) => ctx.services.play.hasTuning(),
-    run: (ctx) => ctx.services.play.keepTuning(),
+    run: (ctx) => keepTuning(ctx.registries, ctx.services),
   }),
 };

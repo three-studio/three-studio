@@ -27,18 +27,19 @@ import {
 import { instanceInfo } from '../commands/prefabCommands';
 import { commandEntry } from '../shell/commandEntry';
 import { brokenRows, knownAssetIds } from '../state/brokenReport';
-import { expandedScene } from '../state/expansion';
 import { draggedEntityIds, isBetweenRows, insertionAt, rangeSelection } from './hierarchyGestures';
 import { buildRows } from './hierarchyRows';
 import { ROW_HEIGHT, rowWindow } from './hierarchyWindow';
 import { Selection } from '../state/selection';
 import { selectSceneName } from '../services/project';
-import { usePrefabModeStore } from '../state/prefabModeStore';
-import { useDocumentStore } from '../state/documentStore';
-import { useEditorStore } from '../state/editorStore';
+import {
+  selectComponentRevision,
+  selectSelection,
+  selectStructureRevision,
+} from '../services/documents';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
-import { STOP_TO_EDIT, isSceneLocked, refuseWhileLocked, useSceneLocked } from '../state/sceneLock';
+import { STOP_TO_EDIT, useSceneLocked } from '../state/sceneLock';
 import { ContextMenu, type MenuEntry, tooltip } from '@three-studio/ui';
 import { PanelToolbar } from './PanelShell';
 
@@ -72,21 +73,22 @@ export function HierarchyPanel() {
    * an identical list. `structureRevision` moves only when something that is
    * *listed* changes: an entity added, removed, renamed, hidden, reparented.
    */
-  const structureRevision = useDocumentStore((s) => s.structureRevision);
-  const componentRevision = useDocumentStore((s) => s.componentRevision);
+  const { documents } = services;
+  const structureRevision = useStore(documents.store, selectStructureRevision);
+  const componentRevision = useStore(documents.store, selectComponentRevision);
   // Subscribed to, not just read: editing a prefab asset changes what this tree
-  // shows without changing a single entity in the document. The document's
-  // table, which is what its instances expand from.
-  const prefabs = useDocumentStore((s) => s.prefabs);
+  // shows without changing a single entity in the document. The project's
+  // table, which is what the document's instances expand from.
+  const prefabs = useStore(services.assets.store, (s) => s.prefabs);
   // Likewise for what the project holds: deleting an asset breaks the rows that
   // name it, and nothing about the document changes when it goes.
   const assetRevision = useStore(services.assets.store, (s) => s.revision);
-  const selection = useEditorStore((s) => s.selection);
-  const setSelection = useEditorStore((s) => s.setSelection);
+  const selection = useStore(documents.store, selectSelection);
+  const setSelection = documents.select;
   // One value for the whole render, memoised on `(ids, scene)`: `has()` is asked
   // once per row, and rebuilding a Set per row is the cost this removes.
-  const expanded = expandedScene(registries).scene;
-  const selected = Selection.of(selection, expanded);
+  const expanded = documents.expanded().scene;
+  const selected = documents.selection();
 
   const [collapsed, setCollapsed] = useState<ReadonlySet<EntityId>>(new Set());
   const [filter, setFilter] = useState('');
@@ -108,8 +110,8 @@ export function HierarchyPanel() {
   const locked = useSceneLocked();
 
   const rows = useMemo(
-    () => buildRows(expandedScene(registries), collapsed, filter),
-    [registries, structureRevision, prefabs, collapsed, filter],
+    () => buildRows(documents.expanded(), collapsed, filter),
+    [documents, structureRevision, prefabs, collapsed, filter],
   );
 
   /*
@@ -123,7 +125,7 @@ export function HierarchyPanel() {
   const brokenBy = useMemo(
     () => {
       const { manifest, refusedPrefabs } = services.assets.store.getState();
-      return brokenRows(registries, expandedScene(registries).scene, knownAssetIds(manifest), refusedPrefabs);
+      return brokenRows(registries, documents.expanded().scene, knownAssetIds(manifest), refusedPrefabs);
     },
     [registries, services, structureRevision, componentRevision, prefabs, assetRevision],
   );
@@ -183,16 +185,16 @@ export function HierarchyPanel() {
   };
 
   const menuItems = (entityId: EntityId): MenuEntry[] => {
-    const targets = selected.has(entityId) ? selected : Selection.of([entityId], expandedScene(registries).scene);
+    const targets = selected.has(entityId) ? selected : Selection.of([entityId], expanded);
     const many = targets.isMultiple;
     const instance = splitInstancedId(entityId);
     // Read when the menu opens, not subscribed to: the panel no longer re-renders
     // on every mutation, and this is the current value either way.
-    const document = useDocumentStore.getState().scene;
+    const document = documents.content();
     const isPrefabHost =
       document.entities.has(entityId) &&
       hasComponent(document, entityId, 'prefabInstance');
-    const prefabInfo = isPrefabHost ? instanceInfo(entityId) : null;
+    const prefabInfo = isPrefabHost ? instanceInfo(services, entityId) : null;
 
     // Built against `targets`, which is the clicked row when it is not in the
     // selection — the reason a command's context can be supplied rather than
@@ -204,7 +206,7 @@ export function HierarchyPanel() {
     // override and works; adding or removing one is a change to the asset, and
     // an item that silently does nothing is worse than one that is greyed out.
     if (instance) {
-      const owner = instanceInfo(instance.owner);
+      const owner = instanceInfo(services, instance.owner);
       return [
         entry('rename'),
         entry('revertEntityOverride'),
@@ -283,8 +285,8 @@ export function HierarchyPanel() {
     if (!dragged) return;
     // A drag begun before the press of Play, let go after it: no row can start
     // one during Play, and this one is refused where it lands, and said.
-    if (isSceneLocked()) {
-      refuseWhileLocked();
+    if (documents.locked()) {
+      services.play.refuse();
       return;
     }
 
@@ -292,7 +294,7 @@ export function HierarchyPanel() {
     // what dragging one of several highlighted rows plainly means. Read as ids:
     // the payload is text, and an empty piece of it names no entity.
     const ids = draggedEntityIds(dragged);
-    reparentSelection(services.notifications, Selection.of(ids, expandedScene(registries).scene), targetId, index);
+    reparentSelection(documents, services.notifications, Selection.of(ids, documents.expanded().scene), targetId, index);
   };
 
   return (
@@ -375,7 +377,7 @@ export function HierarchyPanel() {
                 // same parent it has.
                 const at =
                   dropBetween === entity.id
-                    ? insertionAt(useDocumentStore.getState().scene, entity.id)
+                    ? insertionAt(documents.content(), entity.id)
                     : null;
                 if (at === null) {
                   onDrop(event, entity.id);
@@ -426,7 +428,7 @@ export function HierarchyPanel() {
                   ref={(element) => element?.focus({ preventScroll: true })}
                   defaultValue={entity.name}
                   onBlur={(event) => {
-                    renameEntity(registries, entity.id, event.target.value);
+                    renameEntity(documents, registries, entity.id, event.target.value);
                     endRename();
                   }}
                   onKeyDown={(event) => {
@@ -534,14 +536,15 @@ export function HierarchyPanel() {
  * rows and nothing else.
  */
 function SceneHeader({ onDrop }: { onDrop: (event: DragEvent) => void }) {
-  const sceneName = useStore(useServices().project.store, selectSceneName);
+  const { project, documents } = useServices();
+  const sceneName = useStore(project.store, selectSceneName);
   // With a prefab open the document is the prefab, and so is the list under
   // this line: naming the scene there would name something not on screen.
-  const prefabName = usePrefabModeStore((s) => s.stack.at(-1)?.name ?? null);
+  const prefabName = useStore(documents.store, (s) => s.prefabs.at(-1)?.name ?? null);
   // Lit exactly when the Inspector shows the scene's pane — the test
   // `InspectorPanel` makes — so the two cannot disagree about what is in front.
-  const isSubject = useEditorStore((s) => s.selection.length === 0);
-  const clearSelection = useEditorStore((s) => s.clearSelection);
+  const isSubject = useStore(documents.store, (s) => selectSelection(s).length === 0);
+  const clearSelection = () => documents.select([]);
   const [dropping, setDropping] = useState(false);
 
   const Icon = prefabName === null ? Clapperboard : Boxes;

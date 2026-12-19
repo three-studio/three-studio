@@ -2,7 +2,6 @@ import type { ComponentId, CoreRegistries, EntityId, MaterialDef } from '@three-
 import { setComponentNestedField } from '../../commands/sceneCommands';
 import { extendPane } from '../../inspector/fields';
 import type { EditorServices } from '../../services/services';
-import { expandedScene } from '../../state/expansion';
 
 /**
  * Writes the embedded material out as an asset and links the mesh to it.
@@ -17,7 +16,7 @@ async function extractMaterial(
   componentId: ComponentId,
   material: MaterialDef,
 ): Promise<void> {
-  const suggested = expandedScene(registries).scene.entities.get(entityId)?.name ?? 'Material';
+  const suggested = services.documents.expanded().scene.entities.get(entityId)?.name ?? 'Material';
   const name = await services.dialogs.askForText({
     title: 'Save Material as Asset',
     label: 'Name',
@@ -27,7 +26,7 @@ async function extractMaterial(
   if (name === null) return;
 
   const assetId = await services.assets.createMaterial(name, material);
-  setComponentNestedField(registries, services.notifications, entityId, componentId, ['materialId'], assetId);
+  setComponentNestedField(services.documents, registries, services.notifications, entityId, componentId, ['materialId'], assetId);
 }
 
 /**
@@ -62,11 +61,11 @@ export const pane = extendPane('mesh', {
           // like the material was lost.
           const shared = services.assets.store.getState().materials.get(component.materialId);
           if (shared) {
-            setComponentNestedField(registries, services.notifications, entityId, componentId, ['material'], {
+            setComponentNestedField(services.documents, registries, services.notifications, entityId, componentId, ['material'], {
               ...shared,
             });
           }
-          setComponentNestedField(registries, services.notifications, entityId, componentId, ['materialId'], null);
+          setComponentNestedField(services.documents, registries, services.notifications, entityId, componentId, ['materialId'], null);
         },
       },
     ],

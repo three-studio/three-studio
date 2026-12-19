@@ -16,9 +16,8 @@ import {
 import { describe, expect, it } from 'vitest';
 import { prefabWith } from '../../core/test/fixtures';
 import { remapFolder } from '../src/services/assets';
-import { useDocumentStore } from '../src/state/documentStore';
 import { builtInRegistries } from './registries';
-import { seedAssets, testHost, testServices } from './services';
+import { seed, testHost, testServices } from './services';
 
 const registries = builtInRegistries();
 
@@ -106,7 +105,7 @@ describe('deleting an asset', () => {
     const rubber = asset(RUBBER, 'physicsMaterial', 'assets/physics-materials/Rubber.physics-material.json');
     const ice = asset(ICE, 'physicsMaterial', 'assets/physics-materials/Ice.physics-material.json');
     const stone = asset(STONE, 'material', 'assets/materials/Stone.material.json');
-    seedAssets(assets, {
+    seed(assets.store, {
       manifest: { ...emptyManifest(), assets: [rubber, ice, stone], folders: ['materials', 'physics-materials'] },
       materials: new Map([[STONE, createMaterial()]]),
       physicsMaterials: new Map([
@@ -126,13 +125,12 @@ describe('deleting an asset', () => {
 });
 
 /*
- * The document's instances expand from the prefab table it holds, and that table
- * is pushed by the assets service each time its own moves: the document reaches
- * no service. A move that forgot to push left the hierarchy and the viewport
- * drawing a prefab as it was before an edit, or one already deleted.
+ * The documents expand instances from the service's own prefab table, read
+ * where it stands: nothing is pushed. A move that forgot to push used to leave
+ * the hierarchy and the viewport drawing a prefab as it was before an edit, or
+ * one already deleted.
  */
-describe('the prefab table the document holds', () => {
-  const documentPrefabs = () => useDocumentStore.getState().prefabs;
+describe('the prefab table the documents read', () => {
 
   it('is the service’s after a refresh', async () => {
     const host = testHost({
@@ -141,38 +139,38 @@ describe('the prefab table the document holds', () => {
       'assets:readPhysicsMaterials': {},
       'assets:readPrefabs': { [CRATE]: jsonOf(prefabJsonOf(registries, crate())) },
     });
-    const { assets } = testServices({ registries, host: host.bridge });
+    const { assets, documents } = testServices({ registries, host: host.bridge });
 
     await assets.refresh();
 
     expect(assets.store.getState().error).toBeNull();
-    expect(documentPrefabs()).toBe(assets.store.getState().prefabs);
-    expect(documentPrefabs().get(CRATE)?.name).toBe('Crate');
+    expect(documents.composed().prefabs).toBe(assets.store.getState().prefabs);
+    expect(documents.composed().prefabs.get(CRATE)?.name).toBe('Crate');
   });
 
   it('is the service’s after a prefab is saved, before any re-read', async () => {
-    const { assets } = testServices({ registries, host: testHost({ 'assets:savePrefab': undefined }).bridge });
-    seedAssets(assets, {
+    const { assets, documents } = testServices({ registries, host: testHost({ 'assets:savePrefab': undefined }).bridge });
+    seed(assets.store, {
       manifest: { ...emptyManifest(), assets: [crateEntry] },
       prefabs: new Map([[CRATE, crate()]]),
     });
 
     await assets.savePrefab(CRATE, crate('Barrel'));
 
-    expect(documentPrefabs()).toBe(assets.store.getState().prefabs);
-    expect(documentPrefabs().get(CRATE)?.name).toBe('Barrel');
+    expect(documents.composed().prefabs).toBe(assets.store.getState().prefabs);
+    expect(documents.composed().prefabs.get(CRATE)?.name).toBe('Barrel');
   });
 
   it('is the service’s after a prefab is deleted', async () => {
-    const { assets } = testServices({ registries, host: testHost(removing).bridge });
-    seedAssets(assets, {
+    const { assets, documents } = testServices({ registries, host: testHost(removing).bridge });
+    seed(assets.store, {
       manifest: { ...emptyManifest(), assets: [crateEntry] },
       prefabs: new Map([[CRATE, crate()]]),
     });
 
     await assets.remove(crateEntry.path);
 
-    expect(documentPrefabs()).toBe(assets.store.getState().prefabs);
-    expect(documentPrefabs().has(CRATE)).toBe(false);
+    expect(documents.composed().prefabs).toBe(assets.store.getState().prefabs);
+    expect(documents.composed().prefabs.has(CRATE)).toBe(false);
   });
 });

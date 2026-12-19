@@ -1,12 +1,17 @@
 import {
+  LAUNCH_SNAPSHOT_VERSION,
+  createPhysicsSettings,
+  createRenderingSettings,
   decodeScene,
+  findComponentById,
   formatLogArgs,
   resolveScene,
   unwrap,
+  type ComponentId,
   type CoreRegistries,
+  type EntityId,
   type LaunchSnapshot,
   type RenderingSettings,
-  type SceneDoc,
   type SceneEntry,
   type SceneId,
 } from '@three-studio/core';
@@ -21,9 +26,10 @@ import {
   type World,
 } from '@three-studio/runtime';
 import type { WebGPURenderer } from 'three/webgpu';
+import { writeComponentPath } from '../commands/sceneCommands';
+import { currentSceneName } from '../commands/sceneFiles';
+import { selectPrefabOpen } from '../services/documents';
 import type { ProjectService } from '../services/project';
-import { useDocumentStore } from '../state/documentStore';
-import { inPrefabMode, usePrefabModeStore } from '../state/prefabModeStore';
 import type { ToastSlot } from '../services/notifications';
 import type { Presentation } from './Presentation';
 import type { ViewportServices } from './viewportServices';
@@ -129,16 +135,6 @@ export class PlaySession {
   private world: World | null = null;
   /** Owns the world while playing, and moves it between scenes. */
   private game: Game | null = null;
-  /**
-   * The document as it was at the press, once Prefab Mode is left; `null` while
-   * stopped. Stop asks whether the document is still this object.
-   *
-   * Nothing moves it in between, and that is what makes asking by identity
-   * enough: the scene lock refuses every write from the press, immer never
-   * changes a published document in place, and the game is handed a copy,
-   * never this.
-   */
-  private startedFrom: SceneDoc | null = null;
   private unsubscribePlayState: (() => void) | null = null;
   private unsubscribeScene: (() => void) | null = null;
   /**
@@ -263,7 +259,10 @@ export class PlaySession {
       // Play means run the game, and a prefab on its own is not one — it usually
       // has no camera and no light, so it would come up black and warn about it.
       // Closing saves the prefab, so nothing is lost by leaving on the way.
-      if (inPrefabMode()) await usePrefabModeStore.getState().exit(this.services);
+      // Awaited only when one is open: the press reads its inputs and starts
+      // the compile in the same turn otherwise, as it always has.
+      const { documents } = this.services;
+      if (selectPrefabOpen(documents.store.getState())) await documents.closePrefabs();
       // Stopped while Prefab Mode was being left: `endPlay` has run already, and
       // nothing after it would clear what is taken below — every launch would
       // send a scene the person has since gone on editing.
@@ -275,11 +274,10 @@ export class PlaySession {
       // started from.
       //
       // The entry keeps the document itself, with no copy taken: the scene
-      // lock holds it still until Stop. It is what Stop checks the document
-      // against, what a restarted level is answered with — copied by the scene
-      // source at every read — and what a launch made during Play sends.
-      const inputs = play.readInputs();
-      this.startedFrom = inputs.entry.scene;
+      // lock holds it still until Stop. It is what a restarted level is
+      // answered with — copied by the scene source at every read — and what a
+      // launch made during Play sends.
+      const inputs = readPlayInputs(this.services);
       play.setRunning(inputs);
 
       // Compiled fresh on every Play, so editing a script and pressing Play is
@@ -439,7 +437,9 @@ export class PlaySession {
     play.setRunningScene(sceneId);
     // The Inspector tunes the window's scene: another scene's world is handed
     // nothing, and the window's, restarted or come back to, all of it.
-    play.setTuningWorld(sceneId !== null && sceneId === entryId ? world : null);
+    play.setTuningWorld(
+      sceneId !== null && sceneId === entryId ? { world, scene: this.services.documents.expanded().scene } : null,
+    );
     // A copy, and a live subscription: warnings raised later must reach the
     // panel, and React only redraws on a new reference.
     world.onWarning = (warnings) => play.setWarnings(warnings);
@@ -476,29 +476,12 @@ export class PlaySession {
     play.setRunning(null);
     play.setTuningWorld(null);
     // What the Play tuned, offered back now that the document can take it.
-    play.offerTuning();
+    play.offerTuning(() => keepTuning(this.host.registries, this.services));
     this.host.onPlayStopped();
     play.setWarnings([]);
     play.setGameShown(false);
     play.setRunningScene(null);
 
-    // The document Stop finds is the one Play started from: the lock held it
-    // still and the game played a copy. Putting it back anyway, as Stop did
-    // with a copy taken at the press, made every entity a new object and had
-    // the edit view, the Hierarchy and the Inspector re-read the whole
-    // document, at every Stop.
-    const startedFrom = this.startedFrom;
-    this.startedFrom = null;
-    if (startedFrom === null || useDocumentStore.getState().scene === startedFrom) return;
-    // Something wrote the scene round the lock. Put back what Play started
-    // from, as Stop always did, and name it in development: it is a hole in
-    // the lock, and the fix belongs where the write came from.
-    if (import.meta.env.DEV) {
-      console.error(
-        '[play] The scene changed while the game ran, round the lock; Stop put back the document Play started from.',
-      );
-    }
-    useDocumentStore.getState().replaceScene(startedFrom, { keepHistory: true });
   }
 
   /** Hands the running game the shape of the canvas it is drawn in. */
@@ -524,4 +507,100 @@ export class PlaySession {
     this.services.play.setRunning(null);
     this.services.play.setRunningScene(null);
   }
+}
+
+/**
+ * What Play runs, read from the window in one place: the scene with every open
+ * prefab's unsaved edits composed in — without leaving Prefab Mode or saving
+ * anything, which Play does on its way in but a launch may not —, the
+ * libraries, the settings. A device launch reads the same, so that a phone runs
+ * what Play would.
+ *
+ * `entry.scene` is the document itself, not a copy: immer never changes a
+ * published document in place, and from the press of Play the scene lock holds
+ * it still, so Play keeps it as it is. Whoever hands it on copies it — the
+ * scene source for the game, the main process across IPC.
+ */
+export function readPlayInputs({
+  documents,
+  project,
+  assets,
+}: Pick<ViewportServices, 'documents' | 'project' | 'assets'>): LaunchSnapshot {
+  const { project: file, sceneId } = project.store.getState();
+  const { materials, physicsMaterials } = assets.store.getState();
+  const { scene, prefabs } = documents.composed();
+  return {
+    version: LAUNCH_SNAPSHOT_VERSION,
+    // The window's id, never the document's: the window's is the one the
+    // project's scene list and every reference use. The document's own is
+    // only a fallback for a window with no project, which a test alone reaches.
+    entry: { id: sceneId ?? scene.id, name: currentSceneName(project), scene },
+    materials,
+    physicsMaterials,
+    prefabs,
+    rendering: file?.settings.rendering ?? createRenderingSettings(),
+    physics: file?.settings.physics ?? createPhysicsSettings(),
+    loadingScene: file?.settings.loadingScene ?? null,
+  };
+}
+
+/**
+ * What a device launch sends: while the editor plays, what Play started from —
+ * never a world the running game has mutated, nor an edit made since;
+ * otherwise what Play would run now.
+ */
+export function launchSnapshot(services: Pick<ViewportServices, 'play' | 'documents' | 'project' | 'assets'>): LaunchSnapshot {
+  return services.play.running() ?? readPlayInputs(services);
+}
+
+/**
+ * Writes what the Play tuned into the scene as one undo step, once stopped,
+ * and drops it: each field where the Inspector writes it when stopped, an
+ * instance's as its override, over whatever the document holds now; and each
+ * tuned asset to its file. A component gone since is passed by, and so is an
+ * asset. One Cmd+Z takes all of it back, the files included.
+ *
+ * A component's fields are written whole, each as tuned: written one value at a
+ * time, a radius tuned under a tuned shape went into an instance's override
+ * built from the shape the document held before, as the expansion still had it.
+ *
+ * Over the window's services rather than Play's own: the documents take Play,
+ * so Play cannot write them.
+ */
+export function keepTuning(
+  registries: CoreRegistries,
+  { play, documents, assets, notifications }: Pick<ViewportServices, 'play' | 'documents' | 'assets' | 'notifications'>,
+): void {
+  if (documents.locked() || !play.hasTuning()) return;
+  const { tuned, tunedAssets } = play.store.getState();
+  const { scene } = documents.expanded();
+  const writes: { entityId: EntityId; componentId: ComponentId; key: string; value: unknown }[] = [];
+  for (const { entityId, componentId, path } of tuned) {
+    const [key] = path;
+    const seen = writes.some(
+      (write) => write.entityId === entityId && write.componentId === componentId && write.key === key,
+    );
+    const component = findComponentById(scene, entityId, componentId);
+    if (key === undefined || seen || !component) continue;
+    writes.push({ entityId, componentId, key, value: Reflect.get(play.withTuned(entityId, component), key) });
+  }
+
+  const files = [...tunedAssets].flatMap(([assetId, { kind, values: after }]) => {
+    const before = assets.values(kind, assetId);
+    return before ? [{ kind, assetId, before, after }] : [];
+  });
+  const save = (which: 'before' | 'after') => {
+    for (const file of files) void assets.saveValues(file.kind, file.assetId, file[which]);
+  };
+  save('after');
+  documents.mutate(
+    'Keep tuned values',
+    (draft) => {
+      for (const { entityId, componentId, key, value } of writes) {
+        writeComponentPath(registries, notifications, scene, draft, entityId, componentId, [key], value);
+      }
+    },
+    files.length === 0 ? undefined : { external: { apply: () => save('after'), revert: () => save('before') } },
+  );
+  play.dropTuning();
 }

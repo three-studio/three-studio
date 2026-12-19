@@ -26,10 +26,8 @@ import {
   type WebGPURenderer,
 } from 'three/webgpu';
 import { timescaleFor } from './timescale';
-import { useDocumentStore } from '../state/documentStore';
-import { expandedScene } from '../state/expansion';
-import { Selection } from '../state/selection';
-import { useEditorStore } from '../state/editorStore';
+import type { AssetsState } from '../services/assets';
+import { selectSelection } from '../services/documents';
 import { FlyControls } from './FlyControls';
 import { GizmoController } from './GizmoController';
 import { horizontalPlaneHit } from './dropPlane';
@@ -120,6 +118,13 @@ export class EditorViewport {
   private lastSources: ExpandedScene['sources'] = new Map();
   /** This consumer's own place in the document's revision log. */
   private lastSeen = 0;
+  /**
+   * The libraries as the last sync read them. A material or a prefab edited
+   * moves no entity, and yet what is drawn changed: the assets service makes a
+   * new table whenever one moves, so identity says it.
+   */
+  private lastMaterials: AssetsState['materials'];
+  private lastPrefabs: AssetsState['prefabs'];
   readonly gizmo: GizmoController;
 
   private readonly outline: SelectionOutline;
@@ -190,6 +195,10 @@ export class EditorViewport {
   ) {
     this.view = view;
     this.assets = services.project.cache;
+    // What the projection is built with below: the first sync binds what has
+    // moved since.
+    this.lastMaterials = services.assets.store.getState().materials;
+    this.lastPrefabs = services.assets.store.getState().prefabs;
 
     /*
      * Built here rather than as a field initialiser, because a field
@@ -203,7 +212,7 @@ export class EditorViewport {
      * leave a prefab instance's produced ids unknown to the very next edit.
      */
     const projection = createEditorProjection({
-      document: expandedScene(registries).scene,
+      document: services.documents.expanded().scene,
       registries,
       assets: this.assets,
       rendering,
@@ -230,7 +239,7 @@ export class EditorViewport {
     // element run in registration order, so this is the only way the
     // arbitration actually arbitrates. Which is why it is handed `this` — the
     // fields it reads are filled in on the lines below. See `InputSubjects`.
-    this.input = new ViewportInput(this.view.editView.canvas, this);
+    this.input = new ViewportInput(this.view.editView.canvas, this, services.documents);
 
     this.controls = new FlyControls(this.camera, this.view.editView.canvas, services.shortcuts.keys);
     // `locked` was documented as "excluded from picking" and read by
@@ -238,7 +247,7 @@ export class EditorViewport {
     this.picker = new Picker(
       this.binder,
       (entityId) => {
-        const scene = expandedScene(registries).scene;
+        const scene = services.documents.expanded().scene;
         return (
           !scene.entities.has(entityId) ||
           capabilitiesOf(scene, entityId).has('translate')
@@ -248,7 +257,7 @@ export class EditorViewport {
       // their marker. Tested before the scene — see `Picker.pickOverlay`.
       this.overlay.markers,
     );
-    this.gizmo = new GizmoController(registries, this.camera, this.view.editView.canvas);
+    this.gizmo = new GizmoController(registries, services.documents, this.camera, this.view.editView.canvas);
     // Into the group the projection reserved for it, because `TransformControls`
     // needs a canvas and the projection is built without one. The pivot goes in
     // too: `TransformControls` tracks the world matrix of what it is attached
@@ -687,7 +696,8 @@ export class EditorViewport {
 
 
   private syncSelection(): void {
-    const { selection } = useEditorStore.getState();
+    const { documents } = this.services;
+    const selection = selectSelection(documents.store.getState());
     const tools = this.state.store.getState();
     const resolve = (id: EntityId) => this.binder.getObject(id);
 
@@ -708,7 +718,7 @@ export class EditorViewport {
      * for everyone, which `can('translate')` decides inside the controller from
      * the same rule that greys the menu entry.
      */
-    const current = Selection.of(selection, expandedScene(this.registries).scene);
+    const current = documents.selection();
     // `isNavigating` only covers the fly gesture; `navigating` covers pan and
     // orbit too, and it is what keeps the handles away for the whole press.
     // Never reached during Play: this runs only while the edit view is the one
@@ -722,7 +732,7 @@ export class EditorViewport {
     // camera's aspect was built from, and the two differ for a frame after a
     // dock resize.
     this.overlay.update(
-      expandedScene(this.registries).scene,
+      documents.expanded().scene,
       current.ids,
       this.camera,
       this.view.editView.height,
@@ -780,22 +790,27 @@ export class EditorViewport {
   }
 
   private syncDocument(): void {
-    const state = useDocumentStore.getState();
+    const { documents, assets } = this.services;
     // Its own place in the log, asked for and never cleared. The old channel was
     // a shared buffer that the first consumer to run emptied for everyone else,
     // which is why there could only ever be one viewport.
-    const changes = state.changesSince(this.lastSeen);
+    const changes = documents.changesSince(this.lastSeen);
     this.lastSeen = changes.revision;
+    const { materials, prefabs } = assets.store.getState();
+    const materialsMoved = materials !== this.lastMaterials;
+    const prefabsMoved = prefabs !== this.lastPrefabs;
+    this.lastMaterials = materials;
+    this.lastPrefabs = prefabs;
 
     const entities = changes.entities === '*' ? undefined : changes.entities;
     const touchedEntities = entities === undefined || entities.size > 0;
-    if (!touchedEntities && !changes.environment && !changes.materials && !changes.prefabs) return;
+    if (!touchedEntities && !changes.environment && !materialsMoved && !prefabsMoved) return;
 
     // The binder, the picker and the physics world all take a plain `SceneDoc`.
     // Expanding here is what keeps them from each needing to know what a prefab
     // is; the shared expansion hands back the same entity objects for anything
     // untouched, so nothing gets rebuilt.
-    const expanded = expandedScene(this.registries);
+    const expanded = documents.expanded();
     const scene = expanded.scene;
 
     /*
@@ -819,11 +834,9 @@ export class EditorViewport {
      * so entities appear and vanish and there is nothing to name: the pass stays
      * full. Which is why the channel carries the two tables apart.
      */
-    const invalidated = changes.materials
-      ? this.binder.setMaterialLibrary(this.services.assets.store.getState().materials)
-      : new Set<EntityId>();
+    const invalidated = materialsMoved ? this.binder.setMaterialLibrary(materials) : new Set<EntityId>();
 
-    const dirty = changes.prefabs ? undefined : this.expandDirty(entities, expanded.sources);
+    const dirty = prefabsMoved ? undefined : this.expandDirty(entities, expanded.sources);
     const merged = dirty === undefined ? undefined : new Set([...dirty, ...invalidated]);
     // Recorded after the dirty set is built: a deleted instance is only in the
     // previous expansion, and that is where its contents are named.

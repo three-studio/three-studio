@@ -18,6 +18,7 @@ import {
   unwrap,
 } from '@three-studio/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { selectDirty, selectSceneUnsaved, selectSelection, selectUndoLabel, selectWindowUnsaved } from '../src/services/documents';
 import { prefabWith } from '../../core/test/fixtures';
 import { showAssetFile } from '../src/commands/assetCommands';
 import { commandById, currentContext } from '../src/commands/registry';
@@ -36,13 +37,10 @@ import {
   saveSceneAs,
   showSceneSettings,
 } from '../src/commands/sceneFiles';
-import { selectDirty, useDocumentStore } from '../src/state/documentStore';
-import { useEditorStore } from '../src/state/editorStore';
-import { usePrefabModeStore } from '../src/state/prefabModeStore';
 import { Selection } from '../src/state/selection';
-import { sceneUnsaved, watchUnsaved, windowUnsaved } from '../src/state/unsaved';
+import { watchUnsaved } from '../src/state/unsaved';
 import { builtInRegistries } from './registries';
-import { seed, seedAssets, testHost, testServices } from './services';
+import { seed, testHost, testServices } from './services';
 
 
 /*
@@ -79,9 +77,11 @@ const addresses: string[] = [];
 let file: string | Error = '';
 const sceneInAddress = (address: string) => new URL(address).searchParams.get('scene');
 
-const doc = () => useDocumentStore.getState();
-const prefabMode = () => usePrefabModeStore.getState();
-const editor = () => useEditorStore.getState();
+/** The prefabs open over the scene, deepest last. */
+const openPrefabs = () => services.documents.store.getState().prefabs;
+const selection = () => selectSelection(services.documents.store.getState());
+const windowUnsaved = () => selectWindowUnsaved(services.documents.store.getState());
+const sceneUnsaved = () => selectSceneUnsaved(services.documents.store.getState());
 
 // In path order, as `discoverScenes` hands them over.
 const LEVEL_2: SceneEntry = {
@@ -202,23 +202,22 @@ function named(name: string) {
 }
 
 async function openCrate(): Promise<void> {
-  await prefabMode().open(services, CRATE);
+  services.documents.openPrefab(CRATE);
 }
 
 /** Subscriptions a test made, ended after it whether it passed or not. */
 const stops: (() => void)[] = [];
 
 beforeEach(async () => {
-  await prefabMode().exit(services);
-  usePrefabModeStore.setState({ stack: [] });
+  await services.documents.closePrefabs();
   services.play.stop();
 
   // The document carries the id of the file it was read from, as a loaded one does.
-  doc().replaceScene({ ...createEmptyScene('Main'), id: MAIN.id });
-  wall = addEntity(named('Wall'));
-  doc().markClean();
-  file = serializeScene(registries, doc().scene);
-  editor().clearSelection();
+  services.documents.load({ ...createEmptyScene('Main'), id: MAIN.id });
+  wall = addEntity(services.documents, named('Wall'));
+  services.documents.sceneSaved(services.documents.store.getState().scene.revision);
+  file = serializeScene(registries, services.documents.content());
+  services.documents.select([]);
 
   seed(services.project.store, {
     summary: { name: 'Races', path: '/projects/Races', lastOpenedAt: 1 },
@@ -230,7 +229,7 @@ beforeEach(async () => {
 
   const root = named('Crate');
   crateRoot = root.entity.id;
-  seedAssets(services.assets, {
+  seed(services.assets.store, {
     prefabs: new Map([[CRATE, { ...prefabWith('Crate', [root], crateRoot), id: CRATE }]]),
   });
   vi.spyOn(services.assets, 'savePrefab').mockImplementation(async (assetId, prefab) => {
@@ -243,7 +242,7 @@ beforeEach(async () => {
       // With the document's id at that moment: Stop puts back the document Play
       // started from when it finds another, identity included.
       if (state.playState === 'stopped' && before.playState !== 'stopped') {
-        log.push(['stop', doc().scene.id]);
+        log.push(['stop', services.documents.content().id]);
       }
     }),
   );
@@ -266,7 +265,7 @@ afterEach(() => {
 describe('back to the scene', () => {
   it('leaves Prefab Mode before it stops the game', async () => {
     await openCrate();
-    renameEntity(registries, crateRoot, 'Edited');
+    renameEntity(services.documents, registries, crateRoot, 'Edited');
     services.play.play();
 
     await backToTheScene(services, { stopPlay: true });
@@ -277,8 +276,8 @@ describe('back to the scene', () => {
     // saved the scene into the prefab's file.
     expect(log).toEqual([['savePrefab', CRATE], ['stop', 'a']]);
     expect(savedPrefabs[0]?.entities.get(crateRoot)?.name).toBe('Edited');
-    expect(prefabMode().stack).toEqual([]);
-    expect(doc().scene.entities.get(wall)).toBeDefined();
+    expect(openPrefabs()).toEqual([]);
+    expect(services.documents.content().entities.get(wall)).toBeDefined();
   });
 
   it('leaves the game running when not asked to stop it', async () => {
@@ -304,7 +303,7 @@ describe('Save As, Rename and Delete from Prefab Mode', () => {
     const copy = unwrap(decodeScene(registries, log[1]![2] as string), 'Scene file');
     expect(copy.entities.get(wall)).toBeDefined();
     expect(copy.entities.get(crateRoot)).toBeUndefined();
-    expect(prefabMode().stack).toEqual([]);
+    expect(openPrefabs()).toEqual([]);
     expect(services.project.store.getState().scenePath).toBe('scenes/Copy.scene.json');
   });
 
@@ -328,18 +327,18 @@ describe('Save As, Rename and Delete from Prefab Mode', () => {
       ['savePrefab', CRATE],
       ['renameScene', 'a', 'Renamed'],
     ]);
-    expect(prefabMode().stack).toEqual([]);
-    expect(doc().scene.entities.get(wall)).toBeDefined();
-    expect(doc().scene.name).toBe('Renamed');
-    expect(doc().undoLabel()).toBe('Rename scene');
+    expect(openPrefabs()).toEqual([]);
+    expect(services.documents.content().entities.get(wall)).toBeDefined();
+    expect(services.documents.content().name).toBe('Renamed');
+    expect(selectUndoLabel(services.documents.store.getState())).toBe('Rename scene');
     expect(savedPrefabs[0]?.name).toBe('Crate');
     expect(services.project.store.getState().scenePath).toBe('scenes/Renamed.scene.json');
   });
 
   it('marks the scene clean, and tells the main process, before it switches', async () => {
-    renameEntity(registries, wall, 'Edited wall');
+    renameEntity(services.documents, registries, wall, 'Edited wall');
     await openCrate();
-    stops.push(watchUnsaved(services.host));
+    stops.push(watchUnsaved(services.host, services.documents));
     log.length = 0;
 
     const done = deleteCurrentScene(services);
@@ -369,7 +368,7 @@ describe('Save As, Rename and Delete from Prefab Mode', () => {
     await done;
 
     expect(log).toEqual([]);
-    expect(prefabMode().stack).toHaveLength(1);
+    expect(openPrefabs()).toHaveLength(1);
     expect(services.play.store.getState().playState).toBe('playing');
   });
 
@@ -416,35 +415,15 @@ describe('Save As, Rename and Delete during Play', () => {
   });
 
   it('keeps the new name in the document once the game has stopped', async () => {
-    // Stands in for `PlaySession.endPlay`'s safety net, which is not running
-    // here, and made unconditional: the document Play started from goes back,
-    // as a restore, whatever Stop finds. What the gesture writes after Stop
-    // has to be out of its reach.
-    const atPlay = doc().scene;
-    stops.push(
-      services.play.store.subscribe((state, before) => {
-        if (state.playState === 'stopped' && before.playState !== 'stopped') {
-          doc().replaceScene(atPlay, { keepHistory: true });
-        }
-      }),
-    );
     services.play.play();
 
     await renameCurrentScene(services, 'Played');
 
     expect(services.play.store.getState().playState).toBe('stopped');
-    expect(doc().scene.name).toBe('Played');
+    expect(services.documents.content().name).toBe('Played');
   });
 
-  it("takes the copy's identity once the game has stopped, which Stop cannot then take back", async () => {
-    const atPlay = doc().scene;
-    stops.push(
-      services.play.store.subscribe((state, before) => {
-        if (state.playState === 'stopped' && before.playState !== 'stopped') {
-          doc().replaceScene(atPlay, { keepHistory: true });
-        }
-      }),
-    );
+  it("takes the copy's identity once the game has stopped", async () => {
     services.play.play();
 
     const done = saveSceneAs(registries, services);
@@ -452,8 +431,8 @@ describe('Save As, Rename and Delete during Play', () => {
     await done;
 
     expect(log[0]).toEqual(['stop', 'a']);
-    expect(doc().scene.id).toBe('c');
-    expect(doc().scene.name).toBe('Copy');
+    expect(services.documents.content().id).toBe('c');
+    expect(services.documents.content().name).toBe('Copy');
   });
 });
 
@@ -465,8 +444,8 @@ describe('Save As makes a scene of its own', () => {
    * Cmd+S wrote the original's id into the copy again.
    */
   beforeEach(() => {
-    renameEntity(registries, wall, 'Edited wall');
-    stops.push(watchUnsaved(services.host));
+    renameEntity(services.documents, registries, wall, 'Edited wall');
+    stops.push(watchUnsaved(services.host, services.documents));
     log.length = 0;
   });
 
@@ -477,7 +456,7 @@ describe('Save As makes a scene of its own', () => {
   }
 
   it('hands the main process its document, then takes the copy’s id and name', async () => {
-    const before = { length: doc().past.length, label: doc().undoLabel() };
+    const before = { length: services.documents.store.getState().scene.past.length, label: selectUndoLabel(services.documents.store.getState()) };
 
     await saveAs('Copy');
 
@@ -491,10 +470,10 @@ describe('Save As makes a scene of its own', () => {
     expect(handed.id).toBe('a');
     expect(handed.entities.get(wall)?.name).toBe('Edited wall');
 
-    expect(doc().scene.id).toBe('c');
-    expect(doc().scene.name).toBe('Copy');
+    expect(services.documents.content().id).toBe('c');
+    expect(services.documents.content().name).toBe('Copy');
     // No undo entry: one would put the original's id back into the copy.
-    expect({ length: doc().past.length, label: doc().undoLabel() }).toEqual(before);
+    expect({ length: services.documents.store.getState().scene.past.length, label: selectUndoLabel(services.documents.store.getState()) }).toEqual(before);
     expect(windowUnsaved()).toBe(false);
 
     expect(services.project.store.getState().sceneId).toBe('c');
@@ -504,7 +483,7 @@ describe('Save As makes a scene of its own', () => {
 
   it('is what the next save writes', async () => {
     await saveAs('Copy');
-    renameEntity(registries, wall, 'Edited after Save As');
+    renameEntity(services.documents, registries, wall, 'Edited after Save As');
 
     await services.project.save();
 
@@ -522,8 +501,8 @@ describe('Save As makes a scene of its own', () => {
 
     await saveAs('Copy');
 
-    expect(doc().scene.id).toBe('a');
-    expect(doc().scene.name).toBe('Main');
+    expect(services.documents.content().id).toBe('a');
+    expect(services.documents.content().name).toBe('Main');
     expect(windowUnsaved()).toBe(true);
     expect(services.project.store.getState().sceneId).toBe('a');
     expect(services.project.store.getState().scenePath).toBe(MAIN.path);
@@ -547,9 +526,9 @@ describe('the gestures that reload the window, from Prefab Mode during Play', ()
   /** A prefab open over the scene and edited, the game running, the main process told. */
   async function inAnEditedPrefabWhilePlaying(): Promise<void> {
     await openCrate();
-    renameEntity(registries, crateRoot, 'Edited');
+    renameEntity(services.documents, registries, crateRoot, 'Edited');
     services.play.play();
-    stops.push(watchUnsaved(services.host));
+    stops.push(watchUnsaved(services.host, services.documents));
     log.length = 0;
   }
 
@@ -564,12 +543,12 @@ describe('the gestures that reload the window, from Prefab Mode during Play', ()
       ['switchScene', 'b'],
     ]);
     // Left to the reload, which a Cancel at the main process's prompt stops.
-    expect(prefabMode().stack).toHaveLength(1);
+    expect(openPrefabs()).toHaveLength(1);
     expect(services.play.store.getState().playState).toBe('playing');
   });
 
   it("leaves the main process holding the scene's unsaved work, for its prompt", async () => {
-    renameEntity(registries, wall, 'Edited wall');
+    renameEntity(services.documents, registries, wall, 'Edited wall');
     await inAnEditedPrefabWhilePlaying();
 
     await openScene(services, LEVEL_2.id);
@@ -586,7 +565,7 @@ describe('the gestures that reload the window, from Prefab Mode during Play', ()
     await openScene(services, MAIN.id);
 
     expect(log).toEqual([]);
-    expect(prefabMode().stack).toHaveLength(1);
+    expect(openPrefabs()).toHaveLength(1);
   });
 
   it.each([
@@ -614,7 +593,7 @@ describe('the gestures that reload the window, from Prefab Mode during Play', ()
     await done;
 
     expect(log).toEqual([]);
-    expect(prefabMode().stack).toHaveLength(1);
+    expect(openPrefabs()).toHaveLength(1);
     expect(services.play.store.getState().playState).toBe('playing');
   });
 });
@@ -643,7 +622,7 @@ describe('showing a file', () => {
     await revealCurrentScene(services);
 
     expect(log).toEqual([['revealInFileManager', MAIN.path]]);
-    expect(prefabMode().stack).toHaveLength(1);
+    expect(openPrefabs()).toHaveLength(1);
   });
 
   it('leaves the game running', async () => {
@@ -709,20 +688,20 @@ describe('Scene Settings', () => {
   it('leaves Prefab Mode, saving the prefab, then empties the selection and asks for the pane', async () => {
     // Something selected in the scene, which leaving the prefab puts back: the
     // selection has to be emptied after leaving, not before.
-    editor().setSelection([wall]);
+    services.documents.select([wall]);
     await openCrate();
     const before = requests();
 
     await showSceneSettings(services);
 
     expect(log).toEqual([['savePrefab', CRATE]]);
-    expect(prefabMode().stack).toEqual([]);
-    expect(editor().selection).toEqual([]);
+    expect(openPrefabs()).toEqual([]);
+    expect(selection()).toEqual([]);
     expect(requests()).toBe(before + 1);
   });
 
   it('leaves the game running', async () => {
-    editor().setSelection([wall]);
+    services.documents.select([wall]);
     services.play.play();
     const before = requests();
 
@@ -730,7 +709,7 @@ describe('Scene Settings', () => {
 
     expect(log).toEqual([]);
     expect(services.play.store.getState().playState).toBe('playing');
-    expect(editor().selection).toEqual([]);
+    expect(selection()).toEqual([]);
     expect(requests()).toBe(before + 1);
   });
 
@@ -750,13 +729,13 @@ describe('Scene Settings', () => {
       throw new Error('disk full');
     });
     await openCrate();
-    const selected = editor().selection;
+    const selected = selection();
     const before = requests();
 
     await showSceneSettings(services);
 
-    expect(prefabMode().stack).toHaveLength(1);
-    expect(editor().selection).toEqual(selected);
+    expect(openPrefabs()).toHaveLength(1);
+    expect(selection()).toEqual(selected);
     expect(requests()).toBe(before);
     expect(services.notifications.store.getState().toasts.map((toast) => toast.title)).toContain(
       'Could not do that to the scene',
@@ -779,49 +758,33 @@ describe('Revert Scene', () => {
     await done;
   }
 
-  /**
-   * Stands in for `PlaySession.endPlay`'s safety net, which is not running
-   * here, and made unconditional: what the gesture writes after Stop has to be
-   * out of its reach.
-   */
-  function restoreAtStop(): void {
-    const atPlay = doc().scene;
-    stops.push(
-      services.play.store.subscribe((state, before) => {
-        if (state.playState === 'stopped' && before.playState !== 'stopped') {
-          doc().replaceScene(atPlay, { keepHistory: true });
-        }
-      }),
-    );
-  }
-
   const titles = () => services.notifications.store.getState().toasts.map((toast) => toast.title);
 
   describe('is offered only when there is scene work to drop', () => {
     it('not on a clean scene, and once it is edited', () => {
       expect(can()).toBe(false);
-      renameEntity(registries, wall, 'Edited wall');
+      renameEntity(services.documents, registries, wall, 'Edited wall');
       expect(can()).toBe(true);
     });
 
     it('with the scene edited behind an untouched prefab', async () => {
-      renameEntity(registries, wall, 'Edited wall');
+      renameEntity(services.documents, registries, wall, 'Edited wall');
       await openCrate();
       expect(can()).toBe(true);
     });
 
     it('not for an edited prefab over a clean scene, which leaving saves', async () => {
       await openCrate();
-      renameEntity(registries, crateRoot, 'Edited');
+      renameEntity(services.documents, registries, crateRoot, 'Edited');
       expect(can()).toBe(false);
     });
   });
 
   it('puts the document back the way its file has it, clean and with no history', async () => {
-    renameEntity(registries, wall, 'Edited wall');
-    const added = addEntity(named('Barrel'));
-    editor().setSelection([wall, added]);
-    stops.push(watchUnsaved(services.host));
+    renameEntity(services.documents, registries, wall, 'Edited wall');
+    const added = addEntity(services.documents, named('Barrel'));
+    services.documents.select([wall, added]);
+    stops.push(watchUnsaved(services.host, services.documents));
     log.length = 0;
 
     await revert();
@@ -832,17 +795,17 @@ describe('Revert Scene', () => {
       ['readScene', MAIN.path],
       ['setDirty', false],
     ]);
-    expect(doc().scene.entities.get(wall)?.name).toBe('Wall');
-    expect(doc().scene.entities.get(added)).toBeUndefined();
-    expect(doc().scene.id).toBe('a');
-    expect(selectDirty(doc())).toBe(false);
-    expect(doc().past).toEqual([]);
+    expect(services.documents.content().entities.get(wall)?.name).toBe('Wall');
+    expect(services.documents.content().entities.get(added)).toBeUndefined();
+    expect(services.documents.content().id).toBe('a');
+    expect(selectDirty(services.documents.store.getState())).toBe(false);
+    expect(services.documents.store.getState().scene.past).toEqual([]);
     // What the file still holds stays selected.
-    expect(editor().selection).toEqual([wall]);
+    expect(selection()).toEqual([wall]);
   });
 
   it('asks first, in words that say what stays', async () => {
-    renameEntity(registries, wall, 'Edited wall');
+    renameEntity(services.documents, registries, wall, 'Edited wall');
 
     const done = revertCurrentScene(registries, services);
     await vi.waitFor(() => expect(services.dialogs.store.getState().confirm).not.toBeNull());
@@ -856,7 +819,7 @@ describe('Revert Scene', () => {
 
   describe('cancelled, leaves everything as it was', () => {
     it('in Prefab Mode', async () => {
-      renameEntity(registries, wall, 'Edited wall');
+      renameEntity(services.documents, registries, wall, 'Edited wall');
       await openCrate();
       log.length = 0;
 
@@ -865,12 +828,12 @@ describe('Revert Scene', () => {
       await done;
 
       expect(log).toEqual([]);
-      expect(prefabMode().stack).toHaveLength(1);
+      expect(openPrefabs()).toHaveLength(1);
       expect(sceneUnsaved()).toBe(true);
     });
 
     it('during Play', async () => {
-      renameEntity(registries, wall, 'Edited wall');
+      renameEntity(services.documents, registries, wall, 'Edited wall');
       services.play.play();
 
       const done = revertCurrentScene(registries, services);
@@ -879,14 +842,14 @@ describe('Revert Scene', () => {
 
       expect(log).toEqual([]);
       expect(services.play.store.getState().playState).toBe('playing');
-      expect(doc().scene.entities.get(wall)?.name).toBe('Edited wall');
+      expect(services.documents.content().entities.get(wall)?.name).toBe('Edited wall');
     });
   });
 
   it('reads the file, then leaves Prefab Mode, saving the prefab, then loads', async () => {
-    renameEntity(registries, wall, 'Edited wall');
+    renameEntity(services.documents, registries, wall, 'Edited wall');
     await openCrate();
-    renameEntity(registries, crateRoot, 'Edited');
+    renameEntity(services.documents, registries, crateRoot, 'Edited');
     log.length = 0;
 
     await revert();
@@ -896,14 +859,13 @@ describe('Revert Scene', () => {
       ['savePrefab', CRATE],
     ]);
     expect(savedPrefabs[0]?.entities.get(crateRoot)?.name).toBe('Edited');
-    expect(prefabMode().stack).toEqual([]);
-    expect(doc().scene.entities.get(wall)?.name).toBe('Wall');
+    expect(openPrefabs()).toEqual([]);
+    expect(services.documents.content().entities.get(wall)?.name).toBe('Wall');
     expect(sceneUnsaved()).toBe(false);
   });
 
   it('stops the game before it loads, so Stop cannot put the edits back', async () => {
-    renameEntity(registries, wall, 'Edited wall');
-    restoreAtStop();
+    renameEntity(services.documents, registries, wall, 'Edited wall');
     services.play.play();
     log.length = 0;
 
@@ -914,8 +876,8 @@ describe('Revert Scene', () => {
       ['stop', 'a'],
     ]);
     expect(services.play.store.getState().playState).toBe('stopped');
-    expect(doc().scene.entities.get(wall)?.name).toBe('Wall');
-    expect(selectDirty(doc())).toBe(false);
+    expect(services.documents.content().entities.get(wall)?.name).toBe('Wall');
+    expect(selectDirty(services.documents.store.getState())).toBe(false);
   });
 
   it.each([
@@ -940,17 +902,17 @@ describe('Revert Scene', () => {
       'another scene',
     ],
   ])('refuses %s, and nothing moves', async (_, contents, said) => {
-    renameEntity(registries, wall, 'Edited wall');
+    renameEntity(services.documents, registries, wall, 'Edited wall');
     await openCrate();
-    const before = doc().scene;
+    const before = services.documents.content();
     file = contents();
     log.length = 0;
 
     await revert();
 
     expect(log).toEqual([['readScene', MAIN.path]]);
-    expect(prefabMode().stack).toHaveLength(1);
-    expect(doc().scene).toBe(before);
+    expect(openPrefabs()).toHaveLength(1);
+    expect(services.documents.content()).toBe(before);
     expect(sceneUnsaved()).toBe(true);
     const toast = services.notifications.store.getState().toasts.find((t) => t.title === 'Could not revert the scene');
     expect(toast?.kind).toBe('error');
@@ -961,12 +923,12 @@ describe('Revert Scene', () => {
     const outside = unwrap(decodeScene(registries, file as string), 'Scene file');
     assertDefined(outside.entities.get(wall), 'the wall').name = 'Changed outside';
     file = serializeScene(registries, outside);
-    renameEntity(registries, wall, 'Edited wall');
+    renameEntity(services.documents, registries, wall, 'Edited wall');
 
     await revert();
 
-    expect(doc().scene.entities.get(wall)?.name).toBe('Changed outside');
-    expect(selectDirty(doc())).toBe(false);
+    expect(services.documents.content().entities.get(wall)?.name).toBe('Changed outside');
+    expect(selectDirty(services.documents.store.getState())).toBe(false);
   });
 
   it('gives the document the name its file holds, as a reload would', async () => {
@@ -979,23 +941,23 @@ describe('Revert Scene', () => {
     await revert();
 
     expect(log).toEqual([['readScene', 'scenes/Renamed.scene.json']]);
-    expect(doc().scene.name).toBe('Main');
+    expect(services.documents.content().name).toBe('Main');
     expect(currentSceneName(services.project)).toBe('Renamed');
   });
 
   it('says again what the file points at and cannot find', async () => {
     // An entity the session removed, whose model has gone since: the file still
     // holds it, and the revert brings it back.
-    const barrel = addEntity(createModelEntity(fixedId('asset', 'gone-model'), 'Barrel'));
-    doc().markClean();
-    file = serializeScene(registries, doc().scene);
-    deleteSelection(services.notifications, Selection.of([barrel], doc().scene));
+    const barrel = addEntity(services.documents, createModelEntity(fixedId('asset', 'gone-model'), 'Barrel'));
+    services.documents.sceneSaved(services.documents.store.getState().scene.revision);
+    file = serializeScene(registries, services.documents.content());
+    deleteSelection(services.documents, services.notifications, Selection.of([barrel], services.documents.content()));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
     try {
       await revert();
 
-      expect(doc().scene.entities.get(barrel)).toBeDefined();
+      expect(services.documents.content().entities.get(barrel)).toBeDefined();
       expect(warn.mock.calls.map(([line]) => String(line).split(' to ')[0])).toEqual([
         '[scene] 1 reference',
       ]);

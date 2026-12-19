@@ -3,7 +3,6 @@ import { commandById, currentContext, isCommandId, type CommandId, type EditorCo
 import { useRegistries } from '../registriesContext';
 import { isFunctionKey, type ShortcutBinding, type ShortcutsService } from '../services/shortcuts';
 import { isTypingTarget } from '../platform';
-import { useEditorStore } from '../state/editorStore';
 import type { TransformMode } from '../services/viewportState';
 import type { ViewportService } from '../services/viewport';
 import { useServices } from '../servicesContext';
@@ -215,7 +214,7 @@ export function useShortcuts(): void {
         return;
       }
 
-      if (event.key === 'Escape') useEditorStore.getState().clearSelection();
+      if (event.key === 'Escape') services.documents.select([]);
     }
 
     window.addEventListener('keydown', onKeyDownBeforeTheGame, true);

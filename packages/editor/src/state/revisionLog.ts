@@ -4,9 +4,9 @@ import type { Patch } from 'immer';
 /*
  * What changed, since when, and for whom.
  *
- * Lifted out of `documentStore`, which was 704 lines and six jobs. This is the
- * one that answers a question rather than holding state a panel renders: a
- * consumer says how far behind it is and is told what to re-read.
+ * Apart from the documents service, which holds what a panel renders: this
+ * answers a question instead — a consumer says how far behind it is and is
+ * told what to re-read.
  */
 
 /**
@@ -20,31 +20,55 @@ const REVISION_LOG_LIMIT = 256;
 
 /** What one mutation touched. The unit the log is made of. */
 interface Change {
-  revision: number;
+  readonly revision: number;
   /** `'*'` means everything: a document was loaded, or the table was replaced. */
-  entities: ReadonlySet<EntityId> | '*';
-  environment: boolean;
-  /**
-   * Which asset table moved. No entity did, and yet what is drawn changed.
-   *
-   * Two flags rather than one, because the two need opposite answers. A material
-   * edit invalidates a known set of bindings, and the binder hands that set
-   * back. A prefab edit changes what the *expansion produces* — entities appear
-   * and vanish — so there is nothing to name and the pass has to be full.
-   */
-  materials: boolean;
-  prefabs: boolean;
+  readonly entities: ReadonlySet<EntityId> | '*';
+  readonly environment: boolean;
 }
 
 export interface Changes {
-  entities: ReadonlySet<EntityId> | '*';
-  environment: boolean;
-  materials: boolean;
-  prefabs: boolean;
+  readonly entities: ReadonlySet<EntityId> | '*';
+  readonly environment: boolean;
   /** Pass this back as `since` next time. */
-  revision: number;
+  readonly revision: number;
 }
 
+/** What a mutation's patches meant to the panels' two signals. */
+export interface Touched {
+  readonly structural: boolean;
+  readonly component: boolean;
+}
+
+/**
+ * The revision log: what changed, since when.
+ *
+ * Nothing renders from it — consumers ask it a question and remember the
+ * answer — so it is no store: one in a store would hand every subscriber a new
+ * array on every mutation, which is the kind of per-frame wake-up this project
+ * keeps finding and removing.
+ *
+ * Its counter is **strictly increasing**, which a document's `revision` is
+ * not: that one is the save marker and goes back down on undo. Two ideas, two
+ * numbers — sharing one would make an undo look like a rewind of the log.
+ *
+ * The window's, made by its documents service: the edit view of each window
+ * reads its own. It says what the documents did, and nothing of the asset
+ * tables — a material or a prefab edited moves no entity, and the edit view
+ * sees that from the tables themselves, by identity.
+ */
+export interface RevisionLog {
+  /**
+   * Records what a patch set touched, and answers what the documents' own
+   * counters need to know: a structural change and a component change each
+   * drive a signal a panel subscribes to, and neither is any business of the
+   * log.
+   */
+  note(patches: readonly Patch[]): Touched;
+  /** A different document: every consumer re-reads, whatever its own `since`. */
+  noteWholeDocument(): void;
+  /** What has changed since `since`, and the revision that answer is good for. */
+  since(revision: number): Changes;
+}
 
 /**
  * Derives which entities a set of immer patches touched.
@@ -147,106 +171,48 @@ function affectedEntities(patches: readonly Patch[]): {
   return { entities, everything, environment, structural, component };
 }
 
-/**
- * The revision log.
- *
- * Deliberately outside the zustand state. Nothing renders from it — consumers
- * ask it a question and remember the answer — and putting it in the store would
- * hand every subscriber a new array on every mutation, which is the kind of
- * per-frame wake-up this project keeps finding and removing.
- *
- * Its counter is **strictly increasing**, which the store's `revision` is not:
- * that one is the save marker and goes back down on undo. Two ideas, two
- * numbers — sharing one would make an undo look like a rewind of the log.
- */
-export const revisionLog = {
-  entries: [] as Change[],
-  next: 1,
+export function createRevisionLog(): RevisionLog {
+  const entries: Change[] = [];
+  let next = 1;
 
-  /**
-   * Records what a patch set touched, and answers what the store's own counters
-   * need to know.
-   *
-   * One call rather than the four-line `append({ entities: touched.everything
-   * ? '*' : … })` that `mutate`, `undo` and `redo` each wrote out identically.
-   * The two flags come back because they are the *store's* — a structural
-   * change and a component change each drive a counter a panel subscribes to,
-   * and neither is any business of the log.
-   */
-  note(patches: readonly Patch[]): { structural: boolean; component: boolean } {
-    const touched = affectedEntities(patches);
-    this.append({
-      entities: touched.everything ? '*' : touched.entities,
-      environment: touched.environment,
-      materials: false,
-      prefabs: false,
-    });
-    return { structural: touched.structural, component: touched.component };
-  },
+  const append = (change: Omit<Change, 'revision'>): void => {
+    entries.push({ ...change, revision: next });
+    next += 1;
+    if (entries.length > REVISION_LOG_LIMIT) entries.splice(0, entries.length - REVISION_LOG_LIMIT);
+  };
 
-  /** A different document: every consumer re-reads, whatever its own `since`. */
-  noteWholeDocument(): void {
-    this.append({ entities: '*', environment: true, materials: true, prefabs: true });
-  },
+  return {
+    note(patches) {
+      const touched = affectedEntities(patches);
+      append({ entities: touched.everything ? '*' : touched.entities, environment: touched.environment });
+      return { structural: touched.structural, component: touched.component };
+    },
 
-  /** A shared asset table moved. No entity did, and yet what is drawn changed. */
-  noteLibrary(table: 'materials' | 'prefabs'): void {
-    this.append({
-      entities: new Set(),
-      environment: false,
-      materials: table === 'materials',
-      prefabs: table === 'prefabs',
-    });
-  },
+    noteWholeDocument() {
+      append({ entities: '*', environment: true });
+    },
 
-  append(change: Omit<Change, 'revision'>): void {
-    this.entries.push({ ...change, revision: this.next });
-    this.next += 1;
-    if (this.entries.length > REVISION_LOG_LIMIT) {
-      this.entries.splice(0, this.entries.length - REVISION_LOG_LIMIT);
-    }
-  },
+    since(revision) {
+      const current = next - 1;
+      const oldest = entries[0]?.revision;
 
-  since(revision: number): Changes {
-    const current = this.next - 1;
-    const oldest = this.entries[0]?.revision;
+      // Nothing kept from that far back — or nothing kept at all, in a window
+      // that has just opened. Either way the honest answer is "re-read".
+      if (oldest === undefined) {
+        return { entities: revision === current ? new Set() : '*', environment: false, revision: current };
+      }
+      if (revision < oldest - 1) return { entities: '*', environment: true, revision: current };
 
-    // Nothing kept from that far back — or nothing kept at all, on a store that
-    // has just been replaced. Either way the honest answer is "re-read".
-    if (oldest === undefined) {
-      return {
-        entities: revision === current ? new Set() : '*',
-        environment: false,
-        materials: false,
-        prefabs: false,
-        revision: current,
-      };
-    }
-    if (revision < oldest - 1) {
-      return { entities: '*', environment: true, materials: true, prefabs: true, revision: current };
-    }
-
-    const entities = new Set<EntityId>();
-    let everything = false;
-    let environment = false;
-    let materials = false;
-    let prefabs = false;
-
-    for (const entry of this.entries) {
-      if (entry.revision <= revision) continue;
-      if (entry.entities === '*') everything = true;
-      else for (const id of entry.entities) entities.add(id);
-      environment ||= entry.environment;
-      materials ||= entry.materials;
-      prefabs ||= entry.prefabs;
-    }
-
-    return { entities: everything ? '*' : entities, environment, materials, prefabs, revision: current };
-  },
-
-  reset(): void {
-    this.entries.length = 0;
-    this.next = 1;
-  },
-};
-
+      const entities = new Set<EntityId>();
+      let everything = false;
+      let environment = false;
+      for (const entry of entries) {
+        if (entry.revision <= revision) continue;
+        if (entry.entities === '*') everything = true;
+        else for (const id of entry.entities) entities.add(id);
+        environment ||= entry.environment;
+      }
+      return { entities: everything ? '*' : entities, environment, revision: current };
+    },
+  };
+}

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useServices } from '../servicesContext';
-import { useWindowUnsaved } from '../state/unsaved';
+import { useStore } from 'zustand';
+import { selectWindowUnsaved } from '../services/documents';
 import { Floating, useCovered } from '@three-studio/ui';
 import { StudioWordmark } from './StudioWordmark';
 import { windowTitle } from './windowTitle';
@@ -48,8 +49,8 @@ interface TitleBarProps {
  * title already. There this draws nothing, and only names the window.
  */
 export function TitleBar({ project, scene }: TitleBarProps) {
-  const { host } = useServices();
-  const unsaved = useWindowUnsaved();
+  const { host, documents } = useServices();
+  const unsaved = useStore(documents.store, selectWindowUnsaved);
   /*
    * A press on this strip is the system's, so an open menu would not hear it.
    * While one is open, a box that does not drag covers the strip: the press

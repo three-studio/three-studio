@@ -1,4 +1,6 @@
-import { useDocumentStore } from './documentStore';
+import { useStore } from 'zustand';
+import { sceneLocked } from '../services/play';
+import { useServices } from '../servicesContext';
 
 /*
  * From the press of Play until Stop, nothing edits the scene document.
@@ -12,32 +14,19 @@ import { useDocumentStore } from './documentStore';
  * leaving on screen what was not on disk, with nothing to say so. An edit that
  * cannot last is now refused where it is made, and said.
  *
- * The lock is the document's, pushed by Play at its press and taken back at its
- * Stop: the document's guard, the commands, the menus and the panels ask here,
- * one place, and cannot disagree about when the scene is locked. What a refusal
- * says is Play's, which holds the lock.
+ * The lock is read from Play's own state (`sceneLocked`): the documents' guard
+ * (`documents.locked()`), the commands, the menus and the panels ask it, and
+ * cannot disagree about when the scene is locked. What a refusal says is
+ * Play's (`play.refuse()`).
  */
-
-/** Read now: for the document's guard, a command's `can()`, a gesture. */
-export function isSceneLocked(): boolean {
-  return useDocumentStore.getState().lockedBy !== null;
-}
 
 /**
- * The same for React. A boolean selector, so a panel re-renders when the lock
- * moves and not at every change of the document.
+ * Whether the scene is locked, for React. A boolean selector, so a panel
+ * re-renders when the lock moves and not at every change of Play's state.
  */
 export function useSceneLocked(): boolean {
-  return useDocumentStore((state) => state.lockedBy !== null);
+  return useStore(useServices().play.store, (state) => sceneLocked(state.playState));
 }
 
 /** What a greyed control says: a menu row's detail, a tooltip's hint. */
 export const STOP_TO_EDIT = 'Stop to edit';
-
-/**
- * Says a refused gesture: one warning, never stacked, with the way out on it,
- * gone at Stop. Nothing when the scene is not locked.
- */
-export function refuseWhileLocked(): void {
-  useDocumentStore.getState().lockedBy?.refuse();
-}

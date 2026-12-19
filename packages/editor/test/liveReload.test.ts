@@ -35,11 +35,9 @@ import {
   watchLiveReload,
   type LiveReloadEnv,
 } from '../src/shell/liveReload';
-import { useDocumentStore } from '../src/state/documentStore';
-import { useEditorStore } from '../src/state/editorStore';
-import { usePrefabModeStore } from '../src/state/prefabModeStore';
+import { launchSnapshot } from '../src/viewport/PlaySession';
 import { builtInRegistries } from './registries';
-import { seed, seedAssets, testHost, testServices } from './services';
+import { seed, testHost, testServices } from './services';
 
 const registries = builtInRegistries();
 /**
@@ -369,7 +367,7 @@ function running(launch: string, overrides: Partial<DeviceServerStatus> = {}): D
   };
 }
 
-const doc = () => useDocumentStore.getState();
+const { documents } = services;
 const assets = () => services.assets.store.getState();
 
 /** Where this test's relaunches start among the host's calls. */
@@ -397,7 +395,7 @@ async function settle(): Promise<void> {
 }
 
 function moveCube(x: number): void {
-  doc().mutate('Move Cube', (scene) => {
+  documents.mutate('Move Cube', (scene) => {
     assertDefined(scene.entities.get(cube), 'the cube').transform.position[0] = x;
   });
 }
@@ -409,7 +407,7 @@ function moveCube(x: number): void {
 function watch(target: EventTarget = new EventTarget()): EventTarget {
   seed(services.devices.store, {
     status: running('L1'),
-    ownLaunch: { id: 'L1', snapshot: services.play.launchSnapshot() },
+    ownLaunch: { id: 'L1', snapshot: launchSnapshot(services) },
     liveReloadRefused: null,
   });
   stops.push(watchLiveReload(registries, services, target));
@@ -421,8 +419,7 @@ const pointer = (type: string, pointerId = 1): Event => Object.assign(new Event(
 describe('watching the window', () => {
   beforeEach(async () => {
     firstCall = host.invoked.length;
-    await usePrefabModeStore.getState().exit(services);
-    usePrefabModeStore.setState({ stack: [] });
+    await documents.closePrefabs();
     services.play.stop();
     seed(services.project.store, {
       project,
@@ -431,7 +428,7 @@ describe('watching the window', () => {
     });
     const root = createMeshEntity('box');
     root.entity.name = 'Crate';
-    seedAssets(services.assets, {
+    seed(services.assets.store, {
       materials: new Map([[MATERIAL_ID, createMaterial()]]),
       physicsMaterials: new Map([[ICE, createPhysicsMaterial()]]),
       // Filed under its own id, as the main process reads a prefab.
@@ -439,17 +436,17 @@ describe('watching the window', () => {
     });
     // As the service's own does once the file is written: the table takes it.
     vi.spyOn(services.assets, 'savePrefab').mockImplementation(async (assetId: AssetId, prefab: PrefabDoc) => {
-      seedAssets(services.assets, { prefabs: new Map(assets().prefabs).set(assetId, prefab) });
+      seed(services.assets.store, { prefabs: new Map(assets().prefabs).set(assetId, prefab) });
     });
-    doc().replaceScene(createEmptyScene());
-    cube = addEntity(createMeshEntity('box'));
-    addEntity(createEntity('Crate', [createPrefabInstance(PREFAB_ID)]));
-    useEditorStore.getState().setSelection([]);
+    documents.load(createEmptyScene());
+    cube = addEntity(documents, createMeshEntity('box'));
+    addEntity(documents, createEntity('Crate', [createPrefabInstance(PREFAB_ID)]));
+    documents.select([]);
   });
 
   afterEach(async () => {
     for (const stop of stops.splice(0)) stop();
-    await usePrefabModeStore.getState().exit(services);
+    await documents.closePrefabs();
     vi.restoreAllMocks();
   });
 
@@ -472,7 +469,7 @@ describe('watching the window', () => {
       moveCube(4);
       watch();
 
-      doc().undo();
+      documents.undo();
       vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
 
       expect(sent()).toHaveLength(1);
@@ -482,7 +479,7 @@ describe('watching the window', () => {
     it('a material changed', () => {
       watch();
 
-      seedAssets(services.assets, {
+      seed(services.assets.store, {
         materials: new Map(assets().materials).set(MATERIAL_ID, createMaterial('#ff0000')),
       });
       vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
@@ -493,7 +490,7 @@ describe('watching the window', () => {
     it('a physics material changed', () => {
       watch();
 
-      seedAssets(services.assets, { physicsMaterials: new Map([[ICE, { ...createPhysicsMaterial(), friction: 0 }]]) });
+      seed(services.assets.store, { physicsMaterials: new Map([[ICE, { ...createPhysicsMaterial(), friction: 0 }]]) });
       vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
 
       expect(sent()).toHaveLength(1);
@@ -518,16 +515,13 @@ describe('watching the window', () => {
 
   describe('relaunches nothing after', () => {
     it.each([
-      ['a selection', () => useEditorStore.getState().setSelection([cube])],
-      ['a save', () => doc().markClean()],
-      [
-        'the scene replaced by an equal copy',
-        () => doc().replaceScene(structuredClone(doc().scene), { keepHistory: true }),
-      ],
+      ['a selection', () => documents.select([cube])],
+      ['a save', () => documents.sceneSaved(documents.store.getState().scene.revision)],
+      ['the scene loaded again, an equal copy', () => documents.load(structuredClone(documents.content()))],
       [
         'the asset tables made anew, as a refresh makes them',
         () =>
-          seedAssets(services.assets, {
+          seed(services.assets.store, {
             materials: structuredClone(assets().materials),
             prefabs: structuredClone(assets().prefabs),
           }),
@@ -548,22 +542,22 @@ describe('watching the window', () => {
     it('a prefab opened, then left without an edit', async () => {
       watch();
 
-      await usePrefabModeStore.getState().open(services, PREFAB_ID);
+      documents.openPrefab(PREFAB_ID);
       vi.advanceTimersByTime(5_000);
       expect(sent()).toEqual([]);
 
-      await usePrefabModeStore.getState().exit(services);
+      await documents.closePrefabs();
       vi.advanceTimersByTime(5_000);
       expect(sent()).toEqual([]);
     });
   });
 
   it('relaunches an edit made in Prefab Mode, the prefab composed, the scene the one it was opened from', async () => {
-    const scene = doc().scene;
+    const scene = documents.content();
     watch();
 
-    await usePrefabModeStore.getState().open(services, PREFAB_ID);
-    const inside = addEntity(createMeshEntity('sphere'));
+    documents.openPrefab(PREFAB_ID);
+    const inside = addEntity(documents, createMeshEntity('sphere'));
     vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
 
     expect(sent()).toHaveLength(1);
@@ -641,7 +635,7 @@ describe('watching the window', () => {
       services.play.play();
       // A material, since the scene is locked during Play and the asset tables
       // are not.
-      seedAssets(services.assets, {
+      seed(services.assets.store, {
         materials: new Map(assets().materials).set(MATERIAL_ID, createMaterial('#ff0000')),
       });
       vi.advanceTimersByTime(3_000);

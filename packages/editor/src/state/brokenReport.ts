@@ -9,7 +9,7 @@ import {
   type RefusedFile,
   type SceneDoc,
 } from '@three-studio/core';
-import { expandedScene } from './expansion';
+import type { DocumentsService } from '../services/documents';
 
 /** Every asset id the project holds — materials and prefabs included. */
 export function knownAssetIds(manifest: AssetManifest): ReadonlySet<AssetId> {
@@ -75,8 +75,12 @@ const SHOWN = 5;
  * Called with the manifest once it has landed, never before: `refresh()` is what
  * fills it, and asking first would report every asset in the project as missing.
  */
-export function reportBrokenReferences(registries: CoreRegistries, manifest: AssetManifest): void {
-  const scene = expandedScene(registries).scene;
+export function reportBrokenReferences(
+  registries: CoreRegistries,
+  documents: DocumentsService,
+  manifest: AssetManifest,
+): void {
+  const scene = documents.expanded().scene;
   const broken = findBrokenReferences(registries, scene, knownAssetIds(manifest));
   if (broken.length === 0) return;
 

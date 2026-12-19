@@ -11,9 +11,9 @@ import {
   type Transform,
   type Vec3,
 } from '@three-studio/core';
-import { isSceneLocked, refuseWhileLocked } from '../state/sceneLock';
-import type { ViewportService } from '../services/viewport';
-import type { AssetsService } from '../services/assets';
+import type { DocumentsService } from '../services/documents';
+import type { EditorServices } from '../services/services';
+import type { ViewportServices } from '../viewport/viewportServices';
 import { instantiatePrefab } from './prefabCommands';
 import { addEntity } from './sceneCommands';
 
@@ -62,8 +62,8 @@ export function placedAt(transform: Transform, point: Vec3): Transform {
 }
 
 /** Whether the Add menu's entries can place anything now: what the menu greys on. */
-export function canAddInView(): boolean {
-  return !isSceneLocked();
+export function canAddInView(documents: DocumentsService): boolean {
+  return !documents.locked();
 }
 
 /**
@@ -74,11 +74,11 @@ export function canAddInView(): boolean {
  */
 export function addEntityInView(
   registries: CoreRegistries,
-  viewport: ViewportService,
+  { viewport, documents, play }: Pick<EditorServices, 'viewport' | 'documents' | 'play'>,
   template: EntityTemplate,
 ): EntityId | null {
-  if (!canAddInView()) {
-    refuseWhileLocked();
+  if (!canAddInView(documents)) {
+    play.refuse();
     return null;
   }
   // No viewport means no view to place against — under vitest, or before the
@@ -88,7 +88,7 @@ export function addEntityInView(
     // Positioned before insertion so the whole add stays one undo step.
     template.entity.transform = placedAt(template.entity.transform, [hit.x, hit.y, hit.z]);
   }
-  return addEntity(template);
+  return addEntity(documents, template);
 }
 
 /**
@@ -114,19 +114,20 @@ export const DROPPABLE_KINDS: readonly AssetKind[] = ['prefab', 'model', 'audio'
  */
 export function placeDroppedAsset(
   registries: CoreRegistries,
-  assets: AssetsService,
+  services: Pick<ViewportServices, 'documents' | 'assets' | 'play'>,
   assetId: AssetId,
   point: Vec3,
 ): void {
+  const { documents, assets, play } = services;
   const asset = assets.byId(assetId);
   if (!asset || !DROPPABLE_KINDS.includes(asset.kind)) return;
-  if (isSceneLocked()) {
-    refuseWhileLocked();
+  if (documents.locked()) {
+    play.refuse();
     return;
   }
   const position: Vec3 = [point[0], point[1], point[2]];
   if (asset.kind === 'prefab') {
-    instantiatePrefab(assetId, position);
+    instantiatePrefab(services, assetId, position);
     return;
   }
   const template =
@@ -142,5 +143,5 @@ export function placeDroppedAsset(
   }
   // Positioned before insertion so the drop is a single undo step.
   template.entity.transform.position = position;
-  addEntity(template);
+  addEntity(documents, template);
 }

@@ -18,11 +18,10 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { prefabWith } from '../../core/test/fixtures';
 import { addEntity } from '../src/commands/sceneCommands';
-import { useDocumentStore } from '../src/state/documentStore';
-import { usePrefabModeStore } from '../src/state/prefabModeStore';
+import { readPlayInputs as readInputs } from '../src/viewport/PlaySession';
 import { playSceneSource } from '../src/viewport/PlaySession';
 import { builtInRegistries } from './registries';
-import { seed, seedAssets, testServices } from './services';
+import { seed, testServices } from './services';
 
 const registries = builtInRegistries();
 
@@ -33,10 +32,9 @@ const registries = builtInRegistries();
  * screen. What a launch sends while the game runs is `playSession.test.ts`'s.
  */
 
-const doc = () => useDocumentStore.getState();
 const services = testServices({ registries });
-/** What Play would run now, read by the window's play service. */
-const readPlayInputs = () => services.play.readInputs();
+/** What Play would run now, read over the window's services. */
+const readPlayInputs = () => readInputs(services);
 
 const SCENE_ID = fixedId('scene', 'window-scene');
 const PREFAB_ID = fixedId('asset', 'prefab-under-test');
@@ -60,11 +58,9 @@ const project: ProjectFile = {
 };
 
 beforeEach(async () => {
-  await usePrefabModeStore.getState().exit(services);
-  usePrefabModeStore.setState({ stack: [] });
   // The document carries an id of its own that is not the window's, which is
   // exactly the case the entry's id must not be read from.
-  useDocumentStore.getState().replaceScene(createEmptyScene());
+  services.documents.load(createEmptyScene());
   seed(services.project.store, {
     project,
     sceneId: SCENE_ID,
@@ -72,7 +68,7 @@ beforeEach(async () => {
   });
   const root = createMeshEntity('box');
   root.entity.name = 'Crate';
-  seedAssets(services.assets, {
+  seed(services.assets.store, {
     materials: new Map([[MATERIAL_ID, createMaterial()]]),
     physicsMaterials: new Map([[fixedId('asset', 'ice'), createPhysicsMaterial()]]),
     // Filed under its own id, as the main process reads a prefab.
@@ -99,9 +95,9 @@ describe('what Play runs, read in one place', () => {
 
     expect(inputs.version).toBe(LAUNCH_SNAPSHOT_VERSION);
     expect(inputs.entry.id).toBe(SCENE_ID);
-    expect(inputs.entry.id).not.toBe(doc().scene.id);
+    expect(inputs.entry.id).not.toBe(services.documents.content().id);
     expect(inputs.entry.name).toBe('Level One');
-    expect(inputs.entry.scene).toBe(doc().scene);
+    expect(inputs.entry.scene).toBe(services.documents.content());
     expect(inputs.rendering).toEqual(rendering);
     expect(inputs.physics).toEqual(physics);
     expect(inputs.loadingScene).toBe('loading-scene');
@@ -111,10 +107,10 @@ describe('what Play runs, read in one place', () => {
   });
 
   it('reads the scene set aside in Prefab Mode, with the prefab as edited, and saves nothing', async () => {
-    const scene = doc().scene;
-    await usePrefabModeStore.getState().open(services, PREFAB_ID);
+    const scene = services.documents.content();
+    services.documents.openPrefab(PREFAB_ID);
     const inside = createMeshEntity('box');
-    addEntity(inside);
+    addEntity(services.documents, inside);
 
     const inputs = readPlayInputs();
 
@@ -123,7 +119,7 @@ describe('what Play runs, read in one place', () => {
     expect(inputs.entry.scene).toBe(scene);
     expect(inputs.prefabs.get(PREFAB_ID)?.entities.get(inside.entity.id)).toBeDefined();
     expect(saved).toEqual([]);
-    expect(usePrefabModeStore.getState().stack).toHaveLength(1);
+    expect(services.documents.store.getState().prefabs).toHaveLength(1);
   });
 });
 
@@ -158,7 +154,7 @@ describe('the scenes a running game reaches', () => {
   it('answers the entry, by id or by name, with what Play started from, a new copy each time', async () => {
     const { reads, readFile } = givenTwoScenes();
     const unsaved = createMeshEntity('box');
-    addEntity(unsaved);
+    addEntity(services.documents, unsaved);
     const entry = readPlayInputs().entry;
     const source = playSceneSource(registries, services.project, entry, readFile);
 

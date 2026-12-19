@@ -13,8 +13,7 @@ import {
   type VoiceHandle,
 } from '@three-studio/runtime';
 import type { Object3D } from 'three/webgpu';
-import { findComponentById } from '@three-studio/core';
-import { useDocumentStore } from '../state/documentStore';
+import { findComponentById, type SceneDoc } from '@three-studio/core';
 
 /**
  * What the audition needs from the window it is running in.
@@ -29,6 +28,8 @@ export interface AudioPreviewOptions {
   /** `null` where the window has no Web Audio, which the audition tolerates. */
   context: () => AudioContextLike | null;
   resolver: AssetResolver;
+  /** The document a component being auditioned is read from, as it changes: the active one. */
+  content: () => SceneDoc;
   /** Asks for the next frame, and answers with something `cancel` understands. */
   schedule?: (callback: () => void) => number;
   cancel?: (handle: number) => void;
@@ -48,6 +49,7 @@ export interface AudioPreviewOptions {
 export class AudioPreview {
   private readonly context: () => AudioContextLike | null;
   private readonly resolver: AssetResolver;
+  private readonly content: () => SceneDoc;
   private readonly schedule: (callback: () => void) => number;
   private readonly cancel: (handle: number) => void;
 
@@ -64,6 +66,7 @@ export class AudioPreview {
   constructor(options: AudioPreviewOptions) {
     this.context = options.context;
     this.resolver = options.resolver;
+    this.content = options.content;
     this.schedule = options.schedule ?? ((callback) => requestAnimationFrame(callback));
     this.cancel = options.cancel ?? ((handle) => cancelAnimationFrame(handle));
   }
@@ -188,11 +191,7 @@ export class AudioPreview {
     const voice = this.voice;
     if (held === null || voice === null || voice.state !== 'playing') return;
 
-    const found = findComponentById(
-      useDocumentStore.getState().scene,
-      held.entityId,
-      held.componentId,
-    );
+    const found = findComponentById(this.content(), held.entityId, held.componentId);
     if (found?.type !== 'audioSource') return;
 
     voice.setVolume(found.mute ? 0 : found.volume);

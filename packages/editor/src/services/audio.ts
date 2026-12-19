@@ -1,6 +1,7 @@
 import type { AssetResolver } from '@three-studio/runtime';
 import { ClipPeaks } from '../audio/peaks';
 import { AudioPreview } from '../audio/preview';
+import type { DocumentsService } from './documents';
 
 /** What the window plays, and the one audio context it plays it on. */
 export interface AudioService {
@@ -29,8 +30,11 @@ export interface AudioService {
   readonly peaks: ClipPeaks;
 }
 
-/** The window's audio, reading the project's files through the assets service's resolver. */
-export function createAudioService(resolver: AssetResolver): AudioService {
+/**
+ * The window's audio, reading the project's files through the assets service's
+ * resolver, and an auditioned source's values from the active document.
+ */
+export function createAudioService(resolver: AssetResolver, documents: DocumentsService): AudioService {
   let shared: AudioContext | null = null;
   const context = (): AudioContext | null => {
     if (shared === null && typeof AudioContext !== 'undefined') shared = new AudioContext();
@@ -38,7 +42,7 @@ export function createAudioService(resolver: AssetResolver): AudioService {
   };
   return {
     context,
-    preview: new AudioPreview({ context, resolver }),
+    preview: new AudioPreview({ context, resolver, content: () => documents.content() }),
     peaks: new ClipPeaks({ context, resolver }),
   };
 }

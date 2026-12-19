@@ -2,11 +2,9 @@ import { createStudioBridge, type HostTransport, type StudioBridge, type WindowI
 import { createOverlayStack } from '@three-studio/ui';
 import type { StoreApi } from 'zustand';
 import type { EditorRegistries } from '../src/registries';
-import type { AssetsService, AssetsState } from '../src/services/assets';
 import { createEditorServices } from '../src/services/createEditorServices';
 import type { EditorServices } from '../src/services/services';
 import type { ReadonlyStore } from '../src/services/store';
-import { useDocumentStore } from '../src/state/documentStore';
 import { builtInRegistries } from './registries';
 
 /** The host a test window talks to, and what the window said to it. */
@@ -97,10 +95,4 @@ function isWritable<S>(store: ReadonlyStore<S>): store is StoreApi<S> {
 export function seed<S>(store: ReadonlyStore<S>, state: Partial<S>): void {
   if (!isWritable(store)) throw new Error('a service store that cannot be written');
   store.setState(state);
-}
-
-/** `seed` for the assets, with the prefab table pushed into the document as the service pushes it. */
-export function seedAssets(assets: AssetsService, state: Partial<AssetsState>): void {
-  seed(assets.store, state);
-  if (state.prefabs) useDocumentStore.getState().notePrefabs(state.prefabs);
 }

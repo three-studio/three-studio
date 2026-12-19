@@ -4,10 +4,11 @@ import type { Patch } from 'immer';
 /*
  * The undo stack, and what one user action is.
  *
- * Lifted out of `documentStore`. What is here is everything that can be decided
- * without touching the store: what an entry holds, when two edits are one
- * gesture, and how a drag of six hundred patches becomes one. Applying an entry
- * is the store's, because that is where the scene and the selection live.
+ * Apart from the documents service. What is here is everything that can be
+ * decided without touching a document: what an entry holds, when two edits are
+ * one gesture, and how a drag of six hundred patches becomes one. Applying an
+ * entry is the documents service's, because that is where the content and the
+ * selection live.
  */
 
 const HISTORY_LIMIT = 200;
@@ -44,23 +45,6 @@ export interface HistoryEntry {
   /** Non-null while the entry may absorb further edits from the same gesture. */
   coalesceKey: string | null;
   external?: ExternalEdit | undefined;
-}
-
-/**
- * The undo stack and where the file stands, as one value.
- *
- * Taken and put back together by Prefab Mode: opening a prefab sets the scene's
- * history aside instead of destroying it. It used to clear the stack, so one
- * unlucky double-click on a prefab threw away every scene undo. They travel as
- * one because `savedRevision` means nothing without the `revision` it is compared
- * to — restoring one and not the other is how a document ends up permanently
- * dirty, or permanently clean.
- */
-export interface HistoryStash {
-  past: HistoryEntry[];
-  future: HistoryEntry[];
-  revision: number;
-  savedRevision: number;
 }
 
 /**

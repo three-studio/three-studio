@@ -1,16 +1,15 @@
 import { createEmptyScene, createMeshEntity, fixedId } from '@three-studio/core';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { addEntity, reparentEntity } from '../src/commands/sceneCommands';
-import { useDocumentStore } from '../src/state/documentStore';
-import { useEditorStore } from '../src/state/editorStore';
 import { createNotificationsService } from '../src/services/notifications';
+import { testServices } from './services';
 
-const doc = () => useDocumentStore.getState();
-const scene = () => useDocumentStore.getState().scene;
+const { documents } = testServices();
+const record = () => documents.store.getState().scene;
+const scene = () => documents.content();
 
 beforeEach(() => {
-  useDocumentStore.getState().replaceScene(createEmptyScene());
-  useEditorStore.getState().clearSelection();
+  documents.load(createEmptyScene());
 });
 
 /*
@@ -23,30 +22,30 @@ beforeEach(() => {
 describe('the reparent command', () => {
   it('refuses a parent the document does not contain', () => {
     const cube = createMeshEntity('box');
-    addEntity(cube);
-    const history = doc().past.length;
+    addEntity(documents, cube);
+    const history = record().past.length;
 
     // What `HierarchyPanel.onDrop` passes when a row a prefab produced is the
     // drop target: an `owner/local` id that names nothing in the document.
-    reparentEntity(createNotificationsService(), cube.entity.id, fixedId('entity', 'host/root'));
+    reparentEntity(documents, createNotificationsService(), cube.entity.id, fixedId('entity', 'host/root'));
 
     expect(scene().entities.get(cube.entity.id)?.parent).toBeNull();
     expect(scene().rootOrder).toContain(cube.entity.id);
     // A refused move is not an edit, so it must not cost an undo step either —
     // and it does not, because the recipe produces no patch.
-    expect(doc().past.length).toBe(history);
+    expect(record().past.length).toBe(history);
   });
 
   it('keeps the world placement when the move is allowed', () => {
     const parent = createMeshEntity('box');
-    addEntity(parent);
-    reparentEntity(createNotificationsService(), parent.entity.id, null);
+    addEntity(documents, parent);
+    reparentEntity(documents, createNotificationsService(), parent.entity.id, null);
 
     const child = createMeshEntity('sphere');
-    addEntity(child);
+    addEntity(documents, child);
     const before = scene().entities.get(child.entity.id)?.transform.position;
 
-    reparentEntity(createNotificationsService(), child.entity.id, parent.entity.id);
+    reparentEntity(documents, createNotificationsService(), child.entity.id, parent.entity.id);
 
     // Both sit at y=0.5 from the factory, so the local transform under a parent
     // at the same height is what puts the child back where it was.

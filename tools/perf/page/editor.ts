@@ -10,7 +10,7 @@ import type { AssetId, EntityId, SceneId } from '@three-studio/core';
 export function editorHandles(): Record<string, number> {
   return {
     smoke: window.__studioServices?.host.smoke ? 1 : 0,
-    stores: window.__studioStores === undefined ? 0 : 1,
+    registries: window.__studioRegistries === undefined ? 0 : 1,
     viewport: window.__studioServices?.viewport.current() ? 1 : 0,
     dock: window.__studioServices?.layout.dock() ? 1 : 0,
     focused: document.hasFocus() ? 1 : 0,
@@ -219,16 +219,16 @@ export function firstFrameWithModel(entityId: EntityId): Promise<Record<string, 
  */
 export function deleteEntity(entityId: EntityId): Promise<Record<string, number>> {
   return new Promise((resolve, reject) => {
-    const stores = window.__studioStores;
-    if (!stores) {
-      reject(new Error('no stores'));
+    const documents = window.__studioServices?.documents;
+    if (!documents) {
+      reject(new Error('no services'));
       return;
     }
-    stores.editor.getState().setSelection([entityId]);
+    documents.select([entityId]);
     const pressed = performance.now();
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', code: 'Delete', bubbles: true }));
     const check = (): void => {
-      if (!stores.document.getState().scene.entities.has(entityId)) {
+      if (!documents.content().entities.has(entityId)) {
         resolve({ deletedMs: performance.now() - pressed });
       } else if (performance.now() - pressed > 10_000) {
         reject(new Error('Delete did not delete the entity'));
@@ -316,21 +316,20 @@ export function requestSceneSwitch(sceneId: SceneId): Record<string, number> {
  */
 export function editAndSave(entityId: EntityId): Promise<Record<string, number>> {
   return new Promise((resolve, reject) => {
-    const stores = window.__studioStores;
-    if (!stores) {
-      reject(new Error('no stores'));
+    const documents = window.__studioServices?.documents;
+    if (!documents) {
+      reject(new Error('no services'));
       return;
     }
-    const scene = stores.document;
-    scene.getState().mutate('Nudge', (draft) => {
+    documents.mutate('Nudge', (draft) => {
       const entity = draft.entities.get(entityId);
       if (entity) entity.transform.position[1] += 0.01;
     });
     const pressed = performance.now();
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', code: 'KeyS', metaKey: true, bubbles: true }));
     const check = (): void => {
-      const state = scene.getState();
-      if (state.savedRevision === state.revision) resolve({ saveMs: performance.now() - pressed });
+      const { scene } = documents.store.getState();
+      if (scene.savedRevision === scene.revision) resolve({ saveMs: performance.now() - pressed });
       else if (performance.now() - pressed > 60_000) reject(new Error('the scene was never saved'));
       else setTimeout(check, 1);
     };
@@ -346,13 +345,13 @@ export function editAndSave(entityId: EntityId): Promise<Record<string, number>>
  */
 export function duplicateAndUndo(ids: readonly EntityId[]): Promise<Record<string, number>> {
   return new Promise((resolve, reject) => {
-    const stores = window.__studioStores;
+    const documents = window.__studioServices?.documents;
     const binder = window.__studioServices?.viewport.current()?.binder;
-    if (!stores || !binder) {
-      reject(new Error('no stores or no viewport'));
+    if (!documents || !binder) {
+      reject(new Error('no services or no viewport'));
       return;
     }
-    const before = new Set(stores.document.getState().scene.entities.keys());
+    const before = new Set(documents.content().entities.keys());
     const key = (letter: string): KeyboardEvent =>
       new KeyboardEvent('keydown', { key: letter, code: `Key${letter.toUpperCase()}`, metaKey: true, bubbles: true });
     const until = (done: () => boolean, then: () => void, what: string, started: number): void => {
@@ -363,10 +362,10 @@ export function duplicateAndUndo(ids: readonly EntityId[]): Promise<Record<strin
       };
       check();
     };
-    stores.editor.getState().setSelection(ids);
+    documents.select(ids);
     const duplicated = performance.now();
     window.dispatchEvent(key('d'));
-    const added = (): EntityId[] => [...stores.document.getState().scene.entities.keys()].filter((id) => !before.has(id));
+    const added = (): EntityId[] => [...documents.content().entities.keys()].filter((id) => !before.has(id));
     let made: EntityId[] = [];
     until(
       () => {
@@ -397,9 +396,9 @@ export function duplicateAndUndo(ids: readonly EntityId[]): Promise<Record<strin
  */
 export function dragDeltas(args: { entityId: EntityId; warmup: number; frames: number }): Promise<number[]> {
   return new Promise((resolve, reject) => {
-    const stores = window.__studioStores;
-    if (!stores) {
-      reject(new Error('no stores'));
+    const documents = window.__studioServices?.documents;
+    if (!documents) {
+      reject(new Error('no services'));
       return;
     }
     const deltas: number[] = [];
@@ -410,7 +409,7 @@ export function dragDeltas(args: { entityId: EntityId; warmup: number; frames: n
       if (last >= 0 && seen > args.warmup) deltas.push(now - last);
       last = now;
       seen += 1;
-      stores.document.getState().mutate(
+      documents.mutate(
         'Move',
         (draft) => {
           const entity = draft.entities.get(args.entityId);

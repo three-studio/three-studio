@@ -1,7 +1,6 @@
 import { instanceInfo } from '../../commands/prefabCommands';
 import { commandById, contextFor, contextForAsset } from '../../commands/registry';
 import { extendPane } from '../../inspector/fields';
-import { usePrefabModeStore } from '../../state/prefabModeStore';
 
 /*
  * Every action here that the hierarchy's context menu also offers goes through
@@ -31,8 +30,8 @@ export const pane = extendPane('prefabInstance', {
         // overriding something a scene cannot reach because it sits two
         // prefabs deep.
         run: ({ services, entityId }) => {
-          const info = instanceInfo(entityId);
-          if (info && !info.missing && info.assetId !== null) void usePrefabModeStore.getState().open(services, info.assetId);
+          const info = instanceInfo(services, entityId);
+          if (info && !info.missing && info.assetId !== null) services.documents.openPrefab(info.assetId);
         },
       },
       {
@@ -45,7 +44,7 @@ export const pane = extendPane('prefabInstance', {
         kind: 'action',
         title: 'Show in Project',
         run: ({ registries, services, entityId }) => {
-          const info = instanceInfo(entityId);
+          const info = instanceInfo(services, entityId);
           if (info && info.assetId !== null) {
             commandById('revealAsset').run(contextForAsset(registries, services, info.assetId));
           }

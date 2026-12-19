@@ -1,11 +1,11 @@
 import {
   fieldOptions,
+  isRecord,
   type AssetEntry,
   type EntityDoc,
   type FieldDef,
   type SceneDoc,
 } from '@three-studio/core';
-import { useDocumentStore } from '../state/documentStore';
 import type { BoundSpec, Declared } from './fields';
 
 /** A declared field and the key it is stored under. */
@@ -27,7 +27,7 @@ export function declaredControl(spec: Declared): {
   params?: Record<string, unknown>;
   toModel?: (value: unknown) => unknown;
   fromModel?: (value: unknown) => unknown;
-  optionsProvider?: () => Record<string, string>;
+  optionsProvider?: (scene: SceneDoc) => Record<string, string>;
 } {
   switch (spec.type) {
     case undefined:
@@ -60,11 +60,11 @@ export function declaredControl(spec: Declared): {
       return {
         params,
         toModel: (value) => {
-          const tuple = value as readonly number[];
+          const tuple: readonly unknown[] = Array.isArray(value) ? value : [];
           return Object.fromEntries(axes.map((axis, index) => [axis, tuple[index]]));
         },
         fromModel: (value) => {
-          const point = value as Record<string, number>;
+          const point = isRecord(value) ? value : {};
           return axes.map((axis) => point[axis]);
         },
       };
@@ -72,7 +72,7 @@ export function declaredControl(spec: Declared): {
 
     case 'entity':
       return {
-        optionsProvider: () => ({ None: '', ...entityChoices(useDocumentStore.getState().scene) }),
+        optionsProvider: (scene) => ({ None: '', ...entityChoices(scene) }),
       };
 
     case 'asset':

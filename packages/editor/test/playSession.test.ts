@@ -47,27 +47,30 @@ import {
 } from '@three-studio/runtime';
 import type { WebGPURenderer } from 'three/webgpu';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { selectDirty, selectUndoLabel } from '../src/services/documents';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
 import { serveModels, stubImages } from '../../runtime/test/assetFixtures';
 import { addEntityInView, placeDroppedAsset } from '../src/commands/placeEntity';
 import { commandById, currentContext } from '../src/commands/registry';
 import { addEntity, reparentSelection } from '../src/commands/sceneCommands';
-import { selectDirty, useDocumentStore } from '../src/state/documentStore';
 import { linkedAsset } from '../src/inspector/buildInspector';
 import type { PaneExtension } from '../src/inspector/fields';
 import { paneEntriesFor } from '../src/inspector/panes';
 import { MultiTarget } from '../src/inspector/target';
 import type { ScriptsService } from '../src/services/scripts';
 import type { EditorServices } from '../src/services/services';
-import { useEditorStore } from '../src/state/editorStore';
-import { expandedScene } from '../src/state/expansion';
 import { Selection } from '../src/state/selection';
-import { usePrefabModeStore } from '../src/state/prefabModeStore';
-import { PlaySession, playSceneId, type PlayHost } from '../src/viewport/PlaySession';
+import {
+  PlaySession,
+  launchSnapshot as snapshotOf,
+  playSceneId,
+  readPlayInputs as inputsOf,
+  type PlayHost,
+} from '../src/viewport/PlaySession';
 import type { Presentation } from '../src/viewport/Presentation';
 import { builtInRegistries } from './registries';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
-import { seed, seedAssets, testHost, testServices, type TestHost } from './services';
+import { seed, testHost, testServices, type TestHost } from './services';
 
 const registries = builtInRegistries();
 
@@ -197,15 +200,14 @@ describe('a play session', () => {
       'project:saveScene': undefined,
     });
     services = testServices({ registries, host: windowHost.bridge });
-    usePrefabModeStore.setState({ stack: [] });
-    useDocumentStore.getState().replaceScene(createEmptyScene());
+    services.documents.load(createEmptyScene());
     seed(services.project.store, {
       project,
       sceneId: SCENE_ID,
       scenes: [{ id: SCENE_ID, name: 'Level One', path: 'scenes/level-one.scene.json', shadowedBy: null }],
     });
     const root = createMeshEntity('box');
-    seedAssets(services.assets, {
+    seed(services.assets.store, {
       prefabs: new Map([[PREFAB_ID, { ...prefabWith('Crate', [root], root.entity.id), id: PREFAB_ID }]]),
     });
     vi.spyOn(services.assets, 'savePrefab').mockResolvedValue(undefined);
@@ -259,7 +261,7 @@ describe('a play session', () => {
       // that fails is a start that throws before anything else has run.
       const cause = new Error('the prefab could not be saved');
       vi.spyOn(services.assets, 'savePrefab').mockRejectedValue(cause);
-      await usePrefabModeStore.getState().open(services, PREFAB_ID);
+      await services.documents.openPrefab(PREFAB_ID);
       compilesFail(services.scripts, []);
       const host = watching();
 
@@ -436,7 +438,7 @@ describe('a play session', () => {
   function directedToBoss(): void {
     seed(services.scripts.store, { scripts: new Map([[GO_TO_BOSS, GoToBoss]]) });
     const director: ScriptComponent = { ...scriptType.create(), assetId: GO_TO_BOSS };
-    useDocumentStore.getState().replaceScene(sceneWith([createEntity('Director', [director])]));
+    services.documents.load(sceneWith([createEntity('Director', [director])]));
   }
 
   describe('the game’s part of the viewport’s frame', () => {
@@ -514,8 +516,8 @@ describe('a play session', () => {
       const cube = createMeshEntity('box');
       cube.entity.name = 'Cube';
       cube.components.push({ ...colliderType.create(), materialId: ICE });
-      useDocumentStore.getState().replaceScene(sceneWith([cube]));
-      seedAssets(services.assets, { physicsMaterials: new Map([[ICE, { ...createPhysicsMaterial(), friction: 0 }]]) });
+      services.documents.load(sceneWith([cube]));
+      seed(services.assets.store, { physicsMaterials: new Map([[ICE, { ...createPhysicsMaterial(), friction: 0 }]]) });
       watching();
 
       play();
@@ -737,11 +739,10 @@ describe('a play session', () => {
     });
   });
 
-  const doc = () => useDocumentStore.getState();
-
+  
   describe('what a launch sends while the editor plays', () => {
-    const launchSnapshot = () => services.play.launchSnapshot();
-    const readPlayInputs = () => services.play.readInputs();
+    const launchSnapshot = () => snapshotOf(services);
+    const readPlayInputs = () => inputsOf(services);
 
     it('is what Play started from, until Stop', async () => {
       // The compile held open, so Play stays at the point where it has taken its
@@ -757,21 +758,21 @@ describe('a play session', () => {
       const atPress = launchSnapshot();
       // The document itself, with no copy taken at the press: the scene lock
       // holds it still until Stop.
-      const scene = doc().scene;
+      const scene = services.documents.content();
       expect(atPress.entry.scene).toBe(scene);
 
       // The scene is locked during Play: an entity added now is refused, and the
       // document stays the one Play started from.
       const refused = vi.spyOn(console, 'error').mockImplementation(() => {});
-      addEntity(createMeshEntity('box'));
+      addEntity(services.documents, createMeshEntity('box'));
       refused.mockRestore();
-      expect(doc().scene).toBe(scene);
+      expect(services.documents.content()).toBe(scene);
 
       // What Play still lets change is the asset tables. A material written now
       // is in what Play would run, and not in what a launch sends, which keeps
       // the table from the press.
       const LATER = fixedId('asset', 'material-written-during-play');
-      seedAssets(services.assets, {
+      seed(services.assets.store, {
         materials: new Map(services.assets.store.getState().materials).set(LATER, createMaterial('#ff0000')),
       });
       expect(readPlayInputs().materials.get(LATER)).toBeDefined();
@@ -781,7 +782,7 @@ describe('a play session', () => {
 
       stop();
       expect(launchSnapshot().materials.get(LATER)).toBeDefined();
-      expect(launchSnapshot().entry.scene).toBe(doc().scene);
+      expect(launchSnapshot().entry.scene).toBe(services.documents.content());
 
       finishBuild(false);
       await Promise.resolve();
@@ -796,7 +797,7 @@ describe('a play session', () => {
         () => new Promise<void>((resolve) => (finishSave = resolve)),
       );
       vi.spyOn(services.scripts, 'build').mockImplementation(() => new Promise<boolean>(() => {}));
-      await usePrefabModeStore.getState().open(services, PREFAB_ID);
+      await services.documents.openPrefab(PREFAB_ID);
       watching();
 
       play();
@@ -804,9 +805,9 @@ describe('a play session', () => {
       finishSave();
       await new Promise((resolve) => setTimeout(resolve, 0));
 
-      expect(usePrefabModeStore.getState().stack).toHaveLength(0);
-      addEntity(createMeshEntity('box'));
-      expect(launchSnapshot().entry.scene).toBe(doc().scene);
+      expect(services.documents.store.getState().prefabs).toHaveLength(0);
+      addEntity(services.documents, createMeshEntity('box'));
+      expect(launchSnapshot().entry.scene).toBe(services.documents.content());
     });
   });
 
@@ -814,47 +815,27 @@ describe('a play session', () => {
     /*
      * Stop used to put back a copy of the document taken at the press, every
      * time: every entity a new object, and the edit view, the Hierarchy and the
-     * Inspector all told the whole document had changed. With the scene locked
-     * from the press the document Stop finds is the one Play started from, so
-     * Stop asks whether it is — and puts it back only if something wrote the
-     * scene round the lock.
+     * Inspector all told the whole document had changed. The documents refuse
+     * every change from the press to Stop, so Stop puts nothing back.
      */
     it('leaves the document it finds alone, and nothing re-reads it', async () => {
       const compiles = compilesHeld(services.scripts);
       watching();
-      const scene = doc().scene;
-      const since = doc().changesSince(0).revision;
-      const structure = doc().structureRevision;
+      const scene = services.documents.content();
+      const since = services.documents.changesSince(0).revision;
+      const structure = services.documents.store.getState().structureRevision;
 
       play();
       stop();
       await compiles.finish(0, false);
 
-      expect(doc().scene).toBe(scene);
-      const changes = doc().changesSince(since);
+      expect(services.documents.content()).toBe(scene);
+      const changes = services.documents.changesSince(since);
       expect(changes.entities).not.toBe('*');
       expect(changes.entities).toEqual(new Set());
       expect(changes.environment).toBe(false);
-      expect(doc().structureRevision).toBe(structure);
+      expect(services.documents.store.getState().structureRevision).toBe(structure);
       expect(consoleError).not.toHaveBeenCalled();
-    });
-
-    it('puts back the document Play started from when something wrote round the lock, and says so', async () => {
-      const compiles = compilesHeld(services.scripts);
-      watching();
-      const scene = doc().scene;
-      const past = doc().past;
-
-      play();
-      // Nothing in the editor can do this; a write that did would be found here.
-      useDocumentStore.setState({ scene: sceneWith([createMeshEntity('box')]) });
-      stop();
-      await compiles.finish(0, false);
-
-      expect(doc().scene).toBe(scene);
-      expect(doc().past).toBe(past);
-      expect(consoleError).toHaveBeenCalledTimes(1);
-      expect(String(consoleError.mock.calls[0]?.[0])).toMatch(/^\[play\] The scene changed while the game ran, round the lock/);
     });
   });
 
@@ -907,8 +888,8 @@ describe('a play session', () => {
     function opened(): SceneDoc {
       const script: ScriptComponent = { ...scriptType.create(), assetId: MOVER, props: { offset: [1, 2, 3] } };
       const scene = sceneWith([createEntity('Mover', [script])]);
-      doc().replaceScene(unwrap(decodeScene(registries, serializeScene(registries, scene)), 'Scene file'));
-      return structuredClone(doc().scene);
+      services.documents.load(unwrap(decodeScene(registries, serializeScene(registries, scene)), 'Scene file'));
+      return structuredClone(services.documents.content());
     }
 
     async function playThreeFrames(): Promise<void> {
@@ -921,7 +902,7 @@ describe('a play session', () => {
 
     it('is a copy: what a script writes stays in the game', async () => {
       const authored = opened();
-      const scene = doc().scene;
+      const scene = services.documents.content();
       expect(Object.isFrozen(scene.entities)).toBe(false);
 
       await playThreeFrames();
@@ -929,28 +910,28 @@ describe('a play session', () => {
       expect(record).toMatchObject({ started: true, name: 'Mover' });
       expect(record.frames).toBeGreaterThan(0);
       expect(record.offset[0]).toBe(1 + record.frames);
-      expect(doc().scene).toBe(scene);
-      expect(doc().scene).toEqual(authored);
+      expect(services.documents.content()).toBe(scene);
+      expect(services.documents.content()).toEqual(authored);
 
       stop();
-      expect(doc().scene).toBe(scene);
-      expect(doc().scene).toEqual(authored);
+      expect(services.documents.content()).toBe(scene);
+      expect(services.documents.content()).toEqual(authored);
     });
 
     it('is a copy a script can write, even of a document immer has frozen', async () => {
       opened();
-      const id = assertDefined([...doc().scene.entities.keys()][0], 'the mover');
-      doc().mutate(
+      const id = assertDefined([...services.documents.content().entities.keys()][0], 'the mover');
+      services.documents.mutate(
         'Move',
         (draft) => void (assertDefined(draft.entities.get(id), 'the mover').transform.position[0] = 5),
       );
-      expect(Object.isFrozen(doc().scene.entities.get(id))).toBe(true);
+      expect(Object.isFrozen(services.documents.content().entities.get(id))).toBe(true);
 
       await playThreeFrames();
 
       expect(record).toMatchObject({ started: true, name: 'Mover' });
       expect(facts().warnings.some((warning) => warning.includes('failed in'))).toBe(false);
-      expect(doc().scene.entities.get(id)?.name).toBe('Mover');
+      expect(services.documents.content().entities.get(id)?.name).toBe('Mover');
     });
   });
 
@@ -966,13 +947,13 @@ describe('a play session', () => {
       const compiles = compilesHeld(services.scripts);
       const a = createMeshEntity('box');
       const b = createMeshEntity('sphere');
-      doc().replaceScene(sceneWith([a, b]));
-      doc().mutate(
+      services.documents.load(sceneWith([a, b]));
+      services.documents.mutate(
         'Move',
         (draft) => void (assertDefined(draft.entities.get(a.entity.id), 'the box').transform.position[0] = 3),
       );
-      useEditorStore.getState().setSelection([a.entity.id]);
-      seedAssets(services.assets, {
+      services.documents.select([a.entity.id]);
+      seed(services.assets.store, {
         manifest: {
           version: ASSET_MANIFEST_VERSION,
           folders: [],
@@ -993,36 +974,36 @@ describe('a play session', () => {
           ],
         },
       });
-      const { scene, past, future, revision, savedRevision } = doc();
-      const dirty = selectDirty(doc());
+      const { content: scene, past, future, revision, savedRevision } = services.documents.store.getState().scene;
+      const dirty = selectDirty(services.documents.store.getState());
       watching();
 
       play();
       commandById('delete').run(currentContext(registries, services));
       commandById('duplicate').run(currentContext(registries, services));
       commandById('undo').run(currentContext(registries, services));
-      doc().mutate('Probe', (draft) => void (assertDefined(draft.entities.get(a.entity.id), 'the box').name = 'Probed'));
-      addEntityInView(registries, services.viewport, createMeshEntity('box'));
-      placeDroppedAsset(registries, services.assets, PREFAB_ID, [0, 0, 0]);
-      const selected = Selection.of([b.entity.id], expandedScene(registries).scene);
-      reparentSelection(services.notifications, selected, a.entity.id);
+      services.documents.mutate('Probe', (draft) => void (assertDefined(draft.entities.get(a.entity.id), 'the box').name = 'Probed'));
+      addEntityInView(registries, services, createMeshEntity('box'));
+      placeDroppedAsset(registries, services, PREFAB_ID, [0, 0, 0]);
+      const selected = Selection.of([b.entity.id], services.documents.expanded().scene);
+      reparentSelection(services.documents, services.notifications, selected, a.entity.id);
       expect(toasts().map((toast) => toast.title)).toEqual(['Stop the game to edit the scene']);
 
       stop();
       await compiles.finish(0, false);
 
-      expect(doc().scene).toBe(scene);
-      expect(doc().past).toBe(past);
-      expect(doc().future).toBe(future);
-      expect(doc().revision).toBe(revision);
-      expect(doc().savedRevision).toBe(savedRevision);
-      expect(selectDirty(doc())).toBe(dirty);
+      expect(services.documents.content()).toBe(scene);
+      expect(services.documents.store.getState().scene.past).toBe(past);
+      expect(services.documents.store.getState().scene.future).toBe(future);
+      expect(services.documents.store.getState().scene.revision).toBe(revision);
+      expect(services.documents.store.getState().scene.savedRevision).toBe(savedRevision);
+      expect(selectDirty(services.documents.store.getState())).toBe(dirty);
       expect(toasts()).toEqual([]);
 
-      doc().undo();
-      expect(doc().scene.entities.get(a.entity.id)?.transform.position[0]).toBe(0);
-      doc().redo();
-      expect(doc().scene.entities.get(a.entity.id)?.transform.position[0]).toBe(3);
+      services.documents.undo();
+      expect(services.documents.content().entities.get(a.entity.id)?.transform.position[0]).toBe(0);
+      services.documents.redo();
+      expect(services.documents.content().entities.get(a.entity.id)?.transform.position[0]).toBe(3);
     });
   });
 
@@ -1040,9 +1021,9 @@ describe('a play session', () => {
 
     it('writes the document Play started from, which reads as saved after Stop', async () => {
       const compiles = compilesHeld(services.scripts);
-      doc().mutate('Add', (draft) => void (draft.name = 'Edited before Play'));
-      expect(selectDirty(doc())).toBe(true);
-      const scene = doc().scene;
+      services.documents.mutate('Add', (draft) => void (draft.name = 'Edited before Play'));
+      expect(selectDirty(services.documents.store.getState())).toBe(true);
+      const scene = services.documents.content();
       watching();
 
       play();
@@ -1054,8 +1035,8 @@ describe('a play session', () => {
       stop();
       await compiles.finish(0, false);
 
-      expect(selectDirty(doc())).toBe(false);
-      expect(doc().scene).toBe(scene);
+      expect(selectDirty(services.documents.store.getState())).toBe(false);
+      expect(services.documents.content()).toBe(scene);
     });
   });
 
@@ -1086,7 +1067,7 @@ describe('a play session', () => {
       // The edit view's hold, as the viewport's binder takes it.
       const editView = assets.holdModel(CHAIR, null);
       await editView.object;
-      useDocumentStore.getState().replaceScene(sceneWith([createEntity('Chair', [{ ...modelType.create(), assetId: CHAIR }])]));
+      services.documents.load(sceneWith([createEntity('Chair', [{ ...modelType.create(), assetId: CHAIR }])]));
       const played = new PlaySession({ ...stubHost(), assets }, services);
       session = played;
       played.watch();
@@ -1144,26 +1125,26 @@ describe('a play session', () => {
     }
 
     const tune = (template: EntityTemplate, value: number) =>
-      services.play.tuneComponentField(template.entity.id, componentOf(template, 'rigidbody').id, ['mass'], value);
+      services.play.tuneComponentField(template.entity.id, componentOf(template, 'rigidbody'), ['mass'], value);
 
     it('changes the running body, and nothing in the document', async () => {
       const box = cube();
-      doc().replaceScene(sceneWith([box]));
+      services.documents.load(sceneWith([box]));
       const world = await playing();
-      const revision = doc().revision;
+      const revision = services.documents.store.getState().scene.revision;
 
       tune(box, 5);
       world.reconcile();
 
       expect(massOf(world, box)).toBeCloseTo(5, 5);
-      expect(doc().revision).toBe(revision);
+      expect(services.documents.store.getState().scene.revision).toBe(revision);
       stop();
       expect(consoleError.mock.calls.flat().some((line) => String(line).includes('round the lock'))).toBe(false);
     });
 
     it('waits for no frame while paused: the running world takes it at the pass the paused viewport runs', async () => {
       const box = cube();
-      doc().replaceScene(sceneWith([box]));
+      services.documents.load(sceneWith([box]));
       const world = await playing();
       services.play.togglePause();
 
@@ -1177,12 +1158,12 @@ describe('a play session', () => {
     it('plays a linked physics material with the values tuned on it', async () => {
       const ice = { ...createPhysicsMaterial(), friction: 0.05 };
       const save = vi.fn(async () => {});
-      seedAssets(services.assets, { physicsMaterials: new Map([[ICE, ice]]) });
+      seed(services.assets.store, { physicsMaterials: new Map([[ICE, ice]]) });
       vi.spyOn(services.assets, 'savePhysicsMaterial').mockImplementation(save);
       const box = cube();
       const collider = componentOf(box, 'collider');
       collider.materialId = ICE;
-      doc().replaceScene(sceneWith([box]));
+      services.documents.load(sceneWith([box]));
       const world = await playing();
       const handed = vi.spyOn(world, 'setAssetValues');
 
@@ -1201,14 +1182,14 @@ describe('a play session', () => {
       components.register(tunedLight satisfies ComponentDefinition);
       const lamp = createEntity('Lamp', [createLight('point')]);
       const light = componentOf(lamp, 'light');
-      doc().replaceScene(sceneWith([lamp]));
+      services.documents.load(sceneWith([lamp]));
       const world = await playing();
       const put = vi.spyOn(world, 'putComponent');
 
       const rows = paneEntriesFor({ components, panes: new Registry<ComponentTypeId, PaneExtension>('pane') }, services, light).entries;
       expect(rows.find((entry) => 'path' in entry && entry.path.join('.') === 'intensity')).toMatchObject({ tunable: true });
       expect(rows.filter((entry) => 'path' in entry && entry.tunable === true)).toHaveLength(1);
-      services.play.tuneComponentField(lamp.entity.id, light.id, ['intensity'], 3);
+      services.play.tuneComponentField(lamp.entity.id, light, ['intensity'], 3);
 
       expect(put).toHaveBeenCalledWith(lamp.entity.id, { ...light, intensity: 3 });
     });
@@ -1216,7 +1197,7 @@ describe('a play session', () => {
     it('tunes several selected bodies together', async () => {
       const [left, right] = [cube('Left'), cube('Right')];
       right.entity.transform.position = [3, 0, 0];
-      doc().replaceScene(sceneWith([left, right]));
+      services.documents.load(sceneWith([left, right]));
       const world = await playing();
 
       const body = new MultiTarget(registries, services, [left.entity.id, right.entity.id])
@@ -1245,7 +1226,7 @@ describe('a play session', () => {
       seed(services.scripts.store, { scripts: new Map([[DIRECTOR, Director]]) });
       const director: ScriptComponent = { ...scriptType.create(), assetId: DIRECTOR };
       const box = cube();
-      doc().replaceScene(sceneWith([box, createEntity('Director', [director])]));
+      services.documents.load(sceneWith([box, createEntity('Director', [director])]));
       const first = await playing();
       tune(box, 5);
 
@@ -1268,7 +1249,7 @@ describe('a play session', () => {
 
     it('is gone at the next Play, which starts from the document', async () => {
       const box = cube();
-      doc().replaceScene(sceneWith([box]));
+      services.documents.load(sceneWith([box]));
       await playing();
       tune(box, 5);
       stop();
@@ -1281,7 +1262,7 @@ describe('a play session', () => {
 
     it('is offered at Stop, and in the Edit menu until the next Play', async () => {
       const box = cube();
-      doc().replaceScene(sceneWith([box]));
+      services.documents.load(sceneWith([box]));
       await playing();
       tune(box, 5);
 
@@ -1302,7 +1283,7 @@ describe('a play session', () => {
 
     it('is dropped when the window shows another scene', async () => {
       const box = cube();
-      doc().replaceScene(sceneWith([box]));
+      services.documents.load(sceneWith([box]));
       await playing();
       tune(box, 5);
       stop();
@@ -1314,7 +1295,7 @@ describe('a play session', () => {
     });
 
     it('offers nothing when nothing was tuned', async () => {
-      doc().replaceScene(sceneWith([cube()]));
+      services.documents.load(sceneWith([cube()]));
       await playing();
 
       stop();
@@ -1327,20 +1308,20 @@ describe('a play session', () => {
       const inside = createMeshEntity('sphere');
       inside.components.push({ ...colliderType.create(), shape: createColliderShape('sphere') });
       const BALL = fixedId('asset', 'ball');
-      seedAssets(services.assets, { prefabs: new Map([[BALL, { ...prefabWith('Ball', [inside], inside.entity.id), id: BALL }]]) });
+      seed(services.assets.store, { prefabs: new Map([[BALL, { ...prefabWith('Ball', [inside], inside.entity.id), id: BALL }]]) });
       const instance = createEntity('Ball', [createPrefabInstance(BALL)]);
-      doc().replaceScene(sceneWith([instance]));
+      services.documents.load(sceneWith([instance]));
       const ball = componentOf(inside, 'collider');
       await playing();
 
-      services.play.tuneComponentField(instancedId(instance.entity.id, inside.entity.id), ball.id, ['shape'], createColliderShape('capsule'));
+      services.play.tuneComponentField(instancedId(instance.entity.id, inside.entity.id), ball, ['shape'], createColliderShape('capsule'));
       stop();
       firstAction().onClick();
 
       expect(
-        findComponent(doc().scene, instance.entity.id, 'prefabInstance')?.overrides[inside.entity.id]?.components?.[ball.id],
+        findComponent(services.documents.content(), instance.entity.id, 'prefabInstance')?.overrides[inside.entity.id]?.components?.[ball.id],
       ).toBeDefined();
-      expect(doc().undoLabel()).toBe('Keep tuned values');
+      expect(selectUndoLabel(services.documents.store.getState())).toBe('Keep tuned values');
     });
   });
 });

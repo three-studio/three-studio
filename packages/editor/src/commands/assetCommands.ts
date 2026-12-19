@@ -5,12 +5,12 @@ import {
   totalUses,
   type AssetEntry,
   type CoreRegistries,
+  type SceneDoc,
 } from '@three-studio/core';
 import { defineCommand, type EditorContext } from './command';
 import { ipcErrorMessage } from './ipcError';
 import type { AssetsService } from '../services/assets';
 import type { ViewportServices } from '../viewport/viewportServices';
-import { useDocumentStore } from '../state/documentStore';
 
 /**
  * Deletes an asset, after saying what it would take with it.
@@ -24,11 +24,12 @@ import { useDocumentStore } from '../state/documentStore';
  * Not exported, for the reason `revealAsset` is not: one door.
  */
 async function deleteAsset(registries: CoreRegistries, services: ViewportServices, asset: AssetEntry): Promise<void> {
-  const { assets, dialogs, notifications } = services;
+  const { assets, dialogs, notifications, documents } = services;
   const { materials, prefabs } = assets.store.getState();
-  const usage = findAssetUsage(registries, asset.id, useDocumentStore.getState().scene, materials, prefabs);
+  const scene = documents.content();
+  const usage = findAssetUsage(registries, asset.id, scene, materials, prefabs);
 
-  const details = describe(assets, usage);
+  const details = describe(assets, scene, usage);
   const confirmed = await dialogs.askToConfirm({
     title: `Delete "${asset.name}"?`,
     message: isUsed(usage)
@@ -210,8 +211,7 @@ export async function showAssetFile(services: ViewportServices, path: string): P
 }
 
 /** One readable line per user, capped: a wall of ids helps nobody decide. */
-function describe(assets: AssetsService, usage: ReturnType<typeof findAssetUsage>): string[] {
-  const scene = useDocumentStore.getState().scene;
+function describe(assets: AssetsService, scene: SceneDoc, usage: ReturnType<typeof findAssetUsage>): string[] {
   const { prefabs } = assets.store.getState();
   const lines: string[] = [];
 

@@ -1,24 +1,17 @@
 import {
-  LAUNCH_SNAPSHOT_VERSION,
-  createPhysicsSettings,
-  createRenderingSettings,
   findComponentById,
   type ComponentDoc,
-  type ComponentId,
-  type CoreRegistries,
   type EntityId,
   type LaunchSnapshot,
+  type SceneDoc,
 } from '@three-studio/core';
 import type { World } from '@three-studio/runtime';
 import { produce } from 'immer';
 import { createStore } from 'zustand';
-import { writeComponentPath, writePath } from '../commands/sceneCommands';
-import { currentSceneName } from '../commands/sceneFiles';
-import { useDocumentStore } from '../state/documentStore';
-import { expandedScene } from '../state/expansion';
-import { composedPrefabMode } from '../state/prefabModeStore';
-import type { ViewportServices } from '../viewport/viewportServices';
-import type { PlayFacts, PlayService } from './play';
+import { writePath } from '../commands/sceneCommands';
+import type { AssetsService } from './assets';
+import type { NotificationsService } from './notifications';
+import { sceneLocked, type PlayFacts, type PlayService } from './play';
 
 /*
  * What a Play tunes: the rows the Inspector leaves enabled while the game runs,
@@ -38,14 +31,18 @@ import type { PlayFacts, PlayService } from './play';
  */
 
 /**
- * The window's play service. The document's lock is pushed from here: the
- * document is a module store until it has a service of its own, and asking
- * this one back would make it reach the window's services.
+ * The window's play service. Its state is the scene lock, which the documents
+ * read (`sceneLocked`); it reads no document back, which the documents taking
+ * it would make a loop. What Play runs, and what a tune is kept as, are read
+ * over the window's services by the viewport (`viewport/PlaySession.ts`).
  */
-export function createPlayService(
-  registries: CoreRegistries,
-  { project, assets, notifications }: Pick<ViewportServices, 'project' | 'assets' | 'notifications'>,
-): PlayService {
+export function createPlayService({
+  assets,
+  notifications,
+}: {
+  readonly assets: AssetsService;
+  readonly notifications: NotificationsService;
+}): PlayService {
   const store = createStore<PlayFacts>()(() => ({
     playState: 'stopped',
     fullScreen: false,
@@ -59,7 +56,7 @@ export function createPlayService(
     tunedAssets: new Map(),
     tuningRevision: 0,
   }));
-  const locked = (): boolean => store.getState().playState !== 'stopped';
+  const locked = (): boolean => sceneLocked(store.getState().playState);
 
   /**
    * One toast for every refusal, replaced where it stands: Delete held down
@@ -72,10 +69,11 @@ export function createPlayService(
   /** The inputs of the game Play started; `null` while stopped. */
   let running: LaunchSnapshot | null = null;
   /**
-   * The world running the window's scene, which a tune reaches; `null` while
-   * the game runs another scene, or none.
+   * The world running the window's scene, which a tune reaches, and that scene
+   * expanded, where a tuned component is found by its ids; `null` while the
+   * game runs another scene, or none.
    */
-  let world: World | null = null;
+  let tuning: { readonly world: World; readonly scene: SceneDoc } | null = null;
 
   /** The component with what was tuned on it, the game running or not. */
   const withTuned = <C extends ComponentDoc>(entityId: EntityId, component: C): C => {
@@ -92,18 +90,17 @@ export function createPlayService(
    * component it built nothing from changes nothing: which types the world
    * builds is the world's to know. An entity the game destroyed takes nothing.
    */
-  const handTo = (running: World, entityId: EntityId, componentId: ComponentId): void => {
-    const component = findComponentById(expandedScene(registries).scene, entityId, componentId);
-    if (component) running.putComponent(entityId, service.tunedComponent(entityId, component));
+  const handTo = (running: World, entityId: EntityId, component: ComponentDoc): void => {
+    running.putComponent(entityId, service.tunedComponent(entityId, component));
   };
 
   const service: PlayService = {
     store,
 
     play(options) {
-      // The lock first: whoever hears the press — the session that starts the
-      // game, the panels that grey their rows — finds the document locked.
-      if (!locked()) useDocumentStore.getState().lock(service);
+      // The lock is this state: whoever hears the press — the session that
+      // starts the game, the panels that grey their rows — finds the document
+      // locked.
       store.setState({ playState: 'playing', fullScreen: options?.fullScreen ?? false });
     },
     togglePause() {
@@ -112,11 +109,7 @@ export function createPlayService(
       else if (playState === 'paused') store.setState({ playState: 'playing' });
     },
     stop() {
-      // Unlocked before Stop is heard, as the press locks before it: what Stop
-      // starts — the tuned values offered back — finds the document writable.
-      // The refusal goes with the lock: it stays true until Stop, and no
-      // longer.
-      useDocumentStore.getState().unlock();
+      // The refusal goes with the lock: it stays true until Stop, and no longer.
       refusal.dismiss();
       store.setState({ playState: 'stopped', fullScreen: false });
     },
@@ -133,36 +126,7 @@ export function createPlayService(
     setGameHasKeys: (gameHasKeys) => store.setState({ gameHasKeys }),
     setGameHasMouse: (gameHasMouse) => store.setState({ gameHasMouse }),
 
-    /*
-     * In Prefab Mode, the scene the prefab was opened from, with every open
-     * prefab's unsaved edits composed in — without leaving the mode or saving
-     * anything, which Play does on its way in but a launch may not.
-     *
-     * `entry.scene` is the document itself, not a copy: immer never changes a
-     * published document in place, and from the press of Play the scene lock
-     * holds it still, so Play keeps it as it is. Whoever hands it on copies it
-     * — the scene source for the game, the main process across IPC.
-     */
-    readInputs() {
-      const { project: file, sceneId } = project.store.getState();
-      const { materials, physicsMaterials, prefabs } = assets.store.getState();
-      const composed = composedPrefabMode();
-      const scene = composed?.scene ?? useDocumentStore.getState().scene;
-      return {
-        version: LAUNCH_SNAPSHOT_VERSION,
-        // The window's id, never the document's: the window's is the one the
-        // project's scene list and every reference use. The document's own is
-        // only a fallback for a window with no project, which a test alone reaches.
-        entry: { id: sceneId ?? scene.id, name: currentSceneName(project), scene },
-        materials,
-        physicsMaterials,
-        prefabs: composed?.prefabs ?? prefabs,
-        rendering: file?.settings.rendering ?? createRenderingSettings(),
-        physics: file?.settings.physics ?? createPhysicsSettings(),
-        loadingScene: file?.settings.loadingScene ?? null,
-      };
-    },
-    launchSnapshot: () => running ?? service.readInputs(),
+    running: () => running,
     setRunning(inputs) {
       running = inputs;
     },
@@ -175,7 +139,8 @@ export function createPlayService(
       });
     },
 
-    tuneComponentField(entityId, componentId, path, value) {
+    tuneComponentField(entityId, component, path, value) {
+      const componentId = component.id;
       store.setState((state) => ({
         tuned: [
           ...state.tuned.filter(
@@ -185,7 +150,7 @@ export function createPlayService(
         ],
         tuningRevision: state.tuningRevision + 1,
       }));
-      if (world) handTo(world, entityId, componentId);
+      if (tuning) handTo(tuning.world, entityId, component);
     },
 
     /*
@@ -202,7 +167,7 @@ export function createPlayService(
         tunedAssets: new Map(state.tunedAssets).set(assetId, { kind, values }),
         tuningRevision: state.tuningRevision + 1,
       }));
-      world?.setAssetValues(assetId, values);
+      tuning?.world.setAssetValues(assetId, values);
     },
 
     /*
@@ -213,6 +178,7 @@ export function createPlayService(
      * ids under each instance's entity, so a component id alone repeats.
      */
     tunedComponent: (entityId, component) => (locked() ? withTuned(entityId, component) : component),
+    withTuned,
 
     tunedAssetValues(kind, assetId) {
       const tuned = locked() ? store.getState().tunedAssets.get(assetId)?.values : undefined;
@@ -222,52 +188,6 @@ export function createPlayService(
     hasTuning() {
       const { tuned, tunedAssets } = store.getState();
       return tuned.length > 0 || tunedAssets.size > 0;
-    },
-
-    /*
-     * Each field where the Inspector writes it when stopped, an instance's as
-     * its override, over whatever the document holds now; and each tuned asset
-     * to its file. A component gone since is passed by, and so is an asset.
-     * One Cmd+Z takes all of it back, the files included.
-     *
-     * A component's fields are written whole, each as tuned: written one value
-     * at a time, a radius tuned under a tuned shape went into an instance's
-     * override built from the shape the document held before, as the expansion
-     * still had it.
-     */
-    keepTuning() {
-      if (locked() || !service.hasTuning()) return;
-      const { tuned, tunedAssets } = store.getState();
-      const { scene } = expandedScene(registries);
-      const writes: { entityId: EntityId; componentId: ComponentId; key: string; value: unknown }[] = [];
-      for (const { entityId, componentId, path } of tuned) {
-        const [key] = path;
-        const seen = writes.some(
-          (write) => write.entityId === entityId && write.componentId === componentId && write.key === key,
-        );
-        const component = findComponentById(scene, entityId, componentId);
-        if (key === undefined || seen || !component) continue;
-        writes.push({ entityId, componentId, key, value: Reflect.get(withTuned(entityId, component), key) });
-      }
-
-      const files = [...tunedAssets].flatMap(([assetId, { kind, values: after }]) => {
-        const before = assets.values(kind, assetId);
-        return before ? [{ kind, assetId, before, after }] : [];
-      });
-      const save = (which: 'before' | 'after') => {
-        for (const file of files) void assets.saveValues(file.kind, file.assetId, file[which]);
-      };
-      save('after');
-      useDocumentStore.getState().mutate(
-        'Keep tuned values',
-        (draft) => {
-          for (const { entityId, componentId, key, value } of writes) {
-            writeComponentPath(registries, notifications, draft, entityId, componentId, [key], value);
-          }
-        },
-        files.length === 0 ? undefined : { external: { apply: () => save('after'), revert: () => save('before') } },
-      );
-      service.dropTuning();
     },
 
     /*
@@ -284,7 +204,7 @@ export function createPlayService(
      * shows another scene: a toast is never the only way to something.
      * Ignored, the values are dropped then.
      */
-    offerTuning() {
+    offerTuning(keep) {
       if (!service.hasTuning()) return;
       const { tuned, tunedAssets } = store.getState();
       const entities = new Set(tuned.map(({ entityId }) => entityId)).size;
@@ -297,7 +217,7 @@ export function createPlayService(
         title: 'Keep the values tuned during Play?',
         description: `Tuned on ${on.join(' and ')}. Edit ▸ Keep Tuned Values keeps them until the next Play.`,
         duration: null,
-        actions: [{ label: 'Keep', primary: true, onClick: () => service.keepTuning() }],
+        actions: [{ label: 'Keep', primary: true, onClick: keep }],
       });
     },
 
@@ -306,18 +226,19 @@ export function createPlayService(
      * tuned.
      */
     setTuningWorld(next) {
-      world = next;
+      tuning = next;
       if (!next) return;
       const { tuned, tunedAssets } = store.getState();
-      for (const [assetId, asset] of tunedAssets) next.setAssetValues(assetId, asset.values);
+      for (const [assetId, asset] of tunedAssets) next.world.setAssetValues(assetId, asset.values);
       const handed = new Set<string>();
       for (const { entityId, componentId } of tuned) {
         const key = JSON.stringify([entityId, componentId]);
         if (handed.has(key)) continue;
         handed.add(key);
-        handTo(next, entityId, componentId);
+        const component = findComponentById(next.scene, entityId, componentId);
+        if (component) handTo(next.world, entityId, component);
       }
-      next.reconcile();
+      next.world.reconcile();
     },
   };
   return service;

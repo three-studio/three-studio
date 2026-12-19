@@ -1,11 +1,12 @@
 import { fixedId } from '@three-studio/core';
 import type { PerspectiveCamera } from 'three/webgpu';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { useEditorStore } from '../src/state/editorStore';
+import { selectSelection } from '../src/services/documents';
 import type { FlyControls } from '../src/viewport/FlyControls';
 import type { GizmoController } from '../src/viewport/GizmoController';
 import type { Picker } from '../src/viewport/Picker';
 import { ViewportInput } from '../src/viewport/ViewportInput';
+import { testServices } from './services';
 
 /*
  * Who gets the edit view's pointer: the camera, the gizmo, or the selection —
@@ -34,6 +35,8 @@ function pointer(type: string, init: { button?: number; altKey?: boolean } = {})
 }
 
 const made: ViewportInput[] = [];
+const { documents } = testServices();
+const selection = () => selectSelection(documents.store.getState());
 
 /** The arbitration on a canvas of its own, its subjects recording what they are told. */
 function arbitration(editorInput: boolean): { calls: string[]; canvas: EventTarget } {
@@ -55,14 +58,14 @@ function arbitration(editorInput: boolean): { calls: string[]; canvas: EventTarg
         return CRATE;
       },
     } as unknown as Picker,
-  });
+  }, documents);
   input.installSelection();
   made.push(input);
   return { calls, canvas };
 }
 
 beforeEach(() => {
-  useEditorStore.getState().setSelection([WALL]);
+  documents.select([WALL]);
 });
 
 afterEach(() => {
@@ -95,7 +98,7 @@ describe('the view’s pointer, once Play is pressed', () => {
     canvas.dispatchEvent(pointer('pointerup'));
 
     expect(calls).toEqual([]);
-    expect(useEditorStore.getState().selection).toEqual([WALL]);
+    expect(selection()).toEqual([WALL]);
   });
 });
 
@@ -115,6 +118,6 @@ describe('the view’s pointer, while the scene is edited', () => {
     canvas.dispatchEvent(pointer('pointerup'));
 
     expect(calls).toEqual(['camera on', 'pick']);
-    expect(useEditorStore.getState().selection).toEqual([CRATE]);
+    expect(selection()).toEqual([CRATE]);
   });
 });

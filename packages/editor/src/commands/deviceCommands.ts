@@ -18,6 +18,7 @@ import { canCapture, deviceLink, hasSlid, holderName, localDeviceUrl } from '../
 import type { ProjectService } from '../services/project';
 import { defineCommand } from './command';
 import { ipcErrorMessage } from './ipcError';
+import { launchSnapshot } from '../viewport/PlaySession';
 
 /*
  * Running what is on screen on a phone: the device server, from the palette.
@@ -209,7 +210,7 @@ async function sendLaunch(
 export async function launchOnDevices(registries: CoreRegistries, services: ViewportServices): Promise<void> {
   const id = services.notifications.push({ kind: 'progress', title: 'Launching on devices…', progress: null });
   try {
-    const status = await sendLaunch(registries, services, services.play.launchSnapshot());
+    const status = await sendLaunch(registries, services, launchSnapshot(services));
     if (status === null) {
       // Dropped: the newer launch reports for itself, and a stop was asked
       // for. Nothing of this one happened, so nothing is said of it.

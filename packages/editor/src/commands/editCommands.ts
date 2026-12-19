@@ -1,14 +1,12 @@
-import { useDocumentStore } from '../state/documentStore';
-import { windowUnsaved } from '../state/unsaved';
-import { defineCommand, type EditorContext } from './command';
 import {
-  deleteSelection,
-  duplicateSelection,
-  groupSelection,
-  redo,
-  setEntityVisible,
-  undo,
-} from './sceneCommands';
+  selectCanRedo,
+  selectCanUndo,
+  selectRedoLabel,
+  selectUndoLabel,
+  selectWindowUnsaved,
+} from '../services/documents';
+import { defineCommand, type EditorContext } from './command';
+import { deleteSelection, duplicateSelection, groupSelection, setEntityVisible } from './sceneCommands';
 
 /*
  * The gestures on the open document: history, saving, and what can be done to a
@@ -28,8 +26,6 @@ import {
  * saved a document the menu greyed out as unmodified.
  */
 
-const documentStore = () => useDocumentStore.getState();
-
 /** Whether the one entity a context names is currently visible. */
 function visibleIn(ctx: EditorContext): boolean {
   return ctx.selection.entities()[0]?.visible ?? true;
@@ -37,23 +33,23 @@ function visibleIn(ctx: EditorContext): boolean {
 
 export const EDIT_COMMANDS = {
   undo: defineCommand({
-    label: () => {
-      const entry = documentStore().undoLabel();
+    label: (ctx) => {
+      const entry = selectUndoLabel(ctx.services.documents.store.getState());
       return entry === null ? 'Undo' : `Undo ${entry}`;
     },
     writesScene: true,
-    can: () => documentStore().canUndo(),
-    run: () => undo(),
+    can: (ctx) => selectCanUndo(ctx.services.documents.store.getState()),
+    run: (ctx) => ctx.services.documents.undo(),
   }),
 
   redo: defineCommand({
-    label: () => {
-      const entry = documentStore().redoLabel();
+    label: (ctx) => {
+      const entry = selectRedoLabel(ctx.services.documents.store.getState());
       return entry === null ? 'Redo' : `Redo ${entry}`;
     },
     writesScene: true,
-    can: () => documentStore().canRedo(),
-    run: () => redo(),
+    can: (ctx) => selectCanRedo(ctx.services.documents.store.getState()),
+    run: (ctx) => ctx.services.documents.redo(),
   }),
 
   save: defineCommand({
@@ -63,13 +59,13 @@ export const EDIT_COMMANDS = {
      * anyway. Harmless, and exactly the shape of the divergence this table
      * exists to make impossible.
      *
-     * The window's unsaved work, not the document's. With a prefab open the
-     * document is the prefab, and the scene's edits sat set aside where asking
-     * the document could not see them: Cmd+S did nothing, with the scene
-     * unsaved behind an untouched prefab. Save Scene writes both — leaving
-     * Prefab Mode saves the prefabs, then the scene is written.
+     * The window's unsaved work, not the active document's. With a prefab open
+     * the active document is the prefab, and asking it alone could not see the
+     * scene's edits: Cmd+S did nothing, with the scene unsaved behind an
+     * untouched prefab. Save Scene writes both.
      */
-    can: (ctx) => !ctx.services.project.store.getState().saving && windowUnsaved(),
+    can: (ctx) =>
+      !ctx.services.project.store.getState().saving && selectWindowUnsaved(ctx.services.documents.store.getState()),
     run: (ctx) => {
       void ctx.services.project.save();
     },
@@ -94,14 +90,14 @@ export const EDIT_COMMANDS = {
       ctx.selection.isMultiple ? `Duplicate ${ctx.selection.size} Objects` : 'Duplicate',
     writesScene: true,
     can: (ctx) => ctx.selection.can('duplicate'),
-    run: (ctx) => duplicateSelection(ctx.registries, ctx.selection),
+    run: (ctx) => duplicateSelection(ctx.services.documents, ctx.registries, ctx.selection),
   }),
 
   delete: defineCommand({
     label: (ctx) => (ctx.selection.isMultiple ? `Delete ${ctx.selection.size} Objects` : 'Delete'),
     writesScene: true,
     can: (ctx) => ctx.selection.can('delete'),
-    run: (ctx) => deleteSelection(ctx.services.notifications, ctx.selection),
+    run: (ctx) => deleteSelection(ctx.services.documents, ctx.services.notifications, ctx.selection),
   }),
 
   /**
@@ -122,7 +118,7 @@ export const EDIT_COMMANDS = {
     can: (ctx) => ctx.selection.isSingle && ctx.selection.can('toggleVisible'),
     run: (ctx) => {
       const id = ctx.selection.primary;
-      if (id !== null) setEntityVisible(ctx.registries, id, !visibleIn(ctx));
+      if (id !== null) setEntityVisible(ctx.services.documents, ctx.registries, id, !visibleIn(ctx));
     },
   }),
 
@@ -131,7 +127,7 @@ export const EDIT_COMMANDS = {
     writesScene: true,
     can: (ctx) => ctx.selection.can('group'),
     run: (ctx) => {
-      groupSelection(ctx.selection);
+      groupSelection(ctx.services.documents, ctx.selection);
     },
   }),
 
@@ -146,9 +142,9 @@ export const EDIT_COMMANDS = {
    * back. Two ways to start a rename, one of them dead — the exact shape this
    * layer exists to remove.
    *
-   * `ctx.selection`, not `editorStore.selection`: the row that was
-   * right-clicked is not always the one that is selected, and reading the store
-   * directly was how this ignored the context it was handed.
+   * `ctx.selection`, not the window's selection: the row that was
+   * right-clicked is not always the one that is selected, and reading the
+   * window's directly was how this ignored the context it was handed.
    */
   rename: defineCommand({
     label: () => 'Rename',

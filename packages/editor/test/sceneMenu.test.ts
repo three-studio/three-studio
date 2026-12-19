@@ -17,8 +17,6 @@ import { showInFileManagerLabel } from '../src/platform';
 import { currentContext } from '../src/commands/registry';
 import { commandEntry } from '../src/shell/commandEntry';
 import { buildSceneMenu, type SceneMenuInput } from '../src/shell/sceneMenu';
-import { useDocumentStore } from '../src/state/documentStore';
-import { useEditorStore } from '../src/state/editorStore';
 import type { MenuEntry, MenuItem } from '@three-studio/ui';
 import { builtInRegistries } from './registries';
 import { seed, testServices } from './services';
@@ -120,7 +118,7 @@ function open(
 
 /** Edits the document, so that it has something to save. */
 function edit(): void {
-  addEntity(createMeshEntity('box'));
+  addEntity(services.documents, createMeshEntity('box'));
 }
 
 /** Each state the bar can build the menu in, set up from nothing. */
@@ -173,8 +171,8 @@ const shown = ({ label, shortcut, disabled }: MenuItem) => ({ label, shortcut, d
 const said = ({ key, label, detail, disabled }: MenuItem) => ({ key, label, detail, disabled });
 
 beforeEach(() => {
-  useDocumentStore.getState().replaceScene(createEmptyScene());
-  useEditorStore.getState().clearSelection();
+  services.documents.load(createEmptyScene());
+  services.documents.select([]);
 });
 
 afterEach(() => {

@@ -1,4 +1,4 @@
-import type { FieldRow } from '@three-studio/core';
+import { createEmptyScene, type FieldRow } from '@three-studio/core';
 import type { FolderApi } from 'tweakpane';
 import { specFor } from '../inspector/declaredFields';
 import { PaneBinder } from '../inspector/PaneBinder';
@@ -28,8 +28,9 @@ export class ImportSettingsPane {
     private readonly onAction: ImportActionHandler,
   ) {
     // No plugins: an importer declares numbers, toggles, enums and buttons,
-    // and none of the controls those need is a hand-written one.
-    this.binder = new PaneBinder(container, []);
+    // and none of the controls those need is a hand-written one. Nor a
+    // scene: no row of an importer lists entities.
+    this.binder = new PaneBinder(container, [], () => createEmptyScene());
     this.build(this.binder.pane, fields);
   }
 

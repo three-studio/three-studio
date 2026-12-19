@@ -34,7 +34,7 @@ import {
 import { currentContext } from '../src/commands/command';
 import { liveReloadState } from '../src/services/devices';
 import type { EditorServices } from '../src/services/services';
-import { useDocumentStore } from '../src/state/documentStore';
+import { launchSnapshot } from '../src/viewport/PlaySession';
 import { builtInRegistries } from './registries';
 import { seed, testHost, testServices } from './services';
 
@@ -191,7 +191,7 @@ beforeEach(() => {
   seed(services.devices.store, services.devices.store.getInitialState());
   install({});
   services.dialogs.cancel();
-  useDocumentStore.getState().replaceScene(createStarterScene());
+  services.documents.load(createStarterScene());
   openProject(services);
 });
 
@@ -206,7 +206,7 @@ describe('Launch on Devices', () => {
     await launchOnDevices(registries, services);
 
     expect(bridge.calls.map((call) => call.method)).toEqual(['launch']);
-    expect(bridge.calls[0]?.args[0]).toEqual(encodeLaunchSnapshot(registries, services.play.launchSnapshot()));
+    expect(bridge.calls[0]?.args[0]).toEqual(encodeLaunchSnapshot(registries, launchSnapshot(services)));
   });
 
   it('keeps the launch it made, with the snapshot it sent, once it is current', async () => {
@@ -416,7 +416,7 @@ describe('relaunching, for live reload', () => {
     let launches = 1;
     install({ launch: async () => current((launches += 1), PHONES) });
 
-    await relaunchOnDevices(registries, services, services.play.launchSnapshot());
+    await relaunchOnDevices(registries, services, launchSnapshot(services));
 
     expect(toasts()).toEqual([]);
     expect(lastEntry()).toMatchObject({
@@ -425,7 +425,7 @@ describe('relaunching, for live reload', () => {
       count: 1,
     });
 
-    const second = services.play.launchSnapshot();
+    const second = launchSnapshot(services);
     await relaunchOnDevices(registries, services, second);
 
     expect(services.console.store.getState().entries).toHaveLength(1);
@@ -437,17 +437,17 @@ describe('relaunching, for live reload', () => {
   it('names no count when no device was there to restart', async () => {
     install({ launch: async () => current(2, []) });
 
-    await relaunchOnDevices(registries, services, services.play.launchSnapshot());
+    await relaunchOnDevices(registries, services, launchSnapshot(services));
 
     expect(lastEntry().text).toBe('Relaunched “Level”');
   });
 
   it('says nothing, and keeps the launch it had, when a newer launch or a stop dropped it', async () => {
-    const mine = { id: 'launch-1', snapshot: services.play.launchSnapshot() };
+    const mine = { id: 'launch-1', snapshot: launchSnapshot(services) };
     seed(services.devices.store, { ownLaunch: mine });
     install({ launch: async () => null });
 
-    await relaunchOnDevices(registries, services, services.play.launchSnapshot());
+    await relaunchOnDevices(registries, services, launchSnapshot(services));
 
     expect(toasts()).toEqual([]);
     expect(services.console.store.getState().entries).toEqual([]);
@@ -464,10 +464,10 @@ describe('relaunching, for live reload', () => {
     });
     seed(services.devices.store, {
       status: current(1, PHONES),
-      ownLaunch: { id: 'launch-1', snapshot: services.play.launchSnapshot() },
+      ownLaunch: { id: 'launch-1', snapshot: launchSnapshot(services) },
     });
 
-    await relaunchOnDevices(registries, services, services.play.launchSnapshot());
+    await relaunchOnDevices(registries, services, launchSnapshot(services));
 
     expect(toasts()).toHaveLength(1);
     expect(lastToast()).toMatchObject({
@@ -507,14 +507,14 @@ describe('the Console, one launch at a time', () => {
         }),
     });
 
-    await relaunchOnDevices(registries, services, services.play.launchSnapshot());
+    await relaunchOnDevices(registries, services, launchSnapshot(services));
     // A line from the phone, as the window's following of the server files it.
     services.console.appendMany({ id: 'phone0000', label: 'iPhone · Safari' }, [
       { level: 'log', text: 'Shout loaded', count: 1 },
     ]);
     expect(texts()).toEqual(['Relaunched “Level” on 1 device', 'Shout loaded']);
 
-    await relaunchOnDevices(registries, services, services.play.launchSnapshot());
+    await relaunchOnDevices(registries, services, launchSnapshot(services));
 
     expect(services.console.store.getState().entries.map(({ text, count }) => [text, count])).toEqual([
       ['Relaunched “Level” on 1 device', 2],

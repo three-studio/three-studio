@@ -10,7 +10,6 @@ import {
   type EntityDoc,
   type EntityId,
   type LinkedObject,
-  type SceneDoc,
 } from '@three-studio/core';
 import { produce } from 'immer';
 import type { FolderApi } from 'tweakpane';
@@ -25,7 +24,6 @@ import {
 } from '../commands/sceneCommands';
 import { currentSceneName, renameCurrentScene } from '../commands/sceneFiles';
 import type { AssetsService } from '../services/assets';
-import { isSceneLocked } from '../state/sceneLock';
 import { assetFieldBundle, type AssetFieldActions } from './assetField';
 import { PaneBinder, numeric, type FieldIO, type Holder } from './PaneBinder';
 import {
@@ -35,9 +33,7 @@ import {
   type ComponentTarget,
   type EntityTarget,
 } from './target';
-import { useDocumentStore } from '../state/documentStore';
-import { expandedScene } from '../state/expansion';
-import { inPrefabMode } from '../state/prefabModeStore';
+import { selectPrefabOpen, type DocumentsService } from '../services/documents';
 import type { EditorRegistries } from '../registries';
 import type { PlayService } from '../services/play';
 import type { EditorServices } from '../services/services';
@@ -105,7 +101,7 @@ export class InspectorBinding {
     target: InspectorTarget,
     actions: AssetFieldActions,
   ) {
-    this.binder = new PaneBinder(container, [assetFieldBundle(actions)]);
+    this.binder = new PaneBinder(container, [assetFieldBundle(actions)], () => services.documents.content());
 
     if (target.kind === 'scene') {
       this.buildScene();
@@ -115,7 +111,7 @@ export class InspectorBinding {
       this.buildMulti(target.ids);
       return;
     }
-    const entity = currentEntity(registries, target.entityId);
+    const entity = currentEntity(services.documents, target.entityId);
     if (entity) this.build(entity);
   }
 
@@ -164,7 +160,7 @@ export class InspectorBinding {
     // What the entity carries of a type no module here defines: named, so that
     // the author knows it is there, and not editable, since nothing here can
     // read it. It goes with the entity, and a save writes it back as found.
-    for (const type of unknownTypesOn(expandedScene(this.registries).scene, entity.id)) {
+    for (const type of unknownTypesOn(this.services.documents.expanded().scene, entity.id)) {
       this.binder.pane
         .addFolder({ title: type })
         .addBinding({ value: UNKNOWN_TYPE_NOTICE }, 'value', { label: 'Module', readonly: true, multiline: true, rows: 3 });
@@ -179,7 +175,11 @@ export class InspectorBinding {
    */
   private buildScene(): void {
     // In Prefab Mode the document is the prefab, and the pane is the prefab's.
-    const subject = { environment: currentScene().environment, prefabOpen: inPrefabMode() };
+    const { documents } = this.services;
+    const subject = {
+      environment: documents.content().environment,
+      prefabOpen: selectPrefabOpen(documents.store.getState()),
+    };
 
     for (const section of SCENE_SCHEMA) {
       if (section.visibleWhen && !section.visibleWhen(subject)) continue;
@@ -195,7 +195,7 @@ export class InspectorBinding {
           read: () =>
             // A scene's name is its file name, not the label inside the
             // document — the file name is the name — so this one field reads the address.
-            spec.on === 'scene' ? currentSceneName(this.services.project) : readPath(currentScene(), path),
+            spec.on === 'scene' ? currentSceneName(this.services.project) : readPath(documents.content(), path),
           write: (value, { last, generation }) => {
             switch (spec.on) {
               case 'scene':
@@ -214,14 +214,14 @@ export class InspectorBinding {
                 return;
               case 'environment':
                 this.binder.edit(() =>
-                  setEnvironmentField(spec.key, value, {
+                  setEnvironmentField(documents, spec.key, value, {
                     coalesceKey: `${coalesceBase}:${generation}`,
                   }),
                 );
                 return;
               case 'sky':
                 this.binder.edit(() =>
-                  setSkyField(spec.key, value, {
+                  setSkyField(documents, spec.key, value, {
                     coalesceKey: `${coalesceBase}:${generation}`,
                   }),
                 );
@@ -239,17 +239,17 @@ export class InspectorBinding {
       .addBinding(name, 'value', { label: 'Name' })
       .on('change', (event) => {
         // Renaming commits on blur rather than per keystroke.
-        if (event.last) this.binder.edit(() => renameEntity(this.registries, entity.id, String(event.value)));
+        if (event.last) this.binder.edit(() => renameEntity(this.services.documents, this.registries, entity.id, String(event.value)));
       });
-    this.binder.track(name, () => currentEntity(this.registries, entity.id)?.name ?? '');
+    this.binder.track(name, () => currentEntity(this.services.documents, entity.id)?.name ?? '');
 
     const visible: Holder = { value: entity.visible };
     this.binder.pane
       .addBinding(visible, 'value', { label: 'Visible' })
       .on('change', (event) =>
-        this.binder.edit(() => setEntityVisible(this.registries, entity.id, Boolean(event.value))),
+        this.binder.edit(() => setEntityVisible(this.services.documents, this.registries, entity.id, Boolean(event.value))),
       );
-    this.binder.track(visible, () => currentEntity(this.registries, entity.id)?.visible ?? true);
+    this.binder.track(visible, () => currentEntity(this.services.documents, entity.id)?.visible ?? true);
   }
 
   private buildTransform(entityId: EntityId): void {
@@ -272,7 +272,7 @@ export class InspectorBinding {
     scale: number,
   ): void {
     const read = () => {
-      const transform = currentEntity(this.registries, entityId)?.transform[key] ?? [0, 0, 0];
+      const transform = currentEntity(this.services.documents, entityId)?.transform[key] ?? [0, 0, 0];
       return { x: transform[0] * scale, y: transform[1] * scale, z: transform[2] * scale };
     };
 
@@ -293,6 +293,7 @@ export class InspectorBinding {
         const inverse = key === 'rotation' ? DEG_TO_RAD : 1;
         this.binder.edit(() =>
           setTransform(
+            this.services.documents,
             this.registries,
             entityId,
             { [key]: [raw.x * inverse, raw.y * inverse, raw.z * inverse] },
@@ -338,7 +339,7 @@ export class InspectorBinding {
               services: this.services,
               entityId,
               componentId,
-              component: currentComponent(this.registries, entityId, componentId) ?? component,
+              component: currentComponent(this.services.documents, entityId, componentId) ?? component,
             }),
           );
         continue;
@@ -362,7 +363,7 @@ export class InspectorBinding {
     const multiple = owner instanceof MultiTarget;
     /** The component as the game runs it during Play, as it is otherwise. */
     const current = (): ComponentDoc | undefined => {
-      const component = currentComponent(this.registries, entityId, componentId);
+      const component = currentComponent(this.services.documents, entityId, componentId);
       return component && this.services.play.tunedComponent(entityId, component);
     };
     /** The asset this row edits in place of the component, when its object is one an asset fills. */
@@ -385,7 +386,7 @@ export class InspectorBinding {
         // game: the world takes the value, the play service keeps it, and the
         // document is not written. A row of an object an asset fills tunes the
         // asset, every component linking it, as it edits its file when stopped.
-        if (isSceneLocked()) {
+        if (this.services.documents.locked()) {
           const linked = multiple ? null : linkedOf(current());
           this.binder.edit(() => {
             if (linked) this.services.play.tuneLinkedAsset(linked.kind, linked.assetId, linked.path, value);
@@ -410,7 +411,7 @@ export class InspectorBinding {
           // Only on `last`, which also makes the undo step exact: nothing is
           // written during the drag, so the stored asset is still the value
           // the gesture started from.
-          if (last) editLinkedAsset(this.services.assets, linked, spec.label, value);
+          if (last) editLinkedAsset(this.services, linked, spec.label, value);
           return;
         }
         this.binder.edit(() =>
@@ -425,27 +426,19 @@ export class InspectorBinding {
 
 }
 
-/**
- * The document, not the expansion: the scene's own properties are the ones on
- * the file, and nothing a prefab produces can reach them.
- */
-function currentScene(): SceneDoc {
-  return useDocumentStore.getState().scene;
-}
-
-function currentEntity(registries: CoreRegistries, entityId: EntityId): EntityDoc | undefined {
+function currentEntity(documents: DocumentsService, entityId: EntityId): EntityDoc | undefined {
   // The expanded scene, not the document. A prefab instance's contents are
   // drawn and selectable, but the document has never heard of their ids — read
   // from it alone and the panel goes blank for anything inside a prefab.
-  return expandedScene(registries).scene.entities.get(entityId);
+  return documents.expanded().scene.entities.get(entityId);
 }
 
 function currentComponent(
-  registries: CoreRegistries,
+  documents: DocumentsService,
   entityId: EntityId,
   componentId: ComponentId,
 ): ComponentDoc | undefined {
-  return findComponentById(expandedScene(registries).scene, entityId, componentId);
+  return findComponentById(documents.expanded().scene, entityId, componentId);
 }
 
 /**
@@ -511,10 +504,15 @@ export function linkedAsset(
  * after its object and the row. The document is not written: the values are
  * the asset's, and every component linking it shows them.
  */
-export function editLinkedAsset(assets: AssetsService, linked: LinkedAsset, label: string, value: unknown): void {
+export function editLinkedAsset(
+  { assets, documents }: { readonly assets: AssetsService; readonly documents: DocumentsService },
+  linked: LinkedAsset,
+  label: string,
+  value: unknown,
+): void {
   const after = structuredClone(linked.values);
   writePath(after, linked.path, value);
-  setLinkedAssetField(linked.noun, label, linked.values, after, (values) =>
+  setLinkedAssetField(documents, linked.noun, label, linked.values, after, (values) =>
     assets.saveValues(linked.kind, linked.assetId, values),
   );
 }
@@ -552,7 +550,7 @@ export function inspectorSignature(
   services: EditorServices,
   entityId: EntityId | undefined,
 ): string {
-  const scene = expandedScene(registries).scene;
+  const scene = services.documents.expanded().scene;
   if (entityId === undefined || !scene.entities.has(entityId)) return '';
   const parts = componentsOf(registries, scene, entityId).map((component) => {
     const effective = effectiveComponent(registries, services.play, entityId, component);

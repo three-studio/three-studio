@@ -20,13 +20,13 @@ import {
   type PhysicsMaterialDef,
 } from '@three-studio/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { selectUndoLabel } from '../src/services/documents';
 import { sceneWith } from '../../core/test/fixtures';
 import { paneEntriesFor } from '../src/inspector/panes';
 import { editLinkedAsset, effectiveComponent, linkedAsset } from '../src/inspector/buildInspector';
 import { isAction, type ActionSpec } from '../src/inspector/schema';
-import { useDocumentStore } from '../src/state/documentStore';
 import { builtInRegistries } from './registries';
-import { seedAssets, testServices } from './services';
+import { seed, testServices } from './services';
 
 const registries = builtInRegistries();
 const services = testServices({ registries });
@@ -38,7 +38,6 @@ const services = testServices({ registries });
  * what each type's schema declares (`linkedBy`), and nothing else.
  */
 
-const doc = () => useDocumentStore.getState();
 const ice = { ...createPhysicsMaterial(), friction: 0.05 };
 const stone = createMaterial('#777777');
 const ICE = fixedId('asset', 'ice');
@@ -57,7 +56,7 @@ const saves = {
 
 beforeEach(() => {
   for (const save of Object.values(saves)) save.mockClear();
-  seedAssets(services.assets, {
+  seed(services.assets.store, {
     materials: new Map([[STONE, stone]]),
     physicsMaterials: new Map([[ICE, ice]]),
   });
@@ -74,21 +73,21 @@ function registriesOf(definition: ComponentDefinition): CoreRegistries {
 /** A Cube whose Collider grips by its own 0.7, linking `materialId`. */
 function cubeLinking(materialId: AssetId | null): EntityId {
   const cube = createEntity('Cube', [{ ...colliderType.create(), materialId }]);
-  doc().replaceScene(sceneWith([cube]));
+  services.documents.load(sceneWith([cube]));
   return cube.entity.id;
 }
 
 /** A Cube whose Mesh links `materialId`. */
 function meshLinking(materialId: AssetId | null): EntityId {
   const cube = createEntity('Cube', [{ ...createMeshComponent('box'), materialId }]);
-  doc().replaceScene(sceneWith([cube]));
+  services.documents.load(sceneWith([cube]));
   return cube.entity.id;
 }
 
 const colliderOf = (entityId: EntityId): ColliderComponent =>
-  assertDefined(findComponent(doc().scene, entityId, 'collider'), 'its collider');
+  assertDefined(findComponent(services.documents.content(), entityId, 'collider'), 'its collider');
 const meshOf = (entityId: EntityId): MeshComponent =>
-  assertDefined(findComponent(doc().scene, entityId, 'mesh'), 'its mesh');
+  assertDefined(findComponent(services.documents.content(), entityId, 'mesh'), 'its mesh');
 
 describe('a linked physics material', () => {
   it('a collider linked to a physics material shows its values, and an edit goes to the asset in one undo step', () => {
@@ -99,14 +98,14 @@ describe('a linked physics material', () => {
     const linked = assertDefined(linkedAsset(registries, services.play, colliderOf(cube), ['material', 'friction']), 'the link');
     expect(linked).toMatchObject({ kind: 'physicsMaterial', assetId: ICE, path: ['friction'], noun: 'physics material' });
 
-    editLinkedAsset(services.assets, linked, 'Friction', 0.1);
+    editLinkedAsset(services, linked, 'Friction', 0.1);
     expect(saves.savePhysicsMaterial).toHaveBeenLastCalledWith(ICE, { ...ice, friction: 0.1 });
     expect(colliderOf(cube).material.friction).toBe(0.7);
-    expect(doc().undoLabel()).toBe('Edit physics material Friction');
+    expect(selectUndoLabel(services.documents.store.getState())).toBe('Edit physics material Friction');
 
-    doc().undo();
+    services.documents.undo();
     expect(saves.savePhysicsMaterial).toHaveBeenLastCalledWith(ICE, ice);
-    doc().redo();
+    services.documents.redo();
     expect(saves.savePhysicsMaterial).toHaveBeenLastCalledWith(ICE, { ...ice, friction: 0.1 });
   });
 
@@ -130,10 +129,10 @@ describe('a linked material', () => {
     const effective = effectiveComponent(registries, services.play, cube, meshOf(cube));
     expect(effective.type === 'mesh' && effective.material).toEqual(stone);
 
-    editLinkedAsset(services.assets, assertDefined(linkedAsset(registries, services.play, meshOf(cube), ['material', 'roughness']), 'the link'), 'Roughness', 0.2);
+    editLinkedAsset(services, assertDefined(linkedAsset(registries, services.play, meshOf(cube), ['material', 'roughness']), 'the link'), 'Roughness', 0.2);
     expect(saves.saveMaterial).toHaveBeenLastCalledWith(STONE, { ...stone, roughness: 0.2 });
-    expect(doc().undoLabel()).toBe('Edit material Roughness');
-    doc().undo();
+    expect(selectUndoLabel(services.documents.store.getState())).toBe('Edit material Roughness');
+    services.documents.undo();
     expect(saves.saveMaterial).toHaveBeenLastCalledWith(STONE, stone);
   });
 
@@ -156,9 +155,9 @@ describe('an object a type links', () => {
 
     const effective = effectiveComponent(using, services.play, cube, meshOf(cube));
     expect(effective.type === 'mesh' && effective.material).toEqual(stone);
-    editLinkedAsset(services.assets, assertDefined(linkedAsset(using, services.play, meshOf(cube), ['material', 'roughness']), 'the link'), 'Roughness', 0.2);
+    editLinkedAsset(services, assertDefined(linkedAsset(using, services.play, meshOf(cube), ['material', 'roughness']), 'the link'), 'Roughness', 0.2);
     expect(saves.saveMaterial).toHaveBeenLastCalledWith(STONE, { ...stone, roughness: 0.2 });
-    expect(doc().undoLabel()).toBe('Edit finish Roughness');
+    expect(selectUndoLabel(services.documents.store.getState())).toBe('Edit finish Roughness');
   });
 
   it('is not linked where the type declares no link, whatever its fields hold', () => {
@@ -173,7 +172,7 @@ describe('an object a type links', () => {
   it('a type that links nothing gets its tuned component back itself', () => {
     const body = rigidbodyType.create();
     const entity = createEntity('Body', [body]);
-    doc().replaceScene(sceneWith([entity]));
+    services.documents.load(sceneWith([entity]));
 
     expect(effectiveComponent(registries, services.play, entity.entity.id, body)).toBe(body);
   });
@@ -201,7 +200,7 @@ describe('the collider’s two actions', () => {
     expect(saves.createPhysicsMaterial).toHaveBeenCalledWith('Ice', own);
 
     // The table as a refresh leaves it, the asset holding Ice's values.
-    seedAssets(services.assets, {
+    seed(services.assets.store, {
       physicsMaterials: new Map([
         [ICE, ice],
         [NEW_PHYSICS_MATERIAL, ice],

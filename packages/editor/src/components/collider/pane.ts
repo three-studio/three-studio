@@ -12,7 +12,6 @@ import { extendPane } from '../../inspector/fields';
 import { fitColliderToMesh } from './fit';
 import type { ProjectService } from '../../services/project';
 import type { EditorServices } from '../../services/services';
-import { expandedScene } from '../../state/expansion';
 
 /**
  * Writes the collider's own values out as a physics material and links it, as
@@ -26,7 +25,7 @@ async function extractPhysicsMaterial(
   componentId: ComponentId,
   material: PhysicsMaterialDef,
 ): Promise<void> {
-  const suggested = expandedScene(registries).scene.entities.get(entityId)?.name ?? 'Collider';
+  const suggested = services.documents.expanded().scene.entities.get(entityId)?.name ?? 'Collider';
   const name = await services.dialogs.askForText({
     title: 'Save Physics Material as Asset',
     label: 'Name',
@@ -36,7 +35,7 @@ async function extractPhysicsMaterial(
   if (name === null) return;
 
   const assetId = await services.assets.createPhysicsMaterial(name, material);
-  setComponentNestedField(registries, services.notifications, entityId, componentId, ['materialId'], assetId);
+  setComponentNestedField(services.documents, registries, services.notifications, entityId, componentId, ['materialId'], assetId);
 }
 
 /** The project's collision layers, or a new project's while none is open. */
@@ -64,7 +63,7 @@ export const pane = extendPane('collider', {
         // The edit view's binder: the meshes as it draws them.
         run: ({ registries, services, entityId, componentId }) => {
           const binder = services.viewport.current()?.binder;
-          if (binder) fitColliderToMesh(registries, services.notifications, entityId, componentId, binder);
+          if (binder) fitColliderToMesh(registries, services, entityId, componentId, binder);
         },
       },
     ],
@@ -91,11 +90,11 @@ export const pane = extendPane('collider', {
           const { physicsMaterials } = services.assets.store.getState();
           const shared = linkedPhysicsMaterial(component.materialId, physicsMaterials);
           if (shared) {
-            setComponentNestedField(registries, services.notifications, entityId, componentId, ['material'], {
+            setComponentNestedField(services.documents, registries, services.notifications, entityId, componentId, ['material'], {
               ...shared,
             });
           }
-          setComponentNestedField(registries, services.notifications, entityId, componentId, ['materialId'], null);
+          setComponentNestedField(services.documents, registries, services.notifications, entityId, componentId, ['materialId'], null);
         },
       },
     ],

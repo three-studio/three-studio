@@ -17,18 +17,17 @@ import {
   type EntityTemplate,
 } from '@three-studio/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { selectSelection } from '../src/services/documents';
 import { close, prefabWith } from '../../core/test/fixtures';
 import { addEntityInView, placeDroppedAsset, placedAt } from '../src/commands/placeEntity';
 import { addEntity } from '../src/commands/sceneCommands';
 import { worldPosition } from '../src/commands/transformSpace';
 import { currentContext } from '../src/commands/registry';
 import { buildAddMenu } from '../src/shell/addMenu';
-import { useDocumentStore } from '../src/state/documentStore';
-import { useEditorStore } from '../src/state/editorStore';
 import { STOP_TO_EDIT } from '../src/state/sceneLock';
 import type { MenuEntry, MenuItem } from '@three-studio/ui';
 import { builtInRegistries } from './registries';
-import { seedAssets, testServices } from './services';
+import { seed, testServices } from './services';
 
 const registries = builtInRegistries();
 const services = testServices({ registries });
@@ -43,8 +42,7 @@ const services = testServices({ registries });
  * `dropPlane.test.ts`.
  */
 
-const doc = () => useDocumentStore.getState();
-const selection = () => useEditorStore.getState().selection;
+const selection = () => selectSelection(services.documents.store.getState());
 /** The entity a drop selected. */
 const placed = () => assertDefined(selection()[0], 'the entity a drop selected');
 const toasts = () => services.notifications.store.getState().toasts;
@@ -55,13 +53,13 @@ const { manifest: realManifest, prefabs: realPrefabs } = services.assets.store.g
 beforeEach(() => {
   stop();
   services.notifications.clear();
-  doc().replaceScene(createEmptyScene());
-  useEditorStore.getState().clearSelection();
+  services.documents.load(createEmptyScene());
+  services.documents.select([]);
 });
 
 afterEach(() => {
   stop();
-  seedAssets(services.assets, { manifest: realManifest, prefabs: realPrefabs });
+  seed(services.assets.store, { manifest: realManifest, prefabs: realPrefabs });
   vi.restoreAllMocks();
 });
 
@@ -95,16 +93,16 @@ describe('the transform a template needs to land on a point', () => {
 
 /** The id the Add menu gives an entity it placed. */
 function addedInView(template: EntityTemplate): EntityId {
-  return assertDefined(addEntityInView(registries, services.viewport, template), 'the entity the Add menu placed');
+  return assertDefined(addEntityInView(registries, services, template), 'the entity the Add menu placed');
 }
 
 describe('adding from the menu', () => {
   it('goes to the root', () => {
     const id = addedInView(createMeshEntity('box'));
 
-    expect(doc().scene.rootOrder).toContain(id);
-    expect(doc().scene.entities.get(id)?.parent).toBeNull();
-    close(worldPosition(doc().scene, id), [0, 0.5, 0]);
+    expect(services.documents.content().rootOrder).toContain(id);
+    expect(services.documents.content().entities.get(id)?.parent).toBeNull();
+    close(worldPosition(services.documents.content(), id), [0, 0.5, 0]);
   });
 
   it('goes to the root even with something selected', () => {
@@ -115,33 +113,33 @@ describe('adding from the menu', () => {
      * forgotten. Unreal and Blender add at the top; nesting stays a gesture of
      * its own — the hierarchy drag, or Cmd+G.
      */
-    const selected = addEntity(createEntity('Parent'));
-    useEditorStore.getState().setSelection([selected]);
+    const selected = addEntity(services.documents, createEntity('Parent'));
+    services.documents.select([selected]);
 
     const id = addedInView(createMeshEntity('box'));
 
-    expect(doc().scene.entities.get(id)?.parent).toBeNull();
-    expect(doc().scene.entities.get(selected)?.children).toEqual([]);
-    expect(doc().scene.rootOrder).toContain(id);
+    expect(services.documents.content().entities.get(id)?.parent).toBeNull();
+    expect(services.documents.content().entities.get(selected)?.children).toEqual([]);
+    expect(services.documents.content().rootOrder).toContain(id);
   });
 
   it('leaves an ambient light at the origin', () => {
     const id = addedInView(createLightEntity('ambient'));
 
-    expect(doc().scene.entities.get(id)?.transform.position).toEqual([0, 0, 0]);
+    expect(services.documents.content().entities.get(id)?.transform.position).toEqual([0, 0, 0]);
   });
 
   it('stays one undo step, selection included', () => {
-    const selected = addEntity(createEntity('Parent'));
-    useEditorStore.getState().setSelection([selected]);
+    const selected = addEntity(services.documents, createEntity('Parent'));
+    services.documents.select([selected]);
 
     const id = addedInView(createMeshEntity('box'));
-    expect(useEditorStore.getState().selection).toEqual([id]);
+    expect(selectSelection(services.documents.store.getState())).toEqual([id]);
 
-    doc().undo();
+    services.documents.undo();
 
-    expect(doc().scene.entities.get(id)).toBeUndefined();
-    expect(useEditorStore.getState().selection).toEqual([selected]);
+    expect(services.documents.content().entities.get(id)).toBeUndefined();
+    expect(selectSelection(services.documents.store.getState())).toEqual([selected]);
   });
 });
 
@@ -150,22 +148,22 @@ describe('adding from the menu while the game runs', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     play();
 
-    expect(addEntityInView(registries, services.viewport, createMeshEntity('box'))).toBeNull();
-    expect(addEntityInView(registries, services.viewport, createMeshEntity('sphere'))).toBeNull();
+    expect(addEntityInView(registries, services, createMeshEntity('box'))).toBeNull();
+    expect(addEntityInView(registries, services, createMeshEntity('sphere'))).toBeNull();
 
-    expect(doc().scene.rootOrder).toEqual([]);
+    expect(services.documents.content().rootOrder).toEqual([]);
     expect(toasts()).toHaveLength(1);
     expect(toasts()[0]!.title).toBe('Stop the game to edit the scene');
     // Refused before the document was asked: its backstop never heard of it.
     expect(error).not.toHaveBeenCalled();
 
     stop();
-    expect(addEntityInView(registries, services.viewport, createMeshEntity('box'))).toEqual(expect.any(String));
+    expect(addEntityInView(registries, services, createMeshEntity('box'))).toEqual(expect.any(String));
   });
 
   it('greys every row that places, Group included, saying why', () => {
     // Something selected, so Group would act: greyed only for the game's sake.
-    useEditorStore.getState().setSelection([addEntity(createMeshEntity('box'))]);
+    services.documents.select([addEntity(services.documents, createMeshEntity('box'))]);
     const menu = () => buildAddMenu(currentContext(registries, services), registries.addMenu);
     /** The rows that place something: the leaves, under their headings. */
     const placing = (entries: readonly MenuEntry[]): MenuItem[] =>
@@ -219,7 +217,7 @@ describe('a drop on the view', () => {
 
   beforeEach(() => {
     const inside = createMeshEntity('box');
-    seedAssets(services.assets, {
+    seed(services.assets.store, {
       manifest: {
         version: ASSET_MANIFEST_VERSION,
         assets: [
@@ -236,66 +234,66 @@ describe('a drop on the view', () => {
   });
 
   it('places a prefab as an instance where it was let go, selected inside its undo step', () => {
-    const before = addEntity(createEntity('Before'));
+    const before = addEntity(services.documents, createEntity('Before'));
 
-    placeDroppedAsset(registries, services.assets, CRATE, [1, 2, 3]);
+    placeDroppedAsset(registries, services, CRATE, [1, 2, 3]);
 
     const id = placed();
     expect(id).not.toBe(before);
-    expect(findComponent(doc().scene, id, 'prefabInstance')?.assetId).toBe(CRATE);
-    expect(assertDefined(doc().scene.entities.get(id), 'the placed instance').transform.position).toEqual([1, 2, 3]);
+    expect(findComponent(services.documents.content(), id, 'prefabInstance')?.assetId).toBe(CRATE);
+    expect(assertDefined(services.documents.content().entities.get(id), 'the placed instance').transform.position).toEqual([1, 2, 3]);
 
-    doc().undo();
-    expect(doc().scene.entities.get(id)).toBeUndefined();
+    services.documents.undo();
+    expect(services.documents.content().entities.get(id)).toBeUndefined();
     expect(selection()).toEqual([before]);
 
     // The selection was set after the edit, outside its entry, so Redo brought
     // the instance back unselected.
-    doc().redo();
+    services.documents.redo();
     expect(selection()).toEqual([id]);
   });
 
   it('places a sound as an audio source, and a model as a model', () => {
-    placeDroppedAsset(registries, services.assets, CHIME, [0, 1, 0]);
+    placeDroppedAsset(registries, services, CHIME, [0, 1, 0]);
     const sound = placed();
-    placeDroppedAsset(registries, services.assets, CHAIR, [4, 0, 0]);
+    placeDroppedAsset(registries, services, CHAIR, [4, 0, 0]);
     const model = placed();
 
-    expect(findComponent(doc().scene, sound, 'audioSource')?.assetId).toBe(CHIME);
-    expect(assertDefined(doc().scene.entities.get(sound), 'the sound').transform.position).toEqual([0, 1, 0]);
-    expect(findComponent(doc().scene, model, 'model')?.assetId).toBe(CHAIR);
-    expect(assertDefined(doc().scene.entities.get(model), 'the model').transform.position).toEqual([4, 0, 0]);
+    expect(findComponent(services.documents.content(), sound, 'audioSource')?.assetId).toBe(CHIME);
+    expect(assertDefined(services.documents.content().entities.get(sound), 'the sound').transform.position).toEqual([0, 1, 0]);
+    expect(findComponent(services.documents.content(), model, 'model')?.assetId).toBe(CHAIR);
+    expect(assertDefined(services.documents.content().entities.get(model), 'the model').transform.position).toEqual([4, 0, 0]);
   });
 
   it('places a model with the Collider its import settings ask for, in one undo step', () => {
-    placeDroppedAsset(registries, services.assets, RUINS, [0, 0, 0]);
+    placeDroppedAsset(registries, services, RUINS, [0, 0, 0]);
     const ruins = placed();
 
     // The one Add Component gives a model: a mesh built from its triangles.
-    expect(findComponent(doc().scene, ruins, 'collider')?.shape).toEqual({ kind: 'mesh', build: 'triangles' });
+    expect(findComponent(services.documents.content(), ruins, 'collider')?.shape).toEqual({ kind: 'mesh', build: 'triangles' });
 
-    doc().undo();
-    expect(doc().scene.entities.get(ruins)).toBeUndefined();
-    expect(findComponent(doc().scene, ruins, 'collider')).toBeUndefined();
+    services.documents.undo();
+    expect(services.documents.content().entities.get(ruins)).toBeUndefined();
+    expect(findComponent(services.documents.content(), ruins, 'collider')).toBeUndefined();
   });
 
   it('places a model with none when its settings do not ask', () => {
-    placeDroppedAsset(registries, services.assets, CHAIR, [0, 0, 0]);
+    placeDroppedAsset(registries, services, CHAIR, [0, 0, 0]);
     const chair = placed();
 
-    expect(findComponent(doc().scene, chair, 'model')?.assetId).toBe(CHAIR);
-    expect(findComponent(doc().scene, chair, 'collider')).toBeUndefined();
+    expect(findComponent(services.documents.content(), chair, 'model')?.assetId).toBe(CHAIR);
+    expect(findComponent(services.documents.content(), chair, 'collider')).toBeUndefined();
   });
 
   it('places nothing for an asset that is not placed, and says nothing', () => {
     // A texture became a model entity pointing at a picture: an entity that
     // could never load anything, and said nothing about why.
-    const revision = doc().revision;
+    const revision = services.documents.store.getState().scene.revision;
 
-    placeDroppedAsset(registries, services.assets, BRICK, [0, 0, 0]);
+    placeDroppedAsset(registries, services, BRICK, [0, 0, 0]);
 
-    expect(doc().scene.rootOrder).toEqual([]);
-    expect(doc().revision).toBe(revision);
+    expect(services.documents.content().rootOrder).toEqual([]);
+    expect(services.documents.store.getState().scene.revision).toBe(revision);
     expect(toasts()).toEqual([]);
   });
 
@@ -303,10 +301,10 @@ describe('a drop on the view', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     play();
 
-    placeDroppedAsset(registries, services.assets, CRATE, [1, 2, 3]);
-    placeDroppedAsset(registries, services.assets, CHAIR, [1, 2, 3]);
+    placeDroppedAsset(registries, services, CRATE, [1, 2, 3]);
+    placeDroppedAsset(registries, services, CHAIR, [1, 2, 3]);
 
-    expect(doc().scene.rootOrder).toEqual([]);
+    expect(services.documents.content().rootOrder).toEqual([]);
     expect(toasts()).toHaveLength(1);
     expect(toasts()[0]!.title).toBe('Stop the game to edit the scene');
     expect(error).not.toHaveBeenCalled();

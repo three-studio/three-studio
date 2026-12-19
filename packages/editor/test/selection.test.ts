@@ -1,4 +1,5 @@
 import {
+  assertDefined,
   createEntity,
   createMeshEntity,
   fixedId,
@@ -8,6 +9,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { sceneWith } from '../../core/test/fixtures';
 import { Selection } from '../src/state/selection';
+import { testServices } from './services';
 
 /*
  * The selection as a value: who is selected, which subset an action targets, and
@@ -137,24 +139,30 @@ describe('asking what is possible', () => {
 });
 
 describe('memoisation', () => {
+  /*
+   * In the window's documents, which hand back the same selection while
+   * neither the ids nor the expanded scene move; `Selection.of` itself is pure.
+   */
   it('hands back the same object while neither the ids nor the scene move', () => {
     const a = createMeshEntity('box');
-    const scene = sceneWith([a]);
-    const ids = [a.entity.id];
+    const { documents } = testServices();
+    documents.load(sceneWith([a]), [a.entity.id]);
 
     // A hierarchy row asks `has()` once per render; a fresh Set and filter per
     // call would be the very O(n) per row this class removes.
-    expect(Selection.of(ids, scene)).toBe(Selection.of(ids, scene));
+    expect(documents.selection()).toBe(documents.selection());
   });
 
   it('rebuilds when the scene changes under the same ids', () => {
     const a = createMeshEntity('box');
-    const ids = [a.entity.id];
-    const first = Selection.of(ids, sceneWith([a]));
+    const { documents } = testServices();
+    documents.load(sceneWith([a]), [a.entity.id]);
+    const first = documents.selection();
 
     // Immer hands back a new scene object for a real edit, and that is the
     // signal: the capabilities derived from it may differ now.
-    expect(Selection.of(ids, sceneWith([a]))).not.toBe(first);
+    documents.mutate('Rename', (draft) => void (assertDefined(draft.entities.get(a.entity.id), 'the box').name = 'Crate'));
+    expect(documents.selection()).not.toBe(first);
   });
 
   it('compares by content, not by identity', () => {

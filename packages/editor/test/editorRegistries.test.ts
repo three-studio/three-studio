@@ -20,7 +20,6 @@ import { derivedPane } from '../src/inspector/derivePane';
 import { paneEntriesFor, unknownTypesOn } from '../src/inspector/panes';
 import { createEditorRegistries } from '../src/registries';
 import { addMenuGroups } from '../src/shell/addMenu';
-import { useDocumentStore } from '../src/state/documentStore';
 import { markerRules } from '../src/viewport/overlay/markerStyles';
 import { builtInRegistries } from './registries';
 import { testServices } from './services';
@@ -251,9 +250,9 @@ describe('a component of a type this editor does not define', () => {
     file.componentVersions['plugin.flicker'] = 1;
     const carrying = unwrap(decodeScene(registries, stableJson(file)), 'Scene file');
 
-    useDocumentStore.getState().replaceScene(plain);
+    services.documents.load(plain);
     const without = inspectorSignature(registries, services, cube.entity.id);
-    useDocumentStore.getState().replaceScene(carrying);
+    services.documents.load(carrying);
     const withOne = inspectorSignature(registries, services, cube.entity.id);
 
     expect(withOne).toBe(`${without},?plugin.flicker`);

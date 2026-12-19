@@ -1,4 +1,5 @@
 import {
+  createEmptyScene,
   assertDefined,
   colliderType,
   createColliderShape,
@@ -12,7 +13,6 @@ import { describe, expect, it } from 'vitest';
 import { sceneWith } from '../../core/test/fixtures';
 import { derivedPane } from '../src/inspector/derivePane';
 import { extendPane, isSeparator, type FieldSpec, type PaneRow } from '../src/inspector/fields';
-import { useDocumentStore } from '../src/state/documentStore';
 import { testServices } from './services';
 
 const services = testServices();
@@ -96,10 +96,9 @@ describe('a leaf', () => {
 
   it('offers the scene\'s entities by name, the empty choice under the name its field gives it', () => {
     const door = createEntity('Door');
-    useDocumentStore.getState().replaceScene(sceneWith([door]));
     const body = row(entries, 'Body');
 
-    expect(body.optionsProvider?.()).toEqual({ World: '', Door: door.entity.id });
+    expect(body.optionsProvider?.(sceneWith([door]))).toEqual({ World: '', Door: door.entity.id });
     expect(body.toModel?.(null)).toBe('');
     expect(body.fromModel?.('')).toBeNull();
     expect(body.fromModel?.(door.entity.id)).toBe(door.entity.id);
@@ -279,7 +278,7 @@ describe('a type\'s extension', () => {
     const { entries } = derivedPane('collider', shaped, extension, sphere, services);
 
     expect(shown(entries, sphere)).toEqual(['Shape', 'Radius', 'Fit to Mesh', 'Layer', 'Friction', 'Save as Asset…', 'Is sensor']);
-    expect(row(entries, 'Layer').optionsProvider?.()).toEqual({ Default: 'default' });
+    expect(row(entries, 'Layer').optionsProvider?.(createEmptyScene())).toEqual({ Default: 'default' });
   });
 
   it('draws in place of a union\'s selector alone: the rows of its variant follow', () => {

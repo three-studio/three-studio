@@ -2,7 +2,7 @@ import type { AssetKind } from '@three-studio/core';
 import type { BuildSize } from '@three-studio/host-api';
 import { formatBytes } from '../import/preview/facts';
 import { showInFileManagerLabel } from '../platform';
-import { windowUnsaved } from '../state/unsaved';
+import { selectWindowUnsaved } from '../services/documents';
 import type { ViewportServices } from '../viewport/viewportServices';
 import { defineCommand } from './command';
 
@@ -91,9 +91,9 @@ const UNSAVED_WARNING =
  * action. The success carries a shortcut to the folder — a shortcut, not the
  * only way there, since the path is also in the message.
  */
-export function runExport({ host, notifications }: ViewportServices): void {
+export function runExport({ host, notifications, documents }: ViewportServices): void {
   // Asked as the export starts, which is when it reads the project.
-  const unsaved = windowUnsaved();
+  const unsaved = selectWindowUnsaved(documents.store.getState());
   const id = notifications.push({
     kind: 'progress',
     title: 'Packaging…',

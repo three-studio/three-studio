@@ -10,7 +10,6 @@ import {
   type EntityId,
   type ModelNode,
 } from '@three-studio/core';
-import { useDocumentStore } from '../state/documentStore';
 import { defineCommand } from './command';
 import type { EditorServices } from '../services/services';
 
@@ -45,10 +44,10 @@ export async function unpackModel(
   services: EditorServices,
   entityId: EntityId,
 ): Promise<void> {
-  const { viewport, dialogs, notifications } = services;
-  const document = useDocumentStore.getState();
-  const host = document.scene.entities.get(entityId);
-  const component = findComponent(document.scene, entityId, 'model');
+  const { viewport, dialogs, notifications, documents } = services;
+  const scene = documents.content();
+  const host = scene.entities.get(entityId);
+  const component = findComponent(scene, entityId, 'model');
   if (!host || !component || component.assetId === null) return;
 
   if (component.nodePath !== '') {
@@ -108,13 +107,13 @@ export async function unpackModel(
   // Read after the waits, as the mutation below will find them.
   const following = componentsFollowingDrawing(
     registries,
-    componentsOf(registries, useDocumentStore.getState().scene, entityId),
+    componentsOf(registries, documents.content(), entityId),
   );
   const unpacked = entitiesFromNodes(nodes, component.assetId, host.name, following);
   const root = unpacked[0];
   if (!root) return;
 
-  useDocumentStore.getState().mutate(
+  documents.mutate(
     'Unpack model',
     (draft) => {
       if (!draft.entities.has(entityId)) return;
@@ -166,8 +165,7 @@ export const MODEL_COMMANDS = {
     can: (ctx) => {
       const entityId = ctx.selection.isSingle ? ctx.selection.primary : null;
       if (entityId === null || !ctx.selection.can('unpackModel')) return false;
-      const scene = useDocumentStore.getState().scene;
-      return findComponent(scene, entityId, 'model')?.nodePath === '';
+      return findComponent(ctx.services.documents.content(), entityId, 'model')?.nodePath === '';
     },
     run: async (ctx) => {
       const entityId = ctx.selection.primary;

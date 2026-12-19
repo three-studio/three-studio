@@ -11,14 +11,12 @@ import {
   type AssetId,
   type EntityId,
   type FieldDef,
-  type TextureSettings,
 } from '@three-studio/core';
 import type { ScriptProperties } from '@three-studio/runtime';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { assetChoices, declaredControl, entityChoices, specFor, type KeyedField } from '../src/inspector/declaredFields';
+import { assetChoices, declaredControl, entityChoices, specFor } from '../src/inspector/declaredFields';
 import type { FieldSpec } from '../src/inspector/fields';
 import { paneEntriesFor } from '../src/inspector/panes';
-import { useDocumentStore } from '../src/state/documentStore';
 import { builtInRegistries } from './registries';
 import { testServices } from './services';
 
@@ -50,11 +48,11 @@ const EVERY_VARIANT: ScriptProperties = {
 const STEP = fixedId('asset', 'a1');
 const BRICK = fixedId('asset', 't1');
 
-const bind = (key: string, def: FieldDef = EVERY_VARIANT[key]!) =>
-  specFor({ ...def, key } as KeyedField, ['props', key]);
+const bind = (key: string, def: FieldDef = assertDefined(EVERY_VARIANT[key], key)) =>
+  specFor({ ...def, key }, ['props', key]);
 
 /** What the declared type alone says, which is what the binder asks it. */
-const control = (key: string, def: FieldDef = EVERY_VARIANT[key]!) => declaredControl(def);
+const control = (key: string, def: FieldDef = assertDefined(EVERY_VARIANT[key], key)) => declaredControl(def);
 
 const row = (fields: readonly FieldSpec[], label: string): FieldSpec => {
   const found = fields.find((field) => field.label === label);
@@ -63,7 +61,7 @@ const row = (fields: readonly FieldSpec[], label: string): FieldSpec => {
 };
 
 beforeEach(() => {
-  useDocumentStore.setState({ scene: createEmptyScene() });
+  services.documents.load(createEmptyScene());
 });
 
 describe('a script property, whichever variant it is', () => {
@@ -123,9 +121,7 @@ describe('a script property, whichever variant it is', () => {
     crate.entity.name = 'Crate';
     const scene = createEmptyScene();
     scene.entities.set(crate.entity.id, crate.entity);
-    useDocumentStore.setState({ scene });
-
-    expect(control('target').optionsProvider?.()).toEqual({ None: '', Crate: crate.entity.id });
+    expect(control('target').optionsProvider?.(scene)).toEqual({ None: '', Crate: crate.entity.id });
     expect(bind('target').toModel?.(undefined)).toBe('');
   });
 
@@ -187,18 +183,21 @@ describe('a script property, whichever variant it is', () => {
 
 describe('an importer declares in the same words', () => {
   it('binds a real importer row through the same adapter', () => {
-    const texture = importerForFile(registries, 'brick.png')!;
-    const settings = texture.defaultSettings('brick.png') as TextureSettings;
-    const group = texture.fields(settings)[0]!;
+    const texture = assertDefined(importerForFile(registries, 'brick.png'), 'the texture importer');
+    const settings = texture.defaultSettings('brick.png');
+    const group = assertDefined(texture.fields(settings)[0], 'its first group');
     if (group.type !== 'group') throw new Error('expected a group');
 
-    const colorSpace = group.fields.find((row) => 'key' in row && row.key === 'colorSpace')!;
-    if (!('key' in colorSpace)) throw new Error('expected a keyed row');
+    const colorSpace = assertDefined(
+      group.fields.find((row) => 'key' in row && row.key === 'colorSpace'),
+      'the colour space row',
+    );
+    if (!('key' in colorSpace) || colorSpace.type === 'action') throw new Error('expected a keyed field');
 
-    const spec = specFor(colorSpace as KeyedField, [colorSpace.key]);
+    const spec = specFor(colorSpace, [colorSpace.key]);
     // A key on a flat settings object, not a path into the document.
     expect(spec.path).toEqual(['colorSpace']);
-    expect(declaredControl(colorSpace as KeyedField).params?.['options']).toEqual({
+    expect(declaredControl(colorSpace).params?.['options']).toEqual({
       'sRGB (colour)': 'srgb',
       'Linear (data)': 'linear',
     });

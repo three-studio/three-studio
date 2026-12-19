@@ -8,6 +8,7 @@ import { createPlayService } from './createPlayService';
 import { createProjectService } from './createProjectService';
 import { createDevicesService } from './devices';
 import { createDialogsService } from './dialogs';
+import { createDocumentsService } from './documents';
 import { createImportService } from './import';
 import { createLayoutService } from './layout';
 import { createNotificationsService } from './notifications';
@@ -22,8 +23,9 @@ import { createViewportService } from './viewport';
  * overlay stack. Called once, by the window's root, before the first render.
  *
  * Made in the order they depend on one another, the viewport last: it is made
- * with all the others, itself included. The project's save and the viewport
- * are handed the whole object as a function, read long after it is made.
+ * with all the others, itself included, and handed the whole object as a
+ * function, read long after it is made. The documents come after Play, whose
+ * state is their lock, and before the project, which loads and saves them.
  */
 export function createEditorServices(
   registries: ViewportRegistries,
@@ -34,7 +36,9 @@ export function createEditorServices(
   const console = createConsoleService();
   const scripts = createScriptsService(host);
   const assets = createAssetsService(registries, host);
-  const project = createProjectService(registries, host, assets, scripts, notifications, () => services);
+  const play = createPlayService({ assets, notifications });
+  const documents = createDocumentsService({ registries, play, assets, notifications });
+  const project = createProjectService(registries, host, { assets, scripts, notifications, documents });
   const services: EditorServices = {
     host,
     overlays,
@@ -43,14 +47,15 @@ export function createEditorServices(
     console,
     scripts,
     assets,
+    play,
+    documents,
     project,
     import: createImportService(host, assets, notifications),
-    audio: createAudioService(assets.resolver),
+    audio: createAudioService(assets.resolver, documents),
     devices: createDevicesService(host, console),
     layout: createLayoutService(host),
     shortcuts: createShortcutsService(host),
     ui: createUiService(),
-    play: createPlayService(registries, { project, assets, notifications }),
     viewport: createViewportService(registries, () => services),
   };
   return services;

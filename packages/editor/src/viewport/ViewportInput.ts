@@ -1,5 +1,5 @@
 import type { PerspectiveCamera } from 'three/webgpu';
-import { useEditorStore } from '../state/editorStore';
+import { selectSelection, type DocumentsService } from '../services/documents';
 import type { FlyControls } from './FlyControls';
 import type { GizmoController } from './GizmoController';
 import type { Picker } from './Picker';
@@ -61,6 +61,7 @@ export class ViewportInput {
   constructor(
     private readonly canvas: HTMLCanvasElement,
     private readonly subjects: InputSubjects,
+    private readonly documents: DocumentsService,
   ) {
     this.installPointerArbitration();
   }
@@ -168,18 +169,17 @@ export class ViewportInput {
           this.subjects.camera,
         );
 
-        const store = useEditorStore.getState();
         if (entityId === undefined) {
-          store.clearSelection();
+          this.documents.select([]);
         } else if (event.shiftKey || event.metaKey || event.ctrlKey) {
-          const selection = store.selection;
-          store.setSelection(
+          const selection = selectSelection(this.documents.store.getState());
+          this.documents.select(
             selection.includes(entityId)
               ? selection.filter((id) => id !== entityId)
               : [...selection, entityId],
           );
         } else {
-          store.setSelection([entityId]);
+          this.documents.select([entityId]);
         }
       },
       { signal: this.listeners.signal },

@@ -42,26 +42,23 @@ beforeAll(() => {
 // `RotationReadout`, whose canvas is taken at construction.
 const { GizmoController } = await import('../src/viewport/GizmoController');
 const { addEntity } = await import('../src/commands/sceneCommands');
-const { useDocumentStore } = await import('../src/state/documentStore');
-const { useEditorStore } = await import('../src/state/editorStore');
-const { expandedScene } = await import('../src/state/expansion');
 const { Selection } = await import('../src/state/selection');
+const { documents } = testServices({ registries });
 
 beforeEach(() => {
-  useDocumentStore.getState().replaceScene(createEmptyScene());
-  useEditorStore.getState().clearSelection();
+  documents.load(createEmptyScene());
 });
 
 /** A controller on a camera and no element — nothing here presses anything. */
 function controller() {
-  return new GizmoController(registries, new PerspectiveCamera(), undefined as unknown as HTMLElement);
+  return new GizmoController(registries, documents, new PerspectiveCamera(), undefined as unknown as HTMLElement);
 }
 
 /** One cube in the document, and a selection holding it. */
 function selected() {
   const cube = createMeshEntity('box');
-  addEntity(cube);
-  return Selection.of([cube.entity.id], expandedScene(registries).scene);
+  addEntity(documents, cube);
+  return Selection.of([cube.entity.id], documents.expanded().scene);
 }
 
 /** A frame, as the viewport draws one. */
@@ -107,7 +104,7 @@ describe('whether the handles are drawn', () => {
     const gizmo = controller();
     frame(gizmo, selected());
 
-    const empty = Selection.of([], expandedScene(registries).scene);
+    const empty = Selection.of([], documents.expanded().scene);
     gizmo.update(empty, () => undefined, null, tools);
 
     expect(gizmo.helper.visible).toBe(false);

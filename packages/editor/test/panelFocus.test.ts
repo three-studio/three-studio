@@ -2,7 +2,6 @@ import { fixedId } from '@three-studio/core';
 import { describe, expect, it, vi } from 'vitest';
 import { panelForChange, watchPanelFocus, type FocusInputs } from '../src/shell/panelFocus';
 import { testServices } from './services';
-import { useEditorStore } from '../src/state/editorStore';
 
 /*
  * Bringing a panel forward is a reaction to a change of state, and it used to be
@@ -99,8 +98,8 @@ describe('what the services ask for', () => {
     const showPanel = vi.spyOn(services.layout, 'showPanel');
     const stop = watchPanelFocus(services);
     try {
-      useEditorStore.getState().setSelection([fixedId('entity', 'crate')]);
-      useEditorStore.getState().clearSelection();
+      services.documents.select([fixedId('entity', 'crate')]);
+      services.documents.select([]);
       expect(showPanel).not.toHaveBeenCalled();
 
       services.ui.requestSceneSettings();

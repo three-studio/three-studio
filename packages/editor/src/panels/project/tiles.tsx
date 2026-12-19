@@ -15,7 +15,6 @@ import { useServices } from '../../servicesContext';
 import { ASSET_PATH_MIME, setAssetDragPayload } from '../../assets/assetDrag';
 import { drawPeaks } from '../../audio/waveform';
 import { showInFileManagerLabel } from '../../platform';
-import { usePrefabModeStore } from '../../state/prefabModeStore';
 import { KIND_ICON, audioLine, formatBytes } from './kinds';
 import { tooltip } from '@three-studio/ui';
 
@@ -199,7 +198,7 @@ export const AssetTile = memo(function AssetTile({
       onDoubleClick={() => {
         // Unity opens a prefab on double-click; anything else has no second
         // action worth guessing at.
-        if (asset.kind === 'prefab') void usePrefabModeStore.getState().open(services, asset.id);
+        if (asset.kind === 'prefab') services.documents.openPrefab(asset.id);
       }}
       {...tooltip(
         `${asset.path}\n${formatBytes(asset.sizeBytes)} · imported ${new Date(asset.importedAt).toLocaleDateString()}`,

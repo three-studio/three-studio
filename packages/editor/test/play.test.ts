@@ -12,14 +12,17 @@ import {
   findComponentById,
   fixedId,
   instancedId,
+  meshType,
   rigidbodyType,
   type AssetId,
   type ComponentDoc,
   type EntityId,
   type EntityTemplate,
+  type SceneDoc,
 } from '@three-studio/core';
 import type { Toast } from '@three-studio/ui';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock, type MockInstance } from 'vitest';
+import { selectUndoLabel } from '../src/services/documents';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
 import {
   commandById,
@@ -33,12 +36,10 @@ import { effectiveComponent, inspectorSignature, linkedAsset } from '../src/insp
 import { paneEntriesFor } from '../src/inspector/panes';
 import type { EditorServices } from '../src/services/services';
 import { commandEntry } from '../src/shell/commandEntry';
-import { useDocumentStore } from '../src/state/documentStore';
-import { useEditorStore } from '../src/state/editorStore';
-import { expandedScene } from '../src/state/expansion';
-import { STOP_TO_EDIT, isSceneLocked, refuseWhileLocked } from '../src/state/sceneLock';
+import { STOP_TO_EDIT } from '../src/state/sceneLock';
+import { keepTuning, launchSnapshot, readPlayInputs } from '../src/viewport/PlaySession';
 import { builtInRegistries } from './registries';
-import { seedAssets, testServices } from './services';
+import { seed, testServices } from './services';
 
 const registries = builtInRegistries();
 
@@ -54,13 +55,9 @@ const registries = builtInRegistries();
  * still takes during Play is what does not edit the scene: an asset edit riding
  * the scene's stack, a load, a restore, a save.
  *
- * Each test makes its own window's services. The document is still a module
- * store, so each test's Stop leaves it unlocked for the next.
+ * Each test makes its own window's services.
  */
 
-const doc = () => useDocumentStore.getState();
-const entityOf = (id: EntityId) => assertDefined(doc().scene.entities.get(id), 'the entity');
-const x = (id: EntityId) => entityOf(id).transform.position[0];
 
 interface Spied {
   apply: Mock<() => void>;
@@ -87,6 +84,8 @@ function componentOf<T extends ComponentDoc['type']>(template: EntityTemplate, t
 
 describe('the play service', () => {
   let services: EditorServices;
+  const entityOf = (id: EntityId) => assertDefined(services.documents.content().entities.get(id), 'the entity');
+  const x = (id: EntityId) => entityOf(id).transform.position[0];
   const toasts = () => services.notifications.store.getState().toasts;
   const toast = (at = 0): Toast => assertDefined(toasts()[at], `toast ${at}`);
   const play = () => services.play.play();
@@ -116,7 +115,7 @@ describe('the play service', () => {
 
   beforeEach(() => {
     services = testServices({ registries });
-    useEditorStore.getState().clearSelection();
+    services.documents.select([]);
 
     const inside = createMeshEntity('box');
     recorded = {
@@ -125,7 +124,7 @@ describe('the play service', () => {
       createPrefab: vi.fn(async () => fixedId('asset', 'new-prefab')),
       createMaterial: vi.fn(async () => fixedId('asset', 'new-material')),
     };
-    seedAssets(services.assets, {
+    seed(services.assets.store, {
       // Filed under its own id, as the main process reads a prefab.
       prefabs: new Map([[PREFAB_ID, { ...prefabWith('Crate', [inside], inside.entity.id), id: PREFAB_ID }]]),
     });
@@ -145,13 +144,13 @@ describe('the play service', () => {
     crate = instance.entity.id;
     produced = instancedId(crate, inside.entity.id);
     chair = model.entity.id;
-    doc().replaceScene(sceneWith([a, b, instance, model]));
+    services.documents.load(sceneWith([a, b, instance, model]));
     // Two edits, the second undone: Undo and Redo both have something to act on.
     undoable = spied();
     redoable = spied();
-    doc().mutate('Move first', (scene) => void (entityIn(scene, first).transform.position[0] = 1), { external: undoable });
-    doc().mutate('Move second', (scene) => void (entityIn(scene, second).transform.position[0] = 2), { external: redoable });
-    doc().undo();
+    services.documents.mutate('Move first', (scene) => void (entityIn(scene, first).transform.position[0] = 1), { external: undoable });
+    services.documents.mutate('Move second', (scene) => void (entityIn(scene, second).transform.position[0] = 2), { external: redoable });
+    services.documents.undo();
     vi.clearAllMocks();
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
   });
@@ -161,34 +160,33 @@ describe('the play service', () => {
     vi.restoreAllMocks();
   });
 
-  const entityIn = (scene: ReturnType<typeof doc>['scene'], id: EntityId) =>
+  const entityIn = (scene: SceneDoc, id: EntityId) =>
     assertDefined(scene.entities.get(id), 'the entity');
 
   /** What the document holds, by identity. */
   function held() {
-    const { scene, past, future, revision } = doc();
+    const { content: scene, past, future, revision } = services.documents.store.getState().scene;
     return { scene, past, future, revision };
   }
 
   describe('the transport', () => {
     it('locks the scene from the press of Play until Stop, through Pause', () => {
-      expect(isSceneLocked()).toBe(false);
+      expect(services.documents.locked()).toBe(false);
       play();
-      expect(isSceneLocked()).toBe(true);
-      expect(doc().lockedBy).toBe(services.play);
+      expect(services.documents.locked()).toBe(true);
       pause();
       expect(playState()).toBe('paused');
-      expect(isSceneLocked()).toBe(true);
+      expect(services.documents.locked()).toBe(true);
       pause();
       expect(playState()).toBe('playing');
       stop();
-      expect(isSceneLocked()).toBe(false);
+      expect(services.documents.locked()).toBe(false);
       expect(playState()).toBe('stopped');
     });
 
     it('locks the document before anyone hears the press, and unlocks it before anyone hears Stop', () => {
       const heard: [string, boolean][] = [];
-      services.play.store.subscribe((state) => heard.push([state.playState, isSceneLocked()]));
+      services.play.store.subscribe((state) => heard.push([state.playState, services.documents.locked()]));
 
       play();
       stop();
@@ -225,13 +223,13 @@ describe('the play service', () => {
     });
 
     it('sends the inputs the press read while running, and what Play would run otherwise', () => {
-      const pressed = services.play.readInputs();
+      const pressed = readPlayInputs(services);
       services.play.setRunning(pressed);
-      expect(services.play.launchSnapshot()).toBe(pressed);
+      expect(launchSnapshot(services)).toBe(pressed);
 
       services.play.setRunning(null);
-      expect(services.play.launchSnapshot()).not.toBe(pressed);
-      expect(services.play.launchSnapshot().entry.scene).toBe(doc().scene);
+      expect(launchSnapshot(services)).not.toBe(pressed);
+      expect(launchSnapshot(services).entry.scene).toBe(services.documents.content());
     });
   });
 
@@ -245,14 +243,14 @@ describe('the play service', () => {
       const recipe = vi.fn();
       const external = spied();
 
-      doc().mutate('Probe', recipe, { external });
+      services.documents.mutate('Probe', recipe, { external });
 
       expect(recipe).not.toHaveBeenCalled();
       expect(external.apply).not.toHaveBeenCalled();
       expect(held()).toEqual(before);
-      expect(doc().scene).toBe(before.scene);
-      expect(doc().past).toBe(before.past);
-      expect(doc().future).toBe(before.future);
+      expect(services.documents.content()).toBe(before.scene);
+      expect(services.documents.store.getState().scene.past).toBe(before.past);
+      expect(services.documents.store.getState().scene.future).toBe(before.future);
       expect(toasts()).toHaveLength(1);
       expect(toast()).toMatchObject({ kind: 'warning', title: 'Stop the game to edit the scene' });
       expect(toast().actions).toEqual([{ label: 'Stop', primary: true, onClick: expect.any(Function) }]);
@@ -264,27 +262,27 @@ describe('the play service', () => {
 
     it('takes the same edit once stopped', () => {
       play();
-      doc().mutate('Probe', (scene) => void (entityIn(scene, first).transform.position[0] = 7));
+      services.documents.mutate('Probe', (scene) => void (entityIn(scene, first).transform.position[0] = 7));
       expect(x(first)).toBe(1);
 
       stop();
-      const revision = doc().revision;
-      doc().mutate('Probe', (scene) => void (entityIn(scene, first).transform.position[0] = 7));
+      const revision = services.documents.store.getState().scene.revision;
+      services.documents.mutate('Probe', (scene) => void (entityIn(scene, first).transform.position[0] = 7));
 
       expect(x(first)).toBe(7);
-      expect(doc().revision).toBe(revision + 1);
-      expect(doc().past.at(-1)?.label).toBe('Probe');
+      expect(services.documents.store.getState().scene.revision).toBe(revision + 1);
+      expect(services.documents.store.getState().scene.past.at(-1)?.label).toBe('Probe');
     });
 
     it('neither undoes nor redoes, and calls out to no edit outside it', () => {
       play();
       const before = held();
 
-      doc().undo();
-      doc().redo();
+      services.documents.undo();
+      services.documents.redo();
 
       expect(held()).toEqual(before);
-      expect(doc().scene).toBe(before.scene);
+      expect(services.documents.content()).toBe(before.scene);
       expect(x(first)).toBe(1);
       expect(x(second)).toBe(0);
       expect(undoable.revert).not.toHaveBeenCalled();
@@ -294,16 +292,16 @@ describe('the play service', () => {
 
     it('undoes and redoes again once stopped', () => {
       play();
-      doc().undo();
-      doc().redo();
+      services.documents.undo();
+      services.documents.redo();
       stop();
 
-      doc().undo();
+      services.documents.undo();
       expect(x(first)).toBe(0);
       expect(undoable.revert).toHaveBeenCalledTimes(1);
 
-      doc().redo();
-      doc().redo();
+      services.documents.redo();
+      services.documents.redo();
       expect(x(first)).toBe(1);
       expect(x(second)).toBe(2);
       expect(undoable.apply).toHaveBeenCalledTimes(1);
@@ -314,33 +312,30 @@ describe('the play service', () => {
   describe('what the lock leaves alone while the game runs', () => {
     it('an asset edit riding the scene’s stack', () => {
       play();
-      const revision = doc().revision;
+      const revision = services.documents.store.getState().scene.revision;
       const external = spied();
 
-      doc().recordExternal('Edit material Stone', external);
+      services.documents.recordExternal('Edit material Stone', external);
 
-      expect(doc().past.at(-1)).toMatchObject({ label: 'Edit material Stone', external });
-      expect(doc().future).toEqual([]);
-      expect(doc().revision).toBe(revision + 1);
+      expect(services.documents.store.getState().scene.past.at(-1)).toMatchObject({ label: 'Edit material Stone', external });
+      expect(services.documents.store.getState().scene.future).toEqual([]);
+      expect(services.documents.store.getState().scene.revision).toBe(revision + 1);
       expect(toasts()).toEqual([]);
     });
 
-    it('a restore, a history put back, an identity adopted and a save', () => {
-      const stash = doc().historyStash();
+    it('a load, an identity adopted and a save', () => {
       const other = sceneWith([createMeshEntity('box')]);
       play();
 
-      doc().replaceScene(other, { keepHistory: true });
-      expect(doc().scene).toBe(other);
+      services.documents.load(other);
+      expect(services.documents.content()).toBe(other);
+      expect(services.documents.store.getState().scene.past).toEqual([]);
 
-      doc().restoreHistory({ ...stash, past: [], future: [] });
-      expect(doc().past).toEqual([]);
+      services.documents.adoptIdentity({ id: fixedId('scene', 'copy'), name: 'Copy' });
+      expect(services.documents.content()).toMatchObject({ id: 'copy', name: 'Copy' });
 
-      doc().adoptIdentity({ id: fixedId('scene', 'copy'), name: 'Copy' });
-      expect(doc().scene).toMatchObject({ id: 'copy', name: 'Copy' });
-
-      doc().markClean();
-      expect(doc().savedRevision).toBe(doc().revision);
+      services.documents.sceneSaved(services.documents.store.getState().scene.revision);
+      expect(services.documents.store.getState().scene.savedRevision).toBe(services.documents.store.getState().scene.revision);
 
       expect(toasts()).toEqual([]);
       expect(consoleError).not.toHaveBeenCalled();
@@ -348,7 +343,7 @@ describe('the play service', () => {
   });
 
   describe('the toast that says it', () => {
-    const refuse = () => doc().mutate('Probe', () => {});
+    const refuse = () => services.documents.mutate('Probe', () => {});
 
     it('is one toast however many refusals, replaced where it stands', () => {
       play();
@@ -356,7 +351,7 @@ describe('the play service', () => {
       const shown = toast().id;
 
       refuse();
-      doc().undo();
+      services.documents.undo();
 
       expect(toasts()).toHaveLength(1);
       expect(toast().id).toBe(shown);
@@ -369,7 +364,7 @@ describe('the play service', () => {
       assertDefined(toast().actions?.[0], 'Stop').onClick();
 
       expect(playState()).toBe('stopped');
-      expect(isSceneLocked()).toBe(false);
+      expect(services.documents.locked()).toBe(false);
       expect(toasts()).toEqual([]);
     });
 
@@ -401,7 +396,7 @@ describe('the play service', () => {
     });
 
     it('is not said while stopped: nobody holds the lock', () => {
-      refuseWhileLocked();
+      refuse();
       expect(toasts()).toEqual([]);
     });
   });
@@ -474,7 +469,9 @@ describe('the play service', () => {
     ];
 
     // With something tuned to keep, for Keep Tuned Values to act on.
-    beforeEach(() => services.play.tuneComponentField(first, fixedId('component', 'any'), ['castShadow'], false));
+    beforeEach(() =>
+      services.play.tuneComponentField(first, { ...meshType.create(), id: fixedId('component', 'any') }, ['castShadow'], false),
+    );
 
     it('are fourteen, and every other command is listed as one that does not', () => {
       const ids = writers().map(([id]) => id);
@@ -496,9 +493,9 @@ describe('the play service', () => {
       }
 
       expect(held()).toEqual(before);
-      expect(doc().scene).toBe(before.scene);
-      expect(doc().past).toBe(before.past);
-      expect(doc().future).toBe(before.future);
+      expect(services.documents.content()).toBe(before.scene);
+      expect(services.documents.store.getState().scene.past).toBe(before.past);
+      expect(services.documents.store.getState().scene.future).toBe(before.future);
       for (const [name, recorder] of Object.entries(recorded)) expect(recorder, name).not.toHaveBeenCalled();
       expect(services.dialogs.store.getState().prompt).toBeNull();
       expect(services.dialogs.store.getState().confirm).toBeNull();
@@ -563,7 +560,7 @@ describe('the play service', () => {
     });
 
     it('drop out of the palette during Play, which keeps Save and Stop, and offers Pause', () => {
-      useEditorStore.getState().setSelection([first]);
+      services.documents.select([first]);
       const palette = () => commandIds().filter((id) => commandById(id).can(currentContext(registries, services)));
       expect(palette()).toEqual(expect.arrayContaining(['undo', 'redo', 'duplicate', 'delete', 'save']));
       expect(palette()).not.toContain('togglePause');
@@ -595,15 +592,15 @@ describe('the play service', () => {
    * to the document until it is kept. The world's side is `playSession.test.ts`'s.
    */
   describe('what a Play tunes', () => {
-    beforeEach(() => doc().replaceScene(createEmptyScene()));
+    beforeEach(() => services.documents.load(createEmptyScene()));
 
     it('is what the Inspector reads during Play, and the document’s value after Stop', () => {
       const box = cube();
-      doc().replaceScene(sceneWith([box]));
+      services.documents.load(sceneWith([box]));
       const body = componentOf(box, 'rigidbody');
       play();
 
-      services.play.tuneComponentField(box.entity.id, body.id, ['mass'], 5);
+      services.play.tuneComponentField(box.entity.id, body, ['mass'], 5);
 
       const during = effectiveComponent(registries, services.play, box.entity.id, body);
       expect(during.type === 'rigidbody' && during.mass).toBe(5);
@@ -614,12 +611,12 @@ describe('the play service', () => {
 
     it('brings a kind’s rows when the kind is tuned', () => {
       const box = cube();
-      doc().replaceScene(sceneWith([box]));
+      services.documents.load(sceneWith([box]));
       const collider = componentOf(box, 'collider');
       play();
       const before = inspectorSignature(registries, services, box.entity.id);
 
-      services.play.tuneComponentField(box.entity.id, collider.id, ['shape'], createColliderShape('sphere'));
+      services.play.tuneComponentField(box.entity.id, collider, ['shape'], createColliderShape('sphere'));
 
       expect(inspectorSignature(registries, services, box.entity.id)).not.toBe(before);
       const effective = effectiveComponent(registries, services.play, box.entity.id, collider);
@@ -633,13 +630,13 @@ describe('the play service', () => {
       const box = cube();
       const collider = componentOf(box, 'collider');
       collider.shape = createColliderShape('sphere');
-      doc().replaceScene(sceneWith([box]));
+      services.documents.load(sceneWith([box]));
       play();
 
-      services.play.tuneComponentField(box.entity.id, collider.id, ['shape', 'radius'], 0.7);
-      services.play.tuneComponentField(box.entity.id, collider.id, ['shape'], createColliderShape('box'));
-      services.play.tuneComponentField(box.entity.id, collider.id, ['shape'], createColliderShape('sphere'));
-      services.play.tuneComponentField(box.entity.id, collider.id, ['shape', 'radius'], 0.9);
+      services.play.tuneComponentField(box.entity.id, collider, ['shape', 'radius'], 0.7);
+      services.play.tuneComponentField(box.entity.id, collider, ['shape'], createColliderShape('box'));
+      services.play.tuneComponentField(box.entity.id, collider, ['shape'], createColliderShape('sphere'));
+      services.play.tuneComponentField(box.entity.id, collider, ['shape', 'radius'], 0.9);
 
       const effective = effectiveComponent(registries, services.play, box.entity.id, collider);
       expect(effective.type === 'collider' && effective.shape).toEqual({ ...createColliderShape('sphere'), radius: 0.9 });
@@ -649,12 +646,12 @@ describe('the play service', () => {
     it('tunes a linked physics material’s values, and writes no file', () => {
       const ice = { ...createPhysicsMaterial(), friction: 0.05 };
       const save = vi.fn(async () => {});
-      seedAssets(services.assets, { physicsMaterials: new Map([[ICE, ice]]) });
+      seed(services.assets.store, { physicsMaterials: new Map([[ICE, ice]]) });
       vi.spyOn(services.assets, 'savePhysicsMaterial').mockImplementation(save);
       const box = cube();
       const collider = componentOf(box, 'collider');
       collider.materialId = ICE;
-      doc().replaceScene(sceneWith([box]));
+      services.documents.load(sceneWith([box]));
       play();
 
       const linked = assertDefined(linkedAsset(registries, services.play, collider, ['material', 'friction']), 'the link');
@@ -670,16 +667,16 @@ describe('the play service', () => {
 
     it('is offered back in one toast, and nothing is offered when nothing was tuned', () => {
       const box = cube();
-      doc().replaceScene(sceneWith([box]));
+      services.documents.load(sceneWith([box]));
       play();
       stop();
-      services.play.offerTuning();
+      services.play.offerTuning(() => keepTuning(registries, services));
       expect(toasts()).toEqual([]);
 
       play();
-      services.play.tuneComponentField(box.entity.id, componentOf(box, 'rigidbody').id, ['mass'], 5);
+      services.play.tuneComponentField(box.entity.id, componentOf(box, 'rigidbody'), ['mass'], 5);
       stop();
-      services.play.offerTuning();
+      services.play.offerTuning(() => keepTuning(registries, services));
 
       expect(toasts()).toHaveLength(1);
       expect(toast()).toMatchObject({
@@ -700,7 +697,7 @@ describe('the play service', () => {
       const inside = createMeshEntity('sphere');
       inside.components.push({ ...colliderType.create(), shape: createColliderShape('sphere') });
       const BALL = fixedId('asset', 'ball');
-      seedAssets(services.assets, {
+      seed(services.assets.store, {
         physicsMaterials: new Map([[ICE, ice]]),
         // Filed under its own id, as the main process reads a prefab.
         prefabs: new Map([[BALL, { ...prefabWith('Ball', [inside], inside.entity.id), id: BALL }]]),
@@ -710,49 +707,49 @@ describe('the play service', () => {
       componentOf(box, 'collider').materialId = ICE;
       const instance = createEntity('Ball', [createPrefabInstance(BALL)]);
       instance.entity.transform.position = [3, 0, 0];
-      doc().replaceScene(sceneWith([box, instance]));
+      services.documents.load(sceneWith([box, instance]));
       const ballEntity = instancedId(instance.entity.id, inside.entity.id);
       const ball = componentOf(inside, 'collider');
       play();
 
-      services.play.tuneComponentField(box.entity.id, componentOf(box, 'rigidbody').id, ['mass'], 5);
+      services.play.tuneComponentField(box.entity.id, componentOf(box, 'rigidbody'), ['mass'], 5);
       // A kind, then a measure of it: one field, written whole.
-      services.play.tuneComponentField(ballEntity, ball.id, ['shape'], createColliderShape('capsule'));
-      services.play.tuneComponentField(ballEntity, ball.id, ['shape', 'radius'], 0.8);
+      services.play.tuneComponentField(ballEntity, ball, ['shape'], createColliderShape('capsule'));
+      services.play.tuneComponentField(ballEntity, ball, ['shape', 'radius'], 0.8);
       services.play.tuneLinkedAsset('physicsMaterial', ICE, ['friction'], 0);
       // Refused while the game runs: the lock holds the document.
-      services.play.keepTuning();
-      expect(doc().undoLabel()).not.toBe('Keep tuned values');
+      keepTuning(registries, services);
+      expect(selectUndoLabel(services.documents.store.getState())).not.toBe('Keep tuned values');
       stop();
-      services.play.offerTuning();
+      services.play.offerTuning(() => keepTuning(registries, services));
       expect(toast().description).toBe(
         'Tuned on 2 entities and 1 asset. Edit ▸ Keep Tuned Values keeps them until the next Play.',
       );
-      services.play.keepTuning();
+      keepTuning(registries, services);
 
-      const mass = () => findComponent(doc().scene, box.entity.id, 'rigidbody')?.mass;
+      const mass = () => findComponent(services.documents.content(), box.entity.id, 'rigidbody')?.mass;
       const override = () =>
-        findComponent(doc().scene, instance.entity.id, 'prefabInstance')?.overrides[inside.entity.id]?.components?.[ball.id];
+        findComponent(services.documents.content(), instance.entity.id, 'prefabInstance')?.overrides[inside.entity.id]?.components?.[ball.id];
       const shape = () => {
-        const collider = findComponentById(expandedScene(registries).scene, ballEntity, ball.id);
+        const collider = findComponentById(services.documents.expanded().scene, ballEntity, ball.id);
         return collider?.type === 'collider' ? collider.shape : null;
       };
       expect(mass()).toBe(5);
       expect(override()).toBeDefined();
       expect(shape()).toEqual({ ...createColliderShape('capsule'), radius: 0.8 });
       expect(save).toHaveBeenLastCalledWith(ICE, { ...ice, friction: 0 });
-      expect(doc().undoLabel()).toBe('Keep tuned values');
+      expect(selectUndoLabel(services.documents.store.getState())).toBe('Keep tuned values');
       // Kept, it is dropped, and its offer with it.
       expect(services.play.hasTuning()).toBe(false);
       expect(toasts()).toEqual([]);
 
-      doc().undo();
+      services.documents.undo();
       expect(mass()).toBe(1);
       expect(override()).toBeUndefined();
       expect(shape()).toEqual(createColliderShape('sphere'));
       expect(save).toHaveBeenLastCalledWith(ICE, ice);
 
-      doc().redo();
+      services.documents.redo();
       expect(mass()).toBe(5);
       expect(shape()).toEqual({ ...createColliderShape('capsule'), radius: 0.8 });
       expect(save).toHaveBeenLastCalledWith(ICE, { ...ice, friction: 0 });
@@ -760,11 +757,11 @@ describe('the play service', () => {
 
     it('moves the revision the Inspector reads at every tune and every drop', () => {
       const box = cube();
-      doc().replaceScene(sceneWith([box]));
+      services.documents.load(sceneWith([box]));
       const revision = () => services.play.store.getState().tuningRevision;
       const before = revision();
 
-      services.play.tuneComponentField(box.entity.id, componentOf(box, 'rigidbody').id, ['mass'], 5);
+      services.play.tuneComponentField(box.entity.id, componentOf(box, 'rigidbody'), ['mass'], 5);
       expect(revision()).toBe(before + 1);
       services.play.dropTuning();
       expect(revision()).toBe(before + 2);

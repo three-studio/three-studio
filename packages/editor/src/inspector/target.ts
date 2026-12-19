@@ -11,7 +11,6 @@ import {
   type SceneDoc,
 } from '@three-studio/core';
 import { removeComponent, setComponentNestedField } from '../commands/sceneCommands';
-import { expandedScene } from '../state/expansion';
 import type { ViewportServices } from '../viewport/viewportServices';
 
 /**
@@ -82,7 +81,7 @@ export function readPath(source: unknown, path: readonly string[]): unknown {
   let current: unknown = source;
   for (const key of path) {
     if (typeof current !== 'object' || current === null) return undefined;
-    current = (current as Record<string, unknown>)[key];
+    current = Reflect.get(current, key);
   }
   return current;
 }
@@ -102,12 +101,12 @@ export class SingleTarget implements EntityTarget {
   ) {}
 
   private get entity(): EntityDoc | undefined {
-    return expandedScene(this.registries).scene.entities.get(this.entityId);
+    return this.services.documents.expanded().scene.entities.get(this.entityId);
   }
 
   components(): readonly ComponentTarget[] {
     if (!this.entity) return [];
-    return componentsOf(this.registries, expandedScene(this.registries).scene, this.entityId).map(
+    return componentsOf(this.registries, this.services.documents.expanded().scene, this.entityId).map(
       (component) => new SingleComponentTarget(this.registries, this.services, this.entityId, component.id, component),
     );
   }
@@ -133,7 +132,7 @@ export class MultiTarget implements EntityTarget {
   ) {}
 
   private get entities(): EntityDoc[] {
-    const scene = expandedScene(this.registries).scene;
+    const scene = this.services.documents.expanded().scene;
     return this.entityIds
       .map((id) => scene.entities.get(id))
       .filter((entity): entity is EntityDoc => entity !== undefined);
@@ -149,7 +148,7 @@ export class MultiTarget implements EntityTarget {
    * component only survives if every other entity has one to match it.
    */
   components(): readonly ComponentTarget[] {
-    const scene = expandedScene(this.registries).scene;
+    const scene = this.services.documents.expanded().scene;
     const entities = this.entities;
     const first = entities[0];
     if (first === undefined || entities.length < 2) return [];
@@ -193,7 +192,7 @@ class MultiComponentTarget implements ComponentTarget {
   ) {}
 
   private each(): { entityId: EntityId; component: ComponentDoc }[] {
-    const scene = expandedScene(this.registries).scene;
+    const scene = this.services.documents.expanded().scene;
     const out: { entityId: EntityId; component: ComponentDoc }[] = [];
     for (const entityId of this.entityIds) {
       const component = scene.entities.has(entityId)
@@ -214,20 +213,20 @@ class MultiComponentTarget implements ComponentTarget {
     // Writing the same value to N components lands as N patches in one entry,
     // because `setComponentNestedField` shares the coalesce key.
     for (const { entityId, component } of this.each()) {
-      const { notifications } = this.services;
-      setComponentNestedField(this.registries, notifications, entityId, component.id, path, value, options);
+      const { documents, notifications } = this.services;
+      setComponentNestedField(documents, this.registries, notifications, entityId, component.id, path, value, options);
     }
   }
 
   tune(path: readonly string[], value: unknown): void {
     for (const { entityId, component } of this.each()) {
-      this.services.play.tuneComponentField(entityId, component.id, path, value);
+      this.services.play.tuneComponentField(entityId, component, path, value);
     }
   }
 
   remove(): void {
     for (const { entityId, component } of this.each()) {
-      removeComponent(entityId, component.id);
+      removeComponent(this.services.documents, entityId, component.id);
     }
   }
 }
@@ -257,7 +256,7 @@ class SingleComponentTarget implements ComponentTarget {
 
   /** Re-read every time: the panel holds this object across many frames. */
   private get live(): ComponentDoc | undefined {
-    return findComponentById(expandedScene(this.registries).scene, this.entityId, this.componentId);
+    return findComponentById(this.services.documents.expanded().scene, this.entityId, this.componentId);
   }
 
   read(path: readonly string[]): unknown {
@@ -266,15 +265,16 @@ class SingleComponentTarget implements ComponentTarget {
   }
 
   write(path: readonly string[], value: unknown, options?: WriteOptions): void {
-    const { notifications } = this.services;
-    setComponentNestedField(this.registries, notifications, this.entityId, this.componentId, path, value, options);
+    const { documents, notifications } = this.services;
+    setComponentNestedField(documents, this.registries, notifications, this.entityId, this.componentId, path, value, options);
   }
 
   tune(path: readonly string[], value: unknown): void {
-    this.services.play.tuneComponentField(this.entityId, this.componentId, path, value);
+    const live = this.live;
+    if (live) this.services.play.tuneComponentField(this.entityId, live, path, value);
   }
 
   remove(): void {
-    removeComponent(this.entityId, this.componentId);
+    removeComponent(this.services.documents, this.entityId, this.componentId);
   }
 }

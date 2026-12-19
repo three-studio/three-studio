@@ -1,7 +1,7 @@
 import { findComponentById, fitColliderShape, type ComponentId, type CoreRegistries, type EntityId } from '@three-studio/core';
 import { collectVertices, type SceneBinder } from '@three-studio/runtime';
 import { setComponentNestedField } from '../../commands/sceneCommands';
-import { expandedScene } from '../../state/expansion';
+import type { DocumentsService } from '../../services/documents';
 import type { NotificationsService } from '../../services/notifications';
 
 /**
@@ -16,12 +16,12 @@ import type { NotificationsService } from '../../services/notifications';
  */
 export function fitColliderToMesh(
   registries: CoreRegistries,
-  notifications: NotificationsService,
+  { documents, notifications }: { readonly documents: DocumentsService; readonly notifications: NotificationsService },
   id: EntityId,
   componentId: ComponentId,
   binder: SceneBinder,
 ): void {
-  const { scene } = expandedScene(registries);
+  const { scene } = documents.expanded();
   const collider = findComponentById(scene, id, componentId);
   if (collider?.type !== 'collider') return;
 
@@ -37,5 +37,5 @@ export function fitColliderToMesh(
     return;
   }
   const shape = fitColliderShape(collider.shape, vertices.positions);
-  setComponentNestedField(registries, notifications, id, componentId, ['shape'], shape);
+  setComponentNestedField(documents, registries, notifications, id, componentId, ['shape'], shape);
 }

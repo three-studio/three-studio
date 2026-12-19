@@ -1,9 +1,11 @@
 import { ENGINE_VERSION } from '@three-studio/core';
-import { useEditorStore } from '../state/editorStore';
+import { useStore } from 'zustand';
+import { selectSelection } from '../services/documents';
+import { useServices } from '../servicesContext';
 import { tooltip } from '@three-studio/ui';
 
 export function StatusBar() {
-  const selection = useEditorStore((s) => s.selection);
+  const selection = useStore(useServices().documents.store, selectSelection);
 
   return (
     <div className="flex h-6 shrink-0 items-center gap-3 bg-surface-0 px-3 text-2xs text-ink-dim">

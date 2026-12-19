@@ -3,8 +3,6 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { contextFor, currentContext } from '../src/commands/registry';
 import { addEntity } from '../src/commands/sceneCommands';
 import { commandEntry } from '../src/shell/commandEntry';
-import { useDocumentStore } from '../src/state/documentStore';
-import { useEditorStore } from '../src/state/editorStore';
 import { builtInRegistries } from './registries';
 import { testServices } from './services';
 
@@ -18,11 +16,10 @@ const services = testServices({ registries });
  * what the command says — no more, and against the context it was handed.
  */
 
-const doc = () => useDocumentStore.getState();
 
 beforeEach(() => {
-  doc().replaceScene(createEmptyScene());
-  useEditorStore.getState().clearSelection();
+  services.documents.load(createEmptyScene());
+  services.documents.select([]);
 });
 
 describe('a row says what its command says', () => {
@@ -34,7 +31,7 @@ describe('a row says what its command says', () => {
     expect(before.shortcut).toBeDefined();
 
     const cube = createMeshEntity('box');
-    addEntity(cube);
+    addEntity(services.documents, cube);
 
     const after = commandEntry('undo', currentContext(registries, services));
     expect(after.label).toBe(`Undo Add ${cube.entity.name}`);
@@ -48,17 +45,17 @@ describe('a row says what its command says', () => {
 
 describe('the context it is given is the one it acts on', () => {
   it('hides the entity the context names, with nothing selected', () => {
-    const id = addEntity(createMeshEntity('box'));
+    const id = addEntity(services.documents, createMeshEntity('box'));
     // `addEntity` selects what it creates; the row has to work from its own
     // context, the way a right-click outside the selection does.
-    useEditorStore.getState().clearSelection();
+    services.documents.select([]);
 
     const row = commandEntry('toggleVisibility', contextFor(registries, services, [id]));
     expect(row.label).toBe('Hide');
     expect(row.disabled).toBe(false);
 
     row.onSelect?.();
-    expect(doc().scene.entities.get(id)?.visible).toBe(false);
+    expect(services.documents.content().entities.get(id)?.visible).toBe(false);
 
     // Without a context the row reads the selection, which is empty.
     expect(commandEntry('toggleVisibility', currentContext(registries, services)).disabled).toBe(true);
