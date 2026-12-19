@@ -11,21 +11,12 @@ import {
 import { formatBytes } from '../import/preview/facts';
 import { showInFileManagerLabel } from '../platform';
 import { useConsoleStore, type LogLevel } from '../state/consoleStore';
-import {
-  canCapture,
-  deviceLink,
-  hasSlid,
-  holderName,
-  localDeviceUrl,
-  noteLaunch,
-  setCapturing,
-  showDevicePopover,
-  useDeviceStore,
-} from '../state/deviceStore';
 import { askForText, askToConfirm } from '../state/dialogStore';
 import { useToastStore } from '../state/toastStore';
+import type { Platform } from '@three-studio/host-api';
 import type { ToastInput } from '@three-studio/ui';
 import type { ViewportServices } from '../viewport/viewportServices';
+import { canCapture, deviceLink, hasSlid, holderName, localDeviceUrl } from '../services/devices';
 import type { ProjectService } from '../services/project';
 import { defineCommand } from './command';
 import { ipcErrorMessage } from './ipcError';
@@ -51,9 +42,14 @@ function isRunning(status: DeviceServerStatus | null): boolean {
   return status?.state === 'running';
 }
 
+/** The server as this window last heard of it. */
+function statusOf(services: ViewportServices): DeviceServerStatus | null {
+  return services.devices.store.getState().status;
+}
+
 /** What a person types to see what holds a port, the system's own way. */
-function holderCommand(port: number): string {
-  return window.studio.platform === 'win32'
+function holderCommand(platform: Platform, port: number): string {
+  return platform === 'win32'
     ? `netstat -ano | findstr :${port}`
     : `lsof -nP -iTCP:${port} -sTCP:LISTEN`;
 }
@@ -88,6 +84,7 @@ function urlLines(status: DeviceServerStatus): string[] {
  * `notes` go after the links: what a launch did with the devices.
  */
 function servedToast(
+  services: ViewportServices,
   status: DeviceServerStatus,
   title: string,
   notes: readonly string[],
@@ -111,7 +108,7 @@ function servedToast(
       ...(quit ? [{ label: 'Quit the Other Three Studio', primary: true, onClick: reclaim }] : []),
       ...(deviceLink(status) === null
         ? []
-        : [{ label: 'Show QR Code', primary: !quit, onClick: showDevicePopover }]),
+        : [{ label: 'Show QR Code', primary: !quit, onClick: () => services.devices.showPopover() }]),
     ],
   };
 }
@@ -122,20 +119,21 @@ function servedToast(
  * this editor will not quit, the command that names it.
  */
 function showServed(
+  services: ViewportServices,
   status: DeviceServerStatus,
   title: string,
   notes: readonly string[],
   toastId?: string,
 ): void {
   let id = toastId;
-  const toast = servedToast(status, title, notes, () => void reclaimDevicePort(id));
+  const toast = servedToast(services, status, title, notes, () => void reclaimDevicePort(services, id));
   if (id === undefined) id = useToastStore.getState().push(toast);
   else useToastStore.getState().update(id, toast);
 
   const warnings = warningsOf(status);
   const lines = [`${title}.`, ...warnings, ...urlLines(status), ...notes];
   if (hasSlid(status) && status.portHolder?.sameApp !== true) {
-    lines.push(`To see what holds port ${status.requestedPort}: ${holderCommand(status.requestedPort)}`);
+    lines.push(`To see what holds port ${status.requestedPort}: ${holderCommand(services.host.platform, status.requestedPort)}`);
   }
   const level: LogLevel = warnings.length > 0 ? 'warn' : 'log';
   useConsoleStore.getState().append(level, lines.join('\n'));
@@ -193,14 +191,13 @@ function launchedNotes(status: DeviceServerStatus): string[] {
  * happened. `null` — a newer launch, from any window, or a stop dropped it
  * while it was prepared — leaves everything as it was.
  */
-async function sendLaunch(registries: CoreRegistries, snapshot: LaunchSnapshot): Promise<DeviceServerStatus | null> {
-  const status = await window.studio.devices.launch(encodeLaunchSnapshot(registries, snapshot));
-  if (status === null) return null;
-  const launch = status.launch;
-  if (launch !== null) {
-    useDeviceStore.setState({ ownLaunch: { id: launch.id, snapshot }, liveReloadRefused: null });
-  }
-  noteLaunch(status);
+async function sendLaunch(
+  registries: CoreRegistries,
+  services: ViewportServices,
+  snapshot: LaunchSnapshot,
+): Promise<DeviceServerStatus | null> {
+  const status = await services.host.devices.launch(encodeLaunchSnapshot(registries, snapshot));
+  if (status !== null) services.devices.launched(status, snapshot);
   return status;
 }
 
@@ -216,14 +213,14 @@ export async function launchOnDevices(registries: CoreRegistries, services: View
     .getState()
     .push({ kind: 'progress', title: 'Launching on devices…', progress: null });
   try {
-    const status = await sendLaunch(registries, services.play.launchSnapshot());
+    const status = await sendLaunch(registries, services, services.play.launchSnapshot());
     if (status === null) {
       // Dropped: the newer launch reports for itself, and a stop was asked
       // for. Nothing of this one happened, so nothing is said of it.
       useToastStore.getState().dismiss(id);
       return;
     }
-    showServed(status, launchedTitle(status), launchedNotes(status), id);
+    showServed(services, status, launchedTitle(status), launchedNotes(status), id);
   } catch (cause) {
     showFailure('Could not launch on devices', cause, id);
   }
@@ -248,10 +245,10 @@ export async function relaunchOnDevices(
 ): Promise<void> {
   let status: DeviceServerStatus | null;
   try {
-    status = await sendLaunch(registries, snapshot);
+    status = await sendLaunch(registries, services, snapshot);
   } catch (cause) {
     const message = ipcErrorMessage(cause);
-    useDeviceStore.setState({ liveReloadRefused: message });
+    services.devices.refuseLiveReload(message);
     useToastStore.getState().push({
       kind: 'error',
       title: 'Live reload paused',
@@ -274,9 +271,9 @@ export async function relaunchOnDevices(
  * below: its argument is a row's, and only a row can dispatch it. Says nothing
  * when it works — the row already shows the device starting.
  */
-export async function restartDevice(id: string): Promise<void> {
+export async function restartDevice(services: ViewportServices, id: string): Promise<void> {
   try {
-    await window.studio.devices.restart(id);
+    await services.host.devices.restart(id);
   } catch (cause) {
     showFailure('Could not restart the device', cause);
   }
@@ -292,8 +289,8 @@ export async function restartDevice(id: string): Promise<void> {
  * A cancelled dialog leaves nothing to say, so the toast goes. The path goes
  * to the Console too, where it can be copied after the toast has gone.
  */
-export async function captureDevice(id: string): Promise<void> {
-  const known = useDeviceStore.getState().status?.devices.find((device) => device.id === id);
+export async function captureDevice(services: ViewportServices, id: string): Promise<void> {
+  const known = statusOf(services)?.devices.find((device) => device.id === id);
   const label = known === undefined ? 'the device' : deviceLabel(known);
   const toastId = useToastStore.getState().push({
     kind: 'progress',
@@ -301,9 +298,9 @@ export async function captureDevice(id: string): Promise<void> {
     description: 'Waiting for its frame, then for where to save it…',
     progress: null,
   });
-  setCapturing(id, true);
+  services.devices.setCapturing(id, true);
   try {
-    const shot = await window.studio.devices.screenshot(id);
+    const shot = await services.host.devices.screenshot(id);
     if (shot === null) {
       useToastStore.getState().dismiss(toastId);
       return;
@@ -318,10 +315,10 @@ export async function captureDevice(id: string): Promise<void> {
       detailsOpen: false,
       actions: [
         {
-          label: showInFileManagerLabel(),
+          label: showInFileManagerLabel(services.host.platform),
           primary: true,
           onClick: () => {
-            window.studio.devices
+            services.host.devices
               .revealScreenshot(shot.path)
               .catch((cause: unknown) => showFailure('Could not show the screenshot', cause));
           },
@@ -332,7 +329,7 @@ export async function captureDevice(id: string): Promise<void> {
   } catch (cause) {
     showFailure(`No screenshot from ${label}`, cause, toastId);
   } finally {
-    setCapturing(id, false);
+    services.devices.setCapturing(id, false);
   }
 }
 
@@ -341,17 +338,17 @@ export async function captureDevice(id: string): Promise<void> {
  * frames are taken at the same moment, and their Save dialogs open one after
  * the other. A device this window is already taking one of is not asked again.
  */
-export async function captureDevices(): Promise<void> {
-  const { status, capturing } = useDeviceStore.getState();
+export async function captureDevices(services: ViewportServices): Promise<void> {
+  const { status, capturing } = services.devices.store.getState();
   const devices = (status?.devices ?? []).filter(
     (device) => canCapture(device, status) && !capturing.includes(device.id),
   );
-  await Promise.all(devices.map((device) => captureDevice(device.id)));
+  await Promise.all(devices.map((device) => captureDevice(services, device.id)));
 }
 
-export async function stopDeviceServer(): Promise<void> {
+export async function stopDeviceServer(services: ViewportServices): Promise<void> {
   try {
-    await window.studio.devices.stop();
+    await services.host.devices.stop();
     useToastStore.getState().push({ kind: 'info', title: 'Device server stopped' });
     useConsoleStore.getState().append('log', 'Device server stopped.');
   } catch (cause) {
@@ -378,10 +375,10 @@ function portProblem(value: string): string | null {
  * Chooses the port a phone's link names. Kept for every project and every run;
  * a running server moves onto it at once.
  */
-export async function chooseDevicePort(): Promise<void> {
+export async function chooseDevicePort(services: ViewportServices): Promise<void> {
   let current: DeviceServerStatus;
   try {
-    current = useDeviceStore.getState().status ?? (await window.studio.devices.status());
+    current = statusOf(services) ?? (await services.host.devices.status());
   } catch (cause) {
     showFailure('Could not read the device server', cause);
     return;
@@ -396,9 +393,9 @@ export async function chooseDevicePort(): Promise<void> {
   if (answer === null) return;
 
   try {
-    const status = await window.studio.devices.saveSettings({ port: Number(answer.trim()) });
+    const status = await services.host.devices.saveSettings({ port: Number(answer.trim()) });
     if (isRunning(status)) {
-      showServed(status, `Devices are served on port ${status.port}`, []);
+      showServed(services, status, `Devices are served on port ${status.port}`, []);
     } else {
       useToastStore.getState().push({
         kind: 'info',
@@ -417,16 +414,16 @@ export async function chooseDevicePort(): Promise<void> {
  * nothing more when the answer is no — nor does this. From the launch's toast,
  * that toast becomes the launch's success at the kept port.
  */
-export async function reclaimDevicePort(toastId?: string): Promise<void> {
-  const kept = useDeviceStore.getState().status?.requestedPort;
+export async function reclaimDevicePort(services: ViewportServices, toastId?: string): Promise<void> {
+  const kept = statusOf(services)?.requestedPort;
   try {
-    const status = await window.studio.devices.reclaimPort();
+    const status = await services.host.devices.reclaimPort();
     // Declined, or the server went meanwhile: nothing moved, nothing to say.
     if (!isRunning(status) || status.port !== status.requestedPort) return;
     if (status.launch === null) {
-      showServed(status, `Devices are served on port ${status.port}`, [], toastId);
+      showServed(services, status, `Devices are served on port ${status.port}`, [], toastId);
     } else {
-      showServed(status, launchedTitle(status), launchedNotes(status), toastId);
+      showServed(services, status, launchedTitle(status), launchedNotes(status), toastId);
     }
   } catch (cause) {
     const title = kept === undefined ? 'Could not take back the port' : `Could not take back port ${kept}`;
@@ -435,8 +432,8 @@ export async function reclaimDevicePort(toastId?: string): Promise<void> {
 }
 
 /** Puts the link a phone opens on the clipboard: for a message, a note, a phone the code cannot reach. */
-export async function copyDeviceLink(): Promise<void> {
-  const link = deviceLink(useDeviceStore.getState().status);
+export async function copyDeviceLink(services: ViewportServices): Promise<void> {
+  const link = deviceLink(statusOf(services));
   if (link === null) return;
   try {
     await navigator.clipboard.writeText(link);
@@ -454,8 +451,8 @@ export async function copyDeviceLink(): Promise<void> {
  * follows, and that browser asks once to accept the certificate, as a phone
  * does.
  */
-export function openDevicePage(): void {
-  const url = localDeviceUrl(useDeviceStore.getState().status);
+export function openDevicePage(services: ViewportServices): void {
+  const url = localDeviceUrl(statusOf(services));
   if (url !== null) window.open(url, '_blank', 'noopener');
 }
 
@@ -463,7 +460,7 @@ export function openDevicePage(): void {
  * Replaces the link with a new one, once the person agrees: the way to take
  * back a link that leaked — a screenshot of the code is enough.
  */
-export async function newDeviceLink(): Promise<void> {
+export async function newDeviceLink(services: ViewportServices): Promise<void> {
   const confirmed = await askToConfirm({
     title: 'Make a new device link?',
     message:
@@ -475,7 +472,7 @@ export async function newDeviceLink(): Promise<void> {
   if (!confirmed) return;
 
   try {
-    const status = await window.studio.devices.regenerateToken();
+    const status = await services.host.devices.regenerateToken();
     if (!isRunning(status)) {
       useToastStore.getState().push({
         kind: 'info',
@@ -501,9 +498,9 @@ export async function newDeviceLink(): Promise<void> {
  * server. Not in the table below: its argument is a value the address picker
  * produced, and only the picker can dispatch it.
  */
-export async function chooseDeviceAddress(address: string | null): Promise<void> {
+export async function chooseDeviceAddress(services: ViewportServices, address: string | null): Promise<void> {
   try {
-    await window.studio.devices.saveSettings({ address });
+    await services.host.devices.saveSettings({ address });
   } catch (cause) {
     showFailure('Could not change the address', cause);
   }
@@ -522,11 +519,11 @@ const TRANSPORT_NAMES: Readonly<Record<DeviceTransport, string>> = { http: 'HTTP
  * which the port no longer speaks: it needs the new code. The new links go to
  * the Console, as every link does.
  */
-export async function chooseDeviceTransport(transport: DeviceTransport): Promise<void> {
+export async function chooseDeviceTransport(services: ViewportServices, transport: DeviceTransport): Promise<void> {
   const name = TRANSPORT_NAMES[transport];
   let status: DeviceServerStatus;
   try {
-    status = await window.studio.devices.saveSettings({ transport });
+    status = await services.host.devices.saveSettings({ transport });
   } catch (cause) {
     showFailure('Could not change the protocol', cause);
     return;
@@ -560,14 +557,14 @@ export async function chooseDeviceTransport(transport: DeviceTransport): Promise
  *
  * Turning it on lifts a pause: someone who turns it on again means it to run.
  */
-export async function setLiveReload(on: boolean): Promise<void> {
+export async function setLiveReload(services: ViewportServices, on: boolean): Promise<void> {
   try {
-    await window.studio.devices.saveSettings({ liveReload: on });
+    await services.host.devices.saveSettings({ liveReload: on });
   } catch (cause) {
     showFailure('Could not change live reload', cause);
     return;
   }
-  if (on) useDeviceStore.setState({ liveReloadRefused: null });
+  if (on) services.devices.refuseLiveReload(null);
   useToastStore.getState().push(
     on
       ? {
@@ -606,7 +603,7 @@ function launchOptionTitle(project: ProjectService, patch: Partial<DeviceLaunchO
 export async function setLaunchOptions(services: ViewportServices, patch: Partial<DeviceLaunchOptions>): Promise<void> {
   let status: DeviceServerStatus;
   try {
-    status = await window.studio.devices.saveSettings({ launchOptions: patch });
+    status = await services.host.devices.saveSettings({ launchOptions: patch });
   } catch (cause) {
     showFailure('Could not change the launch options', cause);
     return;
@@ -641,80 +638,75 @@ export const DEVICE_COMMANDS = {
   }),
   stopDeviceServer: defineCommand({
     label: () => 'Stop Device Server',
-    can: () => {
-      const state = useDeviceStore.getState().status?.state;
+    can: (ctx) => {
+      const state = statusOf(ctx.services)?.state;
       return state === 'running' || state === 'starting';
     },
-    run: () => stopDeviceServer(),
+    run: (ctx) => stopDeviceServer(ctx.services),
   }),
   deviceServerPort: defineCommand({
     label: () => 'Device Server Port…',
     // The port is kept per machine, not per project, so it can be chosen
     // whether or not the server runs.
     can: () => true,
-    run: () => chooseDevicePort(),
+    run: (ctx) => chooseDevicePort(ctx.services),
   }),
   reclaimDevicePort: defineCommand({
-    label: () => `Take Back Port ${useDeviceStore.getState().status?.requestedPort ?? ''}`.trim(),
-    can: () => hasSlid(useDeviceStore.getState().status),
-    run: () => reclaimDevicePort(),
+    label: (ctx) => `Take Back Port ${statusOf(ctx.services)?.requestedPort ?? ''}`.trim(),
+    can: (ctx) => hasSlid(statusOf(ctx.services)),
+    run: (ctx) => reclaimDevicePort(ctx.services),
   }),
   copyDeviceLink: defineCommand({
     label: () => 'Copy Device Link',
-    can: () => deviceLink(useDeviceStore.getState().status) !== null,
-    run: () => copyDeviceLink(),
+    can: (ctx) => deviceLink(statusOf(ctx.services)) !== null,
+    run: (ctx) => copyDeviceLink(ctx.services),
   }),
   openDevicePage: defineCommand({
     label: () => 'Open Device Page in Browser',
-    can: () => localDeviceUrl(useDeviceStore.getState().status) !== null,
-    run: () => openDevicePage(),
+    can: (ctx) => localDeviceUrl(statusOf(ctx.services)) !== null,
+    run: (ctx) => openDevicePage(ctx.services),
   }),
   newDeviceLink: defineCommand({
     label: () => 'New Device Link…',
     // The token is kept per machine, as the port is: a new one can be made
     // whether or not the server runs.
     can: () => true,
-    run: () => newDeviceLink(),
+    run: (ctx) => newDeviceLink(ctx.services),
   }),
   toggleLiveReload: defineCommand({
     // Names the action, as Hide and Show do.
-    label: () =>
-      useDeviceStore.getState().status?.liveReload === true
+    label: (ctx) =>
+      statusOf(ctx.services)?.liveReload === true
         ? 'Turn Off Live Reload on Devices'
         : 'Turn On Live Reload on Devices',
     // Whether it is on is the server's to say: until a status has been read,
     // the label could only guess.
-    can: () => useDeviceStore.getState().status !== null,
-    run: () => setLiveReload(useDeviceStore.getState().status?.liveReload !== true),
+    can: (ctx) => statusOf(ctx.services) !== null,
+    run: (ctx) => setLiveReload(ctx.services, statusOf(ctx.services)?.liveReload !== true),
   }),
   toggleDeviceStats: defineCommand({
-    label: () =>
-      useDeviceStore.getState().status?.launchOptions.stats === true
-        ? 'Hide Stats on Devices'
-        : 'Show Stats on Devices',
+    label: (ctx) =>
+      statusOf(ctx.services)?.launchOptions.stats === true ? 'Hide Stats on Devices' : 'Show Stats on Devices',
     // The options are the server's to say, as live reload is.
-    can: () => useDeviceStore.getState().status !== null,
-    run: (ctx) =>
-      setLaunchOptions(ctx.services, { stats: useDeviceStore.getState().status?.launchOptions.stats !== true }),
+    can: (ctx) => statusOf(ctx.services) !== null,
+    run: (ctx) => setLaunchOptions(ctx.services, { stats: statusOf(ctx.services)?.launchOptions.stats !== true }),
   }),
   captureDevices: defineCommand({
     label: () => 'Take Screenshots on Devices',
     // A frame is a running device's, which only the server can name.
-    can: () => {
-      const { status } = useDeviceStore.getState();
+    can: (ctx) => {
+      const status = statusOf(ctx.services);
       return status !== null && status.devices.some((device) => canCapture(device, status));
     },
-    run: () => captureDevices(),
+    run: (ctx) => captureDevices(ctx.services),
   }),
   toggleForceWebGL: defineCommand({
-    label: () =>
-      useDeviceStore.getState().status?.launchOptions.forceWebGL === true
+    label: (ctx) =>
+      statusOf(ctx.services)?.launchOptions.forceWebGL === true
         ? 'Stop Forcing WebGL2 on Devices'
         : 'Force WebGL2 on Devices',
-    can: () => useDeviceStore.getState().status !== null,
+    can: (ctx) => statusOf(ctx.services) !== null,
     run: (ctx) =>
-      setLaunchOptions(ctx.services, {
-        forceWebGL: useDeviceStore.getState().status?.launchOptions.forceWebGL !== true,
-      }),
+      setLaunchOptions(ctx.services, { forceWebGL: statusOf(ctx.services)?.launchOptions.forceWebGL !== true }),
   }),
 };

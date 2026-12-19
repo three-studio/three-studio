@@ -2,7 +2,6 @@ import type { EditorRegistries } from './registries';
 import type { DockviewApi } from 'dockview-react';
 import { dockApi } from './shell/dockApi';
 import { useConsoleStore } from './state/consoleStore';
-import { useDeviceStore } from './state/deviceStore';
 import { useDocumentStore } from './state/documentStore';
 import { useEditorStore } from './state/editorStore';
 import { usePrefabModeStore } from './state/prefabModeStore';
@@ -12,7 +11,6 @@ import type { EditorServices } from './services/services';
 /** The stores `installDevtools` puts on `window.__studioStores`. */
 export interface StudioDevtools {
   readonly console: typeof useConsoleStore;
-  readonly devices: typeof useDeviceStore;
   readonly document: typeof useDocumentStore;
   readonly editor: typeof useEditorStore;
   readonly prefabMode: typeof usePrefabModeStore;
@@ -32,8 +30,8 @@ declare global {
     __studioRegistries?: EditorRegistries;
     /**
      * The window's services: the viewport (`viewport.current()`) and its clock
-     * through it, Play, the project, the assets, the import dialog, the scripts
-     * and the audio.
+     * through it, Play, the project, the assets, the import dialog, the scripts,
+     * the audio and the device server as the window follows it.
      */
     __studioServices?: EditorServices;
     readonly __studioDockApi?: DockviewApi | null;
@@ -70,7 +68,6 @@ export function installDevtools(registries: EditorRegistries, services: EditorSe
   window.__studioServices = services;
   window.__studioStores = {
     console: useConsoleStore,
-    devices: useDeviceStore,
     document: useDocumentStore,
     editor: useEditorStore,
     prefabMode: usePrefabModeStore,

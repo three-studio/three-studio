@@ -4,7 +4,6 @@ import { commandById, currentContext } from '../commands/registry';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
 import { useStore } from 'zustand';
-import { setDevicePopoverOpen, useDeviceStore } from '../state/deviceStore';
 import { tooltip, toolTone } from '@three-studio/ui';
 import { DevicePopover, StateCount, StateDot } from './DevicePopover';
 import { deviceView } from './deviceView';
@@ -22,11 +21,12 @@ export function DeviceButton({ className = '' }: { className?: string }) {
   const registries = useRegistries();
   const services = useServices();
   const anchor = useRef<HTMLDivElement>(null);
-  const status = useDeviceStore((s) => s.status);
-  const open = useDeviceStore((s) => s.popoverOpen);
-  const ownLaunch = useDeviceStore((s) => s.ownLaunch);
-  const liveReloadRefused = useDeviceStore((s) => s.liveReloadRefused);
-  const capturing = useDeviceStore((s) => s.capturing);
+  const { devices } = services;
+  const status = useStore(devices.store, (s) => s.status);
+  const open = useStore(devices.store, (s) => s.popoverOpen);
+  const ownLaunch = useStore(devices.store, (s) => s.ownLaunch);
+  const liveReloadRefused = useStore(devices.store, (s) => s.liveReloadRefused);
+  const capturing = useStore(devices.store, (s) => s.capturing);
   // Read so that the button re-renders when it changes: whether a launch can
   // run is the open project's question.
   useStore(services.project.store, (s) => s.summary);
@@ -35,7 +35,7 @@ export function DeviceButton({ className = '' }: { className?: string }) {
 
   const launch = commandById('launchOnDevices');
   const view = deviceView(status, {
-    platform: window.studio.platform,
+    platform: services.host.platform,
     dev: import.meta.env.DEV,
     ownLaunch,
     liveReloadRefused,
@@ -68,13 +68,13 @@ export function DeviceButton({ className = '' }: { className?: string }) {
         aria-label="Run on Devices"
         aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => setDevicePopoverOpen(!open)}
+        onClick={() => devices.setPopoverOpen(!open)}
         className={`flex h-7 items-center rounded-r-sm pl-0.5 pr-1 transition-colors ${toolTone(open)}`}
       >
         <ChevronDown size={11} strokeWidth={2} />
       </button>
       {open && (
-        <DevicePopover anchor={anchor} view={view} onClose={() => setDevicePopoverOpen(false)} />
+        <DevicePopover anchor={anchor} view={view} onClose={() => devices.setPopoverOpen(false)} />
       )}
     </div>
   );

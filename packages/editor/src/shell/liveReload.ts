@@ -1,8 +1,8 @@
 import type { CoreRegistries, LaunchSnapshot } from '@three-studio/core';
 import { relaunchOnDevices } from '../commands/deviceCommands';
-import { liveReloadState, useDeviceStore } from '../state/deviceStore';
 import { useDocumentStore } from '../state/documentStore';
 import { usePrefabModeStore } from '../state/prefabModeStore';
+import { liveReloadState, type DevicesState } from '../services/devices';
 import type { ViewportServices } from '../viewport/viewportServices';
 
 /*
@@ -156,9 +156,8 @@ export function createLiveReload(
   };
 }
 
-/** Whether live reload relaunches in this window now. */
-function isActive(): boolean {
-  const { status, ownLaunch, liveReloadRefused } = useDeviceStore.getState();
+/** Whether live reload relaunches in this window, by what it knows of the server. */
+function isActive({ status, ownLaunch, liveReloadRefused }: DevicesState): boolean {
   return liveReloadState(status, ownLaunch, liveReloadRefused) === 'on';
 }
 
@@ -187,17 +186,17 @@ export function watchLiveReload(
   services: ViewportServices,
   target: EventTarget = window,
 ): () => void {
-  const play = services.play;
+  const { play, devices } = services;
   const pointers = new Set<number>();
   let dragging = false;
   const held = (): boolean => pointers.size > 0 || dragging;
 
   const live = createLiveReload({
-    active: isActive,
+    active: () => isActive(devices.store.getState()),
     held,
     playing: () => play.store.getState().playState !== 'stopped',
     read: () => play.launchSnapshot(),
-    launched: () => useDeviceStore.getState().ownLaunch?.snapshot ?? null,
+    launched: () => devices.store.getState().ownLaunch?.snapshot ?? null,
     relaunch: (snapshot) => relaunchOnDevices(registries, services, snapshot),
   });
 
@@ -266,12 +265,10 @@ export function watchLiveReload(
     play.store.subscribe((state, before) => {
       if (state.playState === 'stopped' && before.playState !== 'stopped') poke();
     }),
-    useDeviceStore.subscribe((state, before) => {
+    devices.store.subscribe((state, before) => {
       // Turned on, a launch from this window become current, a refusal
       // cleared: what is on screen may already differ from what was sent.
-      const now = liveReloadState(state.status, state.ownLaunch, state.liveReloadRefused);
-      const then = liveReloadState(before.status, before.ownLaunch, before.liveReloadRefused);
-      if (now === 'on' && then !== 'on') poke();
+      if (isActive(state) && !isActive(before)) poke();
     }),
   ];
 

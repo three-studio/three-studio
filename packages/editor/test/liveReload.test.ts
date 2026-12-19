@@ -14,6 +14,7 @@ import {
   createRenderingSettings,
   createStarterScene,
   decodePrefab,
+  decodeLaunchSnapshotJson,
   decodeScene,
   fixedId,
   type AssetId,
@@ -34,15 +35,25 @@ import {
   watchLiveReload,
   type LiveReloadEnv,
 } from '../src/shell/liveReload';
-import { useDeviceStore } from '../src/state/deviceStore';
 import { useDocumentStore } from '../src/state/documentStore';
 import { useEditorStore } from '../src/state/editorStore';
 import { usePrefabModeStore } from '../src/state/prefabModeStore';
 import { builtInRegistries } from './registries';
-import { seed, seedAssets, testServices } from './services';
+import { seed, seedAssets, testHost, testServices } from './services';
 
 const registries = builtInRegistries();
-const services = testServices({ registries });
+/**
+ * The host a relaunch crosses, whose answer makes the launch current — as the
+ * server's next status would say.
+ */
+const host = testHost({
+  'devices:launch': () => {
+    const status = running(`L${sent().length + 1}`);
+    seed(services.devices.store, { status });
+    return status;
+  },
+});
+const services = testServices({ registries, host: host.bridge });
 
 /*
  * Live reload: every device relaunched a second after the last change, from
@@ -361,14 +372,24 @@ function running(launch: string, overrides: Partial<DeviceServerStatus> = {}): D
 const doc = () => useDocumentStore.getState();
 const assets = () => services.assets.store.getState();
 
-/** What each relaunch sent, in order, as it crossed the bridge: its documents are text. */
-let sent: LaunchSnapshotJson[] = [];
+/** Where this test's relaunches start among the host's calls. */
+let firstCall = 0;
+/**
+ * What each relaunch of this test sent, in order, as it crossed the bridge:
+ * its documents are text. Read from the calls, which the host hears as they
+ * are made, before it answers.
+ */
+const sent = (): LaunchSnapshotJson[] =>
+  host.invoked
+    .slice(firstCall)
+    .filter(([name]) => name === 'devices:launch')
+    .map(([, args]) => unwrap(decodeLaunchSnapshotJson(args[0]), 'Launch'));
 const stops: (() => void)[] = [];
 let cube = fixedId('entity', 'cube');
 
 /** The entry scene a relaunch sent, read back from its text. */
 const sentScene = (index: number) =>
-  unwrap(decodeScene(registries, assertDefined(sent[index], `relaunch ${index}`).entry.sceneJson), 'Scene file');
+  unwrap(decodeScene(registries, assertDefined(sent()[index], `relaunch ${index}`).entry.sceneJson), 'Scene file');
 
 /** Every relaunch's callbacks, run. */
 async function settle(): Promise<void> {
@@ -386,7 +407,7 @@ function moveCube(x: number): void {
  * made from what is on screen now.
  */
 function watch(target: EventTarget = new EventTarget()): EventTarget {
-  useDeviceStore.setState({
+  seed(services.devices.store, {
     status: running('L1'),
     ownLaunch: { id: 'L1', snapshot: services.play.launchSnapshot() },
     liveReloadRefused: null,
@@ -399,20 +420,7 @@ const pointer = (type: string, pointerId = 1): Event => Object.assign(new Event(
 
 describe('watching the window', () => {
   beforeEach(async () => {
-    sent = [];
-    vi.stubGlobal('window', {
-      studio: {
-        devices: {
-          launch: async (snapshot: LaunchSnapshotJson) => {
-            sent.push(snapshot);
-            // As the server's next status would say: this launch is current.
-            const status = running(`L${sent.length + 1}`);
-            useDeviceStore.setState({ status });
-            return status;
-          },
-        },
-      },
-    });
+    firstCall = host.invoked.length;
     await usePrefabModeStore.getState().exit(services);
     usePrefabModeStore.setState({ stack: [] });
     services.play.stop();
@@ -443,7 +451,6 @@ describe('watching the window', () => {
     for (const stop of stops.splice(0)) stop();
     await usePrefabModeStore.getState().exit(services);
     vi.restoreAllMocks();
-    vi.unstubAllGlobals();
   });
 
   describe('relaunches, a second after', () => {
@@ -452,13 +459,13 @@ describe('watching the window', () => {
 
       moveCube(4);
       vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS - 1);
-      expect(sent).toEqual([]);
+      expect(sent()).toEqual([]);
       vi.advanceTimersByTime(1);
       await settle();
 
-      expect(sent).toHaveLength(1);
+      expect(sent()).toHaveLength(1);
       expect(sentScene(0).entities.get(cube)?.transform.position[0]).toBe(4);
-      expect(useDeviceStore.getState().ownLaunch?.id).toBe('L2');
+      expect(services.devices.store.getState().ownLaunch?.id).toBe('L2');
     });
 
     it('an undo', () => {
@@ -468,7 +475,7 @@ describe('watching the window', () => {
       doc().undo();
       vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
 
-      expect(sent).toHaveLength(1);
+      expect(sent()).toHaveLength(1);
       expect(sentScene(0).entities.get(cube)?.transform.position[0]).toBe(0);
     });
 
@@ -480,7 +487,7 @@ describe('watching the window', () => {
       });
       vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
 
-      expect(sent).toHaveLength(1);
+      expect(sent()).toHaveLength(1);
     });
 
     it('a physics material changed', () => {
@@ -489,7 +496,7 @@ describe('watching the window', () => {
       seedAssets(services.assets, { physicsMaterials: new Map([[ICE, { ...createPhysicsMaterial(), friction: 0 }]]) });
       vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
 
-      expect(sent).toHaveLength(1);
+      expect(sent()).toHaveLength(1);
     });
 
     it('the project adopted again with another gravity', () => {
@@ -504,8 +511,8 @@ describe('watching the window', () => {
       });
       vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
 
-      expect(sent).toHaveLength(1);
-      expect(sent[0]!.physics.gravity).toEqual([0, -1.62, 0]);
+      expect(sent()).toHaveLength(1);
+      expect(sent()[0]!.physics.gravity).toEqual([0, -1.62, 0]);
     });
   });
 
@@ -535,7 +542,7 @@ describe('watching the window', () => {
       change();
       vi.advanceTimersByTime(5_000);
 
-      expect(sent).toEqual([]);
+      expect(sent()).toEqual([]);
     });
 
     it('a prefab opened, then left without an edit', async () => {
@@ -543,11 +550,11 @@ describe('watching the window', () => {
 
       await usePrefabModeStore.getState().open(services, PREFAB_ID);
       vi.advanceTimersByTime(5_000);
-      expect(sent).toEqual([]);
+      expect(sent()).toEqual([]);
 
       await usePrefabModeStore.getState().exit(services);
       vi.advanceTimersByTime(5_000);
-      expect(sent).toEqual([]);
+      expect(sent()).toEqual([]);
     });
   });
 
@@ -559,10 +566,10 @@ describe('watching the window', () => {
     const inside = addEntity(createMeshEntity('sphere'));
     vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
 
-    expect(sent).toHaveLength(1);
+    expect(sent()).toHaveLength(1);
     expect(sentScene(0)).toEqual(scene);
     const prefab = unwrap(
-      decodePrefab(registries, assertDefined(sent[0]?.prefabs[PREFAB_ID], 'the prefab sent'), PREFAB_ID),
+      decodePrefab(registries, assertDefined(sent()[0]?.prefabs[PREFAB_ID], 'the prefab sent'), PREFAB_ID),
       'Prefab file',
     );
     expect(prefab.entities.get(inside)).toBeDefined();
@@ -575,13 +582,13 @@ describe('watching the window', () => {
       target.dispatchEvent(pointer('pointerdown'));
       moveCube(4);
       vi.advanceTimersByTime(3_000);
-      expect(sent).toEqual([]);
+      expect(sent()).toEqual([]);
 
       target.dispatchEvent(pointer('pointerup'));
       vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS - 1);
-      expect(sent).toEqual([]);
+      expect(sent()).toEqual([]);
       vi.advanceTimersByTime(1);
-      expect(sent).toHaveLength(1);
+      expect(sent()).toHaveLength(1);
     });
 
     it('two pointers are down, until the last is let go', () => {
@@ -592,11 +599,11 @@ describe('watching the window', () => {
       moveCube(4);
       target.dispatchEvent(pointer('pointercancel', 1));
       vi.advanceTimersByTime(3_000);
-      expect(sent).toEqual([]);
+      expect(sent()).toEqual([]);
 
       target.dispatchEvent(pointer('pointerup', 2));
       vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
-      expect(sent).toHaveLength(1);
+      expect(sent()).toHaveLength(1);
     });
 
     it('something is dragged, and relaunches a second after the drop', () => {
@@ -605,11 +612,11 @@ describe('watching the window', () => {
       target.dispatchEvent(new Event('dragstart'));
       moveCube(4);
       vi.advanceTimersByTime(3_000);
-      expect(sent).toEqual([]);
+      expect(sent()).toEqual([]);
 
       target.dispatchEvent(new Event('drop'));
       vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
-      expect(sent).toHaveLength(1);
+      expect(sent()).toHaveLength(1);
     });
 
     it('a pointer is down, until the window loses the focus', () => {
@@ -619,11 +626,11 @@ describe('watching the window', () => {
       target.dispatchEvent(pointer('pointerdown'));
       moveCube(4);
       vi.advanceTimersByTime(3_000);
-      expect(sent).toEqual([]);
+      expect(sent()).toEqual([]);
 
       target.dispatchEvent(new Event('blur'));
       vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
-      expect(sent).toHaveLength(1);
+      expect(sent()).toHaveLength(1);
     });
   });
 
@@ -638,13 +645,13 @@ describe('watching the window', () => {
         materials: new Map(assets().materials).set(MATERIAL_ID, createMaterial('#ff0000')),
       });
       vi.advanceTimersByTime(3_000);
-      expect(sent).toEqual([]);
+      expect(sent()).toEqual([]);
 
       services.play.stop();
       vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS - 1);
-      expect(sent).toEqual([]);
+      expect(sent()).toEqual([]);
       vi.advanceTimersByTime(1);
-      expect(sent).toHaveLength(1);
+      expect(sent()).toHaveLength(1);
     });
 
     it('holds a change made just before it, until Stop', () => {
@@ -654,11 +661,11 @@ describe('watching the window', () => {
       vi.advanceTimersByTime(500);
       services.play.play();
       vi.advanceTimersByTime(3_000);
-      expect(sent).toEqual([]);
+      expect(sent()).toEqual([]);
 
       services.play.stop();
       vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
-      expect(sent).toHaveLength(1);
+      expect(sent()).toHaveLength(1);
     });
   });
 
@@ -669,27 +676,27 @@ describe('watching the window', () => {
       ['the server stopped', running('L1', { state: 'stopped', launch: null })],
     ])('%s', (_what, status) => {
       watch();
-      useDeviceStore.setState({ status });
+      seed(services.devices.store, { status });
 
       moveCube(4);
       vi.advanceTimersByTime(5_000);
 
-      expect(sent).toEqual([]);
+      expect(sent()).toEqual([]);
     });
   });
 
   it('relaunches a second after being turned on, when the screen already differs', () => {
     watch();
-    useDeviceStore.setState({ status: running('L1', { liveReload: false }) });
+    seed(services.devices.store, { status: running('L1', { liveReload: false }) });
     moveCube(4);
     vi.advanceTimersByTime(3_000);
-    expect(sent).toEqual([]);
+    expect(sent()).toEqual([]);
 
-    useDeviceStore.setState({ status: running('L1') });
+    seed(services.devices.store, { status: running('L1') });
     vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS - 1);
-    expect(sent).toEqual([]);
+    expect(sent()).toEqual([]);
     vi.advanceTimersByTime(1);
-    expect(sent).toHaveLength(1);
+    expect(sent()).toHaveLength(1);
   });
 
   it('lets go of every listener and every store once stopped', () => {
@@ -702,7 +709,7 @@ describe('watching the window', () => {
     moveCube(4);
     vi.advanceTimersByTime(5_000);
 
-    expect(sent).toEqual([]);
+    expect(sent()).toEqual([]);
     const listeners = (calls: unknown[][]) => calls.map(([type, listener]) => [type, listener]);
     expect(added.mock.calls.length).toBeGreaterThan(0);
     expect(listeners(removed.mock.calls)).toEqual(listeners(added.mock.calls));

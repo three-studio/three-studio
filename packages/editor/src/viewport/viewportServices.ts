@@ -2,6 +2,7 @@ import type { StudioBridge } from '@three-studio/host-api';
 import type { OverlayStack } from '@three-studio/ui';
 import type { AssetsService } from '../services/assets';
 import type { AudioService } from '../services/audio';
+import type { DevicesService } from '../services/devices';
 import type { ImportService } from '../services/import';
 import type { PlayService } from '../services/play';
 import type { ProjectService } from '../services/project';
@@ -34,4 +35,6 @@ export interface ViewportServices {
   readonly scripts: ScriptsService;
   /** The audition and the window's audio context. */
   readonly audio: AudioService;
+  /** The device server as this window follows it, and its own launches. */
+  readonly devices: DevicesService;
 }

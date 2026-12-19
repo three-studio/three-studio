@@ -21,7 +21,7 @@ import {
   localDeviceUrl,
   type LiveReloadState,
   type OwnLaunch,
-} from '../state/deviceStore';
+} from '../services/devices';
 
 /*
  * What the device button and its popover say, read from the status alone.

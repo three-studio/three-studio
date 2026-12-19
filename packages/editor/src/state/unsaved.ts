@@ -1,3 +1,4 @@
+import type { StudioBridge } from '@three-studio/host-api';
 import { selectDirty, useDocumentStore } from './documentStore';
 import { selectSetAsideUnsaved, usePrefabModeStore } from './prefabModeStore';
 
@@ -62,15 +63,15 @@ export function useWindowUnsaved(): boolean {
  * Reports once when installed, then only when the answer moves, so a drag sends
  * nothing.
  */
-export function watchUnsaved(): () => void {
+export function watchUnsaved(host: StudioBridge): () => void {
   let reported = windowUnsaved();
-  window.studio.project.setDirty(reported);
+  host.project.setDirty(reported);
 
   const report = (): void => {
     const unsaved = windowUnsaved();
     if (unsaved === reported) return;
     reported = unsaved;
-    window.studio.project.setDirty(unsaved);
+    host.project.setDirty(unsaved);
   };
 
   const stops = [useDocumentStore.subscribe(report), usePrefabModeStore.subscribe(report)];

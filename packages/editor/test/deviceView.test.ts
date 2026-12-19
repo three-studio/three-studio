@@ -6,7 +6,7 @@ import {
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import { deviceView } from '../src/shell/deviceView';
-import { deviceLink, localDeviceUrl } from '../src/state/deviceStore';
+import { deviceLink, localDeviceUrl } from '../src/services/devices';
 
 /*
  * What the device button and its popover say, from the status alone: every

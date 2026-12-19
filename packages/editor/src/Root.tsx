@@ -5,7 +5,6 @@ import { layoutsLoaded, loadLayoutPreferences } from './shell/layoutStorage';
 import { watchLiveReload } from './shell/liveReload';
 import { loadKeyboardLayout, loadShortcutBindings } from './shell/shortcutBindings';
 import { captureConsole } from './state/consoleStore';
-import { watchDevices } from './state/deviceStore';
 import type { EditorRegistries } from './registries';
 import { RegistriesContext, useRegistries } from './registriesContext';
 import type { EditorServices } from './services/services';
@@ -74,7 +73,7 @@ function EditorWindow() {
 
   // The device server is the app's, not this window's: another window, or a
   // project's script, may start or stop it at any moment.
-  useEffect(() => watchDevices(), []);
+  useEffect(() => services.devices.watch(), [services]);
 
   // Relaunches the devices a second after each change made here, while live
   // reload is on and the devices run this window's launch.
@@ -82,7 +81,7 @@ function EditorWindow() {
 
   // The main process needs the unsaved state to warn before closing; it has no
   // other view into the document.
-  useEffect(() => watchUnsaved(), []);
+  useEffect(() => watchUnsaved(services.host), [services]);
 
   // What stopped the project opening: its file, or the scene's, and every
   // fault in it, as the decoder wrote them — kept to their lines, and

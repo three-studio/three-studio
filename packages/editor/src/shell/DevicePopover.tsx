@@ -21,7 +21,6 @@ import {
 import { commandById, currentContext, type CommandId } from '../commands/registry';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
-import { refreshDevices } from '../state/deviceStore';
 import { Popover, QrCode, tooltip } from '@three-studio/ui';
 import type { CertificateView, DeviceDot, DeviceRow, DeviceView } from './deviceView';
 
@@ -288,13 +287,14 @@ function PortRow({ view }: { view: DeviceView }) {
 }
 
 function AddressRow({ view }: { view: DeviceView }) {
+  const services = useServices();
   return (
     <label className={ROW}>
       <span className={ROW_LABEL}>Address</span>
       <span className="flex min-w-0 flex-col gap-1">
         <select
           value={view.address}
-          onChange={(event) => void chooseDeviceAddress(event.target.value || null)}
+          onChange={(event) => void chooseDeviceAddress(services, event.target.value || null)}
           className={SELECT}
         >
           {view.addresses.map((option) => (
@@ -325,6 +325,7 @@ const TRANSPORTS: readonly { value: DeviceTransport; label: string }[] = [
  * its certificate, which reads as the price of that choice where it hangs.
  */
 function ProtocolRow({ view }: { view: DeviceView }) {
+  const services = useServices();
   return (
     <div className={ROW}>
       <span className={ROW_LABEL}>Protocol</span>
@@ -344,7 +345,7 @@ function ProtocolRow({ view }: { view: DeviceView }) {
                 name="device-transport"
                 value={value}
                 checked={view.transport === value}
-                onChange={() => void chooseDeviceTransport(value)}
+                onChange={() => void chooseDeviceTransport(services, value)}
                 className="sr-only"
               />
               {label}
@@ -364,6 +365,7 @@ function ProtocolRow({ view }: { view: DeviceView }) {
  * window, paused by a refusal, or relaunching.
  */
 function LiveReload({ view }: { view: DeviceView }) {
+  const services = useServices();
   const { on, note, tone, title } = view.liveReload;
   return (
     <div className="flex flex-col gap-0.5">
@@ -371,7 +373,7 @@ function LiveReload({ view }: { view: DeviceView }) {
         <input
           type="checkbox"
           checked={on}
-          onChange={(event) => void setLiveReload(event.target.checked)}
+          onChange={(event) => void setLiveReload(services, event.target.checked)}
         />
         Live reload
       </label>
@@ -562,6 +564,7 @@ function Served({ view }: { view: DeviceView }) {
  * whole of it in the title, and selectable.
  */
 function DeviceItem({ row, view }: { row: DeviceRow; view: DeviceView }) {
+  const services = useServices();
   const why = row.insecure ? view.insecureNote : row.noWebGpu ? view.noWebGpuNote : null;
   return (
     <li className={`${LIST_ROW} flex flex-col gap-0.5`}>
@@ -587,7 +590,7 @@ function DeviceItem({ row, view }: { row: DeviceRow; view: DeviceView }) {
           aria-label={`Take a screenshot on ${row.label}`}
           {...tooltip(`Take a screenshot on ${row.label}`)}
           disabled={!row.canCapture || row.capturing}
-          onClick={() => void captureDevice(row.id)}
+          onClick={() => void captureDevice(services, row.id)}
           className={`shrink-0 rounded-sm p-1 text-ink-muted enabled:hover:bg-surface-3 enabled:hover:text-ink disabled:opacity-40 ${row.capturing ? 'animate-pulse' : ''}`}
         >
           <Camera size={12} strokeWidth={2} />
@@ -597,7 +600,7 @@ function DeviceItem({ row, view }: { row: DeviceRow; view: DeviceView }) {
           aria-label={`Restart ${row.label}`}
           {...tooltip(`Restart ${row.label}`)}
           disabled={!row.canRestart}
-          onClick={() => void restartDevice(row.id)}
+          onClick={() => void restartDevice(services, row.id)}
           className="-mr-1 shrink-0 rounded-sm p-1 text-ink-muted enabled:hover:bg-surface-3 enabled:hover:text-ink disabled:opacity-40"
         >
           <RotateCw size={12} strokeWidth={2} />
@@ -668,11 +671,12 @@ export function DevicePopover({
   view: DeviceView;
   onClose: () => void;
 }) {
+  const { devices } = useServices();
   // The status reads the addresses anew, and nothing else says that this
   // computer joined another Wi-Fi while the server ran.
   useEffect(() => {
-    void refreshDevices();
-  }, []);
+    void devices.refresh();
+  }, [devices]);
 
   const running = view.dot === 'running' || view.dot === 'slid';
 

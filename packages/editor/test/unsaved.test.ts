@@ -1,5 +1,5 @@
 import { createEmptyScene, createMeshEntity, fixedId, type AssetId, type PrefabDoc } from '@three-studio/core';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { prefabWith } from '../../core/test/fixtures';
 import { commandById, currentContext } from '../src/commands/registry';
 import { addEntity } from '../src/commands/sceneCommands';
@@ -8,7 +8,7 @@ import { useEditorStore } from '../src/state/editorStore';
 import { usePrefabModeStore } from '../src/state/prefabModeStore';
 import { sceneUnsaved, watchUnsaved, windowUnsaved } from '../src/state/unsaved';
 import { builtInRegistries } from './registries';
-import { seedAssets, testServices } from './services';
+import { seedAssets, testHost, testServices } from './services';
 
 const registries = builtInRegistries();
 const services = testServices({ registries });
@@ -121,45 +121,43 @@ describe('what is unsaved', () => {
 });
 
 describe('the main process, told as the answer changes', () => {
-  const reports: boolean[] = [];
   /** Watchers a test installed, stopped after it whether it passed or not. */
   const stops: (() => void)[] = [];
+  let host = testHost();
+  /** What the window told the main process, in order. */
+  const reports = () => host.sent.filter(([name]) => name === 'project:setDirty').map(([, dirty]) => dirty);
 
   beforeEach(() => {
-    reports.length = 0;
-    vi.stubGlobal('window', {
-      studio: { project: { setDirty: (dirty: boolean) => void reports.push(dirty) } },
-    });
+    host = testHost();
   });
 
   afterEach(() => {
     for (const stop of stops.splice(0)) stop();
-    vi.unstubAllGlobals();
   });
 
   it('reports once when installed, then each change, before the next line runs', () => {
-    const stop = watchUnsaved();
+    const stop = watchUnsaved(host.bridge);
     stops.push(stop);
-    expect(reports).toEqual([false]);
+    expect(reports()).toEqual([false]);
 
     // A drag is many mutations, and the answer moves once.
     for (let step = 0; step < 10; step++) edit();
-    expect(reports).toEqual([false, true]);
+    expect(reports()).toEqual([false, true]);
 
     // Synchronous, which an effect was not: a gesture that marks the document
     // clean and then asks to switch scene needs the main process told first.
     doc().markClean();
-    expect(reports).toEqual([false, true, false]);
+    expect(reports()).toEqual([false, true, false]);
 
     stop();
     edit();
-    expect(reports).toEqual([false, true, false]);
+    expect(reports()).toEqual([false, true, false]);
   });
 
   it('says nothing while unsaved work moves in and out of Prefab Mode', async () => {
     edit();
-    stops.push(watchUnsaved());
-    expect(reports).toEqual([true]);
+    stops.push(watchUnsaved(host.bridge));
+    expect(reports()).toEqual([true]);
 
     // The work moves between the document and a frame, and is never in
     // neither: an "unsaved: false" in between would be a window the main
@@ -167,6 +165,6 @@ describe('the main process, told as the answer changes', () => {
     await prefabMode().open(services, ROOM);
     await prefabMode().open(services, CRATE);
     await prefabMode().exit(services);
-    expect(reports).toEqual([true]);
+    expect(reports()).toEqual([true]);
   });
 });

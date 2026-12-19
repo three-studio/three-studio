@@ -342,7 +342,7 @@ describe('Save As, Rename and Delete from Prefab Mode', () => {
   it('marks the scene clean, and tells the main process, before it switches', async () => {
     renameEntity(registries, wall, 'Edited wall');
     await openCrate();
-    stops.push(watchUnsaved());
+    stops.push(watchUnsaved(window.studio));
     log.length = 0;
 
     const done = deleteCurrentScene(services);
@@ -469,7 +469,7 @@ describe('Save As makes a scene of its own', () => {
    */
   beforeEach(() => {
     renameEntity(registries, wall, 'Edited wall');
-    stops.push(watchUnsaved());
+    stops.push(watchUnsaved(window.studio));
     log.length = 0;
   });
 
@@ -552,7 +552,7 @@ describe('the gestures that reload the window, from Prefab Mode during Play', ()
     await openCrate();
     renameEntity(registries, crateRoot, 'Edited');
     services.play.play();
-    stops.push(watchUnsaved());
+    stops.push(watchUnsaved(window.studio));
     log.length = 0;
   }
 
@@ -824,7 +824,7 @@ describe('Revert Scene', () => {
     renameEntity(registries, wall, 'Edited wall');
     const added = addEntity(named('Barrel'));
     editor().setSelection([wall, added]);
-    stops.push(watchUnsaved());
+    stops.push(watchUnsaved(window.studio));
     log.length = 0;
 
     await revert();

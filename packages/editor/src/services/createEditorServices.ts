@@ -5,6 +5,7 @@ import { createAudioService } from './audio';
 import { createAssetsService } from './createAssetsService';
 import { createPlayService } from './createPlayService';
 import { createProjectService } from './createProjectService';
+import { createDevicesService } from './devices';
 import { createImportService } from './import';
 import { createScriptsService } from './scripts';
 import type { EditorServices } from './services';
@@ -34,6 +35,7 @@ export function createEditorServices(
     project,
     import: createImportService(host, assets),
     audio: createAudioService(assets.resolver),
+    devices: createDevicesService(host),
     play: createPlayService(registries, { project, assets }),
     viewport: createViewportService(registries, () => services),
   };
