@@ -54,7 +54,8 @@ describe('activating the editor', () => {
 
   /*
    * The 48 gestures the editor had as a closed table, now registered, family by
-   * family, in the order the palette lists them. The registry refuses an id
+   * family, in the order the palette lists them, and the nine rows of the menus
+   * that became commands after them. The registry refuses an id
    * taken twice — `delete` and `deleteAsset` are one keystroke apart — so a
    * family that lost a command, or two that claimed one, shows here.
    */
@@ -62,6 +63,7 @@ describe('activating the editor', () => {
     expect(registries.commands.values().map((command) => command.id)).toEqual([
       // edit
       'undo', 'redo', 'save', 'openCommandPalette', 'duplicate', 'delete', 'toggleVisibility', 'group', 'rename',
+      'addEmpty',
       // scene file
       'newScene', 'saveSceneAs', 'revertScene', 'duplicateScene', 'renameScene', 'openScene', 'openSceneInNewWindow',
       'setStartScene', 'sceneSettings', 'revealScene', 'deleteScene',
@@ -69,7 +71,7 @@ describe('activating the editor', () => {
       'revealAsset', 'deleteAsset',
       // prefab
       'createPrefab', 'createPrefabVariant', 'selectPrefabInstances', 'applyPrefabOverrides', 'revertPrefabOverrides',
-      'unpackPrefab', 'revertEntityOverride',
+      'unpackPrefab', 'revertEntityOverride', 'revealPrefab', 'selectInstanceOwner',
       // model, export
       'unpackModel', 'runExport',
       // play
@@ -77,6 +79,8 @@ describe('activating the editor', () => {
       // device
       'launchOnDevices', 'stopDeviceServer', 'deviceServerPort', 'reclaimDevicePort', 'copyDeviceLink', 'openDevicePage',
       'newDeviceLink', 'toggleLiveReload', 'toggleDeviceStats', 'captureDevices', 'toggleForceWebGL',
+      // project, view: rows of the menus until they became commands
+      'openProject', 'closeProject', 'packageProject', 'projectSettings', 'resetLayout', 'saveLayout',
     ]);
   });
 
@@ -84,13 +88,14 @@ describe('activating the editor', () => {
     const own = createEditorRegistries();
     const activation = activateEditor(own);
 
-    expect(own.commands.values()).toHaveLength(48);
+    expect(own.commands.values()).toHaveLength(57);
+    expect(own.menuBar.values()).toHaveLength(5);
     expect(own.panes.values()).toHaveLength(7);
     expect(() => activateEditor(own)).toThrow('The command "undo" is already registered.');
 
     activation.dispose();
-    const all = [own.commands, own.panes, own.addMenu, own.overlays, own.icons];
-    expect(all.map((registry) => registry.values().length)).toEqual([0, 0, 0, 0, 0]);
+    const all = [own.commands, own.menuBar, own.menuSections, own.panes, own.addMenu, own.overlays, own.icons];
+    expect(all.map((registry) => registry.values().length)).toEqual([0, 0, 0, 0, 0, 0, 0]);
   });
 });
 

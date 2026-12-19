@@ -1,6 +1,5 @@
 import {
   hasComponent,
-  splitInstancedId,
   type EntityId,
   type SceneDoc,
 } from '@three-studio/core';
@@ -18,25 +17,14 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { useStore } from 'zustand';
-import { contextFor, contextForAsset, type Command } from '../commands/command';
-import { revealAsset } from '../commands/assetCommands';
-import { deleteSelected, duplicate, rename, toggleVisibility } from '../commands/editCommands';
-import { unpackModel } from '../commands/modelCommands';
+import { contextFor } from '../commands/command';
+import { deleteSelected, rename, toggleVisibility } from '../commands/editCommands';
 import type { HierarchyIcon } from '../components/registry';
 import {
   renameEntity,
   reparentSelection,
 } from '../commands/sceneCommands';
-import {
-  applyPrefabOverrides,
-  createPrefab,
-  instanceInfo,
-  revertEntityOverride,
-  revertPrefabOverrides,
-  selectPrefabInstances,
-  unpackPrefab,
-} from '../commands/prefabCommands';
-import { commandEntry } from '../shell/commandEntry';
+import { HIERARCHY_ROW_MENU, buildMenu } from '../shell/menus';
 import { brokenRows, knownAssetIds } from '../state/brokenReport';
 import { draggedEntityIds, isBetweenRows, insertionAt, rangeSelection } from './hierarchyGestures';
 import { buildRows } from './hierarchyRows';
@@ -49,9 +37,9 @@ import {
   selectStructureRevision,
 } from '../services/documents';
 import { useRegistries } from '../registriesContext';
-import { useServices } from '../servicesContext';
+import { useServices, useServicesWhile } from '../servicesContext';
 import { STOP_TO_EDIT, useSceneLocked } from '../state/sceneLock';
-import { ContextMenu, type MenuEntry, tooltip } from '@three-studio/ui';
+import { ContextMenu, tooltip } from '@three-studio/ui';
 import { PanelToolbar } from './PanelShell';
 
 const DRAG_MIME = 'application/x-studio-entity';
@@ -193,91 +181,6 @@ export function HierarchyPanel() {
     // selection the user may have forgotten about.
     if (!selected.has(entityId)) setSelection([entityId]);
     setMenu({ x: event.clientX, y: event.clientY, entityId });
-  };
-
-  const menuItems = (entityId: EntityId): MenuEntry[] => {
-    const targets = selected.has(entityId) ? selected : Selection.of([entityId], expanded);
-    const many = targets.isMultiple;
-    const instance = splitInstancedId(entityId);
-    // Read when the menu opens, not subscribed to: the panel no longer re-renders
-    // on every mutation, and this is the current value either way.
-    const document = documents.content();
-    const isPrefabHost =
-      document.entities.has(entityId) &&
-      hasComponent(document, entityId, 'prefabInstance');
-    const prefabInfo = isPrefabHost ? instanceInfo(services, entityId) : null;
-
-    // Built against `targets`, which is the clicked row when it is not in the
-    // selection — the reason a command's context can be supplied rather than
-    // only read. Labels, verdicts and bodies all come from the registry.
-    const ctx = { selection: targets, registries, services };
-    const entry = (command: Command): MenuEntry => commandEntry(command, ctx);
-
-    // A produced entity belongs to a prefab, not to the scene. Renaming it is an
-    // override and works; adding or removing one is a change to the asset, and
-    // an item that silently does nothing is worse than one that is greyed out.
-    if (instance) {
-      const owner = instanceInfo(services, instance.owner);
-      return [
-        entry(rename),
-        entry(revertEntityOverride),
-        null,
-        { label: 'Select Prefab Instance', onSelect: () => setSelection([instance.owner]) },
-        // The owner's asset, not this row's: the context here names the produced
-        // entity, and what is being revealed is the prefab it came out of.
-        {
-          label: 'Show Prefab in Project',
-          disabled: owner === null || owner.missing,
-          onSelect: () => {
-            if (owner && owner.assetId !== null) revealAsset.run(contextForAsset(registries, services, owner.assetId));
-          },
-        },
-      ];
-    }
-
-    return [
-      // No shortcut shown: renaming is bound to double-click, not a key.
-      // Label, verdict and body all the command's now — the body used to stay
-      // here because the registry had no way to ask a view for a text field.
-      entry(rename),
-      entry(duplicate),
-      entry(deleteSelected),
-      null,
-      ...(isPrefabHost
-        ? ([
-            // The count in the label is the command's now, so the Inspector's
-            // button carries it too.
-            entry(selectPrefabInstances),
-            {
-              label: 'Show Prefab in Project',
-              disabled: many || prefabInfo === null || prefabInfo.missing,
-              onSelect: () => {
-                if (prefabInfo && prefabInfo.assetId !== null) {
-                  revealAsset.run(contextForAsset(registries, services, prefabInfo.assetId));
-                }
-              },
-            },
-            null,
-            entry(applyPrefabOverrides),
-            entry(revertPrefabOverrides),
-            entry(unpackPrefab),
-          ] satisfies MenuEntry[])
-        : []),
-      // Left out rather than greyed, because it applies to almost nothing: the
-      // entry belongs to an entity that still draws a whole file. Asked of the
-      // command rather than recomputed here — this row used to carry its own
-      // copy of the three conditions. Kept, greyed, while it only waits for
-      // Stop: a row that vanished at Play would say nothing about why.
-      ...(unpackModel.can(ctx) || unpackModel.waitsForStop(ctx)
-        ? ([
-            // Unity's "Unpack Prefab", for a file: one entity per node, each
-            // movable, hideable and re-materialable on its own.
-            entry(unpackModel),
-            null,
-          ] satisfies MenuEntry[])
-        : []),
-      entry(createPrefab),
-    ];
   };
 
   /**
@@ -511,16 +414,30 @@ export function HierarchyPanel() {
         {below > 0 && <div style={{ height: below }} />}
       </div>
 
-      {menu && (
-        <ContextMenu
-          x={menu.x}
-          y={menu.y}
-          items={menuItems(menu.entityId)}
-          onClose={() => setMenu(null)}
-        />
-      )}
+      {menu && <RowMenu {...menu} onClose={() => setMenu(null)} />}
     </div>
   );
+}
+
+/**
+ * A row's context menu, built from its sections against the row clicked.
+ *
+ * The context's selection is what the gestures act on — the row, or the
+ * selection holding it, since right-clicking one of several highlighted rows
+ * plainly means all of them — with the row clicked last, its primary, which the
+ * sections ask about: whether it is a prefab's, whether it places one.
+ *
+ * A component of its own so that, while it is open, following the window's
+ * stores renders the menu again and not the whole tree.
+ */
+function RowMenu({ x, y, entityId, onClose }: { x: number; y: number; entityId: EntityId; onClose: () => void }) {
+  const registries = useRegistries();
+  const services = useServices();
+  useServicesWhile(true);
+  const selected = services.documents.selection();
+  const targets = selected.has(entityId) ? [...selected.ids.filter((id) => id !== entityId), entityId] : [entityId];
+  const items = buildMenu(registries, HIERARCHY_ROW_MENU, contextFor(registries, services, targets));
+  return <ContextMenu x={x} y={y} items={items} onClose={onClose} />;
 }
 
 /**

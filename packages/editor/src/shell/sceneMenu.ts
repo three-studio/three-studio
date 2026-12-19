@@ -1,123 +1,49 @@
 import { SCENES_DIR, findScene, type SceneEntry, type SceneId } from '@three-studio/core';
 import { contextForScene, type Command, type EditorContext } from '../commands/command';
-import { save } from '../commands/editCommands';
-import {
-  deleteScene,
-  duplicateScene,
-  newScene,
-  openScene,
-  openSceneInNewWindow,
-  renameScene,
-  revealScene,
-  revertScene,
-  saveSceneAs,
-  sceneSettings,
-  setStartScene,
-} from '../commands/sceneFileCommands';
+import { openScene, openSceneInNewWindow } from '../commands/sceneFileCommands';
 import { isStartScene } from '../commands/sceneFiles';
 import type { MenuEntry, MenuItem } from '@three-studio/ui';
 import { commandEntry } from './commandEntry';
 
 /*
- * Every scene gesture, in the bar's Scene menu, right after Add.
+ * The Scene menu's two lists of files: Open Scene ▸ and Open in New Window ▸,
+ * built with the menu, one row per file under `scenes/`.
  *
- * They used to be in two places: New, Save and Save As under File, and the rest
- * in a menu that opened from the scene's name on the right of the bar, which
- * read as a title and not as a menu. One gesture now has one place, the way
- * Godot's Scene menu holds Save Scene too.
- *
- * Pure in the sense `addMenu.ts` is: no React, no subscription, nothing run
- * while the menu is built, so it can be called in node. The rows are the
- * commands' own (label, key, verdict and body), read from the stores when the
- * menu is built. This file decides which rows exist, which one is checked, what
- * a scene's row says beside its name, and the order — and it builds the one row
- * no command can: a shadowed file's.
+ * Pure in the sense `menus.ts` is: no React, no subscription, nothing run while
+ * the rows are built, so they can be built in node. Each row is its command's
+ * (label, key, verdict and body) aimed at one file, read from the stores when
+ * the menu is built. What this file decides is which row is checked, what a
+ * row says beside its name — and it builds the one row no command can: a
+ * shadowed file's.
  */
-
-export interface SceneMenuInput {
-  /** The project's scenes, in path order — the project service's `scenes`. */
-  scenes: readonly SceneEntry[];
-  /** The window's scene — the project service's `sceneId`. */
-  sceneId: SceneId | null;
-  /** The scene a build starts on — `project.startScene`, or `null` with no project open. */
-  startScene: SceneId | null;
-  /** What the rows' commands are asked and run against: the selection as the bar read it. */
-  context: EditorContext;
-}
 
 /**
- * The Scene menu, grouped by what each entry acts on: opening a scene, the
- * document against its file, the file, then what the scene is to the project.
- *
- * The separators are written by hand between the groups, as File and Edit
- * write theirs, because no group here can be empty: every entry is present in
- * every state, greyed when it cannot act. An entry that came and went would
- * need the rule (never first, never last, never doubled) enforced in code.
+ * Open Scene ▸: one row per file, the window's checked and still offered. A
+ * submenu rather than rows at the top, so that the actions keep their places
+ * however many scenes the project has; it is there with one scene too.
  */
-export function buildSceneMenu(input: SceneMenuInput): MenuEntry[] {
-  const { scenes, sceneId, startScene, context } = input;
+export function openSceneRows(context: EditorContext): MenuEntry[] {
+  const { scenes, sceneId } = context.services.project.store.getState();
   // The file that wins the window's id, which is the one the title names. A
   // shadowed file carrying the same id is not checked: the id never opens it.
   const current = sceneId === null ? undefined : findScene(scenes, sceneId);
+  return sceneRows(context, openScene).map((row) => ({ ...row, checked: row.key === current?.path }));
+}
 
-  // Every window holds one scene, so another scene means another window. The
-  // rows that can act there, filtered on the verdict each row already carries:
-  // the command's, which refuses this window's own scene, and the shadowed
-  // file's, which nothing can open. Not a `.filter` writing those conditions in
-  // its own words, which is where they were, beside a `disabled` that said only
-  // half of them.
-  const elsewhere = sceneRows(input, openSceneInNewWindow).filter((row) => !row.disabled);
-
-  return [
-    commandEntry(newScene, context),
-    {
-      label: 'Open Scene',
-      // One row per file, the window's checked and still offered. A submenu
-      // rather than rows at the top, so that the actions keep their places
-      // however many scenes the project has; it is there with one scene too.
-      submenu: sceneRows(input, openScene).map((row) => ({
-        ...row,
-        checked: row.key === current?.path,
-      })),
-    },
-    // Left out rather than greyed when it has no row to offer: a greyed heading
-    // that opens an empty list on hover is worse than no heading. That is a
-    // project with one scene, and also one whose other file only shadows this
-    // window's.
-    ...(elsewhere.length > 0 ? [{ label: 'Open in New Window', submenu: elsewhere }] : []),
-    null,
-    commandEntry(save, context),
-    // Not `${modKey}${shiftKey}S`: that is Save All in every editor that has
-    // both, and this project has no Save All to be confused with yet.
-    commandEntry(saveSceneAs, context),
-    // Greyed while the scene has no unsaved work: there is nothing to drop.
-    commandEntry(revertScene, context),
-    null,
-    // Three entries that used to write their own guards in the menu, or none at
-    // all: Duplicate and Rename had no `disabled` while both gestures open with
-    // `if (sceneId === null) return`, and Delete carried the last-scene rule in
-    // the menu rather than in the gesture. Each one is now the command's own
-    // label and the command's own verdict.
-    commandEntry(duplicateScene, context),
-    commandEntry(renameScene, context),
-    commandEntry(deleteScene, context),
-    null,
-    // Aimed at the window's scene, the one the title names, and checked while
-    // it is the start one — greyed then too, by the command: there is nothing
-    // to set. Another scene becomes the start one by opening it, or from
-    // Project Settings, which lists them all.
-    {
-      ...commandEntry(setStartScene, context),
-      checked: current !== undefined && isStartScene(current, startScene),
-    },
-    // Its name, background, environment, sky and fog: the Inspector's pane with
-    // nothing selected, which nothing else in the bar leads to.
-    commandEntry(sceneSettings, context),
-    // The file this window saves to, in the file manager, in the platform's
-    // words. Last, because it is the one entry that takes the person out of the
-    // editor.
-    commandEntry(revealScene, context),
-  ];
+/**
+ * Open in New Window ▸: every window holds one scene, so another scene means
+ * another window. The rows that can act there, filtered on the verdict each
+ * row already carries: the command's, which refuses this window's own scene,
+ * and the shadowed file's, which nothing can open. Not a `.filter` writing
+ * those conditions in its own words, which is where they were, beside a
+ * `disabled` that said only half of them.
+ *
+ * With no row the submenu is left out rather than greyed: a greyed heading that
+ * opens an empty list on hover is worse than no heading. That is a project with
+ * one scene, and also one whose other file only shadows this window's.
+ */
+export function elsewhereSceneRows(context: EditorContext): MenuEntry[] {
+  return sceneRows(context, openSceneInNewWindow).filter((row) => !row.disabled);
 }
 
 /**
@@ -127,10 +53,9 @@ export function buildSceneMenu(input: SceneMenuInput): MenuEntry[] {
  * Keyed by path, the one thing that is unique on disk — two files can share a
  * name, and two can share an id — while the gesture still aims at the id.
  */
-function sceneRows(
-  { scenes, startScene, context }: SceneMenuInput,
-  command: Command,
-): MenuItem[] {
+function sceneRows(context: EditorContext, command: Command): MenuItem[] {
+  const { scenes, project } = context.services.project.store.getState();
+  const startScene = project?.startScene ?? null;
   const homonyms = repeatedNames(scenes);
   return scenes.map((entry) => {
     const detail = rowDetail(entry, homonyms.has(entry.name), startScene);

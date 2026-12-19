@@ -29,6 +29,7 @@ import { selectUndoLabel } from '../src/services/documents';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
 import { contextFor, currentContext, type Command, type EditorContext } from '../src/commands/command';
 import {
+  addEmpty,
   deleteSelected,
   duplicate,
   group,
@@ -77,11 +78,15 @@ import {
   applyPrefabOverrides,
   createPrefab,
   createPrefabVariant,
+  revealPrefab,
   revertEntityOverride,
   revertPrefabOverrides,
+  selectInstanceOwner,
   selectPrefabInstances,
   unpackPrefab,
 } from '../src/commands/prefabCommands';
+import { closeProject, openProject, packageProject, projectSettings } from '../src/commands/projectCommands';
+import { resetLayout, saveLayout } from '../src/commands/viewCommands';
 import {
   deleteScene,
   duplicateScene,
@@ -486,6 +491,7 @@ describe('the play service', () => {
       [revertEntityOverride, contextFor(registries, services, [produced])],
       [unpackModel, contextFor(registries, services, [chair])],
       [keepTuning, currentContext(registries, services)],
+      [addEmpty, currentContext(registries, services)],
     ];
     /**
      * Every other command. A command added later joins one of the two lists,
@@ -527,6 +533,14 @@ describe('the play service', () => {
       toggleDeviceStats,
       captureDevices,
       toggleForceWebGL,
+      revealPrefab,
+      selectInstanceOwner,
+      openProject,
+      closeProject,
+      packageProject,
+      projectSettings,
+      resetLayout,
+      saveLayout,
     ];
 
     // With something tuned to keep, for Keep Tuned Values to act on.
@@ -534,10 +548,10 @@ describe('the play service', () => {
       services.play.tuneComponentField(first, { ...meshType.create(), id: fixedId('component', 'any') }, ['castShadow'], false),
     );
 
-    it('are fourteen, and every other command is listed as one that does not', () => {
+    it('are fifteen, and every other command is listed as one that does not', () => {
       const ids = writers().map(([command]) => command.id);
-      expect(ids).toHaveLength(14);
-      expect(OTHERS).toHaveLength(34);
+      expect(ids).toHaveLength(15);
+      expect(OTHERS).toHaveLength(42);
       const all = registries.commands.values().map((command) => command.id);
       expect([...ids, ...OTHERS.map((command) => command.id)].sort()).toEqual(all.sort());
     });

@@ -51,9 +51,20 @@ export interface UiState {
    * which panel that brings forward.
    */
   readonly consoleRequests: number;
+  /**
+   * The dialog the window shows, or `null`.
+   *
+   * Here, as the palette is, so that a command opens it — from the File and
+   * Edit menus as from the palette — and the window draws it. It was the menu
+   * bar's own state, which no other gesture could reach.
+   */
+  readonly dialog: EditorDialog | null;
 }
 
-/** The window's chrome as gestures ask for it: a row renamed, the palette, a panel brought forward. */
+/** The dialogs a command opens. */
+export type EditorDialog = 'projectSettings' | 'package';
+
+/** The window's chrome as gestures ask for it: a row renamed, the palette, a panel brought forward, a dialog. */
 export interface UiService {
   readonly store: ReadonlyStore<UiState>;
   /** Asks whichever view holds this entity to edit its name in place. */
@@ -64,6 +75,8 @@ export interface UiService {
   closePalette(): void;
   requestSceneSettings(): void;
   requestConsole(): void;
+  openDialog(dialog: EditorDialog): void;
+  closeDialog(): void;
 }
 
 export function createUiService(): UiService {
@@ -72,6 +85,7 @@ export function createUiService(): UiService {
     paletteOpen: false,
     sceneSettingsRequests: 0,
     consoleRequests: 0,
+    dialog: null,
   }));
   const { getState: get, setState: set } = store;
   return {
@@ -82,5 +96,7 @@ export function createUiService(): UiService {
     closePalette: () => set({ paletteOpen: false }),
     requestSceneSettings: () => set({ sceneSettingsRequests: get().sceneSettingsRequests + 1 }),
     requestConsole: () => set({ consoleRequests: get().consoleRequests + 1 }),
+    openDialog: (dialog) => set({ dialog }),
+    closeDialog: () => set({ dialog: null }),
   };
 }

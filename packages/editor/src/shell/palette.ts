@@ -8,6 +8,8 @@ export interface PaletteEntry {
   readonly label: string;
   /** Its key as a menu shows it, or `undefined` when it has none. */
   readonly hint: string | undefined;
+  /** Whether the state it toggles is on: marked as a menu checks its row. */
+  readonly checked: boolean;
   readonly run: () => void;
 }
 
@@ -28,6 +30,7 @@ export function paletteEntries(registries: EditorRegistries, ctx: EditorContext)
       id: command.id,
       label: command.label(ctx),
       hint: ctx.services.shortcuts.hint(command.id),
+      checked: command.checked?.(ctx) ?? false,
       run: () => command.run(ctx),
     }));
 }

@@ -46,12 +46,14 @@ describe('the layouts, read once', () => {
     expect(read.stored()).toEqual(validLayout('kept'));
   });
 
-  it('writes the arrangement in use, and forgets it on a reset', async () => {
+  it('writes the arrangement in use, and forgets it on a reset, which remounts the dock', async () => {
     const { layout: service, saved } = await layoutsFrom(emptyLayoutPreferences());
     service.save(usable(validLayout('moved')));
     expect(service.stored()).toEqual(validLayout('moved'));
-    service.clear();
+    service.resetToDefault();
     expect(service.stored()).toBeNull();
+    // The dock's key: a fresh dock, with nothing stored, builds the default.
+    expect(service.store.getState().resets).toBe(1);
     // Written as each change is made, without awaiting: the host answers later.
     await vi.waitFor(() => expect(saved).toHaveLength(2));
   });
@@ -68,8 +70,13 @@ describe('named templates', () => {
     expect(service.templates().map((entry) => entry.name)).toEqual(['Animation', 'Wide']);
     expect(service.templates().find((entry) => entry.name === 'Wide')?.layout).toEqual(validLayout('second'));
 
+    // What an open Layouts menu follows: a delete keeps it open, and its row goes.
+    const seen: string[][] = [];
+    const stop = service.store.subscribe((state) => seen.push(state.templates.map((entry) => entry.name)));
     service.deleteTemplate(replaced.id);
+    stop();
     expect(service.templates().map((entry) => entry.name)).toEqual(['Animation']);
+    expect(seen).toEqual([['Animation']]);
     await vi.waitFor(() => expect(saved.at(-1)).toMatchObject({ templates: [{ name: 'Animation' }] }));
   });
 });

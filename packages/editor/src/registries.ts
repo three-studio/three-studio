@@ -1,13 +1,14 @@
-import { Registry, type CommandId, type ComponentTypeId } from '@three-studio/core';
+import { Registry, type CommandId, type ComponentTypeId, type MenuId, type MenuSectionId } from '@three-studio/core';
 import { createRuntimeRegistries } from '@three-studio/runtime';
-import type { Command } from './commands/command';
+import type { MenuEntry } from '@three-studio/ui';
+import type { Command, EditorContext } from './commands/command';
 import type { AddMenuGroup, HierarchyIcon } from './components/registry';
 import type { PaneExtension } from './inspector/fields';
 import type { ViewportRegistries } from './viewport/viewportRegistries';
 
 /**
  * What the editor knows by registration, on top of what the runtime does: the
- * gestures a person can ask for by name, and what each component type shows in
+ * gestures a person can ask for by name, the menus that show them, and what each component type shows in
  * the Inspector, offers the Add menu, draws in the viewport and gives its row in
  * the Hierarchy.
  *
@@ -21,6 +22,45 @@ import type { ViewportRegistries } from './viewport/viewportRegistries';
  * commands and the stores read these registries, and the parts are written
  * with all three. The activation that lists the parts is `activate.ts`.
  */
+/** One of the menu bar's menus: what it is called, and where it sits among the others. */
+export interface MenuBarMenu {
+  readonly id: MenuId;
+  readonly label: string;
+  /** Left to right, smallest first: the kernel's go by tens, File at 10 and Window at 50. */
+  readonly order: number;
+}
+
+/**
+ * One row, or several, of a menu section.
+ *
+ * - A command, by id: its label, key, verdict and state, read when the menu is
+ *   built. One the registry lacks — a module's, absent from this build — shows
+ *   nothing.
+ * - A submenu, by the menu id its own sections fill; left out when it has no
+ *   row, as a heading that opens an empty list says nothing.
+ * - Rows built with the menu, for what no list of commands can say: one per
+ *   scene file, per saved layout, per Add group, per panel.
+ */
+export type MenuContent =
+  | CommandId
+  | { readonly label: string; readonly submenu: MenuId }
+  | { readonly rows: (ctx: EditorContext, registries: EditorRegistries) => readonly MenuEntry[] };
+
+/**
+ * A group of rows in a menu, set apart from the next by a separator: the unit
+ * a module adds. Never a row inside another's section, so that a kernel group
+ * — Undo, Redo, Keep Tuned Values — stays together whatever a module adds.
+ */
+export interface MenuSection {
+  readonly id: MenuSectionId;
+  readonly menu: MenuId;
+  /** Top to bottom, smallest first; two sections with one order keep the order they were registered in. */
+  readonly order: number;
+  /** Asked when the menu is built; a section it refuses is left out, its separator with it. */
+  readonly when?: (ctx: EditorContext) => boolean;
+  readonly entries: readonly MenuContent[];
+}
+
 export interface EditorRegistries extends ViewportRegistries {
   /**
    * Every command, the kernel's first: what a menu, a toolbar, a key and the
@@ -28,6 +68,10 @@ export interface EditorRegistries extends ViewportRegistries {
    * palette's.
    */
   readonly commands: Registry<CommandId, Command>;
+  /** The menu bar's menus; the bar lists them by order. */
+  readonly menuBar: Registry<MenuId, MenuBarMenu>;
+  /** What every menu holds — the bar's, their submenus, the context menus — by section. */
+  readonly menuSections: Registry<MenuSectionId, MenuSection>;
   /** What a type adds to the pane derived from its schema. */
   readonly panes: Registry<ComponentTypeId, PaneExtension>;
   readonly addMenu: Registry<ComponentTypeId, AddMenuGroup>;
@@ -39,6 +83,8 @@ export function createEditorRegistries(): EditorRegistries {
   return {
     ...createRuntimeRegistries(),
     commands: new Registry('command'),
+    menuBar: new Registry('menu'),
+    menuSections: new Registry('menu section'),
     panes: new Registry('pane'),
     addMenu: new Registry('Add menu group'),
     overlays: new Registry('viewport overlay'),

@@ -32,6 +32,7 @@ import {
 import type { DocumentsService } from '../services/documents';
 import type { NotificationsService } from '../services/notifications';
 import type { ViewportServices } from '../viewport/viewportServices';
+import { revealAsset } from './assetCommands';
 import { defineCommand, type Command, type EditorContext } from './command';
 
 /**
@@ -590,6 +591,49 @@ export const revertEntityOverride = defineCommand({
   },
 });
 
+/** The entity that placed the produced entity this context names, if it names exactly one. */
+function ownerOf(ctx: EditorContext): EntityId | undefined {
+  const entityId = only(ctx);
+  return entityId === undefined ? undefined : splitInstancedId(entityId)?.owner;
+}
+
+/**
+ * The prefab the one entity this context names comes from — an instance's own,
+ * or its owner's for an entity a prefab produced — when the project holds it.
+ */
+function prefabAssetOf(ctx: EditorContext): AssetId | undefined {
+  const entityId = only(ctx);
+  if (entityId === undefined) return undefined;
+  const info = instanceInfo(ctx.services, ownerOf(ctx) ?? entityId);
+  return info === null || info.missing || info.assetId === null ? undefined : info.assetId;
+}
+
+/**
+ * The prefab in the Project panel, from an instance or from what it produced.
+ * Refused for a missing prefab: there is no tile to show, and a row that
+ * swallows the click says less than a greyed one.
+ */
+export const revealPrefab = defineCommand({
+  id: fixedId('command', 'revealPrefab'),
+  label: () => 'Show Prefab in Project',
+  can: (ctx) => prefabAssetOf(ctx) !== undefined,
+  run: (ctx) => {
+    const assetId = prefabAssetOf(ctx);
+    if (assetId !== undefined) revealAsset.run({ ...ctx, assetId });
+  },
+});
+
+/** From an entity a prefab produced to the instance that placed it, which is what can be edited in the scene. */
+export const selectInstanceOwner = defineCommand({
+  id: fixedId('command', 'selectInstanceOwner'),
+  label: () => 'Select Prefab Instance',
+  can: (ctx) => ownerOf(ctx) !== undefined,
+  run: (ctx) => {
+    const owner = ownerOf(ctx);
+    if (owner !== undefined) ctx.services.documents.select([owner]);
+  },
+});
+
 export const PREFAB_COMMANDS: readonly Command[] = [
   createPrefab,
   createPrefabVariant,
@@ -598,4 +642,6 @@ export const PREFAB_COMMANDS: readonly Command[] = [
   revertPrefabOverrides,
   unpackPrefab,
   revertEntityOverride,
+  revealPrefab,
+  selectInstanceOwner,
 ];

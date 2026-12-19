@@ -128,6 +128,10 @@ export function CommandPalette() {
               }`}
             >
               <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+              {/* After the label rather than in a column before it, as a menu
+                  has: a column every row reserves for the few that toggle
+                  would push the whole list right. */}
+              {entry.checked && <span className="shrink-0 text-ink-muted">✓</span>}
               {entry.hint && <span className="shrink-0 text-ink-dim">{entry.hint}</span>}
             </button>
           ))}

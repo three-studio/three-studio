@@ -179,6 +179,12 @@ export const setStartScene = defineCommand({
     const scene = targetOrCurrent(ctx);
     return scene === undefined ? undefined : chooseStartScene(ctx.services, scene.id);
   },
+  // The file that wins the id, as the verdict reads it: a shadowed copy carrying
+  // the start id is never the start one.
+  checked: (ctx) => {
+    const scene = targetOrCurrent(ctx);
+    return scene !== undefined && isStartScene(scene, project(ctx).project?.startScene ?? null);
+  },
 });
 
 /**

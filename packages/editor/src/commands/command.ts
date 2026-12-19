@@ -108,6 +108,13 @@ export interface Command {
    */
   waitsForStop(ctx: EditorContext): boolean;
   /**
+   * Set by a command that toggles a state: whether it is on. A menu checks its
+   * row, a toolbar lights its button, the palette marks it — one answer, so the
+   * three cannot disagree, as the Scene menu's check and the command's verdict
+   * once could, each written in its own words.
+   */
+  checked?(ctx: EditorContext): boolean;
+  /**
    * The keys that run it out of the box, the first the one a menu shows. The
    * window's table is derived from every registered command's, on the host's
    * platform: `macKeys` on macOS, `keys` elsewhere.
@@ -146,6 +153,8 @@ interface CommandSpec {
    * unhandled rejection, which is the sign of a gesture that forgot to.
    */
   run: (ctx: EditorContext) => void | Promise<void>;
+  /** Whether the state it toggles is on, for a command that toggles one. */
+  checked?: (ctx: EditorContext) => boolean;
   /**
    * Its default keys, declared with it rather than in a table of their own: a
    * module's command brings its key the way it brings its label. A clash with
@@ -170,6 +179,7 @@ export function defineCommand(spec: CommandSpec): Command {
   const keys = spec.keys ?? [];
   return {
     id: spec.id,
+    ...(spec.checked === undefined ? {} : { checked: spec.checked }),
     keys,
     macKeys: spec.macKeys ?? keys,
     label: (ctx) => spec.label(ctx),

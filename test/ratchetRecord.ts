@@ -120,7 +120,6 @@ export const RECORD: ReadonlyMap<string, Counts> = new Map([
   ['packages/editor/test/placement.test.ts', { nonNull: 2 }],
   ['packages/editor/test/playSession.test.ts', { as: 4 }],
   ['packages/editor/test/sceneGestures.test.ts', { as: 4, nonNull: 4, state: 8 }],
-  ['packages/editor/test/sceneMenu.test.ts', { nonNull: 7 }],
   ['packages/editor/test/scripts.test.ts', { state: 3 }],
   ['packages/editor/test/viewState.test.ts', { as: 2 }],
   ['packages/editor/test/viewportInput.test.ts', { as: 9, state: 1 }],

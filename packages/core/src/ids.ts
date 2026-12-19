@@ -54,6 +54,14 @@ export type ScriptMembersId = Id<'scriptMembers'>;
  * there is a check (`isCommandId`).
  */
 export type CommandId = Id<'command'>;
+/**
+ * A menu's: one of the bar's, a submenu, a context menu. What a menu section
+ * names to be shown in it. Named with `fixedId('menu', …)`, a module's prefixed
+ * by its id; no file or message carries one, so there is no check.
+ */
+export type MenuId = Id<'menu'>;
+/** A menu section's: the unit a module adds to a menu. Named and unchecked as a menu's is. */
+export type MenuSectionId = Id<'menuSection'>;
 
 /**
  * Short, collision-resistant text. Uses `crypto.getRandomValues`, available in

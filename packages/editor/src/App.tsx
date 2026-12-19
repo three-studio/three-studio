@@ -1,8 +1,9 @@
-import { useCallback, useState } from 'react';
 import { useStore } from 'zustand';
 import { DockLayout } from './shell/DockLayout';
 import { MenuBar } from './shell/MenuBar';
 import { CommandPalette } from './shell/CommandPalette';
+import { PackageDialog } from './shell/PackageDialog';
+import { ProjectSettingsDialog } from './shell/ProjectSettingsDialog';
 import { PromptHost } from './shell/PromptHost';
 import { StatusBar } from './shell/StatusBar';
 import { TitleBar } from './shell/TitleBar';
@@ -15,18 +16,14 @@ import { ImportDialog } from './import/ImportDialog';
 import { ErrorBoundary, TooltipHost, tooltip } from '@three-studio/ui';
 
 export function App() {
-  const [layoutResetToken, setLayoutResetToken] = useState(0);
-  const { project, layout } = useServices();
+  const { project, ui } = useServices();
   const summary = useStore(project.store, (s) => s.summary);
   const sceneName = useStore(project.store, selectSceneName);
   const saveError = useStore(project.store, (s) => s.error);
+  // Opened by a command — from a menu or the palette — and drawn here.
+  const dialog = useStore(ui.store, (s) => s.dialog);
 
   useShortcuts();
-
-  const resetLayout = useCallback(() => {
-    layout.clear();
-    setLayoutResetToken((token) => token + 1);
-  }, [layout]);
 
   // From the list found on disk, which is where a scene's name comes from now:
   // the file is called what the scene is called.
@@ -41,10 +38,9 @@ export function App() {
       </ErrorBoundary>
       <ErrorBoundary area="Toolbar">
         <Toolbar
-          onResetLayout={resetLayout}
           menuSlot={
             <ErrorBoundary area="Menu bar">
-              <MenuBar onResetLayout={resetLayout} />
+              <MenuBar />
             </ErrorBoundary>
           }
           statusSlot={<BackendChip />}
@@ -60,7 +56,7 @@ export function App() {
           splitters below the panels parked in it — see `styles.css`. */}
       <div className="relative isolate min-h-0 flex-1">
         <ErrorBoundary area="Panel layout">
-          <DockLayout resetToken={layoutResetToken} />
+          <DockLayout />
         </ErrorBoundary>
       </div>
       {saveError && (
@@ -70,6 +66,8 @@ export function App() {
       )}
       <StatusBar />
       <CommandPalette />
+      {dialog === 'projectSettings' && <ProjectSettingsDialog onClose={ui.closeDialog} />}
+      {dialog === 'package' && <PackageDialog onClose={ui.closeDialog} />}
       <PromptHost />
       <ImportDialog />
       <ToastHost />

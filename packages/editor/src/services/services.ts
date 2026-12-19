@@ -17,3 +17,39 @@ import type { ViewportService } from './viewport';
 export interface EditorServices extends ViewportServices {
   readonly viewport: ViewportService;
 }
+
+/**
+ * Calls `listener` whenever any of the window's stores changes; returns the
+ * stop.
+ *
+ * For a view built from commands — an open menu — whose rows ask the commands
+ * and so read any store: subscribing to each answer it reads would mean
+ * knowing what every command reads, a module's included. Asked only while the
+ * view is open, so a closed menu costs nothing, where the menu bar's eight
+ * subscriptions re-rendered it at every selection, lock and project change.
+ *
+ * The audio and shortcuts services keep no store. A module's own state is not
+ * here either, keyed by the services as it is: a menu built when it opens reads
+ * it then, and a view that shows it follows the module's own store.
+ */
+export function watchServices(services: EditorServices, listener: () => void): () => void {
+  const stores: readonly { subscribe(listener: () => void): () => void }[] = [
+    services.play.store,
+    services.documents.store,
+    services.project.store,
+    services.assets.store,
+    services.import.store,
+    services.scripts.store,
+    services.devices.store,
+    services.layout.store,
+    services.ui.store,
+    services.notifications.store,
+    services.dialogs.store,
+    services.console.store,
+    services.viewport.store,
+  ];
+  const stops = stores.map((store) => store.subscribe(listener));
+  return () => {
+    for (const stop of stops) stop();
+  };
+}

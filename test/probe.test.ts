@@ -1,14 +1,24 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { activateCore, fixedId } from '@three-studio/core';
-import { activateEditor, createEditorRegistries, defineCommand, type EditorRegistries } from '@three-studio/editor';
+import { activateCore, createMeshEntity, fixedId } from '@three-studio/core';
+import {
+  EDIT_MENU,
+  HIERARCHY_ROW_MENU,
+  activateEditor,
+  buildMenu,
+  createEditorRegistries,
+  defineCommand,
+  type EditorRegistries,
+} from '@three-studio/editor';
+import type { MenuEntry } from '@three-studio/ui';
 import { activateRuntime } from '@three-studio/runtime';
 import { describe, expect, it } from 'vitest';
-import { currentContext } from '../packages/editor/src/commands/command';
+import { contextFor, currentContext } from '../packages/editor/src/commands/command';
+import { addEntity } from '../packages/editor/src/commands/sceneCommands';
 import { paletteEntries } from '../packages/editor/src/shell/palette';
 import { builtInRegistries } from '../packages/editor/test/registries';
 import { testHost, testServices } from '../packages/editor/test/services';
-import { activate, ping, probeOf } from './probe/editor';
+import { PROBE_MENU, activate, flag, ping, probeOf } from './probe/editor';
 import { specifiersIn } from './specifiers';
 
 /*
@@ -55,7 +65,7 @@ describe('a module command', () => {
 
     const kernel = builtInRegistries();
     const alone = paletteEntries(kernel, currentContext(kernel, testServices({ registries: kernel })));
-    expect(listed).toEqual([...alone.map((entry) => entry.id), 'probe.ping']);
+    expect(listed).toEqual([...alone.map((entry) => entry.id), 'probe.ping', 'probe.flag']);
   });
 
   it('runs on the key it declares, through the window’s table, counted in its own state', () => {
@@ -114,5 +124,67 @@ describe('a module command’s keys', () => {
     expect(() => testServices({ registries, host: windows })).toThrow(
       'The key "Backspace" is claimed by both "delete" and "test.macOnly".',
     );
+  });
+});
+
+describe('a module’s menus', () => {
+  const labels = (menu: readonly MenuEntry[]): string[] => menu.map((entry) => entry?.label ?? '─');
+
+  it('puts its own menu in the bar, after Window', () => {
+    const registries = withProbe();
+    const bar = [...registries.menuBar.values()].sort((a, b) => a.order - b.order).map((menu) => menu.label);
+    expect(bar).toEqual(['File', 'Edit', 'Add', 'Scene', 'Window', 'Probe']);
+
+    const services = testServices({ registries });
+    expect(labels(buildMenu(registries, PROBE_MENU, currentContext(registries, services)))).toEqual([
+      'Probe: Ping',
+      'Probe: Flag',
+    ]);
+  });
+
+  it('adds a section to a kernel menu, between two of the kernel’s, the kernel’s groups kept whole', () => {
+    const registries = withProbe();
+    const services = testServices({ registries });
+    expect(labels(buildMenu(registries, EDIT_MENU, currentContext(registries, services)))).toEqual([
+      'Command Palette…',
+      '─',
+      'Undo',
+      'Redo',
+      'Keep Tuned Values',
+      '─',
+      'Probe: Ping',
+      '─',
+      'Duplicate',
+      'Delete',
+      'Group Selection',
+      '─',
+      'Project Settings…',
+    ]);
+  });
+
+  it('adds a section to a Hierarchy row, asked whether it applies', () => {
+    const registries = withProbe();
+    const services = testServices({ registries });
+    const one = addEntity(services.documents, createMeshEntity('box'));
+    const two = addEntity(services.documents, createMeshEntity('sphere'));
+
+    const row = (ids: readonly typeof one[]) => labels(buildMenu(registries, HIERARCHY_ROW_MENU, contextFor(registries, services, ids)));
+    expect(row([one]).slice(-2)).toEqual(['─', 'Probe: Flag']);
+    // Its condition refuses two rows: its section goes, and its separator with it.
+    expect(row([one, two])).not.toContain('Probe: Flag');
+    expect(row([one, two]).at(-1)).not.toBe('─');
+  });
+
+  it('says its state where a menu and the palette read it', () => {
+    const registries = withProbe();
+    const services = testServices({ registries });
+    const flagRow = () => buildMenu(registries, PROBE_MENU, currentContext(registries, services)).find((entry) => entry?.label === 'Probe: Flag');
+    expect(flagRow()?.checked).toBe(false);
+
+    flagRow()?.onSelect?.();
+    expect(probeOf(services).flagged).toBe(true);
+    expect(flagRow()?.checked).toBe(true);
+    const listed = paletteEntries(registries, currentContext(registries, services)).find((entry) => entry.id === flag.id);
+    expect(listed?.checked).toBe(true);
   });
 });

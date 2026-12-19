@@ -2,6 +2,7 @@ import {
   PROJECT_FORMAT_VERSION,
   createBuildProfiles,
   createEmptyScene,
+  createEntity,
   createMeshEntity,
   createPhysicsSettings,
   createPrefabInstance,
@@ -10,6 +11,7 @@ import {
   emptyManifest,
   findComponent,
   fixedId,
+  instancedId,
   putComponent,
   type AssetEntry,
   type EntityDoc,
@@ -19,6 +21,7 @@ import {
   type SceneId,
 } from '@three-studio/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { prefabWith, sceneWith } from '../../core/test/fixtures';
 import { addEntity, groupSelection } from '../src/commands/sceneCommands';
 import { contextFor, contextForAsset, contextForScene, currentContext } from '../src/commands/command';
 import { paletteEntries } from '../src/shell/palette';
@@ -36,6 +39,7 @@ import {
   toggleLiveReload,
 } from '../src/commands/deviceCommands';
 import {
+  addEmpty,
   deleteSelected,
   duplicate,
   group,
@@ -50,11 +54,15 @@ import {
   applyPrefabOverrides,
   createPrefab,
   createPrefabVariant,
+  revealPrefab,
   revertEntityOverride,
   revertPrefabOverrides,
+  selectInstanceOwner,
   selectPrefabInstances,
   unpackPrefab,
 } from '../src/commands/prefabCommands';
+import { closeProject, openProject, packageProject, projectSettings } from '../src/commands/projectCommands';
+import { resetLayout, saveLayout } from '../src/commands/viewCommands';
 import {
   deleteScene,
   duplicateScene,
@@ -373,7 +381,7 @@ describe('a gesture aimed at a scene', () => {
     });
 
     // `b` names the copy. No context can aim at `scenes/Boss.scene.json`: the
-    // Scene menu builds that file's row itself (`sceneMenu.test.ts`).
+    // Scene menu builds that file's row itself (`menus.test.ts`).
     expect(openScene.can(contextForScene(registries, services, BOSS))).toBe(true);
     expect(openScene.label(contextForScene(registries, services, BOSS))).toBe('Boss copy');
     expect(openScene.can(contextForScene(registries, services, LEVEL2))).toBe(true);
@@ -637,5 +645,53 @@ describe('transport', () => {
     expect(stepped()).toBe(false);
 
     stop.run(context());
+  });
+});
+
+describe('the gestures that were rows of the menus', () => {
+  /** A cube, an instance of a prefab the project holds, and what the instance produces. */
+  function placed(): { cube: EntityId; crate: EntityId; produced: EntityId } {
+    const inside = createMeshEntity('box');
+    seed(services.assets.store, { prefabs: new Map([[PREFAB, { ...prefabWith('Crate', [inside], inside.entity.id), id: PREFAB }]]) });
+    const cube = createMeshEntity('box');
+    const instance = createEntity('Crate', [createPrefabInstance(PREFAB)]);
+    services.documents.load(sceneWith([cube, instance]));
+    return { cube: cube.entity.id, crate: instance.entity.id, produced: instancedId(instance.entity.id, inside.entity.id) };
+  }
+
+  it('offers the project’s and the view’s always, with nothing open', () => {
+    seed(services.project.store, { summary: null, sceneId: null, scenes: [] });
+    for (const command of [openProject, closeProject, packageProject, projectSettings, resetLayout, saveLayout]) {
+      expect(command.can(context()), command.id).toBe(true);
+    }
+  });
+
+  it('shows the prefab of an instance and of what it produced, and of nothing else', () => {
+    const { cube, crate, produced } = placed();
+    expect(revealPrefab.can(contextFor(registries, services, [crate]))).toBe(true);
+    expect(revealPrefab.can(contextFor(registries, services, [produced]))).toBe(true);
+    expect(revealPrefab.can(contextFor(registries, services, [cube]))).toBe(false);
+    // One entity: the gesture shows one prefab.
+    expect(revealPrefab.can(contextFor(registries, services, [crate, cube]))).toBe(false);
+
+    // A prefab the project no longer holds has no tile to show.
+    seed(services.assets.store, { prefabs: new Map() });
+    expect(revealPrefab.can(contextFor(registries, services, [crate]))).toBe(false);
+    expect(revealPrefab.can(contextFor(registries, services, [produced]))).toBe(false);
+  });
+
+  it('selects the instance from what it produced, and from nothing else', () => {
+    const { crate, produced } = placed();
+    expect(selectInstanceOwner.can(contextFor(registries, services, [crate]))).toBe(false);
+    selectInstanceOwner.run(contextFor(registries, services, [produced]));
+    expect(services.documents.selection().ids).toEqual([crate]);
+  });
+
+  it('adds an empty, and waits for Stop to', () => {
+    expect(addEmpty.can(context())).toBe(true);
+    services.play.play();
+    expect(addEmpty.can(context())).toBe(false);
+    expect(addEmpty.waitsForStop(context())).toBe(true);
+    services.play.stop();
   });
 });

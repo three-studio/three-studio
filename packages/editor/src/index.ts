@@ -8,7 +8,19 @@ export { Root } from './Root';
 /* What a window's composition root makes and fills, after core's and the runtime's. */
 export { activateEditor } from './activate';
 export { createEditorRegistries } from './registries';
-export type { EditorRegistries } from './registries';
+export type { EditorRegistries, MenuBarMenu, MenuContent, MenuSection } from './registries';
+export {
+  ADD_MENU,
+  EDIT_MENU,
+  FILE_MENU,
+  HIERARCHY_ROW_MENU,
+  LAYOUTS_MENU,
+  SCENE_ELSEWHERE_MENU,
+  SCENE_MENU,
+  SCENE_OPEN_MENU,
+  WINDOW_MENU,
+  buildMenu,
+} from './shell/menus';
 /* What the root makes from them for an editor window, and hands `Root`. */
 export { createEditorServices } from './services/createEditorServices';
 export type { EditorServices } from './services/services';

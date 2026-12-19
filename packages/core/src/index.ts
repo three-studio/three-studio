@@ -30,6 +30,8 @@ export type {
   EntityId,
   Id,
   ImporterId,
+  MenuId,
+  MenuSectionId,
   SceneId,
   ScriptMembersId,
   SubsystemId,

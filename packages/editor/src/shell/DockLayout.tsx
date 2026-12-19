@@ -6,6 +6,7 @@ import {
   type IDockviewPanelProps,
 } from 'dockview-react';
 import { useCallback, useEffect, type FunctionComponent } from 'react';
+import { useStore } from 'zustand';
 import {
   ConsolePanel,
   HierarchyPanel,
@@ -101,21 +102,14 @@ function applyDefaultLayout(api: DockviewApi): void {
   api.getPanel('viewport')?.api.setActive();
 }
 
-interface DockLayoutProps {
-  /**
-   * Incremented by the caller to reset the layout. Used as the component key,
-   * which remounts dockview entirely.
-   *
-   * Rebuilding in place with `api.clear()` looked cleaner but left every panel
-   * blank: with `renderer: 'always'` dockview parks panel DOM in an overlay
-   * container, and clearing detaches it from the groups the re-added panels
-   * belong to. A remount has no such halfway state.
-   */
-  resetToken: number;
-}
-
-export function DockLayout({ resetToken }: DockLayoutProps) {
-  return <DockviewHost key={resetToken} />;
+/**
+ * The dock, remounted whole each time the default arrangement is asked for
+ * (`layout.resetToDefault`): the count of requests is its key, and a fresh dock
+ * with nothing stored builds the default.
+ */
+export function DockLayout() {
+  const resets = useStore(useServices().layout.store, (s) => s.resets);
+  return <DockviewHost key={resets} />;
 }
 
 function DockviewHost() {

@@ -34,10 +34,13 @@ import { EXPORT_COMMANDS } from './commands/exportCommands';
 import { MODEL_COMMANDS } from './commands/modelCommands';
 import { PLAY_COMMANDS } from './commands/playCommands';
 import { PREFAB_COMMANDS } from './commands/prefabCommands';
+import { PROJECT_COMMANDS } from './commands/projectCommands';
 import { SCENE_FILE_COMMANDS } from './commands/sceneFileCommands';
+import { VIEW_COMMANDS } from './commands/viewCommands';
 import type { AddMenuGroup, EntityOverlay } from './components/registry';
 import type { PaneExtension } from './inspector/fields';
 import type { EditorRegistries } from './registries';
+import { MENU_BAR, MENU_SECTIONS } from './shell/menus';
 
 /*
  * The kernel's editor parts, listed, and the one function that registers them.
@@ -49,8 +52,10 @@ import type { EditorRegistries } from './registries';
  */
 
 /**
- * The kernel's gestures, family by family. Their order is the palette's, and a
- * module's come after them all.
+ * The kernel's gestures, family by family. Their order is the palette's: the
+ * families that were there first in theirs, the project's and the view's —
+ * rows of the menus until they became commands — after them, and a module's
+ * after them all.
  */
 const COMMANDS: readonly Command[] = [
   ...EDIT_COMMANDS,
@@ -61,6 +66,8 @@ const COMMANDS: readonly Command[] = [
   ...EXPORT_COMMANDS,
   ...PLAY_COMMANDS,
   ...DEVICE_COMMANDS,
+  ...PROJECT_COMMANDS,
+  ...VIEW_COMMANDS,
 ];
 
 /**
@@ -105,12 +112,14 @@ const OVERLAYS: readonly EntityOverlay[] = [
 ];
 
 /**
- * Registers the kernel's commands, panes, Add menu groups, viewport overlays and
- * Hierarchy icons. Disposing takes them out again.
+ * Registers the kernel's commands, menus, panes, Add menu groups, viewport
+ * overlays and Hierarchy icons. Disposing takes them out again.
  */
 export function activateEditor(registries: EditorRegistries): Disposable {
   return combineDisposables([
     ...COMMANDS.map((command) => registries.commands.register(command)),
+    ...MENU_BAR.map((menu) => registries.menuBar.register(menu)),
+    ...MENU_SECTIONS.map((section) => registries.menuSections.register(section)),
     ...PANES.map((pane) => registries.panes.register(pane)),
     ...ADD_MENUS.map((group) => registries.addMenu.register(group)),
     ...OVERLAYS.map((overlay) => registries.overlays.register(overlay)),

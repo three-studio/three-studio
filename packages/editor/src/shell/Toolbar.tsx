@@ -3,14 +3,13 @@ import { useState, type ReactNode } from 'react';
 import { currentContext } from '../commands/command';
 import { play, playFullScreen, stepFrame, stop, togglePause } from '../commands/playCommands';
 import { useRegistries } from '../registriesContext';
-import { useServices } from '../servicesContext';
+import { useServices, useServicesWhile } from '../servicesContext';
 import { MenuTrigger, ToolButton } from '@three-studio/ui';
 import { useStore } from 'zustand';
 import { DeviceButton } from './DeviceButton';
-import { buildLayoutMenu } from './layoutMenu';
+import { LAYOUTS_MENU, buildMenu } from './menus';
 
 interface ToolbarProps {
-  onResetLayout: () => void;
   /** Rendered on the left: the menus. */
   menuSlot?: ReactNode;
   /** Rendered on the right; the viewport fills it in once the renderer exists (M2). */
@@ -25,12 +24,11 @@ interface ToolbarProps {
  * system rather than to the page, so a menu left open above it stayed open.
  * Only the title bar drags now.
  */
-export function Toolbar({ onResetLayout, menuSlot, statusSlot }: ToolbarProps) {
+export function Toolbar({ menuSlot, statusSlot }: ToolbarProps) {
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
-  // Saved layouts are kept in the preferences file and served from memory by
-  // the layout service, not by React state, so the menu is rebuilt on demand after
-  // a save or a delete.
-  const [, setLayoutVersion] = useState(0);
+  // The open menu follows the window's stores, the saved layouts among them: a
+  // delete keeps it open, and its row goes at once.
+  useServicesWhile(layoutMenuOpen);
 
   const registries = useRegistries();
   const services = useServices();
@@ -123,10 +121,8 @@ export function Toolbar({ onResetLayout, menuSlot, statusSlot }: ToolbarProps) {
           onClose={() => setLayoutMenuOpen(false)}
           align="right"
           className="flex h-7 items-center gap-1 rounded-sm px-2 text-2xs hover:bg-surface-3"
-          items={buildLayoutMenu(services.layout, services.dialogs, {
-            resetToDefault: onResetLayout,
-            onChanged: () => setLayoutVersion((version) => version + 1),
-          })}
+          // Window ▸ Layouts ▸, the same menu.
+          items={layoutMenuOpen ? buildMenu(registries, LAYOUTS_MENU, context) : []}
         >
           <span className="flex items-center gap-1">
             Layout

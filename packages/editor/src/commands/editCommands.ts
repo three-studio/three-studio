@@ -1,4 +1,4 @@
-import { fixedId } from '@three-studio/core';
+import { createEntity, fixedId } from '@three-studio/core';
 import {
   selectCanRedo,
   selectCanUndo,
@@ -7,6 +7,7 @@ import {
   selectWindowUnsaved,
 } from '../services/documents';
 import { defineCommand, type Command, type EditorContext } from './command';
+import { addEntityInView } from './placeEntity';
 import { deleteSelection, duplicateSelection, groupSelection, setEntityVisible } from './sceneCommands';
 
 /*
@@ -184,6 +185,21 @@ export const rename = defineCommand({
   },
 });
 
+/**
+ * An empty entity where the view is pointed: Add's first row.
+ *
+ * three calls this a Group; Unity calls it an Empty. Both names are in the
+ * label because someone who wants a group looks for the word "group", and one
+ * that only said "Empty" reads as "there is no group in this editor".
+ */
+export const addEmpty = defineCommand({
+  id: fixedId('command', 'addEmpty'),
+  label: () => 'Empty (Group)',
+  writesScene: true,
+  can: () => true,
+  run: (ctx) => void addEntityInView(ctx.registries, ctx.services, createEntity('Empty')),
+});
+
 export const EDIT_COMMANDS: readonly Command[] = [
   undo,
   redo,
@@ -194,4 +210,5 @@ export const EDIT_COMMANDS: readonly Command[] = [
   toggleVisibility,
   group,
   rename,
+  addEmpty,
 ];

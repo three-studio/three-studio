@@ -23,7 +23,7 @@ import { addEntityInView, placeDroppedAsset, placedAt } from '../src/commands/pl
 import { addEntity } from '../src/commands/sceneCommands';
 import { worldPosition } from '../src/commands/transformSpace';
 import { currentContext } from '../src/commands/command';
-import { buildAddMenu } from '../src/shell/addMenu';
+import { ADD_MENU, buildMenu } from '../src/shell/menus';
 import { STOP_TO_EDIT } from '../src/state/sceneLock';
 import type { MenuEntry, MenuItem } from '@three-studio/ui';
 import { builtInRegistries } from './registries';
@@ -164,7 +164,7 @@ describe('adding from the menu while the game runs', () => {
   it('greys every row that places, Group included, saying why', () => {
     // Something selected, so Group would act: greyed only for the game's sake.
     services.documents.select([addEntity(services.documents, createMeshEntity('box'))]);
-    const menu = () => buildAddMenu(currentContext(registries, services), registries.addMenu);
+    const menu = () => buildMenu(registries, ADD_MENU, currentContext(registries, services));
     /** The rows that place something: the leaves, under their headings. */
     const placing = (entries: readonly MenuEntry[]): MenuItem[] =>
       entries.flatMap((entry) => (entry === null ? [] : entry.submenu ? placing(entry.submenu) : [entry]));

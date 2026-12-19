@@ -6,7 +6,9 @@ import {
 } from '@three-studio/core';
 import type { StudioBridge } from '@three-studio/host-api';
 import type { DockviewApi, SerializedDockview } from 'dockview-react';
+import { createStore } from 'zustand';
 import { PANEL_DEFS, panelDef } from '../shell/panelDefs';
+import type { ReadonlyStore } from './store';
 
 /**
  * What the layout service drives of dockview: structural, so that a test hands it
@@ -14,15 +16,27 @@ import { PANEL_DEFS, panelDef } from '../shell/panelDefs';
  */
 export type Dock = Pick<DockviewApi, 'getPanel' | 'addPanel' | 'panels' | 'toJSON' | 'fromJSON'>;
 
+/** What a view follows of the layouts: what dockview does not own. */
+export interface LayoutState {
+  /** The layouts saved under a name, by name: the Layouts menu's rows, which a delete changes while it is open. */
+  readonly templates: readonly LayoutTemplateRecord[];
+  /**
+   * How many times the default arrangement was asked for: the dock's key, so
+   * each request remounts it (see `resetToDefault`).
+   */
+  readonly resets: number;
+}
+
 /**
  * The dock's arrangement — the one in use and the ones saved under a name — and
  * the dock itself once it has mounted.
  *
- * Plain fields rather than a store: dockview owns the layout imperatively and
+ * The arrangement in use is not in the store: dockview owns it imperatively and
  * publishes nothing to React, so the views that show it (the Window menu's
- * ticks, the Layout menu) read it when they open.
+ * ticks) read it when they open.
  */
 export interface LayoutService {
+  readonly store: ReadonlyStore<LayoutState>;
   /**
    * Reads the layouts, once, before the dock is first drawn.
    *
@@ -37,10 +51,18 @@ export interface LayoutService {
   stored(): SerializedDockview | null;
   /** Keeps the arrangement in use, if it shows anything. */
   save(layout: SerializedDockview): void;
-  /** Forgets the arrangement in use: the next dock starts from the default. */
-  clear(): void;
+  /**
+   * Forgets the arrangement in use and remounts the dock, which then builds the
+   * default.
+   *
+   * A remount rather than a rebuild in place: `api.clear()` left every panel
+   * blank, since with `renderer: 'always'` dockview parks a panel's DOM in an
+   * overlay container, and clearing detaches it from the groups the re-added
+   * panels belong to. A remount has no such halfway state.
+   */
+  resetToDefault(): void;
   /** The layouts saved under a name, by name. */
-  templates(): LayoutTemplateRecord[];
+  templates(): readonly LayoutTemplateRecord[];
   /** Saves under `name`, replacing any template that already uses it. */
   saveTemplate(name: string, layout: SerializedDockview): LayoutTemplateRecord;
   deleteTemplate(id: string): void;
@@ -150,10 +172,16 @@ export function createLayoutService(host: StudioBridge): LayoutService {
   let preferences: LayoutPreferences = emptyLayoutPreferences();
   let loaded = false;
   let api: Dock | null = null;
+  const store = createStore<LayoutState>()(() => ({ templates: [], resets: 0 }));
 
   const persist = (): void => void host.preferences.saveLayouts(preferences);
-  const templates = (): LayoutTemplateRecord[] =>
-    preferences.templates.slice().sort((a, b) => a.name.localeCompare(b.name));
+  /** Replaces the saved layouts, in the file and in what the views follow. */
+  const keepTemplates = (next: LayoutTemplateRecord[]): void => {
+    preferences.templates = next;
+    store.setState({ templates: byName(next) });
+    persist();
+  };
+  const templates = (): readonly LayoutTemplateRecord[] => store.getState().templates;
   const isPanelOpen = (id: string): boolean => api?.getPanel(id) !== undefined;
 
   const showPanel = (id: string): void => {
@@ -170,9 +198,11 @@ export function createLayoutService(host: StudioBridge): LayoutService {
   const closePanel = (id: string): void => api?.getPanel(id)?.api.close();
 
   return {
+    store,
     load: async () => {
       preferences = await host.preferences.loadLayouts();
       loaded = true;
+      store.setState({ templates: byName(preferences.templates) });
     },
     loaded: () => loaded,
 
@@ -182,9 +212,10 @@ export function createLayoutService(host: StudioBridge): LayoutService {
       preferences.working = layout;
       persist();
     },
-    clear: () => {
+    resetToDefault: () => {
       preferences.working = null;
       persist();
+      store.setState({ resets: store.getState().resets + 1 });
     },
 
     templates,
@@ -197,13 +228,11 @@ export function createLayoutService(host: StudioBridge): LayoutService {
         layout,
         savedAt: Date.now(),
       };
-      preferences.templates = [...existing.filter((entry) => entry.name !== trimmed), template];
-      persist();
+      keepTemplates([...existing.filter((entry) => entry.name !== trimmed), template]);
       return template;
     },
     deleteTemplate: (id) => {
-      preferences.templates = templates().filter((entry) => entry.id !== id);
-      persist();
+      keepTemplates(preferences.templates.filter((entry) => entry.id !== id));
     },
 
     attachDock: (next) => {
@@ -231,4 +260,8 @@ export function createLayoutService(host: StudioBridge): LayoutService {
       }
     },
   };
+}
+
+function byName(templates: readonly LayoutTemplateRecord[]): readonly LayoutTemplateRecord[] {
+  return [...templates].sort((a, b) => a.name.localeCompare(b.name));
 }
