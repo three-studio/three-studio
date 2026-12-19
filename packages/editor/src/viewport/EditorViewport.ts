@@ -3,10 +3,8 @@ import type { ViewportServices } from './viewportServices';
 import type { ViewportStateService } from '../services/viewportState';
 import {
   capabilitiesOf,
-  componentsOfType,
   createRenderingSettings,
   type EntityId,
-  type ExpandedScene,
   type RenderingSettings,
 } from '@three-studio/core';
 import {
@@ -26,13 +24,12 @@ import {
   type WebGPURenderer,
 } from 'three/webgpu';
 import { timescaleFor } from './timescale';
-import type { AssetsState } from '../services/assets';
 import { selectSelection } from '../services/documents';
 import { FlyControls } from './FlyControls';
 import { GizmoController } from './GizmoController';
 import { horizontalPlaneHit } from './dropPlane';
 import { Picker } from './Picker';
-import { createEditorProjection } from './editorProjection';
+import { createEditorProjection, type EditorProjection } from './editorProjection';
 import type { Presentation } from './Presentation';
 import { ViewportInput } from './ViewportInput';
 import { PhysicsDebug } from './PhysicsDebug';
@@ -114,21 +111,11 @@ export class EditorViewport {
    */
   readonly overlay: ViewportOverlay;
   readonly picker: Picker;
-  /** What the last expansion produced; see `expandDirty`. */
-  private lastSources: ExpandedScene['sources'] = new Map();
-  /** This consumer's own place in the document's revision log. */
-  private lastSeen = 0;
-  /**
-   * The libraries as the last sync read them. A material or a prefab edited
-   * moves no entity, and yet what is drawn changed: the assets service makes a
-   * new table whenever one moves, so identity says it.
-   */
-  private lastMaterials: AssetsState['materials'];
-  private lastPrefabs: AssetsState['prefabs'];
+  /** Brings the projection to the active document; see `EditorProjection.follow`. */
+  private readonly follow: EditorProjection['follow'];
   readonly gizmo: GizmoController;
 
   private readonly outline: SelectionOutline;
-  private readonly fallbackLighting: Group;
   private readonly grid: Group;
 
   /** Who gets the pointer: the camera, the gizmo, or the selection. */
@@ -195,10 +182,6 @@ export class EditorViewport {
   ) {
     this.view = view;
     this.assets = services.project.cache;
-    // What the projection is built with below: the first sync binds what has
-    // moved since.
-    this.lastMaterials = services.assets.store.getState().materials;
-    this.lastPrefabs = services.assets.store.getState().prefabs;
 
     /*
      * Built here rather than as a field initialiser, because a field
@@ -207,9 +190,9 @@ export class EditorViewport {
      * one statement each, in an order nothing enforced.
      *
      * The document goes in at construction, so this viewport's first frame is
-     * not also its first sync. `lastSeen` stays at zero regardless: the frame
-     * loop's own pass is what records `lastSources`, and skipping it would
-     * leave a prefab instance's produced ids unknown to the very next edit.
+     * not also its first build. Its first `follow` makes a full pass all the
+     * same: that pass is what records what each prefab instance produced, and
+     * skipping it would leave those ids unknown to the very next edit.
      */
     const projection = createEditorProjection({
       document: services.documents.expanded().scene,
@@ -228,8 +211,8 @@ export class EditorViewport {
     this.binder = projection.binder;
     this.overlay = projection.overlay;
     this.outline = projection.outline;
-    this.fallbackLighting = projection.fallbackLighting;
     this.grid = projection.grid;
+    this.follow = projection.follow;
 
     this.camera = new PerspectiveCamera(60, 1, 0.1, 5000);
     this.camera.position.set(8, 6, 12);
@@ -646,7 +629,14 @@ export class EditorViewport {
     // it at once: this consumer keeps its own place in the document's log, so a
     // frame skipped is a change deferred, never one lost.
     if (view.drawn === 'edit' && this.view.editView.visible) {
-      this.syncDocument();
+      // Pulled once per frame rather than on each change: a burst of mutations
+      // — a multi-entity paste, an undo of a structural change — costs one
+      // reconcile, and the graph is always in sync with what is drawn next.
+      const lit = this.follow(this.services.documents, this.services.assets);
+      // Published, because the fallback pair is editor-only: the same document
+      // is black in Play and in a build. `World.play` says the other half of
+      // this sentence, on the screen where that half is the one that matters.
+      if (this.state.store.getState().fallbackLighting === lit) this.state.setFallbackLighting(!lit);
       this.syncSelection();
     }
     // Only while a handle is held: the gizmo moves the object directly and the
@@ -746,125 +736,6 @@ export class EditorViewport {
     }
   }
 
-
-  /**
-   * Pulls the scene document into three.js once per frame.
-   *
-   * Batching here rather than subscribing to the store means a burst of
-   * mutations (a multi-entity paste, an undo of a structural change) costs one
-   * reconcile, and the graph is always in sync with what is about to be drawn.
-   */
-  /**
-   * True when an entity carrying a prefab instance changed.
-   *
-   * The dirty set names document entities; an instance's contents are derived
-   * and have ids the document has never heard of, so a change to one cannot be
-   * expressed there.
-   */
-  /**
-   * The ids the binder has to re-read, including the ones no document names.
-   *
-   * An instance's contents are derived, so `dirtyEntities` — collected from the
-   * document — can never mention them. The first answer to that was to
-   * reconcile the whole scene whenever any instance changed, and it cost 426ms
-   * per edit at two thousand instances: the editor became unusable at exactly
-   * the scale prefabs exist for.
-   *
-   * The expansion already records what each instance produced, so the ids are
-   * there to be named. Both expansions are consulted: an instance pointed at a
-   * different prefab produces different ids, and the ones it used to produce
-   * have to be taken down.
-   */
-  private expandDirty(
-    dirty: ReadonlySet<EntityId> | undefined,
-    sources: ExpandedScene['sources'],
-  ): ReadonlySet<EntityId> | undefined {
-    if (dirty === undefined) return undefined;
-
-    const expanded = new Set(dirty);
-    for (const id of dirty) {
-      for (const made of this.lastSources.get(id)?.produced.entities ?? []) expanded.add(made.id);
-      for (const made of sources.get(id)?.produced.entities ?? []) expanded.add(made.id);
-    }
-    return expanded;
-  }
-
-  private syncDocument(): void {
-    const { documents, assets } = this.services;
-    // Its own place in the log, asked for and never cleared. The old channel was
-    // a shared buffer that the first consumer to run emptied for everyone else,
-    // which is why there could only ever be one viewport.
-    const changes = documents.changesSince(this.lastSeen);
-    this.lastSeen = changes.revision;
-    const { materials, prefabs } = assets.store.getState();
-    const materialsMoved = materials !== this.lastMaterials;
-    const prefabsMoved = prefabs !== this.lastPrefabs;
-    this.lastMaterials = materials;
-    this.lastPrefabs = prefabs;
-
-    const entities = changes.entities === '*' ? undefined : changes.entities;
-    const touchedEntities = entities === undefined || entities.size > 0;
-    if (!touchedEntities && !changes.environment && !materialsMoved && !prefabsMoved) return;
-
-    // The binder, the picker and the physics world all take a plain `SceneDoc`.
-    // Expanding here is what keeps them from each needing to know what a prefab
-    // is; the shared expansion hands back the same entity objects for anything
-    // untouched, so nothing gets rebuilt.
-    const expanded = documents.expanded();
-    const scene = expanded.scene;
-
-    /*
-     * A library change is not an entity change, and that distinction is the
-     * point of carrying it separately.
-     *
-     * Editing a material or a prefab touches no entity, yet changes what is
-     * drawn — the expansion reads the prefab table as well as the document. It
-     * used to be handled by two out-of-band `binder.sync(expandedScene().scene)`
-     * calls with no dirty set at all, i.e. a full reconcile per material tint;
-     * and the assets service's `refresh` fires both in one microtask, so the second freed
-     * what the first had retired. That was the other half of it.
-     */
-    /*
-     * A material edit names no entity, and it does not have to: the binder knows
-     * exactly which bindings it just invalidated and hands them back. That is
-     * the reconcile this phase set out to remove — two full passes per tint,
-     * fired out of band and in the same microtask.
-     *
-     * A prefab edit is the other case. It changes what the *expansion produces*,
-     * so entities appear and vanish and there is nothing to name: the pass stays
-     * full. Which is why the channel carries the two tables apart.
-     */
-    const invalidated = materialsMoved ? this.binder.setMaterialLibrary(materials) : new Set<EntityId>();
-
-    const dirty = prefabsMoved ? undefined : this.expandDirty(entities, expanded.sources);
-    const merged = dirty === undefined ? undefined : new Set([...dirty, ...invalidated]);
-    // Recorded after the dirty set is built: a deleted instance is only in the
-    // previous expansion, and that is where its contents are named.
-    this.lastSources = expanded.sources;
-
-    this.binder.sync(scene, merged);
-    // The same dirty set, and for the same reason: deciding whether an entity
-    // carries a marker means reading the entity table, which is exactly the scan the
-    // component tables kept out of the frame loop. What runs per frame is only the placing.
-    this.overlay.sync(scene, merged);
-    if (changes.environment) this.binder.syncEnvironment(this.scene, scene);
-
-    // A scene with no lights of its own would render black, which reads as a
-    // bug rather than as "you have not added a light yet".
-    //
-    // Asked of the *expanded* scene, and that is the whole of it: a level whose
-    // lights all come from prefab instances has none in the document, so the
-    // fallback pair stayed on over the real ones and every such scene was lit
-    // twice.
-    // A table lookup: it used to walk every entity and every component of each,
-    // once per sync.
-    const hasAuthoredLight = componentsOfType(scene, 'light').size > 0;
-    this.fallbackLighting.visible = !hasAuthoredLight;
-    // And published, because the pair is editor-only: the same document is
-    // black in Play and in a build. `World.play` says the other half of this
-    // sentence, on the screen where that half is the one that matters.
-    this.state.setFallbackLighting(!hasAuthoredLight);
-  }
 }
 
 /**

@@ -1,6 +1,8 @@
-import type { SceneDoc } from '@three-studio/core';
+import { componentsOfType, type EntityId, type ExpandedScene, type SceneDoc } from '@three-studio/core';
 import { World, type SceneBinder, type WorldOptions } from '@three-studio/runtime';
 import { DirectionalLight, GridHelper, Group, HemisphereLight, type Scene } from 'three/webgpu';
+import type { AssetsService, AssetsState } from '../services/assets';
+import type { DocumentsService } from '../services/documents';
 import type { ViewportRegistries } from './viewportRegistries';
 import { SelectionOutline } from './SelectionOutline';
 import { ViewportOverlay } from './overlay/ViewportOverlay';
@@ -74,6 +76,23 @@ export interface EditorProjection {
    * projection as it was: the group is still there, still on the list.
    */
   readonly grid: Group;
+  /**
+   * Brings what is drawn to the window's active document: what changed since
+   * the last call, and the libraries by identity — a material or a prefab
+   * edited moves no entity, yet what is drawn changed, and the assets service
+   * makes a new table whenever one moves. Switches the fallback pair, and
+   * answers whether the scene drawn has a light of its own.
+   *
+   * Another document made active — a prefab opened or left, another scene
+   * loaded — reads as a whole-document change: the binder unmounts whatever
+   * the new one lacks and lets go of what it held, which the cache keeps idle
+   * within its budget.
+   *
+   * The viewport calls it each frame the edit view is drawn. Here rather than
+   * there so that a test can drive it under Node: what the edit world holds
+   * after ten switches is this projection's state and nothing else's.
+   */
+  follow(documents: DocumentsService, assets: AssetsService): boolean;
 }
 
 export function createEditorProjection(options: EditorProjectionOptions): EditorProjection {
@@ -108,7 +127,113 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
     fallbackLighting,
   );
 
-  return { world, scene, binder, overlay, outline, transformGizmo, fallbackLighting, grid };
+  /** This consumer's own place in the documents' revision log. */
+  let seen = 0;
+  /** The libraries as the last call read them; the prefabs unread, so the first call makes a full pass. */
+  let materials = options.materials;
+  let prefabs: AssetsState['prefabs'] | null = null;
+  /** What the last expansion produced; see `expandDirty`. */
+  let sources: ExpandedScene['sources'] = new Map();
+  let lit = false;
+
+  const follow = (documents: DocumentsService, assets: AssetsService): boolean => {
+    // Its own place in the log, asked for and never cleared. The old channel was
+    // a shared buffer that the first consumer to run emptied for everyone else,
+    // which is why there could only ever be one viewport.
+    const changes = documents.changesSince(seen);
+    seen = changes.revision;
+    const libraries = assets.store.getState();
+    const materialsMoved = libraries.materials !== materials;
+    const prefabsMoved = libraries.prefabs !== prefabs;
+    materials = libraries.materials;
+    prefabs = libraries.prefabs;
+
+    const entities = changes.entities === '*' ? undefined : changes.entities;
+    const touchedEntities = entities === undefined || entities.size > 0;
+    if (!touchedEntities && !changes.environment && !materialsMoved && !prefabsMoved) return lit;
+
+    // The binder, the picker and the physics world all take a plain `SceneDoc`.
+    // Expanding here is what keeps them from each needing to know what a prefab
+    // is; the shared expansion hands back the same entity objects for anything
+    // untouched, so nothing gets rebuilt.
+    const expanded = documents.expanded();
+    const drawn = expanded.scene;
+
+    /*
+     * A library change is not an entity change, and that distinction is the
+     * point of carrying it separately.
+     *
+     * Editing a material or a prefab touches no entity, yet changes what is
+     * drawn — the expansion reads the prefab table as well as the document. It
+     * used to be handled by two out-of-band `binder.sync(expandedScene().scene)`
+     * calls with no dirty set at all, i.e. a full reconcile per material tint;
+     * and the assets service's `refresh` fires both in one microtask, so the
+     * second freed what the first had retired.
+     *
+     * A material edit names no entity, and it does not have to: the binder knows
+     * exactly which bindings it just invalidated and hands them back. A prefab
+     * edit is the other case. It changes what the *expansion produces*, so
+     * entities appear and vanish and there is nothing to name: the pass stays
+     * full. Which is why the two tables are compared apart.
+     */
+    const invalidated = materialsMoved ? binder.setMaterialLibrary(libraries.materials) : new Set<EntityId>();
+
+    const dirty = prefabsMoved ? undefined : expandDirty(entities, sources, expanded.sources);
+    const merged = dirty === undefined ? undefined : new Set([...dirty, ...invalidated]);
+    // Recorded after the dirty set is built: a deleted instance is only in the
+    // previous expansion, and that is where its contents are named.
+    sources = expanded.sources;
+
+    binder.sync(drawn, merged);
+    // The same dirty set, and for the same reason: deciding whether an entity
+    // carries a marker means reading the entity table, which is exactly the scan the
+    // component tables kept out of the frame loop. What runs per frame is only the placing.
+    overlay.sync(drawn, merged);
+    if (changes.environment) binder.syncEnvironment(scene, drawn);
+
+    // A scene with no lights of its own would render black, which reads as a
+    // bug rather than as "you have not added a light yet".
+    //
+    // Asked of the *expanded* scene, and that is the whole of it: a level whose
+    // lights all come from prefab instances has none in the document, so the
+    // fallback pair stayed on over the real ones and every such scene was lit
+    // twice. A table lookup: it used to walk every entity and every component
+    // of each, once per sync.
+    lit = componentsOfType(drawn, 'light').size > 0;
+    fallbackLighting.visible = !lit;
+    return lit;
+  };
+
+  return { world, scene, binder, overlay, outline, transformGizmo, fallbackLighting, grid, follow };
+}
+
+/**
+ * The ids the binder has to re-read, including the ones no document names.
+ *
+ * An instance's contents are derived, so the ids the revision log collects
+ * from the document can never mention them. The first answer to that was to
+ * reconcile the whole scene whenever any instance changed, and it cost 426ms
+ * per edit at two thousand instances: the editor became unusable at exactly
+ * the scale prefabs exist for.
+ *
+ * The expansion already records what each instance produced, so the ids are
+ * there to be named. Both expansions are consulted: an instance pointed at a
+ * different prefab produces different ids, and the ones it used to produce
+ * have to be taken down.
+ */
+function expandDirty(
+  dirty: ReadonlySet<EntityId> | undefined,
+  before: ExpandedScene['sources'],
+  after: ExpandedScene['sources'],
+): ReadonlySet<EntityId> | undefined {
+  if (dirty === undefined) return undefined;
+
+  const expanded = new Set(dirty);
+  for (const id of dirty) {
+    for (const made of before.get(id)?.produced.entities ?? []) expanded.add(made.id);
+    for (const made of after.get(id)?.produced.entities ?? []) expanded.add(made.id);
+  }
+  return expanded;
 }
 
 function buildGrid(): Group {
@@ -135,7 +260,7 @@ function buildGrid(): Group {
 /**
  * The pair a scene with no lights of its own is lit by.
  *
- * Switched on and off by whoever holds the document — see `EditorViewport`. A
+ * Switched on and off as the projection follows the document. A
  * scene that renders black reads as a broken editor rather than as "you have
  * not added a light yet", which is why this exists at all, and it is the one
  * overlay that changes what a build would *show* rather than what it draws on
