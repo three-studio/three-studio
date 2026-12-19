@@ -32,9 +32,20 @@ import { seed, testHost, testServices } from './services';
  * real binder and the real cache.
  */
 
+/*
+ * three's render lists, which only a renderer has: the projection here has
+ * none, so what is checked is when it asks for them to be forgotten.
+ */
+const forgetRenderLists = vi.hoisted(() => vi.fn());
+vi.mock('@three-studio/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@three-studio/runtime')>()),
+  forgetRenderLists,
+}));
+
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  forgetRenderLists.mockClear();
 });
 
 const registries = builtInRegistries();
@@ -147,6 +158,25 @@ describe('the edit world following the active document', () => {
     services.documents.load(b);
     expect(projection.follow(services.documents, services.assets)).toBe(true);
     expect(projection.fallbackLighting.visible).toBe(false);
+  });
+
+  it("forgets three's render lists after a full pass, and never after an edit", async () => {
+    const sun = createLightEntity('directional');
+    const { services, follow } = await editViewOf(sceneWith([sun]));
+    forgetRenderLists.mockClear();
+
+    services.documents.mutate('Move Sun', (draft) => {
+      const entity = draft.entities.get(sun.entity.id);
+      if (entity) entity.transform.position[0] = 4;
+    });
+    await follow();
+    expect(forgetRenderLists).not.toHaveBeenCalled();
+
+    // Another scene in place: the sun leaves, and with it the only pass that
+    // ever drew its shadow list again.
+    services.documents.load(sceneWith([createMeshEntity('box')]));
+    await follow();
+    expect(forgetRenderLists).toHaveBeenCalledTimes(1);
   });
 
   it('re-binds what links a material when the table changes, without a full pass', async () => {

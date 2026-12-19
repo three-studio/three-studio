@@ -1,5 +1,5 @@
 import { componentsOfType, type EntityId, type ExpandedScene, type SceneDoc } from '@three-studio/core';
-import { World, type SceneBinder, type WorldOptions } from '@three-studio/runtime';
+import { World, forgetRenderLists, type SceneBinder, type WorldOptions } from '@three-studio/runtime';
 import { DirectionalLight, GridHelper, Group, HemisphereLight, type Scene } from 'three/webgpu';
 import type { AssetsService, AssetsState } from '../services/assets';
 import type { DocumentsService } from '../services/documents';
@@ -185,6 +185,16 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
     sources = expanded.sources;
 
     binder.sync(drawn, merged);
+    /*
+     * A full pass — another document made active, a prefab table moved — can
+     * take down every object three's render lists last drew, and a list no pass
+     * draws again keeps them: the shadow list of a light that left kept each
+     * mesh it last drew, with its material and its geometry. The reload a scene
+     * switch used to be freed them; in place, nothing did. A game's world
+     * forgets its lists as a scene leaves, for the same reason: see
+     * `forgetRenderLists`.
+     */
+    if (merged === undefined) forgetRenderLists(options.renderer);
     // The same dirty set, and for the same reason: deciding whether an entity
     // carries a marker means reading the entity table, which is exactly the scan the
     // component tables kept out of the frame loop. What runs per frame is only the placing.
