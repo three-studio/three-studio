@@ -292,7 +292,7 @@ describe('back to the scene', () => {
 });
 
 describe('Save As, Rename and Delete from Prefab Mode', () => {
-  it('saves the scene as a new file, not the prefab', async () => {
+  it('saves the scene as a new file, not the prefab, and stays in the prefab', async () => {
     await openCrate();
 
     const done = saveSceneAs(registries, services);
@@ -303,7 +303,8 @@ describe('Save As, Rename and Delete from Prefab Mode', () => {
     const copy = unwrap(decodeScene(registries, log[1]![2] as string), 'Scene file');
     expect(copy.entities.get(wall)).toBeDefined();
     expect(copy.entities.get(crateRoot)).toBeUndefined();
-    expect(openPrefabs()).toEqual([]);
+    expect(openPrefabs().map(({ assetId }) => assetId)).toEqual([CRATE]);
+    expect(windowUnsaved()).toBe(false);
     expect(services.project.store.getState().scenePath).toBe('scenes/Copy.scene.json');
   });
 

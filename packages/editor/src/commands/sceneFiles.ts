@@ -161,7 +161,10 @@ export async function saveSceneAs(registries: CoreRegistries, services: Viewport
   try {
     // The game stops first, as for every gesture that moves the window onto
     // another scene file: the running game was started from the one it leaves.
-    await backToTheScene(services, { stopPlay: true });
+    // Prefab Mode stays, its prefabs saved where they stand, as Save does: the
+    // copy is the scene's document, whichever is active.
+    if (services.play.store.getState().playState !== 'stopped') services.play.stop();
+    await services.documents.savePrefabs();
     const { content, revision } = services.documents.store.getState().scene;
     const change = await services.host.project.createScene(
       name,

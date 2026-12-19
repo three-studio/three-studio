@@ -119,9 +119,10 @@ export function createProjectService(
       const { summary, scenePath } = get();
       if (!summary || scenePath === null) return;
 
-      // Prefab Mode is left first, saving each open prefab, so that the person
-      // comes back to the scene they are saving.
-      await documents.closePrefabs();
+      // Every open document, and the person stays where they are: Save used to
+      // leave Prefab Mode first, so Cmd+S in a prefab closed it behind them.
+      // A prefab that fails to write stops the save before the scene's.
+      await documents.savePrefabs();
 
       set({ saving: true, error: null });
       try {
