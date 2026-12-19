@@ -1,5 +1,6 @@
 import { fixedId } from '@three-studio/core';
 import { Move, MousePointer2, RotateCw, Scale3d } from 'lucide-react';
+import { TransformOptions } from '../panels/EditToolbar';
 import type { GizmoMode } from '../viewport/toolSurface';
 import { selectOnClick, type ToolView, type ViewportTool } from './tool';
 
@@ -23,7 +24,7 @@ function handles(mode: GizmoMode) {
 
 export const TRANSFORM_TOOLS: readonly ViewportTool[] = [
   { id: SELECT_TOOL, label: 'Select', icon: MousePointer2, key: 'KeyQ', activate: selectOnClick },
-  { id: MOVE_TOOL, label: 'Move', icon: Move, key: 'KeyW', activate: handles('translate') },
-  { id: ROTATE_TOOL, label: 'Rotate', icon: RotateCw, key: 'KeyE', activate: handles('rotate') },
-  { id: SCALE_TOOL, label: 'Scale', icon: Scale3d, key: 'KeyR', activate: handles('scale') },
+  { id: MOVE_TOOL, label: 'Move', icon: Move, key: 'KeyW', options: TransformOptions, activate: handles('translate') },
+  { id: ROTATE_TOOL, label: 'Rotate', icon: RotateCw, key: 'KeyE', options: TransformOptions, activate: handles('rotate') },
+  { id: SCALE_TOOL, label: 'Scale', icon: Scale3d, key: 'KeyR', options: TransformOptions, activate: handles('scale') },
 ];

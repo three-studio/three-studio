@@ -1,5 +1,8 @@
-import { Box, Globe, ListTree, type LucideIcon, Move3d } from 'lucide-react';
+import { Box, Globe, ListTree, type LucideIcon, Magnet, Move3d } from 'lucide-react';
 import { useStore } from 'zustand';
+import { toggleSnap } from '../commands/viewCommands';
+import { CommandButton } from '../shell/CommandButton';
+import { Contained } from '../shell/Contained';
 import { TRANSFORM_SPACES, type PivotMode, type TransformSpace } from '../services/viewportState';
 import { SPACE_KEY } from '../shell/useShortcuts';
 import { useRegistries } from '../registriesContext';
@@ -62,31 +65,68 @@ const PIVOT_HINTS: Record<PivotMode, string> = {
  * starts below it, so no part of the scene is ever under a button.
  */
 export function EditToolbar() {
-  const { shortcuts, viewport } = useServices();
+  const { viewport } = useServices();
   const { tools } = useRegistries();
   const active = useStore(viewport.store, (s) => s.tool);
+  const Options = tools.get(active)?.options;
 
   return (
     <ViewHeader>
-      {tools.values().map((tool) => (
-        <ToolButton
-          key={tool.id}
-          icon={tool.icon}
-          label={tool.label}
-          // As the keyboard in use engraves it: A for Select on AZERTY, where the key sits.
-          shortcut={tool.key === undefined ? undefined : shortcuts.positionalKeyLabel(tool.key)}
-          active={active === tool.id}
-          onClick={() => viewport.setTool(tool.id)}
-        />
-      ))}
+      <ToolbarGroup place="edit.tools" />
 
-      <ToolbarSeparator />
-      <ToolbarGroup place="edit.handles" />
+      {/* The active tool's own settings, as Unity's Tool Settings: Select has none. */}
+      {Options !== undefined && (
+        <>
+          <ToolbarSeparator />
+          <Contained key={active} contribution={{ kind: 'tool options', id: active }}>
+            <Options />
+          </Contained>
+        </>
+      )}
 
       <div className="ml-auto flex items-center gap-0.5">
         <ToolbarGroup place="edit.view" />
       </div>
     </ViewHeader>
+  );
+}
+
+/**
+ * The registered tools, one button each in registration order — its key as the
+ * keyboard in use engraves it, A for Select on AZERTY where the key sits — lit
+ * for the active one.
+ */
+export function ToolGroup() {
+  const { shortcuts, viewport } = useServices();
+  const { tools } = useRegistries();
+  const active = useStore(viewport.store, (s) => s.tool);
+  return (
+    <>
+      {tools.values().map((tool) => (
+        <ToolButton
+          key={tool.id}
+          icon={tool.icon}
+          label={tool.label}
+          shortcut={tool.key === undefined ? undefined : shortcuts.positionalKeyLabel(tool.key)}
+          active={active === tool.id}
+          onClick={() => viewport.setTool(tool.id)}
+        />
+      ))}
+    </>
+  );
+}
+
+/**
+ * What the handles do: the options of Move, Rotate and Scale. Not shown under
+ * Select, which has no handles for them to change.
+ */
+export function TransformOptions() {
+  return (
+    <>
+      <PivotToggle />
+      <SpaceToggle />
+      <CommandButton command={toggleSnap.id} icon={Magnet} />
+    </>
   );
 }
 

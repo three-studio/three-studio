@@ -6,30 +6,13 @@ import type { EditorRegistries } from '../registries';
 import { useRegistries } from '../registriesContext';
 import { isFunctionKey, type ShortcutBinding, type ShortcutsService } from '../services/shortcuts';
 import { isTypingTarget } from '../platform';
-import type { ViewportToolId } from '@three-studio/core';
-import { MOVE_TOOL, ROTATE_TOOL, SCALE_TOOL, SELECT_TOOL } from '../tools/transformTools';
 import type { ViewportService } from '../services/viewport';
 import { useServices } from '../servicesContext';
 
 /**
- * Tool keys are matched on `event.code`, i.e. physical position.
- *
- * `code` names keys by their place on a US layout, so on AZERTY these four are
- * the keys labelled A, Z, E, R — the cluster that sits next to WASD. That is
- * what Unity and Blender do, and it keeps the tools under the same fingers on
- * every layout.
- */
-export const TOOL_KEYS: Readonly<Record<string, ViewportToolId>> = {
-  KeyQ: SELECT_TOOL,
-  KeyW: MOVE_TOOL,
-  KeyE: ROTATE_TOOL,
-  KeyR: SCALE_TOOL,
-};
-
-/**
- * The handle space's key, matched by position like the tool keys. Exported with
- * them, so the toolbar names the keys this handler listens to rather than a
- * second list of letters.
+ * The handle space's key, matched by position like the tools' keys
+ * (`ShortcutsService.toolForKey`). Exported, so the toolbar names the key this
+ * handler listens to rather than a second letter.
  */
 export const SPACE_KEY = 'KeyX';
 
@@ -188,8 +171,15 @@ export function useShortcuts(): void {
       // to the tool keys below: Cmd+R is a reload, not the Rotate tool.
       if (shortcuts.keys.hasModifier(event)) return;
 
-      const tool = TOOL_KEYS[event.code];
-      if (tool !== undefined) {
+      /*
+       * A tool's key is matched on `event.code`, its physical position: `code`
+       * names keys by their place on a US layout, so on AZERTY the kernel's four
+       * are the keys labelled A, Z, E, R — the cluster that sits next to WASD.
+       * What Unity and Blender do, and it keeps the tools under the same fingers
+       * on every layout.
+       */
+      const tool = shortcuts.toolForKey(event.code);
+      if (tool !== null) {
         // W/A/S/D belong to the fly camera while the right button is held;
         // switching tools mid-flight would be maddening.
         if (!event.repeat && viewport.current()?.controls.isNavigating !== true) {

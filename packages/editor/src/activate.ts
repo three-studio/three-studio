@@ -1,5 +1,5 @@
 import { combineDisposables, fixedId, type Disposable } from '@three-studio/core';
-import { Axis3d, Box, ChartNoAxesColumn, Grid3x3, Magnet, Timer } from 'lucide-react';
+import { Axis3d, Box, ChartNoAxesColumn, Grid3x3, Timer } from 'lucide-react';
 import { menu as audioListenerMenu } from './components/audioListener/menu';
 import { overlay as audioListenerOverlay } from './components/audioListener/overlay';
 import { pane as audioSourcePane } from './components/audioSource/pane';
@@ -43,12 +43,11 @@ import {
   toggleGizmos,
   toggleGrid,
   togglePhysicsDebug,
-  toggleSnap,
   toggleStats,
 } from './commands/viewCommands';
 import type { AddMenuGroup, EntityOverlay } from './components/registry';
 import type { PaneExtension } from './inspector/fields';
-import { PivotToggle, SpaceToggle } from './panels/EditToolbar';
+import { ToolGroup } from './panels/EditToolbar';
 import { KERNEL_PANELS } from './panels';
 import { RunningGame } from './panels/PlayBar';
 import type { EditorRegistries, ToolbarItem } from './registries';
@@ -96,9 +95,7 @@ const TOOLBAR_ITEMS: readonly ToolbarItem[] = [
   { id: fixedId('toolbarItem', 'devices'), place: 'main.beside', order: 10, show: { component: DeviceButton } },
   { id: fixedId('toolbarItem', 'backend'), place: 'main.end', order: 10, show: { component: BackendChip } },
   { id: fixedId('toolbarItem', 'layouts'), place: 'main.end', order: 20, show: { component: LayoutButton } },
-  { id: fixedId('toolbarItem', 'pivot'), place: 'edit.handles', order: 10, show: { component: PivotToggle } },
-  { id: fixedId('toolbarItem', 'space'), place: 'edit.handles', order: 20, show: { component: SpaceToggle } },
-  { id: fixedId('toolbarItem', 'snap'), place: 'edit.handles', order: 30, show: { command: toggleSnap.id, icon: Magnet } },
+  { id: fixedId('toolbarItem', 'tools'), place: 'edit.tools', order: 10, show: { component: ToolGroup } },
   { id: fixedId('toolbarItem', 'gizmos'), place: 'edit.view', order: 10, show: { command: toggleGizmos.id, icon: Axis3d } },
   { id: fixedId('toolbarItem', 'grid'), place: 'edit.view', order: 20, show: { command: toggleGrid.id, icon: Grid3x3 } },
   { id: fixedId('toolbarItem', 'animate'), place: 'edit.view', order: 30, show: { command: toggleAnimated.id, icon: Timer } },

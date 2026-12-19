@@ -83,7 +83,7 @@ export type ToolbarPlace =
   | 'main.centre'
   | 'main.beside'
   | 'main.end'
-  | 'edit.handles'
+  | 'edit.tools'
   | 'edit.view'
   | 'play.status'
   | 'play.view';

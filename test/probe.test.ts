@@ -24,7 +24,7 @@ import { PanelContext, panelOptions } from '../packages/editor/src/shell/panel';
 import { commandSnapshot, toolbarItems } from '../packages/editor/src/shell/toolbars';
 import { builtInRegistries } from '../packages/editor/test/registries';
 import { testHost, testServices } from '../packages/editor/test/services';
-import { FlagButton, PROBE_MENU, activate, brush, flag, ping, probeOf, probePanel } from './probe/editor';
+import { BrushOptions, FlagButton, PROBE_MENU, activate, brush, flag, ping, probeOf, probePanel } from './probe/editor';
 import { specifiersIn } from './specifiers';
 
 /*
@@ -313,6 +313,15 @@ describe('a module’s viewport tool', () => {
     handlers.move?.(at(40));
 
     expect(probeOf(services).strokes).toEqual([3]);
+  });
+
+  it('is picked by its key, by position, beside the kernel’s', () => {
+    const services = testServices({ registries: withProbe() });
+    expect(['KeyR', 'KeyT'].map((code) => services.shortcuts.toolForKey(code))).toEqual(['scale', 'probe.brush']);
+  });
+
+  it('shows its own options while it is the tool', () => {
+    expect(brush.options).toBe(BrushOptions);
   });
 
   it('takes its ring away when it is left', () => {

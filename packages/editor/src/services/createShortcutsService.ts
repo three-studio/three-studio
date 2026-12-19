@@ -5,7 +5,9 @@ import {
   bindingOf,
   defaultBindings,
   formatBinding,
+  toolKeyTable,
   type CommandKeys,
+  type ToolKey,
   type ShortcutBinding,
   type ShortcutsService,
 } from './shortcuts';
@@ -30,9 +32,14 @@ declare global {
  * inside a `keydown` handler, and they change once a session at most. `load`
  * fills them before the first render.
  */
-export function createShortcutsService(host: StudioBridge, commands: readonly CommandKeys[]): ShortcutsService {
+export function createShortcutsService(
+  host: StudioBridge,
+  commands: readonly CommandKeys[],
+  tools: readonly ToolKey[],
+): ShortcutsService {
   const keys = platformKeys(host.platform);
   const defaults = defaultBindings(commands, keys.isMac);
+  const toolKeys = toolKeyTable(tools);
   const known: ReadonlySet<CommandId> = new Set(commands.map((command) => command.id));
   /**
    * The author's overrides as the file holds them, an entry naming a command
@@ -127,6 +134,8 @@ export function createShortcutsService(host: StudioBridge, commands: readonly Co
       const binding = bindingForCommand(command);
       return binding === null ? undefined : formatBinding(keys, binding);
     },
+
+    toolForKey: (code) => toolKeys.get(code) ?? null,
 
     positionalKeyLabel: (code) => {
       const typed = layout?.get(code);

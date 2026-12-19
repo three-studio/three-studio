@@ -7,6 +7,12 @@ import { toggleGrid, toggleStats } from '../src/commands/viewCommands';
 import { togglePause } from '../src/commands/playCommands';
 import { createEditorRegistries, type EditorRegistries, type ToolbarPlace } from '../src/registries';
 import { commandSnapshot, toolbarItems } from '../src/shell/toolbars';
+import { createElement, type ComponentType } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ToolGroup, TransformOptions } from '../src/panels/EditToolbar';
+import { RegistriesContext } from '../src/registriesContext';
+import type { EditorServices } from '../src/services/services';
+import { ServicesContext } from '../src/servicesContext';
 import { builtInRegistries } from './registries';
 import { testServices } from './services';
 
@@ -54,7 +60,7 @@ describe('the kernel’s places', () => {
     ['main.centre', ['Transport']],
     ['main.beside', ['DeviceButton']],
     ['main.end', ['BackendChip', 'LayoutButton']],
-    ['edit.handles', ['PivotToggle', 'SpaceToggle', 'Snap to grid']],
+    ['edit.tools', ['ToolGroup']],
     ['edit.view', ['Gizmos', 'Grid', 'Animate in viewport', 'Stats']],
     ['play.status', ['RunningGame']],
     ['play.view', ['Physics', 'Stats']],
@@ -119,5 +125,40 @@ describe('a command’s button', () => {
     answer = { ...answer, checked: true };
     seen.add(commandSnapshot(command, ctx));
     expect(seen.size).toBe(4);
+  });
+});
+
+/*
+ * The edit view's header: the tool group, then the active tool's options —
+ * Pivot, Space and Snap the transform tools', none under Select.
+ */
+describe('the tool group', () => {
+  /** What `component` draws in a window holding these registries and services. */
+  const drawn = (own: EditorRegistries, windowServices: EditorServices, component: ComponentType) =>
+    renderToStaticMarkup(
+      createElement(
+        RegistriesContext.Provider,
+        { value: own },
+        createElement(ServicesContext.Provider, { value: windowServices }, createElement(component)),
+      ),
+    );
+
+  it('lists the registered tools in order, each key as engraved, the active one lit', () => {
+    const markup = drawn(registries, services, ToolGroup);
+    const buttons = [...markup.matchAll(/aria-label="([^"]+)" aria-pressed="(true|false)"/g)].map(
+      ([, label, pressed]) => `${label}${pressed === 'true' ? ' (lit)' : ''}`,
+    );
+    expect(buttons).toEqual(['Select', 'Move (lit)', 'Rotate', 'Scale']);
+    expect([...markup.matchAll(/data-tooltip-keys="([^"]+)"/g)].map(([, keys]) => keys)).toEqual(['Q', 'W', 'E', 'R']);
+  });
+
+  it('gives Move, Rotate and Scale the transform options, and Select none', () => {
+    const options = registries.tools.values().map((tool) => [tool.id, tool.options]);
+    expect(options).toEqual([
+      ['select', undefined],
+      ['translate', TransformOptions],
+      ['rotate', TransformOptions],
+      ['scale', TransformOptions],
+    ]);
   });
 });

@@ -1,8 +1,9 @@
-import { emptyShortcutPreferences, type ShortcutPreferences } from '@three-studio/core';
+import { emptyShortcutPreferences, fixedId, type ShortcutPreferences } from '@three-studio/core';
 import type { Platform } from '@three-studio/host-api';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isFunctionKey, type ShortcutsService } from '../src/services/shortcuts';
-import { KEPT_FROM_THE_GAME, SPACE_KEY, TOOL_KEYS, shortcutsApply } from '../src/shell/useShortcuts';
+import { KEPT_FROM_THE_GAME, SPACE_KEY, shortcutsApply } from '../src/shell/useShortcuts';
+import { builtInRegistries } from './registries';
 import { testHost, testServices } from './services';
 import { deleteSelected, duplicate, openCommandPalette, redo, save, undo } from '../src/commands/editCommands';
 import { stepFrame, stop, togglePause } from '../src/commands/playCommands';
@@ -226,7 +227,9 @@ describe('naming a key by its place', () => {
   it('says the letter the keyboard in use engraves there', async () => {
     const shortcuts = await onKeyboard(AZERTY);
     const tools = Object.fromEntries(
-      Object.entries(TOOL_KEYS).map(([code, mode]) => [mode, shortcuts.positionalKeyLabel(code)]),
+      builtInRegistries()
+        .tools.values()
+        .map(({ id, key }) => [id, key === undefined ? undefined : shortcuts.positionalKeyLabel(key)]),
     );
     expect(tools).toEqual({ select: 'A', translate: 'Z', rotate: 'E', scale: 'R' });
     expect(shortcuts.positionalKeyLabel(SPACE_KEY)).toBe('X');
@@ -291,5 +294,49 @@ describe('shortcutsApply', () => {
 
   it('keeps three commands from the game, by command, so a key rebound moves with them', () => {
     expect([...KEPT_FROM_THE_GAME].sort()).toEqual(['stepFrame', 'stop', 'togglePause']);
+  });
+});
+
+/*
+ * A tool's key is a position, declared with the tool: beside the binding
+ * table, never in it, and refused at the window's start when it cannot work.
+ */
+describe('the tools’ keys', () => {
+  it('pick the kernel’s four on Q, W, E and R, by position', () => {
+    const { shortcuts } = testServices();
+    expect(['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT'].map((code) => shortcuts.toolForKey(code))).toEqual([
+      'select',
+      'translate',
+      'rotate',
+      'scale',
+      null,
+    ]);
+  });
+
+  /** The kernel's registries with one more tool on `key`. */
+  const withToolOn = (key: string) => {
+    const registries = builtInRegistries();
+    registries.tools.register({
+      id: fixedId('viewportTool', 'test.clash'),
+      label: 'Clash',
+      icon: () => null,
+      key,
+      activate: () => ({}),
+    });
+    return registries;
+  };
+
+  it('refuse the window when two tools claim one, naming both', () => {
+    expect(() => testServices({ registries: withToolOn('KeyQ') })).toThrow(
+      'The key "KeyQ" is claimed by both the tools "select" and "test.clash".',
+    );
+  });
+
+  it('refuse the window on X and F, which the kernel keeps, and on a key that is no letter or digit', () => {
+    expect(() => testServices({ registries: withToolOn('KeyX') })).toThrow('which is the handle space\'s');
+    expect(() => testServices({ registries: withToolOn('KeyF') })).toThrow('which is framing the selection\'s');
+    expect(() => testServices({ registries: withToolOn('Space') })).toThrow(
+      'The tool "test.clash" declares the key "Space", which is no letter or digit key.',
+    );
   });
 });

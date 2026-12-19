@@ -36,6 +36,8 @@ export interface ProbeState {
   readonly listeners: Set<() => void>;
   /** How many points each of the brush's finished strokes had. */
   readonly strokes: number[];
+  /** The brush's one option: whether its strokes erase. */
+  erasing: boolean;
 }
 
 const states = new WeakMap<EditorServices, ProbeState>();
@@ -44,7 +46,7 @@ const states = new WeakMap<EditorServices, ProbeState>();
 export function probeOf(services: EditorServices): ProbeState {
   const known = states.get(services);
   if (known !== undefined) return known;
-  const made = { pings: 0, flagged: false, listeners: new Set<() => void>(), strokes: [] };
+  const made = { pings: 0, flagged: false, listeners: new Set<() => void>(), strokes: [], erasing: false };
   states.set(services, made);
   return made;
 }
@@ -116,6 +118,35 @@ function BrushIcon({ size = 16, className }: { readonly size?: number; readonly 
   );
 }
 
+/** Follows the probe's own state in a window, rendering again with it. */
+function useProbe(): ProbeState {
+  const probe = probeOf(useServices());
+  useSyncExternalStore(
+    (onChange) => {
+      probe.listeners.add(onChange);
+      return () => probe.listeners.delete(onChange);
+    },
+    () => probe.erasing,
+  );
+  return probe;
+}
+
+/** The brush's options in the edit toolbar while it is the tool: a toggle of its erase mode. */
+export function BrushOptions() {
+  const probe = useProbe();
+  return createElement(
+    'button',
+    {
+      'aria-pressed': probe.erasing,
+      onClick: () => {
+        probe.erasing = !probe.erasing;
+        for (const listener of probe.listeners) listener();
+      },
+    },
+    'Erase',
+  );
+}
+
 /**
  * A painting tool as a module writes one: a ring on the surface under the
  * pointer, drawn in the view's own group; a stroke from the press to the
@@ -125,6 +156,9 @@ export const brush: ViewportTool = {
   id: fixedId('viewportTool', 'probe.brush'),
   label: 'Probe Brush',
   icon: BrushIcon,
+  // Beside the kernel's Q, W, E and R, by position.
+  key: 'KeyT',
+  options: BrushOptions,
   activate: (view: ToolView) => {
     const ring = new Mesh(new RingGeometry(0.4, 0.5, 32), new MeshBasicMaterial());
     ring.visible = false;

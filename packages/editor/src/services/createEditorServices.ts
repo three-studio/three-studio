@@ -3,7 +3,7 @@ import type { StudioBridge } from '@three-studio/host-api';
 import type { OverlayStack } from '@three-studio/ui';
 import type { Panel } from '../shell/panel';
 import type { ViewportRegistries } from '../viewport/viewportRegistries';
-import type { CommandKeys } from './shortcuts';
+import type { CommandKeys, ToolKey } from './shortcuts';
 import { createAudioService } from './audio';
 import { createAssetsService } from './createAssetsService';
 import { createConsoleService } from './console';
@@ -36,10 +36,11 @@ export function createEditorServices(
    * The commands read for their keys alone, so no service names a command:
    * the commands are handed the services, and the types would close a loop.
    * The panels, for the layouts to be read against and a panel to open in its
-   * place.
+   * place; the tools for their keys, as the commands are.
    */
   registries: ViewportRegistries & {
     readonly commands: { values(): readonly CommandKeys[] };
+    readonly tools: { values(): readonly ToolKey[] };
     readonly panels: Registry<PanelId, Panel>;
   },
   host: StudioBridge,
@@ -68,7 +69,7 @@ export function createEditorServices(
     audio: createAudioService(assets.resolver, documents),
     devices: createDevicesService(host, console),
     layout: createLayoutService(host, registries.panels),
-    shortcuts: createShortcutsService(host, registries.commands.values()),
+    shortcuts: createShortcutsService(host, registries.commands.values(), registries.tools.values()),
     ui: createUiService(),
     viewport: createViewportService(registries, () => services),
   };

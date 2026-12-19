@@ -1,4 +1,4 @@
-import type { CommandId } from '@three-studio/core';
+import type { CommandId, ViewportToolId } from '@three-studio/core';
 import type { PlatformKeys } from '../platform';
 
 /**
@@ -76,6 +76,12 @@ export interface ShortcutsService {
    * and `Q` on QWERTY, and `Q` while the layout is unknown.
    */
   positionalKeyLabel(code: string): string;
+  /**
+   * The tool a bare press at this position picks (`KeyboardEvent.code`), or
+   * `null`. Beside the binding table and never in it: a tool's key is a place
+   * on the keyboard, under the same finger on every layout.
+   */
+  toolForKey(code: string): ViewportToolId | null;
 }
 
 /** F1 to F24, as `KeyboardEvent.key` names them — never a bare F, nor F25. */
@@ -113,6 +119,43 @@ export function isBindingForm(binding: ShortcutBinding): boolean {
   // A character is upper-cased by `bindingOf`; a named key (`Enter`, `F5`,
   // `ArrowUp`) is as the event names it.
   return key.length === 1 ? key === key.toUpperCase() : /^[A-Z][A-Za-z0-9]*$/.test(key);
+}
+
+/** What the tool keys read of a tool: its id and the position it declares. */
+export interface ToolKey {
+  readonly id: ViewportToolId;
+  readonly key?: string;
+}
+
+/**
+ * Positions no tool may take: the handle space's (`useShortcuts`' X) and the
+ * fly camera's framing of the selection (F). A table declared read-only.
+ */
+const KERNEL_POSITIONS: ReadonlyMap<string, string> = new Map([
+  ['KeyX', 'the handle space'],
+  ['KeyF', 'framing the selection'],
+]);
+
+/**
+ * The tools' keys, by position, refused as a registry refuses a taken id: a
+ * key two tools claim, one the kernel keeps, or one that is no letter or digit
+ * key — the window fails at start, naming them, rather than one tool's key
+ * doing nothing.
+ */
+export function toolKeyTable(tools: readonly ToolKey[]): ReadonlyMap<string, ViewportToolId> {
+  const table = new Map<string, ViewportToolId>();
+  for (const { id, key } of tools) {
+    if (key === undefined) continue;
+    if (!/^(Key[A-Z]|Digit[0-9])$/.test(key)) {
+      throw new Error(`The tool "${id}" declares the key "${key}", which is no letter or digit key.`);
+    }
+    const kept = KERNEL_POSITIONS.get(key);
+    if (kept !== undefined) throw new Error(`The tool "${id}" declares the key "${key}", which is ${kept}'s.`);
+    const taken = table.get(key);
+    if (taken !== undefined) throw new Error(`The key "${key}" is claimed by both the tools "${taken}" and "${id}".`);
+    table.set(key, id);
+  }
+  return table;
 }
 
 /** What the table reads of a command: its id and the keys it declares. */
