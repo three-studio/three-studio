@@ -40,6 +40,17 @@ export interface ConsoleState {
   readonly levels: Readonly<Record<LogLevel, boolean>>;
 }
 
+/**
+ * A piece of code the kernel calls on a module's behalf — a command, a menu
+ * section, a toolbar item, a helper —, named as its registry names it: what a
+ * fault says.
+ */
+export interface Contribution {
+  /** What it is: `command`, `menu section`, `helper`. */
+  readonly kind: string;
+  readonly id: string;
+}
+
 /** The Console's lines: this window's, and the devices' as the device server relays them. */
 export interface ConsoleService {
   readonly store: ReadonlyStore<ConsoleState>;
@@ -66,6 +77,18 @@ export interface ConsoleService {
    * nothing logged during start-up is missed.
    */
   capture(): () => void;
+  /**
+   * Says once for the window, naming it, that a contribution's code threw;
+   * later throws of the same one say nothing.
+   *
+   * Once, because most of the kernel's calls into a contribution repeat: a
+   * command's verdict is asked at every render of a bar, a helper each frame,
+   * a decoration for every row on screen. A throw said each time would bury
+   * the Console under one fault, and push out the lines that would explain it.
+   * Through `console.error`, which `capture` mirrors here, so devtools shows
+   * the stack as well.
+   */
+  fault(contribution: Contribution, error: unknown): void;
 }
 
 /** Bounded so a script logging every frame cannot exhaust memory. */
@@ -78,6 +101,8 @@ export function createConsoleService(): ConsoleService {
   }));
   const { getState: get, setState: set } = store;
   let nextId = 1;
+  /** The contributions already said to have thrown, by kind and id. */
+  const faulted = new Set<string>();
 
   /*
    * `entries` with `lines` after them, each folded into the line before it
@@ -119,6 +144,12 @@ export function createConsoleService(): ConsoleService {
       }
     },
     toggleLevel: (level) => set({ levels: { ...get().levels, [level]: !get().levels[level] } }),
+    fault: ({ kind, id }, error) => {
+      const key = `${kind}\n${id}`;
+      if (faulted.has(key)) return;
+      faulted.add(key);
+      console.error(`The ${kind} ${id} threw; said once for this window:`, error);
+    },
     capture: () => {
       const hooked = (['log', 'info', 'warn', 'error'] as const).map((method) => {
         const original = console[method];

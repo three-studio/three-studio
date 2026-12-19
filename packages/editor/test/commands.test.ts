@@ -23,10 +23,10 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
 import { addEntity, groupSelection } from '../src/commands/sceneCommands';
-import { contextFor, contextForAsset, contextForScene, currentContext } from '../src/commands/command';
+import { contextFor, contextForAsset, contextForScene, currentContext, defineCommand } from '../src/commands/command';
 import { paletteEntries } from '../src/shell/palette';
 import { builtInRegistries } from './registries';
-import { seed, testServices } from './services';
+import { captureConsole, seed, testServices } from './services';
 import { deleteAsset, revealAsset } from '../src/commands/assetCommands';
 import {
   captureDevices,
@@ -188,6 +188,47 @@ describe('the registry itself', () => {
     expect(undo.can(context())).toBe(true);
     // The label names the gesture it would take back, as every editor does.
     expect(undo.label(context())).toContain('Add');
+  });
+});
+
+describe('a command whose code throws', () => {
+  const boom = (): never => {
+    throw new Error('boom');
+  };
+
+  it('is refused, its label its id and its state off, said once however often it is asked', () => {
+    const lines = captureConsole(services.console);
+    const id = fixedId('command', 'probe.thrown');
+    const command = defineCommand({ id, label: boom, can: boom, checked: boom, run: () => {} });
+
+    expect(command.can(context())).toBe(false);
+    expect(command.waitsForStop(context())).toBe(false);
+    expect(command.label(context())).toBe(id);
+    expect(command.checked?.(context())).toBe(false);
+    // The file's services are shared: its Console holds the other tests' lines.
+    expect(lines().filter((line) => line.includes('probe.thrown'))).toEqual([
+      expect.stringContaining('The command probe.thrown threw'),
+    ]);
+  });
+
+  it('ends the gesture where its body throws, said, and the caller goes on', () => {
+    const lines = captureConsole(services.console);
+    const before = vi.fn();
+    const command = defineCommand({
+      id: fixedId('command', 'probe.run'),
+      label: () => 'Run',
+      can: () => true,
+      run: () => {
+        before();
+        boom();
+      },
+    });
+
+    expect(() => command.run(context())).not.toThrow();
+    expect(before).toHaveBeenCalledOnce();
+    expect(lines().filter((line) => line.includes('probe.run'))).toEqual([
+      expect.stringContaining('The command probe.run threw'),
+    ]);
   });
 });
 

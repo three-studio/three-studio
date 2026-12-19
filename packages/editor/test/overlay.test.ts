@@ -16,10 +16,12 @@ import {
   fixedId,
   jointFrame,
   putComponent,
+  Registry,
   type AudioSourceComponent,
   type BuiltShape,
   type ColliderShape,
   type ComponentDoc,
+  type ComponentTypeId,
   type EntityId,
   type EntityTemplate,
   type JointComponent,
@@ -44,17 +46,21 @@ import {
   LineSegments,
   Matrix4,
   Mesh,
+  Object3D,
   PerspectiveCamera,
   Quaternion,
   Raycaster,
   SpotLightHelper,
   Vector3,
   type Intersection,
-  type Object3D,
 } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { nest, sceneWith } from '../../core/test/fixtures';
 import { ViewportOverlay } from '../src/viewport/overlay/ViewportOverlay';
+import { createConsoleService, type ConsoleService } from '../src/services/console';
+import type { EntityOverlay } from '../src/components/registry';
+import type { ComponentHelper } from '../src/viewport/overlay/ComponentHelper';
+import { captureConsole } from './services';
 import { builtInRegistries } from './registries';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
 
@@ -74,8 +80,12 @@ const registries = builtInRegistries();
 
 const CAMERA_HEIGHT = 800;
 
-/** The overlay, its binder and a camera, all synced to one scene. */
-function mount(scene: SceneDoc): {
+/** The overlay, its binder and a camera, all synced to one scene; the registered overlays unless a test hands its own. */
+function mount(
+  scene: SceneDoc,
+  overlays: Registry<ComponentTypeId, EntityOverlay> = registries.overlays,
+  console: ConsoleService = createConsoleService(),
+): {
   overlay: ViewportOverlay;
   binder: SceneBinder;
   camera: PerspectiveCamera;
@@ -91,7 +101,7 @@ function mount(scene: SceneDoc): {
     // The viewport's own settings, so these read the binder the editor builds.
     rendering: createRenderingSettings(),
   });
-  const overlay = new ViewportOverlay(binder, registries.overlays);
+  const overlay = new ViewportOverlay(binder, overlays, console);
   const camera = new PerspectiveCamera(60, 1.5, 0.1, 1000);
   camera.position.set(0, 0, 10);
 
@@ -444,6 +454,47 @@ describe('helpers on the selection', () => {
     const helper = annotations(overlay)[0];
     if (!(helper instanceof SpotLightHelper)) throw new Error('no cone');
     expect(helper.cone.scale.z).toBe(20);
+  });
+
+  it('sets aside for the window a helper that throws: its annotations gone, the others drawn, said once', () => {
+    const camera = createCameraEntity();
+    const light = createLightEntity('directional');
+    const scene = sceneWith([camera, light]);
+    const console = createConsoleService();
+    const lines = captureConsole(console);
+    let broken = false;
+    let mounts = 0;
+    // The camera's helper, as a module's might: mounts, then throws at a later frame.
+    const throwing: ComponentHelper<'camera'> = {
+      type: 'camera',
+      mount: () => {
+        mounts += 1;
+        return {
+          objects: [new Object3D()],
+          update: () => {
+            if (broken) throw new Error('boom');
+          },
+          dispose: () => {},
+        };
+      },
+    };
+    const overlays = new Registry<ComponentTypeId, EntityOverlay>('viewport overlay');
+    for (const entry of registries.overlays.values()) {
+      overlays.register(entry.id === 'camera' ? { ...entry, helper: () => throwing } : entry);
+    }
+    const { overlay, frame } = mount(scene, overlays, console);
+    const selected = [camera.entity.id, light.entity.id];
+
+    frame(scene, selected);
+    expect(annotations(overlay)).toHaveLength(2);
+
+    broken = true;
+    frame(scene, selected);
+    frame(scene, selected);
+    expect(annotations(overlay)).toHaveLength(1);
+    expect(annotations(overlay)[0]).toBeInstanceOf(DirectionalLightHelper);
+    expect(mounts).toBe(1);
+    expect(lines()).toEqual([expect.stringContaining('The helper camera threw')]);
   });
 
   it('never lets an annotation take a click', () => {

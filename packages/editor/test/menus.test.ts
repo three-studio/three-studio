@@ -49,7 +49,7 @@ import {
   buildMenu,
 } from '../src/shell/menus';
 import { builtInRegistries } from './registries';
-import { seed, testHost, testServices } from './services';
+import { captureConsole, seed, testHost, testServices } from './services';
 
 const registries = builtInRegistries();
 const services = testServices({ registries });
@@ -159,6 +159,25 @@ describe('a menu built from its sections', () => {
       { id: fixedId('menuSection', 'asked'), menu: MENU, order: 30, when: (ctx) => ctx.selection.isEmpty, entries: [C] },
     );
     expect(build(own)).toEqual(['A', '─', 'C']);
+  });
+
+  it('leaves out a section whose rows or condition throw, said once, its neighbours and their separator right', () => {
+    const lines = captureConsole(services.console);
+    const boom = (): never => {
+      throw new Error('boom');
+    };
+    const own = withSections(
+      { id: fixedId('menuSection', 'one'), menu: MENU, order: 10, entries: [A] },
+      { id: fixedId('menuSection', 'rows'), menu: MENU, order: 20, entries: [B, { rows: boom }] },
+      { id: fixedId('menuSection', 'when'), menu: MENU, order: 30, when: boom, entries: [B] },
+      { id: fixedId('menuSection', 'two'), menu: MENU, order: 40, entries: [C] },
+    );
+    expect(build(own)).toEqual(['A', '─', 'C']);
+    expect(build(own)).toEqual(['A', '─', 'C']);
+    expect(lines().map((line) => line.split(' threw')[0])).toEqual([
+      'The menu section rows',
+      'The menu section when',
+    ]);
   });
 
   it('builds a submenu from its own sections, and places rows built with the menu as they come', () => {

@@ -7,8 +7,7 @@ import {
   type ToolbarItemId,
 } from '@three-studio/core';
 import { createRuntimeRegistries } from '@three-studio/runtime';
-import type { MenuEntry } from '@three-studio/ui';
-import type { LucideIcon } from 'lucide-react';
+import type { Icon, MenuEntry } from '@three-studio/ui';
 import type { ComponentType } from 'react';
 import type { Command, EditorContext } from './commands/command';
 import type { AddMenuGroup, HierarchyIcon } from './components/registry';
@@ -97,7 +96,7 @@ export interface ToolbarItem {
   /** Left to right within its place, smallest first; ties keep the order they registered in. */
   readonly order: number;
   readonly show:
-    | { readonly command: CommandId; readonly icon: LucideIcon; readonly hint?: string }
+    | { readonly command: CommandId; readonly icon: Icon; readonly hint?: string }
     | { readonly component: ComponentType };
 }
 

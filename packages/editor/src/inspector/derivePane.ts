@@ -305,6 +305,26 @@ export function derivedPane(
   component: ComponentDoc,
   services: EditorServices,
 ): PaneRows {
+  if (extension !== undefined) {
+    // An extension whose key, drawer or rows throw leaves the pane its schema
+    // derives, this time, said once: the Inspector still shows the component.
+    // The `try` in place, as this runs at every change of the document.
+    try {
+      return paneOf(id, schema, extension, component, services);
+    } catch (error) {
+      services.console.fault({ kind: 'pane extension', id: extension.id }, error);
+    }
+  }
+  return paneOf(id, schema, undefined, component, services);
+}
+
+function paneOf(
+  id: ComponentTypeId,
+  schema: Schema,
+  extension: PaneExtension | undefined,
+  component: ComponentDoc,
+  services: EditorServices,
+): PaneRows {
   let unions = unionsOf.get(schema);
   if (unions === undefined) {
     unions = unionsIn(schema, []);

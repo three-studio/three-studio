@@ -7,7 +7,6 @@ import {
   ExternalLink,
   RotateCw,
   TriangleAlert,
-  type LucideIcon,
 } from 'lucide-react';
 import { Fragment, useEffect, useState, type ReactNode, type RefObject } from 'react';
 import {
@@ -28,7 +27,7 @@ import {
 import { currentContext, type Command } from '../commands/command';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
-import { Popover, QrCode, tooltip } from '@three-studio/ui';
+import { Popover, QrCode, tooltip, type Icon as IconComponent } from '@three-studio/ui';
 import type { CertificateView, DeviceDot, DeviceRow, DeviceView } from './deviceView';
 
 /**
@@ -176,7 +175,7 @@ function Action({
   label: string;
   title?: string | undefined;
   tone?: ButtonTone;
-  icon?: LucideIcon;
+  icon?: IconComponent;
   className?: string;
 }) {
   const registries = useRegistries();

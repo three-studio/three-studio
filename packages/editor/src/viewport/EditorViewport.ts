@@ -205,6 +205,7 @@ export class EditorViewport {
       // mesh synchronously, so it cannot await one.
       materials: services.assets.store.getState().materials,
       time: this.time,
+      console: services.console,
     });
     this.world = projection.world;
     this.scene = projection.scene;

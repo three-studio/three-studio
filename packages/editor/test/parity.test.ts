@@ -23,6 +23,7 @@ import { physicsOf } from '@three-studio/runtime/physics/physicsOf';
 import { Mesh, type Object3D } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sceneWith } from '../../core/test/fixtures';
+import { createConsoleService } from '../src/services/console';
 import { serveModels, stubImages } from '../../runtime/test/assetFixtures';
 import { withoutPhysics } from '../../runtime/test/registries';
 import { digestProjection, type ProjectionDigest } from '../../runtime/test/sceneDigest';
@@ -129,6 +130,7 @@ async function projected(scene: SceneDoc, rendering: RenderingSettings, assets: 
     rendering,
     materials,
     time: new StudioTime(),
+    console: createConsoleService(),
   });
   // What `World.play` awaits on its own side. The two have to be read at the
   // same point in their lives, or a fixture holding a model would compare a

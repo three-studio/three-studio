@@ -1,4 +1,5 @@
-import { ChevronRight, Trash2, type LucideIcon } from 'lucide-react';
+import { ChevronRight, Trash2 } from 'lucide-react';
+import type { Icon } from './icon';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useOverlay } from './overlays';
 import { Floating, useAnchorRect } from './Floating';
@@ -7,7 +8,7 @@ import { tooltip } from './Tooltip';
 export interface MenuItem {
   label: string;
   /** Drawn before the label, for lists where the rows also appear as buttons. */
-  icon?: LucideIcon;
+  icon?: Icon;
   shortcut?: string | undefined;
   disabled?: boolean;
   checked?: boolean;

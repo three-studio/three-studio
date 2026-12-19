@@ -1,6 +1,5 @@
 import type { CommandId } from '@three-studio/core';
-import { ToolButton } from '@three-studio/ui';
-import type { LucideIcon } from 'lucide-react';
+import { ToolButton, type Icon } from '@three-studio/ui';
 import { useCallback, useSyncExternalStore } from 'react';
 import { currentContext } from '../commands/command';
 import { useRegistries } from '../registriesContext';
@@ -11,7 +10,7 @@ import { commandSnapshot } from './toolbars';
 
 interface CommandButtonProps {
   command: CommandId;
-  icon: LucideIcon;
+  icon: Icon;
   /** What the button does, beside its label in the tooltip. */
   hint?: string | undefined;
   /** For a bar whose presses must leave the keyboard where it was: the game's. */

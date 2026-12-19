@@ -97,6 +97,7 @@ async function editViewOf(scene: SceneDoc): Promise<{
     rendering: createRenderingSettings(),
     materials: services.assets.store.getState().materials,
     time: new StudioTime(),
+    console: services.console,
   });
   // A frame of the viewport's, with what it loads landed.
   const follow = async () => {

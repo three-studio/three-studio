@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vitest';
 import { sceneWith } from '../../core/test/fixtures';
 import { Picker } from '../src/viewport/Picker';
 import { ViewportOverlay } from '../src/viewport/overlay/ViewportOverlay';
+import { createConsoleService } from '../src/services/console';
 import { builtInRegistries } from './registries';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
 
@@ -58,7 +59,7 @@ function stage(
     // The viewport's own settings, so these read the binder the editor builds.
     rendering: createRenderingSettings(),
   });
-  const overlay = new ViewportOverlay(binder, registries.overlays);
+  const overlay = new ViewportOverlay(binder, registries.overlays, createConsoleService());
   const camera = new PerspectiveCamera(60, RECT.width / RECT.height, 0.1, 1000);
   camera.position.set(0, 0, 10);
   camera.updateMatrixWorld(true);

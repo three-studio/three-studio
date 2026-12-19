@@ -1,5 +1,6 @@
 import type { AssetId, CommandId, EntityId, SceneId } from '@three-studio/core';
 import type { RuntimeRegistries } from '@three-studio/runtime';
+import { contained } from '../services/contained';
 import type { EditorServices } from '../services/services';
 import type { ShortcutBinding } from '../services/shortcuts';
 import { Selection } from '../state/selection';
@@ -176,15 +177,27 @@ interface CommandSpec {
  */
 export function defineCommand(spec: CommandSpec): Command {
   const locked = (ctx: EditorContext): boolean => spec.writesScene === true && ctx.services.documents.locked();
+  /*
+   * Every function a command declares is contained here, once, rather than at
+   * each of the places that ask it — a menu, a bar, a key, the palette. A label
+   * that throws reads as the command's id, a verdict as a refusal, a state as
+   * off; said once in the Console. Asked again next time: a command that
+   * throws only now and then answers the rest of the time.
+   */
+  const self = { kind: 'command', id: spec.id } as const;
+  const can = (ctx: EditorContext): boolean => contained(ctx.services.console, self, () => spec.can(ctx), false);
+  const { checked } = spec;
   const keys = spec.keys ?? [];
   return {
     id: spec.id,
-    ...(spec.checked === undefined ? {} : { checked: spec.checked }),
+    ...(checked === undefined
+      ? {}
+      : { checked: (ctx: EditorContext) => contained(ctx.services.console, self, () => checked(ctx), false) }),
     keys,
     macKeys: spec.macKeys ?? keys,
-    label: (ctx) => spec.label(ctx),
-    can: (ctx) => !locked(ctx) && spec.can(ctx),
-    waitsForStop: (ctx) => locked(ctx) && spec.can(ctx),
+    label: (ctx) => contained(ctx.services.console, self, () => spec.label(ctx), spec.id),
+    can: (ctx) => !locked(ctx) && can(ctx),
+    waitsForStop: (ctx) => locked(ctx) && can(ctx),
     /**
      * Checked here as well as by the caller.
      *
@@ -196,14 +209,18 @@ export function defineCommand(spec: CommandSpec): Command {
      * A refusal for the game's sake is said; any other is silent, as it was. A
      * key or a double-click reaching a command that waits for Stop would
      * otherwise do nothing with nothing to say why.
+     *
+     * A body that throws ends the gesture there, said once. One that rejects
+     * later is the unhandled rejection the Console already shows: a gesture
+     * reports its own failures (`CommandSpec.run`).
      */
     run: (ctx) => {
-      if (!spec.can(ctx)) return;
+      if (!can(ctx)) return;
       if (locked(ctx)) {
         ctx.services.play.refuse();
         return;
       }
-      void spec.run(ctx);
+      contained(ctx.services.console, self, () => void spec.run(ctx), undefined);
     },
   };
 }

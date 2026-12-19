@@ -1,10 +1,11 @@
-import { ChevronDown, type LucideIcon } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
+import type { Icon as IconComponent } from './icon';
 import { useRef, useState } from 'react';
 import { DropdownMenu, type MenuEntry } from './Menu';
 import { tooltip } from './Tooltip';
 
 interface ToolButtonProps {
-  icon: LucideIcon;
+  icon: IconComponent;
   label: string;
   shortcut?: string | undefined;
   /** The tooltip's second line: why the button is off, say. */
@@ -74,7 +75,7 @@ export function ToolToggle({
   label: string;
   /** The tooltip's second line: what this value does. */
   hint?: string;
-  icon: LucideIcon;
+  icon: IconComponent;
   shortcut?: string;
   active?: boolean;
   disabled?: boolean;
@@ -135,7 +136,7 @@ export function ToolSplitToggle({
   label: string;
   /** The tooltip's second line: what this value actually does. */
   hint?: string;
-  icon: LucideIcon;
+  icon: IconComponent;
   shortcut?: string;
   active?: boolean;
   disabled?: boolean;

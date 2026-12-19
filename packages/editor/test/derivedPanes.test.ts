@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { sceneWith } from '../../core/test/fixtures';
 import { derivedPane } from '../src/inspector/derivePane';
 import { extendPane, isSeparator, type FieldSpec, type PaneRow } from '../src/inspector/fields';
-import { testServices } from './services';
+import { captureConsole, testServices } from './services';
 
 const services = testServices();
 
@@ -313,6 +313,21 @@ describe('a type\'s extension', () => {
     expect(row(entries, 'Layer (drawn)').tunable).toBe(true);
     expect(row(entries, 'Layer (new)').tunable).toBe(true);
     expect(row(entries, 'Is sensor').tunable).toBeUndefined();
+  });
+
+  it('leaves the pane its schema derives when its drawer or its key throws, said once', () => {
+    const lines = captureConsole(services.console);
+    const boom = (): never => {
+      throw new Error('boom');
+    };
+    const drawn = extendPane('collider', { drawers: { layer: boom }, after: { shape: [fit] } });
+    const keyed = extendPane('collider', { paneKey: boom });
+    const plain = shown(derivedPane('collider', shaped, undefined, sphere, services).entries, sphere);
+
+    expect(shown(derivedPane('collider', shaped, drawn, sphere, services).entries, sphere)).toEqual(plain);
+    expect(shown(derivedPane('collider', shaped, drawn, sphere, services).entries, sphere)).toEqual(plain);
+    expect(derivedPane('collider', shaped, keyed, sphere, services).key).toBe('collider:sphere');
+    expect(lines()).toEqual([expect.stringContaining('The pane extension collider threw')]);
   });
 
   it('is asked of its own type alone', () => {

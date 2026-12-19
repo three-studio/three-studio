@@ -11,7 +11,7 @@
  * imports the slices, so sharing a module would make every slice a cycle.
  */
 import type { ComponentTypeId, EntityTemplate } from '@three-studio/core';
-import type { LucideIcon } from 'lucide-react';
+import type { Icon } from '@three-studio/ui';
 import type { ComponentHelper } from '../viewport/overlay/ComponentHelper';
 
 /**
@@ -90,6 +90,6 @@ export interface EntityOverlay {
  */
 export interface HierarchyIcon {
   readonly id: ComponentTypeId;
-  readonly icon: LucideIcon;
+  readonly icon: Icon;
   readonly priority: number;
 }

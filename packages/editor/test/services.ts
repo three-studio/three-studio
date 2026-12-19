@@ -1,8 +1,10 @@
 import { createStudioBridge, type HostTransport, type StudioBridge, type WindowIdentity } from '@three-studio/host-api';
 import { createOverlayStack } from '@three-studio/ui';
+import { onTestFinished, vi } from 'vitest';
 import type { StoreApi } from 'zustand';
 import type { EditorRegistries } from '../src/registries';
 import { createEditorServices } from '../src/services/createEditorServices';
+import type { ConsoleService } from '../src/services/console';
 import type { EditorServices } from '../src/services/services';
 import type { ReadonlyStore } from '../src/services/store';
 import { builtInRegistries } from './registries';
@@ -95,4 +97,22 @@ function isWritable<S>(store: ReadonlyStore<S>): store is StoreApi<S> {
 export function seed<S>(store: ReadonlyStore<S>, state: Partial<S>): void {
   if (!isWritable(store)) throw new Error('a service store that cannot be written');
   store.setState(state);
+}
+
+/**
+ * The Console's lines from here to the end of the test, captured as the
+ * window's root captures them: what a contribution's fault says. Devtools'
+ * own `console.error` is muted meanwhile.
+ */
+export function captureConsole(console: ConsoleService): () => string[] {
+  const muted = vi.spyOn(globalThis.console, 'error').mockImplementation(() => {});
+  // `capture` listens on the window for uncaught errors; Node has none.
+  if (typeof window === 'undefined') vi.stubGlobal('window', new EventTarget());
+  const release = console.capture();
+  onTestFinished(() => {
+    release();
+    muted.mockRestore();
+    vi.unstubAllGlobals();
+  });
+  return () => console.store.getState().entries.map(({ text }) => text);
 }

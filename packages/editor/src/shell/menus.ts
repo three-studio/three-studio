@@ -29,6 +29,7 @@ import {
 } from '../commands/sceneFileCommands';
 import { resetLayout, saveLayout } from '../commands/viewCommands';
 import type { EditorRegistries, MenuBarMenu, MenuContent, MenuSection } from '../registries';
+import { contained } from '../services/contained';
 import { addMenuRows } from './addMenu';
 import { commandEntry } from './commandEntry';
 import { layoutRows } from './layoutMenu';
@@ -72,10 +73,19 @@ export const HIERARCHY_ROW_MENU = fixedId('menu', 'hierarchyRow');
 export function buildMenu(registries: EditorRegistries, menu: MenuId, ctx: EditorContext): MenuEntry[] {
   const groups = registries.menuSections
     .values()
-    .filter((section) => section.menu === menu && (section.when?.(ctx) ?? true))
+    .filter((section) => section.menu === menu)
     // Stable: two sections with one order keep the order they registered in.
     .sort((a, b) => a.order - b.order)
-    .map((section) => section.entries.flatMap((content) => rowsOf(registries, content, ctx)))
+    // A section whose condition or rows throw is left out this time, as one
+    // that refused, and said once: the rest of the menu still opens.
+    .map((section) =>
+      contained(
+        ctx.services.console,
+        { kind: 'menu section', id: section.id },
+        () => ((section.when?.(ctx) ?? true) ? section.entries.flatMap((content) => rowsOf(registries, content, ctx)) : []),
+        [],
+      ),
+    )
     .filter((rows) => rows.length > 0);
   return groups.flatMap((rows, index) => (index === 0 ? rows : [null, ...rows]));
 }

@@ -2,6 +2,7 @@ import { componentsOfType, type EntityId, type ExpandedScene, type SceneDoc } fr
 import { World, forgetRenderLists, type SceneBinder, type WorldOptions } from '@three-studio/runtime';
 import { DirectionalLight, GridHelper, Group, HemisphereLight, type Scene } from 'three/webgpu';
 import type { AssetsService, AssetsState } from '../services/assets';
+import type { ConsoleService } from '../services/console';
 import type { DocumentsService } from '../services/documents';
 import type { ViewportRegistries } from './viewportRegistries';
 import { SelectionOutline } from './SelectionOutline';
@@ -41,6 +42,8 @@ export interface EditorProjectionOptions extends WorldOptions {
   document: SceneDoc;
   /** What the world draws with, and what each type draws about itself in the edit view: its marker, its helper. */
   registries: WorldOptions['registries'] & Pick<ViewportRegistries, 'overlays'>;
+  /** Where a helper that throws is said. */
+  console: ConsoleService;
 }
 
 /**
@@ -103,7 +106,7 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
   const world = World.edit(options);
   const { scene, binder } = world;
 
-  const overlay = new ViewportOverlay(binder, options.registries.overlays);
+  const overlay = new ViewportOverlay(binder, options.registries.overlays, options.console);
   const outline = new SelectionOutline();
   const transformGizmo = new Group();
   transformGizmo.name = 'TransformGizmo';

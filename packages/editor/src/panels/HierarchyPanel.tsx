@@ -13,7 +13,6 @@ import {
   EyeOff,
   Search,
   Trash2,
-  type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { useStore } from 'zustand';
@@ -39,7 +38,7 @@ import {
 import { useRegistries } from '../registriesContext';
 import { useServices, useServicesWhile } from '../servicesContext';
 import { STOP_TO_EDIT, useSceneLocked } from '../state/sceneLock';
-import { ContextMenu, tooltip } from '@three-studio/ui';
+import { ContextMenu, tooltip, type Icon } from '@three-studio/ui';
 import { PanelToolbar } from './PanelShell';
 
 const DRAG_MIME = 'application/x-studio-entity';
@@ -51,7 +50,7 @@ const INDENT_PX = 12;
  *
  * @param ranked The registered icons, best first.
  */
-function entityIcon(ranked: readonly HierarchyIcon[], scene: SceneDoc, entityId: EntityId): LucideIcon {
+function entityIcon(ranked: readonly HierarchyIcon[], scene: SceneDoc, entityId: EntityId): Icon {
   return ranked.find(({ id }) => hasComponent(scene, entityId, id))?.icon ?? Box;
 }
 

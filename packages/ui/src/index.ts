@@ -8,6 +8,7 @@
 export { Alert, type AlertAction, type AlertKind, type AlertProps } from './Alert';
 export { DialogFrame, Field } from './DialogFrame';
 export { ErrorBoundary } from './ErrorBoundary';
+export type { Icon } from './icon';
 export { Floating, floatElement, useAnchorRect, type FloatingLayer } from './Floating';
 export { ContextMenu, DropdownMenu, MenuTrigger, type MenuEntry, type MenuItem } from './Menu';
 export { Modal, type ModalSection } from './Modal';
