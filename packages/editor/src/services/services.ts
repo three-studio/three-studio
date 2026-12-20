@@ -46,6 +46,7 @@ export function watchServices(services: EditorServices, listener: () => void): (
     services.notifications.store,
     services.dialogs.store,
     services.console.store,
+    services.settings.store,
     services.viewport.store,
   ];
   const stops = stores.map((store) => store.subscribe(listener));

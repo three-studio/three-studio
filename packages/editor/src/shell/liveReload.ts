@@ -35,13 +35,11 @@ export function sameLaunchInputs(a: LaunchSnapshot, b: LaunchSnapshot): boolean 
     a.version === b.version &&
     a.entry.id === b.entry.id &&
     a.entry.name === b.entry.name &&
-    a.loadingScene === b.loadingScene &&
     sameData(a.entry.scene, b.entry.scene) &&
     sameData(a.materials, b.materials) &&
     sameData(a.physicsMaterials, b.physicsMaterials) &&
     sameData(a.prefabs, b.prefabs) &&
-    sameData(a.rendering, b.rendering) &&
-    sameData(a.physics, b.physics)
+    sameData(a.settings, b.settings)
   );
 }
 

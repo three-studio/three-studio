@@ -22,9 +22,7 @@ import {
   checks,
   decodeRefusedFile,
   listDecoder,
-  listOf,
   nullable,
-  oneOf,
   RecordReader,
   versionRefusal,
   type DecodePath,
@@ -32,24 +30,7 @@ import {
   type RefusedFile,
 } from '../decoded';
 import { isSceneId, type SceneId } from '../ids';
-import type { Vec3 } from '../scene/schema';
-import type { Setting } from '../settings/setting';
-import { noOverrides, type SettingsValues } from '../settings/values';
-import { createDefaultLayer, decodeLayers, type CollisionLayer } from './layers';
-import {
-  physicsFixedRate,
-  physicsGravity,
-  physicsLayers,
-  physicsMaxSubsteps,
-  renderingAntialias,
-  renderingBatching,
-  renderingExposure,
-  renderingForceWebGL,
-  renderingMaxPixelRatio,
-  renderingShadowMapSize,
-  renderingShadows,
-  scenesLoading,
-} from './settings';
+import { decodeSettingsJson, type SettingsJson } from '../settings/values';
 
 /**
  * One scene of a project, as it was found on disk.
@@ -108,7 +89,15 @@ export interface ProjectFile {
    * refusing, so one stale line here never costs a project.
    */
   startScene: SceneId;
-  settings: ProjectSettings;
+  /**
+   * How the project behaves, as against what is in it: the values of its
+   * registered project settings that differ from their default, by id. Read
+   * with the registries (`readSettings`) wherever they are — the main process
+   * at open, an export, the player, each window —, so that an id no part of
+   * this build registers is kept as found, and a value its setting refuses
+   * refuses the project.
+   */
+  settings: SettingsJson;
 }
 
 /**
@@ -163,15 +152,6 @@ export function resolveScene(
 }
 
 /**
- * How the project behaves, as against what is in it.
- *
- * Unity and Unreal both keep this in the project and in version control, and
- * both make packaging one section of it rather than a thing of its own. Every
- * field here is read by something: a setting that does nothing is worse than a
- * setting that is missing, because it is a promise. `forceWebGL` sat here
- * unread from the day it was added.
- */
-/**
  * A scene's name, as the editor and a script both refer to it:
  * `scenes/Level2.scene.json` is `Level2`.
  *
@@ -187,178 +167,6 @@ export function resolveScene(
 export function sceneName(path: string): string {
   const file = path.split('/').at(-1) ?? path;
   return file.replace(/\.scene\.json$/i, '').replace(/\.json$/i, '');
-}
-
-export interface ProjectSettings {
-  /**
-   * Scene **id** shown while another loads. `null` swaps straight over.
-   *
-   * A scene rather than a built-in overlay, because everything else here is
-   * one: the bar, the logo and the Press Start are authored in the editor with
-   * the same tools as a level. It loads first and the target loads behind it —
-   * the classic Unity arrangement, which needs no additive loading at all.
-   */
-  loadingScene: SceneId | null;
-  rendering: RenderingSettings;
-  physics: PhysicsSettings;
-  /** Named build configurations, keyed by id; see `BuildProfile`. */
-  build: BuildProfiles;
-}
-
-export interface RenderingSettings {
-  /**
-   * Forces the WebGL2 backend. `WebGPURenderer` falls back on its own when
-   * WebGPU is missing; forcing it is how you find out whether a rendering bug
-   * belongs to the backend or to us.
-   */
-  forceWebGL: boolean;
-  antialias: boolean;
-  /** Cap on `devicePixelRatio`. The cheapest knob there is on a retina display. */
-  maxPixelRatio: number;
-  shadows: boolean;
-  /** Per light. Square, powers of two; 4096 is four times the memory of 2048. */
-  shadowMapSize: number;
-  /** `toneMappingExposure`. */
-  exposure: number;
-  /**
-   * Draw what a scene holds still as one `BatchedMesh` per material.
-   *
-   * A project setting rather than a flag each view sets for itself, and that is
-   * the point of it being here: the editor viewport and the running game have to
-   * answer this the same way, so they read one field and cannot hold two
-   * answers. They used to hold two defaults instead — the viewport assigning
-   * `true` to the binder, the game's runtime defaulting to `true` under a comment reading
-   * "on for a running game, off in the editor". They agreed by accident, and the
-   * comment described a divergence that would have been real the moment anyone
-   * believed it.
-   *
-   * Worth agreeing about, because a batch is not only a draw call saved. It
-   * gives up whole-object frustum culling, it gives up sorting, and it gives up
-   * per-instance culling as well as soon as anything in the scene casts a shadow
-   * — see `MeshBatcher`. All three are visible. A viewport that batches while
-   * the game does not is a viewport showing something the game will not do.
-   */
-  batching: boolean;
-}
-
-export interface PhysicsSettings {
-  gravity: Vec3;
-  /**
-   * Seconds per physics step. Smaller is more stable and more expensive, and
-   * it is not the frame rate — the solver runs at this rate whatever the
-   * display does.
-   */
-  fixedTimestep: number;
-  /**
-   * Ceiling on steps per frame. Without one, a frame that took a second asks
-   * for sixty steps, which takes longer than a second, and the simulation
-   * never catches up.
-   */
-  maxSubsteps: number;
-  /**
-   * Collision layers, in the order the matrix shows them: Default first,
-   * sixteen at most. A collider names one by id, and two colliders meet when
-   * their layers touch (`layersTouch`).
-   */
-  layers: CollisionLayer[];
-}
-
-export function createRenderingSettings(): RenderingSettings {
-  return {
-    forceWebGL: false,
-    antialias: true,
-    maxPixelRatio: 2,
-    shadows: true,
-    shadowMapSize: 2048,
-    exposure: 1,
-    batching: true,
-  };
-}
-
-export function createPhysicsSettings(): PhysicsSettings {
-  return {
-    gravity: [0, -9.81, 0],
-    fixedTimestep: 1 / 60,
-    maxSubsteps: 5,
-    layers: [createDefaultLayer()],
-  };
-}
-
-/**
- * What an exported build can be produced for.
- *
- * One today. It is an enum rather than a boolean because both engines make the
- * target the axis everything else hangs off, and retrofitting that is painful:
- * Unity switches an active platform and re-imports assets for it, Unreal cooks
- * per target platform. `desktop` — the same player wrapped in Electron — is the
- * next plausible one, which is why this is not called `web`.
- */
-export type BuildTargetId = 'web';
-
-/**
- * A named, saved set of build options — Unity's Build Profiles rather than a
- * dialog filled in from scratch each time. Kept in the project so that what a
- * build contains is reviewable in a diff and identical on another machine.
- *
- * Where a build goes is not part of it. The output folder was a field here, and
- * it was an absolute path on the author's computer — their home folder, so
- * usually their name — carried by every copy of a shared project, and naming a
- * folder that is not there, or someone else's, on any other computer. The
- * editor keeps it in its own data, by project and by profile.
- */
-export interface BuildProfile {
-  name: string;
-  target: BuildTargetId;
-  /**
-   * Scene **ids** to ship. The first is the entry point, as in Unity's Scenes
-   * In Build. Empty means "the start scene only".
-   */
-  scenes: SceneId[];
-  /**
-   * Ship every asset in the project rather than only what the scenes reach.
-   * Unreal's "cook everything"; useful when scripts load assets by name.
-   */
-  includeAllAssets: boolean;
-  /** Window title and document title of the produced page. */
-  title: string;
-  /**
-   * Where the build will be served from, or `''` for "relative to the page".
-   *
-   * Written into a `<base href>` on the exported page, so it governs everything
-   * at once: the player bundle, the favicon, the JSON documents beside them,
-   * every asset and the compiled script bundle are all resolved against the
-   * document, and one tag moves all of them together.
-   *
-   * Empty is the default and leaves the page exactly as the template ships it,
-   * which is right anywhere the address ends in a slash. A value is what fixes
-   * the case it does not: served at `/games/demo` with no redirect to
-   * `/games/demo/`, every relative URL resolves one level too high.
-   */
-  basePath: string;
-}
-
-export interface BuildProfiles {
-  /** Profile id the export command uses when none is named. */
-  active: string;
-  profiles: Record<string, BuildProfile>;
-}
-
-export const DEFAULT_BUILD_PROFILE_ID = 'web';
-
-export function createBuildProfiles(projectName: string): BuildProfiles {
-  return {
-    active: DEFAULT_BUILD_PROFILE_ID,
-    profiles: {
-      [DEFAULT_BUILD_PROFILE_ID]: {
-        name: 'Web',
-        target: 'web',
-        scenes: [],
-        includeAllAssets: false,
-        title: projectName,
-        basePath: '',
-      },
-    },
-  };
 }
 
 /**
@@ -442,11 +250,10 @@ export const CACHE_DIR = '.studio';
  * converted — a setting added since the file was written is a field it lacks,
  * and the format's version moved with it.
  *
- * Written by hand rather than as a schema: the settings are sections each with
- * a page of their own in Project Settings, and the profiles a record keyed by
- * id, which no field kind describes. Each section is read into a literal of its
- * interface, so a setting added to an interface and not read here does not
- * compile.
+ * The settings are checked to be an object of JSON values and no more: what
+ * each value is, is its registered setting's to say, and this runs where no
+ * registries are — the preload, as the main hands a window a project. Whoever
+ * holds the registries reads them (`readSettings`).
  */
 export function decodeProjectFile(value: unknown, path: DecodePath = []): Decoded<ProjectFile> {
   if (isRecord(value) && value['version'] !== PROJECT_FORMAT_VERSION) {
@@ -458,56 +265,8 @@ export function decodeProjectFile(value: unknown, path: DecodePath = []): Decode
     name: file.read('name', checks.string),
     engineVersion: file.read('engineVersion', checks.string),
     startScene: file.read('startScene', checks.sceneId),
-    settings: readSettings(file.record('settings')),
+    settings: file.decode('settings', decodeSettingsJson) ?? {},
   });
-}
-
-function readSettings(settings: RecordReader): ProjectSettings {
-  return {
-    loadingScene: settings.read('loadingScene', nullable(checks.sceneId)),
-    rendering: readRendering(settings.record('rendering')),
-    physics: readPhysics(settings.record('physics')),
-    build: readBuildProfiles(settings.record('build')),
-  };
-}
-
-function readRendering(rendering: RecordReader): RenderingSettings {
-  return {
-    forceWebGL: rendering.read('forceWebGL', checks.boolean),
-    antialias: rendering.read('antialias', checks.boolean),
-    maxPixelRatio: rendering.read('maxPixelRatio', checks.number),
-    shadows: rendering.read('shadows', checks.boolean),
-    shadowMapSize: rendering.read('shadowMapSize', checks.number),
-    exposure: rendering.read('exposure', checks.number),
-    batching: rendering.read('batching', checks.boolean),
-  };
-}
-
-function readPhysics(physics: RecordReader): PhysicsSettings {
-  return {
-    gravity: physics.read('gravity', checks.vec3),
-    fixedTimestep: physics.read('fixedTimestep', checks.number),
-    maxSubsteps: physics.read('maxSubsteps', checks.number),
-    layers: physics.decode('layers', decodeLayers) ?? [],
-  };
-}
-
-function readBuildProfiles(build: RecordReader): BuildProfiles {
-  const active = build.read('active', checks.string);
-  const profiles = build.record('profiles');
-  const read: Record<string, BuildProfile> = {};
-  for (const id of profiles.keys()) {
-    const profile = profiles.record(id);
-    read[id] = {
-      name: profile.read('name', checks.string),
-      target: profile.read('target', oneOf(['web'])),
-      scenes: profile.read('scenes', listOf(checks.sceneId)),
-      includeAllAssets: profile.read('includeAllAssets', checks.boolean),
-      title: profile.read('title', checks.string),
-      basePath: profile.read('basePath', checks.string),
-    };
-  }
-  return { active, profiles: read };
 }
 
 // ------------------------------------------------------------- what crosses to a window
@@ -555,12 +314,7 @@ function refusedProjectFile(): ProjectFile {
     name: '',
     engineVersion: '',
     startScene: checks.sceneId.standIn,
-    settings: {
-      loadingScene: null,
-      rendering: createRenderingSettings(),
-      physics: createPhysicsSettings(),
-      build: createBuildProfiles(''),
-    },
+    settings: {},
   };
 }
 
@@ -588,68 +342,4 @@ export function decodeOpenProject(value: unknown, path: DecodePath = []): Decode
     sceneId: open.read('sceneId', checks.sceneId),
     sceneJson: open.read('sceneJson', checks.string),
   });
-}
-
-/** The rendering section, read alone: what a launch carries. */
-export function decodeRenderingSettings(value: unknown, path: DecodePath = []): Decoded<RenderingSettings> {
-  const rendering = new RecordReader(value, path);
-  return rendering.done(readRendering(rendering));
-}
-
-/** The physics section, read alone: what a launch carries. */
-export function decodePhysicsSettings(value: unknown, path: DecodePath = []): Decoded<PhysicsSettings> {
-  const physics = new RecordReader(value, path);
-  return physics.done(readPhysics(physics));
-}
-
-/**
- * What a window asks to change of the project's settings: whole sections, each
- * read as `project.json` reads it, and only those it names. A key that is no
- * section is refused, as is a build table with no profile in it — an export
- * would have nothing to run, and no editor sends one.
- */
-export function decodeSettingsPatch(value: unknown, path: DecodePath = []): Decoded<Partial<ProjectSettings>> {
-  const patch = new RecordReader(value, path);
-  return patch.done({
-    ...(patch.has('loadingScene') ? { loadingScene: patch.read('loadingScene', nullable(checks.sceneId)) } : {}),
-    ...(patch.has('rendering') ? { rendering: readRendering(patch.record('rendering')) } : {}),
-    ...(patch.has('physics') ? { physics: readPhysics(patch.record('physics')) } : {}),
-    ...(patch.has('build') ? { build: readBuildPatch(patch.record('build')) } : {}),
-  });
-}
-
-function readBuildPatch(build: RecordReader): BuildProfiles {
-  const read = readBuildProfiles(build);
-  if (Object.keys(read.profiles).length === 0) {
-    build.refuse('profiles', 'field.invalid', 'expected at least one profile, found none');
-  }
-  return read;
-}
-
-/**
- * The settings a project's sections hold, as the runtime reads them: by
- * handle. A bridge while `project.json` still holds sections; a value its
- * setting refuses is left at the default, as the sections were already
- * decoded where they were read.
- */
-export function settingsOfSections(settings: Pick<ProjectSettings, 'loadingScene' | 'rendering' | 'physics'>): SettingsValues {
-  const { loadingScene, rendering, physics } = settings;
-  const pairs: readonly (readonly [Setting<unknown>, unknown])[] = [
-    [scenesLoading, loadingScene],
-    [renderingForceWebGL, rendering.forceWebGL],
-    [renderingAntialias, rendering.antialias],
-    [renderingMaxPixelRatio, rendering.maxPixelRatio],
-    [renderingShadows, rendering.shadows],
-    [renderingShadowMapSize, String(rendering.shadowMapSize)],
-    [renderingExposure, rendering.exposure],
-    [renderingBatching, rendering.batching],
-    [physicsGravity, physics.gravity],
-    [physicsFixedRate, String(Math.round(1 / physics.fixedTimestep))],
-    [physicsMaxSubsteps, physics.maxSubsteps],
-    [physicsLayers, physics.layers],
-  ];
-  return pairs.reduce((values, [setting, value]) => {
-    const next = values.set(setting, value);
-    return next.ok ? next.value : values;
-  }, noOverrides());
 }

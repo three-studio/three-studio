@@ -3,11 +3,22 @@ import {
   MAX_COLLISION_LAYERS,
   createId,
   isSceneId,
-  layerNamesProblem,
   layersTouch,
+  physicsFixedRate,
+  physicsGravity,
+  physicsLayers,
+  physicsMaxSubsteps,
+  renderingAntialias,
+  renderingExposure,
+  renderingForceWebGL,
+  renderingMaxPixelRatio,
+  renderingShadowMapSize,
+  renderingShadows,
+  scenesLoading,
   setLayersTouch,
   type CollisionLayer,
-  type ProjectSettings,
+  type Setting,
+  type SettingsValues,
 } from '@three-studio/core';
 import { Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
@@ -17,6 +28,7 @@ import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
 import { useStore } from 'zustand';
 import { isStartScene } from '../commands/sceneFiles';
+import { saveSettings } from '../services/settings';
 import { Field, Modal, type ModalSection, tooltip } from '@three-studio/ui';
 
 /**
@@ -43,34 +55,36 @@ export function ProjectSettingsDialog({ onClose }: { onClose: () => void }) {
   const project = useStore(services.project.store, (s) => s.project);
   const scenes = useStore(services.project.store, (s) => s.scenes);
   const [section, setSection] = useState('project');
-  const [draft, setDraft] = useState<ProjectSettings | null>(project?.settings ?? null);
+  const [draft, setDraft] = useState<SettingsValues>(() => services.settings.store.getState().project);
+  // The settings changed here, and only those are saved: Package… writes the
+  // build's, and a copy from when the dialog opened would undo them.
+  const [changed, setChanged] = useState<ReadonlySet<Setting<unknown>>>(new Set());
+  // Apart from the draft: a table the rows cannot tell apart stays on screen
+  // with its reason, and is not saved.
+  const [layers, setLayers] = useState(() => draft.get(physicsLayers));
   const [saving, setSaving] = useState(false);
 
-  if (!project || !draft) return null;
+  if (!project) return null;
 
-  // A Collider's Layer row lists the layers by name, so a table it could not
-  // tell apart is not saved.
-  const layersProblem = layerNamesProblem(draft.physics.layers);
+  const layersProblem = physicsLayers.problem(layers);
 
-  // Sections only. `loadingScene` is a single value, not a block to merge into.
-  const patch = <K extends 'rendering' | 'physics'>(
-    key: K,
-    value: Partial<ProjectSettings[K]>,
-  ) => setDraft({ ...draft, [key]: { ...draft[key], ...value } });
+  /** The draft with this value, decoded by its setting; a value it refuses is not taken. */
+  const put = (setting: Setting<unknown>, value: unknown) => {
+    const next = draft.set(setting, value);
+    if (!next.ok) return;
+    setDraft(next.value);
+    setChanged(new Set([...changed, setting]));
+  };
+  const putLayers = (next: CollisionLayer[]) => {
+    setLayers(next);
+    setChanged(new Set([...changed, physicsLayers]));
+  };
 
   const save = () => {
     setSaving(true);
-    void services.host.project
-      // Only the sections this dialog edits. `build` is written by the export
-      // as it runs, and sending a copy from when the dialog opened would undo
-      // the folder it just remembered.
-      .updateSettings({
-        rendering: draft.rendering,
-        physics: draft.physics,
-        loadingScene: draft.loadingScene,
-      })
-      .then((saved) => {
-        services.project.adoptProject(saved);
+    const change = new Map([...changed].map((setting): [Setting<unknown>, unknown] => [setting, setting === physicsLayers ? layers : draft.get(setting)]));
+    void saveSettings(services, change)
+      .then(() => {
         // Named rather than implied: several of these only take effect on the
         // next renderer, and a change that silently does nothing until an
         // unrelated action reads as broken.
@@ -171,14 +185,11 @@ export function ProjectSettingsDialog({ onClose }: { onClose: () => void }) {
             hint="Shown while another scene loads. It loads first, and the target loads behind it."
           >
             <select
-              value={draft.loadingScene ?? ''}
+              value={draft.get(scenesLoading) ?? ''}
               onChange={(event) =>
                 // Checked where it enters: the value of a <select> is text, and
                 // "None" is the empty one.
-                setDraft({
-                  ...draft,
-                  loadingScene: isSceneId(event.target.value) ? event.target.value : null,
-                })
+                put(scenesLoading, isSceneId(event.target.value) ? event.target.value : null)
               }
               className={INPUT}
             >
@@ -204,33 +215,31 @@ export function ProjectSettingsDialog({ onClose }: { onClose: () => void }) {
           <Field label="Force WebGL" hint="Applies on restart.">
             <input
               type="checkbox"
-              checked={draft.rendering.forceWebGL}
-              onChange={(event) => patch('rendering', { forceWebGL: event.target.checked })}
+              checked={draft.get(renderingForceWebGL)}
+              onChange={(event) => put(renderingForceWebGL, event.target.checked)}
             />
           </Field>
           <Field label="Antialiasing" hint="Applies on restart.">
             <input
               type="checkbox"
-              checked={draft.rendering.antialias}
-              onChange={(event) => patch('rendering', { antialias: event.target.checked })}
+              checked={draft.get(renderingAntialias)}
+              onChange={(event) => put(renderingAntialias, event.target.checked)}
             />
           </Field>
           <Field label="Shadows">
             <input
               type="checkbox"
-              checked={draft.rendering.shadows}
-              onChange={(event) => patch('rendering', { shadows: event.target.checked })}
+              checked={draft.get(renderingShadows)}
+              onChange={(event) => put(renderingShadows, event.target.checked)}
             />
           </Field>
           <Field label="Shadow map size" hint="Per light. 4096 is four times the memory of 2048.">
             <select
-              value={draft.rendering.shadowMapSize}
-              onChange={(event) =>
-                patch('rendering', { shadowMapSize: Number(event.target.value) })
-              }
+              value={draft.get(renderingShadowMapSize)}
+              onChange={(event) => put(renderingShadowMapSize, event.target.value)}
               className={INPUT}
             >
-              {[512, 1024, 2048, 4096].map((size) => (
+              {['512', '1024', '2048', '4096'].map((size) => (
                 <option key={size} value={size}>
                   {size} × {size}
                 </option>
@@ -246,10 +255,8 @@ export function ProjectSettingsDialog({ onClose }: { onClose: () => void }) {
               min={1}
               max={3}
               step={0.5}
-              value={draft.rendering.maxPixelRatio}
-              onChange={(event) =>
-                patch('rendering', { maxPixelRatio: Number(event.target.value) })
-              }
+              value={draft.get(renderingMaxPixelRatio)}
+              onChange={(event) => put(renderingMaxPixelRatio, Number(event.target.value))}
               className={INPUT}
             />
           </Field>
@@ -259,8 +266,8 @@ export function ProjectSettingsDialog({ onClose }: { onClose: () => void }) {
               min={0}
               max={4}
               step={0.05}
-              value={draft.rendering.exposure}
-              onChange={(event) => patch('rendering', { exposure: Number(event.target.value) })}
+              value={draft.get(renderingExposure)}
+              onChange={(event) => put(renderingExposure, Number(event.target.value))}
               className={INPUT}
             />
           </Field>
@@ -279,16 +286,11 @@ export function ProjectSettingsDialog({ onClose }: { onClose: () => void }) {
                   type="number"
                   step={0.1}
                   aria-label={`Gravity ${axis}`}
-                  value={draft.physics.gravity[index]}
+                  value={draft.get(physicsGravity)[index]}
                   onChange={(event) => {
-                    const [x, y, z] = draft.physics.gravity;
+                    const [x, y, z] = draft.get(physicsGravity);
                     const value = Number(event.target.value);
-                    const gravity: [number, number, number] = [
-                      index === 0 ? value : x,
-                      index === 1 ? value : y,
-                      index === 2 ? value : z,
-                    ];
-                    patch('physics', { gravity });
+                    put(physicsGravity, [index === 0 ? value : x, index === 1 ? value : y, index === 2 ? value : z]);
                   }}
                   className={INPUT}
                 />
@@ -296,18 +298,16 @@ export function ProjectSettingsDialog({ onClose }: { onClose: () => void }) {
             </div>
           </Field>
           <Field
-            label="Fixed timestep"
-            hint="Seconds per solver step. Not the frame rate — the solver runs at this rate whatever the display does."
+            label="Fixed rate"
+            hint="Solver steps per second. Not the frame rate — the solver runs at this rate whatever the display does."
           >
             <select
-              value={draft.physics.fixedTimestep}
-              onChange={(event) =>
-                patch('physics', { fixedTimestep: Number(event.target.value) })
-              }
+              value={draft.get(physicsFixedRate)}
+              onChange={(event) => put(physicsFixedRate, event.target.value)}
               className={INPUT}
             >
-              {[30, 50, 60, 120].map((hertz) => (
-                <option key={hertz} value={1 / hertz}>
+              {['30', '50', '60', '120'].map((hertz) => (
+                <option key={hertz} value={hertz}>
                   {hertz} Hz
                 </option>
               ))}
@@ -322,8 +322,8 @@ export function ProjectSettingsDialog({ onClose }: { onClose: () => void }) {
               min={1}
               max={20}
               step={1}
-              value={draft.physics.maxSubsteps}
-              onChange={(event) => patch('physics', { maxSubsteps: Number(event.target.value) })}
+              value={draft.get(physicsMaxSubsteps)}
+              onChange={(event) => put(physicsMaxSubsteps, Number(event.target.value))}
               className={INPUT}
             />
           </Field>
@@ -332,21 +332,14 @@ export function ProjectSettingsDialog({ onClose }: { onClose: () => void }) {
             hint="Every Collider starts on Default. Removing a layer puts its Colliders on Default."
             group
           >
-            <LayerList
-              layers={draft.physics.layers}
-              problem={layersProblem}
-              onChange={(layers) => patch('physics', { layers })}
-            />
+            <LayerList layers={layers} problem={layersProblem} onChange={putLayers} />
           </Field>
           <Field
             label="Collision matrix"
             hint="Ticked pairs touch. Unticked pairs pass through each other, and their sensors do not see each other."
             group
           >
-            <CollisionMatrix
-              layers={draft.physics.layers}
-              onChange={(layers) => patch('physics', { layers })}
-            />
+            <CollisionMatrix layers={layers} onChange={putLayers} />
           </Field>
         </section>
       )}

@@ -2,16 +2,13 @@ import {
   LAUNCH_SNAPSHOT_VERSION,
   PROJECT_FORMAT_VERSION,
   assertDefined,
-  createBuildProfiles,
   createDeviceLaunchOptions,
   createEmptyScene,
   createEntity,
   createMaterial,
   createMeshEntity,
   createPhysicsMaterial,
-  createPhysicsSettings,
   createPrefabInstance,
-  createRenderingSettings,
   createStarterScene,
   decodePrefab,
   decodeLaunchSnapshotJson,
@@ -71,9 +68,7 @@ function snapshot(): LaunchSnapshot {
     materials: new Map([[STONE, createMaterial('#808080')]]),
     physicsMaterials: new Map([[ICE, createPhysicsMaterial()]]),
     prefabs: new Map(),
-    rendering: createRenderingSettings(),
-    physics: createPhysicsSettings(),
-    loadingScene: null,
+    settings: { 'rendering.exposure': 1.5, 'physics.gravity': [0, -3, 0] },
   };
 }
 
@@ -295,7 +290,7 @@ describe('the same launch', () => {
     const a = snapshot();
     const keysTurned = {
       ...a,
-      rendering: reversed(a.rendering),
+      settings: reversed(a.settings),
       entry: { ...a.entry, scene: { ...a.entry.scene, entities: new Map([...a.entry.scene.entities].reverse()) } },
     };
 
@@ -311,7 +306,7 @@ describe('the same launch', () => {
       materials: new Map(a.materials).set(fixedId('asset', 'sand'), createMaterial('#c2b280')),
     };
     const slipperier = { ...a, physicsMaterials: new Map([[ICE, { ...createPhysicsMaterial(), friction: 0 }]]) };
-    const lighter = { ...a, physics: { ...a.physics, gravity: [0, -1.62, 0] as [number, number, number] } };
+    const lighter = { ...a, settings: { ...a.settings, 'physics.gravity': [0, -1.62, 0] } };
     const renamed = { ...a, entry: { ...a.entry, name: 'Level 2' } };
 
     expect(sameLaunchInputs(a, moved(a, 5))).toBe(false);
@@ -339,13 +334,13 @@ const project: ProjectFile = {
   name: 'Live',
   engineVersion: '0.1.0',
   startScene: SCENE_ID,
-  settings: {
-    loadingScene: null,
-    rendering: createRenderingSettings(),
-    physics: createPhysicsSettings(),
-    build: createBuildProfiles('Live'),
-  },
+  settings: {},
 };
+
+/** The project file as another window's write hands it to this one, with the list it holds. */
+function adopted(file: ProjectFile): void {
+  services.project.adoptContents({ project: file, scenes: [...services.project.store.getState().scenes], refusedScenes: [] });
+}
 
 function running(launch: string, overrides: Partial<DeviceServerStatus> = {}): DeviceServerStatus {
   return {
@@ -499,17 +494,11 @@ describe('watching the window', () => {
     it('the project adopted again with another gravity', () => {
       watch();
 
-      services.project.adoptProject({
-        ...project,
-        settings: {
-          ...project.settings,
-          physics: { ...project.settings.physics, gravity: [0, -1.62, 0] },
-        },
-      });
+      adopted({ ...project, settings: { ...project.settings, 'physics.gravity': [0, -1.62, 0] } });
       vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
 
       expect(sent()).toHaveLength(1);
-      expect(sent()[0]!.physics.gravity).toEqual([0, -1.62, 0]);
+      expect(sent()[0]!.settings['physics.gravity']).toEqual([0, -1.62, 0]);
     });
   });
 
@@ -528,7 +517,7 @@ describe('watching the window', () => {
       ],
       [
         'the project adopted again unchanged',
-        () => services.project.adoptProject(structuredClone(project)),
+        () => adopted(structuredClone(project)),
       ],
     ])('%s', (_what, change) => {
       watch();

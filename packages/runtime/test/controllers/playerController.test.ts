@@ -236,7 +236,7 @@ describe('PlayerController falls at the world it is in', () => {
 
   it('scales the fall with the project gravity instead of assuming Earth', async () => {
     // The defect: `const GRAVITY = 9.81` was written into the controller while
-    // every other body in the scene read `PhysicsSettings.gravity`. Changing a
+    // every other body in the scene read the project's `physics.gravity`. Changing a
     // project's gravity moved everything except the player.
     //
     // Asserted as a ratio rather than a closed form because the integration is

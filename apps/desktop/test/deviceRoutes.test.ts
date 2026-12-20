@@ -243,9 +243,7 @@ beforeAll(async () => {
     materials: new Map(),
     physicsMaterials: new Map(),
     prefabs: new Map(),
-    rendering: settings.rendering,
-    physics: settings.physics,
-    loadingScene: null,
+    settings,
   };
   const prepared = await prepareLaunch(
     registries,
@@ -687,10 +685,10 @@ describe('build.json', () => {
     const answer = await ask(under('game/build.json'));
 
     const served = JSON.parse(answer.body.toString()) as BuildManifest;
-    expect(served.rendering).toMatchObject({ forceWebGL: true, maxPixelRatio: 1 });
+    expect(served.settings).toMatchObject({ 'rendering.forceWebGL': true, 'rendering.maxPixelRatio': 1 });
     expect(answer.headers['cache-control']).toBe('no-store');
     // What the launch keeps is the project's: unticked, the next one is too.
-    expect(launch.manifest.rendering.forceWebGL).toBe(false);
+    expect(launch.manifest.settings['rendering.forceWebGL']).toBeUndefined();
   });
 });
 

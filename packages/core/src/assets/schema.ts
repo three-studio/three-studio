@@ -1,6 +1,7 @@
 import type { PhysicsMaterialDef } from '../scene/physicsMaterial';
 import type { AssetId, SceneId } from '../ids';
-import { ASSETS_DIR, type PhysicsSettings, type RenderingSettings } from '../project/schema';
+import { ASSETS_DIR } from '../project/schema';
+import type { SettingsJson } from '../settings/values';
 import type { MaterialDef } from '../scene/schema';
 import { isRecord } from '../conform';
 import {
@@ -71,6 +72,11 @@ export const MATERIAL_ASSET_VERSION = 1;
  * And `physicsMaterials` carries the physics materials a shipped scene links
  * to, by asset id: a player of 7 dropped beside this data would build every
  * linked collider with its own values.
+ *
+ * And `settings` carries the project's settings as `project.json` holds them —
+ * overrides by id, read by the player with its registries — in place of
+ * `rendering`, `physics` and `loadingScene`: a setting added later rides in it
+ * with no format moving.
  */
 export const BUILD_FORMAT_VERSION = 8;
 
@@ -139,21 +145,18 @@ export interface BuildScene {
 export interface BuildManifest {
   formatVersion: number;
   title: string;
-  /** The project's rendering settings, whole. */
-  rendering: RenderingSettings;
-  /** The project's physics settings, whole. */
-  physics: PhysicsSettings;
+  /**
+   * The project's settings, as `project.json` holds them: overrides by id. The
+   * loading scene is the build's — `null` when its scene does not ship — and a
+   * device's launch options are laid over it as it is served.
+   */
+  settings: SettingsJson;
   /**
    * Every scene in the build, entry point first; the rest ship for a script to
    * load later. A reference is an id, never a name and never a path — the path
    * is where the file is, and the name is what an author reads.
    */
   scenes: BuildScene[];
-  /**
-   * Id of the scene shown while another loads, or `null`. It ships with the
-   * build whether the profile lists it or not.
-   */
-  loadingScene: SceneId | null;
   /** Asset id → path, so nothing in a scene is a file name. */
   assets: Record<string, string>;
   /**

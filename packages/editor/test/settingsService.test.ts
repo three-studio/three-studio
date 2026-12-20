@@ -1,0 +1,76 @@
+import {
+  PROJECT_FORMAT_VERSION,
+  fixedId,
+  physicsGravity,
+  renderingShadows,
+  scenesLoading,
+  type ProjectFile,
+  type Setting,
+  type SettingsJson,
+} from '@three-studio/core';
+import { describe, expect, it } from 'vitest';
+import { saveSettings } from '../src/services/settings';
+import { builtInRegistries } from './registries';
+import { testHost, testServices } from './services';
+
+/*
+ * The window's settings: each project file the window takes on is read by
+ * the registered settings, and what a view saves goes to its scope's file, the
+ * settings named and no others.
+ */
+
+const registries = builtInRegistries();
+const SCENE = fixedId('scene', 'main');
+
+function file(settings: SettingsJson): ProjectFile {
+  return { version: PROJECT_FORMAT_VERSION, name: 'Settings', engineVersion: '0.6.0', startScene: SCENE, settings };
+}
+
+describe('the settings service', () => {
+  it('gives every setting its default until a project is taken on, then the project’s values', () => {
+    const services = testServices({ registries });
+    expect(services.settings.get(renderingShadows)).toBe(true);
+
+    services.project.adoptContents({ project: file({ 'rendering.shadows': false, 'weather.wind': 3 }), scenes: [], refusedScenes: [] });
+
+    expect(services.settings.get(renderingShadows)).toBe(false);
+    expect(services.settings.get(physicsGravity)).toEqual(physicsGravity.default);
+    expect(services.settings.store.getState().project.get(renderingShadows)).toBe(false);
+  });
+
+  it('says a value its setting refuses in the Console, and keeps its default', () => {
+    const services = testServices({ registries });
+
+    services.settings.adoptProject({ 'physics.gravity': [0, 1] });
+
+    expect(services.settings.get(physicsGravity)).toEqual(physicsGravity.default);
+    expect(services.console.store.getState().entries.at(-1)).toMatchObject({ level: 'error' });
+  });
+
+  it('saves the project’s settings named, through project.json, and takes on the file written', async () => {
+    const written: unknown[] = [];
+    const host = testHost({
+      'project:setSettings': (change: SettingsJson) => {
+        written.push(change);
+        return file(change);
+      },
+    });
+    const services = testServices({ registries, host: host.bridge });
+    const loading = fixedId('scene', 'loading');
+
+    await saveSettings(services, new Map<Setting<unknown>, unknown>([[scenesLoading, loading], [renderingShadows, false]]));
+
+    expect(written).toEqual([{ 'scenes.loading': loading, 'rendering.shadows': false }]);
+    expect(services.settings.get(scenesLoading)).toBe(loading);
+    expect(services.project.store.getState().project?.settings).toEqual({ 'scenes.loading': loading, 'rendering.shadows': false });
+  });
+
+  it('sends nothing when nothing of the project changed', async () => {
+    const host = testHost();
+    const services = testServices({ registries, host: host.bridge });
+
+    await saveSettings(services, new Map());
+
+    expect(host.invoked).toEqual([]);
+  });
+});

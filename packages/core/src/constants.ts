@@ -160,5 +160,8 @@ export const PREFAB_FORMAT_VERSION = 9;
  * 4 — scenes 12 and prefabs 9; and `project.json` itself is decoded, every
  * field of the kind it is declared and no other. A build profile holds no
  * output folder: that is a path on one computer, kept in the editor's data.
+ * And `settings` holds overrides by registered setting id — a value that
+ * differs from its default, and nothing else — in place of the sections
+ * `rendering`, `physics`, `build` and `loadingScene`.
  */
 export const PROJECT_FORMAT_VERSION = 4;

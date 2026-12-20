@@ -5,10 +5,8 @@ import {
   createDefaultLayer,
   createMaterial,
   createPhysicsMaterial,
-  createPhysicsSettings,
   createEntity,
   createPrefabDoc,
-  createRenderingSettings,
   createStarterScene,
   decodeLaunchSnapshotJson,
   encodeLaunchSnapshot,
@@ -59,13 +57,12 @@ function snapshot(): LaunchSnapshot {
     prefabs: new Map([
       [CRATE, crate()],
     ]),
-    rendering: { ...createRenderingSettings(), exposure: 1.5 },
-    physics: {
-      ...createPhysicsSettings(),
-      gravity: [0, -3, 0],
-      layers: [createDefaultLayer(), { id: 'player', name: 'Player', ignores: ['default'] }],
+    settings: {
+      'rendering.exposure': 1.5,
+      'physics.gravity': [0, -3, 0],
+      'physics.layers': [createDefaultLayer(), { id: 'player', name: 'Player', ignores: ['default'] }],
+      'scenes.loading': fixedId('scene', 'loading'),
     },
-    loadingScene: fixedId('scene', 'loading'),
   };
 }
 
@@ -87,7 +84,7 @@ describe('a launch snapshot, as it is sent', () => {
     );
     expect(wire.prefabs).toEqual({ [CRATE]: expect.any(String) });
     expect(wire.materials).toEqual(Object.fromEntries(original.materials));
-    expect(wire.loadingScene).toBe('loading');
+    expect(wire.settings).toEqual(original.settings);
   });
 });
 
@@ -136,10 +133,18 @@ describe('a launch snapshot, decoded where it arrives and received with its docu
     expect(faults(decodeLaunchSnapshotJson({ ...sent(), prefabs: { tree: { not: 'text' } } }))).toEqual([
       'prefabs.tree: expected a prefab as text, found {"not":"text"}',
     ]);
-    expect(faults(decodeLaunchSnapshotJson({ ...sent(), rendering: 'x', trap: 1 }))).toEqual([
-      'rendering: expected an object, found "x"',
+    expect(faults(decodeLaunchSnapshotJson({ ...sent(), settings: 'x', trap: 1 }))).toEqual([
+      'settings: expected an object of settings, found "x"',
       'trap: is no field this build reads',
     ]);
+  });
+
+  it('refuses a setting its registered setting refuses, naming it, and carries one it does not register as it came', () => {
+    expect(() => received({ ...sent(), settings: { 'physics.gravity': [0, 1] } })).toThrow(
+      "The launch's settings\nsettings.physics.gravity: expected three finite numbers",
+    );
+    const settings = { ...sent().settings, 'modules.weather.wind': 3 };
+    expect(received({ ...sent(), settings }).snapshot.settings).toEqual(settings);
   });
 
   it('refuses an entry scene or a prefab its decoder refuses, in words naming it', () => {

@@ -3,9 +3,7 @@ import {
   LAUNCH_SNAPSHOT_VERSION,
   createMaterial,
   createPhysicsMaterial,
-  createPhysicsSettings,
   createPrefabDoc,
-  createRenderingSettings,
   createStarterScene,
   defaultSettings,
   fixedId,
@@ -79,9 +77,7 @@ function snapshot(): LaunchSnapshot {
     materials: new Map([[fixedId('asset', 'stone'), createMaterial()]]),
     physicsMaterials: new Map([[fixedId('asset', 'ice'), { ...createPhysicsMaterial(), friction: 0 }]]),
     prefabs: new Map([[crate.id, crate]]),
-    rendering: { ...createRenderingSettings(), exposure: 1.5 },
-    physics: { ...createPhysicsSettings(), gravity: [0, -3, 0] },
-    loadingScene: fixedId('scene', 'loading'),
+    settings: { 'rendering.exposure': 1.5, 'physics.gravity': [0, -3, 0], 'scenes.loading': fixedId('scene', 'loading') },
   };
 }
 
@@ -150,9 +146,7 @@ describe('what else a launch says', () => {
   it('carries the snapshot’s settings, materials, physics materials and prefabs', () => {
     const launched = snapshot();
     const build = launchManifest(registries, contents({ snapshot: launched }));
-    expect(build.rendering).toEqual(launched.rendering);
-    expect(build.physics).toEqual(launched.physics);
-    expect(build.loadingScene).toBe('loading');
+    expect(build.settings).toEqual(launched.settings);
     expect(build.materials).toEqual(Object.fromEntries(launched.materials));
     expect(build.physicsMaterials).toEqual(Object.fromEntries(launched.physicsMaterials));
     // Each as the JSON a prefab is written as, which is what a device reads.

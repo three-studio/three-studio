@@ -2,42 +2,47 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_COLLISION_LAYERS,
   PROJECT_FORMAT_VERSION,
-  createBuildProfiles,
+  activateCore,
+  buildProfiles,
+  createCoreRegistries,
   createDefaultLayer,
-  createPhysicsSettings,
-  createRenderingSettings,
   createSceneId,
   decodeProjectFile,
+  decodeProjectSettings,
   isRecord,
+  physicsLayers,
+  renderingShadows,
+  scenesLoading,
   versionRefusal,
+  withSetting,
   type Decoded,
   type ProjectFile,
 } from '../src/index';
 
 /*
- * `project.json`, decoded where it is read: every field the interfaces name,
- * of the kind they name, and nothing else. A project of another format is
- * refused whole, in one line, before anything else in it is read; a field that
- * is missing, mistyped or unknown is refused where it sits. Nothing is filled
- * in and nothing is converted: until 1.0.0 a format that moves is a project the
- * branch refuses, with words saying so.
+ * `project.json`, decoded where it is read: every field the interface names,
+ * of the kind it names, and nothing else; its settings an object of JSON
+ * values, each then read by its registered setting. A project of another
+ * format is refused whole, in one line, before anything else in it is read; a
+ * field that is missing, mistyped or unknown is refused where it sits, and so
+ * is a setting's value its setting refuses. Nothing is filled in and nothing is
+ * converted: until 1.0.0 a format that moves is a project the branch refuses,
+ * with words saying so.
  */
+
+const registries = createCoreRegistries();
+activateCore(registries);
 
 const start = createSceneId();
 
-/** A project as `createProject` writes it: every section from its factory. */
+/** A project as `createProject` writes it: every setting at its default. */
 function created(): ProjectFile {
   return {
     version: PROJECT_FORMAT_VERSION,
     name: 'Decoded',
     engineVersion: '0.6.0',
     startScene: start,
-    settings: {
-      loadingScene: null,
-      rendering: createRenderingSettings(),
-      physics: createPhysicsSettings(),
-      build: createBuildProfiles('Decoded'),
-    },
+    settings: {},
   };
 }
 
@@ -63,30 +68,21 @@ describe('a project file', () => {
     expect(decodeProjectFile(JSON.parse(JSON.stringify(created())))).toEqual({ ok: true, value: created() });
   });
 
-  it('decodes a loading scene, a profile of its own and a table of layers', () => {
+  it('decodes overrides by id, and keeps one this build does not register as found', () => {
     const project = created();
     const loading = createSceneId();
-    project.settings.loadingScene = loading;
-    project.settings.physics.layers = [
-      { ...createDefaultLayer(), ignores: ['ghost'] },
-      { id: 'ghost', name: 'Ghost', ignores: ['ghost'] },
-    ];
-    project.settings.build = {
-      active: 'itch',
-      profiles: {
-        ...createBuildProfiles('Decoded').profiles,
-        itch: {
-          name: 'Itch',
-          target: 'web',
-          scenes: [start, loading],
-          includeAllAssets: true,
-          title: 'My Game',
-          basePath: '/games/demo/',
-        },
-      },
-    };
+    const json = { 'scenes.loading': loading, 'rendering.shadows': false, 'modules.weather.wind': { speed: 3, gusts: [1, 2] } };
+    const file = { ...project, settings: json };
 
-    expect(decodeProjectFile(structuredClone(project))).toEqual({ ok: true, value: project });
+    const decoded = decodeProjectFile(structuredClone(file));
+    expect(decoded).toEqual({ ok: true, value: file });
+    if (!decoded.ok) return;
+    const settings = decodeProjectSettings(registries, decoded.value.settings);
+    expect(settings.ok && settings.value.get(scenesLoading)).toBe(loading);
+    expect(settings.ok && settings.value.get(renderingShadows)).toBe(false);
+    // Written back as found, byte for byte, around a setting changed beside it.
+    const written = withSetting(decoded.value.settings, renderingShadows, true);
+    expect(JSON.stringify(written)).toBe(JSON.stringify({ 'scenes.loading': loading, 'modules.weather.wind': { speed: 3, gusts: [1, 2] } }));
   });
 
   it.each([
@@ -94,14 +90,6 @@ describe('a project file', () => {
     [['engineVersion']],
     [['startScene']],
     [['settings']],
-    [['settings', 'loadingScene']],
-    [['settings', 'rendering']],
-    [['settings', 'rendering', 'batching']],
-    [['settings', 'physics', 'gravity']],
-    [['settings', 'physics', 'layers']],
-    [['settings', 'build', 'active']],
-    [['settings', 'build', 'profiles']],
-    [['settings', 'build', 'profiles', 'web', 'basePath']],
   ])('refuses a project missing %j, there and nowhere else', (path) => {
     const decoded = decodeProjectFile(edited(path, (record, key) => delete record[key]));
 
@@ -114,15 +102,9 @@ describe('a project file', () => {
     [['startScene'], ''],
     [['startScene'], 7],
     [['settings'], []],
-    [['settings', 'loadingScene'], ''],
-    [['settings', 'rendering', 'antialias'], 'yes'],
-    [['settings', 'rendering', 'maxPixelRatio'], 'two'],
-    [['settings', 'physics', 'gravity'], [0, -9.81]],
-    [['settings', 'physics', 'layers'], 'default'],
-    [['settings', 'build', 'active'], 1],
-    [['settings', 'build', 'profiles', 'web', 'target'], 'ios'],
-    [['settings', 'build', 'profiles', 'web', 'scenes'], ['']],
-    [['settings', 'build', 'profiles', 'web'], 'Web'],
+    [['settings'], 'none'],
+    // A value JSON cannot write back as it was read.
+    [['settings', 'rendering.exposure'], Number.NaN],
   ])('refuses %j holding %j, where it sits', (path, value) => {
     const decoded = decodeProjectFile(edited(path, (record, key) => (record[key] = value)));
 
@@ -132,10 +114,6 @@ describe('a project file', () => {
   it.each([
     // The list of scenes this file held until format 2: the directory is the list now.
     [['scenes'], [{ id: 'a', name: 'main', path: 'scenes/main.scene.json' }]],
-    [['settings', 'rendering', 'dither'], true],
-    [['settings', 'build', 'profiles', 'web', 'platform'], 'web'],
-    // A profile's output folder, a path on the author's computer: the editor's data holds it now.
-    [['settings', 'build', 'profiles', 'web', 'outputDir'], '/builds/Races'],
   ])('refuses %j, which is no field this build reads', (path, value) => {
     const decoded = decodeProjectFile(edited(path, (record, key) => (record[key] = value)));
 
@@ -143,11 +121,11 @@ describe('a project file', () => {
   });
 
   it('collects every fault at once', () => {
-    const decoded = decodeProjectFile({ ...created(), name: 3, settings: { ...created().settings, rendering: null }, extra: 1 });
+    const decoded = decodeProjectFile({ ...created(), name: 3, settings: { 'rendering.exposure': Infinity }, extra: 1 });
 
     expect(faults(decoded)).toEqual([
       ['field.invalid', 'name'],
-      ['field.invalid', 'settings', 'rendering'],
+      ['field.invalid', 'settings', 'rendering.exposure'],
       ['field.unexpected', 'extra'],
     ]);
   });
@@ -173,14 +151,25 @@ describe('a project of another format', () => {
   });
 });
 
-describe('a table of collision layers', () => {
-  const layers = (table: unknown) =>
-    decodeProjectFile(edited(['settings', 'physics', 'layers'], (record, key) => (record[key] = table)));
+describe('a project\'s settings, read by their registered settings', () => {
+  const read = (json: Record<string, unknown>) => decodeProjectSettings(registries, json);
 
-  it('decodes as the editor writes it', () => {
+  it('refuses a value its setting refuses, naming where it sits', () => {
+    const table = [createDefaultLayer(), { id: 'ghost', name: 7, ignores: [], solid: true }];
+
+    expect(faults(read({ 'physics.layers': table }))).toEqual([
+      ['field.invalid', 'settings', 'physics.layers', 1, 'name'],
+      ['field.unexpected', 'settings', 'physics.layers', 1, 'solid'],
+    ]);
+    expect(faults(read({ 'scenes.loading': '' }))).toEqual([['field.invalid', 'settings', 'scenes.loading']]);
+    expect(faults(read({ 'rendering.shadowMapSize': 2048 }))).toEqual([['field.invalid', 'settings', 'rendering.shadowMapSize']]);
+  });
+
+  it('reads the layers as the editor writes them', () => {
     const table = [createDefaultLayer(), { id: 'ghost', name: 'Ghost', ignores: ['default'] }];
+    const decoded = read({ 'physics.layers': table });
 
-    expect(layers(table)).toMatchObject({ ok: true, value: { settings: { physics: { layers: table } } } });
+    expect(decoded.ok && decoded.value.get(physicsLayers)).toEqual(table);
   });
 
   it.each([
@@ -192,19 +181,28 @@ describe('a table of collision layers', () => {
     ['with a repeated id', [createDefaultLayer(), { id: 'ghost', name: 'Ghost', ignores: [] }, { id: 'ghost', name: 'Ghost 2', ignores: [] }]],
     ['with an empty id', [createDefaultLayer(), { id: '', name: 'Nobody', ignores: [] }]],
     ['ignoring a layer it lacks', [{ ...createDefaultLayer(), ignores: ['ghost'] }]],
+    ['with two layers of one name', [createDefaultLayer(), { id: 'a', name: 'Ghost', ignores: [] }, { id: 'b', name: 'Ghost', ignores: [] }]],
     ['empty', []],
-  ])('is refused %s, as one fault of the table', (_what, table) => {
-    expect(layers(table)).toEqual({
+  ])('refuses a table of layers %s, as one fault of the table', (_what, table) => {
+    expect(read({ 'physics.layers': table })).toEqual({
       ok: false,
-      diagnostics: [{ code: 'layers.invalid', message: expect.any(String), path: ['settings', 'physics', 'layers'] }],
+      diagnostics: [{ code: 'field.invalid', message: expect.any(String), path: ['settings', 'physics.layers'] }],
     });
   });
 
-  it('refuses a malformed layer where it sits', () => {
-    expect(faults(layers([createDefaultLayer(), { id: 'ghost', name: 7, ignores: [], solid: true }]))).toEqual([
-      ['field.invalid', 'settings', 'physics', 'layers', 1, 'name'],
-      ['field.unexpected', 'settings', 'physics', 'layers', 1, 'solid'],
-    ]);
-    expect(faults(layers([createDefaultLayer(), 'ghost']))).toEqual([['field.invalid', 'settings', 'physics', 'layers', 1]]);
+  it.each([
+    ['none', []],
+    ['two of one id', [{ id: 'web', name: 'A', target: 'web', scenes: [], includeAllAssets: false, title: '', basePath: '' }, { id: 'web', name: 'B', target: 'web', scenes: [], includeAllAssets: false, title: '', basePath: '' }]],
+    ['a base with a query', [{ id: 'web', name: 'A', target: 'web', scenes: [], includeAllAssets: false, title: '', basePath: '/a?b' }]],
+  ])('refuses build profiles holding %s', (_what, profiles) => {
+    expect(faults(read({ 'build.profiles': profiles }))).toEqual([['field.invalid', 'settings', 'build.profiles']]);
+  });
+
+  it('reads a profile of its own, its scenes by id', () => {
+    const scene = createSceneId();
+    const profiles = [...buildProfiles.default, { id: 'itch', name: 'Itch', target: 'web', scenes: [scene], includeAllAssets: true, title: 'My Game', basePath: '/games/demo/' }];
+    const decoded = read({ 'build.profiles': profiles, 'build.activeProfile': 'itch' });
+
+    expect(decoded.ok && decoded.value.get(buildProfiles)).toEqual(profiles);
   });
 });

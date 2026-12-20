@@ -18,10 +18,10 @@ import type {
   PhysicsMaterialDef,
   ProjectContents,
   ProjectFile,
-  ProjectSettings,
   ProjectSummary,
   SceneEntry,
   SceneId,
+  SettingsJson,
   ShortcutPreferences,
   DecodePath,
   Decoded,
@@ -183,13 +183,15 @@ export type ProjectCalls = {
   /** Clears the main process's notion of the open project. */
   close: Call<[], void>;
   /**
-   * Merges a patch into the project's settings and returns the saved file.
+   * Writes these project settings, by id, into `project.json` and returns the
+   * saved file. Each id must be a registered project setting's and each value
+   * one its setting takes — else the call is rejected, naming them. A value
+   * equal to its default is removed; every key not named is kept as found.
    *
-   * A patch rather than the whole object: a dialog holds a copy from the
-   * moment it opened, and an export running behind it writes the folder it
-   * used into the same file. Sending the whole thing back would undo that.
+   * The settings named and no others: a dialog holds a copy from the moment
+   * it opened, and another window may have written the file since.
    */
-  updateSettings: Call<[patch: Partial<ProjectSettings>], ProjectFile>;
+  setSettings: Call<[change: SettingsJson], ProjectFile>;
 };
 
 export type ProjectApi = Invocations<ProjectCalls> & {

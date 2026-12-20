@@ -6,10 +6,7 @@ import {
   PROJECT_FORMAT_VERSION,
   SCENES_DIR,
   assertDefined,
-  createBuildProfiles,
   createEmptyScene,
-  createPhysicsSettings,
-  createRenderingSettings,
   fixedId,
   serializeScene,
   type ProjectFile,
@@ -52,12 +49,7 @@ async function projectWith(paths: readonly string[]): Promise<string> {
     name: 'Discovery',
     engineVersion: '0.1.0',
     startScene: assertDefined(ids[0], 'the first scene'),
-    settings: {
-      loadingScene: null,
-      rendering: createRenderingSettings(),
-      physics: createPhysicsSettings(),
-      build: createBuildProfiles('Discovery'),
-    },
+    settings: {},
   };
   await writeFile(join(root, PROJECT_FILE_NAME), JSON.stringify(project, null, 2), 'utf8');
   return root;
@@ -113,7 +105,7 @@ describe('the scenes of a project are the files under scenes/', () => {
     await writeFile(join(root, SCENES_DIR, 'Boss.scene.json'), '{ half a file', 'utf8');
 
     expect((await discoverScenes(root)).scenes.map((scene) => scene.name)).toEqual(['main']);
-    expect((await openProject(root)).sceneId).toBeTruthy();
+    expect((await openProject(registries, root)).sceneId).toBeTruthy();
   });
 
   /*
@@ -154,7 +146,7 @@ describe('the scenes of a project are the files under scenes/', () => {
       [`${SCENES_DIR}/List.scene.json`, ['field.invalid ']],
       [`${SCENES_DIR}/Number.scene.json`, ['field.invalid id']],
     ]);
-    expect((await openProject(root)).refusedScenes).toEqual(refusedScenes);
+    expect((await openProject(registries, root)).refusedScenes).toEqual(refusedScenes);
   });
 });
 
@@ -166,7 +158,7 @@ describe('opening a project whose scenes moved without it', () => {
     // project must fall back rather than refuse.
     await rm(join(root, SCENES_DIR, 'Boss.scene.json'));
 
-    const opened = await openProject(root);
+    const opened = await openProject(registries, root);
     expect(opened.sceneId).toBe(scenes[1]!.id);
     expect(opened.scenes.map((scene) => scene.name)).toEqual(['main']);
   });
@@ -174,14 +166,14 @@ describe('opening a project whose scenes moved without it', () => {
   it('ignores a wanted scene that is no longer on disk', async () => {
     const root = await projectWith(['main']);
     // A window reopening on a URL from before the scene was deleted.
-    const opened = await openProject(root, fixedId('scene', 'an-id-nothing-has'));
+    const opened = await openProject(registries, root, fixedId('scene', 'an-id-nothing-has'));
     expect(opened.sceneId).toBe((await discoverScenes(root)).scenes[0]!.id);
   });
 
   it('refuses only when there is no scene at all', async () => {
     const root = await projectWith(['main']);
     await rm(join(root, SCENES_DIR, 'main.scene.json'));
-    await expect(openProject(root)).rejects.toBeInstanceOf(ProjectError);
+    await expect(openProject(registries, root)).rejects.toBeInstanceOf(ProjectError);
   });
 });
 
@@ -217,7 +209,7 @@ describe('two files claiming one id', () => {
     const root = await withDuplicate();
     const { scenes } = await discoverScenes(root);
 
-    const opened = await openProject(root, scenes[0]!.id);
+    const opened = await openProject(registries, root, scenes[0]!.id);
     expect(opened.scenePath).toBe(`${SCENES_DIR}/Boss copy.scene.json`);
   });
 });

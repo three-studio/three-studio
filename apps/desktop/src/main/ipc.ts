@@ -13,7 +13,7 @@ import {
   type PhysicsMaterialDef,
   type ProjectContents,
   type ProjectFile,
-  type ProjectSettings,
+  type SettingsJson,
   type AssetChange,
   type CoreRegistries,
   type LayoutPreferences,
@@ -29,6 +29,7 @@ import {
   decodePrefab,
   receiveLaunch,
   unwrap,
+  writeSettings,
   type PrefabDoc,
 } from '@three-studio/core';
 import {
@@ -80,6 +81,7 @@ import {
   createProject,
   discoverScenes,
   openProject,
+  projectSettings,
   readProject,
   readSceneFile,
   saveScene,
@@ -316,7 +318,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     },
 
     open: async (event, projectPath: string, sceneId: SceneId | null): Promise<OpenProject> => {
-      const opened = adopt(await openProject(projectPath, sceneId ?? undefined));
+      const opened = adopt(await openProject(deps.registries, projectPath, sceneId ?? undefined));
       // A window opened without a scene id lands on the start scene, and this
       // is where the main process learns which that was — see `noteScene`.
       deps.noteScene(event.sender, opened.sceneId);
@@ -345,7 +347,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       const picked = result.canceled ? undefined : result.filePaths[0];
       if (picked === undefined) return null;
       // The picker selects project.json; the project is the directory holding it.
-      return adopt(await openProject(picked.endsWith(PROJECT_FILE_NAME) ? dirname(picked) : picked));
+      return adopt(await openProject(deps.registries, picked.endsWith(PROJECT_FILE_NAME) ? dirname(picked) : picked));
     },
 
     saveScene: (
@@ -426,18 +428,17 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       return announce(contents, event.sender, contents);
     },
 
-    updateSettings: async (event, patch: Partial<ProjectSettings>): Promise<ProjectFile> => {
+    setSettings: async (event, change: SettingsJson): Promise<ProjectFile> => {
       const projectPath = requireProject();
       // Re-read inside the write rather than trusting the renderer's copy: the
       // file may have moved on since the dialog opened, and another window may
       // be setting the start scene at this very moment. `updateProject` is what
-      // makes the read and the write one step.
+      // makes the read and the write one step. Each value is decoded by its
+      // registered setting here, where the registries are: the channel only
+      // knows it is JSON.
       const updated = await updateProject(projectPath, (project) => ({
         ...project,
-        // Whole sections, each decoded by the channel as `project.json` reads
-        // it, merged over the settings on disk: an export running behind the
-        // dialog may have written the file since it opened.
-        settings: { ...project.settings, ...patch },
+        settings: unwrap(writeSettings(deps.registries, 'project', project.settings, change), 'Project settings'),
       }));
       // Settings cannot change which scenes exist, but the broadcast carries
       // the whole of what a window holds, so the list has to come along or the
@@ -583,7 +584,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       // reproducible from.
       const project = await readProject(projectPath);
       const { profile, outputDir } = requireBuildProfile(
-        project.settings.build,
+        projectSettings(deps.registries, projectPath, project),
         await readOutputFolders(outputFoldersFile(), projectPath),
       );
 

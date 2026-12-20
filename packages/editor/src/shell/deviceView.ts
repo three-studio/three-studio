@@ -9,7 +9,6 @@ import {
   type DeviceServerStatus,
   type DeviceState,
   type DeviceTransport,
-  type RenderingSettings,
 } from '@three-studio/core';
 import type { Platform } from '@three-studio/host-api';
 import {
@@ -197,7 +196,7 @@ export interface DeviceViewContext {
    * The open project's rendering settings, which may force WebGL2 themselves;
    * `null` with no project. Read by the caller, so that this stays pure.
    */
-  projectRendering: Pick<RenderingSettings, 'forceWebGL' | 'maxPixelRatio'> | null;
+  projectRendering: { readonly forceWebGL: boolean; readonly maxPixelRatio: number } | null;
   /** The devices this window is taking a screenshot of, read by the caller as the rendering is. */
   capturing: readonly string[];
 }

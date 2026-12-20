@@ -1,3 +1,4 @@
+import { renderingForceWebGL, renderingMaxPixelRatio } from '@three-studio/core';
 import { ChevronDown, Smartphone } from 'lucide-react';
 import { useRef } from 'react';
 import { currentContext } from '../commands/command';
@@ -31,8 +32,10 @@ export function DeviceButton({ className = '' }: { className?: string }) {
   // Read so that the button re-renders when it changes: whether a launch can
   // run is the open project's question.
   useStore(services.project.store, (s) => s.summary);
-  // Whether the project forces WebGL2 itself, which a row says.
-  const rendering = useStore(services.project.store, (s) => s.project?.settings.rendering ?? null);
+  // Whether the project forces WebGL2 itself, and its own cap, which rows say.
+  const opened = useStore(services.project.store, (s) => s.project !== null);
+  const forceWebGL = useStore(services.settings.store, (s) => s.project.get(renderingForceWebGL));
+  const maxPixelRatio = useStore(services.settings.store, (s) => s.project.get(renderingMaxPixelRatio));
 
   const launch = launchOnDevices;
   const view = deviceView(status, {
@@ -40,7 +43,7 @@ export function DeviceButton({ className = '' }: { className?: string }) {
     dev: import.meta.env.DEV,
     ownLaunch,
     liveReloadRefused,
-    projectRendering: rendering,
+    projectRendering: opened ? { forceWebGL, maxPixelRatio } : null,
     capturing,
   });
 

@@ -19,7 +19,7 @@ import {
   decodeProjectContents,
   decodeProjectFile,
   decodeProjectSummary,
-  decodeSettingsPatch,
+  decodeSettingsJson,
   decodeShortcutPreferences,
   invalid,
   isDeviceId,
@@ -209,7 +209,7 @@ export const CHANNELS: Channels = {
     setStartScene: { name: 'project:setStartScene', args: oneArgument(sceneId), reply: decodeProjectContents },
     forget: { name: 'project:forget', args: oneArgument(text), reply: nothing },
     close: { name: 'project:close', args: noArguments(), reply: nothing },
-    updateSettings: { name: 'project:updateSettings', args: oneArgument(decodeSettingsPatch), reply: decodeProjectFile },
+    setSettings: { name: 'project:setSettings', args: oneArgument(decodeSettingsJson), reply: decodeProjectFile },
   },
   assets: {
     list: { name: 'assets:list', args: noArguments(), reply: decodeAssetManifest },

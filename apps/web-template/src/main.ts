@@ -10,7 +10,7 @@ import {
   idMapOf,
   isAssetId,
   prefabsFromJson,
-  settingsOfSections,
+  decodeProjectSettings,
   unwrap,
   type CoreRegistries,
   type SceneDoc,
@@ -184,7 +184,9 @@ async function boot(): Promise<void> {
   const scripts = await loadScripts(build.scripts);
 
   const { materials, physicsMaterials } = build;
-  const settings = settingsOfSections(build);
+  // Read by this build's registries, as `project.json` is in the editor: a
+  // value its setting refuses stops the game, named, as another format does.
+  const settings = unwrap(decodeProjectSettings(registries, build.settings), BUILD_LAYOUT.manifest);
 
   const { renderer, backend } = await createRenderer({ canvas, ...rendererOptionsOf(settings) });
 

@@ -1,10 +1,7 @@
 import {
   PROJECT_FORMAT_VERSION,
-  createBuildProfiles,
   createEmptyScene,
   createMeshEntity,
-  createPhysicsSettings,
-  createRenderingSettings,
   defaultSettings,
   emptyManifest,
   fixedId,
@@ -44,12 +41,7 @@ const startingOn = (startScene: SceneId): ProjectFile => ({
   name: 'Races',
   engineVersion: '0.1.0',
   startScene,
-  settings: {
-    loadingScene: null,
-    rendering: createRenderingSettings(),
-    physics: createPhysicsSettings(),
-    build: createBuildProfiles('Races'),
-  },
+  settings: {},
 });
 
 function named(name: string) {

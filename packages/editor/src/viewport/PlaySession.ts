@@ -1,12 +1,9 @@
 import {
   LAUNCH_SNAPSHOT_VERSION,
-  createPhysicsSettings,
-  createRenderingSettings,
   decodeScene,
   findComponentById,
   formatLogArgs,
   resolveScene,
-  settingsOfSections,
   unwrap,
   type ComponentId,
   type CoreRegistries,
@@ -277,6 +274,9 @@ export class PlaySession {
       // answered with — copied by the scene source at every read — and what a
       // launch made during Play sends.
       const inputs = readPlayInputs(this.services);
+      // The values `inputs.settings` holds, as this window read them: what
+      // the world below is built with.
+      const settings = this.services.settings.store.getState().project;
       play.setRunning(inputs);
 
       // Compiled fresh on every Play, so editing a script and pressing Play is
@@ -323,7 +323,7 @@ export class PlaySession {
         // The project's at the press, as a launch sends them: the world reads
         // its own (the clock, shadows, batching, physics, the loading scene),
         // while the renderer it draws on keeps what the edit view was made with.
-        settings: settingsOfSections(inputs),
+        settings,
         // Without this a mesh linked to a material asset would play with its
         // embedded material — the scene would look different the moment you
         // pressed Play, for no reason the author could see.
@@ -533,9 +533,7 @@ export function readPlayInputs({
     materials,
     physicsMaterials,
     prefabs,
-    rendering: file?.settings.rendering ?? createRenderingSettings(),
-    physics: file?.settings.physics ?? createPhysicsSettings(),
-    loadingScene: file?.settings.loadingScene ?? null,
+    settings: file?.settings ?? {},
   };
 }
 

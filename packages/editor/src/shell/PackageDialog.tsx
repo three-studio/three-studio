@@ -1,15 +1,18 @@
 import {
   BUILD_LAYOUT,
   basePathProblem,
+  buildActiveProfile,
+  buildProfiles,
   normalizeBasePath,
   type BuildProfile,
-  type BuildProfiles,
   type BuildTargetId,
+  type Setting,
 } from '@three-studio/core';
 import { Copy, FolderOpen, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { currentContext } from '../commands/command';
 import { runExport } from '../commands/exportCommands';
+import { saveSettings } from '../services/settings';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
 import { useStore } from 'zustand';
@@ -64,8 +67,8 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
   // Only the ones a profile can actually name; a file whose id another file
   // claimed first would ship that other file. See `SceneEntry.shadowedBy`.
   const known = useStore(services.project.store, (s) => s.scenes).filter((scene) => scene.shadowedBy === null);
-  const [draft, setDraft] = useState<BuildProfiles | null>(project?.settings.build ?? null);
-  const [activeId, setActiveId] = useState(project?.settings.build.active ?? 'web');
+  const [draft, setDraft] = useState<BuildProfile[]>(() => services.settings.get(buildProfiles));
+  const [activeId, setActiveId] = useState(() => services.settings.get(buildActiveProfile));
   const [busy, setBusy] = useState(false);
   // This computer's, by profile id, asked of the main process: they are not in
   // the project, so `draft` does not hold them. See `BuildProfile`.
@@ -75,33 +78,27 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
     void services.host.build.outputDirs().then(setOutputDirs);
   }, [services]);
 
-  if (!project || !draft) return null;
+  if (!project) return null;
 
-  const profile = draft.profiles[activeId];
+  const profile = draft.find((candidate) => candidate.id === activeId);
   const outputDir = outputDirs[activeId] ?? null;
-  const ids = Object.keys(draft.profiles);
-  const sections: readonly ModalSection[] = ids.map((id) => ({
-    id,
-    label: draft.profiles[id]?.name ?? id,
-    group: 'Profiles',
-  }));
+  const sections: readonly ModalSection[] = draft.map(({ id, name }) => ({ id, label: name || id, group: 'Profiles' }));
+  // The table's rules — ids unique, every base usable — as the main process
+  // will hold the write to them.
+  const problem = buildProfiles.problem(draft);
 
   const patch = (changes: Partial<BuildProfile>) => {
-    if (!profile) return;
-    setDraft({
-      ...draft,
-      profiles: { ...draft.profiles, [activeId]: { ...profile, ...changes } },
-    });
+    setDraft(draft.map((candidate) => (candidate.id === activeId ? { ...candidate, ...changes } : candidate)));
   };
 
-  const persist = async (next: BuildProfiles): Promise<void> => {
-    const saved = await services.host.project.updateSettings({ build: next });
-    services.project.adoptProject(saved);
-  };
+  // The profiles and the one chosen, written together: the export runs the
+  // active one, as the file says.
+  const persist = (): Promise<void> =>
+    saveSettings(services, new Map<Setting<unknown>, unknown>([[buildProfiles, draft], [buildActiveProfile, activeId]]));
 
   const save = () => {
     setBusy(true);
-    void persist({ ...draft, active: activeId })
+    void persist()
       .then(() => {
         services.notifications.push({ kind: 'success', title: 'Build profile saved' });
         onClose();
@@ -120,7 +117,7 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
     setBusy(true);
     // Saved first: a build must be reproducible from what is on disk, not from
     // what happened to be typed into a dialog that is about to close.
-    void persist({ ...draft, active: activeId })
+    void persist()
       .then(() => {
         onClose();
         runExport.run(currentContext(registries, services));
@@ -137,21 +134,17 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
 
   const duplicate = () => {
     if (!profile) return;
-    const id = `${activeId}-copy-${Object.keys(draft.profiles).length}`;
-    setDraft({
-      ...draft,
-      profiles: { ...draft.profiles, [id]: { ...profile, name: `${profile.name} copy` } },
-    });
+    const id = `${activeId}-copy-${draft.length}`;
+    setDraft([...draft, { ...profile, id, name: `${profile.name} copy` }]);
     setActiveId(id);
   };
 
   const remove = () => {
-    if (ids.length <= 1) return; // A project with no profile could not build.
-    const { [activeId]: _removed, ...rest } = draft.profiles;
-    const next = Object.keys(rest)[0];
+    const rest = draft.filter((candidate) => candidate.id !== activeId);
+    const [next] = rest; // A project with no profile could not build.
     if (next === undefined) return;
-    setDraft({ ...draft, profiles: rest, active: next });
-    setActiveId(next);
+    setDraft(rest);
+    setActiveId(next.id);
   };
 
   // Scene ids. Empty means "the start scene only", as the profile documents.
@@ -160,6 +153,7 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
   // Read from the raw field rather than the normalized one, so the message
   // appears while the offending character is being typed rather than on blur.
   const baseProblem = basePathProblem(profile?.basePath ?? '');
+  const refusal = baseProblem ?? problem;
   const base = normalizeBasePath(profile?.basePath ?? '');
 
   return (
@@ -183,8 +177,8 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
           <button
             type="button"
             onClick={remove}
-            disabled={ids.length <= 1}
-            {...tooltip(ids.length <= 1 ? 'A project needs at least one profile' : 'Delete this profile')}
+            disabled={draft.length <= 1}
+            {...tooltip(draft.length <= 1 ? 'A project needs at least one profile' : 'Delete this profile')}
             className="flex items-center gap-1 rounded-sm px-2 py-1 text-2xs text-ink-muted hover:bg-surface-3 hover:text-error disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-ink-muted"
           >
             <Trash2 size={11} />
@@ -193,7 +187,8 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
           <button
             type="button"
             onClick={save}
-            disabled={busy}
+            disabled={busy || refusal !== null}
+            {...tooltip(refusal)}
             className="rounded-sm px-3 py-1 text-2xs text-ink-muted hover:bg-surface-3 hover:text-ink disabled:opacity-50"
           >
             Save
@@ -204,8 +199,8 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
             // No ellipsis and disabled without a folder: the button no longer
             // asks for anything, and a label promising a question it will not
             // ask is worse than a disabled one.
-            disabled={busy || !outputDir || baseProblem !== null}
-            {...tooltip(baseProblem ?? (outputDir ? undefined : 'Choose an output folder first'))}
+            disabled={busy || !outputDir || refusal !== null}
+            {...tooltip(refusal ?? (outputDir ? undefined : 'Choose an output folder first'))}
             className="rounded-sm bg-accent-dim px-3 py-1 text-2xs text-ink hover:bg-accent/40 disabled:opacity-50"
           >
             Build
@@ -242,9 +237,10 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
             </select>
           </Field>
 
-          <Field label="Title" hint="Shown in the browser tab and on the loading screen.">
+          <Field label="Title" hint="Shown in the browser tab and on the loading screen. Empty is the project’s name.">
             <input
               value={profile.title}
+              placeholder={project.name}
               onChange={(event) => patch({ title: event.target.value })}
               className={INPUT}
             />
@@ -255,7 +251,7 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
             hint="Where this build will be served from. Empty keeps every URL relative to the page, which works at any address ending in a slash. Otherwise “/” for a site root, “/games/demo/” for a subdirectory, or a full origin such as “http://localhost:8080/” — which then has to send CORS headers."
           >
             <input
-              value={profile.basePath ?? ''}
+              value={profile.basePath}
               placeholder="relative to the page"
               // The raw value, not the normalized one: normalizing on every
               // keystroke appends a slash to “/g” and puts the caret behind it,

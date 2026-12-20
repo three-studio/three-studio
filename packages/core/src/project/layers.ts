@@ -5,15 +5,6 @@
  * collision groups, the checkboxes of Project Settings and the world's
  * warnings — and is written once, here.
  */
-import {
-  checks,
-  invalid,
-  listOf,
-  RecordReader,
-  type DecodePath,
-  type Decoded,
-  type Diagnostic,
-} from '../decoded';
 import type { FieldValue, SchemaField } from '../fieldSchema';
 
 /** The layer every collider starts on, and the one a collider naming a removed layer collides as. */
@@ -117,8 +108,7 @@ function layerOf(layers: readonly CollisionLayer[], id: string): CollisionLayer 
 }
 
 /**
- * Why a table breaks the rules every table `conformLayers` makes keeps, or
- * `null`: Default first, at most sixteen, each id once and never empty, and
+ * Why a table breaks the rules of `physics.layers`, or `null`: Default first, at most sixteen, each id once and never empty, and
  * each layer ignoring only layers of the table.
  */
 export function layerTableProblem(layers: readonly CollisionLayer[]): string | null {
@@ -137,33 +127,3 @@ export function layerTableProblem(layers: readonly CollisionLayer[]): string | n
   }
   return null;
 }
-
-function decodeLayer(value: unknown, path: DecodePath): Decoded<CollisionLayer> {
-  const layer = new RecordReader(value, path);
-  return layer.done({
-    id: layer.read('id', checks.string),
-    name: layer.read('name', checks.string),
-    ignores: layer.read('ignores', listOf(checks.string)),
-  });
-}
-
-/**
- * The table of a project file, decoded: each layer field by field, then the
- * table held to the rules `conformLayers` makes it keep — so a table the
- * editor wrote always reads, and one a hand broke is refused, where
- * `conformLayers` would have mended it into a table nobody chose.
- */
-export function decodeLayers(value: unknown, path: DecodePath): Decoded<CollisionLayer[]> {
-  if (!Array.isArray(value)) return { ok: false, diagnostics: [invalid(path, 'a list of layers', value)] };
-  const layers: CollisionLayer[] = [];
-  const diagnostics: Diagnostic[] = [];
-  value.forEach((entry: unknown, index) => {
-    const layer = decodeLayer(entry, [...path, index]);
-    if (layer.ok) layers.push(layer.value);
-    else diagnostics.push(...layer.diagnostics);
-  });
-  if (diagnostics.length > 0) return { ok: false, diagnostics };
-  const problem = layerTableProblem(layers);
-  return problem === null ? { ok: true, value: layers } : { ok: false, diagnostics: [{ code: 'layers.invalid', message: problem, path }] };
-}
-

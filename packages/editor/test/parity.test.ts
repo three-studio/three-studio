@@ -48,7 +48,7 @@ import { StudioTime } from '@three-studio/runtime/time/StudioTime';
  *   still render differently if the renderer is configured differently.
  * - *The renderer's own state* — tone mapping, exposure, pixel ratio, MSAA. The
  *   guarantee there is at the type level instead, and it is the stronger one:
- *   `createRenderer` and `SceneBinder` take the same `RenderingSettings`, from
+ *   `createRenderer` and `SceneBinder` read the same `SettingsValues`, from
  *   one producer per mode, so a mode cannot answer for itself without `tsc`
  *   naming it. A type cannot be skipped the way a test can.
  * - *Timing.* A glTF or a texture arrives whenever it arrives; `whenLoaded` is

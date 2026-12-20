@@ -1,13 +1,10 @@
 import {
   LAUNCH_SNAPSHOT_VERSION,
   PROJECT_FORMAT_VERSION,
-  createBuildProfiles,
   createEmptyScene,
   createMaterial,
   createMeshEntity,
   createPhysicsMaterial,
-  createPhysicsSettings,
-  createRenderingSettings,
   createStarterScene,
   fixedId,
   serializeScene,
@@ -40,21 +37,15 @@ const SCENE_ID = fixedId('scene', 'window-scene');
 const PREFAB_ID = fixedId('asset', 'prefab-under-test');
 const MATERIAL_ID = fixedId('asset', 'material-under-test');
 
-const rendering = { ...createRenderingSettings(), exposure: 1.5 };
 const gravity: Vec3 = [0, -3, 0];
-const physics = { ...createPhysicsSettings(), gravity };
+const settings = { 'rendering.exposure': 1.5, 'physics.gravity': gravity, 'scenes.loading': fixedId('scene', 'loading-scene') };
 
 const project: ProjectFile = {
   version: PROJECT_FORMAT_VERSION,
   name: 'Inputs',
   engineVersion: '0.1.0',
   startScene: SCENE_ID,
-  settings: {
-    loadingScene: fixedId('scene', 'loading-scene'),
-    rendering,
-    physics,
-    build: createBuildProfiles('Inputs'),
-  },
+  settings,
 };
 
 beforeEach(async () => {
@@ -98,9 +89,8 @@ describe('what Play runs, read in one place', () => {
     expect(inputs.entry.id).not.toBe(services.documents.content().id);
     expect(inputs.entry.name).toBe('Level One');
     expect(inputs.entry.scene).toBe(services.documents.content());
-    expect(inputs.rendering).toEqual(rendering);
-    expect(inputs.physics).toEqual(physics);
-    expect(inputs.loadingScene).toBe('loading-scene');
+    // As the project file holds them, overrides by id: what a launch carries.
+    expect(inputs.settings).toEqual(settings);
     expect(inputs.materials).toBe(services.assets.store.getState().materials);
     expect(inputs.physicsMaterials).toBe(services.assets.store.getState().physicsMaterials);
     expect(inputs.prefabs).toBe(services.assets.store.getState().prefabs);

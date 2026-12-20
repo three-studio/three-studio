@@ -1,12 +1,9 @@
 import {
   PROJECT_FORMAT_VERSION,
   assertDefined,
-  createBuildProfiles,
   createEmptyScene,
   createMeshEntity,
   createModelEntity,
-  createPhysicsSettings,
-  createRenderingSettings,
   decodeScene,
   fixedId,
   serializeScene,
@@ -95,12 +92,7 @@ const startingOn = (startScene: SceneId): ProjectFile => ({
   name: 'Races',
   engineVersion: '0.1.0',
   startScene,
-  settings: {
-    loadingScene: null,
-    rendering: createRenderingSettings(),
-    physics: createPhysicsSettings(),
-    build: createBuildProfiles('Races'),
-  },
+  settings: {},
 });
 
 const entryFor = (id: SceneId, name: string): SceneEntry => ({

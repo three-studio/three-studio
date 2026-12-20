@@ -36,7 +36,7 @@ function handlers(ran: [string, readonly unknown[]][]): BridgeHandlers<string> {
       setStartScene: answer('setStartScene', samples.project.setStartScene.reply),
       forget: answer('forget', undefined),
       close: answer('close', undefined),
-      updateSettings: answer('updateSettings', samples.project.updateSettings.reply),
+      setSettings: answer('setSettings', samples.project.setSettings.reply),
     },
     assets: {
       list: answer('list', samples.assets.list.reply),

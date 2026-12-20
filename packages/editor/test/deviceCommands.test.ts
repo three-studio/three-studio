@@ -1,10 +1,7 @@
 import {
   PROJECT_FORMAT_VERSION,
   assertDefined,
-  createBuildProfiles,
   createDeviceLaunchOptions,
-  createPhysicsSettings,
-  createRenderingSettings,
   createStarterScene,
   encodeLaunchSnapshot,
   fixedId,
@@ -148,12 +145,7 @@ const project: ProjectFile = {
   name: 'Races',
   engineVersion: '0.1.0',
   startScene: SCENE_ID,
-  settings: {
-    loadingScene: null,
-    rendering: createRenderingSettings(),
-    physics: createPhysicsSettings(),
-    build: createBuildProfiles('Races'),
-  },
+  settings: {},
 };
 
 function openProject(editor: EditorServices): void {

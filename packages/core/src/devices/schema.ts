@@ -17,14 +17,7 @@ import {
 } from '../decoded';
 import { createId, idMapOf, isAssetId, type AssetId, type SceneId } from '../ids';
 import { jsonOf } from '../json';
-import {
-  createPhysicsSettings,
-  createRenderingSettings,
-  decodePhysicsSettings,
-  decodeRenderingSettings,
-  type PhysicsSettings,
-  type RenderingSettings,
-} from '../project/schema';
+import { decodeProjectSettings, decodeSettingsJson, type SettingsJson } from '../settings/values';
 import { decodeMaterial } from '../scene/material';
 import { decodePhysicsMaterial, type PhysicsMaterialDef } from '../scene/physicsMaterial';
 import type { CoreRegistries } from '../registries';
@@ -43,6 +36,11 @@ import {
 
 export type { DeviceTransport } from './protocol';
 
+/**
+ * 2 — the settings are `settings`, the project's overrides by id, read with
+ * the main process's registries, in place of `rendering`, `physics` and
+ * `loadingScene`.
+ */
 export const LAUNCH_SNAPSHOT_VERSION = 2;
 
 /**
@@ -69,10 +67,8 @@ export interface LaunchSnapshot {
   /** The asset store's, by asset id: what a collider linking one is built with. */
   physicsMaterials: ReadonlyMap<AssetId, PhysicsMaterialDef>;
   prefabs: ReadonlyMap<AssetId, PrefabDoc>;
-  /** The project's current settings, as held in memory. */
-  rendering: RenderingSettings;
-  physics: PhysicsSettings;
-  loadingScene: SceneId | null;
+  /** The project's settings as the window holds them: overrides by id, as `project.json` does. */
+  settings: SettingsJson;
 }
 
 /**
@@ -92,9 +88,7 @@ export interface LaunchSnapshotJson {
   physicsMaterials: Record<string, PhysicsMaterialDef>;
   /** Each prefab's JSON, by asset id. */
   prefabs: Record<string, string>;
-  rendering: RenderingSettings;
-  physics: PhysicsSettings;
-  loadingScene: SceneId | null;
+  settings: SettingsJson;
 }
 
 /** A snapshot as the main process holds it once it has read it. */
@@ -121,9 +115,7 @@ export function encodeLaunchSnapshot(registries: CoreRegistries, snapshot: Launc
     materials: Object.fromEntries(snapshot.materials),
     physicsMaterials: Object.fromEntries(snapshot.physicsMaterials),
     prefabs,
-    rendering: snapshot.rendering,
-    physics: snapshot.physics,
-    loadingScene: snapshot.loadingScene,
+    settings: snapshot.settings,
   };
 }
 
@@ -151,8 +143,8 @@ const decodePrefabTexts = recordDecoder(checks.assetId, (value, path) =>
 /**
  * A launch as a window sends it, decoded where it arrives: its version first,
  * alone, then every part strict — the documents as text, each library by asset
- * id, the settings as `project.json` reads them. The documents are decoded with
- * the registries, by `receiveLaunch`.
+ * id, the settings an object of JSON values. The documents and the settings are
+ * decoded with the registries, by `receiveLaunch`.
  */
 export function decodeLaunchSnapshotJson(value: unknown, path: DecodePath = []): Decoded<LaunchSnapshotJson> {
   if (isRecord(value) && value['version'] !== LAUNCH_SNAPSHOT_VERSION) {
@@ -165,9 +157,7 @@ export function decodeLaunchSnapshotJson(value: unknown, path: DecodePath = []):
     materials: launch.decode('materials', decodeMaterials) ?? {},
     physicsMaterials: launch.decode('physicsMaterials', decodePhysicsMaterials) ?? {},
     prefabs: launch.decode('prefabs', decodePrefabTexts) ?? {},
-    rendering: launch.decode('rendering', decodeRenderingSettings) ?? createRenderingSettings(),
-    physics: launch.decode('physics', decodePhysicsSettings) ?? createPhysicsSettings(),
-    loadingScene: launch.read('loadingScene', nullable(checks.sceneId)),
+    settings: launch.decode('settings', decodeSettingsJson) ?? {},
   });
 }
 
@@ -175,9 +165,11 @@ export function decodeLaunchSnapshotJson(value: unknown, path: DecodePath = []):
  * A decoded launch, its documents read with the registries: the entry scene and
  * each prefab as a file is read, which keeps a component of a type this build
  * does not define as found. A document its decoder refuses refuses the launch,
- * in words naming it — nothing here is filled in.
+ * in words naming it, and so does a setting — nothing here is filled in. The
+ * settings stay as they came, overrides by id, for the manifest to carry.
  */
 export function receiveLaunch(registries: CoreRegistries, json: LaunchSnapshotJson): ReceivedLaunch {
+  unwrap(decodeProjectSettings(registries, json.settings), 'The launch\'s settings');
   const prefabs = new Map<AssetId, PrefabDoc>();
   for (const [assetId, text] of idMapOf(json.prefabs, isAssetId)) {
     prefabs.set(assetId, unwrap(decodePrefab(registries, text, assetId), `Prefab ${assetId}`));
@@ -189,9 +181,7 @@ export function receiveLaunch(registries: CoreRegistries, json: LaunchSnapshotJs
       materials: idMapOf(json.materials, isAssetId),
       physicsMaterials: idMapOf(json.physicsMaterials, isAssetId),
       prefabs,
-      rendering: json.rendering,
-      physics: json.physics,
-      loadingScene: json.loadingScene,
+      settings: json.settings,
     },
     entryJson: json.entry.sceneJson,
   };

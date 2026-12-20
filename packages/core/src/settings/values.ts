@@ -12,6 +12,27 @@ import type { Setting, SettingScope } from './setting';
  */
 export type SettingsJson = Readonly<Record<string, unknown>>;
 
+/** A value `JSON.stringify` writes back as it was read: what a file of settings may hold. */
+function isJsonValue(value: unknown): boolean {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (Array.isArray(value)) return value.every(isJsonValue);
+  return isRecord(value) && Object.values(value).every(isJsonValue);
+}
+
+/**
+ * A file's or a message's settings, checked to be an object of JSON values and
+ * no more: what each value is, is its setting's to say, read where the
+ * registries are (`readSettings`). Each key that holds no JSON is named.
+ */
+export function decodeSettingsJson(value: unknown, path: DecodePath): Decoded<SettingsJson> {
+  if (!isRecord(value)) return { ok: false, diagnostics: [invalid(path, 'an object of settings', value)] };
+  const refused = Object.entries(value)
+    .filter(([, item]) => !isJsonValue(item))
+    .map(([key, item]) => invalid([...path, key], 'a JSON value', item));
+  return refused.length === 0 ? { ok: true, value } : { ok: false, diagnostics: refused };
+}
+
 /** The values read for one scope, each asked for by its setting. */
 export interface SettingsValues {
   /** The value read for this setting, else its default. */
@@ -84,6 +105,20 @@ export function readSettings(
 }
 
 /**
+ * A project's settings as every reader of a project takes them: each of its
+ * registered project settings decoded, and a value refused refusing the
+ * project — what a build, Play and a device run must all read the same way.
+ * `json` is `project.json`'s `settings`, or what a manifest or a launch carries.
+ */
+export function decodeProjectSettings(
+  registries: { readonly settings: Registry<SettingId, Setting<unknown>> },
+  json: SettingsJson,
+): Decoded<SettingsValues> {
+  const { values, refused } = readSettings(registries, 'project', json, ['settings']);
+  return refused.length === 0 ? { ok: true, value: values } : { ok: false, diagnostics: refused };
+}
+
+/**
  * `json` with this setting's value: without its key when the value is the
  * default, compared as JSON, so a file holds only what someone chose. Every
  * other key is kept as found, in its place.
@@ -91,4 +126,32 @@ export function readSettings(
 export function withSetting<T>(json: SettingsJson, setting: Setting<T>, value: T): SettingsJson {
   if (JSON.stringify(value) !== JSON.stringify(setting.default)) return { ...json, [setting.id]: value };
   return Object.fromEntries(Object.entries(json).filter(([key]) => key !== setting.id));
+}
+
+/**
+ * `json` with each setting `change` names written by `withSetting`, every
+ * other key kept as found: what a Save sends, applied to the file it lands in.
+ * Each id must be one of `scope`'s registered settings and each value one its
+ * setting takes, else nothing is written and each fault is named — a window
+ * of this build sends nothing else, so a refusal is a defect or a script's.
+ */
+export function writeSettings(
+  registries: { readonly settings: Registry<SettingId, Setting<unknown>> },
+  scope: SettingScope,
+  json: SettingsJson,
+  change: SettingsJson,
+): Decoded<SettingsJson> {
+  let written = json;
+  const refused: Diagnostic[] = [];
+  for (const [key, value] of Object.entries(change)) {
+    const setting = isSettingId(key) ? registries.settings.get(key) : undefined;
+    if (setting?.scope !== scope) {
+      refused.push({ code: 'field.unexpected', message: `is no ${scope} setting this build registers`, path: [key] });
+      continue;
+    }
+    const decoded = setting.decode(value, [key]);
+    if (decoded.ok) written = withSetting(written, setting, decoded.value);
+    else refused.push(...decoded.diagnostics);
+  }
+  return refused.length === 0 ? { ok: true, value: written } : { ok: false, diagnostics: refused };
 }

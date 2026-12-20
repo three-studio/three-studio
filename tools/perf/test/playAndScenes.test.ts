@@ -38,7 +38,7 @@ describe('the scripted project', () => {
     const built = await buildScripts(registries, project, 'play');
     expect(built.errors).toEqual([]);
     expect(built.scriptCount).toBe(2 + recipe.ballast);
-    expect((await readProject(project)).settings.loadingScene).toBeNull();
+    expect((await readProject(project)).settings['scenes.loading']).toBeUndefined();
   });
 
   it('changes the bundle at each ballast edit', async () => {

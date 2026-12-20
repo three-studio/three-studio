@@ -7,8 +7,8 @@ import type { CoreRegistries } from './registries';
 /*
  * What the renderer sends, made safe before it reaches the disk.
  *
- * TypeScript is gone at run time, so `patch: Partial<ProjectSettings>` on an
- * IPC handler promises nothing: whatever is in the renderer — a project file's
+ * TypeScript is gone at run time, so a typed parameter on an IPC handler
+ * promises nothing: whatever is in the renderer — a project file's
  * own script, an imported module, a mistake — can send any object at all, and
  * until now it was spread straight into `project.json`. The same held for asset
  * sidecars, material files and layout preferences.

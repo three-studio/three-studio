@@ -12,6 +12,7 @@ import type { NotificationsService } from './notifications';
 import type { PlayService } from './play';
 import { selectSceneName, type ProjectService, type ProjectState } from './project';
 import type { ScriptsService } from './scripts';
+import type { SettingsService } from './settings';
 
 /**
  * What the window's asset cache keeps of the files nothing holds any more.
@@ -45,7 +46,9 @@ export function createProjectService(
     documents,
     dialogs,
     play,
+    settings,
   }: {
+    readonly settings: SettingsService;
     readonly assets: AssetsService;
     readonly scripts: ScriptsService;
     readonly notifications: NotificationsService;
@@ -112,6 +115,7 @@ export function createProjectService(
       // know what a module gives scripts. An aid and not the project: one that
       // cannot be written leaves the project open, as it always did.
       void host.scripts.writeTypings(scriptTypings(registries)).catch(() => undefined);
+      settings.adoptProject(opened.project.settings);
       set({
         summary: opened.summary,
         project: opened.project,
@@ -122,11 +126,20 @@ export function createProjectService(
       });
     },
 
-    adoptProject: (project) => set({ project }),
-    adoptContents: ({ project, scenes }) => set({ project, scenes }),
+    async setSettings(change) {
+      const project = await host.project.setSettings(change);
+      settings.adoptProject(project.settings);
+      set({ project });
+    },
+
+    adoptContents({ project, scenes }) {
+      settings.adoptProject(project.settings);
+      set({ project, scenes });
+    },
 
     retarget({ project, scenes }, scene) {
       showInAddress(scene.id);
+      settings.adoptProject(project.settings);
       set({ project, scenes, sceneId: scene.id, scenePath: scene.path });
     },
 

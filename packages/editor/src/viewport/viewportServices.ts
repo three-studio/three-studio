@@ -12,6 +12,7 @@ import type { NotificationsService } from '../services/notifications';
 import type { PlayService } from '../services/play';
 import type { ProjectService } from '../services/project';
 import type { ScriptsService } from '../services/scripts';
+import type { SettingsService } from '../services/settings';
 import type { ShortcutsService } from '../services/shortcuts';
 import type { UiService } from '../services/ui';
 
@@ -58,4 +59,6 @@ export interface ViewportServices {
   readonly dialogs: DialogsService;
   /** The Console's lines, this window's and the devices'. */
   readonly console: ConsoleService;
+  /** The project's settings and this person's, read by their handles. */
+  readonly settings: SettingsService;
 }

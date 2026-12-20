@@ -1,9 +1,9 @@
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { decodeScene, unwrap, entitiesWith, isRecord, type EntityId } from '@three-studio/core';
+import { buildActiveProfile, buildProfiles, decodeScene, unwrap, entitiesWith, isRecord, type EntityId } from '@three-studio/core';
 import { scanAssets } from '../../../apps/desktop/src/main/assetScan';
 import { exportBuild } from '../../../apps/desktop/src/main/build/exportBuild';
-import { openProject, readProject } from '../../../apps/desktop/src/main/project';
+import { openProject, projectSettings, readProject } from '../../../apps/desktop/src/main/project';
 import { writeGeometryProject, writeTexturesProject } from '../generate/projects';
 import { builtInRegistries } from '../registries';
 import {
@@ -113,7 +113,7 @@ export const BIG_ASSETS_METRICS: ReadonlyMap<string, MetricSpec> = new Map(
 
 /** The entity holding the model, read from the start scene with the app's own code. */
 async function modelEntityOf(projectPath: string): Promise<EntityId> {
-  const scene = unwrap(decodeScene(builtInRegistries(), (await openProject(projectPath)).sceneJson), projectPath);
+  const scene = unwrap(decodeScene(builtInRegistries(), (await openProject(builtInRegistries(), projectPath)).sceneJson), projectPath);
   const [entityId] = entitiesWith(scene, 'model');
   if (entityId === undefined) throw new Error('the scene holds no model');
   return entityId;
@@ -253,8 +253,8 @@ async function prepareRecipe(context: ScenarioContext, recipe: Recipe, folder: s
   const entityId = await modelEntityOf(project);
   await measureEditor(context, recipe, project, entityId, `S1-${recipe.name}-warmup`);
   const model = (await scanAssets(builtInRegistries(), project)).assets.find((asset) => asset.kind === 'model');
-  const { build } = (await readProject(project)).settings;
-  const profile = build.profiles[build.active];
+  const settings = projectSettings(builtInRegistries(), project, await readProject(project));
+  const profile = settings.get(buildProfiles).find((candidate) => candidate.id === settings.get(buildActiveProfile));
   if (!profile) throw new Error(`the ${recipe.name} project has no active build profile`);
   const out = join(folder, 'export');
   await exportBuild(builtInRegistries(), project, profile, out, [context.repo]);

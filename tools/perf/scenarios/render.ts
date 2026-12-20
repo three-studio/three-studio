@@ -69,7 +69,7 @@ interface CameraPose {
 
 /** The scene's main camera, read from its file with the app's own code. */
 async function mainCameraPose(projectPath: string): Promise<CameraPose> {
-  const scene = unwrap(decodeScene(builtInRegistries(), (await openProject(projectPath)).sceneJson), projectPath);
+  const scene = unwrap(decodeScene(builtInRegistries(), (await openProject(builtInRegistries(), projectPath)).sceneJson), projectPath);
   for (const entityId of entitiesWith(scene, 'camera')) {
     const camera = findComponent(scene, entityId, 'camera');
     const entity = scene.entities.get(entityId);

@@ -5,19 +5,23 @@ import {
   findScene,
   unknownComponentTypes,
   basePathProblem,
+  buildActiveProfile,
+  buildProfiles,
   decodeScene,
   formatDiagnostics,
   jsonOf,
   normalizeBasePath,
+  scenesLoading,
   unwrap,
+  withSetting,
   type AssetEntry,
   type AssetId,
   type BuildProfile,
-  type BuildProfiles,
   type CoreRegistries,
   type SceneDoc,
   type SceneEntry,
   type SceneId,
+  type SettingsValues,
 } from '@three-studio/core';
 import type { ExportProgress, ExportResult } from '@three-studio/host-api';
 import { AssetError } from '../assetFiles';
@@ -25,7 +29,7 @@ import { readMaterialAssets, readPhysicsMaterialAssets, readPrefabAssets } from 
 import { scanAssets } from '../assetScan';
 import { resolveInside } from '../paths';
 import { findTemplate } from '../prebuilt';
-import { discoverScenes, readProject } from '../project';
+import { discoverScenes, projectSettings, readProject } from '../project';
 import { sizeOf } from './buildFiles';
 import { BuildPlan } from './buildPlan';
 import { assembleManifest } from './manifest';
@@ -61,16 +65,16 @@ import { writeBuild } from './writeBuild';
  * the panel where it is chosen.
  *
  * Here rather than in the IPC handler that used to hold it, because the whole
- * of it is a decision about `BuildProfiles` and nothing about Electron. See the
+ * of it is a decision about the build settings and nothing about Electron. See the
  * note on `searchRoots` below: this module has kept out of electron's way from
  * the start, and this is the same argument one step earlier.
  */
 export function requireBuildProfile(
-  settings: BuildProfiles,
+  settings: SettingsValues,
   outputDirs: Readonly<Record<string, string>>,
 ): { profile: BuildProfile; outputDir: string } {
-  const id = settings.active;
-  const profile = settings.profiles[id];
+  const id = settings.get(buildActiveProfile);
+  const profile = settings.get(buildProfiles).find((candidate) => candidate.id === id);
   if (!profile) throw new Error(`No build profile "${id}".`);
 
   const outputDir = outputDirs[id];
@@ -122,9 +126,9 @@ export async function exportBuild(
   // Before anything is written: a base that cannot be expressed is a typo in
   // the profile, and finding out after the assets have been copied costs the
   // author a whole export to learn one line.
-  const problem = basePathProblem(profile.basePath ?? '');
+  const problem = basePathProblem(profile.basePath);
   if (problem) throw new AssetError(problem);
-  const base = normalizeBasePath(profile.basePath ?? '');
+  const base = normalizeBasePath(profile.basePath);
 
   const template = await findTemplate(searchRoots);
   // The player's own names have to be the layout's, or the export would ship
@@ -181,6 +185,7 @@ async function planExport(
 
   report(0.05, 'Reading the project');
   const project = await readProject(projectPath);
+  const settings = projectSettings(registries, projectPath, project);
   const { scenes: known } = await discoverScenes(projectPath);
   // An empty list means the start scene, so a project that never opened the
   // build settings still exports something sensible. Ids, as everything that
@@ -226,12 +231,11 @@ async function planExport(
    * project no longer has is said once, here, and the build has none.
    */
   let loadingScene: SceneId | null = null;
-  if (project.settings.loadingScene !== null) {
-    const entry = findScene(known, project.settings.loadingScene);
+  const wanted = settings.get(scenesLoading);
+  if (wanted !== null) {
+    const entry = findScene(known, wanted);
     if (!entry) {
-      warnings.push(
-        `The loading scene (${project.settings.loadingScene}) is not in the project any more, so this build has none.`,
-      );
+      warnings.push(`The loading scene (${wanted}) is not in the project any more, so this build has none.`);
     } else {
       loadingScene = entry.id;
       if (!scenes.some((shipped) => shipped.entry.id === entry.id)) {
@@ -257,7 +261,8 @@ async function planExport(
   report(0.2, 'Reading the player');
   // The profile's title, or the project's name when it has none: a tab saying
   // nothing is worse than one saying what the folder is called.
-  await planPlayer(plan, template, { base, title: profile.title.trim() || project.name });
+  const title = profile.title.trim() || project.name;
+  await planPlayer(plan, template, { base, title });
   // Any absolute base, `//host/` included. The exporter does not know which
   // origin the page will be served from, so it cannot tell whether this is a
   // different one — hence a conditional sentence rather than a verdict.
@@ -337,11 +342,12 @@ async function planExport(
    * documents that are small and always needed. See format 4.
    */
   const build = assembleManifest(registries, {
-    title: profile.title,
-    rendering: project.settings.rendering,
-    physics: project.settings.physics,
+    title,
+    // The project's as found, every id kept — the player reads those its
+    // build registers — with the build's own loading scene: `null` when its
+    // scene does not ship.
+    settings: withSetting(project.settings, scenesLoading, loadingScene),
     scenes: shippedScenes,
-    loadingScene,
     assets: assets.shipped,
     // Only what a shipped scene links to. An unused material or prefab asset is
     // no more part of the build than an unused texture is.

@@ -4,15 +4,12 @@ import {
   createJointMotion,
   jointMotionField,
   audioSourceType,
-  createBuildProfiles,
   colliderType,
   createColliderShape,
   createComponent,
   createDefaultLayer,
   createEmptyScene,
   jointType,
-  createPhysicsSettings,
-  createRenderingSettings,
   fieldOptions,
   fixedId,
   type ColliderShapeKind,
@@ -117,23 +114,17 @@ function jointOfKind(kind: JointKind): ComponentDoc {
 describe('the Collider pane', () => {
   /** The project open in the window, holding these layers beside the default one. */
   const projectWith = (...layers: { id: string; name: string }[]): void => {
+    const settings = { 'physics.layers': [createDefaultLayer(), ...layers.map((layer) => ({ ...layer, ignores: [] }))] };
     seed(services.project.store, {
       project: {
         version: PROJECT_FORMAT_VERSION,
         name: 'Layers',
         engineVersion: '0.6.0',
         startScene: fixedId('scene', 'scene-1'),
-        settings: {
-          loadingScene: null,
-          rendering: createRenderingSettings(),
-          physics: {
-            ...createPhysicsSettings(),
-            layers: [createDefaultLayer(), ...layers.map((layer) => ({ ...layer, ignores: [] }))],
-          },
-          build: createBuildProfiles('Layers'),
-        },
+        settings,
       },
     });
+    services.settings.adoptProject(settings);
   };
 
   it("lists the project's layers by name in its Layer row", () => {
@@ -145,7 +136,8 @@ describe('the Collider pane', () => {
     projectWith({ id: 'p1', name: 'Player' });
     expect(row.optionsProvider?.(createEmptyScene())).toEqual({ Default: 'default', Player: 'p1' });
 
-    seed(services.project.store, { project: null });
+    // A project with no layers of its own: Default alone.
+    projectWith();
     expect(row.optionsProvider?.(createEmptyScene())).toEqual({ Default: 'default' });
   });
 

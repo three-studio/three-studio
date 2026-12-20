@@ -83,9 +83,7 @@ async function snapshot(root: string): Promise<ReceivedLaunch> {
       materials: new Map(),
       physicsMaterials: new Map(),
       prefabs: new Map(),
-      rendering: settings.rendering,
-      physics: settings.physics,
-      loadingScene: settings.loadingScene,
+      settings,
     }),
   );
 }

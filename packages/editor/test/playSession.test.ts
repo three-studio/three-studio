@@ -2,14 +2,11 @@ import {
   ASSET_MANIFEST_VERSION,
   PROJECT_FORMAT_VERSION,
   assertDefined,
-  createBuildProfiles,
   colliderType,
   createEmptyScene,
   createEntity,
   createMeshEntity,
   createPhysicsMaterial,
-  createPhysicsSettings,
-  createRenderingSettings,
   createPrefabInstance,
   createColliderShape,
   createLight,
@@ -91,12 +88,7 @@ const project: ProjectFile = {
   name: 'Session',
   engineVersion: '0.1.0',
   startScene: SCENE_ID,
-  settings: {
-    loadingScene: null,
-    rendering: createRenderingSettings(),
-    physics: createPhysicsSettings(),
-    build: createBuildProfiles('Session'),
-  },
+  settings: {},
 };
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));

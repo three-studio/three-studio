@@ -1,12 +1,9 @@
 import {
   PROJECT_FORMAT_VERSION,
-  createBuildProfiles,
   createEmptyScene,
   createEntity,
   createMeshEntity,
-  createPhysicsSettings,
   createPrefabInstance,
-  createRenderingSettings,
   defaultSettings,
   emptyManifest,
   findComponent,
@@ -463,12 +460,7 @@ describe('Set as Start Scene', () => {
     name: 'Races',
     engineVersion: '0.1.0',
     startScene,
-    settings: {
-      loadingScene: null,
-      rendering: createRenderingSettings(),
-      physics: createPhysicsSettings(),
-      build: createBuildProfiles('Races'),
-    },
+    settings: {},
   });
 
   /** A window on Main, in a project that starts on `startScene`. */

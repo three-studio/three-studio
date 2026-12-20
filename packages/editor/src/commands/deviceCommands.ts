@@ -8,6 +8,7 @@ import {
   encodeLaunchSnapshot,
   fixedId,
   type LaunchSnapshot,
+  renderingMaxPixelRatio,
 } from '@three-studio/core';
 import { formatBytes } from '../import/preview/facts';
 import { showInFileManagerLabel } from '../platform';
@@ -16,7 +17,6 @@ import type { Platform } from '@three-studio/host-api';
 import type { ToastInput } from '@three-studio/ui';
 import type { ViewportServices } from '../viewport/viewportServices';
 import { canCapture, deviceLink, hasSlid, holderName, localDeviceUrl } from '../services/devices';
-import type { ProjectService } from '../services/project';
 import { defineCommand, type Command } from './command';
 import { ipcErrorMessage } from './ipcError';
 import { launchSnapshot } from '../viewport/PlaySession';
@@ -572,14 +572,14 @@ export async function setLiveReload(services: ViewportServices, on: boolean): Pr
 }
 
 /** What a toast calls the option a patch changed, as it is now. */
-function launchOptionTitle(project: ProjectService, patch: Partial<DeviceLaunchOptions>): string {
+function launchOptionTitle(services: Pick<ViewportServices, 'project' | 'settings'>, patch: Partial<DeviceLaunchOptions>): string {
   if (patch.forceWebGL !== undefined) {
     return patch.forceWebGL ? 'WebGL2 forced on devices' : 'WebGL2 no longer forced';
   }
   if (patch.maxPixelRatio !== undefined) {
     if (patch.maxPixelRatio !== null) return `Pixel ratio on devices: ${patch.maxPixelRatio}×`;
-    const own = project.store.getState().project?.settings.rendering.maxPixelRatio;
-    return `Pixel ratio on devices: the project’s${own === undefined ? '' : ` (${own}×)`}`;
+    const own = services.project.store.getState().project === null ? null : services.settings.get(renderingMaxPixelRatio);
+    return `Pixel ratio on devices: the project’s${own === null ? '' : ` (${own}×)`}`;
   }
   return patch.stats === true ? 'Stats shown on devices' : 'Stats hidden on devices';
 }
@@ -602,7 +602,7 @@ export async function setLaunchOptions(services: ViewportServices, patch: Partia
     showFailure(services, 'Could not change the launch options', cause);
     return;
   }
-  const title = launchOptionTitle(services.project, patch);
+  const title = launchOptionTitle(services, patch);
   let description: string | undefined;
   if (!isRunning(status) || status.launch === null) {
     description = 'It takes effect at the next launch.';

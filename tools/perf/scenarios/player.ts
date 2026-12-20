@@ -1,9 +1,9 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { isRecord } from '@three-studio/core';
+import { buildActiveProfile, buildProfiles, isRecord } from '@three-studio/core';
 import { exportBuild } from '../../../apps/desktop/src/main/build/exportBuild';
-import { readProject } from '../../../apps/desktop/src/main/project';
+import { projectSettings, readProject } from '../../../apps/desktop/src/main/project';
 import { writeRenderProject } from '../generate/projects';
 import { builtInRegistries } from '../registries';
 import { stringAt } from '../launch/cdp';
@@ -77,8 +77,8 @@ export async function playerScenario(context: ScenarioContext): Promise<Scenario
     'S7',
     async (folder) => {
       const project = await writeRenderProject(folder);
-      const { build } = (await readProject(project)).settings;
-      const profile = build.profiles[build.active];
+      const settings = projectSettings(builtInRegistries(), project, await readProject(project));
+      const profile = settings.get(buildProfiles).find((candidate) => candidate.id === settings.get(buildActiveProfile));
       if (!profile) throw new Error('the render project has no active build profile');
       const out = join(folder, 'export');
       await exportBuild(builtInRegistries(), project, profile, out, [context.repo]);

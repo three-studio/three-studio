@@ -290,7 +290,7 @@ async function measureUncapped(
 
 async function prepare(context: ScenarioContext, folder: string): Promise<Subject> {
   const project = await writeLargeProject(folder);
-  const opened = await openProject(project);
+  const opened = await openProject(builtInRegistries(), project);
   const scenePath = join(project, opened.scenePath);
   const scene = unwrap(decodeScene(builtInRegistries(), await readFile(scenePath, 'utf8')), scenePath);
   const groups = groupsToSelect(scene, 100);

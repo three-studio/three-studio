@@ -78,7 +78,7 @@ const UNSAVED_WARNING =
  * what is on disk, not from what happened to be typed into a dialog that is
  * about to close". Passing the id afterwards replayed the dialog's value over
  * the file that had just been written for exactly that reason. The main process
- * re-reads the project and falls back to `settings.build.active`, which is now
+ * re-reads the project and runs its `build.activeProfile`, which is now
  * the one thing that decides.
  *
  * One toast for the whole run rather than one per phase: the running message

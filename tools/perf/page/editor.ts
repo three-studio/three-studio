@@ -681,7 +681,7 @@ export function goThroughLoading(args: { target: { name: string; id: string }; l
 export async function setLoadingScene(id: SceneId | null): Promise<Record<string, number>> {
   const services = window.__studioServices;
   if (!services) throw new Error('no services');
-  services.project.adoptProject(await services.host.project.updateSettings({ loadingScene: id }));
+  await services.project.setSettings({ 'scenes.loading': id });
   return { set: id === null ? 0 : 1 };
 }
 

@@ -3,17 +3,12 @@ import {
   PROJECT_FORMAT_VERSION,
   checked,
   checks,
-  createBuildProfiles,
-  createPhysicsSettings,
-  createRenderingSettings,
   createSceneId,
+  decodeSettingsJson,
   decodeOpenProject,
-  decodePhysicsSettings,
   decodeProjectContents,
   decodeProjectSummary,
   decodeRefusedFile,
-  decodeRenderingSettings,
-  decodeSettingsPatch,
   listDecoder,
   RecordReader,
   type Decoded,
@@ -25,8 +20,8 @@ import {
 /*
  * What the host hands a window about a project, decoded where it arrives:
  * what core's factories make reads back as itself, and a wrong value is
- * refused at its path. A patch of the settings is whole sections, each read as
- * `project.json` reads it.
+ * refused at its path. A change of the settings is an object of JSON values,
+ * each read by its setting where the registries are.
  */
 
 const start = createSceneId();
@@ -38,12 +33,7 @@ function contents(): ProjectContents {
       name: 'Payloads',
       engineVersion: '0.6.0',
       startScene: start,
-      settings: {
-        loadingScene: null,
-        rendering: createRenderingSettings(),
-        physics: createPhysicsSettings(),
-        build: createBuildProfiles('Payloads'),
-      },
+      settings: {},
     },
     scenes: [{ id: start, name: 'Main', path: 'scenes/Main.scene.json', shadowedBy: null }],
     refusedScenes: [
@@ -77,8 +67,6 @@ describe('the project payloads', () => {
     expect(decodeProjectContents(crossed(contents()))).toEqual({ ok: true, value: contents() });
     expect(decodeOpenProject(crossed(opened()))).toEqual({ ok: true, value: opened() });
     expect(decodeProjectSummary(crossed(opened().summary))).toEqual({ ok: true, value: opened().summary });
-    expect(decodeRenderingSettings(createRenderingSettings())).toEqual({ ok: true, value: createRenderingSettings() });
-    expect(decodePhysicsSettings(crossed(createPhysicsSettings()))).toEqual({ ok: true, value: createPhysicsSettings() });
   });
 
   it('refuses a wrong value at its path, from where the payload sits', () => {
@@ -99,7 +87,7 @@ describe('the project payloads', () => {
 
   it('refuses a refused file whose fault names no code this build knows', () => {
     expect(faults(decodeRefusedFile({ path: 'a', diagnostics: [{ code: 'oops', message: 'm', path: ['x', 0] }] }))).toEqual([
-      'diagnostics.0.code: expected one of "format.version", "field.missing", "field.invalid", "field.unexpected", "variant.unknown", "type.version", "key.mismatch", "table.unversioned", "layers.invalid", found "oops"',
+      'diagnostics.0.code: expected one of "format.version", "field.missing", "field.invalid", "field.unexpected", "variant.unknown", "type.version", "key.mismatch", "table.unversioned", found "oops"',
     ]);
   });
 
@@ -108,36 +96,19 @@ describe('the project payloads', () => {
   });
 });
 
-describe('a settings patch', () => {
-  const settings = contents().project.settings;
-
-  it('reads the sections it names, whole, and no other', () => {
-    const patch = { rendering: settings.rendering, physics: settings.physics, loadingScene: start };
-    expect(decodeSettingsPatch(crossed(patch))).toEqual({ ok: true, value: patch });
-    expect(decodeSettingsPatch({ build: settings.build })).toEqual({ ok: true, value: { build: settings.build } });
-    expect(decodeSettingsPatch({})).toEqual({ ok: true, value: {} });
+describe('a settings change', () => {
+  it('reads an object of JSON values, nested or not, as it is', () => {
+    const change = { 'scenes.loading': start, 'physics.gravity': [0, -3, 0], 'probe.marks': [{ a: null, b: 'x' }] };
+    expect(decodeSettingsJson(crossed(change), [])).toEqual({ ok: true, value: change });
+    expect(decodeSettingsJson({}, [])).toEqual({ ok: true, value: {} });
   });
 
-  it('refuses a key that is no section', () => {
-    expect(faults(decodeSettingsPatch({ evil: 'rm -rf', loadingScene: null }))).toEqual(['evil: is no field this build reads']);
-  });
-
-  it('refuses a section that is not whole', () => {
-    expect(faults(decodeSettingsPatch({ rendering: { shadows: false } }))).toContain('rendering.forceWebGL: is missing');
-  });
-
-  it('refuses a profile table that is a string, or empty', () => {
-    expect(faults(decodeSettingsPatch({ build: { active: 'web', profiles: 'oops' } }))).toContain(
-      'build.profiles: expected an object, found "oops"',
-    );
-    expect(faults(decodeSettingsPatch({ build: { active: 'web', profiles: {} } }))).toEqual([
-      'build.profiles: expected at least one profile, found none',
+  it('refuses what is no object, and each value JSON cannot hold, where it sits', () => {
+    expect(faults(decodeSettingsJson([], ['change']))).toEqual(['change: expected an object of settings, found []']);
+    expect(faults(decodeSettingsJson({ a: Number.NaN, b: [1, () => 1], c: true }, []))).toEqual([
+      'a: expected a JSON value, found NaN',
+      'b: expected a JSON value, found [1,null]',
     ]);
-  });
-
-  it('refuses a layer table no editor writes', () => {
-    const physics = { ...settings.physics, layers: [] };
-    expect(decodeSettingsPatch({ physics }).ok).toBe(false);
   });
 });
 

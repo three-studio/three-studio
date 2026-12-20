@@ -1,7 +1,6 @@
 import {
-  createPhysicsSettings,
   linkedPhysicsMaterial,
-  type CollisionLayer,
+  physicsLayers,
   type ComponentId,
   type CoreRegistries,
   type EntityId,
@@ -10,7 +9,6 @@ import {
 import { setComponentNestedField } from '../../commands/sceneCommands';
 import { extendPane } from '../../inspector/fields';
 import { fitColliderToMesh } from './fit';
-import type { ProjectService } from '../../services/project';
 import type { EditorServices } from '../../services/services';
 
 /**
@@ -38,11 +36,6 @@ async function extractPhysicsMaterial(
   setComponentNestedField(services.documents, registries, services.notifications, entityId, componentId, ['materialId'], assetId);
 }
 
-/** The project's collision layers, or a new project's while none is open. */
-function projectLayers(project: ProjectService): readonly CollisionLayer[] {
-  return project.store.getState().project?.settings.physics.layers ?? createPhysicsSettings().layers;
-}
-
 /**
  * A collider's pane is derived from its fields. What it adds: fitting its shape
  * to the meshes it rides, the project's layers to choose its own from, and
@@ -52,7 +45,7 @@ export const pane = extendPane('collider', {
   // The Layer row lists the project's layers when the pane is built, so the
   // table is part of what the pane is: a layer renamed in Project Settings is
   // another list, built again with the new name.
-  paneKey: (_collider, services) => projectLayers(services.project).map(({ id, name }) => `${id}:${name}`).join('|'),
+  paneKey: (_collider, services) => services.settings.get(physicsLayers).map(({ id, name }) => `${id}:${name}`).join('|'),
   after: {
     shape: [
       {
@@ -111,7 +104,7 @@ export const pane = extendPane('collider', {
             {
               ...row,
               optionsProvider: () =>
-                Object.fromEntries(projectLayers(services.project).map((layer) => [layer.name, layer.id])),
+                Object.fromEntries(services.settings.get(physicsLayers).map((layer) => [layer.name, layer.id])),
             },
           ],
   },

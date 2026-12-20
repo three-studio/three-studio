@@ -16,6 +16,7 @@ import { createImportService } from './import';
 import { createLayoutService } from './layout';
 import { createNotificationsService } from './notifications';
 import { createScriptsService } from './scripts';
+import { createSettingsService } from './settings';
 import { createShortcutsService } from './createShortcutsService';
 import type { EditorServices } from './services';
 import { createUiService } from './ui';
@@ -48,18 +49,20 @@ export function createEditorServices(
 ): EditorServices {
   const notifications = createNotificationsService();
   const console = createConsoleService();
+  const settings = createSettingsService(registries, console);
   const scripts = createScriptsService(host);
   const assets = createAssetsService(registries, host);
   const play = createPlayService({ assets, notifications });
   const documents = createDocumentsService({ registries, play, assets, notifications });
   const dialogs = createDialogsService();
-  const project = createProjectService(registries, host, { assets, scripts, notifications, documents, dialogs, play });
+  const project = createProjectService(registries, host, { settings, assets, scripts, notifications, documents, dialogs, play });
   const services: EditorServices = {
     host,
     overlays,
     notifications,
     dialogs,
     console,
+    settings,
     scripts,
     assets,
     play,

@@ -69,7 +69,7 @@ export function createStudioBridge(transport: HostTransport, identity: WindowIde
       setStartScene: call(project.setStartScene),
       forget: call(project.forget),
       close: call(project.close),
-      updateSettings: call(project.updateSettings),
+      setSettings: call(project.setSettings),
       setDirty: (dirty) => transport.send(EVENTS.setDirty.name, dirty),
       onProjectChanged: listen(EVENTS.projectChanged),
     },

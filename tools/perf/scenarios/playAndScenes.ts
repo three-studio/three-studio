@@ -1,6 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { decodeScene, isRecord, isSceneId, unwrap, type EntityId, type SceneId } from '@three-studio/core';
+import { decodeScene, isRecord, isSceneId, scenesLoading, unwrap, withSetting, type EntityId, type SceneId } from '@three-studio/core';
 import { openProject, updateProject } from '../../../apps/desktop/src/main/project';
 import { ballastPaths, writeScriptedProject } from '../generate/projects';
 import {
@@ -131,7 +131,7 @@ function sceneId(subject: Subject, name: string): SceneId {
 
 /** Every entity of a scene, read from its file as the editor will bind them. */
 async function entitiesOf(project: string, id: SceneId): Promise<EntityId[]> {
-  const entry = (await openProject(project)).scenes.find((scene) => scene.id === id);
+  const entry = (await openProject(builtInRegistries(), project)).scenes.find((scene) => scene.id === id);
   if (entry === undefined) throw new Error(`the scripted project lists no scene ${id}`);
   const path = join(project, entry.path);
   return [...unwrap(decodeScene(builtInRegistries(), await readFile(path, 'utf8')), path).entities.keys()];
@@ -205,7 +205,7 @@ async function measure(
   label: string,
 ): Promise<{ metrics: Record<string, number>; notes: string[] }> {
   // Every launch starts with no loading scene: the last one set it.
-  await updateProject(subject.project, (project) => ({ ...project, settings: { ...project.settings, loadingScene: null } }));
+  await updateProject(subject.project, (project) => ({ ...project, settings: withSetting(project.settings, scenesLoading, null) }));
   const editor = await launchEditor({
     repo: context.repo,
     runDir: context.runDir,
@@ -302,7 +302,7 @@ export async function playAndScenesScenario(context: ScenarioContext): Promise<S
     'S6',
     async (folder) => {
       const project = await writeScriptedProject(folder);
-      const opened = await openProject(project);
+      const opened = await openProject(builtInRegistries(), project);
       const [ballast] = ballastPaths();
       if (ballast === undefined) throw new Error('the scripted recipe has no ballast script');
       const made: Subject = {

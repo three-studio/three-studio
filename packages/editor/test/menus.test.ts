@@ -1,14 +1,11 @@
 import {
   PROJECT_FORMAT_VERSION,
   assertDefined,
-  createBuildProfiles,
   createEmptyScene,
   createEntity,
   createMeshEntity,
   createModelEntity,
-  createPhysicsSettings,
   createPrefabInstance,
-  createRenderingSettings,
   fixedId,
   instancedId,
   sceneName,
@@ -488,12 +485,7 @@ describe('Scene', () => {
     name: 'Races',
     engineVersion: '0.1.0',
     startScene,
-    settings: {
-      loadingScene: null,
-      rendering: createRenderingSettings(),
-      physics: createPhysicsSettings(),
-      build: createBuildProfiles('Races'),
-    },
+    settings: {},
   });
 
   /**

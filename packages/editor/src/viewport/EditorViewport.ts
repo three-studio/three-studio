@@ -3,8 +3,6 @@ import type { ViewportServices } from './viewportServices';
 import type { ViewportStateService } from '../services/viewportState';
 import {
   capabilitiesOf,
-  noOverrides,
-  settingsOfSections,
   type EntityId,
   type SettingsValues,
 } from '@three-studio/core';
@@ -154,12 +152,10 @@ export class EditorViewport {
     /*
      * The project's own settings, so the viewport shows what a build will —
      * read once, here, and carried from here to everything this viewport
-     * builds. Play mode reads the same object rather than the store again, so
-     * pressing Play cannot pick up a different answer than the edit view is
-     * already showing. That is the whole of this task: one reading, one answer.
+     * builds, until the window restarts. Play reads the project's at its
+     * press, as a launch does.
      */
-    const file = services.project.store.getState().project;
-    const settings = file === null ? noOverrides() : settingsOfSections(file.settings);
+    const settings = services.settings.store.getState().project;
     return new EditorViewport(await ViewportRenderer.create(settings), settings, registries, services, state);
   }
 

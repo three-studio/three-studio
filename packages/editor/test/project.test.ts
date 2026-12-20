@@ -1,9 +1,6 @@
 import {
   PROJECT_FORMAT_VERSION,
-  createBuildProfiles,
   createEmptyScene,
-  createPhysicsSettings,
-  createRenderingSettings,
   fixedId,
   serializeScene,
   type OpenProject,
@@ -32,12 +29,7 @@ function opened(sceneJson: string): OpenProject {
       name: 'Typed',
       engineVersion: '0.6.0',
       startScene: sceneId,
-      settings: {
-        loadingScene: null,
-        rendering: createRenderingSettings(),
-        physics: createPhysicsSettings(),
-        build: createBuildProfiles('Typed'),
-      },
+      settings: {},
     },
     scenes: [{ id: sceneId, name: 'main', path: 'scenes/main.scene.json', shadowedBy: null }],
     refusedScenes: [],

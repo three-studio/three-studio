@@ -58,8 +58,8 @@ const live: SceneBinder[] = [];
 const registries = builtInRegistries();
 
 /**
- * @param rendering Batching off by default, which is *not* what a project
- *   carries — `createRenderingSettings` says on. Every test outside the
+ * @param settings Batching off by default, which is *not* what a project
+ *   carries — `rendering.batching` defaults on. Every test outside the
  *   batching blocks asks about the object a mesh component built, and a batched
  *   mesh is hidden and drawn by something else; turning it on here would change
  *   what those tests measure rather than what they assert.

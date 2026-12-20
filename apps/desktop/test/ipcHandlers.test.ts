@@ -15,9 +15,7 @@ import {
   createMaterial,
   createMeshEntity,
   createPhysicsMaterial,
-  createPhysicsSettings,
   createPrefabDoc,
-  createRenderingSettings,
   decodePrefab,
   fixedId,
   decodeScene,
@@ -26,6 +24,7 @@ import {
   serializePrefab,
   serializeScene,
   formatDiagnostics,
+  isRecord,
   type Decoder,
   type ProjectContents,
   unwrap,
@@ -97,7 +96,7 @@ vi.mock('electron', () => ({
 
 const { registerIpcHandlers } = await import('../src/main/ipc');
 const { DeviceServer } = await import('../src/main/devices/DeviceServer');
-const { createProject, discoverScenes } = await import('../src/main/project');
+const { createProject, discoverScenes, readProject } = await import('../src/main/project');
 const { adoptProject, noteScreenshot, releaseProject } = await import('../src/main/session');
 
 /**
@@ -299,17 +298,36 @@ describe('what a window sends is refused before anything is written', () => {
     ).rejects.toThrow('is not a physics material asset');
   });
 
-  it('refuses a settings patch whose profile table is a string, and leaves project.json', async () => {
+  it('writes the settings named, a default as no key, and keeps every other key as found', async () => {
+    const root = await project();
+    const file = join(root, PROJECT_FILE_NAME);
+    const written: unknown = JSON.parse(await readFile(file, 'utf8'));
+    if (!isRecord(written)) throw new Error('no project');
+    await writeFile(file, JSON.stringify({ ...written, settings: { 'weather.wind': { speed: 3 }, 'rendering.shadows': false } }, null, 2));
+
+    const saved = await invoke(CHANNELS.project.setSettings, 1, { 'rendering.exposure': 1.5, 'rendering.shadows': true });
+
+    expect(saved.settings).toEqual({ 'weather.wind': { speed: 3 }, 'rendering.exposure': 1.5 });
+    expect((await readProject(root)).settings).toEqual(saved.settings);
+  });
+
+  it('refuses a settings change naming no project setting, or a value its setting refuses, and leaves project.json', async () => {
     const root = await project();
     const before = await readFile(join(root, PROJECT_FILE_NAME), 'utf8');
 
+    await expect(invoke(CHANNELS.project.setSettings, 1, { evil: 1, 'rendering.shadows': false })).rejects.toThrow(
+      'Project settings\nevil: is no project setting this build registers',
+    );
+    await expect(
+      invoke(CHANNELS.project.setSettings, 1, { 'physics.layers': [{ id: 'default', name: 'Default', ignores: [] }, { id: 'x', name: 3, ignores: [] }] }),
+    ).rejects.toThrow('physics.layers.1.name: expected a string, found 3');
     // `Object.entries` walks a string one character at a time: unchecked, this
     // once wrote four profiles into `project.json` under the ids `0`…`3`.
-    await expect(
-      invoke(CHANNELS.project.updateSettings, 1, { build: { active: 'web', profiles: 'oops' } }),
-    ).rejects.toThrow(refusal(CHANNELS.project.updateSettings, '[0].build.profiles: expected an object'));
-    await expect(invoke(CHANNELS.project.updateSettings, 1, { evil: 1 })).rejects.toThrow(
-      refusal(CHANNELS.project.updateSettings, '[0].evil: is no field this build reads'),
+    await expect(invoke(CHANNELS.project.setSettings, 1, { 'build.profiles': 'oops' })).rejects.toThrow(
+      'build.profiles: expected an array',
+    );
+    await expect(invoke(CHANNELS.project.setSettings, 1, 'oops')).rejects.toThrow(
+      refusal(CHANNELS.project.setSettings, '[0]: expected an object of settings'),
     );
 
     expect(await readFile(join(root, PROJECT_FILE_NAME), 'utf8')).toBe(before);
@@ -326,9 +344,7 @@ describe('what a window sends is refused before anything is written', () => {
         materials: { stone: { ...createMaterial(), side: 'sideways' } },
         physicsMaterials: {},
         prefabs: {},
-        rendering: createRenderingSettings(),
-        physics: createPhysicsSettings(),
-        loadingScene: null,
+        settings: {},
       }),
     ).rejects.toThrow(refusal(CHANNELS.devices.launch, '[0].materials.stone.side: expected one of'));
     expect((await invoke(CHANNELS.devices.status, 1)).launch).toBeNull();
@@ -348,9 +364,7 @@ describe('what a window sends is refused before anything is written', () => {
       materials: {},
       physicsMaterials: {},
       prefabs: {},
-      rendering: createRenderingSettings(),
-      physics: createPhysicsSettings(),
-      loadingScene: null,
+      settings: {},
     };
 
     const status = assertDefined(await invoke(CHANNELS.devices.launch, 1, snapshot), 'the launch');
@@ -776,16 +790,14 @@ describe('what the other windows are told', () => {
     await project();
     windows = [editorWindow(1), editorWindow(2)];
 
-    const returned = await invoke(CHANNELS.project.updateSettings, 1, {
-      loadingScene: 'splash',
-    });
+    const returned = await invoke(CHANNELS.project.setSettings, 1, { 'scenes.loading': 'splash' });
 
     // The two differ on purpose. The asker gets the file it changed; the others
     // hold a whole `ProjectContents`, so handing them the file alone would
     // leave them adopting an empty scene list.
     expect(returned).not.toHaveProperty('scenes');
     const payload = windows[1]!.told[0]!.payload as ProjectContents;
-    expect(payload.project.settings.loadingScene).toBe('splash');
+    expect(payload.project.settings['scenes.loading']).toBe('splash');
     expect(payload.scenes.length).toBeGreaterThan(0);
   });
 });

@@ -54,27 +54,19 @@ export type { Disposable } from './disposable';
 export {
   ASSETS_DIR,
   CACHE_DIR,
-  DEFAULT_BUILD_PROFILE_ID,
   PROJECT_FILE_NAME,
   SCENES_DIR,
   SCENE_FILE_SUFFIX,
   basePathProblem,
-  createBuildProfiles,
-  createPhysicsSettings,
-  createRenderingSettings,
   decodeOpenProject,
-  decodePhysicsSettings,
   decodeProjectContents,
   decodeProjectFile,
   decodeProjectSummary,
-  decodeRenderingSettings,
   decodeSceneEntry,
-  decodeSettingsPatch,
   findScene,
   normalizeBasePath,
   resolveScene,
   sceneName,
-  settingsOfSections,
 } from './project/schema';
 export {
   DEFAULT_LAYER_ID,
@@ -225,17 +217,11 @@ export {
 } from './assets/references';
 export type { AssetUsage, BrokenReference, EntityBrokenReferences } from './assets/references';
 export type {
-  BuildProfile,
-  BuildProfiles,
-  BuildTargetId,
   OpenProject,
-  PhysicsSettings,
   ProjectContents,
   ProjectFile,
-  ProjectSettings,
   SceneEntry,
   ProjectSummary,
-  RenderingSettings,
 } from './project/schema';
 
 export type {
@@ -386,7 +372,7 @@ export { activateCore } from './activate';
 export type { CoreRegistries } from './registries';
 export { defineSetting } from './settings/setting';
 export type { Setting, SettingScope } from './settings/setting';
-export { noOverrides, readSettings, withSetting } from './settings/values';
+export { decodeProjectSettings, decodeSettingsJson, noOverrides, readSettings, withSetting, writeSettings } from './settings/values';
 export type { SettingsJson, SettingsValues } from './settings/values';
 export {
   DEVICES_CATEGORY,
@@ -397,6 +383,9 @@ export {
   SHORTCUTS_CATEGORY,
 } from './settings/categories';
 export {
+  DEFAULT_BUILD_PROFILE_ID,
+  buildActiveProfile,
+  buildProfiles,
   fixedStepOf,
   physicsFixedRate,
   physicsGravity,
@@ -411,6 +400,7 @@ export {
   renderingShadows,
   scenesLoading,
 } from './project/settings';
+export type { BuildProfile, BuildTargetId } from './project/settings';
 
 export { colliderShapeField, createColliderShape } from './components/collider/schema';
 /*

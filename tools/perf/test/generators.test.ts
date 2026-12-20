@@ -78,7 +78,7 @@ async function references(projectPath: string, scenes: readonly SceneDoc[]): Pro
 
 /** The project's start scene, as the editor reads it. */
 async function startScene(projectPath: string): Promise<SceneDoc> {
-  return unwrap(decodeScene(registries, (await openProject(projectPath)).sceneJson), 'Scene file');
+  return unwrap(decodeScene(registries, (await openProject(builtInRegistries(), projectPath)).sceneJson), 'Scene file');
 }
 
 /**
@@ -234,10 +234,10 @@ describe('each recipe at a reduced size, opened by the app', () => {
       heavyImages: { primitives: 1, imageSide: 64 },
     };
     const path = await writeScriptedProject(parent, recipe);
-    const opened = await openProject(path);
+    const opened = await openProject(builtInRegistries(), path);
     expect(opened.scenes.map((scene) => scene.name).sort()).toEqual(['A', 'B', 'Heavy', 'Loading']);
     expect(opened.scenes.find((scene) => scene.id === opened.sceneId)?.name).toBe('A');
-    expect((await readProject(path)).settings.loadingScene).toBeNull();
+    expect((await readProject(path)).settings['scenes.loading']).toBeUndefined();
 
     const scenes = new Map<string, SceneDoc>();
     for (const entry of opened.scenes) {
@@ -259,7 +259,7 @@ describe('each recipe at a reduced size, opened by the app', () => {
 
   it('dynamics: one scene, Dynamics, its boxes resting on a solid floor, and the Crate prefab', async () => {
     const written = await writeDynamicsProject(parent, { boxes: 20, columns: 5 });
-    const opened = await openProject(written.path);
+    const opened = await openProject(builtInRegistries(), written.path);
     expect(opened.scenes.map((scene) => scene.name)).toEqual(['Dynamics']);
 
     const scene = await startScene(written.path);

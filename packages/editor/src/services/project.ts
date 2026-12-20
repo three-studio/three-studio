@@ -6,6 +6,7 @@ import {
   type ProjectSummary,
   type SceneEntry,
   type SceneId,
+  type SettingsJson,
 } from '@three-studio/core';
 import type { AssetCache } from '@three-studio/runtime';
 import type { ReadonlyStore } from './store';
@@ -58,15 +59,19 @@ export interface ProjectService {
   open(): Promise<void>;
   /** Takes on a project the host has opened: its scene into the document, then its assets and scripts. */
   adopt(opened: OpenProject): void;
-  /** Replaces the project file after its settings were written back. */
-  adoptProject(project: ProjectFile): void;
+  /**
+   * Writes these project settings, by id, into `project.json`, and takes on
+   * the file the main process wrote. Rejects, naming them, an id that is no
+   * project setting and a value its setting refuses.
+   */
+  setSettings(change: SettingsJson): Promise<void>;
   /**
    * Replaces the project and its scene list together.
    *
    * What every write that can add or remove a scene hands back, and what
-   * another window's write arrives as. Separate from `adoptProject` because
-   * settings cannot change the list, and a call that carried it would invite
-   * one that carried a stale one.
+   * another window's write arrives as. A settings write hands back the file
+   * alone: settings cannot change the list, and a call that carried it would
+   * invite one that carried a stale one.
    */
   adoptContents(contents: ProjectContents): void;
   /**

@@ -1,6 +1,6 @@
 import {
   createDefaultLayer,
-  createPhysicsSettings,
+  physicsLayers,
   layerNamesProblem,
   layersTouch,
   setLayersTouch,
@@ -90,7 +90,7 @@ describe("the matrix's checkboxes", () => {
 
 describe('a table that can be saved', () => {
   it('says why a table cannot be saved', () => {
-    expect(layerNamesProblem(createPhysicsSettings().layers)).toBeNull();
+    expect(layerNamesProblem(physicsLayers.default)).toBeNull();
     expect(layerNamesProblem([createDefaultLayer(), { id: 'a', name: '  ', ignores: [] }])).toMatch(/name/i);
     // As the Layer row would list them: two alike would read as one.
     expect(

@@ -43,8 +43,7 @@ export type DecodePath = readonly (string | number)[];
  * - `variant.unknown`: a union's `kind` that names none of its variants;
  * - `type.version`: a component type written at another version than this build's;
  * - `key.mismatch`: an id that is not the key it is filed under;
- * - `table.unversioned`: a file's component table with no version recorded, or a version with no table;
- * - `layers.invalid`: a collision layer table no editor writes.
+ * - `table.unversioned`: a file's component table with no version recorded, or a version with no table.
  */
 export const DIAGNOSTIC_CODES = [
   'format.version',
@@ -55,7 +54,6 @@ export const DIAGNOSTIC_CODES = [
   'type.version',
   'key.mismatch',
   'table.unversioned',
-  'layers.invalid',
 ] as const;
 
 /** One of `DIAGNOSTIC_CODES`: a list as well as a type, since a refusal crosses to a window and is decoded there. */

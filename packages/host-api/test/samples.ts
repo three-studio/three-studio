@@ -4,12 +4,9 @@ import {
   LAYOUT_PREFERENCES_VERSION,
   PROJECT_FORMAT_VERSION,
   SHORTCUT_PREFERENCES_VERSION,
-  createBuildProfiles,
   createDeviceLaunchOptions,
   createMaterial,
   createPhysicsMaterial,
-  createPhysicsSettings,
-  createRenderingSettings,
   fixedId,
   type AssetEntry,
   type DeviceServerStatus,
@@ -33,12 +30,7 @@ const project: ProjectFile = {
   name: 'Samples',
   engineVersion: '0.6.0',
   startScene: SCENE,
-  settings: {
-    loadingScene: null,
-    rendering: createRenderingSettings(),
-    physics: createPhysicsSettings(),
-    build: createBuildProfiles('Samples'),
-  },
+  settings: {},
 };
 
 const contents: ProjectContents = {
@@ -129,7 +121,7 @@ export const samples: { readonly [G in keyof HostCalls]: SamplesOf<HostCalls[G]>
     setStartScene: { args: [SCENE], reply: contents },
     forget: { args: ['/projects/Samples'], reply: nothing },
     close: { args: [], reply: nothing },
-    updateSettings: { args: [{ loadingScene: SCENE }], reply: project },
+    setSettings: { args: [{ 'scenes.loading': SCENE }], reply: project },
   },
   assets: {
     list: { args: [], reply: { version: ASSET_MANIFEST_VERSION, assets: [asset], folders: ['textures'] } },
@@ -202,9 +194,7 @@ export const samples: { readonly [G in keyof HostCalls]: SamplesOf<HostCalls[G]>
           materials: { [ASSET]: createMaterial() },
           physicsMaterials: {},
           prefabs: {},
-          rendering: createRenderingSettings(),
-          physics: createPhysicsSettings(),
-          loadingScene: null,
+          settings: { 'rendering.shadows': false },
         },
       ],
       reply: null,

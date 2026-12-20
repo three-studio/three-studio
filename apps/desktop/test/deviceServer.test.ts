@@ -18,6 +18,8 @@ import {
   type ReceivedLaunch,
   unwrap,
   receiveLaunch,
+  renderingExposure,
+  withSetting,
 } from '@three-studio/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DeviceServer } from '../src/main/devices/DeviceServer';
@@ -279,9 +281,7 @@ async function snapshot(root: string, exposure = 1): Promise<ReceivedLaunch> {
       materials: new Map(),
       physicsMaterials: new Map(),
       prefabs: new Map(),
-      rendering: { ...settings.rendering, exposure },
-      physics: settings.physics,
-      loadingScene: null,
+      settings: withSetting(settings, renderingExposure, exposure),
     }),
   );
 }
@@ -448,7 +448,7 @@ describe('launching', () => {
 
     expect(second.launch?.id).not.toBe(first.launch?.id);
     const served = JSON.parse((await get(port, `/${TOKEN}/game/build.json`)).body);
-    expect(served.rendering.exposure).toBe(2.5);
+    expect(served.settings['rendering.exposure']).toBe(2.5);
   });
 
   it('is refused when the scripts do not compile, and leaves the server stopped', async () => {
@@ -499,7 +499,7 @@ describe('launching', () => {
     expect(current?.launch?.id).toBeDefined();
     expect(current?.launch?.id).toBe((await devices.status()).launch?.id);
     const served = JSON.parse((await get(port, `/${TOKEN}/game/build.json`)).body);
-    expect(served.rendering.exposure).toBe(2.5);
+    expect(served.settings['rendering.exposure']).toBe(2.5);
     expect(traced).toContain('launch dropped for a newer one');
   });
 
@@ -905,8 +905,8 @@ describe('the launch options', () => {
     expect(status.launch?.id).toBe(id);
     const build = (await (
       await fetch(`http://127.0.0.1:${port}/${TOKEN}/game/build.json`)
-    ).json()) as { rendering: { forceWebGL: boolean } };
-    expect(build.rendering.forceWebGL).toBe(true);
+    ).json()) as { settings: Record<string, unknown> };
+    expect(build.settings['rendering.forceWebGL']).toBe(true);
     expect(traced).toContain('launch options: WebGL2 forced — 1 device restarts');
     await phone.close();
   });
