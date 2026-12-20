@@ -65,10 +65,11 @@ describe('a leaf', () => {
     material: { type: 'asset', label: 'Material', kind: 'material', emptyLabel: 'Embedded' },
     body: { type: 'entity', label: 'Body', emptyLabel: 'World' },
     props: { type: 'custom', label: 'Properties', default: {}, decode: (value) => ({ ok: true, value }) },
+    marks: { type: 'list', label: 'Marks', item: { type: 'string', label: 'Mark', default: '' }, default: [] },
   } as const satisfies Schema;
   const { entries } = derivedPane('light', leaves, undefined, light('point'), services);
 
-  it('is a row each, with only what its kind declares, and none for data shaped elsewhere', () => {
+  it('is a row each, with only what its kind declares, and none for data shaped elsewhere or a list', () => {
     expect(written(entries)).toEqual([
       { path: ['count'], label: 'Count', type: 'number', min: 0, max: 10, step: 1 },
       { path: ['angle'], label: 'Angle', type: 'number', min: 0, max: 90, step: 1 },
