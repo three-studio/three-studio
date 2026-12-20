@@ -11,14 +11,14 @@ import {
   findAssetUsage,
   expandPrefabs,
   findBrokenReferences,
-  findMissingEntities,
+  brokenReferencesOf,
+  createMeshComponent,
   findPrefabInstances,
   fixedId,
   instancedId,
   isUsed,
   totalUses,
   type AssetId,
-  type MeshComponent,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import { prefabWith } from './fixtures';
@@ -42,11 +42,13 @@ describe('who uses an asset', () => {
   it('finds a texture in a mesh slot, in a material asset, and inside a prefab', () => {
     const mat1 = fixedId('asset', 'mat-1');
     const mat2 = fixedId('asset', 'mat-2');
-    const mesh = createMeshEntity('box');
-    (mesh.components[0] as MeshComponent).material.normalMap = TEXTURE;
+    const box = createMeshComponent('box');
+    box.material.normalMap = TEXTURE;
+    const mesh = createEntity('Box', [box]);
 
-    const inPrefab = createMeshEntity('sphere');
-    (inPrefab.components[0] as MeshComponent).material.colorMap = TEXTURE;
+    const sphere = createMeshComponent('sphere');
+    sphere.material.colorMap = TEXTURE;
+    const inPrefab = createEntity('Sphere', [sphere]);
     const prefab = prefabWith('Rock', [inPrefab], inPrefab.entity.id);
 
     const usage = findAssetUsage(
@@ -155,20 +157,47 @@ describe('counting prefab instances', () => {
 });
 
 /*
- * An entity a component names that the scene does not have: a joint whose
- * Connected Body was deleted, which the hierarchy marks as it marks a missing
- * asset.
+ * What one entity names that answers to nothing: what the Hierarchy marks on
+ * the rows on screen, asked per row rather than walked over the whole scene.
  */
-describe('who names an entity that is gone', () => {
-  it('a joint naming an entity the scene does not have names a missing entity', () => {
+describe('what one entity names that is gone', () => {
+  const holds = (known: readonly AssetId[]) => (assetId: AssetId) => known.includes(assetId);
+
+  it('names the assets the project lacks, once each, in the order its components name them', () => {
+    const box = createMeshComponent('box');
+    box.material.normalMap = TEXTURE;
+    box.material.colorMap = TEXTURE;
+    box.material.aoMap = SKY;
+    const mesh = createEntity('Box', [box]);
+    const scene = sceneWith([mesh]);
+
+    expect(brokenReferencesOf(registries, scene, mesh.entity.id, holds([])).assets).toEqual(
+      findBrokenReferences(registries, scene, new Set()).map(({ assetId }) => assetId),
+    );
+    expect(brokenReferencesOf(registries, scene, mesh.entity.id, holds([])).assets).toHaveLength(2);
+    expect(brokenReferencesOf(registries, scene, mesh.entity.id, holds([TEXTURE])).assets).toEqual([SKY]);
+  });
+
+  it('answers the one shared empty answer for an entity with nothing broken', () => {
+    const plain = createMeshEntity('box');
+    const scene = sceneWith([plain]);
+
+    const first = brokenReferencesOf(registries, scene, plain.entity.id, holds([]));
+    expect(first).toEqual({ assets: [], entitiesNamedBy: [] });
+    expect(brokenReferencesOf(registries, scene, plain.entity.id, holds([]))).toBe(first);
+  });
+
+  it('names the type of a joint naming an entity the scene does not have', () => {
     const frame = createEntity('Frame');
     const door = createEntity('Door', [{ ...jointType.create(), connectedEntity: fixedId('entity', 'gone') }]);
     const free = createEntity('Free', [jointType.create()]);
     const held = createEntity('Held', [{ ...jointType.create(), connectedEntity: frame.entity.id }]);
+    const scene = sceneWith([frame, door, free, held]);
+    const of = (id: typeof door.entity.id) => brokenReferencesOf(registries, scene, id, holds([])).entitiesNamedBy;
 
-    expect(findMissingEntities(registries, sceneWith([frame, door, free, held]))).toEqual([
-      { entityId: door.entity.id, type: 'joint' },
-    ]);
+    expect(of(door.entity.id)).toEqual(['joint']);
+    expect(of(free.entity.id)).toEqual([]);
+    expect(of(held.entity.id)).toEqual([]);
   });
 
   it('reaches what a prefab places, through the expanded scene', () => {
@@ -178,8 +207,8 @@ describe('who names an entity that is gone', () => {
 
     const { scene } = expandPrefabs(registries, sceneWith([host]), new Map([[PREFAB, prefab]]));
 
-    expect(findMissingEntities(registries, scene)).toEqual([
-      { entityId: instancedId(host.entity.id, door.entity.id), type: 'joint' },
-    ]);
+    const placed = instancedId(host.entity.id, door.entity.id);
+    expect(brokenReferencesOf(registries, scene, placed, holds([PREFAB])).entitiesNamedBy).toEqual(['joint']);
+    expect(brokenReferencesOf(registries, scene, host.entity.id, holds([PREFAB]))).toEqual({ assets: [], entitiesNamedBy: [] });
   });
 });

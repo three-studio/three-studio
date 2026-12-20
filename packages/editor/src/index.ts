@@ -30,6 +30,13 @@ export type { OverlayDrawing, WorldOverlay } from './viewport/worldOverlays';
 /* What an item over the Viewport's stage reads. */
 export { useStage } from './panels/stage';
 export type { StageState } from './panels/stage';
+export type {
+  DecorationContext,
+  HierarchyDecoration,
+  HierarchyRow,
+  RowButton,
+  RowDecoration,
+} from './panels/hierarchyContributions';
 export type { ViewState } from './viewport/viewState';
 /* What a module's code is contained under, and the icon it hands the editor. */
 export type { Contribution } from './services/console';

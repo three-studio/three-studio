@@ -9,23 +9,27 @@ import {
   ChevronDown,
   ChevronRight,
   Clapperboard,
-  Eye,
-  EyeOff,
   Search,
-  Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { useStore } from 'zustand';
 import { contextFor } from '../commands/command';
-import { deleteSelected, rename, toggleVisibility } from '../commands/editCommands';
+import { rename } from '../commands/editCommands';
 import type { HierarchyIcon } from '../components/registry';
 import {
   renameEntity,
   reparentSelection,
 } from '../commands/sceneCommands';
 import { HIERARCHY_ROW_MENU, buildMenu } from '../shell/menus';
-import { brokenRows, knownAssetIds } from '../state/brokenReport';
 import { draggedEntityIds, isBetweenRows, insertionAt, rangeSelection } from './hierarchyGestures';
+import {
+  decorateRow,
+  rowButtonLabel,
+  rowButtonResting,
+  rowButtonTargets,
+  type DecorationContext,
+  type RowButton,
+} from './hierarchyContributions';
 import { buildRows } from './hierarchyRows';
 import { ROW_HEIGHT, rowWindow } from './hierarchyWindow';
 import { Selection } from '../state/selection';
@@ -63,6 +67,13 @@ export function HierarchyPanel() {
     () => [...registries.icons.values()].sort((a, b) => a.priority - b.priority),
     [registries],
   );
+  // The same for what marks a row and the buttons it carries. A button whose
+  // command this build lacks — a module's, absent — is not drawn.
+  const decorations = registries.hierarchyDecorations.values();
+  const buttons = useMemo(
+    () => registries.rowButtons.values().filter((button) => registries.commands.get(button.command) !== undefined),
+    [registries],
+  );
   /*
    * Structure, not the scene.
    *
@@ -73,14 +84,16 @@ export function HierarchyPanel() {
    */
   const { documents } = services;
   const structureRevision = useStore(documents.store, selectStructureRevision);
-  const componentRevision = useStore(documents.store, selectComponentRevision);
+  // Followed, not read: what the decorations are asked again at. A component
+  // edit can break or mend a row — choosing a joint's Connected Body again
+  // clears its mark at once —, and so can what the project holds, which no
+  // document change says: deleting an asset breaks the rows that name it.
+  useStore(documents.store, selectComponentRevision);
+  useStore(services.assets.store, (s) => s.revision);
   // Subscribed to, not just read: editing a prefab asset changes what this tree
   // shows without changing a single entity in the document. The project's
   // table, which is what the document's instances expand from.
   const prefabs = useStore(services.assets.store, (s) => s.prefabs);
-  // Likewise for what the project holds: deleting an asset breaks the rows that
-  // name it, and nothing about the document changes when it goes.
-  const assetRevision = useStore(services.assets.store, (s) => s.revision);
   const selection = useStore(documents.store, selectSelection);
   const setSelection = documents.select;
   // One value for the whole render, memoised on `(ids, scene)`: `has()` is asked
@@ -112,22 +125,6 @@ export function HierarchyPanel() {
     [documents, structureRevision, prefabs, collapsed, filter],
   );
 
-  /*
-   * What each row's tooltip says is broken about it: see `brokenRows`.
-   *
-   * `revision` rather than the manifest itself, because the manifest is
-   * replaced on every mutation and this only has to move when what the project
-   * *holds* changes. `componentRevision` too, so choosing a joint's Connected
-   * Body again clears its mark at once.
-   */
-  const brokenBy = useMemo(
-    () => {
-      const { manifest, refusedPrefabs } = services.assets.store.getState();
-      return brokenRows(registries, documents.expanded().scene, knownAssetIds(manifest), refusedPrefabs);
-    },
-    [registries, services, structureRevision, componentRevision, prefabs, assetRevision],
-  );
-
   /* Only the rows that fit are rendered; the arithmetic is `rowWindow`. */
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
@@ -144,6 +141,14 @@ export function HierarchyPanel() {
 
   const { first, last, above, below } = rowWindow(rows.length, scrollTop, height);
   const visibleRows = rows.slice(first, last);
+  // What the decorations read, once for the render: they are asked for the rows
+  // in the window alone.
+  const decorationContext: DecorationContext = { scene: expanded, registries, services };
+
+  /** A row button's click: its command, on the row's entity or on the selection holding it. */
+  const runRowButton = (button: RowButton, id: EntityId) => {
+    registries.commands.get(button.command)?.run(contextFor(registries, services, rowButtonTargets(button, id, selected)));
+  };
 
   const toggleCollapsed = (id: EntityId) =>
     setCollapsed((current) => {
@@ -245,19 +250,17 @@ export function HierarchyPanel() {
             the size the whole tree would be while only what fits is rendered. */}
         {above > 0 && <div style={{ height: above }} />}
 
-        {visibleRows.map(({ entity, depth, hasChildren, instance }) => {
+        {visibleRows.map((row) => {
+          const { entity, depth, hasChildren, instance } = row;
           const Icon = entityIcon(rankedIcons, expanded, entity.id);
           const isSelected = selected.has(entity.id);
           // Reparenting an entity a prefab produced would have to move it in the
           // asset, which is not what dropping it here means. And nothing is
           // reparented during Play.
           const draggable = !locked && instance === null && renaming !== entity.id;
-          // A row naming anything the project does not have — a prefab, a model,
-          // a texture in a material slot — or an entity the scene does not. It
-          // used to be prefabs only, and the reason applies to all of them: an
-          // entity that draws nothing reads as an entity that is empty, and a
-          // door whose frame was deleted reads as a door.
-          const missing = brokenBy.get(entity.id);
+          const decoration = decorateRow(decorations, row, decorationContext);
+          const tint = decoration?.tint;
+          const problems = decoration?.problems;
 
           return (
             <div
@@ -314,7 +317,7 @@ export function HierarchyPanel() {
               className={`group flex cursor-pointer items-center gap-1 pr-1 text-2xs ${
                 isSelected
                   ? 'bg-accent-dim text-ink'
-                  : `${instance ? (locked ? 'text-prefab/50' : 'text-prefab/75') : locked ? 'text-ink-dim' : 'text-ink-muted'} hover:bg-surface-2`
+                  : `${tint === 'prefab' ? (locked ? 'text-prefab/50' : 'text-prefab/75') : locked ? 'text-ink-dim' : 'text-ink-muted'} hover:bg-surface-2`
               } ${dropTarget === entity.id ? 'outline outline-1 -outline-offset-1 outline-accent' : ''} ${
                 dropBetween === entity.id ? 'border-t border-accent' : ''
               }`}
@@ -353,59 +356,44 @@ export function HierarchyPanel() {
                 />
               ) : (
                 <span
-                  {...tooltip(missing?.join('. '))}
+                  {...tooltip(problems?.join('. '))}
                   className={`min-w-0 flex-1 truncate ${entity.visible ? '' : 'opacity-45'} ${
-                    missing ? 'text-error' : ''
+                    problems ? 'text-error' : ''
                   }`}
                 >
                   {entity.name}
                 </span>
               )}
 
-              {/* Greyed during Play, not hidden: a hidden entity's eye is how
-                  the row says it is hidden. */}
-              <button
-                type="button"
-                tabIndex={-1}
-                disabled={locked}
-                aria-label={entity.visible ? 'Hide' : 'Show'}
-                {...tooltip(entity.visible ? 'Hide' : 'Show', { hint: locked ? STOP_TO_EDIT : undefined })}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  // Through the command, like the delete button below it. The
-                  // row's own entity, not the selection: this eye belongs to
-                  // this line.
-                  toggleVisibility.run(contextFor(registries, services, [entity.id]));
-                }}
-                className={`shrink-0 ${entity.visible ? 'opacity-0 group-hover:opacity-60' : 'opacity-60'} enabled:hover:opacity-100`}
-              >
-                {entity.visible ? <Eye size={12} /> : <EyeOff size={12} />}
-              </button>
-
-              <button
-                type="button"
-                tabIndex={-1}
-                disabled={locked}
-                aria-label="Delete object"
-                {...tooltip('Delete object', { hint: locked ? STOP_TO_EDIT : undefined })}
-                // Hover-only, like the asset rows. Deleting is undoable, so the
-                // cost of a mis-click is one Cmd+Z.
-                onClick={(event) => {
-                  event.stopPropagation();
-                  // Through the command, like the menu entry above it: a
-                  // padlock has to stop the row button too.
-                  deleteSelected.run(
-                    contextFor(
-                      registries,
-                      services,
-                      selected.has(entity.id) ? [...selected.ids] : [entity.id],
-                    ),
-                  );
-                }}
-                className="shrink-0 opacity-0 enabled:hover:text-error group-hover:opacity-60"
-              >
-                <Trash2 size={12} />
-              </button>
+              {/* Shown under the pointer, and in sight while the row's state
+                  says so. Greyed during Play, not hidden: a hidden entity's
+                  shut eye is how the row says it is hidden. Through each
+                  button's command, like the menu's rows: a padlock has to stop
+                  the row's buttons too. */}
+              {buttons.map((button) => {
+                const label = rowButtonLabel(button, row, decorationContext);
+                const resting = rowButtonResting(button, row, decorationContext);
+                const ButtonIcon = resting ?? button.icon;
+                return (
+                  <button
+                    key={button.id}
+                    type="button"
+                    tabIndex={-1}
+                    disabled={locked}
+                    aria-label={label}
+                    {...tooltip(label, { hint: locked ? STOP_TO_EDIT : undefined })}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      runRowButton(button, entity.id);
+                    }}
+                    className={`shrink-0 ${resting === null ? 'opacity-0 group-hover:opacity-60' : 'opacity-60'} ${
+                      button.tone === 'danger' ? 'enabled:hover:text-error' : 'enabled:hover:opacity-100'
+                    }`}
+                  >
+                    <ButtonIcon size={12} />
+                  </button>
+                );
+              })}
             </div>
           );
         })}

@@ -10,7 +10,9 @@ import {
   jsonOf,
   prefabJsonOf,
   type AssetChange,
+  type AssetEntry,
   type AssetId,
+  type AssetManifest,
   type CoreRegistries,
   type PrefabDoc,
   type RefusedFile,
@@ -55,6 +57,21 @@ export function createAssetsService(registries: CoreRegistries, host: StudioBrid
    */
   const setPrefabs = (prefabs: ReadonlyMap<AssetId, PrefabDoc>, partial: Partial<AssetsState> = {}): void => {
     set({ ...partial, prefabs });
+  };
+
+  /*
+   * The manifest's entries by id, built at the first lookup after the manifest
+   * changes. `byId` was a scan of the list, and the Hierarchy asks it for every
+   * asset each row on screen names, at each render of the rows: 3 000 entries
+   * scanned per reference, where a map answers at once.
+   */
+  let index: { readonly manifest: AssetManifest; readonly entries: ReadonlyMap<AssetId, AssetEntry> } | null = null;
+  const indexed = (): ReadonlyMap<AssetId, AssetEntry> => {
+    const { manifest } = get();
+    if (index?.manifest !== manifest) {
+      index = { manifest, entries: new Map(manifest.assets.map((asset) => [asset.id, asset])) };
+    }
+    return index.entries;
   };
 
   /** `guard`, for an action whose result the caller needs. `null` means it failed. */
@@ -260,7 +277,7 @@ export function createAssetsService(registries: CoreRegistries, host: StudioBrid
     setViewMode: (viewMode) => set({ viewMode }),
     setTileSize: (tileSize) => set({ tileSize }),
 
-    byId: (assetId) => get().manifest.assets.find((asset) => asset.id === assetId),
+    byId: (assetId) => indexed().get(assetId),
     byKind: (kind) => get().manifest.assets.filter((asset) => asset.kind === kind),
 
     values(kind, assetId) {

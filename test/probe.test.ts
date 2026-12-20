@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import {
   activateCore,
   createEmptyScene,
+  createEntity,
   createMeshEntity,
   createPhysicsSettings,
   createRenderingSettings,
@@ -34,7 +35,15 @@ import { GameOverlays } from '../packages/editor/src/viewport/worldOverlays';
 import { viewState } from '../packages/editor/src/viewport/viewState';
 import { StageContext } from '../packages/editor/src/panels/stage';
 import { withoutPhysics } from '../packages/runtime/test/registries';
-import { testHost, testServices } from '../packages/editor/test/services';
+import { captureConsole, testHost, testServices } from '../packages/editor/test/services';
+import { sceneWith } from '../packages/core/test/fixtures';
+import { buildRows } from '../packages/editor/src/panels/hierarchyRows';
+import {
+  decorateRow,
+  rowButtonLabel,
+  rowButtonResting,
+  type DecorationContext,
+} from '../packages/editor/src/panels/hierarchyContributions';
 import {
   BrushOptions,
   FlagButton,
@@ -42,6 +51,8 @@ import {
   activate,
   brush,
   flag,
+  lockButton,
+  lockRow,
   ping,
   probeOf,
   ProbeStage,
@@ -97,7 +108,7 @@ describe('a module command', () => {
 
     const kernel = builtInRegistries();
     const alone = paletteEntries(kernel, currentContext(kernel, testServices({ registries: kernel })));
-    expect(listed).toEqual([...alone.map((entry) => entry.id), 'probe.ping', 'probe.flag', 'probe.toggleOverlay']);
+    expect(listed).toEqual([...alone.map((entry) => entry.id), 'probe.ping', 'probe.flag', 'probe.toggleOverlay', 'probe.lock']);
   });
 
   it('runs on the key it declares, through the window’s table, counted in its own state', () => {
@@ -418,5 +429,62 @@ describe('a module’s overlay over the game', () => {
       'play.stats',
       'probe.overlay',
     ]);
+  });
+});
+
+describe('a module’s marks and buttons on the Hierarchy’s rows', () => {
+  /** The rows of a scene holding a "Probe" and a "Lamp", and what the decorations read, in a window with the probe. */
+  function hierarchy(registries: EditorRegistries) {
+    const services = testServices({ registries });
+    services.documents.load(sceneWith([createEntity('Probe'), createEntity('Lamp')]));
+    const expanded = services.documents.expanded();
+    const rows = buildRows(expanded, new Set(), '');
+    const context: DecorationContext = { scene: expanded.scene, registries, services };
+    const row = (name: string) => {
+      const found = rows.find(({ entity }) => entity.name === name);
+      if (found === undefined) throw new Error(`no row named ${name}`);
+      return found;
+    };
+    return { services, context, row };
+  }
+
+  it('marks a row with its own problem, after the kernel’s decorations', () => {
+    const registries = withProbe();
+    const { context, row } = hierarchy(registries);
+    const decorations = registries.hierarchyDecorations.values();
+
+    expect(decorations.map(({ id }) => id)).toEqual(['prefabTint', 'brokenReferences', 'probe.decoration']);
+    expect(decorateRow(decorations, row('Probe'), context)).toEqual({ problems: ['Probed'] });
+    expect(decorateRow(decorations, row('Lamp'), context)).toBeNull();
+  });
+
+  it('adds a lock after the eye and the trash, kept in sight, shut, while its entity is locked', () => {
+    const registries = withProbe();
+    const { services, context, row } = hierarchy(registries);
+
+    expect(registries.rowButtons.values().map(({ id }) => id)).toEqual(['visibility', 'delete', 'probe.lock']);
+    expect(rowButtonResting(lockButton, row('Lamp'), context)).toBeNull();
+
+    lockRow.run(contextFor(registries, services, [row('Lamp').entity.id]));
+    expect(rowButtonResting(lockButton, row('Lamp'), context)).toBe(lockButton.shows?.icon);
+    expect(rowButtonLabel(lockButton, row('Lamp'), context)).toBe('Unlock');
+    expect(rowButtonResting(lockButton, row('Probe'), context)).toBeNull();
+  });
+
+  it('a decoration that throws costs its own mark, said once; the others are drawn', () => {
+    const registries = withProbe();
+    registries.hierarchyDecorations.register({
+      id: fixedId('hierarchyDecoration', 'probe.faulty'),
+      decorate: () => {
+        throw new Error('the probe fails on purpose');
+      },
+    });
+    const { services, context, row } = hierarchy(registries);
+    const lines = captureConsole(services.console);
+    const decorations = registries.hierarchyDecorations.values();
+
+    expect(decorateRow(decorations, row('Probe'), context)).toEqual({ problems: ['Probed'] });
+    expect(decorateRow(decorations, row('Lamp'), context)).toBeNull();
+    expect(lines().filter((line) => line.includes('probe.faulty'))).toHaveLength(1);
   });
 });

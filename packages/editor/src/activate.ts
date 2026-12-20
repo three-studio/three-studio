@@ -49,6 +49,7 @@ import type { AddMenuGroup, EntityOverlay } from './components/registry';
 import type { PaneExtension } from './inspector/fields';
 import { ToolGroup } from './panels/EditToolbar';
 import { KERNEL_PANELS } from './panels';
+import { KERNEL_DECORATIONS, KERNEL_ROW_BUTTONS } from './panels/hierarchyContributions';
 import { RunningGame } from './panels/PlayBar';
 import {
   CaptureHint,
@@ -179,7 +180,8 @@ const OVERLAYS: readonly EntityOverlay[] = [
 
 /**
  * Registers the kernel's commands, menus, toolbar items, panels, viewport
- * tools, panes, Add menu groups, viewport overlays, world overlays and Hierarchy icons. Disposing takes them out again.
+ * tools, panes, Add menu groups, viewport overlays, world overlays, and the Hierarchy's icons, decorations and row
+ * buttons. Disposing takes them out again.
  */
 export function activateEditor(registries: EditorRegistries): Disposable {
   return combineDisposables([
@@ -194,5 +196,7 @@ export function activateEditor(registries: EditorRegistries): Disposable {
     ...OVERLAYS.map((overlay) => registries.overlays.register(overlay)),
     registries.worldOverlays.register(physicsDebugOverlay),
     ...HIERARCHY_ICONS.map((icon) => registries.icons.register(icon)),
+    ...KERNEL_DECORATIONS.map((decoration) => registries.hierarchyDecorations.register(decoration)),
+    ...KERNEL_ROW_BUTTONS.map((button) => registries.rowButtons.register(button)),
   ]);
 }

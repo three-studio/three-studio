@@ -2,9 +2,11 @@ import {
   Registry,
   type CommandId,
   type ComponentTypeId,
+  type HierarchyDecorationId,
   type MenuId,
   type MenuSectionId,
   type PanelId,
+  type RowButtonId,
   type ToolbarItemId,
   type ViewportToolId,
 } from '@three-studio/core';
@@ -14,6 +16,7 @@ import type { ComponentType } from 'react';
 import type { Command, EditorContext } from './commands/command';
 import type { AddMenuGroup, HierarchyIcon } from './components/registry';
 import type { PaneExtension } from './inspector/fields';
+import type { HierarchyDecoration, RowButton } from './panels/hierarchyContributions';
 import type { Panel } from './shell/panel';
 import type { ViewportTool } from './tools/tool';
 import type { ViewportRegistries } from './viewport/viewportRegistries';
@@ -136,6 +139,10 @@ export interface EditorRegistries extends ViewportRegistries {
   readonly panes: Registry<ComponentTypeId, PaneExtension>;
   readonly addMenu: Registry<ComponentTypeId, AddMenuGroup>;
   readonly icons: Registry<ComponentTypeId, HierarchyIcon>;
+  /** What marks a Hierarchy row — a tint, its problems —, asked for the rows on screen in this order. */
+  readonly hierarchyDecorations: Registry<HierarchyDecorationId, HierarchyDecoration>;
+  /** The buttons after a Hierarchy row's name, the kernel's eye and trash first, in this order. */
+  readonly rowButtons: Registry<RowButtonId, RowButton>;
 }
 
 /** The editor's registries, empty. A root fills them by activating, layer by layer. */
@@ -153,5 +160,7 @@ export function createEditorRegistries(): EditorRegistries {
     overlays: new Registry('viewport overlay'),
     worldOverlays: new Registry('world overlay'),
     icons: new Registry('Hierarchy icon'),
+    hierarchyDecorations: new Registry('Hierarchy decoration'),
+    rowButtons: new Registry('row button'),
   };
 }

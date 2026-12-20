@@ -83,6 +83,14 @@ export type ViewportToolId = Id<'viewportTool'>;
  * prefixed by its id; no file or message carries one, so there is no check.
  */
 export type WorldOverlayId = Id<'worldOverlay'>;
+/**
+ * A Hierarchy decoration's: what marks a row — a prefab's tint, a broken
+ * reference. The kernel's under plain names, a module's prefixed by its id; no
+ * file or message carries one, so there is no check.
+ */
+export type HierarchyDecorationId = Id<'hierarchyDecoration'>;
+/** A Hierarchy row button's: the eye, the trash, a module's lock. Unchecked, as a decoration's is. */
+export type RowButtonId = Id<'rowButton'>;
 
 /**
  * Short, collision-resistant text. Uses `crypto.getRandomValues`, available in

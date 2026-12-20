@@ -125,6 +125,30 @@ describe('deleting an asset', () => {
 });
 
 /*
+ * `byId` answers from a map built at the first lookup after the manifest
+ * changes: the Hierarchy asks it for every asset each row on screen names. An
+ * index that outlived its manifest would mark a deleted asset as present.
+ */
+describe('an asset by its id', () => {
+  it('follows the manifest: a removed entry answers nothing, a listed one its entry', async () => {
+    const { assets } = testServices({ registries, host: testHost(removing).bridge });
+    const rubber = asset(RUBBER, 'physicsMaterial', 'assets/physics-materials/Rubber.physics-material.json');
+    const ice = asset(ICE, 'physicsMaterial', 'assets/physics-materials/Ice.physics-material.json');
+    seed(assets.store, { manifest: { ...emptyManifest(), assets: [rubber, ice] } });
+
+    expect(assets.byId(RUBBER)).toBe(rubber);
+    expect(assets.byId(STONE)).toBeUndefined();
+
+    await assets.remove(rubber.path);
+    expect(assets.byId(RUBBER)).toBeUndefined();
+    expect(assets.byId(ICE)).toBe(ice);
+
+    seed(assets.store, { manifest: { ...emptyManifest(), assets: [ice, crateEntry] } });
+    expect(assets.byId(CRATE)).toBe(crateEntry);
+  });
+});
+
+/*
  * The documents expand instances from the service's own prefab table, read
  * where it stands: nothing is pushed. A move that forgot to push used to leave
  * the hierarchy and the viewport drawing a prefab as it was before an edit, or

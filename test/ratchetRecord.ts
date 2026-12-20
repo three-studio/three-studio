@@ -90,7 +90,6 @@ export const RECORD: ReadonlyMap<string, Counts> = new Map([
   ['packages/core/test/fixtures.ts', { nonNull: 1 }],
   ['packages/core/test/guards.test.ts', { as: 1 }],
   ['packages/core/test/prefab.test.ts', { as: 13, nonNull: 8 }],
-  ['packages/core/test/references.test.ts', { as: 2 }],
   ['packages/core/test/registry.test.ts', { as: 4 }],
   ['packages/editor/src/components/audioSource/overlay.ts', { as: 2 }],
   ['packages/editor/src/components/light/menu.ts', { as: 1 }],

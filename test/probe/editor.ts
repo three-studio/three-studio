@@ -1,4 +1,4 @@
-import { combineDisposables, fixedId, type Disposable } from '@three-studio/core';
+import { combineDisposables, fixedId, type Disposable, type EntityId } from '@three-studio/core';
 import {
   CommandButton,
   EDIT_MENU,
@@ -11,13 +11,15 @@ import {
   useStage,
   type EditorRegistries,
   type EditorServices,
+  type HierarchyDecoration,
   type Panel,
+  type RowButton,
   type ToolPointer,
   type ToolView,
   type ViewportTool,
   type WorldOverlay,
 } from '@three-studio/editor';
-import { Flag, Radar, ScanEye } from 'lucide-react';
+import { Flag, Lock, LockOpen, Radar, ScanEye } from 'lucide-react';
 import { createElement, useSyncExternalStore } from 'react';
 import { Group, Mesh, MeshBasicMaterial, RingGeometry } from 'three/webgpu';
 
@@ -41,6 +43,8 @@ export interface ProbeState {
   readonly strokes: number[];
   /** The brush's one option: whether its strokes erase. */
   erasing: boolean;
+  /** The entities its lock button has locked: a state of the probe's own, which the row shows at rest. */
+  readonly locked: Set<EntityId>;
 }
 
 const states = new WeakMap<EditorServices, ProbeState>();
@@ -49,7 +53,14 @@ const states = new WeakMap<EditorServices, ProbeState>();
 export function probeOf(services: EditorServices): ProbeState {
   const known = states.get(services);
   if (known !== undefined) return known;
-  const made = { pings: 0, flagged: false, listeners: new Set<() => void>(), strokes: [], erasing: false };
+  const made = {
+    pings: 0,
+    flagged: false,
+    listeners: new Set<() => void>(),
+    strokes: [],
+    erasing: false,
+    locked: new Set<EntityId>(),
+  };
   states.set(services, made);
   return made;
 }
@@ -224,6 +235,39 @@ export function ProbeStage() {
   return createElement('span', null, 'Probe over the game');
 }
 
+/** A mark of the probe's own on a Hierarchy row: a problem on any entity named "Probe". */
+export const probeDecoration: HierarchyDecoration = {
+  id: fixedId('hierarchyDecoration', 'probe.decoration'),
+  decorate: (row) => (row.entity.name === 'Probe' ? { problems: ['Probed'] } : null),
+};
+
+/** Locks or unlocks the entities it is run on, in the probe's own state. */
+export const lockRow = defineCommand({
+  id: fixedId('command', 'probe.lock'),
+  label: () => 'Probe: Lock',
+  can: () => true,
+  run: (ctx) => {
+    const { locked } = probeOf(ctx.services);
+    for (const id of ctx.selection.ids) {
+      if (!locked.delete(id)) locked.add(id);
+    }
+  },
+});
+
+/**
+ * A row button over the probe's own command, as a module adds a lock: shown
+ * under the pointer, and kept in sight, shut, while the row's entity is locked
+ * in the window's own probe state.
+ */
+export const lockButton: RowButton = {
+  id: fixedId('rowButton', 'probe.lock'),
+  command: lockRow.id,
+  targets: 'row',
+  icon: LockOpen,
+  label: (row, { services }) => (probeOf(services).locked.has(row.entity.id) ? 'Unlock' : 'Lock'),
+  shows: { when: (row, { services }) => probeOf(services).locked.has(row.entity.id), icon: Lock },
+};
+
 export function activate(registries: EditorRegistries): Disposable {
   return combineDisposables([
     registries.commands.register(ping),
@@ -265,6 +309,10 @@ export function activate(registries: EditorRegistries): Disposable {
       order: 30,
       show: { command: toggleProbeOverlay.id, icon: ScanEye },
     }),
+    // On every Hierarchy row: a mark after the kernel's, a lock after the trash.
+    registries.hierarchyDecorations.register(probeDecoration),
+    registries.commands.register(lockRow),
+    registries.rowButtons.register(lockButton),
     // On a Hierarchy row, when one entity is aimed at.
     registries.menuSections.register({
       id: fixedId('menuSection', 'probe.row'),

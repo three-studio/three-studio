@@ -159,8 +159,16 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   ceux de la barre (`menuBar`), leurs sous-menus, les menus contextuels ; une barre d'outils, des éléments placés
   (`toolbar` : une commande par id et son icône, ou un composant). La barre de menus, les barres d'outils, la palette et
   les raccourcis se construisent depuis ces registres ; le code du noyau qui lance une commande du noyau l'importe. Un
-  module ajoute une commande, un menu, une section, un élément et une touche sans toucher au noyau, ce que
-  `test/probe.test.ts` vérifie avec le module d'essai de `test/probe/`.
+  panneau (`panels` : son titre, son composant, sa place à côté d'autres panneaux ; son état par `usePanel()`), un outil
+  de la vue (`tools` : son `activate` reçoit la vue — le gizmo, la sélection, la surface sous le pointeur, un groupe où
+  dessiner, les services — et rend ce qu'il fait de l'appui, du déplacement, du relâché et de chaque frame ; ses réglages
+  dans la barre d'édition ; sa touche de position), un overlay sur le jeu (`worldOverlays`, sa bascule faite par
+  `overlayToggle`), un élément de la barre d'état ou de la scène (`toolbar`, places `status.*` et `stage.*`), une
+  décoration et un bouton de ligne de la Hiérarchie (`hierarchyDecorations`, `rowButtons`, demandés pour les seules lignes
+  à l'écran) s'enregistrent de même. Le code d'une contribution est isolé là où le noyau l'appelle : une erreur est dite
+  une fois dans la Console, son id nommé, et un outil ou un overlay qui lève est mis de côté pour la fenêtre ; une icône
+  est un composant (`Icon`), et aucune API de contribution n'expose la bibliothèque du dock. Un module ajoute chacun
+  d'eux sans toucher au noyau, ce que `test/probe.test.ts` vérifie avec le module d'essai de `test/probe/`.
 - **Les paquets du noyau suivent un ordre, pas une pile.** `packages/core` n'importe rien d'autre que `.` et `node:` ;
   `packages/host-api` — le contrat entre l'app de bureau et ses fenêtres — n'importe que core ; `packages/runtime`
   n'importe que core, jamais host-api ni l'éditeur ; `packages/ui` — le kit — n'importe aucun paquet du dépôt ;

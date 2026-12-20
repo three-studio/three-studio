@@ -4,9 +4,7 @@ import {
   SCENE_FORMAT_VERSION,
   createBuildProfiles,
   createEmptyScene,
-  createEntity,
   createMeshEntity,
-  createPrefabInstance,
   createPhysicsSettings,
   createRenderingSettings,
   defaultSettings,
@@ -23,8 +21,7 @@ import {
   type RefusedFile,
 } from '@three-studio/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { prefabWith, sceneWith } from '../../core/test/fixtures';
-import { brokenRows } from '../src/state/brokenReport';
+import { prefabWith } from '../../core/test/fixtures';
 import { reportRefusals } from '../src/state/refusalReport';
 import { builtInRegistries } from './registries';
 import { testHost, testServices } from './services';
@@ -171,16 +168,5 @@ describe('a prefab this build refuses', () => {
         ],
       ]),
     );
-  });
-
-  it('marks the rows that place it, in words of their own: the file is there', () => {
-    const OLD = fixedId('asset', 'old');
-    const placed = createEntity('Old Tree', [createPrefabInstance(OLD)]);
-    const elsewhere = createEntity('Lamp');
-    const scene = sceneWith([placed, elsewhere]);
-
-    const marks = brokenRows(registries, scene, new Set([OLD]), new Map([[OLD, CRATE]]));
-
-    expect(marks).toEqual(new Map([[placed.entity.id, [`Its prefab could not be read: ${CRATE.path}`]]]));
   });
 });

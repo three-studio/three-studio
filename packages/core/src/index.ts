@@ -29,11 +29,13 @@ export type {
   CommandId,
   ComponentId,
   EntityId,
+  HierarchyDecorationId,
   Id,
   ImporterId,
   MenuId,
   MenuSectionId,
   PanelId,
+  RowButtonId,
   SceneId,
   ScriptMembersId,
   SubsystemId,
@@ -210,13 +212,13 @@ export {
   collectSceneAssets,
   unknownComponentTypes,
   findAssetUsage,
+  brokenReferencesOf,
   findBrokenReferences,
-  findMissingEntities,
   findPrefabInstances,
   isUsed,
   totalUses,
 } from './assets/references';
-export type { AssetUsage, BrokenReference } from './assets/references';
+export type { AssetUsage, BrokenReference, EntityBrokenReferences } from './assets/references';
 export type {
   BuildProfile,
   BuildProfiles,

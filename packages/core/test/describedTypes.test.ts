@@ -25,7 +25,7 @@ import {
   decodeScene,
   expandPrefabs,
   findComponent,
-  findMissingEntities,
+  brokenReferencesOf,
   fixedId,
   insertEntity,
   instancedId,
@@ -420,8 +420,9 @@ describe('a water surface', () => {
     const lamp = createLightEntity('directional');
     const pond = createEntity('Pond', [{ ...waterType.create(), sun: { kind: 'light', entity: lamp.entity.id } }]);
 
-    expect(findMissingEntities(registries, sceneWith([lamp, pond]))).toEqual([]);
-    expect(findMissingEntities(registries, sceneWith([pond]))).toEqual([{ entityId: pond.entity.id, type: 'water' }]);
+    const holds = () => true;
+    expect(brokenReferencesOf(registries, sceneWith([lamp, pond]), pond.entity.id, holds).entitiesNamedBy).toEqual([]);
+    expect(brokenReferencesOf(registries, sceneWith([pond]), pond.entity.id, holds).entitiesNamedBy).toEqual(['water']);
   });
 
   it('names, in a prefab\'s instance, the copy of the light it is lit by', () => {

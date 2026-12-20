@@ -424,6 +424,53 @@ export function dragDeltas(args: { entityId: EntityId; warmup: number; frames: n
 }
 
 /**
+ * The time between frames while a value inside one entity's mesh — its
+ * material's roughness — is written every frame through the document, under
+ * one coalescing key, as the Inspector's slider writes it while dragged. A
+ * component edit, where a move is a transform's: it moves the component
+ * revision the Hierarchy follows, which is when its rows' marks are asked
+ * again. `frames` of them, after `warmup` thrown away.
+ */
+export function componentDeltas(args: { entityId: EntityId; warmup: number; frames: number }): Promise<number[]> {
+  return new Promise((resolve, reject) => {
+    const documents = window.__studioServices?.documents;
+    if (!documents) {
+      reject(new Error('no services'));
+      return;
+    }
+    const deltas: number[] = [];
+    let last = -1;
+    let seen = 0;
+    let written = false;
+    const tick = (): void => {
+      const now = performance.now();
+      if (last >= 0 && seen > args.warmup) deltas.push(now - last);
+      last = now;
+      seen += 1;
+      written = false;
+      documents.mutate(
+        'Roughness',
+        (draft) => {
+          for (const table of draft.components.values()) {
+            for (const component of table.get(args.entityId)?.values() ?? []) {
+              if (component.type !== 'mesh') continue;
+              // Two values in turn, so that every frame's write changes it.
+              component.material.roughness = seen % 2 === 0 ? 0.4 : 0.6;
+              written = true;
+            }
+          }
+        },
+        { coalesceKey: 'perf-component' },
+      );
+      if (!written) reject(new Error('the entity has no mesh to write'));
+      else if (deltas.length < args.frames) requestAnimationFrame(tick);
+      else resolve(deltas);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
+/**
  * The time between frames while the Hierarchy scrolls `rows` rows a frame: the
  * list is the element whose content is `rowCount` rows tall.
  */
