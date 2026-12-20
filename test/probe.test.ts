@@ -201,6 +201,7 @@ describe('a module’s menus', () => {
       'Group Selection',
       '─',
       'Project Settings…',
+      'Three Studio Settings…',
     ]);
   });
 

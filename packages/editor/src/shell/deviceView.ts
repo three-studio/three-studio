@@ -426,15 +426,16 @@ function titleOf(
  * The picker's options: automatic, then every address a phone can use, with
  * what it is on. Never `localhost`, which only this computer can open. A
  * chosen address the server does not list is offered too, as not connected,
- * so the picker still shows what the settings keep.
+ * so the picker still shows what the settings keep. Shared by the popover,
+ * whose choice is the server's, and the Devices page, whose is its draft's.
  */
-function addressOptions(status: DeviceServerStatus | null, running: boolean): AddressOption[] {
+export function addressOptions(status: DeviceServerStatus | null, chosen: string | null): AddressOption[] {
+  const running = status?.state === 'running';
   const network = running ? (status?.urls ?? []).filter((url) => url.address !== 'localhost') : [];
   const options = [
     AUTOMATIC,
     ...network.map((url) => ({ value: url.address, label: `${url.address} — ${url.label}` })),
   ];
-  const chosen = status?.address ?? null;
   if (chosen !== null && !network.some((url) => url.address === chosen)) {
     options.push({ value: chosen, label: running ? `${chosen} — not connected` : chosen });
   }
@@ -620,7 +621,7 @@ export function deviceView(
     link,
     localUrl,
     noNetwork: running && link === null,
-    addresses: addressOptions(status, running),
+    addresses: addressOptions(status, status?.address ?? null),
     address: status?.address ?? '',
     addressNote: addressNoteOf(status, link),
     transport,

@@ -256,7 +256,7 @@ describe('File', () => {
 
   it('opens Package… through the window, where the bar kept it to itself', () => {
     row(menuOf(FILE_MENU), 'Package…').onSelect?.();
-    expect(services.ui.store.getState().dialog).toBe('package');
+    expect(services.ui.store.getState().dialog).toEqual({ kind: 'package' });
     services.ui.closeDialog();
   });
 
@@ -287,6 +287,7 @@ describe('Edit', () => {
       'Group Selection ⌘G (greyed)',
       '─',
       'Project Settings…',
+      'Three Studio Settings… ⌘,',
     ]);
   });
 
@@ -309,6 +310,7 @@ describe('Edit', () => {
       'Group Selection ⌘G (greyed)',
       '─',
       'Project Settings…',
+      'Three Studio Settings… ⌘,',
     ]);
   });
 
@@ -327,12 +329,15 @@ describe('Edit', () => {
       'Group Selection ⌘G (greyed) · Stop to edit',
       '─',
       'Project Settings…',
+      'Three Studio Settings… ⌘,',
     ]);
   });
 
-  it('opens Project Settings… through the window', () => {
+  it('opens the settings through the window, Project Settings… on the project’s page, Three Studio Settings… on the editor’s', () => {
     row(menuOf(EDIT_MENU), 'Project Settings…').onSelect?.();
-    expect(services.ui.store.getState().dialog).toBe('projectSettings');
+    expect(services.ui.store.getState().dialog).toEqual({ kind: 'settings', category: 'project' });
+    row(menuOf(EDIT_MENU), 'Three Studio Settings…').onSelect?.();
+    expect(services.ui.store.getState().dialog).toEqual({ kind: 'settings', category: 'editor' });
     services.ui.closeDialog();
   });
 });

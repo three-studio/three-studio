@@ -80,7 +80,7 @@ describe('activating the editor', () => {
       'launchOnDevices', 'stopDeviceServer', 'deviceServerPort', 'reclaimDevicePort', 'copyDeviceLink', 'openDevicePage',
       'newDeviceLink', 'toggleLiveReload', 'toggleDeviceStats', 'captureDevices', 'toggleForceWebGL',
       // project, view: rows of the menus until they became commands
-      'openProject', 'closeProject', 'packageProject', 'projectSettings', 'resetLayout', 'saveLayout',
+      'openProject', 'closeProject', 'packageProject', 'projectSettings', 'studioSettings', 'resetLayout', 'saveLayout',
       'toggleSnap', 'toggleGizmos', 'toggleGrid', 'toggleAnimated', 'toggleStats', 'togglePhysicsDebug',
     ]);
   });
@@ -89,7 +89,7 @@ describe('activating the editor', () => {
     const own = createEditorRegistries();
     const activation = activateEditor(own);
 
-    expect(own.commands.values()).toHaveLength(63);
+    expect(own.commands.values()).toHaveLength(64);
     expect(own.menuBar.values()).toHaveLength(5);
     expect(own.toolbar.values()).toHaveLength(20);
     expect(own.panels.values()).toHaveLength(5);

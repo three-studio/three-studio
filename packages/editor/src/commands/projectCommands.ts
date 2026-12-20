@@ -1,4 +1,4 @@
-import { fixedId } from '@three-studio/core';
+import { EDITOR_CATEGORY, PROJECT_CATEGORY, fixedId } from '@three-studio/core';
 import { defineCommand, type Command } from './command';
 
 /*
@@ -44,7 +44,7 @@ export const packageProject = defineCommand({
   id: fixedId('command', 'packageProject'),
   label: () => 'Package…',
   can: () => true,
-  run: (ctx) => ctx.services.ui.openDialog('package'),
+  run: (ctx) => ctx.services.ui.openDialog({ kind: 'package' }),
 });
 
 /** Under Edit, where both Unity and Unreal put it. */
@@ -52,7 +52,20 @@ export const projectSettings = defineCommand({
   id: fixedId('command', 'projectSettings'),
   label: () => 'Project Settings…',
   can: () => true,
-  run: (ctx) => ctx.services.ui.openDialog('projectSettings'),
+  run: (ctx) => ctx.services.ui.openDialog({ kind: 'settings', category: PROJECT_CATEGORY }),
+});
+
+/**
+ * The same view on this person's own settings, which follow them from one
+ * project to the next. `Mod+,` is where every Mac application keeps its
+ * settings.
+ */
+export const studioSettings = defineCommand({
+  id: fixedId('command', 'studioSettings'),
+  label: () => 'Three Studio Settings…',
+  keys: ['Mod+,'],
+  can: () => true,
+  run: (ctx) => ctx.services.ui.openDialog({ kind: 'settings', category: EDITOR_CATEGORY }),
 });
 
 export const PROJECT_COMMANDS: readonly Command[] = [
@@ -60,4 +73,5 @@ export const PROJECT_COMMANDS: readonly Command[] = [
   closeProject,
   packageProject,
   projectSettings,
+  studioSettings,
 ];

@@ -85,7 +85,7 @@ import {
   selectPrefabInstances,
   unpackPrefab,
 } from '../src/commands/prefabCommands';
-import { closeProject, openProject, packageProject, projectSettings } from '../src/commands/projectCommands';
+import { closeProject, openProject, packageProject, projectSettings, studioSettings } from '../src/commands/projectCommands';
 import {
   resetLayout,
   saveLayout,
@@ -548,6 +548,7 @@ describe('the play service', () => {
       closeProject,
       packageProject,
       projectSettings,
+      studioSettings,
       resetLayout,
       saveLayout,
       toggleSnap,
@@ -566,7 +567,7 @@ describe('the play service', () => {
     it('are fifteen, and every other command is listed as one that does not', () => {
       const ids = writers().map(([command]) => command.id);
       expect(ids).toHaveLength(15);
-      expect(OTHERS).toHaveLength(48);
+      expect(OTHERS).toHaveLength(49);
       const all = registries.commands.values().map((command) => command.id);
       expect([...ids, ...OTHERS.map((command) => command.id)].sort()).toEqual(all.sort());
     });

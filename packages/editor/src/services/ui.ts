@@ -1,4 +1,4 @@
-import type { EntityId } from '@three-studio/core';
+import type { EntityId, SettingsCategoryId } from '@three-studio/core';
 import { createStore } from 'zustand';
 import type { ReadonlyStore } from './store';
 
@@ -61,8 +61,8 @@ export interface UiState {
   readonly dialog: EditorDialog | null;
 }
 
-/** The dialogs a command opens. */
-export type EditorDialog = 'projectSettings' | 'package';
+/** The dialogs a command opens: the settings on one of their pages, or Package…. */
+export type EditorDialog = { readonly kind: 'settings'; readonly category: SettingsCategoryId } | { readonly kind: 'package' };
 
 /** The window's chrome as gestures ask for it: a row renamed, the palette, a panel brought forward, a dialog. */
 export interface UiService {

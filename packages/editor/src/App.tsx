@@ -2,7 +2,7 @@ import { useStore } from 'zustand';
 import { DockLayout } from './shell/DockLayout';
 import { CommandPalette } from './shell/CommandPalette';
 import { PackageDialog } from './shell/PackageDialog';
-import { ProjectSettingsDialog } from './shell/ProjectSettingsDialog';
+import { SettingsDialog } from './shell/SettingsDialog';
 import { PromptHost } from './shell/PromptHost';
 import { StatusBar } from './shell/StatusBar';
 import { TitleBar } from './shell/TitleBar';
@@ -58,8 +58,8 @@ export function App() {
       )}
       <StatusBar />
       <CommandPalette />
-      {dialog === 'projectSettings' && <ProjectSettingsDialog onClose={ui.closeDialog} />}
-      {dialog === 'package' && <PackageDialog onClose={ui.closeDialog} />}
+      {dialog?.kind === 'settings' && <SettingsDialog category={dialog.category} onClose={ui.closeDialog} />}
+      {dialog?.kind === 'package' && <PackageDialog onClose={ui.closeDialog} />}
       <PromptHost />
       <ImportDialog />
       <ToastHost />

@@ -8,7 +8,18 @@ export { Root } from './Root';
 /* What a window's composition root makes and fills, after core's and the runtime's. */
 export { activateEditor } from './activate';
 export { createEditorRegistries } from './registries';
-export type { EditorRegistries, MenuBarMenu, MenuContent, MenuSection, ToolbarItem, ToolbarPlace } from './registries';
+export type {
+  EditorRegistries,
+  MenuBarMenu,
+  MenuContent,
+  MenuSection,
+  SettingsCategory,
+  ToolbarItem,
+  ToolbarPlace,
+} from './registries';
+/* What a part's settings page and drawers are written with. */
+export { settingDrawer } from './settings/drawer';
+export type { DrawerProps, SettingDrawer } from './settings/drawer';
 export { CommandButton } from './shell/CommandButton';
 /* What a module's panel is, and what it reads of its tab. */
 export {

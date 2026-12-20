@@ -64,6 +64,7 @@ import { BackendChip } from './shell/BackendChip';
 import { DeviceButton } from './shell/DeviceButton';
 import { LayoutButton } from './shell/LayoutButton';
 import { MENU_BAR, MENU_SECTIONS } from './shell/menus';
+import { KERNEL_SETTINGS_CATEGORIES } from './settings/categories';
 import { EngineVersion, SelectionCount } from './shell/StatusBar';
 import { Transport } from './shell/Transport';
 import { TRANSFORM_TOOLS } from './tools/transformTools';
@@ -189,6 +190,7 @@ export function activateEditor(registries: EditorRegistries): Disposable {
     ...MENU_BAR.map((menu) => registries.menuBar.register(menu)),
     ...MENU_SECTIONS.map((section) => registries.menuSections.register(section)),
     ...TOOLBAR_ITEMS.map((item) => registries.toolbar.register(item)),
+    ...KERNEL_SETTINGS_CATEGORIES.map((category) => registries.settingsCategories.register(category)),
     ...KERNEL_PANELS.map((panel) => registries.panels.register(panel)),
     ...TRANSFORM_TOOLS.map((tool) => registries.tools.register(tool)),
     ...PANES.map((pane) => registries.panes.register(pane)),

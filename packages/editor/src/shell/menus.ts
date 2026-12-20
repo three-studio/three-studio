@@ -15,7 +15,7 @@ import {
   selectPrefabInstances,
   unpackPrefab,
 } from '../commands/prefabCommands';
-import { closeProject, openProject, packageProject, projectSettings } from '../commands/projectCommands';
+import { closeProject, openProject, packageProject, projectSettings, studioSettings } from '../commands/projectCommands';
 import {
   deleteScene,
   duplicateScene,
@@ -152,7 +152,7 @@ export const MENU_SECTIONS: readonly MenuSection[] = [
   // person could discover it.
   { id: fixedId('menuSection', 'edit.selection'), menu: EDIT_MENU, order: 30, entries: [duplicate.id, deleteSelected.id, group.id] },
   // Under Edit, where both Unity and Unreal put it.
-  { id: fixedId('menuSection', 'edit.settings'), menu: EDIT_MENU, order: 40, entries: [projectSettings.id] },
+  { id: fixedId('menuSection', 'edit.settings'), menu: EDIT_MENU, order: 40, entries: [projectSettings.id, studioSettings.id] },
 
   // An empty is trivial to make; grouping five objects by dragging them into
   // one is not, which is why Group sits beside it.

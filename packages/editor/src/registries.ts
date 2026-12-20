@@ -7,6 +7,8 @@ import {
   type MenuSectionId,
   type PanelId,
   type RowButtonId,
+  type SettingScope,
+  type SettingsCategoryId,
   type ToolbarItemId,
   type ViewportToolId,
 } from '@three-studio/core';
@@ -17,6 +19,7 @@ import type { Command, EditorContext } from './commands/command';
 import type { AddMenuGroup, HierarchyIcon } from './components/registry';
 import type { PaneExtension } from './inspector/fields';
 import type { HierarchyDecoration, RowButton } from './panels/hierarchyContributions';
+import type { SettingDrawer } from './settings/drawer';
 import type { Panel } from './shell/panel';
 import type { ViewportTool } from './tools/tool';
 import type { ViewportRegistries } from './viewport/viewportRegistries';
@@ -118,6 +121,23 @@ export interface ToolbarItem {
     | { readonly component: ComponentType };
 }
 
+/**
+ * A page of the settings view: its entry in the list, and what it draws that
+ * its settings' fields cannot.
+ */
+export interface SettingsCategory {
+  readonly id: SettingsCategoryId;
+  readonly label: string;
+  /** The list's group it sits in: the project's pages, then Three Studio's. */
+  readonly scope: SettingScope;
+  /** Top to bottom within its group, smallest first: the kernel's go by tens. */
+  readonly order: number;
+  /** Drawn above the category's rows: what is no setting — the Project page's name, engine version and scenes. */
+  readonly page?: ComponentType;
+  /** Rows in place of a setting's derived one: a list, a scene, a choice read live. */
+  readonly drawers?: readonly SettingDrawer[];
+}
+
 export interface EditorRegistries extends ViewportRegistries {
   /**
    * Every command, the kernel's first: what a menu, a toolbar, a key and the
@@ -135,6 +155,8 @@ export interface EditorRegistries extends ViewportRegistries {
   readonly panels: Registry<PanelId, Panel>;
   /** The edit view's tools, the kernel's four first: the tool group lists them in this order. */
   readonly tools: Registry<ViewportToolId, ViewportTool>;
+  /** The settings view's pages; each setting is shown on its category's. */
+  readonly settingsCategories: Registry<SettingsCategoryId, SettingsCategory>;
   /** What a type adds to the pane derived from its schema. */
   readonly panes: Registry<ComponentTypeId, PaneExtension>;
   readonly addMenu: Registry<ComponentTypeId, AddMenuGroup>;
@@ -155,6 +177,7 @@ export function createEditorRegistries(): EditorRegistries {
     toolbar: new Registry('toolbar item'),
     panels: new Registry('panel'),
     tools: new Registry('viewport tool'),
+    settingsCategories: new Registry('settings category'),
     panes: new Registry('pane'),
     addMenu: new Registry('Add menu group'),
     overlays: new Registry('viewport overlay'),
