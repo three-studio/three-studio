@@ -3,6 +3,8 @@ import { activateCore, createCoreRegistries } from '@three-studio/core';
 import { EVENTS, sendEvent, type HostEvent } from '@three-studio/host-api';
 import * as particlesCore from '@three-studio/particles/core';
 import { BrowserWindow, app, session } from 'electron';
+import { createAppData } from './appData';
+import { createAppSettings } from './appSettings';
 import { DeviceServer } from './devices/DeviceServer';
 import { registerIpcHandlers } from './ipc';
 import { handleAssetProtocol, handleImportProtocol, registerAssetScheme } from './protocol';
@@ -83,6 +85,17 @@ void app.whenReady().then(() => {
     }
   };
 
+  // Three Studio's own files, read and written by this process alone. What a
+  // file not read says goes to every window, the launcher's included: any of
+  // them may be the one that asked for it.
+  const toWindows = <T>(event: HostEvent<T>, payload: T): void => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) sendEvent(win.webContents, event, payload);
+    }
+  };
+  const appData = createAppData(app.getPath('userData'), (notice) => toWindows(EVENTS.appDataRefused, notice));
+  const appSettings = createAppSettings(appData, registries, (json) => toEditors(EVENTS.settingsChanged, json));
+
   // One per process, and idle until something asks it to serve: it listens on
   // every interface, so it must never be listening without someone knowing.
   const devices = new DeviceServer({
@@ -111,6 +124,8 @@ void app.whenReady().then(() => {
     registries,
     editorWindows,
     devices,
+    appData,
+    appSettings,
   });
   // Stopped with the project: the server serves the project's files, and
   // nothing else would close it once the last window showing them has gone.

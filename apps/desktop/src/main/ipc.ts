@@ -1,5 +1,5 @@
 import { stat } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import {
   PROJECT_FILE_NAME,
   assetKindInfo,
@@ -65,18 +65,16 @@ import { scanAssets, updateAssetSettings } from './assetScan';
 import type { DeviceServer } from './devices/DeviceServer';
 import { importSessions } from './import/ImportSession';
 import { MissingFileError, isNotFound, resolveInside } from './paths';
+import type { AppData } from './appData';
+import type { AppSettings } from './appSettings';
 import {
-  loadLayoutPreferences,
+  LAYOUTS_FILE,
   loadShortcutPreferences,
   saveLayoutPreferences,
   saveShortcutPreferences,
 } from './preferences';
 import { exportBuild, requireBuildProfile } from './build/exportBuild';
-import {
-  OUTPUT_FOLDERS_FILE_NAME,
-  readOutputFolders,
-  rememberOutputFolder,
-} from './build/outputFoldersFile';
+import { readOutputFolders, rememberOutputFolder } from './build/outputFoldersFile';
 import {
   createProject,
   discoverScenes,
@@ -89,7 +87,7 @@ import {
 } from './project';
 import { createScene, deleteScene, duplicateScene, renameScene, setStartScene } from './scenes';
 import { buildScripts, createScript, writeScriptTypings } from './scripts';
-import { forget, listRecent } from './recentProjects';
+import { forget, listRecent, remember } from './recentProjects';
 import {
   adoptProject,
   currentProject,
@@ -103,14 +101,16 @@ import {
 } from './session';
 
 /**
- * Remembers which project a window just opened, and hands it straight back.
+ * Remembers which project a window just opened, and hands it straight back:
+ * in the session, and at the top of the launcher's recents.
  *
  * Every path the renderer names is proved to be inside the open project, so
  * something has to know which that is. It is `session.ts` — the protocol
  * handler needs the same fact, and it used to hold a copy of its own.
  */
-function adopt(opened: OpenProject): OpenProject {
+async function adopt(deps: IpcDeps, opened: OpenProject): Promise<OpenProject> {
   adoptProject(opened.summary.path);
+  await remember(deps.appData, opened.summary);
   return opened;
 }
 
@@ -161,6 +161,9 @@ export interface IpcDeps {
   /** Every editor window, for broadcasting a project that has changed. */
   editorWindows: () => readonly BrowserWindow[];
   devices: DeviceServer;
+  /** Three Studio's own files: the layouts, the recents, the output folders. */
+  appData: AppData;
+  appSettings: AppSettings;
 }
 
 /**
@@ -219,11 +222,6 @@ async function chooseScreenshotPath(
     ? dialog.showSaveDialog(window, options)
     : dialog.showSaveDialog(options));
   return canceled || filePath === '' ? null : filePath;
-}
-
-/** Where each project's output folders are kept: the app's data, never the project. */
-function outputFoldersFile(): string {
-  return join(app.getPath('userData'), OUTPUT_FOLDERS_FILE_NAME);
 }
 
 export function registerIpcHandlers(deps: IpcDeps): void {
@@ -299,10 +297,10 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     },
 
 
-    listRecent: (): Promise<ProjectSummary[]> => listRecent(),
+    listRecent: (): Promise<ProjectSummary[]> => listRecent(deps.appData),
 
     forget: (_event, projectPath: string): Promise<void> => {
-      return forget(projectPath);
+      return forget(deps.appData, projectPath);
     },
 
     pickDirectory: async (event): Promise<string | null> => {
@@ -314,11 +312,11 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     },
 
     create: async (_event, input: { name: string; directory: string }): Promise<OpenProject> => {
-      return adopt(await createProject(deps.registries, input.name, input.directory));
+      return adopt(deps, await createProject(deps.registries, input.name, input.directory));
     },
 
     open: async (event, projectPath: string, sceneId: SceneId | null): Promise<OpenProject> => {
-      const opened = adopt(await openProject(deps.registries, projectPath, sceneId ?? undefined));
+      const opened = await adopt(deps, await openProject(deps.registries, projectPath, sceneId ?? undefined));
       // A window opened without a scene id lands on the start scene, and this
       // is where the main process learns which that was — see `noteScene`.
       deps.noteScene(event.sender, opened.sceneId);
@@ -347,7 +345,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       const picked = result.canceled ? undefined : result.filePaths[0];
       if (picked === undefined) return null;
       // The picker selects project.json; the project is the directory holding it.
-      return adopt(await openProject(deps.registries, picked.endsWith(PROJECT_FILE_NAME) ? dirname(picked) : picked));
+      return adopt(deps, await openProject(deps.registries, picked.endsWith(PROJECT_FILE_NAME) ? dirname(picked) : picked));
     },
 
     saveScene: (
@@ -585,7 +583,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       const project = await readProject(projectPath);
       const { profile, outputDir } = requireBuildProfile(
         projectSettings(deps.registries, projectPath, project),
-        await readOutputFolders(outputFoldersFile(), projectPath),
+        await readOutputFolders(deps.appData, projectPath),
       );
 
       // Packaged, the player sits in the app's resources; in development it is
@@ -610,8 +608,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       // The id is the one thing the renderer says here, and it only names an
       // entry: the folder is the picker's answer, never a path the renderer sent.
       const projectPath = requireProject();
-      const file = outputFoldersFile();
-      const remembered = (await readOutputFolders(file, projectPath))[profileId];
+      const remembered = (await readOutputFolders(deps.appData, projectPath))[profileId];
       const picked = await dialog.showOpenDialog({
         title: 'Build output folder',
         properties: ['openDirectory', 'createDirectory'],
@@ -622,13 +619,13 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       });
       const chosen = picked.canceled ? null : (picked.filePaths[0] ?? null);
       if (chosen !== null && chosen !== remembered) {
-        await rememberOutputFolder(file, projectPath, profileId, chosen);
+        await rememberOutputFolder(deps.appData, projectPath, profileId, chosen);
       }
       return chosen;
     },
 
     outputDirs: (): Promise<Record<string, string>> =>
-      readOutputFolders(outputFoldersFile(), requireProject()),
+      readOutputFolders(deps.appData, requireProject()),
 
     revealOutput: (_event, outputDir: string): void => {
       if (!wasExported(outputDir)) {
@@ -638,15 +635,19 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     },
   },
   preferences: {
-    loadLayouts: (): Promise<LayoutPreferences> => loadLayoutPreferences(),
+    loadLayouts: (): Promise<LayoutPreferences> => deps.appData.read(LAYOUTS_FILE),
 
     saveLayouts: (_event, preferences: LayoutPreferences): Promise<void> =>
-      saveLayoutPreferences(preferences),
+      saveLayoutPreferences(deps.appData, preferences),
 
     loadShortcuts: (): Promise<ShortcutPreferences> => loadShortcutPreferences(),
 
     saveShortcuts: (_event, preferences: ShortcutPreferences): Promise<void> =>
       saveShortcutPreferences(preferences),
+  },
+  settings: {
+    application: (): Promise<SettingsJson> => deps.appSettings.json(),
+    setApplication: (_event, change: SettingsJson): Promise<SettingsJson> => deps.appSettings.set(change),
   },
   devices: {
     status: (): Promise<DeviceServerStatus> => deps.devices.status(),

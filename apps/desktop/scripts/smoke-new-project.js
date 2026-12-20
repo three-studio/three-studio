@@ -3,9 +3,8 @@
  * look at.
  *
  * The harness needs a project on disk before it can boot into an editor window,
- * and nothing outside Electron can make one — `createProject` reaches
- * `recentProjects`, which imports `electron`. So the launcher makes it, through
- * the same IPC call its own "New Project" button uses. `project:create` writes
+ * and the check makes it as a person would: the launcher makes it, through the
+ * same IPC call its own "New Project" button uses. `project:create` writes
  * the folder and adopts it; it opens no window, which is what lets this run
  * finish normally rather than destroying the page it is running in.
  *

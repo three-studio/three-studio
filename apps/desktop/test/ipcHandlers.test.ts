@@ -6,7 +6,6 @@ import {
   BUILD_LAYOUT,
   CACHE_DIR,
   LAUNCH_SNAPSHOT_VERSION,
-  LAYOUT_PREFERENCES_VERSION,
   PHYSICS_MATERIAL_ASSET_VERSION,
   PROJECT_FILE_NAME,
   assertDefined,
@@ -95,6 +94,8 @@ vi.mock('electron', () => ({
 }));
 
 const { registerIpcHandlers } = await import('../src/main/ipc');
+const { createAppData } = await import('../src/main/appData');
+const { createAppSettings } = await import('../src/main/appSettings');
 const { DeviceServer } = await import('../src/main/devices/DeviceServer');
 const { createProject, discoverScenes, readProject } = await import('../src/main/project');
 const { adoptProject, noteScreenshot, releaseProject } = await import('../src/main/session');
@@ -143,6 +144,7 @@ const devicesFile = { path: '', contents: '' };
 
 beforeAll(async () => {
   stub.userData = await mkdtemp(join(tmpdir(), 'studio-ipc-prefs-'));
+  const appData = createAppData(stub.userData, () => undefined);
   const templateRoot = await mkdtemp(join(tmpdir(), 'studio-ipc-template-'));
   await mkdir(join(templateRoot, 'web-template'), { recursive: true });
   await writeFile(join(templateRoot, 'web-template', 'index.html'), '<html></html>', 'utf8');
@@ -179,6 +181,8 @@ beforeAll(async () => {
     registries,
     editorWindows: () => windows as unknown as BrowserWindow[],
     devices,
+    appData,
+    appSettings: createAppSettings(appData, registries, () => undefined),
   });
 });
 
@@ -568,7 +572,6 @@ describe('what a window sends is refused before anything is written', () => {
 
     await expect(
       invoke(CHANNELS.preferences.saveLayouts, 1, {
-        version: LAYOUT_PREFERENCES_VERSION,
         working: null,
         templates: 'not a list',
         trap: 1,

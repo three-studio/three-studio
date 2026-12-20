@@ -1,7 +1,6 @@
 import {
   ASSET_MANIFEST_VERSION,
   LAUNCH_SNAPSHOT_VERSION,
-  LAYOUT_PREFERENCES_VERSION,
   PROJECT_FORMAT_VERSION,
   SHORTCUT_PREFERENCES_VERSION,
   createDeviceLaunchOptions,
@@ -177,10 +176,14 @@ export const samples: { readonly [G in keyof HostCalls]: SamplesOf<HostCalls[G]>
     revealOutput: { args: ['/out'], reply: nothing },
   },
   preferences: {
-    loadLayouts: { args: [], reply: { version: LAYOUT_PREFERENCES_VERSION, working: { grid: {} }, templates: [] } },
-    saveLayouts: { args: [{ version: LAYOUT_PREFERENCES_VERSION, working: null, templates: [] }], reply: nothing },
+    loadLayouts: { args: [], reply: { working: { grid: {} }, templates: [] } },
+    saveLayouts: { args: [{ working: null, templates: [] }], reply: nothing },
     loadShortcuts: { args: [], reply: { version: SHORTCUT_PREFERENCES_VERSION, bindings: { 'edit.undo': 'Mod+Z' } } },
     saveShortcuts: { args: [{ version: SHORTCUT_PREFERENCES_VERSION, bindings: { 'edit.redo': null } }], reply: nothing },
+  },
+  settings: {
+    application: { args: [], reply: { 'editor.snap.move': 0.25 } },
+    setApplication: { args: [{ 'editor.snap.move': 0.5 }], reply: {} },
   },
   devices: {
     status: { args: [], reply: status },

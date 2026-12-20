@@ -356,6 +356,11 @@ export class AssetCache {
     return this.encodingOf(assetId) !== 'sdr';
   }
 
+  /** What may stay loaded with nothing holding it, in bytes: for the tests and a checkpoint, as `stats` is. */
+  get idleBudget(): number {
+    return this.idleBudgetBytes;
+  }
+
   /** What may stay loaded with nothing holding it. A lower budget evicts at once. */
   setIdleBudgetBytes(bytes: number): void {
     this.idleBudgetBytes = bytes;

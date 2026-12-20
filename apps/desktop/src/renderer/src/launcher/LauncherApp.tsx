@@ -1,6 +1,6 @@
 import { ENGINE_NAME, ENGINE_VERSION, type ProjectSummary } from '@three-studio/core';
 import type { StudioBridge } from '@three-studio/host-api';
-import { tooltip, TooltipHost } from '@three-studio/ui';
+import { Toasts, tooltip, TooltipHost, type Toast } from '@three-studio/ui';
 import { FolderOpen, Plus, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LauncherScene } from './LauncherScene';
@@ -25,6 +25,25 @@ export function LauncherApp({ host }: { host: StudioBridge }) {
   const [mode, setMode] = useState<Mode>('list');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<readonly Toast[]>([]);
+
+  // Before the recents are asked for: a list the main process did not read is
+  // said once a run, to the windows open when it was asked — this one.
+  useEffect(
+    () =>
+      host.settings.onAppDataRefused((notice) => {
+        const toast: Toast = {
+          id: `${notice.file}-${Date.now()}`,
+          createdAt: Date.now(),
+          kind: 'warning',
+          title: `Three Studio's ${notice.file} was not read`,
+          description: 'Its defaults stand.',
+          details: <pre className="whitespace-pre-wrap">{notice.message}</pre>,
+        };
+        setToasts((shown) => [...shown, toast]);
+      }),
+    [host],
+  );
 
   const refresh = useCallback(() => {
     void host.project.listRecent().then(setRecent);
@@ -172,6 +191,11 @@ export function LauncherApp({ host }: { host: StudioBridge }) {
       <Illustration />
       {/* A window of its own, so a host of its own. */}
       <TooltipHost />
+      <Toasts
+        toasts={toasts}
+        onDismiss={(id) => setToasts((shown) => shown.filter((toast) => toast.id !== id))}
+        onClear={() => setToasts([])}
+      />
     </div>
   );
 }

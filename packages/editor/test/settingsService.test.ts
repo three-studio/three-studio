@@ -1,5 +1,7 @@
 import {
   PROJECT_FORMAT_VERSION,
+  editorSnapMove,
+  editorSnapScale,
   fixedId,
   physicsGravity,
   renderingShadows,
@@ -63,6 +65,50 @@ describe('the settings service', () => {
     expect(written).toEqual([{ 'scenes.loading': loading, 'rendering.shadows': false }]);
     expect(services.settings.get(scenesLoading)).toBe(loading);
     expect(services.project.store.getState().project?.settings).toEqual({ 'scenes.loading': loading, 'rendering.shadows': false });
+  });
+
+  it('reads Three Studio’s settings from the main process, and another window’s change as it comes', async () => {
+    const host = testHost({ 'settings:application': { 'editor.snap.move': 0.25, 'weather.wind': 3 } });
+    const services = testServices({ registries, host: host.bridge });
+    expect(services.settings.get(editorSnapMove)).toBe(editorSnapMove.default);
+
+    await services.settings.load();
+    expect(services.settings.get(editorSnapMove)).toBe(0.25);
+
+    host.fire('settings:changed', { 'editor.snap.scale': 0.5 });
+    expect(services.settings.get(editorSnapMove)).toBe(editorSnapMove.default);
+    expect(services.settings.get(editorSnapScale)).toBe(0.5);
+  });
+
+  it('keeps the defaults when the main process cannot be asked, and says so', async () => {
+    const services = testServices({ registries });
+    await services.settings.load();
+    expect(services.settings.get(editorSnapMove)).toBe(editorSnapMove.default);
+    expect(services.console.store.getState().entries.at(-1)?.text).toContain('Three Studio\'s settings could not be read');
+  });
+
+  it('saves each scope’s settings to its own file, and takes on what each then holds', async () => {
+    const sent: unknown[] = [];
+    const host = testHost({
+      'project:setSettings': (change: SettingsJson) => {
+        sent.push(['project', change]);
+        return file(change);
+      },
+      'settings:setApplication': (change: SettingsJson) => {
+        sent.push(['application', change]);
+        return { ...change, 'weather.wind': 3 };
+      },
+    });
+    const services = testServices({ registries, host: host.bridge });
+
+    await saveSettings(services, new Map<Setting<unknown>, unknown>([[renderingShadows, false], [editorSnapMove, 2]]));
+
+    expect(sent).toEqual([
+      ['project', { 'rendering.shadows': false }],
+      ['application', { 'editor.snap.move': 2 }],
+    ]);
+    expect(services.settings.get(renderingShadows)).toBe(false);
+    expect(services.settings.get(editorSnapMove)).toBe(2);
   });
 
   it('sends nothing when nothing of the project changed', async () => {

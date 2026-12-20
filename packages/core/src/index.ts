@@ -401,6 +401,7 @@ export {
   scenesLoading,
 } from './project/settings';
 export type { BuildProfile, BuildTargetId } from './project/settings';
+export { editorAssetCacheIdleBudget, editorSnapMove, editorSnapRotate, editorSnapScale } from './settings/editor';
 
 export { colliderShapeField, createColliderShape } from './components/collider/schema';
 /*
@@ -445,16 +446,21 @@ export {
 export type { ExpandedScene, PrefabDoc, PrefabLibrary } from './scene/prefab';
 
 export {
-  LAYOUT_PREFERENCES_VERSION,
   SHORTCUT_PREFERENCES_VERSION,
+  decodeAppSettingsFile,
   decodeLayoutPreferences,
+  decodeOutputFolders,
+  decodeRecentProjects,
   decodeShortcutPreferences,
   emptyLayoutPreferences,
   emptyShortcutPreferences,
 } from './preferences/schema';
 export type {
+  AppSettingsFile,
   LayoutPreferences,
   LayoutTemplateRecord,
+  OutputFolders,
+  RecentProjects,
   SerializedLayout,
   ShortcutPreferences,
 } from './preferences/schema';

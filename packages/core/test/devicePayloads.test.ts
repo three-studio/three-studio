@@ -160,7 +160,7 @@ describe('the preferences', () => {
     expect(faults(decodeShortcutPreferences({ version: 1, bindings: { 'edit.undo': 3 } }))).toEqual([
       'bindings.edit.undo: expected a string or null, found 3',
     ]);
-    expect(faults(decodeLayoutPreferences({ version: 1, working: null, templates: [{ id: 't', layout: {}, savedAt: 1 }] }))).toEqual([
+    expect(faults(decodeLayoutPreferences({ working: null, templates: [{ id: 't', layout: {}, savedAt: 1 }] }))).toEqual([
       'templates.0.name: is missing',
     ]);
   });

@@ -37,7 +37,6 @@ import {
 import { atomicWrite } from './atomicWrite';
 import { MissingFileError, isNotFound, resolveInside } from './paths';
 import { FileIndex, stampOf } from './projectIndex';
-import { remember } from './recentProjects';
 import { writeScriptTsconfig } from './scripts';
 
 const DEFAULT_SCENE_PATH = `${SCENES_DIR}/main${SCENE_FILE_SUFFIX}`;
@@ -428,7 +427,6 @@ async function finalize(
     path: projectPath,
     lastOpenedAt: Date.now(),
   };
-  await remember(summary);
   return { ...contents, summary, scenePath: entry.path, sceneId: entry.id, sceneJson };
 }
 

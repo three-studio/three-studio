@@ -75,3 +75,17 @@ describe('a project opened in the window', () => {
     expect(project.store.getState().project).toBeNull();
   });
 });
+
+describe('the window’s asset cache', () => {
+  it('keeps Three Studio’s idle budget, from the settings loaded and at each change', async () => {
+    const host = testHost({ 'settings:application': { 'editor.assetCache.idleBudget': 64 } });
+    const services = testServices({ registries, host: host.bridge });
+    expect(services.project.cache.idleBudget).toBe(256 * 1024 * 1024);
+
+    await services.settings.load();
+    expect(services.project.cache.idleBudget).toBe(64 * 1024 * 1024);
+
+    host.fire('settings:changed', { 'editor.assetCache.idleBudget': 32 });
+    expect(services.project.cache.idleBudget).toBe(32 * 1024 * 1024);
+  });
+});

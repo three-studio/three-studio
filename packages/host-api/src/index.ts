@@ -1,4 +1,5 @@
 export type {
+  AppDataNotice,
   AssetApi,
   AssetCalls,
   BuildApi,
@@ -19,13 +20,15 @@ export type {
   ProjectCalls,
   SceneChange,
   ScriptApi,
+  SettingsApi,
+  SettingsCalls,
   ScriptBuildResult,
   ScriptCalls,
   StudioBridge,
   WindowIdentity,
   WindowRole,
 } from './bridge';
-export { decodeExportProgress, decodeExportResult, decodeSceneChange, decodeScriptBuildResult, isPlatform } from './bridge';
+export { decodeAppDataNotice, decodeExportProgress, decodeExportResult, decodeSceneChange, decodeScriptBuildResult, isPlatform } from './bridge';
 export type { ArgumentsDecoder, BridgeHandlers, Channel, Channels, ChannelsOf, HandlersOf, HostEvent } from './channels';
 export { CHANNELS, EVENTS, noArguments, oneArgument, threeArguments, twoArguments } from './channels';
 export { createStudioBridge, type HostTransport } from './client';

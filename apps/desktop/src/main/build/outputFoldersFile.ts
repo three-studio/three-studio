@@ -1,6 +1,5 @@
-import { isRecord } from '@three-studio/core';
-import { atomicWrite } from '../atomicWrite';
-import { readFound } from '../devices/settingsFile';
+import { decodeOutputFolders, type OutputFolders } from '@three-studio/core';
+import type { AppData, AppDataFile } from '../appData';
 
 /*
  * `output-folders.json`, in the app's data directory: the folder each build
@@ -12,43 +11,31 @@ import { readFound } from '../devices/settingsFile';
  * screenshot folder are kept by path for the same reason — then by profile id.
  *
  * Written by the main process alone, when the folder picker is answered. A
- * file of another version is not read and the next choice starts it over, as
- * `layouts.json` does: all it loses is where a picker opens.
+ * file not read starts over at the next choice: all it loses is where a
+ * picker opens.
  */
 
-export const OUTPUT_FOLDERS_FILE_NAME = 'output-folders.json';
-const OUTPUT_FOLDERS_VERSION = 1;
-
-/** Every project's entry as the file holds it; none when it is missing, unreadable or of another version. */
-async function projectsIn(file: string): Promise<Record<string, unknown>> {
-  const found = await readFound(file);
-  const projects = found !== null && found['version'] === OUTPUT_FOLDERS_VERSION ? found['projects'] : null;
-  return isRecord(projects) ? projects : {};
-}
+export const OUTPUT_FOLDERS_FILE: AppDataFile<OutputFolders> = {
+  name: 'output-folders.json',
+  version: 1,
+  decode: decodeOutputFolders,
+  empty: () => ({ projects: {} }),
+};
 
 /** A project's output folders, by profile id. */
-export async function readOutputFolders(
-  file: string,
-  projectPath: string,
-): Promise<Record<string, string>> {
-  const folders: Record<string, string> = {};
-  const found = (await projectsIn(file))[projectPath];
-  if (!isRecord(found)) return folders;
-  for (const [profileId, folder] of Object.entries(found)) {
-    if (typeof folder === 'string' && folder !== '') folders[profileId] = folder;
-  }
-  return folders;
+export async function readOutputFolders(appData: AppData, projectPath: string): Promise<Record<string, string>> {
+  return (await appData.read(OUTPUT_FOLDERS_FILE)).projects[projectPath] ?? {};
 }
 
 /** Remembers one profile's folder, leaving every other profile's and every other project's as found. */
 export async function rememberOutputFolder(
-  file: string,
+  appData: AppData,
   projectPath: string,
   profileId: string,
   folder: string,
 ): Promise<void> {
-  const projects = await projectsIn(file);
-  const kept = projects[projectPath];
-  projects[projectPath] = { ...(isRecord(kept) ? kept : {}), [profileId]: folder };
-  await atomicWrite(file, JSON.stringify({ version: OUTPUT_FOLDERS_VERSION, projects }, null, 2));
+  const { projects } = await appData.read(OUTPUT_FOLDERS_FILE);
+  await appData.write(OUTPUT_FOLDERS_FILE, {
+    projects: { ...projects, [projectPath]: { ...projects[projectPath], [profileId]: folder } },
+  });
 }

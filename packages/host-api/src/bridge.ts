@@ -419,6 +419,42 @@ export type PreferenceCalls = {
 export type PreferencesApi = Invocations<PreferenceCalls>;
 
 /**
+ * Three Studio's own settings, held by the main process: a window reads them
+ * with its own registries, and changes them through it, so that every window
+ * holds one person's settings alike.
+ */
+export type SettingsCalls = {
+  /** The overrides `settings.json` holds, by id. */
+  application: Call<[], SettingsJson>;
+  /**
+   * Writes these application settings, by id, and answers the file's settings.
+   * Each id must be a registered application setting's and each value one it
+   * takes — else the call is rejected, naming them. A value equal to its
+   * default is removed; every key not named is kept as found.
+   */
+  setApplication: Call<[change: SettingsJson], SettingsJson>;
+};
+
+export type SettingsApi = Invocations<SettingsCalls> & {
+  /** Each change, from any window, as the file now holds them. Returns an unsubscribe. */
+  onChanged: (listener: (json: SettingsJson) => void) => () => void;
+  /**
+   * A file of Three Studio's own data the main process did not read — of
+   * another version, or holding what it cannot decode —, once a run: its
+   * defaults stand. Returns an unsubscribe.
+   */
+  onAppDataRefused: (listener: (notice: AppDataNotice) => void) => () => void;
+};
+
+/** A file of Three Studio's own data not read, as every window is told. */
+export interface AppDataNotice {
+  /** Its name in the data directory: `layouts.json`. */
+  readonly file: string;
+  /** Its path, then each fault: what the Console shows. */
+  readonly message: string;
+}
+
+/**
  * The device server: a phone on the same network runs what is on screen.
  *
  * Every member but the screenshot's answers with the whole status, which is
@@ -534,6 +570,7 @@ export interface StudioBridge extends WindowIdentity {
   readonly scripts: ScriptApi;
   readonly build: BuildApi;
   readonly preferences: PreferencesApi;
+  readonly settings: SettingsApi;
   readonly devices: DevicesApi;
 }
 
@@ -544,6 +581,7 @@ export type HostCalls = {
   scripts: ScriptCalls;
   build: BuildCalls;
   preferences: PreferenceCalls;
+  settings: SettingsCalls;
   devices: DeviceCalls;
 };
 
@@ -568,6 +606,11 @@ export function decodeSceneChange(value: unknown, path: DecodePath = []): Decode
   const scene = change.decode('scene', decodeSceneEntry);
   if (project === undefined || scene === undefined) return change.refused();
   return change.done({ project, scenes, refusedScenes, scene });
+}
+
+export function decodeAppDataNotice(value: unknown, path: DecodePath = []): Decoded<AppDataNotice> {
+  const notice = new RecordReader(value, path);
+  return notice.done({ file: notice.read('file', checks.string), message: notice.read('message', checks.string) });
 }
 
 /** A phase of an export, as the window's progress bar reads it. */

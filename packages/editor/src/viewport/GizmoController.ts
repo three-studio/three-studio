@@ -1,10 +1,17 @@
-import type { CoreRegistries, EntityId } from '@three-studio/core';
+import {
+  editorSnapMove,
+  editorSnapRotate,
+  editorSnapScale,
+  type CoreRegistries,
+  type EntityId,
+} from '@three-studio/core';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { Box3, Matrix4, Object3D, Quaternion, Vector3, type PerspectiveCamera } from 'three/webgpu';
 import { transformSelection } from '../commands/sceneCommands';
 import { gestureAxis, gizmoUnit, RotationReadout } from './RotationReadout';
 import type { Selection } from '../state/selection';
 import type { DocumentsService } from '../services/documents';
+import type { SettingsService } from '../services/settings';
 import type { PivotMode, TransformSpace, ViewportState } from '../services/viewportState';
 import type { GizmoMode } from './toolSurface';
 
@@ -61,9 +68,6 @@ function rotationGesture(controls: object): RotationGestureSource | null {
     : null;
 }
 
-const TRANSLATE_SNAP = 0.5;
-const ROTATE_SNAP = Math.PI / 12; // 15 degrees
-const SCALE_SNAP = 0.1;
 
 /**
  * Where the gizmo's pivot sits, and which way its handles point.
@@ -165,10 +169,13 @@ export class GizmoController {
   private dragGeneration = 0;
   private snapEnabled = false;
   private attached = false;
+  private readonly stopFollowingSettings: () => void;
 
   constructor(
     private readonly registries: CoreRegistries,
     private readonly documents: DocumentsService,
+    /** The snap steps, Three Studio's settings: followed while the gizmo lives. */
+    private readonly settings: Pick<SettingsService, 'get' | 'store'>,
     camera: PerspectiveCamera,
     /** Where the handles hear the pointer; `null` for none, as a test drives them. */
     dom: HTMLElement | null,
@@ -183,6 +190,11 @@ export class GizmoController {
       // A new generation on release means the next drag opens a fresh undo
       // entry instead of merging into the previous one.
       if (event.value === false) this.dragGeneration += 1;
+    });
+    // A step changed while Snap is on takes at once, mid-session: no frame
+    // reads the settings, and the steps are set again only when they move.
+    this.stopFollowingSettings = settings.store.subscribe(({ application }, previous) => {
+      if (application !== previous.application) this.applySnaps();
     });
   }
 
@@ -328,15 +340,22 @@ export class GizmoController {
     if (this.controls.space !== controlsSpace) this.controls.setSpace(controlsSpace);
     if (this.snapEnabled !== snapEnabled) {
       this.snapEnabled = snapEnabled;
-      this.controls.setTranslationSnap(snapEnabled ? TRANSLATE_SNAP : null);
-      this.controls.setRotationSnap(snapEnabled ? ROTATE_SNAP : null);
-      this.controls.setScaleSnap(snapEnabled ? SCALE_SNAP : null);
+      this.applySnaps();
     }
 
     this.updateReadout(mode);
   }
 
+  /** Three's snap steps: the person's while Snap is on, none while it is off. */
+  private applySnaps(): void {
+    const on = this.snapEnabled;
+    this.controls.setTranslationSnap(on ? this.settings.get(editorSnapMove) : null);
+    this.controls.setRotationSnap(on ? this.settings.get(editorSnapRotate) : null);
+    this.controls.setScaleSnap(on ? this.settings.get(editorSnapScale) : null);
+  }
+
   dispose(): void {
+    this.stopFollowingSettings();
     this.readout.dispose();
     this.controls.detach();
     this.controls.dispose();

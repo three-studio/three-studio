@@ -108,5 +108,11 @@ describe('the events', () => {
     expect(EVENTS.devicesChanged.decode(structuredClone(samples.devices.status.reply), []).ok).toBe(true);
     expect(EVENTS.buildProgress.decode({ fraction: 0.5, step: 'Scenes' }, []).ok).toBe(true);
     expect(faults(EVENTS.devicesLog.decode({}, [])).length).toBe(5);
+    expect(EVENTS.settingsChanged.decode({ 'editor.snap.move': 0.25 }, []).ok).toBe(true);
+    expect(faults(EVENTS.settingsChanged.decode({ 'editor.snap.move': Number.NaN }, []))).toEqual([
+      'editor.snap.move: expected a JSON value, found NaN',
+    ]);
+    expect(EVENTS.appDataRefused.decode({ file: 'layouts.json', message: 'layouts.json\nversion: …' }, []).ok).toBe(true);
+    expect(faults(EVENTS.appDataRefused.decode({ file: 'layouts.json' }, []))).toEqual(['message: is missing']);
   });
 });

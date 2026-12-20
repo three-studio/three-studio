@@ -78,6 +78,10 @@ function handlers(ran: [string, readonly unknown[]][]): BridgeHandlers<string> {
       loadShortcuts: answer('loadShortcuts', samples.preferences.loadShortcuts.reply),
       saveShortcuts: answer('saveShortcuts', undefined),
     },
+    settings: {
+      application: answer('application', samples.settings.application.reply),
+      setApplication: answer('setApplication', samples.settings.setApplication.reply),
+    },
     devices: {
       status: answer('status', samples.devices.status.reply),
       start: answer('start', samples.devices.start.reply),

@@ -1,4 +1,4 @@
-import { decodeScene, findScene, formatDiagnostics, serializeScene, type SceneId } from '@three-studio/core';
+import { decodeScene, editorAssetCacheIdleBudget, findScene, formatDiagnostics, serializeScene, type SceneId } from '@three-studio/core';
 import type { StudioBridge } from '@three-studio/host-api';
 import { AssetCache, scriptTypings, type RuntimeRegistries } from '@three-studio/runtime';
 import { createStore } from 'zustand';
@@ -14,14 +14,7 @@ import { selectSceneName, type ProjectService, type ProjectState } from './proje
 import type { ScriptsService } from './scripts';
 import type { SettingsService } from './settings';
 
-/**
- * What the window's asset cache keeps of the files nothing holds any more.
- *
- * An undo of a delete, or Stop then Play again, then finds a common model
- * where it was, with no reload; a model bigger than this is freed at once, so
- * that one huge file does not sit in memory for the rest of the session.
- */
-const EDITOR_IDLE_ASSET_BYTES = 256 * 1024 * 1024;
+const MEBIBYTE = 1024 * 1024;
 
 /**
  * Puts a scene in the window's address, so that a reload — in development, or
@@ -67,10 +60,20 @@ export function createProjectService(
     error: null,
   }));
   const { getState: get, setState: set } = store;
+  const idleBudgetBytes = (): number => settings.get(editorAssetCacheIdleBudget) * MEBIBYTE;
+  const cache = new AssetCache(registries, { resolver: assets.resolver, idleBudgetBytes: idleBudgetBytes() });
+  // The person's budget, as Three Studio's settings are loaded and each time
+  // it changes: a lower one evicts at once. Not on every settings change —
+  // trimming is a walk of the idle entries.
+  settings.store.subscribe(({ application }, previous) => {
+    if (application.get(editorAssetCacheIdleBudget) !== previous.application.get(editorAssetCacheIdleBudget)) {
+      cache.setIdleBudgetBytes(idleBudgetBytes());
+    }
+  });
 
   const service: ProjectService = {
     store,
-    cache: new AssetCache(registries, { resolver: assets.resolver, idleBudgetBytes: EDITOR_IDLE_ASSET_BYTES }),
+    cache,
 
     async open() {
       const path = host.projectPath;

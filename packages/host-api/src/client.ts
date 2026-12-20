@@ -40,7 +40,7 @@ export function createStudioBridge(transport: HostTransport, identity: WindowIde
         if (decoded.ok) listener(decoded.value);
         else console.error(formatDiagnostics(`${event.name}: event refused`, decoded.diagnostics));
       });
-  const { project, assets, scripts, build, preferences, devices } = CHANNELS;
+  const { project, assets, scripts, build, preferences, settings, devices } = CHANNELS;
 
   return {
     platform: identity.platform,
@@ -114,6 +114,12 @@ export function createStudioBridge(transport: HostTransport, identity: WindowIde
       saveLayouts: call(preferences.saveLayouts),
       loadShortcuts: call(preferences.loadShortcuts),
       saveShortcuts: call(preferences.saveShortcuts),
+    },
+    settings: {
+      application: call(settings.application),
+      setApplication: call(settings.setApplication),
+      onChanged: listen(EVENTS.settingsChanged),
+      onAppDataRefused: listen(EVENTS.appDataRefused),
     },
     devices: {
       status: call(devices.status),

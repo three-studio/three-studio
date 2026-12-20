@@ -43,7 +43,7 @@ beforeAll(() => {
 const { GizmoController } = await import('../src/viewport/GizmoController');
 const { addEntity } = await import('../src/commands/sceneCommands');
 const { Selection } = await import('../src/state/selection');
-const { documents } = testServices({ registries });
+const { documents, settings } = testServices({ registries });
 
 beforeEach(() => {
   documents.load(createEmptyScene());
@@ -51,7 +51,7 @@ beforeEach(() => {
 
 /** A controller on a camera and no element — nothing here presses anything. */
 function controller() {
-  return new GizmoController(registries, documents, new PerspectiveCamera(), null);
+  return new GizmoController(registries, documents, settings, new PerspectiveCamera(), null);
 }
 
 /** One cube in the document, and a selection holding it. */

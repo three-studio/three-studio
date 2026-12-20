@@ -34,6 +34,7 @@ import {
   type Diagnostic,
 } from '@three-studio/core';
 import {
+  decodeAppDataNotice,
   decodeExportProgress,
   decodeExportResult,
   decodeSceneChange,
@@ -271,6 +272,10 @@ export const CHANNELS: Channels = {
     loadShortcuts: { name: 'prefs:loadShortcuts', args: noArguments(), reply: decodeShortcutPreferences },
     saveShortcuts: { name: 'prefs:saveShortcuts', args: oneArgument(decodeShortcutPreferences), reply: nothing },
   },
+  settings: {
+    application: { name: 'settings:application', args: noArguments(), reply: decodeSettingsJson },
+    setApplication: { name: 'settings:setApplication', args: oneArgument(decodeSettingsJson), reply: decodeSettingsJson },
+  },
   devices: {
     status: { name: 'devices:status', args: noArguments(), reply: decodeDeviceServerStatus },
     start: { name: 'devices:start', args: noArguments(), reply: decodeDeviceServerStatus },
@@ -286,15 +291,18 @@ export const CHANNELS: Channels = {
 };
 
 /**
- * The five messages that are no call and reply. Four are the host speaking
+ * The messages that are no call and reply. All but one are the host speaking
  * first — a project that changed under another window, an export's progress,
- * the device server's status, the lines a device logged —, and one is the
- * window telling and not asking.
+ * the device server's status, the lines a device logged, Three Studio's
+ * settings changed, a file of its own data not read —, and one is the window
+ * telling and not asking.
  */
 export const EVENTS = {
   projectChanged: { name: 'project:changed', decode: decodeProjectContents },
   buildProgress: { name: 'build:progress', decode: decodeExportProgress },
   devicesChanged: { name: 'devices:changed', decode: decodeDeviceServerStatus },
   devicesLog: { name: 'devices:log', decode: decodeDeviceLogs },
+  settingsChanged: { name: 'settings:changed', decode: decodeSettingsJson },
+  appDataRefused: { name: 'appData:refused', decode: decodeAppDataNotice },
   setDirty: { name: 'project:setDirty', decode: flag },
 } as const satisfies Record<string, HostEvent<unknown>>;

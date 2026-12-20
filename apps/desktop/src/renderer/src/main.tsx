@@ -14,6 +14,7 @@ import { activateRuntime } from '@three-studio/runtime';
 import { OverlayProvider, createOverlayStack } from '@three-studio/ui';
 import '@fontsource-variable/inter';
 import './styles.css';
+import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { LauncherApp } from './launcher/LauncherApp';
 
@@ -77,15 +78,28 @@ const overlays = createOverlayStack();
 // every catch, so a contribution that threw was said twice, and a second time
 // at each remount — past the "once" the Console promises.
 const host = window.studio;
-createRoot(container, { onCaughtError: () => undefined }).render(
-  <OverlayProvider stack={overlays}>
-    {host.windowRole === 'launcher' ? <LauncherApp host={host} /> : editorWindow()}
-  </OverlayProvider>,
-);
+const root = createRoot(container, { onCaughtError: () => undefined });
+const render = (content: ReactNode): void => root.render(<OverlayProvider stack={overlays}>{content}</OverlayProvider>);
+if (host.windowRole === 'launcher') render(<LauncherApp host={host} />);
+else void editorWindow().then(render);
 
-function editorWindow() {
+async function editorWindow(): Promise<ReactNode> {
   const registries = editorRegistries();
   const services = createEditorServices(registries, host, overlays);
   services.console.capture();
+  // Heard before anything of Three Studio's own is read — its settings below,
+  // the layouts at the first render: a file the main process did not read is
+  // said once a run, to the windows open when it was asked.
+  host.settings.onAppDataRefused((notice) => {
+    services.notifications.push({
+      kind: 'warning',
+      title: `Three Studio's ${notice.file} was not read`,
+      description: 'Its defaults stand; the Console says why.',
+    });
+    services.console.append('warn', notice.message);
+  });
+  // Before the first render, so that nothing is drawn with a default the
+  // person changed: a snap step, a cache budget.
+  await services.settings.load();
   return <Root registries={registries} services={services} />;
 }

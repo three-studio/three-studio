@@ -49,7 +49,7 @@ export function createEditorServices(
 ): EditorServices {
   const notifications = createNotificationsService();
   const console = createConsoleService();
-  const settings = createSettingsService(registries, console);
+  const settings = createSettingsService(registries, console, host);
   const scripts = createScriptsService(host);
   const assets = createAssetsService(registries, host);
   const play = createPlayService({ assets, notifications });

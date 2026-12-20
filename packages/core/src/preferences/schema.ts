@@ -9,8 +9,8 @@ import {
   type DecodePath,
   type Decoded,
 } from '../decoded';
-
-export const LAYOUT_PREFERENCES_VERSION = 1;
+import { decodeProjectSummary, type ProjectSummary } from '../project/schema';
+import { decodeSettingsJson, type SettingsJson } from '../settings/values';
 
 /**
  * A dock arrangement, as the editor serialises it.
@@ -35,17 +35,17 @@ export interface LayoutTemplateRecord {
  * These live in the app's data directory next to the recent projects list, not
  * in the renderer's localStorage: they are application preferences, they should
  * survive clearing browsing data, and a user should be able to find and copy
- * them between machines.
+ * them between machines. The file's version is the main process's to stamp and
+ * check, as for each file it keeps there.
  */
 export interface LayoutPreferences {
-  version: number;
   /** The arrangement in use, restored on the next launch. */
   working: SerializedLayout | null;
   templates: LayoutTemplateRecord[];
 }
 
 export function emptyLayoutPreferences(): LayoutPreferences {
-  return { version: LAYOUT_PREFERENCES_VERSION, working: null, templates: [] };
+  return { working: null, templates: [] };
 }
 
 export const SHORTCUT_PREFERENCES_VERSION = 1;
@@ -98,7 +98,6 @@ const decodeTemplates = listDecoder(decodeTemplate);
 export function decodeLayoutPreferences(value: unknown, path: DecodePath = []): Decoded<LayoutPreferences> {
   const preferences = new RecordReader(value, path);
   return preferences.done({
-    version: preferences.read('version', checks.number),
     working: preferences.read('working', dockviewBlob),
     templates: preferences.decode('templates', decodeTemplates) ?? [],
   });
@@ -113,4 +112,52 @@ export function decodeShortcutPreferences(value: unknown, path: DecodePath = [])
     version: preferences.read('version', checks.number),
     bindings: preferences.decode('bindings', decodeBindings) ?? {},
   });
+}
+
+// ------------------------------------------------------------- the main process's other files
+
+/*
+ * Each read where the main process reads its file, past the version it
+ * stamps: a content one of these refuses is not read at all — the person's
+ * defaults stand, and the main says so once.
+ */
+
+/** The launcher's list, most recent first. */
+export interface RecentProjects {
+  projects: ProjectSummary[];
+}
+
+const decodeSummaries = listDecoder(decodeProjectSummary);
+
+export function decodeRecentProjects(value: unknown, path: DecodePath = []): Decoded<RecentProjects> {
+  const recents = new RecordReader(value, path);
+  return recents.done({ projects: recents.decode('projects', decodeSummaries) ?? [] });
+}
+
+/**
+ * The folder each build profile of each project last exported to, on this
+ * computer: by project path, since a project has no id, then by profile id.
+ */
+export interface OutputFolders {
+  projects: Record<string, Record<string, string>>;
+}
+
+const decodeProjectFolders = recordDecoder(checks.string, recordDecoder(checks.string, checked(checks.string)));
+
+export function decodeOutputFolders(value: unknown, path: DecodePath = []): Decoded<OutputFolders> {
+  const folders = new RecordReader(value, path);
+  return folders.done({ projects: folders.decode('projects', decodeProjectFolders) ?? {} });
+}
+
+/**
+ * Three Studio's own settings: the overrides by id, each read by its
+ * registered application setting where the registries are.
+ */
+export interface AppSettingsFile {
+  settings: SettingsJson;
+}
+
+export function decodeAppSettingsFile(value: unknown, path: DecodePath = []): Decoded<AppSettingsFile> {
+  const file = new RecordReader(value, path);
+  return file.done({ settings: file.decode('settings', decodeSettingsJson) ?? {} });
 }

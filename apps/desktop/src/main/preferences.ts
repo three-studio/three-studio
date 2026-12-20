@@ -1,41 +1,34 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  LAYOUT_PREFERENCES_VERSION,
   SHORTCUT_PREFERENCES_VERSION,
+  decodeLayoutPreferences,
   emptyLayoutPreferences,
   emptyShortcutPreferences,
   type LayoutPreferences,
   type ShortcutPreferences,
 } from '@three-studio/core';
 import { app } from 'electron';
+import type { AppData, AppDataFile } from './appData';
 import { atomicWrite } from './atomicWrite';
 
-const FILE_NAME = 'layouts.json';
 const SHORTCUTS_FILE_NAME = 'shortcuts.json';
-
-function layoutsPath(): string {
-  return join(app.getPath('userData'), FILE_NAME);
-}
 
 function shortcutsPath(): string {
   return join(app.getPath('userData'), SHORTCUTS_FILE_NAME);
 }
 
-export async function loadLayoutPreferences(): Promise<LayoutPreferences> {
-  try {
-    const raw = await readFile(layoutsPath(), 'utf8');
-    const parsed = JSON.parse(raw) as LayoutPreferences;
-    // A file written by a newer build may describe panels this one lacks;
-    // starting fresh beats restoring an arrangement that cannot be applied.
-    if (parsed.version !== LAYOUT_PREFERENCES_VERSION) return emptyLayoutPreferences();
-    if (!Array.isArray(parsed.templates)) return emptyLayoutPreferences();
-    return parsed;
-  } catch {
-    // Missing on first run, and unreadable is not worth failing over.
-    return emptyLayoutPreferences();
-  }
-}
+/**
+ * `layouts.json`. A file written by another build may describe panels this
+ * one lacks; starting fresh beats restoring an arrangement that cannot be
+ * applied.
+ */
+export const LAYOUTS_FILE: AppDataFile<LayoutPreferences> = {
+  name: 'layouts.json',
+  version: 1,
+  decode: decodeLayoutPreferences,
+  empty: emptyLayoutPreferences,
+};
 
 /**
  * Written whole or not at all.
@@ -44,9 +37,9 @@ export async function loadLayoutPreferences(): Promise<LayoutPreferences> {
  * a real possibility; a half-written file would lose every saved template at
  * once.
  */
-export async function saveLayoutPreferences(preferences: LayoutPreferences): Promise<void> {
+export async function saveLayoutPreferences(appData: AppData, preferences: LayoutPreferences): Promise<void> {
   try {
-    await atomicWrite(layoutsPath(), JSON.stringify(preferences, null, 2));
+    await appData.write(LAYOUTS_FILE, preferences);
   } catch (cause) {
     // Swallowed here rather than in `atomicWrite`: a preferences directory that
     // cannot be written is a layout that will not come back next launch, which
