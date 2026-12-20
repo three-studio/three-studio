@@ -1,10 +1,16 @@
 import {
-  createDeviceLaunchOptions,
+  devicesLaunchForceWebGL,
+  devicesLaunchMaxPixelRatio,
+  devicesLaunchStats,
+  devicesLiveReload,
+  noOverrides,
   type DeviceInfo,
   type DeviceServerStatus,
   type DeviceStats,
+  type Setting,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import { settingsWith } from '../../core/test/fixtures';
 import { deviceView } from '../src/shell/deviceView';
 import { deviceLink, localDeviceUrl } from '../src/services/devices';
 
@@ -37,8 +43,6 @@ function status(overrides: Partial<DeviceServerStatus> = {}): DeviceServerStatus
     launch: { id: 'launch-1', at: 1, sceneName: 'Level 1' },
     reachedFromNetwork: false,
     address: null,
-    liveReload: false,
-    launchOptions: createDeviceLaunchOptions(),
     devices: [],
     certificate: null,
     ...overrides,
@@ -59,6 +63,7 @@ const ON_MAC = {
   dev: false,
   ownLaunch: null,
   liveReloadRefused: null,
+  application: noOverrides(),
   projectRendering: { forceWebGL: false, maxPixelRatio: 2 },
   capturing: [],
 } as const;
@@ -557,12 +562,13 @@ describe('a device’s numbers', () => {
 });
 
 describe('WebGL2, forced', () => {
-  const forcing = { ...createDeviceLaunchOptions(), forceWebGL: true };
+  /** Three Studio's settings, forcing it on every device. */
+  const FORCING = { ...ON_MAC, application: settingsWith([devicesLaunchForceWebGL, true]) };
 
   it('is said when the launch options force it, and a secure page then lacks nothing', () => {
     const [row] = deviceView(
-      status({ launchOptions: forcing, devices: [device({ secureContext: true })] }),
-      ON_MAC,
+      status({ devices: [device({ secureContext: true })] }),
+      FORCING,
     ).devices;
 
     expect(row).toMatchObject({
@@ -576,7 +582,7 @@ describe('WebGL2, forced', () => {
   });
 
   it('leaves a page under plain HTTP unmarked: WebGPU was not what it lacked', () => {
-    const [row] = deviceView(status({ launchOptions: forcing, devices: [device()] }), ON_MAC).devices;
+    const [row] = deviceView(status({ devices: [device()] }), FORCING).devices;
 
     expect(row).toMatchObject({ forced: 'options', insecure: false, noWebGpu: false });
   });
@@ -615,17 +621,23 @@ describe('WebGL2, forced', () => {
     // A page still on WebGPU while the option arrives: its restart is on its way.
     const onWebGpu = device({ secureContext: true, backend: 'webgpu' });
     expect(
-      deviceView(status({ launchOptions: forcing, devices: [onWebGpu] }), ON_MAC).devices[0]!.forced,
+      deviceView(status({ devices: [onWebGpu] }), FORCING).devices[0]!.forced,
     ).toBeNull();
   });
 });
 
 describe('the launch options', () => {
+  /** A window whose settings hold these launch options. */
+  const withOptions = (...options: readonly (readonly [Setting<unknown>, unknown])[]) => ({
+    ...ON_MAC,
+    application: settingsWith(...options),
+  });
+
   it('offer the project’s pixel ratio first, then 1× to 3× in half steps', () => {
     const { pixelRatios } = deviceView(status(), ON_MAC).launchOptions;
 
     expect(pixelRatios).toEqual([
-      { value: '', label: 'Project’s (2×)' },
+      { value: 'project', label: 'Project’s (2×)' },
       { value: '1', label: '1×' },
       { value: '1.5', label: '1.5×' },
       { value: '2', label: '2×' },
@@ -634,18 +646,12 @@ describe('the launch options', () => {
     ]);
     expect(
       deviceView(status(), { ...ON_MAC, projectRendering: null }).launchOptions.pixelRatios[0],
-    ).toEqual({ value: '', label: 'Project’s' });
+    ).toEqual({ value: 'project', label: 'Project’s' });
   });
 
-  it('pick the project’s with an empty value, and a cap by its number', () => {
-    const capped = (maxPixelRatio: number | null) =>
-      deviceView(status({ launchOptions: { ...createDeviceLaunchOptions(), maxPixelRatio } }), ON_MAC)
-        .launchOptions;
-
-    expect(capped(null).pixelRatio).toBe('');
-    expect(capped(1.5).pixelRatio).toBe('1.5');
-    // A cap written by hand, between the steps, is still offered as it is.
-    expect(capped(1.25).pixelRatios.map((option) => option.value)).toContain('1.25');
+  it('pick the setting’s value, the project’s or a cap', () => {
+    expect(deviceView(status(), ON_MAC).launchOptions.pixelRatio).toBe('project');
+    expect(deviceView(status(), withOptions([devicesLaunchMaxPixelRatio, '1.5'])).launchOptions.pixelRatio).toBe('1.5');
   });
 
   it('sum up what is not the project’s, beside their title', () => {
@@ -654,25 +660,19 @@ describe('the launch options', () => {
       stats: false,
       summary: null,
     });
-    expect(
-      deviceView(status({ launchOptions: { forceWebGL: true, maxPixelRatio: 1, stats: true } }), ON_MAC)
-        .launchOptions,
-    ).toMatchObject({
+    const all = withOptions([devicesLaunchForceWebGL, true], [devicesLaunchMaxPixelRatio, '1'], [devicesLaunchStats, true]);
+    expect(deviceView(status(), all).launchOptions).toMatchObject({
       forceWebGL: true,
       stats: true,
       summary: 'WebGL2 forced · pixel ratio 1× · stats on screen',
     });
   });
 
-  it('are the settings’ whatever the server’s state, and the factory’s before a reading', () => {
-    const stopped = { ...STOPPED, launchOptions: { ...createDeviceLaunchOptions(), stats: true } };
+  it('are the settings’ whatever the server’s state, before any reading too', () => {
+    const stats = withOptions([devicesLaunchStats, true]);
 
-    expect(deviceView(stopped, ON_MAC).launchOptions.stats).toBe(true);
-    expect(deviceView(null, ON_MAC).launchOptions).toMatchObject({
-      forceWebGL: false,
-      pixelRatio: '',
-      stats: false,
-    });
+    expect(deviceView(STOPPED, stats).launchOptions.stats).toBe(true);
+    expect(deviceView(null, stats).launchOptions.stats).toBe(true);
   });
 });
 
@@ -682,6 +682,8 @@ const accepted = (): DeviceInfo => device({ secureContext: true, backend: 'webgp
 describe('live reload', () => {
   /** This window's launch, current in `status()`. */
   const MINE = { ...ON_MAC, ownLaunch: { id: 'launch-1' } };
+  /** The same, live reload on. */
+  const LIVE = { ...MINE, application: settingsWith([devicesLiveReload, true]) };
 
   it('says nothing while it is off, and the checkbox what it would do', () => {
     const { liveReload } = deviceView(status(), MINE);
@@ -695,20 +697,20 @@ describe('live reload', () => {
   });
 
   it('waits for a launch from this window while there is none to follow', () => {
-    expect(deviceView({ ...STOPPED, liveReload: true }, MINE).liveReload).toMatchObject({
+    expect(deviceView(STOPPED, LIVE).liveReload).toMatchObject({
       on: true,
       note: 'Starts with the next Launch from this window.',
       tone: 'hint',
     });
-    expect(deviceView(status({ liveReload: true, launch: null }), MINE).liveReload.note).toBe(
+    expect(deviceView(status({ launch: null }), LIVE).liveReload.note).toBe(
       'Starts with the next Launch from this window.',
     );
   });
 
   it('names the scene another window launched, and how to follow this one', () => {
     const view = deviceView(
-      status({ liveReload: true, launch: { id: 'launch-9', at: 9, sceneName: 'Boss' } }),
-      MINE,
+      status({ launch: { id: 'launch-9', at: 9, sceneName: 'Boss' } }),
+      LIVE,
     );
 
     expect(view.liveReload.note).toBe(
@@ -718,8 +720,8 @@ describe('live reload', () => {
   });
 
   it('warns that a refusal holds it', () => {
-    const view = deviceView(status({ liveReload: true }), {
-      ...MINE,
+    const view = deviceView(status(), {
+      ...LIVE,
       liveReloadRefused: 'Scripts did not compile:',
     });
 
@@ -731,7 +733,7 @@ describe('live reload', () => {
   });
 
   it('says what it does while it relaunches', () => {
-    expect(deviceView(status({ liveReload: true }), MINE).liveReload).toMatchObject({
+    expect(deviceView(status(), LIVE).liveReload).toMatchObject({
       on: true,
       note: 'Devices relaunch a second after each change — never mid-drag, never during Play.',
       tone: 'hint',
@@ -741,10 +743,10 @@ describe('live reload', () => {
   it('is named on the button’s first line while it is on, and not while it is off', () => {
     const first = (view: { title: string }) => view.title.split('\n')[0];
 
-    expect(first(deviceView(status({ liveReload: true, devices: [device()] }), MINE))).toBe(
+    expect(first(deviceView(status({ devices: [device()] }), LIVE))).toBe(
       'Launch on Devices — 1 device — live reload',
     );
-    expect(deviceView({ ...STOPPED, liveReload: true }, MINE).title).toBe(
+    expect(deviceView(STOPPED, LIVE).title).toBe(
       'Launch on Devices — live reload',
     );
     expect(first(deviceView(status({ devices: [device()] }), MINE))).toBe(

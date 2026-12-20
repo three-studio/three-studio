@@ -47,20 +47,11 @@ export interface ShortcutsService {
   /** The platform's modifier, from the platform the host says the window runs on. */
   readonly keys: PlatformKeys;
   /**
-   * Reads the author's bindings and what the keyboard in use types at each key.
-   * Called once by the root, before the first render: a menu drawn before them
-   * would show the default key beside a gesture the author has rebound.
+   * Reads what the keyboard in use types at each key. Called once by the root,
+   * before the first render, so the first tooltip already says the right letter.
+   * The author's bindings are a setting, followed as it changes.
    */
   load(): Promise<void>;
-  /**
-   * Rebinds one key and writes it, or frees it when given `null`.
-   *
-   * There is no interface for this yet: only `shortcuts.json`, edited by hand.
-   * It exists so that the table is genuinely remappable rather than merely
-   * readable, and so the check that a remap survives a restart has something to
-   * call.
-   */
-  rebind(binding: ShortcutBinding, command: CommandId | null): Promise<void>;
   /** The binding a key press makes, or `null` for one this layer does not name. */
   bindingOf(event: KeyPress): ShortcutBinding | null;
   /** The command a binding runs — one the registry has —, or `null` for one that runs nothing. */
@@ -191,6 +182,27 @@ export function defaultBindings(commands: readonly CommandKeys[], isMac: boolean
     for (const binding of command.keys) claim(other, command.id, binding);
   }
   return isMac ? mac : other;
+}
+
+/**
+ * Every binding in force: the keys the commands declare, with the author's
+ * overrides laid over them (`shortcuts.bindings`). An override naming a
+ * command not among `commands` — a module absent today, a typo — is dropped
+ * and the key keeps its default: it must cost nothing worse than the
+ * rebinding, never a key answering to a name no command has. `null` silences
+ * a key. The window's table, and the Shortcuts page's under its draft.
+ */
+export function shortcutTable(
+  commands: readonly CommandKeys[],
+  isMac: boolean,
+  overrides: Readonly<Record<string, CommandId | null>>,
+): ReadonlyMap<ShortcutBinding, CommandId | null> {
+  const table = new Map<ShortcutBinding, CommandId | null>(defaultBindings(commands, isMac));
+  const known = new Set(commands.map((command) => command.id));
+  for (const [binding, command] of Object.entries(overrides)) {
+    if (command === null || known.has(command)) table.set(binding, command);
+  }
+  return table;
 }
 
 /** Whether a binding's key is a function key, whatever modifier holds it. */

@@ -2,8 +2,6 @@ import {
   ASSET_MANIFEST_VERSION,
   LAUNCH_SNAPSHOT_VERSION,
   PROJECT_FORMAT_VERSION,
-  SHORTCUT_PREFERENCES_VERSION,
-  createDeviceLaunchOptions,
   createMaterial,
   createPhysicsMaterial,
   fixedId,
@@ -85,8 +83,6 @@ const status: DeviceServerStatus = {
   launch: null,
   reachedFromNetwork: false,
   address: null,
-  liveReload: false,
-  launchOptions: createDeviceLaunchOptions(),
   devices: [],
   certificate: null,
 };
@@ -178,8 +174,6 @@ export const samples: { readonly [G in keyof HostCalls]: SamplesOf<HostCalls[G]>
   preferences: {
     loadLayouts: { args: [], reply: { working: { grid: {} }, templates: [] } },
     saveLayouts: { args: [{ working: null, templates: [] }], reply: nothing },
-    loadShortcuts: { args: [], reply: { version: SHORTCUT_PREFERENCES_VERSION, bindings: { 'edit.undo': 'Mod+Z' } } },
-    saveShortcuts: { args: [{ version: SHORTCUT_PREFERENCES_VERSION, bindings: { 'edit.redo': null } }], reply: nothing },
   },
   settings: {
     application: { args: [], reply: { 'editor.snap.move': 0.25 } },
@@ -202,7 +196,6 @@ export const samples: { readonly [G in keyof HostCalls]: SamplesOf<HostCalls[G]>
       ],
       reply: null,
     },
-    saveSettings: { args: [{ port: 7710, launchOptions: { stats: true } }], reply: status },
     reclaimPort: { args: [], reply: status },
     regenerateToken: { args: [], reply: status },
     restart: { args: ['abc12345'], reply: status },

@@ -1,4 +1,4 @@
-import { createDeviceLaunchOptions, type DeviceInfo, type DeviceServerStatus } from '@three-studio/core';
+import type { DeviceInfo, DeviceServerStatus } from '@three-studio/core';
 import { describe, expect, it, vi } from 'vitest';
 import { liveReloadState } from '../src/services/devices';
 import type { EditorServices } from '../src/services/services';
@@ -28,8 +28,6 @@ function status(overrides: Partial<DeviceServerStatus> = {}): DeviceServerStatus
     launch: { id: 'launch-1', at: 1, sceneName: 'Level' },
     reachedFromNetwork: false,
     address: null,
-    liveReload: false,
-    launchOptions: createDeviceLaunchOptions(),
     devices: [],
     certificate: null,
     ...overrides,
@@ -286,23 +284,24 @@ describe('a reload nobody asked for, in the Console', () => {
 describe('what live reload is doing in this window', () => {
   const own = (id: string) => ({ id });
 
-  it('is off while the setting is, or before the server has been read', () => {
-    expect(liveReloadState(status({ liveReload: false }), own('launch-1'), null)).toBe('off');
-    expect(liveReloadState(null, own('launch-1'), null)).toBe('off');
+  it('is off while the setting is, whatever the server does', () => {
+    expect(liveReloadState(false, status(), own('launch-1'), null)).toBe('off');
+    expect(liveReloadState(false, null, own('launch-1'), null)).toBe('off');
   });
 
   it('is idle while the server is stopped, or runs with nothing launched', () => {
-    expect(liveReloadState(status({ liveReload: true, state: 'stopped', launch: null }), null, null)).toBe('idle');
-    expect(liveReloadState(status({ liveReload: true, launch: null }), own('launch-1'), null)).toBe('idle');
+    expect(liveReloadState(true, status({ state: 'stopped', launch: null }), null, null)).toBe('idle');
+    expect(liveReloadState(true, status({ launch: null }), own('launch-1'), null)).toBe('idle');
+    expect(liveReloadState(true, null, own('launch-1'), null)).toBe('idle');
   });
 
   it('is elsewhere while the devices run another window’s launch', () => {
-    expect(liveReloadState(status({ liveReload: true }), own('launch-9'), null)).toBe('elsewhere');
-    expect(liveReloadState(status({ liveReload: true }), null, null)).toBe('elsewhere');
+    expect(liveReloadState(true, status(), own('launch-9'), null)).toBe('elsewhere');
+    expect(liveReloadState(true, status(), null, null)).toBe('elsewhere');
   });
 
   it('is paused by a refusal, and on otherwise', () => {
-    expect(liveReloadState(status({ liveReload: true }), own('launch-1'), 'Scripts did not compile')).toBe('paused');
-    expect(liveReloadState(status({ liveReload: true }), own('launch-1'), null)).toBe('on');
+    expect(liveReloadState(true, status(), own('launch-1'), 'Scripts did not compile')).toBe('paused');
+    expect(liveReloadState(true, status(), own('launch-1'), null)).toBe('on');
   });
 });

@@ -1,11 +1,14 @@
 import {
   BUILD_FORMAT_VERSION,
-  createDeviceLaunchOptions,
+  devicesLaunchForceWebGL,
+  devicesLaunchMaxPixelRatio,
+  devicesLaunchStats,
   fixedId,
   type BuildManifest,
-  type DeviceLaunchOptions,
+  type SettingsValues,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import { settingsWith } from '../../../packages/core/test/fixtures';
 import { applyLaunchOptions } from '../src/main/devices/launchOptions';
 
 /*
@@ -31,8 +34,13 @@ function manifest(overrides: Partial<BuildManifest> = {}): BuildManifest {
   };
 }
 
-function options(overrides: Partial<DeviceLaunchOptions> = {}): DeviceLaunchOptions {
-  return { ...createDeviceLaunchOptions(), ...overrides };
+/** Three Studio's settings holding these launch options; a cap as the picker writes it. */
+function options({ forceWebGL = false, maxPixelRatio = 'project', stats = false } = {}): SettingsValues {
+  return settingsWith(
+    [devicesLaunchForceWebGL, forceWebGL],
+    [devicesLaunchMaxPixelRatio, maxPixelRatio],
+    [devicesLaunchStats, stats],
+  );
 }
 
 describe('the launch options, applied to a manifest', () => {
@@ -57,15 +65,15 @@ describe('the launch options, applied to a manifest', () => {
   it('never take away what the project forces itself', () => {
     const forced = manifest({ settings: { 'rendering.forceWebGL': true } });
 
-    const applied = applyLaunchOptions(forced, options({ maxPixelRatio: 1 }));
+    const applied = applyLaunchOptions(forced, options({ maxPixelRatio: '1' }));
 
     expect(applied.settings['rendering.forceWebGL']).toBe(true);
   });
 
   it('cap the pixel ratio by handle, or keep the project’s', () => {
-    expect(applyLaunchOptions(manifest(), options({ maxPixelRatio: 1 })).settings['rendering.maxPixelRatio']).toBe(1);
+    expect(applyLaunchOptions(manifest(), options({ maxPixelRatio: '1' })).settings['rendering.maxPixelRatio']).toBe(1);
     // The default cap is no override, as a Save would write it.
-    expect(applyLaunchOptions(manifest({ settings: { 'rendering.maxPixelRatio': 3 } }), options({ maxPixelRatio: 2 })).settings).toEqual({});
+    expect(applyLaunchOptions(manifest({ settings: { 'rendering.maxPixelRatio': 3 } }), options({ maxPixelRatio: '2' })).settings).toEqual({});
     expect(applyLaunchOptions(manifest({ settings: { 'rendering.maxPixelRatio': 3 } }), options({ forceWebGL: true })).settings).toEqual({
       'rendering.maxPixelRatio': 3,
       'rendering.forceWebGL': true,

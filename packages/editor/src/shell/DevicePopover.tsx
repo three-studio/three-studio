@@ -1,4 +1,4 @@
-import type { DeviceTransport } from '@three-studio/core';
+import { devicesLaunchForceWebGL, devicesLaunchMaxPixelRatio, devicesLaunchStats, type DeviceTransport } from '@three-studio/core';
 import {
   Camera,
   ChevronRight,
@@ -20,7 +20,7 @@ import {
   openDevicePage,
   reclaimDevicePort,
   restartDevice,
-  setLaunchOptions,
+  setLaunchOption,
   setLiveReload,
   stopDeviceServer,
 } from '../commands/deviceCommands';
@@ -427,17 +427,14 @@ function LaunchOptions({ view }: { view: DeviceView }) {
         label="Force WebGL2"
         checked={options.forceWebGL}
         note="Every device restarts on it."
-        onChange={(forceWebGL) => void setLaunchOptions(services, { forceWebGL })}
+        onChange={(forceWebGL) => void setLaunchOption(services, devicesLaunchForceWebGL, forceWebGL)}
       />
       <label className={ROW}>
         <span className={ROW_LABEL}>Pixel ratio</span>
         <span className="flex min-w-0 flex-col gap-1">
           <select
             value={options.pixelRatio}
-            onChange={(event) => {
-              const value = event.target.value;
-              void setLaunchOptions(services, { maxPixelRatio: value === '' ? null : Number(value) });
-            }}
+            onChange={(event) => void setLaunchOption(services, devicesLaunchMaxPixelRatio, event.target.value)}
             className={SELECT}
           >
             {options.pixelRatios.map((option) => (
@@ -453,7 +450,7 @@ function LaunchOptions({ view }: { view: DeviceView }) {
         label="Stats on screen"
         checked={options.stats}
         note="Each device draws its numbers in a corner, without restarting."
-        onChange={(stats) => void setLaunchOptions(services, { stats })}
+        onChange={(stats) => void setLaunchOption(services, devicesLaunchStats, stats)}
       />
     </Disclosure>
   );

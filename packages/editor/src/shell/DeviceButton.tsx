@@ -36,6 +36,8 @@ export function DeviceButton({ className = '' }: { className?: string }) {
   const opened = useStore(services.project.store, (s) => s.project !== null);
   const forceWebGL = useStore(services.settings.store, (s) => s.project.get(renderingForceWebGL));
   const maxPixelRatio = useStore(services.settings.store, (s) => s.project.get(renderingMaxPixelRatio));
+  // Live reload and the launch options: this person's settings.
+  const application = useStore(services.settings.store, (s) => s.application);
 
   const launch = launchOnDevices;
   const view = deviceView(status, {
@@ -43,6 +45,7 @@ export function DeviceButton({ className = '' }: { className?: string }) {
     dev: import.meta.env.DEV,
     ownLaunch,
     liveReloadRefused,
+    application,
     projectRendering: opened ? { forceWebGL, maxPixelRatio } : null,
     capturing,
   });

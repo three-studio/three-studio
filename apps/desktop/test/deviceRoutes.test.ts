@@ -9,7 +9,10 @@ import {
   LAUNCH_SNAPSHOT_VERSION,
   SCENES_DIR,
   assertDefined,
-  createDeviceLaunchOptions,
+  devicesLaunchForceWebGL,
+  devicesLaunchMaxPixelRatio,
+  devicesLaunchStats,
+  noOverrides,
   createEmptyScene,
   createMeshEntity,
   decodeScene,
@@ -18,11 +21,12 @@ import {
   insertEntity,
   serializeScene,
   type BuildManifest,
-  type DeviceLaunchOptions,
+  type SettingsValues,
   type LaunchSnapshot,
   unwrap,
   receiveLaunch,
 } from '@three-studio/core';
+import { settingsWith } from '../../../packages/core/test/fixtures';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { scanAssets } from '../src/main/assetScan';
 import { isOwnHost } from '../src/main/devices/addresses';
@@ -56,7 +60,7 @@ let templateDir = '';
 let link: DeviceLink;
 let launch: Launch;
 let current: Launch | null = null;
-let launchOptions: DeviceLaunchOptions = createDeviceLaunchOptions();
+let launchOptions: SettingsValues = noOverrides();
 let entryId = '';
 let otherSceneJson = '';
 let slashedId = '';
@@ -276,7 +280,7 @@ beforeAll(async () => {
 
   link = new DeviceLink({
     currentLaunch: () => current?.id ?? null,
-    clientOptions: () => ({ stats: launchOptions.stats }),
+    clientOptions: () => ({ stats: launchOptions.get(devicesLaunchStats) }),
     onChange: () => undefined,
   });
   server = createServer(
@@ -305,7 +309,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   current = launch;
-  launchOptions = createDeviceLaunchOptions();
+  launchOptions = noOverrides();
 });
 
 describe('the token', () => {
@@ -680,7 +684,7 @@ describe('build.json', () => {
   });
 
   it('carries the launch options the renderer reads, as they are when it is asked for', async () => {
-    launchOptions = { forceWebGL: true, maxPixelRatio: 1, stats: true };
+    launchOptions = settingsWith([devicesLaunchForceWebGL, true], [devicesLaunchMaxPixelRatio, '1'], [devicesLaunchStats, true]);
 
     const answer = await ask(under('game/build.json'));
 

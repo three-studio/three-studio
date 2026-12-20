@@ -112,8 +112,6 @@ export function createStudioBridge(transport: HostTransport, identity: WindowIde
     preferences: {
       loadLayouts: call(preferences.loadLayouts),
       saveLayouts: call(preferences.saveLayouts),
-      loadShortcuts: call(preferences.loadShortcuts),
-      saveShortcuts: call(preferences.saveShortcuts),
     },
     settings: {
       application: call(settings.application),
@@ -126,7 +124,6 @@ export function createStudioBridge(transport: HostTransport, identity: WindowIde
       start: call(devices.start),
       stop: call(devices.stop),
       launch: call(devices.launch),
-      saveSettings: call(devices.saveSettings),
       reclaimPort: call(devices.reclaimPort),
       regenerateToken: call(devices.regenerateToken),
       restart: call(devices.restart),

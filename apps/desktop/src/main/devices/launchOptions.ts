@@ -1,9 +1,11 @@
 import {
+  devicesLaunchForceWebGL,
+  devicesLaunchMaxPixelRatio,
   renderingForceWebGL,
   renderingMaxPixelRatio,
   withSetting,
   type BuildManifest,
-  type DeviceLaunchOptions,
+  type SettingsValues,
 } from '@three-studio/core';
 
 /**
@@ -21,13 +23,12 @@ import {
  * the client's to draw, and never part of a build. Laid over the overrides by
  * handle, so a cap equal to the default leaves no key, as a Save would.
  */
-export function applyLaunchOptions(
-  manifest: BuildManifest,
-  options: DeviceLaunchOptions,
-): BuildManifest {
-  if (!options.forceWebGL && options.maxPixelRatio === null) return manifest;
+export function applyLaunchOptions(manifest: BuildManifest, options: SettingsValues): BuildManifest {
+  const forceWebGL = options.get(devicesLaunchForceWebGL);
+  const cap = options.get(devicesLaunchMaxPixelRatio);
+  if (!forceWebGL && cap === 'project') return manifest;
   let { settings } = manifest;
-  if (options.forceWebGL) settings = withSetting(settings, renderingForceWebGL, true);
-  if (options.maxPixelRatio !== null) settings = withSetting(settings, renderingMaxPixelRatio, options.maxPixelRatio);
+  if (forceWebGL) settings = withSetting(settings, renderingForceWebGL, true);
+  if (cap !== 'project') settings = withSetting(settings, renderingMaxPixelRatio, Number(cap));
   return { ...manifest, settings };
 }

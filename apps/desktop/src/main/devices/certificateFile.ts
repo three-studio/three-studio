@@ -1,7 +1,8 @@
 import { X509Certificate, createPrivateKey } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { isRecord } from '@three-studio/core';
 import { atomicWrite } from '../atomicWrite';
 import { certificateFingerprint, certificateNames, createCertificate } from './certificate';
-import { readFound } from './settingsFile';
 
 /*
  * `device-certificate.json`, beside `devices.json` in the app's data directory.
@@ -52,6 +53,21 @@ export interface ServerCertificate {
   kept: boolean;
   /** Whether this call replaced a certificate that phones may have accepted. */
   renewed: boolean;
+}
+
+/**
+ * What the file holds, when it holds a JSON object; `null` when there is none
+ * to read. Read by its own rule rather than by the app data's: a file of
+ * another profile is not refused but made again, and a newer one is kept,
+ * so that a downgrade does not cost every phone a warning.
+ */
+async function readFound(file: string): Promise<Record<string, unknown> | null> {
+  try {
+    const parsed: unknown = JSON.parse(await readFile(file, 'utf8'));
+    return isRecord(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The certificate the file holds, when it is one; `null` for anything else. */

@@ -17,10 +17,8 @@ import {
   type AssetChange,
   type CoreRegistries,
   type LayoutPreferences,
-  type ShortcutPreferences,
   type DeviceScreenshot,
   type DeviceServerStatus,
-  type DeviceSettingsPatch,
   type LaunchSnapshotJson,
   type OpenProject,
   type PortHolder,
@@ -67,12 +65,7 @@ import { importSessions } from './import/ImportSession';
 import { MissingFileError, isNotFound, resolveInside } from './paths';
 import type { AppData } from './appData';
 import type { AppSettings } from './appSettings';
-import {
-  LAYOUTS_FILE,
-  loadShortcutPreferences,
-  saveLayoutPreferences,
-  saveShortcutPreferences,
-} from './preferences';
+import { LAYOUTS_FILE, saveLayoutPreferences } from './preferences';
 import { exportBuild, requireBuildProfile } from './build/exportBuild';
 import { readOutputFolders, rememberOutputFolder } from './build/outputFoldersFile';
 import {
@@ -639,11 +632,6 @@ export function registerIpcHandlers(deps: IpcDeps): void {
 
     saveLayouts: (_event, preferences: LayoutPreferences): Promise<void> =>
       saveLayoutPreferences(deps.appData, preferences),
-
-    loadShortcuts: (): Promise<ShortcutPreferences> => loadShortcutPreferences(),
-
-    saveShortcuts: (_event, preferences: ShortcutPreferences): Promise<void> =>
-      saveShortcutPreferences(preferences),
   },
   settings: {
     application: (): Promise<SettingsJson> => deps.appSettings.json(),
@@ -661,11 +649,6 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       // sent, and it becomes the files a phone downloads. Its documents are
       // decoded here, with the registries. See `receiveLaunch`.
       deps.devices.launch(requireProject(), receiveLaunch(deps.registries, snapshot)),
-
-    saveSettings: (_event, patch: DeviceSettingsPatch): Promise<DeviceServerStatus> =>
-      // Never the token, which is no field of a patch: a script that chose it
-      // would hold a link it knows.
-      deps.devices.saveSettings(patch),
 
     reclaimPort: (event): Promise<DeviceServerStatus> =>
       deps.devices.reclaimPort((holder, port) => confirmQuit(event.sender, holder, port)),

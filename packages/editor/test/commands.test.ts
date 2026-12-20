@@ -568,6 +568,11 @@ describe('the palette is a view over the registry, not a feature', () => {
     // The palette itself always can, and it is the only one here that does not
     // need a document, a project or a selection.
     expect(offered).toContain('openCommandPalette');
+    // Live reload and the launch options are settings of Three Studio's,
+    // known before the server has said anything: each toggle always acts.
+    for (const command of [toggleLiveReload, toggleDeviceStats, toggleForceWebGL]) {
+      expect(offered, command.id).toContain(command.id);
+    }
     for (const command of [
       undo,
       deleteSelected,
@@ -584,11 +589,6 @@ describe('the palette is a view over the registry, not a feature', () => {
       // A link exists only while the server runs.
       copyDeviceLink,
       openDevicePage,
-      // Whether live reload is on is the server's to say, and so are the
-      // launch options.
-      toggleLiveReload,
-      toggleDeviceStats,
-      toggleForceWebGL,
       // A frame is a running device's, which only the server can name.
       captureDevices,
     ]) {

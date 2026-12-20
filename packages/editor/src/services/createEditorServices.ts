@@ -72,7 +72,7 @@ export function createEditorServices(
     audio: createAudioService(assets.resolver, documents),
     devices: createDevicesService(host, console),
     layout: createLayoutService(host, registries.panels),
-    shortcuts: createShortcutsService(host, registries.commands.values(), registries.tools.values()),
+    shortcuts: createShortcutsService(host, settings, registries.commands.values(), registries.tools.values()),
     ui: createUiService(),
     viewport: createViewportService(registries, () => services),
   };

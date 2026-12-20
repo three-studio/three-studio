@@ -75,8 +75,6 @@ function handlers(ran: [string, readonly unknown[]][]): BridgeHandlers<string> {
     preferences: {
       loadLayouts: answer('loadLayouts', samples.preferences.loadLayouts.reply),
       saveLayouts: answer('saveLayouts', undefined),
-      loadShortcuts: answer('loadShortcuts', samples.preferences.loadShortcuts.reply),
-      saveShortcuts: answer('saveShortcuts', undefined),
     },
     settings: {
       application: answer('application', samples.settings.application.reply),
@@ -87,7 +85,6 @@ function handlers(ran: [string, readonly unknown[]][]): BridgeHandlers<string> {
       start: answer('start', samples.devices.start.reply),
       stop: answer('stop', samples.devices.stop.reply),
       launch: answer('launch', samples.devices.launch.reply),
-      saveSettings: answer('saveSettings', samples.devices.saveSettings.reply),
       reclaimPort: answer('reclaimPort', samples.devices.reclaimPort.reply),
       regenerateToken: answer('regenerateToken', samples.devices.regenerateToken.reply),
       restart: answer('restart', samples.devices.restart.reply),

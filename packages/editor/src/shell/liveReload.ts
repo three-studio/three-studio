@@ -1,4 +1,4 @@
-import type { CoreRegistries, LaunchSnapshot } from '@three-studio/core';
+import { devicesLiveReload, type CoreRegistries, type LaunchSnapshot } from '@three-studio/core';
 import { relaunchOnDevices } from '../commands/deviceCommands';
 import { sameData } from '../state/sameData';
 import { launchSnapshot } from '../viewport/PlaySession';
@@ -124,9 +124,9 @@ export function createLiveReload(
   };
 }
 
-/** Whether live reload relaunches in this window, by what it knows of the server. */
-function isActive({ status, ownLaunch, liveReloadRefused }: DevicesState): boolean {
-  return liveReloadState(status, ownLaunch, liveReloadRefused) === 'on';
+/** Whether live reload relaunches in this window: its setting, and what the window knows of the server. */
+function isActive(on: boolean, { status, ownLaunch, liveReloadRefused }: DevicesState): boolean {
+  return liveReloadState(on, status, ownLaunch, liveReloadRefused) === 'on';
 }
 
 /**
@@ -154,13 +154,14 @@ export function watchLiveReload(
   services: ViewportServices,
   target: EventTarget = window,
 ): () => void {
-  const { play, devices } = services;
+  const { play, devices, settings } = services;
+  const on = (): boolean => settings.get(devicesLiveReload);
   const pointers = new Set<number>();
   let dragging = false;
   const held = (): boolean => pointers.size > 0 || dragging;
 
   const live = createLiveReload({
-    active: () => isActive(devices.store.getState()),
+    active: () => isActive(on(), devices.store.getState()),
     held,
     playing: () => play.store.getState().playState !== 'stopped',
     read: () => launchSnapshot(services),
@@ -232,9 +233,14 @@ export function watchLiveReload(
       if (state.playState === 'stopped' && before.playState !== 'stopped') poke();
     }),
     devices.store.subscribe((state, before) => {
-      // Turned on, a launch from this window become current, a refusal
-      // cleared: what is on screen may already differ from what was sent.
-      if (isActive(state) && !isActive(before)) poke();
+      // A launch from this window become current, a refusal cleared: what is
+      // on screen may already differ from what was sent.
+      if (isActive(on(), state) && !isActive(on(), before)) poke();
+    }),
+    settings.store.subscribe((state, before) => {
+      // Turned on, here or in another window.
+      const now = state.application.get(devicesLiveReload);
+      if (now && !before.application.get(devicesLiveReload) && isActive(now, devices.store.getState())) poke();
     }),
   ];
 

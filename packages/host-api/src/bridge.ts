@@ -8,7 +8,6 @@ import type {
   DeviceLogs,
   DeviceScreenshot,
   DeviceServerStatus,
-  DeviceSettingsPatch,
   ImportPlanItem,
   ImportSessionState,
   LaunchSnapshotJson,
@@ -22,7 +21,6 @@ import type {
   SceneEntry,
   SceneId,
   SettingsJson,
-  ShortcutPreferences,
   DecodePath,
   Decoded,
 } from '@three-studio/core';
@@ -411,9 +409,6 @@ export type PreferenceCalls = {
   /** Window layouts, stored in the app's data directory. */
   loadLayouts: Call<[], LayoutPreferences>;
   saveLayouts: Call<[preferences: LayoutPreferences], void>;
-  /** Remapped key bindings, stored beside the layouts. */
-  loadShortcuts: Call<[], ShortcutPreferences>;
-  saveShortcuts: Call<[preferences: ShortcutPreferences], void>;
 };
 
 export type PreferencesApi = Invocations<PreferenceCalls>;
@@ -481,12 +476,6 @@ export type DeviceCalls = {
    * which a status of the moment cannot say.
    */
   launch: Call<[snapshot: LaunchSnapshotJson], DeviceServerStatus | null>;
-  /**
-   * Writes what the renderer may change — the port, the address a link is made
-   * of, the transport, live reload — and moves a running server onto a new
-   * port, or under the other transport.
-   */
-  saveSettings: Call<[patch: DeviceSettingsPatch], DeviceServerStatus>;
   /**
    * Moves a server that slid back onto the kept port. When another Three
    * Studio holds it, the main process asks in a native dialog before quitting

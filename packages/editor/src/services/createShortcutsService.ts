@@ -1,10 +1,11 @@
-import { emptyShortcutPreferences, isCommandId, type CommandId } from '@three-studio/core';
+import { shortcutsBindings, type CommandId } from '@three-studio/core';
 import type { StudioBridge } from '@three-studio/host-api';
 import { platformKeys } from '../platform';
+import type { SettingsService, SettingsState } from './settings';
 import {
   bindingOf,
-  defaultBindings,
   formatBinding,
+  shortcutTable,
   toolKeyTable,
   type CommandKeys,
   type ToolKey,
@@ -26,29 +27,29 @@ declare global {
 
 /**
  * The window's key bindings, on the platform the host names, from the keys the
- * registered commands declare.
+ * registered commands declare and the author's, a setting of Three Studio's.
  *
  * Plain fields rather than a store: nothing re-renders on them, they are read
- * inside a `keydown` handler, and they change once a session at most. `load`
- * fills them before the first render.
+ * inside a `keydown` handler, and they change when the setting does — a Save
+ * of the Shortcuts page, here or in another window. A menu reads its hints
+ * when it opens.
  */
 export function createShortcutsService(
   host: StudioBridge,
+  settings: Pick<SettingsService, 'store'>,
   commands: readonly CommandKeys[],
   tools: readonly ToolKey[],
 ): ShortcutsService {
   const keys = platformKeys(host.platform);
-  const defaults = defaultBindings(commands, keys.isMac);
   const toolKeys = toolKeyTable(tools);
-  const known: ReadonlySet<CommandId> = new Set(commands.map((command) => command.id));
-  /**
-   * The author's overrides as the file holds them, an entry naming a command
-   * this build lacks included: written back as found, so a module absent today
-   * finds its key again when it returns.
-   */
-  let overrides: Readonly<Record<ShortcutBinding, string | null>> = {};
+  const tableOf = (state: SettingsState): ReadonlyMap<ShortcutBinding, CommandId | null> =>
+    shortcutTable(commands, keys.isMac, state.application.get(shortcutsBindings));
   /** Every binding in force: the defaults, with the author's laid over them. */
-  let table: ReadonlyMap<ShortcutBinding, CommandId | null> = defaults;
+  let table = tableOf(settings.store.getState());
+  // For the window's life, as the services are.
+  settings.store.subscribe((state, before) => {
+    if (state.application !== before.application) table = tableOf(state);
+  });
   /**
    * What each key position types on the keyboard in use, keyed by
    * `event.code`; `null` while unknown.
@@ -60,21 +61,6 @@ export function createShortcutsService(
    * tooltip saying Q sent the author to a key that does nothing.
    */
   let layout: ReadonlyMap<string, string> | null = null;
-
-  /**
-   * Lays the overrides over the defaults. One naming no command this build has
-   * is dropped, and the key keeps its default: the file is hand-edited today,
-   * and a typo must cost nothing worse than the rebinding, never a crash inside
-   * a `keydown` handler nor a key answering to a name every object has.
-   */
-  const lay = (): void => {
-    const next = new Map<ShortcutBinding, CommandId | null>(defaults);
-    for (const [binding, command] of Object.entries(overrides)) {
-      if (command === null) next.set(binding, null);
-      else if (isCommandId(command) && known.has(command)) next.set(binding, command);
-    }
-    table = next;
-  };
 
   /**
    * Reads what each key types on the keyboard in use, beside the bindings, so
@@ -104,23 +90,7 @@ export function createShortcutsService(
   return {
     keys,
 
-    load: async () => {
-      // Failure on either side leaves the product's own defaults, which is why
-      // neither waits for the other.
-      await Promise.allSettled([
-        host.preferences.loadShortcuts().then((preferences) => {
-          overrides = preferences.bindings;
-          lay();
-        }),
-        loadKeyboardLayout(),
-      ]);
-    },
-
-    rebind: async (binding, command) => {
-      overrides = { ...overrides, [binding]: command };
-      lay();
-      await host.preferences.saveShortcuts({ ...emptyShortcutPreferences(), bindings: overrides });
-    },
+    load: loadKeyboardLayout,
 
     bindingOf: (event) => bindingOf(keys, event),
 

@@ -34,6 +34,12 @@ export interface AppDataFile<T extends object> {
   readonly decode: Decoder<T>;
   /** What stands when it is missing or not read. */
   empty(): T;
+  /**
+   * What a file not read still gives, written back at once at this version;
+   * `null` when it gives nothing. Only for what a phone remembers — the
+   * devices' token —, which a format moving must not take from it.
+   */
+  kept?(found: Readonly<Record<string, unknown>>): T | null;
 }
 
 export interface AppData {
@@ -55,11 +61,9 @@ async function textOf(path: string): Promise<string | null> {
   }
 }
 
-function contentOf<T extends object>(file: AppDataFile<T>, text: string): Decoded<T> {
-  const json = decodeJson(text);
-  if (!json.ok) return json;
-  if (!isRecord(json.value)) return file.decode(json.value, []);
-  const { version, ...content } = json.value;
+function contentOf<T extends object>(file: AppDataFile<T>, json: unknown): Decoded<T> {
+  if (!isRecord(json)) return file.decode(json, []);
+  const { version, ...content } = json;
   return version === file.version ? file.decode(content, []) : versionRefusal(version, file.version);
 }
 
@@ -75,6 +79,8 @@ export function createAppData(
     told.add(file.name);
     say({ file: file.name, message: formatDiagnostics(join(directory, file.name), diagnostics) });
   };
+  const write = <T extends object>(file: AppDataFile<T>, value: T): Promise<void> =>
+    atomicWrite(join(directory, file.name), JSON.stringify({ version: file.version, ...value }, null, 2));
   return {
     async read(file) {
       let text: string | null;
@@ -85,12 +91,17 @@ export function createAppData(
         return file.empty();
       }
       if (text === null) return file.empty();
-      const content = contentOf(file, text);
+      const json = decodeJson(text);
+      const content = json.ok ? contentOf(file, json.value) : json;
       if (content.ok) return content.value;
       refuse(file, content.diagnostics);
-      return file.empty();
+      const kept = json.ok && isRecord(json.value) ? (file.kept?.(json.value) ?? null) : null;
+      if (kept === null) return file.empty();
+      // Written now, so that the next run reads it and says nothing.
+      await write(file, kept);
+      return kept;
     },
-    write: (file, value) => atomicWrite(join(directory, file.name), JSON.stringify({ version: file.version, ...value }, null, 2)),
+    write,
     refuse,
   };
 }

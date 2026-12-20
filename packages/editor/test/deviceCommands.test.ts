@@ -1,13 +1,18 @@
 import {
   PROJECT_FORMAT_VERSION,
   assertDefined,
-  createDeviceLaunchOptions,
   createStarterScene,
+  devicesLaunchForceWebGL,
+  devicesLaunchMaxPixelRatio,
+  devicesLaunchStats,
+  devicesLiveReload,
+  noOverrides,
   encodeLaunchSnapshot,
   fixedId,
   type DeviceInfo,
   type DeviceServerStatus,
   type ProjectFile,
+  type Setting,
 } from '@three-studio/core';
 import type { DevicesApi } from '@three-studio/host-api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -30,7 +35,7 @@ import {
   reclaimDevicePort,
   relaunchOnDevices,
   restartDevice,
-  setLaunchOptions,
+  setLaunchOption,
   setLiveReload,
   stopDeviceServer,
   takeBackPort,
@@ -43,6 +48,7 @@ import { liveReloadState } from '../src/services/devices';
 import type { EditorServices } from '../src/services/services';
 import { launchSnapshot } from '../src/viewport/PlaySession';
 import { builtInRegistries } from './registries';
+import { settingsWith } from '../../core/test/fixtures';
 import { seed, testHost, testServices } from './services';
 
 const registries = builtInRegistries();
@@ -73,25 +79,24 @@ function status(overrides: Partial<DeviceServerStatus> = {}): DeviceServerStatus
     launch: { id: 'launch-1', at: 1, sceneName: 'Level' },
     reachedFromNetwork: false,
     address: null,
-    liveReload: false,
-    launchOptions: createDeviceLaunchOptions(),
     devices: [],
     certificate: null,
     ...overrides,
   };
 }
 
-type Answers = Partial<Record<DeviceCall, (...args: unknown[]) => Promise<unknown>>>;
+type Answers = Partial<Record<HostCall, (...args: unknown[]) => Promise<unknown>>>;
 
 /** What the device server answers with an invoke: every call of `DevicesApi` but its two events. */
 type DeviceCall = Exclude<keyof DevicesApi, 'onChanged' | 'onLog'>;
+/** The device calls, and the write of Three Studio's settings, where the device server's are. */
+type HostCall = DeviceCall | 'setApplication';
 
 const DEVICE_CALLS: readonly DeviceCall[] = [
   'status',
   'start',
   'stop',
   'launch',
-  'saveSettings',
   'reclaimPort',
   'regenerateToken',
   'restart',
@@ -100,12 +105,26 @@ const DEVICE_CALLS: readonly DeviceCall[] = [
 ];
 
 /** What the host answers each device call with: set by each test, through `install`. */
-const answer = vi.fn<(method: DeviceCall, args: readonly unknown[]) => unknown>();
+const answer = vi.fn<(method: HostCall, args: readonly unknown[]) => unknown>();
 
 /** One host for the file, whose device calls reach `answer` and whose replies are decoded as the window's are. */
-const host = testHost(
-  Object.fromEntries(DEVICE_CALLS.map((method) => [`devices:${method}`, (...args: unknown[]) => answer(method, args)])),
-);
+const host = testHost({
+  ...Object.fromEntries(DEVICE_CALLS.map((method) => [`devices:${method}`, (...args: unknown[]) => answer(method, args)])),
+  'settings:setApplication': (...args: unknown[]) => answer('setApplication', args),
+});
+
+/**
+ * A device setting written, as the main process answers it — what the file
+ * then holds —, then the status of a server that has followed it.
+ */
+function saved(after: () => Promise<DeviceServerStatus>): Answers {
+  return { setApplication: async (change) => change, status: after };
+}
+
+/** This window's settings, as Three Studio's settings hold them. */
+function holding(...overrides: readonly (readonly [Setting<unknown>, unknown])[]): void {
+  seed(services.settings.store, { application: settingsWith(...overrides) });
+}
 const services = testServices({ registries, host: host.bridge });
 
 /** A window of its own on Windows, its device calls answered by wire name, its project open. */
@@ -134,7 +153,7 @@ function install(answers: Answers): Bridge {
   vi.stubGlobal('window', { open: (...args: unknown[]) => void opened.push(args) });
   return {
     get calls() {
-      return host.invoked.slice(from).map(([name, args]) => ({ method: name.replace(/^devices:/, ''), args }));
+      return host.invoked.slice(from).map(([name, args]) => ({ method: name.replace(/^(devices|settings):/, ''), args }));
     },
     opened,
   };
@@ -191,6 +210,7 @@ beforeEach(() => {
   services.notifications.clear();
   services.console.clear();
   seed(services.devices.store, services.devices.store.getInitialState());
+  seed(services.settings.store, { application: noOverrides() });
   install({});
   services.dialogs.cancel();
   services.documents.load(createStarterScene());
@@ -403,7 +423,7 @@ describe('Launch on Devices', () => {
 describe('relaunching, for live reload', () => {
   /** A launch made current, its id counted, and every device listed told of it. */
   function current(id: number, devices: DeviceInfo[]): DeviceServerStatus {
-    return status({ liveReload: true, launch: { id: `launch-${id}`, at: id, sceneName: 'Level' }, devices });
+    return status({ launch: { id: `launch-${id}`, at: id, sceneName: 'Level' }, devices });
   }
 
   const PHONES = [
@@ -485,7 +505,7 @@ describe('relaunching, for live reload', () => {
     });
     const paused = services.devices.store.getState();
     expect(paused.liveReloadRefused).toBe('Scripts did not compile:\nShout.ts:3:1: Expected ";"');
-    expect(liveReloadState(paused.status, paused.ownLaunch, paused.liveReloadRefused)).toBe('paused');
+    expect(liveReloadState(true, paused.status, paused.ownLaunch, paused.liveReloadRefused)).toBe('paused');
 
     refuse = false;
     firstAction().onClick();
@@ -503,7 +523,6 @@ describe('the Console, one launch at a time', () => {
     install({
       launch: async () =>
         status({
-          liveReload: true,
           launch: { id: `launch-${(launches += 1)}`, at: launches, sceneName: 'Level' },
           devices: [device()],
         }),
@@ -526,12 +545,13 @@ describe('the Console, one launch at a time', () => {
 
 describe('turning live reload on and off', () => {
   it('writes the setting, says so, and lifts a pause', async () => {
-    const bridge = install({ saveSettings: async () => status({ liveReload: true }) });
+    const bridge = install(saved(async () => status()));
     seed(services.devices.store, { liveReloadRefused: 'Scripts did not compile:' });
 
     await setLiveReload(services, true);
 
-    expect(bridge.calls).toEqual([{ method: 'saveSettings', args: [{ liveReload: true }] }]);
+    expect(bridge.calls).toEqual([{ method: 'setApplication', args: [{ 'devices.liveReload': true }] }]);
+    expect(services.settings.get(devicesLiveReload)).toBe(true);
     expect(lastToast()).toMatchObject({
       kind: 'info',
       title: 'Live reload on',
@@ -541,20 +561,20 @@ describe('turning live reload on and off', () => {
   });
 
   it('turns it off, which leaves a pause where it was', async () => {
-    const bridge = install({ saveSettings: async () => status({ liveReload: false }) });
+    const bridge = install(saved(async () => status()));
     seed(services.devices.store, { liveReloadRefused: 'Scripts did not compile:' });
 
     await setLiveReload(services, false);
 
-    expect(bridge.calls).toEqual([{ method: 'saveSettings', args: [{ liveReload: false }] }]);
+    expect(bridge.calls).toEqual([{ method: 'setApplication', args: [{ 'devices.liveReload': false }] }]);
     expect(lastToast()).toMatchObject({ kind: 'info', title: 'Live reload off' });
     expect(services.devices.store.getState().liveReloadRefused).toBe('Scripts did not compile:');
   });
 
   it('says why it could not, without the wrapper IPC puts around it', async () => {
     install({
-      saveSettings: async () => {
-        throw new Error("Error invoking remote method 'devices:saveSettings': Error: EACCES: permission denied");
+      setApplication: async () => {
+        throw new Error("Error invoking remote method 'settings:setApplication': Error: EACCES: permission denied");
       },
     });
 
@@ -568,42 +588,37 @@ describe('turning live reload on and off', () => {
     expect(lastEntry().level).toBe('error');
   });
 
-  it('is a command whose label says what it would do, once the server has been read', () => {
+  it('is a command whose label says what it would do, whether the server has been read or not', () => {
     const toggle = toggleLiveReload;
 
-    expect(toggle.can(context())).toBe(false);
-
-    seed(services.devices.store, { status: status({ liveReload: false }) });
     expect(toggle.can(context())).toBe(true);
     expect(toggle.label(context())).toBe('Turn On Live Reload on Devices');
 
-    seed(services.devices.store, { status: status({ liveReload: true }) });
+    holding([devicesLiveReload, true]);
     expect(toggle.label(context())).toBe('Turn Off Live Reload on Devices');
   });
 
   it('runs as the command turns it the other way', async () => {
-    const bridge = install({ saveSettings: async () => status({ liveReload: false }) });
-    seed(services.devices.store, { status: status({ liveReload: true }) });
+    const bridge = install(saved(async () => status()));
+    holding([devicesLiveReload, true]);
 
     await toggleLiveReload.run(context());
 
-    expect(bridge.calls).toEqual([{ method: 'saveSettings', args: [{ liveReload: false }] }]);
+    expect(bridge.calls).toEqual([{ method: 'setApplication', args: [{ 'devices.liveReload': false }] }]);
   });
 });
 
 describe('the launch options', () => {
-  const forcing = { ...createDeviceLaunchOptions(), forceWebGL: true };
   const TWO_PHONES = [device(), device({ id: 'phone0001', name: 'Android', browser: 'Chrome' })];
 
   it('write the one option changed, and count the devices that restart on it', async () => {
-    const bridge = install({
-      saveSettings: async () => status({ launchOptions: forcing, devices: TWO_PHONES }),
-    });
+    const bridge = install(saved(async () => status({ devices: TWO_PHONES })));
 
-    await setLaunchOptions(services, { forceWebGL: true });
+    await setLaunchOption(services, devicesLaunchForceWebGL, true);
 
     expect(bridge.calls).toEqual([
-      { method: 'saveSettings', args: [{ launchOptions: { forceWebGL: true } }] },
+      { method: 'setApplication', args: [{ 'devices.launch.forceWebGL': true }] },
+      { method: 'status', args: [] },
     ]);
     expect(lastToast()).toMatchObject({
       kind: 'info',
@@ -613,12 +628,9 @@ describe('the launch options', () => {
   });
 
   it('leave it to the devices that open the link when none is connected', async () => {
-    install({
-      saveSettings: async () =>
-        status({ launchOptions: createDeviceLaunchOptions(), devices: [device({ connected: false })] }),
-    });
+    install(saved(async () => status({ devices: [device({ connected: false })] })));
 
-    await setLaunchOptions(services, { forceWebGL: false });
+    await setLaunchOption(services, devicesLaunchForceWebGL, false);
 
     expect(lastToast()).toMatchObject({
       title: 'WebGL2 no longer forced',
@@ -627,15 +639,15 @@ describe('the launch options', () => {
   });
 
   it('take effect at the next launch while stopped, or before anything is launched', async () => {
-    install({ saveSettings: async () => status({ state: 'stopped', launch: null, launchOptions: forcing }) });
-    await setLaunchOptions(services, { forceWebGL: true });
+    install(saved(async () => status({ state: 'stopped', launch: null })));
+    await setLaunchOption(services, devicesLaunchForceWebGL, true);
     expect(lastToast()).toMatchObject({
       title: 'WebGL2 forced on devices',
       description: 'It takes effect at the next launch.',
     });
 
-    install({ saveSettings: async () => status({ launch: null, launchOptions: forcing }) });
-    await setLaunchOptions(services, { stats: true });
+    install(saved(async () => status({ launch: null })));
+    await setLaunchOption(services, devicesLaunchStats, true);
     expect(lastToast()).toMatchObject({
       title: 'Stats shown on devices',
       description: 'It takes effect at the next launch.',
@@ -643,36 +655,36 @@ describe('the launch options', () => {
   });
 
   it('say the pixel ratio, the project’s included', async () => {
-    install({ saveSettings: async () => status({ devices: TWO_PHONES }) });
+    install(saved(async () => status({ devices: TWO_PHONES })));
 
-    await setLaunchOptions(services, { maxPixelRatio: 1 });
+    await setLaunchOption(services, devicesLaunchMaxPixelRatio, '1');
     expect(lastToast().title).toBe('Pixel ratio on devices: 1×');
 
-    await setLaunchOptions(services, { maxPixelRatio: null });
+    await setLaunchOption(services, devicesLaunchMaxPixelRatio, 'project');
     expect(lastToast().title).toBe('Pixel ratio on devices: the project’s (2×)');
   });
 
   it('say stats are drawn or no longer, and that nothing restarts', async () => {
-    install({ saveSettings: async () => status({ devices: TWO_PHONES }) });
+    install(saved(async () => status({ devices: TWO_PHONES })));
 
-    await setLaunchOptions(services, { stats: true });
+    await setLaunchOption(services, devicesLaunchStats, true);
     expect(lastToast()).toMatchObject({
       title: 'Stats shown on devices',
       description: 'Each device draws its numbers in a corner, without restarting.',
     });
 
-    await setLaunchOptions(services, { stats: false });
+    await setLaunchOption(services, devicesLaunchStats, false);
     expect(lastToast()).toMatchObject({ title: 'Stats hidden on devices', description: undefined });
   });
 
   it('say why they could not be changed, without the wrapper IPC puts around it', async () => {
     install({
-      saveSettings: async () => {
-        throw new Error("Error invoking remote method 'devices:saveSettings': Error: EACCES: permission denied");
+      setApplication: async () => {
+        throw new Error("Error invoking remote method 'settings:setApplication': Error: EACCES: permission denied");
       },
     });
 
-    await setLaunchOptions(services, { stats: true });
+    await setLaunchOption(services, devicesLaunchStats, true);
 
     expect(lastToast()).toMatchObject({
       kind: 'error',
@@ -681,21 +693,17 @@ describe('the launch options', () => {
     });
   });
 
-  it('are two commands whose labels say what they would do, once the server has been read', () => {
+  it('are two commands whose labels say what they would do, whether the server has been read or not', () => {
     const stats = toggleDeviceStats;
     const webgl = toggleForceWebGL;
 
-    expect(stats.can(context())).toBe(false);
-    expect(webgl.can(context())).toBe(false);
-
-    seed(services.devices.store, { status: status() });
     expect([stats.can(context()), webgl.can(context())]).toEqual([true, true]);
     expect([stats.label(context()), webgl.label(context())]).toEqual([
       'Show Stats on Devices',
       'Force WebGL2 on Devices',
     ]);
 
-    seed(services.devices.store, { status: status({ launchOptions: { ...forcing, stats: true } }) });
+    holding([devicesLaunchForceWebGL, true], [devicesLaunchStats, true]);
     expect([stats.label(context()), webgl.label(context())]).toEqual([
       'Hide Stats on Devices',
       'Stop Forcing WebGL2 on Devices',
@@ -703,15 +711,15 @@ describe('the launch options', () => {
   });
 
   it('run as the commands turn them the other way', async () => {
-    const bridge = install({ saveSettings: async () => status() });
-    seed(services.devices.store, { status: status({ launchOptions: { ...forcing, stats: true } }) });
+    const bridge = install(saved(async () => status()));
+    holding([devicesLaunchForceWebGL, true], [devicesLaunchStats, true]);
 
     await toggleDeviceStats.run(context());
     await toggleForceWebGL.run(context());
 
-    expect(bridge.calls.map((call) => call.args)).toEqual([
-      [{ launchOptions: { stats: false } }],
-      [{ launchOptions: { forceWebGL: false } }],
+    expect(bridge.calls.filter((call) => call.method === 'setApplication').map((call) => call.args)).toEqual([
+      [{ 'devices.launch.stats': false }],
+      [{ 'devices.launch.forceWebGL': false }],
     ]);
   });
 });
@@ -906,7 +914,7 @@ describe('Take Screenshots on Devices', () => {
 describe('Device Server Port…', () => {
   it('refuses what cannot be listened on, and saves a port that can', async () => {
     seed(services.devices.store, { status: status() });
-    const bridge = install({ saveSettings: async () => status({ port: 7800, requestedPort: 7800 }) });
+    const bridge = install(saved(async () => status({ port: 7800, requestedPort: 7800 })));
 
     const choosing = chooseDevicePort(services);
     await vi.waitFor(() => expect(services.dialogs.store.getState().prompt).not.toBeNull());
@@ -921,7 +929,10 @@ describe('Device Server Port…', () => {
     services.dialogs.submit('7800');
     await choosing;
 
-    expect(bridge.calls).toEqual([{ method: 'saveSettings', args: [{ port: 7800 }] }]);
+    expect(bridge.calls).toEqual([
+      { method: 'setApplication', args: [{ 'devices.port': 7800 }] },
+      { method: 'status', args: [] },
+    ]);
     expect(lastToast().description).toBe(`http://192.168.1.42:7800/${TOKEN}/`);
   });
 });
@@ -1149,21 +1160,23 @@ describe('New Device Link…', () => {
 
 describe('choosing the address', () => {
   it('saves the address picked, or gives the choice back to the server', async () => {
-    const bridge = install({ saveSettings: async () => status() });
+    const bridge = install(saved(async () => status()));
 
     await chooseDeviceAddress(services, '100.101.102.103');
     await chooseDeviceAddress(services, null);
 
     expect(bridge.calls).toEqual([
-      { method: 'saveSettings', args: [{ address: '100.101.102.103' }] },
-      { method: 'saveSettings', args: [{ address: null }] },
+      { method: 'setApplication', args: [{ 'devices.address': '100.101.102.103' }] },
+      { method: 'status', args: [] },
+      { method: 'setApplication', args: [{ 'devices.address': '' }] },
+      { method: 'status', args: [] },
     ]);
   });
 
   it('says why it was refused', async () => {
     install({
-      saveSettings: async () => {
-        throw new Error("Error invoking remote method 'devices:saveSettings': Error: EACCES");
+      setApplication: async () => {
+        throw new Error("Error invoking remote method 'settings:setApplication': Error: EACCES");
       },
     });
 
@@ -1182,11 +1195,14 @@ describe('choosing the protocol', () => {
   };
 
   it('saves HTTPS, and says connected devices follow while others need the new code', async () => {
-    const bridge = install({ saveSettings: async () => secure() });
+    const bridge = install(saved(async () => secure()));
 
     await chooseDeviceTransport(services, 'https');
 
-    expect(bridge.calls).toEqual([{ method: 'saveSettings', args: [{ transport: 'https' }] }]);
+    expect(bridge.calls).toEqual([
+      { method: 'setApplication', args: [{ 'devices.transport': 'https' }] },
+      { method: 'status', args: [] },
+    ]);
     expect(lastToast()).toMatchObject({
       kind: 'info',
       title: 'Serving devices over HTTPS',
@@ -1199,7 +1215,7 @@ describe('choosing the protocol', () => {
   });
 
   it('says connected devices follow back to HTTP', async () => {
-    install({ saveSettings: async () => status() });
+    install(saved(async () => status()));
 
     await chooseDeviceTransport(services, 'http');
 
@@ -1211,10 +1227,7 @@ describe('choosing the protocol', () => {
   });
 
   it('says when it takes effect, while the server is stopped', async () => {
-    install({
-      saveSettings: async () =>
-        status({ state: 'stopped', transport: 'https', urls: [], selectedUrl: null }),
-    });
+    install(saved(async () => status({ state: 'stopped', transport: 'https', urls: [], selectedUrl: null })));
 
     await chooseDeviceTransport(services, 'https');
 
@@ -1227,9 +1240,9 @@ describe('choosing the protocol', () => {
 
   it('says why it was refused, without the wrapper IPC puts around it', async () => {
     install({
-      saveSettings: async () => {
+      setApplication: async () => {
         throw new Error(
-          "Error invoking remote method 'devices:saveSettings': " +
+          "Error invoking remote method 'settings:setApplication': " +
             'Error: Could not make the HTTPS certificate: EACCES',
         );
       },

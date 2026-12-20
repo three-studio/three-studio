@@ -402,6 +402,7 @@ export {
 } from './project/settings';
 export type { BuildProfile, BuildTargetId } from './project/settings';
 export { editorAssetCacheIdleBudget, editorSnapMove, editorSnapRotate, editorSnapScale } from './settings/editor';
+export { shortcutsBindings } from './settings/shortcuts';
 
 export { colliderShapeField, createColliderShape } from './components/collider/schema';
 /*
@@ -446,14 +447,11 @@ export {
 export type { ExpandedScene, PrefabDoc, PrefabLibrary } from './scene/prefab';
 
 export {
-  SHORTCUT_PREFERENCES_VERSION,
   decodeAppSettingsFile,
   decodeLayoutPreferences,
   decodeOutputFolders,
   decodeRecentProjects,
-  decodeShortcutPreferences,
   emptyLayoutPreferences,
-  emptyShortcutPreferences,
 } from './preferences/schema';
 export type {
   AppSettingsFile,
@@ -462,7 +460,6 @@ export type {
   OutputFolders,
   RecentProjects,
   SerializedLayout,
-  ShortcutPreferences,
 } from './preferences/schema';
 
 export { capabilitiesOf } from './scene/capabilities';
@@ -509,34 +506,40 @@ export {
   receiveLaunch,
 } from './devices/schema';
 export type { LaunchSnapshot, LaunchSnapshotJson, ReceivedLaunch } from './devices/schema';
-/* The device server's settings: per machine, never in a project. */
+/* What the main keeps of the devices, and what the device server tells a window. */
 export {
-  DEFAULT_DEVICE_PORT,
-  DEVICE_SETTINGS_VERSION,
-  conformDeviceSettings,
-  createDeviceLaunchOptions,
+  createDeviceToken,
   decodeDeviceLogs,
   decodeDeviceScreenshot,
   decodeDeviceServerStatus,
-  decodeDeviceSettingsPatch,
-  createDeviceSettings,
-  createDeviceToken,
+  decodeDevicesFile,
   isUsableDeviceToken,
 } from './devices/schema';
 export type {
   DeviceCertificateStatus,
   DeviceInfo,
-  DeviceLaunchOptions,
   DeviceLogs,
   DeviceScreenshot,
   DeviceServerState,
   DeviceServerStatus,
-  DeviceSettings,
-  DeviceSettingsPatch,
+  DevicesFile,
   DeviceTransport,
   DeviceUrl,
   PortHolder,
 } from './devices/schema';
+/* The device server's settings: this person's, never a project's. */
+export {
+  DEFAULT_DEVICE_PORT,
+  devicesAddress,
+  devicesLaunchForceWebGL,
+  devicesLaunchMaxPixelRatio,
+  devicesLaunchStats,
+  devicesLiveReload,
+  devicesPort,
+  devicesTransport,
+  isDeviceAddress,
+  isPort,
+} from './devices/settings';
 /*
  * What a device and the server say to each other. The client a phone runs
  * imports `./devices/protocol` itself rather than this barrel, so that its

@@ -8,7 +8,6 @@ import {
   decodeDeviceLogs,
   decodeDeviceScreenshot,
   decodeDeviceServerStatus,
-  decodeDeviceSettingsPatch,
   decodeImportPlanItem,
   decodeImportSessionState,
   decodeLaunchSnapshotJson,
@@ -20,7 +19,6 @@ import {
   decodeProjectFile,
   decodeProjectSummary,
   decodeSettingsJson,
-  decodeShortcutPreferences,
   invalid,
   isDeviceId,
   listDecoder,
@@ -269,8 +267,6 @@ export const CHANNELS: Channels = {
   preferences: {
     loadLayouts: { name: 'prefs:loadLayouts', args: noArguments(), reply: decodeLayoutPreferences },
     saveLayouts: { name: 'prefs:saveLayouts', args: oneArgument(decodeLayoutPreferences), reply: nothing },
-    loadShortcuts: { name: 'prefs:loadShortcuts', args: noArguments(), reply: decodeShortcutPreferences },
-    saveShortcuts: { name: 'prefs:saveShortcuts', args: oneArgument(decodeShortcutPreferences), reply: nothing },
   },
   settings: {
     application: { name: 'settings:application', args: noArguments(), reply: decodeSettingsJson },
@@ -281,7 +277,6 @@ export const CHANNELS: Channels = {
     start: { name: 'devices:start', args: noArguments(), reply: decodeDeviceServerStatus },
     stop: { name: 'devices:stop', args: noArguments(), reply: decodeDeviceServerStatus },
     launch: { name: 'devices:launch', args: oneArgument(decodeLaunchSnapshotJson), reply: orNull(decodeDeviceServerStatus) },
-    saveSettings: { name: 'devices:saveSettings', args: oneArgument(decodeDeviceSettingsPatch), reply: decodeDeviceServerStatus },
     reclaimPort: { name: 'devices:reclaimPort', args: noArguments(), reply: decodeDeviceServerStatus },
     regenerateToken: { name: 'devices:regenerateToken', args: noArguments(), reply: decodeDeviceServerStatus },
     restart: { name: 'devices:restart', args: oneArgument(deviceId), reply: decodeDeviceServerStatus },

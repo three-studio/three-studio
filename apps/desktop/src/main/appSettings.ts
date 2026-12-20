@@ -5,7 +5,6 @@ import {
   unwrap,
   writeSettings,
   type CoreRegistries,
-  type Setting,
   type SettingId,
   type SettingsJson,
   type SettingsValues,
@@ -32,15 +31,17 @@ export const APP_SETTINGS_FILE: AppDataFile<{ settings: SettingsJson }> = {
 };
 
 export interface AppSettings {
-  /** This setting's value, else its default. */
-  get<T>(setting: Setting<T>): Promise<T>;
+  /** The settings as held, each read by its handle. */
+  values(): Promise<SettingsValues>;
   /** The file's settings as held: what a window reads with its own registries. */
   json(): Promise<SettingsJson>;
   /**
    * Writes these settings: each id an application setting's and each value
    * one it takes, else nothing is written and the call is refused, naming
    * them. The file is written, the listeners awaited, every window told; the
-   * file's other keys stay as found.
+   * file's other keys stay as found. A listener that throws — a certificate
+   * HTTPS could not be made for — rejects the call once every window has
+   * been told what the file now holds.
    */
   set(change: SettingsJson): Promise<SettingsJson>;
   /** Hears the ids of each change, awaited by `set`. Answers how to stop. */
@@ -75,7 +76,7 @@ export function createAppSettings(
   const current = (): Promise<Held> => (held ??= load());
 
   return {
-    get: async (setting) => (await current()).values.get(setting),
+    values: async () => (await current()).values,
     json: async () => (await current()).json,
     async set(change) {
       const before = await current();
@@ -88,8 +89,11 @@ export function createAppSettings(
       writing = written.catch(() => undefined);
       await written;
       const ids = new Set(Object.keys(change).filter(isSettingId));
-      for (const listener of listeners) await listener(ids);
-      tell(json);
+      try {
+        for (const listener of listeners) await listener(ids);
+      } finally {
+        tell(json);
+      }
       return json;
     },
     onChange(listener) {

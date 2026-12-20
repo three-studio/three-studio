@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  createDeviceLaunchOptions,
   decodeDeviceLogs,
   decodeDeviceScreenshot,
   decodeDeviceServerStatus,
-  decodeDeviceSettingsPatch,
   decodeLayoutPreferences,
-  decodeShortcutPreferences,
   emptyLayoutPreferences,
-  emptyShortcutPreferences,
+  fixedId,
+  shortcutsBindings,
   type Decoded,
   type DeviceInfo,
   type DeviceServerStatus,
@@ -17,8 +15,7 @@ import {
 /*
  * What the host and a window say about devices and preferences, decoded where
  * it arrives: what the server and the stores make reads back as itself, and a
- * wrong value is refused at its path. A settings patch is checked by the rules
- * the server's own settings keep, and refused rather than dropped.
+ * wrong value is refused at its path.
  */
 
 const crossed = <T>(value: T): unknown => JSON.parse(JSON.stringify(value));
@@ -68,8 +65,6 @@ function running(): DeviceServerStatus {
     launch: { id: 'launch-1', at: 1, sceneName: 'Level 1' },
     reachedFromNetwork: true,
     address: '192.168.1.10',
-    liveReload: true,
-    launchOptions: { forceWebGL: false, maxPixelRatio: 2, stats: true },
     devices: [phone, { ...phone, id: 'd2', backend: null, stats: null, state: 'failed', error: 'boom' }],
     certificate: { fingerprint: 'AB:CD', renewed: false, refusedBy: ['Safari'] },
   };
@@ -86,7 +81,6 @@ describe('the device server status', () => {
       launch: null,
       certificate: null,
       devices: [],
-      launchOptions: createDeviceLaunchOptions(),
     };
     expect(decodeDeviceServerStatus(crossed(failed))).toEqual({ ok: true, value: failed });
   });
@@ -113,35 +107,6 @@ describe('device logs and screenshots', () => {
   });
 });
 
-describe('a device settings patch', () => {
-  it('reads the fields it names, and the launch options it names, each alone', () => {
-    const patch = { port: 7710, address: null, transport: 'https', liveReload: true, launchOptions: { maxPixelRatio: 2 } };
-    expect(decodeDeviceSettingsPatch(patch)).toEqual({ ok: true, value: patch });
-    expect(decodeDeviceSettingsPatch({ address: '10.0.0.2' })).toEqual({ ok: true, value: { address: '10.0.0.2' } });
-    expect(decodeDeviceSettingsPatch({})).toEqual({ ok: true, value: {} });
-  });
-
-  it('refuses each value its rule refuses, rather than dropping it', () => {
-    expect(
-      faults(
-        decodeDeviceSettingsPatch({ port: 70_000, address: 'phone.local', transport: 'ftp', launchOptions: { maxPixelRatio: 4 } }),
-      ),
-    ).toEqual([
-      'port: expected a port, an integer from 1 to 65535, found 70000',
-      'address: expected an IPv4 address or null, found "phone.local"',
-      'transport: expected one of "http", "https", found "ftp"',
-      'launchOptions.maxPixelRatio: expected a pixel ratio from 1 to 3, or null, found 4',
-    ]);
-  });
-
-  it('refuses the token and the version, which no patch may choose', () => {
-    expect(faults(decodeDeviceSettingsPatch({ token: 'chosen-by-a-script-xxxx', version: 9 }))).toEqual([
-      'token: is no field this build reads',
-      'version: is no field this build reads',
-    ]);
-  });
-});
-
 describe('the preferences', () => {
   it('read back as themselves, a dockview layout kept as found', () => {
     const layouts = {
@@ -152,13 +117,13 @@ describe('the preferences', () => {
     expect(decodeLayoutPreferences(crossed(layouts))).toEqual({ ok: true, value: layouts });
     expect(decodeLayoutPreferences(emptyLayoutPreferences())).toEqual({ ok: true, value: emptyLayoutPreferences() });
 
-    const shortcuts = { ...emptyShortcutPreferences(), bindings: { 'edit.undo': 'Mod+Z', 'edit.redo': null } };
-    expect(decodeShortcutPreferences(crossed(shortcuts))).toEqual({ ok: true, value: shortcuts });
+    const bindings = { 'Mod+Z': fixedId('command', 'undo'), 'Mod+Y': null };
+    expect(shortcutsBindings.decode(crossed(bindings), ['shortcuts.bindings'])).toEqual({ ok: true, value: bindings });
   });
 
-  it('refuse a binding that is neither a key nor null, and a template without its name', () => {
-    expect(faults(decodeShortcutPreferences({ version: 1, bindings: { 'edit.undo': 3 } }))).toEqual([
-      'bindings.edit.undo: expected a string or null, found 3',
+  it('refuse a binding to neither a command nor null, and a template without its name', () => {
+    expect(faults(shortcutsBindings.decode({ 'Mod+Z': 3 }, ['shortcuts.bindings']))).toEqual([
+      'shortcuts.bindings.Mod+Z: expected a command id or null, found 3',
     ]);
     expect(faults(decodeLayoutPreferences({ working: null, templates: [{ id: 't', layout: {}, savedAt: 1 }] }))).toEqual([
       'templates.0.name: is missing',

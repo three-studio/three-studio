@@ -2,7 +2,7 @@ import {
   LAUNCH_SNAPSHOT_VERSION,
   PROJECT_FORMAT_VERSION,
   assertDefined,
-  createDeviceLaunchOptions,
+  devicesLiveReload,
   createEmptyScene,
   createEntity,
   createMaterial,
@@ -34,6 +34,7 @@ import {
 } from '../src/shell/liveReload';
 import { launchSnapshot } from '../src/viewport/PlaySession';
 import { builtInRegistries } from './registries';
+import { settingsWith } from '../../core/test/fixtures';
 import { seed, testHost, testServices } from './services';
 
 const registries = builtInRegistries();
@@ -354,8 +355,6 @@ function running(launch: string, overrides: Partial<DeviceServerStatus> = {}): D
     launch: { id: launch, at: 1, sceneName: 'Level One' },
     reachedFromNetwork: false,
     address: null,
-    liveReload: true,
-    launchOptions: createDeviceLaunchOptions(),
     devices: [],
     certificate: null,
     ...overrides,
@@ -395,11 +394,17 @@ function moveCube(x: number): void {
   });
 }
 
+/** Turns the setting on or off, as a Save in any window does. */
+function liveReload(on: boolean): void {
+  seed(services.settings.store, { application: settingsWith([devicesLiveReload, on]) });
+}
+
 /**
  * Starts watching, with live reload on and the current launch this window's,
  * made from what is on screen now.
  */
 function watch(target: EventTarget = new EventTarget()): EventTarget {
+  liveReload(true);
   seed(services.devices.store, {
     status: running('L1'),
     ownLaunch: { id: 'L1', snapshot: launchSnapshot(services) },
@@ -654,12 +659,13 @@ describe('watching the window', () => {
 
   describe('relaunches nothing while it is not active', () => {
     it.each([
-      ['live reload off', running('L1', { liveReload: false })],
-      ['the devices on another window’s launch', running('L9')],
-      ['the server stopped', running('L1', { state: 'stopped', launch: null })],
-    ])('%s', (_what, status) => {
+      ['live reload off', running('L1'), false],
+      ['the devices on another window’s launch', running('L9'), true],
+      ['the server stopped', running('L1', { state: 'stopped', launch: null }), true],
+    ])('%s', (_what, status, on) => {
       watch();
       seed(services.devices.store, { status });
+      liveReload(on);
 
       moveCube(4);
       vi.advanceTimersByTime(5_000);
@@ -670,12 +676,12 @@ describe('watching the window', () => {
 
   it('relaunches a second after being turned on, when the screen already differs', () => {
     watch();
-    seed(services.devices.store, { status: running('L1', { liveReload: false }) });
+    liveReload(false);
     moveCube(4);
     vi.advanceTimersByTime(3_000);
     expect(sent()).toEqual([]);
 
-    seed(services.devices.store, { status: running('L1') });
+    liveReload(true);
     vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS - 1);
     expect(sent()).toEqual([]);
     vi.advanceTimersByTime(1);

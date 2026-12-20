@@ -1,4 +1,4 @@
-import { emptyShortcutPreferences, fixedId, type ShortcutPreferences } from '@three-studio/core';
+import { fixedId, shortcutsBindings } from '@three-studio/core';
 import type { Platform } from '@three-studio/host-api';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isFunctionKey, type ShortcutsService } from '../src/services/shortcuts';
@@ -13,11 +13,13 @@ import { newScene } from '../src/commands/sceneFileCommands';
 const shortcutsOn = (platform: Platform, answers: Readonly<Record<string, unknown>> = {}): ShortcutsService =>
   testServices({ host: testHost(answers, { platform }).bridge }).shortcuts;
 
-/** A window whose author's file holds these overrides, read as the root reads it. */
-async function loaded(platform: Platform, bindings: ShortcutPreferences['bindings']): Promise<ShortcutsService> {
-  const shortcuts = shortcutsOn(platform, { 'prefs:loadShortcuts': { ...emptyShortcutPreferences(), bindings } });
-  await shortcuts.load();
-  return shortcuts;
+/** A window whose author's settings hold these overrides, read as the root reads them. */
+async function loaded(platform: Platform, bindings: Readonly<Record<string, string | null>>): Promise<ShortcutsService> {
+  const services = testServices({
+    host: testHost({ 'settings:application': { [shortcutsBindings.id]: bindings } }, { platform }).bridge,
+  });
+  await services.settings.load();
+  return services.shortcuts;
 }
 
 /*
@@ -121,33 +123,32 @@ describe('remapping', () => {
     // The file is hand-edited today, and a typo must cost the rebinding rather
     // than throw inside a keydown handler — nor answer to a name every object
     // has. A key that had a default keeps it.
-    const shortcuts = await loaded('win32', { 'Mod+K': 'summonADragon', 'Mod+J': 'toString', 'Mod+Z': '' });
+    const shortcuts = await loaded('win32', { 'Mod+K': 'summonADragon', 'Mod+J': 'toString', 'Mod+Z': 'summonADragon' });
     expect(shortcuts.commandForBinding('Mod+K')).toBeNull();
     expect(shortcuts.commandForBinding('Mod+J')).toBeNull();
     expect(shortcuts.commandForBinding('Mod+Z')).toBe('undo');
   });
 
-  it('writes a rebinding, and the next window reads it back', async () => {
-    // The host's file, as the main process keeps it between two windows.
-    let file: unknown = emptyShortcutPreferences();
-    const answers = {
-      'prefs:loadShortcuts': () => file,
-      'prefs:saveShortcuts': (saved: unknown) => {
-        file = saved;
-      },
-    };
-    const first = shortcutsOn('win32', answers);
-    await first.load();
-    await first.rebind('Mod+K', save.id);
-    await first.rebind('Mod+S', null);
+  it('follows the setting as it changes, here or in another window, the menus with it', async () => {
+    // The main process's settings, as it holds them between windows.
+    let held: unknown = {};
+    const services = testServices({
+      host: testHost(
+        {
+          'settings:application': () => held,
+          'settings:setApplication': (change: unknown) => (held = change),
+        },
+        { platform: 'win32' },
+      ).bridge,
+    });
+    await services.settings.load();
+    expect(services.shortcuts.hint(save.id)).toBe('Ctrl+S');
 
-    const next = shortcutsOn('win32', answers);
-    expect(next.hint(save.id)).toBe('Ctrl+S');
-    await next.load();
-    expect(next.commandForBinding('Mod+K')).toBe('save');
-    expect(next.commandForBinding('Mod+S')).toBeNull();
-    // And the menus follow the key that moved.
-    expect(next.hint(save.id)).toBe('Ctrl+K');
+    await services.settings.setApplication({ [shortcutsBindings.id]: { 'Mod+K': save.id, 'Mod+S': null } });
+
+    expect(services.shortcuts.commandForBinding('Mod+K')).toBe('save');
+    expect(services.shortcuts.commandForBinding('Mod+S')).toBeNull();
+    expect(services.shortcuts.hint(save.id)).toBe('Ctrl+K');
   });
 });
 
@@ -207,7 +208,9 @@ describe('naming a key by its place', () => {
   /** A window on a keyboard typing `layout` at each position, read as the root reads it. */
   async function onKeyboard(layout: ReadonlyMap<string, string>): Promise<ShortcutsService> {
     vi.stubGlobal('navigator', { keyboard: { getLayoutMap: async () => layout } });
-    return loaded('win32', {});
+    const shortcuts = shortcutsOn('win32');
+    await shortcuts.load();
+    return shortcuts;
   }
 
   /** What an AZERTY keyboard types at the positions the editor listens to. */

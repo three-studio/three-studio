@@ -33,15 +33,15 @@ async function scratch(file?: object) {
 describe('Three Studio’s settings', () => {
   it('gives each setting its default until the file says otherwise', async () => {
     const { settings } = await scratch({ version: 1, settings: { 'editor.snap.move': 0.25 } });
-    expect(await settings.get(editorSnapMove)).toBe(0.25);
-    expect(await settings.get(editorSnapScale)).toBe(editorSnapScale.default);
+    expect((await settings.values()).get(editorSnapMove)).toBe(0.25);
+    expect((await settings.values()).get(editorSnapScale)).toBe(editorSnapScale.default);
   });
 
   it('does not read a value its setting refuses, says it once, and keeps it in the file as found', async () => {
     const { settings, said } = await scratch({ version: 1, settings: { 'editor.snap.move': 'abc' } });
 
-    expect(await settings.get(editorSnapMove)).toBe(editorSnapMove.default);
-    expect(await settings.get(editorSnapMove)).toBe(editorSnapMove.default);
+    expect((await settings.values()).get(editorSnapMove)).toBe(editorSnapMove.default);
+    expect((await settings.values()).get(editorSnapMove)).toBe(editorSnapMove.default);
     expect(said).toHaveLength(1);
     expect(said[0]?.message).toContain('settings.editor.snap.move: expected a finite number, found "abc"');
     expect(await settings.json()).toEqual({ 'editor.snap.move': 'abc' });
@@ -62,8 +62,8 @@ describe('Three Studio’s settings', () => {
     expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({ version: 1, settings: expected });
     expect(heard).toEqual(['editor.snap.move,editor.assetCache.idleBudget before 0 told']);
     expect(told).toEqual([expected]);
-    expect(await settings.get(editorSnapMove)).toBe(0.25);
-    expect(await settings.get(editorAssetCacheIdleBudget)).toBe(256);
+    expect((await settings.values()).get(editorSnapMove)).toBe(0.25);
+    expect((await settings.values()).get(editorAssetCacheIdleBudget)).toBe(256);
   });
 
   it('refuses a project setting, an unknown id and a value refused, naming them, and writes nothing', async () => {

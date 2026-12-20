@@ -141,6 +141,8 @@ async function freePort(): Promise<number> {
 /** The device server the handlers drive, on loopback, so a test wakes no firewall. */
 let devices: InstanceType<typeof DeviceServer>;
 const devicesFile = { path: '', contents: '' };
+/** Three Studio's settings, where the server's port is. */
+const settingsFile = { path: '', contents: '' };
 
 beforeAll(async () => {
   stub.userData = await mkdtemp(join(tmpdir(), 'studio-ipc-prefs-'));
@@ -151,16 +153,16 @@ beforeAll(async () => {
   await mkdir(join(templateRoot, 'device-client'), { recursive: true });
   await writeFile(join(templateRoot, 'device-client', 'client.js'), '// client', 'utf8');
   devicesFile.path = join(stub.userData, 'devices.json');
-  devicesFile.contents = JSON.stringify({
-    version: 1,
-    port: await freePort(),
-    token: 'abcdefghijKLMNOPQRST01',
-    transport: 'http',
-  });
+  devicesFile.contents = JSON.stringify({ version: 2, token: 'abcdefghijKLMNOPQRST01', screenshotFolders: {} });
   await writeFile(devicesFile.path, devicesFile.contents, 'utf8');
+  settingsFile.path = join(stub.userData, 'settings.json');
+  settingsFile.contents = JSON.stringify({ version: 1, settings: { 'devices.port': await freePort() } });
+  await writeFile(settingsFile.path, settingsFile.contents, 'utf8');
+  const appSettings = createAppSettings(appData, registries, () => undefined);
   devices = new DeviceServer({
     registries,
-    settingsFile: devicesFile.path,
+    appData,
+    settings: appSettings,
     certificateFile: join(stub.userData, 'device-certificate.json'),
     templateRoots: [templateRoot],
     listenHost: '127.0.0.1',
@@ -182,7 +184,7 @@ beforeAll(async () => {
     editorWindows: () => windows as unknown as BrowserWindow[],
     devices,
     appData,
-    appSettings: createAppSettings(appData, registries, () => undefined),
+    appSettings,
   });
 });
 
@@ -513,57 +515,32 @@ describe('what a window sends is refused before anything is written', () => {
     expect(decodePrefab(registries, edited, crates.id).ok).toBe(false);
   });
 
-  it('never lets a settings patch choose the token or the version, and writes nothing', async () => {
+  it('never lets a window choose the token: it is no setting, and nothing is written', async () => {
     // The token is the one secret a phone's link carries; a script that could
     // set it would hold a link it already knows.
     await expect(
-      invoke(CHANNELS.devices.saveSettings, 1, { token: 'ZYXWVUTSRQPONMLKJIHGFEDCBA', version: 9, port: 70000 }),
-    ).rejects.toThrow(
-      refusal(
-        CHANNELS.devices.saveSettings,
-        '[0].port: expected a port, an integer from 1 to 65535, found 70000',
-        '[0].token: is no field this build reads',
-        '[0].version: is no field this build reads',
-      ),
-    );
+      invoke(CHANNELS.settings.setApplication, 1, { 'devices.token': 'ZYXWVUTSRQPONMLKJIHGFEDCBA', 'devices.port': 70000 }),
+    ).rejects.toThrow(/devices\.token: is no application setting this build registers[\s\S]*devices\.port: must be a whole number from 1 to 65535/);
     expect(await readFile(devicesFile.path, 'utf8')).toBe(devicesFile.contents);
+    expect(await readFile(settingsFile.path, 'utf8')).toBe(settingsFile.contents);
   });
 
-  it.each([
-    ['an address', { address: 'en0' }, '[0].address: expected an IPv4 address or null'],
-    ['a transport this build does not serve', { transport: 'gopher' }, '[0].transport: expected one of'],
-    ['live reload that is no boolean', { liveReload: 'yes' }, '[0].liveReload: expected true or false'],
-    ['a pixel-ratio cap that is no number', { launchOptions: { maxPixelRatio: '2' } }, '[0].launchOptions.maxPixelRatio: expected a pixel ratio'],
-  ])('refuses a settings patch with %s that is not one, and writes nothing', async (_what, patch, fault) => {
-    await expect(invoke(CHANNELS.devices.saveSettings, 1, patch)).rejects.toThrow(refusal(CHANNELS.devices.saveSettings, fault));
+  it('lets a window choose an address, a transport and live reload, as settings', async () => {
+    await invoke(CHANNELS.settings.setApplication, 1, {
+      'devices.address': '192.168.1.42',
+      'devices.transport': 'https',
+      'devices.liveReload': true,
+    });
+
+    expect(JSON.parse(await readFile(settingsFile.path, 'utf8')).settings).toEqual({
+      ...JSON.parse(settingsFile.contents).settings,
+      'devices.address': '192.168.1.42',
+      'devices.transport': 'https',
+      'devices.liveReload': true,
+    });
     expect(await readFile(devicesFile.path, 'utf8')).toBe(devicesFile.contents);
-  });
-
-  it('lets a settings patch choose an address, a transport and live reload', async () => {
-    await invoke(CHANNELS.devices.saveSettings, 1, { address: '192.168.1.42', transport: 'https', liveReload: true });
-
-    expect(JSON.parse(await readFile(devicesFile.path, 'utf8'))).toEqual({
-      ...JSON.parse(devicesFile.contents),
-      address: '192.168.1.42',
-      transport: 'https',
-      liveReload: true,
-    });
-    // Put back, so that every other test here finds the file it was given.
-    await writeFile(devicesFile.path, devicesFile.contents, 'utf8');
-  });
-
-  it('lets a settings patch change the launch options it names, and keeps the others', async () => {
-    const found = { ...JSON.parse(devicesFile.contents), launchOptions: { maxPixelRatio: 2, stats: true } };
-    await writeFile(devicesFile.path, JSON.stringify(found), 'utf8');
-
-    await invoke(CHANNELS.devices.saveSettings, 1, { launchOptions: { forceWebGL: true } });
-
-    expect(JSON.parse(await readFile(devicesFile.path, 'utf8'))).toEqual({
-      ...found,
-      launchOptions: { maxPixelRatio: 2, stats: true, forceWebGL: true },
-    });
-    // Put back, so that every other test here finds the file it was given.
-    await writeFile(devicesFile.path, devicesFile.contents, 'utf8');
+    // Put back, so that every other test here finds the settings it was given.
+    await invoke(CHANNELS.settings.setApplication, 1, { 'devices.address': '', 'devices.transport': 'http', 'devices.liveReload': false });
   });
 
   it('refuses layout preferences dockview could not read back, and writes nothing', async () => {
@@ -671,13 +648,13 @@ describe('showing a file in the file manager', () => {
 
 describe('a new device link', () => {
   it('changes nothing in the file but the token', async () => {
-    const found = JSON.parse(devicesFile.contents) as Record<string, unknown>;
+    const found: unknown = JSON.parse(devicesFile.contents);
 
     await invoke(CHANNELS.devices.regenerateToken, 1);
 
-    const written = JSON.parse(await readFile(devicesFile.path, 'utf8')) as Record<string, unknown>;
-    expect(written['token']).not.toBe(found['token']);
-    expect(written).toEqual({ ...found, token: written['token'] });
+    const written: unknown = JSON.parse(await readFile(devicesFile.path, 'utf8'));
+    expect(written).toEqual({ version: 2, token: expect.any(String), screenshotFolders: {} });
+    expect(written).not.toEqual(found);
     // Put back, so that every other test here finds the file it was given.
     await writeFile(devicesFile.path, devicesFile.contents, 'utf8');
   });

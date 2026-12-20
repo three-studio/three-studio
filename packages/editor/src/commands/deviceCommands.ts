@@ -2,13 +2,20 @@ import {
   type CoreRegistries,
   type DeviceInfo,
   deviceLabel,
-  type DeviceLaunchOptions,
+  devicesAddress,
+  devicesLaunchForceWebGL,
+  devicesLaunchMaxPixelRatio,
+  devicesLaunchStats,
+  devicesLiveReload,
+  devicesPort,
+  devicesTransport,
   type DeviceServerStatus,
   type DeviceTransport,
   encodeLaunchSnapshot,
   fixedId,
   type LaunchSnapshot,
   renderingMaxPixelRatio,
+  type Setting,
 } from '@three-studio/core';
 import { formatBytes } from '../import/preview/facts';
 import { showInFileManagerLabel } from '../platform';
@@ -368,6 +375,20 @@ function portProblem(value: string): string | null {
 }
 
 /**
+ * Writes one of Three Studio's settings, then reads the status that has
+ * followed it: the main process answers once the server has moved. The value
+ * is decoded there, by its setting, as a page's would be.
+ */
+async function writeDeviceSetting(
+  services: Pick<ViewportServices, 'settings' | 'host'>,
+  setting: Setting<unknown>,
+  value: unknown,
+): Promise<DeviceServerStatus> {
+  await services.settings.setApplication({ [setting.id]: value });
+  return services.host.devices.status();
+}
+
+/**
  * Chooses the port a phone's link names. Kept for every project and every run;
  * a running server moves onto it at once.
  */
@@ -389,7 +410,7 @@ export async function chooseDevicePort(services: ViewportServices): Promise<void
   if (answer === null) return;
 
   try {
-    const status = await services.host.devices.saveSettings({ port: Number(answer.trim()) });
+    const status = await writeDeviceSetting(services, devicesPort, Number(answer.trim()));
     if (isRunning(status)) {
       showServed(services, status, `Devices are served on port ${status.port}`, []);
     } else {
@@ -496,7 +517,8 @@ export async function makeNewLink(services: ViewportServices): Promise<void> {
  */
 export async function chooseDeviceAddress(services: ViewportServices, address: string | null): Promise<void> {
   try {
-    await services.host.devices.saveSettings({ address });
+    // `''` is the setting's "the server's choice".
+    await writeDeviceSetting(services, devicesAddress, address ?? '');
   } catch (cause) {
     showFailure(services, 'Could not change the address', cause);
   }
@@ -519,7 +541,7 @@ export async function chooseDeviceTransport(services: ViewportServices, transpor
   const name = TRANSPORT_NAMES[transport];
   let status: DeviceServerStatus;
   try {
-    status = await services.host.devices.saveSettings({ transport });
+    status = await writeDeviceSetting(services, devicesTransport, transport);
   } catch (cause) {
     showFailure(services, 'Could not change the protocol', cause);
     return;
@@ -545,15 +567,15 @@ export async function chooseDeviceTransport(services: ViewportServices, transpor
 }
 
 /**
- * Turns live reload on or off, for every window: the setting is kept with the
- * device settings, per machine. Not a command: its argument is the
- * checkbox's value; the palette has `toggleLiveReload`.
+ * Turns live reload on or off, for every window: a setting of Three Studio's,
+ * per machine. Not a command: its argument is the checkbox's value; the
+ * palette has `toggleLiveReload`.
  *
  * Turning it on lifts a pause: someone who turns it on again means it to run.
  */
 export async function setLiveReload(services: ViewportServices, on: boolean): Promise<void> {
   try {
-    await services.host.devices.saveSettings({ liveReload: on });
+    await services.settings.setApplication({ [devicesLiveReload.id]: on });
   } catch (cause) {
     showFailure(services, 'Could not change live reload', cause);
     return;
@@ -571,17 +593,18 @@ export async function setLiveReload(services: ViewportServices, on: boolean): Pr
   );
 }
 
-/** What a toast calls the option a patch changed, as it is now. */
-function launchOptionTitle(services: Pick<ViewportServices, 'project' | 'settings'>, patch: Partial<DeviceLaunchOptions>): string {
-  if (patch.forceWebGL !== undefined) {
-    return patch.forceWebGL ? 'WebGL2 forced on devices' : 'WebGL2 no longer forced';
-  }
-  if (patch.maxPixelRatio !== undefined) {
-    if (patch.maxPixelRatio !== null) return `Pixel ratio on devices: ${patch.maxPixelRatio}×`;
+/** The launch options, each a setting of Three Studio's. */
+export type LaunchOption = typeof devicesLaunchForceWebGL | typeof devicesLaunchMaxPixelRatio | typeof devicesLaunchStats;
+
+/** What a toast calls the option changed, as it is now. */
+function launchOptionTitle(services: Pick<ViewportServices, 'project' | 'settings'>, option: LaunchOption, value: unknown): string {
+  if (option === devicesLaunchForceWebGL) return value === true ? 'WebGL2 forced on devices' : 'WebGL2 no longer forced';
+  if (option === devicesLaunchMaxPixelRatio) {
+    if (value !== 'project') return `Pixel ratio on devices: ${String(value)}×`;
     const own = services.project.store.getState().project === null ? null : services.settings.get(renderingMaxPixelRatio);
     return `Pixel ratio on devices: the project’s${own === null ? '' : ` (${own}×)`}`;
   }
-  return patch.stats === true ? 'Stats shown on devices' : 'Stats hidden on devices';
+  return value === true ? 'Stats shown on devices' : 'Stats hidden on devices';
 }
 
 /**
@@ -594,25 +617,25 @@ function launchOptionTitle(services: Pick<ViewportServices, 'project' | 'setting
  * launch at once, in the main process; stats on screen reach each page with
  * no restart. The toast says which, and how many devices it touched.
  */
-export async function setLaunchOptions(services: ViewportServices, patch: Partial<DeviceLaunchOptions>): Promise<void> {
+export async function setLaunchOption(services: ViewportServices, option: LaunchOption, value: unknown): Promise<void> {
   let status: DeviceServerStatus;
   try {
-    status = await services.host.devices.saveSettings({ launchOptions: patch });
+    status = await writeDeviceSetting(services, option, value);
   } catch (cause) {
     showFailure(services, 'Could not change the launch options', cause);
     return;
   }
-  const title = launchOptionTitle(services, patch);
+  const title = launchOptionTitle(services, option, value);
   let description: string | undefined;
   if (!isRunning(status) || status.launch === null) {
     description = 'It takes effect at the next launch.';
-  } else if (patch.forceWebGL !== undefined || patch.maxPixelRatio !== undefined) {
+  } else if (option !== devicesLaunchStats) {
     const count = connectedDevices(status).length;
     description =
       count === 0
         ? 'Devices that open the link use it.'
         : `${count} ${count === 1 ? 'device restarts' : 'devices restart'} on it.`;
-  } else if (patch.stats === true) {
+  } else if (value === true) {
     description = 'Each device draws its numbers in a corner, without restarting.';
   }
   services.notifications.push({ kind: 'info', title, description });
@@ -684,22 +707,16 @@ export const toggleLiveReload = defineCommand({
   id: fixedId('command', 'toggleLiveReload'),
   // Names the action, as Hide and Show do.
   label: (ctx) =>
-    statusOf(ctx.services)?.liveReload === true
-      ? 'Turn Off Live Reload on Devices'
-      : 'Turn On Live Reload on Devices',
-  // Whether it is on is the server's to say: until a status has been read,
-  // the label could only guess.
-  can: (ctx) => statusOf(ctx.services) !== null,
-  run: (ctx) => setLiveReload(ctx.services, statusOf(ctx.services)?.liveReload !== true),
+    ctx.services.settings.get(devicesLiveReload) ? 'Turn Off Live Reload on Devices' : 'Turn On Live Reload on Devices',
+  can: () => true,
+  run: (ctx) => setLiveReload(ctx.services, !ctx.services.settings.get(devicesLiveReload)),
 });
 
 export const toggleDeviceStats = defineCommand({
   id: fixedId('command', 'toggleDeviceStats'),
-  label: (ctx) =>
-    statusOf(ctx.services)?.launchOptions.stats === true ? 'Hide Stats on Devices' : 'Show Stats on Devices',
-  // The options are the server's to say, as live reload is.
-  can: (ctx) => statusOf(ctx.services) !== null,
-  run: (ctx) => setLaunchOptions(ctx.services, { stats: statusOf(ctx.services)?.launchOptions.stats !== true }),
+  label: (ctx) => (ctx.services.settings.get(devicesLaunchStats) ? 'Hide Stats on Devices' : 'Show Stats on Devices'),
+  can: () => true,
+  run: (ctx) => setLaunchOption(ctx.services, devicesLaunchStats, !ctx.services.settings.get(devicesLaunchStats)),
 });
 
 export const captureDevices = defineCommand({
@@ -716,12 +733,10 @@ export const captureDevices = defineCommand({
 export const toggleForceWebGL = defineCommand({
   id: fixedId('command', 'toggleForceWebGL'),
   label: (ctx) =>
-    statusOf(ctx.services)?.launchOptions.forceWebGL === true
-      ? 'Stop Forcing WebGL2 on Devices'
-      : 'Force WebGL2 on Devices',
-  can: (ctx) => statusOf(ctx.services) !== null,
+    ctx.services.settings.get(devicesLaunchForceWebGL) ? 'Stop Forcing WebGL2 on Devices' : 'Force WebGL2 on Devices',
+  can: () => true,
   run: (ctx) =>
-    setLaunchOptions(ctx.services, { forceWebGL: statusOf(ctx.services)?.launchOptions.forceWebGL !== true }),
+    setLaunchOption(ctx.services, devicesLaunchForceWebGL, !ctx.services.settings.get(devicesLaunchForceWebGL)),
 });
 
 export const DEVICE_COMMANDS: readonly Command[] = [

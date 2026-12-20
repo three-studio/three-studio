@@ -240,8 +240,8 @@ function droppedText(dropped: number): string {
 }
 
 /**
- * What live reload is doing in this window:
- * - `off`: the setting is off, or the server has not been read yet;
+ * What live reload is doing in this window, its setting `on` or not:
+ * - `off`: the setting is off;
  * - `idle`: on, with the server stopped or nothing launched;
  * - `elsewhere`: on, while the devices run another window's launch — each
  *   window holds one scene, and the phones follow the window that launched;
@@ -251,12 +251,13 @@ function droppedText(dropped: number): string {
 export type LiveReloadState = 'off' | 'idle' | 'elsewhere' | 'paused' | 'on';
 
 export function liveReloadState(
+  on: boolean,
   status: DeviceServerStatus | null,
   ownLaunch: Pick<OwnLaunch, 'id'> | null,
   refused: string | null,
 ): LiveReloadState {
-  if (status === null || !status.liveReload) return 'off';
-  if (status.state !== 'running' || status.launch === null) return 'idle';
+  if (!on) return 'off';
+  if (status?.state !== 'running' || status.launch === null) return 'idle';
   if (ownLaunch === null || ownLaunch.id !== status.launch.id) return 'elsewhere';
   return refused === null ? 'on' : 'paused';
 }
