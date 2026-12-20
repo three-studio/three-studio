@@ -50,7 +50,7 @@ export function createViewportService(
     showGizmos: true,
     showGrid: true,
     showStats: true,
-    showPhysicsDebug: false,
+    overlays: new Set(),
   }));
   const { getState: get, setState: set } = store;
 
@@ -68,7 +68,12 @@ export function createViewportService(
     toggleGizmos: () => set({ showGizmos: !get().showGizmos }),
     toggleGrid: () => set({ showGrid: !get().showGrid }),
     toggleStats: () => set({ showStats: !get().showStats }),
-    togglePhysicsDebug: () => set({ showPhysicsDebug: !get().showPhysicsDebug }),
+    toggleOverlay: (id) => {
+      // A new set, so that a selector on it sees the change.
+      const overlays = new Set(get().overlays);
+      if (!overlays.delete(id)) overlays.add(id);
+      set({ overlays });
+    },
     toggleAnimated: () => set({ animated: !get().animated }),
     setBackend: (backend) => set({ backend }),
     setStats: (stats) => set(stats),

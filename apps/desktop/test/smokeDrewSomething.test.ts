@@ -40,7 +40,7 @@ const INITIAL: ViewportState = {
   showGizmos: true,
   showGrid: true,
   showStats: true,
-  showPhysicsDebug: false,
+  overlays: new Set(),
 };
 
 /** What the script reads of the store, its `getState`, over the state a test shows it. */

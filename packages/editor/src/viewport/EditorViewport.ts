@@ -12,7 +12,6 @@ import {
   type AssetCache,
   forgetRenderLists,
   type RenderHost,
-  physicsDebugLines,
   type World,
   type SceneBinder,
 } from '@three-studio/runtime';
@@ -33,7 +32,7 @@ import { createEditorProjection, type EditorProjection } from './editorProjectio
 import type { Presentation } from './Presentation';
 import { ViewportInput } from './ViewportInput';
 import type { ActiveTool, ToolPointer, ToolSurface } from './toolSurface';
-import { PhysicsDebug } from './PhysicsDebug';
+import { GameOverlays } from './worldOverlays';
 import { PlaySession } from './PlaySession';
 import { ViewportRenderer } from './ViewportRenderer';
 import { gameTakesFocus, viewState, type ViewState } from './viewState';
@@ -132,8 +131,8 @@ export class EditorViewport {
 
   /** Play, Pause and Stop, and everything that has to happen around them. */
   private readonly play: PlaySession;
-  /** Rapier's debug view, laid over whichever world runs. */
-  private readonly physicsDebug = new PhysicsDebug();
+  /** What the editor lays over the running game, every registered overlay's drawing; the shown ones drawn. */
+  private readonly gameOverlays: GameOverlays;
 
   /**
    * Whether the game is still owed the keyboard, and where the focus was at the
@@ -223,6 +222,7 @@ export class EditorViewport {
     this.outline = projection.outline;
     this.grid = projection.grid;
     this.follow = projection.follow;
+    this.gameOverlays = new GameOverlays(registries.worldOverlays.values(), services.console);
 
     this.camera = new PerspectiveCamera(60, 1, 0.1, 5000);
     this.camera.position.set(8, 6, 12);
@@ -392,7 +392,7 @@ export class EditorViewport {
     this.gizmo.dispose();
     this.outline.dispose();
     this.overlay.dispose();
-    this.physicsDebug.dispose();
+    this.gameOverlays.dispose();
     this.world.dispose();
     // Last, and it takes the loop, the observer, the three canvases and the
     // device with it.
@@ -730,23 +730,14 @@ export class EditorViewport {
     // until its first frame is in, which is what brings it on top.
     if (view.drawn === 'edit') this.view.draw(this.view.editView, this.scene, this.camera);
     else if (world) {
-      this.view.gameHost.overlay = this.overGame(world);
+      // Only while the game is seen: an overlay reads its world as it draws it.
+      this.view.gameHost.overlay = this.view.gameView.visible
+        ? this.gameOverlays.draw(world, this.state.store.getState().overlays)
+        : null;
       if (this.view.draw(this.view.gameView, world.scene, world.cameras.active)) this.play.gameDrawn();
     }
     this.view.reportStats(time, this.controls.moveSpeed, this.state.setStats);
   }
-
-  /**
-   * What is laid over the game: Rapier's debug view, while the Play bar's
-   * Physics is on. Read only then, and only while the game is seen, since the
-   * world hands new arrays at each tick it is read.
-   */
-  private overGame(world: World): Scene | null {
-    if (!this.state.store.getState().showPhysicsDebug || !this.view.gameView.visible) return null;
-    const lines = physicsDebugLines(world);
-    return lines === null ? null : this.physicsDebug.show(lines);
-  }
-
 
   private syncSelection(): void {
     const { documents } = this.services;

@@ -62,7 +62,7 @@ import {
   unpackPrefab,
 } from '../src/commands/prefabCommands';
 import { closeProject, openProject, packageProject, projectSettings } from '../src/commands/projectCommands';
-import { resetLayout, saveLayout } from '../src/commands/viewCommands';
+import { resetLayout, saveLayout, togglePhysicsDebug } from '../src/commands/viewCommands';
 import {
   deleteScene,
   duplicateScene,
@@ -229,6 +229,18 @@ describe('a command whose code throws', () => {
     expect(lines().filter((line) => line.includes('probe.run'))).toEqual([
       expect.stringContaining('The command probe.run threw'),
     ]);
+  });
+});
+
+describe("an overlay's toggle, made from the overlay", () => {
+  it('is always able, checked once run, and unchecked again', () => {
+    expect(togglePhysicsDebug.can(context())).toBe(true);
+    expect(togglePhysicsDebug.label(context())).toBe('Physics');
+    expect(togglePhysicsDebug.checked?.(context())).toBe(false);
+    togglePhysicsDebug.run(context());
+    expect(togglePhysicsDebug.checked?.(context())).toBe(true);
+    togglePhysicsDebug.run(context());
+    expect(togglePhysicsDebug.checked?.(context())).toBe(false);
   });
 });
 

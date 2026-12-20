@@ -140,6 +140,7 @@ export function createEditorRegistries(): EditorRegistries {
     panes: new Registry('pane'),
     addMenu: new Registry('Add menu group'),
     overlays: new Registry('viewport overlay'),
+    worldOverlays: new Registry('world overlay'),
     icons: new Registry('Hierarchy icon'),
   };
 }

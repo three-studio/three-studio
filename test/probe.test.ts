@@ -1,6 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { activateCore, createMeshEntity, fixedId } from '@three-studio/core';
+import {
+  activateCore,
+  createEmptyScene,
+  createMeshEntity,
+  createPhysicsSettings,
+  createRenderingSettings,
+  fixedId,
+} from '@three-studio/core';
 import {
   EDIT_MENU,
   HIERARCHY_ROW_MENU,
@@ -12,19 +19,33 @@ import {
   type EditorRegistries,
 } from '@three-studio/editor';
 import type { MenuEntry } from '@three-studio/ui';
-import { activateRuntime } from '@three-studio/runtime';
+import { AssetCache, NULL_ASSET_RESOLVER, StudioTime, World, activateRuntime } from '@three-studio/runtime';
 import { createElement } from 'react';
 import { Group, PerspectiveCamera, Vector3 } from 'three/webgpu';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { contextFor, currentContext } from '../packages/editor/src/commands/command';
 import { addEntity } from '../packages/editor/src/commands/sceneCommands';
 import { paletteEntries } from '../packages/editor/src/shell/palette';
 import { PanelContext, panelOptions } from '../packages/editor/src/shell/panel';
 import { commandSnapshot, toolbarItems } from '../packages/editor/src/shell/toolbars';
 import { builtInRegistries } from '../packages/editor/test/registries';
+import { GameOverlays } from '../packages/editor/src/viewport/worldOverlays';
+import { withoutPhysics } from '../packages/runtime/test/registries';
 import { testHost, testServices } from '../packages/editor/test/services';
-import { BrushOptions, FlagButton, PROBE_MENU, activate, brush, flag, ping, probeOf, probePanel } from './probe/editor';
+import {
+  BrushOptions,
+  FlagButton,
+  PROBE_MENU,
+  activate,
+  brush,
+  flag,
+  ping,
+  probeOf,
+  probeOverlay,
+  probePanel,
+  toggleProbeOverlay,
+} from './probe/editor';
 import { specifiersIn } from './specifiers';
 
 /*
@@ -72,7 +93,7 @@ describe('a module command', () => {
 
     const kernel = builtInRegistries();
     const alone = paletteEntries(kernel, currentContext(kernel, testServices({ registries: kernel })));
-    expect(listed).toEqual([...alone.map((entry) => entry.id), 'probe.ping', 'probe.flag']);
+    expect(listed).toEqual([...alone.map((entry) => entry.id), 'probe.ping', 'probe.flag', 'probe.toggleOverlay']);
   });
 
   it('runs on the key it declares, through the window’s table, counted in its own state', () => {
@@ -328,5 +349,47 @@ describe('a module’s viewport tool', () => {
     const { drawing, handlers } = brushOn();
     handlers.dispose?.();
     expect(drawing.children).toEqual([]);
+  });
+});
+
+describe('a module’s overlay over the game', () => {
+  /** A world running the window's registries without physics: what the probe's overlay is drawn over. */
+  async function running(registries: EditorRegistries): Promise<World> {
+    const world = await World.play({
+      time: new StudioTime(),
+      document: createEmptyScene(),
+      registries: withoutPhysics(registries),
+      assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
+      rendering: createRenderingSettings(),
+      physicsSettings: createPhysicsSettings(),
+    });
+    onTestFinished(() => world.dispose());
+    return world;
+  }
+
+  it('is drawn over the game once its toggle, made from it, shows it', async () => {
+    const registries = withProbe();
+    const services = testServices({ registries });
+    const world = await running(registries);
+    const overlays = new GameOverlays(registries.worldOverlays.values(), services.console);
+    onTestFinished(() => overlays.dispose());
+    const shown = () => services.viewport.store.getState().overlays;
+
+    expect(overlays.draw(world, shown())).toBeNull();
+    expect(toggleProbeOverlay.checked?.(currentContext(registries, services))).toBe(false);
+
+    toggleProbeOverlay.run(currentContext(registries, services));
+    expect(toggleProbeOverlay.checked?.(currentContext(registries, services))).toBe(true);
+    expect([...shown()]).toEqual([probeOverlay.id]);
+    const drawn = overlays.draw(world, shown());
+    expect(drawn?.children.filter((root) => root.visible).map((root) => root.name)).toEqual(['Probe overlay']);
+  });
+
+  it('puts its toggle on the play bar, after the kernel’s Physics and Stats', () => {
+    expect(toolbarItems(withProbe(), 'play.view').map((item) => item.id)).toEqual([
+      'physics',
+      'play.stats',
+      'probe.overlay',
+    ]);
   });
 });

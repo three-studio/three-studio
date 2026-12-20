@@ -24,6 +24,9 @@ export type { Panel, PanelPlace, PanelState } from './shell/panel';
 export { selectOnClick } from './tools/tool';
 export type { ToolView, ViewportTool } from './tools/tool';
 export type { GizmoMode, SurfaceHit, ToolHandlers, ToolPointer } from './viewport/toolSurface';
+/* What a module lays over the running game, and the toggle made from it. */
+export { overlayToggle } from './commands/viewCommands';
+export type { OverlayDrawing, WorldOverlay } from './viewport/worldOverlays';
 /* What a module's code is contained under, and the icon it hands the editor. */
 export type { Contribution } from './services/console';
 export type { Icon } from '@three-studio/ui';

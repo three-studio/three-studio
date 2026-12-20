@@ -1,6 +1,7 @@
 import { fixedId } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import { TRANSFORM_SPACES } from '../src/services/viewportState';
+import { physicsDebugOverlay } from '../src/viewport/PhysicsDebug';
 import { testServices } from './services';
 
 /*
@@ -9,8 +10,10 @@ import { testServices } from './services';
  */
 
 describe("the viewport service's state", () => {
-  it('starts where a window always has: Move, world space, on the origin, gizmos, grid and stats on', () => {
-    expect(testServices().viewport.store.getState()).toMatchObject({
+  it('starts where a window always has: Move, world space, on the origin, gizmos, grid and stats on, no overlay', () => {
+    const state = testServices().viewport.store.getState();
+    expect(state.overlays.size).toBe(0);
+    expect(state).toMatchObject({
       tool: 'translate',
       transformSpace: 'world',
       pivotMode: 'pivot',
@@ -18,7 +21,6 @@ describe("the viewport service's state", () => {
       showGizmos: true,
       showGrid: true,
       showStats: true,
-      showPhysicsDebug: false,
       animated: false,
       backend: null,
       rendererError: null,
@@ -38,11 +40,13 @@ describe("the viewport service's state", () => {
     const first = testServices().viewport;
     const second = testServices().viewport;
     first.toggleGrid();
-    first.togglePhysicsDebug();
+    first.toggleOverlay(physicsDebugOverlay.id);
     first.setTool(fixedId('viewportTool', 'rotate'));
 
-    expect(first.store.getState()).toMatchObject({ showGrid: false, showPhysicsDebug: true, tool: 'rotate' });
-    expect(second.store.getState()).toMatchObject({ showGrid: true, showPhysicsDebug: false, tool: 'translate' });
+    expect(first.store.getState()).toMatchObject({ showGrid: false, tool: 'rotate' });
+    expect([...first.store.getState().overlays]).toEqual([physicsDebugOverlay.id]);
+    expect(second.store.getState()).toMatchObject({ showGrid: true, tool: 'translate' });
+    expect(second.store.getState().overlays.size).toBe(0);
   });
 
   it('publishes the counters in one write, the fly speed with them', () => {

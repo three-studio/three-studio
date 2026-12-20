@@ -1,6 +1,7 @@
-import type { ComponentTypeId, Registry } from '@three-studio/core';
+import type { ComponentTypeId, Registry, WorldOverlayId } from '@three-studio/core';
 import type { RuntimeRegistries } from '@three-studio/runtime';
 import type { EntityOverlay } from '../components/registry';
+import type { WorldOverlay } from './worldOverlays';
 
 /**
  * What the edit view and Play read of the window's registries: the runtime's,
@@ -17,4 +18,6 @@ import type { EntityOverlay } from '../components/registry';
  */
 export interface ViewportRegistries extends RuntimeRegistries {
   readonly overlays: Registry<ComponentTypeId, EntityOverlay>;
+  /** What the editor can lay over the running game, the kernel's Rapier view first. */
+  readonly worldOverlays: Registry<WorldOverlayId, WorldOverlay>;
 }

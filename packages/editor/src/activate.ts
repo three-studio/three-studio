@@ -57,6 +57,7 @@ import { LayoutButton } from './shell/LayoutButton';
 import { MENU_BAR, MENU_SECTIONS } from './shell/menus';
 import { Transport } from './shell/Transport';
 import { TRANSFORM_TOOLS } from './tools/transformTools';
+import { physicsDebugOverlay } from './viewport/PhysicsDebug';
 
 /*
  * The kernel's editor parts, listed, and the one function that registers them.
@@ -160,7 +161,7 @@ const OVERLAYS: readonly EntityOverlay[] = [
 
 /**
  * Registers the kernel's commands, menus, toolbar items, panels, viewport
- * tools, panes, Add menu groups, viewport overlays and Hierarchy icons. Disposing takes them out again.
+ * tools, panes, Add menu groups, viewport overlays, world overlays and Hierarchy icons. Disposing takes them out again.
  */
 export function activateEditor(registries: EditorRegistries): Disposable {
   return combineDisposables([
@@ -173,6 +174,7 @@ export function activateEditor(registries: EditorRegistries): Disposable {
     ...PANES.map((pane) => registries.panes.register(pane)),
     ...ADD_MENUS.map((group) => registries.addMenu.register(group)),
     ...OVERLAYS.map((overlay) => registries.overlays.register(overlay)),
+    registries.worldOverlays.register(physicsDebugOverlay),
     ...HIERARCHY_ICONS.map((icon) => registries.icons.register(icon)),
   ]);
 }

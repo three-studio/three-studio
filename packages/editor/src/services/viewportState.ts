@@ -1,4 +1,4 @@
-import type { ViewportToolId } from '@three-studio/core';
+import type { ViewportToolId, WorldOverlayId } from '@three-studio/core';
 import type { RendererBackend } from '@three-studio/runtime';
 import type { GizmoMode } from '../viewport/toolSurface';
 import type { ReadonlyStore } from './store';
@@ -108,12 +108,12 @@ export interface ViewportState extends ViewportStats {
    */
   readonly showStats: boolean;
   /**
-   * Rapier's debug view over the running game: the colliders, the bodies' axes
-   * and the joints, as the solver holds them. Off by default, as Unity's Game
-   * view starts with its gizmos off: the lines cover the game being played.
-   * Kept from one Play to the next while the editor is open.
+   * The world overlays laid over the running game — Rapier's debug view, a
+   * module's. None at start, as Unity's Game view starts with its gizmos off:
+   * lines cover the game being played. Kept from one Play to the next while
+   * the window is open.
    */
-  readonly showPhysicsDebug: boolean;
+  readonly overlays: ReadonlySet<WorldOverlayId>;
 }
 
 /** The viewport service but for the viewport it makes: the edit view's state, its tools and toggles. */
@@ -130,7 +130,8 @@ export interface ViewportStateService {
   toggleGizmos(): void;
   toggleGrid(): void;
   toggleStats(): void;
-  togglePhysicsDebug(): void;
+  /** Shows a world overlay over the game, or hides it. */
+  toggleOverlay(id: WorldOverlayId): void;
   toggleAnimated(): void;
   /** The viewport's: the backend its renderer started on. */
   setBackend(backend: RendererBackend): void;

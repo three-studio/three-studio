@@ -77,6 +77,12 @@ export type PanelId = Id<'panel'>;
  * file or message carries one, so there is no check.
  */
 export type ViewportToolId = Id<'viewportTool'>;
+/**
+ * A world overlay's: what the editor lays over the running game, Rapier's debug
+ * view first. The kernel's under plain names (`physicsDebug`), a module's
+ * prefixed by its id; no file or message carries one, so there is no check.
+ */
+export type WorldOverlayId = Id<'worldOverlay'>;
 
 /**
  * Short, collision-resistant text. Uses `crypto.getRandomValues`, available in

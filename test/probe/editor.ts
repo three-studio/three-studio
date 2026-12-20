@@ -5,6 +5,7 @@ import {
   HIERARCHY_ROW_MENU,
   INSPECTOR_PANEL,
   defineCommand,
+  overlayToggle,
   usePanel,
   useServices,
   type EditorRegistries,
@@ -13,10 +14,11 @@ import {
   type ToolPointer,
   type ToolView,
   type ViewportTool,
+  type WorldOverlay,
 } from '@three-studio/editor';
-import { Flag, Radar } from 'lucide-react';
+import { Flag, Radar, ScanEye } from 'lucide-react';
 import { createElement, useSyncExternalStore } from 'react';
-import { Mesh, MeshBasicMaterial, RingGeometry } from 'three/webgpu';
+import { Group, Mesh, MeshBasicMaterial, RingGeometry } from 'three/webgpu';
 
 /*
  * The probe: a module's editor part as a module writes it — against the
@@ -191,6 +193,25 @@ export const brush: ViewportTool = {
   },
 };
 
+/**
+ * An overlay over the running game as a module writes one: a drawing of its
+ * own, laid over the game's image while its toggle has it shown.
+ */
+export const probeOverlay: WorldOverlay = {
+  id: fixedId('worldOverlay', 'probe.overlay'),
+  create: () => {
+    const root = new Group();
+    root.name = 'Probe overlay';
+    return { root, update: () => true, dispose: () => root.clear() };
+  },
+};
+
+/** Its toggle, made from it: one call, its state the window's shown overlays. */
+export const toggleProbeOverlay = overlayToggle(probeOverlay, {
+  id: fixedId('command', 'probe.toggleOverlay'),
+  label: 'Probe Overlay',
+});
+
 export function activate(registries: EditorRegistries): Disposable {
   return combineDisposables([
     registries.commands.register(ping),
@@ -221,6 +242,15 @@ export function activate(registries: EditorRegistries): Disposable {
     registries.toolbar.register({ id: fixedId('toolbarItem', 'probe.flag'), place: 'main.end', order: 30, show: { component: FlagButton } }),
     registries.panels.register(probePanel),
     registries.tools.register(brush),
+    registries.worldOverlays.register(probeOverlay),
+    registries.commands.register(toggleProbeOverlay),
+    // On the play bar's right, after the kernel's Physics and Stats.
+    registries.toolbar.register({
+      id: fixedId('toolbarItem', 'probe.overlay'),
+      place: 'play.view',
+      order: 30,
+      show: { command: toggleProbeOverlay.id, icon: ScanEye },
+    }),
     // On a Hierarchy row, when one entity is aimed at.
     registries.menuSections.register({
       id: fixedId('menuSection', 'probe.row'),
