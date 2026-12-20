@@ -8,6 +8,7 @@ import {
   overlayToggle,
   usePanel,
   useServices,
+  useStage,
   type EditorRegistries,
   type EditorServices,
   type Panel,
@@ -212,6 +213,17 @@ export const toggleProbeOverlay = overlayToggle(probeOverlay, {
   label: 'Probe Overlay',
 });
 
+/** A word of the probe's in the status bar, before the engine's version. */
+export function ProbeStatus() {
+  return createElement('span', null, `Probe: ${probeOf(useServices()).pings} pings`);
+}
+
+/** A note over the stage, under the capture hint, while the game runs: an item reads the stage to decide. */
+export function ProbeStage() {
+  if (useStage().view.mode === 'edit') return null;
+  return createElement('span', null, 'Probe over the game');
+}
+
 export function activate(registries: EditorRegistries): Disposable {
   return combineDisposables([
     registries.commands.register(ping),
@@ -242,6 +254,8 @@ export function activate(registries: EditorRegistries): Disposable {
     registries.toolbar.register({ id: fixedId('toolbarItem', 'probe.flag'), place: 'main.end', order: 30, show: { component: FlagButton } }),
     registries.panels.register(probePanel),
     registries.tools.register(brush),
+    registries.toolbar.register({ id: fixedId('toolbarItem', 'probe.status'), place: 'status.end', order: 5, show: { component: ProbeStatus } }),
+    registries.toolbar.register({ id: fixedId('toolbarItem', 'probe.stage'), place: 'stage.bottom', order: 20, show: { component: ProbeStage } }),
     registries.worldOverlays.register(probeOverlay),
     registries.commands.register(toggleProbeOverlay),
     // On the play bar's right, after the kernel's Physics and Stats.

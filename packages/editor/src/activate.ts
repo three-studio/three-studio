@@ -50,11 +50,20 @@ import type { PaneExtension } from './inspector/fields';
 import { ToolGroup } from './panels/EditToolbar';
 import { KERNEL_PANELS } from './panels';
 import { RunningGame } from './panels/PlayBar';
+import {
+  CaptureHint,
+  PausedBadge,
+  PrefabModeBar,
+  SceneProblems,
+  StartingPill,
+  ViewportStats,
+} from './panels/stageItems';
 import type { EditorRegistries, ToolbarItem } from './registries';
 import { BackendChip } from './shell/BackendChip';
 import { DeviceButton } from './shell/DeviceButton';
 import { LayoutButton } from './shell/LayoutButton';
 import { MENU_BAR, MENU_SECTIONS } from './shell/menus';
+import { EngineVersion, SelectionCount } from './shell/StatusBar';
 import { Transport } from './shell/Transport';
 import { TRANSFORM_TOOLS } from './tools/transformTools';
 import { physicsDebugOverlay } from './viewport/PhysicsDebug';
@@ -116,6 +125,15 @@ const TOOLBAR_ITEMS: readonly ToolbarItem[] = [
   // Where the edit view has it, the last of the right-hand group: the swap at
   // the press of Play and at Stop leaves it under the pointer.
   { id: fixedId('toolbarItem', 'play.stats'), place: 'play.view', order: 20, show: { command: toggleStats.id, icon: ChartNoAxesColumn } },
+  { id: fixedId('toolbarItem', 'selectionCount'), place: 'status.start', order: 10, show: { component: SelectionCount } },
+  { id: fixedId('toolbarItem', 'engineVersion'), place: 'status.end', order: 10, show: { component: EngineVersion } },
+  // Over the stage, where each has always been; each decides from the stage whether it shows.
+  { id: fixedId('toolbarItem', 'prefabMode'), place: 'stage.bar', order: 10, show: { component: PrefabModeBar } },
+  { id: fixedId('toolbarItem', 'sceneProblems'), place: 'stage.topLeft', order: 10, show: { component: SceneProblems } },
+  { id: fixedId('toolbarItem', 'paused'), place: 'stage.top', order: 10, show: { component: PausedBadge } },
+  { id: fixedId('toolbarItem', 'stage.stats'), place: 'stage.topRight', order: 10, show: { component: ViewportStats } },
+  { id: fixedId('toolbarItem', 'starting'), place: 'stage.centre', order: 10, show: { component: StartingPill } },
+  { id: fixedId('toolbarItem', 'captureHint'), place: 'stage.bottom', order: 10, show: { component: CaptureHint } },
 ];
 
 /**

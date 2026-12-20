@@ -31,6 +31,8 @@ import { PanelContext, panelOptions } from '../packages/editor/src/shell/panel';
 import { commandSnapshot, toolbarItems } from '../packages/editor/src/shell/toolbars';
 import { builtInRegistries } from '../packages/editor/test/registries';
 import { GameOverlays } from '../packages/editor/src/viewport/worldOverlays';
+import { viewState } from '../packages/editor/src/viewport/viewState';
+import { StageContext } from '../packages/editor/src/panels/stage';
 import { withoutPhysics } from '../packages/runtime/test/registries';
 import { testHost, testServices } from '../packages/editor/test/services';
 import {
@@ -42,6 +44,8 @@ import {
   flag,
   ping,
   probeOf,
+  ProbeStage,
+  ProbeStatus,
   probeOverlay,
   probePanel,
   toggleProbeOverlay,
@@ -241,6 +245,29 @@ describe('a module’s toolbar items', () => {
 
     flag.run(currentContext(registries, services));
     expect(snapshot()).toBe(['Probe: Flag', true, false, true].join('\n'));
+  });
+});
+
+describe('a module’s items in the status bar and over the stage', () => {
+  it('puts its word before the engine’s version', () => {
+    const end = toolbarItems(withProbe(), 'status.end');
+    expect(end.map((item) => item.id)).toEqual(['probe.status', 'engineVersion']);
+    expect(end[0]?.show).toEqual({ component: ProbeStatus });
+  });
+
+  it('puts its note over the stage after the capture hint, shown as the stage says', () => {
+    const bottom = toolbarItems(withProbe(), 'stage.bottom');
+    expect(bottom.map((item) => item.id)).toEqual(['captureHint', 'probe.stage']);
+    const over = (playState: 'stopped' | 'playing') =>
+      renderToStaticMarkup(
+        createElement(
+          StageContext.Provider,
+          { value: { view: viewState({ playState, gameShown: true, gameHasKeys: false, gameHasMouse: false }), holdingScreen: false } },
+          createElement(ProbeStage),
+        ),
+      );
+    expect(over('stopped')).toBe('');
+    expect(over('playing')).toBe('<span>Probe over the game</span>');
   });
 });
 

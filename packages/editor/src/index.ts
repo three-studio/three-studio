@@ -27,6 +27,10 @@ export type { GizmoMode, SurfaceHit, ToolHandlers, ToolPointer } from './viewpor
 /* What a module lays over the running game, and the toggle made from it. */
 export { overlayToggle } from './commands/viewCommands';
 export type { OverlayDrawing, WorldOverlay } from './viewport/worldOverlays';
+/* What an item over the Viewport's stage reads. */
+export { useStage } from './panels/stage';
+export type { StageState } from './panels/stage';
+export type { ViewState } from './viewport/viewState';
 /* What a module's code is contained under, and the icon it hands the editor. */
 export type { Contribution } from './services/console';
 export type { Icon } from '@three-studio/ui';

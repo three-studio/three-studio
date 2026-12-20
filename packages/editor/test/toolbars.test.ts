@@ -10,6 +10,10 @@ import { commandSnapshot, toolbarItems } from '../src/shell/toolbars';
 import { createElement, type ComponentType } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ToolGroup, TransformOptions } from '../src/panels/EditToolbar';
+import { StageContext, type StageState } from '../src/panels/stage';
+import { PausedBadge, ViewportStats } from '../src/panels/stageItems';
+import { SelectionCount } from '../src/shell/StatusBar';
+import { viewState } from '../src/viewport/viewState';
 import { RegistriesContext } from '../src/registriesContext';
 import type { EditorServices } from '../src/services/services';
 import { ServicesContext } from '../src/servicesContext';
@@ -64,6 +68,14 @@ describe('the kernel’s places', () => {
     ['edit.view', ['Gizmos', 'Grid', 'Animate in viewport', 'Stats']],
     ['play.status', ['RunningGame']],
     ['play.view', ['Physics', 'Stats']],
+    ['status.start', ['SelectionCount']],
+    ['status.end', ['EngineVersion']],
+    ['stage.bar', ['PrefabModeBar']],
+    ['stage.topLeft', ['SceneProblems']],
+    ['stage.top', ['PausedBadge']],
+    ['stage.topRight', ['ViewportStats']],
+    ['stage.centre', ['StartingPill']],
+    ['stage.bottom', ['CaptureHint']],
   ])('%s holds today’s controls in today’s order', (place, controls) => {
     expect(shown(registries, place)).toEqual(controls);
   });
@@ -160,5 +172,39 @@ describe('the tool group', () => {
       ['rotate', TransformOptions],
       ['scale', TransformOptions],
     ]);
+  });
+});
+
+describe('the status bar', () => {
+  it('counts the selection of the shown document', () => {
+    // Rendered on the server, which reads a store's first state: nothing selected.
+    const count = renderToStaticMarkup(createElement(ServicesContext.Provider, { value: services }, createElement(SelectionCount)));
+    expect(count).toBe('<span>No selection</span>');
+  });
+});
+
+describe('an item over the stage', () => {
+  /** What `component` draws over a stage in this state. */
+  const over = (stage: StageState, component: ComponentType) =>
+    renderToStaticMarkup(
+      createElement(
+        ServicesContext.Provider,
+        { value: services },
+        createElement(StageContext.Provider, { value: stage }, createElement(component)),
+      ),
+    );
+  const holds = { gameHasKeys: false, gameHasMouse: false };
+  const editing = { view: viewState({ playState: 'stopped', gameShown: false, ...holds }), holdingScreen: false };
+  const paused = { view: viewState({ playState: 'paused', gameShown: true, ...holds }), holdingScreen: false };
+
+  it('shows from the stage alone: the paused badge only while paused', () => {
+    expect(over(editing, PausedBadge)).toBe('');
+    expect(over(paused, PausedBadge)).toContain('Paused');
+  });
+
+  it('keeps the stats off a stage that holds the screen, and the edit lines off the game', () => {
+    expect(over(editing, ViewportStats)).toContain('Fly');
+    expect(over(paused, ViewportStats)).not.toContain('Fly');
+    expect(over({ ...paused, holdingScreen: true }, ViewportStats)).toBe('');
   });
 });

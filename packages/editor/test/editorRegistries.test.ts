@@ -91,9 +91,10 @@ describe('activating the editor', () => {
 
     expect(own.commands.values()).toHaveLength(63);
     expect(own.menuBar.values()).toHaveLength(5);
-    expect(own.toolbar.values()).toHaveLength(12);
+    expect(own.toolbar.values()).toHaveLength(20);
     expect(own.panels.values()).toHaveLength(5);
     expect(own.tools.values()).toHaveLength(4);
+    expect(own.worldOverlays.values()).toHaveLength(1);
     expect(own.panes.values()).toHaveLength(7);
     expect(() => activateEditor(own)).toThrow('The command "undo" is already registered.');
 
@@ -108,9 +109,10 @@ describe('activating the editor', () => {
       own.panes,
       own.addMenu,
       own.overlays,
+      own.worldOverlays,
       own.icons,
     ];
-    expect(all.map((registry) => registry.values().length)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(all.map((registry) => registry.values().length)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
   });
 });
 

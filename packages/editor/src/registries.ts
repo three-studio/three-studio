@@ -77,7 +77,10 @@ export interface MenuSection {
  * Where a toolbar item sits: a closed set, since each bar knows where its groups
  * go. The main toolbar's centre (the transport, dead centre), off the centre's
  * right edge (which keeps the centre centred) and its end; the edit view's
- * header, after the tools and at its right; the play bar's left and right.
+ * header, its tools and its right; the play bar's left and right; the status
+ * bar's start and end; and over the Viewport's stage — a bar across its top,
+ * its corners, its centre and its foot —, where each item reads `useStage()`
+ * to decide whether it shows.
  */
 export type ToolbarPlace =
   | 'main.centre'
@@ -86,7 +89,15 @@ export type ToolbarPlace =
   | 'edit.tools'
   | 'edit.view'
   | 'play.status'
-  | 'play.view';
+  | 'play.view'
+  | 'status.start'
+  | 'status.end'
+  | 'stage.bar'
+  | 'stage.topLeft'
+  | 'stage.top'
+  | 'stage.topRight'
+  | 'stage.centre'
+  | 'stage.bottom';
 
 /**
  * A control in one of the editor's bars: a command's button — its label, key,
@@ -115,7 +126,7 @@ export interface EditorRegistries extends ViewportRegistries {
   readonly menuBar: Registry<MenuId, MenuBarMenu>;
   /** What every menu holds — the bar's, their submenus, the context menus — by section. */
   readonly menuSections: Registry<MenuSectionId, MenuSection>;
-  /** What the main toolbar, the edit view's header and the play bar hold, by place. */
+  /** What the main toolbar, the edit view's header, the play bar, the status bar and the stage hold, by place. */
   readonly toolbar: Registry<ToolbarItemId, ToolbarItem>;
   /** The dock's panels, the kernel's first: the Window menu lists them in this order. */
   readonly panels: Registry<PanelId, Panel>;
