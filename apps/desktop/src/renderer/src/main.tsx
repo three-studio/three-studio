@@ -70,8 +70,14 @@ const overlays = createOverlayStack();
 // as long as the window, as the registries do. Its Console starts capturing at
 // once, so nothing logged while the window starts is missed; for the window's
 // life, so the capture is never undone.
+//
+// An error a boundary caught is said by that boundary, not by React: a
+// contribution's (`Contained`) once for the window, naming it; a region's
+// (`ErrorBoundary`) with its name. React's default logs the raw error again at
+// every catch, so a contribution that threw was said twice, and a second time
+// at each remount — past the "once" the Console promises.
 const host = window.studio;
-createRoot(container).render(
+createRoot(container, { onCaughtError: () => undefined }).render(
   <OverlayProvider stack={overlays}>
     {host.windowRole === 'launcher' ? <LauncherApp host={host} /> : editorWindow()}
   </OverlayProvider>,
