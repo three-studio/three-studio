@@ -21,7 +21,8 @@ import {
   type EntityId,
   type JointComponent,
   type PhysicsMaterialDef,
-  type PhysicsSettings,
+  type CollisionLayer,
+  type Vec3,
   type RigidBodyComponent,
   type SceneDoc,
 } from '@three-studio/core';
@@ -528,6 +529,14 @@ type Scope = [
   predicate: (collider: RAPIER.Collider) => boolean,
 ];
 
+/** What the project says of a physics world: its gravity, its collision layers, and the step the world's clock ticks it by. */
+export interface PhysicsWorldSettings {
+  readonly gravity: Readonly<Vec3>;
+  readonly layers: readonly CollisionLayer[];
+  /** Seconds per tick: the world's own `fixedStep`, so the two cannot step apart. */
+  readonly fixedStep: number;
+}
+
 /**
  * Owns the Rapier world and keeps it in step with the scene document.
  *
@@ -620,8 +629,8 @@ export class PhysicsWorld implements PhysicsApi {
   /** The bits of the layers a query asks for, by their ids. */
   private readonly bitsOf: (layerIds: readonly string[]) => number;
 
-  private constructor(world: RAPIER.World, settings: PhysicsSettings, source: PhysicsSource) {
-    this.fixedStep = settings.fixedTimestep;
+  private constructor(world: RAPIER.World, settings: PhysicsWorldSettings, source: PhysicsSource) {
+    this.fixedStep = settings.fixedStep;
     this.groupsOf = collisionGroups(settings.layers);
     this.bitsOf = layerBits(settings.layers);
     const [x, y, z] = settings.gravity;
@@ -641,10 +650,10 @@ export class PhysicsWorld implements PhysicsApi {
    * The `-compat` build inlines the module, so there is no extra file to serve.
    *
    * The settings are required, and the world has no defaults of its own: they
-   * were a second copy of `createPhysicsSettings()`, and the copy the editor's
+   * were a second copy of the project's defaults, and the copy the editor's
    * Step read, so it advanced 1/60 whatever step the project had chosen.
    */
-  static async create(settings: PhysicsSettings, source: PhysicsSource): Promise<PhysicsWorld> {
+  static async create(settings: PhysicsWorldSettings, source: PhysicsSource): Promise<PhysicsWorld> {
     await RAPIER.init();
     const [x, y, z] = settings.gravity;
     return new PhysicsWorld(new RAPIER.World({ x, y, z }), settings, source);

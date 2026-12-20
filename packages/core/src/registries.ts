@@ -1,8 +1,9 @@
 import { Registry } from './Registry';
 import type { AssetImporter } from './assets/import/AssetImporter';
 import type { ComponentDefinition } from './components/registry';
-import type { ImporterId } from './ids';
+import type { ImporterId, SettingId } from './ids';
 import type { ComponentTypeId } from './scene/schema';
+import type { Setting } from './settings/setting';
 
 /*
  * What the core's registries are, apart from what the kernel puts in them,
@@ -13,8 +14,8 @@ import type { ComponentTypeId } from './scene/schema';
  */
 
 /**
- * What the core knows by registration: the component types, and the formats a
- * file is imported from.
+ * What the core knows by registration: the component types, the formats a
+ * file is imported from, and the settings.
  *
  * Made by a composition root, filled by activating, and handed to every
  * function that reads one — decoding a scene, expanding prefabs, walking
@@ -25,9 +26,11 @@ import type { ComponentTypeId } from './scene/schema';
 export interface CoreRegistries {
   readonly components: Registry<ComponentTypeId, ComponentDefinition>;
   readonly importers: Registry<ImporterId, AssetImporter>;
+  /** Every setting of both scopes, in the order their pages show them. */
+  readonly settings: Registry<SettingId, Setting<unknown>>;
 }
 
 /** The core's registries, empty. A root fills them by activating. */
 export function createCoreRegistries(): CoreRegistries {
-  return { components: new Registry('component type'), importers: new Registry('importer') };
+  return { components: new Registry('component type'), importers: new Registry('importer'), settings: new Registry('setting') };
 }

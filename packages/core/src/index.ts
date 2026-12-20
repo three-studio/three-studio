@@ -23,6 +23,7 @@ export {
   isImporterId,
   isPanelId,
   isSceneId,
+  isSettingId,
 } from './ids';
 export type {
   AssetId,
@@ -38,6 +39,8 @@ export type {
   RowButtonId,
   SceneId,
   ScriptMembersId,
+  SettingId,
+  SettingsCategoryId,
   SubsystemId,
   ToolbarItemId,
   ViewportToolId,
@@ -71,6 +74,7 @@ export {
   normalizeBasePath,
   resolveScene,
   sceneName,
+  settingsOfSections,
 } from './project/schema';
 export {
   DEFAULT_LAYER_ID,
@@ -81,6 +85,7 @@ export {
   setLayersTouch,
 } from './project/layers';
 export type { CollisionLayer } from './project/layers';
+export { collisionLayerField } from './project/layers';
 
 export {
   ASSET_MANIFEST_VERSION,
@@ -379,6 +384,33 @@ export type { ComponentDefinition } from './components';
 export { createCoreRegistries } from './registries';
 export { activateCore } from './activate';
 export type { CoreRegistries } from './registries';
+export { defineSetting } from './settings/setting';
+export type { Setting, SettingScope } from './settings/setting';
+export { noOverrides, readSettings, withSetting } from './settings/values';
+export type { SettingsJson, SettingsValues } from './settings/values';
+export {
+  DEVICES_CATEGORY,
+  EDITOR_CATEGORY,
+  PHYSICS_CATEGORY,
+  PROJECT_CATEGORY,
+  RENDERING_CATEGORY,
+  SHORTCUTS_CATEGORY,
+} from './settings/categories';
+export {
+  fixedStepOf,
+  physicsFixedRate,
+  physicsGravity,
+  physicsLayers,
+  physicsMaxSubsteps,
+  renderingAntialias,
+  renderingBatching,
+  renderingExposure,
+  renderingForceWebGL,
+  renderingMaxPixelRatio,
+  renderingShadowMapSize,
+  renderingShadows,
+  scenesLoading,
+} from './project/settings';
 
 export { colliderShapeField, createColliderShape } from './components/collider/schema';
 /*

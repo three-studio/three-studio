@@ -1,4 +1,4 @@
-import { createRenderingSettings } from '@three-studio/core';
+import { noOverrides } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { AssetCache } from '../../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../../src/assets/AssetResolver';
@@ -23,7 +23,7 @@ async function world(): Promise<World> {
     registries: withoutPhysics(registries),
     scripts: new Map(),
     assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-    rendering: createRenderingSettings(),
+    settings: noOverrides(),
   });
   onTestFinished(() => made.dispose());
   return made;

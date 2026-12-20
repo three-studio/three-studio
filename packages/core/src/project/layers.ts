@@ -14,6 +14,7 @@ import {
   type Decoded,
   type Diagnostic,
 } from '../decoded';
+import type { FieldValue, SchemaField } from '../fieldSchema';
 
 /** The layer every collider starts on, and the one a collider naming a removed layer collides as. */
 export const DEFAULT_LAYER_ID = 'default';
@@ -21,19 +22,27 @@ export const DEFAULT_LAYER_ID = 'default';
 /** Rapier's ceiling: its collision groups are sixteen bits of membership and sixteen of filter. */
 export const MAX_COLLISION_LAYERS = 16;
 
-/** One collision layer of the project. */
-export interface CollisionLayer {
-  /** What a collider names. Never shown, never reused, and not a bit: the running world assigns those. */
-  id: string;
-  /** What the Inspector and the matrix show. Unique in the table. */
-  name: string;
-  /**
-   * Ids of the layers it passes through. Two layers touch unless either lists
-   * the other, so the matrix is stored as what passes through and a new layer
-   * meets everything, as in Unity and Godot.
-   */
-  ignores: string[];
-}
+/**
+ * One collision layer of the project, as `physics.layers` holds it.
+ *
+ * - `id`: what a collider names. Never shown, never reused, and not a bit: the
+ *   running world assigns those.
+ * - `name`: what the Inspector and the matrix show. Unique in the table.
+ * - `ignores`: ids of the layers it passes through. Two layers touch unless
+ *   either lists the other, so the matrix is stored as what passes through and
+ *   a new layer meets everything, as in Unity and Godot.
+ */
+export const collisionLayerField = {
+  type: 'object',
+  label: 'Layer',
+  fields: {
+    id: { type: 'string', label: 'Id', default: '' },
+    name: { type: 'string', label: 'Name', default: '' },
+    ignores: { type: 'list', label: 'Ignores', item: { type: 'string', label: 'Layer', default: '' }, default: [] },
+  },
+} as const satisfies SchemaField;
+
+export type CollisionLayer = FieldValue<typeof collisionLayerField>;
 
 /** Every project's first layer, which can be neither removed nor renamed. */
 export function createDefaultLayer(): CollisionLayer {
@@ -112,7 +121,7 @@ function layerOf(layers: readonly CollisionLayer[], id: string): CollisionLayer 
  * `null`: Default first, at most sixteen, each id once and never empty, and
  * each layer ignoring only layers of the table.
  */
-function layerTableProblem(layers: readonly CollisionLayer[]): string | null {
+export function layerTableProblem(layers: readonly CollisionLayer[]): string | null {
   const [first] = layers;
   if (first?.id !== DEFAULT_LAYER_ID) return `expected "${DEFAULT_LAYER_ID}" first, found ${first === undefined ? 'no layer' : `"${first.id}"`}`;
   if (layers.length > MAX_COLLISION_LAYERS) return `expected at most ${MAX_COLLISION_LAYERS} layers, found ${layers.length}`;

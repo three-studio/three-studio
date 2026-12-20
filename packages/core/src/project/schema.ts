@@ -33,7 +33,23 @@ import {
 } from '../decoded';
 import { isSceneId, type SceneId } from '../ids';
 import type { Vec3 } from '../scene/schema';
+import type { Setting } from '../settings/setting';
+import { noOverrides, type SettingsValues } from '../settings/values';
 import { createDefaultLayer, decodeLayers, type CollisionLayer } from './layers';
+import {
+  physicsFixedRate,
+  physicsGravity,
+  physicsLayers,
+  physicsMaxSubsteps,
+  renderingAntialias,
+  renderingBatching,
+  renderingExposure,
+  renderingForceWebGL,
+  renderingMaxPixelRatio,
+  renderingShadowMapSize,
+  renderingShadows,
+  scenesLoading,
+} from './settings';
 
 /**
  * One scene of a project, as it was found on disk.
@@ -608,4 +624,32 @@ function readBuildPatch(build: RecordReader): BuildProfiles {
     build.refuse('profiles', 'field.invalid', 'expected at least one profile, found none');
   }
   return read;
+}
+
+/**
+ * The settings a project's sections hold, as the runtime reads them: by
+ * handle. A bridge while `project.json` still holds sections; a value its
+ * setting refuses is left at the default, as the sections were already
+ * decoded where they were read.
+ */
+export function settingsOfSections(settings: Pick<ProjectSettings, 'loadingScene' | 'rendering' | 'physics'>): SettingsValues {
+  const { loadingScene, rendering, physics } = settings;
+  const pairs: readonly (readonly [Setting<unknown>, unknown])[] = [
+    [scenesLoading, loadingScene],
+    [renderingForceWebGL, rendering.forceWebGL],
+    [renderingAntialias, rendering.antialias],
+    [renderingMaxPixelRatio, rendering.maxPixelRatio],
+    [renderingShadows, rendering.shadows],
+    [renderingShadowMapSize, String(rendering.shadowMapSize)],
+    [renderingExposure, rendering.exposure],
+    [renderingBatching, rendering.batching],
+    [physicsGravity, physics.gravity],
+    [physicsFixedRate, String(Math.round(1 / physics.fixedTimestep))],
+    [physicsMaxSubsteps, physics.maxSubsteps],
+    [physicsLayers, physics.layers],
+  ];
+  return pairs.reduce((values, [setting, value]) => {
+    const next = values.set(setting, value);
+    return next.ok ? next.value : values;
+  }, noOverrides());
 }

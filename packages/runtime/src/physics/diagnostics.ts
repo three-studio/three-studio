@@ -13,7 +13,7 @@ import {
   type EntityId,
   type JointComponent,
   type PhysicsMaterialDef,
-  type PhysicsSettings,
+  type CollisionLayer,
   type SceneDoc,
 } from '@three-studio/core';
 import type { SceneBinder } from '../SceneBinder';
@@ -22,7 +22,8 @@ import { ownMeshes } from './meshShape';
 /** What physics' diagnostics read: the scene it was built from, and how. */
 export interface PhysicsSetup {
   readonly scene: SceneDoc;
-  readonly settings: PhysicsSettings;
+  /** The project's collision layers, which the colliders were built with. */
+  readonly layers: readonly CollisionLayer[];
   /** The project's physics materials by asset id, which the colliders were built with. */
   readonly materials: ReadonlyMap<AssetId, PhysicsMaterialDef>;
   /** The scene's objects, whose own meshes a mesh collider is built from. */
@@ -39,7 +40,7 @@ export interface PhysicsSetup {
  * makes them the hardest kind of mistake to find. Naming the entity and the
  * fix costs nothing and turns a mystery into a one-line correction.
  */
-export function physicsSetupProblems({ scene, settings, materials, binder, listening }: PhysicsSetup): string[] {
+export function physicsSetupProblems({ scene, layers, materials, binder, listening }: PhysicsSetup): string[] {
   // Over the bodies the world builds, so the two cannot disagree: a body
   // whose colliders are on its children was warned about as having none.
   const bodies = physicsBodies(scene);
@@ -135,10 +136,10 @@ export function physicsSetupProblems({ scene, settings, materials, binder, liste
       const own = findComponent(scene, entityId, 'collider');
       if (!entity || !own) continue;
       const stands = solid.some(
-        ({ body, layer }) => body !== entityId && layersTouch(settings.layers, own.layer, layer),
+        ({ body, layer }) => body !== entityId && layersTouch(layers, own.layer, layer),
       );
       if (stands) continue;
-      const name = settings.layers.find((layer) => layer.id === own.layer)?.name ?? 'Default';
+      const name = layers.find((layer) => layer.id === own.layer)?.name ?? 'Default';
       warn(
         `"${entity.name}" is on the layer "${name}", which touches the layer of no other Collider, so it falls through everything. Tick "${name}" against the ground's layer in Project Settings ▸ Physics.`,
       );
@@ -148,7 +149,7 @@ export function physicsSetupProblems({ scene, settings, materials, binder, liste
   // A collider naming a layer the table no longer has collides as Default,
   // and its Layer row only shows no choice. Removing a layer rewrites no
   // scene: the others are on disk.
-  const layerIds = new Set(settings.layers.map((layer) => layer.id));
+  const layerIds = new Set(layers.map((layer) => layer.id));
   for (const entityId of riding.keys()) {
     const entity = scene.entities.get(entityId);
     const colliders = findComponents(scene, entityId, 'collider');

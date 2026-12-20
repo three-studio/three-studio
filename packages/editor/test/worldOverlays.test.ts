@@ -1,4 +1,4 @@
-import { createPhysicsSettings, createRenderingSettings, fixedId, type WorldOverlayId } from '@three-studio/core';
+import { fixedId, noOverrides, type WorldOverlayId } from '@three-studio/core';
 import { AssetCache, NULL_ASSET_RESOLVER, StudioTime, World, type DebugLines } from '@three-studio/runtime';
 import { BufferAttribute, Group, LineSegments } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
@@ -58,8 +58,7 @@ async function withoutRapier(): Promise<World> {
     document: sceneWith([ground(), withBody('sphere', [0, 2, 0])]),
     registries: withoutPhysics(registries),
     assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-    rendering: createRenderingSettings(),
-    physicsSettings: createPhysicsSettings(),
+    settings: noOverrides(),
   });
   onTestFinished(() => world.dispose());
   return world;

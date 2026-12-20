@@ -1,6 +1,7 @@
 import {
   collectSceneAssets,
   expandPrefabs,
+  scenesLoading,
   type AssetId,
   type Disposable,
   type MaterialDef,
@@ -64,15 +65,6 @@ export interface GameView {
 /** Everything a game's scenes need, other than the documents themselves. */
 export interface GameOptions extends Omit<WorldOptions, 'document' | 'audioCache'> {
   readonly source: SceneSource;
-  /**
-   * Shown while a switch's target builds, by id. `null` switches straight over.
-   *
-   * Put up in place of the scene left, and the target builds behind it. That
-   * is the original Unity arrangement — the one from before additive loading —
-   * and it works because a loading scene is small enough that its own load is
-   * not worth showing anything for.
-   */
-  readonly loadingScene?: SceneId | null;
   /** Shown the world as soon as it is made, so a layer the entry adds as it starts is in the document already. */
   readonly view?: GameView;
 }
@@ -116,8 +108,17 @@ export class Game implements Disposable {
    * nothing holds, so it cannot grow into every sound of every level visited.
    */
   private readonly clips: AudioClipCache | null;
+  /**
+   * Shown while a switch's target builds, by id (`scenes.loading`); `null`
+   * switches straight over. Put up in place of the scene left, and the target
+   * builds behind it. That is the original Unity arrangement — the one from
+   * before additive loading — and it works because a loading scene is small
+   * enough that its own load is not worth showing anything for.
+   */
+  private readonly loadingScene: SceneId | null;
 
   constructor(private readonly options: GameOptions) {
+    this.loadingScene = options.settings.get(scenesLoading);
     this.clips =
       options.audioContext === undefined ? null : new AudioClipCache(options.audioContext, options.assets.resolver);
   }
@@ -261,7 +262,7 @@ export class Game implements Disposable {
       next.take(this.hold(read));
       next.document = this.expand(read);
 
-      const loading = this.options.loadingScene ?? null;
+      const loading = this.loadingScene;
       if (loading !== null && loading !== next.path && this.asked !== loading) {
         this.loadingUp ??= this.showLoadingScene(loading).finally(() => {
           this.loadingUp = null;

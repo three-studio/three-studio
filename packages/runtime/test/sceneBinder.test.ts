@@ -4,15 +4,17 @@ import {
   createLightEntity,
   createMaterial,
   createMeshEntity,
-  modelType,
-  createRenderingSettings,
   fixedId,
+  modelType,
+  noOverrides,
+  renderingBatching,
+  renderingShadowMapSize,
   type AssetId,
   type EntityId,
   type LightComponent,
   type MaterialDef,
   type MeshComponent,
-  type RenderingSettings,
+  type SettingsValues,
 } from '@three-studio/core';
 import {
   Color,
@@ -21,6 +23,7 @@ import {
   Matrix4,
   Mesh,
   PerspectiveCamera,
+  PointLight,
   Scene,
   Texture,
   Vector3,
@@ -30,7 +33,7 @@ import {
   type Object3D,
 } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { sceneWith } from '../../core/test/fixtures';
+import { sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { SceneBinder } from '../src/SceneBinder';
 import type { AssetResolver } from '../src/assets/AssetResolver';
@@ -63,7 +66,7 @@ const registries = builtInRegistries();
  */
 function binderWith(
   resolver: AssetResolver = { url: () => null },
-  rendering: RenderingSettings = { ...createRenderingSettings(), batching: false },
+  settings: SettingsValues = settingsWith([renderingBatching, false]),
 ): SceneBinder {
   const binder = new SceneBinder({
     time: new StudioTime(),
@@ -71,7 +74,7 @@ function binderWith(
     sun: new SunService(),
     registries,
     assets: new AssetCache(registries, { resolver, idleBudgetBytes: 0 }),
-    rendering,
+    settings,
   });
   live.push(binder);
   return binder;
@@ -251,6 +254,14 @@ describe('editing a light', () => {
     expect((watched.light as unknown as { intensity: number }).intensity).toBe(20);
   });
 
+  it("casts its shadow at the project's map size", () => {
+    const entity = createLightEntity('point');
+    const binder = binderWith(undefined, settingsWith([renderingBatching, false], [renderingShadowMapSize, '1024']));
+    binder.sync(sceneWith([entity]));
+    const light = binder.getObject(entity.entity.id)?.children.find((child) => child instanceof PointLight);
+    expect(light instanceof PointLight && light.shadow.mapSize.x).toBe(1024);
+  });
+
   it('does not try to dispose a camera, which has no dispose', () => {
     const entity = createEntity('Camera', [createCamera()]);
     const binder = binderWith();
@@ -329,7 +340,7 @@ function cubes(count: number, shadows = false) {
  * to. It is read at construction and never again — see `SceneBinder.batching`.
  */
 function batching(resolver: AssetResolver = { url: () => null }): SceneBinder {
-  return binderWith(resolver, createRenderingSettings());
+  return binderWith(resolver, noOverrides());
 }
 
 /**

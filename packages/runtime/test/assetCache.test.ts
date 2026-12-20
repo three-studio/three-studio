@@ -1,16 +1,16 @@
 import {
   assertDefined,
   createEntity,
-  createRenderingSettings,
   fixedId,
   modelType,
+  renderingBatching,
   type AssetId,
   type EntityId,
   type SceneDoc,
 } from '@three-studio/core';
 import { Mesh, MeshStandardMaterial, type BufferGeometry, type Object3D, type Texture } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { sceneWith } from '../../core/test/fixtures';
+import { sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { SceneBinder } from '../src/SceneBinder';
 import { serveModels, stubImages, type ModelServer } from './assetFixtures';
@@ -358,7 +358,7 @@ describe('two worlds on one cache', () => {
       sun: new SunService(),
       registries,
       assets: cache,
-      rendering: { ...createRenderingSettings(), batching: false },
+      settings: settingsWith([renderingBatching, false]),
     });
     binder.sync(scene);
     await binder.whenLoaded();

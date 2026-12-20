@@ -1,15 +1,15 @@
 import {
   createDefaultLayer,
   createEntity,
-  rigidbodyType,
   fixedId,
-  type EntityTemplate,
-  createPhysicsSettings,
-  createRenderingSettings,
+  noOverrides,
+  physicsLayers,
+  rigidbodyType,
   type CollisionLayer,
+  type EntityTemplate,
 } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
-import { sceneWith } from '../../../core/test/fixtures';
+import { sceneWith, settingsWith } from '../../../core/test/fixtures';
 import { World } from '../../src/world/World';
 import { AssetCache } from '../../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../../src/assets/AssetResolver';
@@ -93,13 +93,13 @@ describe('the physics set-up, with layers', () => {
   });
 
   it('a player whose layer touches no other collider’s is told it will fall', async () => {
-    const parted = await physicsRig([onLayer(player([0, 1, 0]), 'player'), ground()], { layers: APART });
+    const parted = await physicsRig([onLayer(player([0, 1, 0]), 'player'), ground()], settingsWith([physicsLayers, APART]));
     const said = parted.world.warnings.filter((line) => line.includes('"Player"'));
     expect(said).toHaveLength(1);
     expect(said[0]).toContain('the layer "Player"');
 
     const touching = APART.map((layer) => ({ ...layer, ignores: [] }));
-    const ticked = await physicsRig([onLayer(player([0, 1, 0]), 'player'), ground()], { layers: touching });
+    const ticked = await physicsRig([onLayer(player([0, 1, 0]), 'player'), ground()], settingsWith([physicsLayers, touching]));
     expect(ticked.world.warnings.filter((line) => line.includes('"Player"'))).toEqual([]);
   });
 
@@ -111,8 +111,7 @@ describe('the physics set-up, with layers', () => {
       document: sceneWith([onLayer(player([0, 1, 0]), 'player'), ground(), lost]),
       registries: withoutPhysics(registries),
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-      rendering: createRenderingSettings(),
-      physicsSettings: { ...createPhysicsSettings(), layers: APART },
+      settings: settingsWith([physicsLayers, APART]),
     });
     onTestFinished(() => world.dispose());
 
@@ -178,7 +177,7 @@ describe('the physics set-up, with joints', () => {
       document: sceneWith([withJoint(createEntity('Hinge'))]),
       registries: withoutPhysics(registries),
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-      rendering: createRenderingSettings(),
+      settings: noOverrides(),
     });
     onTestFinished(() => world.dispose());
     expect(world.warnings.filter((line) => line.includes('Joint'))).toEqual([]);

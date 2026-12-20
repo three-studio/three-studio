@@ -3,7 +3,9 @@ import {
   componentAssets,
   componentEntities,
   createEmptyScene,
-  createPhysicsSettings,
+  fixedStepOf,
+  physicsFixedRate,
+  physicsMaxSubsteps,
   createTransform,
   deleteComponent,
   insertEntity,
@@ -22,9 +24,8 @@ import {
   type EntityTemplate,
   type MaterialDef,
   type PhysicsMaterialDef,
-  type PhysicsSettings,
   type PrefabDoc,
-  type RenderingSettings,
+  type SettingsValues,
   type Registry,
   type SceneDoc,
   type SubsystemId,
@@ -190,11 +191,6 @@ export interface WorldOptions {
    */
   physicsMaterials?: ReadonlyMap<AssetId, PhysicsMaterialDef> | undefined;
   /**
-   * Gravity, the layers and the fixed step. Defaults when the project has none.
-   * The step and its cap are the world's clock; physics reads the rest.
-   */
-  physicsSettings?: PhysicsSettings;
-  /**
    * Receives input and takes pointer lock; normally the render canvas. Omitted,
    * the world has no `Input` — a test that presses nothing — and a player
    * controller declines to be built.
@@ -235,16 +231,19 @@ export interface WorldOptions {
    */
   renderer?: Renderer | null;
   /**
-   * The project's rendering settings.
+   * The project's settings, each read by its handle when what it configures is
+   * made: the clock's step and cap, the binder's shadows and batching, physics'
+   * gravity and layers, the game's loading scene.
    *
-   * Required, and that is the point of it: it used to be absent entirely, so a
-   * running game answered `shadowMapSize` with the binder's own 2048 whatever
-   * the project said, and answered `batching` with a default of its own that
-   * happened to match the editor's. Being required means the three modes — the
-   * edit view, Play, and an exported build — cannot each quietly answer this
-   * for themselves; `npm run typecheck` names any that tries.
+   * Required, and that is the point of it: the rendering settings used to be
+   * absent entirely, so a running game answered `shadowMapSize` with the
+   * binder's own 2048 whatever the project said, and answered `batching` with a
+   * default of its own that happened to match the editor's. Being required
+   * means the three modes — the edit view, Play, and an exported build — cannot
+   * each quietly answer this for themselves; `npm run typecheck` names any that
+   * tries. `noOverrides()` is every default, said out loud.
    */
-  rendering: RenderingSettings;
+  settings: SettingsValues;
   /**
    * The classes of the compiled script bundle this world runs, decoded by
    * `scriptClassesOf`. Left out, none: a scene's scripts say they are not
@@ -308,7 +307,7 @@ export interface LoadSceneOptions {
  * `rendering.exposure` still arrive. What would drop them is composing with
  * `outputColorTransform = false` and no `renderOutput()` of one's own, and it
  * would drop them in an exported build while the edit view carried on looking
- * right: the same shape of divergence that `WorldOptions.rendering` was made
+ * right: the same shape of divergence that `WorldOptions.settings` was made
  * required to end.
  */
 export class World {
@@ -420,7 +419,7 @@ export class World {
     const binderOptions = {
       registries: options.registries,
       assets: options.assets,
-      rendering: options.rendering,
+      settings: options.settings,
       materials: options.materials,
       renderer: options.renderer,
       cameras: this.cameras,
@@ -446,9 +445,8 @@ export class World {
       this.binder = new SceneBinder(binderOptions);
       this.scene.add(this.binder.root);
     }
-    const { fixedTimestep, maxSubsteps } = options.physicsSettings ?? createPhysicsSettings();
-    this.fixedStep = fixedTimestep;
-    this.maxSubsteps = maxSubsteps;
+    this.fixedStep = fixedStepOf(options.settings.get(physicsFixedRate));
+    this.maxSubsteps = options.settings.get(physicsMaxSubsteps);
   }
 
   /**

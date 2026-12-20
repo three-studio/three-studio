@@ -1,16 +1,17 @@
 import {
-  createAssetId,
   colliderType,
+  createAssetId,
   createColliderShape,
   createComponentForEntity,
   createEntity,
-  jointType,
   createMeshEntity,
-  createPhysicsSettings,
+  jointType,
+  noOverrides,
   playerControllerType,
-  createRenderingSettings,
+  renderingBatching,
   rigidbodyType,
   scriptType,
+  unwrap,
   type AssetId,
   type BodyType,
   type ColliderComponent,
@@ -21,11 +22,11 @@ import {
   type GeometryKind,
   type JointComponent,
   type PhysicsMaterialDef,
-  type PhysicsSettings,
   type PlayerControllerComponent,
   type PrefabDoc,
   type RigidBodyComponent,
   type ScriptPropValue,
+  type SettingsValues,
   type Vec3,
 } from '@three-studio/core';
 import { Quaternion, Vector3 } from 'three/webgpu';
@@ -98,7 +99,7 @@ export interface PhysicsRig {
  */
 export type PhysicsRigMaker = (
   entities: readonly EntityTemplate[],
-  settings?: Partial<PhysicsSettings>,
+  settings?: SettingsValues,
   physicsMaterials?: ReadonlyMap<AssetId, PhysicsMaterialDef>,
 ) => Promise<PhysicsRig>;
 
@@ -135,11 +136,10 @@ export function physicsRigOn(registries: RuntimeRegistries, options: RigOptions 
 async function runningRig(
   registries: RuntimeRegistries,
   entities: readonly EntityTemplate[],
-  settings: Partial<PhysicsSettings> | undefined,
+  settings: SettingsValues | undefined,
   physicsMaterials: ReadonlyMap<AssetId, PhysicsMaterialDef> | undefined,
   { audioContext, audioCache, batching = false, spawnable = [], prefabs }: RigOptions,
 ): Promise<PhysicsRig> {
-  const physicsSettings = { ...createPhysicsSettings(), ...settings };
   const { canvas, element } = standInCanvas();
   const world = await World.play({
     time: new StudioTime(),
@@ -150,8 +150,7 @@ async function runningRig(
     assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
     // Batching off unless asked: a batched mesh is drawn by the batch, and the
     // object a test reads would be one the screen never shows.
-    rendering: { ...createRenderingSettings(), batching },
-    physicsSettings,
+    settings: unwrap((settings ?? noOverrides()).set(renderingBatching, batching), 'the rig'),
     physicsMaterials,
     element,
     // Heard on the canvas rather than on the window, which every test file
@@ -162,7 +161,7 @@ async function runningRig(
   });
   onTestFinished(() => world.dispose());
 
-  const step = physicsSettings.fixedTimestep;
+  const step = world.fixedStep;
   const body = (entityId: EntityId): BodyHandle => {
     const built = physicsOf(world)?.body(entityId);
     if (!built) throw new Error(`No body was built for "${entityId}".`);

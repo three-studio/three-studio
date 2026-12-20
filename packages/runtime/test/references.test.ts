@@ -1,12 +1,12 @@
 import {
-  Registry,
   assertDefined,
   createLightEntity,
   createMeshComponent,
-  createRenderingSettings,
   createWaterEntity,
   findComponent,
   fixedId,
+  Registry,
+  renderingBatching,
   skySunDirection,
   type EntityTemplate,
   type SceneDoc,
@@ -14,7 +14,7 @@ import {
   type Vec3,
 } from '@three-studio/core';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { sceneWith } from '../../core/test/fixtures';
+import { sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../src/assets/AssetResolver';
 import { MeshSystem } from '../src/components/mesh/MeshSystem';
@@ -72,7 +72,7 @@ function options(document: SceneDoc, definitions: readonly SubsystemDefinition[]
     document,
     registries: { ...registries, subsystems },
     assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-    rendering: { ...createRenderingSettings(), batching: false },
+    settings: settingsWith([renderingBatching, false]),
   };
 }
 

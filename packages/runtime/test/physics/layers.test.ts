@@ -1,4 +1,4 @@
-import { createDefaultLayer, type CollisionLayer } from '@three-studio/core';
+import { createDefaultLayer, physicsLayers, type CollisionLayer } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { collisionGroups, layerBits } from '../../src/physics/layers';
 import {
@@ -9,6 +9,7 @@ import {
   takeTheBrowserBack,
   withBody,
 } from './rig';
+import { settingsWith } from '../../../core/test/fixtures';
 
 /*
  * Every collider carries its layer as Rapier's collision groups, so a pair
@@ -71,7 +72,7 @@ describe('colliders whose layers do not touch', () => {
   it("a ball on a layer that ignores a box's falls through it", async () => {
     const box = onLayer(withBody('box', [0, 0.5, 0], { lockRotation: { x: true, y: true, z: true } }), 'a');
     const ball = onLayer(withBody('sphere', [0, 3, 0]), 'b');
-    const rig = await physicsRig([ground(), box, ball], { layers: parted });
+    const rig = await physicsRig([ground(), box, ball], settingsWith([physicsLayers, parted]));
 
     rig.run(3);
 
@@ -81,7 +82,7 @@ describe('colliders whose layers do not touch', () => {
   it("a ball on the box's own layer lands on it", async () => {
     const box = onLayer(withBody('box', [0, 0.5, 0], { lockRotation: { x: true, y: true, z: true } }), 'a');
     const ball = onLayer(withBody('sphere', [0, 3, 0]), 'a');
-    const rig = await physicsRig([ground(), box, ball], { layers: parted });
+    const rig = await physicsRig([ground(), box, ball], settingsWith([physicsLayers, parted]));
 
     rig.run(3);
 

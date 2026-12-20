@@ -5,19 +5,19 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import {
-  ASSETS_DIR,
   activateCore,
   assertDefined,
+  ASSETS_DIR,
   colliderType,
   createColliderShape,
   createComponentForEntity,
-  createEntity,
   createEmptyScene,
+  createEntity,
   createLightEntity,
   createMeshEntity,
   createPrefabDoc,
-  createRenderingSettings,
   fixedId,
+  renderingBatching,
   rigidbodyType,
   scriptType,
   setComponentsOf,
@@ -40,6 +40,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { standInCanvas, standInForTheBrowser, takeTheBrowserBack } from '../../../packages/runtime/test/physics/rig';
 import { buildScripts, writeScriptTsconfig, writeScriptTypings } from '../src/main/scripts';
 import { builtInRegistries } from './registries';
+import { settingsWith } from '../../../packages/core/test/fixtures';
 
 /*
  * A version 5 script, end to end: written against the typings the editor
@@ -199,7 +200,7 @@ describe('a version 5 script', () => {
       scripts: classes,
       prefabs: new Map([[CRATE, prefab]]),
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-      rendering: { ...createRenderingSettings(), batching: false },
+      settings: settingsWith([renderingBatching, false]),
       element: standInCanvas().element,
     });
     try {

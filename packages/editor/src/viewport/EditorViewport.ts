@@ -3,9 +3,10 @@ import type { ViewportServices } from './viewportServices';
 import type { ViewportStateService } from '../services/viewportState';
 import {
   capabilitiesOf,
-  createRenderingSettings,
+  noOverrides,
+  settingsOfSections,
   type EntityId,
-  type RenderingSettings,
+  type SettingsValues,
 } from '@three-studio/core';
 import {
   StudioTime,
@@ -157,20 +158,19 @@ export class EditorViewport {
      * pressing Play cannot pick up a different answer than the edit view is
      * already showing. That is the whole of this task: one reading, one answer.
      */
-    const rendering =
-      services.project.store.getState().project?.settings.rendering ?? createRenderingSettings();
-    return new EditorViewport(await ViewportRenderer.create(rendering), rendering, registries, services, state);
+    const file = services.project.store.getState().project;
+    const settings = file === null ? noOverrides() : settingsOfSections(file.settings);
+    return new EditorViewport(await ViewportRenderer.create(settings), settings, registries, services, state);
   }
 
   private constructor(
     view: ViewportRenderer,
     /**
      * The project's settings, read once by `create` and carried from here to
-     * everything this viewport builds — the projection, and the running game
-     * through `PlayHost`. Play reading the store again is how the two came
-     * apart. Public because `PlayHost` names it.
+     * what the edit view builds: its renderer and its projection keep them
+     * until the window restarts. Play reads the project's at its press.
      */
-    readonly rendering: RenderingSettings,
+    settings: SettingsValues,
     /**
      * The window's registries: what the edit view draws each type with, and
      * what Play builds its game from. Public because `PlayHost` names it.
@@ -206,7 +206,7 @@ export class EditorViewport {
       document: services.documents.expanded().scene,
       registries,
       assets: this.assets,
-      rendering,
+      settings,
       // The one thing the binder cannot do without a device; see `EnvironmentBinder`.
       renderer: view.renderer,
       // Shared materials are pushed in rather than pulled: the binder builds a

@@ -1,16 +1,17 @@
 import {
-  Registry,
   assertDefined,
   audioSourceType,
   createCameraEntity,
   createEntity,
   createLightEntity,
   createMeshEntity,
-  createRenderingSettings,
   createSceneId,
   createWaterEntity,
   fixedId,
   modelType,
+  noOverrides,
+  Registry,
+  renderingBatching,
   skySunDirection,
   type ComponentTypeId,
   type Disposable,
@@ -20,7 +21,7 @@ import {
 } from '@three-studio/core';
 import { BatchedMesh, PerspectiveCamera, type Object3D } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
-import { sceneWith } from '../../core/test/fixtures';
+import { sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { audioOf } from '../src/audio/audioOf';
 import { audioSourcesOn } from '../src/behaviour/audio';
@@ -100,7 +101,7 @@ async function playing(log: string[], templates: readonly EntityTemplate[], asse
     time: new StudioTime(),
     registries: { ...base, subsystems },
     assets: assets ?? new AssetCache(base, { resolver: { url: () => null }, idleBudgetBytes: 0 }),
-    rendering: { ...createRenderingSettings(), batching: true },
+    settings: settingsWith([renderingBatching, true]),
     scripts: bundleOf(templates),
     audioContext: audio.context,
     audioCache: audio.cache,
@@ -371,7 +372,7 @@ describe('scenes in one world', () => {
       document: scene('Entry', [holder]),
       registries: base,
       assets: new AssetCache(base, { resolver: { url: () => null }, idleBudgetBytes: 0 }),
-      rendering: createRenderingSettings(),
+      settings: noOverrides(),
       scripts: bundleOf([holder]),
     });
     onTestFinished(() => world.dispose());

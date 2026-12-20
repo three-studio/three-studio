@@ -1,4 +1,4 @@
-import { createDefaultLayer, rigidbodyType, type CollisionLayer } from '@three-studio/core';
+import { createDefaultLayer, physicsLayers, rigidbodyType, type CollisionLayer } from '@three-studio/core';
 import { Quaternion, Vector3 } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { CharacterSettings } from '../../src/physics/PhysicsApi';
@@ -14,6 +14,7 @@ import {
   takeTheBrowserBack,
   withBody,
 } from './rig';
+import { settingsWith } from '../../../core/test/fixtures';
 
 /*
  * A character is a tool the world lends a behaviour: it moves its body by the
@@ -120,7 +121,7 @@ describe('a character', () => {
     const walker = onLayer(player([0, 1, 0]), 'player');
     const ghost = onLayer(block([0, 1, -3], [4, 2, 0.2]), 'ghost');
     const wall = block([0, 1, -6], [4, 2, 0.2]);
-    const rig = await physicsRig([walker, ground(), ghost, wall], { layers: LAYERS });
+    const rig = await physicsRig([walker, ground(), ghost, wall], settingsWith([physicsLayers, LAYERS]));
 
     rig.run(0.5);
     rig.press('KeyW');
@@ -133,7 +134,7 @@ describe('a character', () => {
   it('pushes nothing whose layer it ignores', async () => {
     const ball = onLayer(withBody('sphere', [0, 0.5, -2], { interpolate: false }), 'ghost');
     const walker = onLayer(player([0, 1, 0]), 'player');
-    const rig = await physicsRig([ground(), ball, walker], { layers: LAYERS });
+    const rig = await physicsRig([ground(), ball, walker], settingsWith([physicsLayers, LAYERS]));
 
     rig.run(0.5);
     const from = rig.solved(ball.entity.id).position;

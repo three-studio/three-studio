@@ -3,7 +3,7 @@ import {
   createEntity,
   createLightEntity,
   createMeshEntity,
-  createRenderingSettings,
+  noOverrides,
   type SceneDoc,
 } from '@three-studio/core';
 import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
@@ -57,7 +57,7 @@ function stage(
     registries,
     assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
     // The viewport's own settings, so these read the binder the editor builds.
-    rendering: createRenderingSettings(),
+    settings: noOverrides(),
   });
   const overlay = new ViewportOverlay(binder, registries.overlays, createConsoleService());
   const camera = new PerspectiveCamera(60, RECT.width / RECT.height, 0.1, 1000);

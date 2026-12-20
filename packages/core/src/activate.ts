@@ -26,6 +26,7 @@ import { rigidbodyType } from './components/rigidbody';
 import { scriptType } from './components/script';
 import { waterType } from './components/water';
 import { combineDisposables, type Disposable } from './disposable';
+import { PROJECT_SETTINGS } from './project/settings';
 import type { CoreRegistries } from './registries';
 
 /**
@@ -74,10 +75,11 @@ const IMPORTERS: readonly AssetImporter[] = [
   new ShaderImporter(),
 ];
 
-/** Registers the kernel's component types and importers. Disposing takes them out again. */
+/** Registers the kernel's component types, importers and settings. Disposing takes them out again. */
 export function activateCore(registries: CoreRegistries): Disposable {
   return combineDisposables([
     ...COMPONENTS.map((definition) => registries.components.register(definition)),
     ...IMPORTERS.map((importer) => registries.importers.register(importer)),
+    ...PROJECT_SETTINGS.map((setting) => registries.settings.register(setting)),
   ]);
 }

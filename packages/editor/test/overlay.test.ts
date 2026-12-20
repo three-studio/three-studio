@@ -1,22 +1,22 @@
 import {
   colliderGeometry,
+  colliderType,
   createAudioSourceEntity,
   createCameraEntity,
-  colliderType,
   createColliderShape,
   createEntity,
-  jointType,
   createJointMotion,
   createLightEntity,
   createMeshComponent,
   createMeshEntity,
-  createRenderingSettings,
-  rigidbodyType,
   findComponent,
   fixedId,
   jointFrame,
+  jointType,
+  noOverrides,
   putComponent,
   Registry,
+  rigidbodyType,
   type AudioSourceComponent,
   type BuiltShape,
   type ColliderShape,
@@ -99,7 +99,7 @@ function mount(
     registries,
     assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
     // The viewport's own settings, so these read the binder the editor builds.
-    rendering: createRenderingSettings(),
+    settings: noOverrides(),
   });
   const overlay = new ViewportOverlay(binder, overlays, console);
   const camera = new PerspectiveCamera(60, 1.5, 0.1, 1000);

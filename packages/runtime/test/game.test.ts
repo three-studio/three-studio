@@ -1,21 +1,23 @@
 import {
-  Registry,
   assertDefined,
   audioSourceType,
   createEntity,
   createLightEntity,
-  createRenderingSettings,
   createSceneId,
   fixedId,
   modelType,
+  noOverrides,
+  Registry,
+  scenesLoading,
   type AssetId,
   type ComponentTypeId,
   type EntityTemplate,
   type SceneDoc,
+  type SceneId,
 } from '@three-studio/core';
 import type { Object3D } from 'three/webgpu';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { prefabWith, sceneWith } from '../../core/test/fixtures';
+import { prefabWith, sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { audioOf } from '../src/audio/audioOf';
 import { NULL_ASSET_RESOLVER } from '../src/assets/AssetResolver';
@@ -62,7 +64,7 @@ function running(
 
 function gameOf(
   scenes: Readonly<Record<string, SceneDoc>>,
-  extra: Partial<Pick<GameOptions, 'assets' | 'loadingScene' | 'registries' | 'scripts' | 'prefabs' | 'view'>> = {},
+  extra: Partial<Pick<GameOptions, 'assets' | 'registries' | 'scripts' | 'prefabs' | 'view'>> & { loadingScene?: SceneId } = {},
 ): Game {
   const registries = builtInRegistries();
   return new Game({
@@ -78,10 +80,9 @@ function gameOf(
     registries: extra.registries ?? withoutPhysics(registries),
     scripts: extra.scripts ?? new Map(),
     assets: extra.assets ?? new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-    loadingScene: extra.loadingScene ?? null,
     prefabs: extra.prefabs,
     ...(extra.view === undefined ? {} : { view: extra.view }),
-    rendering: createRenderingSettings(),
+    settings: extra.loadingScene === undefined ? noOverrides() : settingsWith([scenesLoading, extra.loadingScene]),
   });
 }
 
@@ -647,7 +648,7 @@ describe('an additive scene', () => {
       scripts,
       assets: soundCache(),
       audioContext: context,
-      rendering: createRenderingSettings(),
+      settings: noOverrides(),
     });
     await game.start('Level', level);
     const world = assertDefined(game.world, 'the world');

@@ -1,7 +1,7 @@
-import { createEntity } from '@three-studio/core';
+import { createEntity, physicsGravity } from '@three-studio/core';
 import { Vector3 } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { sceneWith } from '../../../core/test/fixtures';
+import { sceneWith, settingsWith } from '../../../core/test/fixtures';
 import type { BodyHandle, CharacterController, CharacterSettings } from '../../src/physics/PhysicsApi';
 import { Behaviour } from '../../src/scripting/ScriptHost';
 import { noBody, scriptPhysicsFor } from '../../src/physics/scriptMembers';
@@ -165,7 +165,7 @@ describe('a script moving bodies', () => {
     KickOther.target = ball.entity.id;
     KickOther.nobody = undefined;
     const kicker = withScript(createEntity('Kicker'), KickOther);
-    const rig = await physicsRig([ball, kicker], { gravity: [0, -5, 0] });
+    const rig = await physicsRig([ball, kicker], settingsWith([physicsGravity, [0, -5, 0]]));
 
     expect(KickOther.gravity).toBe(-5);
     expect(Math.abs(rig.body(ball.entity.id).linearVelocity.x - 2)).toBeLessThan(1e-6);

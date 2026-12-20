@@ -1,6 +1,6 @@
-import { createDefaultLayer, createEntity, type CollisionLayer } from '@three-studio/core';
+import { createDefaultLayer, createEntity, physicsLayers, type CollisionLayer } from '@three-studio/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { sceneWith } from '../../../core/test/fixtures';
+import { sceneWith, settingsWith } from '../../../core/test/fixtures';
 import type { RaycastHit } from '../../src/physics/PhysicsApi';
 import { Behaviour } from '../../src/scripting/ScriptHost';
 import { scriptPhysicsFor } from '../../src/physics/scriptMembers';
@@ -69,7 +69,7 @@ describe("a script's queries", () => {
     }
     const pickup = onLayer(sensor([3, 1, 0], [1, 1, 1]), 'p1');
     const crate = block([-3, 1, 0], [1, 1, 1]);
-    await physicsRig([pickup, crate, withScript(createEntity('Magnet'), Magnet)], { layers });
+    await physicsRig([pickup, crate, withScript(createEntity('Magnet'), Magnet)], settingsWith([physicsLayers, layers]));
 
     expect(found).toEqual(['p1', [pickup.entity.id], []]);
   });
@@ -81,7 +81,7 @@ describe("a script's queries", () => {
       }
     }
     const pickup = onLayer(sensor([3, 1, 0], [1, 1, 1]), 'p1');
-    const rig = await physicsRig([pickup, withScript(createEntity('Seeker'), Seeker)], { layers });
+    const rig = await physicsRig([pickup, withScript(createEntity('Seeker'), Seeker)], settingsWith([physicsLayers, layers]));
 
     rig.run(0.5);
 

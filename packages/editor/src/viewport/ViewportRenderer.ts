@@ -1,5 +1,5 @@
-import type { RenderingSettings } from '@three-studio/core';
-import { RenderHost, createRenderer, resizeRenderer, type RendererBackend } from '@three-studio/runtime';
+import type { SettingsValues } from '@three-studio/core';
+import { RenderHost, createRenderer, rendererOptionsOf, resizeRenderer, type RendererBackend } from '@three-studio/runtime';
 import type { Camera, Scene, WebGPURenderer } from 'three/webgpu';
 import type { ViewportStats } from '../services/viewportState';
 import { Presentation } from './Presentation';
@@ -80,19 +80,12 @@ export class ViewportRenderer {
   private lastReportTime = 0;
   private disposed = false;
 
-  static async create(rendering: RenderingSettings): Promise<ViewportRenderer> {
+  static async create(settings: SettingsValues): Promise<ViewportRenderer> {
     // The renderer's own canvas, which no panel ever holds and which therefore
     // needs neither a class nor a tab index: what is on screen is a copy of a
     // corner of it, taken by `Presentation`.
     const surface = document.createElement('canvas');
-    const { renderer, backend } = await createRenderer({
-      canvas: surface,
-      forceWebGL: rendering.forceWebGL,
-      antialias: rendering.antialias,
-      maxPixelRatio: rendering.maxPixelRatio,
-      shadows: rendering.shadows,
-      exposure: rendering.exposure,
-    });
+    const { renderer, backend } = await createRenderer({ canvas: surface, ...rendererOptionsOf(settings) });
     return new ViewportRenderer(surface, renderer, backend);
   }
 

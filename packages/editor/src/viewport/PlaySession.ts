@@ -6,12 +6,12 @@ import {
   findComponentById,
   formatLogArgs,
   resolveScene,
+  settingsOfSections,
   unwrap,
   type ComponentId,
   type CoreRegistries,
   type EntityId,
   type LaunchSnapshot,
-  type RenderingSettings,
   type SceneEntry,
   type SceneId,
 } from '@three-studio/core';
@@ -53,8 +53,6 @@ export interface PlayHost {
   readonly gameView: Presentation;
   /** What the game's frames are drawn by, which lays its world's screen layers over that canvas. */
   readonly gameHost: GameView;
-  /** The project's rendering settings, as the edit view is already using them. */
-  readonly rendering: RenderingSettings;
   /** The window's registries, which the game is built from as the edit view is. */
   readonly registries: RuntimeRegistries;
   /** The window's clock, which the game reads as the edit view does: Pause and Step move it. */
@@ -318,18 +316,14 @@ export class PlaySession {
         // The classes of the bundle just compiled, which every scene this game
         // moves to runs.
         scripts: scripts.store.getState().scripts,
-        loadingScene: inputs.loadingScene,
         // The window's own: the game holds what the edit view already loaded,
         // and its materials are copies of its own.
         assets: this.host.assets,
         time: this.host.time,
-        physicsSettings: inputs.physics,
-        // The viewport's own, not the inputs': Play draws on the viewport's
-        // renderer, which was made with these and is not remade when Project
-        // Settings saves new ones — so Play has to draw with what the edit view
-        // is drawing with, and re-reading is how they came apart. A launch
-        // sends the project's, since a phone makes a new renderer every time.
-        rendering: this.host.rendering,
+        // The project's at the press, as a launch sends them: the world reads
+        // its own (the clock, shadows, batching, physics, the loading scene),
+        // while the renderer it draws on keeps what the edit view was made with.
+        settings: settingsOfSections(inputs),
         // Without this a mesh linked to a material asset would play with its
         // embedded material — the scene would look different the moment you
         // pressed Play, for no reason the author could see.

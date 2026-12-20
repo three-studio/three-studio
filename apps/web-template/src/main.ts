@@ -10,6 +10,7 @@ import {
   idMapOf,
   isAssetId,
   prefabsFromJson,
+  settingsOfSections,
   unwrap,
   type CoreRegistries,
   type SceneDoc,
@@ -24,7 +25,7 @@ import { announce } from './announce';
 import { unlockAudioOnGesture } from './audioGesture';
 import { blockPageZoom } from './pageZoom';
 import { entrySceneName, sceneOf } from './scenes';
-import { createRenderer } from '@three-studio/runtime/RendererFactory';
+import { createRenderer, rendererOptionsOf } from '@three-studio/runtime/RendererFactory';
 import { forgetRenderLists, resizeRenderer } from '@three-studio/runtime/render/threeRenderer';
 import { RenderHost } from '@three-studio/runtime/render/RenderHost';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
@@ -182,16 +183,10 @@ async function boot(): Promise<void> {
 
   const scripts = await loadScripts(build.scripts);
 
-  const { rendering, physics, materials, physicsMaterials } = build;
+  const { materials, physicsMaterials } = build;
+  const settings = settingsOfSections(build);
 
-  const { renderer, backend } = await createRenderer({
-    canvas,
-    forceWebGL: rendering.forceWebGL,
-    antialias: rendering.antialias,
-    maxPixelRatio: rendering.maxPixelRatio,
-    shadows: rendering.shadows,
-    exposure: rendering.exposure,
-  });
+  const { renderer, backend } = await createRenderer({ canvas, ...rendererOptionsOf(settings) });
 
   // Built before the game so its world can mix into it. A browser will not
   // start it here — that takes a user gesture: the Play button below, or the
@@ -233,9 +228,7 @@ async function boot(): Promise<void> {
     // The manifest holds each as the JSON of a file, and a document keeps its
     // entities in a Map: read here, once, as the editor reads a file.
     prefabs: prefabsFromJson(registries, build.prefabs),
-    loadingScene: build.loadingScene,
-    rendering,
-    physicsSettings: physics,
+    settings,
     renderer,
     element: canvas,
     view: host,

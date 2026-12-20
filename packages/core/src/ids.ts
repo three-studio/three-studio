@@ -91,6 +91,16 @@ export type WorldOverlayId = Id<'worldOverlay'>;
 export type HierarchyDecorationId = Id<'hierarchyDecoration'>;
 /** A Hierarchy row button's: the eye, the trash, a module's lock. Unchecked, as a decoration's is. */
 export type RowButtonId = Id<'rowButton'>;
+/**
+ * A setting's: its owner's namespace and its name, dotted (`rendering.shadows`,
+ * a module's `particles.budget`). What `project.json` and `settings.json` key
+ * their overrides by, so there is a check (`isSettingId`). A setting whose
+ * meaning changes takes a new id, so a file's old value is never read as the
+ * new one.
+ */
+export type SettingId = Id<'setting'>;
+/** A settings category's: the page a setting is shown on. Named and unchecked, as a menu's is. */
+export type SettingsCategoryId = Id<'settingsCategory'>;
 
 /**
  * Short, collision-resistant text. Uses `crypto.getRandomValues`, available in
@@ -171,6 +181,10 @@ export function isCommandId(value: unknown): value is CommandId {
 
 export function isPanelId(value: unknown): value is PanelId {
   return isIdOf<'panel'>(value);
+}
+
+export function isSettingId(value: unknown): value is SettingId {
+  return isIdOf<'setting'>(value);
 }
 
 /**

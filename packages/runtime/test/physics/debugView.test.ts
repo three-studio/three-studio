@@ -1,4 +1,4 @@
-import { createJointMotion, createPhysicsSettings, createRenderingSettings } from '@three-studio/core';
+import { createJointMotion, noOverrides } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { sceneWith } from '../../../core/test/fixtures';
 import { World } from '../../src/world/World';
@@ -76,8 +76,7 @@ describe('the debug view', () => {
       document: sceneWith(scene().entities),
       registries: withoutPhysics(registries),
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-      rendering: createRenderingSettings(),
-      physicsSettings: createPhysicsSettings(),
+      settings: noOverrides(),
     });
     onTestFinished(() => world.dispose());
 

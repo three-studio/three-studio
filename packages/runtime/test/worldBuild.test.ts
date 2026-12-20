@@ -1,15 +1,15 @@
 import {
-  Registry,
   assertDefined,
   colliderType,
   createCameraEntity,
   createEntity,
   createLightEntity,
   createMeshEntity,
-  createRenderingSettings,
   createSceneId,
   fixedId,
   modelType,
+  Registry,
+  renderingBatching,
   scriptType,
   type ComponentTypeId,
   type EntityTemplate,
@@ -17,7 +17,7 @@ import {
 } from '@three-studio/core';
 import { BatchedMesh, BoxGeometry, Group, Mesh, type Object3D } from 'three/webgpu';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { nest, sceneWith } from '../../core/test/fixtures';
+import { nest, sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER, type AssetResolver } from '../src/assets/AssetResolver';
 import { physicsOf } from '../src/physics/physicsOf';
@@ -72,7 +72,7 @@ function optionsFor(
     registries: { ...registries, subsystems },
     assets: assets ?? new AssetCache(registries, { resolver, idleBudgetBytes: 0 }),
     // Off, so that a mesh's object is the one a test reads.
-    rendering: { ...createRenderingSettings(), batching: false },
+    settings: settingsWith([renderingBatching, false]),
   };
 }
 
@@ -196,7 +196,7 @@ describe('a scene built over frames', () => {
   it('batches nothing while it builds, and everything in one go once it starts', async () => {
     const boxes = Array.from({ length: 40 }, () => createMeshEntity('box'));
     const options = optionsFor([]);
-    const { world, scene } = await building({ ...options, rendering: { ...options.rendering, batching: true } }, boxes);
+    const { world, scene } = await building({ ...options, settings: settingsWith([renderingBatching, true]) }, boxes);
     const batches = () => world.binder.root.children.filter((child) => child instanceof BatchedMesh);
 
     let early = 0;

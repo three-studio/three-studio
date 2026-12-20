@@ -5,9 +5,8 @@ import {
   createEmptyScene,
   createEntity,
   createMeshEntity,
-  createPhysicsSettings,
-  createRenderingSettings,
   fixedId,
+  noOverrides,
 } from '@three-studio/core';
 import {
   EDIT_MENU,
@@ -398,8 +397,7 @@ describe('a module’s overlay over the game', () => {
       document: createEmptyScene(),
       registries: withoutPhysics(registries),
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-      rendering: createRenderingSettings(),
-      physicsSettings: createPhysicsSettings(),
+      settings: noOverrides(),
     });
     onTestFinished(() => world.dispose());
     return world;

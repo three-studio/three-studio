@@ -57,7 +57,7 @@ export { Reconciler } from './Reconciler';
 export type { EntityView } from './Reconciler';
 
 /* Rendering. `createRenderer` picks WebGPU and falls back to WebGL. */
-export { createRenderer, rendererCount } from './RendererFactory';
+export { createRenderer, rendererCount, rendererOptionsOf } from './RendererFactory';
 export { forgetRenderLists, resizeRenderer, retireFrameBufferTarget } from './render/threeRenderer';
 export { RenderHost, compileHidden, composeStack, drawLayers } from './render/RenderHost';
 export type { CompileRenderer, LayerRenderer, PostEffect, RenderHostOptions } from './render/RenderHost';

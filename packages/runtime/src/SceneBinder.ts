@@ -11,7 +11,9 @@ import {
   type EntityId,
   type MaterialDef,
   type Registry,
-  type RenderingSettings,
+  renderingBatching,
+  renderingShadowMapSize,
+  type SettingsValues,
   type SceneDoc,
 } from '@three-studio/core';
 import { Group, Object3D, Scene, type Renderer } from 'three/webgpu';
@@ -86,13 +88,11 @@ export interface SceneBinderOptions {
    */
   assets: AssetCache;
   /**
-   * The project's rendering settings, whole.
-   *
-   * Whole rather than the two fields the binder reads, so that adding a
-   * rendering setting is a change to `createRenderingSettings` and to whoever
-   * reads it — not a new parameter threaded through every call site.
+   * The project's settings, whole: the binder reads the shadow map's size and
+   * batching by handle. Whole rather than the two values, so that a setting
+   * another reader adds is not a new parameter threaded through every call site.
    */
-  rendering: RenderingSettings;
+  settings: SettingsValues;
   /**
    * Shared materials by asset id.
    *
@@ -259,7 +259,7 @@ export class SceneBinder {
    * Everything the binder is configured with, at the one moment it is
    * configured.
    *
-   * `rendering` is required rather than defaulted, and that is the whole
+   * `settings` is required rather than defaulted, and that is the whole
    * mechanism: a default here is a second answer to a question the project has
    * already answered, and a second answer is what put 4096 in the viewport and
    * 2048 in the game.
@@ -275,8 +275,8 @@ export class SceneBinder {
     this.reconciler = new Reconciler(options.registries.systems);
     this.batcher = new MeshBatcher(this.root, this.reconciler, this.arena, this.shadowCasters);
     this.assets = options.assets;
-    this.shadowMapSize = options.rendering.shadowMapSize;
-    this.batcher.enabled = options.rendering.batching;
+    this.shadowMapSize = Number(options.settings.get(renderingShadowMapSize));
+    this.batcher.enabled = options.settings.get(renderingBatching);
     // Given the arena rather than one of its own: what it lets go of has to
     // land in the same retire queue the systems use. See `ResourceArena`.
     this.environment = new EnvironmentBinder(this.assets, this.arena, options.renderer ?? null, options.sun);
