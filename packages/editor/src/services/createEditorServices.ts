@@ -68,7 +68,7 @@ export function createEditorServices(
     play,
     documents,
     project,
-    import: createImportService(host, assets, notifications),
+    import: createImportService(registries, host, assets, notifications),
     audio: createAudioService(assets.resolver, documents),
     devices: createDevicesService(host, console),
     layout: createLayoutService(host, registries.panels),

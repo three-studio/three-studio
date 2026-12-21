@@ -1,5 +1,5 @@
 import { isRecord } from '../conform';
-import { invalid, type DecodePath, type Decoded, type Diagnostic } from '../decoded';
+import { invalid, jsonObject, type DecodePath, type Decoded, type Decoder, type Diagnostic, type JsonObject } from '../decoded';
 import { isSettingId, type SettingId } from '../ids';
 import type { Registry } from '../Registry';
 import type { Setting, SettingScope } from './setting';
@@ -10,28 +10,14 @@ import type { Setting, SettingScope } from './setting';
  * no format, and a value nobody chose follows its default when the default
  * moves.
  */
-export type SettingsJson = Readonly<Record<string, unknown>>;
-
-/** A value `JSON.stringify` writes back as it was read: what a file of settings may hold. */
-function isJsonValue(value: unknown): boolean {
-  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
-  if (typeof value === 'number') return Number.isFinite(value);
-  if (Array.isArray(value)) return value.every(isJsonValue);
-  return isRecord(value) && Object.values(value).every(isJsonValue);
-}
+export type SettingsJson = JsonObject;
 
 /**
  * A file's or a message's settings, checked to be an object of JSON values and
  * no more: what each value is, is its setting's to say, read where the
  * registries are (`readSettings`). Each key that holds no JSON is named.
  */
-export function decodeSettingsJson(value: unknown, path: DecodePath): Decoded<SettingsJson> {
-  if (!isRecord(value)) return { ok: false, diagnostics: [invalid(path, 'an object of settings', value)] };
-  const refused = Object.entries(value)
-    .filter(([, item]) => !isJsonValue(item))
-    .map(([key, item]) => invalid([...path, key], 'a JSON value', item));
-  return refused.length === 0 ? { ok: true, value } : { ok: false, diagnostics: refused };
-}
+export const decodeSettingsJson: Decoder<SettingsJson> = jsonObject('an object of settings');
 
 /** The values read for one scope, each asked for by its setting. */
 export interface SettingsValues {

@@ -1,9 +1,7 @@
 import {
   BUILD_FORMAT_VERSION,
   BUILD_LAYOUT,
-  type AssetSettings,
   type BuildManifest,
-  type TextureEncoding,
   activateCore,
   decodeScene,
   encodePath,
@@ -22,6 +20,7 @@ import { audioOf } from '@three-studio/runtime/audio/audioOf';
 import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
 import { activateRuntime, createRuntimeRegistries } from '@three-studio/runtime/registries';
 import { announce } from './announce';
+import { buildResolver, readAssetSettings } from './resolver';
 import { unlockAudioOnGesture } from './audioGesture';
 import { blockPageZoom } from './pageZoom';
 import { entrySceneName, sceneOf } from './scenes';
@@ -29,7 +28,6 @@ import { createRenderer, rendererOptionsOf } from '@three-studio/runtime/Rendere
 import { forgetRenderLists, resizeRenderer } from '@three-studio/runtime/render/threeRenderer';
 import { RenderHost } from '@three-studio/runtime/render/RenderHost';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
-import type { AssetResolver } from '@three-studio/runtime/assets/AssetResolver';
 import {
   NO_SCRIPTS,
   publishScriptApi,
@@ -92,27 +90,6 @@ async function fetchJson<T>(url: string): Promise<T> {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${url}: ${response.status} ${response.statusText}`);
   return (await response.json()) as T;
-}
-
-function buildResolver(
-  paths: Record<string, string>,
-  encodings: Record<string, TextureEncoding> = {},
-  settings: Record<string, AssetSettings> = {},
-): AssetResolver {
-  return {
-    // Off the manifest, so the build runs from a subdirectory as happily as
-    // from a root — and from wherever the `<base>` an export can carry points.
-    url: (assetId) => {
-      const path = paths[assetId];
-      return path === undefined ? null : resolve(path);
-    },
-    // `null` means "the extension knows", which is true of everything the
-    // exporter did not have to write down.
-    encoding: (assetId) => encodings[assetId] ?? null,
-    // `null` means "use the format's defaults", which is what a build from
-    // before this field was written already relied on.
-    settings: (assetId) => settings[assetId] ?? null,
-  };
 }
 
 /**
@@ -198,7 +175,7 @@ async function boot(): Promise<void> {
   // The game's loaded files, for every scene it moves through; its frame is
   // begun by the loop below.
   const assets = new AssetCache(registries, {
-    resolver: buildResolver(build.assets, build.textureEncodings, build.assetSettings),
+    resolver: buildResolver(resolve, build.assets, build.textureEncodings, readAssetSettings(registries, build.assetSettings)),
     idleBudgetBytes: PLAYER_IDLE_ASSET_BYTES,
   });
 

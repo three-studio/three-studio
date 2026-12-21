@@ -9,6 +9,7 @@ import {
   isAssetId,
   jsonOf,
   prefabJsonOf,
+  readAssetManifest,
   type AssetChange,
   type AssetEntry,
   type AssetId,
@@ -141,12 +142,16 @@ export function createAssetsService(registries: CoreRegistries, host: StudioBrid
 
     refresh: () =>
       guard(async () => {
-        const [manifest, materialRecord, physicsMaterialRecord, prefabTexts] = await Promise.all([
+        const [manifestJson, materialRecord, physicsMaterialRecord, prefabTexts] = await Promise.all([
           host.assets.list(),
           host.assets.readMaterials(),
           host.assets.readPhysicsMaterials(),
           host.assets.readPrefabs(),
         ]);
+        // Each asset's settings crossed as JSON, read here by their kind with
+        // the window's registries: the preload could not, a module's kind
+        // included.
+        const manifest = readAssetManifest(registries, manifestJson);
         // Records over the bridge, Maps here: a key read back as an id is
         // checked as one, and each file is decoded under it, here, so that a
         // prefab this build refuses is one the window can name with why.

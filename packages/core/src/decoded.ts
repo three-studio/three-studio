@@ -2,6 +2,7 @@ import { isRecord, isUsableNumber } from './conform';
 import {
   fixedId,
   isAssetId,
+  isAssetKindId,
   isComponentId,
   isEntityId,
   isImporterId,
@@ -9,6 +10,7 @@ import {
   type AssetId,
   type ComponentId,
   type EntityId,
+  type Id,
   type ImporterId,
   type SceneId,
 } from './ids';
@@ -171,6 +173,7 @@ export interface LeafChecks {
   readonly assetId: Check<AssetId>;
   readonly sceneId: Check<SceneId>;
   readonly importerId: Check<ImporterId>;
+  readonly assetKind: Check<Id<'assetKind'>>;
 }
 
 /**
@@ -193,6 +196,7 @@ export const checks: LeafChecks = {
   assetId: { expected: 'an asset id', is: isAssetId, standIn: fixedId('asset', '(refused)') },
   sceneId: { expected: 'a scene id', is: isSceneId, standIn: fixedId('scene', '(refused)') },
   importerId: { expected: 'an importer id', is: isImporterId, standIn: fixedId('importer', '(refused)') },
+  assetKind: { expected: 'an asset kind', is: isAssetKindId, standIn: fixedId('assetKind', '(refused)') },
 };
 
 /** A check that also takes `null`: an asset slot or an entity field with nothing chosen. */
@@ -437,6 +441,35 @@ export function decodeRefusedFile(value: unknown, path: DecodePath = []): Decode
     path: file.read('path', checks.string),
     diagnostics: file.decode('diagnostics', decodeDiagnostics) ?? [],
   });
+}
+
+/**
+ * An object of JSON values, as a message carries what only the registries at
+ * its other end can read: a project's settings, an asset's.
+ */
+export type JsonObject = Readonly<Record<string, unknown>>;
+
+/** A value `JSON.stringify` writes back as it was read. */
+function isJsonValue(value: unknown): boolean {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (Array.isArray(value)) return value.every(isJsonValue);
+  return isRecord(value) && Object.values(value).every(isJsonValue);
+}
+
+/**
+ * An object checked to hold JSON values and no more: what each value is, is
+ * for the registries at the end that reads it to say. Each key that holds no
+ * JSON is named.
+ */
+export function jsonObject(expected: string): Decoder<JsonObject> {
+  return (value, path) => {
+    if (!isRecord(value)) return { ok: false, diagnostics: [invalid(path, expected, value)] };
+    const refused = Object.entries(value)
+      .filter(([, item]) => !isJsonValue(item))
+      .map(([key, item]) => invalid([...path, key], 'a JSON value', item));
+    return refused.length === 0 ? { ok: true, value } : { ok: false, diagnostics: refused };
+  };
 }
 
 /**

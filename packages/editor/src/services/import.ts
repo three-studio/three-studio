@@ -1,4 +1,12 @@
-import type { AssetImportResult, AssetSettings, ImportSessionState } from '@three-studio/core';
+import {
+  formatDiagnostics,
+  readImportSession,
+  type AssetImportResult,
+  type AssetSettings,
+  type CoreRegistries,
+  type ImportSessionState,
+  type ImportSessionStateJson,
+} from '@three-studio/core';
 import type { StudioBridge } from '@three-studio/host-api';
 import { createStore } from 'zustand';
 import {
@@ -103,8 +111,13 @@ const CLOSED = {
   error: null,
 } as const satisfies Partial<ImportState>;
 
-/** The window's import service: the dialog's session, and the refresh of the assets it brings in. */
+/**
+ * The window's import service: the dialog's session, and the refresh of the
+ * assets it brings in. The registries read each staged file's settings, which
+ * cross as JSON.
+ */
 export function createImportService(
+  registries: CoreRegistries,
   host: StudioBridge,
   assets: AssetsService,
   notifications: NotificationsService,
@@ -119,7 +132,7 @@ export function createImportService(
     pending = null;
   };
 
-  const start = async (open: () => Promise<ImportSessionState>): Promise<AssetImportResult | null> => {
+  const start = async (open: () => Promise<ImportSessionStateJson>): Promise<AssetImportResult | null> => {
     // A second request replaces the first rather than stacking dialogs, the
     // same rule the prompt and confirm dialogs follow.
     service.cancel();
@@ -127,7 +140,15 @@ export function createImportService(
 
     let session: ImportSessionState;
     try {
-      session = await open();
+      const staged = await open();
+      const read = readImportSession(registries, staged);
+      if (!read.ok) {
+        // Staged by the main of this very build, so a defect: said, and the
+        // session it holds dropped.
+        if (staged.sessionId !== '') void host.assets.cancelImport(staged.sessionId);
+        throw new Error(formatDiagnostics('The staged files', read.diagnostics));
+      }
+      session = read.value;
     } catch (cause) {
       set({ busy: false });
       notifications.push({
@@ -233,7 +254,9 @@ export function createImportService(
         // the new asset back finds it in the store.
         await assets.refresh();
         close();
-        resolve?.(result);
+        // The entries the refresh read, rather than the reply's: those crossed
+        // as JSON, and the manifest's are the same assets decoded by their kind.
+        resolve?.({ ...result, imported: result.imported.flatMap((entry) => assets.byId(entry.id) ?? []) });
         if (result.imported.length > 0) {
           notifications.push({
             kind: 'success',

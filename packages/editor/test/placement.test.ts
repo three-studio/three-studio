@@ -220,6 +220,7 @@ describe('a drop on the view', () => {
     seed(services.assets.store, {
       manifest: {
         version: ASSET_MANIFEST_VERSION,
+        refused: [],
         assets: [
           entry(CRATE, 'prefab', 'Crate'),
           entry(CHIME, 'audio', 'Chime'),

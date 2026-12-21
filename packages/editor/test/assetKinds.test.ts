@@ -39,7 +39,7 @@ describe('an asset kind of two words', () => {
     const ice = asset(ICE, 'physicsMaterial', 'assets/physics-materials/Ice.physics-material.json');
     const stone = asset(STONE, 'material', 'assets/materials/Stone.material.json');
     const found = filterAndSortAssets({
-      manifest: { version: 1, assets: [ice, stone], folders: [] },
+      manifest: { version: 1, assets: [ice, stone], folders: [], refused: [] },
       query: 't:physicsmaterial',
       kindFilter: 'all',
       folder: '',

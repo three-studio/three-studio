@@ -162,3 +162,27 @@ describe('a prefab this build refuses', () => {
     );
   });
 });
+
+describe('a sidecar this build refuses', () => {
+  const SIDECAR: RefusedFile = {
+    path: 'assets/textures/brick.png.meta.json',
+    diagnostics: [{ code: 'field.invalid', message: 'expected a finite number, found "lots"', path: ['settings', 'anisotropy'] }],
+  };
+
+  it('is named when the project opens, beside the other files this build refuses', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const host = testHost({
+      'assets:list': { ...emptyManifest(), refused: [SIDECAR] },
+      'assets:readMaterials': {},
+      'assets:readPhysicsMaterials': {},
+      'assets:readPrefabs': {},
+    });
+    const { project, notifications } = testServices({ registries, host: host.bridge });
+
+    project.adopt(opened(serializeScene(registries, createEmptyScene())));
+
+    await vi.waitFor(() => expect(notifications.store.getState().toasts.filter((toast) => toast.kind === 'warning')).toHaveLength(1));
+    expect(warn).toHaveBeenCalledWith(formatDiagnostics(SIDECAR.path, SIDECAR.diagnostics));
+    expect(notifications.store.getState().toasts.find((toast) => toast.kind === 'warning')?.description).toContain(SIDECAR.path);
+  });
+});

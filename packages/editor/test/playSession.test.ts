@@ -950,6 +950,7 @@ describe('a play session', () => {
         manifest: {
           version: ASSET_MANIFEST_VERSION,
           folders: [],
+          refused: [],
           assets: [
             {
               id: PREFAB_ID,

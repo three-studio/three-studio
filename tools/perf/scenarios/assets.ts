@@ -1,6 +1,6 @@
 import { rm } from 'node:fs/promises';
 import { basename, join, posix } from 'node:path';
-import { ASSETS_DIR, CACHE_DIR, decodeAssetManifest, formatDiagnostics, isRecord } from '@three-studio/core';
+import { ASSETS_DIR, CACHE_DIR, decodeAssetManifestJson, formatDiagnostics, isRecord, readAssetManifest } from '@three-studio/core';
 import { readMaterialAssets, readPhysicsMaterialAssets, readPrefabAssets } from '../../../apps/desktop/src/main/assetLibraries';
 import { moveAsset, renameAssetFolder } from '../../../apps/desktop/src/main/assetMutations';
 import { scanAssets } from '../../../apps/desktop/src/main/assetScan';
@@ -139,17 +139,22 @@ async function scanTimings(project: string): Promise<{ warm: number; cold: numbe
 }
 
 /**
- * The median time the preload's decoder takes on the project's manifest. It
- * decodes what came out of a JSON round trip, as the window's reply does after
- * structured cloning: fresh objects, none the scan still holds. A manifest the
- * decoder refuses throws — the window would refuse it too, and the editor
- * would not open the project.
+ * The median time the manifest's two decodings take: the preload's, of the
+ * envelope and the JSON, then the window's, of each asset's settings by its
+ * kind. It decodes what came out of a JSON round trip, as the window's reply
+ * does after structured cloning: fresh objects, none the scan still holds. A
+ * manifest the preload refuses, or an asset the window refuses, throws — the
+ * editor would not show it either.
  */
 export async function decodeListTiming(project: string): Promise<number> {
-  const manifest: unknown = JSON.parse(JSON.stringify(await scanAssets(builtInRegistries(), project)));
+  const registries = builtInRegistries();
+  const manifest: unknown = JSON.parse(JSON.stringify(await scanAssets(registries, project)));
   const decode = (): void => {
-    const decoded = decodeAssetManifest(manifest);
+    const decoded = decodeAssetManifestJson(manifest);
     if (!decoded.ok) throw new Error(formatDiagnostics('the scanned manifest', decoded.diagnostics));
+    const read = readAssetManifest(registries, decoded.value);
+    const refused = read.refused[0];
+    if (refused !== undefined) throw new Error(formatDiagnostics(refused.path, refused.diagnostics));
   };
   for (let n = 0; n < DECODE_WARMUPS; n += 1) decode();
   const times: number[] = [];

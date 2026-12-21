@@ -119,7 +119,7 @@ export const samples: { readonly [G in keyof HostCalls]: SamplesOf<HostCalls[G]>
     setSettings: { args: [{ 'scenes.loading': SCENE }], reply: project },
   },
   assets: {
-    list: { args: [], reply: { version: ASSET_MANIFEST_VERSION, assets: [asset], folders: ['textures'] } },
+    list: { args: [], reply: { version: ASSET_MANIFEST_VERSION, assets: [asset], folders: ['textures'], refused: [] } },
     openImport: { args: [['/in/a.png'], 'textures'], reply: staged },
     browseAndOpenImport: { args: [''], reply: staged },
     commitImport: {

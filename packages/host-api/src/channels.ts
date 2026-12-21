@@ -3,8 +3,7 @@ import {
   checks,
   decodeAssetChange,
   decodeAssetImportResult,
-  decodeAssetManifest,
-  decodeKernelAssetSettings,
+  decodeAssetManifestJson,
   decodeDeviceLogs,
   decodeDeviceScreenshot,
   decodeDeviceServerStatus,
@@ -21,6 +20,7 @@ import {
   decodeSettingsJson,
   invalid,
   isDeviceId,
+  jsonObject,
   listDecoder,
   listOf,
   nullable,
@@ -157,6 +157,8 @@ const flag = checked(checks.boolean);
 const sceneId = checked(checks.sceneId);
 const assetId = checked(checks.assetId);
 const texts = checked(listOf(checks.string));
+/** An asset's settings: JSON, read by their kind where the registries are. */
+const assetSettingsJson = jsonObject('an object of settings');
 
 /** A call that answers nothing: what `ipcMain.handle` sends back for `undefined`. */
 const nothing: Decoder<void> = (value, path) =>
@@ -211,7 +213,7 @@ export const CHANNELS: Channels = {
     setSettings: { name: 'project:setSettings', args: oneArgument(decodeSettingsJson), reply: decodeProjectFile },
   },
   assets: {
-    list: { name: 'assets:list', args: noArguments(), reply: decodeAssetManifest },
+    list: { name: 'assets:list', args: noArguments(), reply: decodeAssetManifestJson },
     openImport: { name: 'assets:openImport', args: twoArguments(texts, text), reply: decodeImportSessionState },
     browseAndOpenImport: { name: 'assets:browseAndOpenImport', args: oneArgument(text), reply: decodeImportSessionState },
     commitImport: {
@@ -225,7 +227,7 @@ export const CHANNELS: Channels = {
     createFolder: { name: 'assets:createFolder', args: oneArgument(text), reply: decodeAssetChange },
     renameFolder: { name: 'assets:renameFolder', args: twoArguments(text, text), reply: decodeAssetChange },
     removeFolder: { name: 'assets:removeFolder', args: oneArgument(text), reply: decodeAssetChange },
-    updateSettings: { name: 'assets:updateSettings', args: twoArguments(text, decodeKernelAssetSettings), reply: nothing },
+    updateSettings: { name: 'assets:updateSettings', args: twoArguments(text, assetSettingsJson), reply: nothing },
     readMaterials: {
       name: 'assets:readMaterials',
       args: noArguments(),

@@ -1,15 +1,15 @@
 import type {
   AssetChange,
   AssetId,
-  AssetImportResult,
+  AssetImportResultJson,
   AssetKind,
-  AssetManifest,
-  AssetSettings,
+  AssetManifestJson,
+  AssetSettingsJson,
   DeviceLogs,
   DeviceScreenshot,
   DeviceServerStatus,
   ImportPlanItem,
-  ImportSessionState,
+  ImportSessionStateJson,
   LaunchSnapshotJson,
   LayoutPreferences,
   MaterialDef,
@@ -296,8 +296,12 @@ export interface ExportResult {
 }
 
 export type AssetCalls = {
-  /** Rebuilt by scanning `assets/`; the sidecars are the source of truth. */
-  list: Call<[], AssetManifest>;
+  /**
+   * Rebuilt by scanning `assets/`; the sidecars are the source of truth. Each
+   * asset's settings cross as JSON, read by their kind in the window
+   * (`readAssetManifest`), which the preload cannot: it activates nothing.
+   */
+  list: Call<[], AssetManifestJson>;
   /**
    * Reads what was dropped and stages it, **without writing anything**.
    *
@@ -305,11 +309,11 @@ export type AssetCalls = {
    * an importer, hashed and checked against what the project already has, and
    * the result is held in memory until `commitImport` or `cancelImport`.
    */
-  openImport: Call<[sourcePaths: readonly string[], folder: string], ImportSessionState>;
+  openImport: Call<[sourcePaths: readonly string[], folder: string], ImportSessionStateJson>;
   /** Native file picker, then the same staging. */
-  browseAndOpenImport: Call<[folder: string], ImportSessionState>;
+  browseAndOpenImport: Call<[folder: string], ImportSessionStateJson>;
   /** Copies the staged files in and writes their sidecars. Ends the session. */
-  commitImport: Call<[sessionId: string, plan: readonly ImportPlanItem[]], AssetImportResult>;
+  commitImport: Call<[sessionId: string, plan: readonly ImportPlanItem[]], AssetImportResultJson>;
   /** Drops the session. Nothing was written, so there is nothing to undo. */
   cancelImport: Call<[sessionId: string], void>;
   /** Deletes the file and its sidecar. Takes a project-relative path. */
@@ -326,7 +330,7 @@ export type AssetCalls = {
   renameFolder: Call<[folder: string, name: string], AssetChange>;
   /** Removes a folder under `assets/`. Rejects one that is not empty. */
   removeFolder: Call<[folder: string], AssetChange>;
-  updateSettings: Call<[assetPath: string, settings: AssetSettings], void>;
+  updateSettings: Call<[assetPath: string, settings: AssetSettingsJson], void>;
   /**
    * Every preset material in the project, by asset id.
    *

@@ -54,6 +54,35 @@ const crateEntry = asset(CRATE, 'prefab', 'assets/prefabs/Crate.prefab.json');
 const removing = { 'assets:remove': (path: string) => ({ ...emptyAssetChange(), removed: [path] }) };
 
 /*
+ * The manifest crosses the bridge with each asset's settings as JSON, since the
+ * preload activates nothing; the window reads them by their kind with its own
+ * registries. One its kind refuses — a defect, the main having read it already
+ * — joins the files named at open rather than leaving the window with nothing.
+ */
+describe('the manifest a window reads', () => {
+  it("decodes each asset's settings by its kind, and names one its kind refuses", async () => {
+    const BRICK = fixedId('asset', 'tex-brick');
+    const brick = asset(BRICK, 'texture', 'assets/textures/brick.png');
+    const broken = { ...asset(STONE, 'texture', 'assets/textures/stone.png'), settings: { ...brick.settings, anisotropy: 'lots' } };
+    const host = testHost({
+      'assets:list': { ...emptyManifest(), assets: [brick, broken] },
+      'assets:readMaterials': {},
+      'assets:readPhysicsMaterials': {},
+      'assets:readPrefabs': {},
+    });
+    const { assets } = testServices({ registries, host: host.bridge });
+
+    await assets.refresh();
+
+    const { manifest } = assets.store.getState();
+    expect(manifest.assets).toEqual([brick]);
+    expect(manifest.refused.map((file) => [file.path, file.diagnostics.map((fault) => fault.path.join('.'))])).toEqual([
+      ['assets/textures/stone.png', ['settings.anisotropy']],
+    ]);
+  });
+});
+
+/*
  * Two things point at a folder while it is being renamed — the Project panel's
  * current folder and the import dialog's destination — and neither is allowed
  * to end up naming something that is no longer there.

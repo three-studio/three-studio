@@ -2,6 +2,7 @@ import { isRecord } from '../../conform';
 import {
   checks,
   invalid,
+  jsonObject,
   listDecoder,
   listOf,
   nullable,
@@ -13,7 +14,7 @@ import {
   type Decoded,
 } from '../../decoded';
 import type { ImporterId } from '../../ids';
-import { decodeKernelAssetSettings, kernelAssetKind, type AssetKind, type AssetSettings } from '../schema';
+import type { AssetKind, AssetKindId, AssetSettings, AssetSettingsJson } from '../schema';
 
 /**
  * What is already in the project that this file would collide with.
@@ -62,6 +63,12 @@ export interface ImportSessionState {
   folder: string;
 }
 
+/** A staged file as the bridge carries it: its settings JSON, decoded by their kind in the window (`readImportSession`). */
+export type StagedFileJson = Omit<StagedFile, 'kind' | 'settings'> & { kind: AssetKindId | null; settings: AssetSettingsJson | null };
+
+/** An import session as the bridge carries it. */
+export type ImportSessionStateJson = Omit<ImportSessionState, 'files'> & { files: readonly StagedFileJson[] };
+
 /** What the author decided about one file. */
 export interface ImportPlanItem {
   fileId: string;
@@ -69,7 +76,8 @@ export interface ImportPlanItem {
   folder: string;
   /** May differ from the staged name: renaming resolves a collision. */
   fileName: string;
-  settings: AssetSettings;
+  /** Decoded by the kind of the importer that claims the source, where the main writes the sidecar. */
+  settings: AssetSettingsJson;
 }
 
 /**
@@ -165,9 +173,10 @@ function decodeConflict(value: unknown, path: DecodePath): Decoded<ImportConflic
   }
 }
 
-const decodeSettingsOrNull = orNull(decodeKernelAssetSettings);
+const decodeSettings = jsonObject('an object of settings');
+const decodeSettingsOrNull = orNull(decodeSettings);
 
-function decodeStagedFile(value: unknown, path: DecodePath): Decoded<StagedFile> {
+function decodeStagedFile(value: unknown, path: DecodePath): Decoded<StagedFileJson> {
   const file = new RecordReader(value, path);
   return file.done({
     id: file.read('id', checks.string),
@@ -175,7 +184,7 @@ function decodeStagedFile(value: unknown, path: DecodePath): Decoded<StagedFile>
     sourcePath: file.read('sourcePath', checks.string),
     sizeBytes: file.read('sizeBytes', checks.number),
     importerId: file.read('importerId', nullable(checks.importerId)),
-    kind: file.read('kind', nullable(kernelAssetKind)),
+    kind: file.read('kind', nullable(checks.assetKind)),
     formatLabel: file.read('formatLabel', checks.string),
     settings: file.decode('settings', decodeSettingsOrNull) ?? null,
     conflict: file.decode('conflict', decodeConflict) ?? null,
@@ -186,7 +195,7 @@ function decodeStagedFile(value: unknown, path: DecodePath): Decoded<StagedFile>
 const decodeStagedFiles = listDecoder(decodeStagedFile);
 
 /** An import session as the host staged it, for the window's dialog. */
-export function decodeImportSessionState(value: unknown, path: DecodePath = []): Decoded<ImportSessionState> {
+export function decodeImportSessionState(value: unknown, path: DecodePath = []): Decoded<ImportSessionStateJson> {
   const session = new RecordReader(value, path);
   return session.done({
     sessionId: session.read('sessionId', checks.string),
@@ -202,6 +211,6 @@ export function decodeImportPlanItem(value: unknown, path: DecodePath = []): Dec
     fileId: item.read('fileId', checks.string),
     folder: item.read('folder', checks.string),
     fileName: item.read('fileName', checks.string),
-    settings: item.decode('settings', decodeKernelAssetSettings) ?? { kind: 'script' },
+    settings: item.decode('settings', decodeSettings) ?? {},
   });
 }

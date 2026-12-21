@@ -6,7 +6,7 @@ import {
   type AssetId,
   type AssetImportResult,
   type AssetManifest,
-  type AssetSettings,
+  type AssetSettingsJson,
   type ImportPlanItem,
   type ImportSessionState,
   type MaterialDef,
@@ -499,7 +499,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       return removeAssetFolder(requireProject(), folder);
     },
 
-    updateSettings: (_event, assetPath: string, settings: AssetSettings): Promise<void> => {
+    updateSettings: (_event, assetPath: string, settings: AssetSettingsJson): Promise<void> => {
       // Decoded inside, by the sidecar's kind; see there.
       return applyAssetSettings(deps.registries, requireProject(), assetPath, settings);
     },

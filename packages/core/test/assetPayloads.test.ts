@@ -5,16 +5,21 @@ import {
   createMaterial,
   createPhysicsMaterial,
   decodeAssetChange,
-  decodeAssetEntry,
+  decodeAssetEntryJson,
   decodeAssetImportResult,
-  decodeAssetManifest,
-  decodeKernelAssetSettings,
+  decodeAssetManifestJson,
+  decodeAssetSettings,
   decodeImportPlanItem,
   decodeImportSessionState,
   decodeMaterial,
   decodePhysicsMaterial,
   defaultSettings,
+  assertDefined,
   fixedId,
+  readAssetEntry,
+  readAssetManifest,
+  readImportSession,
+  unwrap,
   type AssetEntry,
   type AssetSettings,
   type Decoded,
@@ -24,8 +29,9 @@ import { builtInRegistries } from './registries';
 
 /*
  * What the host hands a window about the project's assets, decoded where it
- * arrives: what the importers and factories make reads back as itself, and a
- * wrong value is refused at its path.
+ * arrives — the envelope by the preload, each asset's settings by their kind
+ * where the registries are: what the importers and factories make reads back
+ * as itself, and a wrong value is refused at its path.
  */
 
 const registries = builtInRegistries();
@@ -65,24 +71,24 @@ describe('the asset settings', () => {
   });
 
   it('reads back each importer\'s, as itself', () => {
-    for (const settings of samples) expect(decodeKernelAssetSettings(crossed(settings))).toEqual({ ok: true, value: settings });
+    for (const settings of samples) expect(decodeAssetSettings(registries, crossed(settings))).toEqual({ ok: true, value: settings });
   });
 
   it('reads an audio file\'s facts when it has them', () => {
     const audio = { kind: 'audio', loadMode: 'decode', gain: 1, forceMono: false, facts: { seconds: 2.5, channels: 2, sampleRate: 48_000 } };
-    expect(decodeKernelAssetSettings(audio)).toEqual({ ok: true, value: audio });
+    expect(decodeAssetSettings(registries, audio)).toEqual({ ok: true, value: audio });
   });
 
   it('refuses a kind or a format it does not know in one line, and a field of another variant', () => {
-    expect(faults(decodeKernelAssetSettings({ kind: 'video' }, ['settings']))).toEqual([
-      'settings.kind: expected one of "model", "texture", "material", "physicsMaterial", "prefab", "shader", "audio", "script", found "video"',
+    expect(faults(decodeAssetSettings(registries, { kind: 'video' }, ['settings']))).toEqual([
+      'settings.kind: expected a registered asset kind, found "video"',
     ]);
     const model = samples.find((settings) => settings.kind === 'model');
-    expect(faults(decodeKernelAssetSettings({ ...model, format: { kind: 'blend' } }))).toEqual([
+    expect(faults(decodeAssetSettings(registries, { ...model, format: { kind: 'blend' } }))).toEqual([
       'format.kind: expected one of "gltf", "fbx", "obj", found "blend"',
     ]);
     const texture = samples.find((settings) => settings.kind === 'texture');
-    expect(faults(decodeKernelAssetSettings({ ...texture, kind: 'shader', stage: 'render' }))).toContain(
+    expect(faults(decodeAssetSettings(registries, { ...texture, kind: 'shader', stage: 'render' }))).toContain(
       'colorSpace: is no field this build reads',
     );
   });
@@ -91,8 +97,11 @@ describe('the asset settings', () => {
 describe('the asset payloads', () => {
   it('reads back a manifest, a change and an import result, as themselves', () => {
     const assets = samples.map(entry);
-    const manifest = { version: ASSET_MANIFEST_VERSION, assets, folders: ['models', 'models/props'] };
-    expect(decodeAssetManifest(crossed(manifest))).toEqual({ ok: true, value: manifest });
+    const refused = [{ path: 'assets/a.png.meta.json', diagnostics: [{ code: 'field.invalid' as const, message: 'm', path: ['settings'] }] }];
+    const manifest = { version: ASSET_MANIFEST_VERSION, assets, folders: ['models', 'models/props'], refused };
+    const json = unwrap(decodeAssetManifestJson(crossed(manifest)), 'the manifest');
+    expect(json).toEqual(manifest);
+    expect(readAssetManifest(registries, json)).toEqual(manifest);
 
     const change = { moved: [{ from: 'a', to: 'b' }], removed: ['c'], addedFolders: ['d'], removedFolders: [] };
     expect(decodeAssetChange(crossed(change))).toEqual({ ok: true, value: change });
@@ -102,15 +111,28 @@ describe('the asset payloads', () => {
   });
 
   it('refuses a wrong value at its path', () => {
-    const asset = { ...entry(samples[0] ?? { kind: 'script' }), id: '', sizeBytes: 'big' };
-    expect(faults(decodeAssetManifest({ version: 1, assets: [asset], folders: [3] }))).toEqual([
+    const asset = { ...entry(samples[0] ?? { kind: 'script' }), id: '', sizeBytes: 'big', settings: 3 };
+    expect(faults(decodeAssetManifestJson({ version: 1, assets: [asset], folders: [3], refused: [] }))).toEqual([
       'assets.0.id: expected an asset id, found ""',
       'assets.0.sizeBytes: expected a finite number, found "big"',
+      'assets.0.settings: expected an object of settings, found 3',
       'folders: expected a list, each item a string, found [3]',
     ]);
-    expect(faults(decodeAssetEntry({ ...entry({ kind: 'script' }), kind: 'video' }))).toEqual([
-      'kind: expected one of "model", "texture", "material", "physicsMaterial", "prefab", "shader", "audio", "script", found "video"',
+  });
+
+  /*
+   * The preload checks JSON and no more; the window's registries judge the
+   * settings, and the entry's kind with them: the two name one thing.
+   */
+  it("reads an entry's settings by their kind, the entry's kind the same", () => {
+    const script = unwrap(decodeAssetEntryJson(crossed(entry({ kind: 'script' }))), 'the entry');
+    expect(faults(readAssetEntry(registries, { ...script, settings: { kind: 'video' } }))).toEqual([
+      'settings.kind: expected a registered asset kind, found "video"',
     ]);
+    expect(faults(readAssetEntry(registries, { ...script, kind: 'texture' }))).toEqual(['kind: expected "script", its settings\' kind, found "texture"']);
+    const manifest = readAssetManifest(registries, { version: 1, assets: [{ ...script, settings: { kind: 'script', extra: 1 } }], folders: [], refused: [] });
+    expect(manifest.assets).toEqual([]);
+    expect(manifest.refused).toEqual([{ path: script.path, diagnostics: [expect.objectContaining({ path: ['settings', 'extra'] })] }]);
   });
 });
 
@@ -147,7 +169,8 @@ describe('an import session', () => {
   };
 
   it('reads back as itself, and a plan item too', () => {
-    expect(decodeImportSessionState(crossed(session))).toEqual({ ok: true, value: session });
+    const json = unwrap(decodeImportSessionState(crossed(session)), 'the session');
+    expect(readImportSession(registries, json)).toEqual({ ok: true, value: session });
     const item = { fileId: 'f1', folder: 'models', fileName: 'crate.fbx', settings: defaultSettings(registries, 'model', 'crate.fbx') };
     expect(decodeImportPlanItem(crossed(item))).toEqual({ ok: true, value: item });
   });
@@ -159,6 +182,14 @@ describe('an import session', () => {
       'files.0.importerId: expected an importer id or null, found ""',
       'files.0.conflict.kind: expected "duplicate" or "name", found "other"',
     ]);
+  });
+
+  it("refuses a staged file's settings its kind refuses, where the registries are", () => {
+    const json = unwrap(decodeImportSessionState(crossed(session)), 'the session');
+    const first = assertDefined(json.files[0], 'the staged model');
+    const second = assertDefined(json.files[1], 'the staged text file');
+    const files = [second, { ...first, settings: { ...first.settings, scale: 'big' } }];
+    expect(faults(readImportSession(registries, { ...json, files }))).toEqual(['files.1.settings.scale: expected a finite number, found "big"']);
   });
 });
 

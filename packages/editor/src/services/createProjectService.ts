@@ -107,7 +107,7 @@ export function createProjectService(
       void assets.refresh().then(() => {
         const { manifest, refusedPrefabs } = assets.store.getState();
         reportBrokenReferences(registries, documents, manifest);
-        reportRefusals(notifications, [...opened.refusedScenes, ...refusedPrefabs.values()]);
+        reportRefusals(notifications, [...opened.refusedScenes, ...manifest.refused, ...refusedPrefabs.values()]);
       });
       // Compiled on open, not only on Play: the inspector reads a script's
       // declared properties from the compiled class, so without this a script

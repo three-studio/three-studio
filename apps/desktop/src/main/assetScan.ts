@@ -55,10 +55,15 @@ import { ensureImported } from './importedAssets';
  *
  * A file with no sidecar is adopted: its sidecar is written once, claimed. A
  * sidecar that does not decode — another version, another kind version, a
- * field its kind refuses — leaves its asset out, and is never written over:
- * nothing converts it, and the next scan finds it as it was. Only a sidecar
- * that decoded is ever cached, and `ASSET_META_VERSION` is named in the index's
- * `builtBy` so that a bump throws every cached value away.
+ * field its kind refuses — leaves its asset out, joins `refused` with why, and
+ * is never written over: nothing converts it, and the next scan finds it as it
+ * was. A file of a kind no part registers is left out with its sidecar, both
+ * untouched, so that a module removed and added back finds its assets where it
+ * left them. A sidecar is deleted only when its file is gone.
+ *
+ * The index holds each sidecar's JSON as read, and the scan decodes it every
+ * time, with the registries it is given: a kind registered or gone since, or
+ * moved to another version, is judged afresh with no index to throw away.
  *
  * What a file is — whether it is an asset, of which kind, under which name — is
  * the registered importers' answer, asked of the registries it is given.
@@ -66,13 +71,10 @@ import { ensureImported } from './importedAssets';
 export async function scanAssets(registries: CoreRegistries, projectPath: string): Promise<AssetManifest> {
   const assetsRoot = join(projectPath, ASSETS_DIR);
   const manifest = emptyManifest();
-  const index = await FileIndex.open<AssetMeta>(
-    projectPath,
-    'assets.index.json',
-    `${ENGINE_VERSION}:meta${ASSET_META_VERSION}`,
-  );
+  const index = await FileIndex.open(projectPath, 'assets.index.json', `${ENGINE_VERSION}:sidecar-json`);
 
-  const seenSidecars = new Set<string>();
+  /** Every file walked but the sidecars: what a sidecar is kept for. */
+  const files = new Set<string>();
   const sidecarsFound: string[] = [];
 
   const walk = async (directory: string): Promise<void> => {
@@ -96,12 +98,12 @@ export async function scanAssets(registries: CoreRegistries, projectPath: string
         sidecarsFound.push(full);
         continue;
       }
+      files.add(full);
 
       const kind = assetKindForFile(registries, entry.name);
       if (kind === undefined) continue;
 
       const metaFile = `${full}${ASSET_META_SUFFIX}`;
-      seenSidecars.add(metaFile);
       const key = toPosix(relative(projectPath, full));
 
       // Two stats where there used to be a stat and a read: the asset's, whose
@@ -109,27 +111,32 @@ export async function scanAssets(registries: CoreRegistries, projectPath: string
       // what says whether what was read last time still stands.
       const [info, stamp] = await Promise.all([stat(full), stampOf(metaFile)]);
 
-      let meta = stamp === null ? undefined : index.reuse(key, stamp);
-      if (!meta) {
-        const read = await readSidecar(registries, full);
-        if (read === null) meta = await adopt(registries, full, kind);
-        // Refused, or of a kind no part registers: left out, and left as found.
-        else if (read.ok && read.value.known) meta = read.value.meta;
-        else continue;
+      const cached = stamp === null ? undefined : index.reuse(key, stamp);
+      let json = cached === undefined ? await readSidecarJson(full) : { ok: true as const, value: cached };
+      if (json === null) json = { ok: true, value: await adopt(registries, full, kind) };
+      if (cached === undefined && json.ok) {
         // Stamped after the fact rather than before: `adopt` may have just
         // written this file, and on a first scan of hand-dropped files it may
         // have adopted a sidecar another scan won the race to create. Either
         // way what is on disk now is what to remember.
         const written = await stampOf(metaFile);
-        if (written) index.put(key, written, meta);
+        if (written) index.put(key, written, json.value);
       }
 
-      const relativePath = toPosix(relative(projectPath, full));
+      const read = json.ok ? decodeAssetMeta(registries, json.value) : json;
+      if (!read.ok) {
+        manifest.refused.push({ path: toPosix(relative(projectPath, metaFile)), diagnostics: read.diagnostics });
+        continue;
+      }
+      // Of a kind no part registers: left out, and left as found.
+      if (!read.value.known) continue;
+      const { meta } = read.value;
+
       manifest.assets.push({
         id: meta.id,
         name: assetDisplayName(registries, entry.name),
         kind: meta.kind,
-        path: relativePath,
+        path: key,
         folder: toPosix(relative(assetsRoot, directory)),
         sizeBytes: info.size,
         modifiedAt: info.mtimeMs,
@@ -140,7 +147,7 @@ export async function scanAssets(registries: CoreRegistries, projectPath: string
         // the only walk that already holds an asset's id, its hash and its
         // settings together, so doing it anywhere else would mean reading the
         // sidecars a second time.
-        importedPath: await ensureImported(projectPath, meta, relativePath, info.size),
+        importedPath: await ensureImported(projectPath, meta, key, info.size),
       });
     }
   };
@@ -148,29 +155,36 @@ export async function scanAssets(registries: CoreRegistries, projectPath: string
   await walk(assetsRoot);
 
   // A sidecar whose asset is gone is dead weight, and would resurrect a stale
-  // id if a different file were later given the same name.
+  // id if a different file were later given the same name. One whose file is
+  // there stays, whoever reads it: a kind this build lacks is not a file gone.
   for (const sidecar of sidecarsFound) {
-    if (!seenSidecars.has(sidecar)) await rm(sidecar, { force: true });
+    if (!files.has(sidecar.slice(0, -ASSET_META_SUFFIX.length))) await rm(sidecar, { force: true });
   }
 
   manifest.folders.sort();
+  manifest.refused.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   await index.save();
   return manifest;
 }
 
 /**
- * An asset's sidecar, read and decoded by its kind; `null` when it has none.
- * Text that is no JSON is refused as any other fault is.
+ * An asset's sidecar as JSON; `null` when it has none. Text that is no JSON is
+ * refused as any other fault is.
  */
-export async function readSidecar(registries: CoreRegistries, assetFile: string): Promise<Decoded<SidecarRead> | null> {
+async function readSidecarJson(assetFile: string): Promise<Decoded<unknown> | null> {
   let text: string;
   try {
     text = await readFile(`${assetFile}${ASSET_META_SUFFIX}`, 'utf8');
   } catch {
     return null;
   }
-  const parsed = decodeJson(text);
-  return parsed.ok ? decodeAssetMeta(registries, parsed.value) : parsed;
+  return decodeJson(text);
+}
+
+/** An asset's sidecar, read and decoded by its kind; `null` when it has none. */
+async function readSidecar(registries: CoreRegistries, assetFile: string): Promise<Decoded<SidecarRead> | null> {
+  const json = await readSidecarJson(assetFile);
+  return json === null ? null : json.ok ? decodeAssetMeta(registries, json.value) : json;
 }
 
 /** An asset's sidecar when it decodes as a kind this build defines; `null` for none, a refused one, or another kind's. */

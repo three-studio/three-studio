@@ -1,9 +1,18 @@
-import { checks, RecordReader, shown, versionRefusal, type Check, type DecodePath, type Decoded } from '../decoded';
-import { fixedId, isAssetKindId, type AssetId, type Id } from '../ids';
+import { checks, RecordReader, shown, versionRefusal, type DecodePath, type Decoded, type RefusedFile } from '../decoded';
+import { isAssetKindId, type AssetId, type Id } from '../ids';
 import { isRecord } from '../conform';
 import type { CoreRegistries } from '../registries';
 import type { AssetSettings } from './kind';
-import { ASSET_META_VERSION, decodeByKind, type AssetMeta } from './schema';
+import type { ImportSessionState, ImportSessionStateJson, StagedFile, StagedFileJson } from './import/session';
+import {
+  ASSET_META_VERSION,
+  decodeByKind,
+  type AssetEntry,
+  type AssetEntryJson,
+  type AssetManifest,
+  type AssetManifestJson,
+  type AssetMeta,
+} from './schema';
 
 /*
  * A sidecar and an asset's settings decoded by the registered kinds: where the
@@ -42,7 +51,7 @@ export function decodeAssetMeta(registries: CoreRegistries, value: unknown, path
   const meta = new RecordReader(value, path);
   const version = meta.read('version', checks.number);
   const id = meta.read('id', checks.assetId);
-  const kind = meta.read('kind', kindText);
+  const kind = meta.read('kind', checks.assetKind);
   const kindVersion = meta.read('kindVersion', checks.number);
   const importedAt = meta.read('importedAt', checks.number);
   const hash = meta.read('hash', checks.string);
@@ -64,5 +73,53 @@ export function decodeAssetMeta(registries: CoreRegistries, value: unknown, path
   return meta.done({ known: true, meta: { version, id, kind: definition.id, kindVersion, importedAt, hash, settings } });
 }
 
-/** An asset kind's id as a file writes it. */
-const kindText: Check<Id<'assetKind'>> = { expected: 'an asset kind', is: isAssetKindId, standIn: fixedId('assetKind', '(refused)') };
+/**
+ * One asset of the manifest, its settings decoded by its kind. An entry whose
+ * kind its settings do not carry is refused at `kind`: the two name one thing.
+ */
+export function readAssetEntry(registries: CoreRegistries, json: AssetEntryJson, path: DecodePath = []): Decoded<AssetEntry> {
+  const settings = decodeAssetSettings(registries, json.settings, [...path, 'settings']);
+  if (!settings.ok) return settings;
+  if (settings.value.kind !== json.kind) {
+    return {
+      ok: false,
+      diagnostics: [{ code: 'field.invalid', message: `expected ${shown(settings.value.kind)}, its settings' kind, found ${shown(json.kind)}`, path: [...path, 'kind'] }],
+    };
+  }
+  return { ok: true, value: { ...json, kind: settings.value.kind, settings: settings.value } };
+}
+
+/**
+ * The manifest a window receives, each entry's settings decoded by its kind
+ * with the window's registries. The main decoded every one of them already, so
+ * a refusal here is a defect, or two builds side by side: its asset joins the
+ * refused, named, rather than the window being left with no assets at all.
+ */
+export function readAssetManifest(registries: CoreRegistries, json: AssetManifestJson): AssetManifest {
+  const assets: AssetEntry[] = [];
+  const refused: RefusedFile[] = [...json.refused];
+  for (const entry of json.assets) {
+    const read = readAssetEntry(registries, entry);
+    if (read.ok) assets.push(read.value);
+    else refused.push({ path: entry.path, diagnostics: read.diagnostics });
+  }
+  return { version: json.version, assets, folders: json.folders, refused };
+}
+
+/** A staged file, its settings decoded by its kind; one with none has nothing to decode. */
+function readStagedFile(registries: CoreRegistries, json: StagedFileJson, path: DecodePath): Decoded<StagedFile> {
+  if (json.settings === null) return { ok: true, value: { ...json, kind: null, settings: null } };
+  const settings = decodeAssetSettings(registries, json.settings, [...path, 'settings']);
+  return settings.ok ? { ok: true, value: { ...json, kind: settings.value.kind, settings: settings.value } } : settings;
+}
+
+/** An import session as the window's dialog reads it: every staged file's settings decoded by its kind. */
+export function readImportSession(registries: CoreRegistries, json: ImportSessionStateJson): Decoded<ImportSessionState> {
+  const files: StagedFile[] = [];
+  for (const [index, file] of json.files.entries()) {
+    const read = readStagedFile(registries, file, ['files', index]);
+    if (!read.ok) return read;
+    files.push(read.value);
+  }
+  return { ok: true, value: { ...json, files } };
+}

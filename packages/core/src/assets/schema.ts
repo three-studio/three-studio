@@ -6,19 +6,22 @@ import type { MaterialDef } from '../scene/schema';
 import { isRecord } from '../conform';
 import {
   checks,
+  decodeRefusedFile,
   invalid,
+  jsonObject,
   listDecoder,
   listOf,
   nullable,
   RecordReader,
   shown,
-  type Check,
   type DecodePath,
   type Decoded,
+  type JsonObject,
+  type RefusedFile,
 } from '../decoded';
-import type { AssetKind, AssetSettings } from './kind';
+import type { AssetKind, AssetKindId, AssetSettings } from './kind';
 import type { AssetKindDefinition } from './kindDefinition';
-import { KERNEL_ASSET_KINDS, type TextureEncoding } from './kinds';
+import type { TextureEncoding } from './kinds';
 
 export type { AssetKind, AssetKindId, AssetKinds, AssetSettings } from './kind';
 
@@ -192,8 +195,10 @@ export interface BuildManifest {
   /**
    * What each asset was imported with. The sidecars stay in the project, so
    * without this a model imported at ×0.01 would ship at its file's own scale.
+   * JSON, as the bridge carries them: the player reads each by its kind with
+   * its registries.
    */
-  assetSettings: Record<string, AssetSettings>;
+  assetSettings: Record<string, AssetSettingsJson>;
   /**
    * The compiled behaviour bundle, or `null` when the project has none.
    *
@@ -321,6 +326,11 @@ export interface AssetManifest {
   assets: AssetEntry[];
   /** Every folder under `assets/`, relative to it, for the folder tree. */
   folders: string[];
+  /**
+   * The sidecars this build refused, each with why: their assets are not
+   * listed, and the files are left as found for the window to name at open.
+   */
+  refused: RefusedFile[];
 }
 
 export const ASSET_MANIFEST_VERSION = 1;
@@ -448,7 +458,7 @@ export function hasImagePreview(asset: { kind: AssetKind; path: string }): boole
 }
 
 export function emptyManifest(): AssetManifest {
-  return { version: ASSET_MANIFEST_VERSION, assets: [], folders: [] };
+  return { version: ASSET_MANIFEST_VERSION, assets: [], folders: [], refused: [] };
 }
 
 // ------------------------------------------------------------- what crosses to a window
@@ -460,22 +470,40 @@ export function emptyManifest(): AssetManifest {
  */
 
 /**
- * A kind of the kernel's, for what crosses the bridge before it is decoded
- * where the registries are: the preload activates nothing, so a kind a module
- * adds cannot cross yet.
+ * An asset's settings as the bridge carries them: an object of JSON values.
+ * Only a kind's definition can read them, and the preload activates nothing,
+ * so they are decoded by their kind at the end that holds the registries
+ * (`readAssetManifest`), and a module's kind crosses as the kernel's do.
  */
-const kernelKinds: ReadonlyMap<string, AssetKindDefinition> = new Map(KERNEL_ASSET_KINDS.map((kind) => [kind.id, kind]));
+export type AssetSettingsJson = JsonObject;
 
-/** A kernel kind's id, as the bridge carries one. */
-export const kernelAssetKind: Check<AssetKind> = {
-  expected: `one of ${[...kernelKinds.keys()].map((kind) => shown(kind)).join(', ')}`,
-  is: (value): value is AssetKind => typeof value === 'string' && kernelKinds.has(value),
-  standIn: 'script',
-};
+/** An asset of the manifest as the bridge carries it: its kind an id, its settings JSON. */
+export type AssetEntryJson = Omit<AssetEntry, 'kind' | 'settings'> & { kind: AssetKindId; settings: AssetSettingsJson };
 
-/** An asset's settings as the bridge carries them, decoded by a kernel kind's schema. */
-export function decodeKernelAssetSettings(value: unknown, path: DecodePath = []): Decoded<AssetSettings> {
-  return decodeByKind(isRecord(value) ? kernelKinds.get(String(value['kind'])) : undefined, kernelAssetKind.expected, value, path);
+/** The manifest as the bridge carries it; `readAssetManifest` reads it where the registries are. */
+export type AssetManifestJson = Omit<AssetManifest, 'assets'> & { assets: AssetEntryJson[] };
+
+/** An import's outcome as the bridge carries it. */
+export type AssetImportResultJson = Omit<AssetImportResult, 'imported'> & { imported: AssetEntryJson[] };
+
+const decodeSettingsJson = jsonObject('an object of settings');
+
+/** One asset of the manifest, its settings left for its kind. */
+export function decodeAssetEntryJson(value: unknown, path: DecodePath = []): Decoded<AssetEntryJson> {
+  const entry = new RecordReader(value, path);
+  return entry.done({
+    id: entry.read('id', checks.assetId),
+    name: entry.read('name', checks.string),
+    kind: entry.read('kind', checks.assetKind),
+    path: entry.read('path', checks.string),
+    folder: entry.read('folder', checks.string),
+    sizeBytes: entry.read('sizeBytes', checks.number),
+    modifiedAt: entry.read('modifiedAt', checks.number),
+    importedAt: entry.read('importedAt', checks.number),
+    hash: entry.read('hash', checks.string),
+    settings: entry.decode('settings', decodeSettingsJson) ?? {},
+    importedPath: entry.read('importedPath', nullable(checks.string)),
+  });
 }
 
 /** Settings decoded by `definition`, or one fault at `kind` when there is none. */
@@ -492,34 +520,18 @@ export function decodeByKind(
   return definition.decode(value, path);
 }
 
-/** One asset of the manifest. */
-export function decodeAssetEntry(value: unknown, path: DecodePath = []): Decoded<AssetEntry> {
-  const entry = new RecordReader(value, path);
-  return entry.done({
-    id: entry.read('id', checks.assetId),
-    name: entry.read('name', checks.string),
-    kind: entry.read('kind', kernelAssetKind),
-    path: entry.read('path', checks.string),
-    folder: entry.read('folder', checks.string),
-    sizeBytes: entry.read('sizeBytes', checks.number),
-    modifiedAt: entry.read('modifiedAt', checks.number),
-    importedAt: entry.read('importedAt', checks.number),
-    hash: entry.read('hash', checks.string),
-    settings: entry.decode('settings', decodeKernelAssetSettings) ?? { kind: 'script' },
-    importedPath: entry.read('importedPath', nullable(checks.string)),
-  });
-}
-
-const decodeAssetEntries = listDecoder(decodeAssetEntry);
+const decodeAssetEntries = listDecoder(decodeAssetEntryJson);
 const strings = listOf(checks.string);
+const decodeRefusedFiles = listDecoder(decodeRefusedFile);
 
-/** Every asset of the project and its folders, as a window lists them. */
-export function decodeAssetManifest(value: unknown, path: DecodePath = []): Decoded<AssetManifest> {
+/** Every asset of the project, its folders and the sidecars refused, as a window receives them. */
+export function decodeAssetManifestJson(value: unknown, path: DecodePath = []): Decoded<AssetManifestJson> {
   const manifest = new RecordReader(value, path);
   return manifest.done({
     version: manifest.read('version', checks.number),
     assets: manifest.decode('assets', decodeAssetEntries) ?? [],
     folders: manifest.read('folders', strings),
+    refused: manifest.decode('refused', decodeRefusedFiles) ?? [],
   });
 }
 
@@ -552,7 +564,7 @@ function decodeDuplicate(value: unknown, path: DecodePath): Decoded<{ fileName: 
 const decodeDuplicates = listDecoder(decodeDuplicate);
 
 /** What an import wrote, skipped as a duplicate, and could not read. */
-export function decodeAssetImportResult(value: unknown, path: DecodePath = []): Decoded<AssetImportResult> {
+export function decodeAssetImportResult(value: unknown, path: DecodePath = []): Decoded<AssetImportResultJson> {
   const result = new RecordReader(value, path);
   return result.done({
     imported: result.decode('imported', decodeAssetEntries) ?? [],

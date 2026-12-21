@@ -145,7 +145,7 @@ export async function discoverScenes(projectPath: string): Promise<Pick<ProjectC
   // Nothing here is repaired or filled in on read, so the id in the file is the
   // whole of what is cached — and it is checked when it is reused, since an
   // index is a file somebody may have edited.
-  const index = await FileIndex.open<string>(projectPath, 'scenes.index.json', SCENE_INDEX_BUILT_BY);
+  const index = await FileIndex.open(projectPath, 'scenes.index.json', SCENE_INDEX_BUILT_BY);
 
   const walk = async (directory: string): Promise<void> => {
     let entries;

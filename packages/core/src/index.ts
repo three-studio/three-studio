@@ -90,10 +90,9 @@ export {
   PHYSICS_MATERIAL_ASSET_VERSION,
   applyAssetChange,
   decodeAssetChange,
-  decodeAssetEntry,
+  decodeAssetEntryJson,
   decodeAssetImportResult,
-  decodeAssetManifest,
-  decodeKernelAssetSettings,
+  decodeAssetManifestJson,
   emptyAssetChange,
   emptyManifest,
   hasImagePreview,
@@ -101,20 +100,31 @@ export {
 } from './assets/schema';
 export type {
   AssetEntry,
+  AssetEntryJson,
   AssetImportResult,
+  AssetImportResultJson,
   AssetKind,
   AssetKindId,
   AssetKinds,
   AssetChange,
   AssetManifest,
+  AssetManifestJson,
   AssetMeta,
   AssetSettings,
+  AssetSettingsJson,
   BuildManifest,
   BuildScene,
   MaterialAssetFile,
   PhysicsMaterialAssetFile,
 } from './assets/schema';
-export { decodeAssetMeta, decodeAssetSettings, type SidecarRead } from './assets/sidecar';
+export {
+  decodeAssetMeta,
+  decodeAssetSettings,
+  readAssetEntry,
+  readAssetManifest,
+  readImportSession,
+  type SidecarRead,
+} from './assets/sidecar';
 /* What an asset is: a kind defined by its settings' schema, and the kernel's eight. */
 export { defineAssetKind, type AssetKindDefinition } from './assets/kindDefinition';
 export {
@@ -166,7 +176,9 @@ export type {
   ImportPlanItem,
   ImportPreviewRequest,
   ImportSessionState,
+  ImportSessionStateJson,
   StagedFile,
+  StagedFileJson,
   TextReader,
 } from './assets/import';
 
@@ -196,6 +208,7 @@ export {
   decodeRefusedFile,
   formatDiagnostics,
   invalid,
+  jsonObject,
   listDecoder,
   listOf,
   missing,
@@ -207,7 +220,7 @@ export {
   unwrap,
   versionRefusal,
 } from './decoded';
-export type { Check, DecodePath, Decoded, Decoder, Diagnostic, DiagnosticCode, LeafChecks, RefusedFile } from './decoded';
+export type { Check, DecodePath, Decoded, Decoder, Diagnostic, DiagnosticCode, JsonObject, LeafChecks, RefusedFile } from './decoded';
 
 export {
   collectSceneAssets,
