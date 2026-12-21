@@ -8,6 +8,7 @@ import {
   devicesAddress,
   physicsLayers,
   scenesLoading,
+  shortcutsBindings,
 } from '@three-studio/core';
 import type { SettingsCategory } from '../registries';
 import { settingDrawer } from './drawer';
@@ -15,6 +16,7 @@ import { AddressDrawer } from './drawers/AddressDrawer';
 import { LayersDrawer } from './drawers/LayersDrawer';
 import { LoadingSceneDrawer } from './drawers/LoadingSceneDrawer';
 import { ProjectPage } from './drawers/ProjectPage';
+import { ShortcutsPage } from './drawers/ShortcutsPage';
 
 /** The kernel's pages of the settings view: the project's three, then Three Studio's. */
 export const KERNEL_SETTINGS_CATEGORIES: readonly SettingsCategory[] = [
@@ -30,5 +32,5 @@ export const KERNEL_SETTINGS_CATEGORIES: readonly SettingsCategory[] = [
   { id: PHYSICS_CATEGORY, label: 'Physics', scope: 'project', order: 30, drawers: [settingDrawer(physicsLayers, LayersDrawer)] },
   { id: EDITOR_CATEGORY, label: 'Editor', scope: 'application', order: 10 },
   { id: DEVICES_CATEGORY, label: 'Devices', scope: 'application', order: 20, drawers: [settingDrawer(devicesAddress, AddressDrawer)] },
-  { id: SHORTCUTS_CATEGORY, label: 'Shortcuts', scope: 'application', order: 30 },
+  { id: SHORTCUTS_CATEGORY, label: 'Shortcuts', scope: 'application', order: 30, drawers: [settingDrawer(shortcutsBindings, ShortcutsPage)] },
 ];
