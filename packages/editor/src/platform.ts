@@ -1,35 +1,33 @@
-import type { Platform, StudioBridge } from '@three-studio/core';
+import type { Platform } from '@three-studio/host-api';
 
 /**
- * The editor also has to render outside Electron (storybook-style harnesses,
- * and eventually a browser build), so the bridge is treated as optional here
- * even though it is always present in the desktop app.
+ * The platform's primary modifier, in a menu's words and as a test of a press.
+ *
+ * Made from the platform the host says the window runs on (`platformKeys`),
+ * which the shortcuts service holds. This module read `window.studio` when it
+ * loaded, so a test that stubbed the bridge afterwards still got the platform of
+ * no bridge at all, and every test of a key ran as if on Linux.
  */
-const bridge = typeof window === 'undefined' ? undefined : window.studio;
-
-export const isMac = bridge?.platform === 'darwin';
-
-/** Modifier prefix for shortcut hints: `⌘S` on macOS, `Ctrl+S` elsewhere. */
-export const modKey = isMac ? '⌘' : 'Ctrl+';
-export const shiftKey = isMac ? '⇧' : 'Shift+';
-
-/**
- * True when the platform's primary modifier is held (Cmd on macOS, Ctrl
- * elsewhere). Structurally typed so React's synthetic events pass too.
- */
-export function hasModifier(event: { metaKey: boolean; ctrlKey: boolean }): boolean {
-  return isMac ? event.metaKey : event.ctrlKey;
+export interface PlatformKeys {
+  readonly isMac: boolean;
+  /** Modifier prefix for shortcut hints: `⌘S` on macOS, `Ctrl+S` elsewhere. */
+  readonly mod: string;
+  readonly shift: string;
+  /**
+   * True when the platform's primary modifier is held (Cmd on macOS, Ctrl
+   * elsewhere). Structurally typed so React's synthetic events pass too.
+   */
+  hasModifier(event: { metaKey: boolean; ctrlKey: boolean }): boolean;
 }
 
-/**
- * The platform, read when asked rather than when this module loads: a test
- * stubs the bridge after this module has loaded, the way the device commands
- * read it when they need it.
- */
-function currentPlatform(): Platform | undefined {
-  return typeof window === 'undefined'
-    ? undefined
-    : (window.studio as StudioBridge | undefined)?.platform;
+export function platformKeys(platform: Platform): PlatformKeys {
+  const isMac = platform === 'darwin';
+  return {
+    isMac,
+    mod: isMac ? '⌘' : 'Ctrl+',
+    shift: isMac ? '⇧' : 'Shift+',
+    hasModifier: (event) => (isMac ? event.metaKey : event.ctrlKey),
+  };
 }
 
 /**
@@ -41,7 +39,7 @@ function currentPlatform(): Platform | undefined {
  * said `Show in Finder` on every platform, beside two tooltips that said
  * `Reveal in file manager` for the same gesture.
  */
-export function showInFileManagerLabel(platform = currentPlatform()): string {
+export function showInFileManagerLabel(platform: Platform): string {
   switch (platform) {
     case 'darwin':
       return 'Show in Finder';

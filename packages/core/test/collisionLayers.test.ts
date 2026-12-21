@@ -1,7 +1,6 @@
 import {
-  conformPhysicsSettings,
   createDefaultLayer,
-  createPhysicsSettings,
+  physicsLayers,
   layerNamesProblem,
   layersTouch,
   setLayersTouch,
@@ -91,7 +90,7 @@ describe("the matrix's checkboxes", () => {
 
 describe('a table that can be saved', () => {
   it('says why a table cannot be saved', () => {
-    expect(layerNamesProblem(createPhysicsSettings().layers)).toBeNull();
+    expect(layerNamesProblem(physicsLayers.default)).toBeNull();
     expect(layerNamesProblem([createDefaultLayer(), { id: 'a', name: '  ', ignores: [] }])).toMatch(/name/i);
     // As the Layer row would list them: two alike would read as one.
     expect(
@@ -107,47 +106,3 @@ describe('a table that can be saved', () => {
   });
 });
 
-/*
- * A table read where it arrives — the project file, a settings patch, a launch
- * — entry by entry: `conform` takes an array as a tuple, and gave back the
- * model's table whenever the lengths differed.
- */
-describe('a layer table, where it arrives', () => {
-  const read = (layers: unknown) => conformPhysicsSettings({ ...createPhysicsSettings(), layers }).layers;
-
-  it('reads a table entry by entry', () => {
-    expect(
-      read([
-        { id: 'x', name: 'X', ignores: [3, 'default', 'nobody'] },
-        { id: 'x', name: 'Again' },
-        'oops',
-        { name: 'no id' },
-        { id: '', name: 'Empty' },
-      ]),
-    ).toEqual([createDefaultLayer(), { id: 'x', name: 'X', ignores: ['default'] }]);
-    expect(read([{ id: 'y', name: 7, ignores: 'all' }])).toEqual([
-      createDefaultLayer(),
-      { id: 'y', name: 'y', ignores: [] },
-    ]);
-  });
-
-  it('puts Default first, keeps sixteen, and calls Default Default', () => {
-    const twenty = Array.from({ length: 20 }, (_, i): CollisionLayer => ({ id: `l${i}`, name: `L${i}`, ignores: [] }));
-    expect(read(twenty)).toEqual([createDefaultLayer(), ...twenty.slice(0, 15)]);
-
-    expect(read([{ id: 'x', name: 'X', ignores: [] }, { id: 'default', name: 'World', ignores: ['x'] }])).toEqual([
-      { ...createDefaultLayer(), ignores: ['x'] },
-      { id: 'x', name: 'X', ignores: [] },
-    ]);
-  });
-
-  it('a table that is not an array is Default alone', () => {
-    expect(read('oops')).toEqual([createDefaultLayer()]);
-    expect(read({ default: createDefaultLayer() })).toEqual([createDefaultLayer()]);
-  });
-
-  it('keeps the gravity and step it reads beside the table', () => {
-    const settings = conformPhysicsSettings({ gravity: [0, -3, 0], fixedTimestep: 'fast', layers: [] });
-    expect(settings).toEqual({ ...createPhysicsSettings(), gravity: [0, -3, 0] });
-  });
-});

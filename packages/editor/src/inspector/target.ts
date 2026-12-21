@@ -11,8 +11,7 @@ import {
   type SceneDoc,
 } from '@three-studio/core';
 import { removeComponent, setComponentNestedField } from '../commands/sceneCommands';
-import { expandedScene } from '../state/expansion';
-import { tuneComponentField, tunedComponent } from '../state/tuning';
+import type { ViewportServices } from '../viewport/viewportServices';
 
 /**
  * What the Inspector edits, whether that is one entity or forty.
@@ -67,7 +66,7 @@ export interface ComponentTarget {
   write(path: readonly string[], value: unknown, options?: WriteOptions): void;
   /**
    * The value tuned on the running game, during Play: the world takes it,
-   * `state/tuning` keeps it, and the document is not written.
+   * the play service keeps it, and the document is not written.
    */
   tune(path: readonly string[], value: unknown): void;
   remove(): void;
@@ -82,7 +81,7 @@ export function readPath(source: unknown, path: readonly string[]): unknown {
   let current: unknown = source;
   for (const key of path) {
     if (typeof current !== 'object' || current === null) return undefined;
-    current = (current as Record<string, unknown>)[key];
+    current = Reflect.get(current, key);
   }
   return current;
 }
@@ -97,17 +96,18 @@ export function readPath(source: unknown, path: readonly string[]): unknown {
 export class SingleTarget implements EntityTarget {
   constructor(
     private readonly registries: CoreRegistries,
+    private readonly services: ViewportServices,
     private readonly entityId: EntityId,
   ) {}
 
   private get entity(): EntityDoc | undefined {
-    return expandedScene(this.registries).scene.entities.get(this.entityId);
+    return this.services.documents.expanded().scene.entities.get(this.entityId);
   }
 
   components(): readonly ComponentTarget[] {
     if (!this.entity) return [];
-    return componentsOf(this.registries, expandedScene(this.registries).scene, this.entityId).map(
-      (component) => new SingleComponentTarget(this.registries, this.entityId, component.id, component),
+    return componentsOf(this.registries, this.services.documents.expanded().scene, this.entityId).map(
+      (component) => new SingleComponentTarget(this.registries, this.services, this.entityId, component.id, component),
     );
   }
 }
@@ -127,11 +127,12 @@ export class SingleTarget implements EntityTarget {
 export class MultiTarget implements EntityTarget {
   constructor(
     private readonly registries: CoreRegistries,
+    private readonly services: ViewportServices,
     private readonly entityIds: readonly EntityId[],
   ) {}
 
   private get entities(): EntityDoc[] {
-    const scene = expandedScene(this.registries).scene;
+    const scene = this.services.documents.expanded().scene;
     return this.entityIds
       .map((id) => scene.entities.get(id))
       .filter((entity): entity is EntityDoc => entity !== undefined);
@@ -147,7 +148,7 @@ export class MultiTarget implements EntityTarget {
    * component only survives if every other entity has one to match it.
    */
   components(): readonly ComponentTarget[] {
-    const scene = expandedScene(this.registries).scene;
+    const scene = this.services.documents.expanded().scene;
     const entities = this.entities;
     const first = entities[0];
     if (first === undefined || entities.length < 2) return [];
@@ -167,6 +168,7 @@ export class MultiTarget implements EntityTarget {
       shared.push(
         new MultiComponentTarget(
           this.registries,
+          this.services,
           this.entityIds.slice(0, entities.length),
           component.type,
           nth,
@@ -182,6 +184,7 @@ export class MultiTarget implements EntityTarget {
 class MultiComponentTarget implements ComponentTarget {
   constructor(
     private readonly registries: CoreRegistries,
+    private readonly services: ViewportServices,
     private readonly entityIds: readonly EntityId[],
     readonly type: ComponentType,
     private readonly nth: number,
@@ -189,7 +192,7 @@ class MultiComponentTarget implements ComponentTarget {
   ) {}
 
   private each(): { entityId: EntityId; component: ComponentDoc }[] {
-    const scene = expandedScene(this.registries).scene;
+    const scene = this.services.documents.expanded().scene;
     const out: { entityId: EntityId; component: ComponentDoc }[] = [];
     for (const entityId of this.entityIds) {
       const component = scene.entities.has(entityId)
@@ -203,26 +206,27 @@ class MultiComponentTarget implements ComponentTarget {
   /** The first one's, re-resolved: the panel holds this object across frames. As tuned, during Play. */
   read(path: readonly string[]): unknown {
     const first = this.each()[0];
-    return readPath(first && tunedComponent(first.entityId, first.component), path);
+    return readPath(first && this.services.play.tunedComponent(first.entityId, first.component), path);
   }
 
   write(path: readonly string[], value: unknown, options?: WriteOptions): void {
     // Writing the same value to N components lands as N patches in one entry,
     // because `setComponentNestedField` shares the coalesce key.
     for (const { entityId, component } of this.each()) {
-      setComponentNestedField(this.registries, entityId, component.id, path, value, options);
+      const { documents, notifications } = this.services;
+      setComponentNestedField(documents, this.registries, notifications, entityId, component.id, path, value, options);
     }
   }
 
   tune(path: readonly string[], value: unknown): void {
     for (const { entityId, component } of this.each()) {
-      tuneComponentField(this.registries, entityId, component.id, path, value);
+      this.services.play.tuneComponentField(entityId, component, path, value);
     }
   }
 
   remove(): void {
     for (const { entityId, component } of this.each()) {
-      removeComponent(entityId, component.id);
+      removeComponent(this.services.documents, entityId, component.id);
     }
   }
 }
@@ -240,6 +244,7 @@ function nthOfType(
 class SingleComponentTarget implements ComponentTarget {
   constructor(
     private readonly registries: CoreRegistries,
+    private readonly services: ViewportServices,
     private readonly entityId: EntityId,
     private readonly componentId: ComponentId,
     readonly representative: ComponentDoc,
@@ -251,23 +256,25 @@ class SingleComponentTarget implements ComponentTarget {
 
   /** Re-read every time: the panel holds this object across many frames. */
   private get live(): ComponentDoc | undefined {
-    return findComponentById(expandedScene(this.registries).scene, this.entityId, this.componentId);
+    return findComponentById(this.services.documents.expanded().scene, this.entityId, this.componentId);
   }
 
   read(path: readonly string[]): unknown {
     const live = this.live;
-    return readPath(live && tunedComponent(this.entityId, live), path);
+    return readPath(live && this.services.play.tunedComponent(this.entityId, live), path);
   }
 
   write(path: readonly string[], value: unknown, options?: WriteOptions): void {
-    setComponentNestedField(this.registries, this.entityId, this.componentId, path, value, options);
+    const { documents, notifications } = this.services;
+    setComponentNestedField(documents, this.registries, notifications, this.entityId, this.componentId, path, value, options);
   }
 
   tune(path: readonly string[], value: unknown): void {
-    tuneComponentField(this.registries, this.entityId, this.componentId, path, value);
+    const live = this.live;
+    if (live) this.services.play.tuneComponentField(this.entityId, live, path, value);
   }
 
   remove(): void {
-    removeComponent(this.entityId, this.componentId);
+    removeComponent(this.services.documents, this.entityId, this.componentId);
   }
 }

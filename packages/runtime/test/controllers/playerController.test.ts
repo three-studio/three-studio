@@ -2,11 +2,11 @@ import {
   colliderType,
   createColliderShape,
   createEntity,
-  createPhysicsSettings,
-  playerControllerType,
-  createRenderingSettings,
-  rigidbodyType,
   fixedId,
+  physicsLayers,
+  playerControllerType,
+  renderingBatching,
+  rigidbodyType,
   type ColliderComponent,
   type PlayerControllerComponent,
   type SceneDoc,
@@ -14,7 +14,7 @@ import {
 } from '@three-studio/core';
 import { Euler, Object3D } from 'three/webgpu';
 import { afterEach, describe, expect, it } from 'vitest';
-import { sceneWith } from '../../../core/test/fixtures';
+import { sceneWith, settingsWith } from '../../../core/test/fixtures';
 import { AssetCache } from '../../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../../src/assets/AssetResolver';
 import { PlayerController } from '../../src/controllers/PlayerController';
@@ -171,13 +171,13 @@ async function rigWith(gravity: Vec3, startY: number): Promise<Rig> {
     sun: new SunService(),
     registries,
     assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-    rendering: { ...createRenderingSettings(), batching: false },
+    settings: settingsWith([renderingBatching, false]),
   });
   binder.sync(scene);
   live.push(binder);
 
   const physics = await PhysicsWorld.create(
-    { ...createPhysicsSettings(), gravity, fixedTimestep: STEP },
+    { gravity, layers: physicsLayers.default, fixedStep: STEP },
     { scene, objects: binder },
   );
   // Handed every component, as a world's first pass hands it those it mounts.
@@ -236,7 +236,7 @@ describe('PlayerController falls at the world it is in', () => {
 
   it('scales the fall with the project gravity instead of assuming Earth', async () => {
     // The defect: `const GRAVITY = 9.81` was written into the controller while
-    // every other body in the scene read `PhysicsSettings.gravity`. Changing a
+    // every other body in the scene read the project's `physics.gravity`. Changing a
     // project's gravity moved everything except the player.
     //
     // Asserted as a ratio rather than a closed form because the integration is

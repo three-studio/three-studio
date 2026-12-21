@@ -1,9 +1,9 @@
-import type { AssetSettings, ModelSettings } from '@three-studio/core';
+import type { AssetSettings } from '@three-studio/core';
 import { disposeModel, loadModelFromUrl } from '@three-studio/runtime';
-import type { EditorRegistries } from '../../registries';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
   Box3,
+  BufferGeometry,
   Color,
   DirectionalLight,
   Group,
@@ -13,13 +13,12 @@ import {
   PerspectiveCamera,
   Scene,
   Vector3,
-  type Mesh,
   type Object3D,
 } from 'three/webgpu';
 import type { EditorViewport } from '../../viewport/EditorViewport';
-import { acquireViewport } from '../../viewport/viewportHost';
-import type { ModelFacts } from './facts';
-import type { PreviewSurface } from './PreviewSurface';
+import type { EditorServices } from '../../services/services';
+import { formatCount, formatUnits, type PreviewFacts } from './facts';
+import type { PreviewSource, PreviewSurface } from './PreviewSurface';
 
 /** Slightly lighter than the panel, so a dark model still has an edge. */
 const BACKDROP = 0x2a2a2a;
@@ -58,17 +57,16 @@ export class ModelPreview implements PreviewSurface {
   /** The loaded file, untouched. Settings are applied to the pivot above it. */
   private readonly pivot = new Group();
   private model: Object3D | null = null;
+  /** What gives the model back: the cache's hold of an imported one, else freeing the file read here. */
+  private release: (() => void) | null = null;
   private disposed = false;
 
-  /** `registries` makes the window's viewport, if the dock has not made it yet. */
-  constructor(private readonly registries: EditorRegistries) {}
-
-  async open(container: HTMLElement, url: string): Promise<ModelFacts | null> {
+  async open(container: HTMLElement, source: PreviewSource, services: EditorServices): Promise<PreviewFacts | null> {
     // The one viewport of this window, created if the dock has not asked for it
     // yet. Nothing here needs it to be showing anything: a viewport with no
     // panel measures a zero box for the edit view and the game's canvas, and
     // sizes its surface to whatever else is asking, which is this.
-    const viewport = await acquireViewport(this.registries);
+    const viewport = await services.viewport.acquire();
     if (this.disposed) return null;
     this.viewport = viewport;
 
@@ -88,28 +86,34 @@ export class ModelPreview implements PreviewSurface {
     // having no way back is the fastest way to make a preview look broken.
     this.controls.enablePan = false;
 
-    const loaded = await loadModelFromUrl(url, new LoadingManager());
-    if (this.disposed) return null;
+    const loaded = await previewModel(source, services);
+    if (loaded === null) return null;
+    this.release = loaded.release;
+    // Freed at once when the preview went away while the file was loading.
+    if (this.disposed) {
+      loaded.release();
+      return null;
+    }
     this.model = loaded.object;
     this.pivot.add(this.model);
 
-    const facts = measure(this.model, loaded.animations.length);
-    this.fit(facts.size);
-    return facts;
+    const measured = measure(this.model, loaded.animations);
+    this.fit(measured.size);
+    return modelFacts(measured);
   }
 
   update(settings: AssetSettings): void {
     const object = this.model;
     if (settings.kind !== 'model' || object === null) return;
-    const model = settings as ModelSettings;
+    const model = settings;
 
     this.pivot.scale.setScalar(model.scale);
     // A quarter turn back about X, which is what "the file calls Z up" means
     // once it is in a Y-up scene.
     this.pivot.rotation.x = model.upAxis === 'z' ? -Math.PI / 2 : 0;
 
-    if (model.format === 'fbx') {
-      const hide = model.collisionMeshes === 'ignore';
+    if (model.format.kind === 'fbx') {
+      const hide = model.format.collisionMeshes === 'ignore';
       object.traverse((child) => {
         if (isCollisionHull(child)) child.visible = !hide;
       });
@@ -120,12 +124,11 @@ export class ModelPreview implements PreviewSurface {
     this.disposed = true;
     // First, so that the frame loop has stopped asking this for a scene before
     // the geometry under it is taken apart.
-    this.viewport?.detachPreview();
+    this.viewport?.detachPreview(this.scene);
     this.viewport = null;
     this.controls?.dispose();
-    // Its textures too, which freeing the geometries and materials left on the
-    // GPU: a file previewed and cancelled kept every image it carried.
-    if (this.model !== null) disposeModel(this.model);
+    this.release?.();
+    this.release = null;
   }
 
   private buildLights(): void {
@@ -166,31 +169,111 @@ export class ModelPreview implements PreviewSurface {
   }
 }
 
+/**
+ * The model a source names, and what gives it back.
+ *
+ * An imported asset is held through the project's cache: the Inspector's
+ * preview of a model the scene draws shares its master rather than loading the
+ * file a second time, and gives the hold back rather than freeing geometry the
+ * scene still draws. Its clone is as imported — pruned, its materials replaced
+ * when asked —, then stood back at scale one and upright, so that the draft's
+ * scale and up axis apply to it as they do to a file not yet imported, and its
+ * bounds are the file's own units, which Fit to 1 m divides by.
+ *
+ * A file not yet imported is read here and freed with its textures, which
+ * freeing the geometries and materials alone left on the GPU: a file previewed
+ * and cancelled kept every image it carried.
+ */
+export async function previewModel(
+  source: PreviewSource,
+  services: Pick<EditorServices, 'project'>,
+): Promise<{ readonly object: Object3D; readonly animations: number; release(): void } | null> {
+  if ('asset' in source) {
+    const hold = services.project.cache.holdModel(source.asset.id, null);
+    const object = await hold.object.catch(() => null);
+    if (object === null) {
+      hold.dispose();
+      return null;
+    }
+    object.scale.setScalar(1);
+    object.rotation.set(0, 0, 0);
+    return { object, animations: object.animations.length, release: () => hold.dispose() };
+  }
+  const loaded = await loadModelFromUrl(source.url, new LoadingManager());
+  return { object: loaded.object, animations: loaded.animations.length, release: () => disposeModel(loaded.object) };
+}
+
+/** What opening the file found. */
+export interface Measured {
+  readonly meshes: number;
+  readonly triangles: number;
+  readonly materials: number;
+  readonly animations: number;
+  /** Bounding box, in the file's own units — which is the point of showing it. */
+  readonly size: readonly [number, number, number];
+}
+
+/**
+ * The counts, then the bounds and what the draft's scale makes of them; and Fit
+ * to 1 m, which needs those bounds and so is the preview's to offer.
+ */
+export function modelFacts(measured: Measured): PreviewFacts {
+  const plural = (count: number, word: string, many = `${word}s`) => `${count} ${count === 1 ? word : many}`;
+  const counts = [
+    plural(measured.meshes, 'mesh', 'meshes'),
+    `${formatCount(measured.triangles)} tris`,
+    plural(measured.materials, 'material'),
+    ...(measured.animations > 0 ? [plural(measured.animations, 'animation')] : []),
+  ].join(' · ');
+  const extent = Math.max(...measured.size);
+  return {
+    describe: (settings) => {
+      if (settings.kind !== 'model') return [counts];
+      const scale = settings.scale;
+      return [
+        counts,
+        `bounds ${measured.size.map(formatUnits).join(' × ')} → ${formatUnits(extent * scale)} m at ×${scale}`,
+      ];
+    },
+    actions: [
+      {
+        label: 'Fit to 1 m',
+        // The tallest dimension becomes one unit. Not a guess at the true size —
+        // a starting point that puts an Unreal export in the same world as the
+        // grid, from which a real number is a nudge away rather than a rebuild.
+        apply: (settings) =>
+          settings.kind === 'model' && Number.isFinite(extent) && extent > 0 ? { ...settings, scale: 1 / extent } : settings,
+      },
+    ],
+  };
+}
+
 /** Unreal writes its collision hulls into the FBX under this prefix. */
 function isCollisionHull(object: Object3D): boolean {
   return object.name.toUpperCase().startsWith('UCX_');
 }
 
-function measure(model: Object3D, animations: number): ModelFacts {
+function measure(model: Object3D, animations: number): Measured {
   let meshes = 0;
   let triangles = 0;
   const materials = new Set<unknown>();
 
   model.traverse((child) => {
-    const mesh = child as Partial<Mesh>;
-    if (!mesh.geometry) return;
+    // Whatever draws geometry, read by what it holds: a mesh, and a line or
+    // points as well, as the count always has.
+    if (!('geometry' in child) || !(child.geometry instanceof BufferGeometry)) return;
     meshes += 1;
-    const index = mesh.geometry.getIndex();
-    const position = mesh.geometry.getAttribute('position');
+    const index = child.geometry.getIndex();
+    const position = child.geometry.getAttribute('position');
     triangles += Math.floor((index?.count ?? position?.count ?? 0) / 3);
-    for (const material of [mesh.material ?? []].flat()) materials.add(material);
+    const drawn = 'material' in child ? child.material : undefined;
+    for (const material of Array.isArray(drawn) ? drawn : drawn === undefined ? [] : [drawn]) materials.add(material);
   });
 
   const box = new Box3().setFromObject(model);
   const size = box.isEmpty() ? new Vector3() : box.getSize(new Vector3());
 
   return {
-    kind: 'model',
     meshes,
     triangles,
     materials: materials.size,

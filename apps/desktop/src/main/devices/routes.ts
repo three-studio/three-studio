@@ -16,8 +16,8 @@ import {
   jsonOf,
   type AssetEntry,
   type CoreRegistries,
-  type DeviceLaunchOptions,
   type DeviceTransport,
+  type SettingsValues,
 } from '@three-studio/core';
 import { companionsOf } from '../assetScan';
 import { escapeAttribute, insertIntoHead } from '../html';
@@ -70,10 +70,11 @@ export interface DeviceRoutes {
   /** The launch to answer from: `null` until there is one, and after a stop. */
   launch: () => Launch | null;
   /**
-   * The launch options, read on every request as the token is: an option
-   * changed while devices run reaches the next `build.json` they fetch.
+   * Three Studio's settings, where the launch options are, read on every
+   * request as the token is: an option changed while devices run reaches the
+   * next `build.json` they fetch.
    */
-  launchOptions: () => DeviceLaunchOptions;
+  launchOptions: () => SettingsValues;
   /** The link with each device: its streams, and what it posts. */
   link: DeviceLink;
   /** The scheme the server answers on, which a device's `Origin` names. */

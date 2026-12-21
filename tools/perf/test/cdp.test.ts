@@ -56,3 +56,4 @@ describe('the target list', () => {
     expect(decodeTargets({ not: 'a list' })).toEqual([]);
   });
 });
+

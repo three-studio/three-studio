@@ -5,16 +5,7 @@
  * collision groups, the checkboxes of Project Settings and the world's
  * warnings — and is written once, here.
  */
-import { isRecord } from '../conform';
-import {
-  checks,
-  invalid,
-  listOf,
-  RecordReader,
-  type DecodePath,
-  type Decoded,
-  type Diagnostic,
-} from '../decoded';
+import type { FieldValue, SchemaField } from '../fieldSchema';
 
 /** The layer every collider starts on, and the one a collider naming a removed layer collides as. */
 export const DEFAULT_LAYER_ID = 'default';
@@ -22,19 +13,27 @@ export const DEFAULT_LAYER_ID = 'default';
 /** Rapier's ceiling: its collision groups are sixteen bits of membership and sixteen of filter. */
 export const MAX_COLLISION_LAYERS = 16;
 
-/** One collision layer of the project. */
-export interface CollisionLayer {
-  /** What a collider names. Never shown, never reused, and not a bit: the running world assigns those. */
-  id: string;
-  /** What the Inspector and the matrix show. Unique in the table. */
-  name: string;
-  /**
-   * Ids of the layers it passes through. Two layers touch unless either lists
-   * the other, so the matrix is stored as what passes through and a new layer
-   * meets everything, as in Unity and Godot.
-   */
-  ignores: string[];
-}
+/**
+ * One collision layer of the project, as `physics.layers` holds it.
+ *
+ * - `id`: what a collider names. Never shown, never reused, and not a bit: the
+ *   running world assigns those.
+ * - `name`: what the Inspector and the matrix show. Unique in the table.
+ * - `ignores`: ids of the layers it passes through. Two layers touch unless
+ *   either lists the other, so the matrix is stored as what passes through and
+ *   a new layer meets everything, as in Unity and Godot.
+ */
+export const collisionLayerField = {
+  type: 'object',
+  label: 'Layer',
+  fields: {
+    id: { type: 'string', label: 'Id', default: '' },
+    name: { type: 'string', label: 'Name', default: '' },
+    ignores: { type: 'list', label: 'Ignores', item: { type: 'string', label: 'Layer', default: '' }, default: [] },
+  },
+} as const satisfies SchemaField;
+
+export type CollisionLayer = FieldValue<typeof collisionLayerField>;
 
 /** Every project's first layer, which can be neither removed nor renamed. */
 export function createDefaultLayer(): CollisionLayer {
@@ -109,11 +108,10 @@ function layerOf(layers: readonly CollisionLayer[], id: string): CollisionLayer 
 }
 
 /**
- * Why a table breaks the rules every table `conformLayers` makes keeps, or
- * `null`: Default first, at most sixteen, each id once and never empty, and
+ * Why a table breaks the rules of `physics.layers`, or `null`: Default first, at most sixteen, each id once and never empty, and
  * each layer ignoring only layers of the table.
  */
-function layerTableProblem(layers: readonly CollisionLayer[]): string | null {
+export function layerTableProblem(layers: readonly CollisionLayer[]): string | null {
   const [first] = layers;
   if (first?.id !== DEFAULT_LAYER_ID) return `expected "${DEFAULT_LAYER_ID}" first, found ${first === undefined ? 'no layer' : `"${first.id}"`}`;
   if (layers.length > MAX_COLLISION_LAYERS) return `expected at most ${MAX_COLLISION_LAYERS} layers, found ${layers.length}`;
@@ -128,69 +126,4 @@ function layerTableProblem(layers: readonly CollisionLayer[]): string | null {
     if (stranger !== undefined) return `"${layer.id}" ignores "${stranger}", which is no layer of the table`;
   }
   return null;
-}
-
-function decodeLayer(value: unknown, path: DecodePath): Decoded<CollisionLayer> {
-  const layer = new RecordReader(value, path);
-  return layer.done({
-    id: layer.read('id', checks.string),
-    name: layer.read('name', checks.string),
-    ignores: layer.read('ignores', listOf(checks.string)),
-  });
-}
-
-/**
- * The table of a project file, decoded: each layer field by field, then the
- * table held to the rules `conformLayers` makes it keep — so a table the
- * editor wrote always reads, and one a hand broke is refused, where
- * `conformLayers` would have mended it into a table nobody chose.
- */
-export function decodeLayers(value: unknown, path: DecodePath): Decoded<CollisionLayer[]> {
-  if (!Array.isArray(value)) return { ok: false, diagnostics: [invalid(path, 'a list of layers', value)] };
-  const layers: CollisionLayer[] = [];
-  const diagnostics: Diagnostic[] = [];
-  value.forEach((entry: unknown, index) => {
-    const layer = decodeLayer(entry, [...path, index]);
-    if (layer.ok) layers.push(layer.value);
-    else diagnostics.push(...layer.diagnostics);
-  });
-  if (diagnostics.length > 0) return { ok: false, diagnostics };
-  const problem = layerTableProblem(layers);
-  return problem === null ? { ok: true, value: layers } : { ok: false, diagnostics: [{ code: 'layers.invalid', message: problem, path }] };
-}
-
-/**
- * A table that arrived from elsewhere — a settings patch, a launch — read
- * entry by entry.
- *
- * Not through `conform`, which takes an array as a tuple of the model's
- * length: a table of three sent where the model held one came back as Default
- * alone.
- *
- * An entry is kept when it is an object whose id is a string, neither empty nor
- * seen before; a name that is not a string reads as its id. Default comes
- * first, named as its factory names it, and is added when missing; the first
- * sixteen are kept. What a layer ignores keeps the ids of the table's layers.
- */
-export function conformLayers(value: unknown): CollisionLayer[] {
-  const entries: readonly unknown[] = Array.isArray(value) ? value : [];
-  const read: CollisionLayer[] = [];
-  for (const entry of entries) {
-    if (!isRecord(entry)) continue;
-    const { id, name, ignores } = entry;
-    if (typeof id !== 'string' || id === '' || read.some((layer) => layer.id === id)) continue;
-    read.push({
-      id,
-      name: typeof name === 'string' ? name : id,
-      ignores: Array.isArray(ignores) ? ignores.filter((other): other is string => typeof other === 'string') : [],
-    });
-  }
-
-  const stored = read.find((layer) => layer.id === DEFAULT_LAYER_ID);
-  const table = [
-    { ...createDefaultLayer(), ignores: stored?.ignores ?? [] },
-    ...read.filter((layer) => layer !== stored),
-  ].slice(0, MAX_COLLISION_LAYERS);
-  const ids = new Set(table.map((layer) => layer.id));
-  return table.map((layer) => ({ ...layer, ignores: layer.ignores.filter((other) => ids.has(other)) }));
 }

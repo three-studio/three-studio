@@ -1,19 +1,25 @@
 import {
   BUILD_LAYOUT,
   basePathProblem,
+  buildActiveProfile,
+  buildProfiles,
   normalizeBasePath,
+  scenesPersistent,
   type BuildProfile,
-  type BuildProfiles,
   type BuildTargetId,
+  type SceneEntry,
+  type SceneId,
+  type Setting,
 } from '@three-studio/core';
 import { Copy, FolderOpen, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { commandById, currentContext } from '../commands/registry';
+import { currentContext } from '../commands/command';
+import { runExport } from '../commands/exportCommands';
+import { saveSettings } from '../services/settings';
 import { useRegistries } from '../registriesContext';
-import { useProjectStore } from '../state/projectStore';
-import { notify } from '../state/toastStore';
-import { Field, Modal, type ModalSection } from '../ui/Modal';
-import { tooltip } from '../ui/Tooltip';
+import { useServices } from '../servicesContext';
+import { useStore } from 'zustand';
+import { Field, Modal, type ModalSection, tooltip } from '@three-studio/ui';
 
 /**
  * Configures and starts a build.
@@ -27,6 +33,11 @@ import { tooltip } from '../ui/Tooltip';
  * the dialog is what makes a second one cheap, and because a picker that
  * appears the day a target lands is a redesign rather than an addition.
  */
+
+/** Whether a `<select>`'s value names a target this dialog offers: the DOM hands back text. */
+function isTarget(value: string): value is BuildTargetId {
+  return Object.hasOwn(TARGETS, value);
+}
 
 const TARGETS: Record<BuildTargetId, { label: string; description: string }> = {
   web: {
@@ -54,54 +65,51 @@ const INPUT =
 
 export function PackageDialog({ onClose }: { onClose: () => void }) {
   const registries = useRegistries();
-  const project = useProjectStore((s) => s.project);
+  const services = useServices();
+  const project = useStore(services.project.store, (s) => s.project);
   // Only the ones a profile can actually name; a file whose id another file
   // claimed first would ship that other file. See `SceneEntry.shadowedBy`.
-  const known = useProjectStore((s) => s.scenes).filter((scene) => scene.shadowedBy === null);
-  const [draft, setDraft] = useState<BuildProfiles | null>(project?.settings.build ?? null);
-  const [activeId, setActiveId] = useState(project?.settings.build.active ?? 'web');
+  const known = useStore(services.project.store, (s) => s.scenes).filter((scene) => scene.shadowedBy === null);
+  const [draft, setDraft] = useState<BuildProfile[]>(() => services.settings.get(buildProfiles));
+  // Shipped with every profile, ticked or not: the export adds them.
+  const persistent = services.settings.get(scenesPersistent);
+  const [activeId, setActiveId] = useState(() => services.settings.get(buildActiveProfile));
   const [busy, setBusy] = useState(false);
   // This computer's, by profile id, asked of the main process: they are not in
   // the project, so `draft` does not hold them. See `BuildProfile`.
   const [outputDirs, setOutputDirs] = useState<Readonly<Record<string, string>>>({});
 
   useEffect(() => {
-    void window.studio.build.outputDirs().then(setOutputDirs);
-  }, []);
+    void services.host.build.outputDirs().then(setOutputDirs);
+  }, [services]);
 
-  if (!project || !draft) return null;
+  if (!project) return null;
 
-  const profile = draft.profiles[activeId];
+  const profile = draft.find((candidate) => candidate.id === activeId);
   const outputDir = outputDirs[activeId] ?? null;
-  const ids = Object.keys(draft.profiles);
-  const sections: readonly ModalSection[] = ids.map((id) => ({
-    id,
-    label: draft.profiles[id]?.name ?? id,
-    group: 'Profiles',
-  }));
+  const sections: readonly ModalSection[] = draft.map(({ id, name }) => ({ id, label: name || id, group: 'Profiles' }));
+  // The table's rules — ids unique, every base usable — as the main process
+  // will hold the write to them.
+  const problem = buildProfiles.problem(draft);
 
   const patch = (changes: Partial<BuildProfile>) => {
-    if (!profile) return;
-    setDraft({
-      ...draft,
-      profiles: { ...draft.profiles, [activeId]: { ...profile, ...changes } },
-    });
+    setDraft(draft.map((candidate) => (candidate.id === activeId ? { ...candidate, ...changes } : candidate)));
   };
 
-  const persist = async (next: BuildProfiles): Promise<void> => {
-    const saved = await window.studio.project.updateSettings({ build: next });
-    useProjectStore.getState().adoptProject(saved);
-  };
+  // The profiles and the one chosen, written together: the export runs the
+  // active one, as the file says.
+  const persist = (): Promise<void> =>
+    saveSettings(services, new Map<Setting<unknown>, unknown>([[buildProfiles, draft], [buildActiveProfile, activeId]]));
 
   const save = () => {
     setBusy(true);
-    void persist({ ...draft, active: activeId })
+    void persist()
       .then(() => {
-        notify({ kind: 'success', title: 'Build profile saved' });
+        services.notifications.push({ kind: 'success', title: 'Build profile saved' });
         onClose();
       })
       .catch((cause: unknown) => {
-        notify({
+        services.notifications.push({
           kind: 'error',
           title: 'Could not save the profile',
           description: cause instanceof Error ? cause.message : String(cause),
@@ -114,13 +122,13 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
     setBusy(true);
     // Saved first: a build must be reproducible from what is on disk, not from
     // what happened to be typed into a dialog that is about to close.
-    void persist({ ...draft, active: activeId })
+    void persist()
       .then(() => {
         onClose();
-        commandById('runExport').run(currentContext(registries));
+        runExport.run(currentContext(registries, services));
       })
       .catch((cause: unknown) => {
-        notify({
+        services.notifications.push({
           kind: 'error',
           title: 'Could not start the build',
           description: cause instanceof Error ? cause.message : String(cause),
@@ -131,20 +139,17 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
 
   const duplicate = () => {
     if (!profile) return;
-    const id = `${activeId}-copy-${Object.keys(draft.profiles).length}`;
-    setDraft({
-      ...draft,
-      profiles: { ...draft.profiles, [id]: { ...profile, name: `${profile.name} copy` } },
-    });
+    const id = `${activeId}-copy-${draft.length}`;
+    setDraft([...draft, { ...profile, id, name: `${profile.name} copy` }]);
     setActiveId(id);
   };
 
   const remove = () => {
-    if (ids.length <= 1) return; // A project with no profile could not build.
-    const { [activeId]: _removed, ...rest } = draft.profiles;
-    const next = Object.keys(rest)[0]!;
-    setDraft({ ...draft, profiles: rest, active: next });
-    setActiveId(next);
+    const rest = draft.filter((candidate) => candidate.id !== activeId);
+    const [next] = rest; // A project with no profile could not build.
+    if (next === undefined) return;
+    setDraft(rest);
+    setActiveId(next.id);
   };
 
   // Scene ids. Empty means "the start scene only", as the profile documents.
@@ -153,6 +158,7 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
   // Read from the raw field rather than the normalized one, so the message
   // appears while the offending character is being typed rather than on blur.
   const baseProblem = basePathProblem(profile?.basePath ?? '');
+  const refusal = baseProblem ?? problem;
   const base = normalizeBasePath(profile?.basePath ?? '');
 
   return (
@@ -176,8 +182,8 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
           <button
             type="button"
             onClick={remove}
-            disabled={ids.length <= 1}
-            {...tooltip(ids.length <= 1 ? 'A project needs at least one profile' : 'Delete this profile')}
+            disabled={draft.length <= 1}
+            {...tooltip(draft.length <= 1 ? 'A project needs at least one profile' : 'Delete this profile')}
             className="flex items-center gap-1 rounded-sm px-2 py-1 text-2xs text-ink-muted hover:bg-surface-3 hover:text-error disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-ink-muted"
           >
             <Trash2 size={11} />
@@ -186,7 +192,8 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
           <button
             type="button"
             onClick={save}
-            disabled={busy}
+            disabled={busy || refusal !== null}
+            {...tooltip(refusal)}
             className="rounded-sm px-3 py-1 text-2xs text-ink-muted hover:bg-surface-3 hover:text-ink disabled:opacity-50"
           >
             Save
@@ -197,8 +204,8 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
             // No ellipsis and disabled without a folder: the button no longer
             // asks for anything, and a label promising a question it will not
             // ask is worse than a disabled one.
-            disabled={busy || !outputDir || baseProblem !== null}
-            {...tooltip(baseProblem ?? (outputDir ? undefined : 'Choose an output folder first'))}
+            disabled={busy || !outputDir || refusal !== null}
+            {...tooltip(refusal ?? (outputDir ? undefined : 'Choose an output folder first'))}
             className="rounded-sm bg-accent-dim px-3 py-1 text-2xs text-ink hover:bg-accent/40 disabled:opacity-50"
           >
             Build
@@ -221,7 +228,10 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
           <Field label="Target" hint={TARGETS[profile.target].description}>
             <select
               value={profile.target}
-              onChange={(event) => patch({ target: event.target.value as BuildTargetId })}
+              onChange={(event) => {
+                const target = event.target.value;
+                if (isTarget(target)) patch({ target });
+              }}
               className={INPUT}
             >
               {Object.entries(TARGETS).map(([id, target]) => (
@@ -232,9 +242,10 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
             </select>
           </Field>
 
-          <Field label="Title" hint="Shown in the browser tab and on the loading screen.">
+          <Field label="Title" hint="Shown in the browser tab and on the loading screen. Empty is the project’s name.">
             <input
               value={profile.title}
+              placeholder={project.name}
               onChange={(event) => patch({ title: event.target.value })}
               className={INPUT}
             />
@@ -245,7 +256,7 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
             hint="Where this build will be served from. Empty keeps every URL relative to the page, which works at any address ending in a slash. Otherwise “/” for a site root, “/games/demo/” for a subdirectory, or a full origin such as “http://localhost:8080/” — which then has to send CORS headers."
           >
             <input
-              value={profile.basePath ?? ''}
+              value={profile.basePath}
               placeholder="relative to the page"
               // The raw value, not the normalized one: normalizing on every
               // keystroke appends a slash to “/g” and puts the caret behind it,
@@ -272,42 +283,9 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
 
           <Field
             label="Scenes"
-            hint="The first one is the entry point; the rest ship beside it for a script to load."
+            hint="The first one is the entry point; the rest ship beside it for a script to load. Persistent scenes ship with every profile."
           >
-            <div className="rounded-xs border border-line-soft bg-surface-0">
-              {known.map((scene, index) => {
-                const checked = scenes.includes(scene.id);
-                const isEntry = checked && scenes[0] === scene.id;
-                return (
-                  <label
-                    key={scene.id}
-                    className="flex items-center gap-2 border-b border-line-soft/40 px-2 py-1.5 last:border-b-0"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={(event) => {
-                        // Kept in the project's own order, so the entry point
-                        // does not change with the order things were ticked.
-                        const next = known
-                          .filter((candidate) =>
-                            candidate.id === scene.id
-                              ? event.target.checked
-                              : scenes.includes(candidate.id),
-                          )
-                          .map((candidate) => candidate.id);
-                        patch({ scenes: next });
-                      }}
-                    />
-                    <span className="flex-1 truncate text-2xs text-ink">{scene.name}</span>
-                    {isEntry && <span className="text-2xs text-ink-dim">entry</span>}
-                    {index === 0 && !checked && (
-                      <span className="text-2xs text-warn">start scene</span>
-                    )}
-                  </label>
-                );
-              })}
-            </div>
+            <ProfileScenes known={known} ticked={scenes} persistent={persistent} onChange={(next) => patch({ scenes: next })} />
           </Field>
 
           <Field
@@ -336,7 +314,7 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
                 onClick={() => {
                   // Remembered by the main process as it is chosen, not saved
                   // with the profile: Save writes the project, and this is not in it.
-                  void window.studio.build
+                  void services.host.build
                     .chooseOutputDir(activeId)
                     // `null` is a dismissed picker: leave what was there.
                     .then((chosen) => chosen && setOutputDirs((dirs) => ({ ...dirs, [activeId]: chosen })));
@@ -351,5 +329,61 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
         </section>
       )}
     </Modal>
+  );
+}
+
+/**
+ * A profile's scenes, in the project's order: ticked to ship, the first ticked
+ * the entry, a persistent scene marked — the export ships it whatever is
+ * ticked. Apart from the dialog, which floats above the window, so that its
+ * rows render on their own.
+ */
+export function ProfileScenes({
+  known,
+  ticked,
+  persistent,
+  onChange,
+}: {
+  readonly known: readonly SceneEntry[];
+  readonly ticked: readonly SceneId[];
+  readonly persistent: readonly SceneId[];
+  onChange(scenes: SceneId[]): void;
+}) {
+  return (
+    <div className="rounded-xs border border-line-soft bg-surface-0">
+      {known.map((scene, index) => {
+        const checked = ticked.includes(scene.id);
+        const isEntry = checked && ticked[0] === scene.id;
+        return (
+          <label
+            key={scene.id}
+            className="flex items-center gap-2 border-b border-line-soft/40 px-2 py-1.5 last:border-b-0"
+          >
+            <input
+              type="checkbox"
+              checked={checked}
+              onChange={(event) => {
+                // Kept in the project's own order, so the entry point
+                // does not change with the order things were ticked.
+                const next = known
+                  .filter((candidate) =>
+                    candidate.id === scene.id
+                      ? event.target.checked
+                      : ticked.includes(candidate.id),
+                  )
+                  .map((candidate) => candidate.id);
+                onChange(next);
+              }}
+            />
+            <span className="flex-1 truncate text-2xs text-ink">{scene.name}</span>
+            {isEntry && <span className="text-2xs text-ink-dim">entry</span>}
+            {persistent.includes(scene.id) && <span className="text-2xs text-ink-dim">persistent</span>}
+            {index === 0 && !checked && (
+              <span className="text-2xs text-warn">start scene</span>
+            )}
+          </label>
+        );
+      })}
+    </div>
   );
 }

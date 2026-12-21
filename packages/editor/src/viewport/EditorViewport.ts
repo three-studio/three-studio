@@ -1,18 +1,17 @@
-import type { EditorRegistries } from '../registries';
+import type { ViewportRegistries } from './viewportRegistries';
+import type { ViewportServices } from './viewportServices';
+import type { ViewportStateService } from '../services/viewportState';
 import {
   capabilitiesOf,
-  componentsOfType,
-  createRenderingSettings,
   type EntityId,
-  type ExpandedScene,
-  type RenderingSettings,
+  type SettingsValues,
+  materialKind,
 } from '@three-studio/core';
 import {
-  AssetCache,
   StudioTime,
+  type AssetCache,
   forgetRenderLists,
   type RenderHost,
-  physicsDebugLines,
   type World,
   type SceneBinder,
 } from '@three-studio/runtime';
@@ -23,27 +22,17 @@ import {
   type Scene,
   type WebGPURenderer,
 } from 'three/webgpu';
-import {
-  editorAssetResolver,
-  useAssetStore,
-} from '../state/assetStore';
-import { audioPreview } from '../audio/preview';
-import { useOverlayStore } from '../state/overlayStore';
 import { timescaleFor } from './timescale';
-import { useDocumentStore } from '../state/documentStore';
-import { expandedScene } from '../state/expansion';
-import { Selection } from '../state/selection';
-import { useProjectStore } from '../state/projectStore';
-import { useEditorStore } from '../state/editorStore';
-import { useViewportStore } from '../state/viewportStore';
+import { selectSelection } from '../services/documents';
 import { FlyControls } from './FlyControls';
 import { GizmoController } from './GizmoController';
 import { horizontalPlaneHit } from './dropPlane';
 import { Picker } from './Picker';
-import { createEditorProjection } from './editorProjection';
+import { createEditorProjection, type EditorProjection } from './editorProjection';
 import type { Presentation } from './Presentation';
 import { ViewportInput } from './ViewportInput';
-import { PhysicsDebug } from './PhysicsDebug';
+import type { ActiveTool, ToolPointer, ToolSurface } from './toolSurface';
+import { GameOverlays } from './worldOverlays';
 import { PlaySession } from './PlaySession';
 import { ViewportRenderer } from './ViewportRenderer';
 import { gameTakesFocus, viewState, type ViewState } from './viewState';
@@ -52,14 +41,6 @@ import type { ViewportOverlay } from './overlay/ViewportOverlay';
 
 /** Guards against runaway movement after the window was backgrounded. */
 const MAX_FRAME_DELTA = 0.1;
-/**
- * What the window's asset cache keeps of the files nothing holds any more.
- *
- * An undo of a delete, or Stop then Play again, then finds a common model
- * where it was, with no reload; a model bigger than this is freed at once, so
- * that one huge file does not sit in memory for the rest of the session.
- */
-const EDITOR_IDLE_ASSET_BYTES = 256 * 1024 * 1024;
 /** Reused per frame to keep the selection sync allocation-free. */
 const SCRATCH_SIZE = new Vector3();
 const SCRATCH_DIRECTION = new Vector3();
@@ -101,10 +82,9 @@ export class EditorViewport {
 
   /**
    * The project's loaded files, for every world this window draws: the edit
-   * view, and Play, which finds the edit view's models already loaded. Made
-   * here because every world of the window is this viewport's, and a window
-   * opens one project, once; freed with it. Its resolver reads the asset store
-   * lazily, so it stays correct as assets are imported.
+   * view, and Play, which finds the edit view's models already loaded. The
+   * project service's, which outlives this viewport: the window's end is its
+   * end.
    */
   readonly assets: AssetCache;
   /**
@@ -131,23 +111,28 @@ export class EditorViewport {
    */
   readonly overlay: ViewportOverlay;
   readonly picker: Picker;
-  /** What the last expansion produced; see `expandDirty`. */
-  private lastSources: ExpandedScene['sources'] = new Map();
-  /** This consumer's own place in the document's revision log. */
-  private lastSeen = 0;
+  /** Brings the projection to the active document; see `EditorProjection.follow`. */
+  private readonly follow: EditorProjection['follow'];
   readonly gizmo: GizmoController;
 
   private readonly outline: SelectionOutline;
-  private readonly fallbackLighting: Group;
   private readonly grid: Group;
 
-  /** Who gets the pointer: the camera, the gizmo, or the selection. */
+  /** Who gets the pointer: the camera, the gizmo, or the tool. */
   private readonly input: ViewportInput;
+  /**
+   * The edit view as a tool sees it: its camera, the gizmo, picking, the
+   * surface under the pointer and a group to draw in. An object of its own,
+   * so a tool's view is it and the services side by side.
+   */
+  readonly surface: ToolSurface;
+  /** The tool the pointer goes to, and its frame; `null` until one is used. Read at event time; see `InputSubjects`. */
+  tool: ActiveTool | null = null;
 
   /** Play, Pause and Stop, and everything that has to happen around them. */
   private readonly play: PlaySession;
-  /** Rapier's debug view, laid over whichever world runs. */
-  private readonly physicsDebug = new PhysicsDebug();
+  /** What the editor lays over the running game, every registered overlay's drawing; the shown ones drawn. */
+  private readonly gameOverlays: GameOverlays;
 
   /**
    * Whether the game is still owed the keyboard, and where the focus was at the
@@ -160,39 +145,48 @@ export class EditorViewport {
   private lastFrameTime = 0;
   private disposed = false;
 
-  static async create(registries: EditorRegistries): Promise<EditorViewport> {
+  static async create(
+    registries: ViewportRegistries,
+    services: ViewportServices,
+    state: ViewportStateService,
+  ): Promise<EditorViewport> {
     /*
      * The project's own settings, so the viewport shows what a build will —
      * read once, here, and carried from here to everything this viewport
-     * builds. Play mode reads the same object rather than the store again, so
-     * pressing Play cannot pick up a different answer than the edit view is
-     * already showing. That is the whole of this task: one reading, one answer.
+     * builds, until the window restarts. Play reads the project's at its
+     * press, as a launch does.
      */
-    const rendering =
-      useProjectStore.getState().project?.settings.rendering ?? createRenderingSettings();
-    return new EditorViewport(await ViewportRenderer.create(rendering), rendering, registries);
+    const settings = services.settings.store.getState().project;
+    return new EditorViewport(await ViewportRenderer.create(settings), settings, registries, services, state);
   }
 
   private constructor(
     view: ViewportRenderer,
     /**
      * The project's settings, read once by `create` and carried from here to
-     * everything this viewport builds — the projection, and the running game
-     * through `PlayHost`. Play reading the store again is how the two came
-     * apart. Public because `PlayHost` names it.
+     * what the edit view builds: its renderer and its projection keep them
+     * until the window restarts. Play reads the project's at its press.
      */
-    readonly rendering: RenderingSettings,
+    settings: SettingsValues,
     /**
      * The window's registries: what the edit view draws each type with, and
      * what Play builds its game from. Public because `PlayHost` names it.
      */
-    readonly registries: EditorRegistries,
+    readonly registries: ViewportRegistries,
+    /**
+     * The window's services, kept from construction: what the frame loop and
+     * Play read per frame comes from here, through a field, never looked up.
+     */
+    private readonly services: ViewportServices,
+    /**
+     * The viewport service's state, which this viewport reads each frame — the
+     * tools and the toggles — and publishes to: its backend, its counters, its
+     * fallback light.
+     */
+    private readonly state: ViewportStateService,
   ) {
     this.view = view;
-    this.assets = new AssetCache(registries, {
-      resolver: editorAssetResolver,
-      idleBudgetBytes: EDITOR_IDLE_ASSET_BYTES,
-    });
+    this.assets = services.project.cache;
 
     /*
      * Built here rather than as a field initialiser, because a field
@@ -201,29 +195,31 @@ export class EditorViewport {
      * one statement each, in an order nothing enforced.
      *
      * The document goes in at construction, so this viewport's first frame is
-     * not also its first sync. `lastSeen` stays at zero regardless: the frame
-     * loop's own pass is what records `lastSources`, and skipping it would
-     * leave a prefab instance's produced ids unknown to the very next edit.
+     * not also its first build. Its first `follow` makes a full pass all the
+     * same: that pass is what records what each prefab instance produced, and
+     * skipping it would leave those ids unknown to the very next edit.
      */
     const projection = createEditorProjection({
-      document: expandedScene(registries).scene,
+      document: services.documents.expanded().scene,
       registries,
       assets: this.assets,
-      rendering,
+      settings,
       // The one thing the binder cannot do without a device; see `EnvironmentBinder`.
       renderer: view.renderer,
       // Shared materials are pushed in rather than pulled: the binder builds a
       // mesh synchronously, so it cannot await one.
-      materials: useAssetStore.getState().materials,
+      materials: services.assets.library(materialKind).documents,
       time: this.time,
+      console: services.console,
     });
     this.world = projection.world;
     this.scene = projection.scene;
     this.binder = projection.binder;
     this.overlay = projection.overlay;
     this.outline = projection.outline;
-    this.fallbackLighting = projection.fallbackLighting;
     this.grid = projection.grid;
+    this.follow = projection.follow;
+    this.gameOverlays = new GameOverlays(registries.worldOverlays.values(), services.console);
 
     this.camera = new PerspectiveCamera(60, 1, 0.1, 5000);
     this.camera.position.set(8, 6, 12);
@@ -235,13 +231,13 @@ export class EditorViewport {
     // fields it reads are filled in on the lines below. See `InputSubjects`.
     this.input = new ViewportInput(this.view.editView.canvas, this);
 
-    this.controls = new FlyControls(this.camera, this.view.editView.canvas);
+    this.controls = new FlyControls(this.camera, this.view.editView.canvas, services.shortcuts.keys);
     // `locked` was documented as "excluded from picking" and read by
     // nobody. One rule, `capabilitiesOf`, answers here and at the gizmo below.
     this.picker = new Picker(
       this.binder,
       (entityId) => {
-        const scene = expandedScene(registries).scene;
+        const scene = services.documents.expanded().scene;
         return (
           !scene.entities.has(entityId) ||
           capabilitiesOf(scene, entityId).has('translate')
@@ -251,18 +247,28 @@ export class EditorViewport {
       // their marker. Tested before the scene — see `Picker.pickOverlay`.
       this.overlay.markers,
     );
-    this.gizmo = new GizmoController(registries, this.camera, this.view.editView.canvas);
+    this.gizmo = new GizmoController(registries, services.documents, services.settings, this.camera, this.view.editView.canvas);
     // Into the group the projection reserved for it, because `TransformControls`
     // needs a canvas and the projection is built without one. The pivot goes in
     // too: `TransformControls` tracks the world matrix of what it is attached
     // to, and an object outside the graph never gets one.
     projection.transformGizmo.add(this.gizmo.helper, this.gizmo.pivotObject, this.gizmo.readoutObject);
 
-    // Last, after the camera's listeners and the gizmo's; see `InputSubjects`.
-    this.input.installSelection();
+    const canvas = this.view.editView.canvas;
+    this.surface = {
+      camera: this.camera,
+      setGizmo: (mode) => state.setGizmo(mode),
+      pick: (pointer) =>
+        this.picker.pick(pointer.clientX, pointer.clientY, canvas.getBoundingClientRect(), this.camera) ?? null,
+      hit: (pointer) => this.hit(pointer),
+      drawing: projection.toolDrawing,
+    };
 
-    useViewportStore.getState().setBackend(view.backend);
-    this.play = new PlaySession(this);
+    // Last, after the camera's listeners and the gizmo's; see `InputSubjects`.
+    this.input.installTool();
+
+    state.setBackend(view.backend);
+    this.play = new PlaySession(this, services);
     this.play.watch();
     // Who holds the keys and the mouse, said for the Viewport: the game hears
     // keys only while its canvas holds the focus.
@@ -343,14 +349,43 @@ export class EditorViewport {
     return this.view.previewView.canvas;
   }
 
-  detachPreview(): void {
+  /**
+   * Takes `scene`'s preview off, and nothing if another has replaced it: the
+   * Inspector's preview of a model and the import dialog's can both be up, the
+   * later one drawn, and the one closed first must not take the other's away.
+   */
+  detachPreview(scene: Scene): void {
+    if (this.preview?.scene !== scene) return;
     this.preview = null;
     this.view.detach(this.view.previewView);
   }
 
 
+  /**
+   * Hands the pointer to `next`, or to no tool. A tool left is told first
+   * (`dispose`), its handles taken off and its drawing emptied, so the next
+   * starts from a view with nothing of the last one's. `followTool` leaves the
+   * last tool before it activates the next, whose `activate` may set the
+   * handles and draw: handing its handlers over here then changes nothing else.
+   */
+  useTool(next: ActiveTool | null): void {
+    const left = this.tool;
+    this.tool = null;
+    if (left !== null) {
+      try {
+        left.handlers.dispose?.();
+      } catch (error) {
+        left.fault(error);
+      }
+      this.state.setGizmo(null);
+      this.surface.drawing.clear();
+    }
+    this.tool = next;
+  }
+
   dispose(): void {
     this.disposed = true;
+    this.useTool(null);
     this.view.gameView.canvas.removeEventListener('focus', this.publishGameKeys);
     this.view.gameView.canvas.removeEventListener('blur', this.publishGameKeys);
     document.removeEventListener('pointerlockchange', this.publishGameMouse);
@@ -360,11 +395,8 @@ export class EditorViewport {
     this.gizmo.dispose();
     this.outline.dispose();
     this.overlay.dispose();
-    this.physicsDebug.dispose();
+    this.gameOverlays.dispose();
     this.world.dispose();
-    // After every world that held from it, and before the device its buffers
-    // live on.
-    this.assets.dispose();
     // Last, and it takes the loop, the observer, the three canvases and the
     // device with it.
     this.view.dispose();
@@ -380,8 +412,7 @@ export class EditorViewport {
 
   /** What the Viewport shows now, read the way the panel reads it. */
   private viewNow(): ViewState {
-    const { gameShown, gameHasKeys, gameHasMouse } = useViewportStore.getState();
-    return viewState({ playState: useEditorStore.getState().playState, gameShown, gameHasKeys, gameHasMouse });
+    return viewState(this.services.play.store.getState());
   }
 
   /** The running game, or `null` when stopped. Read-only; use the transport. */
@@ -469,12 +500,12 @@ export class EditorViewport {
    */
   private readonly publishGameKeys = () => {
     const canvas = this.view.gameView.canvas;
-    useViewportStore.getState().setGameHasKeys(document.hasFocus() && document.activeElement === canvas);
+    this.services.play.setGameHasKeys(document.hasFocus() && document.activeElement === canvas);
   };
 
   /** Whether the pointer is locked to the game's canvas, read afresh at each change. */
   private readonly publishGameMouse = () => {
-    useViewportStore.getState().setGameHasMouse(document.pointerLockElement === this.view.gameView.canvas);
+    this.services.play.setGameHasMouse(document.pointerLockElement === this.view.gameView.canvas);
   };
 
   /** Frame a world-space sphere; used by the F shortcut and by selection. */
@@ -500,8 +531,8 @@ export class EditorViewport {
    */
   dropPoint(clientX: number, clientY: number): Vector3 {
     const rect = this.view.editView.canvas.getBoundingClientRect();
-    const hit = this.picker.raycast(clientX, clientY, rect, this.camera);
-    if (hit) return hit;
+    const hit = this.picker.surface(clientX, clientY, rect, this.camera);
+    if (hit) return hit.point;
 
     const origin = this.camera.position;
     const direction = this.camera.getWorldDirection(SCRATCH_DIRECTION);
@@ -509,6 +540,16 @@ export class EditorViewport {
     if (onPlane) return onPlane;
 
     return new Vector3().copy(origin).addScaledVector(direction, 10);
+  }
+
+  /** The surface under a tool's pointer; see `ToolSurface.hit`. */
+  private hit(pointer: ToolPointer) {
+    return this.picker.surface(
+      pointer.clientX,
+      pointer.clientY,
+      this.view.editView.canvas.getBoundingClientRect(),
+      this.camera,
+    );
   }
 
   /**
@@ -529,7 +570,7 @@ export class EditorViewport {
   /**
    * Whether something owns the whole window, so there is nothing to draw for.
    *
-   * A modal is defined by `overlayStore` as a surface that "owns the whole
+   * A modal is defined by the window's overlay stack as a surface that "owns the whole
    * window until it is answered". The scene is behind an opaque panel then, and
    * drawing four thousand draw calls nobody can see is pure waste.
    *
@@ -551,15 +592,11 @@ export class EditorViewport {
    * the one-renderer rule lives, in `Presentation`.
    */
   private shouldSkipRender(): boolean {
-    return useOverlayStore.getState().stack.some((overlay) => overlay.kind === 'modal');
+    return this.services.overlays.covers('modal');
   }
 
   private tick(time: number): void {
     if (this.disposed) return;
-
-    // First thing in the frame, so a destroy reported later can be attributed to
-    // this frame's size or to no size change at all. No-op unless armed.
-    this.view.probe();
 
     // Before `beginFrame` and before either render, and *before* the covered
     // check: a viewport parked behind a modal still has to take the new size, or
@@ -605,7 +642,7 @@ export class EditorViewport {
     // three's render lists, which would otherwise keep what they last drew.
     if (this.assets.beginFrame() > 0) forgetRenderLists(this.view.renderer);
 
-    const { playState } = useEditorStore.getState();
+    const { playState } = this.services.play.store.getState();
     // What the Viewport shows, and who has its input: read once, for the whole
     // frame.
     const view = this.viewNow();
@@ -613,7 +650,7 @@ export class EditorViewport {
     // material in the document is about to sample this. Written here rather
     // than on the transport commands because this is where the state is
     // already read, and it is per frame that it has to be right.
-    this.time.timescale = timescaleFor(playState, useViewportStore.getState().animated);
+    this.time.timescale = timescaleFor(playState, this.state.store.getState().animated);
     this.time.advance(raw);
     const delta = this.time.delta;
 
@@ -638,7 +675,7 @@ export class EditorViewport {
       // previewed, because the preview builds its engine lazily. Not while the
       // game runs: the ear is the game's then, and two writers of one listener
       // is a mixing bug that sounds like a bad scene.
-      audioPreview.setListener(...cameraPose(this.camera));
+      this.services.audio.preview.setListener(...cameraPose(this.camera));
     }
 
     // The document and the selection are pulled into the edit view only while
@@ -648,8 +685,25 @@ export class EditorViewport {
     // it at once: this consumer keeps its own place in the document's log, so a
     // frame skipped is a change deferred, never one lost.
     if (view.drawn === 'edit' && this.view.editView.visible) {
-      this.syncDocument();
+      // Pulled once per frame rather than on each change: a burst of mutations
+      // — a multi-entity paste, an undo of a structural change — costs one
+      // reconcile, and the graph is always in sync with what is drawn next.
+      const lit = this.follow(this.services.documents, this.services.assets);
+      // Published, because the fallback pair is editor-only: the same document
+      // is black in Play and in a build. `World.play` says the other half of
+      // this sentence, on the screen where that half is the one that matters.
+      if (this.state.store.getState().fallbackLighting === lit) this.state.setFallbackLighting(!lit);
       this.syncSelection();
+      // The tool's frame, after the selection is in place and before the draw:
+      // `raw`, as the camera flies on it, never the game's timescale.
+      const tool = this.tool;
+      if (tool?.handlers.frame !== undefined) {
+        try {
+          tool.handlers.frame(raw);
+        } catch (error) {
+          tool.fault(error);
+        }
+      }
     }
     // Only while a handle is held: the gizmo moves the object directly and the
     // document catches up a frame later, so without this a batched object
@@ -679,29 +733,22 @@ export class EditorViewport {
     // until its first frame is in, which is what brings it on top.
     if (view.drawn === 'edit') this.view.draw(this.view.editView, this.scene, this.camera);
     else if (world) {
-      this.view.gameHost.overlay = this.overGame(world);
+      // Only while the game is seen: an overlay reads its world as it draws it.
+      this.view.gameHost.overlay = this.view.gameView.visible
+        ? this.gameOverlays.draw(world, this.state.store.getState().overlays)
+        : null;
       if (this.view.draw(this.view.gameView, world.scene, world.cameras.active)) this.play.gameDrawn();
     }
-    this.view.reportStats(time, this.controls.moveSpeed);
+    this.view.reportStats(time, this.controls.moveSpeed, this.state.setStats);
   }
-
-  /**
-   * What is laid over the game: Rapier's debug view, while the Play bar's
-   * Physics is on. Read only then, and only while the game is seen, since the
-   * world hands new arrays at each tick it is read.
-   */
-  private overGame(world: World): Scene | null {
-    if (!useEditorStore.getState().showPhysicsDebug || !this.view.gameView.visible) return null;
-    const lines = physicsDebugLines(world);
-    return lines === null ? null : this.physicsDebug.show(lines);
-  }
-
 
   private syncSelection(): void {
-    const { selection, transformMode, showGizmos, showGrid } = useEditorStore.getState();
+    const { documents } = this.services;
+    const selection = selectSelection(documents.store.getState());
+    const tools = this.state.store.getState();
     const resolve = (id: EntityId) => this.binder.getObject(id);
 
-    this.grid.visible = showGrid;
+    this.grid.visible = tools.showGrid;
 
     this.outline.update(selection, resolve);
 
@@ -718,13 +765,13 @@ export class EditorViewport {
      * for everyone, which `can('translate')` decides inside the controller from
      * the same rule that greys the menu entry.
      */
-    const current = Selection.of(selection, expandedScene(this.registries).scene);
+    const current = documents.selection();
     // `isNavigating` only covers the fly gesture; `navigating` covers pan and
     // orbit too, and it is what keeps the handles away for the whole press.
     // Never reached during Play: this runs only while the edit view is the one
     // drawn, so the handles `onPlayPressed` switched off stay off until Stop.
     this.gizmo.setEnabled(!this.controls.isNavigating && !this.input.navigating);
-    this.gizmo.update(current, resolve, bounds, transformMode);
+    this.gizmo.update(current, resolve, bounds, tools);
 
     // `current.ids` rather than the store's: an id naming nothing has already
     // been dropped there, and a marker for it would sit at the origin forever.
@@ -732,11 +779,11 @@ export class EditorViewport {
     // camera's aspect was built from, and the two differ for a frame after a
     // dock resize.
     this.overlay.update(
-      expandedScene(this.registries).scene,
+      documents.expanded().scene,
       current.ids,
       this.camera,
       this.view.editView.height,
-      showGizmos,
+      tools.showGizmos,
     );
 
     // Keep the orbit pivot and the F shortcut on the selection.
@@ -746,122 +793,6 @@ export class EditorViewport {
     }
   }
 
-
-  /**
-   * Pulls the scene document into three.js once per frame.
-   *
-   * Batching here rather than subscribing to the store means a burst of
-   * mutations (a multi-entity paste, an undo of a structural change) costs one
-   * reconcile, and the graph is always in sync with what is about to be drawn.
-   */
-  /**
-   * True when an entity carrying a prefab instance changed.
-   *
-   * The dirty set names document entities; an instance's contents are derived
-   * and have ids the document has never heard of, so a change to one cannot be
-   * expressed there.
-   */
-  /**
-   * The ids the binder has to re-read, including the ones no document names.
-   *
-   * An instance's contents are derived, so `dirtyEntities` — collected from the
-   * document — can never mention them. The first answer to that was to
-   * reconcile the whole scene whenever any instance changed, and it cost 426ms
-   * per edit at two thousand instances: the editor became unusable at exactly
-   * the scale prefabs exist for.
-   *
-   * The expansion already records what each instance produced, so the ids are
-   * there to be named. Both expansions are consulted: an instance pointed at a
-   * different prefab produces different ids, and the ones it used to produce
-   * have to be taken down.
-   */
-  private expandDirty(
-    dirty: ReadonlySet<EntityId> | undefined,
-    sources: ExpandedScene['sources'],
-  ): ReadonlySet<EntityId> | undefined {
-    if (dirty === undefined) return undefined;
-
-    const expanded = new Set(dirty);
-    for (const id of dirty) {
-      for (const made of this.lastSources.get(id)?.produced.entities ?? []) expanded.add(made.id);
-      for (const made of sources.get(id)?.produced.entities ?? []) expanded.add(made.id);
-    }
-    return expanded;
-  }
-
-  private syncDocument(): void {
-    const state = useDocumentStore.getState();
-    // Its own place in the log, asked for and never cleared. The old channel was
-    // a shared buffer that the first consumer to run emptied for everyone else,
-    // which is why there could only ever be one viewport.
-    const changes = state.changesSince(this.lastSeen);
-    this.lastSeen = changes.revision;
-
-    const entities = changes.entities === '*' ? undefined : changes.entities;
-    const touchedEntities = entities === undefined || entities.size > 0;
-    if (!touchedEntities && !changes.environment && !changes.materials && !changes.prefabs) return;
-
-    // The binder, the picker and the physics world all take a plain `SceneDoc`.
-    // Expanding here is what keeps them from each needing to know what a prefab
-    // is; the shared expansion hands back the same entity objects for anything
-    // untouched, so nothing gets rebuilt.
-    const expanded = expandedScene(this.registries);
-    const scene = expanded.scene;
-
-    /*
-     * A library change is not an entity change, and that distinction is the
-     * point of carrying it separately.
-     *
-     * Editing a material or a prefab touches no entity, yet changes what is
-     * drawn — the expansion reads the prefab table as well as the document. It
-     * used to be handled by two out-of-band `binder.sync(expandedScene().scene)`
-     * calls with no dirty set at all, i.e. a full reconcile per material tint;
-     * and `assetStore.refresh` fires both in one microtask, so the second freed
-     * what the first had retired. That was the other half of it.
-     */
-    /*
-     * A material edit names no entity, and it does not have to: the binder knows
-     * exactly which bindings it just invalidated and hands them back. That is
-     * the reconcile this phase set out to remove — two full passes per tint,
-     * fired out of band and in the same microtask.
-     *
-     * A prefab edit is the other case. It changes what the *expansion produces*,
-     * so entities appear and vanish and there is nothing to name: the pass stays
-     * full. Which is why the channel carries the two tables apart.
-     */
-    const invalidated = changes.materials
-      ? this.binder.setMaterialLibrary(useAssetStore.getState().materials)
-      : new Set<EntityId>();
-
-    const dirty = changes.prefabs ? undefined : this.expandDirty(entities, expanded.sources);
-    const merged = dirty === undefined ? undefined : new Set([...dirty, ...invalidated]);
-    // Recorded after the dirty set is built: a deleted instance is only in the
-    // previous expansion, and that is where its contents are named.
-    this.lastSources = expanded.sources;
-
-    this.binder.sync(scene, merged);
-    // The same dirty set, and for the same reason: deciding whether an entity
-    // carries a marker means reading the entity table, which is exactly the scan the
-    // component tables kept out of the frame loop. What runs per frame is only the placing.
-    this.overlay.sync(scene, merged);
-    if (changes.environment) this.binder.syncEnvironment(this.scene, scene);
-
-    // A scene with no lights of its own would render black, which reads as a
-    // bug rather than as "you have not added a light yet".
-    //
-    // Asked of the *expanded* scene, and that is the whole of it: a level whose
-    // lights all come from prefab instances has none in the document, so the
-    // fallback pair stayed on over the real ones and every such scene was lit
-    // twice.
-    // A table lookup: it used to walk every entity and every component of each,
-    // once per sync.
-    const hasAuthoredLight = componentsOfType(scene, 'light').size > 0;
-    this.fallbackLighting.visible = !hasAuthoredLight;
-    // And published, because the pair is editor-only: the same document is
-    // black in Play and in a build. `World.play` says the other half of this
-    // sentence, on the screen where that half is the one that matters.
-    useViewportStore.getState().setFallbackLighting(!hasAuthoredLight);
-  }
 }
 
 /**

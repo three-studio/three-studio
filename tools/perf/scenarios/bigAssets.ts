@@ -1,9 +1,9 @@
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { decodeScene, unwrap, entitiesWith, isRecord, type EntityId } from '@three-studio/core';
+import { buildActiveProfile, buildProfiles, decodeScene, unwrap, entitiesWith, isRecord, type EntityId } from '@three-studio/core';
 import { scanAssets } from '../../../apps/desktop/src/main/assetScan';
 import { exportBuild } from '../../../apps/desktop/src/main/build/exportBuild';
-import { openProject, readProject } from '../../../apps/desktop/src/main/project';
+import { openProject, projectSettings, readProject } from '../../../apps/desktop/src/main/project';
 import { writeGeometryProject, writeTexturesProject } from '../generate/projects';
 import { builtInRegistries } from '../registries';
 import {
@@ -24,6 +24,7 @@ import {
   pressPlay,
   pressStop,
   rendererCounts,
+  reloadModelScaled,
   undoUntilModel,
   windowShape,
 } from '../page/editor';
@@ -103,6 +104,8 @@ function recipeMetrics(name: string): [string, MetricSpec][] {
     timing(`${name}.restored.firstFrameMs`),
     ...timings('build'),
     ...memory('build'),
+    // The big model applied with new settings: one recipe's, as it holds the model worth reloading.
+    ...(name === 'geometry' ? [timing(`${name}.reload.firstFrameMs`), ...memory('reload')] : []),
   ];
 }
 
@@ -113,7 +116,7 @@ export const BIG_ASSETS_METRICS: ReadonlyMap<string, MetricSpec> = new Map(
 
 /** The entity holding the model, read from the start scene with the app's own code. */
 async function modelEntityOf(projectPath: string): Promise<EntityId> {
-  const scene = unwrap(decodeScene(builtInRegistries(), (await openProject(projectPath)).sceneJson), projectPath);
+  const scene = unwrap(decodeScene(builtInRegistries(), (await openProject(builtInRegistries(), projectPath)).sceneJson), projectPath);
   const [entityId] = entitiesWith(scene, 'model');
   if (entityId === undefined) throw new Error('the scene holds no model');
   return entityId;
@@ -198,6 +201,17 @@ async function measureEditor(
       const restored = decodeNumbers(await runInPage(editor.session, undoUntilModel, entityId, 600_000));
       metrics[`${recipe.name}.restored.firstFrameMs`] = restored['restoredMs'] ?? Number.NaN;
 
+      // Its settings applied: the old model freed at its last release while
+      // the new one parses, so no second copy is left once it is drawn.
+      if (recipe.name === 'geometry') {
+        const reloaded = decodeNumbers(await runInPage(editor.session, reloadModelScaled, { entityId, factor: 2 }, 600_000));
+        metrics[`${recipe.name}.reload.firstFrameMs`] = reloaded['reloadedMs'] ?? Number.NaN;
+        await runInPage(editor.session, waitFrames, 60);
+        Object.assign(metrics, await memoryOf(editor.session, `${recipe.name}.reload`));
+        // Back to the scale it was generated at: the next launch opens this project.
+        await runInPage(editor.session, reloadModelScaled, { entityId, factor: 0.5 }, 600_000);
+      }
+
       const exit = await editor.finish();
       checkExit(label, 'display', exit);
       context.say(
@@ -253,8 +267,8 @@ async function prepareRecipe(context: ScenarioContext, recipe: Recipe, folder: s
   const entityId = await modelEntityOf(project);
   await measureEditor(context, recipe, project, entityId, `S1-${recipe.name}-warmup`);
   const model = (await scanAssets(builtInRegistries(), project)).assets.find((asset) => asset.kind === 'model');
-  const { build } = (await readProject(project)).settings;
-  const profile = build.profiles[build.active];
+  const settings = projectSettings(builtInRegistries(), project, await readProject(project));
+  const profile = settings.get(buildProfiles).find((candidate) => candidate.id === settings.get(buildActiveProfile));
   if (!profile) throw new Error(`the ${recipe.name} project has no active build profile`);
   const out = join(folder, 'export');
   await exportBuild(builtInRegistries(), project, profile, out, [context.repo]);

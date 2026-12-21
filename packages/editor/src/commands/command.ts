@@ -1,17 +1,18 @@
-import type { AssetId, EntityId, SceneId } from '@three-studio/core';
+import type { AssetId, CommandId, EntityId, SceneId } from '@three-studio/core';
 import type { RuntimeRegistries } from '@three-studio/runtime';
-import { expandedScene } from '../state/expansion';
-import { isSceneLocked, refuseWhileLocked } from '../state/sceneLock';
+import { contained } from '../services/contained';
+import type { EditorServices } from '../services/services';
+import type { ShortcutBinding } from '../services/shortcuts';
 import { Selection } from '../state/selection';
 
 /*
  * What a command is, and nothing about which commands exist.
  *
- * Split from `registry.ts` so a family of gestures can be declared in its own
- * module without importing the table that will hold it. The table imports the
- * families; the families import this. That is the shape `core`'s component
- * registry already has, and it is the shape that has no cycle in it — three of
- * those have been paid for on this refactor.
+ * Each family declares its gestures in its own module and imports this; the
+ * window's registry (`EditorRegistries.commands`) holds them, filled by an
+ * `activate`. Nothing here imports a family or the registries, which is the
+ * shape `core`'s component registry already has, and the one with no cycle in
+ * it — three of those have been paid for on this refactor.
  */
 
 /**
@@ -27,11 +28,13 @@ export interface EditorContext {
   /**
    * The window's registries: what a gesture decodes, expands and creates with.
    *
-   * In the context because a command is a value in a table, built before any
+   * In the context because a command is a definition, made before any
    * window exists, and has no other way to them: the composition root made
    * them, and nothing holds them in a module.
    */
   readonly registries: RuntimeRegistries;
+  /** The window's services, for the same reason: what a gesture shows, asks or reaches beyond the document. */
+  readonly services: EditorServices;
   /**
    * The asset a gesture was aimed at, when it was aimed at one.
    *
@@ -60,23 +63,23 @@ export interface EditorContext {
   readonly sceneId?: SceneId;
 }
 
-export function currentContext(registries: RuntimeRegistries): EditorContext {
-  return { selection: Selection.current(registries), registries };
+export function currentContext(registries: RuntimeRegistries, services: EditorServices): EditorContext {
+  return { selection: services.documents.selection(), registries, services };
 }
 
 /** The context for a specific set of ids — a right-click outside the selection. */
-export function contextFor(registries: RuntimeRegistries, ids: readonly EntityId[]): EditorContext {
-  return { selection: Selection.of(ids, expandedScene(registries).scene), registries };
+export function contextFor(registries: RuntimeRegistries, services: EditorServices, ids: readonly EntityId[]): EditorContext {
+  return { selection: Selection.of(ids, services.documents.expanded().scene), registries, services };
 }
 
 /** The context for a gesture aimed at one asset — a tile, a row, an Inspector slot. */
-export function contextForAsset(registries: RuntimeRegistries, assetId: AssetId): EditorContext {
-  return { ...currentContext(registries), assetId };
+export function contextForAsset(registries: RuntimeRegistries, services: EditorServices, assetId: AssetId): EditorContext {
+  return { ...currentContext(registries, services), assetId };
 }
 
 /** The context for a gesture aimed at one scene — a row of the Scene menu. */
-export function contextForScene(registries: RuntimeRegistries, sceneId: SceneId): EditorContext {
-  return { ...currentContext(registries), sceneId };
+export function contextForScene(registries: RuntimeRegistries, services: EditorServices, sceneId: SceneId): EditorContext {
+  return { ...currentContext(registries, services), sceneId };
 }
 
 /**
@@ -87,6 +90,12 @@ export function contextForScene(registries: RuntimeRegistries, sceneId: SceneId)
  * context is read from, rather than looked up here for a caller that gave none.
  */
 export interface Command {
+  /**
+   * What a menu, a toolbar, a key and the palette name it by. Kernel code that
+   * runs a kernel gesture imports the command itself instead: no lookup, and a
+   * typo is the compiler's.
+   */
+  readonly id: CommandId;
   /** A function, because "Undo Move" names the gesture it would take back. */
   label(ctx: EditorContext): string;
   /** Blender's `poll()`, Unreal's `CanEditChange`. */
@@ -99,10 +108,25 @@ export interface Command {
    * says nothing, playing or not.
    */
   waitsForStop(ctx: EditorContext): boolean;
+  /**
+   * Set by a command that toggles a state: whether it is on. A menu checks its
+   * row, a toolbar lights its button, the palette marks it — one answer, so the
+   * three cannot disagree, as the Scene menu's check and the command's verdict
+   * once could, each written in its own words.
+   */
+  checked?(ctx: EditorContext): boolean;
+  /**
+   * The keys that run it out of the box, the first the one a menu shows. The
+   * window's table is derived from every registered command's, on the host's
+   * platform: `macKeys` on macOS, `keys` elsewhere.
+   */
+  readonly keys: readonly ShortcutBinding[];
+  readonly macKeys: readonly ShortcutBinding[];
 }
 
 /** What a gesture is declared as, before `run` is wrapped in its own guard. */
 interface CommandSpec {
+  readonly id: CommandId;
   label: (ctx: EditorContext) => string;
   /**
    * The command writes the scene document, so it waits for Stop: from the press
@@ -130,17 +154,21 @@ interface CommandSpec {
    * unhandled rejection, which is the sign of a gesture that forgot to.
    */
   run: (ctx: EditorContext) => void | Promise<void>;
+  /** Whether the state it toggles is on, for a command that toggles one. */
+  checked?: (ctx: EditorContext) => boolean;
+  /**
+   * Its default keys, declared with it rather than in a table of their own: a
+   * module's command brings its key the way it brings its label. A clash with
+   * another command's, or a key no press can make, fails the window at start,
+   * naming both (the shortcuts service).
+   */
+  keys?: readonly ShortcutBinding[];
+  /** Where macOS differs — only the order, so far: Delete's `⌫` comes first there. */
+  macKeys?: readonly ShortcutBinding[];
 }
 
 /**
  * Declares a gesture.
- *
- * **No `id` and no `shortcut`.** The key it is filed under in the table is its
- * id, written once; declaring it here as well would be the same string in two
- * places, and two places is where the list this whole refactor removes comes
- * back from. The shortcut went for a sharper reason — the field was here, and
- * **nothing ever read it**, while three other spellings of the same fact decided
- * what the keys did. It lives in `shell/shortcutBindings.ts` now, once.
  *
  * `can` is required rather than optional. An optional guard is a guard somebody
  * forgets, which is the same argument that makes the selection required on a
@@ -148,11 +176,28 @@ interface CommandSpec {
  * shortcut came to disagree.
  */
 export function defineCommand(spec: CommandSpec): Command {
-  const locked = (): boolean => spec.writesScene === true && isSceneLocked();
+  const locked = (ctx: EditorContext): boolean => spec.writesScene === true && ctx.services.documents.locked();
+  /*
+   * Every function a command declares is contained here, once, rather than at
+   * each of the places that ask it — a menu, a bar, a key, the palette. A label
+   * that throws reads as the command's id, a verdict as a refusal, a state as
+   * off; said once in the Console. Asked again next time: a command that
+   * throws only now and then answers the rest of the time.
+   */
+  const self = { kind: 'command', id: spec.id } as const;
+  const can = (ctx: EditorContext): boolean => contained(ctx.services.console, self, () => spec.can(ctx), false);
+  const { checked } = spec;
+  const keys = spec.keys ?? [];
   return {
-    label: (ctx) => spec.label(ctx),
-    can: (ctx) => !locked() && spec.can(ctx),
-    waitsForStop: (ctx) => locked() && spec.can(ctx),
+    id: spec.id,
+    ...(checked === undefined
+      ? {}
+      : { checked: (ctx: EditorContext) => contained(ctx.services.console, self, () => checked(ctx), false) }),
+    keys,
+    macKeys: spec.macKeys ?? keys,
+    label: (ctx) => contained(ctx.services.console, self, () => spec.label(ctx), spec.id),
+    can: (ctx) => !locked(ctx) && can(ctx),
+    waitsForStop: (ctx) => locked(ctx) && can(ctx),
     /**
      * Checked here as well as by the caller.
      *
@@ -164,14 +209,18 @@ export function defineCommand(spec: CommandSpec): Command {
      * A refusal for the game's sake is said; any other is silent, as it was. A
      * key or a double-click reaching a command that waits for Stop would
      * otherwise do nothing with nothing to say why.
+     *
+     * A body that throws ends the gesture there, said once. One that rejects
+     * later is the unhandled rejection the Console already shows: a gesture
+     * reports its own failures (`CommandSpec.run`).
      */
     run: (ctx) => {
-      if (!spec.can(ctx)) return;
-      if (locked()) {
-        refuseWhileLocked();
+      if (!can(ctx)) return;
+      if (locked(ctx)) {
+        ctx.services.play.refuse();
         return;
       }
-      void spec.run(ctx);
+      contained(ctx.services.console, self, () => void spec.run(ctx), undefined);
     },
   };
 }

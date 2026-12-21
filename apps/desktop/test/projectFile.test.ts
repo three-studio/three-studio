@@ -55,7 +55,7 @@ describe('a project file', () => {
     const { root, file } = await created();
     await rewritten(file, (project) => (project['version'] = PROJECT_FORMAT_VERSION + 1));
 
-    await expect(openProject(root)).rejects.toThrow(`${file}\nversion: written in format ${PROJECT_FORMAT_VERSION + 1}`);
+    await expect(openProject(registries, root)).rejects.toThrow(`${file}\nversion: written in format ${PROJECT_FORMAT_VERSION + 1}`);
   });
 
   it('is refused with each malformed field where it sits', async () => {
@@ -68,6 +68,31 @@ describe('a project file', () => {
     await expect(readProject(root)).rejects.toThrow(
       [file, 'engineVersion: expected a string, found 6', 'scenes: is no field this build reads'].join('\n'),
     );
+  });
+
+  it('writes every setting at its default as no override', async () => {
+    const { file } = await created();
+    const written: unknown = JSON.parse(await readFile(file, 'utf8'));
+
+    expect(isRecord(written) && written['settings']).toEqual({});
+  });
+
+  it('is refused at open for a setting its registered setting refuses, naming where it sits', async () => {
+    const { root, file } = await created();
+    await rewritten(file, (project) => {
+      project['settings'] = { 'physics.layers': [{ id: 'default', name: 'Default', ignores: [] }, { id: 'ghost', name: 3, ignores: [] }] };
+    });
+
+    await expect(openProject(registries, root)).rejects.toThrow(
+      [file, 'settings.physics.layers.1.name: expected a string, found 3'].join('\n'),
+    );
+  });
+
+  it('opens with a setting this build does not register, kept as found', async () => {
+    const { root, file } = await created();
+    await rewritten(file, (project) => (project['settings'] = { 'weather.wind': { speed: 3 } }));
+
+    expect((await openProject(registries, root)).project.settings).toEqual({ 'weather.wind': { speed: 3 } });
   });
 
   it('is refused when it is not JSON at all', async () => {

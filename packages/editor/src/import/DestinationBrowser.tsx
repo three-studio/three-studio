@@ -1,12 +1,14 @@
 import { importerForFile } from '@three-studio/core';
 import { ChevronRight, CornerLeftUp, Folder, FolderPlus, Pencil, Trash2 } from 'lucide-react';
 import { useMemo } from 'react';
+import { useStore } from 'zustand';
 import { createFolder, deleteFolder, renameFolder } from '../commands/assetCommands';
-import { childFolders, useAssetStore } from '../state/assetStore';
-import { useImportStore } from './importStore';
+import { childFolders } from '../services/assets';
+import type { ViewportServices } from '../viewport/viewportServices';
 import type { ImportRow } from './plan';
 import { useRegistries } from '../registriesContext';
-import { tooltip } from '../ui/Tooltip';
+import { useServices } from '../servicesContext';
+import { tooltip } from '@three-studio/ui';
 
 const ACTION = 'w-5 shrink-0 text-ink-dim opacity-0 group-hover:opacity-100';
 
@@ -21,10 +23,11 @@ const ACTION = 'w-5 shrink-0 text-ink-dim opacity-0 group-hover:opacity-100';
  * spot.
  */
 export function DestinationBrowser({ rows }: { rows: readonly ImportRow[] }) {
-  const manifest = useAssetStore((state) => state.manifest);
-  const folder = useImportStore((state) => state.folder);
-  const browsePath = useImportStore((state) => state.browsePath);
-  const store = useImportStore;
+  const services = useServices();
+  const store = services.import;
+  const manifest = useStore(services.assets.store, (state) => state.manifest);
+  const folder = useStore(store.store, (state) => state.folder);
+  const browsePath = useStore(store.store, (state) => state.browsePath);
 
   const folders = useMemo(() => childFolders(manifest, browsePath), [manifest, browsePath]);
   const files = useMemo(
@@ -49,24 +52,24 @@ export function DestinationBrowser({ rows }: { rows: readonly ImportRow[] }) {
 
   return (
     <div className="flex h-56 shrink-0 flex-col border-t border-line bg-surface-0/40">
-      <AutoRow active={folder === ''} onPick={() => store.getState().setFolder('')} />
+      <AutoRow active={folder === ''} onPick={() => store.setFolder('')} />
 
       <div className="flex shrink-0 items-center gap-0.5 border-b border-line px-2 py-1 text-2xs text-ink-muted">
-        <Crumb label="Assets" active={browsePath === ''} onClick={() => store.getState().browse('')} />
+        <Crumb label="Assets" active={browsePath === ''} onClick={() => store.showFolder('')} />
         {crumbsOf(browsePath).map((crumb) => (
           <span key={crumb.path} className="flex items-center gap-0.5">
             <ChevronRight size={10} className="text-ink-dim" />
             <Crumb
               label={crumb.label}
               active={crumb.path === browsePath}
-              onClick={() => store.getState().browse(crumb.path)}
+              onClick={() => store.showFolder(crumb.path)}
             />
           </span>
         ))}
         <button
           type="button"
           {...tooltip('New folder here')}
-          onClick={() => void newFolder(browsePath)}
+          onClick={() => void newFolder(services, browsePath)}
           className="ml-auto flex items-center gap-1 text-ink-dim hover:text-ink"
         >
           <FolderPlus size={12} />
@@ -78,7 +81,7 @@ export function DestinationBrowser({ rows }: { rows: readonly ImportRow[] }) {
         {browsePath !== '' && (
           <button
             type="button"
-            onClick={() => store.getState().browse(parent)}
+            onClick={() => store.showFolder(parent)}
             className="flex w-full items-center gap-2 px-2 py-1 text-left text-2xs text-ink-dim hover:bg-surface-2"
           >
             <CornerLeftUp size={12} className="shrink-0" />
@@ -172,7 +175,7 @@ function FolderRow({
   selected: boolean;
   count: number;
 }) {
-  const store = useImportStore;
+  const services = useServices();
 
   return (
     <div
@@ -182,7 +185,7 @@ function FolderRow({
     >
       <button
         type="button"
-        onClick={() => store.getState().enterFolder(path)}
+        onClick={() => services.import.enterFolder(path)}
         className="flex min-w-0 flex-1 items-center gap-2 text-left"
       >
         <Folder size={12} className="shrink-0 text-warn" />
@@ -193,7 +196,7 @@ function FolderRow({
         type="button"
         aria-label="Rename folder"
         {...tooltip('Rename folder')}
-        onClick={() => void rename(path)}
+        onClick={() => void rename(services, path)}
         className={`${ACTION} hover:text-ink`}
       >
         <Pencil size={11} />
@@ -202,7 +205,7 @@ function FolderRow({
         type="button"
         aria-label="Delete folder"
         {...tooltip('Delete folder')}
-        onClick={() => void remove(path)}
+        onClick={() => void remove(services, path)}
         className={`${ACTION} hover:text-error`}
       >
         <Trash2 size={11} />
@@ -254,17 +257,17 @@ function countIn(assets: readonly { folder: string }[], path: string): number {
 }
 
 /** Creates below the browsed folder and moves both there, whatever it got named. */
-async function newFolder(parent: string): Promise<void> {
-  const created = await createFolder(parent);
-  if (created !== null) useImportStore.getState().enterFolder(created);
+async function newFolder(services: ViewportServices, parent: string): Promise<void> {
+  const created = await createFolder(services, parent);
+  if (created !== null) services.import.enterFolder(created);
 }
 
 /** Both paths follow the folder, so neither is left naming something gone. */
-async function rename(path: string): Promise<void> {
-  const renamed = await renameFolder(path);
-  if (renamed !== null) useImportStore.getState().followFolder(path, renamed);
+async function rename(services: ViewportServices, path: string): Promise<void> {
+  const renamed = await renameFolder(services, path);
+  if (renamed !== null) services.import.followFolder(path, renamed);
 }
 
-async function remove(path: string): Promise<void> {
-  if (await deleteFolder(path)) useImportStore.getState().followFolder(path, null);
+async function remove(services: ViewportServices, path: string): Promise<void> {
+  if (await deleteFolder(services, path)) services.import.followFolder(path, null);
 }

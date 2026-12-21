@@ -20,11 +20,12 @@ import { derivedPane } from '../src/inspector/derivePane';
 import { paneEntriesFor, unknownTypesOn } from '../src/inspector/panes';
 import { createEditorRegistries } from '../src/registries';
 import { addMenuGroups } from '../src/shell/addMenu';
-import { useDocumentStore } from '../src/state/documentStore';
 import { markerRules } from '../src/viewport/overlay/markerStyles';
 import { builtInRegistries } from './registries';
+import { testServices } from './services';
 
 const registries = builtInRegistries();
+const services = testServices({ registries });
 
 /*
  * What each component type shows in the editor is registered, where it was four
@@ -51,17 +52,67 @@ describe('activating the editor', () => {
     );
   });
 
+  /*
+   * The 48 gestures the editor had as a closed table, now registered, family by
+   * family, in the order the palette lists them, then the nine rows of the menus
+   * and the six toggles of the view's bars that became commands. The registry refuses an id
+   * taken twice — `delete` and `deleteAsset` are one keystroke apart — so a
+   * family that lost a command, or two that claimed one, shows here.
+   */
+  it('registers the kernel\'s commands first, family by family, each once', () => {
+    expect(registries.commands.values().map((command) => command.id)).toEqual([
+      // edit
+      'undo', 'redo', 'save', 'openCommandPalette', 'duplicate', 'delete', 'toggleVisibility', 'group', 'rename',
+      'addEmpty',
+      // scene file
+      'newScene', 'saveSceneAs', 'revertScene', 'duplicateScene', 'renameScene', 'openScene', 'openSceneInNewWindow',
+      'setStartScene', 'sceneSettings', 'revealScene', 'deleteScene',
+      // asset
+      'revealAsset', 'deleteAsset',
+      // prefab
+      'createPrefab', 'createPrefabVariant', 'selectPrefabInstances', 'applyPrefabOverrides', 'revertPrefabOverrides',
+      'unpackPrefab', 'revertEntityOverride', 'revealPrefab', 'selectInstanceOwner',
+      // model, export
+      'unpackModel', 'runExport',
+      // play
+      'play', 'playFullScreen', 'stop', 'togglePause', 'stepFrame', 'keepTuning',
+      // device
+      'launchOnDevices', 'stopDeviceServer', 'deviceServerPort', 'reclaimDevicePort', 'copyDeviceLink', 'openDevicePage',
+      'newDeviceLink', 'toggleLiveReload', 'toggleDeviceStats', 'captureDevices', 'toggleForceWebGL',
+      // project, view: rows of the menus until they became commands
+      'openProject', 'closeProject', 'packageProject', 'projectSettings', 'studioSettings', 'resetLayout', 'saveLayout',
+      'toggleSnap', 'toggleGizmos', 'toggleGrid', 'toggleAnimated', 'toggleStats', 'togglePhysicsDebug',
+    ]);
+  });
+
   it('registers into registries of its own, and takes it all out again when disposed', () => {
     const own = createEditorRegistries();
     const activation = activateEditor(own);
 
+    expect(own.commands.values()).toHaveLength(64);
+    expect(own.menuBar.values()).toHaveLength(5);
+    expect(own.toolbar.values()).toHaveLength(20);
+    expect(own.panels.values()).toHaveLength(5);
+    expect(own.tools.values()).toHaveLength(4);
+    expect(own.worldOverlays.values()).toHaveLength(1);
     expect(own.panes.values()).toHaveLength(7);
-    expect(() => activateEditor(own)).toThrow('The pane "mesh" is already registered.');
+    expect(() => activateEditor(own)).toThrow('The command "undo" is already registered.');
 
     activation.dispose();
-    expect([own.panes, own.addMenu, own.overlays, own.icons].map((registry) => registry.values().length)).toEqual([
-      0, 0, 0, 0,
-    ]);
+    const all = [
+      own.commands,
+      own.menuBar,
+      own.menuSections,
+      own.toolbar,
+      own.panels,
+      own.tools,
+      own.panes,
+      own.addMenu,
+      own.overlays,
+      own.worldOverlays,
+      own.icons,
+    ];
+    expect(all.map((registry) => registry.values().length)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
   });
 });
 
@@ -197,7 +248,7 @@ describe('the pane of a type written as a schema', () => {
   } as const satisfies Schema;
 
   it('is a row per field in their order, a rule where a field asks for one, and only the bounds a field gives', () => {
-    const pane = derivedPane('light', schema, undefined, createLight('point'));
+    const pane = derivedPane('light', schema, undefined, createLight('point'), services);
 
     // Through JSON, which drops the functions: the conditions are checked below.
     expect(pane.key).toBe('light');
@@ -213,7 +264,7 @@ describe('the pane of a type written as a schema', () => {
   });
 
   it('shows a conditional row only while the field it names holds the value', () => {
-    const [, reach] = derivedPane('light', schema, undefined, createLight('point')).entries;
+    const [, reach] = derivedPane('light', schema, undefined, createLight('point'), services).entries;
     // Asked of a light, which holds a `kind`: the pane reads any component by the key the condition names.
     const shown = (component: ComponentDoc): boolean | undefined =>
       reach !== undefined && 'path' in reach ? reach.visibleWhen?.(component) : undefined;
@@ -223,7 +274,7 @@ describe('the pane of a type written as a schema', () => {
   });
 
   it('is none for a type nobody registered', () => {
-    expect(paneEntriesFor(createEditorRegistries(), createLight('point')).entries).toEqual([]);
+    expect(paneEntriesFor(createEditorRegistries(), services, createLight('point')).entries).toEqual([]);
   });
 });
 
@@ -249,10 +300,10 @@ describe('a component of a type this editor does not define', () => {
     file.componentVersions['plugin.flicker'] = 1;
     const carrying = unwrap(decodeScene(registries, stableJson(file)), 'Scene file');
 
-    useDocumentStore.getState().replaceScene(plain);
-    const without = inspectorSignature(registries, cube.entity.id);
-    useDocumentStore.getState().replaceScene(carrying);
-    const withOne = inspectorSignature(registries, cube.entity.id);
+    services.documents.load(plain);
+    const without = inspectorSignature(registries, services, cube.entity.id);
+    services.documents.load(carrying);
+    const withOne = inspectorSignature(registries, services, cube.entity.id);
 
     expect(withOne).toBe(`${without},?plugin.flicker`);
   });

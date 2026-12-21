@@ -1,7 +1,10 @@
 import { join } from 'node:path';
-import { IPC_EVENTS, activateCore, createCoreRegistries } from '@three-studio/core';
+import { activateCore, createCoreRegistries } from '@three-studio/core';
+import { EVENTS, sendEvent, type HostEvent } from '@three-studio/host-api';
 import * as particlesCore from '@three-studio/particles/core';
 import { BrowserWindow, app, session } from 'electron';
+import { createAppData } from './appData';
+import { createAppSettings } from './appSettings';
 import { DeviceServer } from './devices/DeviceServer';
 import { registerIpcHandlers } from './ipc';
 import { handleAssetProtocol, handleImportProtocol, registerAssetScheme } from './protocol';
@@ -10,6 +13,7 @@ import { applyContentSecurityPolicy } from './security';
 import { followWithSmokeDevice, runSmokeTest } from './smoke';
 import {
   editorWindows,
+  focusScene,
   isSceneOpenElsewhere,
   isTransitioning,
   noteScene,
@@ -75,32 +79,45 @@ void app.whenReady().then(() => {
 
   // What the device server says goes to every editor window alike: each one
   // shows the server, and any of them may be the one whose Console is open.
-  const toEditors = (channel: string, payload: unknown): void => {
+  const toEditors = <T>(event: HostEvent<T>, payload: T): void => {
     for (const win of editorWindows()) {
-      if (!win.isDestroyed()) win.webContents.send(channel, payload);
+      if (!win.isDestroyed()) sendEvent(win.webContents, event, payload);
     }
   };
+
+  // Three Studio's own files, read and written by this process alone. What a
+  // file not read says goes to every window, the launcher's included: any of
+  // them may be the one that asked for it.
+  const toWindows = <T>(event: HostEvent<T>, payload: T): void => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) sendEvent(win.webContents, event, payload);
+    }
+  };
+  const appData = createAppData(app.getPath('userData'), (notice) => toWindows(EVENTS.appDataRefused, notice));
+  const appSettings = createAppSettings(appData, registries, (json) => toEditors(EVENTS.settingsChanged, json));
 
   // One per process, and idle until something asks it to serve: it listens on
   // every interface, so it must never be listening without someone knowing.
   const devices = new DeviceServer({
     registries,
-    settingsFile: join(app.getPath('userData'), 'devices.json'),
+    appData,
+    settings: appSettings,
     certificateFile: join(app.getPath('userData'), 'device-certificate.json'),
     // Where the exporter looks for the player: packaged, the app's resources;
     // in development, the workspace build.
     templateRoots: [process.resourcesPath, app.getAppPath()],
     onChange: (status) => {
-      toEditors(IPC_EVENTS.devicesChanged, status);
+      toEditors(EVENTS.devicesChanged, status);
       smokeDevice?.(status);
     },
-    onLog: (logs) => toEditors(IPC_EVENTS.devicesLog, logs),
+    onLog: (logs) => toEditors(EVENTS.devicesLog, logs),
     trace: (line) => {
       if (isDev) console.log(`[devices] ${line}`);
     },
   });
   registerIpcHandlers({
     openEditor,
+    focusScene,
     switchScene,
     openSceneWindow,
     noteScene,
@@ -108,6 +125,8 @@ void app.whenReady().then(() => {
     registries,
     editorWindows,
     devices,
+    appData,
+    appSettings,
   });
   // Stopped with the project: the server serves the project's files, and
   // nothing else would close it once the last window showing them has gone.

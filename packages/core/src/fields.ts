@@ -3,13 +3,10 @@ import type { Vec2, Vec3 } from './scene/primitives';
 /**
  * One editable value, described without saying how it is drawn.
  *
- * The vocabulary a *declaration* is written in, as opposed to the binding the
- * inspector makes of it. It has two producers today and they had one of these
- * each: an importer says what a file format lets the author decide, and a
- * script says what a designer may set per instance. They were the same eight
- * ideas under two names, with an adapter each — a hundred lines on the script
- * side — and the two adapters had grown apart: the import rows had no defaults
- * and the script rows had no groups.
+ * The vocabulary a script's *declaration* is written in — what a designer may
+ * set per instance —, as opposed to the binding the inspector makes of it. A
+ * type's own fields, a component's, a setting's or an asset kind's, are a
+ * schema (`fieldSchema.ts`), whose leaves are written in these words.
  *
  * Dependency-free on purpose, and that is not incidental to where it lives:
  * `core` cannot import Tweakpane, React or three, so a declaration written here
@@ -58,76 +55,3 @@ export function fieldOptions(
     typeof option === 'string' ? { value: option, label: option } : option,
   );
 }
-
-/**
- * One row of a declared list, which is a field plus where it is stored.
- *
- * A script declares a `Record<string, FieldDef>` and gets its keys from the
- * record; anything declaring an ordered list carries the key on the row. Both
- * end up here, which is what lets one adapter serve them.
- */
-export type FieldRow = (FieldDef & { key: string }) | FieldGroup | FieldAction;
-
-/**
- * A titled block of rows.
- *
- * How a common trunk and a format's own settings stay apart on screen while
- * being one flat object underneath: `ModelImporter` contributes the "Model"
- * group and each subclass its own, and both write into the same settings.
- */
-export interface FieldGroup {
-  type: 'group';
-  label: string;
-  fields: readonly FieldRow[];
-}
-
-/**
- * A button rather than a value.
- *
- * `key` names the action; what it does belongs to whoever is showing the
- * fields, because it usually needs something the declaration does not have —
- * "Fit to 1 m" needs the bounding box, which only exists once the file is open.
- */
-export interface FieldAction {
-  type: 'action';
-  key: string;
-  /** The row's label column, and may be empty. */
-  label: string;
-  /** Text on the button. */
-  title: string;
-}
-
-/**
- * Builders for the ordered form.
- *
- * Only the four an importer actually writes. The other four variants exist for
- * scripts, which declare object literals in a record and never reach for a
- * builder — a `field.entity()` with no caller would be a line to keep in step
- * with nothing.
- */
-export const field = {
-  group: (label: string, fields: readonly FieldRow[]): FieldGroup => ({
-    type: 'group',
-    label,
-    fields,
-  }),
-  number: (
-    key: string,
-    label: string,
-    params: { min?: number; max?: number; step?: number } = {},
-  ): FieldRow => ({ type: 'number', key, label, ...params }),
-  /** Named for what it draws; the tag stays `boolean`, which is what a script writes. */
-  toggle: (key: string, label: string): FieldRow => ({ type: 'boolean', key, label }),
-  enum: (key: string, label: string, options: readonly FieldOption[]): FieldRow => ({
-    type: 'enum',
-    key,
-    label,
-    options,
-  }),
-  action: (key: string, label: string, title: string): FieldAction => ({
-    type: 'action',
-    key,
-    label,
-    title,
-  }),
-};

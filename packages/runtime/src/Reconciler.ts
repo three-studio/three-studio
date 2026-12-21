@@ -183,6 +183,19 @@ export class Reconciler {
   }
 
   /**
+   * Drops one mounted component and mounts it again as it is: what it loaded
+   * changed under it — an asset's settings applied —, and its system takes
+   * new holds, which load afresh from a cache that forgot the asset.
+   */
+  remount(entityId: EntityId, componentId: ComponentId, ctx: SystemContext): void {
+    const view = this.views.get(entityId);
+    const mounted = view?.mounted.get(componentId);
+    if (view === undefined || mounted === undefined) return;
+    this.drop(view, componentId, ctx);
+    this.mount(view, entityId, mounted.system, mounted.doc, ctx);
+  }
+
+  /**
    * `mounted` brought to `next` by its system. `false` when the system cannot
    * write the change onto what it built — a light of a different kind, a
    * camera of a different projection, a different glTF —, and has dropped it

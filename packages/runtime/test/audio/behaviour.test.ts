@@ -2,8 +2,8 @@ import {
   audioListenerType,
   audioSourceType,
   createEntity,
-  createRenderingSettings,
   fixedId,
+  noOverrides,
   type AudioSourceComponent,
 } from '@three-studio/core';
 import { Group, Object3D } from 'three/webgpu';
@@ -99,7 +99,7 @@ describe('the audioSource behaviour', () => {
       document: sceneWith([]),
       registries: withoutPhysics(registries),
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-      rendering: createRenderingSettings(),
+      settings: noOverrides(),
     });
     onTestFinished(() => world.dispose());
 

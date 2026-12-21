@@ -1,0 +1,80 @@
+import {
+  AssetImporter,
+  combineDisposables,
+  defineAssetKind,
+  defineSetting,
+  fixedId,
+  valueLibrary,
+  type CoreRegistries,
+  type Disposable,
+  type Infer,
+  type Schema,
+} from '@three-studio/core';
+
+/*
+ * The probe's core part, as a module writes it — against core's entry point
+ * alone —: two settings of its own, in a category of its own, and an asset kind
+ * with its importer, which the kernel reads, writes and shows without naming
+ * any of them. `test/probe.test.ts` checks each.
+ */
+
+export const PROBE_CATEGORY = fixedId('settingsCategory', 'probe');
+
+/** A number the view draws with a derived row, from its field alone. */
+export const probeLevel = defineSetting({
+  id: fixedId('setting', 'probe.level'),
+  scope: 'project',
+  category: PROBE_CATEGORY,
+  field: { type: 'number', label: 'Level', default: 3, min: 0, max: 10, step: 1 },
+});
+
+/** A list, which has no derived row: the probe's editor part draws it — and throws on purpose. */
+export const probeMarks = defineSetting({
+  id: fixedId('setting', 'probe.marks'),
+  scope: 'project',
+  category: PROBE_CATEGORY,
+  field: { type: 'list', label: 'Marks', item: { type: 'string', label: 'Mark', default: '' }, default: [] },
+});
+
+/** A note's settings: one number, whose row the Inspector and the import dialog derive. */
+const noteSettings = {
+  level: { type: 'number', label: 'Level', default: 3, min: 0, max: 10, step: 1 },
+} as const satisfies Schema;
+
+export type ProbeNoteSettings = { readonly kind: 'probe.note' } & Infer<typeof noteSettings>;
+
+// Its line of the asset kinds, written where the kind is defined.
+declare module '@three-studio/core' {
+  interface AssetKinds {
+    'probe.note': ProbeNoteSettings;
+  }
+}
+
+/** A library kind of the probe's own: each note a document, its text a schema's value. */
+export const probeNoteKind = defineAssetKind({
+  id: 'probe.note',
+  version: 1,
+  label: 'Probe note',
+  plural: 'Probe notes',
+  settings: noteSettings,
+  library: valueLibrary({ suffix: '.probe-note.json', version: 1, values: { text: { type: 'string', label: 'Text', default: '' } } }),
+});
+
+/** Claims its double extension, which wins over the material importer's `.json`. */
+export class ProbeNoteImporter extends AssetImporter<ProbeNoteSettings> {
+  readonly id = fixedId('importer', 'probe.note');
+  protected readonly definition = probeNoteKind;
+  readonly directory = 'probe-notes';
+  readonly extensions = [];
+  override readonly suffixes = ['.probe-note.json'];
+}
+
+export function activate(registries: CoreRegistries): Disposable {
+  return combineDisposables([
+    registries.settings.register(probeLevel),
+    registries.settings.register(probeMarks),
+    // The kind before its importer, as the kernel's.
+    registries.assetKinds.register(probeNoteKind),
+    registries.importers.register(new ProbeNoteImporter()),
+  ]);
+}

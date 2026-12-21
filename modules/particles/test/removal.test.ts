@@ -1,10 +1,11 @@
 import {
-  createEntity,
-  createMeshEntity,
   collectSceneAssets,
   componentsOf,
+  createEntity,
+  createMeshEntity,
   decodeScene,
   fixedId,
+  noOverrides,
   serializeScene,
   unknownComponentTypes,
   unwrap,
@@ -23,7 +24,6 @@ import {
 import { Scene } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { sceneWith } from '../../../packages/core/test/fixtures';
-import { createRenderingSettings } from '@three-studio/core';
 import { kernelRegistries, registriesWithParticles } from './registries';
 
 /*
@@ -84,7 +84,7 @@ describe('a scene holding an emitter, in a build without the module', () => {
       sun: new SunService(),
       registries,
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-      rendering: createRenderingSettings(),
+      settings: noOverrides(),
     });
 
     // The entity is there, as an empty one: nothing was built on it.

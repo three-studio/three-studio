@@ -1,5 +1,7 @@
-import type { DebugLines } from '@three-studio/runtime';
-import { BufferAttribute, BufferGeometry, LineBasicMaterial, LineSegments, Scene } from 'three/webgpu';
+import { fixedId } from '@three-studio/core';
+import { physicsDebugLines, type DebugLines, type World } from '@three-studio/runtime';
+import { BufferAttribute, BufferGeometry, LineBasicMaterial, LineSegments } from 'three/webgpu';
+import type { OverlayDrawing, WorldOverlay } from './worldOverlays';
 
 /**
  * Rapier's debug view, as the editor lays it over the running game: every
@@ -7,14 +9,12 @@ import { BufferAttribute, BufferGeometry, LineBasicMaterial, LineSegments, Scene
  * Rapier's own colours, which tell fixed, dynamic and kinematic bodies apart
  * and dim a sleeping one.
  *
- * A scene of its own, drawn onto the game's image (`ViewportRenderer.draw`'s
- * `over`). The running world's scene carries nothing of the editor's, so that
- * what Play draws is what a build draws.
+ * A world overlay's drawing: laid onto the game's image, never in the running
+ * world's scene, which carries nothing of the editor's, so that what Play draws
+ * is what a build draws.
  */
-export class PhysicsDebug {
-  /** What `ViewportRenderer.draw` draws over the game. */
-  readonly scene = new Scene();
-  private readonly lines = new LineSegments(
+export class PhysicsDebug implements OverlayDrawing {
+  readonly root = new LineSegments(
     new BufferGeometry(),
     new LineBasicMaterial({
       // Rapier's RGBA as it is: three's vertex colour is a `vec4`.
@@ -33,18 +33,25 @@ export class PhysicsDebug {
   private shown: DebugLines | null = null;
 
   constructor() {
-    this.lines.geometry.setAttribute('position', this.positions).setAttribute('color', this.colors);
+    this.root.geometry.setAttribute('position', this.positions).setAttribute('color', this.colors);
     // Rewritten in place, so the bounding sphere three keeps would cull it.
-    this.lines.frustumCulled = false;
-    // Until there is something to draw: a world with no body hands no line.
-    this.lines.visible = false;
-    this.scene.add(this.lines);
+    this.root.frustumCulled = false;
   }
 
-  /** The scene, holding these lines. Copies nothing it was handed last time. */
-  show(lines: DebugLines): Scene {
+  /**
+   * The world's lines as of its last tick; whether there is any. Read only
+   * while it is shown, since the world hands new arrays at each tick it is
+   * read. A world without physics hands none.
+   */
+  update(world: World): boolean {
+    const lines = physicsDebugLines(world);
+    return lines !== null && this.show(lines);
+  }
+
+  /** Draws these lines, copying nothing it was handed last time; whether there is any. */
+  show(lines: DebugLines): boolean {
     const { vertices, colors } = lines;
-    if (vertices === this.shown?.vertices && colors === this.shown.colors) return this.scene;
+    if (vertices === this.shown?.vertices && colors === this.shown.colors) return vertices.length > 0;
     this.shown = lines;
 
     const points = vertices.length / 3;
@@ -53,14 +60,13 @@ export class PhysicsDebug {
     this.colors.copyArray(colors);
     this.positions.needsUpdate = true;
     this.colors.needsUpdate = true;
-    this.lines.geometry.setDrawRange(0, points);
-    this.lines.visible = points > 0;
-    return this.scene;
+    this.root.geometry.setDrawRange(0, points);
+    return points > 0;
   }
 
   dispose(): void {
-    this.lines.geometry.dispose();
-    this.lines.material.dispose();
+    this.root.geometry.dispose();
+    this.root.material.dispose();
   }
 
   /**
@@ -72,9 +78,15 @@ export class PhysicsDebug {
     const room = Math.max(points, 2 * this.positions.count);
     this.positions = new BufferAttribute(new Float32Array(room * 3), 3);
     this.colors = new BufferAttribute(new Float32Array(room * 4), 4);
-    this.lines.geometry.dispose();
-    this.lines.geometry = new BufferGeometry()
+    this.root.geometry.dispose();
+    this.root.geometry = new BufferGeometry()
       .setAttribute('position', this.positions)
       .setAttribute('color', this.colors);
   }
 }
+
+/** Rapier's debug view, the first overlay over the game; the play bar's Physics toggles it. */
+export const physicsDebugOverlay: WorldOverlay = {
+  id: fixedId('worldOverlay', 'physicsDebug'),
+  create: () => new PhysicsDebug(),
+};

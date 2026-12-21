@@ -356,10 +356,31 @@ export class AssetCache {
     return this.encodingOf(assetId) !== 'sdr';
   }
 
+  /** What may stay loaded with nothing holding it, in bytes: for the tests and a checkpoint, as `stats` is. */
+  get idleBudget(): number {
+    return this.idleBudgetBytes;
+  }
+
   /** What may stay loaded with nothing holding it. A lower budget evicts at once. */
   setIdleBudgetBytes(bytes: number): void {
     this.idleBudgetBytes = bytes;
     this.trim();
+  }
+
+  /**
+   * Forgets an asset's model and image — its settings or its file changed —, so
+   * the next hold loads it afresh, through the resolver's new settings and URL.
+   * An idle entry is evicted, freed at the next frame; a held one at its last
+   * release, which is the frame after its holders took their new holds.
+   */
+  invalidate(assetId: AssetId): void {
+    for (const entry of [this.models.get(assetId), this.images.get(assetId)]) {
+      if (entry === undefined) continue;
+      this.forget(entry);
+      if (!this.idle.delete(entry)) continue;
+      this.idleBytes -= entry.bytes;
+      this.evicted.push(entry);
+    }
   }
 
   /**
@@ -476,11 +497,21 @@ export class AssetCache {
   private imageLanded(entry: ImageEntry): void {
     const settings = this.settingsOf(entry.id);
     for (const clone of entry.waiting) {
+      // The holder's, kept: the clone took the asset's colour space and wrapping
+      // at its hold, and a material then set its own per slot — colour or data,
+      // its tiling. Applying the settings again here put the asset's back over
+      // them, so a map read as linear or sRGB depending on whether its image
+      // landed before or after its material was built: the edit view one way,
+      // Play's start and a build the other.
+      const { colorSpace, wrapS, wrapT } = clone;
       adoptDecodedParameters(clone, entry.master);
       // After adoption, not before: `adoptDecodedParameters` copies the decoded
       // filtering and mipmaps off the master, which would otherwise undo
       // exactly the fields the author set at import.
       if (settings?.kind === 'texture') applyTextureSettings(clone, settings);
+      clone.colorSpace = colorSpace;
+      clone.wrapS = wrapS;
+      clone.wrapT = wrapT;
       clone.needsUpdate = true;
     }
     entry.waiting.clear();
@@ -497,6 +528,11 @@ export class AssetCache {
     entry.bytes = Math.max(1, bytes);
     if (this.disposed) {
       free(entry);
+      return;
+    }
+    // Invalidated while it loaded: freed once nothing holds it, never idle.
+    if (!this.owns(entry)) {
+      if (entry.holds === 0) this.evicted.push(entry);
       return;
     }
     if (entry.holds === 0) this.makeIdle(entry);
@@ -518,7 +554,12 @@ export class AssetCache {
       if (!held) return;
       held = false;
       entry.holds -= 1;
-      if (entry.holds === 0 && entry.landed && this.owns(entry)) this.makeIdle(entry);
+      if (entry.holds !== 0 || !entry.landed) return;
+      if (this.owns(entry)) this.makeIdle(entry);
+      // Forgotten while held — invalidated: nothing can hold it again, so its
+      // last release frees it at the next frame. Not after `dispose`, which
+      // has freed it already.
+      else if (!this.disposed) this.evicted.push(entry);
     };
   }
 

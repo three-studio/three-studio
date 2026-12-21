@@ -1,9 +1,9 @@
 import type { CoreRegistries } from '../../registries';
-import type { AssetKind, AssetSettings } from '../schema';
+import type { AssetKind, AssetSettings } from '../kind';
 import type { AssetImporter } from './AssetImporter';
 
 export { AssetImporter, type TextReader } from './AssetImporter';
-export { ModelImporter, FIT_TO_METRE } from './importers/ModelImporter';
+export { ModelImporter } from './importers/ModelImporter';
 export * from './session';
 
 /*
@@ -19,9 +19,18 @@ export * from './session';
  * happened to return first, which is a real answer arrived at by accident.
  */
 
-/** The first registered importer that claims the file; `undefined` when none does. */
+/**
+ * The importer that claims the file by a double extension, else the first that
+ * claims it at all; `undefined` when none does.
+ *
+ * A double extension first, whoever registered it: a module's importers come
+ * after the kernel's, and the material importer, which takes every `.json` left
+ * over, would otherwise take a module's `.probe-note.json` before the module's
+ * own importer was asked.
+ */
 export function importerForFile(registries: CoreRegistries, fileName: string): AssetImporter | undefined {
-  return registries.importers.values().find((importer) => importer.claims(fileName));
+  const importers = registries.importers.values();
+  return importers.find((importer) => importer.claimsBySuffix(fileName)) ?? importers.find((importer) => importer.claims(fileName));
 }
 
 /**
@@ -67,10 +76,9 @@ export function assetDisplayName(registries: CoreRegistries, fileName: string): 
  * The settings a file starts with.
  *
  * Takes the kind as well as the name because its callers have one and not
- * always the other: a sidecar being upgraded knows the kind it was written as,
- * and the name only says which *format* within that kind. When the two
- * disagree — a `.png` in a sidecar tagged `model` — the stored kind wins, since
- * the author may have retagged it deliberately.
+ * always the other: a library document is written as its kind, and the name
+ * only says which *format* within that kind. When the two disagree — a `.png`
+ * named as a `model` — the kind wins.
  */
 export function defaultSettings(registries: CoreRegistries, kind: AssetKind, fileName = ''): AssetSettings {
   const claimed = importerForFile(registries, fileName);

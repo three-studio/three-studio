@@ -1,9 +1,12 @@
 import { createEmptyScene, createMeshEntity } from '@three-studio/core';
 import { Box3, Object3D, PerspectiveCamera } from 'three/webgpu';
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { builtInRegistries } from './registries';
+import { testServices } from './services';
 
 const registries = builtInRegistries();
+/** The tools as a window starts with them: Move's handles, in world space. */
+const tools = { ...testServices({ registries }).viewport.store.getState(), gizmo: 'translate' as const };
 
 /*
  * Whether the transform handles are on screen.
@@ -32,38 +35,35 @@ const registries = builtInRegistries();
 const canvas = { width: 0, height: 0, getContext: () => null };
 
 beforeAll(() => {
-  globalThis.document = { createElement: () => canvas } as unknown as Document;
+  vi.stubGlobal('document', { createElement: () => canvas });
 });
 
 // Imported after the stand-in is in place: the module graph reaches
 // `RotationReadout`, whose canvas is taken at construction.
 const { GizmoController } = await import('../src/viewport/GizmoController');
 const { addEntity } = await import('../src/commands/sceneCommands');
-const { useDocumentStore } = await import('../src/state/documentStore');
-const { useEditorStore } = await import('../src/state/editorStore');
-const { expandedScene } = await import('../src/state/expansion');
 const { Selection } = await import('../src/state/selection');
+const { documents, settings } = testServices({ registries });
 
 beforeEach(() => {
-  useDocumentStore.getState().replaceScene(createEmptyScene());
-  useEditorStore.getState().clearSelection();
+  documents.load(createEmptyScene());
 });
 
 /** A controller on a camera and no element — nothing here presses anything. */
 function controller() {
-  return new GizmoController(registries, new PerspectiveCamera(), undefined as unknown as HTMLElement);
+  return new GizmoController(registries, documents, settings, new PerspectiveCamera(), null);
 }
 
 /** One cube in the document, and a selection holding it. */
 function selected() {
   const cube = createMeshEntity('box');
-  addEntity(cube);
-  return Selection.of([cube.entity.id], expandedScene(registries).scene);
+  addEntity(documents, cube);
+  return Selection.of([cube.entity.id], documents.expanded().scene);
 }
 
 /** A frame, as the viewport draws one. */
 const frame = (gizmo: ReturnType<typeof controller>, selection: ReturnType<typeof selected>) =>
-  gizmo.update(selection, () => new Object3D(), new Box3(), 'translate');
+  gizmo.update(selection, () => new Object3D(), new Box3(), tools);
 
 describe('whether the handles are drawn', () => {
   it('draws them once there is something to drag', () => {
@@ -104,11 +104,22 @@ describe('whether the handles are drawn', () => {
     const gizmo = controller();
     frame(gizmo, selected());
 
-    const empty = Selection.of([], expandedScene(registries).scene);
-    gizmo.update(empty, () => undefined, null, 'translate');
+    const empty = Selection.of([], documents.expanded().scene);
+    gizmo.update(empty, () => undefined, null, tools);
 
     expect(gizmo.helper.visible).toBe(false);
     gizmo.setEnabled(true);
+    expect(gizmo.helper.visible).toBe(false);
+  });
+
+  it('takes them off when the tool asks for none, the selection kept', () => {
+    // Select's, and no tool at all: the tool decides the handles, not the selection.
+    const gizmo = controller();
+    const selection = selected();
+    frame(gizmo, selection);
+
+    gizmo.update(selection, () => new Object3D(), new Box3(), { ...tools, gizmo: null });
+
     expect(gizmo.helper.visible).toBe(false);
   });
 });

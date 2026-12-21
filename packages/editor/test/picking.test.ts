@@ -3,7 +3,7 @@ import {
   createEntity,
   createLightEntity,
   createMeshEntity,
-  createRenderingSettings,
+  noOverrides,
   type SceneDoc,
 } from '@three-studio/core';
 import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vitest';
 import { sceneWith } from '../../core/test/fixtures';
 import { Picker } from '../src/viewport/Picker';
 import { ViewportOverlay } from '../src/viewport/overlay/ViewportOverlay';
+import { createConsoleService } from '../src/services/console';
 import { builtInRegistries } from './registries';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
 
@@ -56,9 +57,9 @@ function stage(
     registries,
     assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
     // The viewport's own settings, so these read the binder the editor builds.
-    rendering: createRenderingSettings(),
+    settings: noOverrides(),
   });
-  const overlay = new ViewportOverlay(binder, registries.overlays);
+  const overlay = new ViewportOverlay(binder, registries.overlays, createConsoleService());
   const camera = new PerspectiveCamera(60, RECT.width / RECT.height, 0.1, 1000);
   camera.position.set(0, 0, 10);
   camera.updateMatrixWorld(true);
@@ -153,11 +154,55 @@ describe('what the overlay did not change', () => {
     expect(picker.pick(0, 0, RECT, camera)).toBeUndefined();
   });
 
-  it('keeps markers out of `raycast`, which places dropped models', () => {
+  it('keeps markers out of `surface`, which places dropped models', () => {
     // A marker is an annotation, not a surface: dropping a model onto a light's
     // icon would place it in mid-air for no reason the author could see.
     const { picker, camera } = stage(sceneWith([createLightEntity('point')]));
 
-    expect(picker.raycast(CENTRE.x, CENTRE.y, RECT, camera)).toBeNull();
+    expect(picker.surface(CENTRE.x, CENTRE.y, RECT, camera)).toBeNull();
+  });
+});
+
+/*
+ * What a tool's `hit` reads: where the pointer meets the first visible
+ * surface, which way it faces, and what a click there would select. A drop
+ * reads its point.
+ */
+describe('the surface under the pointer', () => {
+  /** A box at the origin, facing the camera with its +Z face. */
+  const box = () => {
+    const template = createMeshEntity('box');
+    template.entity.transform.position = [0, 0, 0];
+    return template;
+  };
+
+  it('says where it is, which way it faces and whose it is', () => {
+    const cube = box();
+    const { picker, camera } = stage(sceneWith([cube]));
+
+    const hit = picker.surface(CENTRE.x, CENTRE.y, RECT, camera);
+    expect(hit?.entityId).toBe(cube.entity.id);
+    expect(hit?.point.z).toBeGreaterThan(0);
+    expect(hit?.normal.toArray().map((value) => Math.round(value))).toEqual([0, 0, 1]);
+  });
+
+  it('names no entity on a surface whose entity refuses to be picked, the point kept', () => {
+    const { picker, camera } = stage(sceneWith([box()]), () => false);
+
+    const hit = picker.surface(CENTRE.x, CENTRE.y, RECT, camera);
+    expect(hit?.entityId).toBeNull();
+    expect(hit?.point.z).toBeGreaterThan(0);
+  });
+
+  it('skips a hidden mesh', () => {
+    const cube = box();
+    const scene = sceneWith([cube]);
+    const hidden: SceneDoc = {
+      ...scene,
+      entities: new Map(scene.entities).set(cube.entity.id, { ...cube.entity, visible: false }),
+    };
+    const { picker, camera } = stage(hidden);
+
+    expect(picker.surface(CENTRE.x, CENTRE.y, RECT, camera)).toBeNull();
   });
 });

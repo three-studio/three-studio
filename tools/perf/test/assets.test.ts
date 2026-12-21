@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { emptyAssetChange, emptyManifest } from '@three-studio/core';
@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { scanAssets } from '../../../apps/desktop/src/main/assetScan';
 import { writeAssetsProject } from '../generate/projects';
 import { builtInRegistries } from '../registries';
-import { ipcBytes, jsonBytes } from '../scenarios/assets';
+import { decodeListTiming, ipcBytes, jsonBytes } from '../scenarios/assets';
 
 const registries = builtInRegistries();
 
@@ -55,5 +55,15 @@ describe('the mutations measured in Node, with the main process’s own code', (
     expect(after.assets.map((asset) => [asset.id, asset.path]).sort()).toEqual(
       before.assets.map((asset) => [asset.id, asset.path]).sort(),
     );
+  });
+
+  it('times the decoding of the manifest the scan answers, which the decoder accepts', async () => {
+    // Beside the first test's project, which is named alike.
+    const folder = join(parent, 'decode');
+    await mkdir(folder);
+    const project = await writeAssetsProject(folder, { textures: 30, folders: 3 });
+    const ms = await decodeListTiming(project);
+    expect(Number.isFinite(ms)).toBe(true);
+    expect(ms).toBeGreaterThan(0);
   });
 });

@@ -1,7 +1,5 @@
 import type { AssetId } from '@three-studio/core';
 import type { AssetResolver, AudioContextLike, ClipLoader } from '@three-studio/runtime';
-import { editorAssetResolver } from '../state/assetStore';
-import { editorAudioContext } from './context';
 import { peaksOf } from './waveform';
 
 /**
@@ -16,8 +14,8 @@ const RESOLUTION = 512;
 
 export interface ClipPeaksOptions {
   /** `null` where the window has no Web Audio, which the caller must tolerate. */
-  context?: () => AudioContextLike | null;
-  resolver?: AssetResolver;
+  context: () => AudioContextLike | null;
+  resolver: AssetResolver;
   load?: ClipLoader;
 }
 
@@ -48,9 +46,9 @@ export class ClipPeaks {
   private readonly resolver: AssetResolver;
   private readonly load: ClipLoader;
 
-  constructor(options: ClipPeaksOptions = {}) {
-    this.context = options.context ?? editorAudioContext;
-    this.resolver = options.resolver ?? editorAssetResolver;
+  constructor(options: ClipPeaksOptions) {
+    this.context = options.context;
+    this.resolver = options.resolver;
     this.load = options.load ?? (async (url) => (await fetch(url)).arrayBuffer());
   }
 
@@ -100,6 +98,3 @@ export class ClipPeaks {
     }
   }
 }
-
-/** One measurement of each clip for the whole editor. */
-export const clipPeaks = new ClipPeaks();

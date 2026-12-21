@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { BrowserWindow, app, dialog, screen, shell } from 'electron';
-import type { SceneId, WindowRole } from '@three-studio/core';
+import type { SceneId } from '@three-studio/core';
+import type { WindowRole } from '@three-studio/host-api';
 import { forgetWindow, isDirty } from './session';
 import {
   isSceneOpenElsewhere as sceneIsOpenElsewhere,
@@ -42,9 +43,9 @@ const isDev = !app.isPackaged;
  * `sceneId` is null until the renderer says which scene it settled on: a window
  * opened without one lands on the project's start scene, and only the
  * renderer's `project:open` resolves which that is. `noteScene` fills it in,
- * and moves it after a Save As, which puts a window on another scene without a
- * reload — it is what makes "open a scene that is already open" focus a window
- * rather than build a second one onto the same file.
+ * and moves it after a Save As and a switch, which put a window on another
+ * scene in place — it is what makes "open a scene that is already open" focus
+ * a window rather than build a second one onto the same file.
  */
 interface Editor extends OpenScene {
   win: BrowserWindow;
@@ -151,7 +152,7 @@ export function editorWindows(): readonly BrowserWindow[] {
  * The main process cannot work out the first: a window opened without a scene
  * id follows the project's start scene, and resolving that means reading the
  * project file the renderer has just read. The second changes a window's scene
- * without a reload, so this call is the only way the table hears of it. Before
+ * in place, as a switch does, so this call is the only way the table hears of it. Before
  * it did, the table kept the original: opening the copy from another window
  * built a second window onto it, and deleting it from there was allowed.
  *
@@ -425,45 +426,49 @@ function closeAllEditors(): boolean {
 }
 
 /**
- * Points a window at another scene by reloading it.
+ * Brings forward the window that shows a scene, other than the one asking.
  *
- * A reload rather than a swap inside the running renderer, because another
- * scene is another document with everything hung off it: the viewport's
- * objects, the physics world, the scripts, the window's own idea of which scene
- * it is on. A fresh renderer is a teardown nobody can forget to write. The cost
- * is about a second of empty window, and it is accepted.
+ * What a window asks before it switches: a scene shown elsewhere is a focus and
+ * nothing else, so the asking window does not first save its prefabs or ask
+ * about its unsaved work for a scene it will not show.
  *
- * Not because the renderer's `replaceScene` loses work: a load through it is
- * clean and has no history, which is what a document just read from its file
- * is, and a restore (`keepHistory`) keeps both. Revert Scene loads this
- * window's own scene that way, in place, where none of the above changes.
- *
- * @param from The window asking. With several open, "the editor" is not a
- *   thing — the one that asked is the one that moves.
- * @returns `false` when the user cancelled at the unsaved-changes prompt.
+ * @returns `true` when another window shows the scene, now in front.
  */
-export function switchScene(from: Electron.WebContents, sceneId: SceneId): boolean {
+export function focusScene(from: Electron.WebContents, sceneId: SceneId): boolean {
   const plan = planSwitchScene(editors, from.id, sceneId);
-  if (plan.do === 'nothing') return false;
-  if (plan.do === 'focus') {
-    plan.entry.win.focus();
-    return true;
-  }
-
-  const entry = plan.entry;
-  if (needsDiscardPrompt(isDirty(entry.contentsId), smokeTest())) {
-    if (!confirmDiscard(entry.win, 'Opening another scene now discards them.')) return false;
-  }
-
-  // The window keeps its unsaved flag until the new renderer reports one of its
-  // own, and the old value would then guard a document that no longer exists.
-  forgetWindow(entry.contentsId);
-  entry.sceneId = sceneId;
-  loadShell(entry.win, sceneId);
+  if (plan.do !== 'focus') return false;
+  plan.entry.win.focus();
   return true;
 }
 
-/** The one prompt that stands between unsaved work and losing it. */
+/**
+ * Claims a scene for the window asking, which then shows it in place.
+ *
+ * The window used to be reloaded onto the scene, behind a native prompt about
+ * its unsaved work: a fresh renderer was the teardown nobody could forget to
+ * write, for about a second of empty window. The window's documents now leave
+ * nothing behind when another replaces them, so the window switches itself,
+ * after asking its own Save / Don't Save / Cancel, which a native prompt here
+ * could not offer: it cannot save. What is left here is the rule that two
+ * windows never show one scene, checked again at the last moment, since the
+ * window asked and read the file in between.
+ *
+ * The URL keeps the scene (`sceneQuery`), rewritten by the window, so a reload
+ * — in development, or after a crash — reopens where the window was.
+ *
+ * @param from The window asking. With several open, "the editor" is not a
+ *   thing — the one that asked is the one that moves.
+ * @returns `false` when another window shows the scene: that one comes forward.
+ */
+export function switchScene(from: Electron.WebContents, sceneId: SceneId): boolean {
+  const plan = planSwitchScene(editors, from.id, sceneId);
+  if (plan.do === 'focus') plan.entry.win.focus();
+  if (plan.do !== 'switch') return false;
+  noteScene(from, sceneId);
+  return true;
+}
+
+/** The one prompt that stands between a closing window's unsaved work and losing it. */
 function confirmDiscard(win: BrowserWindow, detail: string): boolean {
   const choice = dialog.showMessageBoxSync(win, {
     type: 'warning',

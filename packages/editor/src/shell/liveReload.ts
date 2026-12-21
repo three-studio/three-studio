@@ -1,12 +1,9 @@
-import type { CoreRegistries, LaunchSnapshot } from '@three-studio/core';
+import { devicesLiveReload, type CoreRegistries, type LaunchSnapshot } from '@three-studio/core';
 import { relaunchOnDevices } from '../commands/deviceCommands';
-import { useAssetStore } from '../state/assetStore';
-import { liveReloadState, useDeviceStore } from '../state/deviceStore';
-import { useDocumentStore } from '../state/documentStore';
-import { useEditorStore } from '../state/editorStore';
-import { usePrefabModeStore } from '../state/prefabModeStore';
-import { useProjectStore } from '../state/projectStore';
+import { sameData } from '../state/sameData';
 import { launchSnapshot } from '../viewport/PlaySession';
+import { liveReloadState, type DevicesState } from '../services/devices';
+import type { ViewportServices } from '../viewport/viewportServices';
 
 /*
  * Live reload: every device relaunched a second after the last change made in
@@ -38,44 +35,12 @@ export function sameLaunchInputs(a: LaunchSnapshot, b: LaunchSnapshot): boolean 
     a.version === b.version &&
     a.entry.id === b.entry.id &&
     a.entry.name === b.entry.name &&
-    a.loadingScene === b.loadingScene &&
     sameData(a.entry.scene, b.entry.scene) &&
     sameData(a.materials, b.materials) &&
     sameData(a.physicsMaterials, b.physicsMaterials) &&
     sameData(a.prefabs, b.prefabs) &&
-    sameData(a.rendering, b.rendering) &&
-    sameData(a.physics, b.physics)
+    sameData(a.settings, b.settings)
   );
-}
-
-/**
- * Plain data compared by content, whatever the order of its keys — two paths
- * to the same state may build an object in two orders. Stops wherever two
- * references are equal.
- *
- * A Map is compared by its entries: it has no own keys, so read as an object
- * every Map would equal every other, and a scene whose entities changed would
- * be the one it was launched from.
- */
-function sameData(a: unknown, b: unknown): boolean {
-  if (a === b || Object.is(a, b)) return true;
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
-  if (a instanceof Map || b instanceof Map) {
-    if (!(a instanceof Map) || !(b instanceof Map) || a.size !== b.size) return false;
-    for (const [key, value] of a) {
-      if (!b.has(key) || !sameData(value, b.get(key))) return false;
-    }
-    return true;
-  }
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-    return a.every((item, index) => sameData(item, b[index]));
-  }
-  const left = a as Record<string, unknown>;
-  const right = b as Record<string, unknown>;
-  const keys = Object.keys(left);
-  if (keys.length !== Object.keys(right).length) return false;
-  return keys.every((key) => Object.hasOwn(right, key) && sameData(left[key], right[key]));
 }
 
 /** What live reload asks of the window it runs in. */
@@ -159,10 +124,9 @@ export function createLiveReload(
   };
 }
 
-/** Whether live reload relaunches in this window now. */
-function isActive(): boolean {
-  const { status, ownLaunch, liveReloadRefused } = useDeviceStore.getState();
-  return liveReloadState(status, ownLaunch, liveReloadRefused) === 'on';
+/** Whether live reload relaunches in this window: its setting, and what the window knows of the server. */
+function isActive(on: boolean, { status, ownLaunch, liveReloadRefused }: DevicesState): boolean {
+  return liveReloadState(on, status, ownLaunch, liveReloadRefused) === 'on';
 }
 
 /**
@@ -185,18 +149,24 @@ function isActive(): boolean {
  *
  * Returns what removes every listener and subscription, and ends the pause.
  */
-export function watchLiveReload(registries: CoreRegistries, target: EventTarget = window): () => void {
+export function watchLiveReload(
+  registries: CoreRegistries,
+  services: ViewportServices,
+  target: EventTarget = window,
+): () => void {
+  const { play, devices, settings } = services;
+  const on = (): boolean => settings.get(devicesLiveReload);
   const pointers = new Set<number>();
   let dragging = false;
   const held = (): boolean => pointers.size > 0 || dragging;
 
   const live = createLiveReload({
-    active: isActive,
+    active: () => isActive(on(), devices.store.getState()),
     held,
-    playing: () => useEditorStore.getState().playState !== 'stopped',
-    read: launchSnapshot,
-    launched: () => useDeviceStore.getState().ownLaunch?.snapshot ?? null,
-    relaunch: (snapshot) => relaunchOnDevices(registries, snapshot),
+    playing: () => play.store.getState().playState !== 'stopped',
+    read: () => launchSnapshot(services),
+    launched: () => devices.store.getState().ownLaunch?.snapshot ?? null,
+    relaunch: (snapshot) => relaunchOnDevices(registries, services, snapshot),
   });
 
   /** The release that ends the last hold starts the pause again. */
@@ -243,33 +213,29 @@ export function watchLiveReload(registries: CoreRegistries, target: EventTarget 
 
   const poke = (): void => live.poke();
   const unsubscribe = [
-    useDocumentStore.subscribe((state, before) => {
-      if (state.scene !== before.scene) poke();
+    // The scene's content and the open prefabs: what a launch reads of them.
+    services.documents.store.subscribe((state, before) => {
+      if (state.scene.content !== before.scene.content || state.prefabs !== before.prefabs) poke();
     }),
-    useAssetStore.subscribe((state, before) => {
-      if (
-        state.materials !== before.materials ||
-        state.physicsMaterials !== before.physicsMaterials ||
-        state.prefabs !== before.prefabs
-      ) {
-        poke();
-      }
+    // The libraries, a new table only when one of them changes.
+    services.assets.store.subscribe((state, before) => {
+      if (state.libraries !== before.libraries) poke();
     }),
-    useProjectStore.subscribe((state, before) => {
+    services.project.store.subscribe((state, before) => {
       if (state.project !== before.project || state.scenes !== before.scenes) poke();
     }),
-    usePrefabModeStore.subscribe((state, before) => {
-      if (state.stack !== before.stack) poke();
-    }),
-    useEditorStore.subscribe((state, before) => {
+    play.store.subscribe((state, before) => {
       if (state.playState === 'stopped' && before.playState !== 'stopped') poke();
     }),
-    useDeviceStore.subscribe((state, before) => {
-      // Turned on, a launch from this window become current, a refusal
-      // cleared: what is on screen may already differ from what was sent.
-      const now = liveReloadState(state.status, state.ownLaunch, state.liveReloadRefused);
-      const then = liveReloadState(before.status, before.ownLaunch, before.liveReloadRefused);
-      if (now === 'on' && then !== 'on') poke();
+    devices.store.subscribe((state, before) => {
+      // A launch from this window become current, a refusal cleared: what is
+      // on screen may already differ from what was sent.
+      if (isActive(on(), state) && !isActive(on(), before)) poke();
+    }),
+    settings.store.subscribe((state, before) => {
+      // Turned on, here or in another window.
+      const now = state.application.get(devicesLiveReload);
+      if (now && !before.application.get(devicesLiveReload) && isActive(now, devices.store.getState())) poke();
     }),
   ];
 
@@ -282,6 +248,6 @@ export function watchLiveReload(registries: CoreRegistries, target: EventTarget 
 
 /** A pointer event's id; `0` for an event that carries none. */
 function pointerIdOf(event: Event): number {
-  const id = (event as { pointerId?: unknown }).pointerId;
+  const id: unknown = Reflect.get(event, 'pointerId');
   return typeof id === 'number' ? id : 0;
 }

@@ -1,7 +1,10 @@
 import {
   DEFAULT_DEVICE_PORT,
-  createDeviceLaunchOptions,
   describeDeviceStats,
+  devicesLaunchForceWebGL,
+  devicesLaunchMaxPixelRatio,
+  devicesLaunchStats,
+  devicesLiveReload,
   deviceLabel,
   type DeviceBackend,
   type DeviceInfo,
@@ -9,9 +12,9 @@ import {
   type DeviceServerStatus,
   type DeviceState,
   type DeviceTransport,
-  type Platform,
-  type RenderingSettings,
+  type SettingsValues,
 } from '@three-studio/core';
+import type { Platform } from '@three-studio/host-api';
 import {
   canCapture,
   deviceLink,
@@ -21,7 +24,7 @@ import {
   localDeviceUrl,
   type LiveReloadState,
   type OwnLaunch,
-} from '../state/deviceStore';
+} from '../services/devices';
 
 /*
  * What the device button and its popover say, read from the status alone.
@@ -122,7 +125,7 @@ export interface AddressOption {
 export interface LaunchOptionsView {
   forceWebGL: boolean;
   stats: boolean;
-  /** The pixel-ratio picker's value: `''` for the project's, else the cap as written. */
+  /** The pixel-ratio picker's value: the setting's, `project` or a cap. */
   pixelRatio: string;
   /** The project's first, then 1× to 3× in half steps, as Project Settings offers them. */
   pixelRatios: { value: string; label: string }[];
@@ -181,7 +184,7 @@ export interface DeviceView {
   /** Why a secure row's backend carries one: the browser gave no WebGPU. */
   noWebGpuNote: string;
   liveReload: LiveReloadView;
-  /** The settings', whatever the server's state: they are kept. */
+  /** Three Studio's settings', whatever the server's state: they are kept. */
   launchOptions: LaunchOptionsView;
 }
 
@@ -193,11 +196,13 @@ export interface DeviceViewContext {
   ownLaunch: Pick<OwnLaunch, 'id'> | null;
   /** The refusal holding live reload in this window, or `null`. */
   liveReloadRefused: string | null;
+  /** Three Studio's settings: live reload and the launch options, read by the caller. */
+  application: SettingsValues;
   /**
    * The open project's rendering settings, which may force WebGL2 themselves;
    * `null` with no project. Read by the caller, so that this stays pure.
    */
-  projectRendering: Pick<RenderingSettings, 'forceWebGL' | 'maxPixelRatio'> | null;
+  projectRendering: { readonly forceWebGL: boolean; readonly maxPixelRatio: number } | null;
   /** The devices this window is taking a screenshot of, read by the caller as the rendering is. */
   capturing: readonly string[];
 }
@@ -264,34 +269,28 @@ const TRANSPORT_NOTES: Readonly<Record<DeviceTransport, string>> = {
 
 const LIVE_RELOAD_TITLE = 'Relaunch every device a second after each change.';
 
-/** The caps a person can pick: the range and the steps of Project Settings' own field. */
-const PIXEL_RATIOS = [1, 1.5, 2, 2.5, 3];
+/** The caps a person can pick: the setting's own choices. */
+const PIXEL_RATIOS: readonly { readonly value: string; readonly label: string }[] =
+  devicesLaunchMaxPixelRatio.field.type === 'enum' ? devicesLaunchMaxPixelRatio.field.options : [];
 
-function launchOptionsOf(
-  status: DeviceServerStatus | null,
-  { projectRendering }: DeviceViewContext,
-): LaunchOptionsView {
-  const options = status?.launchOptions ?? createDeviceLaunchOptions();
-  const cap = options.maxPixelRatio;
-  // A cap written in the file by hand, between the steps, is offered as it is.
-  const caps = cap === null || PIXEL_RATIOS.includes(cap) ? PIXEL_RATIOS : [...PIXEL_RATIOS, cap];
+function launchOptionsOf({ projectRendering, application }: DeviceViewContext): LaunchOptionsView {
+  const forceWebGL = application.get(devicesLaunchForceWebGL);
+  const cap = application.get(devicesLaunchMaxPixelRatio);
+  const stats = application.get(devicesLaunchStats);
   const summary = [
-    options.forceWebGL ? 'WebGL2 forced' : null,
-    cap === null ? null : `pixel ratio ${cap}×`,
-    options.stats ? 'stats on screen' : null,
+    forceWebGL ? 'WebGL2 forced' : null,
+    cap === 'project' ? null : `pixel ratio ${cap}×`,
+    stats ? 'stats on screen' : null,
   ].filter((part) => part !== null);
   return {
-    forceWebGL: options.forceWebGL,
-    stats: options.stats,
-    pixelRatio: cap === null ? '' : String(cap),
-    pixelRatios: [
-      {
-        value: '',
-        label:
-          projectRendering === null ? 'Project’s' : `Project’s (${projectRendering.maxPixelRatio}×)`,
-      },
-      ...caps.map((ratio) => ({ value: String(ratio), label: `${ratio}×` })),
-    ],
+    forceWebGL,
+    stats,
+    pixelRatio: cap,
+    // The setting's own choices, the project's first with its cap beside it.
+    pixelRatios: PIXEL_RATIOS.map(({ value, label }) => ({
+      value,
+      label: value === 'project' && projectRendering !== null ? `${label} (${projectRendering.maxPixelRatio}×)` : label,
+    })),
     summary: summary.length === 0 ? null : summary.join(' · '),
   };
 }
@@ -400,9 +399,9 @@ function launchLine(count: number): string {
  */
 function titleOf(
   status: DeviceServerStatus | null,
-  { served, note, count }: { served: string | null; note: string | null; count: number },
+  { served, note, count, liveReload }: { served: string | null; note: string | null; count: number; liveReload: boolean },
 ): string {
-  const live = status?.liveReload === true ? ' — live reload' : '';
+  const live = liveReload ? ' — live reload' : '';
   switch (status?.state) {
     case 'starting':
       return `${LAUNCH}${live}\nThe device server is starting…`;
@@ -427,15 +426,16 @@ function titleOf(
  * The picker's options: automatic, then every address a phone can use, with
  * what it is on. Never `localhost`, which only this computer can open. A
  * chosen address the server does not list is offered too, as not connected,
- * so the picker still shows what the settings keep.
+ * so the picker still shows what the settings keep. Shared by the popover,
+ * whose choice is the server's, and the Devices page, whose is its draft's.
  */
-function addressOptions(status: DeviceServerStatus | null, running: boolean): AddressOption[] {
+export function addressOptions(status: DeviceServerStatus | null, chosen: string | null): AddressOption[] {
+  const running = status?.state === 'running';
   const network = running ? (status?.urls ?? []).filter((url) => url.address !== 'localhost') : [];
   const options = [
     AUTOMATIC,
     ...network.map((url) => ({ value: url.address, label: `${url.address} — ${url.label}` })),
   ];
-  const chosen = status?.address ?? null;
   if (chosen !== null && !network.some((url) => url.address === chosen)) {
     options.push({ value: chosen, label: running ? `${chosen} — not connected` : chosen });
   }
@@ -592,7 +592,7 @@ export function deviceView(
   const listed = running ? (status?.devices ?? []) : [];
   const launched = running && status?.launch !== null;
   const forcedBy =
-    status?.launchOptions.forceWebGL === true
+    context.application.get(devicesLaunchForceWebGL)
       ? 'options'
       : context.projectRendering?.forceWebGL === true
         ? 'project'
@@ -609,18 +609,19 @@ export function deviceView(
   const count = listed.filter((device) => device.connected).length;
   const transport = status?.transport ?? 'http';
   const waiting = waitingOf(status);
-  const live = liveReloadState(status, context.ownLaunch, context.liveReloadRefused);
+  const liveReload = context.application.get(devicesLiveReload);
+  const live = liveReloadState(liveReload, status, context.ownLaunch, context.liveReloadRefused);
 
   return {
     dot: dotOf(status),
-    title: titleOf(status, { served: link ?? localUrl, note, count }),
+    title: titleOf(status, { served: link ?? localUrl, note, count, liveReload }),
     stateLabel: STATE_LABELS[status?.state ?? 'stopped'],
     sceneName: running ? (status?.launch?.sceneName ?? null) : null,
     error,
     link,
     localUrl,
     noNetwork: running && link === null,
-    addresses: addressOptions(status, running),
+    addresses: addressOptions(status, status?.address ?? null),
     address: status?.address ?? '',
     addressNote: addressNoteOf(status, link),
     transport,
@@ -652,6 +653,6 @@ export function deviceView(
       tone: live === 'paused' ? 'warning' : 'hint',
       title: LIVE_RELOAD_TITLE,
     },
-    launchOptions: launchOptionsOf(status, context),
+    launchOptions: launchOptionsOf(context),
   };
 }

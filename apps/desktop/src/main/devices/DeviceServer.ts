@@ -2,20 +2,27 @@ import type { Server } from 'node:http';
 import { hostname, networkInterfaces } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import {
-  createDeviceToken,
   deviceLabel,
+  devicesAddress,
+  devicesLaunchForceWebGL,
+  devicesLaunchMaxPixelRatio,
+  devicesLaunchStats,
+  devicesPort,
+  devicesTransport,
   type CoreRegistries,
   type DeviceInfo,
-  type DeviceLaunchOptions,
   type DeviceLogs,
   type DeviceScreenshot,
   type DeviceServerState,
   type DeviceServerStatus,
-  type DeviceSettings,
-  type DeviceSettingsPatch,
   type PortHolder,
   type ReceivedLaunch,
+  type Setting,
+  type SettingId,
+  type SettingsValues,
 } from '@three-studio/core';
+import type { AppData } from '../appData';
+import type { AppSettings } from '../appSettings';
 import { atomicWrite } from '../atomicWrite';
 import { findDeviceClient, findTemplate } from '../prebuilt';
 import {
@@ -33,12 +40,8 @@ import { DeviceLink, type DeviceFrame } from './deviceLink';
 import { prepareLaunch, type Launch } from './launch';
 import { portHolderOf } from './portHolder';
 import { createDeviceHandler, type DeviceRequestHandler } from './routes';
+import { ensureDevicesFile, rememberScreenshotFolder, renewDeviceToken, screenshotFolderOf } from './devicesFile';
 import { screenshotFileName, screenshotFolder, withPngExtension } from './screenshots';
-import {
-  ensureDeviceSettings,
-  readDeviceSettings,
-  updateDeviceSettings,
-} from './settingsFile';
 import { createDeviceListener } from './transport';
 
 export interface DeviceServerOptions {
@@ -47,8 +50,13 @@ export interface DeviceServerOptions {
    * files are read through.
    */
   registries: CoreRegistries;
-  /** `devices.json`, in the app's data directory. */
-  settingsFile: string;
+  /** The app's data, where `devices.json` keeps the token and the screenshot folders. */
+  appData: AppData;
+  /**
+   * Three Studio's settings, where the port, the protocol, the address and
+   * the launch options are: read at a start, and followed while running.
+   */
+  settings: Pick<AppSettings, 'values' | 'onChange'>;
   /** `device-certificate.json`, beside it: the certificate HTTPS is served under, and its key. */
   certificateFile: string;
   /** Where to look for the prebuilt player, as the exporter looks, and for the device client beside it. */
@@ -86,6 +94,22 @@ const GRACE_MS = 3000;
 /** How long the port may stay held after that, before taking it back gives up. */
 const GIVE_UP_MS = 2000;
 
+/** The settings the server serves under: a change to one of them is heard; to any other, not. */
+const SERVED: readonly Setting<unknown>[] = [
+  devicesPort,
+  devicesTransport,
+  devicesAddress,
+  devicesLaunchForceWebGL,
+  devicesLaunchMaxPixelRatio,
+  devicesLaunchStats,
+];
+
+/** The address a link is made of, `null` when the server picks it. */
+function chosenAddress(settings: SettingsValues): string | null {
+  const address = settings.get(devicesAddress);
+  return address === '' ? null : address;
+}
+
 /** Asks the person whether another Three Studio, holding that port, may be quit. */
 export type ConfirmQuit = (holder: PortHolder, port: number) => Promise<boolean>;
 
@@ -99,10 +123,13 @@ interface Listening {
   server: Server;
   port: number;
   /**
-   * What it serves under — the kept port, the token, the transport — and the
-   * address its link is made of.
+   * What it serves under — the port asked for, the transport, the address its
+   * link is made of, the launch options —, as last heard: the transport is the
+   * one it listens with until a switch has succeeded.
    */
-  settings: DeviceSettings;
+  settings: SettingsValues;
+  /** The first segment of every URL it answers. */
+  token: string;
   /** Kept so that a server moved to another port answers exactly as before. */
   handler: DeviceRequestHandler;
   /** The link with each device, for as long as this server runs: a stop forgets them all. */
@@ -164,7 +191,10 @@ export class DeviceServer {
   /** The last Save dialog in line: one at a time, whichever device its frame came from. */
   private dialogs: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly options: DeviceServerOptions) {}
+  constructor(private readonly options: DeviceServerOptions) {
+    // For the process's life, as the server is: the settings are its own.
+    options.settings.onChange((ids) => this.settingsChanged(ids));
+  }
 
   /** What the server is doing now. The addresses are read again: a network can change at any time. */
   status(): Promise<DeviceServerStatus> {
@@ -174,7 +204,7 @@ export class DeviceServer {
   /**
    * Listens, on the kept port or one of the nine above it.
    *
-   * A busy port slides for this run only, and the file keeps the one it asked
+   * A busy port slides for this run only, and the setting keeps the one it asked
    * for, so a phone's bookmark works again as soon as that port is free. A
    * failure — no player built, no port left — is the `error` state, not a
    * throw: it is a state the editor shows.
@@ -342,8 +372,8 @@ export class DeviceServer {
     frame: DeviceFrame,
     choose: ChooseScreenshotPath,
   ): Promise<DeviceScreenshot | null> {
-    const { settingsFile } = this.options;
-    const remembered = (await readDeviceSettings(settingsFile)).screenshotFolders[projectPath];
+    const { appData } = this.options;
+    const remembered = await screenshotFolderOf(appData, projectPath);
     const folder = await screenshotFolder(remembered, projectPath);
     const chosen = await choose(join(folder, name));
     if (chosen === null) {
@@ -352,11 +382,7 @@ export class DeviceServer {
     }
     const path = withPngExtension(chosen);
     await atomicWrite(path, frame.bytes);
-    if (dirname(path) !== remembered) {
-      await updateDeviceSettings(settingsFile, {
-        screenshotFolders: { [projectPath]: dirname(path) },
-      });
-    }
+    if (dirname(path) !== remembered) await rememberScreenshotFolder(appData, projectPath, dirname(path));
     this.trace(`screenshot from ${label} saved as ${basename(path)}`);
     return { path, width: frame.width, height: frame.height, bytes: frame.bytes.length };
   }
@@ -366,7 +392,8 @@ export class DeviceServer {
     this.error = undefined;
     this.emit();
     try {
-      const settings = await ensureDeviceSettings(this.options.settingsFile);
+      const settings = await this.options.settings.values();
+      const { token } = await ensureDevicesFile(this.options.appData);
       const templateDir = await findTemplate(this.options.templateRoots);
       // Refused like a missing player: every page served carries the client,
       // and a page without it is a phone the editor can never restart.
@@ -374,11 +401,11 @@ export class DeviceServer {
       // Before listening: a certificate that cannot be made is a start that
       // failed, never a server on a port no browser can use.
       const certificate =
-        settings.transport === 'https' ? await this.certificateFor(settings) : null;
+        settings.get(devicesTransport) === 'https' ? await this.certificateFor(settings) : null;
       const link = new DeviceLink({
         currentLaunch: () => this.current?.id ?? null,
         clientOptions: () => ({
-          stats: (this.listening?.settings ?? settings).launchOptions.stats,
+          stats: (this.listening?.settings ?? settings).get(devicesLaunchStats),
         }),
         onChange: () => this.emit(),
         onLog: this.options.onLog,
@@ -386,33 +413,30 @@ export class DeviceServer {
       });
       const handler = createDeviceHandler({
         registries: this.options.registries,
-        token: () => this.listening?.settings.token ?? settings.token,
+        token: () => this.listening?.token ?? token,
         templateDir,
         clientDir,
         launch: () => this.current,
-        launchOptions: () => this.listening?.settings.launchOptions ?? settings.launchOptions,
+        launchOptions: () => this.listening?.settings ?? settings,
         link,
-        transport: () => this.listening?.settings.transport ?? settings.transport,
+        transport: () => (this.listening?.settings ?? settings).get(devicesTransport),
         isOwnHost: (host) => this.isOwnHost(host),
         onRequest: (remote) => this.noteRequest(remote),
         trace: this.options.trace,
       });
       this.forgetRefusals();
+      const kept = settings.get(devicesPort);
       let listened: { server: Server; port: number };
       try {
-        listened = await this.listenFrom(settings.port, handler, certificate);
+        listened = await this.listenFrom(kept, handler, certificate);
       } catch (cause) {
         link.stop();
         throw cause;
       }
       const { server, port } = listened;
-      this.listening = { server, port, settings, handler, link, certificate };
+      this.listening = { server, port, settings, token, handler, link, certificate };
       this.state = 'running';
-      this.trace(
-        port === settings.port
-          ? `started on port ${port}`
-          : `started on port ${port}: ${settings.port} is in use`,
-      );
+      this.trace(port === kept ? `started on port ${port}` : `started on port ${port}: ${kept} is in use`);
       if (certificate !== null) this.trace('serving https');
     } catch (cause) {
       this.state = 'error';
@@ -431,11 +455,9 @@ export class DeviceServer {
    * not in the certificate until the next one: a phone there sees one more
    * warning, about the name, which it can accept like the other.
    */
-  private async certificateFor(
-    settings: Pick<DeviceSettings, 'address'>,
-  ): Promise<ServerCertificate> {
+  private async certificateFor(settings: SettingsValues): Promise<ServerCertificate> {
     this.addresses = listAddresses(networkInterfaces());
-    const names = serverNames(this.addresses, hostname(), settings.address);
+    const names = serverNames(this.addresses, hostname(), chosenAddress(settings));
     let certificate: ServerCertificate;
     try {
       certificate = await ensureDeviceCertificate(this.options.certificateFile, names);
@@ -453,69 +475,59 @@ export class DeviceServer {
   }
 
   /**
-   * Writes a change to the settings, and moves a running server onto a port
+   * Follows a change to the settings: moves a running server onto a port
    * newly chosen — or the next free one above it, as a start would — or under
-   * another transport.
+   * another transport. Awaited by the change, so that the window that made it
+   * reads a status that has followed it.
    *
    * An address moves nothing: the server listens on every interface already,
-   * and the address only decides which link is shown first. Nor does live
-   * reload, which the server only keeps: the editor is what relaunches.
+   * and the address only decides which link is shown first.
    *
    * A launch option takes effect the way it reaches a page: one the renderer
    * reads restarts every connected device on the current launch, which then
    * fetches a `build.json` that says it; stats on screen go down every stream,
-   * and nothing restarts. While stopped, or before the first launch, an option
-   * is only written: the next page reads it.
+   * and nothing restarts. While stopped, or before the first launch, nothing
+   * moves: the next start, or the next page, reads the settings.
    */
-  async saveSettings(patch: DeviceSettingsPatch): Promise<DeviceServerStatus> {
+  private async settingsChanged(ids: ReadonlySet<SettingId>): Promise<void> {
+    if (!SERVED.some((setting) => ids.has(setting.id))) return;
     if (this.starting !== null) await this.starting;
+    const settings = await this.options.settings.values();
     const running = this.listening;
-    const optionsBefore = running?.settings.launchOptions ?? null;
-    let saved: DeviceSettings;
-    if (
-      running !== null &&
-      patch.transport !== undefined &&
-      patch.transport !== running.settings.transport
-    ) {
-      const switching = this.switchTransport(running, patch);
-      this.starting = switching.then(
-        () => undefined,
-        () => undefined,
-      );
-      try {
-        saved = await switching;
-      } finally {
-        this.starting = null;
+    if (running !== null) {
+      const before = running.settings;
+      if (settings.get(devicesTransport) !== before.get(devicesTransport)) {
+        const switching = this.switchTransport(running, settings);
+        this.starting = switching.then(
+          () => undefined,
+          () => undefined,
+        );
+        try {
+          await switching;
+        } finally {
+          this.starting = null;
+        }
       }
-    } else {
-      saved = await updateDeviceSettings(this.options.settingsFile, patch);
-    }
-    const listening = this.listening;
-    if (listening !== null) {
-      const settings = {
-        ...listening.settings,
-        port: saved.port,
-        address: saved.address,
-        liveReload: saved.liveReload,
-        launchOptions: saved.launchOptions,
-      };
-      if (saved.port === listening.settings.port) {
-        this.listening = { ...listening, settings };
-      } else if (saved.port === listening.port) {
-        // Already there, after a slide: the port asked for is now the one held.
-        this.listening = { ...listening, settings };
-        this.holder = null;
-      } else {
-        await this.moveTo(saved.port, { slide: true, settings });
+      const listening = this.listening;
+      const port = settings.get(devicesPort);
+      if (listening !== null) {
+        if (port === before.get(devicesPort)) {
+          this.listening = { ...listening, settings };
+        } else if (port === listening.port) {
+          // Already there, after a slide: the port asked for is now the one held.
+          this.listening = { ...listening, settings };
+          this.holder = null;
+        } else {
+          await this.moveTo(port, { slide: true, settings });
+        }
       }
+      this.launchOptionsChanged(before, settings);
     }
-    if (optionsBefore !== null) this.launchOptionsChanged(optionsBefore, saved.launchOptions);
     this.emit();
-    return this.status();
   }
 
   /** What a change of launch options does to the devices of a running server. */
-  private launchOptionsChanged(before: DeviceLaunchOptions, after: DeviceLaunchOptions): void {
+  private launchOptionsChanged(before: SettingsValues, after: SettingsValues): void {
     const link = this.listening?.link;
     if (link === undefined) return;
     const renderer = describeRendererOptions(before, after);
@@ -532,9 +544,9 @@ export class DeviceServer {
         this.trace(`launch options: ${renderer} — ${count(told)} ${verb}`);
       }
     }
-    if (before.stats !== after.stats) {
+    if (before.get(devicesLaunchStats) !== after.get(devicesLaunchStats)) {
       const told = link.sendOptions();
-      const shown = after.stats ? 'on' : 'off';
+      const shown = after.get(devicesLaunchStats) ? 'on' : 'off';
       this.trace(`launch options: stats ${shown} screen — sent to ${count(told)}`);
     }
   }
@@ -544,22 +556,17 @@ export class DeviceServer {
    * takes every page connected along.
    *
    * The certificate comes first, so that one that cannot be made reaches the
-   * caller with the file and the server as they were. Each page is told to
+   * caller with the server as it was. Each page is told to
    * reopen under the new scheme just before its stream ends — the old
    * server's connections all go with it, as a move's do — and it reaches the
    * new server a moment later. The state stays `running` throughout: for the
    * button and for every window, a switch is not a stop. A port taken in that
    * moment slides, as at a start.
    */
-  private async switchTransport(
-    listening: Listening,
-    patch: DeviceSettingsPatch,
-  ): Promise<DeviceSettings> {
-    const next = { ...listening.settings, ...patch };
-    const certificate = next.transport === 'https' ? await this.certificateFor(next) : null;
-    const saved = await updateDeviceSettings(this.options.settingsFile, patch);
-    const settings = { ...listening.settings, transport: saved.transport };
-    listening.link.reopen(saved.transport);
+  private async switchTransport(listening: Listening, settings: SettingsValues): Promise<void> {
+    const transport = settings.get(devicesTransport);
+    const certificate = transport === 'https' ? await this.certificateFor(settings) : null;
+    listening.link.reopen(transport);
     await closeServer(listening.server);
     this.forgetRefusals();
     let moved: { server: Server; port: number };
@@ -578,12 +585,11 @@ export class DeviceServer {
     this.listening = { ...listening, ...moved, settings, certificate };
     this.trace(
       moved.port === listening.port
-        ? `serving ${saved.transport}`
-        : `serving ${saved.transport} on port ${moved.port}: ${listening.port} is in use`,
+        ? `serving ${transport}`
+        : `serving ${transport} on port ${moved.port}: ${listening.port} is in use`,
     );
     this.emit();
     await this.findHolder();
-    return saved;
   }
 
   /**
@@ -599,14 +605,12 @@ export class DeviceServer {
   async regenerateToken(): Promise<DeviceServerStatus> {
     // A start in flight reads the file: let it, then replace what it read.
     if (this.starting !== null) await this.starting;
-    const saved = await updateDeviceSettings(this.options.settingsFile, {
-      token: createDeviceToken(),
-    });
+    const token = await renewDeviceToken(this.options.appData);
     const listening = this.listening;
     if (listening !== null) {
-      this.listening = { ...listening, settings: { ...listening.settings, token: saved.token } };
+      this.listening = { ...listening, token };
       this.trace('new token');
-      listening.link.closeOpenedWithout(saved.token);
+      listening.link.closeOpenedWithout(token);
     }
     this.emit();
     return this.status();
@@ -628,8 +632,8 @@ export class DeviceServer {
   async reclaimPort(confirm: ConfirmQuit): Promise<DeviceServerStatus> {
     if (this.starting !== null) await this.starting;
     const listening = this.listening;
-    if (listening === null || listening.port === listening.settings.port) return this.status();
-    const kept = listening.settings.port;
+    if (listening === null || listening.port === listening.settings.get(devicesPort)) return this.status();
+    const kept = listening.settings.get(devicesPort);
     if (await this.moveTo(kept)) return this.status();
 
     const holder = await portHolderOf(kept);
@@ -689,7 +693,7 @@ export class DeviceServer {
    */
   private async moveTo(
     target: number,
-    { slide = false, settings }: { slide?: boolean; settings?: DeviceSettings } = {},
+    { slide = false, settings }: { slide?: boolean; settings?: SettingsValues } = {},
   ): Promise<boolean> {
     const listening = this.listening;
     if (listening === null) return false;
@@ -713,12 +717,14 @@ export class DeviceServer {
   /** After a slide, who holds the kept port: what the editor names, and may offer to quit. */
   private async findHolder(): Promise<void> {
     const listening = this.listening;
-    if (listening === null || listening.port === listening.settings.port) return;
-    const holder = await portHolderOf(listening.settings.port);
+    if (listening === null) return;
+    const kept = listening.settings.get(devicesPort);
+    if (listening.port === kept) return;
+    const holder = await portHolderOf(kept);
     if (this.listening !== listening) return;
     this.holder = holder;
     if (holder !== null) {
-      this.trace(`port ${listening.settings.port} is held by ${describeHolder(holder)}`);
+      this.trace(`port ${kept} is held by ${describeHolder(holder)}`);
       this.emit();
     }
   }
@@ -756,7 +762,7 @@ export class DeviceServer {
     try {
       await listenOn(server, port, this.options.listenHost);
     } catch (cause) {
-      if ((cause as NodeJS.ErrnoException).code === 'EADDRINUSE') return null;
+      if (cause instanceof Error && 'code' in cause && cause.code === 'EADDRINUSE') return null;
       throw cause;
     }
     // Once listening, an error is a broken socket rather than a refusal, and
@@ -848,32 +854,29 @@ export class DeviceServer {
       devices: view.devices,
     };
     if (view.listening === null) {
-      const settings = await readDeviceSettings(this.options.settingsFile);
+      const settings = await this.options.settings.values();
       return {
         ...common,
-        transport: settings.transport,
-        port: settings.port,
-        requestedPort: settings.port,
+        transport: settings.get(devicesTransport),
+        port: settings.get(devicesPort),
+        requestedPort: settings.get(devicesPort),
         urls: [],
         selectedUrl: null,
-        address: settings.address,
-        liveReload: settings.liveReload,
-        launchOptions: settings.launchOptions,
+        address: chosenAddress(settings),
         certificate: null,
       };
     }
-    const { port, settings, certificate } = view.listening;
-    const urls = deviceUrls(this.addresses, settings.transport, port, settings.token);
+    const { port, settings, token, certificate } = view.listening;
+    const urls = deviceUrls(this.addresses, settings.get(devicesTransport), port, token);
+    const address = chosenAddress(settings);
     return {
       ...common,
-      transport: settings.transport,
+      transport: settings.get(devicesTransport),
       port,
-      requestedPort: settings.port,
+      requestedPort: settings.get(devicesPort),
       urls,
-      selectedUrl: selectedUrl(urls, settings.address),
-      address: settings.address,
-      liveReload: settings.liveReload,
-      launchOptions: settings.launchOptions,
+      selectedUrl: selectedUrl(urls, address),
+      address,
       certificate:
         certificate === null
           ? null
@@ -889,7 +892,7 @@ export class DeviceServer {
    * Hands the status as it is now to `onChange`, after every one before it.
    *
    * What changed is read at once; only the settings of a server that is not
-   * running are read from disk, in turn. Two changes in a row therefore arrive
+   * running are read from Three Studio's, in turn. Two changes in a row therefore arrive
    * in order and each as it was, rather than both as the last.
    */
   private emit(): void {
@@ -912,17 +915,15 @@ function count(devices: number): string {
 }
 
 /** What changed of the options the renderer reads, as the trace says it; `null` when nothing did. */
-function describeRendererOptions(
-  before: DeviceLaunchOptions,
-  after: DeviceLaunchOptions,
-): string | null {
+function describeRendererOptions(before: SettingsValues, after: SettingsValues): string | null {
   const changed: string[] = [];
-  if (before.forceWebGL !== after.forceWebGL) {
-    changed.push(after.forceWebGL ? 'WebGL2 forced' : 'WebGL2 no longer forced');
+  const forced = after.get(devicesLaunchForceWebGL);
+  if (before.get(devicesLaunchForceWebGL) !== forced) {
+    changed.push(forced ? 'WebGL2 forced' : 'WebGL2 no longer forced');
   }
-  if (before.maxPixelRatio !== after.maxPixelRatio) {
-    const cap = after.maxPixelRatio;
-    changed.push(cap === null ? 'the project’s pixel ratio' : `pixel ratio ${cap}×`);
+  const cap = after.get(devicesLaunchMaxPixelRatio);
+  if (before.get(devicesLaunchMaxPixelRatio) !== cap) {
+    changed.push(cap === 'project' ? 'the project’s pixel ratio' : `pixel ratio ${cap}×`);
   }
   return changed.length === 0 ? null : changed.join(', ');
 }

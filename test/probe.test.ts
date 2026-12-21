@@ -1,0 +1,680 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import {
+  ASSET_META_VERSION,
+  activateCore,
+  assertDefined,
+  assetKindForFile,
+  createAssetId,
+  createEmptyScene,
+  decodeAssetMeta,
+  defaultSettings,
+  emptyManifest,
+  type AssetEntry,
+  createEntity,
+  createMeshEntity,
+  fixedId,
+  noOverrides,
+  readSettings,
+  renderingShadows,
+  writeSettings,
+} from '@three-studio/core';
+import {
+  EDIT_MENU,
+  HIERARCHY_ROW_MENU,
+  WINDOW_MENU,
+  activateEditor,
+  buildMenu,
+  createEditorRegistries,
+  defineCommand,
+  type EditorRegistries,
+} from '@three-studio/editor';
+import type { MenuEntry } from '@three-studio/ui';
+import { AssetCache, NULL_ASSET_RESOLVER, StudioTime, World, activateRuntime } from '@three-studio/runtime';
+import { createElement, isValidElement, type ReactNode } from 'react';
+import { Group, PerspectiveCamera, Vector3 } from 'three/webgpu';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, onTestFinished } from 'vitest';
+import { contextFor, currentContext } from '../packages/editor/src/commands/command';
+import { addEntity } from '../packages/editor/src/commands/sceneCommands';
+import { paletteEntries } from '../packages/editor/src/shell/palette';
+import { PanelContext, panelOptions } from '../packages/editor/src/shell/panel';
+import { commandSnapshot, toolbarItems } from '../packages/editor/src/shell/toolbars';
+import { builtInRegistries } from '../packages/editor/test/registries';
+import { GameOverlays } from '../packages/editor/src/viewport/worldOverlays';
+import { viewState } from '../packages/editor/src/viewport/viewState';
+import { StageContext } from '../packages/editor/src/panels/stage';
+import { withoutPhysics } from '../packages/runtime/test/registries';
+import { captureConsole, testHost, testServices } from '../packages/editor/test/services';
+import { sceneWith } from '../packages/core/test/fixtures';
+import { buildRows } from '../packages/editor/src/panels/hierarchyRows';
+import {
+  decorateRow,
+  rowButtonLabel,
+  rowButtonResting,
+  type DecorationContext,
+} from '../packages/editor/src/panels/hierarchyContributions';
+import {
+  BrushOptions,
+  FlagButton,
+  PROBE_MENU,
+  activate,
+  brush,
+  flag,
+  lockButton,
+  lockRow,
+  ping,
+  probeOf,
+  ProbeStage,
+  ProbeStatus,
+  probeOverlay,
+  probePanel,
+  toggleProbeOverlay,
+} from './probe/editor';
+import { activate as activateProbeCore, probeLevel, probeMarks, probeNoteKind } from './probe/core';
+import { probeNoteView } from './probe/editor';
+import { placeAsset } from '../packages/editor/src/commands/placeEntity';
+import { deriveRows } from '../packages/editor/src/inspector/derivePane';
+import { assetFace } from '../packages/editor/src/panels/project/face';
+import { selectSelection } from '../packages/editor/src/services/documents';
+import { seed } from '../packages/editor/test/services';
+import { specifiersIn } from './specifiers';
+import { Contained } from '../packages/editor/src/shell/Contained';
+import { settingRow } from '../packages/editor/src/shell/SettingsDialog';
+import { draftOf } from '../packages/editor/src/settings/draft';
+import { settingsPages } from '../packages/editor/src/settings/pages';
+
+/*
+ * What a module adds to the editor, with no kernel edit: the probe in
+ * `test/probe/` registers into each contribution point, and each test below
+ * reads it back where the kernel's own contributions are read.
+ */
+
+/** A window's registries as a root fills them: the kernel's, then the probe's. */
+function withProbe(): EditorRegistries {
+  const registries = createEditorRegistries();
+  activateCore(registries);
+  activateRuntime(registries);
+  activateEditor(registries);
+  // Each part after the kernel's of its layer, as a root activates a module.
+  activateProbeCore(registries);
+  activate(registries);
+  return registries;
+}
+
+/** The kernel's registries with one more command beside them, as a module that clashes would register it. */
+function withCommand(keys: readonly string[]): EditorRegistries {
+  const registries = createEditorRegistries();
+  activateCore(registries);
+  activateRuntime(registries);
+  activateEditor(registries);
+  registries.commands.register(
+    defineCommand({ id: fixedId('command', 'test.clash'), label: () => 'Clash', keys, can: () => true, run: () => {} }),
+  );
+  return registries;
+}
+
+describe('the probe', () => {
+  it('imports the entry points a module may use, and nothing deeper', () => {
+    const source = (file: string) => readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf8');
+    // three is the API's own: a tool draws with it, the engine being three's.
+    // `./core` is the probe's own core part, which a module imports as
+    // `@three-studio/<id>/core`.
+    const allowed = ['@three-studio/core', '@three-studio/editor', 'lucide-react', 'react', 'three/webgpu', './core'];
+    for (const specifier of specifiersIn(source('./probe/editor.ts'))) expect(allowed, specifier).toContain(specifier);
+    for (const specifier of specifiersIn(source('./probe/core.ts'))) expect(specifier).toBe('@three-studio/core');
+  });
+});
+
+describe('a module command', () => {
+  it('is listed by the palette, after the kernel’s', () => {
+    const registries = withProbe();
+    const services = testServices({ registries });
+    const listed = paletteEntries(registries, currentContext(registries, services)).map((entry) => entry.id);
+
+    const kernel = builtInRegistries();
+    const alone = paletteEntries(kernel, currentContext(kernel, testServices({ registries: kernel })));
+    expect(listed).toEqual([...alone.map((entry) => entry.id), 'probe.ping', 'probe.flag', 'probe.toggleOverlay', 'probe.lock']);
+  });
+
+  it('runs on the key it declares, through the window’s table, counted in its own state', () => {
+    const registries = withProbe();
+    const services = testServices({ registries });
+    const binding = services.shortcuts.bindingOf({ key: 'F7', shiftKey: false, metaKey: false, ctrlKey: false });
+    expect(binding).toBe('F7');
+
+    // What `useShortcuts` does with a press: the binding's command, by id, from the registry.
+    const id = binding === null ? null : services.shortcuts.commandForBinding(binding);
+    expect(id).toBe('probe.ping');
+    const command = id === null ? undefined : registries.commands.get(id);
+    command?.run(currentContext(registries, services));
+
+    expect(probeOf(services).pings).toBe(1);
+    // The state is the window's: another window's probe has pinged nothing.
+    expect(probeOf(testServices({ registries })).pings).toBe(0);
+    expect(services.shortcuts.hint(ping.id)).toBe('F7');
+  });
+
+  it('is refused by name when its id is taken', () => {
+    const registries = withProbe();
+    expect(() => registries.commands.register(ping)).toThrow('The command "probe.ping" is already registered.');
+  });
+});
+
+describe('a module command’s keys', () => {
+  it('refuse the window when they claim a kernel key, naming both commands', () => {
+    const registries = withCommand(['Mod+Z']);
+    expect(() => testServices({ registries })).toThrow('The key "Mod+Z" is claimed by both "undo" and "test.clash".');
+  });
+
+  it('refuse the window when they name a key no press makes', () => {
+    const registries = withCommand(['Ctrl+K']);
+    expect(() => testServices({ registries })).toThrow(
+      'The command "test.clash" declares the key "Ctrl+K", which no key press makes.',
+    );
+  });
+
+  it('are checked on both platforms, whichever the window runs on', () => {
+    const registries = createEditorRegistries();
+    activateCore(registries);
+    activateRuntime(registries);
+    activateEditor(registries);
+    registries.commands.register(
+      defineCommand({
+        id: fixedId('command', 'test.macOnly'),
+        label: () => 'Mac only',
+        keys: ['Mod+K'],
+        macKeys: ['Backspace'],
+        can: () => true,
+        run: () => {},
+      }),
+    );
+    const windows = testHost({}, { platform: 'win32' }).bridge;
+    expect(() => testServices({ registries, host: windows })).toThrow(
+      'The key "Backspace" is claimed by both "delete" and "test.macOnly".',
+    );
+  });
+});
+
+describe('a module’s menus', () => {
+  const labels = (menu: readonly MenuEntry[]): string[] => menu.map((entry) => entry?.label ?? '─');
+
+  it('puts its own menu in the bar, after Window', () => {
+    const registries = withProbe();
+    const bar = [...registries.menuBar.values()].sort((a, b) => a.order - b.order).map((menu) => menu.label);
+    expect(bar).toEqual(['File', 'Edit', 'Add', 'Scene', 'Window', 'Probe']);
+
+    const services = testServices({ registries });
+    expect(labels(buildMenu(registries, PROBE_MENU, currentContext(registries, services)))).toEqual([
+      'Probe: Ping',
+      'Probe: Flag',
+    ]);
+  });
+
+  it('adds a section to a kernel menu, between two of the kernel’s, the kernel’s groups kept whole', () => {
+    const registries = withProbe();
+    const services = testServices({ registries });
+    expect(labels(buildMenu(registries, EDIT_MENU, currentContext(registries, services)))).toEqual([
+      'Command Palette…',
+      '─',
+      'Undo',
+      'Redo',
+      'Keep Tuned Values',
+      '─',
+      'Probe: Ping',
+      '─',
+      'Duplicate',
+      'Delete',
+      'Group Selection',
+      '─',
+      'Project Settings…',
+      'Three Studio Settings…',
+    ]);
+  });
+
+  it('adds a section to a Hierarchy row, asked whether it applies', () => {
+    const registries = withProbe();
+    const services = testServices({ registries });
+    const one = addEntity(services.documents, createMeshEntity('box'));
+    const two = addEntity(services.documents, createMeshEntity('sphere'));
+
+    const row = (ids: readonly typeof one[]) => labels(buildMenu(registries, HIERARCHY_ROW_MENU, contextFor(registries, services, ids)));
+    expect(row([one]).slice(-2)).toEqual(['─', 'Probe: Flag']);
+    // Its condition refuses two rows: its section goes, and its separator with it.
+    expect(row([one, two])).not.toContain('Probe: Flag');
+    expect(row([one, two]).at(-1)).not.toBe('─');
+  });
+
+  it('says its state where a menu and the palette read it', () => {
+    const registries = withProbe();
+    const services = testServices({ registries });
+    const flagRow = () => buildMenu(registries, PROBE_MENU, currentContext(registries, services)).find((entry) => entry?.label === 'Probe: Flag');
+    expect(flagRow()?.checked).toBe(false);
+
+    flagRow()?.onSelect?.();
+    expect(probeOf(services).flagged).toBe(true);
+    expect(flagRow()?.checked).toBe(true);
+    const listed = paletteEntries(registries, currentContext(registries, services)).find((entry) => entry.id === flag.id);
+    expect(listed?.checked).toBe(true);
+  });
+});
+
+describe('a module’s toolbar items', () => {
+  it('places a command’s button and a control of its own among the kernel’s, by order', () => {
+    const registries = withProbe();
+    expect(toolbarItems(registries, 'edit.view').map((item) => item.id)).toEqual([
+      'gizmos',
+      'grid',
+      'probe.ping',
+      'animate',
+      'edit.stats',
+    ]);
+    const end = toolbarItems(registries, 'main.end');
+    expect(end.map((item) => item.id)).toEqual(['backend', 'layouts', 'probe.flag']);
+    expect(end.at(-1)?.show).toEqual({ component: FlagButton });
+  });
+
+  it('shows its command’s answers on its button, which move when the command runs', () => {
+    const registries = withProbe();
+    const services = testServices({ registries });
+    const snapshot = () => commandSnapshot(flag, currentContext(registries, services));
+    const before = snapshot();
+    expect(before).toBe(['Probe: Flag', true, false, false].join('\n'));
+
+    flag.run(currentContext(registries, services));
+    expect(snapshot()).toBe(['Probe: Flag', true, false, true].join('\n'));
+  });
+});
+
+describe('a module’s items in the status bar and over the stage', () => {
+  it('puts its word before the engine’s version', () => {
+    const end = toolbarItems(withProbe(), 'status.end');
+    expect(end.map((item) => item.id)).toEqual(['probe.status', 'engineVersion']);
+    expect(end[0]?.show).toEqual({ component: ProbeStatus });
+  });
+
+  it('puts its note over the stage after the capture hint, shown as the stage says', () => {
+    const bottom = toolbarItems(withProbe(), 'stage.bottom');
+    expect(bottom.map((item) => item.id)).toEqual(['captureHint', 'probe.stage']);
+    const over = (playState: 'stopped' | 'playing') =>
+      renderToStaticMarkup(
+        createElement(
+          StageContext.Provider,
+          { value: { view: viewState({ playState, gameShown: true, gameHasKeys: false, gameHasMouse: false }), holdingScreen: false } },
+          createElement(ProbeStage),
+        ),
+      );
+    expect(over('stopped')).toBe('');
+    expect(over('playing')).toBe('<span>Probe over the game</span>');
+  });
+});
+
+describe('a module’s panel', () => {
+  it('is listed in the Window menu after the kernel’s', () => {
+    const registries = withProbe();
+    const services = testServices({ registries });
+    const rows = buildMenu(registries, WINDOW_MENU, currentContext(registries, services)).map((entry) => entry?.label ?? '─');
+    expect(rows).toEqual(['Viewport', 'Hierarchy', 'Inspector', 'Project', 'Console', 'Probe', '─', 'Layouts']);
+  });
+
+  it('opens where its place says: in the Inspector’s group, else along the right edge', () => {
+    expect(panelOptions(probePanel, (id) => id === 'inspector').position).toEqual({
+      referencePanel: 'inspector',
+      direction: 'within',
+    });
+    expect(panelOptions(probePanel, () => false)).toEqual({
+      id: 'probe.panel',
+      component: 'probe.panel',
+      title: 'Probe',
+      position: { direction: 'right' },
+    });
+  });
+
+  it('reads whether its tab is on screen from `usePanel`, with no dock in its props', () => {
+    const drawn = (visible: boolean) =>
+      renderToStaticMarkup(createElement(PanelContext.Provider, { value: { visible } }, createElement(probePanel.component)));
+    expect(drawn(true)).toBe('<p>Probe on screen</p>');
+    expect(drawn(false)).toBe('<p>Probe hidden</p>');
+  });
+});
+
+describe('a module’s viewport tool', () => {
+  /** A pointer at `x` on the view, nothing held. */
+  const at = (x: number) => ({
+    clientX: x,
+    clientY: 0,
+    button: 0,
+    buttons: 0,
+    shiftKey: false,
+    altKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    pressure: 0.5,
+    pointerType: 'pen',
+  });
+
+  /** The brush on a surface whose hits are at the pointer's x, nothing past 100. */
+  function brushOn() {
+    const registries = withProbe();
+    const services = testServices({ registries });
+    const drawing = new Group();
+    const view = {
+      camera: new PerspectiveCamera(),
+      setGizmo: () => {},
+      pick: () => null,
+      hit: (pointer: { clientX: number }) =>
+        pointer.clientX > 100
+          ? null
+          : { point: new Vector3(pointer.clientX, 0, 0), normal: new Vector3(0, 1, 0), entityId: null },
+      drawing,
+      services,
+      registries,
+    };
+    return { services, drawing, handlers: brush.activate(view), registries };
+  }
+
+  it('is listed among the tools, after the kernel’s', () => {
+    expect(withProbe().tools.values().map((tool) => tool.id)).toEqual(['select', 'translate', 'rotate', 'scale', 'probe.brush']);
+  });
+
+  it('draws its ring where the pointer meets the surface, hovering, and hides it off the surface', () => {
+    const { drawing, handlers } = brushOn();
+    const ring = drawing.children[0];
+
+    handlers.move?.(at(30));
+    expect(ring?.visible).toBe(true);
+    expect(ring?.position.x).toBe(30);
+    handlers.move?.(at(200));
+    expect(ring?.visible).toBe(false);
+  });
+
+  it('makes one stroke from a press to its release, a point per move', () => {
+    const { services, handlers } = brushOn();
+
+    handlers.press?.(at(10));
+    handlers.move?.(at(20));
+    handlers.move?.(at(30));
+    handlers.release?.(at(30), false);
+    // A hover after the release adds nothing.
+    handlers.move?.(at(40));
+
+    expect(probeOf(services).strokes).toEqual([3]);
+  });
+
+  it('is picked by its key, by position, beside the kernel’s', () => {
+    const services = testServices({ registries: withProbe() });
+    expect(['KeyR', 'KeyT'].map((code) => services.shortcuts.toolForKey(code))).toEqual(['scale', 'probe.brush']);
+  });
+
+  it('shows its own options while it is the tool', () => {
+    expect(brush.options).toBe(BrushOptions);
+  });
+
+  it('takes its ring away when it is left', () => {
+    const { drawing, handlers } = brushOn();
+    handlers.dispose?.();
+    expect(drawing.children).toEqual([]);
+  });
+});
+
+describe('a module’s overlay over the game', () => {
+  /** A world running the window's registries without physics: what the probe's overlay is drawn over. */
+  async function running(registries: EditorRegistries): Promise<World> {
+    const world = await World.play({
+      time: new StudioTime(),
+      document: createEmptyScene(),
+      registries: withoutPhysics(registries),
+      assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
+      settings: noOverrides(),
+    });
+    onTestFinished(() => world.dispose());
+    return world;
+  }
+
+  it('is drawn over the game once its toggle, made from it, shows it', async () => {
+    const registries = withProbe();
+    const services = testServices({ registries });
+    const world = await running(registries);
+    const overlays = new GameOverlays(registries.worldOverlays.values(), services.console);
+    onTestFinished(() => overlays.dispose());
+    const shown = () => services.viewport.store.getState().overlays;
+
+    expect(overlays.draw(world, shown())).toBeNull();
+    expect(toggleProbeOverlay.checked?.(currentContext(registries, services))).toBe(false);
+
+    toggleProbeOverlay.run(currentContext(registries, services));
+    expect(toggleProbeOverlay.checked?.(currentContext(registries, services))).toBe(true);
+    expect([...shown()]).toEqual([probeOverlay.id]);
+    const drawn = overlays.draw(world, shown());
+    expect(drawn?.children.filter((root) => root.visible).map((root) => root.name)).toEqual(['Probe overlay']);
+  });
+
+  it('puts its toggle on the play bar, after the kernel’s Physics and Stats', () => {
+    expect(toolbarItems(withProbe(), 'play.view').map((item) => item.id)).toEqual([
+      'physics',
+      'play.stats',
+      'probe.overlay',
+    ]);
+  });
+});
+
+describe('a module’s marks and buttons on the Hierarchy’s rows', () => {
+  /** The rows of a scene holding a "Probe" and a "Lamp", and what the decorations read, in a window with the probe. */
+  function hierarchy(registries: EditorRegistries) {
+    const services = testServices({ registries });
+    services.documents.load(sceneWith([createEntity('Probe'), createEntity('Lamp')]));
+    const expanded = services.documents.expanded();
+    const rows = buildRows(expanded, new Set(), '');
+    const context: DecorationContext = { scene: expanded.scene, registries, services };
+    const row = (name: string) => {
+      const found = rows.find(({ entity }) => entity.name === name);
+      if (found === undefined) throw new Error(`no row named ${name}`);
+      return found;
+    };
+    return { services, context, row };
+  }
+
+  it('marks a row with its own problem, after the kernel’s decorations', () => {
+    const registries = withProbe();
+    const { context, row } = hierarchy(registries);
+    const decorations = registries.hierarchyDecorations.values();
+
+    expect(decorations.map(({ id }) => id)).toEqual(['prefabTint', 'brokenReferences', 'probe.decoration']);
+    expect(decorateRow(decorations, row('Probe'), context)).toEqual({ problems: ['Probed'] });
+    expect(decorateRow(decorations, row('Lamp'), context)).toBeNull();
+  });
+
+  it('adds a lock after the eye and the trash, kept in sight, shut, while its entity is locked', () => {
+    const registries = withProbe();
+    const { services, context, row } = hierarchy(registries);
+
+    expect(registries.rowButtons.values().map(({ id }) => id)).toEqual(['visibility', 'delete', 'probe.lock']);
+    expect(rowButtonResting(lockButton, row('Lamp'), context)).toBeNull();
+
+    lockRow.run(contextFor(registries, services, [row('Lamp').entity.id]));
+    expect(rowButtonResting(lockButton, row('Lamp'), context)).toBe(lockButton.shows?.icon);
+    expect(rowButtonLabel(lockButton, row('Lamp'), context)).toBe('Unlock');
+    expect(rowButtonResting(lockButton, row('Probe'), context)).toBeNull();
+  });
+
+  it('a decoration that throws costs its own mark, said once; the others are drawn', () => {
+    const registries = withProbe();
+    registries.hierarchyDecorations.register({
+      id: fixedId('hierarchyDecoration', 'probe.faulty'),
+      decorate: () => {
+        throw new Error('the probe fails on purpose');
+      },
+    });
+    const { services, context, row } = hierarchy(registries);
+    const lines = captureConsole(services.console);
+    const decorations = registries.hierarchyDecorations.values();
+
+    expect(decorateRow(decorations, row('Probe'), context)).toEqual({ problems: ['Probed'] });
+    expect(decorateRow(decorations, row('Lamp'), context)).toBeNull();
+    expect(lines().filter((line) => line.includes('probe.faulty'))).toHaveLength(1);
+  });
+});
+
+describe('a module’s settings', () => {
+  const json = { 'probe.level': 7, 'probe.marks': ['a', 'b'], 'rendering.shadows': false };
+
+  it('are read from a project’s settings by their handles, the kernel naming neither', () => {
+    const { values, refused } = readSettings(withProbe(), 'project', json, ['settings']);
+    expect(refused).toEqual([]);
+    expect(values.get(probeLevel)).toBe(7);
+    expect(values.get(probeMarks)).toEqual(['a', 'b']);
+    expect(values.get(renderingShadows)).toBe(false);
+  });
+
+  it('stay exactly as found without the module’s core part, through a write of another setting', () => {
+    const kernel = builtInRegistries();
+    expect(readSettings(kernel, 'project', json, ['settings']).refused).toEqual([]);
+
+    const written = writeSettings(kernel, 'project', json, { 'rendering.shadows': true });
+
+    expect(written.ok).toBe(true);
+    expect(JSON.stringify(written.ok ? written.value : null)).toBe(JSON.stringify({ 'probe.level': 7, 'probe.marks': ['a', 'b'] }));
+  });
+
+  it('get a page after the kernel’s Physics: the level a derived row, the marks the probe’s drawer, contained', () => {
+    const pages = settingsPages(withProbe());
+    expect(pages.map((page) => page.label)).toEqual(['Project', 'Rendering', 'Physics', 'Probe', 'Editor', 'Devices', 'Shortcuts']);
+
+    const probe = pages.find((page) => page.label === 'Probe');
+    const draft = draftOf({ project: noOverrides(), application: noOverrides() });
+    const [level, marks] = probe?.rows ?? [];
+    if (level === undefined || marks === undefined) throw new Error('no probe rows');
+    expect(renderToStaticMarkup(createElement('div', null, settingRow(level, draft, () => undefined)))).toContain('Level');
+
+    // The drawer throws; the row around it is contained, said in the Console
+    // under its id, with no derived row to fall back on: a list has none.
+    const element = settingRow(marks, draft, () => undefined);
+    if (!isValidElement<{ contribution: unknown; fallback: unknown; children: ReactNode }>(element)) throw new Error('no element');
+    expect(element.type).toBe(Contained);
+    expect(element.props.contribution).toEqual({ kind: 'setting drawer', id: 'probe.marks' });
+    expect(element.props.fallback).toBeNull();
+    expect(() => renderToStaticMarkup(createElement('div', null, element.props.children))).toThrow('the probe fails on purpose');
+  });
+});
+
+describe('a module’s asset kind', () => {
+  const NOTE = createAssetId();
+  const path = 'assets/probe-notes/Hello.probe-note.json';
+
+  function note(registries: EditorRegistries): AssetEntry {
+    return {
+      id: NOTE,
+      name: 'Hello',
+      kind: 'probe.note',
+      path,
+      folder: 'probe-notes',
+      sizeBytes: 1,
+      modifiedAt: 1,
+      importedAt: 1,
+      hash: 'h',
+      settings: defaultSettings(registries, 'probe.note', path),
+      importedPath: null,
+    };
+  }
+
+  /** A note's sidecar as the main writes one. */
+  const sidecar = {
+    version: ASSET_META_VERSION,
+    id: NOTE,
+    kind: 'probe.note',
+    kindVersion: 1,
+    importedAt: 1,
+    hash: 'h',
+    settings: { kind: 'probe.note', level: 3 },
+  };
+
+  it('is listed after the kernel’s, and claims its double extension before the material importer’s `.json`', () => {
+    const registries = withProbe();
+    expect(registries.assetKinds.values().map((kind) => kind.plural).at(-1)).toBe('Probe notes');
+    expect(assetKindForFile(registries, 'Hello.probe-note.json')).toBe('probe.note');
+    expect(assetKindForFile(builtInRegistries(), 'Hello.probe-note.json')).toBe('material');
+  });
+
+  it('decodes its sidecar, which a build without its core part reads as a kind it keeps as found', () => {
+    const read = decodeAssetMeta(withProbe(), sidecar);
+    expect(read.ok && read.value.known && read.value.meta.settings).toEqual({ kind: 'probe.note', level: 3 });
+
+    const kept = decodeAssetMeta(builtInRegistries(), sidecar);
+    expect(kept.ok && !kept.value.known && kept.value.kind).toBe('probe.note');
+  });
+
+  it('derives its settings’ row from its schema', () => {
+    const rows = deriveRows(probeNoteKind.settings, probeNoteKind.create()).entries;
+    expect(rows.map((row) => ('path' in row ? row.path.join('.') : '|'))).toEqual(['level']);
+  });
+
+  it('has its library read, created and saved through the generic channels', async () => {
+    const registries = withProbe();
+    const format = assertDefined(probeNoteKind.library, 'the library');
+    const host = testHost({
+      'assets:list': { ...emptyManifest(), assets: [note(registries)] },
+      'assets:readLibraries': { 'probe.note': { [NOTE]: format.write(registries, { text: 'hi' }) } },
+      'assets:createDocument': (_kind: string, _name: string, _text: string, id: string) => id,
+      'assets:saveDocument': undefined,
+    });
+    const { assets } = testServices({ registries, host: host.bridge });
+
+    await assets.refresh();
+    expect(assets.library(probeNoteKind).documents.get(NOTE)).toEqual({ text: 'hi' });
+
+    await assets.saveDocument(probeNoteKind, NOTE, { text: 'bye' });
+    expect(assets.library(probeNoteKind).documents.get(NOTE)).toEqual({ text: 'bye' });
+    expect(host.invoked).toContainEqual(['assets:saveDocument', ['probe.note', path, format.write(registries, { text: 'bye' })]]);
+
+    const fresh = createAssetId();
+    await assets.createDocument(probeNoteKind, 'Fresh', { text: 'new' }, fresh);
+    expect(host.invoked).toContainEqual(['assets:createDocument', ['probe.note', 'Fresh', format.write(registries, { text: 'new' }), fresh]]);
+  });
+
+  it('shows its icon and its level on its tile, and places an entity named after it, at a point or under a parent', () => {
+    const registries = withProbe();
+    const services = testServices({ registries });
+    const asset = note(registries);
+    seed(services.assets.store, { manifest: { ...emptyManifest(), assets: [asset] } });
+
+    const face = assetFace(registries.assetKindViews, services.console, asset);
+    expect(face.detail).toBe('Level 3');
+    expect(renderToStaticMarkup(face.picture)).toContain('<svg');
+
+    const parent = createEntity('Shelf');
+    services.documents.load(sceneWith([parent]));
+    const placed = () => {
+      const [id] = selectSelection(services.documents.store.getState());
+      return assertDefined(services.documents.content().entities.get(assertDefined(id, 'the placed entity')), 'the placed entity');
+    };
+
+    placeAsset(registries.assetKindViews, currentContext(registries, services), NOTE, { point: [1, 2, 3] });
+    expect(placed()).toMatchObject({ name: 'Hello', parent: null, transform: { position: [1, 2, 3] } });
+
+    placeAsset(registries.assetKindViews, currentContext(registries, services), NOTE, { parent: parent.entity.id });
+    expect(placed()).toMatchObject({ name: 'Hello', parent: parent.entity.id, transform: { position: [0, 0, 0] } });
+  });
+
+  it('a thumbnail that throws costs its own tile’s picture, contained under the kind’s id, with its icon to fall back on', () => {
+    const registries = createEditorRegistries();
+    activateCore(registries);
+    activateRuntime(registries);
+    activateEditor(registries);
+    activateProbeCore(registries);
+    registries.assetKindViews.register({
+      ...probeNoteView,
+      thumbnail: () => {
+        throw new Error('the probe fails on purpose');
+      },
+    });
+    const services = testServices({ registries });
+
+    const { picture } = assetFace(registries.assetKindViews, services.console, note(registries));
+
+    if (!isValidElement<{ contribution: unknown; fallback: ReactNode; children: ReactNode }>(picture)) throw new Error('no element');
+    expect(picture.type).toBe(Contained);
+    expect(picture.props.contribution).toEqual({ kind: 'asset kind', id: 'probe.note' });
+    expect(renderToStaticMarkup(createElement('div', null, picture.props.fallback))).toContain('<svg');
+    expect(() => renderToStaticMarkup(createElement('div', null, picture.props.children))).toThrow('the probe fails on purpose');
+  });
+});

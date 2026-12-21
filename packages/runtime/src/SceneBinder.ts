@@ -1,4 +1,5 @@
 import {
+  componentAssets,
   componentEntities,
   componentsOf,
   isEntityId,
@@ -11,7 +12,9 @@ import {
   type EntityId,
   type MaterialDef,
   type Registry,
-  type RenderingSettings,
+  renderingBatching,
+  renderingShadowMapSize,
+  type SettingsValues,
   type SceneDoc,
 } from '@three-studio/core';
 import { Group, Object3D, Scene, type Renderer } from 'three/webgpu';
@@ -21,7 +24,7 @@ import type { ModelShape } from './assets/modelNodes';
 import { Reconciler } from './Reconciler';
 import type { SystemContext, SystemDefinition, SystemHandle } from './systems/ComponentSystem';
 import { ENTITY_ID_KEY, resolveEntityId } from './systems/identity';
-import { buildMaterial, patchMaterial, sameTextureSlots } from './systems/material';
+import { buildMaterial, drawsTexture, patchMaterial, sameTextureSlots } from './systems/material';
 import { MeshBatcher } from './MeshBatcher';
 import { ResourceArena, SharedMaterial } from './systems/ResourceArena';
 import type { StudioTime } from './time/StudioTime';
@@ -86,13 +89,11 @@ export interface SceneBinderOptions {
    */
   assets: AssetCache;
   /**
-   * The project's rendering settings, whole.
-   *
-   * Whole rather than the two fields the binder reads, so that adding a
-   * rendering setting is a change to `createRenderingSettings` and to whoever
-   * reads it — not a new parameter threaded through every call site.
+   * The project's settings, whole: the binder reads the shadow map's size and
+   * batching by handle. Whole rather than the two values, so that a setting
+   * another reader adds is not a new parameter threaded through every call site.
    */
-  rendering: RenderingSettings;
+  settings: SettingsValues;
   /**
    * Shared materials by asset id.
    *
@@ -259,7 +260,7 @@ export class SceneBinder {
    * Everything the binder is configured with, at the one moment it is
    * configured.
    *
-   * `rendering` is required rather than defaulted, and that is the whole
+   * `settings` is required rather than defaulted, and that is the whole
    * mechanism: a default here is a second answer to a question the project has
    * already answered, and a second answer is what put 4096 in the viewport and
    * 2048 in the game.
@@ -275,8 +276,8 @@ export class SceneBinder {
     this.reconciler = new Reconciler(options.registries.systems);
     this.batcher = new MeshBatcher(this.root, this.reconciler, this.arena, this.shadowCasters);
     this.assets = options.assets;
-    this.shadowMapSize = options.rendering.shadowMapSize;
-    this.batcher.enabled = options.rendering.batching;
+    this.shadowMapSize = Number(options.settings.get(renderingShadowMapSize));
+    this.batcher.enabled = options.settings.get(renderingBatching);
     // Given the arena rather than one of its own: what it lets go of has to
     // land in the same retire queue the systems use. See `ResourceArena`.
     this.environment = new EnvironmentBinder(this.assets, this.arena, options.renderer ?? null, options.sun);
@@ -378,6 +379,46 @@ export class SceneBinder {
     return invalidated;
   }
 
+
+  /**
+   * Builds again what `assetIds` loaded, once the asset cache has forgotten
+   * them — their settings were applied: each mounted component naming one is
+   * dropped and mounted again, its system taking new holds; each pooled
+   * material drawing one as a texture is built again, as a change of slot is,
+   * and its meshes read it at the next sync.
+   *
+   * @returns The entities to sync: what was mounted again, and the meshes of
+   *   a material built again.
+   */
+  remountNaming(assetIds: ReadonlySet<AssetId>): ReadonlySet<EntityId> {
+    const touched = new Set<EntityId>();
+    let rebuilt = false;
+    for (const [assetId, definition] of this.materials) {
+      if (this.arena.peekMaterial(assetId) === undefined) continue;
+      if (![...assetIds].some((id) => drawsTexture(definition, id))) continue;
+      this.arena.replaceMaterial(assetId, new SharedMaterial(buildMaterial(definition, this.assets)));
+      rebuilt = true;
+    }
+    if (rebuilt) {
+      for (const id of this.reconciler.entitiesUsingMaterialAssets()) {
+        const view = this.reconciler.view(id);
+        // `[]` never matches, so the next sync reconciles this entity.
+        if (view) view.components = [];
+        touched.add(id);
+      }
+    }
+
+    const ctx = this.context;
+    for (const [entityId, view] of this.reconciler.all()) {
+      // A snapshot: a component mounted again is filed again under its id.
+      for (const [componentId, { doc }] of [...view.mounted]) {
+        if (!componentAssets(this.registries, doc).some((id) => id !== null && assetIds.has(id))) continue;
+        this.reconciler.remount(entityId, componentId, ctx);
+        touched.add(entityId);
+      }
+    }
+    return touched;
+  }
 
   /**
    * Frees what the previous frame let go of. Call once per rendered frame.

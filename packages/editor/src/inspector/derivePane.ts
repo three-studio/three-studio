@@ -8,9 +8,9 @@ import {
   type SchemaField,
   type ShownWhen,
 } from '@three-studio/core';
-import { useDocumentStore } from '../state/documentStore';
 import { entityChoices } from './declaredFields';
-import { assetSlot, type FieldSpec, type PaneExtension, type PaneRow } from './fields';
+import { assetSlot, type FieldSpec, type PaneExtension, type PaneRow, type SeparatorSpec } from './fields';
+import type { EditorServices } from '../services/services';
 import { readPath } from './target';
 
 /*
@@ -27,6 +27,10 @@ import { readPath } from './target';
  * a component's rows on every change of the document, once a frame while a
  * slider is dragged, and what it gets back is the same array until the
  * component holds another variant.
+ *
+ * The derivation reads any record a schema describes, not only a component:
+ * an asset kind's settings are a schema too, and the import dialog shows the
+ * rows `deriveRows` gives for them.
  */
 
 /** What the Inspector shows for a component: its rows, and what makes them another list. */
@@ -46,6 +50,9 @@ interface Resolved {
   readonly path: readonly string[];
   readonly condition: ShownWhen;
 }
+
+/** A row derived for a subject of type `Subject`, or a rule. */
+type DerivedRow<Subject> = FieldSpec<Subject> | SeparatorSpec;
 
 /** The rows one top-level field gives: its own — a leaf's, a union's selector — then those it holds. */
 interface FieldRows {
@@ -91,7 +98,7 @@ function bounds(field: { readonly min?: number; readonly max?: number; readonly 
 }
 
 /** A field that holds one value, which one row edits: no object, union or data shaped elsewhere. */
-export type LeafField = Exclude<SchemaField, { readonly type: 'object' | 'union' | 'custom' }>;
+export type LeafField = Exclude<SchemaField, { readonly type: 'object' | 'union' | 'custom' | 'list' }>;
 
 /**
  * A leaf as the row that edits it, for whatever pane it sits in: a
@@ -117,7 +124,7 @@ export function leafRow<Subject = ComponentDoc>(field: LeafField, path: readonly
         type: 'entity',
         // Read when the pane is built, as every list of the scene's entities
         // is. The empty choice is carried as `''`, as an asset slot's is.
-        optionsProvider: () => ({ [field.emptyLabel ?? 'None']: '', ...entityChoices(useDocumentStore.getState().scene) }),
+        optionsProvider: (scene) => ({ [field.emptyLabel ?? 'None']: '', ...entityChoices(scene) }),
         toModel: (value) => value ?? '',
         fromModel: (value) => (value === '' ? null : value),
       };
@@ -131,7 +138,7 @@ export function leafRow<Subject = ComponentDoc>(field: LeafField, path: readonly
 }
 
 /** A union's selector: its variants by label, reading the `kind` and writing the chosen variant whole, as one step. */
-function selectorRow(field: Extract<SchemaField, { readonly type: 'union' }>, path: readonly string[]): FieldSpec {
+function selectorRow<Subject>(field: Extract<SchemaField, { readonly type: 'union' }>, path: readonly string[]): FieldSpec<Subject> {
   return {
     path,
     label: field.label,
@@ -145,11 +152,11 @@ function selectorRow(field: Extract<SchemaField, { readonly type: 'union' }>, pa
 }
 
 /** `row` shown only while every condition holds, each read at its field's path. */
-function under(row: FieldSpec, conditions: readonly Resolved[]): FieldSpec {
+function under<Subject>(row: FieldSpec<Subject>, conditions: readonly Resolved[]): FieldSpec<Subject> {
   if (conditions.length === 0) return row;
   return {
     ...row,
-    visibleWhen: (subject: object) =>
+    visibleWhen: (subject: Subject) =>
       conditions.every(({ path, condition }) => conditionHolds(condition, readPath(subject, path))),
   };
 }
@@ -174,17 +181,17 @@ function resolved(condition: ShownWhen, scopes: readonly Scope[]): Resolved {
  * The rows of one field at `path`, under the conditions of the objects around
  * it, each marked tunable where the field or one around it is (`tunable`).
  */
-function rowsOfField(
+function rowsOfField<Subject extends object>(
   field: SchemaField,
   path: readonly string[],
   scopes: readonly Scope[],
   conditions: readonly Resolved[],
   tunable: boolean,
-  subject: object,
-): { own: FieldSpec | null; nested: readonly PaneRow[] } {
+  subject: Subject,
+): { own: FieldSpec<Subject> | null; nested: readonly DerivedRow<Subject>[] } {
   const all = field.shownWhen === undefined ? conditions : [...conditions, resolved(field.shownWhen, scopes)];
   const tunes = tunable || field.tunable === true;
-  const own = (row: FieldSpec): FieldSpec => (tunes ? { ...under(row, all), tunable: true } : under(row, all));
+  const own = (row: FieldSpec<Subject>): FieldSpec<Subject> => (tunes ? { ...under(row, all), tunable: true } : under(row, all));
   switch (field.type) {
     case 'object':
       return {
@@ -198,7 +205,7 @@ function rowsOfField(
       const kind = readPath(subject, [...path, 'kind']);
       const variant = typeof kind === 'string' && Object.hasOwn(field.variants, kind) ? field.variants[kind] : undefined;
       return {
-        own: field.shown === false ? null : own(selectorRow(field, path)),
+        own: field.shown === false ? null : own(selectorRow<Subject>(field, path)),
         nested:
           variant === undefined
             ? []
@@ -206,22 +213,23 @@ function rowsOfField(
       };
     }
     case 'custom':
+    case 'list':
       return { own: null, nested: [] };
     default:
-      return { own: field.shown === false ? null : own(leafRow(field, path)), nested: [] };
+      return { own: field.shown === false ? null : own(leafRow<Subject>(field, path)), nested: [] };
   }
 }
 
 /** Every row of an object's fields, in their order, a rule before a field that asks for one. */
-function rowsIn(
+function rowsIn<Subject extends object>(
   fields: Schema,
   path: readonly string[],
   scopes: readonly Scope[],
   conditions: readonly Resolved[],
   tunable: boolean,
-  subject: object,
-): PaneRow[] {
-  const entries: PaneRow[] = [];
+  subject: Subject,
+): DerivedRow<Subject>[] {
+  const entries: DerivedRow<Subject>[] = [];
   for (const [key, field] of Object.entries(fields)) {
     const { own, nested } = rowsOfField(field, [...path, key], scopes, conditions, tunable, subject);
     const rows = own === null ? nested : [own, ...nested];
@@ -232,7 +240,7 @@ function rowsIn(
 }
 
 /** The rows of a schema's top-level fields, each apart, for an extension to draw in place of or follow. */
-function fieldRows(schema: Schema, subject: object): FieldRows[] {
+function fieldRows(schema: Schema, subject: ComponentDoc): FieldRows[] {
   const scopes: readonly Scope[] = [{ fields: schema, path: [] }];
   return Object.entries(schema).map(([key, field]) => ({
     key,
@@ -269,6 +277,15 @@ function unionsIn(fields: Schema, path: readonly string[]): UnionAt[] {
  */
 const unionsOf = new WeakMap<Schema, readonly UnionAt[]>();
 
+function unionsFor(schema: Schema): readonly UnionAt[] {
+  let unions = unionsOf.get(schema);
+  if (unions === undefined) {
+    unions = unionsIn(schema, []);
+    unionsOf.set(schema, unions);
+  }
+  return unions;
+}
+
 /** `key`, then the `kind` of each union the subject holds, outermost first: what makes its rows another list. */
 function withKinds(key: string, unions: readonly UnionAt[], subject: object): string {
   let keyed = key;
@@ -295,20 +312,38 @@ const derived = new WeakMap<object, Map<string, PaneRows>>();
  * or put after a field's last row.
  *
  * Its key is the type, each union's variant, then the extension's own key.
+ * The window's services are what that key and the drawers read; the rows are
+ * kept by key alone, since the key names everything a drawer read.
  */
 export function derivedPane(
   id: ComponentTypeId,
   schema: Schema,
   extension: PaneExtension | undefined,
   component: ComponentDoc,
+  services: EditorServices,
 ): PaneRows {
-  let unions = unionsOf.get(schema);
-  if (unions === undefined) {
-    unions = unionsIn(schema, []);
-    unionsOf.set(schema, unions);
+  if (extension !== undefined) {
+    // An extension whose key, drawer or rows throw leaves the pane its schema
+    // derives, this time, said once: the Inspector still shows the component.
+    // The `try` in place, as this runs at every change of the document.
+    try {
+      return paneOf(id, schema, extension, component, services);
+    } catch (error) {
+      services.console.fault({ kind: 'pane extension', id: extension.id }, error);
+    }
   }
-  const extra = extension?.paneKey?.(component);
-  const variants = withKinds(id, unions, component);
+  return paneOf(id, schema, undefined, component, services);
+}
+
+function paneOf(
+  id: ComponentTypeId,
+  schema: Schema,
+  extension: PaneExtension | undefined,
+  component: ComponentDoc,
+  services: EditorServices,
+): PaneRows {
+  const extra = extension?.paneKey?.(component, services);
+  const variants = withKinds(id, unionsFor(schema), component);
   const key = extra === undefined ? variants : `${variants}:${extra}`;
   const source: object = extension ?? schema;
   let panes = derived.get(source);
@@ -323,7 +358,7 @@ export function derivedPane(
   for (const field of fieldRows(schema, component)) {
     const draw = extension?.drawers?.[field.key];
     // A drawer's rows stand for the field's own, so they tune as it does.
-    const drawn = draw === undefined ? null : draw(field.own, component).map((row) => tuned(row, field.tunable));
+    const drawn = draw === undefined ? null : draw(field.own, component, services).map((row) => tuned(row, field.tunable));
     const own = drawn ?? (field.own === null ? [] : [field.own]);
     const rows = [...own, ...field.nested, ...(extension?.after?.[field.key] ?? [])];
     if (field.separatorBefore && rows.length > 0) entries.push({ kind: 'separator' });
@@ -332,4 +367,33 @@ export function derivedPane(
   const pane = { key, entries };
   panes.set(key, pane);
   return pane;
+}
+
+/** The rows a schema's value shows, and what makes them another list: the `kind` of each union it holds. */
+export interface SchemaRows {
+  readonly key: string;
+  readonly entries: readonly DerivedRow<object>[];
+}
+
+/** The rows derived so far for a schema that is no component type's, by schema then by key. */
+const schemaRows = new WeakMap<Schema, Map<string, SchemaRows>>();
+
+/**
+ * The rows any record a schema describes shows — an asset's settings — as a
+ * component's are derived: a row per leaf at its path, an object's rows, the
+ * variant's under a union, its selector left out when it is not `shown`, each
+ * row under its condition. The same rows until the value holds another variant.
+ */
+export function deriveRows(schema: Schema, value: object): SchemaRows {
+  const key = withKinds('', unionsFor(schema), value);
+  let rows = schemaRows.get(schema);
+  if (rows === undefined) {
+    rows = new Map();
+    schemaRows.set(schema, rows);
+  }
+  const known = rows.get(key);
+  if (known !== undefined) return known;
+  const derived = { key, entries: rowsIn<object>(schema, [], [{ fields: schema, path: [] }], [], false, value) };
+  rows.set(key, derived);
+  return derived;
 }

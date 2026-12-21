@@ -3,17 +3,16 @@ import {
   colliderType,
   createEntity,
   createJointMotion,
-  createPhysicsSettings,
-  createRenderingSettings,
   fixedId,
   modelType,
+  renderingBatching,
   rigidbodyType,
   type EntityId,
   type EntityTemplate,
 } from '@three-studio/core';
 import { BoxGeometry, Group, Mesh, type Object3D } from 'three/webgpu';
 import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { sceneWith } from '../../../core/test/fixtures';
+import { sceneWith, settingsWith } from '../../../core/test/fixtures';
 import { AssetCache } from '../../src/assets/AssetCache';
 import type { Collision } from '../../src/physics/PhysicsApi';
 import { physicsOf, physicsStats } from '../../src/physics/physicsOf';
@@ -327,8 +326,7 @@ describe('a model landing after its collider was mounted', () => {
       document: sceneWith([]),
       registries,
       assets: new AssetCache(registries, { resolver: { url: () => 'file:///slab.glb' }, idleBudgetBytes: 0 }),
-      rendering: { ...createRenderingSettings(), batching: false },
-      physicsSettings: createPhysicsSettings(),
+      settings: settingsWith([renderingBatching, false]),
     });
     onTestFinished(() => world.dispose());
     const physics = assertDefined(physicsOf(world), 'the world’s physics');

@@ -1,28 +1,29 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { commandById, commandIds, currentContext } from '../commands/registry';
+import { currentContext } from '../commands/command';
 import { useRegistries } from '../registriesContext';
-import { useEditorStore } from '../state/editorStore';
-import { useOverlay } from '../state/overlayStore';
-import { Floating } from '../ui/Floating';
-import { shortcutHint } from './shortcutBindings';
+import { useServices } from '../servicesContext';
+import { useStore } from 'zustand';
+import { Floating, useOverlay } from '@three-studio/ui';
+import { paletteEntries } from './palette';
 
 /**
  * Every gesture that can act right now, filtered by what has been typed.
  *
  * **This is a view over data, not a feature.** The palette falls out of the
  * registry: the labels are `label(ctx)`, the greying is `can(ctx)`, the keys
- * down the right are the binding table's, and the list is `commandIds()`. There
- * is nothing here about *which* gestures exist — adding one to any family puts
- * it in this list with no change to this file, which is the point of the
- * registry.
+ * down the right are the binding table's, and the list is the registered
+ * commands (`paletteEntries`). There is nothing here about *which* gestures
+ * exist — registering one, in the kernel or in a module, puts it in this list
+ * with no change to this file, which is the point of the registry.
  *
  * Drawn by `Floating`, scrim included, as `DialogFrame` is: it is a modal, and
  * owns the window while it is open.
  */
 export function CommandPalette() {
   const registries = useRegistries();
-  const open = useEditorStore((s) => s.paletteOpen);
-  const close = useEditorStore((s) => s.closePalette);
+  const services = useServices();
+  const open = useStore(services.ui.store, (s) => s.paletteOpen);
+  const close = services.ui.closePalette;
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
@@ -40,21 +41,8 @@ export function CommandPalette() {
    */
   const entries = useMemo(() => {
     if (!open) return [];
-    const ctx = currentContext(registries);
-    return commandIds()
-      .map((id) => ({ id, command: commandById(id) }))
-      // `can()` decides, exactly as it does for a menu entry. A palette showing
-      // twenty greyed rows is a worse palette, and the gestures that need a
-      // target — an asset, a scene — answer `false` here on their own, because
-      // the context names none.
-      .filter(({ command }) => command.can(ctx))
-      .map(({ id, command }) => ({
-        id,
-        label: command.label(ctx),
-        hint: shortcutHint(id),
-        run: () => command.run(ctx),
-      }));
-  }, [registries, open]);
+    return paletteEntries(registries, currentContext(registries, services));
+  }, [registries, services, open]);
 
   const matches = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -140,6 +128,10 @@ export function CommandPalette() {
               }`}
             >
               <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+              {/* After the label rather than in a column before it, as a menu
+                  has: a column every row reserves for the few that toggle
+                  would push the whole list right. */}
+              {entry.checked && <span className="shrink-0 text-ink-muted">✓</span>}
               {entry.hint && <span className="shrink-0 text-ink-dim">{entry.hint}</span>}
             </button>
           ))}

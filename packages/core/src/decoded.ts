@@ -2,12 +2,16 @@ import { isRecord, isUsableNumber } from './conform';
 import {
   fixedId,
   isAssetId,
+  isAssetKindId,
   isComponentId,
   isEntityId,
+  isImporterId,
   isSceneId,
   type AssetId,
   type ComponentId,
   type EntityId,
+  type Id,
+  type ImporterId,
   type SceneId,
 } from './ids';
 import type { Hex, Vec2, Vec3 } from './scene/primitives';
@@ -41,19 +45,21 @@ export type DecodePath = readonly (string | number)[];
  * - `variant.unknown`: a union's `kind` that names none of its variants;
  * - `type.version`: a component type written at another version than this build's;
  * - `key.mismatch`: an id that is not the key it is filed under;
- * - `table.unversioned`: a file's component table with no version recorded, or a version with no table;
- * - `layers.invalid`: a collision layer table no editor writes.
+ * - `table.unversioned`: a file's component table with no version recorded, or a version with no table.
  */
-export type DiagnosticCode =
-  | 'format.version'
-  | 'field.missing'
-  | 'field.invalid'
-  | 'field.unexpected'
-  | 'variant.unknown'
-  | 'type.version'
-  | 'key.mismatch'
-  | 'table.unversioned'
-  | 'layers.invalid';
+export const DIAGNOSTIC_CODES = [
+  'format.version',
+  'field.missing',
+  'field.invalid',
+  'field.unexpected',
+  'variant.unknown',
+  'type.version',
+  'key.mismatch',
+  'table.unversioned',
+] as const;
+
+/** One of `DIAGNOSTIC_CODES`: a list as well as a type, since a refusal crosses to a window and is decoded there. */
+export type DiagnosticCode = (typeof DIAGNOSTIC_CODES)[number];
 
 /** One fault in what was read. */
 export interface Diagnostic {
@@ -77,6 +83,13 @@ export interface RefusedFile {
 export type Decoded<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly diagnostics: readonly Diagnostic[] };
+
+/**
+ * What reads a value of `T` from outside, at a path in what was read: the
+ * shape of a schema field's own decoder, and of every payload's. The path is
+ * where the value sits, so that a fault deep in a reply names its place.
+ */
+export type Decoder<T> = (value: unknown, path: DecodePath) => Decoded<T>;
 
 /**
  * A value as a message quotes it. `JSON.stringify` alone writes `NaN` as
@@ -159,6 +172,8 @@ export interface LeafChecks {
   readonly componentId: Check<ComponentId>;
   readonly assetId: Check<AssetId>;
   readonly sceneId: Check<SceneId>;
+  readonly importerId: Check<ImporterId>;
+  readonly assetKind: Check<Id<'assetKind'>>;
 }
 
 /**
@@ -180,6 +195,8 @@ export const checks: LeafChecks = {
   componentId: { expected: 'a component id', is: isComponentId, standIn: fixedId('component', '(refused)') },
   assetId: { expected: 'an asset id', is: isAssetId, standIn: fixedId('asset', '(refused)') },
   sceneId: { expected: 'a scene id', is: isSceneId, standIn: fixedId('scene', '(refused)') },
+  importerId: { expected: 'an importer id', is: isImporterId, standIn: fixedId('importer', '(refused)') },
+  assetKind: { expected: 'an asset kind', is: isAssetKindId, standIn: fixedId('assetKind', '(refused)') },
 };
 
 /** A check that also takes `null`: an asset slot or an entity field with nothing chosen. */
@@ -211,6 +228,56 @@ export function oneOf<const T extends string | number | boolean | null>(values: 
     expected: `one of ${values.map(shown).join(', ')}`,
     is: (value): value is T => values.some((option) => option === value),
     standIn: first,
+  };
+}
+
+/** A check as a decoder: the value, or the one fault that it is not what the check takes. */
+export function checked<T>(check: Check<T>): Decoder<T> {
+  return (value, path) => (check.is(value) ? { ok: true, value } : { ok: false, diagnostics: [invalid(path, check.expected, value)] });
+}
+
+/**
+ * A list whose every item `decoder` reads: a project's scenes, a manifest's
+ * assets. Each item at its index, every fault of every item kept.
+ */
+export function listDecoder<T>(decoder: Decoder<T>): Decoder<T[]> {
+  return (value, path) => {
+    if (!Array.isArray(value)) return { ok: false, diagnostics: [invalid(path, 'a list', value)] };
+    const items: T[] = [];
+    const diagnostics: Diagnostic[] = [];
+    value.forEach((item: unknown, index) => {
+      const decoded = decoder(item, [...path, index]);
+      if (decoded.ok) items.push(decoded.value);
+      else diagnostics.push(...decoded.diagnostics);
+    });
+    return diagnostics.length === 0 ? { ok: true, value: items } : { ok: false, diagnostics };
+  };
+}
+
+/** A decoder that also takes `null`: a value a payload may hold nothing in — a staged file's settings, a device's stats. */
+export function orNull<T>(decoder: Decoder<T>): Decoder<T | null> {
+  return (value, path) => (value === null ? { ok: true, value: null } : decoder(value, path));
+}
+
+/**
+ * A record keyed by ids, each key checked by `key` and each value read by
+ * `decoder`: a library of materials by asset id, the output folders by profile.
+ * It stays a record — the JSON form the payload has —, its keys read back as
+ * ids through `idMapOf` where code needs them so.
+ */
+export function recordDecoder<T>(key: Check<string>, decoder: Decoder<T>): Decoder<Record<string, T>> {
+  return (value, path) => {
+    const record = new RecordReader(value, path);
+    const read: Record<string, T> = {};
+    for (const id of record.keys()) {
+      if (!key.is(id)) {
+        record.refuse(id, 'field.invalid', `expected a key that is ${key.expected}, found ${shown(id)}`);
+        continue;
+      }
+      const item = record.decode(id, decoder);
+      if (item !== undefined) read[id] = item;
+    }
+    return record.done(read);
   };
 }
 
@@ -266,6 +333,15 @@ export class RecordReader {
     return check.standIn;
   }
 
+  /**
+   * Whether the record holds `key`, for a field that may be absent: a patch's
+   * section, an optional fact. Reading nothing, it counts nothing as read; the
+   * caller reads the field when it is there.
+   */
+  has(key: string): boolean {
+    return this.held !== null && Object.hasOwn(this.held, key);
+  }
+
   /** The record at `key`, to be read in turn. */
   record(key: string): RecordReader {
     const child = new RecordReader(this.take(key), [...this.path, key], this.diagnostics);
@@ -304,6 +380,16 @@ export class RecordReader {
     return this.diagnostics.length === 0 ? { ok: true, value } : { ok: false, diagnostics: this.diagnostics };
   }
 
+  /**
+   * Every fault found, unread keys included, for a decoder that cannot write
+   * its value: a part read by its own decoder (`decode`) was refused, and there
+   * is nothing to stand in for it. Asked instead of `done`, once.
+   */
+  refused(): Decoded<never> {
+    this.refuseUnread();
+    return { ok: false, diagnostics: this.diagnostics };
+  }
+
   /** The value at `key`, counted as read; `ABSENT`, its fault recorded, when the record does not hold it. */
   private take(key: string): unknown {
     if (this.held === null) return ABSENT;
@@ -333,6 +419,59 @@ export class RecordReader {
 
 // ---------------------------------------------------------------- the refusals
 
+const isPathStep = (value: unknown): value is string | number => typeof value === 'string' || isUsableNumber(value);
+const pathCheck: Check<DecodePath> = listOf({ expected: 'a key or an index', is: isPathStep, standIn: '' });
+
+/** One fault, as a reply carries it to a window. */
+export function decodeDiagnostic(value: unknown, path: DecodePath = []): Decoded<Diagnostic> {
+  const fault = new RecordReader(value, path);
+  return fault.done({
+    code: fault.read('code', oneOf(DIAGNOSTIC_CODES)),
+    message: fault.read('message', checks.string),
+    path: fault.read('path', pathCheck),
+  });
+}
+
+const decodeDiagnostics = listDecoder(decodeDiagnostic);
+
+/** A refused file, as a reply carries it to a window: the scene the project could not list, and why. */
+export function decodeRefusedFile(value: unknown, path: DecodePath = []): Decoded<RefusedFile> {
+  const file = new RecordReader(value, path);
+  return file.done({
+    path: file.read('path', checks.string),
+    diagnostics: file.decode('diagnostics', decodeDiagnostics) ?? [],
+  });
+}
+
+/**
+ * An object of JSON values, as a message carries what only the registries at
+ * its other end can read: a project's settings, an asset's.
+ */
+export type JsonObject = Readonly<Record<string, unknown>>;
+
+/** A value `JSON.stringify` writes back as it was read. */
+function isJsonValue(value: unknown): boolean {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (Array.isArray(value)) return value.every(isJsonValue);
+  return isRecord(value) && Object.values(value).every(isJsonValue);
+}
+
+/**
+ * An object checked to hold JSON values and no more: what each value is, is
+ * for the registries at the end that reads it to say. Each key that holds no
+ * JSON is named.
+ */
+export function jsonObject(expected: string): Decoder<JsonObject> {
+  return (value, path) => {
+    if (!isRecord(value)) return { ok: false, diagnostics: [invalid(path, expected, value)] };
+    const refused = Object.entries(value)
+      .filter(([, item]) => !isJsonValue(item))
+      .map(([key, item]) => invalid([...path, key], 'a JSON value', item));
+    return refused.length === 0 ? { ok: true, value } : { ok: false, diagnostics: refused };
+  };
+}
+
 /**
  * A text read as JSON: the value, or the one fault that it is none, in the
  * parser's own words. What a file's decoder reads first.
@@ -353,14 +492,22 @@ export function decodeJson(text: string): Decoded<unknown> {
  * line, not one per field that moved since — which would be thousands for a
  * large scene, and would read as damage rather than age.
  */
-export function versionRefusal(found: unknown, reads: number): Extract<Decoded<never>, { readonly ok: false }> {
+export function versionRefusal(
+  found: unknown,
+  reads: number,
+  path: DecodePath = [],
+): Extract<Decoded<never>, { readonly ok: false }> {
   const written = isUsableNumber(found)
     ? `written in format ${found}`
     : `written in no format this build knows (found ${shown(found)})`;
   return {
     ok: false,
     diagnostics: [
-      { code: 'format.version', message: `${written}; this build reads format ${reads} and does not convert it`, path: ['version'] },
+      {
+        code: 'format.version',
+        message: `${written}; this build reads format ${reads} and does not convert it`,
+        path: [...path, 'version'],
+      },
     ],
   };
 }

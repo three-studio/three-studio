@@ -1,20 +1,17 @@
 import {
-  createPhysicsSettings,
   linkedPhysicsMaterial,
-  type CollisionLayer,
+  physicsLayers,
   type ComponentId,
   type CoreRegistries,
   type EntityId,
   type PhysicsMaterialDef,
+  physicsMaterialKind,
+  createAssetId,
 } from '@three-studio/core';
 import { setComponentNestedField } from '../../commands/sceneCommands';
 import { extendPane } from '../../inspector/fields';
 import { fitColliderToMesh } from './fit';
-import { useAssetStore } from '../../state/assetStore';
-import { askForText } from '../../state/dialogStore';
-import { expandedScene } from '../../state/expansion';
-import { useProjectStore } from '../../state/projectStore';
-import { peekViewport } from '../../viewport/viewportHost';
+import type { EditorServices } from '../../services/services';
 
 /**
  * Writes the collider's own values out as a physics material and links it, as
@@ -23,12 +20,13 @@ import { peekViewport } from '../../viewport/viewportHost';
  */
 async function extractPhysicsMaterial(
   registries: CoreRegistries,
+  services: EditorServices,
   entityId: EntityId,
   componentId: ComponentId,
   material: PhysicsMaterialDef,
 ): Promise<void> {
-  const suggested = expandedScene(registries).scene.entities.get(entityId)?.name ?? 'Collider';
-  const name = await askForText({
+  const suggested = services.documents.expanded().scene.entities.get(entityId)?.name ?? 'Collider';
+  const name = await services.dialogs.askForText({
     title: 'Save Physics Material as Asset',
     label: 'Name',
     defaultValue: `${suggested} Physics Material`,
@@ -36,13 +34,8 @@ async function extractPhysicsMaterial(
   });
   if (name === null) return;
 
-  const assetId = await useAssetStore.getState().createPhysicsMaterial(registries, name, material);
-  setComponentNestedField(registries, entityId, componentId, ['materialId'], assetId);
-}
-
-/** The project's collision layers, or a new project's while none is open. */
-function projectLayers(): readonly CollisionLayer[] {
-  return useProjectStore.getState().project?.settings.physics.layers ?? createPhysicsSettings().layers;
+  const assetId = await services.assets.createDocument(physicsMaterialKind, name, material, createAssetId());
+  setComponentNestedField(services.documents, registries, services.notifications, entityId, componentId, ['materialId'], assetId);
 }
 
 /**
@@ -54,7 +47,7 @@ export const pane = extendPane('collider', {
   // The Layer row lists the project's layers when the pane is built, so the
   // table is part of what the pane is: a layer renamed in Project Settings is
   // another list, built again with the new name.
-  paneKey: () => projectLayers().map(({ id, name }) => `${id}:${name}`).join('|'),
+  paneKey: (_collider, services) => services.settings.get(physicsLayers).map(({ id, name }) => `${id}:${name}`).join('|'),
   after: {
     shape: [
       {
@@ -63,9 +56,9 @@ export const pane = extendPane('collider', {
         // A mesh collider is its meshes already.
         visibleWhen: (component) => component.type === 'collider' && component.shape.kind !== 'mesh',
         // The edit view's binder: the meshes as it draws them.
-        run: ({ registries, entityId, componentId }) => {
-          const binder = peekViewport()?.binder;
-          if (binder) fitColliderToMesh(registries, entityId, componentId, binder);
+        run: ({ registries, services, entityId, componentId }) => {
+          const binder = services.viewport.current()?.binder;
+          if (binder) fitColliderToMesh(registries, services, entityId, componentId, binder);
         },
       },
     ],
@@ -76,23 +69,26 @@ export const pane = extendPane('collider', {
         kind: 'action',
         title: 'Save as Asset…',
         visibleWhen: (component) => component.type === 'collider' && component.materialId === null,
-        run: ({ registries, entityId, componentId, component }) => {
+        run: ({ registries, services, entityId, componentId, component }) => {
           if (component.type !== 'collider') return;
-          void extractPhysicsMaterial(registries, entityId, componentId, component.material);
+          void extractPhysicsMaterial(registries, services, entityId, componentId, component.material);
         },
       },
       {
         kind: 'action',
         title: 'Make Unique',
         visibleWhen: (component) => component.type === 'collider' && component.materialId !== null,
-        run: ({ registries, entityId, componentId, component }) => {
+        run: ({ registries, services, entityId, componentId, component }) => {
           if (component.type !== 'collider' || component.materialId === null) return;
           // The shared values copied in before unlinking, so the collider grips
           // as it did. A link the project cannot answer played its own already.
-          const { physicsMaterials } = useAssetStore.getState();
-          const shared = linkedPhysicsMaterial(component.materialId, physicsMaterials);
-          if (shared) setComponentNestedField(registries, entityId, componentId, ['material'], { ...shared });
-          setComponentNestedField(registries, entityId, componentId, ['materialId'], null);
+          const shared = linkedPhysicsMaterial(component.materialId, services.assets.library(physicsMaterialKind).documents);
+          if (shared) {
+            setComponentNestedField(services.documents, registries, services.notifications, entityId, componentId, ['material'], {
+              ...shared,
+            });
+          }
+          setComponentNestedField(services.documents, registries, services.notifications, entityId, componentId, ['materialId'], null);
         },
       },
     ],
@@ -102,9 +98,15 @@ export const pane = extendPane('collider', {
     // table changes (`paneKey`). A layer the project no longer has is no choice
     // at all: the list selects nothing, and Play says what it collides as
     // meanwhile.
-    layer: (row) =>
+    layer: (row, _collider, services) =>
       row === null
         ? []
-        : [{ ...row, optionsProvider: () => Object.fromEntries(projectLayers().map((layer) => [layer.name, layer.id])) }],
+        : [
+            {
+              ...row,
+              optionsProvider: () =>
+                Object.fromEntries(services.settings.get(physicsLayers).map((layer) => [layer.name, layer.id])),
+            },
+          ],
   },
 });

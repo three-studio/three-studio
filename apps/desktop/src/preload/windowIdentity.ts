@@ -1,4 +1,5 @@
-import { isSceneId, type SceneId, type WindowRole } from '@three-studio/core';
+import { isSceneId, type SceneId } from '@three-studio/core';
+import type { WindowRole } from '@three-studio/host-api';
 
 /*
  * What a window is, worked out before the first render.

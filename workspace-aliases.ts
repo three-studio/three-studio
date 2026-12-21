@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
  * compares the two and fails when they part company again.
  */
 
-export const WORKSPACE_PACKAGE_NAMES = ['core', 'runtime', 'editor'] as const;
+export const WORKSPACE_PACKAGE_NAMES = ['core', 'host-api', 'runtime', 'ui', 'editor'] as const;
 
 /*
  * The modules, read from disk.

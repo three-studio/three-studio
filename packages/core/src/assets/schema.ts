@@ -1,12 +1,29 @@
 import type { PhysicsMaterialDef } from '../scene/physicsMaterial';
 import type { AssetId, SceneId } from '../ids';
-import { ASSETS_DIR, type PhysicsSettings, type RenderingSettings } from '../project/schema';
+import { ASSETS_DIR } from '../project/schema';
+import type { SettingsJson } from '../settings/values';
 import type { MaterialDef } from '../scene/schema';
-import type { AssetKind } from './kind';
+import { isRecord } from '../conform';
+import {
+  checks,
+  decodeRefusedFile,
+  invalid,
+  jsonObject,
+  listDecoder,
+  listOf,
+  nullable,
+  RecordReader,
+  shown,
+  type DecodePath,
+  type Decoded,
+  type JsonObject,
+  type RefusedFile,
+} from '../decoded';
+import type { AssetKind, AssetKindId, AssetSettings } from './kind';
+import type { AssetKindDefinition } from './kindDefinition';
+import type { TextureEncoding } from './kinds/texture';
 
-export type { AssetKind } from './kind';
-
-export const MATERIAL_ASSET_VERSION = 1;
+export type { AssetKind, AssetKindId, AssetKinds, AssetSettings } from './kind';
 
 /**
  * Shape of the files an exported build carries beside the player.
@@ -57,6 +74,11 @@ export const MATERIAL_ASSET_VERSION = 1;
  * And `physicsMaterials` carries the physics materials a shipped scene links
  * to, by asset id: a player of 7 dropped beside this data would build every
  * linked collider with its own values.
+ *
+ * And `settings` carries the project's settings as `project.json` holds them —
+ * overrides by id, read by the player with its registries — in place of
+ * `rendering`, `physics` and `loadingScene`: a setting added later rides in it
+ * with no format moving.
  */
 export const BUILD_FORMAT_VERSION = 8;
 
@@ -125,21 +147,18 @@ export interface BuildScene {
 export interface BuildManifest {
   formatVersion: number;
   title: string;
-  /** The project's rendering settings, whole. */
-  rendering: RenderingSettings;
-  /** The project's physics settings, whole. */
-  physics: PhysicsSettings;
+  /**
+   * The project's settings, as `project.json` holds them: overrides by id. The
+   * loading scene is the build's — `null` when its scene does not ship — and a
+   * device's launch options are laid over it as it is served.
+   */
+  settings: SettingsJson;
   /**
    * Every scene in the build, entry point first; the rest ship for a script to
    * load later. A reference is an id, never a name and never a path — the path
    * is where the file is, and the name is what an author reads.
    */
   scenes: BuildScene[];
-  /**
-   * Id of the scene shown while another loads, or `null`. It ships with the
-   * build whether the profile lists it or not.
-   */
-  loadingScene: SceneId | null;
   /** Asset id → path, so nothing in a scene is a file name. */
   assets: Record<string, string>;
   /**
@@ -174,8 +193,10 @@ export interface BuildManifest {
   /**
    * What each asset was imported with. The sidecars stay in the project, so
    * without this a model imported at ×0.01 would ship at its file's own scale.
+   * JSON, as the bridge carries them: the player reads each by its kind with
+   * its registries.
    */
-  assetSettings: Record<string, AssetSettings>;
+  assetSettings: Record<string, AssetSettingsJson>;
   /**
    * The compiled behaviour bundle, or `null` when the project has none.
    *
@@ -188,36 +209,6 @@ export interface BuildManifest {
 }
 
 /**
- * On-disk shape of a preset material, `assets/materials/<name>.material.json`.
- *
- * The parameters are the same `MaterialDef` a mesh carries inline, which is
- * what makes extraction a move rather than a conversion: saving an embedded
- * material as an asset writes exactly what was already there.
- */
-export interface MaterialAssetFile {
-  version: number;
-  material: MaterialDef;
-}
-
-/**
- * Shape of `assets/physics-materials/<name>.physics-material.json`.
- *
- * A file of a later version is left out, and the colliders that link it play
- * with their own values: a newer build may have given the material something
- * this one would drop.
- */
-export const PHYSICS_MATERIAL_ASSET_VERSION = 1;
-
-/**
- * A physics material on disk: the same `PhysicsMaterialDef` a collider embeds,
- * so saving a collider's own values as an asset is a move, as it is for a mesh.
- */
-export interface PhysicsMaterialAssetFile {
-  version: number;
-  material: PhysicsMaterialDef;
-}
-
-/**
  * `assets/**\/*.meta.json`.
  *
  * 2 — a texture carries its `encoding`. The extension cannot answer it: an
@@ -225,212 +216,19 @@ export interface PhysicsMaterialAssetFile {
  * photograph. Sniffed from the bytes when the sidecar is written, so nothing
  * downstream has to read the file to find out what loader it needs.
  *
- * 3 — the import dialog's settings. A model says which `format` it is and
- * carries the trunk every model shares plus its format's own; a texture gains
- * `generateMipmaps` and `anisotropy`. Every new field fills from the format's
- * own factory, and the format itself fills from the extension, so a sidecar
- * written by version 2 upgrades without being asked anything.
+ * 3 — the import dialog's settings: a model's format and its own fields, a
+ * texture's `generateMipmaps` and `anisotropy`.
+ *
+ * 4 — `kindVersion`, the version of the kind its settings were written by, and
+ * the settings decoded by their kind's schema, strictly: a sidecar of another
+ * version, of another kind version, or with a field its kind refuses is not
+ * read, filled nor upgraded, and is left as found. A model's format is a union
+ * under `format`, its own fields in it; a clip's length, channels and rate are
+ * one field, `facts`.
  */
-export const ASSET_META_VERSION = 3;
+export const ASSET_META_VERSION = 4;
 /** Sidecar written next to every asset: `tree.glb` -> `tree.glb.meta.json`. */
 export const ASSET_META_SUFFIX = '.meta.json';
-
-/**
- * How an image file stores light, which the extension can only half answer.
- *
- * `sdr` is an ordinary photograph or painted map. `hdr` is Radiance or OpenEXR,
- * which the extension does say. `ultrahdr` is the one that needs this field at
- * all: an Ultra HDR image **is a `.jpg`**, a base picture plus a gainmap, and
- * nothing but its metadata tells it from a holiday snap. Decided once, from the
- * bytes, when the sidecar is written — so no loader ever fetches a file twice
- * to find out what it is.
- *
- * It is the format worth having for a web build: a 2K sky is eight megabytes as
- * Radiance and about one as Ultra HDR, which for a game that has to download
- * before it starts is the difference between shipping the sky and not.
- */
-export type TextureEncoding = 'sdr' | 'hdr' | 'ultrahdr';
-
-export interface TextureSettings {
-  kind: 'texture';
-  /** Base-colour maps are sRGB; normal, roughness and metalness maps are not. */
-  colorSpace: 'srgb' | 'linear';
-  wrap: 'clamp' | 'repeat' | 'mirror';
-  flipY: boolean;
-  encoding: TextureEncoding;
-  generateMipmaps: boolean;
-  /**
-   * Sharpness at grazing angles, in samples. 1 is off; ground and wall textures
-   * are where it shows, and where its cost is worth paying.
-   */
-  anisotropy: number;
-  /**
-   * The longest side this texture is allowed to reach, in pixels.
-   *
-   * Unity's "Max Size", and it exists for the same reason: a source image is
-   * whatever the author was given, and an 8192-square photograph is 268 MB of
-   * RGBA on the GPU for a prop nobody walks up to. The import writes a scaled
-   * copy beside the source and everything loads that; the source is never
-   * touched, so raising this and re-importing gets the detail back.
-   *
-   * A number rather than a dropdown of powers of two, which is what it wants to
-   * be: `FieldOption` is string-valued, and giving the shared field vocabulary
-   * numeric options for one setting is a bigger change than this is worth.
-   */
-  maxSize: number;
-}
-
-/**
- * What every model carries, whatever wrote it.
- *
- * `scale` is the field this whole dialog exists for: an FBX out of Unreal is in
- * centimetres, so an ordinary tree arrives 2746 units tall and swallows the
- * camera. Applied to the loaded root, not baked into the file — the bytes on
- * disk stay the author's.
- */
-export interface ModelSettingsBase {
-  kind: 'model';
-  scale: number;
-  /**
-   * Which axis the file calls up.
-   *
-   * `z` rotates the root a quarter turn about X on load. Common, and not a
-   * property of the format: glTF says Y-up in its spec and still arrives
-   * rotated when it was converted from something that did not.
-   */
-  upAxis: 'y' | 'z';
-  /**
-   * When the model is dropped into a scene, its entity gets the Collider Add
-   * Component would give it: a mesh built from the model's triangles. A model
-   * already placed keeps what it has.
-   */
-  generateColliders: boolean;
-  /** Off drops the file's materials for three's default, which is faster to look at. */
-  importMaterials: boolean;
-  importAnimations: boolean;
-  /**
-   * The longest side an image **inside this file** may reach, in pixels.
-   *
-   * Separate from `TextureSettings.maxSize` because an embedded image is not an
-   * asset: it has no sidecar, no id and no row in the project, so there is
-   * nowhere else to say it. A glTF carrying two 8192-square JPEGs is 166 MB of
-   * download for a scene that will never resolve them.
-   */
-  maxTextureSize: number;
-  /**
-   * Whether the geometry may be made smaller where the loss has been measured.
-   *
-   * On, because the loss is one nobody has ever reported seeing and the gain is
-   * more than a third of a scanned model — the same bargain `maxTextureSize`
-   * makes, and for the same reason: the author's file on disk is untouched, and
-   * what this governs is a derived copy that can be thrown away.
-   *
-   * What it costs today: a normal is stored in a byte per axis rather than a
-   * float, which describes a direction to about half a degree. Invisible on a
-   * scanned surface; it can band on a large, smooth, softly lit one, and this
-   * is the switch to turn off when it does.
-   */
-  compressGeometry: boolean;
-}
-
-export interface FbxModelSettings extends ModelSettingsBase {
-  format: 'fbx';
-  /**
-   * What to do with `UCX_*` nodes.
-   *
-   * Unreal writes collision hulls into the FBX beside the geometry, under that
-   * prefix by convention. Rendered, they are a box around the model; they are
-   * also the empty normal layers that make three's FBXLoader throw, which is
-   * what `patches/three+0.185.1.patch` is about.
-   */
-  collisionMeshes: 'ignore' | 'keep';
-}
-
-export interface GltfModelSettings extends ModelSettingsBase {
-  format: 'gltf';
-  /** A glTF scene can contain cameras and punctual lights; usually not wanted. */
-  importCameras: boolean;
-  importLights: boolean;
-}
-
-export interface ObjModelSettings extends ModelSettingsBase {
-  format: 'obj';
-  /** OBJ may declare no normals at all, and three shades those flat black. */
-  computeNormals: boolean;
-}
-
-export type ModelSettings = FbxModelSettings | GltfModelSettings | ObjModelSettings;
-
-export interface ScriptSettings {
-  kind: 'script';
-}
-
-export interface PrefabSettings {
-  kind: 'prefab';
-}
-
-export interface PhysicsMaterialSettings {
-  kind: 'physicsMaterial';
-}
-
-export interface MaterialSettings {
-  kind: 'material';
-  /**
-   * `preset` is a serialized `MaterialDef` — plain PBR parameters.
-   * `tsl` is a module that builds a `NodeMaterial` from three's node graph, and
-   * is what a future node editor will emit.
-   */
-  authoring: 'preset' | 'tsl';
-}
-
-export interface ShaderSettings {
-  kind: 'shader';
-  /**
-   * A `render` shader feeds a material through TSL's `wgslFn`; a `compute`
-   * shader is dispatched directly, which is how GPU culling, particles and
-   * foliage scattering will work.
-   */
-  stage: 'render' | 'compute';
-}
-
-export interface AudioSettings {
-  kind: 'audio';
-  /**
-   * Unity calls this "load type". A decoded `AudioBuffer` costs roughly ten
-   * times the file size in RAM, so minutes-long music streams while short
-   * effects are decoded once and reused.
-   */
-  loadMode: 'decode' | 'stream';
-  /** Applied on top of each source's own volume. */
-  gain: number;
-  /** Collapses stereo to mono, which positional audio needs anyway. */
-  forceMono: boolean;
-
-  /*
-   * What the file turned out to be, read once when it was decoded.
-   *
-   * Optional, and absent for two legitimate reasons: a file dropped into
-   * `assets/` from outside the editor never passed through the import dialog,
-   * and a file this browser cannot decode has no facts to report. The browser is
-   * the only thing here that can read them — there is no `decodeAudioData` under
-   * Node — so the main process cannot fill them in, and asking it to would mean
-   * a header parser per format for three numbers of display.
-   */
-  /** Length in seconds, at the file's own rate. */
-  seconds?: number;
-  channels?: number;
-  sampleRate?: number;
-}
-
-export type AssetSettings =
-  | TextureSettings
-  | ModelSettings
-  | ScriptSettings
-  | MaterialSettings
-  | PhysicsMaterialSettings
-  | PrefabSettings
-  | ShaderSettings
-  | AudioSettings;
 
 /**
  * The `.meta.json` sidecar, and the source of truth for an asset's identity.
@@ -449,6 +247,8 @@ export interface AssetMeta {
   version: number;
   id: AssetId;
   kind: AssetKind;
+  /** The version of `kind` its settings were written by. */
+  kindVersion: number;
   importedAt: number;
   /** SHA-256 of the file at import, for duplicate detection. */
   hash: string;
@@ -494,6 +294,11 @@ export interface AssetManifest {
   assets: AssetEntry[];
   /** Every folder under `assets/`, relative to it, for the folder tree. */
   folders: string[];
+  /**
+   * The sidecars this build refused, each with why: their assets are not
+   * listed, and the files are left as found for the window to name at open.
+   */
+  refused: RefusedFile[];
 }
 
 export const ASSET_MANIFEST_VERSION = 1;
@@ -621,5 +426,117 @@ export function hasImagePreview(asset: { kind: AssetKind; path: string }): boole
 }
 
 export function emptyManifest(): AssetManifest {
-  return { version: ASSET_MANIFEST_VERSION, assets: [], folders: [] };
+  return { version: ASSET_MANIFEST_VERSION, assets: [], folders: [], refused: [] };
+}
+
+// ------------------------------------------------------------- what crosses to a window
+
+/*
+ * What the host hands a window about the project's assets, decoded where it
+ * arrives: strict, nothing filled, nothing dropped. The host and the window ship
+ * in one build, so a refusal is a defect or a script's doing.
+ */
+
+/**
+ * An asset's settings as the bridge carries them: an object of JSON values.
+ * Only a kind's definition can read them, and the preload activates nothing,
+ * so they are decoded by their kind at the end that holds the registries
+ * (`readAssetManifest`), and a module's kind crosses as the kernel's do.
+ */
+export type AssetSettingsJson = JsonObject;
+
+/** An asset of the manifest as the bridge carries it: its kind an id, its settings JSON. */
+export type AssetEntryJson = Omit<AssetEntry, 'kind' | 'settings'> & { kind: AssetKindId; settings: AssetSettingsJson };
+
+/** The manifest as the bridge carries it; `readAssetManifest` reads it where the registries are. */
+export type AssetManifestJson = Omit<AssetManifest, 'assets'> & { assets: AssetEntryJson[] };
+
+/** An import's outcome as the bridge carries it. */
+export type AssetImportResultJson = Omit<AssetImportResult, 'imported'> & { imported: AssetEntryJson[] };
+
+const decodeSettingsJson = jsonObject('an object of settings');
+
+/** One asset of the manifest, its settings left for its kind. */
+export function decodeAssetEntryJson(value: unknown, path: DecodePath = []): Decoded<AssetEntryJson> {
+  const entry = new RecordReader(value, path);
+  return entry.done({
+    id: entry.read('id', checks.assetId),
+    name: entry.read('name', checks.string),
+    kind: entry.read('kind', checks.assetKind),
+    path: entry.read('path', checks.string),
+    folder: entry.read('folder', checks.string),
+    sizeBytes: entry.read('sizeBytes', checks.number),
+    modifiedAt: entry.read('modifiedAt', checks.number),
+    importedAt: entry.read('importedAt', checks.number),
+    hash: entry.read('hash', checks.string),
+    settings: entry.decode('settings', decodeSettingsJson) ?? {},
+    importedPath: entry.read('importedPath', nullable(checks.string)),
+  });
+}
+
+/** Settings decoded by `definition`, or one fault at `kind` when there is none. */
+export function decodeByKind(
+  definition: AssetKindDefinition | undefined,
+  expected: string,
+  value: unknown,
+  path: DecodePath,
+): Decoded<AssetSettings> {
+  if (!isRecord(value)) return { ok: false, diagnostics: [invalid(path, 'an object', value)] };
+  if (definition === undefined) {
+    return { ok: false, diagnostics: [{ code: 'variant.unknown', message: `expected ${expected}, found ${shown(value['kind'])}`, path: [...path, 'kind'] }] };
+  }
+  return definition.decode(value, path);
+}
+
+const decodeAssetEntries = listDecoder(decodeAssetEntryJson);
+const strings = listOf(checks.string);
+const decodeRefusedFiles = listDecoder(decodeRefusedFile);
+
+/** Every asset of the project, its folders and the sidecars refused, as a window receives them. */
+export function decodeAssetManifestJson(value: unknown, path: DecodePath = []): Decoded<AssetManifestJson> {
+  const manifest = new RecordReader(value, path);
+  return manifest.done({
+    version: manifest.read('version', checks.number),
+    assets: manifest.decode('assets', decodeAssetEntries) ?? [],
+    folders: manifest.read('folders', strings),
+    refused: manifest.decode('refused', decodeRefusedFiles) ?? [],
+  });
+}
+
+function decodeMove(value: unknown, path: DecodePath): Decoded<{ from: string; to: string }> {
+  const move = new RecordReader(value, path);
+  return move.done({ from: move.read('from', checks.string), to: move.read('to', checks.string) });
+}
+
+const decodeMoves = listDecoder(decodeMove);
+
+/** What a change to the asset folder did, as the window applies it to its manifest. */
+export function decodeAssetChange(value: unknown, path: DecodePath = []): Decoded<AssetChange> {
+  const change = new RecordReader(value, path);
+  return change.done({
+    moved: change.decode('moved', decodeMoves) ?? [],
+    removed: change.read('removed', strings),
+    addedFolders: change.read('addedFolders', strings),
+    removedFolders: change.read('removedFolders', strings),
+  });
+}
+
+function decodeDuplicate(value: unknown, path: DecodePath): Decoded<{ fileName: string; existingPath: string }> {
+  const duplicate = new RecordReader(value, path);
+  return duplicate.done({
+    fileName: duplicate.read('fileName', checks.string),
+    existingPath: duplicate.read('existingPath', checks.string),
+  });
+}
+
+const decodeDuplicates = listDecoder(decodeDuplicate);
+
+/** What an import wrote, skipped as a duplicate, and could not read. */
+export function decodeAssetImportResult(value: unknown, path: DecodePath = []): Decoded<AssetImportResultJson> {
+  const result = new RecordReader(value, path);
+  return result.done({
+    imported: result.decode('imported', decodeAssetEntries) ?? [],
+    duplicates: result.decode('duplicates', decodeDuplicates) ?? [],
+    unsupported: result.read('unsupported', strings),
+  });
 }

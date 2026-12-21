@@ -1,7 +1,7 @@
 import { rm } from 'node:fs/promises';
 import { basename, join, posix } from 'node:path';
-import { ASSETS_DIR, CACHE_DIR, isRecord } from '@three-studio/core';
-import { readMaterialAssets, readPhysicsMaterialAssets, readPrefabAssets } from '../../../apps/desktop/src/main/assetLibraries';
+import { ASSETS_DIR, CACHE_DIR, decodeAssetManifestJson, formatDiagnostics, isRecord, readAssetManifest } from '@three-studio/core';
+import { readLibraryTexts } from '../../../apps/desktop/src/main/assetLibraries';
 import { moveAsset, renameAssetFolder } from '../../../apps/desktop/src/main/assetMutations';
 import { scanAssets } from '../../../apps/desktop/src/main/assetScan';
 import { ASSETS, assetTextures, writeAssetsProject } from '../generate/projects';
@@ -22,6 +22,11 @@ import { checkExit } from './readings';
  * The bytes are taken in Node, with the very functions the IPC handlers call
  * with the project's path: `window.studio` is frozen, so the renderer cannot
  * be shown what crossed, and the main process's answer is what crosses.
+ *
+ * The window's preload decodes every reply before the page sees it, and the
+ * manifest is by far the largest: `ipc.listMs` includes that decoding, and
+ * `node.decodeListMs` reads it alone, so that a rise in the list can be told
+ * apart from a rise in the decoder.
  */
 
 /**
@@ -41,10 +46,14 @@ const SCAN_WARMUPS = 3;
 const SCANS = 9;
 const COLD_SCANS = 5;
 const LISTS = 9;
+/** The decoder's untimed passes, then its timed ones: the same JIT warm-up as the scan's. */
+const DECODE_WARMUPS = 3;
+const DECODES = 9;
 
 const METRICS: ReadonlyMap<string, MetricSpec> = new Map<string, MetricSpec>([
   ['node.scanWarmMs', { kind: 'timing', unit: 'ms' }],
   ['node.scanColdMs', { kind: 'timing', unit: 'ms' }],
+  ['node.decodeListMs', { kind: 'timing', unit: 'ms' }],
   ['ipc.listMs', { kind: 'timing', unit: 'ms' }],
   ['ipc.listBytes', { kind: 'count', unit: 'B' }],
   // Shown, not judged: a move takes 5.6 ms, and on one commit against itself
@@ -95,16 +104,13 @@ export async function ipcBytes(
   const newName = renamed.addedFolders[0];
   if (newName === undefined) throw new Error(`renaming ${subject.folder} renamed nothing`);
   await renameAssetFolder(project, newName, basename(subject.folder));
-  const libraries = [
-    await readMaterialAssets(registries, project, manifest),
-    await readPhysicsMaterialAssets(registries, project, manifest),
-    (await readPrefabAssets(registries, project, manifest)).prefabs,
-  ];
+  // Every library kind's files, as `assets.readLibraries` carries them.
+  const libraries = await readLibraryTexts(registries, project, manifest);
   return {
     list: jsonBytes(manifest),
     move: jsonBytes(moved),
     renameFolder: jsonBytes(renamed),
-    refresh: jsonBytes(manifest) + libraries.reduce((sum, library) => sum + jsonBytes(library), 0),
+    refresh: jsonBytes(manifest) + jsonBytes(libraries),
   };
 }
 
@@ -127,6 +133,34 @@ async function scanTimings(project: string): Promise<{ warm: number; cold: numbe
     cold.push(await timed());
   }
   return { warm: median(warm), cold: median(cold) };
+}
+
+/**
+ * The median time the manifest's two decodings take: the preload's, of the
+ * envelope and the JSON, then the window's, of each asset's settings by its
+ * kind. It decodes what came out of a JSON round trip, as the window's reply
+ * does after structured cloning: fresh objects, none the scan still holds. A
+ * manifest the preload refuses, or an asset the window refuses, throws — the
+ * editor would not show it either.
+ */
+export async function decodeListTiming(project: string): Promise<number> {
+  const registries = builtInRegistries();
+  const manifest: unknown = JSON.parse(JSON.stringify(await scanAssets(registries, project)));
+  const decode = (): void => {
+    const decoded = decodeAssetManifestJson(manifest);
+    if (!decoded.ok) throw new Error(formatDiagnostics('the scanned manifest', decoded.diagnostics));
+    const read = readAssetManifest(registries, decoded.value);
+    const refused = read.refused[0];
+    if (refused !== undefined) throw new Error(formatDiagnostics(refused.path, refused.diagnostics));
+  };
+  for (let n = 0; n < DECODE_WARMUPS; n += 1) decode();
+  const times: number[] = [];
+  for (let n = 0; n < DECODES; n += 1) {
+    const started = performance.now();
+    decode();
+    times.push(performance.now() - started);
+  }
+  return median(times);
 }
 
 async function measureEditor(
@@ -219,10 +253,12 @@ export async function assetsScenario(context: ScenarioContext): Promise<Scenario
     const launches: Record<string, number>[] = [];
     for (let n = 1; n <= context.launches; n += 1) {
       const scan = await scanTimings(ready.project);
+      const decodeListMs = await decodeListTiming(ready.project);
       const editor = await measureEditor(context, ready.project, ready.subject, `S5-${n}`);
       launches.push({
         'node.scanWarmMs': scan.warm,
         'node.scanColdMs': scan.cold,
+        'node.decodeListMs': decodeListMs,
         'ipc.listBytes': ready.bytes.list,
         'move.bytes': ready.bytes.move,
         'renameFolder.bytes': ready.bytes.renameFolder,

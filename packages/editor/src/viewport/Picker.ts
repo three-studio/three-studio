@@ -1,6 +1,7 @@
 import type { EntityId } from '@three-studio/core';
 import { SceneBinder, isVisibleInHierarchy } from '@three-studio/runtime';
-import { Raycaster, Vector2, Vector3, type Camera, type Object3D } from 'three/webgpu';
+import { Raycaster, Vector2, type Camera, type Intersection, type Object3D } from 'three/webgpu';
+import type { SurfaceHit } from './toolSurface';
 
 /**
  * Turns a click into an entity id.
@@ -57,23 +58,24 @@ export class Picker {
        */
       if (!hit.object.visible || !isVisibleInHierarchy(hit.object)) continue;
 
-      // A batch belongs to no entity, so walking up from it finds nothing.
-      // `BatchedMesh.raycast` says which instance was hit, and that is the
-      // object the click meant.
-      const batchId = (hit as { batchId?: number }).batchId;
-      if (batchId !== undefined) {
-        const owner = this.binder.resolveBatchHit(hit.object, batchId);
-        // Skipped, not refused: a click on a locked object selects whatever is
-        // behind it, which is what "excluded from picking" means and what Unity
-        // does. Returning here instead would make the lock a hole in the scene.
-        if (owner !== undefined && this.pickable(owner)) return owner;
-        continue;
-      }
-
-      const entityId = SceneBinder.resolveEntityId(hit.object);
-      if (entityId !== undefined && this.pickable(entityId)) return entityId;
+      // Skipped, not refused: a click on a locked object selects whatever is
+      // behind it, which is what "excluded from picking" means and what Unity
+      // does. Returning here instead would make the lock a hole in the scene.
+      const owner = this.ownerOf(hit);
+      if (owner !== undefined && this.pickable(owner)) return owner;
     }
     return undefined;
+  }
+
+  /**
+   * The entity a hit belongs to. A batch belongs to no entity, so walking up
+   * from it finds nothing: `BatchedMesh.raycast` says which instance was hit,
+   * and that is the object the click meant.
+   */
+  private ownerOf(hit: Intersection): EntityId | undefined {
+    return hit.batchId === undefined
+      ? SceneBinder.resolveEntityId(hit.object)
+      : this.binder.resolveBatchHit(hit.object, hit.batchId);
   }
 
   /**
@@ -101,8 +103,12 @@ export class Picker {
     return undefined;
   }
 
-  /** World-space point under the cursor, or `null` when nothing is there. */
-  raycast(x: number, y: number, rect: DOMRect, camera: Camera): Vector3 | null {
+  /**
+   * The first visible surface under the cursor, in world space — its point,
+   * which way it faces, and the entity a click there would select — or `null`
+   * when nothing is there. What a drop lands on and a brush paints.
+   */
+  surface(x: number, y: number, rect: DOMRect, camera: Camera): SurfaceHit | null {
     this.aim(x, y, rect, camera);
     // The overlay is deliberately not consulted: a marker is an annotation, not
     // a surface, and dropping a model onto a light's icon means nothing.
@@ -111,7 +117,18 @@ export class Picker {
     const hit = this.raycaster
       .intersectObject(this.root, true)
       .find((it) => it.object.visible && isVisibleInHierarchy(it.object));
-    return hit ? hit.point.clone() : null;
+    if (hit === undefined) return null;
+    // The face's normal is the mesh's own; a hit with no face (a line, a
+    // point) faces the camera.
+    const normal =
+      hit.face?.normal.clone().transformDirection(hit.object.matrixWorld) ??
+      this.raycaster.ray.direction.clone().negate();
+    const owner = this.ownerOf(hit);
+    return {
+      point: hit.point.clone(),
+      normal,
+      entityId: owner !== undefined && this.pickable(owner) ? owner : null,
+    };
   }
 
   private aim(x: number, y: number, rect: DOMRect, camera: Camera): void {

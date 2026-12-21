@@ -9,13 +9,11 @@ import {
   SCENES_DIR,
   SCENE_FILE_SUFFIX,
   assetKindInfo,
-  createBuildProfiles,
-  createPhysicsSettings,
-  createRenderingSettings,
   createStarterScene,
   checks,
   decodeJson,
   decodeProjectFile,
+  decodeProjectSettings,
   findScene,
   formatDiagnostics,
   invalid,
@@ -34,11 +32,11 @@ import {
   type RefusedFile,
   type SceneEntry,
   type SceneId,
+  type SettingsValues,
 } from '@three-studio/core';
 import { atomicWrite } from './atomicWrite';
 import { MissingFileError, isNotFound, resolveInside } from './paths';
 import { FileIndex, stampOf } from './projectIndex';
-import { remember } from './recentProjects';
 import { writeScriptTsconfig } from './scripts';
 
 const DEFAULT_SCENE_PATH = `${SCENES_DIR}/main${SCENE_FILE_SUFFIX}`;
@@ -92,12 +90,8 @@ export async function createProject(
     name: trimmed,
     engineVersion: ENGINE_VERSION,
     startScene: entry.id,
-    settings: {
-      loadingScene: null,
-      rendering: createRenderingSettings(),
-      physics: createPhysicsSettings(),
-      build: createBuildProfiles(trimmed),
-    },
+    // Every setting at its default: a file holds only what someone chose.
+    settings: {},
   };
 
   await writeFile(join(projectPath, PROJECT_FILE_NAME), JSON.stringify(project, null, 2), 'utf8');
@@ -151,7 +145,7 @@ export async function discoverScenes(projectPath: string): Promise<Pick<ProjectC
   // Nothing here is repaired or filled in on read, so the id in the file is the
   // whole of what is cached — and it is checked when it is reused, since an
   // index is a file somebody may have edited.
-  const index = await FileIndex.open<string>(projectPath, 'scenes.index.json', SCENE_INDEX_BUILT_BY);
+  const index = await FileIndex.open(projectPath, 'scenes.index.json', SCENE_INDEX_BUILT_BY);
 
   const walk = async (directory: string): Promise<void> => {
     let entries;
@@ -238,8 +232,9 @@ function toPosix(path: string): string {
  *   window opens on a different one. Ignored when the project no longer has
  *   it: a stale URL must not make a project refuse to open.
  */
-export async function openProject(projectPath: string, wanted?: SceneId): Promise<OpenProject> {
+export async function openProject(registries: CoreRegistries, projectPath: string, wanted?: SceneId): Promise<OpenProject> {
   const project = await readProjectFile(projectPath);
+  projectSettings(registries, projectPath, project);
   const { scenes, refusedScenes } = await discoverScenes(projectPath);
 
   // Both lookups fall through rather than failing. `startScene` names a file
@@ -403,6 +398,19 @@ async function readProjectFile(projectPath: string): Promise<ProjectFile> {
   return decoded.value;
 }
 
+/**
+ * The project's settings, read by the settings this build registers: a value
+ * its setting refuses refuses the project, with the file and the setting's
+ * place, as any other fault of `project.json` does. Not in `readProjectFile`,
+ * which every door runs and most without registries: read where a project is
+ * opened, exported and launched, the doors that act on its settings.
+ */
+export function projectSettings(registries: CoreRegistries, projectPath: string, project: ProjectFile): SettingsValues {
+  const decoded = decodeProjectSettings(registries, project.settings);
+  if (!decoded.ok) throw new ProjectError(formatDiagnostics(join(projectPath, PROJECT_FILE_NAME), decoded.diagnostics));
+  return decoded.value;
+}
+
 async function finalize(
   projectPath: string,
   contents: ProjectContents,
@@ -419,7 +427,6 @@ async function finalize(
     path: projectPath,
     lastOpenedAt: Date.now(),
   };
-  await remember(summary);
   return { ...contents, summary, scenePath: entry.path, sceneId: entry.id, sceneJson };
 }
 

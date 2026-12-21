@@ -1,11 +1,12 @@
+import { renderingForceWebGL, renderingMaxPixelRatio } from '@three-studio/core';
 import { ChevronDown, Smartphone } from 'lucide-react';
 import { useRef } from 'react';
-import { commandById, currentContext } from '../commands/registry';
+import { currentContext } from '../commands/command';
+import { launchOnDevices } from '../commands/deviceCommands';
 import { useRegistries } from '../registriesContext';
-import { setDevicePopoverOpen, useDeviceStore } from '../state/deviceStore';
-import { useProjectStore } from '../state/projectStore';
-import { toolTone } from '../ui/ToolButton';
-import { tooltip } from '../ui/Tooltip';
+import { useServices } from '../servicesContext';
+import { useStore } from 'zustand';
+import { tooltip, toolTone } from '@three-studio/ui';
 import { DevicePopover, StateCount, StateDot } from './DevicePopover';
 import { deviceView } from './deviceView';
 
@@ -20,25 +21,32 @@ import { deviceView } from './deviceView';
  */
 export function DeviceButton({ className = '' }: { className?: string }) {
   const registries = useRegistries();
+  const services = useServices();
   const anchor = useRef<HTMLDivElement>(null);
-  const status = useDeviceStore((s) => s.status);
-  const open = useDeviceStore((s) => s.popoverOpen);
-  const ownLaunch = useDeviceStore((s) => s.ownLaunch);
-  const liveReloadRefused = useDeviceStore((s) => s.liveReloadRefused);
-  const capturing = useDeviceStore((s) => s.capturing);
+  const { devices } = services;
+  const status = useStore(devices.store, (s) => s.status);
+  const open = useStore(devices.store, (s) => s.popoverOpen);
+  const ownLaunch = useStore(devices.store, (s) => s.ownLaunch);
+  const liveReloadRefused = useStore(devices.store, (s) => s.liveReloadRefused);
+  const capturing = useStore(devices.store, (s) => s.capturing);
   // Read so that the button re-renders when it changes: whether a launch can
   // run is the open project's question.
-  useProjectStore((s) => s.summary);
-  // Whether the project forces WebGL2 itself, which a row says.
-  const rendering = useProjectStore((s) => s.project?.settings.rendering ?? null);
+  useStore(services.project.store, (s) => s.summary);
+  // Whether the project forces WebGL2 itself, and its own cap, which rows say.
+  const opened = useStore(services.project.store, (s) => s.project !== null);
+  const forceWebGL = useStore(services.settings.store, (s) => s.project.get(renderingForceWebGL));
+  const maxPixelRatio = useStore(services.settings.store, (s) => s.project.get(renderingMaxPixelRatio));
+  // Live reload and the launch options: this person's settings.
+  const application = useStore(services.settings.store, (s) => s.application);
 
-  const launch = commandById('launchOnDevices');
+  const launch = launchOnDevices;
   const view = deviceView(status, {
-    platform: window.studio.platform,
+    platform: services.host.platform,
     dev: import.meta.env.DEV,
     ownLaunch,
     liveReloadRefused,
-    projectRendering: rendering,
+    application,
+    projectRendering: opened ? { forceWebGL, maxPixelRatio } : null,
     capturing,
   });
 
@@ -50,8 +58,8 @@ export function DeviceButton({ className = '' }: { className?: string }) {
         type="button"
         aria-label="Launch on Devices"
         {...tooltip(view.title)}
-        disabled={!launch.can(currentContext(registries))}
-        onClick={() => launch.run(currentContext(registries))}
+        disabled={!launch.can(currentContext(registries, services))}
+        onClick={() => launch.run(currentContext(registries, services))}
         className={`relative flex h-7 w-7 items-center justify-center rounded-l-sm transition-colors ${toolTone(false)} disabled:text-ink-dim disabled:hover:bg-transparent`}
       >
         <Smartphone size={15} strokeWidth={1.75} />
@@ -67,13 +75,13 @@ export function DeviceButton({ className = '' }: { className?: string }) {
         aria-label="Run on Devices"
         aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => setDevicePopoverOpen(!open)}
+        onClick={() => devices.setPopoverOpen(!open)}
         className={`flex h-7 items-center rounded-r-sm pl-0.5 pr-1 transition-colors ${toolTone(open)}`}
       >
         <ChevronDown size={11} strokeWidth={2} />
       </button>
       {open && (
-        <DevicePopover anchor={anchor} view={view} onClose={() => setDevicePopoverOpen(false)} />
+        <DevicePopover anchor={anchor} view={view} onClose={() => devices.setPopoverOpen(false)} />
       )}
     </div>
   );

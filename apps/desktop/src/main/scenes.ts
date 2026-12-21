@@ -14,10 +14,10 @@ import {
   type CoreRegistries,
   type ProjectContents,
   type ProjectFile,
-  type SceneChange,
   type SceneEntry,
   type SceneId,
 } from '@three-studio/core';
+import type { SceneChange } from '@three-studio/host-api';
 import { atomicWrite } from './atomicWrite';
 import { resolveInside } from './paths';
 import { ProjectError, discoverScenes, readProject, updateProject } from './project';

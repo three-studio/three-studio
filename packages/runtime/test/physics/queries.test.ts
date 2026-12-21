@@ -1,12 +1,13 @@
 import {
   colliderType,
   createColliderShape,
-  createEntity,
   createDefaultLayer,
+  createEntity,
+  physicsLayers,
   type ColliderComponent,
   type CollisionLayer,
   type EntityTemplate,
-  type PhysicsSettings,
+  type SettingsValues,
 } from '@three-studio/core';
 import { Quaternion, Vector3 } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -25,6 +26,7 @@ import {
   withCollider,
   type PhysicsRig,
 } from './rig';
+import { settingsWith } from '../../../core/test/fixtures';
 
 /*
  * A query asks the world what is where, as a behaviour asks it: through
@@ -57,7 +59,7 @@ const quarter = (x: number, y: number, z: number) =>
 /** These entities in a running world, and the world as a behaviour asks it. */
 async function running(
   entities: readonly EntityTemplate[],
-  settings?: Partial<PhysicsSettings>,
+  settings?: SettingsValues,
 ): Promise<{ rig: PhysicsRig; physics: PhysicsApi }> {
   const rig = await physicsRig(entities, settings);
   const physics = physicsOf(rig.world);
@@ -303,7 +305,7 @@ describe('what a query sees', () => {
   it('is the layers it asks for, each collider by its own layer, one that touches nothing included', async () => {
     const lonely = onLayer(block([0, 1, -3], [2, 2, 1]), 'lonely');
     const onA = onLayer(near(), 'a');
-    const { physics } = await running([ground(), lonely, onA], { layers });
+    const { physics } = await running([ground(), lonely, onA], settingsWith([physicsLayers, layers]));
     const from = { x: 0, y: 1, z: 0 };
 
     // Given collision groups, Rapier hid the Lonely block from every query.
@@ -328,7 +330,7 @@ describe('what a query sees', () => {
   });
 
   it("is named from the project's table, Default first, which cannot be changed", async () => {
-    const { physics } = await running([], { layers });
+    const { physics } = await running([], settingsWith([physicsLayers, layers]));
 
     expect(physics.layers).toEqual([
       { id: 'default', name: 'Default' },

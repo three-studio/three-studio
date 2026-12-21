@@ -19,20 +19,19 @@ import {
   PROJECT_FORMAT_VERSION,
   SCENES_DIR,
   assertDefined,
-  createBuildProfiles,
+  buildActiveProfile,
+  buildProfiles,
   colliderType,
   createDefaultLayer,
+  decodeProjectSettings,
   createEntity,
   createMaterial,
   createMeshEntity,
   componentsOfType,
   modelType,
   createAudioSourceEntity,
-  createPhysicsMaterial,
-  createPhysicsSettings,
   createPrefabDoc,
   createPrefabInstance,
-  createRenderingSettings,
   scriptType,
   createStarterScene,
   decodeScene,
@@ -45,19 +44,29 @@ import {
   type BuildProfile,
   type ComponentDoc,
   type MeshComponent,
-  type PhysicsSettings,
   type ProjectFile,
-  type RenderingSettings,
+  type SettingsJson,
   type SceneId,
+  scenesLoading,
+  scenesPersistent,
+  type Setting,
   unwrap,
+  withSetting,
+  type AssetKind,
+  prefabKind,
+  serializePrefab,
+  type PrefabDoc,
+  type AssetId,
+  createPhysicsMaterial,
+  PHYSICS_MATERIAL_ASSET_VERSION,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import { createPrefabAsset, readMaterialAssets, readPhysicsMaterialAssets } from '../src/main/assetLibraries';
-import { readAssetMeta, scanAssets } from '../src/main/assetScan';
+import { createDocument } from '../src/main/assetLibraries';
+import { scanAssets } from '../src/main/assetScan';
 import { buildScripts } from '../src/main/scripts';
 import { BUILD_FILES_NAME, verifyBuild, type BuildFileList } from '../src/main/build/buildFiles';
 import { exportBuild, requireBuildProfile } from '../src/main/build/exportBuild';
-import { builtInRegistries } from './registries';
+import { builtInRegistries, sidecarText } from './registries';
 
 const registries = builtInRegistries();
 
@@ -75,7 +84,7 @@ async function writeAsset(
   root: string,
   path: string,
   id: string,
-  kind: string,
+  kind: AssetKind,
   settings: Record<string, unknown> = {},
 ): Promise<void> {
   const file = join(root, path);
@@ -83,14 +92,7 @@ async function writeAsset(
   await writeFile(file, 'x', 'utf8');
   await writeFile(
     `${file}.meta.json`,
-    JSON.stringify({
-      version: 1,
-      id,
-      kind,
-      importedAt: 1,
-      hash: 'h',
-      settings: { kind, ...settings },
-    }),
+    sidecarText(id, kind, settings),
     'utf8',
   );
 }
@@ -105,10 +107,12 @@ async function writeAsset(
  * scene that was right in the editor came up with no sky and every surface
  * unlit — with no warning, because the exporter only reports the opposite case.
  */
-async function makeProject(
-  rendering: RenderingSettings = createRenderingSettings(),
-  physics: PhysicsSettings = createPhysicsSettings(),
-): Promise<{ projectPath: string; templateRoot: string }> {
+/** A prefab written into the project as a window's would be, under its own id. */
+function createPrefab(projectPath: string, prefab: PrefabDoc): Promise<AssetId> {
+  return createDocument(registries, projectPath, prefabKind.id, prefab.name, serializePrefab(registries, prefab), prefab.id);
+}
+
+async function makeProject(settings: SettingsJson = {}): Promise<{ projectPath: string; templateRoot: string }> {
   const root = await mkdtemp(join(tmpdir(), 'studio-export-'));
   const projectPath = join(root, 'project');
   await mkdir(join(projectPath, SCENES_DIR), { recursive: true });
@@ -123,7 +127,7 @@ async function makeProject(
     loadMode: 'decode',
     gain: 0.5,
     forceMono: true,
-    seconds: 1.5,
+    facts: { seconds: 1.5, channels: 1, sampleRate: 48_000 },
   });
 
   const scene = createStarterScene();
@@ -142,12 +146,7 @@ async function makeProject(
     name: 'Export Test',
     engineVersion: '0.1.0',
     startScene: scene.id,
-    settings: {
-      loadingScene: null,
-      rendering,
-      physics,
-      build: createBuildProfiles('Export Test'),
-    },
+    settings,
   };
   await writeFile(join(projectPath, PROJECT_FILE_NAME), JSON.stringify(project), 'utf8');
 
@@ -194,6 +193,7 @@ const listOf = async (outputDir: string): Promise<BuildFileList> =>
 
 function profile(overrides: Partial<BuildProfile> = {}): BuildProfile {
   return {
+    id: 'web',
     name: 'Web',
     target: 'web',
     scenes: [],
@@ -210,116 +210,40 @@ describe('choosing the profile an export runs', () => {
    * It lived in `ipc.ts`, which no test imports, so both refusals had only ever
    * been read.
    */
-  const profiles = () => {
-    const settings = createBuildProfiles('Races');
-    const id = Object.keys(settings.profiles)[0]!;
-    return { settings, id, folders: { [id]: '/builds/Races' } };
-  };
+  const folders = { web: '/builds/Races' };
+  const itch = { ...profile(), id: 'itch', name: 'itch' };
+  const settingsOf = (json: SettingsJson) => unwrap(decodeProjectSettings(registries, json), 'settings');
 
   it('takes the active one, which is the whole of the choice', () => {
-    const { settings, id, folders } = profiles();
-    expect(requireBuildProfile(settings, folders).profile).toBe(settings.profiles[id]);
+    const settings = settingsOf({});
+    expect(requireBuildProfile(settings, folders).profile).toBe(settings.get(buildProfiles)[0]);
     expect(requireBuildProfile(settings, folders).outputDir).toBe('/builds/Races');
   });
 
-  it('follows `active` and nothing else, even with another profile to hand', () => {
+  it('follows `build.activeProfile` and nothing else, even with another profile to hand', () => {
     // There is no argument for naming a different one, and that is the
-    // decision: the Package dialog saves `active` before asking for the export,
-    // so a second way to choose would be its copy beating the file's.
-    const { settings, id, folders } = profiles();
-    settings.profiles['itch'] = {
-      ...assertDefined(settings.profiles[id], 'the first profile'),
-      name: 'itch',
-    };
+    // decision: the Package dialog saves the active profile before asking for
+    // the export, so a second way to choose would be its copy beating the file's.
+    const profiles = [...buildProfiles.default, itch];
     const both = { ...folders, itch: '/builds/itch' };
 
-    expect(requireBuildProfile(settings, both).outputDir).toBe('/builds/Races');
-
-    settings.active = 'itch';
-    expect(requireBuildProfile(settings, both).outputDir).toBe('/builds/itch');
+    expect(requireBuildProfile(settingsOf({ 'build.profiles': profiles }), both).outputDir).toBe('/builds/Races');
+    expect(
+      requireBuildProfile(settingsOf({ 'build.profiles': profiles, [buildActiveProfile.id]: 'itch' }), both).outputDir,
+    ).toBe('/builds/itch');
   });
 
-  it('refuses an `active` no profile answers to, and says which', () => {
-    // Reachable from the renderer: a settings patch may set `active` to any
-    // string — the id is the author's — and deleting a profile in another
-    // window leaves it pointing at nothing. Naming the id tells those apart
-    // from a bug.
-    const { settings, folders } = profiles();
-    settings.active = 'gone';
-    expect(() => requireBuildProfile(settings, folders)).toThrow('No build profile "gone"');
+  it('refuses an active profile no profile answers to, and says which', () => {
+    // Reachable from the renderer: the active profile may be any string — the
+    // id is the author's — and deleting a profile in another window leaves it
+    // pointing at nothing. Naming the id tells those apart from a bug.
+    expect(() => requireBuildProfile(settingsOf({ 'build.activeProfile': 'gone' }), folders)).toThrow('No build profile "gone"');
   });
 
   it('refuses a profile with no output folder, and says where to choose one', () => {
     // The ordinary state of a new profile, and of a project opened on another
     // computer, so the message names the panel rather than reporting a fault.
-    const settings = createBuildProfiles('Races');
-    expect(() => requireBuildProfile(settings, {})).toThrow('has no output folder. Choose one in Package.');
-  });
-});
-
-describe('asset and material migration', () => {
-  it('fills settings a sidecar predates, and material properties a file predates', async () => {
-    const { projectPath } = await makeProject();
-
-    // A sidecar from before its kind had settings, and a material from before
-    // the slots that came after it. Both shapes existed in this repo.
-    const texture = join(projectPath, ASSETS_DIR, 'textures', 'used.png');
-    await writeFile(
-      `${texture}.meta.json`,
-      JSON.stringify({ version: 1, id: TEX_USED, kind: 'texture', importedAt: 1, hash: 'h' }),
-      'utf8',
-    );
-    await mkdir(join(projectPath, ASSETS_DIR, 'materials'), { recursive: true });
-    const material = join(projectPath, ASSETS_DIR, 'materials', 'Old.material.json');
-    await writeFile(
-      material,
-      JSON.stringify({ version: 1, material: { color: '#ff0000', roughness: 0.5 } }),
-      'utf8',
-    );
-    const matOld = fixedId('asset', 'mat-old');
-    await writeFile(
-      `${material}.meta.json`,
-      JSON.stringify({ version: 1, id: matOld, kind: 'material', importedAt: 1, hash: 'h' }),
-      'utf8',
-    );
-
-    const meta = await readAssetMeta(registries, texture);
-    expect(meta?.settings).toBeDefined();
-
-    const materials = await readMaterialAssets(registries, projectPath);
-    // Kept what the file had, filled what it did not.
-    expect(materials.get(matOld)?.color).toBe('#ff0000');
-    expect(materials.get(matOld)?.tiling).toEqual([1, 1]);
-    expect(materials.get(matOld)?.displacementScale).toBeCloseTo(0.1);
-  });
-
-  it('reads a physics material against its factory, and leaves out one a newer build wrote', async () => {
-    const { projectPath } = await makeProject();
-    const folder = join(projectPath, ASSETS_DIR, 'physics-materials');
-    await mkdir(folder, { recursive: true });
-    const write = async (name: string, id: string, contents: unknown) => {
-      const file = join(folder, `${name}.physics-material.json`);
-      await writeFile(file, JSON.stringify(contents), 'utf8');
-      await writeFile(
-        `${file}.meta.json`,
-        JSON.stringify({ version: 1, id, kind: 'physicsMaterial', importedAt: 1, hash: 'h' }),
-        'utf8',
-      );
-    };
-    const ice = fixedId('asset', 'pm-ice');
-    const future = fixedId('asset', 'pm-future');
-    await write('Ice', ice, {
-      version: 1,
-      material: { friction: 0.05, frictionCombine: 'sum' },
-    });
-    await write('Future', future, { version: 2, material: { friction: 0.05 } });
-
-    expect(await readPhysicsMaterialAssets(registries, projectPath)).toEqual(
-      new Map([[ice, { ...createPhysicsMaterial(), friction: 0.05 }]]),
-    );
-    const materials = await readMaterialAssets(registries, projectPath);
-    expect(materials.has(ice)).toBe(false);
-    expect(materials.has(future)).toBe(false);
+    expect(() => requireBuildProfile(settingsOf({}), {})).toThrow('has no output folder. Choose one in Package.');
   });
 });
 
@@ -413,7 +337,7 @@ describe('web export', () => {
     );
     await writeFile(
       `${materialFile}.meta.json`,
-      JSON.stringify({ version: 1, id: 'mat-shared', kind: 'material', importedAt: 1, hash: 'h' }),
+      sidecarText('mat-shared', 'material'),
       'utf8',
     );
     const scenePath = join(projectPath, SCENES_DIR, 'main.scene.json');
@@ -451,7 +375,7 @@ describe('web export', () => {
     const { projectPath, templateRoot } = await makeProject();
     const crate = createMeshEntity('box');
     const prefab = createPrefabDoc('Crate', [crate.entity], crate.entity.id);
-    const prefabId = await createPrefabAsset(registries, projectPath, 'Crate', prefab);
+    const prefabId = await createPrefab(projectPath, prefab);
     // Only what a shipped scene places is shipped.
     const scenePath = join(projectPath, SCENES_DIR, 'main.scene.json');
     const scene = unwrap(decodeScene(registries, await readFile(scenePath, 'utf8')), 'Scene file');
@@ -474,12 +398,7 @@ describe('web export', () => {
   it('says when a shipped scene places a prefab this build refuses, whose instances are empty in it', async () => {
     const { projectPath, templateRoot } = await makeProject();
     const crate = createMeshEntity('box');
-    const prefabId = await createPrefabAsset(
-      registries,
-      projectPath,
-      'Crate',
-      createPrefabDoc('Crate', [crate.entity], crate.entity.id),
-    );
+    const prefabId = await createPrefab(projectPath, createPrefabDoc('Crate', [crate.entity], crate.entity.id));
     const prefabPath = join(projectPath, ASSETS_DIR, 'prefabs', 'Crate.prefab.json');
     // Written by a build of another format, which nothing converts.
     await writeFile(prefabPath, JSON.stringify({ ...JSON.parse(await readFile(prefabPath, 'utf8')), version: 1 }), 'utf8');
@@ -506,11 +425,11 @@ describe('web export', () => {
       ['Unused', 'pm-unused'],
     ] as const) {
       const file = join(folder, `${name}.physics-material.json`);
-      const material = { friction: 0.05, frictionCombine: 'sum' };
-      await writeFile(file, JSON.stringify({ version: 1, material }), 'utf8');
+      const material = { ...createPhysicsMaterial(), friction: 0.05 };
+      await writeFile(file, JSON.stringify({ version: PHYSICS_MATERIAL_ASSET_VERSION, material }), 'utf8');
       await writeFile(
         `${file}.meta.json`,
-        JSON.stringify({ version: 1, id, kind: 'physicsMaterial', importedAt: 1, hash: 'h' }),
+        sidecarText(id, 'physicsMaterial'),
         'utf8',
       );
     }
@@ -526,7 +445,6 @@ describe('web export', () => {
     await exportBuild(registries, projectPath, profile(), outputDir, [templateRoot]);
 
     const build = await buildOf(outputDir);
-    // Read against its factory: the rule it does not know is Average.
     expect(build.physicsMaterials).toEqual({ 'pm-ice': { ...createPhysicsMaterial(), friction: 0.05 } });
     expect(build.assets['pm-ice']).toMatch(/^assets\/physics-materials\/Ice\./);
     expect(build.assets).not.toHaveProperty('pm-unused');
@@ -585,54 +503,54 @@ describe('web export', () => {
       kind: 'audio',
       gain: 0.5,
       forceMono: true,
-      seconds: 1.5,
+      facts: { seconds: 1.5 },
     });
   });
 
-  it('carries the rendering settings, so the build draws what the editor drew', async () => {
+  it('carries the project\'s settings as overrides by id, so the build draws and falls as the editor did', async () => {
     /*
-     * Only `forceWebGL` used to travel. The other five were dropped, and the
-     * loss was silent because `createRenderer`'s defaults agreed with the
-     * factory's: a project asking for 4096 shadow maps got 4096 in the viewport
-     * and 2048 in the build, with nothing anywhere saying why.
+     * Only `forceWebGL` used to travel, then whole sections. Dropped, the loss
+     * was silent because `createRenderer`'s defaults agreed with the factory's:
+     * a project asking for 4096 shadow maps got 4096 in the viewport and 2048
+     * in the build, and a project tuned for low gravity played it in the
+     * editor and lost it in the thing people download. A setting this build
+     * does not register rides along, for a player that does.
      */
-    const rendering: RenderingSettings = {
-      ...createRenderingSettings(),
-      shadowMapSize: 4096,
-      antialias: false,
-      exposure: 1.5,
-      batching: false,
+    const settings = {
+      'rendering.shadowMapSize': '4096',
+      'rendering.antialias': false,
+      'physics.gravity': [0, -3, 0],
+      'physics.fixedRate': '120',
+      'physics.layers': [createDefaultLayer(), { id: 'ghost', name: 'Ghost', ignores: ['default'] }],
+      'weather.wind': { speed: 3 },
     };
-    const { projectPath, templateRoot } = await makeProject(rendering);
-    const outputDir = join(projectPath, '..', 'out-rendering');
+    const { projectPath, templateRoot } = await makeProject(settings);
+    const outputDir = join(projectPath, '..', 'out-settings');
 
     await exportBuild(registries, projectPath, profile(), outputDir, [templateRoot]);
 
     const build = await buildOf(outputDir);
-    expect(build.rendering).toEqual(rendering);
+    expect(build.settings).toEqual(settings);
+    expect(Object.keys(build)).not.toContain('rendering');
+    expect(build.formatVersion).toBe(8);
   });
 
-  it('carries the physics settings, so the build falls the way the editor did', async () => {
-    /*
-     * Nothing about physics used to travel, and the player passed nothing to
-     * the world, so every build ran on the factory's gravity and step: a
-     * project tuned for low gravity played it in the editor and lost it in the
-     * thing people download.
-     */
-    const physics: PhysicsSettings = {
-      ...createPhysicsSettings(),
-      gravity: [0, -3, 0],
-      fixedTimestep: 1 / 120,
-      layers: [createDefaultLayer(), { id: 'ghost', name: 'Ghost', ignores: ['default'] }],
-    };
-    const { projectPath, templateRoot } = await makeProject(createRenderingSettings(), physics);
-    const outputDir = join(projectPath, '..', 'out-physics');
+  it('refuses a project whose setting its registered setting refuses, naming it', async () => {
+    const { projectPath, templateRoot } = await makeProject({ 'rendering.exposure': 'bright' });
 
-    await exportBuild(registries, projectPath, profile(), outputDir, [templateRoot]);
+    await expect(exportBuild(registries, projectPath, profile(), join(projectPath, '..', 'out-refused'), [templateRoot])).rejects.toThrow(
+      'settings.rendering.exposure: expected a finite number, found "bright"',
+    );
+  });
 
-    const build = await buildOf(outputDir);
-    expect(build.physics).toEqual(physics);
-    expect(build.formatVersion).toBe(8);
+  it('titles the page and the manifest after the project when the profile has no title', async () => {
+    const { projectPath, templateRoot } = await makeProject();
+    const outputDir = join(projectPath, '..', 'out-untitled');
+
+    await exportBuild(registries, projectPath, profile({ title: '' }), outputDir, [templateRoot]);
+
+    expect((await buildOf(outputDir)).title).toBe('Export Test');
+    expect(await readFile(join(outputDir, BUILD_LAYOUT.page), 'utf8')).toContain('<title>Export Test</title>');
   });
 
   it('tells the player which images its file names do not describe', async () => {
@@ -1441,11 +1359,10 @@ describe('what a scene needs beyond its slots', () => {
     await writeFile(file, JSON.stringify(written), 'utf8');
   }
 
-  async function setLoadingScene(projectPath: string, id: SceneId): Promise<void> {
+  async function setProjectSetting<T>(projectPath: string, setting: Setting<T>, value: T): Promise<void> {
     const file = join(projectPath, PROJECT_FILE_NAME);
     const project = JSON.parse(await readFile(file, 'utf8')) as ProjectFile;
-    project.settings.loadingScene = id;
-    await writeFile(file, JSON.stringify(project), 'utf8');
+    await writeFile(file, JSON.stringify({ ...project, settings: withSetting(project.settings, setting, value) }), 'utf8');
   }
 
   it('ships an asset a script was handed in the inspector, and leaves a sentence alone', async () => {
@@ -1476,13 +1393,13 @@ describe('what a scene needs beyond its slots', () => {
     const loading = createStarterScene();
     loading.name = 'Loading';
     await writeFile(join(projectPath, SCENES_DIR, 'loading.scene.json'), serializeScene(registries, loading), 'utf8');
-    await setLoadingScene(projectPath, loading.id);
+    await setProjectSetting(projectPath, scenesLoading, loading.id);
     const outputDir = join(projectPath, '..', 'out-loading');
 
     const result = await exportBuild(registries, projectPath, profile(), outputDir, [templateRoot]);
 
     const build = await buildOf(outputDir);
-    expect(build.loadingScene).toBe(loading.id);
+    expect(build.settings['scenes.loading']).toBe(loading.id);
     // Last, so it is never taken for the entry.
     expect(build.scenes.map(({ id }) => id).at(-1)).toBe(loading.id);
     expect(build.scenes[0]!.name).toBe('main');
@@ -1492,13 +1409,91 @@ describe('what a scene needs beyond its slots', () => {
 
   it('says so when the loading scene is gone, and names none', async () => {
     const { projectPath, templateRoot } = await makeProject();
-    await setLoadingScene(projectPath, fixedId('scene', 'scene-deleted-in-the-finder'));
+    await setProjectSetting(projectPath, scenesLoading, fixedId('scene', 'scene-deleted-in-the-finder'));
     const outputDir = join(projectPath, '..', 'out-noloading');
 
     const result = await exportBuild(registries, projectPath, profile(), outputDir, [templateRoot]);
 
     expect(result.warnings.join(' ')).toMatch(/loading scene \(scene-deleted-in-the-finder\)/);
-    expect((await buildOf(outputDir)).loadingScene).toBeNull();
+    // `null`, the default, is no override: the build has none.
+    expect((await buildOf(outputDir)).settings).not.toHaveProperty('scenes.loading');
+  });
+
+  /** A scene written beside the main one, under `name`, its id handed back. */
+  async function writeScene(projectPath: string, name: string, model?: AssetId): Promise<SceneId> {
+    const scene = createStarterScene();
+    scene.name = name;
+    if (model !== undefined) {
+      putComponent(scene, assertDefined([...scene.entities.keys()][0], 'the first entity'), { ...modelType.create(), assetId: model });
+    }
+    await writeFile(join(projectPath, SCENES_DIR, `${name}.scene.json`), serializeScene(registries, scene), 'utf8');
+    return scene.id;
+  }
+
+  async function mainSceneId(projectPath: string): Promise<SceneId> {
+    return unwrap(decodeScene(registries, await readFile(join(projectPath, SCENES_DIR, 'main.scene.json'), 'utf8')), 'main').id;
+  }
+
+  it('ships the persistent scenes with every profile, after its scenes and the loading scene, their assets with them', async () => {
+    const { projectPath, templateRoot } = await makeProject();
+    const hud = fixedId('asset', 'model-hud');
+    await writeAsset(projectPath, `${ASSETS_DIR}/models/Hud.gltf`, hud, 'model');
+    await writeFile(join(projectPath, ASSETS_DIR, 'models', 'Hud.gltf'), JSON.stringify({ asset: { version: '2.0' } }), 'utf8');
+    const persistent = await writeScene(projectPath, 'Hud', hud);
+    const loading = await writeScene(projectPath, 'Loading');
+    await setProjectSetting(projectPath, scenesLoading, loading);
+    await setProjectSetting(projectPath, scenesPersistent, [persistent]);
+    const outputDir = join(projectPath, '..', 'out-persistent');
+
+    const result = await exportBuild(registries, projectPath, profile(), outputDir, [templateRoot]);
+
+    const build = await buildOf(outputDir);
+    expect(build.scenes.map(({ id }) => id)).toEqual([await mainSceneId(projectPath), loading, persistent]);
+    expect(build.settings['scenes.persistent']).toEqual([persistent]);
+    expect(build.assets[hud]).toMatch(/^assets\/models\/Hud\./);
+    expect(result.warnings).toEqual([]);
+    expect((await verifyBuild(outputDir)).ok).toBe(true);
+  });
+
+  it('ships a persistent scene the profile ticks once', async () => {
+    const { projectPath, templateRoot } = await makeProject();
+    const main = await mainSceneId(projectPath);
+    const persistent = await writeScene(projectPath, 'Hud');
+    await setProjectSetting(projectPath, scenesPersistent, [persistent]);
+    const outputDir = join(projectPath, '..', 'out-ticked');
+
+    await exportBuild(registries, projectPath, profile({ scenes: [main, persistent] }), outputDir, [templateRoot]);
+
+    expect((await buildOf(outputDir)).scenes.map(({ id }) => id)).toEqual([main, persistent]);
+  });
+
+  it('says a persistent scene the project lacks, and lists only those it ships: none, no key', async () => {
+    const { projectPath, templateRoot } = await makeProject();
+    const persistent = await writeScene(projectPath, 'Hud');
+    const gone = fixedId('scene', 'scene-deleted-in-the-finder');
+    await setProjectSetting(projectPath, scenesPersistent, [gone, persistent]);
+
+    const result = await exportBuild(registries, projectPath, profile(), join(projectPath, '..', 'out-gone'), [templateRoot]);
+
+    expect(result.warnings).toEqual([
+      'The persistent scene (scene-deleted-in-the-finder) is not in the project any more, so this build runs without it.',
+    ]);
+    expect((await buildOf(join(projectPath, '..', 'out-gone'))).settings['scenes.persistent']).toEqual([persistent]);
+
+    await setProjectSetting(projectPath, scenesPersistent, [gone]);
+    await exportBuild(registries, projectPath, profile(), join(projectPath, '..', 'out-none'), [templateRoot]);
+    expect((await buildOf(join(projectPath, '..', 'out-none'))).settings).not.toHaveProperty('scenes.persistent');
+  });
+
+  it('says when the entry scene is persistent', async () => {
+    const { projectPath, templateRoot } = await makeProject();
+    await setProjectSetting(projectPath, scenesPersistent, [await mainSceneId(projectPath)]);
+
+    const result = await exportBuild(registries, projectPath, profile(), join(projectPath, '..', 'out-entry'), [templateRoot]);
+
+    expect(result.warnings).toEqual([
+      'The entry scene "main" is persistent: this build runs it as the active scene, and its first switch replaces it.',
+    ]);
   });
 
   it('says when a scene holds a component this editor cannot see into', async () => {
@@ -1588,14 +1583,7 @@ describe('what ships through a link', () => {
     await symlink(join(library, 'shared.png'), linked);
     await writeFile(
       `${linked}.meta.json`,
-      JSON.stringify({
-        version: 1,
-        id: 'tex-shared',
-        kind: 'texture',
-        importedAt: 1,
-        hash: 'h',
-        settings: { kind: 'texture' },
-      }),
+      sidecarText('tex-shared', 'texture'),
       'utf8',
     );
 
@@ -1626,11 +1614,11 @@ describe('what the build weighs', () => {
     // in it.
     expect(size.player).toBeGreaterThan(0);
     expect(size.scenes).toBeGreaterThan(0);
-    expect(size.assets.texture).toBeGreaterThan(0);
-    expect(size.assets.audio).toBeGreaterThan(0);
-    // Nothing shipped of these, and the rows exist anyway: a total record is
-    // what makes a kind added to the importers arrive here on its own.
-    expect(size.assets.model).toBe(0);
+    expect(size.assets['texture']).toBeGreaterThan(0);
+    expect(size.assets['audio']).toBeGreaterThan(0);
+    // Nothing shipped of these, and the rows exist anyway: one per registered
+    // kind, so a module's kind arrives here on its own.
+    expect(size.assets['model']).toBe(0);
     expect(size.scripts).toBe(0);
 
     /*

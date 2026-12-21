@@ -3,19 +3,18 @@ import { basename, dirname, join, posix, relative, sep } from 'node:path';
 import {
   ASSETS_DIR,
   ASSET_META_SUFFIX,
-  ASSET_META_VERSION,
+  assertDefined,
   assetDisplayName,
-  conformAssetSettings,
   createAssetId,
   createId,
+  formatDiagnostics,
   importerForFile,
   type AssetEntry,
-  type AssetMeta,
   type CoreRegistries,
   type ImportPlanItem,
 } from '@three-studio/core';
 import { AssetError, toPosix, uniqueFileName, uniqueFolderName } from '../assetFiles';
-import { writeAssetMeta } from '../assetScan';
+import { newAssetMeta, writeAssetMeta } from '../assetScan';
 import { resolveInside } from '../paths';
 import type { StagedSource } from './ImportSession';
 
@@ -52,6 +51,17 @@ export class ImportPipeline {
       throw new AssetError(`Nothing imports ${source.fileName}.`);
     }
 
+    // The plan is whatever the renderer sent, and this is where it becomes the
+    // settings of a real asset. Decoded by the kind of the importer that
+    // claimed the *source*, so the kind in the sidecar is the file's rather
+    // than the plan's: a `.fbx` whose plan said `texture` is refused, never
+    // written as one — and before anything of it reaches the project.
+    const kind = assertDefined(this.registries.assetKinds.get(importer.kind), `the "${importer.kind}" asset kind`);
+    const settings = kind.decode(item.settings, ['settings']);
+    if (!settings.ok) {
+      throw new AssetError(formatDiagnostics(`The settings for ${item.fileName} were refused:`, settings.diagnostics));
+    }
+
     const base = posix.join(ASSETS_DIR, item.folder || importer.directory);
 
     // A model that brings files with it gets a folder of its own. They are
@@ -81,19 +91,7 @@ export class ImportPipeline {
       `.${basename(destination)}.${createId()}${STAGING_SUFFIX}`,
     );
 
-    const meta: AssetMeta = {
-      version: ASSET_META_VERSION,
-      id: createAssetId(),
-      kind: importer.kind,
-      importedAt: Date.now(),
-      hash: source.hash,
-      // The plan is whatever the renderer sent, and this is where it becomes
-      // the settings of a real asset. Conformed against the importer that
-      // claimed the *source* — the same one chosen above — so the kind in the
-      // sidecar is the file's rather than the plan's: a `.fbx` whose plan said
-      // `texture` was written as one, and every later read believed it.
-      settings: conformAssetSettings(this.registries, item.settings, importer.kind, source.fileName),
-    };
+    const meta = newAssetMeta(this.registries, importer.kind, createAssetId(), source.hash, settings.value);
 
     try {
       await copyFile(source.sourcePath, staging);

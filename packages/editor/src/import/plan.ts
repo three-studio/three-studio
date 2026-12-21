@@ -1,12 +1,11 @@
-import type { ImportPlanItem, StagedFile } from '@three-studio/core';
-import type { SettingsDraft } from './settingsPane';
+import type { AssetSettings, ImportPlanItem, StagedFile } from '@three-studio/core';
 
 /** One line of the dialog: a staged file, and what the author has decided. */
 export interface ImportRow {
   file: StagedFile;
   included: boolean;
   /** `null` when nothing imports the file, and there is nothing to decide. */
-  settings: SettingsDraft | null;
+  settings: AssetSettings | null;
 }
 
 /**
@@ -18,7 +17,7 @@ export function createRows(files: readonly StagedFile[]): ImportRow[] {
   return files.map((file) => ({
     file,
     included: file.importerId !== null && file.conflict?.kind !== 'duplicate',
-    settings: (file.settings as SettingsDraft | null) ?? null,
+    settings: file.settings,
   }));
 }
 
@@ -30,14 +29,9 @@ export function createRows(files: readonly StagedFile[]): ImportRow[] {
  * were unticked — stops at the boundary.
  */
 export function buildImportPlan(rows: readonly ImportRow[], folder: string): ImportPlanItem[] {
-  return rows
-    .filter((row) => row.included && row.settings !== null && row.file.importerId !== null)
-    .map((row) => ({
-      fileId: row.file.id,
-      folder,
-      fileName: row.file.fileName,
-      settings: row.settings as ImportPlanItem['settings'],
-    }));
+  return rows.flatMap(({ file, included, settings }) =>
+    included && settings !== null && file.importerId !== null ? [{ fileId: file.id, folder, fileName: file.fileName, settings }] : [],
+  );
 }
 
 /**
@@ -50,42 +44,35 @@ export function buildImportPlan(rows: readonly ImportRow[], folder: string): Imp
  */
 export function applySettingsToKin(rows: readonly ImportRow[], sourceId: string): ImportRow[] {
   const source = rows.find((row) => row.file.id === sourceId);
-  if (!source || source.settings === null) return [...rows];
+  const settings = source?.settings;
+  if (!source || settings == null) return [...rows];
 
   return rows.map((row) => {
-    if (row.file.id === sourceId) return row;
-    if (row.file.importerId !== source.file.importerId) return row;
-    return {
-      ...row,
-      // Each keeps whatever only its own bytes could say. A texture's encoding
-      // was sniffed per file, and copying one file's onto another would tell an
-      // ordinary JPEG it is an Ultra HDR image.
-      settings: { ...source.settings, ...perFile(row.settings) } as SettingsDraft,
-    };
+    if (row.file.id === sourceId || row.file.importerId !== source.file.importerId || row.settings === null) return row;
+    return { ...row, settings: withOwnFacts(settings, row.settings) };
   });
 }
 
-/** The settings a file owns outright, which no "apply to all" may overwrite. */
-function perFile(settings: SettingsDraft | null): Record<string, unknown> {
-  if (settings?.kind === 'texture') return { encoding: settings.encoding };
+/**
+ * `source`'s settings, keeping what `target`'s file owns outright, which no
+ * "apply to all" may overwrite.
+ */
+function withOwnFacts(source: AssetSettings, target: AssetSettings): AssetSettings {
+  // A texture's encoding was sniffed per file, and copying one file's onto
+  // another would tell an ordinary JPEG it is an Ultra HDR image.
+  if (source.kind === 'texture' && target.kind === 'texture') return { ...source, encoding: target.encoding };
   // A clip's length, channel count and rate are facts about *that* file, read
   // when the preview decoded it. Copying one clip's onto forty others would put
   // a confident, wrong duration on every one of them in the Project panel.
-  if (settings?.kind === 'audio') {
-    return {
-      seconds: settings.seconds,
-      channels: settings.channels,
-      sampleRate: settings.sampleRate,
-    };
-  }
-  return {};
+  if (source.kind === 'audio' && target.kind === 'audio') return { ...source, facts: target.facts };
+  return source;
 }
 
 /** Back to what the session staged, which is the only defaults that saw the file. */
 export function resetRow(rows: readonly ImportRow[], id: string): ImportRow[] {
   return rows.map((row) =>
     row.file.id === id
-      ? { ...row, settings: (row.file.settings as SettingsDraft | null) ?? null }
+      ? { ...row, settings: row.file.settings }
       : row,
   );
 }
@@ -93,7 +80,7 @@ export function resetRow(rows: readonly ImportRow[], id: string): ImportRow[] {
 export function updateRowSettings(
   rows: readonly ImportRow[],
   id: string,
-  settings: SettingsDraft,
+  settings: AssetSettings,
 ): ImportRow[] {
   return rows.map((row) => (row.file.id === id ? { ...row, settings } : row));
 }

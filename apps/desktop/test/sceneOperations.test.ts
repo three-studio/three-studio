@@ -6,12 +6,11 @@ import {
   PROJECT_FILE_NAME,
   PROJECT_FORMAT_VERSION,
   SCENES_DIR,
-  assertDefined,
-  createBuildProfiles,
+  buildProfiles,
   createEmptyScene,
   createEntity,
-  createPhysicsSettings,
-  createRenderingSettings,
+  scenesLoading,
+  withSetting,
   decodeScene,
   fixedId,
   serializeScene,
@@ -66,20 +65,14 @@ async function projectWith(names: readonly string[]): Promise<string> {
   // without anything noticing — these files were outside `typecheck`'s reach.
   // The profile does need its scenes filled in, because what a delete does to
   // that list is half of what is pinned below.
-  const build = createBuildProfiles('Registry');
-  assertDefined(build.profiles[DEFAULT_BUILD_PROFILE_ID], 'the default build profile').scenes = ids;
+  const profiles = buildProfiles.default.map((profile) => (profile.id === DEFAULT_BUILD_PROFILE_ID ? { ...profile, scenes: ids } : profile));
 
   const project: ProjectFile = {
     version: PROJECT_FORMAT_VERSION,
     name: 'Registry',
     engineVersion: '0.1.0',
     startScene: ids[0]!,
-    settings: {
-      loadingScene: null,
-      rendering: createRenderingSettings(),
-      physics: createPhysicsSettings(),
-      build,
-    },
+    settings: withSetting({}, buildProfiles, profiles),
   };
   await writeFile(join(root, PROJECT_FILE_NAME), JSON.stringify(project, null, 2), 'utf8');
   return root;
@@ -95,8 +88,9 @@ async function sceneFiles(root: string): Promise<string[]> {
   return (await readdir(join(root, SCENES_DIR))).sort();
 }
 
-function profileScenes(project: ProjectFile): string[] {
-  return project.settings.build.profiles['web']?.scenes ?? [];
+/** The default profile's scenes as the file holds them, read as written. */
+function profileScenes(project: ProjectFile): unknown {
+  return project.settings['build.profiles'];
 }
 
 describe('a scene is addressed by id, never by name or path', () => {
@@ -133,12 +127,12 @@ describe('a scene is addressed by id, never by name or path', () => {
     const project = await readProject(root);
     await writeFile(
       join(root, PROJECT_FILE_NAME),
-      JSON.stringify({ ...project, settings: { ...project.settings, loadingScene: boss } }, null, 2),
+      JSON.stringify({ ...project, settings: withSetting(project.settings, scenesLoading, boss) }, null, 2),
       'utf8',
     );
 
     await renameScene(root, boss, 'Arena');
-    expect((await readProject(root)).settings.loadingScene).toBe(boss);
+    expect((await readProject(root)).settings['scenes.loading']).toBe(boss);
   });
 
   it('takes the id from the scene document, so a file says which scene it is', async () => {
@@ -277,7 +271,7 @@ describe('what a deletion no longer rewrites', () => {
     const project = await readProject(root);
     await writeFile(
       join(root, PROJECT_FILE_NAME),
-      JSON.stringify({ ...project, settings: { ...project.settings, loadingScene: boss } }, null, 2),
+      JSON.stringify({ ...project, settings: withSetting(project.settings, scenesLoading, boss) }, null, 2),
       'utf8',
     );
     await deleteScene(root, boss);
@@ -286,8 +280,8 @@ describe('what a deletion no longer rewrites', () => {
     // to the target — "better than stopping because the
     // interstitial is missing". So this line costs nothing, and the project
     // opens with it in place.
-    expect((await readProject(root)).settings.loadingScene).toBe(boss);
-    expect((await openProject(root)).sceneId).toBe(await idOf(root, 'main'));
+    expect((await readProject(root)).settings['scenes.loading']).toBe(boss);
+    expect((await openProject(registries, root)).sceneId).toBe(await idOf(root, 'main'));
   });
 
   /*

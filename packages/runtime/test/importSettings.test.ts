@@ -1,9 +1,4 @@
-import type {
-  FbxModelSettings,
-  GltfModelSettings,
-  ObjModelSettings,
-  TextureSettings,
-} from '@three-studio/core';
+import { modelFormat, modelKind, textureKind, type ModelFormat, type ModelSettings, type TextureSettings } from '@three-studio/core';
 import {
   AnimationClip,
   BufferAttribute,
@@ -29,37 +24,27 @@ import { applyModelSettings, applyTextureSettings } from '../src/assets/importSe
  * form over a file nobody opens.
  */
 
-const modelBase = {
-  kind: 'model',
-  scale: 1,
-  upAxis: 'y',
-  generateColliders: false,
-  importMaterials: true,
-  importAnimations: true,
-  maxTextureSize: 2048,
-  compressGeometry: true,
-} as const;
+/** The trunk a model's fields hold beside its format. */
+type Trunk = Partial<Omit<ModelSettings, 'kind' | 'format'>>;
+/** A format's own fields, the variant's `kind` aside. */
+type Own<K extends ModelFormat['kind']> = Partial<Omit<Extract<ModelFormat, { kind: K }>, 'kind'>>;
 
-const fbx = (over: Partial<FbxModelSettings> = {}): FbxModelSettings => ({
-  ...modelBase,
-  format: 'fbx',
-  collisionMeshes: 'ignore',
+const fbx = (over: Trunk = {}, format: Own<'fbx'> = {}): ModelSettings => ({
+  ...modelKind.create(),
   ...over,
+  format: { ...modelFormat('fbx'), ...format },
 });
 
-const gltf = (over: Partial<GltfModelSettings> = {}): GltfModelSettings => ({
-  ...modelBase,
-  format: 'gltf',
-  importCameras: false,
-  importLights: false,
+const gltf = (over: Trunk = {}, format: Own<'gltf'> = {}): ModelSettings => ({
+  ...modelKind.create(),
   ...over,
+  format: { ...modelFormat('gltf'), ...format },
 });
 
-const obj = (over: Partial<ObjModelSettings> = {}): ObjModelSettings => ({
-  ...modelBase,
-  format: 'obj',
-  computeNormals: true,
+const obj = (over: Trunk = {}, format: Own<'obj'> = {}): ModelSettings => ({
+  ...modelKind.create(),
   ...over,
+  format: { ...modelFormat('obj'), ...format },
 });
 
 function triangle(): Mesh {
@@ -102,7 +87,7 @@ describe('a model, as it was imported', () => {
     hull.name = 'UCX_Trunk_01';
     loaded.add(body, hull);
 
-    applyModelSettings(loaded, fbx({ collisionMeshes: 'ignore' }));
+    applyModelSettings(loaded, fbx({}, { collisionMeshes: 'ignore' }));
 
     // Removed rather than hidden: an invisible mesh still costs a bounding box
     // and a pick, and it is the box a click lands on.
@@ -115,7 +100,7 @@ describe('a model, as it was imported', () => {
     hull.name = 'UCX_Trunk_01';
     loaded.add(hull);
 
-    applyModelSettings(loaded, fbx({ collisionMeshes: 'keep' }));
+    applyModelSettings(loaded, fbx({}, { collisionMeshes: 'keep' }));
     expect(loaded.children).toHaveLength(1);
   });
 
@@ -127,7 +112,7 @@ describe('a model, as it was imported', () => {
 
     const kept = new Group();
     kept.add(new PerspectiveCamera(), new PointLight(), triangle());
-    applyModelSettings(kept, gltf({ importCameras: true, importLights: true }));
+    applyModelSettings(kept, gltf({}, { importCameras: true, importLights: true }));
     expect(kept.children).toHaveLength(3);
   });
 
@@ -136,7 +121,7 @@ describe('a model, as it was imported', () => {
     const bare = triangle();
     missing.add(bare);
 
-    applyModelSettings(missing, obj({ computeNormals: true }));
+    applyModelSettings(missing, obj({}, { computeNormals: true }));
     expect(bare.geometry.getAttribute('normal')).toBeDefined();
 
     const declared = new Group();
@@ -145,10 +130,24 @@ describe('a model, as it was imported', () => {
     shaded.geometry.setAttribute('normal', normals);
     declared.add(shaded);
 
-    applyModelSettings(declared, obj({ computeNormals: true }));
+    applyModelSettings(declared, obj({}, { computeNormals: true }));
     // Untouched: the file's own normals are the author's, and recomputing them
     // flattens whatever smoothing was exported.
     expect(shaded.geometry.getAttribute('normal')).toBe(normals);
+  });
+
+  it("reads a format's own fields from the format it holds, and no other's", () => {
+    // A UCX_ node is FBX's convention: a glTF's node of that name is the author's.
+    const hull = triangle();
+    hull.name = 'UCX_Crate';
+    const loaded = new Group();
+    loaded.add(hull);
+    applyModelSettings(loaded, gltf());
+    expect(loaded.children).toEqual([hull]);
+
+    const bare = triangle();
+    applyModelSettings(new Group().add(bare), obj({}, { computeNormals: false }));
+    expect(bare.geometry.getAttribute('normal')).toBeUndefined();
   });
 
   it('keeps the clips the loader found beside the file, or drops them', () => {
@@ -177,17 +176,7 @@ describe('a model, as it was imported', () => {
 });
 
 describe('a texture, as it was imported', () => {
-  const settings = (over: Partial<TextureSettings> = {}): TextureSettings => ({
-    kind: 'texture',
-    colorSpace: 'srgb',
-    wrap: 'repeat',
-    flipY: true,
-    encoding: 'sdr',
-    generateMipmaps: true,
-    anisotropy: 1,
-    maxSize: 2048,
-    ...over,
-  });
+  const settings = (over: Partial<Omit<TextureSettings, 'kind'>> = {}): TextureSettings => ({ ...textureKind.create(), ...over });
 
   it('carries the colour space, wrapping and filtering the author chose', () => {
     const texture = new Texture();

@@ -64,6 +64,11 @@ export function sameTextureSlots(a: MaterialDef, b: MaterialDef): boolean {
   return TEXTURE_SLOTS.every((slot) => a[slot] === b[slot]);
 }
 
+/** Whether a material draws `assetId` in one of its texture slots. */
+export function drawsTexture(material: MaterialDef, assetId: AssetId): boolean {
+  return TEXTURE_SLOTS.some((slot) => material[slot] === assetId);
+}
+
 /** Writes new values onto a material and its textures, leaving both in place. */
 export function patchMaterial(
   standard: MeshStandardNodeMaterial,

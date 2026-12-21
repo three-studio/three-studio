@@ -1,35 +1,33 @@
-import type { AssetKind } from '@three-studio/core';
+import type { AssetSettings } from '@three-studio/core';
 
 /**
- * What reading a file told us, for the line above the settings.
+ * What reading a file told the preview, for the dialog around it.
  *
  * Produced by the preview rather than by a probe of its own: a model's triangle
  * count cannot be had without opening the file, and once it is open there is a
- * picture to draw. One load, two answers.
+ * picture to draw. One load, two answers. Functions of the settings, because
+ * what is worth saying moves with them: a model's bounds, read at the draft's
+ * scale, are the answer to the question its author has — "27.5 m at ×0.01",
+ * where 2746 units is only a number.
  */
-export type AssetFacts = ModelFacts | TextureFacts | AudioFacts;
-
-export interface ModelFacts {
-  kind: 'model';
-  meshes: number;
-  triangles: number;
-  materials: number;
-  animations: number;
-  /** Bounding box, in the file's own units — which is the point of showing it. */
-  size: readonly [number, number, number];
+export interface PreviewFacts {
+  /** The lines above the settings: the first beside the file's name, the rest under it. */
+  describe(settings: AssetSettings): readonly string[];
+  /**
+   * What reading the file adds to its settings, applied once when the preview
+   * opens: a clip's length, channels and rate. The renderer is the only thing
+   * in the app that can read them — there is no `decodeAudioData` under Node,
+   * for the main to sniff them as it sniffs an Ultra HDR marker —, and the
+   * Project panel's line shows them.
+   */
+  settle?(settings: AssetSettings): AssetSettings;
+  /** Buttons it offers under the settings: "Fit to 1 m", from the model's bounds. */
+  readonly actions?: readonly PreviewAction[];
 }
 
-export interface TextureFacts {
-  kind: 'texture';
-  width: number;
-  height: number;
-}
-
-export interface AudioFacts {
-  kind: 'audio';
-  seconds: number;
-  channels: number;
-  sampleRate: number;
+export interface PreviewAction {
+  readonly label: string;
+  apply(settings: AssetSettings): AssetSettings;
 }
 
 /** `1.2 MB`. Decimal, as every file manager reports it. */
@@ -63,33 +61,4 @@ export function formatUnits(value: number): string {
   if (value >= 100) return `${Math.round(value)}`;
   if (value >= 1) return value.toFixed(1);
   return value.toPrecision(2);
-}
-
-/** One line summarising a file, or `null` when there is nothing worth saying. */
-export function describeFacts(facts: AssetFacts | null): string | null {
-  if (facts === null) return null;
-  switch (facts.kind) {
-    case 'model': {
-      const parts = [
-        `${facts.meshes} mesh${facts.meshes === 1 ? '' : 'es'}`,
-        `${formatCount(facts.triangles)} tris`,
-        `${facts.materials} material${facts.materials === 1 ? '' : 's'}`,
-      ];
-      if (facts.animations > 0) {
-        parts.push(`${facts.animations} animation${facts.animations === 1 ? '' : 's'}`);
-      }
-      return parts.join(' · ');
-    }
-    case 'texture':
-      return `${facts.width} × ${facts.height}`;
-    case 'audio':
-      return `${formatDuration(facts.seconds)} · ${
-        facts.channels === 1 ? 'mono' : `${facts.channels} channels`
-      } · ${Math.round(facts.sampleRate / 1000)} kHz`;
-  }
-}
-
-/** Which kinds have a preview at all. The rest show their icon and their size. */
-export function hasPreview(kind: AssetKind | null): boolean {
-  return kind === 'model' || kind === 'texture' || kind === 'audio';
 }

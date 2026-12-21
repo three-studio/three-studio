@@ -26,9 +26,15 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   l'ouverture ; aucun décodeur ne remplit ni ne convertit ce qu'il lit, et seule la hiérarchie d'une
   scène est soignée à la lecture. Un fichier d'une autre version est refusé avec un diagnostic s'il fait
   partie du projet (`project.json`, scènes, prefabs, assets et leurs sidecars). S'il fait partie des
-  données de l'application (dispositions des panneaux, raccourcis, disposition du clavier, projets
-  récents, réglages des appareils, certificat, dossiers de sortie des builds), il n'est pas lu : l'éditeur repart des valeurs par défaut
-  et le dit une fois. Pas de code de migration : n'en ajoutez pas, et celui qui reste est appelé à
+  données de l'application (dispositions des panneaux, réglages de Three Studio — raccourcis compris —, projets
+  récents, jeton et dossiers de captures des appareils, dossiers de sortie des builds), il n'est pas lu : l'éditeur
+  repart des valeurs par défaut et le dit une fois. Seul ce qu'un téléphone retient — le jeton des appareils, leur
+  certificat — est gardé tant qu'il sert, quelle que soit la version de son fichier. Un réglage se stocke en surcharge
+  par id pointé (`project.json`, `settings.json`) : en ajouter un ne change aucun format, un id inconnu reste tel qu'il
+  a été trouvé, une valeur de projet qui ne se décode pas refuse le projet, une valeur d'application n'est pas lue et
+  c'est dit une fois. Le défaut d'un réglage de projet fait partie du format : le changer incrémente
+  `PROJECT_FORMAT_VERSION`, et à partir de la 1.0.0 il ne change plus ; celui d'un réglage d'application peut changer.
+  Un réglage qui change de sens prend un nouvel id. Pas de code de migration : n'en ajoutez pas, et celui qui reste est appelé à
   disparaître. Les données d'un type inconnu, comme le composant d'un module absent, restent exactement
   telles qu'elles ont été trouvées. **À partir de la 1.0.0, la règle additive revient :** ajoutez des
   champs, n'en supprimez jamais, et remplissez les champs manquants à partir de la factory propre au
@@ -46,6 +52,24 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   fait refuser le fichier, un type inconnu garde la sienne telle qu'elle a été trouvée. Changer les
   champs d'un type du noyau incrémente sa version et `PROJECT_FORMAT_VERSION` ; un module n'incrémente
   que la version de son type.
+- **Un réglage s'enregistre.** Une définition (`defineSetting`) : un id pointé préfixé par son propriétaire, une
+  portée (projet ou application), un champ du schéma et son défaut, une catégorie et une section ; l'`activate` de la
+  partie core l'enregistre, et il se lit par sa poignée, jamais par le texte de son id. Project Settings et Three
+  Studio Settings sont une vue dérivée des champs ; le tiroir d'un réglage et la page d'une catégorie viennent de la
+  partie éditeur. Un module ajoute un réglage, une catégorie et un tiroir sans toucher au noyau, ce que
+  `test/probe.test.ts` vérifie.
+- **Un type d'asset s'enregistre.** Une définition (`defineAssetKind`) dans la partie core de son propriétaire : son id
+  — une ligne d'`AssetKinds`, écrite là où il est défini —, sa version, son libellé, le schéma de ses réglages et, pour
+  un type de bibliothèque, le format de ses documents (`LibraryFormat`) ; l'`activate` de la partie core l'enregistre
+  avant ses importeurs. Le sidecar d'un asset enregistre la version de son type ; ses réglages traversent le pont en
+  JSON et se décodent par le schéma de leur type là où sont les registres — le main, la fenêtre, le player. Un sidecar
+  qui ne se décode pas est nommé à l'ouverture et laissé tel qu'il a été trouvé ; le fichier d'un type inconnu et son
+  sidecar restent tels qu'ils ont été trouvés. Les documents d'une bibliothèque passent par des canaux génériques et le
+  service des assets les tient par type. Appliquer de nouveaux réglages réécrit le sidecar et la copie réduite, puis le
+  cache oublie l'asset et chaque monde remonte ce qui le nomme. La partie éditeur d'un type donne sa vue
+  (`assetKindViews` : icône, vignette, aperçu, ouverture, dépôt) ; le panneau Project, le dialogue d'import et
+  l'Inspector d'un asset en dérivent. Un module ajoute un type sans toucher au noyau, ce que `test/probe.test.ts`
+  vérifie.
 - **Un asset chargé appartient au cache du projet.** Un modèle ou une image se tient (`holdModel`,
   `holdTexture`, `preload`) et se rend ; celui qui le tient ne le libère jamais : le cache le libère
   après la dernière prise, au-delà de son budget, à la frame suivante. Ce qu'un monde en cours de jeu
@@ -78,9 +102,10 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   `World` pour toute la partie, où une scène se construit à part, cachée et montée par aucun sous-système, puis démarre
   d'un coup quand on l'active — prête n'est pas montrée. Une scène est active, et `go` la remplace ; les scènes additives
   restent jusqu'à `unload`, et ce qui doit survivre à un changement de scène vit dans l'une d'elles ou dans
-  `this.scenes.data`. Une scène tient chaque asset qu'elle nomme, prefabs instanciables compris, de sa lecture à son
+  `this.scenes.data`. Les scènes persistantes du projet (`scenes.persistent`) se chargent en additif, dans l'ordre, et
+  démarrent avant l'entrée — dans le Play, sur un device et dans un build, qui les embarque. Une scène tient chaque asset qu'elle nomme, prefabs instanciables compris, de sa lecture à son
   déchargement. Deux scènes d'un monde n'ont jamais un id d'entité en commun : un chargement en conflit est refusé avec
-  un diagnostic.
+  un diagnostic, et un switch l'est avant de quitter la scène active.
 - **Une frame se dessine en couches.** Chaque vue — la vue d'édition, le jeu, l'aperçu d'import, le player, le launcher —
   dessine par son `RenderHost` : la passe 3D d'une scène par une caméra, par la pile de post-traitement quand elle porte un
   effet et sinon par `renderer.render` comme avant ; puis la scène posée par-dessus ; puis les couches d'écran du monde montré
@@ -130,8 +155,57 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   (`tsconfig.kernel.json`), et un composant dont le module manque reste dans la scène tel qu'il a été
   trouvé. `test/architecture.test.ts` vérifie ces règles, et aucune assertion de type n'est admise dans un
   module.
-- `packages/core` n'importe rien d'autre que `.` et `node:`. `packages/runtime` n'importe jamais
-  l'éditeur. Ces deux règles sont vérifiées par des tests.
+- **Une fenêtre parle à l'hôte par des canaux décodés aux deux bouts.** Le contrat est dans `@three-studio/host-api` :
+  des tables d'appels (`HostCalls`), d'où dérivent l'API d'une fenêtre (`StudioBridge`), les canaux (`CHANNELS`, chacun
+  avec le décodeur de ses arguments et celui de sa réponse) et les handlers de l'hôte (`BridgeHandlers`, total). Le
+  preload construit le client (`createStudioBridge`), qui décode chaque réponse et chaque événement avant que la fenêtre
+  ne les voie ; `ipc.ts` enregistre par `serveChannels`, qui décode les arguments avant le handler. Un refus rejette
+  l'appel avec le nom du canal et chaque faute à sa place (`[1].side: …`). Aucun paramètre optionnel ne traverse ; un
+  payload se décode à côté de son type (dans core pour les siens), et un document reste du texte, décodé là où sont les
+  registres.
+- **Une fenêtre de l'éditeur tient ses services.** La racine de l'app de bureau les fait
+  (`createEditorServices(registries, host, overlays)`) avant le premier rendu ; on les lit par `useServices()` en React,
+  par `ctx.services` dans une commande, par le contexte d'une extension de pane et en paramètre partout ailleurs, jamais
+  par un import. Chacun tient un store privé (`ReadonlyStore`), changé par ses seules méthodes et lu par un sélecteur ;
+  aucun module de l'éditeur ne tient de store ni d'état, ce que le ratchet compte. Une fenêtre tient ses documents
+  (`services.documents`) : la scène et les prefabs ouverts dessus, chacun avec son contenu, son historique et sa
+  sélection ; la vue d'édition et les panneaux montrent le plus profond. Une entrée d'historique peut porter des
+  écritures d'autres fichiers, reprises avec elle mais jamais par-dessus un changement fait depuis. Changer de scène
+  remplace le document de la scène sur place (`project.openScene`), sans rechargement : la fenêtre pose sa question,
+  et le main note sa scène. `window.studio`
+  n'est lu que par la racine du renderer de bureau, qui le passe au launcher et à l'éditeur (`services.host`), ce que
+  `test/architecture.test.ts` vérifie avec la lecture d'un store sans sélecteur. `EditorRegistries` ne s'importe que
+  d'en haut — vues, `activate`, racines — ; services, vue et commandes prennent les registres qu'ils lisent
+  (`RuntimeRegistries`, `ViewportRegistries`).
+- **Ce que l'éditeur offre s'enregistre.** Une commande est une définition (`defineCommand`) à l'id ouvert et brandé
+  (`fixedId('command', …)`, préfixé par son module), avec son libellé, son verdict, son état (`checked`) et ses touches
+  par défaut (`keys`, `macKeys`) ; l'`activate` de sa partie l'enregistre. Un menu est un id rempli par des sections
+  (`menuSections` : un ordre, une condition, des commandes par id, des sous-menus, des lignes construites avec le menu) —
+  ceux de la barre (`menuBar`), leurs sous-menus, les menus contextuels ; une barre d'outils, des éléments placés
+  (`toolbar` : une commande par id et son icône, ou un composant). La barre de menus, les barres d'outils, la palette et
+  les raccourcis se construisent depuis ces registres ; le code du noyau qui lance une commande du noyau l'importe. Un
+  panneau (`panels` : son titre, son composant, sa place à côté d'autres panneaux ; son état par `usePanel()`), un outil
+  de la vue (`tools` : son `activate` reçoit la vue — le gizmo, la sélection, la surface sous le pointeur, un groupe où
+  dessiner, les services — et rend ce qu'il fait de l'appui, du déplacement, du relâché et de chaque frame ; ses réglages
+  dans la barre d'édition ; sa touche de position), un overlay sur le jeu (`worldOverlays`, sa bascule faite par
+  `overlayToggle`), un élément de la barre d'état ou de la scène (`toolbar`, places `status.*` et `stage.*`), une
+  décoration et un bouton de ligne de la Hiérarchie (`hierarchyDecorations`, `rowButtons`, demandés pour les seules lignes
+  à l'écran) s'enregistrent de même. Le code d'une contribution est isolé là où le noyau l'appelle : une erreur est dite
+  une fois dans la Console, son id nommé, et un outil ou un overlay qui lève est mis de côté pour la fenêtre ; une icône
+  est un composant (`Icon`), et aucune API de contribution n'expose la bibliothèque du dock. Un module ajoute chacun
+  d'eux sans toucher au noyau, ce que `test/probe.test.ts` vérifie avec le module d'essai de `test/probe/`.
+- **Les paquets du noyau suivent un ordre, pas une pile.** `packages/core` n'importe rien d'autre que `.` et `node:` ;
+  `packages/host-api` — le contrat entre l'app de bureau et ses fenêtres — n'importe que core ; `packages/runtime`
+  n'importe que core, jamais host-api ni l'éditeur ; `packages/ui` — le kit — n'importe aucun paquet du dépôt ;
+  l'éditeur importe les quatre ; aucun paquet n'importe une app. `test/architecture.test.ts` vérifie cet ordre. Les paquets publiés portent la version de la racine, se nomment à
+  cette version exacte et se construisent dans l'ordre (`build:packages`), ce que `test/packages.test.ts` vérifie.
+- **Le kit ne connaît que ce qu'on lui donne.** `@three-studio/ui` dessine les fenêtres — dialogues, menus, popovers,
+  tooltips, toasts, prompts — et n'importe que react, react-dom, lucide-react et qr, ce que
+  `test/architecture.test.ts` vérifie : ce qu'une surface montre lui arrive en props, et l'éditeur branche ses stores
+  dans `shell/` (`ToastHost`, `PromptHost`). Chaque surface qui couvre la fenêtre rejoint sa pile d'overlays, une par
+  fenêtre, faite par sa racine (`createOverlayStack`, `OverlayProvider`) et passée en paramètre à ce qui vit hors de
+  React (`acquireViewport(registries, overlays)`, `AssetFieldActions.overlays`) — jamais un état de module. Les tokens
+  et la base sont `@three-studio/ui/styles.css`, livré en source Tailwind ; tout ce qui flotte passe par `Floating`.
 - `npm run typecheck && npm test` doit être au vert à chaque commit.
 - **Node se prend dans `.nvmrc`.** La version par défaut de nvm sur cette machine n'est pas celle du dépôt, et sous une
   autre version `worldAllocations.test.ts` échoue (V8 n'alloue pas pareil), ce qui a déjà été pris pour une machine

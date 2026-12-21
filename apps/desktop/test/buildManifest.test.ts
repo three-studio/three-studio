@@ -1,9 +1,7 @@
 import {
   BUILD_FORMAT_VERSION,
   createPhysicsMaterial,
-  createPhysicsSettings,
   createPrefabDoc,
-  createRenderingSettings,
   defaultSettings,
   fixedId,
   type AssetEntry,
@@ -48,10 +46,8 @@ function asset(
 function contents(overrides: Partial<ManifestContents> = {}): ManifestContents {
   return {
     title: 'Game',
-    rendering: createRenderingSettings(),
-    physics: createPhysicsSettings(),
+    settings: {},
     scenes: [{ id: fixedId('scene', 'main'), name: 'Main', path: 'scenes/main.json' }],
-    loadingScene: null,
     assets: [],
     materials: new Map(),
     physicsMaterials: new Map(),
@@ -134,14 +130,15 @@ describe('assembling build.json', () => {
     });
   });
 
-  it('carries the rendering settings whole, and nothing beside them', () => {
+  it('carries the settings as overrides by id, as given, and nothing beside them', () => {
     // `forceWebGL` used to be repeated at the top for a player older than
     // `rendering`. This file only ever travels with its own player, so a field
     // kept for an older reader is a field nobody reads.
-    const rendering = { ...createRenderingSettings(), forceWebGL: true };
-    const build = assembleManifest(registries, contents({ rendering }));
-    expect(build.rendering).toEqual(rendering);
+    const settings = { 'rendering.forceWebGL': true, 'scenes.loading': 'loading', 'weather.wind': 3 };
+    const build = assembleManifest(registries, contents({ settings }));
+    expect(build.settings).toEqual(settings);
     expect(Object.keys(build)).not.toContain('forceWebGL');
+    expect(Object.keys(build)).not.toContain('rendering');
   });
 
   it('lists the scenes in the order given, the entry first, each with its path', () => {
@@ -161,12 +158,10 @@ describe('assembling build.json', () => {
     const build = assembleManifest(registries, 
       contents({
         title: 'Mine',
-        loadingScene: fixedId('scene', 'loading'),
         scripts: 'scripts/bundle.1a2b3c4d.mjs',
       }),
     );
     expect(build.title).toBe('Mine');
-    expect(build.loadingScene).toBe('loading');
     expect(build.scripts).toBe('scripts/bundle.1a2b3c4d.mjs');
     expect(build.formatVersion).toBe(BUILD_FORMAT_VERSION);
   });

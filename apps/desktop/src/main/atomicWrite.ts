@@ -11,10 +11,10 @@ import { createId } from '@three-studio/core';
  * `exportBuild` ran three at once until it was made to read the tree once, and
  * the handlers behind the material and prefab libraries still scan on their own.
  *
- * The failure that motivated it was not a crash. A half-written sidecar fails
- * to parse, `readAssetMeta` answers `null`, and the asset is adopted **with a
- * fresh id** — so a scene that referenced it now references nothing, and an
- * export ships a level with a texture missing. It first showed up as a test
+ * The failure that motivated it was not a crash. A half-written sidecar failed
+ * to parse, and the asset was adopted **with a fresh id** — so a scene that
+ * referenced it then referenced nothing, and an export shipped a level with a
+ * texture missing. Today such a sidecar is refused, its asset left out. It first showed up as a test
  * that passed four runs out of six.
  *
  * **The temporary name carries an id.** That used to be true of the sidecars

@@ -1,5 +1,20 @@
-import type { AssetKind, AssetSettings } from '../schema';
+import { isRecord } from '../../conform';
+import {
+  checks,
+  invalid,
+  jsonObject,
+  listDecoder,
+  listOf,
+  nullable,
+  oneOf,
+  orNull,
+  RecordReader,
+  shown,
+  type DecodePath,
+  type Decoded,
+} from '../../decoded';
 import type { ImporterId } from '../../ids';
+import type { AssetKind, AssetKindId, AssetSettings, AssetSettingsJson } from '../schema';
 
 /**
  * What is already in the project that this file would collide with.
@@ -48,6 +63,12 @@ export interface ImportSessionState {
   folder: string;
 }
 
+/** A staged file as the bridge carries it: its settings JSON, decoded by their kind in the window (`readImportSession`). */
+export type StagedFileJson = Omit<StagedFile, 'kind' | 'settings'> & { kind: AssetKindId | null; settings: AssetSettingsJson | null };
+
+/** An import session as the bridge carries it. */
+export type ImportSessionStateJson = Omit<ImportSessionState, 'files'> & { files: readonly StagedFileJson[] };
+
 /** What the author decided about one file. */
 export interface ImportPlanItem {
   fileId: string;
@@ -55,7 +76,8 @@ export interface ImportPlanItem {
   folder: string;
   /** May differ from the staged name: renaming resolves a collision. */
   fileName: string;
-  settings: AssetSettings;
+  /** Decoded by the kind of the importer that claims the source, where the main writes the sidecar. */
+  settings: AssetSettingsJson;
 }
 
 /**
@@ -120,4 +142,75 @@ export function parseImportPreviewUrl(raw: string): ImportPreviewRequest | null 
   if (!sessionId || !fileId || segments.length === 0) return null;
 
   return { sessionId, fileId, relativePath: segments.join('/') };
+}
+
+// ------------------------------------------------------------- what crosses to a window
+
+/** A staged file's conflict, by its kind; a kind this build does not know is one fault, at `kind`. */
+function decodeConflict(value: unknown, path: DecodePath): Decoded<ImportConflict | null> {
+  if (value === null) return { ok: true, value: null };
+  if (!isRecord(value)) return { ok: false, diagnostics: [invalid(path, 'an object or null', value)] };
+  const conflict = new RecordReader(value, path);
+  switch (value['kind']) {
+    case 'duplicate':
+      return conflict.done({
+        kind: conflict.read('kind', oneOf(['duplicate'])),
+        existingPath: conflict.read('existingPath', checks.string),
+        existingId: conflict.read('existingId', checks.string),
+      });
+    case 'name':
+      return conflict.done({
+        kind: conflict.read('kind', oneOf(['name'])),
+        existingPath: conflict.read('existingPath', checks.string),
+      });
+    default:
+      return {
+        ok: false,
+        diagnostics: [
+          { code: 'variant.unknown', message: `expected "duplicate" or "name", found ${shown(value['kind'])}`, path: [...path, 'kind'] },
+        ],
+      };
+  }
+}
+
+const decodeSettings = jsonObject('an object of settings');
+const decodeSettingsOrNull = orNull(decodeSettings);
+
+function decodeStagedFile(value: unknown, path: DecodePath): Decoded<StagedFileJson> {
+  const file = new RecordReader(value, path);
+  return file.done({
+    id: file.read('id', checks.string),
+    fileName: file.read('fileName', checks.string),
+    sourcePath: file.read('sourcePath', checks.string),
+    sizeBytes: file.read('sizeBytes', checks.number),
+    importerId: file.read('importerId', nullable(checks.importerId)),
+    kind: file.read('kind', nullable(checks.assetKind)),
+    formatLabel: file.read('formatLabel', checks.string),
+    settings: file.decode('settings', decodeSettingsOrNull) ?? null,
+    conflict: file.decode('conflict', decodeConflict) ?? null,
+    companions: file.read('companions', listOf(checks.string)),
+  });
+}
+
+const decodeStagedFiles = listDecoder(decodeStagedFile);
+
+/** An import session as the host staged it, for the window's dialog. */
+export function decodeImportSessionState(value: unknown, path: DecodePath = []): Decoded<ImportSessionStateJson> {
+  const session = new RecordReader(value, path);
+  return session.done({
+    sessionId: session.read('sessionId', checks.string),
+    files: session.decode('files', decodeStagedFiles) ?? [],
+    folder: session.read('folder', checks.string),
+  });
+}
+
+/** One file of the plan a window commits: where it goes, under which name, with which settings. */
+export function decodeImportPlanItem(value: unknown, path: DecodePath = []): Decoded<ImportPlanItem> {
+  const item = new RecordReader(value, path);
+  return item.done({
+    fileId: item.read('fileId', checks.string),
+    folder: item.read('folder', checks.string),
+    fileName: item.read('fileName', checks.string),
+    settings: item.decode('settings', decodeSettings) ?? {},
+  });
 }

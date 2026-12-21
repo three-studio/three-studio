@@ -1,8 +1,20 @@
 import { drawWaveform } from '../../audio/waveform';
-import type { AudioFacts } from './facts';
-import type { PreviewSurface } from './PreviewSurface';
+import { formatDuration, type PreviewFacts } from './facts';
+import { previewUrl, type PreviewSource, type PreviewSurface } from './PreviewSurface';
 
 const WAVE_HEIGHT = 96;
+
+/** A clip's length, channels and rate: said above its settings, and settled into them for its tile's line. */
+export function clipFacts(clip: { readonly seconds: number; readonly channels: number; readonly sampleRate: number }): PreviewFacts {
+  const line = `${formatDuration(clip.seconds)} · ${clip.channels === 1 ? 'mono' : `${clip.channels} channels`} · ${Math.round(
+    clip.sampleRate / 1000,
+  )} kHz`;
+  const facts = { seconds: clip.seconds, channels: clip.channels, sampleRate: clip.sampleRate };
+  return {
+    describe: () => [line],
+    settle: (settings) => (settings.kind === 'audio' ? { ...settings, facts } : settings),
+  };
+}
 
 /**
  * A waveform, and a button to hear it.
@@ -21,7 +33,8 @@ export class AudioPreview implements PreviewSurface {
   private element: HTMLElement | null = null;
   private resize: ResizeObserver | null = null;
 
-  async open(container: HTMLElement, url: string): Promise<AudioFacts | null> {
+  async open(container: HTMLElement, source: PreviewSource): Promise<PreviewFacts | null> {
+    const url = previewUrl(source);
     const panel = document.createElement('div');
     panel.className = 'flex h-full w-full flex-col items-center justify-center gap-3 p-6';
     container.append(panel);
@@ -53,12 +66,7 @@ export class AudioPreview implements PreviewSurface {
       // window rather than a 256 px band.
       this.resize = new ResizeObserver(() => drawWaveform(canvas, buffer));
       this.resize.observe(panel);
-      return {
-        kind: 'audio',
-        seconds: buffer.duration,
-        channels: buffer.numberOfChannels,
-        sampleRate: buffer.sampleRate,
-      };
+      return clipFacts({ seconds: buffer.duration, channels: buffer.numberOfChannels, sampleRate: buffer.sampleRate });
     } catch {
       // Undecodable by this browser, which is not a reason to refuse the
       // import: the player it ships to may well handle it.

@@ -4,15 +4,17 @@ import {
   createLightEntity,
   createMaterial,
   createMeshEntity,
-  createRenderingSettings,
   fixedId,
   modelType,
+  renderingBatching,
+  renderingShadowMapSize,
   type AssetId,
   type LightComponent,
   type MaterialDef,
   type MeshComponent,
-  type RenderingSettings,
   type SceneDoc,
+  type Setting,
+  type SettingsValues,
 } from '@three-studio/core';
 import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
 import { NULL_ASSET_RESOLVER, type AssetResolver } from '@three-studio/runtime/assets/AssetResolver';
@@ -22,7 +24,8 @@ import { inputOf } from '@three-studio/runtime/input/inputOf';
 import { physicsOf } from '@three-studio/runtime/physics/physicsOf';
 import { Mesh, type Object3D } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { sceneWith } from '../../core/test/fixtures';
+import { sceneWith, settingsWith } from '../../core/test/fixtures';
+import { createConsoleService } from '../src/services/console';
 import { serveModels, stubImages } from '../../runtime/test/assetFixtures';
 import { withoutPhysics } from '../../runtime/test/registries';
 import { digestProjection, type ProjectionDigest } from '../../runtime/test/sceneDigest';
@@ -45,7 +48,7 @@ import { StudioTime } from '@three-studio/runtime/time/StudioTime';
  *   still render differently if the renderer is configured differently.
  * - *The renderer's own state* — tone mapping, exposure, pixel ratio, MSAA. The
  *   guarantee there is at the type level instead, and it is the stronger one:
- *   `createRenderer` and `SceneBinder` take the same `RenderingSettings`, from
+ *   `createRenderer` and `SceneBinder` read the same `SettingsValues`, from
  *   one producer per mode, so a mode cannot answer for itself without `tsc`
  *   naming it. A type cannot be skipped the way a test can.
  * - *Timing.* A glTF or a texture arrives whenever it arrives; `whenLoaded` is
@@ -111,8 +114,8 @@ function fixture(): SceneDoc {
  * Project settings a build would carry; 4096 is the shadow map size the modes
  * once disagreed on.
  */
-function settings(overrides: Partial<RenderingSettings> = {}): RenderingSettings {
-  return { ...createRenderingSettings(), shadowMapSize: 4096, ...overrides };
+function settings(...overrides: readonly (readonly [Setting<unknown>, unknown])[]): SettingsValues {
+  return settingsWith([renderingShadowMapSize, '4096'], ...overrides);
 }
 
 /** The window's loaded files, which the viewport hands to Play as it draws from them itself. */
@@ -121,14 +124,15 @@ function windowAssets(resolver: AssetResolver = NULL_ASSET_RESOLVER): AssetCache
 }
 
 /** The edit view's projection, with no canvas and no device under it. */
-async function projected(scene: SceneDoc, rendering: RenderingSettings, assets: AssetCache): Promise<EditorProjection> {
+async function projected(scene: SceneDoc, settings: SettingsValues, assets: AssetCache): Promise<EditorProjection> {
   const projection = createEditorProjection({
     document: scene,
     registries,
     assets,
-    rendering,
+    settings,
     materials,
     time: new StudioTime(),
+    console: createConsoleService(),
   });
   // What `World.play` awaits on its own side. The two have to be read at the
   // same point in their lives, or a fixture holding a model would compare a
@@ -138,28 +142,28 @@ async function projected(scene: SceneDoc, rendering: RenderingSettings, assets: 
 }
 
 /** What the edit view holds. */
-async function editView(scene: SceneDoc, rendering: RenderingSettings, assets = windowAssets()): Promise<ProjectionDigest> {
-  const projection = await projected(scene, rendering, assets);
+async function editView(scene: SceneDoc, settings: SettingsValues, assets = windowAssets()): Promise<ProjectionDigest> {
+  const projection = await projected(scene, settings, assets);
   const digest = digestProjection(projection.scene, projection.binder);
   projection.world.dispose();
   return digest;
 }
 
 /** The game Play runs: the real `World` rather than a stand-in for it. */
-function game(scene: SceneDoc, rendering: RenderingSettings, assets: AssetCache): Promise<World> {
+function game(scene: SceneDoc, settings: SettingsValues, assets: AssetCache): Promise<World> {
   return World.play({
     time: new StudioTime(),
     document: scene,
     registries: withoutPhysics(registries),
     assets,
-    rendering,
+    settings,
     materials,
   });
 }
 
 /** What Play holds. */
-async function play(scene: SceneDoc, rendering: RenderingSettings, assets = windowAssets()): Promise<ProjectionDigest> {
-  const world = await game(scene, rendering, assets);
+async function play(scene: SceneDoc, settings: SettingsValues, assets = windowAssets()): Promise<ProjectionDigest> {
+  const world = await game(scene, settings, assets);
   const digest = digestProjection(world.scene, world.binder);
   world.dispose();
   return digest;
@@ -229,8 +233,8 @@ describe('the edit view and Play project a scene the same way', () => {
     // written separately in two files, one of them commented as the opposite of
     // what it did — they agreed by accident, and nothing would have said so
     // when they stopped.
-    const view = await editView(scene, settings({ batching: true }));
-    const running = await play(scene, settings({ batching: false }));
+    const view = await editView(scene, settings([renderingBatching, true]));
+    const running = await play(scene, settings([renderingBatching, false]));
 
     expect({ ...view, overlays: [] }).not.toEqual(running);
 

@@ -1,15 +1,15 @@
 import { ChevronRight } from 'lucide-react';
-import { useAssetStore } from '../../state/assetStore';
+import { useServices } from '../../servicesContext';
 
 /**
  * Where in `assets/` the panel is looking, and the way back up.
  *
- * It reaches the store itself rather than taking a callback, like every tile
+ * It reaches the window's assets itself rather than taking a callback, like every tile
  * below it: a fresh closure per render is what stops `memo` from meaning
  * anything, and there is nothing here the panel knows and this does not.
  */
 export function Breadcrumbs({ folder, searching }: { folder: string; searching: boolean }) {
-  const onNavigate = useAssetStore((s) => s.setFolder);
+  const onNavigate = useServices().assets.setFolder;
   const segments = folder === '' ? [] : folder.split('/');
 
   return (

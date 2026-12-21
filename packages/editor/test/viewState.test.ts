@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { PlayState } from '../src/state/editorStore';
+import type { PlayState } from '../src/services/play';
+import { statsShown } from '../src/panels/stage';
 import { captureHintText, gameTakesFocus, viewState } from '../src/viewport/viewState';
 
 /*
@@ -162,6 +163,15 @@ describe('what the view shows', () => {
       [false, true].map((gameShown) => viewState({ playState, gameShown, ...HOLDS_NOTHING })),
     );
     expect(cases.filter((view) => view.overlays.editStats).map((view) => view.mode)).toEqual(['edit', 'edit']);
+  });
+});
+
+describe('the stats over the stage', () => {
+  it('show while on, and never while the stage holds the screen: full screen is the game as a player sees it', () => {
+    const view = viewState({ playState: 'playing', gameShown: true, ...HOLDS_NOTHING });
+    expect(statsShown({ view, holdingScreen: false }, true)).toBe(true);
+    expect(statsShown({ view, holdingScreen: true }, true)).toBe(false);
+    expect(statsShown({ view, holdingScreen: false }, false)).toBe(false);
   });
 });
 

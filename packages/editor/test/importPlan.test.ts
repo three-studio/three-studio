@@ -1,5 +1,18 @@
-import { fixedId, type StagedFile } from '@three-studio/core';
-import { describe, expect, it } from 'vitest';
+import {
+  assertDefined,
+  audioKind,
+  fixedId,
+  modelFormat,
+  modelKind,
+  textureKind,
+  type AudioSettings,
+  type ModelSettings,
+  type StagedFile,
+  type TextureSettings,
+} from '@three-studio/core';
+import { describe, expect, it, vi } from 'vitest';
+import { clipFacts } from '../src/import/preview/AudioPreview';
+import { modelFacts } from '../src/import/preview/ModelPreview';
 import {
   applySettingsToKin,
   buildImportPlan,
@@ -9,12 +22,21 @@ import {
   updateRowSettings,
   type ImportRow,
 } from '../src/import/plan';
+import { deriveRows } from '../src/inspector/derivePane';
+import { builtInRegistries } from './registries';
+import { testHost, testServices } from './services';
 
 /*
  * What the dialog sends to the main process, and what it does not. Pure on
  * purpose: this is the part of the import that decides, and it is testable
  * without a window because nothing in it is a widget.
  */
+
+const fbx = (over: Partial<Omit<ModelSettings, 'kind'>> = {}): ModelSettings => ({
+  ...modelKind.create(),
+  format: modelFormat('fbx'),
+  ...over,
+});
 
 const model = (id: string, fileName = `${id}.fbx`): StagedFile => ({
   id,
@@ -24,18 +46,7 @@ const model = (id: string, fileName = `${id}.fbx`): StagedFile => ({
   importerId: fixedId('importer', 'model.fbx'),
   kind: 'model',
   formatLabel: 'FBX',
-  settings: {
-    kind: 'model',
-    format: 'fbx',
-    scale: 1,
-    upAxis: 'y',
-    generateColliders: false,
-    importMaterials: true,
-    importAnimations: true,
-    maxTextureSize: 2048,
-    compressGeometry: true,
-    collisionMeshes: 'ignore',
-  },
+  settings: fbx(),
   conflict: null,
   companions: [],
 });
@@ -48,16 +59,7 @@ const texture = (id: string, encoding: 'sdr' | 'ultrahdr' = 'sdr'): StagedFile =
   importerId: fixedId('importer', 'texture'),
   kind: 'texture',
   formatLabel: 'Texture',
-  settings: {
-    kind: 'texture',
-    colorSpace: 'srgb',
-    wrap: 'repeat',
-    flipY: true,
-    encoding,
-    generateMipmaps: true,
-    anisotropy: 1,
-    maxSize: 2048,
-  },
+  settings: { ...textureKind.create(), encoding },
   conflict: null,
   companions: [],
 });
@@ -85,7 +87,7 @@ const clip = (id: string, seconds: number): StagedFile => ({
   importerId: fixedId('importer', 'audio'),
   kind: 'audio',
   formatLabel: 'Audio',
-  settings: { kind: 'audio', loadMode: 'decode', gain: 1, forceMono: false, seconds },
+  settings: { ...audioKind.create(), facts: { seconds, channels: 2, sampleRate: 48_000 } },
   conflict: null,
   companions: [],
 });
@@ -135,18 +137,38 @@ describe('the plan', () => {
 
   it('sends the settings as edited, not as staged', () => {
     const rows = createRows([model('a')]);
-    const edited = updateRowSettings(rows, 'a', { ...rows[0]!.settings!, scale: 0.01 });
+    const edited = updateRowSettings(rows, 'a', fbx({ scale: 0.01 }));
     expect(buildImportPlan(edited, '')[0]?.settings).toMatchObject({ scale: 0.01 });
+  });
+});
+
+describe('the settings pane', () => {
+  /*
+   * What the pane hands back is a record its rows wrote into; the dialog decodes
+   * it by the kind, and that is what the plan carries. A row is at the path its
+   * field sits at — a format's own field inside `format`.
+   */
+  it('carries what a derived row wrote, decoded by the kind', () => {
+    const rows = createRows([model('a')]);
+    const staged = assertDefined(rows[0]?.settings, 'the staged settings');
+    const derived = deriveRows(modelKind.settings, staged);
+    const paths = derived.entries.flatMap((row) => ('path' in row ? [row.path.join('.')] : []));
+    expect(paths).toContain('format.collisionMeshes');
+
+    const written = { ...staged, format: { ...modelFormat('fbx'), collisionMeshes: 'keep' } };
+    const decoded = modelKind.decode(written, []);
+    if (!decoded.ok) throw new Error('the written settings did not decode');
+    const plan = buildImportPlan(updateRowSettings(rows, 'a', decoded.value), '');
+    expect(plan[0]?.settings).toMatchObject({ format: { kind: 'fbx', collisionMeshes: 'keep' } });
+
+    // A control that wrote what the kind refuses is no edit.
+    expect(modelKind.decode({ ...staged, scale: 'big' }, []).ok).toBe(false);
   });
 });
 
 describe('apply to all', () => {
   it('reaches every file of the same format and no others', () => {
-    const rows = updateRowSettings(
-      createRows([model('a'), model('b'), texture('c')]),
-      'a',
-      { ...model('a').settings!, scale: 0.01 } as never,
-    );
+    const rows = updateRowSettings(createRows([model('a'), model('b'), texture('c')]), 'a', fbx({ scale: 0.01 }));
 
     const applied = applySettingsToKin(rows, 'a');
     expect(applied[1]?.settings).toMatchObject({ scale: 0.01 });
@@ -160,10 +182,8 @@ describe('apply to all', () => {
     // ordinary JPEG would tell a photograph it carries a gainmap, and the
     // loader would then refuse it.
     const rows = createRows([texture('sky', 'ultrahdr'), texture('brick', 'sdr')]);
-    const applied = applySettingsToKin(
-      updateRowSettings(rows, 'sky', { ...rows[0]!.settings!, colorSpace: 'linear' }),
-      'sky',
-    );
+    const sky: TextureSettings = { ...textureKind.create(), encoding: 'ultrahdr', colorSpace: 'linear' };
+    const applied = applySettingsToKin(updateRowSettings(rows, 'sky', sky), 'sky');
 
     expect(applied[1]?.settings).toMatchObject({ colorSpace: 'linear', encoding: 'sdr' });
     expect(applied[0]?.settings).toMatchObject({ encoding: 'ultrahdr' });
@@ -174,13 +194,11 @@ describe('apply to all', () => {
     // would put a confident, wrong duration on every tile in the Project panel,
     // and nothing downstream could tell it was invented.
     const rows = createRows([clip('intro', 93.4), clip('stinger', 1.2)]);
-    const applied = applySettingsToKin(
-      updateRowSettings(rows, 'intro', { ...rows[0]!.settings!, gain: 0.5 }),
-      'intro',
-    );
+    const intro: AudioSettings = { ...audioKind.create(), gain: 0.5, facts: { seconds: 93.4, channels: 2, sampleRate: 48_000 } };
+    const applied = applySettingsToKin(updateRowSettings(rows, 'intro', intro), 'intro');
 
-    expect(applied[1]?.settings).toMatchObject({ gain: 0.5, seconds: 1.2 });
-    expect(applied[0]?.settings).toMatchObject({ seconds: 93.4 });
+    expect(applied[1]?.settings).toMatchObject({ gain: 0.5, facts: { seconds: 1.2 } });
+    expect(applied[0]?.settings).toMatchObject({ facts: { seconds: 93.4 } });
   });
 
   it('does nothing when the row has nothing to give', () => {
@@ -194,10 +212,7 @@ describe('reset', () => {
     // The staged settings are the only ones that ever saw the file: a texture's
     // encoding was read out of its bytes, and a factory cannot know it.
     const staged = texture('sky', 'ultrahdr');
-    const rows = updateRowSettings(createRows([staged]), 'sky', {
-      ...staged.settings!,
-      colorSpace: 'linear',
-    });
+    const rows = updateRowSettings(createRows([staged]), 'sky', { ...textureKind.create(), encoding: 'ultrahdr', colorSpace: 'linear' });
 
     expect(resetRow(rows, 'sky')[0]?.settings).toMatchObject({
       colorSpace: 'srgb',
@@ -220,5 +235,62 @@ describe('the counts under the list', () => {
       unsupported: 1,
       duplicates: 1,
     });
+  });
+});
+
+describe('what the preview read', () => {
+  const tree = modelFacts({ meshes: 2, triangles: 4800, materials: 1, animations: 0, size: [2746, 1000, 500] });
+
+  it('says a model’s counts, then its bounds at the draft’s scale', () => {
+    expect(tree.describe(fbx({ scale: 0.01 }))).toEqual([
+      '2 meshes · 4.8k tris · 1 material',
+      'bounds 2746 × 1000 × 500 → 27.5 m at ×0.01',
+    ]);
+  });
+
+  it('offers Fit to 1 m, from the model’s bounds whatever its scale', () => {
+    const [fit] = tree.actions ?? [];
+    expect(fit?.label).toBe('Fit to 1 m');
+    expect(fit?.apply(fbx({ scale: 3 }))).toMatchObject({ scale: 1 / 2746 });
+    // Another kind's settings are left as they are.
+    const png = { ...textureKind.create() };
+    expect(fit?.apply(png)).toBe(png);
+  });
+
+  it('settles a clip’s length, channels and rate into its row once the preview has read them', async () => {
+    const registries = builtInRegistries();
+    const staged = { ...clip('step', 0), settings: audioKind.create() };
+    const services = testServices({
+      registries,
+      host: testHost({ 'assets:openImport': { sessionId: 'session', files: [staged], folder: '' } }).bridge,
+    });
+    void services.import.open(['/tmp/step.wav']);
+    await vi.waitFor(() => expect(services.import.store.getState().sessionId).toBe('session'));
+
+    const facts = clipFacts({ seconds: 3.2, channels: 1, sampleRate: 44_100 });
+    services.import.setFacts(facts);
+
+    const { rows, facts: held } = services.import.store.getState();
+    expect(held).toBe(facts);
+    expect(facts.describe(audioKind.create())).toEqual(['0:03 · mono · 44 kHz']);
+    expect(rows[0]?.settings).toMatchObject({ kind: 'audio', facts: { seconds: 3.2, channels: 1, sampleRate: 44_100 } });
+  });
+
+  it('keeps what the preview read when the row already selected is clicked again', async () => {
+    const registries = builtInRegistries();
+    const staged = { ...clip('step', 0), settings: audioKind.create() };
+    const services = testServices({
+      registries,
+      host: testHost({ 'assets:openImport': { sessionId: 'session', files: [staged], folder: '' } }).bridge,
+    });
+    void services.import.open(['/tmp/step.wav']);
+    await vi.waitFor(() => expect(services.import.store.getState().sessionId).toBe('session'));
+    const facts = clipFacts({ seconds: 3.2, channels: 1, sampleRate: 44_100 });
+    services.import.setFacts(facts);
+
+    const { selectedId } = services.import.store.getState();
+    services.import.select(assertDefined(selectedId, 'the row opened selected'));
+
+    expect(services.import.store.getState().facts).toBe(facts);
   });
 });

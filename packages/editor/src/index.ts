@@ -1,7 +1,6 @@
 /*
- * The editor is a shell, not a component library: `Root` mounts the whole
- * application — launcher or editor window, chosen from the platform bridge —
- * and `App` is the editor window on its own. The chrome they render needs
+ * The editor is a shell, not a component library: `Root` mounts the editor
+ * window with its registries, and `App` is that window's chrome on its own. The chrome they render needs
  * `@three-studio/editor/styles.css` alongside them.
  */
 export { App } from './App';
@@ -9,6 +8,77 @@ export { Root } from './Root';
 /* What a window's composition root makes and fills, after core's and the runtime's. */
 export { activateEditor } from './activate';
 export { createEditorRegistries } from './registries';
-export type { EditorRegistries } from './registries';
+export type {
+  EditorRegistries,
+  MenuBarMenu,
+  MenuContent,
+  MenuSection,
+  SettingsCategory,
+  ToolbarItem,
+  ToolbarPlace,
+} from './registries';
+/* What a part's settings page and drawers are written with. */
+export { settingDrawer } from './settings/drawer';
+export type { DrawerProps, SettingDrawer } from './settings/drawer';
+export { CommandButton } from './shell/CommandButton';
+/* What a module's panel is, and what it reads of its tab. */
+export {
+  CONSOLE_PANEL,
+  HIERARCHY_PANEL,
+  INSPECTOR_PANEL,
+  PROJECT_PANEL,
+  VIEWPORT_PANEL,
+  usePanel,
+} from './shell/panel';
+export type { Panel, PanelPlace, PanelState } from './shell/panel';
+/* What a module's viewport tool is, what it is handed, and what it answers. */
+export { selectOnClick } from './tools/tool';
+export type { ToolView, ViewportTool } from './tools/tool';
+export type { GizmoMode, SurfaceHit, ToolHandlers, ToolPointer } from './viewport/toolSurface';
+/* What a module lays over the running game, and the toggle made from it. */
+export { overlayToggle } from './commands/viewCommands';
+export type { OverlayDrawing, WorldOverlay } from './viewport/worldOverlays';
+/* What an item over the Viewport's stage reads. */
+export { useStage } from './panels/stage';
+export type { StageState } from './panels/stage';
+export type {
+  DecorationContext,
+  HierarchyDecoration,
+  HierarchyRow,
+  RowButton,
+  RowDecoration,
+} from './panels/hierarchyContributions';
+export type { ViewState } from './viewport/viewState';
+/* What a module's code is contained under, and the icon it hands the editor. */
+export type { Contribution } from './services/console';
+export type { Icon } from '@three-studio/ui';
+/* How an asset kind shows in the editor. */
+export type { AssetKindView, DropTarget } from './assets/kindView';
+export type { PreviewAction, PreviewFacts } from './import/preview/facts';
+export type { PreviewSource, PreviewSurface } from './import/preview/PreviewSurface';
+/* What a kind's view places on a drop: a template, at the point or under the parent dropped on. */
+export { placeTemplate } from './commands/placeEntity';
+export { ToolbarGroup } from './shell/ToolbarGroup';
+export { commandSnapshot, toolbarItems } from './shell/toolbars';
+export {
+  ADD_MENU,
+  EDIT_MENU,
+  FILE_MENU,
+  HIERARCHY_ROW_MENU,
+  LAYOUTS_MENU,
+  SCENE_ELSEWHERE_MENU,
+  SCENE_MENU,
+  SCENE_OPEN_MENU,
+  WINDOW_MENU,
+  buildMenu,
+} from './shell/menus';
+/* What the root makes from them for an editor window, and hands `Root`. */
+export { createEditorServices } from './services/createEditorServices';
+export type { EditorServices } from './services/services';
+export type { ReadonlyStore } from './services/store';
+export { useServices } from './servicesContext';
 /* What a component type's editor part registers, in the kernel or in a module. */
 export type { AddMenuEntry, AddMenuGroup, EntityMarker, EntityOverlay, HierarchyIcon } from './components/registry';
+/* What a module's editor part declares a gesture with, and reads it against. */
+export { defineCommand } from './commands/command';
+export type { Command, EditorContext } from './commands/command';

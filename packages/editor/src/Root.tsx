@@ -1,49 +1,40 @@
 import { useEffect, useState } from 'react';
 import { App } from './App';
-import { ipcErrorMessage } from './commands/ipcError';
 import { installDevtools } from './devtools';
-import { layoutsLoaded, loadLayoutPreferences } from './shell/layoutStorage';
 import { watchLiveReload } from './shell/liveReload';
-import { loadKeyboardLayout, loadShortcutBindings } from './shell/shortcutBindings';
-import { captureConsole } from './state/consoleStore';
-import { watchDevices } from './state/deviceStore';
-import { LauncherApp } from './launcher/LauncherApp';
 import type { EditorRegistries } from './registries';
 import { RegistriesContext, useRegistries } from './registriesContext';
-import { useProjectStore } from './state/projectStore';
+import type { EditorServices } from './services/services';
+import { ServicesContext, useServices } from './servicesContext';
 import { watchUnsaved } from './state/unsaved';
-
-// Captured at module scope so nothing logged during start-up is missed.
-captureConsole();
+import { useStore } from 'zustand';
 
 /**
- * Renders whichever window this is, with the registries its composition root
- * made and activated.
- *
- * Two windows, not two views of one: a launcher that picks a project and an
- * editor that edits it. The role arrives through the preload before the first
- * render, so neither shell is ever painted in the wrong window — which is what
- * asking for it over IPC would have cost.
+ * The editor window, with the registries its composition root made and
+ * activated and the services it made from them. The launcher is the desktop
+ * app's own window, which its root picks instead of this from the window's
+ * role.
  */
-export function Root({ registries }: { registries: EditorRegistries }) {
-  // Once the registries are in hand, which is here: the devtools publish them
-  // beside the stores, whose actions take them.
-  useEffect(() => installDevtools(registries), [registries]);
+export function Root({ registries, services }: { registries: EditorRegistries; services: EditorServices }) {
+  // Once both are in hand, which is here: the devtools publish them beside the
+  // stores, whose actions take them.
+  useEffect(() => installDevtools(registries, services), [registries, services]);
   return (
     <RegistriesContext.Provider value={registries}>
-      {window.studio.windowRole === 'launcher' ? <LauncherApp /> : <EditorWindow />}
+      <ServicesContext.Provider value={services}>
+        <EditorWindow />
+      </ServicesContext.Provider>
     </RegistriesContext.Provider>
   );
 }
 
 function EditorWindow() {
   const registries = useRegistries();
-  const summary = useProjectStore((s) => s.summary);
-  const adopt = useProjectStore((s) => s.adopt);
-  const adoptContents = useProjectStore((s) => s.adoptContents);
-  const error = useProjectStore((s) => s.error);
-  const setError = useProjectStore((s) => s.setError);
-  const [layoutsReady, setLayoutsReady] = useState(layoutsLoaded());
+  const services = useServices();
+  const { project, host } = services;
+  const summary = useStore(project.store, (s) => s.summary);
+  const error = useStore(project.store, (s) => s.error);
+  const [layoutsReady, setLayoutsReady] = useState(services.layout.loaded());
 
   // Read once, up front. dockview builds its arrangement synchronously, so
   // waiting until then would show the default layout and swap it a frame later.
@@ -58,45 +49,31 @@ function EditorWindow() {
   // AZERTY. Read late, the first tooltip would have said Q.
   useEffect(() => {
     if (layoutsReady) return;
-    void Promise.allSettled([
-      loadLayoutPreferences(),
-      loadShortcutBindings(),
-      loadKeyboardLayout(),
-    ]).finally(() => setLayoutsReady(true));
-  }, [layoutsReady]);
+    void Promise.allSettled([services.layout.load(), services.shortcuts.load()]).finally(() =>
+      setLayoutsReady(true),
+    );
+  }, [layoutsReady, services]);
 
   // The window is created for one project and opens it itself. The launcher
   // deliberately does not: it is about to be destroyed, and reading a project
   // into a renderer with seconds to live is work thrown away.
-  useEffect(() => {
-    const path = window.studio.projectPath;
-    if (path === null || summary !== null) return;
-    void window.studio.project
-      // The scene id comes from the URL, so a window reopened by `switchScene`
-      // lands on the one it was asked for rather than on the project's start
-      // scene. Null falls back to that start scene, which is the first open.
-      .open(path, window.studio.sceneId)
-      .then((opened) => adopt(registries, opened))
-      // Without the bridge's own words before it: a `project.json` this build
-      // refuses reads as a refused scene does, the file then each fault.
-      .catch((cause: unknown) => setError(ipcErrorMessage(cause)));
-  }, [registries, adopt, setError, summary]);
+  useEffect(() => void project.open(), [project]);
 
   // Another window may add, rename or remove a scene at any moment, and this
   // window holds a copy of the project taken when it opened.
-  useEffect(() => window.studio.project.onProjectChanged(adoptContents), [adoptContents]);
+  useEffect(() => host.project.onProjectChanged((contents) => project.adoptContents(contents)), [host, project]);
 
   // The device server is the app's, not this window's: another window, or a
   // project's script, may start or stop it at any moment.
-  useEffect(() => watchDevices(), []);
+  useEffect(() => services.devices.watch(), [services]);
 
   // Relaunches the devices a second after each change made here, while live
   // reload is on and the devices run this window's launch.
-  useEffect(() => watchLiveReload(registries), [registries]);
+  useEffect(() => watchLiveReload(registries, services), [registries, services]);
 
   // The main process needs the unsaved state to warn before closing; it has no
   // other view into the document.
-  useEffect(() => watchUnsaved(), []);
+  useEffect(() => watchUnsaved(services.host, services.documents), [services]);
 
   // What stopped the project opening: its file, or the scene's, and every
   // fault in it, as the decoder wrote them — kept to their lines, and

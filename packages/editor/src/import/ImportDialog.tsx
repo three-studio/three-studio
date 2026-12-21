@@ -1,45 +1,19 @@
-import {
-  importPreviewUrl,
-  type AssetKind,
-  type FieldRow,
-  type StagedFile,
-} from '@three-studio/core';
-import {
-  AlertTriangle,
-  Atom,
-  Box,
-  Boxes,
-  Copy,
-  FileCode,
-  FileQuestion,
-  Image,
-  Palette,
-  Sparkles,
-  Volume2,
-  type LucideIcon,
-} from 'lucide-react';
+import { importPreviewUrl, type AssetSettings, type StagedFile } from '@three-studio/core';
+import { AlertTriangle, Copy, FileQuestion } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { DialogFrame } from '../ui/DialogFrame';
+import { useStore } from 'zustand';
+import { DialogFrame, tooltip } from '@three-studio/ui';
 import { DestinationBrowser } from './DestinationBrowser';
-import { fieldsFor, useImportStore } from './importStore';
+import { deriveRows } from '../inspector/derivePane';
 import type { ImportRow } from './plan';
 import { summarise } from './plan';
-import { describeFacts, formatBytes, formatUnits, hasPreview } from './preview/facts';
-import { previewFor, type PreviewSurface } from './preview/PreviewSurface';
+import { assetKindContribution, GENERIC_ASSET_ICON } from '../assets/kindView';
+import { contained } from '../services/contained';
+import { formatBytes } from './preview/facts';
+import type { PreviewSurface } from './preview/PreviewSurface';
 import { useRegistries } from '../registriesContext';
-import { ImportSettingsPane, type SettingsDraft } from './settingsPane';
-import { tooltip } from '../ui/Tooltip';
-
-const KIND_ICON: Record<AssetKind, LucideIcon> = {
-  model: Box,
-  texture: Image,
-  material: Palette,
-  physicsMaterial: Atom,
-  prefab: Boxes,
-  shader: Sparkles,
-  audio: Volume2,
-  script: FileCode,
-};
+import { useServices } from '../servicesContext';
+import { SettingsPane, settingsSignature } from './settingsPane';
 
 const BUTTON =
   'rounded-xs border border-line-soft px-2.5 py-1 text-2xs text-ink-muted hover:bg-surface-3 hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent';
@@ -55,18 +29,17 @@ const PRIMARY =
  * until the button at the bottom right is pressed.
  */
 export function ImportDialog() {
-  const sessionId = useImportStore((state) => state.sessionId);
+  const sessionId = useStore(useServices().import.store, (state) => state.sessionId);
   if (sessionId === null) return null;
   return <ImportDialogBody sessionId={sessionId} />;
 }
 
 function ImportDialogBody({ sessionId }: { sessionId: string }) {
-  const registries = useRegistries();
-  const rows = useImportStore((state) => state.rows);
-  const selectedId = useImportStore((state) => state.selectedId);
-  const busy = useImportStore((state) => state.busy);
-  const error = useImportStore((state) => state.error);
-  const store = useImportStore;
+  const store = useServices().import;
+  const rows = useStore(store.store, (state) => state.rows);
+  const selectedId = useStore(store.store, (state) => state.selectedId);
+  const busy = useStore(store.store, (state) => state.busy);
+  const error = useStore(store.store, (state) => state.error);
 
   const selected = rows.find((row) => row.file.id === selectedId) ?? null;
   const counts = useMemo(() => summarise(rows), [rows]);
@@ -80,7 +53,7 @@ function ImportDialogBody({ sessionId }: { sessionId: string }) {
   return (
     <DialogFrame
       title="Import assets"
-      onClose={() => store.getState().cancel()}
+      onClose={() => store.cancel()}
       // As much of the window as it can have: a preview boxed into 256 px was
       // the thing the dialog exists for, shown at the size of a thumbnail.
       fillsWindow
@@ -91,7 +64,7 @@ function ImportDialogBody({ sessionId }: { sessionId: string }) {
             className={`${BUTTON} mr-auto`}
             disabled={!canApplyToAll}
             {...tooltip('Copies these settings onto every other file of the same format')}
-            onClick={() => selected && store.getState().applyToAll(selected.file.id)}
+            onClick={() => selected && store.applyToAll(selected.file.id)}
           >
             Apply to all {selected?.file.formatLabel.toLowerCase()}
           </button>
@@ -99,18 +72,18 @@ function ImportDialogBody({ sessionId }: { sessionId: string }) {
             type="button"
             className={BUTTON}
             disabled={selected === null || selected.settings === null}
-            onClick={() => selected && store.getState().reset(selected.file.id)}
+            onClick={() => selected && store.reset(selected.file.id)}
           >
             Reset
           </button>
-          <button type="button" className={BUTTON} onClick={() => store.getState().cancel()}>
+          <button type="button" className={BUTTON} onClick={() => store.cancel()}>
             Cancel
           </button>
           <button
             type="button"
             className={PRIMARY}
             disabled={busy || counts.included === 0}
-            onClick={() => void store.getState().confirm(registries)}
+            onClick={() => void store.confirm()}
           >
             {busy
               ? 'Importing…'
@@ -164,7 +137,7 @@ function FileList({
   selectedId: string | null;
   counts: ReturnType<typeof summarise>;
 }) {
-  const store = useImportStore;
+  const store = useServices().import;
   const allOn = counts.included === counts.importable && counts.importable > 0;
 
   return (
@@ -178,7 +151,7 @@ function FileList({
         <button
           type="button"
           className="text-2xs text-ink-dim hover:text-ink"
-          onClick={() => store.getState().toggleAll(!allOn)}
+          onClick={() => store.toggleAll(!allOn)}
           disabled={counts.importable === 0}
         >
           {allOn ? 'None' : 'All'}
@@ -193,22 +166,23 @@ function FileList({
 }
 
 function FileRow({ row, selected }: { row: ImportRow; selected: boolean }) {
-  const store = useImportStore;
+  const store = useServices().import;
+  const views = useRegistries().assetKindViews;
   const supported = row.file.importerId !== null;
-  const Icon = row.file.kind ? KIND_ICON[row.file.kind] : FileQuestion;
+  const Icon = row.file.kind === null ? FileQuestion : (views.get(row.file.kind)?.icon ?? GENERIC_ASSET_ICON);
 
   return (
     <div
       className={`flex cursor-pointer items-center gap-2 px-2.5 py-1 ${
         selected ? 'bg-accent-dim' : 'hover:bg-surface-2'
       }`}
-      onPointerDown={() => store.getState().select(row.file.id)}
+      onPointerDown={() => store.select(row.file.id)}
     >
       <input
         type="checkbox"
         checked={row.included}
         disabled={!supported}
-        onChange={() => store.getState().toggle(row.file.id)}
+        onChange={() => store.toggle(row.file.id)}
         onPointerDown={(event) => event.stopPropagation()}
         className="accent-accent"
       />
@@ -260,11 +234,8 @@ function Empty() {
   );
 }
 
-/** The right column: the importer's own fields, laid out like the inspector. */
+/** The right column: the kind's settings, laid out like the inspector. */
 function SettingsColumn({ row }: { row: ImportRow }) {
-  const registries = useRegistries();
-  const fields = useMemo(() => fieldsFor(registries, row), [registries, row.file.id, row.settings === null]);
-
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
       {row.settings === null ? (
@@ -273,7 +244,7 @@ function SettingsColumn({ row }: { row: ImportRow }) {
           left where it is.
         </p>
       ) : (
-        <Settings row={row} fields={fields} />
+        <Settings row={row} settings={row.settings} />
       )}
     </div>
   );
@@ -284,33 +255,56 @@ function SettingsColumn({ row }: { row: ImportRow }) {
  *
  * `key`ed on the file id one level up, so switching rows remounts rather than
  * trying to talk a WebGPU renderer into becoming an `<audio>` element.
+ *
+ * The surface is the kind's view's, and its code a contribution's: loading it,
+ * applying the settings and what its facts compute are contained, said once
+ * when they throw. A file that does not open is the file's fault, not the
+ * view's, and says so in the preview's place.
  */
 function Preview({ sessionId, row }: { sessionId: string; row: ImportRow }) {
-  const registries = useRegistries();
+  const services = useServices();
+  const store = services.import;
+  const views = useRegistries().assetKindViews;
+  const kind = row.file.kind;
+  const view = kind === null ? undefined : views.get(kind);
   const containerRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<PreviewSurface | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const container = containerRef.current;
-    if (container === null || !hasPreview(row.file.kind)) return;
+    if (container === null || kind === null || view?.preview === undefined) return;
+    const contribution = assetKindContribution(kind);
+    const fileId = row.file.id;
+
+    const loading = contained(services.console, contribution, () => view.preview?.() ?? null, null);
 
     let cancelled = false;
     void (async () => {
-      const surface = await previewFor(registries, row.file.kind);
-      if (surface === null) return;
+      let surface: PreviewSurface | null;
+      try {
+        surface = await loading;
+      } catch (cause) {
+        services.console.fault(contribution, cause);
+        surface = null;
+      }
+      if (surface === null) {
+        if (!cancelled) setFailed(true);
+        return;
+      }
       if (cancelled) {
         surface.dispose();
         return;
       }
       surfaceRef.current = surface;
       try {
-        const facts = await surface.open(container, importPreviewUrl(sessionId, row.file));
+        const facts = await surface.open(container, { url: importPreviewUrl(sessionId, row.file) }, services);
         if (cancelled) return;
-        useImportStore.getState().setFacts(facts);
-        // The settings as they stand, so a model opens already scaled rather
-        // than snapping into place on the first edit.
-        if (row.settings) surface.update?.(row.settings);
+        store.setFacts(facts);
+        // The settings as they stand — settled by the facts —, so a model opens
+        // already scaled rather than snapping into place on the first edit.
+        const current = store.store.getState().rows.find((candidate) => candidate.file.id === fileId)?.settings ?? null;
+        if (current !== null) contained(services.console, contribution, () => surface.update?.(current), undefined);
       } catch (cause) {
         console.warn('[import] preview failed', cause);
         if (!cancelled) setFailed(true);
@@ -322,16 +316,19 @@ function Preview({ sessionId, row }: { sessionId: string; row: ImportRow }) {
       surfaceRef.current?.dispose();
       surfaceRef.current = null;
     };
-  }, [registries, sessionId, row.file.id, row.file.kind]);
+  }, [services, store, view, sessionId, row.file.id, kind]);
 
   // Settings change far more often than the file does, so this is a separate
   // effect: reloading a 40 MB FBX on every drag of the scale field is not a
   // preview, it is a stall.
   useEffect(() => {
-    if (row.settings) surfaceRef.current?.update?.(row.settings);
-  }, [row.settings]);
+    const surface = surfaceRef.current;
+    const settings = row.settings;
+    if (surface === null || settings === null || kind === null) return;
+    contained(services.console, assetKindContribution(kind), () => surface.update?.(settings), undefined);
+  }, [services, kind, row.settings]);
 
-  if (!hasPreview(row.file.kind) || failed) {
+  if (view?.preview === undefined || failed) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center border-b border-line bg-surface-0/60">
         <p className="text-2xs text-ink-dim">
@@ -350,34 +347,33 @@ function Preview({ sessionId, row }: { sessionId: string; row: ImportRow }) {
 }
 
 /**
- * The line that makes the dialog worth opening.
- *
- * For a model it ends in the bounding box *and what the current scale makes of
- * it*: 2746 units is a number, and "27.5 m at ×0.01" is the answer to the
- * question the author actually has.
+ * The line that makes the dialog worth opening: the file, its size, and what
+ * its preview says of it at the settings as they stand — for a model, its
+ * bounds and what the current scale makes of them.
  */
 function FactsLine({ row }: { row: ImportRow }) {
-  const facts = useImportStore((state) => state.facts);
-  const summary = describeFacts(facts);
-  const scale = row.settings?.kind === 'model' ? row.settings.scale : null;
-  const size = facts?.kind === 'model' ? facts.size : null;
+  const services = useServices();
+  const facts = useStore(services.import.store, (state) => state.facts);
+  const settings = row.settings;
+  const kind = row.file.kind;
+  const lines =
+    facts === null || settings === null || kind === null
+      ? []
+      : contained(services.console, assetKindContribution(kind), () => facts.describe(settings), []);
+  const [summary, ...more] = lines;
 
   return (
     <div className="shrink-0 border-b border-line px-3 py-1.5">
       <p className="truncate text-2xs text-ink">
         {row.file.fileName}
         <span className="text-ink-dim"> · {formatBytes(row.file.sizeBytes)}</span>
-        {summary && <span className="text-ink-muted"> · {summary}</span>}
+        {summary !== undefined && <span className="text-ink-muted"> · {summary}</span>}
       </p>
-      {size && scale !== null && (
-        <p className="text-2xs text-ink-dim">
-          bounds {size.map(formatUnits).join(' × ')}
-          <span className="text-ink-muted">
-            {' → '}
-            {formatUnits(Math.max(...size) * scale)} m at ×{scale}
-          </span>
+      {more.map((line) => (
+        <p key={line} className="text-2xs text-ink-dim">
+          {line}
         </p>
-      )}
+      ))}
       {row.file.companions.length > 0 && (
         <p className="truncate text-2xs text-ink-dim" {...tooltip(row.file.companions.join('\n'))}>
           brings {row.file.companions.length} file
@@ -388,35 +384,63 @@ function FactsLine({ row }: { row: ImportRow }) {
   );
 }
 
-/** The importer's declared fields, rendered by the inspector's own binder. */
-function Settings({ row, fields }: { row: ImportRow; fields: readonly FieldRow[] }) {
+/**
+ * The kind's settings, their rows derived from its schema and bound by the
+ * inspector's own binder. Built again when the rows change — a row shown or
+ * hidden —, refreshed in place when only values do.
+ */
+function Settings({ row, settings }: { row: ImportRow; settings: AssetSettings }) {
+  const services = useServices();
+  const store = services.import;
+  const facts = useStore(store.store, (state) => state.facts);
+  const kind = useRegistries().assetKinds.get(settings.kind);
   const containerRef = useRef<HTMLDivElement>(null);
-  const paneRef = useRef<ImportSettingsPane | null>(null);
+  const paneRef = useRef<SettingsPane | null>(null);
+  const rows = kind === undefined ? null : deriveRows(kind.settings, settings);
+  const signature = rows === null ? null : settingsSignature(rows, settings);
 
   useEffect(() => {
     const container = containerRef.current;
-    if (container === null || row.settings === null) return;
-
-    const pane = new ImportSettingsPane(
-      container,
-      fields,
-      { ...row.settings },
-      (settings) => useImportStore.getState().editSettings(row.file.id, settings as SettingsDraft),
-      (key) => useImportStore.getState().runAction(row.file.id, key),
-    );
+    if (container === null || kind === undefined || rows === null) return;
+    const pane = new SettingsPane(container, rows, settings, (edited) => {
+      // What a control wrote, decoded by the kind: settings again, or no edit.
+      const decoded = kind.decode(edited, []);
+      if (decoded.ok) store.editSettings(row.file.id, decoded.value);
+    });
     paneRef.current = pane;
     return () => {
       paneRef.current = null;
       pane.dispose();
     };
-  }, [row.file.id, fields]);
+    // Built for the rows the signature names; the settings are adopted below.
+  }, [store, row.file.id, kind, signature]);
 
-  // "Fit to 1 m" and "Apply to all" change the values from outside the pane, and
+  // A preview's action and "Apply to all" change the values from outside the pane, and
   // the pane is bound to its own copy — without this it goes on showing the
   // number the author did not choose.
   useEffect(() => {
-    if (row.settings) paneRef.current?.adopt({ ...row.settings });
-  }, [row.settings]);
+    paneRef.current?.adopt(settings);
+  }, [settings]);
 
-  return <div ref={containerRef} />;
+  return (
+    <>
+      <div ref={containerRef} />
+      {/* What the preview offers from what it read: a model's Fit to 1 m, from its bounds. */}
+      {facts?.actions?.map((action) => (
+        <button
+          key={action.label}
+          type="button"
+          className={`${BUTTON} m-1.5`}
+          onClick={() =>
+            store.editSettings(
+              row.file.id,
+              contained(services.console, assetKindContribution(settings.kind), () => action.apply(settings), settings),
+            )
+          }
+        >
+          {action.label}
+        </button>
+      ))}
+    </>
+  );
 }

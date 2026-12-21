@@ -196,27 +196,54 @@ export function findBrokenReferences(
   return broken;
 }
 
+/** What one entity names that answers to nothing; see `brokenReferencesOf`. */
+export interface EntityBrokenReferences {
+  /** The assets the project does not hold, once each, in the order its components name them. */
+  readonly assets: readonly AssetId[];
+  /** The type of each of its components that names an entity the scene does not have: a joint whose Connected Body was deleted. */
+  readonly entitiesNamedBy: readonly ComponentType[];
+}
+
+/** What nearly every entity answers: shared, so that asking a whole list of rows allocates nothing for them. */
+const NOTHING_BROKEN: EntityBrokenReferences = { assets: [], entitiesNamedBy: [] };
+
 /**
- * Every component that names an entity the scene does not have, with the
- * entity carrying it: a joint whose Connected Body was deleted.
+ * What one entity names that answers to nothing: the assets the project lacks,
+ * and the components naming an entity the scene does not have.
  *
- * Beside `findBrokenReferences`, over the same walk, for the same reason: a
- * reference that answers to nothing must be seen while it is edited, not at
- * Play. `null` is an empty slot, as an asset's is. Give it the
- * expanded scene to reach what prefab instances place.
+ * Per entity, not per scene, because the Hierarchy asks it for the rows on
+ * screen alone: a walk of the whole scene ran at every component edit to mark
+ * fifty rows out of ten thousand. Over the same readers as `findBrokenReferences`
+ * (`componentAssets`, `componentEntities`), so the rows and the load report
+ * cannot disagree about what is broken. The cost is the entity's: a lookup per
+ * component table, one per reference.
+ *
+ * `holds` says whether the project has an asset, materials and prefabs
+ * included. Give it the expanded scene to reach what prefab instances place.
  */
-export function findMissingEntities(
+export function brokenReferencesOf(
   registries: CoreRegistries,
   scene: SceneDoc,
-): { entityId: EntityId; type: ComponentType }[] {
-  const missing: { entityId: EntityId; type: ComponentType }[] = [];
-  for (const [entityId, component] of eachComponent(scene)) {
-    const gone = componentEntities(registries, component).some(
-      (id) => id !== null && !scene.entities.has(id),
-    );
-    if (gone) missing.push({ entityId, type: component.type });
+  entityId: EntityId,
+  holds: (assetId: AssetId) => boolean,
+): EntityBrokenReferences {
+  let assets: AssetId[] | null = null;
+  let entitiesNamedBy: ComponentType[] | null = null;
+  for (const table of scene.components.values()) {
+    const held = table.get(entityId);
+    if (held === undefined) continue;
+    for (const component of held.values()) {
+      // `null` is a slot nobody filled, not one pointing at something gone.
+      for (const assetId of componentNames(registries, component)) {
+        if (assetId === null || holds(assetId) || assets?.includes(assetId)) continue;
+        (assets ??= []).push(assetId);
+      }
+      const gone = componentEntities(registries, component).some((id) => id !== null && !scene.entities.has(id));
+      if (gone) (entitiesNamedBy ??= []).push(component.type);
+    }
   }
-  return missing;
+  if (assets === null && entitiesNamedBy === null) return NOTHING_BROKEN;
+  return { assets: assets ?? [], entitiesNamedBy: entitiesNamedBy ?? [] };
 }
 
 /**

@@ -1,18 +1,30 @@
 import {
   assertDefined,
   createEntity,
-  createRenderingSettings,
   fixedId,
+  modelKind,
   modelType,
+  renderingBatching,
+  textureKind,
+  createMaterial,
   type AssetId,
   type EntityId,
   type SceneDoc,
 } from '@three-studio/core';
-import { Mesh, MeshStandardMaterial, type BufferGeometry, type Object3D, type Texture } from 'three/webgpu';
+import {
+  Mesh,
+  MeshStandardMaterial,
+  RepeatWrapping,
+  SRGBColorSpace,
+  type BufferGeometry,
+  type Object3D,
+  type Texture,
+} from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { sceneWith } from '../../core/test/fixtures';
+import { sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { SceneBinder } from '../src/SceneBinder';
+import { buildMaterial } from '../src/systems/material';
 import { serveModels, stubImages, type ModelServer } from './assetFixtures';
 import { builtInRegistries } from './registries';
 import { CameraClaims } from '../src/world/cameras';
@@ -243,7 +255,93 @@ describe('a model', () => {
   });
 });
 
+describe('an asset invalidated', () => {
+  it('is evicted when idle, freed at the next frame, and fetched again by the next hold', async () => {
+    stubImages();
+    const server = await serveModels();
+    const cache = cacheOver(server, ROOMY);
+    const hold = cache.holdModel(CRATE, null);
+    const freed = freedOf(partsOf(await hold.object));
+    hold.dispose();
+    expect(cache.stats.idleBytes).toBeGreaterThan(0);
+
+    cache.invalidate(CRATE);
+    expect(cache.stats).toEqual({ entries: 0, held: 0, idleBytes: 0 });
+    expect(freed()).toEqual(NOTHING_FREED);
+    cache.beginFrame();
+    expect(freed()).toEqual(ALL_FREED);
+
+    await cache.holdModel(CRATE, null).object;
+    expect(server.requests('crate.gltf')).toBe(2);
+  });
+
+  it('is loaded afresh with its new settings by the next hold, the old copy freed at its last release', async () => {
+    stubImages();
+    const server = await serveModels();
+    const settings = { current: modelKind.create() };
+    const cache = new AssetCache(registries, {
+      resolver: { url: () => server.url('crate.gltf'), settings: () => settings.current },
+      idleBudgetBytes: ROOMY,
+    });
+    const old = cache.holdModel(CRATE, null);
+    const oldObject = await old.object;
+    const freed = freedOf(partsOf(oldObject));
+    expect(oldObject?.scale.x).toBe(1);
+
+    settings.current = { ...modelKind.create(), scale: 2 };
+    cache.invalidate(CRATE);
+    const fresh = await cache.holdModel(CRATE, null).object;
+    expect(server.requests('crate.gltf')).toBe(2);
+    expect(fresh?.scale.x).toBe(2);
+
+    // Held, it stays until its holder lets go — then at the next frame, never idle.
+    cache.beginFrame();
+    expect(freed()).toEqual(NOTHING_FREED);
+    old.dispose();
+    expect(cache.stats).toEqual({ entries: 1, held: 1, idleBytes: 0 });
+    cache.beginFrame();
+    expect(freed()).toEqual(ALL_FREED);
+  });
+
+  it('is freed once it lands when invalidated while it loaded, and kept by none', async () => {
+    const loads = stubImages({ manual: true });
+    const cache = cacheOver(null, ROOMY);
+    const hold = assertDefined(cache.holdTexture(BRICKS), 'a hold');
+    const load = assertDefined(loads[0], 'the load');
+    let freed = 0;
+    load.texture.addEventListener('dispose', () => void (freed += 1));
+
+    cache.invalidate(BRICKS);
+    hold.dispose();
+    load.land();
+    expect(cache.stats).toEqual({ entries: 0, held: 0, idleBytes: 0 });
+    cache.beginFrame();
+    expect(freed).toBe(1);
+  });
+});
+
 describe('an image', () => {
+  it('keeps the colour space and wrapping its material chose when it lands after the material was built', () => {
+    const loads = stubImages({ manual: true });
+    // Data, clamped: what the asset says, which a base colour map overrides.
+    const settings = { ...textureKind.create(), colorSpace: 'linear', wrap: 'clamp', generateMipmaps: false } as const;
+    const cache = new AssetCache(registries, {
+      resolver: { url: () => 'http://127.0.0.1/bricks.png', settings: (id) => (id === BRICKS ? settings : null) },
+      idleBudgetBytes: ROOMY,
+    });
+    const { material } = buildMaterial({ ...createMaterial(), colorMap: BRICKS, wrap: 'repeat' }, cache);
+    const map = assertDefined(material.map, 'the base colour map');
+
+    assertDefined(loads[0], 'the load').land();
+
+    // A material built after the image landed gets these, so one built before
+    // it must too: the slot decides colour or data, the material the tiling.
+    expect(map.colorSpace).toBe(SRGBColorSpace);
+    expect(map.wrapS).toBe(RepeatWrapping);
+    // What only the asset decides still comes from its settings.
+    expect(map.generateMipmaps).toBe(false);
+  });
+
   it('is decoded once for two holds, each a clone of its own sharing the image', () => {
     const loads = stubImages({ manual: true });
     const cache = cacheOver(null, 0);
@@ -358,7 +456,7 @@ describe('two worlds on one cache', () => {
       sun: new SunService(),
       registries,
       assets: cache,
-      rendering: { ...createRenderingSettings(), batching: false },
+      settings: settingsWith([renderingBatching, false]),
     });
     binder.sync(scene);
     await binder.whenLoaded();

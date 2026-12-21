@@ -1,4 +1,5 @@
 import {
+  createEmptyScene,
   assertDefined,
   audioListenerType,
   audioSourceType,
@@ -31,11 +32,11 @@ import { sceneWith } from '../../core/test/fixtures';
 import { isSeparator, type FieldSpec } from '../src/inspector/fields';
 import { paneEntriesFor } from '../src/inspector/panes';
 import { SCENE_SCHEMA } from '../src/inspector/schema';
-import { useDocumentStore } from '../src/state/documentStore';
-import { useScriptStore } from '../src/state/scriptStore';
 import { builtInRegistries } from './registries';
+import { seed, testServices } from './services';
 
 const registries = builtInRegistries();
+const services = testServices({ registries });
 
 /** A physics material's combine rules, as the pane offers them. */
 const RULES = [
@@ -62,13 +63,13 @@ const RULES = [
  * reads it row by row.
  */
 function rows(component: ComponentDoc): unknown {
-  const entries = paneEntriesFor(registries, component).entries;
+  const entries = paneEntriesFor(registries, services, component).entries;
   return JSON.parse(JSON.stringify(entries, (key: string, value: unknown) => (key === 'tunable' ? undefined : value)));
 }
 
 /** The labels of the rows a component shows, a rule as `—`. */
 function shown(component: ComponentDoc): string[] {
-  return paneEntriesFor(registries, component).entries.flatMap((entry) => {
+  return paneEntriesFor(registries, services, component).entries.flatMap((entry) => {
     if (isSeparator(entry)) return ['—'];
     if (entry.visibleWhen && !entry.visibleWhen(component)) return [];
     return ['path' in entry ? entry.label : entry.title];
@@ -77,12 +78,12 @@ function shown(component: ComponentDoc): string[] {
 
 /** How many field rows a component's pane gives, and how many of them tune the running game in Play. */
 function tunable(component: ComponentDoc): { rows: number; tunable: number } {
-  const fields = paneEntriesFor(registries, component).entries.flatMap((entry) => ('path' in entry ? [entry] : []));
+  const fields = paneEntriesFor(registries, services, component).entries.flatMap((entry) => ('path' in entry ? [entry] : []));
   return { rows: fields.length, tunable: fields.filter((field) => field.tunable === true).length };
 }
 
 function row(component: ComponentDoc, field: string): FieldSpec {
-  const found = paneEntriesFor(registries, component).entries.find(
+  const found = paneEntriesFor(registries, services, component).entries.find(
     (entry): entry is FieldSpec => 'path' in entry && entry.path.join('.') === field,
   );
   return assertDefined(found, `the row of ${field}`);
@@ -382,7 +383,7 @@ describe('the mesh\'s pane', () => {
       { kind: 'action', title: 'Make Unique' },
       ...MATERIAL_ROWS,
     ]);
-    expect(paneEntriesFor(registries, mesh).key).toBe(`mesh:${kind}`);
+    expect(paneEntriesFor(registries, services, mesh).key).toBe(`mesh:${kind}`);
   });
 
   const BOX = ['Cast shadows', 'Receive shadows', '—', 'Width', 'Height', 'Depth', 'Segments X', 'Segments Y', 'Segments Z', '—', 'Material'];
@@ -456,7 +457,7 @@ describe('the water\'s pane', () => {
     expect(shown(waterType.create())).toEqual([...SURFACE, ...RENDER]);
     expect(shown(lit)).toEqual([...SURFACE, ...RENDER]);
     expect(shown(custom)).toEqual([...SURFACE, 'Sun direction', 'Sun colour', ...RENDER]);
-    expect([waterType.create(), lit, custom].map((water) => paneEntriesFor(registries, water).key)).toEqual([
+    expect([waterType.create(), lit, custom].map((water) => paneEntriesFor(registries, services, water).key)).toEqual([
       'water:sky',
       'water:light',
       'water:custom',
@@ -464,10 +465,9 @@ describe('the water\'s pane', () => {
   });
 
   it('offers the sky, the scene\'s lights and a sun of its own in one dropdown, and writes the one chosen', () => {
-    useDocumentStore.getState().replaceScene(sceneWith([lamp]));
     const sun = row(waterType.create(), 'sun');
 
-    expect(sun.optionsProvider?.()).toEqual({ 'Sky (scene sun)': 'sky', 'Directional Light': lamp.entity.id, Custom: 'custom' });
+    expect(sun.optionsProvider?.(sceneWith([lamp]))).toEqual({ 'Sky (scene sun)': 'sky', 'Directional Light': lamp.entity.id, Custom: 'custom' });
     expect([waterType.create().sun, lit.sun, custom.sun].map((value) => sun.toModel?.(value))).toEqual([
       'sky',
       lamp.entity.id,
@@ -567,7 +567,7 @@ describe('the collider\'s pane', () => {
       ...MATERIAL_ROWS,
     ]);
     // Then the project's layers, which its Layer row lists: a new project's here.
-    expect(paneEntriesFor(registries, collider(shapeKindOf(kind))).key).toBe(`collider:${kind}:default:Default`);
+    expect(paneEntriesFor(registries, services, collider(shapeKindOf(kind))).key).toBe(`collider:${kind}:default:Default`);
   });
 
   const AFTER = ['Is sensor', 'Layer', '—', 'Material'];
@@ -598,7 +598,7 @@ describe('the collider\'s pane', () => {
     const rotation = row(collider('box'), 'shape.rotation');
 
     expect(rotation.toModel?.([Math.PI, 0, Math.PI / 2])).toEqual({ x: 180, y: 0, z: 90 });
-    expect(row(collider('box'), 'layer').optionsProvider?.()).toEqual({ Default: 'default' });
+    expect(row(collider('box'), 'layer').optionsProvider?.(createEmptyScene())).toEqual({ Default: 'default' });
     const { rows, tunable: tuning } = tunable(collider('box'));
     expect(tuning).toBe(rows);
   });
@@ -641,7 +641,7 @@ describe('the joint\'s pane', () => {
     ],
   ] satisfies [JointKind, unknown[]][])('is, for a %s, what was written by hand, its rows under Type', (kind, own) => {
     expect(rows(joint(kind))).toEqual([TYPE, ...own, ...AROUND]);
-    expect(paneEntriesFor(registries, joint(kind)).key).toBe(`joint:${kind}`);
+    expect(paneEntriesFor(registries, services, joint(kind)).key).toBe(`joint:${kind}`);
   });
 
   it('shows the limits and the motor\'s settings while each is on', () => {
@@ -674,7 +674,7 @@ describe('the joint\'s pane', () => {
     expect(row(joint('hinge'), 'motion.limits.min').toModel?.(-Math.PI / 2)).toBeCloseTo(-90);
     expect(row(joint('hinge'), 'motion.motor.speed').fromModel?.(90)).toBeCloseTo(Math.PI / 2);
     expect(row(joint('slider'), 'motion.limits.min').toModel).toBeUndefined();
-    expect(row(joint('hinge'), 'connectedEntity').optionsProvider?.()).toMatchObject({ World: '' });
+    expect(row(joint('hinge'), 'connectedEntity').optionsProvider?.(createEmptyScene())).toMatchObject({ World: '' });
     const { rows, tunable: tuning } = tunable(joint('hinge'));
     expect(tuning).toBe(rows);
   });
@@ -793,7 +793,7 @@ describe('the audio source\'s pane', () => {
   });
 
   it('writes the switch as the two ends of the dial', () => {
-    const spatialize = paneEntriesFor(registries, audioSourceType.create()).entries.find(
+    const spatialize = paneEntriesFor(registries, services, audioSourceType.create()).entries.find(
       (entry): entry is FieldSpec => 'path' in entry && entry.label === 'Spatialize',
     );
 
@@ -806,14 +806,15 @@ describe('the script\'s pane', () => {
   const DOOR = fixedId('asset', 'door-script');
   const door = { ...scriptType.create(), assetId: DOOR };
 
-  /** What a build leaves in the store: the door script, declaring `properties`. */
+  /** What a build leaves in the scripts' state: the door script, declaring `properties`. */
   const built = (properties: ScriptProperties): void => {
     class Door extends Behaviour {
       static override properties = properties;
     }
-    useScriptStore.setState({ scripts: new Map([[DOOR, Door]]), revision: useScriptStore.getState().revision + 1 });
+    const { scripts } = services;
+    seed(scripts.store, { scripts: new Map([[DOOR, Door]]), revision: scripts.store.getState().revision + 1 });
   };
-  afterEach(() => useScriptStore.setState({ scripts: NO_SCRIPTS }));
+  afterEach(() => seed(services.scripts.store, { scripts: NO_SCRIPTS }));
 
   it('is its script, as an asset slot, then a row per property the script declares', () => {
     expect(rows(scriptType.create())).toEqual([{ params: { view: 'asset', assetKind: 'script' }, path: ['assetId'], label: 'Script' }]);

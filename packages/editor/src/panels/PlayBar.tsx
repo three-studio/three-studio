@@ -1,10 +1,9 @@
 import { findScene } from '@three-studio/core';
-import { Box, ChartNoAxesColumn, Pause, Play } from 'lucide-react';
-import { useEditorStore } from '../state/editorStore';
-import { useProjectStore } from '../state/projectStore';
-import { useViewportStore } from '../state/viewportStore';
-import { ToolButton } from '../ui/ToolButton';
-import { tooltip } from '../ui/Tooltip';
+import { Pause, Play } from 'lucide-react';
+import { useServices } from '../servicesContext';
+import { ToolbarGroup } from '../shell/ToolbarGroup';
+import { tooltip } from '@three-studio/ui';
+import { useStore } from 'zustand';
 import { ViewHeader } from './PanelShell';
 
 /**
@@ -29,14 +28,24 @@ import { ViewHeader } from './PanelShell';
  * Full screen, where the bar is not, keeps it as it was left.
  */
 export function PlayBar() {
-  const showStats = useEditorStore((s) => s.showStats);
-  const toggleStats = useEditorStore((s) => s.toggleStats);
-  const showPhysicsDebug = useEditorStore((s) => s.showPhysicsDebug);
-  const togglePhysicsDebug = useEditorStore((s) => s.togglePhysicsDebug);
-  const sceneName = useRunningSceneName();
-
   return (
     <ViewHeader data-play-bar>
+      <ToolbarGroup place="play.status" />
+      {/* Stats where the edit tools have it, the last of the right-hand group,
+          in the same strip: the swap at the press and at Stop leaves it under
+          the pointer, as the transport puts Stop where Play was. */}
+      <div className="ml-auto flex items-center gap-0.5">
+        <ToolbarGroup place="play.view" />
+      </div>
+    </ViewHeader>
+  );
+}
+
+/** What the game is doing, as a glyph, and which scene it runs. */
+export function RunningGame() {
+  const sceneName = useRunningSceneName();
+  return (
+    <>
       {/* In a tool button's box, so the glyph sits where the first edit tool was. */}
       <span className="flex h-7 w-7 shrink-0 items-center justify-center">
         <PlayGlyph />
@@ -50,21 +59,7 @@ export function PlayBar() {
           {sceneName}
         </span>
       )}
-      {/* Stats where the edit tools have it, the last of the right-hand group,
-          in the same strip: the swap at the press and at Stop leaves it under
-          the pointer, as the transport puts Stop where Play was. */}
-      <div className="ml-auto flex items-center gap-0.5">
-        <ToolButton
-          icon={Box}
-          label="Physics"
-          hint="Rapier's debug view: colliders, bodies and joints, as the solver holds them"
-          active={showPhysicsDebug}
-          takesNoFocus
-          onClick={togglePhysicsDebug}
-        />
-        <ToolButton icon={ChartNoAxesColumn} label="Stats" active={showStats} takesNoFocus onClick={toggleStats} />
-      </div>
-    </ViewHeader>
+    </>
   );
 }
 
@@ -76,7 +71,7 @@ export function PlayBar() {
  * pressed — before the game's first frame too.
  */
 function PlayGlyph() {
-  const paused = useEditorStore((s) => s.playState === 'paused');
+  const paused = useStore(useServices().play.store, (s) => s.playState === 'paused');
   const Glyph = paused ? Pause : Play;
   return <Glyph size={12} aria-hidden className={`shrink-0 fill-current ${paused ? 'text-pause' : 'text-play'}`} />;
 }
@@ -90,6 +85,7 @@ function PlayGlyph() {
  * scene or the scene is renamed, and at no other change of the list.
  */
 function useRunningSceneName(): string | null {
-  const id = useViewportStore((s) => s.runningScene);
-  return useProjectStore((s) => (id === null ? null : (findScene(s.scenes, id)?.name ?? null)));
+  const { play, project } = useServices();
+  const id = useStore(play.store, (s) => s.runningScene);
+  return useStore(project.store, (s) => (id === null ? null : (findScene(s.scenes, id)?.name ?? null)));
 }

@@ -1,6 +1,11 @@
-import { fieldOptions, type EntityDoc, type FieldDef, type SceneDoc } from '@three-studio/core';
-import { useAssetStore } from '../state/assetStore';
-import { useDocumentStore } from '../state/documentStore';
+import {
+  fieldOptions,
+  isRecord,
+  type AssetEntry,
+  type EntityDoc,
+  type FieldDef,
+  type SceneDoc,
+} from '@three-studio/core';
 import type { BoundSpec, Declared } from './fields';
 
 /** A declared field and the key it is stored under. */
@@ -22,7 +27,7 @@ export function declaredControl(spec: Declared): {
   params?: Record<string, unknown>;
   toModel?: (value: unknown) => unknown;
   fromModel?: (value: unknown) => unknown;
-  optionsProvider?: () => Record<string, string>;
+  optionsProvider?: (scene: SceneDoc) => Record<string, string>;
 } {
   switch (spec.type) {
     case undefined:
@@ -55,11 +60,11 @@ export function declaredControl(spec: Declared): {
       return {
         params,
         toModel: (value) => {
-          const tuple = value as readonly number[];
+          const tuple: readonly unknown[] = Array.isArray(value) ? value : [];
           return Object.fromEntries(axes.map((axis, index) => [axis, tuple[index]]));
         },
         fromModel: (value) => {
-          const point = value as Record<string, number>;
+          const point = isRecord(value) ? value : {};
           return axes.map((axis) => point[axis]);
         },
       };
@@ -67,18 +72,24 @@ export function declaredControl(spec: Declared): {
 
     case 'entity':
       return {
-        optionsProvider: () => ({ None: '', ...entityChoices(useDocumentStore.getState().scene) }),
+        optionsProvider: (scene) => ({ None: '', ...entityChoices(scene) }),
       };
 
     case 'asset':
-      return {
-        optionsProvider: () => {
-          const assets = useAssetStore.getState().manifest.assets;
-          const matching = spec.kind ? assets.filter((a) => a.kind === spec.kind) : assets;
-          return { None: '', ...Object.fromEntries(matching.map((a) => [a.name, a.id])) };
-        },
-      };
+      // The project's assets are the window's, not the type's: the producer
+      // that declares the row lists them (`assetChoices`).
+      return {};
   }
+}
+
+/**
+ * A declared asset row's choices: the project's assets of the kind it names, by
+ * name, after an empty one. The kind is a string, as a script declares it: a
+ * kind no asset has lists nothing but None.
+ */
+export function assetChoices(assets: readonly AssetEntry[], kind: string | undefined): Record<string, string> {
+  const matching = kind ? assets.filter((a) => a.kind === kind) : assets;
+  return { None: '', ...Object.fromEntries(matching.map((a) => [a.name, a.id])) };
 }
 
 /**

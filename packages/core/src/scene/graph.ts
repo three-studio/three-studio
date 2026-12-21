@@ -260,7 +260,7 @@ function deepCopy<T>(value: T): T {
  * A list rather than a boolean: a message naming the entity and the edge is the
  * difference between ten minutes and an afternoon. Empty means sound.
  *
- * Wired as a DEV assertion after every mutation (`documentStore.mutate`), so the
+ * Wired as a DEV assertion after every mutation (the editor's `documents.mutate`), so the
  * next operation that breaks an edge says so at once instead of waiting for a
  * reload to be quietly repaired by `repairHierarchy`.
  */

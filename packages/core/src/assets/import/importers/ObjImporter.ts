@@ -1,7 +1,6 @@
-import type { ObjModelSettings } from '../../schema';
 import type { TextReader } from '../AssetImporter';
 import { CompanionSet, relativeDirname, relativeJoin } from '../companions';
-import { field, type FieldRow } from '../../../fields';
+import { modelFormat, modelKind, type ModelSettings } from '../../kinds';
 import { fixedId } from '../../../ids';
 import { ModelImporter } from './ModelImporter';
 
@@ -17,19 +16,15 @@ const OBJ_LIBRARY = /^\s*mtllib\s+(.+)$/gm;
  * textures. Only the second level carries the maps, so following just the first
  * gives a model that imports and renders white.
  */
-export class ObjImporter extends ModelImporter<ObjModelSettings> {
+export class ObjImporter extends ModelImporter {
   readonly id = fixedId('importer', 'model.obj');
   readonly extensions = ['obj'];
   override get label(): string {
     return 'OBJ';
   }
 
-  defaultSettings(): ObjModelSettings {
-    return { ...this.baseDefaults(), format: 'obj', computeNormals: true };
-  }
-
-  protected override formatFields(): readonly FieldRow[] {
-    return [field.group('OBJ', [field.toggle('computeNormals', 'Compute normals if missing')])];
+  override defaultSettings(): ModelSettings {
+    return { ...modelKind.create(), format: modelFormat('obj') };
   }
 
   override async companions(fileName: string, read: TextReader): Promise<readonly string[]> {

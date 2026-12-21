@@ -1,8 +1,10 @@
 import { Ban, CircleAlert, Info, Search, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useConsoleStore, type LogEntry, type LogLevel } from '../state/consoleStore';
+import { useStore } from 'zustand';
+import type { LogEntry, LogLevel } from '../services/console';
+import { useServices } from '../servicesContext';
 import { PanelToolbar } from './PanelShell';
-import { tooltip } from '../ui/Tooltip';
+import { tooltip } from '@three-studio/ui';
 
 const LEVEL_STYLE: Record<LogLevel, { icon: typeof Info; className: string; label: string }> = {
   log: { icon: Info, className: 'text-ink-muted', label: 'Messages' },
@@ -11,10 +13,9 @@ const LEVEL_STYLE: Record<LogLevel, { icon: typeof Info; className: string; labe
 };
 
 export function ConsolePanel() {
-  const entries = useConsoleStore((s) => s.entries);
-  const levels = useConsoleStore((s) => s.levels);
-  const clear = useConsoleStore((s) => s.clear);
-  const toggleLevel = useConsoleStore((s) => s.toggleLevel);
+  const { console } = useServices();
+  const entries = useStore(console.store, (s) => s.entries);
+  const levels = useStore(console.store, (s) => s.levels);
 
   const [query, setQuery] = useState('');
   const [pinned, setPinned] = useState(true);
@@ -55,7 +56,7 @@ export function ConsolePanel() {
       <PanelToolbar>
         <button
           type="button"
-          onClick={clear}
+          onClick={console.clear}
           className="flex h-5 shrink-0 items-center gap-1 rounded-sm px-1.5 text-2xs text-ink-muted hover:bg-surface-3 hover:text-ink"
         >
           <Ban size={11} />
@@ -85,7 +86,7 @@ export function ConsolePanel() {
               key={level}
               type="button"
               {...tooltip(style.label)}
-              onClick={() => toggleLevel(level)}
+              onClick={() => console.toggleLevel(level)}
               className={`flex h-5 shrink-0 items-center gap-1 rounded-sm px-1.5 text-2xs ${
                 levels[level] ? `bg-surface-3 ${style.className}` : 'text-ink-dim'
               }`}

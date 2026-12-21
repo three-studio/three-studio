@@ -19,9 +19,8 @@ import {
 } from '@tweakpane/core';
 import { assetKindMime, droppedAssetId } from '../assets/assetDrag';
 import type { AssetSlotParams } from './fields';
-import { useAssetStore } from '../state/assetStore';
-import { useOverlayStore } from '../state/overlayStore';
-import { floatElement } from '../ui/Floating';
+import type { AssetsService } from '../services/assets';
+import { floatElement, type OverlayStack } from '@three-studio/ui';
 
 /**
  * A Tweakpane control for referencing a project asset.
@@ -59,13 +58,17 @@ export type AssetFieldParams = AssetSlotParams & BaseInputParams;
 /**
  * The two things this control does that are not its own business.
  *
- * It used to reach for them: `browseAndImport` from the import store and
- * `showPanel` from the dock. That was the last edge of an import cycle, and it
+ * It used to reach for them: the import dialog from its store and `showPanel`
+ * from the dock. That was the last edge of an import cycle, and it
  * was the wrong direction besides — a declarative field table does not drive
  * the import dialog and does not decide which panel is in front. They are
  * handed in when the plugin is built, by the panel that owns the Inspector.
  */
 export interface AssetFieldActions {
+  /** The window's surfaces, which the picker joins while it is open. */
+  overlays: OverlayStack;
+  /** The project's assets, which the slot names and the picker lists. */
+  assets: AssetsService;
   /** Opens the import dialog; resolves with everything that came in. */
   importAssets: () => Promise<readonly AssetEntry[]>;
   /** Shows an asset where the author can see it. */
@@ -92,7 +95,7 @@ const ICONS = {
 function iconButton(document: Document, name: keyof typeof ICONS, title: string): HTMLButtonElement {
   const button = document.createElement('button');
   button.type = 'button';
-  // The editor's tooltip, which `ui/Tooltip`'s host reads off any element,
+  // The editor's tooltip, which the kit's `TooltipHost` reads off any element,
   // React's or not — a `title` would have macOS draw one of its own as well.
   // The label keeps the name the `title` used to give the button.
   button.dataset['tooltip'] = title;
@@ -168,6 +171,11 @@ class PreviewTooltip {
 class AssetPicker {
   private element: HTMLElement | null = null;
 
+  constructor(
+    private readonly overlays: OverlayStack,
+    private readonly assets: AssetsService,
+  ) {}
+
   open(
     anchor: HTMLElement,
     kind: AssetKind,
@@ -195,7 +203,7 @@ class AssetPicker {
     list.style.cssText = 'flex:1 1 auto;overflow-y:auto;';
     element.appendChild(list);
 
-    const assets = useAssetStore.getState().byKind(kind);
+    const assets = this.assets.byKind(kind);
     const render = () => {
       const needle = search.value.trim().toLowerCase();
       const matches = assets.filter((asset) => asset.name.toLowerCase().includes(needle));
@@ -256,7 +264,7 @@ class AssetPicker {
     element.style.left = `${Math.max(4, Math.min(rect.left, window.innerWidth - box.width - 4))}px`;
 
     const dismiss = (event: PointerEvent) => {
-      if (!element.contains(event.target as Node)) this.close();
+      if (!(event.target instanceof Node && element.contains(event.target))) this.close();
     };
     // Captured, so the menu closes before the click lands behind it.
     document.addEventListener('pointerdown', dismiss, true);
@@ -266,7 +274,7 @@ class AssetPicker {
     // the stack, and — the reason this matters at all — the editor's shortcuts
     // stop firing while the picker has the keyboard.
     const overlayId = `asset-picker:${createId()}`;
-    useOverlayStore.getState().open({
+    this.overlays.open({
       id: overlayId,
       kind: 'popover',
       close: () => this.close(),
@@ -274,7 +282,7 @@ class AssetPicker {
 
     this.teardown = () => {
       document.removeEventListener('pointerdown', dismiss, true);
-      useOverlayStore.getState().close(overlayId);
+      this.overlays.close(overlayId);
     };
 
     search.focus({ preventScroll: true });
@@ -304,6 +312,7 @@ class AssetFieldView implements View {
     kind: AssetKind,
     private readonly emptyLabel: string,
     private readonly viewProps: ViewProps,
+    private readonly assets: AssetsService,
   ) {
     this.element = document.createElement('div');
     this.element.classList.add('tp-asset');
@@ -342,7 +351,7 @@ class AssetFieldView implements View {
   render(assetId: string): void {
     // The pane hands over text: an id, or `NONE`, and neither names an entry
     // unless it is an id.
-    const entry = isAssetId(assetId) ? useAssetStore.getState().byId(assetId) : undefined;
+    const entry = isAssetId(assetId) ? this.assets.byId(assetId) : undefined;
     const empty = assetId === NONE;
 
     this.name.textContent = empty ? this.emptyLabel : (entry?.name ?? '(missing)');
@@ -389,7 +398,7 @@ class AssetFieldController implements ValueController<string, AssetFieldView> {
   readonly viewProps: ViewProps;
   private readonly kind: AssetKind;
   private readonly emptyLabel: string;
-  private readonly picker = new AssetPicker();
+  private readonly picker: AssetPicker;
 
   constructor(
     document: Document,
@@ -405,7 +414,8 @@ class AssetFieldController implements ValueController<string, AssetFieldView> {
     this.viewProps = config.viewProps;
     this.kind = config.kind;
     this.emptyLabel = config.emptyLabel;
-    this.view = new AssetFieldView(document, config.kind, config.emptyLabel, config.viewProps);
+    this.picker = new AssetPicker(actions.overlays, actions.assets);
+    this.view = new AssetFieldView(document, config.kind, config.emptyLabel, config.viewProps, actions.assets);
 
     this.view.name.addEventListener('click', () => {
       this.picker.open(this.view.element, this.kind, this.emptyLabel, this.value.rawValue, (id) => {
@@ -461,7 +471,7 @@ class AssetFieldController implements ValueController<string, AssetFieldView> {
 
     element.addEventListener('dragleave', (event) => {
       // Moving between the row's own children fires dragleave; ignore those.
-      if (element.contains(event.relatedTarget as Node)) return;
+      if (event.relatedTarget instanceof Node && element.contains(event.relatedTarget)) return;
       this.view.setDropTarget(false);
     });
 

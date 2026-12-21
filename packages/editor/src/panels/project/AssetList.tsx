@@ -1,20 +1,23 @@
 import type { AssetEntry } from '@three-studio/core';
 import { Folder, FolderOpen, Pencil, Trash2 } from 'lucide-react';
 import { deleteFolder, renameFolder, showAssetFile } from '../../commands/assetCommands';
-import { commandById, contextForAsset } from '../../commands/registry';
+import { contextForAsset } from '../../commands/command';
+import { deleteAsset } from '../../commands/assetCommands';
 import { useRegistries } from '../../registriesContext';
+import { useServices } from '../../servicesContext';
 import { setAssetDragPayload } from '../../assets/assetDrag';
 import { showInFileManagerLabel } from '../../platform';
-import { useAssetStore, type AssetSortKey } from '../../state/assetStore';
-import { KIND_ICON, formatBytes } from './kinds';
-import { tooltip } from '../../ui/Tooltip';
+import type { AssetSortKey } from '../../services/assets';
+import { GENERIC_ASSET_ICON } from '../../assets/kindView';
+import { formatBytes } from './labels';
+import { tooltip } from '@three-studio/ui';
 
 /**
  * The same assets as a table, for the times a name and a size matter more than
  * a thumbnail.
  *
  * Not memoised, unlike the tiles: this is one component drawing every row, so
- * there is nothing for a memo to spare. It reaches the store for its actions
+ * there is nothing for a memo to spare. It reaches the window's assets for its actions
  * for the same reason they do.
  */
 export function AssetList({
@@ -22,17 +25,20 @@ export function AssetList({
   folders,
   sortKey,
   revealed,
+  inspected,
 }: {
   assets: AssetEntry[];
   folders: string[];
   sortKey: AssetSortKey;
   revealed: string | null;
+  /** The asset shown in the Inspector. */
+  inspected: string | null;
 }) {
   const registries = useRegistries();
-  const onSort = useAssetStore((s) => s.setSort);
-  const onOpenFolder = useAssetStore((s) => s.setFolder);
+  const services = useServices();
+  const { setSort: onSort, setFolder: onOpenFolder } = services.assets;
   const onRemove = (asset: AssetEntry) =>
-    commandById('deleteAsset').run(contextForAsset(registries, asset.id));
+    deleteAsset.run(contextForAsset(registries, services, asset.id));
   const columns: readonly { key: AssetSortKey; label: string; className: string }[] = [
     { key: 'name', label: 'Name', className: 'flex-1' },
     { key: 'kind', label: 'Type', className: 'w-16' },
@@ -71,7 +77,7 @@ export function AssetList({
             type="button"
             aria-label="Rename folder"
             {...tooltip('Rename folder')}
-            onClick={() => void renameFolder(path)}
+            onClick={() => void renameFolder(services, path)}
             className="w-5 text-ink-dim opacity-0 hover:text-ink group-hover:opacity-100"
           >
             <Pencil size={11} />
@@ -80,7 +86,7 @@ export function AssetList({
             type="button"
             aria-label="Delete folder"
             {...tooltip('Delete folder')}
-            onClick={() => void deleteFolder(path)}
+            onClick={() => void deleteFolder(services, path)}
             className="w-5 text-ink-dim opacity-0 hover:text-error group-hover:opacity-100"
           >
             <Trash2 size={11} />
@@ -89,31 +95,32 @@ export function AssetList({
       ))}
 
       {assets.map((asset) => {
-        const Icon = KIND_ICON[asset.kind];
+        const Icon = registries.assetKindViews.get(asset.kind)?.icon ?? GENERIC_ASSET_ICON;
         return (
           <div
             key={asset.id}
             draggable
             onDragStart={(event) => setAssetDragPayload(event.dataTransfer, asset)}
+            onClick={() => services.ui.inspectAsset(asset.id)}
             ref={(element) => {
               if (asset.id === revealed) element?.scrollIntoView({ block: 'nearest' });
             }}
             className={`group flex cursor-pointer items-center gap-2 px-2 py-1 hover:bg-surface-2 ${
-              asset.id === revealed ? 'bg-accent-dim' : ''
+              asset.id === revealed || asset.id === inspected ? 'bg-accent-dim' : ''
             }`}
           >
             <Icon size={12} className="shrink-0 text-ink-muted" />
             <span className="min-w-0 flex-1 truncate text-ink">{asset.name}</span>
-            <span className="w-16 capitalize text-ink-dim">{asset.kind}</span>
+            <span className="w-16 truncate text-ink-dim">{registries.assetKinds.get(asset.kind)?.label ?? asset.kind}</span>
             <span className="w-16 text-right text-ink-dim">{formatBytes(asset.sizeBytes)}</span>
             <span className="w-20 text-right text-ink-dim">
               {new Date(asset.importedAt).toLocaleDateString()}
             </span>
             <button
               type="button"
-              aria-label={showInFileManagerLabel()}
-              {...tooltip(showInFileManagerLabel())}
-              onClick={() => void showAssetFile(asset.path)}
+              aria-label={showInFileManagerLabel(services.host.platform)}
+              {...tooltip(showInFileManagerLabel(services.host.platform))}
+              onClick={() => void showAssetFile(services, asset.path)}
               className="w-5 text-ink-dim opacity-0 hover:text-ink group-hover:opacity-100"
             >
               <FolderOpen size={11} />

@@ -1,4 +1,4 @@
-import type { DeviceTransport } from '@three-studio/core';
+import { devicesLaunchForceWebGL, devicesLaunchMaxPixelRatio, devicesLaunchStats, type DeviceTransport } from '@three-studio/core';
 import {
   Camera,
   ChevronRight,
@@ -7,23 +7,27 @@ import {
   ExternalLink,
   RotateCw,
   TriangleAlert,
-  type LucideIcon,
 } from 'lucide-react';
 import { Fragment, useEffect, useState, type ReactNode, type RefObject } from 'react';
 import {
   captureDevice,
   chooseDeviceAddress,
   chooseDeviceTransport,
+  copyDeviceLink,
+  deviceServerPort,
+  launchOnDevices,
+  newDeviceLink,
+  openDevicePage,
+  reclaimDevicePort,
   restartDevice,
-  setLaunchOptions,
+  setLaunchOption,
   setLiveReload,
+  stopDeviceServer,
 } from '../commands/deviceCommands';
-import { commandById, currentContext, type CommandId } from '../commands/registry';
+import { currentContext, type Command } from '../commands/command';
 import { useRegistries } from '../registriesContext';
-import { refreshDevices } from '../state/deviceStore';
-import { Popover } from '../ui/Popover';
-import { QrCode } from '../ui/QrCode';
-import { tooltip } from '../ui/Tooltip';
+import { useServices } from '../servicesContext';
+import { Popover, QrCode, tooltip, type Icon as IconComponent } from '@three-studio/ui';
 import type { CertificateView, DeviceDot, DeviceRow, DeviceView } from './deviceView';
 
 /**
@@ -160,28 +164,28 @@ function StatusBadge({ dot, label }: { dot: DeviceDot; label: string }) {
 
 /** A button that runs a command, and is greyed while it cannot. */
 function Action({
-  id,
+  command,
   label,
   title,
   tone = 'plain',
   icon: Icon,
   className = '',
 }: {
-  id: CommandId;
+  command: Command;
   label: string;
   title?: string | undefined;
   tone?: ButtonTone;
-  icon?: LucideIcon;
+  icon?: IconComponent;
   className?: string;
 }) {
   const registries = useRegistries();
-  const command = commandById(id);
+  const services = useServices();
   return (
     <button
       type="button"
       {...tooltip(title)}
-      disabled={!command.can(currentContext(registries))}
-      onClick={() => command.run(currentContext(registries))}
+      disabled={!command.can(currentContext(registries, services))}
+      onClick={() => command.run(currentContext(registries, services))}
       className={`${BUTTON_TONES[tone]} ${className}`}
     >
       {Icon !== undefined && <Icon size={11} aria-hidden />}
@@ -267,14 +271,14 @@ function PortRow({ view }: { view: DeviceView }) {
       <div className="flex min-w-0 flex-col gap-1.5">
         <div className="flex items-center justify-between gap-2">
           <span className="tabular-nums text-ink">{view.port}</span>
-          <Action id="deviceServerPort" label="Change…" tone="secondary" />
+          <Action command={deviceServerPort} label="Change…" tone="secondary" />
         </div>
         {(view.note !== null || view.takeBack) && (
           <Callout tone="warning">
             {view.note !== null && <p>{view.note}</p>}
             {view.takeBack && (
               <Action
-                id="reclaimDevicePort"
+                command={reclaimDevicePort}
                 label={`Take Back ${view.requestedPort}`}
                 tone="secondary"
                 className="self-start"
@@ -288,13 +292,14 @@ function PortRow({ view }: { view: DeviceView }) {
 }
 
 function AddressRow({ view }: { view: DeviceView }) {
+  const services = useServices();
   return (
     <label className={ROW}>
       <span className={ROW_LABEL}>Address</span>
       <span className="flex min-w-0 flex-col gap-1">
         <select
           value={view.address}
-          onChange={(event) => void chooseDeviceAddress(event.target.value || null)}
+          onChange={(event) => void chooseDeviceAddress(services, event.target.value || null)}
           className={SELECT}
         >
           {view.addresses.map((option) => (
@@ -325,6 +330,7 @@ const TRANSPORTS: readonly { value: DeviceTransport; label: string }[] = [
  * its certificate, which reads as the price of that choice where it hangs.
  */
 function ProtocolRow({ view }: { view: DeviceView }) {
+  const services = useServices();
   return (
     <div className={ROW}>
       <span className={ROW_LABEL}>Protocol</span>
@@ -344,7 +350,7 @@ function ProtocolRow({ view }: { view: DeviceView }) {
                 name="device-transport"
                 value={value}
                 checked={view.transport === value}
-                onChange={() => void chooseDeviceTransport(value)}
+                onChange={() => void chooseDeviceTransport(services, value)}
                 className="sr-only"
               />
               {label}
@@ -364,6 +370,7 @@ function ProtocolRow({ view }: { view: DeviceView }) {
  * window, paused by a refusal, or relaunching.
  */
 function LiveReload({ view }: { view: DeviceView }) {
+  const services = useServices();
   const { on, note, tone, title } = view.liveReload;
   return (
     <div className="flex flex-col gap-0.5">
@@ -371,7 +378,7 @@ function LiveReload({ view }: { view: DeviceView }) {
         <input
           type="checkbox"
           checked={on}
-          onChange={(event) => void setLiveReload(event.target.checked)}
+          onChange={(event) => void setLiveReload(services, event.target.checked)}
         />
         Live reload
       </label>
@@ -412,6 +419,7 @@ function Option({
  * kept, and a stopped server starts on them.
  */
 function LaunchOptions({ view }: { view: DeviceView }) {
+  const services = useServices();
   const options = view.launchOptions;
   return (
     <Disclosure title="Launch options" aside={options.summary}>
@@ -419,17 +427,14 @@ function LaunchOptions({ view }: { view: DeviceView }) {
         label="Force WebGL2"
         checked={options.forceWebGL}
         note="Every device restarts on it."
-        onChange={(forceWebGL) => void setLaunchOptions({ forceWebGL })}
+        onChange={(forceWebGL) => void setLaunchOption(services, devicesLaunchForceWebGL, forceWebGL)}
       />
       <label className={ROW}>
         <span className={ROW_LABEL}>Pixel ratio</span>
         <span className="flex min-w-0 flex-col gap-1">
           <select
             value={options.pixelRatio}
-            onChange={(event) => {
-              const value = event.target.value;
-              void setLaunchOptions({ maxPixelRatio: value === '' ? null : Number(value) });
-            }}
+            onChange={(event) => void setLaunchOption(services, devicesLaunchMaxPixelRatio, event.target.value)}
             className={SELECT}
           >
             {options.pixelRatios.map((option) => (
@@ -445,7 +450,7 @@ function LaunchOptions({ view }: { view: DeviceView }) {
         label="Stats on screen"
         checked={options.stats}
         note="Each device draws its numbers in a corner, without restarting."
-        onChange={(stats) => void setLaunchOptions({ stats })}
+        onChange={(stats) => void setLaunchOption(services, devicesLaunchStats, stats)}
       />
     </Disclosure>
   );
@@ -521,7 +526,7 @@ function Help({ help }: { help: DeviceView['help'] }) {
 function Served({ view }: { view: DeviceView }) {
   const open = (
     <Action
-      id="openDevicePage"
+      command={openDevicePage}
       label="Open in Browser"
       title={view.localUrl ?? undefined}
       tone="secondary"
@@ -545,7 +550,7 @@ function Served({ view }: { view: DeviceView }) {
           {view.link}
         </p>
         <div className="flex flex-wrap gap-1.5">
-          <Action id="copyDeviceLink" label="Copy" tone="secondary" icon={Copy} />
+          <Action command={copyDeviceLink} label="Copy" tone="secondary" icon={Copy} />
           {open}
         </div>
       </div>
@@ -561,6 +566,7 @@ function Served({ view }: { view: DeviceView }) {
  * whole of it in the title, and selectable.
  */
 function DeviceItem({ row, view }: { row: DeviceRow; view: DeviceView }) {
+  const services = useServices();
   const why = row.insecure ? view.insecureNote : row.noWebGpu ? view.noWebGpuNote : null;
   return (
     <li className={`${LIST_ROW} flex flex-col gap-0.5`}>
@@ -586,7 +592,7 @@ function DeviceItem({ row, view }: { row: DeviceRow; view: DeviceView }) {
           aria-label={`Take a screenshot on ${row.label}`}
           {...tooltip(`Take a screenshot on ${row.label}`)}
           disabled={!row.canCapture || row.capturing}
-          onClick={() => void captureDevice(row.id)}
+          onClick={() => void captureDevice(services, row.id)}
           className={`shrink-0 rounded-sm p-1 text-ink-muted enabled:hover:bg-surface-3 enabled:hover:text-ink disabled:opacity-40 ${row.capturing ? 'animate-pulse' : ''}`}
         >
           <Camera size={12} strokeWidth={2} />
@@ -596,7 +602,7 @@ function DeviceItem({ row, view }: { row: DeviceRow; view: DeviceView }) {
           aria-label={`Restart ${row.label}`}
           {...tooltip(`Restart ${row.label}`)}
           disabled={!row.canRestart}
-          onClick={() => void restartDevice(row.id)}
+          onClick={() => void restartDevice(services, row.id)}
           className="-mr-1 shrink-0 rounded-sm p-1 text-ink-muted enabled:hover:bg-surface-3 enabled:hover:text-ink disabled:opacity-40"
         >
           <RotateCw size={12} strokeWidth={2} />
@@ -667,11 +673,12 @@ export function DevicePopover({
   view: DeviceView;
   onClose: () => void;
 }) {
+  const { devices } = useServices();
   // The status reads the addresses anew, and nothing else says that this
   // computer joined another Wi-Fi while the server ran.
   useEffect(() => {
-    void refreshDevices();
-  }, []);
+    void devices.refresh();
+  }, [devices]);
 
   const running = view.dot === 'running' || view.dot === 'slid';
 
@@ -736,9 +743,9 @@ export function DevicePopover({
         {/* Held at the bottom: on a short window the popover scrolls, and the
             buttons went out of sight with the text above them. */}
         <footer className="sticky bottom-0 flex items-center gap-2 border-t border-line-soft bg-surface-2 px-3 py-2">
-          <Action id="newDeviceLink" label="New Link…" className="-ml-2 mr-auto" />
-          <Action id="stopDeviceServer" label="Stop" tone="secondary" />
-          <Action id="launchOnDevices" label="Launch" tone="primary" />
+          <Action command={newDeviceLink} label="New Link…" className="-ml-2 mr-auto" />
+          <Action command={stopDeviceServer} label="Stop" tone="secondary" />
+          <Action command={launchOnDevices} label="Launch" tone="primary" />
         </footer>
       </div>
     </Popover>

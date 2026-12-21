@@ -162,6 +162,14 @@ export type SchemaField = FieldFacts &
         decode(value: unknown, path: DecodePath): Decoded<unknown>;
         readonly candidates?: true;
       }
+    /**
+     * A JSON array of `item`'s values, decoded item by item, each fault at its
+     * index. `default` is the list's; the item's own default is not read, since
+     * what a new item holds is for whatever adds it to say. Never drawn by
+     * derivation: an editor of a list is a drawer, which knows what an item is
+     * called and how one is made.
+     */
+    | { readonly type: 'list'; readonly item: SchemaField; readonly default: readonly unknown[] }
   );
 
 /** A type's fields by the key each is stored under. Their order is the order of the pane's rows. */
@@ -174,11 +182,12 @@ type VariantValue<Name extends string, Fields extends Schema> = {
   -readonly [Key in 'kind' | keyof Fields]: Key extends 'kind'
     ? Name
     : Key extends keyof Fields
-      ? ValueOf<Fields[Key]>
+      ? FieldValue<Fields[Key]>
       : never;
 };
 
-type ValueOf<Field> = Field extends { readonly type: 'number' }
+/** The value one field holds. */
+export type FieldValue<Field> = Field extends { readonly type: 'number' }
   ? number
   : Field extends { readonly type: 'boolean' }
     ? boolean
@@ -202,14 +211,16 @@ type ValueOf<Field> = Field extends { readonly type: 'number' }
                       ? { [Name in keyof V & string]: VariantValue<Name, V[Name]['fields']> }[keyof V & string]
                       : Field extends { readonly type: 'custom'; decode(value: unknown, path: DecodePath): Decoded<infer T> }
                         ? T
-                        : never;
+                        : Field extends { readonly type: 'list'; readonly item: infer Item }
+                          ? FieldValue<Item>[]
+                          : never;
 
 /**
  * The value a schema describes. A schema written `as const` gives an `enum` the
  * union of its options and a union the union of its variants, where a plain
  * literal would give `string`.
  */
-export type Infer<S extends Schema> = { -readonly [Key in keyof S]: ValueOf<S[Key]> };
+export type Infer<S extends Schema> = { -readonly [Key in keyof S]: FieldValue<S[Key]> };
 
 /** The `kind`s of a union field's variants; `never` for any other field. */
 type VariantName<Field> = Field extends { readonly type: 'union'; readonly variants: infer V } ? keyof V & string : never;
@@ -330,7 +341,13 @@ interface PlannedCustom {
   readonly candidates: boolean;
 }
 
-type Planned = PlannedLeaf | PlannedObject | PlannedUnion | PlannedCustom;
+interface PlannedList {
+  readonly form: 'list';
+  readonly item: Planned;
+  readonly holds: Holds;
+}
+
+type Planned = PlannedLeaf | PlannedObject | PlannedUnion | PlannedCustom | PlannedList;
 
 function leaf(check: Check<unknown>, reference: Reference | null = null): PlannedLeaf {
   return { form: 'leaf', check, reference };
@@ -402,6 +419,10 @@ function planField(field: SchemaField): Planned {
     }
     case 'custom':
       return { form: 'custom', decode: field.decode, candidates: field.candidates === true };
+    case 'list': {
+      const item = planField(field.item);
+      return { form: 'list', item, holds: holdsOf([item]) };
+    }
   }
 }
 
@@ -438,6 +459,12 @@ function decodeNode(node: Planned, value: unknown, path: DecodePath, faults: Dia
       faults.push(...decoded.diagnostics);
       return undefined;
     }
+    case 'list':
+      if (!Array.isArray(value)) {
+        faults.push(invalid(path, 'an array', value));
+        return undefined;
+      }
+      return value.map((item, index) => decodeNode(node.item, item, [...path, index], faults));
   }
 }
 
@@ -639,17 +666,24 @@ function inspect(object: PlannedObject, around: readonly PlannedObject[], where:
     const at = where === '' ? key : `${where}.${key}`;
     const problem = field.shownWhen === undefined ? null : conditionProblem(at, field.shownWhen, scopes);
     if (problem !== null) problems.push(problem);
-    if (node.form === 'object') inspect(node, scopes, at, problems);
-    if (node.form !== 'union' || field.type !== 'union') continue;
-    for (const [kind, variant] of node.variants) {
-      if (variant.keys.has('kind')) {
-        problems.push(`${at}.${kind}.kind: a variant holds no field named "kind", which is what names the variant`);
-      }
-      inspect(variant, scopes, `${at}.${kind}`, problems);
-      const faults: Diagnostic[] = [];
-      decodeNode(node, declaredVariant(field.variants, kind), [at], faults);
-      problems.push(...faults.map((fault) => `${fault.path.join('.')}: its default — ${fault.message}`));
+    inspectNode(field, node, scopes, at, problems);
+  }
+}
+
+/** `inspect` for what one field holds: an object's fields, a union's variants, a list's item. */
+function inspectNode(field: SchemaField, node: Planned, scopes: readonly PlannedObject[], at: string, problems: string[]): void {
+  if (node.form === 'object') inspect(node, scopes, at, problems);
+  // An item's conditions read the item first, then what holds the list.
+  if (node.form === 'list' && field.type === 'list') inspectNode(field.item, node.item, scopes, `${at}[]`, problems);
+  if (node.form !== 'union' || field.type !== 'union') return;
+  for (const [kind, variant] of node.variants) {
+    if (variant.keys.has('kind')) {
+      problems.push(`${at}.${kind}.kind: a variant holds no field named "kind", which is what names the variant`);
     }
+    inspect(variant, scopes, `${at}.${kind}`, problems);
+    const faults: Diagnostic[] = [];
+    decodeNode(node, declaredVariant(field.variants, kind), [at], faults);
+    problems.push(...faults.map((fault) => `${fault.path.join('.')}: its default — ${fault.message}`));
   }
 }
 
@@ -676,6 +710,22 @@ function planLinks(object: PlannedObject, path: readonly string[], links: Linked
     }
     if (node.form === 'object') planLinks(node, at, links, problems);
     if (node.form === 'union') for (const variant of node.variants.values()) planLinks(variant, at, links, problems);
+    // A link is found by fixed paths, which an item at an index has not.
+    if (node.form === 'list' && linksUnder(field)) problems.push(`${at.join('.')}: a list's items link no asset`);
+  }
+}
+
+/** Whether a field holds, at any depth, an object an asset fills. */
+function linksUnder(field: SchemaField): boolean {
+  switch (field.type) {
+    case 'object':
+      return field.linkedBy !== undefined || Object.values(field.fields).some(linksUnder);
+    case 'union':
+      return Object.values(field.variants).some((variant) => Object.values(variant.fields).some(linksUnder));
+    case 'list':
+      return linksUnder(field.item);
+    default:
+      return false;
   }
 }
 
@@ -709,6 +759,9 @@ function collectReferences<T>(
     }
     case 'custom':
       return;
+    case 'list':
+      if (node.holds[reference] && Array.isArray(value)) for (const item of value) collectReferences(node.item, item, reference, is, out);
+      return;
   }
 }
 
@@ -734,6 +787,9 @@ function collectCandidates(node: Planned, value: unknown, out: string[]): void {
     }
     case 'custom':
       if (node.candidates) stringsIn(value, out);
+      return;
+    case 'list':
+      if (node.holds.candidates && Array.isArray(value)) for (const item of value) collectCandidates(node.item, item, out);
       return;
   }
 }
@@ -768,6 +824,8 @@ function renamed(node: Planned, value: unknown, rename: Rename): unknown {
     }
     case 'custom':
       return node.candidates ? renamedStrings(value, rename) : value;
+    case 'list':
+      return Array.isArray(value) ? value.map((item) => renamed(node.item, item, rename)) : value;
   }
 }
 
@@ -857,5 +915,33 @@ export function planFields<const S extends Schema>(schema: S): FieldPlan<S> {
       return structuredClone(value[field]);
     },
     links,
+  };
+}
+
+/** What `planValue` derives from one field: its default and its decoder. */
+export interface ValuePlan<T> {
+  readonly default: T;
+  /** A stored value, checked as `FieldPlan.decode` checks a field, each fault's path starting with `path`. */
+  decode(value: unknown, path: DecodePath): Decoded<T>;
+}
+
+/**
+ * One field planned on its own, for a value that is no type's: a setting's.
+ * Throws on a field that contradicts itself, as `planFields` does.
+ */
+export function planValue<const F extends SchemaField>(field: F): ValuePlan<FieldValue<F>> {
+  const plan = planFields({ value: field });
+  return {
+    default: plan.defaults.value,
+    decode: (value, path) => {
+      const decoded = plan.decode({ value }, path);
+      if (decoded.ok) return { ok: true, value: decoded.value.value };
+      // The wrapper's key is no part of where the value sits.
+      const at = path.length;
+      return {
+        ok: false,
+        diagnostics: decoded.diagnostics.map((fault) => ({ ...fault, path: [...fault.path.slice(0, at), ...fault.path.slice(at + 1)] })),
+      };
+    },
   };
 }

@@ -6,8 +6,8 @@
  * also look identical to the harness's own probe: it reports the DOM, and the
  * whole editor chrome is React. Every panel, menu and label paints perfectly
  * with a renderer that never ran. So the question is asked of the renderer:
- * `viewportStore` carries what `WebGPURenderer.info.render` reported on the last
- * stats tick, and draw calls above zero is the one number that cannot be true of
+ * the viewport service's store carries what `WebGPURenderer.info.render`
+ * reported on the last stats tick, and draw calls above zero is the one number that cannot be true of
  * a window that drew nothing.
  *
  * **It returns a verdict; it does not throw.** A setup that throws makes
@@ -16,19 +16,19 @@
  * verdict out of the log — see `.github/workflows/ci.yml`.
  *
  * Nothing type-checks a script that is only text, so
- * `test/smokeDrewSomething.test.ts` runs it against the real store: a field
- * renamed there must break a test here, not CI's boot alone.
+ * `test/smokeDrewSomething.test.ts` runs it against a store of the real state's
+ * type: a field renamed there must break a test here, not CI's boot alone.
  */
 (async () => {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
   // The harness allows three seconds before running this, which is generous on
   // a machine with a GPU and not obviously generous on one without. Waiting for
-  // the stores rather than assuming them turns "React was still mounting" from
+  // the services rather than assuming them turns "React was still mounting" from
   // a TypeError about `undefined` into the wait it actually is.
-  for (let i = 0; i < 40 && window.__studioStores === undefined; i += 1) await wait(250);
-  if (window.__studioStores === undefined) return { verdict: 'editor-never-mounted' };
-  const viewport = window.__studioStores.viewport;
+  for (let i = 0; i < 40 && window.__studioServices === undefined; i += 1) await wait(250);
+  if (window.__studioServices === undefined) return { verdict: 'editor-never-mounted' };
+  const viewport = window.__studioServices.viewport.store;
 
   /*
    * Up to thirty seconds, because the stats are published on an interval and

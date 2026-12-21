@@ -1,6 +1,5 @@
 import { entitiesWith, isRecord, variantDefaults, waterSchema } from '@three-studio/core';
 import { extendPane } from '../../inspector/fields';
-import { useDocumentStore } from '../../state/documentStore';
 
 /** What the sky and a sun of the surface's own are offered as, beside the lights by name. */
 const SKY = 'sky';
@@ -23,8 +22,7 @@ export const pane = extendPane('water', {
             {
               path: row.path,
               label: row.label,
-              optionsProvider: () => {
-                const scene = useDocumentStore.getState().scene;
+              optionsProvider: (scene) => {
                 const lights = entitiesWith(scene, 'light')
                   .map((id) => scene.entities.get(id))
                   .filter((entity) => entity !== undefined);

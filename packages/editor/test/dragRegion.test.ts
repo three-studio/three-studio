@@ -11,13 +11,13 @@ import { describe, expect, it } from 'vitest';
  * reached an open menu's outside-press listener: the Window menu could not be
  * closed from there. Every other box the editor draws has to reach the page.
  *
- * The launcher is a window of its own, with drag strips of its own and no menu
- * to close.
+ * The launcher is a window of its own, in the desktop app, with drag strips of
+ * its own and no menu to close.
  */
 
 const editorSrc = fileURLToPath(new URL('../src', import.meta.url));
 
-const ALLOWED: ReadonlySet<string> = new Set([join('shell', 'TitleBar.tsx'), join('launcher', 'LauncherApp.tsx')]);
+const ALLOWED: ReadonlySet<string> = new Set([join('shell', 'TitleBar.tsx')]);
 
 /** A box made to drag: the utility in a class list, or the property written inline. */
 const DRAGS: readonly RegExp[] = [

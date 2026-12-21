@@ -4,15 +4,12 @@ import {
   createJointMotion,
   jointMotionField,
   audioSourceType,
-  createBuildProfiles,
   colliderType,
   createColliderShape,
   createComponent,
   createDefaultLayer,
   createEmptyScene,
   jointType,
-  createPhysicsSettings,
-  createRenderingSettings,
   fieldOptions,
   fixedId,
   type ColliderShapeKind,
@@ -21,7 +18,6 @@ import {
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import { paneEntriesFor } from '../src/inspector/panes';
-import { useProjectStore } from '../src/state/projectStore';
 import { declaredControl } from '../src/inspector/declaredFields';
 import {
   SCENE_SCHEMA,
@@ -33,8 +29,10 @@ import {
 } from '../src/inspector/schema';
 import { readPath } from '../src/inspector/target';
 import { builtInRegistries } from './registries';
+import { seed, testServices } from './services';
 
 const registries = builtInRegistries();
+const services = testServices({ registries });
 /** Every type the window knows, in the order it registered them. */
 const TYPES = registries.components.values().map((definition) => definition.id);
 
@@ -48,7 +46,7 @@ const TYPES = registries.components.values().map((definition) => definition.id);
  */
 
 function fields(): FieldSpec[] {
-  return paneEntriesFor(registries, audioSourceType.create()).entries.filter(
+  return paneEntriesFor(registries, services, audioSourceType.create()).entries.filter(
     (entry): entry is FieldSpec => !isSeparator(entry) && !isAction(entry) && 'path' in entry,
   );
 }
@@ -116,40 +114,35 @@ function jointOfKind(kind: JointKind): ComponentDoc {
 describe('the Collider pane', () => {
   /** The project open in the window, holding these layers beside the default one. */
   const projectWith = (...layers: { id: string; name: string }[]): void => {
-    useProjectStore.setState({
+    const settings = { 'physics.layers': [createDefaultLayer(), ...layers.map((layer) => ({ ...layer, ignores: [] }))] };
+    seed(services.project.store, {
       project: {
         version: PROJECT_FORMAT_VERSION,
         name: 'Layers',
         engineVersion: '0.6.0',
         startScene: fixedId('scene', 'scene-1'),
-        settings: {
-          loadingScene: null,
-          rendering: createRenderingSettings(),
-          physics: {
-            ...createPhysicsSettings(),
-            layers: [createDefaultLayer(), ...layers.map((layer) => ({ ...layer, ignores: [] }))],
-          },
-          build: createBuildProfiles('Layers'),
-        },
+        settings,
       },
     });
+    services.settings.adoptProject(settings);
   };
 
   it("lists the project's layers by name in its Layer row", () => {
-    const row = paneEntriesFor(registries, colliderOfKind('box')).entries.find(
+    const row = paneEntriesFor(registries, services, colliderOfKind('box')).entries.find(
       (entry): entry is FieldSpec => 'path' in entry && entry.path.join('.') === 'layer',
     );
     if (!row) throw new Error('no Layer row');
 
     projectWith({ id: 'p1', name: 'Player' });
-    expect(row.optionsProvider?.()).toEqual({ Default: 'default', Player: 'p1' });
+    expect(row.optionsProvider?.(createEmptyScene())).toEqual({ Default: 'default', Player: 'p1' });
 
-    useProjectStore.setState({ project: null });
-    expect(row.optionsProvider?.()).toEqual({ Default: 'default' });
+    // A project with no layers of its own: Default alone.
+    projectWith();
+    expect(row.optionsProvider?.(createEmptyScene())).toEqual({ Default: 'default' });
   });
 
   it('is keyed by those layers: one renamed is another list, which the Inspector builds again', () => {
-    const keyed = () => paneEntriesFor(registries, colliderOfKind('box')).key;
+    const keyed = () => paneEntriesFor(registries, services, colliderOfKind('box')).key;
 
     expect(keyed()).toBe('collider:box:default:Default');
     projectWith({ id: 'p1', name: 'Player' });
@@ -157,7 +150,7 @@ describe('the Collider pane', () => {
     projectWith({ id: 'p1', name: 'Hero' });
     expect(keyed()).toBe('collider:box:default:Default|p1:Hero');
 
-    useProjectStore.setState({ project: null });
+    seed(services.project.store, { project: null });
   });
 });
 
@@ -173,7 +166,7 @@ describe('the Collider pane', () => {
  */
 describe('every row that reads a tuple says so', () => {
   const rowsOf = (component: ComponentDoc): FieldSpec[] =>
-    paneEntriesFor(registries, component).entries.filter((entry): entry is FieldSpec => 'path' in entry);
+    paneEntriesFor(registries, services, component).entries.filter((entry): entry is FieldSpec => 'path' in entry);
 
   const axesOf = (spec: FieldSpec): number | null =>
     spec.type === 'vec2' ? 2 : spec.type === 'vec3' ? 3 : null;
@@ -255,7 +248,7 @@ describe('a declaration reaches Tweakpane only as parameters it knows', () => {
   });
 
   it.each(TYPES)('%s', (type) => {
-    for (const spec of paneEntriesFor(registries, createComponent(registries, type)).entries) {
+    for (const spec of paneEntriesFor(registries, services, createComponent(registries, type)).entries) {
       if (!('path' in spec)) continue;
       const unknown = Object.keys(paramsOf(spec as FieldSpec<never>)).filter(
         (key) => !KNOWN.has(key),
@@ -323,7 +316,7 @@ describe('a declared control fits the value it is bound to', () => {
 
   it.each(TYPES)('%s', (type) => {
     const component = createComponent(registries, type);
-    for (const spec of paneEntriesFor(registries, component).entries) {
+    for (const spec of paneEntriesFor(registries, services, component).entries) {
       if (!('path' in spec)) continue;
       check(type, spec, readPath(component, spec.path));
     }
@@ -331,7 +324,7 @@ describe('a declared control fits the value it is bound to', () => {
 
   it.each(COLLIDER_KINDS)('a collider of kind %s', (kind) => {
     const component = colliderOfKind(kind);
-    for (const spec of paneEntriesFor(registries, component).entries) {
+    for (const spec of paneEntriesFor(registries, services, component).entries) {
       if (!('path' in spec)) continue;
       check(`collider:${kind}`, spec, readPath(component, spec.path));
     }
@@ -339,7 +332,7 @@ describe('a declared control fits the value it is bound to', () => {
 
   it.each(JOINT_KINDS)('a joint of kind %s', (kind) => {
     const component = jointOfKind(kind);
-    for (const spec of paneEntriesFor(registries, component).entries) {
+    for (const spec of paneEntriesFor(registries, services, component).entries) {
       if (!('path' in spec)) continue;
       check(`joint:${kind}`, spec, readPath(component, spec.path));
     }

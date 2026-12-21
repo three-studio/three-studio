@@ -1,10 +1,7 @@
 import { fixedId } from '@three-studio/core';
 import { describe, expect, it, vi } from 'vitest';
-import { showPanel } from '../src/shell/dockApi';
 import { panelForChange, watchPanelFocus, type FocusInputs } from '../src/shell/panelFocus';
-import { useEditorStore } from '../src/state/editorStore';
-
-vi.mock('../src/shell/dockApi', () => ({ showPanel: vi.fn() }));
+import { testServices } from './services';
 
 /*
  * Bringing a panel forward is a reaction to a change of state, and it used to be
@@ -90,32 +87,35 @@ describe('what a change of state brings forward', () => {
   });
 });
 
-describe('what the stores ask for', () => {
+describe('what the services ask for', () => {
   it('brings nothing forward when the selection empties, and the Inspector on a request', () => {
     // The selection is no input, on purpose. Scene Settings… empties it, and so
     // does every click into empty space: were "nothing selected" the request,
     // the Inspector would come forward on every deselect, over whatever tab the
     // author had in front. Through the watcher, since a field the decision does
     // not read cannot be handed to it.
-    const stop = watchPanelFocus();
+    const services = testServices();
+    const showPanel = vi.spyOn(services.layout, 'showPanel');
+    const stop = watchPanelFocus(services);
     try {
-      useEditorStore.getState().setSelection([fixedId('entity', 'crate')]);
-      useEditorStore.getState().clearSelection();
+      services.documents.select([fixedId('entity', 'crate')]);
+      services.documents.select([]);
       expect(showPanel).not.toHaveBeenCalled();
 
-      useEditorStore.getState().requestSceneSettings();
-      expect(vi.mocked(showPanel).mock.calls).toEqual([['inspector']]);
+      services.ui.requestSceneSettings();
+      expect(showPanel.mock.calls).toEqual([['inspector']]);
     } finally {
       stop();
     }
   });
 
   it('brings the Console forward on a request', () => {
-    vi.mocked(showPanel).mockClear();
-    const stop = watchPanelFocus();
+    const services = testServices();
+    const showPanel = vi.spyOn(services.layout, 'showPanel');
+    const stop = watchPanelFocus(services);
     try {
-      useEditorStore.getState().requestConsole();
-      expect(vi.mocked(showPanel).mock.calls).toEqual([['console']]);
+      services.ui.requestConsole();
+      expect(showPanel.mock.calls).toEqual([['console']]);
     } finally {
       stop();
     }

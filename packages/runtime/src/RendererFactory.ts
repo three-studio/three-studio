@@ -1,3 +1,11 @@
+import {
+  renderingAntialias,
+  renderingExposure,
+  renderingForceWebGL,
+  renderingMaxPixelRatio,
+  renderingShadows,
+  type SettingsValues,
+} from '@three-studio/core';
 import { RectAreaLightTexturesLib } from 'three/addons/lights/RectAreaLightTexturesLib.js';
 import {
   ACESFilmicToneMapping,
@@ -86,6 +94,20 @@ export interface CreateRendererOptions {
   shadows?: boolean;
   /** `toneMappingExposure`. */
   exposure?: number;
+}
+
+/**
+ * A renderer's options as the project's settings say them: what the edit view
+ * and the player both make theirs with, so the two cannot read them apart.
+ */
+export function rendererOptionsOf(settings: SettingsValues): CreateRendererOptions {
+  return {
+    forceWebGL: settings.get(renderingForceWebGL),
+    antialias: settings.get(renderingAntialias),
+    maxPixelRatio: settings.get(renderingMaxPixelRatio),
+    shadows: settings.get(renderingShadows),
+    exposure: settings.get(renderingExposure),
+  };
 }
 
 /**

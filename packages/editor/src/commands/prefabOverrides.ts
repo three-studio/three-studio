@@ -9,7 +9,6 @@ import {
   type PrefabOverride,
   type SceneDoc,
 } from '@three-studio/core';
-import { expandedScene } from '../state/expansion';
 
 /**
  * Records an edit to an instance's contents as an override on the instance.
@@ -23,6 +22,7 @@ import { expandedScene } from '../state/expansion';
  */
 export function editInstance(
   registries: CoreRegistries,
+  expanded: SceneDoc,
   scene: SceneDoc,
   id: EntityId,
   apply: (override: PrefabOverride, current: readonly ComponentDoc[]) => void,
@@ -39,8 +39,8 @@ export function editInstance(
   if (!component) return;
 
   // The entity as it is drawn, overrides already applied — which is what the
-  // caller needs to build the next one from.
-  const expanded = expandedScene(registries).scene;
+  // caller needs to build the next one from: `expanded` is the document as it
+  // stood before the recipe, expanded.
   if (!expanded.entities.has(id)) return;
 
   const override: PrefabOverride = component.overrides[parts.local] ?? {};
@@ -62,22 +62,23 @@ export function overrideComponentPath(
   path: readonly string[],
   value: unknown,
 ): void {
-  const found = current.find((candidate) => candidate.id === componentId);
-  const component = found as unknown as Record<string, unknown> | undefined;
+  const component = current.find((candidate) => candidate.id === componentId);
   const head = path[0];
   const last = path.at(-1);
   if (!component || head === undefined || last === undefined) return;
 
   let stored: unknown = value;
   if (path.length > 1) {
-    const root = structuredClone(component[head]);
-    let target = root as Record<string, unknown>;
+    // Walked by key, an array's index included: a component's fields are
+    // records and tuples alike.
+    const root: unknown = structuredClone(Reflect.get(component, head));
+    let target: unknown = root;
     for (const key of path.slice(1, -1)) {
-      const next = target[key];
-      if (typeof next !== 'object' || next === null) return;
-      target = next as Record<string, unknown>;
+      if (typeof target !== 'object' || target === null) return;
+      target = Reflect.get(target, key);
     }
-    target[last] = value;
+    if (typeof target !== 'object' || target === null) return;
+    Reflect.set(target, last, value);
     stored = root;
   }
 

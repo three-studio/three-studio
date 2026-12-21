@@ -1,7 +1,7 @@
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PROJECT_FILE_NAME, fixedId, type SceneId } from '@three-studio/core';
+import { PROJECT_FILE_NAME, fixedId, scenesLoading, withSetting, type SceneId } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import { createProject, discoverScenes, readProject, updateProject } from '../src/main/project';
 import { createScene, renameScene, setStartScene } from '../src/main/scenes';
@@ -47,13 +47,13 @@ describe('two windows writing the project file at once', () => {
       setStartScene(root, boss),
       updateProject(root, (current) => ({
         ...current,
-        settings: { ...current.settings, loadingScene: fixedId('scene', 'splash') },
+        settings: withSetting(current.settings, scenesLoading, fixedId('scene', 'splash')),
       })),
     ]);
 
     const after = await readProject(root);
     expect(after.startScene).toBe(boss);
-    expect(after.settings.loadingScene).toBe('splash');
+    expect(after.settings['scenes.loading']).toBe('splash');
   });
 
   it('survives two windows renaming two different scenes', async () => {

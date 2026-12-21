@@ -1,4 +1,12 @@
-import type { BuildManifest, DeviceLaunchOptions } from '@three-studio/core';
+import {
+  devicesLaunchForceWebGL,
+  devicesLaunchMaxPixelRatio,
+  renderingForceWebGL,
+  renderingMaxPixelRatio,
+  withSetting,
+  type BuildManifest,
+  type SettingsValues,
+} from '@three-studio/core';
 
 /**
  * The manifest a device is served: the launch's, with the launch options the
@@ -12,20 +20,15 @@ import type { BuildManifest, DeviceLaunchOptions } from '@three-studio/core';
  *
  * Forcing WebGL2 only ever adds to what the project says: unticking it gives
  * the project's own choice back, which may force it too. Stats on screen are
- * the client's to draw, and never part of a build.
+ * the client's to draw, and never part of a build. Laid over the overrides by
+ * handle, so a cap equal to the default leaves no key, as a Save would.
  */
-export function applyLaunchOptions(
-  manifest: BuildManifest,
-  options: DeviceLaunchOptions,
-): BuildManifest {
-  if (!options.forceWebGL && options.maxPixelRatio === null) return manifest;
-  const { rendering } = manifest;
-  return {
-    ...manifest,
-    rendering: {
-      ...rendering,
-      forceWebGL: rendering.forceWebGL || options.forceWebGL,
-      maxPixelRatio: options.maxPixelRatio ?? rendering.maxPixelRatio,
-    },
-  };
+export function applyLaunchOptions(manifest: BuildManifest, options: SettingsValues): BuildManifest {
+  const forceWebGL = options.get(devicesLaunchForceWebGL);
+  const cap = options.get(devicesLaunchMaxPixelRatio);
+  if (!forceWebGL && cap === 'project') return manifest;
+  let { settings } = manifest;
+  if (forceWebGL) settings = withSetting(settings, renderingForceWebGL, true);
+  if (cap !== 'project') settings = withSetting(settings, renderingMaxPixelRatio, Number(cap));
+  return { ...manifest, settings };
 }

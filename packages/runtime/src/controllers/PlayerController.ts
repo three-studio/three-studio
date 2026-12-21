@@ -27,7 +27,7 @@ const HALF_PI = Math.PI / 2;
  * and a test that builds one without Rapier.
  *
  * It was the only gravity this file had, written as `const GRAVITY = 9.81`
- * while every other body in the scene read `PhysicsSettings.gravity`. Changing
+ * while every other body in the scene read the project's gravity. Changing
  * a project's gravity therefore moved everything except the player, and left
  * the jump — `v = sqrt(2gh)` — solving for the wrong planet. Now it is only the
  * fallback, and the name says which one it is.

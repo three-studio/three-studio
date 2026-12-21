@@ -1,5 +1,4 @@
 import {
-  Registry,
   assertDefined,
   collectDescendants,
   createCameraEntity,
@@ -8,10 +7,11 @@ import {
   createLightEntity,
   createMeshComponent,
   createMeshEntity,
-  createRenderingSettings,
   findComponent,
   fixedId,
   modelType,
+  Registry,
+  renderingBatching,
   type ComponentDoc,
   type ComponentTypeId,
   type EntityId,
@@ -20,7 +20,7 @@ import {
 } from '@three-studio/core';
 import { BatchedMesh, Group, type Object3D } from 'three/webgpu';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { nest, prefabWith, sceneWith } from '../../core/test/fixtures';
+import { nest, prefabWith, sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER, type AssetResolver } from '../src/assets/AssetResolver';
 import { StudioTime } from '../src/time/StudioTime';
@@ -117,7 +117,7 @@ function optionsFor(
     registries: { ...registries, subsystems },
     assets: new AssetCache(registries, { resolver, idleBudgetBytes: 0 }),
     // Off, so that a mesh's object is the one a test reads.
-    rendering: { ...createRenderingSettings(), batching: false },
+    settings: settingsWith([renderingBatching, false]),
   };
 }
 
@@ -318,7 +318,7 @@ describe('a running world’s structural calls', () => {
     const options = optionsFor([], Array.from({ length: 4 }, () => createMeshEntity('box')));
     const world = await World.play({
       ...options,
-      rendering: { ...options.rendering, batching: true },
+      settings: settingsWith([renderingBatching, true]),
       prefabs: new Map([[crate, { ...prefabWith('Crate', [box], box.entity.id), id: crate }]]),
     });
     onTestFinished(() => world.dispose());

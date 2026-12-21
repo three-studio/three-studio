@@ -2,7 +2,7 @@ import {
   createCameraEntity,
   createLightEntity,
   createMeshEntity,
-  createRenderingSettings,
+  noOverrides,
   type EntityId,
 } from '@three-studio/core';
 import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
@@ -43,7 +43,7 @@ function outlineFor(templates: Parameters<typeof sceneWith>[0]): {
     registries,
     assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
     // The viewport's own settings, so these read the binder the editor builds.
-    rendering: createRenderingSettings(),
+    settings: noOverrides(),
   });
   const scene = sceneWith(templates);
   binder.sync(scene);

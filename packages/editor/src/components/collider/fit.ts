@@ -1,8 +1,8 @@
 import { findComponentById, fitColliderShape, type ComponentId, type CoreRegistries, type EntityId } from '@three-studio/core';
 import { collectVertices, type SceneBinder } from '@three-studio/runtime';
 import { setComponentNestedField } from '../../commands/sceneCommands';
-import { expandedScene } from '../../state/expansion';
-import { notify } from '../../state/toastStore';
+import type { DocumentsService } from '../../services/documents';
+import type { NotificationsService } from '../../services/notifications';
 
 /**
  * Fits a collider around its entity's meshes, keeping its kind, rotation and
@@ -16,11 +16,12 @@ import { notify } from '../../state/toastStore';
  */
 export function fitColliderToMesh(
   registries: CoreRegistries,
+  { documents, notifications }: { readonly documents: DocumentsService; readonly notifications: NotificationsService },
   id: EntityId,
   componentId: ComponentId,
   binder: SceneBinder,
 ): void {
-  const { scene } = expandedScene(registries);
+  const { scene } = documents.expanded();
   const collider = findComponentById(scene, id, componentId);
   if (collider?.type !== 'collider') return;
 
@@ -28,12 +29,13 @@ export function fitColliderToMesh(
   const vertices = container ? collectVertices(container, [1, 1, 1]) : null;
   if (!vertices) {
     const name = scene.entities.get(id)?.name ?? id;
-    notify({
+    notifications.push({
       kind: 'warning',
       title: 'Nothing to fit to',
       description: `"${name}" draws no mesh of its own. A Collider fits its own entity's meshes, not its children's.`,
     });
     return;
   }
-  setComponentNestedField(registries, id, componentId, ['shape'], fitColliderShape(collider.shape, vertices.positions));
+  const shape = fitColliderShape(collider.shape, vertices.positions);
+  setComponentNestedField(documents, registries, notifications, id, componentId, ['shape'], shape);
 }

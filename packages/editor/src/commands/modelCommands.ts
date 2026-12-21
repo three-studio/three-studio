@@ -1,20 +1,18 @@
 import {
   componentsFollowingDrawing,
   componentsOf,
+  type CoreRegistries,
   deleteComponent,
   entitiesFromNodes,
+  type EntityId,
   findComponent,
   findComponents,
+  fixedId,
   insertEntity,
-  type CoreRegistries,
-  type EntityId,
   type ModelNode,
 } from '@three-studio/core';
-import { askToConfirm } from '../state/dialogStore';
-import { useDocumentStore } from '../state/documentStore';
-import { defineCommand } from './command';
-import { notify } from '../state/toastStore';
-import { peekViewport } from '../viewport/viewportHost';
+import { defineCommand, type Command } from './command';
+import type { EditorServices } from '../services/services';
 
 /*
  * Taking an imported model apart.
@@ -42,14 +40,19 @@ const CONFIRM_ABOVE = 200;
  * the `model` goes, replaced by the sub-tree it was drawing, and with it what
  * each type says goes with the drawing — a copy of it on every piece that draws.
  */
-export async function unpackModel(registries: CoreRegistries, entityId: EntityId): Promise<void> {
-  const document = useDocumentStore.getState();
-  const host = document.scene.entities.get(entityId);
-  const component = findComponent(document.scene, entityId, 'model');
+export async function unpackModelEntity(
+  registries: CoreRegistries,
+  services: EditorServices,
+  entityId: EntityId,
+): Promise<void> {
+  const { viewport, dialogs, notifications, documents } = services;
+  const scene = documents.content();
+  const host = scene.entities.get(entityId);
+  const component = findComponent(scene, entityId, 'model');
   if (!host || !component || component.assetId === null) return;
 
   if (component.nodePath !== '') {
-    notify({
+    notifications.push({
       kind: 'warning',
       title: 'Already unpacked',
       description: 'This entity draws a single node of its file.',
@@ -66,7 +69,7 @@ export async function unpackModel(registries: CoreRegistries, entityId: EntityId
    * and the failure would be an unpacked model whose pieces are the wrong
    * pieces — which reads as a corrupt file rather than as a mismatch.
    */
-  const binder = peekViewport()?.binder;
+  const binder = viewport.current()?.binder;
   if (!binder) return;
 
   let shape;
@@ -74,7 +77,7 @@ export async function unpackModel(registries: CoreRegistries, entityId: EntityId
     shape = await binder.modelShape(component.assetId);
   } catch (cause) {
     console.error(`[unpack] could not read ${component.assetId}`, cause);
-    notify({
+    notifications.push({
       kind: 'warning',
       title: 'Nothing to unpack',
       description: 'This entity points at a model the project cannot load.',
@@ -83,7 +86,7 @@ export async function unpackModel(registries: CoreRegistries, entityId: EntityId
   }
 
   if (shape.skinned) {
-    notify({
+    notifications.push({
       kind: 'warning',
       title: 'Skinned models cannot be unpacked',
       description:
@@ -94,7 +97,7 @@ export async function unpackModel(registries: CoreRegistries, entityId: EntityId
 
   const nodes: readonly ModelNode[] = shape.nodes;
   if (nodes.length > CONFIRM_ABOVE) {
-    const go = await askToConfirm({
+    const go = await dialogs.askToConfirm({
       title: 'Unpack this model?',
       message: `It will become ${nodes.length} entities in the hierarchy. This cannot be relinked to the file afterwards.`,
       confirmLabel: 'Unpack',
@@ -105,13 +108,13 @@ export async function unpackModel(registries: CoreRegistries, entityId: EntityId
   // Read after the waits, as the mutation below will find them.
   const following = componentsFollowingDrawing(
     registries,
-    componentsOf(registries, useDocumentStore.getState().scene, entityId),
+    componentsOf(registries, documents.content(), entityId),
   );
   const unpacked = entitiesFromNodes(nodes, component.assetId, host.name, following);
   const root = unpacked[0];
   if (!root) return;
 
-  useDocumentStore.getState().mutate(
+  documents.mutate(
     'Unpack model',
     (draft) => {
       if (!draft.entities.has(entityId)) return;
@@ -138,37 +141,34 @@ export async function unpackModel(registries: CoreRegistries, entityId: EntityId
     { select: [root.template.entity.id] },
   );
 
-  notify({
+  notifications.push({
     kind: 'success',
     title: `Unpacked into ${unpacked.length} ${unpacked.length === 1 ? 'entity' : 'entities'}`,
   });
 }
 
-/*
- * One gesture, one family. A module rather than a line in someone else's table
- * for the reason the others are modules: a family that is not spread into
- * `registry.ts` disappears from `CommandId`, and the callers naming its ids stop
- * compiling — which only works if it is a module of its own.
- */
-export const MODEL_COMMANDS = {
-  unpackModel: defineCommand({
-    label: () => 'Unpack Model',
-    writesScene: true,
-    /**
-     * Three conditions the hierarchy was computing for itself, under the name
-     * `unpackable`. The last one is the one nobody would guess: a piece of an
-     * already-unpacked model carries a `model` component too, and there is
-     * nothing left inside it to take apart — `nodePath` is what tells them apart.
-     */
-    can: (ctx) => {
-      const entityId = ctx.selection.isSingle ? ctx.selection.primary : null;
-      if (entityId === null || !ctx.selection.can('unpackModel')) return false;
-      const scene = useDocumentStore.getState().scene;
-      return findComponent(scene, entityId, 'model')?.nodePath === '';
-    },
-    run: async (ctx) => {
-      const entityId = ctx.selection.primary;
-      if (entityId !== null) await unpackModel(ctx.registries, entityId);
-    },
-  }),
-};
+/* One gesture, one family: the model's, beside the body it runs. */
+export const unpackModel = defineCommand({
+  id: fixedId('command', 'unpackModel'),
+  label: () => 'Unpack Model',
+  writesScene: true,
+  /**
+   * Three conditions the hierarchy was computing for itself, under the name
+   * `unpackable`. The last one is the one nobody would guess: a piece of an
+   * already-unpacked model carries a `model` component too, and there is
+   * nothing left inside it to take apart — `nodePath` is what tells them apart.
+   */
+  can: (ctx) => {
+    const entityId = ctx.selection.isSingle ? ctx.selection.primary : null;
+    if (entityId === null || !ctx.selection.can('unpackModel')) return false;
+    return findComponent(ctx.services.documents.content(), entityId, 'model')?.nodePath === '';
+  },
+  run: async (ctx) => {
+    const entityId = ctx.selection.primary;
+    if (entityId !== null) await unpackModelEntity(ctx.registries, ctx.services, entityId);
+  },
+});
+
+export const MODEL_COMMANDS: readonly Command[] = [
+  unpackModel,
+];

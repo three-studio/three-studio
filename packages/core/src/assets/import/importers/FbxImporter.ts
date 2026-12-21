@@ -1,5 +1,4 @@
-import type { FbxModelSettings } from '../../schema';
-import { field, type FieldRow } from '../../../fields';
+import { modelFormat, modelKind, type ModelSettings } from '../../kinds';
 import { fixedId } from '../../../ids';
 import { ModelImporter } from './ModelImporter';
 
@@ -10,25 +9,14 @@ import { ModelImporter } from './ModelImporter';
  * Self-contained: textures are embedded or referenced absolutely, so there is
  * nothing to bring along.
  */
-export class FbxImporter extends ModelImporter<FbxModelSettings> {
+export class FbxImporter extends ModelImporter {
   readonly id = fixedId('importer', 'model.fbx');
   readonly extensions = ['fbx'];
   override get label(): string {
     return 'FBX';
   }
 
-  defaultSettings(): FbxModelSettings {
-    return { ...this.baseDefaults(), format: 'fbx', collisionMeshes: 'ignore' };
-  }
-
-  protected override formatFields(): readonly FieldRow[] {
-    return [
-      field.group('FBX', [
-        field.enum('collisionMeshes', 'Collision meshes', [
-          { value: 'ignore', label: 'Ignore UCX_ nodes' },
-          { value: 'keep', label: 'Import as geometry' },
-        ]),
-      ]),
-    ];
+  override defaultSettings(): ModelSettings {
+    return { ...modelKind.create(), format: modelFormat('fbx') };
   }
 }

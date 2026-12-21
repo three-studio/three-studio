@@ -2,11 +2,11 @@ import {
   createColliderShape,
   createDefaultLayer,
   createJointMotion,
-  createPhysicsMaterial,
   createLight,
-  createPhysicsSettings,
-  createRenderingSettings,
+  createPhysicsMaterial,
   fixedId,
+  noOverrides,
+  physicsLayers,
   type AssetId,
   type CollisionLayer,
   type ComponentDoc,
@@ -19,7 +19,7 @@ import {
 } from '@three-studio/core';
 import { Vector3 } from 'three/webgpu';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
-import { sceneWith } from '../../../core/test/fixtures';
+import { sceneWith, settingsWith } from '../../../core/test/fixtures';
 import { World } from '../../src/world/World';
 import { AssetCache } from '../../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../../src/assets/AssetResolver';
@@ -306,7 +306,7 @@ describe('a collider tuned while running', () => {
       { id: 'ghost', name: 'Ghost', ignores: [createDefaultLayer().id] },
     ];
     const ball = withBody('sphere', [0, 1, 0]);
-    const rig = await physicsRig([ground(), ball], { layers });
+    const rig = await physicsRig([ground(), ball], settingsWith([physicsLayers, layers]));
     rig.run(2);
 
     tune(rig, ball.entity.id, { ...colliderOf(ball), layer: 'ghost' });
@@ -535,8 +535,7 @@ describe('a tune the world cannot take', () => {
       document: sceneWith([ground(), ball]),
       registries: withoutPhysics(registries),
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-      rendering: createRenderingSettings(),
-      physicsSettings: createPhysicsSettings(),
+      settings: noOverrides(),
     });
     onTestFinished(() => off.dispose());
 

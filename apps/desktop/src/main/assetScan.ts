@@ -5,20 +5,27 @@ import {
   ASSET_META_SUFFIX,
   ASSET_META_VERSION,
   ENGINE_VERSION,
+  assertDefined,
   assetKindForFile,
   assetDisplayName,
-  conformAssetSettings,
   createAssetId,
   createId,
+  decodeAssetMeta,
+  decodeJson,
   defaultSettings,
   emptyManifest,
+  formatDiagnostics,
   importerForFile,
-  isAssetId,
+  type AssetEntry,
+  type AssetId,
+  type AssetKind,
   type TextReader,
   type AssetManifest,
   type AssetMeta,
   type AssetSettings,
   type CoreRegistries,
+  type Decoded,
+  type SidecarRead,
   type TextureEncoding,
 } from '@three-studio/core';
 import { atomicWrite } from './atomicWrite';
@@ -30,7 +37,7 @@ import { ensureImported } from './importedAssets';
 /*
  * What is in `assets/`, and what each file says about itself.
  *
- * The walk, the sidecars it reads and repairs, the content sniffing that
+ * The walk, the sidecars it reads and writes, the content sniffing that
  * answers what a name cannot, and the reader that lets `core`'s importers
  * follow a `.gltf` into its buffers without knowing Node exists.
  */
@@ -47,11 +54,17 @@ import { ensureImported } from './importedAssets';
  * read. What it saves is the open and the parse, which is nearly all of the
  * cost: 3000 assets took 284 ms before it and a small fraction of that after.
  *
- * It saves no *repair*. `readOrCreateMeta` writes back a sidecar that is
- * missing or out of date, and only a sidecar that was found current is ever
- * cached — so a file needing work goes down the same path it always did, and
- * `ASSET_META_VERSION` is named in the index's `builtBy` so that a bump throws
- * every cached value away rather than hiding the upgrade it demands.
+ * A file with no sidecar is adopted: its sidecar is written once, claimed. A
+ * sidecar that does not decode — another version, another kind version, a
+ * field its kind refuses — leaves its asset out, joins `refused` with why, and
+ * is never written over: nothing converts it, and the next scan finds it as it
+ * was. A file of a kind no part registers is left out with its sidecar, both
+ * untouched, so that a module removed and added back finds its assets where it
+ * left them. A sidecar is deleted only when its file is gone.
+ *
+ * The index holds each sidecar's JSON as read, and the scan decodes it every
+ * time, with the registries it is given: a kind registered or gone since, or
+ * moved to another version, is judged afresh with no index to throw away.
  *
  * What a file is — whether it is an asset, of which kind, under which name — is
  * the registered importers' answer, asked of the registries it is given.
@@ -59,13 +72,10 @@ import { ensureImported } from './importedAssets';
 export async function scanAssets(registries: CoreRegistries, projectPath: string): Promise<AssetManifest> {
   const assetsRoot = join(projectPath, ASSETS_DIR);
   const manifest = emptyManifest();
-  const index = await FileIndex.open<AssetMeta>(
-    projectPath,
-    'assets.index.json',
-    `${ENGINE_VERSION}:meta${ASSET_META_VERSION}`,
-  );
+  const index = await FileIndex.open(projectPath, 'assets.index.json', `${ENGINE_VERSION}:sidecar-json`);
 
-  const seenSidecars = new Set<string>();
+  /** Every file walked but the sidecars: what a sidecar is kept for. */
+  const files = new Set<string>();
   const sidecarsFound: string[] = [];
 
   const walk = async (directory: string): Promise<void> => {
@@ -89,12 +99,12 @@ export async function scanAssets(registries: CoreRegistries, projectPath: string
         sidecarsFound.push(full);
         continue;
       }
+      files.add(full);
 
       const kind = assetKindForFile(registries, entry.name);
       if (kind === undefined) continue;
 
       const metaFile = `${full}${ASSET_META_SUFFIX}`;
-      seenSidecars.add(metaFile);
       const key = toPosix(relative(projectPath, full));
 
       // Two stats where there used to be a stat and a read: the asset's, whose
@@ -102,71 +112,113 @@ export async function scanAssets(registries: CoreRegistries, projectPath: string
       // what says whether what was read last time still stands.
       const [info, stamp] = await Promise.all([stat(full), stampOf(metaFile)]);
 
-      let meta = stamp === null ? undefined : index.reuse(key, stamp);
-      if (!meta) {
-        meta = await readOrCreateMeta(registries, full, kind);
-        // Stamped after the fact rather than before: `readOrCreateMeta` may
-        // have just written this file, and on a first scan of hand-dropped
-        // files it may have adopted a sidecar another scan won the race to
-        // create. Either way what is on disk now is what to remember.
+      const cached = stamp === null ? undefined : index.reuse(key, stamp);
+      let json = cached === undefined ? await readSidecarJson(full) : { ok: true as const, value: cached };
+      if (json === null) json = { ok: true, value: await adopt(registries, full, kind) };
+      if (cached === undefined && json.ok) {
+        // Stamped after the fact rather than before: `adopt` may have just
+        // written this file, and on a first scan of hand-dropped files it may
+        // have adopted a sidecar another scan won the race to create. Either
+        // way what is on disk now is what to remember.
         const written = await stampOf(metaFile);
-        if (written) index.put(key, written, meta);
+        if (written) index.put(key, written, json.value);
       }
 
-      const relativePath = toPosix(relative(projectPath, full));
-      manifest.assets.push({
-        id: meta.id,
-        name: assetDisplayName(registries, entry.name),
-        kind: meta.kind,
-        path: relativePath,
-        folder: toPosix(relative(assetsRoot, directory)),
-        sizeBytes: info.size,
-        modifiedAt: info.mtimeMs,
-        importedAt: meta.importedAt,
-        hash: meta.hash,
-        settings: meta.settings,
-        // Built here, once, and a `stat` on every scan after that. The scan is
-        // the only walk that already holds an asset's id, its hash and its
-        // settings together, so doing it anywhere else would mean reading the
-        // sidecars a second time.
-        importedPath: await ensureImported(projectPath, meta, relativePath, info.size),
-      });
+      const read = json.ok ? decodeAssetMeta(registries, json.value) : json;
+      if (!read.ok) {
+        manifest.refused.push({ path: toPosix(relative(projectPath, metaFile)), diagnostics: read.diagnostics });
+        continue;
+      }
+      // Of a kind no part registers: left out, and left as found.
+      if (!read.value.known) continue;
+      const { meta } = read.value;
+
+      manifest.assets.push(await entryOf(registries, projectPath, full, meta, info));
     }
   };
 
   await walk(assetsRoot);
 
   // A sidecar whose asset is gone is dead weight, and would resurrect a stale
-  // id if a different file were later given the same name.
+  // id if a different file were later given the same name. One whose file is
+  // there stays, whoever reads it: a kind this build lacks is not a file gone.
   for (const sidecar of sidecarsFound) {
-    if (!seenSidecars.has(sidecar)) await rm(sidecar, { force: true });
+    if (!files.has(sidecar.slice(0, -ASSET_META_SUFFIX.length))) await rm(sidecar, { force: true });
   }
 
   manifest.folders.sort();
+  manifest.refused.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   await index.save();
   return manifest;
 }
 
-export async function readAssetMeta(registries: CoreRegistries, assetFile: string): Promise<AssetMeta | null> {
+/**
+ * An asset's manifest entry, from its sidecar and its file's stat.
+ *
+ * Its scaled copy is built here, once, and a `stat` on every scan after that:
+ * the scan is the only walk that already holds an asset's id, its hash and its
+ * settings together, so doing it anywhere else would mean reading the sidecars
+ * a second time. New settings make it here too (`applyAssetSettings`).
+ */
+async function entryOf(
+  registries: CoreRegistries,
+  projectPath: string,
+  assetFile: string,
+  meta: AssetMeta,
+  info: { readonly size: number; readonly mtimeMs: number },
+): Promise<AssetEntry> {
+  const key = toPosix(relative(projectPath, assetFile));
+  return {
+    id: meta.id,
+    name: assetDisplayName(registries, basename(assetFile)),
+    kind: meta.kind,
+    path: key,
+    folder: toPosix(relative(join(projectPath, ASSETS_DIR), dirname(assetFile))),
+    sizeBytes: info.size,
+    modifiedAt: info.mtimeMs,
+    importedAt: meta.importedAt,
+    hash: meta.hash,
+    settings: meta.settings,
+    importedPath: await ensureImported(projectPath, meta, key, info.size),
+  };
+}
+
+/**
+ * An asset's sidecar as JSON; `null` when it has none. Text that is no JSON is
+ * refused as any other fault is.
+ */
+async function readSidecarJson(assetFile: string): Promise<Decoded<unknown> | null> {
+  let text: string;
   try {
-    const raw = await readFile(`${assetFile}${ASSET_META_SUFFIX}`, 'utf8');
-    const parsed = JSON.parse(raw) as AssetMeta;
-    if (!isAssetId(parsed.id)) return null;
-    if (parsed.version > ASSET_META_VERSION) return null;
-    // Filled the same way scenes and materials are: a sidecar written before a
-    // kind gained a setting would otherwise hand `undefined` to whatever reads
-    // it. `basename` because `defaultSettings` distinguishes a TSL material
-    // from a preset by its file name.
-    return {
-      ...parsed,
-      settings: {
-        ...defaultSettings(registries, parsed.kind, basename(assetFile)),
-        ...parsed.settings,
-      } as AssetSettings,
-    };
+    text = await readFile(`${assetFile}${ASSET_META_SUFFIX}`, 'utf8');
   } catch {
     return null;
   }
+  return decodeJson(text);
+}
+
+/** An asset's sidecar, read and decoded by its kind; `null` when it has none. */
+async function readSidecar(registries: CoreRegistries, assetFile: string): Promise<Decoded<SidecarRead> | null> {
+  const json = await readSidecarJson(assetFile);
+  return json === null ? null : json.ok ? decodeAssetMeta(registries, json.value) : json;
+}
+
+/** An asset's sidecar when it decodes as a kind this build defines; `null` for none, a refused one, or another kind's. */
+export async function readAssetMeta(registries: CoreRegistries, assetFile: string): Promise<AssetMeta | null> {
+  const read = await readSidecar(registries, assetFile);
+  return read?.ok && read.value.known ? read.value.meta : null;
+}
+
+/** A sidecar written now, at this build's version of its envelope and of its kind. */
+export function newAssetMeta(
+  registries: CoreRegistries,
+  kind: AssetKind,
+  id: AssetId,
+  hash: string,
+  settings: AssetSettings,
+): AssetMeta {
+  const { version } = assertDefined(registries.assetKinds.get(kind), `the "${kind}" asset kind`);
+  return { version: ASSET_META_VERSION, id, kind, kindVersion: version, importedAt: Date.now(), hash, settings };
 }
 
 /**
@@ -283,73 +335,48 @@ async function sniffTextureEncoding(assetFile: string): Promise<TextureEncoding 
  *
  * `defaultSettings` is synchronous and sees a name; this is the other half.
  */
-export async function settingsFor(
-  registries: CoreRegistries,
-  assetFile: string,
-  kind: AssetMeta['kind'],
-  stored?: AssetSettings,
-): Promise<AssetSettings> {
-  const settings = stored ?? defaultSettings(registries, kind, basename(assetFile));
+export async function settingsFor(registries: CoreRegistries, assetFile: string, kind: AssetKind): Promise<AssetSettings> {
+  const settings = defaultSettings(registries, kind, basename(assetFile));
   if (settings.kind !== 'texture') return settings;
-
   const encoding = await sniffTextureEncoding(assetFile);
-  // Overwritten rather than merged under: `encoding` did not exist before meta
-  // format 2, so a stored one is either ours or absent — never the author's.
   return encoding === null ? settings : { ...settings, encoding };
 }
 
 /**
- * Adopts a file that has no sidecar yet — the "dropped in by hand" case — and
- * upgrades one an older build wrote.
+ * Adopts a file that has no sidecar yet — the "dropped in by hand" case.
  *
- * The upgrade is written back rather than filled in memory, which is where this
- * differs from the scene migration. A scene is read once and saved by the
- * author; a sidecar is read on every scan, and the field format 2 added costs a
- * file read to work out. Paying that once per file is the point of the bump.
+ * Claimed, because the id is newly minted and two scans would mint two.
  */
-async function readOrCreateMeta(
-  registries: CoreRegistries,
-  assetFile: string,
-  kind: AssetMeta['kind'],
-): Promise<AssetMeta> {
-  const existing = await readAssetMeta(registries, assetFile);
-  if (existing && existing.version === ASSET_META_VERSION) return existing;
-
-  const meta: AssetMeta = {
-    version: ASSET_META_VERSION,
-    id: existing?.id ?? createAssetId(),
-    kind,
-    importedAt: existing?.importedAt ?? Date.now(),
-    hash: existing?.hash ?? (await hashFile(assetFile)),
-    settings: await settingsFor(registries, assetFile, kind, existing?.settings),
-  };
-
-  // Claimed when the file has never had a sidecar, because then the id is newly
-  // minted and two scans would mint two. Plainly written when one exists: the
-  // id is read back off it, so every writer produces the same bytes and the
-  // last one through is as correct as the first.
-  if (existing) {
-    await writeAssetMeta(assetFile, meta);
-    return meta;
-  }
+async function adopt(registries: CoreRegistries, assetFile: string, kind: AssetKind): Promise<AssetMeta> {
+  const meta = newAssetMeta(registries, kind, createAssetId(), await hashFile(assetFile), await settingsFor(registries, assetFile, kind));
   return claimAssetMeta(registries, assetFile, meta);
 }
 
-export async function updateAssetSettings(
+/**
+ * Writes an asset's new settings to its sidecar, decoded by the **sidecar's**
+ * kind, never the payload's: a renderer that could choose the kind could have a
+ * `.png` read as a model, and the next load would build a mesh out of an image.
+ * Settings that kind refuses are refused, named, and nothing is written.
+ *
+ * Answers the asset's entry, its scaled copy made for the new settings — a
+ * model's re-compression takes as long as its import's. The copy for the old
+ * ones stays in the cache folder, which is deletable as a whole.
+ */
+export async function applyAssetSettings(
   registries: CoreRegistries,
   projectPath: string,
   assetPath: string,
-  settings: AssetSettings,
-): Promise<void> {
+  settings: unknown,
+): Promise<AssetEntry> {
   const assetFile = resolveInside(projectPath, assetPath);
   const meta = await readAssetMeta(registries, assetFile);
   if (!meta) throw new AssetError(`No metadata for ${assetPath}.`);
-  // Conformed here rather than at the IPC handler, because this is where the
-  // kind is known: the **sidecar's**, never the payload's. A renderer that
-  // could choose the kind could have a `.png`'s settings filled from the model
-  // importer's defaults, and the next load would build a mesh out of an image.
-  const kept = conformAssetSettings(registries, settings, meta.kind, basename(assetFile));
-  await writeAssetMeta(assetFile, { ...meta, settings: kept });
+  const kind = assertDefined(registries.assetKinds.get(meta.kind), `the "${meta.kind}" asset kind`);
+  const decoded = kind.decode(settings, ['settings']);
+  if (!decoded.ok) throw new AssetError(formatDiagnostics(`The settings for ${assetPath} were refused:`, decoded.diagnostics));
+  const applied = { ...meta, settings: decoded.value };
+  await writeAssetMeta(assetFile, applied);
+  return entryOf(registries, projectPath, assetFile, applied, await stat(assetFile));
 }
 
 /**

@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
-import { isMac } from '../platform';
-import { useOverlayStore } from '../state/overlayStore';
-import { useWindowUnsaved } from '../state/unsaved';
-import { Floating } from '../ui/Floating';
+import { useServices } from '../servicesContext';
+import { useStore } from 'zustand';
+import { selectWindowUnsaved } from '../services/documents';
+import { Floating, useCovered } from '@three-studio/ui';
 import { StudioWordmark } from './StudioWordmark';
 import { windowTitle } from './windowTitle';
 
@@ -49,7 +49,8 @@ interface TitleBarProps {
  * title already. There this draws nothing, and only names the window.
  */
 export function TitleBar({ project, scene }: TitleBarProps) {
-  const unsaved = useWindowUnsaved();
+  const { host, documents } = useServices();
+  const unsaved = useStore(documents.store, selectWindowUnsaved);
   /*
    * A press on this strip is the system's, so an open menu would not hear it.
    * While one is open, a box that does not drag covers the strip: the press
@@ -58,15 +59,15 @@ export function TitleBar({ project, scene }: TitleBarProps) {
    *
    * A box appearing, rather than this strip giving up its `app-drag`: Chromium
    * recomputes the drag region after a layout, and a class changing is not one.
-   * `ui/Floating` tells that part.
+   * The kit's `Floating` tells that part.
    */
-  const popoverOpen = useOverlayStore((s) => s.stack.some((overlay) => overlay.kind === 'popover'));
+  const popoverOpen = useCovered('popover');
 
   useEffect(() => {
     document.title = windowTitle(project, scene, unsaved);
   }, [project, scene, unsaved]);
 
-  if (!isMac) return null;
+  if (host.platform !== 'darwin') return null;
 
   return (
     <>

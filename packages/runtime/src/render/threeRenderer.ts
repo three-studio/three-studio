@@ -92,13 +92,15 @@ export function resizeRenderer(renderer: WebGPURenderer, width: number, height: 
  * shadow pass ran again to clear the list, and one shadow draw by hand brought
  * the heap to 26 MB. Forgetting every list is the only API three has.
  *
- * And three 0.185 never drops a bind group from the set a texture keeps of the
- * bind groups that sample it, unless that texture is disposed — and the
+ * And three 0.185 never dropped a bind group from the set a texture keeps of
+ * the bind groups that sample it, unless that texture was disposed — and the
  * `DFG_LUT` every PBR material samples never is. Through those bind groups'
- * nodes it keeps the shadow camera of every light ever drawn, and through each
+ * nodes it kept the shadow camera of every light ever drawn, and through each
  * camera its render list. A game's one world keeps its `Scene` across every
  * switch, and S6 grew 0.9 MB a switch — 22 MB over thirty — until the lists
- * were let go as each scene left.
+ * were let go as each scene left. `patches/three+0.185.1.patch` now drops a
+ * destroyed bind group from that set, and the lists are still let go: a list
+ * nobody draws again keeps its objects whoever else lets go of them.
  *
  * A renderer not initialised yet has no lists.
  */

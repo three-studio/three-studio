@@ -57,5 +57,9 @@ function fieldTypeText(field: SchemaField, indent: string): string {
         .join(' | ');
     case 'custom':
       return 'unknown';
+    case 'list': {
+      const item = fieldTypeText(field.item, indent);
+      return `readonly ${item.includes('|') ? `(${item})` : item}[]`;
+    }
   }
 }

@@ -1,7 +1,14 @@
 import { instanceInfo } from '../../commands/prefabCommands';
-import { commandById, contextFor, contextForAsset } from '../../commands/registry';
+import { contextFor, contextForAsset } from '../../commands/command';
+import { revealAsset } from '../../commands/assetCommands';
+import {
+  applyPrefabOverrides,
+  createPrefabVariant,
+  revertPrefabOverrides,
+  selectPrefabInstances,
+  unpackPrefab,
+} from '../../commands/prefabCommands';
 import { extendPane } from '../../inspector/fields';
-import { usePrefabModeStore } from '../../state/prefabModeStore';
 
 /*
  * Every action here that the hierarchy's context menu also offers goes through
@@ -30,24 +37,24 @@ export const pane = extendPane('prefabInstance', {
         // Where a change to the prefab itself is made — adding a child, or
         // overriding something a scene cannot reach because it sits two
         // prefabs deep.
-        run: ({ entityId }) => {
-          const info = instanceInfo(entityId);
-          if (info && !info.missing && info.assetId !== null) void usePrefabModeStore.getState().open(info.assetId);
+        run: ({ services, entityId }) => {
+          const info = instanceInfo(services, entityId);
+          if (info && !info.missing && info.assetId !== null) services.documents.openPrefab(info.assetId);
         },
       },
       {
         kind: 'action',
         title: 'Create Variant…',
-        run: ({ registries, entityId }) =>
-          commandById('createPrefabVariant').run(contextFor(registries, [entityId])),
+        run: ({ registries, services, entityId }) =>
+          createPrefabVariant.run(contextFor(registries, services, [entityId])),
       },
       {
         kind: 'action',
         title: 'Show in Project',
-        run: ({ registries, entityId }) => {
-          const info = instanceInfo(entityId);
+        run: ({ registries, services, entityId }) => {
+          const info = instanceInfo(services, entityId);
           if (info && info.assetId !== null) {
-            commandById('revealAsset').run(contextForAsset(registries, info.assetId));
+            revealAsset.run(contextForAsset(registries, services, info.assetId));
           }
         },
       },
@@ -56,22 +63,22 @@ export const pane = extendPane('prefabInstance', {
         // Reads the count, so pressing Apply is an informed decision rather
         // than a hope.
         title: 'Select All Instances',
-        run: ({ registries, entityId }) =>
-          commandById('selectPrefabInstances').run(contextFor(registries, [entityId])),
+        run: ({ registries, services, entityId }) =>
+          selectPrefabInstances.run(contextFor(registries, services, [entityId])),
       },
       {
         kind: 'action',
         title: 'Apply Overrides',
         // The other half of the prefab loop: an instance is where an edit is
         // convenient to make, and this is what sends it to every other copy.
-        run: ({ registries, entityId }) =>
-          commandById('applyPrefabOverrides').run(contextFor(registries, [entityId])),
+        run: ({ registries, services, entityId }) =>
+          applyPrefabOverrides.run(contextFor(registries, services, [entityId])),
       },
       {
         kind: 'action',
         title: 'Revert Overrides',
-        run: ({ registries, entityId }) =>
-          commandById('revertPrefabOverrides').run(contextFor(registries, [entityId])),
+        run: ({ registries, services, entityId }) =>
+          revertPrefabOverrides.run(contextFor(registries, services, [entityId])),
       },
       {
         kind: 'action',
@@ -79,7 +86,7 @@ export const pane = extendPane('prefabInstance', {
         // Unity's "Unpack Prefab": the contents become ordinary entities and
         // stop following the asset. One-way, which is why it is a button and
         // not a checkbox.
-        run: ({ registries, entityId }) => commandById('unpackPrefab').run(contextFor(registries, [entityId])),
+        run: ({ registries, services, entityId }) => unpackPrefab.run(contextFor(registries, services, [entityId])),
       },
     ],
   },

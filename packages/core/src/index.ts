@@ -16,47 +16,54 @@ export {
   fixedId,
   idMapOf,
   isAssetId,
+  isCommandId,
   isComponentId,
   isComponentTypeId,
   isEntityId,
+  isImporterId,
+  isPanelId,
   isSceneId,
+  isSettingId,
+  isAssetKindId,
 } from './ids';
-export type { AssetId, ComponentId, EntityId, Id, ImporterId, SceneId, ScriptMembersId, SubsystemId } from './ids';
+export type {
+  AssetId,
+  CommandId,
+  ComponentId,
+  EntityId,
+  HierarchyDecorationId,
+  Id,
+  ImporterId,
+  MenuId,
+  MenuSectionId,
+  PanelId,
+  RowButtonId,
+  SceneId,
+  ScriptMembersId,
+  SettingId,
+  SettingsCategoryId,
+  SubsystemId,
+  ToolbarItemId,
+  ViewportToolId,
+  WorldOverlayId,
+} from './ids';
 /* What every table of definitions is, and what each registration hands back. */
 export { Registry } from './Registry';
 export { combineDisposables } from './disposable';
 export type { Disposable } from './disposable';
-export type {
-  Platform,
-  ProjectApi,
-  ScriptApi,
-  BuildApi,
-  DevicesApi,
-  BuildSize,
-  ExportProgress,
-  ExportResult,
-  SceneChange,
-  ScriptBuildResult,
-  StudioBridge,
-  WindowRole,
-} from './bridge';
-/* The wiring the two sides of the boundary derive from, rather than repeat. */
-export type { BridgeHandlers, InvokeChannels } from './bridge';
-export { IPC_EVENTS, IPC_INVOKE } from './bridge';
 
 export {
   ASSETS_DIR,
   CACHE_DIR,
-  DEFAULT_BUILD_PROFILE_ID,
   PROJECT_FILE_NAME,
   SCENES_DIR,
   SCENE_FILE_SUFFIX,
   basePathProblem,
-  conformPhysicsSettings,
-  createBuildProfiles,
-  createPhysicsSettings,
-  createRenderingSettings,
+  decodeOpenProject,
+  decodeProjectContents,
   decodeProjectFile,
+  decodeProjectSummary,
+  decodeSceneEntry,
   findScene,
   normalizeBasePath,
   resolveScene,
@@ -71,6 +78,7 @@ export {
   setLayersTouch,
 } from './project/layers';
 export type { CollisionLayer } from './project/layers';
+export { collisionLayerField } from './project/layers';
 
 export {
   ASSET_MANIFEST_VERSION,
@@ -78,9 +86,11 @@ export {
   ASSET_META_VERSION,
   BUILD_FORMAT_VERSION,
   BUILD_LAYOUT,
-  MATERIAL_ASSET_VERSION,
-  PHYSICS_MATERIAL_ASSET_VERSION,
   applyAssetChange,
+  decodeAssetChange,
+  decodeAssetEntryJson,
+  decodeAssetImportResult,
+  decodeAssetManifestJson,
   emptyAssetChange,
   emptyManifest,
   hasImagePreview,
@@ -88,43 +98,70 @@ export {
 } from './assets/schema';
 export type {
   AssetEntry,
+  AssetEntryJson,
   AssetImportResult,
+  AssetImportResultJson,
   AssetKind,
+  AssetKindId,
+  AssetKinds,
   AssetChange,
   AssetManifest,
+  AssetManifestJson,
   AssetMeta,
   AssetSettings,
-  AudioSettings,
+  AssetSettingsJson,
   BuildManifest,
   BuildScene,
-  FbxModelSettings,
-  GltfModelSettings,
-  MaterialAssetFile,
-  MaterialSettings,
-  ModelSettings,
-  ModelSettingsBase,
-  ObjModelSettings,
-  PhysicsMaterialAssetFile,
-  PhysicsMaterialSettings,
-  PrefabSettings,
-  ScriptSettings,
-  ShaderSettings,
-  TextureEncoding,
-  TextureSettings,
 } from './assets/schema';
+export {
+  decodeAssetMeta,
+  decodeAssetSettings,
+  readAssetEntry,
+  readAssetManifest,
+  readImportSession,
+  type SidecarRead,
+} from './assets/sidecar';
+/* What an asset is: a kind defined by its settings' schema, and the kernel's eight. */
+export { defineAssetKind, type AssetKindDefinition } from './assets/kindDefinition';
+export { valueLibrary, type LibraryFormat } from './assets/library';
+export {
+  MATERIAL_ASSET_VERSION,
+  PHYSICS_MATERIAL_ASSET_VERSION,
+  audioKind,
+  materialKind,
+  modelFormat,
+  modelKind,
+  physicsMaterialKind,
+  prefabKind,
+  scriptKind,
+  shaderKind,
+  textureKind,
+  type AudioSettings,
+  type ClipFacts,
+  type MaterialSettings,
+  type ModelFormat,
+  type ModelSettings,
+  type PhysicsMaterialSettings,
+  type PrefabSettings,
+  type ScriptSettings,
+  type ShaderSettings,
+  type TextureEncoding,
+  type TextureSettings,
+} from './assets/kinds';
 
 /* How a file in the project is addressed from a page. */
 export { ASSET_HOST, ASSET_SCHEME, assetUrl, encodePath, importedAssetPath } from './assets/url';
 
 export {
   AssetImporter,
-  FIT_TO_METRE,
   IMPORT_HOST,
   IMPORT_SCHEME,
   ModelImporter,
   assetDisplayName,
   assetKindForFile,
   assetKindInfo,
+  decodeImportPlanItem,
+  decodeImportSessionState,
   defaultSettings,
   importerForFile,
   importerForKind,
@@ -138,7 +175,9 @@ export type {
   ImportPlanItem,
   ImportPreviewRequest,
   ImportSessionState,
+  ImportSessionStateJson,
   StagedFile,
+  StagedFileJson,
   TextReader,
 } from './assets/import';
 
@@ -147,68 +186,57 @@ export type {
  * importers, because it stopped belonging to them: a script declares in it too,
  * and `ScriptPropertyDef` in the runtime is now an alias of `FieldDef`.
  */
-export { field, fieldOptions } from './fields';
+export { fieldOptions } from './fields';
 /* What the renderer sends, made safe before it reaches the disk. */
-export { conform, conformPatch, isRecord } from './conform';
+export { conform, isRecord } from './conform';
 export { assertDefined } from './assert';
-export {
-  conformAssetSettings,
-  conformLayoutPreferences,
-  conformShortcutPreferences,
-  conformMaterial,
-  conformSettingsPatch,
-} from './guards';
-export type {
-  FieldAction,
-  FieldDef,
-  FieldGroup,
-  FieldOption,
-  FieldRow,
-} from './fields';
+export type { FieldDef, FieldOption } from './fields';
 /* A type's fields written once, and what reading a value from outside answers. */
-export { conditionHolds, planFields, variantDefaults, variantFactory } from './fieldSchema';
-export type { FieldPlan, Infer, LinkedObject, Schema, SchemaField, ShownWhen } from './fieldSchema';
+export { conditionHolds, planFields, planValue, variantDefaults, variantFactory } from './fieldSchema';
+export type { FieldPlan, FieldValue, Infer, LinkedObject, Schema, SchemaField, ShownWhen, ValuePlan } from './fieldSchema';
 export { schemaTypeText } from './schemaTypes';
 /* What a type written as a schema is typed as, in the kernel or in a module. */
 export type { Component } from './scene/primitives';
 export {
+  checked,
   checks,
+  DIAGNOSTIC_CODES,
+  decodeDiagnostic,
   decodeJson,
+  decodeRefusedFile,
   formatDiagnostics,
   invalid,
+  jsonObject,
+  listDecoder,
   listOf,
   missing,
   nullable,
   oneOf,
+  orNull,
   RecordReader,
+  recordDecoder,
   unwrap,
   versionRefusal,
 } from './decoded';
-export type { Check, DecodePath, Decoded, Diagnostic, DiagnosticCode, LeafChecks, RefusedFile } from './decoded';
+export type { Check, DecodePath, Decoded, Decoder, Diagnostic, DiagnosticCode, JsonObject, LeafChecks, RefusedFile } from './decoded';
 
 export {
   collectSceneAssets,
   unknownComponentTypes,
   findAssetUsage,
+  brokenReferencesOf,
   findBrokenReferences,
-  findMissingEntities,
   findPrefabInstances,
   isUsed,
   totalUses,
 } from './assets/references';
-export type { AssetUsage, BrokenReference } from './assets/references';
+export type { AssetUsage, BrokenReference, EntityBrokenReferences } from './assets/references';
 export type {
-  BuildProfile,
-  BuildProfiles,
-  BuildTargetId,
   OpenProject,
-  PhysicsSettings,
   ProjectContents,
   ProjectFile,
-  ProjectSettings,
   SceneEntry,
   ProjectSummary,
-  RenderingSettings,
 } from './project/schema';
 
 export type {
@@ -286,10 +314,11 @@ export { createEnvironment, decodeEnvironment, environmentAssets, environmentSch
 export { createEntity, createTransform } from './scene/entity';
 /* The two shared vocabularies a component is built out of. */
 export { createGeometry, geometryField, restingOffsetY } from './scene/geometry';
-export { createMaterial, materialAssets, materialFields } from './scene/material';
+export { createMaterial, decodeMaterial, materialAssets, materialFields } from './scene/material';
 export {
   conformPhysicsMaterial,
   createPhysicsMaterial,
+  decodePhysicsMaterial,
   linkedPhysicsMaterial,
 } from './scene/physicsMaterial';
 export type { EntityTemplate } from './scene/entity';
@@ -356,6 +385,40 @@ export type { ComponentDefinition } from './components';
 export { createCoreRegistries } from './registries';
 export { activateCore } from './activate';
 export type { CoreRegistries } from './registries';
+export { defineSetting } from './settings/setting';
+export type { Setting, SettingScope } from './settings/setting';
+export { decodeProjectSettings, decodeSettingsJson, noOverrides, readSettings, withSetting, writeSettings } from './settings/values';
+export type { SettingsJson, SettingsValues } from './settings/values';
+export {
+  DEVICES_CATEGORY,
+  EDITOR_CATEGORY,
+  PHYSICS_CATEGORY,
+  PROJECT_CATEGORY,
+  RENDERING_CATEGORY,
+  SHORTCUTS_CATEGORY,
+} from './settings/categories';
+export {
+  DEFAULT_BUILD_PROFILE_ID,
+  buildActiveProfile,
+  buildProfiles,
+  fixedStepOf,
+  physicsFixedRate,
+  physicsGravity,
+  physicsLayers,
+  physicsMaxSubsteps,
+  renderingAntialias,
+  renderingBatching,
+  renderingExposure,
+  renderingForceWebGL,
+  renderingMaxPixelRatio,
+  renderingShadowMapSize,
+  renderingShadows,
+  scenesLoading,
+  scenesPersistent,
+} from './project/settings';
+export type { BuildProfile, BuildTargetId } from './project/settings';
+export { editorAssetCacheIdleBudget, editorSnapMove, editorSnapRotate, editorSnapScale } from './settings/editor';
+export { shortcutsBindings } from './settings/shortcuts';
 
 export { colliderShapeField, createColliderShape } from './components/collider/schema';
 /*
@@ -400,16 +463,19 @@ export {
 export type { ExpandedScene, PrefabDoc, PrefabLibrary } from './scene/prefab';
 
 export {
-  LAYOUT_PREFERENCES_VERSION,
-  SHORTCUT_PREFERENCES_VERSION,
+  decodeAppSettingsFile,
+  decodeLayoutPreferences,
+  decodeOutputFolders,
+  decodeRecentProjects,
   emptyLayoutPreferences,
-  emptyShortcutPreferences,
 } from './preferences/schema';
 export type {
+  AppSettingsFile,
   LayoutPreferences,
   LayoutTemplateRecord,
+  OutputFolders,
+  RecentProjects,
   SerializedLayout,
-  ShortcutPreferences,
 } from './preferences/schema';
 
 export { capabilitiesOf } from './scene/capabilities';
@@ -449,33 +515,47 @@ export {
 export { liveScene, mergeScene } from './scene/live';
 
 /* What a device launch runs: the editor's in-memory state, as Play would run it. */
-export { LAUNCH_SNAPSHOT_VERSION, conformLaunchSnapshot, encodeLaunchSnapshot } from './devices/schema';
-export type { LaunchSnapshot, LaunchSnapshotJson, ReceivedLaunch } from './devices/schema';
-/* The device server's settings: per machine, never in a project. */
 export {
-  DEFAULT_DEVICE_PORT,
-  DEVICE_SETTINGS_VERSION,
-  conformDeviceSettings,
-  conformDeviceSettingsPatch,
-  createDeviceLaunchOptions,
-  createDeviceSettings,
+  LAUNCH_SNAPSHOT_VERSION,
+  decodeLaunchSnapshotJson,
+  encodeLaunchSnapshot,
+  receiveLaunch,
+} from './devices/schema';
+export type { LaunchSnapshot, LaunchSnapshotJson, ReceivedLaunch } from './devices/schema';
+/* What the main keeps of the devices, and what the device server tells a window. */
+export {
   createDeviceToken,
+  decodeDeviceLogs,
+  decodeDeviceScreenshot,
+  decodeDeviceServerStatus,
+  decodeDevicesFile,
   isUsableDeviceToken,
 } from './devices/schema';
 export type {
   DeviceCertificateStatus,
   DeviceInfo,
-  DeviceLaunchOptions,
   DeviceLogs,
   DeviceScreenshot,
   DeviceServerState,
   DeviceServerStatus,
-  DeviceSettings,
-  DeviceSettingsPatch,
+  DevicesFile,
   DeviceTransport,
   DeviceUrl,
   PortHolder,
 } from './devices/schema';
+/* The device server's settings: this person's, never a project's. */
+export {
+  DEFAULT_DEVICE_PORT,
+  devicesAddress,
+  devicesLaunchForceWebGL,
+  devicesLaunchMaxPixelRatio,
+  devicesLaunchStats,
+  devicesLiveReload,
+  devicesPort,
+  devicesTransport,
+  isDeviceAddress,
+  isPort,
+} from './devices/settings';
 /*
  * What a device and the server say to each other. The client a phone runs
  * imports `./devices/protocol` itself rather than this barrel, so that its

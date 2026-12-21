@@ -4,9 +4,11 @@ import {
   createEntity,
   createLightEntity,
   createWaterEntity,
-  skySunDirection,
-  createRenderingSettings,
   fixedId,
+  noOverrides,
+  physicsMaxSubsteps,
+  renderingBatching,
+  skySunDirection,
   type Disposable,
   type EntityId,
   type SubsystemId,
@@ -14,7 +16,7 @@ import {
 } from '@three-studio/core';
 import { OrthographicCamera, PerspectiveCamera, Scene } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
-import { sceneWith } from '../../core/test/fixtures';
+import { sceneWith, settingsWith } from '../../core/test/fixtures';
 import { NULL_ASSET_RESOLVER } from '../src/assets/AssetResolver';
 import { AssetCache } from '../src/assets/AssetCache';
 import { audioOf } from '../src/audio/audioOf';
@@ -285,7 +287,7 @@ describe('input, a subsystem', () => {
       document: sceneWith([player([0, 1, 0])]),
       registries: withoutPhysics(registries),
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-      rendering: createRenderingSettings(),
+      settings: noOverrides(),
     });
     onTestFinished(() => world.dispose());
 
@@ -308,7 +310,7 @@ describe('input, a subsystem', () => {
       time: new StudioTime(),
       registries: withoutPhysics(registries),
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-      rendering: createRenderingSettings(),
+      settings: noOverrides(),
       element,
       input: { keys: 'element' },
     });
@@ -351,9 +353,7 @@ describe('the fixed step', () => {
 
   it('runs no more ticks in a frame than the project’s substeps, and drops the rest', async () => {
     const log: string[] = [];
-    const rig = await physicsRigOn(registriesWith(logging(fixedId('subsystem', 'ticker'), log, ['fixed'])))([], {
-      maxSubsteps: 3,
-    });
+    const rig = await physicsRigOn(registriesWith(logging(fixedId('subsystem', 'ticker'), log, ['fixed'])))([], settingsWith([physicsMaxSubsteps, 3]));
     log.length = 0;
 
     rig.world.frame(rig.world.fixedStep * 10);
@@ -377,7 +377,7 @@ describe('the fixed step', () => {
       registries: withoutPhysics(registries),
       scripts: bundleOf([ticker]),
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-      rendering: createRenderingSettings(),
+      settings: noOverrides(),
     });
     onTestFinished(() => world.dispose());
 
@@ -562,7 +562,7 @@ describe('the sun', () => {
       time: new StudioTime(),
       registries,
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-      rendering: { ...createRenderingSettings(), batching: false },
+      settings: settingsWith([renderingBatching, false]),
       cameras: new CameraClaims(),
       sun,
     });
@@ -612,7 +612,7 @@ describe('the window’s clock', () => {
           document: sceneWith([]),
           registries: withoutPhysics(registries),
           assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-          rendering: createRenderingSettings(),
+          settings: noOverrides(),
           time,
         }),
       ),

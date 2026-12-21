@@ -8,7 +8,9 @@ import {
   CACHE_DIR,
   SCRIPT_API_VERSION,
   activateCore,
-  isAssetId,
+  assertDefined,
+  modelKind,
+  textureKind,
   type AssetEntry,
 } from '@three-studio/core';
 import {
@@ -20,7 +22,7 @@ import {
   scriptTypings,
 } from '@three-studio/runtime';
 import { describe, expect, it } from 'vitest';
-import { readAssetMeta, scanAssets, updateAssetSettings } from '../src/main/assetScan';
+import { applyAssetSettings, readAssetMeta, scanAssets } from '../src/main/assetScan';
 import { buildScripts, writeScriptTsconfig, writeScriptTypings } from '../src/main/scripts';
 import { builtInRegistries } from './registries';
 
@@ -186,33 +188,33 @@ describe('the asset sidecar', () => {
   });
 
   /*
-   * What a scene references is the id inside the sidecar, so a sidecar whose id
-   * is not one is not an identity at all: the file is adopted again under a new
-   * one, and what the old sidecar said is not kept.
+   * A sidecar is the asset's identity, and what a scene references is the id
+   * inside it: one this build cannot read is not converted, filled nor given a
+   * fresh id. The asset is left out and its sidecar as found, so the build that
+   * wrote it reads it again.
    */
-  it('does not read a sidecar whose id is not an id, and gives the file a new one', async () => {
-    for (const id of ['', 7, null]) {
+  it('leaves out an asset whose sidecar does not decode, and writes nothing over it', async () => {
+    const current = { version: ASSET_META_VERSION, id: 'tex-brick', kind: 'texture', kindVersion: 1, importedAt: 1, hash: 'h' };
+    const sidecars = [
+      { ...current, id: '', settings: textureKind.create() },
+      { ...current, version: 3, settings: textureKind.create() },
+      { ...current, kindVersion: 2, settings: textureKind.create() },
+      { ...current, settings: { ...textureKind.create(), anisotropy: 'lots' } },
+      { ...current, settings: { kind: 'texture', colorSpace: 'linear' } },
+    ];
+    for (const sidecar of sidecars) {
       const project = await mkdtemp(join(tmpdir(), 'studio-sidecar-'));
       const textures = join(project, ASSETS_DIR, 'textures');
       await mkdir(textures, { recursive: true });
       const file = join(textures, 'brick.png');
       await writeFile(file, 'pixels', 'utf8');
-      await writeFile(
-        `${file}${ASSET_META_SUFFIX}`,
-        JSON.stringify({
-          version: ASSET_META_VERSION,
-          id,
-          kind: 'texture',
-          importedAt: 1,
-          hash: 'h',
-          settings: { kind: 'texture' },
-        }),
-        'utf8',
-      );
+      const text = JSON.stringify(sidecar);
+      await writeFile(`${file}${ASSET_META_SUFFIX}`, text, 'utf8');
 
       expect(await readAssetMeta(registries, file)).toBeNull();
-      const asset = (await scanAssets(registries, project)).assets[0];
-      expect(isAssetId(asset?.id)).toBe(true);
+      expect((await scanAssets(registries, project)).assets).toEqual([]);
+      expect((await scanAssets(registries, project)).assets).toEqual([]);
+      expect(await readFile(`${file}${ASSET_META_SUFFIX}`, 'utf8')).toBe(text);
     }
   });
 
@@ -220,108 +222,24 @@ describe('the asset sidecar', () => {
     const project = await mkdtemp(join(tmpdir(), 'studio-sidecar-'));
     const textures = join(project, ASSETS_DIR, 'textures');
     await mkdir(textures, { recursive: true });
-    await writeFile(join(textures, 'brick.png'), 'pixels', 'utf8');
-    const path = (await scanAssets(registries, project)).assets[0]!.path;
+    const file = join(textures, 'brick.png');
+    await writeFile(file, 'pixels', 'utf8');
+    const path = assertDefined((await scanAssets(registries, project)).assets[0], 'the scanned texture').path;
+    const before = await readFile(`${file}${ASSET_META_SUFFIX}`, 'utf8');
 
-    // `AssetSettings` on the IPC handler is an annotation, and annotations are
-    // gone by the time this runs: what arrives is whatever the renderer sent.
-    await updateAssetSettings(registries, project, path, {
-      kind: 'model',
-      anisotropy: 'lots',
-      evil: 'rm -rf',
-    } as never);
-
-    const asset = (await scanAssets(registries, project)).assets[0]!;
-    // The kind is the sidecar's and not the payload's — a `.png` filed as a
-    // model would be built as a mesh on the next load — and a field of the
-    // wrong type reads as the one a fresh import would have had.
-    expect(asset.settings).toMatchObject({ kind: 'texture', anisotropy: 1 });
-    expect(asset.settings).not.toHaveProperty('evil');
-  });
-
-  it('upgrades a format 1 sidecar in place, keeping its id and its settings', async () => {
-    const project = await mkdtemp(join(tmpdir(), 'studio-sidecar-'));
-    const textures = join(project, ASSETS_DIR, 'textures');
-    await mkdir(textures, { recursive: true });
-    const file = join(textures, 'sky.jpg');
-    await writeFile(file, ultraHdrBytes('hdrgm:Version'));
-    // As the build before this one wrote it: no `encoding`, and a colour space
-    // the author had retagged by hand.
-    await writeFile(
-      `${file}${ASSET_META_SUFFIX}`,
-      JSON.stringify({
-        version: 1,
-        id: 'tex-sky',
-        kind: 'texture',
-        importedAt: 1,
-        hash: 'h',
-        settings: { kind: 'texture', colorSpace: 'linear', wrap: 'clamp', flipY: false },
-      }),
-      'utf8',
+    // What arrives over IPC is whatever the renderer sent. The kind is the
+    // sidecar's and not the payload's — a `.png` filed as a model would be built
+    // as a mesh on the next load —, and a field its kind refuses is named.
+    await expect(applyAssetSettings(registries, project, path, { ...modelKind.create(), evil: 'rm -rf' })).rejects.toThrow(
+      /settings\.kind: expected "texture", found "model"/,
     );
-
-    const asset = (await scanAssets(registries, project)).assets[0]!;
-    // The id above all: it is what every scene in the project references.
-    expect(asset.id).toBe('tex-sky');
-    expect(asset.settings).toMatchObject({
-      colorSpace: 'linear',
-      wrap: 'clamp',
-      flipY: false,
-      encoding: 'ultrahdr',
-    });
-
-    // Written back rather than filled in memory, so the file read it costs is
-    // paid once per asset and not once per scan.
-    const stored = JSON.parse(await readFile(`${file}${ASSET_META_SUFFIX}`, 'utf8')) as {
-      version: number;
-      settings: { encoding: string };
-    };
-    expect(stored.version).toBe(ASSET_META_VERSION);
-    expect(stored.settings.encoding).toBe('ultrahdr');
-  });
-
-  it('fills a format 2 model with its format and the trunk that came with it', async () => {
-    const project = await mkdtemp(join(tmpdir(), 'studio-sidecar-'));
-    const models = join(project, ASSETS_DIR, 'models');
-    await mkdir(models, { recursive: true });
-    const file = join(models, 'tree.fbx');
-    await writeFile(file, 'fbx', 'utf8');
-    // As format 2 wrote it: no `format`, no `upAxis`, and a scale the author
-    // had already set by hand to survive Unreal's centimetres.
-    await writeFile(
-      `${file}${ASSET_META_SUFFIX}`,
-      JSON.stringify({
-        version: 2,
-        id: 'mdl-tree',
-        kind: 'model',
-        importedAt: 1,
-        hash: 'h',
-        settings: { kind: 'model', scale: 0.01, generateColliders: true },
-      }),
-      'utf8',
+    await expect(applyAssetSettings(registries, project, path, { ...textureKind.create(), anisotropy: 'lots' })).rejects.toThrow(
+      /settings\.anisotropy/,
     );
+    expect(await readFile(`${file}${ASSET_META_SUFFIX}`, 'utf8')).toBe(before);
 
-    const asset = (await scanAssets(registries, project)).assets[0]!;
-    expect(asset.id).toBe('mdl-tree');
-    expect(asset.settings).toMatchObject({
-      // The author's, untouched.
-      scale: 0.01,
-      generateColliders: true,
-      // Filled from the format's own factory, and the format itself read off
-      // the extension — which is why no second list of defaults is needed.
-      format: 'fbx',
-      upAxis: 'y',
-      importMaterials: true,
-      importAnimations: true,
-      collisionMeshes: 'ignore',
-    });
-
-    const stored = JSON.parse(await readFile(`${file}${ASSET_META_SUFFIX}`, 'utf8')) as {
-      version: number;
-      settings: { format: string };
-    };
-    expect(stored.version).toBe(ASSET_META_VERSION);
-    expect(stored.settings.format).toBe('fbx');
+    await applyAssetSettings(registries, project, path, { ...textureKind.create(), anisotropy: 8 });
+    expect(assertDefined((await scanAssets(registries, project)).assets[0], 'the texture').settings).toMatchObject({ anisotropy: 8 });
   });
 
   it('gives an OBJ its own format rather than the FBX one', async () => {
@@ -331,6 +249,6 @@ describe('the asset sidecar', () => {
     await writeFile(join(models, 'rock.obj'), 'o rock\n', 'utf8');
 
     const asset = (await scanAssets(registries, project)).assets[0]!;
-    expect(asset.settings).toMatchObject({ kind: 'model', format: 'obj', computeNormals: true });
+    expect(asset.settings).toMatchObject({ kind: 'model', format: { kind: 'obj', computeNormals: true } });
   });
 });

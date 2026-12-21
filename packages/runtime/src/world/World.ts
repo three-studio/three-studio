@@ -3,7 +3,9 @@ import {
   componentAssets,
   componentEntities,
   createEmptyScene,
-  createPhysicsSettings,
+  fixedStepOf,
+  physicsFixedRate,
+  physicsMaxSubsteps,
   createTransform,
   deleteComponent,
   insertEntity,
@@ -22,9 +24,8 @@ import {
   type EntityTemplate,
   type MaterialDef,
   type PhysicsMaterialDef,
-  type PhysicsSettings,
   type PrefabDoc,
-  type RenderingSettings,
+  type SettingsValues,
   type Registry,
   type SceneDoc,
   type SubsystemId,
@@ -190,11 +191,6 @@ export interface WorldOptions {
    */
   physicsMaterials?: ReadonlyMap<AssetId, PhysicsMaterialDef> | undefined;
   /**
-   * Gravity, the layers and the fixed step. Defaults when the project has none.
-   * The step and its cap are the world's clock; physics reads the rest.
-   */
-  physicsSettings?: PhysicsSettings;
-  /**
    * Receives input and takes pointer lock; normally the render canvas. Omitted,
    * the world has no `Input` — a test that presses nothing — and a player
    * controller declines to be built.
@@ -235,16 +231,19 @@ export interface WorldOptions {
    */
   renderer?: Renderer | null;
   /**
-   * The project's rendering settings.
+   * The project's settings, each read by its handle when what it configures is
+   * made: the clock's step and cap, the binder's shadows and batching, physics'
+   * gravity and layers, the game's loading scene.
    *
-   * Required, and that is the point of it: it used to be absent entirely, so a
-   * running game answered `shadowMapSize` with the binder's own 2048 whatever
-   * the project said, and answered `batching` with a default of its own that
-   * happened to match the editor's. Being required means the three modes — the
-   * edit view, Play, and an exported build — cannot each quietly answer this
-   * for themselves; `npm run typecheck` names any that tries.
+   * Required, and that is the point of it: the rendering settings used to be
+   * absent entirely, so a running game answered `shadowMapSize` with the
+   * binder's own 2048 whatever the project said, and answered `batching` with a
+   * default of its own that happened to match the editor's. Being required
+   * means the three modes — the edit view, Play, and an exported build — cannot
+   * each quietly answer this for themselves; `npm run typecheck` names any that
+   * tries. `noOverrides()` is every default, said out loud.
    */
-  rendering: RenderingSettings;
+  settings: SettingsValues;
   /**
    * The classes of the compiled script bundle this world runs, decoded by
    * `scriptClassesOf`. Left out, none: a scene's scripts say they are not
@@ -308,7 +307,7 @@ export interface LoadSceneOptions {
  * `rendering.exposure` still arrive. What would drop them is composing with
  * `outputColorTransform = false` and no `renderOutput()` of one's own, and it
  * would drop them in an exported build while the edit view carried on looking
- * right: the same shape of divergence that `WorldOptions.rendering` was made
+ * right: the same shape of divergence that `WorldOptions.settings` was made
  * required to end.
  */
 export class World {
@@ -385,6 +384,8 @@ export class World {
   private spareReread = new Set<ComponentDoc>();
   /** What a pass changes, as it begins: see `handBackNamers`. */
   private readonly changed: EntityId[] = [];
+  /** The assets whose settings were applied since the last pass: what it mounts again. */
+  private readonly reloading = new Set<AssetId>();
   /** What `setAssetValues` gave each asset. */
   private readonly assetValuesOf = new Map<AssetId, object>();
   /** What `instantiate` places. */
@@ -420,7 +421,7 @@ export class World {
     const binderOptions = {
       registries: options.registries,
       assets: options.assets,
-      rendering: options.rendering,
+      settings: options.settings,
       materials: options.materials,
       renderer: options.renderer,
       cameras: this.cameras,
@@ -446,9 +447,8 @@ export class World {
       this.binder = new SceneBinder(binderOptions);
       this.scene.add(this.binder.root);
     }
-    const { fixedTimestep, maxSubsteps } = options.physicsSettings ?? createPhysicsSettings();
-    this.fixedStep = fixedTimestep;
-    this.maxSubsteps = maxSubsteps;
+    this.fixedStep = fixedStepOf(options.settings.get(physicsFixedRate));
+    this.maxSubsteps = options.settings.get(physicsMaxSubsteps);
   }
 
   /**
@@ -566,7 +566,7 @@ export class World {
       options.buildBudgetMs,
       options.holds ?? [],
     );
-    const refusal = this.refusalOf(scene);
+    const refusal = this.refusalOf(scene.document);
     if (refusal !== null) {
       scene.unloaded = true;
       scene.giveHoldsBack();
@@ -588,15 +588,28 @@ export class World {
     return scene;
   }
 
-  /** Why `scene` cannot load: a loaded scene, or an entity id one of the world's holds; `null` when it can. */
-  private refusalOf(scene: LoadedScene): string | null {
-    if (this.loaded.some(({ id }) => id === scene.id)) return `Scene "${scene.name}" is already loaded.`;
-    for (const [id, entity] of scene.document.entities) {
-      const holder = this.document.entities.has(id)
-        ? (this.sceneOf(id)?.name ?? this.document.name)
-        : this.loaded.find((other) => other.document.entities.has(id))?.name;
+  /**
+   * Why `document` could not load beside this world's scenes once `leaving`
+   * are gone: it is a scene that stays loaded, or shares an entity id with
+   * one; `null` when it could.
+   *
+   * Asked with what is leaving by a game before a switch leaves its active
+   * scene: refused after, the game had no active scene left to stay on.
+   */
+  refusalOf(document: SceneDoc, leaving: readonly LoadedScene[] = []): string | null {
+    const staying = this.loaded.filter((scene) => !leaving.includes(scene));
+    if (staying.some(({ id }) => id === document.id)) return `Scene "${document.name}" is already loaded.`;
+    for (const [id, entity] of document.entities) {
+      let holder: string | undefined;
+      if (this.document.entities.has(id)) {
+        const owner = this.sceneOf(id);
+        // A spawn no scene owns lives with the world, and stays.
+        if (owner === null || !leaving.includes(owner)) holder = owner?.name ?? this.document.name;
+      } else {
+        holder = staying.find((other) => other.document.entities.has(id))?.name;
+      }
       if (holder === undefined) continue;
-      return `Scene "${scene.name}" was not loaded: its entity "${entity.name}" (${id}) is in scene "${holder}" too.`;
+      return `Scene "${document.name}" was not loaded: its entity "${entity.name}" (${id}) is in scene "${holder}" too.`;
     }
     return null;
   }
@@ -657,7 +670,15 @@ export class World {
    * its root is shown, and one pass mounts it — the drawing side finds every
    * object as it built it —; then each subsystem's `start`, in registration
    * order: physics' step of no time, its behaviours made, every `onAwake`, then
-   * every `onStart`; then what is wrong with the world said. Between frames.
+   * every `onStart`; then, while a scene is active, what is wrong with the world
+   * said. Between frames.
+   *
+   * Said only while one is active because the checks are world-wide — no
+   * camera, no light — and a scene started with none active is one that starts
+   * ahead of it: a game's persistent scenes, before its entry; an additive scene
+   * in the instant a switch has left. Said then, a HUD with no camera put "No
+   * camera" over an entry that has one until the next switch cleared it; the
+   * active scene's start says them for the whole world, those scenes included.
    */
   startScene(scene: LoadedScene): void {
     this.betweenFrames('startScene');
@@ -672,7 +693,7 @@ export class World {
     scene.isStarted = true;
     for (const subsystem of this.subsystems) subsystem.start?.();
     this.cameras.refresh();
-    this.diagnose();
+    if (this.active !== null) this.diagnose();
   }
 
   /**
@@ -850,7 +871,9 @@ export class World {
    * changed. Nothing asked, it returns at once and makes nothing.
    */
   reconcile(): void {
-    if (this.disposed || this.dirty.size === 0) return;
+    if (this.disposed) return;
+    if (this.reloading.size > 0) this.remountReloaded();
+    if (this.dirty.size === 0) return;
     const dirty = this.dirty;
     const reread = this.reread;
     this.dirty = this.spareDirty;
@@ -993,9 +1016,43 @@ export class World {
     }
   }
 
+  /**
+   * Loads an asset again, its settings applied, once the asset cache has
+   * forgotten it (`AssetCache.invalidate`): at the next pass, each drawn
+   * component naming it — in every loaded scene, one still building included —
+   * is mounted again and its entity handed to every
+   * subsystem as changed, so what was built from its drawing — a mesh
+   * collider — is built again when the new model lands, as at a model's
+   * change. What that rebuilt keeps nothing of its hot state.
+   *
+   * A running world's: the edit view's binder is the editor's projection's.
+   */
+  reloadAsset(assetId: AssetId): void {
+    this.playing('reloadAsset');
+    this.reloading.add(assetId);
+  }
+
   /** What `setAssetValues` last gave an asset; `undefined` while its file's values stand. */
   assetValues(assetId: AssetId): object | undefined {
     return this.assetValuesOf.get(assetId);
+  }
+
+  /**
+   * Mounts again what names an asset reloaded, in every loaded scene: a
+   * started one's entities are the document's, handed to the pass; a scene
+   * still building drew from its own document, which the pass does not read —
+   * handed to it, what it built was taken down as an entity the document
+   * lacks —, so what it built is synced again from there.
+   */
+  private remountReloaded(): void {
+    const touched = this.binder.remountNaming(this.reloading);
+    this.reloading.clear();
+    for (const entityId of touched) if (this.document.entities.has(entityId)) this.readAgain(entityId);
+    for (const scene of this.loaded) {
+      if (scene.started) continue;
+      const built = new Set([...touched].filter((entityId) => scene.document.entities.has(entityId)));
+      if (built.size > 0) this.binder.draw(scene.document, built);
+    }
   }
 
   /** Hands the entity's components back to the subsystems mounting them at the next pass, as they are. */

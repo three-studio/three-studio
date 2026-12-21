@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import {
   ASSETS_DIR,
   ASSET_META_SUFFIX,
-  ASSET_META_VERSION,
   CACHE_DIR,
   ENGINE_VERSION,
   SCENES_DIR,
@@ -13,7 +12,7 @@ import {
   decodeScene,
   fixedId,
   serializeScene,
-  type AssetMeta,
+  isRecord,
   unwrap,
 } from '@three-studio/core';
 import { describe, expect, it, vi } from 'vitest';
@@ -65,6 +64,29 @@ function indexFile(root: string, name: string): string {
   return join(root, CACHE_DIR, name);
 }
 
+/** A JSON file's object, decoded rather than claimed. */
+async function readRecord(file: string): Promise<Record<string, unknown>> {
+  const parsed: unknown = JSON.parse(await readFile(file, 'utf8'));
+  if (!isRecord(parsed)) throw new Error(`${file} holds no object`);
+  return parsed;
+}
+
+/** An index's entries, by path. */
+async function indexEntries(root: string, name: string): Promise<Record<string, unknown>> {
+  const entries = (await readRecord(indexFile(root, name)))['entries'];
+  if (!isRecord(entries)) throw new Error(`${name} holds no entries`);
+  return entries;
+}
+
+/** Each entry of an index with its value passed through `change`. */
+async function rewriteValues(root: string, name: string, builtBy: string, change: (value: Record<string, unknown>) => unknown): Promise<void> {
+  const entries = Object.entries(await indexEntries(root, name)).map(([key, entry]) => [
+    key,
+    isRecord(entry) && isRecord(entry['v']) ? { ...entry, v: change(entry['v']) } : entry,
+  ]);
+  await writeFile(indexFile(root, name), JSON.stringify({ builtBy, entries: Object.fromEntries(entries) }), 'utf8');
+}
+
 describe('an index that is never a source of truth', () => {
   it('gives the same answer warm as it did cold', async () => {
     const root = await projectWith(4, 3);
@@ -105,35 +127,44 @@ describe('an index that is never a source of truth', () => {
     expect(await assetIds(root)).toEqual(ids);
     expect((await discoverScenes(root)).scenes.map((scene) => scene.name)).toEqual(['Level0', 'Level1']);
     // And it is usable again rather than left broken.
-    const written = JSON.parse(await readFile(indexFile(root, 'assets.index.json'), 'utf8')) as {
-      entries: Record<string, unknown>;
-    };
-    expect(Object.keys(written.entries)).toHaveLength(3);
+    expect(Object.keys(await indexEntries(root, 'assets.index.json'))).toHaveLength(3);
   });
 
   /*
-   * `readAssetMeta` merges `defaultSettings` into what it returns, so the same
-   * bytes produce a different value in a build that added a setting. An index
-   * that survived that upgrade would serve the old shape for ever, which is why
-   * `builtBy` names the app version as well as the sidecar format version.
+   * An index another build wrote may hold its values in another shape, which
+   * is why `builtBy` names the app version and the shape of what is cached.
    */
   it('throws away values another build computed', async () => {
     const root = await projectWith(2, 0);
     await scanAssets(registries, root);
     const past = fixedId('asset', 'an-id-from-the-past');
 
-    const path = indexFile(root, 'assets.index.json');
-    const stale = JSON.parse(await readFile(path, 'utf8')) as {
-      builtBy: string;
-      entries: Record<string, { v: AssetMeta }>;
-    };
-    stale.builtBy = 'some-older-build:meta1';
     // Poisoned, so that serving from it would be visible rather than plausible.
-    for (const entry of Object.values(stale.entries)) entry.v = { ...entry.v, id: past };
-    await writeFile(path, JSON.stringify(stale), 'utf8');
+    await rewriteValues(root, 'assets.index.json', 'some-older-build:meta1', (value) => ({ ...value, id: past }));
 
     const manifest = await scanAssets(registries, root);
     expect(manifest.assets.map((asset) => asset.id)).not.toContain(past);
+  });
+
+  /*
+   * What the index holds for a sidecar is its JSON, decoded at each reuse as
+   * the file would be: a value its kind refuses is refused from the cache as
+   * from the disk, so a kind registered, gone or moved since judges it afresh.
+   */
+  it('decodes a cached sidecar each time it reuses it', async () => {
+    const root = await projectWith(1, 0);
+    await scanAssets(registries, root);
+    const builtBy = (await readRecord(indexFile(root, 'assets.index.json')))['builtBy'];
+    await rewriteValues(root, 'assets.index.json', String(builtBy), (value) => ({
+      ...value,
+      settings: isRecord(value['settings']) ? { ...value['settings'], anisotropy: 'lots' } : value['settings'],
+    }));
+
+    const manifest = await scanAssets(registries, root);
+    expect(manifest.assets).toEqual([]);
+    expect(manifest.refused.map((file) => [file.path, file.diagnostics.map((fault) => fault.path.join('.'))])).toEqual([
+      ['assets/textures/t0.png.meta.json', ['settings.anisotropy']],
+    ]);
   });
 
   it('drops a file that is gone rather than remembering it for ever', async () => {
@@ -143,37 +174,28 @@ describe('an index that is never a source of truth', () => {
 
     const manifest = await scanAssets(registries, root);
     expect(manifest.assets.map((asset) => asset.name).sort()).toEqual(['t0', 't2']);
-    const written = JSON.parse(await readFile(indexFile(root, 'assets.index.json'), 'utf8')) as {
-      entries: Record<string, unknown>;
-    };
-    expect(Object.keys(written.entries)).toHaveLength(2);
+    expect(Object.keys(await indexEntries(root, 'assets.index.json'))).toHaveLength(2);
   });
 });
 
 describe('what the index declines to answer for', () => {
   /*
-   * The task's own warning: the cache avoids a read, it must not avoid a
-   * repair. A sidecar an older build wrote is upgraded in place by
-   * `readOrCreateMeta`, and a warm index must not stand in the way of that.
+   * The cache avoids a read, never a judgement: a sidecar an older build wrote
+   * is refused and left out, and a warm index must not stand in the way of that
+   * by serving what it read before.
    */
-  it('still upgrades a sidecar an older build wrote', async () => {
+  it('still refuses a sidecar an older build wrote, and leaves it as found', async () => {
     const root = await projectWith(1, 0);
     const ids = await assetIds(root);
     const file = join(root, ASSETS_DIR, 'textures', 't0.png');
 
     // Rolled back to format 1 under a warm index, exactly as opening a project
     // last touched by an older build would present it.
-    await writeFile(
-      `${file}${ASSET_META_SUFFIX}`,
-      JSON.stringify({ version: 1, id: ids['t0'], kind: 'texture', importedAt: 1, hash: 'h' }),
-      'utf8',
-    );
+    const old = JSON.stringify({ version: 1, id: ids['t0'], kind: 'texture', importedAt: 1, hash: 'h' });
+    await writeFile(`${file}${ASSET_META_SUFFIX}`, old, 'utf8');
 
-    await scanAssets(registries, root);
-    const meta = JSON.parse(await readFile(`${file}${ASSET_META_SUFFIX}`, 'utf8')) as AssetMeta;
-    expect(meta.version).toBe(ASSET_META_VERSION);
-    // Upgraded, not replaced: the id is what scenes reference.
-    expect(meta.id).toBe(ids['t0']);
+    expect((await scanAssets(registries, root)).assets).toEqual([]);
+    expect(await readFile(`${file}${ASSET_META_SUFFIX}`, 'utf8')).toBe(old);
   });
 
   it('re-reads a sidecar something else edited', async () => {
@@ -181,15 +203,12 @@ describe('what the index declines to answer for', () => {
     await scanAssets(registries, root);
     const file = join(root, ASSETS_DIR, 'textures', 't0.png');
 
-    const meta = JSON.parse(await readFile(`${file}${ASSET_META_SUFFIX}`, 'utf8')) as AssetMeta;
-    await writeFile(
-      `${file}${ASSET_META_SUFFIX}`,
-      JSON.stringify({ ...meta, settings: { ...meta.settings, srgb: false } }, null, 2),
-      'utf8',
-    );
+    const meta = await readRecord(`${file}${ASSET_META_SUFFIX}`);
+    const settings = isRecord(meta['settings']) ? meta['settings'] : {};
+    await writeFile(`${file}${ASSET_META_SUFFIX}`, JSON.stringify({ ...meta, settings: { ...settings, flipY: false } }, null, 2), 'utf8');
 
     const manifest = await scanAssets(registries, root);
-    expect(manifest.assets[0]?.settings).toMatchObject({ srgb: false });
+    expect(manifest.assets[0]?.settings).toMatchObject({ flipY: false });
   });
 
   it('re-reads a scene whose id changed on disk', async () => {

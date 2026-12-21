@@ -16,6 +16,7 @@ import {
 } from '../launch/cdp';
 import { launchEditor } from '../launch/electron';
 import {
+  componentDeltas,
   dragDeltas,
   duplicateAndUndo,
   editAndSave,
@@ -69,6 +70,10 @@ const METRICS: ReadonlyMap<string, MetricSpec> = new Map<string, MetricSpec>([
   ['idle.frameMs', { kind: 'timing', unit: 'ms' }],
   ['drag.frameMs', { kind: 'timing', unit: 'ms' }],
   ['drag.frameMsP95', { kind: 'reported', unit: 'ms' }],
+  // A value inside the dragged piece's mesh written each frame, the Hierarchy
+  // open: what its rows' marks cost at a component edit.
+  ['component.frameMs', { kind: 'timing', unit: 'ms' }],
+  ['component.frameMsP95', { kind: 'reported', unit: 'ms' }],
   ['scroll.frameMs', { kind: 'timing', unit: 'ms' }],
   ['scroll.frameMsP95', { kind: 'reported', unit: 'ms' }],
 ]);
@@ -232,6 +237,15 @@ async function measureUncapped(
         }),
       ),
     );
+    const component = frameStats(
+      decodeNumberList(
+        await runInPage(editor.session, componentDeltas, {
+          entityId: subject.dragged,
+          warmup: WARMUP_FRAMES,
+          frames: MEASURED_FRAMES,
+        }),
+      ),
+    );
     const scroll = frameStats(
       decodeNumberList(
         await runInPage(editor.session, scrollDeltas, {
@@ -251,12 +265,17 @@ async function measureUncapped(
     }
     const exit = await editor.finish();
     checkExit(label, 'uncapped', exit);
-    context.say(`${label}: idle ${idle.median.toFixed(2)} ms, drag ${drag.median.toFixed(2)} ms, scroll ${scroll.median.toFixed(2)} ms`);
+    context.say(
+      `${label}: idle ${idle.median.toFixed(2)} ms, drag ${drag.median.toFixed(2)} ms, ` +
+        `component ${component.median.toFixed(2)} ms, scroll ${scroll.median.toFixed(2)} ms`,
+    );
     return {
       metrics: {
         'idle.frameMs': idle.median,
         'drag.frameMs': drag.median,
         'drag.frameMsP95': drag.p95,
+        'component.frameMs': component.median,
+        'component.frameMsP95': component.p95,
         'scroll.frameMs': scroll.median,
         'scroll.frameMsP95': scroll.p95,
       },
@@ -271,7 +290,7 @@ async function measureUncapped(
 
 async function prepare(context: ScenarioContext, folder: string): Promise<Subject> {
   const project = await writeLargeProject(folder);
-  const opened = await openProject(project);
+  const opened = await openProject(builtInRegistries(), project);
   const scenePath = join(project, opened.scenePath);
   const scene = unwrap(decodeScene(builtInRegistries(), await readFile(scenePath, 'utf8')), scenePath);
   const groups = groupsToSelect(scene, 100);

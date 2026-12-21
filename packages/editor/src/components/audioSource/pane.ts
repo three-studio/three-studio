@@ -1,6 +1,4 @@
-import { audioPreview } from '../../audio/preview';
 import { extendPane } from '../../inspector/fields';
-import { peekViewport } from '../../viewport/viewportHost';
 
 /**
  * An audio source's pane is derived from its fields, its clip first because
@@ -17,20 +15,21 @@ export const pane = extendPane('audioSource', {
         kind: 'action',
         label: 'Preview',
         title: '▶  Play',
-        run: ({ entityId, componentId, component }) => {
+        run: ({ services, entityId, componentId, component }) => {
           if (component.type !== 'audioSource') return;
-          audioPreview.playSource(entityId, componentId, component, peekViewport()?.binder.containerFor(entityId) ?? null);
+          const container = services.viewport.current()?.binder.containerFor(entityId) ?? null;
+          services.audio.preview.playSource(entityId, componentId, component, container);
         },
       },
       {
         kind: 'action',
         title: '▌▌  Pause',
-        run: () => {
-          if (audioPreview.paused) audioPreview.resume();
-          else audioPreview.pause();
+        run: ({ services }) => {
+          if (services.audio.preview.paused) services.audio.preview.resume();
+          else services.audio.preview.pause();
         },
       },
-      { kind: 'action', title: '■  Stop', run: () => audioPreview.stop() },
+      { kind: 'action', title: '■  Stop', run: ({ services }) => services.audio.preview.stop() },
     ],
   },
   drawers: {

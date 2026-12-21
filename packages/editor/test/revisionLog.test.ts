@@ -1,11 +1,14 @@
 import type { Patch } from 'immer';
 import { describe, expect, it } from 'vitest';
-import { revisionLog } from '../src/state/revisionLog';
+import { createRevisionLog } from '../src/state/revisionLog';
 
 /*
  * What a patch set touched, read off the paths immer writes. The paths are text,
  * and the entity at the one place that names it is read as the id it has to be.
  */
+
+/** One window's log, every case asking from the revision it starts at. */
+const revisionLog = createRevisionLog();
 
 /** The revision to ask from, so that only what a test notes is answered. */
 const now = () => revisionLog.since(0).revision;

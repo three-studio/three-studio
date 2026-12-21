@@ -2,7 +2,11 @@ import {
   createEmptyScene,
   createPrefabDoc,
   fixedId,
+  noOverrides,
   setComponentsOf,
+  unwrap,
+  type Setting,
+  type SettingsValues,
   type EntityId,
   type EntityTemplate,
   type PrefabDoc,
@@ -85,4 +89,13 @@ export function nest(parent: EntityTemplate, ...children: readonly EntityTemplat
     parent.entity.children.push(child.entity.id);
   }
   return parent;
+}
+
+/**
+ * Every setting at its default but these, each decoded by its setting: what a
+ * test's world is built with when it cares about one value. A value its setting
+ * refuses throws, naming it.
+ */
+export function settingsWith(...overrides: readonly (readonly [Setting<unknown>, unknown])[]): SettingsValues {
+  return overrides.reduce((values, [setting, value]) => unwrap(values.set(setting, value), setting.id), noOverrides());
 }

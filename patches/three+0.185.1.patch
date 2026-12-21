@@ -1,7 +1,17 @@
+The FBXLoader hunk: a normal layer declared and left empty no longer throws.
+
 Re-checked against three's dev branch on 2026-09-06: still unguarded upstream,
 in the caller *and* in `parseNormals`, which reads `NormalNode.Normals.a`
 directly. No issue on mrdoob/three.js reports it, and none was filed from here:
 it would go out under the author's own GitHub account.
+
+The three.webgpu.js hunks (2026-12-05, three 0.185.1): a destroyed bind group
+leaves the set each texture keeps of the bind groups that sample it, and
+NodeBuilder's cache of shared bind groups. Neither was ever emptied but by the
+texture's own dispose, which the DFG_LUT every PBR material samples never gets:
+an editor switching scenes in place kept every departed light, its shadow and
+its camera through them. Not checked against three's dev branch.
+packages/runtime/test/bindGroupsPatch.test.ts says the rest.
 
 diff --git a/node_modules/three/examples/jsm/loaders/FBXLoader.js b/node_modules/three/examples/jsm/loaders/FBXLoader.js
 index 7a78f38..ea83a2f 100644
@@ -15,4 +25,41 @@ index 7a78f38..ea83a2f 100644
 +		if ( geoNode.LayerElementNormal && geoNode.LayerElementNormal[ 0 ].Normals ) {
  
  			geoInfo.normal = this.parseNormals( geoNode.LayerElementNormal[ 0 ] );
+ 
+diff --git a/node_modules/three/build/three.webgpu.js b/node_modules/three/build/three.webgpu.js
+index 2e49079..2643d62 100644
+--- a/node_modules/three/build/three.webgpu.js
++++ b/node_modules/three/build/three.webgpu.js
+@@ -32897,6 +32897,13 @@ class Bindings extends DataMap {
+ 
+ 							this.backend.destroySampler( binding );
+ 
++						} else if ( binding.texture && this.textures.has( binding.texture ) ) {
++
++							// patched: the texture's set of the bind groups that sample it
++							// is cleared only by its own dispose, and some textures never are
++							const sampledData = this.textures.get( binding.texture );
++							if ( sampledData.bindGroups !== undefined ) sampledData.bindGroups.delete( bindGroup );
++
+ 						}
+ 
+ 						binding.release();
+@@ -32905,6 +32912,10 @@ class Bindings extends DataMap {
+ 
+ 				}
+ 
++				// patched: a shared bind group leaves NodeBuilder's cache with its last user
++				const shared = bindGroup.sharedIn;
++				if ( shared !== undefined && shared.groups.get( shared.key ) === bindGroup ) shared.groups.delete( shared.key );
++
+ 				this.backend.deleteBindGroupData( bindGroup );
+ 				this.delete( bindGroup );
+ 
+@@ -51101,6 +51112,7 @@ class NodeBuilder {
+ 				bindGroup = new BindGroup( groupName, bindings );
+ 
+ 				bindingGroupsCache.set( cacheKey, bindGroup );
++				bindGroup.sharedIn = { groups: bindingGroupsCache, key: cacheKey }; // patched: see Bindings._destroyBindings
+ 
+ 			}
  

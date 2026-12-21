@@ -22,11 +22,9 @@ import {
   type Transform,
 } from '@three-studio/core';
 import type { Matrix4 } from 'three/webgpu';
-import { useDocumentStore, type MutationOptions } from '../state/documentStore';
-import { expandedScene } from '../state/expansion';
+import { selectSelection, type DocumentsService } from '../services/documents';
 import { Selection } from '../state/selection';
-import { useEditorStore } from '../state/editorStore';
-import { notify } from '../state/toastStore';
+import type { NotificationsService } from '../services/notifications';
 import { editInstance, overrideComponentPath } from './prefabOverrides';
 import {
   localTransformAfterDelta,
@@ -40,12 +38,12 @@ import {
 /*
  * Every scene edit lives here as a named operation.
  *
- * They all funnel through `documentStore.mutate`, which records immer patches
+ * They all funnel through `documents.mutate`, which records immer patches
  * and their inverses — so undo/redo is automatic and no operation has to write
  * its own inverse.
  *
  * **Almost nothing here is a command, and the line is not where it looks.**
- * `commands/registry.ts` holds what a person can ask for by name; this file
+ * A command (`defineCommand`) is what a person can ask for by name; this file
  * holds what the editor does when they ask. The two are not the same set, and
  * the test is not "does it take arguments" — `deleteAsset` takes a target and is
  * a command. It is **what kind** of argument:
@@ -61,28 +59,15 @@ import {
  * By that line: `addEntity`, `renameEntity`, `reparentSelection` and
  * `addComponentWithDependencies` stay functions, as does everything the gizmo
  * and the Tweakpane Inspector drive — `setTransform`, `transformSelection`,
- * `setComponentNestedField`, `setEnvironmentField`, `setSkyField`,
- * `setLinkedAssetField`, several of them sixty times a second during a drag.
+ * `setComponentNestedField`, `setEnvironmentField` and `setSkyField`, several
+ * of them sixty times a second during a drag.
  * `setEntityVisible` is the exception, because "hide it" needs a target and
  * nothing else, and it is behind `toggleVisibility` in `editCommands.ts`.
  */
 
-/*
- * One door, carrying everything. It used to take a bare `coalesceKey` and drop
- * `external` on the floor — two ways in, one of which lost information, which is
- * the first thing the undo invariants forbid.
- */
-const mutate = (
-  label: string,
-  recipe: (draft: SceneDoc) => void,
-  options?: MutationOptions,
-): void => {
-  useDocumentStore.getState().mutate(label, recipe, options);
-};
-
-export function addEntity(template: EntityTemplate, parentId: EntityId | null = null): EntityId {
+export function addEntity(documents: DocumentsService, template: EntityTemplate, parentId: EntityId | null = null): EntityId {
   const { entity } = template;
-  mutate(
+  documents.mutate(
     `Add ${entity.name}`,
     (scene) => {
       insertEntity(scene, template, parentId);
@@ -102,7 +87,7 @@ export function addEntity(template: EntityTemplate, parentId: EntityId | null = 
  * here — `documentOnly()` is the same subset four commands used to compute for
  * themselves, each with its own copy of `splitInstancedId(id) === null`.
  */
-export function deleteSelection(selection: Selection): void {
+export function deleteSelection(documents: DocumentsService, notifications: NotificationsService, selection: Selection): void {
   const all = selection.ids;
   if (all.length === 0) return;
 
@@ -111,7 +96,7 @@ export function deleteSelection(selection: Selection): void {
   // look like a key that did not register.
   const ids = selection.documentOnly();
   if (ids.length < all.length) {
-    notify({
+    notifications.push({
       kind: 'warning',
       title: 'Part of a prefab',
       description:
@@ -120,8 +105,8 @@ export function deleteSelection(selection: Selection): void {
   }
   if (ids.length === 0) return;
 
-  const kept = useEditorStore.getState().selection;
-  mutate(
+  const kept = selectSelection(documents.store.getState());
+  documents.mutate(
     ids.length === 1 ? 'Delete entity' : `Delete ${ids.length} entities`,
     (scene) => {
       // Deleting a parent deletes its subtree; leaving orphans behind would
@@ -134,21 +119,23 @@ export function deleteSelection(selection: Selection): void {
   );
 }
 
-export function renameEntity(registries: CoreRegistries, id: EntityId, name: string): void {
+export function renameEntity(documents: DocumentsService, registries: CoreRegistries, id: EntityId, name: string): void {
   const trimmed = name.trim();
   if (trimmed === '') return;
-  mutate('Rename entity', (scene) => {
+  const expanded = documents.expanded().scene;
+  documents.mutate('Rename entity', (scene) => {
     const entity = scene.entities.get(id);
     if (entity) entity.name = trimmed;
-    else editInstance(registries, scene, id, (override) => void (override.name = trimmed));
+    else editInstance(registries, expanded, scene, id, (override) => void (override.name = trimmed));
   });
 }
 
-export function setEntityVisible(registries: CoreRegistries, id: EntityId, visible: boolean): void {
-  mutate(visible ? 'Show entity' : 'Hide entity', (scene) => {
+export function setEntityVisible(documents: DocumentsService, registries: CoreRegistries, id: EntityId, visible: boolean): void {
+  const expanded = documents.expanded().scene;
+  documents.mutate(visible ? 'Show entity' : 'Hide entity', (scene) => {
     const entity = scene.entities.get(id);
     if (entity) entity.visible = visible;
-    else editInstance(registries, scene, id, (override) => void (override.visible = visible));
+    else editInstance(registries, expanded, scene, id, (override) => void (override.visible = visible));
   });
 }
 
@@ -157,29 +144,27 @@ export function setEntityVisible(registries: CoreRegistries, id: EntityId, visib
  * locked entity may not do — but nothing in the interface sets it. Kept rather
  * than deleted and rewritten — the padlock in the hierarchy is meant to reach it.
  */
-export function setEntityLocked(id: EntityId, locked: boolean): void {
-  mutate(locked ? 'Lock entity' : 'Unlock entity', (scene) => {
+export function setEntityLocked(documents: DocumentsService, id: EntityId, locked: boolean): void {
+  documents.mutate(locked ? 'Lock entity' : 'Unlock entity', (scene) => {
     const entity = scene.entities.get(id);
     if (entity) entity.locked = locked;
   });
 }
 
-export function reparentEntity(id: EntityId, parentId: EntityId | null, index?: number): void {
-  const scene = useDocumentStore.getState().scene;
+export function reparentEntity(
+  documents: DocumentsService,
+  notifications: NotificationsService,
+  id: EntityId,
+  parentId: EntityId | null,
+  index?: number,
+): void {
+  const scene = documents.content();
 
   // Said out loud, like `removeEntities` does, because it is a drop the
   // hierarchy panel offers: its rows include what prefabs produced, and those
   // are not the scene's to parent things under. Every other refusal below is a
   // guard against something the interface cannot ask for, and stays silent.
-  if (parentId !== null && splitInstancedId(parentId) !== null) {
-    notify({
-      kind: 'warning',
-      title: 'Part of a prefab',
-      description:
-        'Drop onto the instance itself, or unpack it first — what a prefab places cannot take on children of its own.',
-    });
-    return;
-  }
+  if (parentId !== null && refuseChildOfInstance(notifications, parentId)) return;
 
   // A transform means "relative to my parent", so keeping the numbers across a
   // reparent moves the object: dropped under a parent standing at x=5, it went
@@ -187,7 +172,7 @@ export function reparentEntity(id: EntityId, parentId: EntityId | null, index?: 
   // in a tree is not a way to move something.
   const transform = localTransformUnder(scene, id, parentId);
 
-  mutate('Reparent entity', (draft) => {
+  documents.mutate('Reparent entity', (draft) => {
     // Every guard lives in `reparentInScene`, and the move is atomic: a parent
     // the document does not hold — a hierarchy row a prefab produced, which is
     // the defect — leaves the entity exactly where it was rather than in no list at all.
@@ -205,8 +190,8 @@ export function reparentEntity(id: EntityId, parentId: EntityId | null, index?: 
  * same thing: making the parent is the easy half, and moving five objects into
  * it one drag at a time is the half nobody wants to do.
  */
-export function groupSelection(selection: Selection): EntityId | null {
-  const scene = useDocumentStore.getState().scene;
+export function groupSelection(documents: DocumentsService, selection: Selection): EntityId | null {
+  const scene = documents.content();
 
   // `roots()` is the filter that used to live here and nowhere else, though the
   // multi-object gizmo needs the same subset; `documentOnly` keeps what the
@@ -219,13 +204,13 @@ export function groupSelection(selection: Selection): EntityId | null {
 
   // The group is born where its contents already are, so its own gizmo lands
   // on them rather than at the world origin.
-  const centre = roots
+  const sum = roots
     .map((id) => worldPosition(scene, id))
-    .reduce(
+    .reduce<[number, number, number]>(
       (total, point) => [total[0] + point[0], total[1] + point[1], total[2] + point[2]],
-      [0, 0, 0] as [number, number, number],
-    )
-    .map((value) => value / roots.length) as [number, number, number];
+      [0, 0, 0],
+    );
+  const centre: [number, number, number] = [sum[0] / roots.length, sum[1] / roots.length, sum[2] / roots.length];
 
   // Under the parent they share, if they share one — grouping siblings should
   // not lift them out of the branch they were in.
@@ -246,7 +231,7 @@ export function groupSelection(selection: Selection): EntityId | null {
     roots.map((id) => [id, transformFromMatrix(intoGroup.clone().multiply(worldMatrix(scene, id)))]),
   );
 
-  mutate(
+  documents.mutate(
     `Group ${roots.length} object${roots.length === 1 ? '' : 's'}`,
     (draft) => {
       if (!insertEntity(draft, group, parentId)) return;
@@ -276,6 +261,7 @@ export function groupSelection(selection: Selection): EntityId | null {
  * on their own and once under their parent.
  */
 export function transformSelection(
+  documents: DocumentsService,
   registries: CoreRegistries,
   selection: Selection,
   delta: Matrix4,
@@ -303,10 +289,10 @@ export function transformSelection(
    * Read before the mutation whichever scene it is: reading it inside the recipe
    * would compound each target's own move into the next one's.
    */
-  const scene = expandedScene(registries).scene;
+  const scene = documents.expanded().scene;
   const poses = new Map(targets.map((id) => [id, localTransformAfterDelta(scene, id, delta)]));
 
-  mutate(
+  documents.mutate(
     targets.length === 1 ? 'Transform' : `Transform ${targets.length} objects`,
     (draft) => {
       for (const [id, pose] of poses) {
@@ -317,13 +303,28 @@ export function transformSelection(
         }
         // An id the document does not hold names an instance's contents, and the
         // move becomes an override — the same path a single transform takes.
-        editInstance(registries, draft, id, (override) => {
+        editInstance(registries, scene, draft, id, (override) => {
           override.transform = { ...override.transform, ...pose };
         });
       }
     },
     options?.coalesceKey === undefined ? undefined : { coalesceKey: options.coalesceKey },
   );
+}
+
+/**
+ * Whether `parentId` is an entity a prefab produced, which takes no child of its
+ * own — said, when it is: a reparent there, and an asset dropped there, would
+ * have to change the prefab's asset, which is not what a drop means.
+ */
+export function refuseChildOfInstance(notifications: NotificationsService, parentId: EntityId): boolean {
+  if (splitInstancedId(parentId) === null) return false;
+  notifications.push({
+    kind: 'warning',
+    title: 'Part of a prefab',
+    description: 'Drop onto the instance itself, or unpack it first — what a prefab places cannot take on children of its own.',
+  });
+  return true;
 }
 
 /**
@@ -335,29 +336,23 @@ export function transformSelection(
  * placement, as a single reparent does.
  */
 export function reparentSelection(
+  documents: DocumentsService,
+  notifications: NotificationsService,
   selection: Selection,
   parentId: EntityId | null,
   index?: number,
 ): void {
-  const scene = useDocumentStore.getState().scene;
+  const scene = documents.content();
   const targets = selection.reparentable();
   if (targets.length === 0) return;
 
-  if (parentId !== null && splitInstancedId(parentId) !== null) {
-    notify({
-      kind: 'warning',
-      title: 'Part of a prefab',
-      description:
-        'Drop onto the instance itself, or unpack it first — what a prefab places cannot take on children of its own.',
-    });
-    return;
-  }
+  if (parentId !== null && refuseChildOfInstance(notifications, parentId)) return;
 
   // Every target's local transform under the new parent, worked out before
   // anything moves — the same reason as `transformSelection`.
   const locals = new Map(targets.map((id) => [id, localTransformUnder(scene, id, parentId)]));
 
-  mutate(
+  documents.mutate(
     targets.length === 1 ? 'Reparent entity' : `Reparent ${targets.length} objects`,
     (draft) => {
       // Reversed when an index is given: each insert pushes the next one along,
@@ -375,12 +370,14 @@ export function reparentSelection(
 }
 
 export function setTransform(
+  documents: DocumentsService,
   registries: CoreRegistries,
   id: EntityId,
   patch: Partial<Transform>,
   options?: { coalesceKey?: string },
 ): void {
-  mutate(
+  const expanded = documents.expanded().scene;
+  documents.mutate(
     'Transform',
     (scene) => {
       const entity = scene.entities.get(id);
@@ -396,7 +393,7 @@ export function setTransform(
       // differ from the next. Only what was patched is stored, so a later change
       // to the prefab's rotation still reaches an instance whose position was
       // nudged.
-      editInstance(registries, scene, id, (override) => {
+      editInstance(registries, expanded, scene, id, (override) => {
         override.transform = { ...override.transform, ...patch };
       });
     },
@@ -410,27 +407,27 @@ export function setTransform(
  * greyed out in the menu: the menu is one caller, and a shortcut or a script
  * reaching this directly must not build a pairing the editor cannot show.
  */
-export function addComponentWithDependencies(registries: CoreRegistries, id: EntityId, type: ComponentTypeId): void {
-  const scene = useDocumentStore.getState().scene;
+export function addComponentWithDependencies(documents: DocumentsService, registries: CoreRegistries, id: EntityId, type: ComponentTypeId): void {
+  const scene = documents.content();
   if (!scene.entities.has(id)) return;
 
   const components = componentsToAdd(registries, {
     // Expanded, so that what a prefab placed under the entity holds counts.
-    scene: expandedScene(registries).scene,
+    scene: documents.expanded().scene,
     entityId: id,
     type,
     held: componentsOf(registries, scene, id),
   });
   if (components === null) return;
 
-  mutate(`Add ${type}`, (draft) => {
+  documents.mutate(`Add ${type}`, (draft) => {
     if (!draft.entities.has(id)) return;
     for (const component of components) putComponent(draft, id, component);
   });
 }
 
-export function removeComponent(id: EntityId, componentId: ComponentId): void {
-  mutate('Remove component', (scene) => {
+export function removeComponent(documents: DocumentsService, id: EntityId, componentId: ComponentId): void {
+  documents.mutate('Remove component', (scene) => {
     deleteComponent(scene, id, componentId);
   });
 }
@@ -446,12 +443,17 @@ export function removeComponent(id: EntityId, componentId: ComponentId): void {
  * unreachable, and the Inspector, which goes through `setComponentNestedField`,
  * swapped a prefab without it ever running.
  */
-function dropOverridesOnPrefabSwap(component: ComponentDoc, path: readonly string[], value: unknown): void {
+function dropOverridesOnPrefabSwap(
+  notifications: NotificationsService,
+  component: ComponentDoc,
+  path: readonly string[],
+  value: unknown,
+): void {
   if (component.type !== 'prefabInstance') return;
   if (path.length !== 1 || path[0] !== 'assetId') return;
   if (component.assetId === value || Object.keys(component.overrides).length === 0) return;
 
-  notify({
+  notifications.push({
     kind: 'warning',
     title: 'Overrides dropped',
     description: 'They belonged to the prefab this instance pointed at before.',
@@ -481,7 +483,9 @@ function dropOverridesOnPrefabSwap(component: ComponentDoc, path: readonly strin
  */
 /** Nested update for material and geometry blocks inside a mesh component. */
 export function setComponentNestedField(
+  documents: DocumentsService,
   registries: CoreRegistries,
+  notifications: NotificationsService,
   id: EntityId,
   componentId: ComponentId,
   path: readonly string[],
@@ -489,20 +493,24 @@ export function setComponentNestedField(
   options?: { coalesceKey?: string },
 ): void {
   if (typeof value === 'number' && !Number.isFinite(value)) return;
-  mutate(
+  const expanded = documents.expanded().scene;
+  documents.mutate(
     'Edit component',
-    (scene) => writeComponentPath(registries, scene, id, componentId, path, value),
+    (scene) => writeComponentPath(registries, notifications, expanded, scene, id, componentId, path, value),
     options?.coalesceKey === undefined ? undefined : { coalesceKey: options.coalesceKey },
   );
 }
 
 /**
  * One field of one component, written inside a recipe: the scene's own
- * component, or an instance's as its override. Nothing for a component the
- * scene no longer has.
+ * component, or an instance's as its override, built from `expanded` — the
+ * document as drawn before the recipe. Nothing for a component the scene no
+ * longer has.
  */
 export function writeComponentPath(
   registries: CoreRegistries,
+  notifications: NotificationsService,
+  expanded: SceneDoc,
   scene: SceneDoc,
   entityId: EntityId,
   componentId: ComponentId,
@@ -511,13 +519,13 @@ export function writeComponentPath(
 ): void {
   const component = findComponentById(scene, entityId, componentId);
   if (!component) {
-    editInstance(registries, scene, entityId, (override, current) => {
+    editInstance(registries, expanded, scene, entityId, (override, current) => {
       overrideComponentPath(override, current, componentId, path, value);
     });
     return;
   }
 
-  dropOverridesOnPrefabSwap(component, path, value);
+  dropOverridesOnPrefabSwap(notifications, component, path, value);
   writePath(component, path, value);
 }
 
@@ -561,14 +569,17 @@ export function writePath(target: object, path: readonly string[], value: unknow
  */
 
 export function setEnvironmentField<K extends keyof SceneDoc['environment']>(
+  documents: DocumentsService,
   field: K,
   value: unknown,
   options?: { coalesceKey?: string },
 ): void {
-  mutate(
+  documents.mutate(
     'Edit environment',
     (scene) => {
-      scene.environment[field] = value as SceneDoc['environment'][K];
+      // Under its key, by a spread: the Inspector hands over what its control
+      // holds, unknown here, and the environment's pane is what knows the field.
+      scene.environment = { ...scene.environment, [field]: value };
     },
     options?.coalesceKey === undefined ? undefined : { coalesceKey: options.coalesceKey },
   );
@@ -582,14 +593,15 @@ export function setEnvironmentField<K extends keyof SceneDoc['environment']>(
  * `field` names a real uniform of the sky, and the compiler says so.
  */
 export function setSkyField<K extends keyof SceneDoc['environment']['sky']>(
+  documents: DocumentsService,
   field: K,
   value: unknown,
   options?: { coalesceKey?: string },
 ): void {
-  mutate(
+  documents.mutate(
     'Edit sky',
     (scene) => {
-      scene.environment.sky[field] = value as SceneDoc['environment']['sky'][K];
+      scene.environment.sky = { ...scene.environment.sky, [field]: value };
     },
     options?.coalesceKey === undefined ? undefined : { coalesceKey: options.coalesceKey },
   );
@@ -603,13 +615,13 @@ export function setSkyField<K extends keyof SceneDoc['environment']['sky']>(
  * window title, and because a scene should say what it is called when it is
  * read on its own — this is the only writer that is not a file operation.
  */
-export function setSceneName(name: string): void {
-  mutate('Rename scene', (scene) => {
+export function setSceneName(documents: DocumentsService, name: string): void {
+  documents.mutate('Rename scene', (scene) => {
     scene.name = name;
   });
 }
 
-export function duplicateSelection(registries: CoreRegistries, selection: Selection): void {
+export function duplicateSelection(documents: DocumentsService, registries: CoreRegistries, selection: Selection): void {
   // Same reason as `deleteSelection`: a copy of something a prefab produced has
   // nowhere in the document to live.
   const ids = selection.documentOnly();
@@ -619,9 +631,9 @@ export function duplicateSelection(registries: CoreRegistries, selection: Select
   // ask for them again through the immer draft, whose proxy makes each read of
   // an entity several times dearer than a plain object's: a hundred roots of a
   // 10 003-entity scene made a million of them, and most of what Duplicate cost.
-  const taken = new Set([...useDocumentStore.getState().scene.entities.values()].map((entity) => entity.name));
+  const taken = new Set([...documents.content().entities.values()].map((entity) => entity.name));
 
-  mutate(
+  documents.mutate(
     ids.length === 1 ? 'Duplicate entity' : `Duplicate ${ids.length} entities`,
     (scene) => {
       const renamed = new Map<EntityId, EntityId>();
@@ -650,7 +662,7 @@ export function duplicateSelection(registries: CoreRegistries, selection: Select
     },
     // The function form exists for this: the new ids are only known once the
     // recipe has run, and the selection has to be in the same entry as they are.
-    { select: () => (created.length > 0 ? created : useEditorStore.getState().selection) },
+    { select: () => (created.length > 0 ? created : selectSelection(documents.store.getState())) },
   );
 }
 
@@ -664,38 +676,3 @@ function nextCopyName(taken: ReadonlySet<string>, name: string): string {
   return `${base} (copy)`;
 }
 
-export function undo(): void {
-  useDocumentStore.getState().undo();
-}
-
-export function redo(): void {
-  useDocumentStore.getState().redo();
-}
-
-/**
- * Edits the values of an asset an object is filled by as one undo step — a
- * mesh's material, a collider's physics material —, `save` writing the asset
- * and `noun` naming it in the entry.
- *
- * The write goes to a file rather than to the document, so there are no immer
- * patches to invert — the step carries the before and after values instead and
- * replays them by writing again. Without this, editing a linked material was
- * the one thing in the editor Cmd+Z could not take back.
- */
-export function setLinkedAssetField<T>(
-  noun: string,
-  label: string,
-  before: T,
-  after: T,
-  save: (material: T) => Promise<void>,
-): void {
-  const write = (material: T) => {
-    void save(material);
-  };
-
-  write(after);
-  useDocumentStore.getState().recordExternal(`Edit ${noun} ${label}`, {
-    apply: () => write(after),
-    revert: () => write(before),
-  });
-}

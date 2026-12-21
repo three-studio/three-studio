@@ -1,7 +1,7 @@
 import { defaultSettings, fixedId, type AssetEntry, type AssetId, type AssetKind } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import { assetKindMime } from '../src/assets/assetDrag';
-import { filterAndSortAssets } from '../src/state/assetStore';
+import { filterAndSortAssets } from '../src/services/assets';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
@@ -39,7 +39,8 @@ describe('an asset kind of two words', () => {
     const ice = asset(ICE, 'physicsMaterial', 'assets/physics-materials/Ice.physics-material.json');
     const stone = asset(STONE, 'material', 'assets/materials/Stone.material.json');
     const found = filterAndSortAssets({
-      manifest: { version: 1, assets: [ice, stone], folders: [] },
+      kinds: registries.assetKinds,
+      manifest: { version: 1, assets: [ice, stone], folders: [], refused: [] },
       query: 't:physicsmaterial',
       kindFilter: 'all',
       folder: '',

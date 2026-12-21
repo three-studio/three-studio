@@ -1,32 +1,28 @@
-import { useCallback, useState } from 'react';
+import { useStore } from 'zustand';
 import { DockLayout } from './shell/DockLayout';
-import { MenuBar } from './shell/MenuBar';
 import { CommandPalette } from './shell/CommandPalette';
+import { PackageDialog } from './shell/PackageDialog';
+import { SettingsDialog } from './shell/SettingsDialog';
+import { PromptHost } from './shell/PromptHost';
 import { StatusBar } from './shell/StatusBar';
 import { TitleBar } from './shell/TitleBar';
+import { ToastHost } from './shell/ToastHost';
 import { Toolbar } from './shell/Toolbar';
-import { clearLayout } from './shell/layoutStorage';
 import { useShortcuts } from './shell/useShortcuts';
-import { selectSceneName, useProjectStore } from './state/projectStore';
-import { useViewportStore } from './state/viewportStore';
-import { ErrorBoundary } from './ui/ErrorBoundary';
+import { selectSceneName } from './services/project';
+import { useServices } from './servicesContext';
 import { ImportDialog } from './import/ImportDialog';
-import { PromptDialog } from './ui/PromptDialog';
-import { ToastHost } from './ui/ToastHost';
-import { TooltipHost, tooltip } from './ui/Tooltip';
+import { ErrorBoundary, TooltipHost } from '@three-studio/ui';
 
 export function App() {
-  const [layoutResetToken, setLayoutResetToken] = useState(0);
-  const summary = useProjectStore((s) => s.summary);
-  const sceneName = useProjectStore(selectSceneName);
-  const saveError = useProjectStore((s) => s.error);
+  const { project, ui } = useServices();
+  const summary = useStore(project.store, (s) => s.summary);
+  const sceneName = useStore(project.store, selectSceneName);
+  const saveError = useStore(project.store, (s) => s.error);
+  // Opened by a command — from a menu or the palette — and drawn here.
+  const dialog = useStore(ui.store, (s) => s.dialog);
 
   useShortcuts();
-
-  const resetLayout = useCallback(() => {
-    clearLayout();
-    setLayoutResetToken((token) => token + 1);
-  }, []);
 
   // From the list found on disk, which is where a scene's name comes from now:
   // the file is called what the scene is called.
@@ -40,15 +36,7 @@ export function App() {
         <TitleBar project={summary?.name ?? 'Untitled'} scene={scene} />
       </ErrorBoundary>
       <ErrorBoundary area="Toolbar">
-        <Toolbar
-          onResetLayout={resetLayout}
-          menuSlot={
-            <ErrorBoundary area="Menu bar">
-              <MenuBar onResetLayout={resetLayout} />
-            </ErrorBoundary>
-          }
-          statusSlot={<BackendChip />}
-        />
+        <Toolbar />
       </ErrorBoundary>
       {/* Deliberately not clipped. Dockview's render overlay does park hidden
           panels below the window, but `overflow: clip` on #root already hides
@@ -60,7 +48,7 @@ export function App() {
           splitters below the panels parked in it — see `styles.css`. */}
       <div className="relative isolate min-h-0 flex-1">
         <ErrorBoundary area="Panel layout">
-          <DockLayout resetToken={layoutResetToken} />
+          <DockLayout />
         </ErrorBoundary>
       </div>
       {saveError && (
@@ -70,7 +58,9 @@ export function App() {
       )}
       <StatusBar />
       <CommandPalette />
-      <PromptDialog />
+      {dialog?.kind === 'settings' && <SettingsDialog category={dialog.category} onClose={ui.closeDialog} />}
+      {dialog?.kind === 'package' && <PackageDialog onClose={ui.closeDialog} />}
+      <PromptHost />
       <ImportDialog />
       <ToastHost />
       <TooltipHost />
@@ -78,27 +68,3 @@ export function App() {
   );
 }
 
-/**
- * WebGPU is the intended backend; seeing WEBGL here means the device request
- * failed and performance characteristics will differ, so it is called out
- * rather than hidden.
- */
-function BackendChip() {
-  const backend = useViewportStore((s) => s.backend);
-  if (!backend) return null;
-
-  return (
-    <span
-      {...tooltip(
-        backend === 'webgpu'
-          ? 'Rendering through the WebGPU backend'
-          : 'WebGPU was unavailable — running on the WebGL2 fallback',
-      )}
-      className={`rounded-sm px-1.5 py-0.5 font-mono text-2xs ${
-        backend === 'webgpu' ? 'bg-play/15 text-play' : 'bg-warn/15 text-warn'
-      }`}
-    >
-      {backend.toUpperCase()}
-    </span>
-  );
-}

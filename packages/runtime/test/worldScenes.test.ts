@@ -1,16 +1,17 @@
 import {
-  Registry,
   assertDefined,
   audioSourceType,
   createCameraEntity,
   createEntity,
   createLightEntity,
   createMeshEntity,
-  createRenderingSettings,
   createSceneId,
   createWaterEntity,
   fixedId,
   modelType,
+  noOverrides,
+  Registry,
+  renderingBatching,
   skySunDirection,
   type ComponentTypeId,
   type Disposable,
@@ -20,7 +21,7 @@ import {
 } from '@three-studio/core';
 import { BatchedMesh, PerspectiveCamera, type Object3D } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
-import { sceneWith } from '../../core/test/fixtures';
+import { sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { audioOf } from '../src/audio/audioOf';
 import { audioSourcesOn } from '../src/behaviour/audio';
@@ -100,7 +101,7 @@ async function playing(log: string[], templates: readonly EntityTemplate[], asse
     time: new StudioTime(),
     registries: { ...base, subsystems },
     assets: assets ?? new AssetCache(base, { resolver: { url: () => null }, idleBudgetBytes: 0 }),
-    rendering: { ...createRenderingSettings(), batching: true },
+    settings: settingsWith([renderingBatching, true]),
     scripts: bundleOf(templates),
     audioContext: audio.context,
     audioCache: audio.cache,
@@ -332,6 +333,37 @@ describe('scenes in one world', () => {
     expect(world.warnings.filter((warning) => warning.includes('not loaded'))).toHaveLength(2);
   });
 
+  it('says whether a document could load once the scenes leaving are gone', async () => {
+    const shared = createEntity('Shared');
+    const kept = createEntity('Kept');
+    const world = await playing([], []);
+    const first = await loaded(world, scene('First', [shared]));
+    world.setActiveScene(first);
+    world.startScene(first);
+    const hud = await loaded(world, scene('HUD', [kept]));
+    world.startScene(hud);
+    const copyOf = (template: EntityTemplate): EntityTemplate => ({ entity: { ...template.entity }, components: [] });
+
+    const next = scene('Next', [copyOf(shared)]);
+    expect(world.refusalOf(next)).toMatch(/"Next".*"Shared".*"First"/);
+    expect(world.refusalOf(next, [first])).toBeNull();
+    expect(world.refusalOf({ ...scene('First', []), id: first.id }, [first])).toBeNull();
+    expect(world.refusalOf(scene('Clash', [copyOf(kept)]), [first])).toMatch(/"Clash".*"Kept".*"HUD"/);
+    expect(world.refusalOf({ ...scene('HUD', []), id: hud.id }, [first])).toBe('Scene "HUD" is already loaded.');
+  });
+
+  it('says what is wrong with the world only at the start of a scene made active', async () => {
+    const world = await playing([], []);
+    const hud = await loaded(world, scene('HUD', []));
+    world.startScene(hud);
+    expect(world.warnings).toEqual([]);
+
+    const level = await loaded(world, scene('Level', []));
+    world.setActiveScene(level);
+    world.startScene(level);
+    expect(world.warnings).toContain('No camera and no player controller; using a default view.');
+  });
+
   it('refuses to start or unload a scene inside a frame', async () => {
     let thrown: unknown[] = [];
     const impatient = withScript(
@@ -371,7 +403,7 @@ describe('scenes in one world', () => {
       document: scene('Entry', [holder]),
       registries: base,
       assets: new AssetCache(base, { resolver: { url: () => null }, idleBudgetBytes: 0 }),
-      rendering: createRenderingSettings(),
+      settings: noOverrides(),
       scripts: bundleOf([holder]),
     });
     onTestFinished(() => world.dispose());

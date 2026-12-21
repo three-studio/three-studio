@@ -1,71 +1,44 @@
 import { stat } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import {
   PROJECT_FILE_NAME,
   assetKindInfo,
+  type AssetEntry,
   type AssetId,
   type AssetImportResult,
   type AssetManifest,
-  type AssetSettings,
+  type AssetSettingsJson,
   type ImportPlanItem,
   type ImportSessionState,
-  type ExportResult,
-  type MaterialDef,
-  type PhysicsMaterialDef,
   type ProjectContents,
   type ProjectFile,
-  type ProjectSettings,
+  type SettingsJson,
   type AssetChange,
   type CoreRegistries,
   type LayoutPreferences,
-  type ShortcutPreferences,
   type DeviceScreenshot,
   type DeviceServerStatus,
-  type DeviceSettingsPatch,
   type LaunchSnapshotJson,
   type OpenProject,
   type PortHolder,
   type ProjectSummary,
-  type SceneChange,
   type SceneId,
-  type ScriptBuildResult,
-  IPC_EVENTS,
-  IPC_INVOKE,
-  conformLayoutPreferences,
-  conformShortcutPreferences,
-  conformMaterial,
-  conformPhysicsMaterial,
-  conformSettingsPatch,
-  conformDeviceSettingsPatch,
-  conformLaunchSnapshot,
-  decodePrefab,
-  isAssetId,
-  isDeviceId,
+  receiveLaunch,
   unwrap,
-  type BridgeHandlers,
-  type PrefabDoc,
+  writeSettings,
 } from '@three-studio/core';
-import { BrowserWindow, app, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron';
-
-/**
- * One entry of the table, as the registration loop sees it once the type above
- * has done its work. `any[]` because `ipcMain.handle` declares its own handler
- * that way and a stricter one is not assignable to it — the arguments are
- * checked where they are written, in the table.
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type IpcHandler = (event: IpcMainInvokeEvent, ...args: any[]) => unknown;
 import {
-  createMaterialAsset,
-  createPhysicsMaterialAsset,
-  createPrefabAsset,
-  readMaterialAssets,
-  readPhysicsMaterialAssets,
-  readPrefabTexts,
-  saveMaterialAsset,
-  savePhysicsMaterialAsset,
-  savePrefabAsset,
-} from './assetLibraries';
+  EVENTS,
+  hearEvent,
+  sendEvent,
+  serveChannels,
+  type BridgeHandlers,
+  type ExportResult,
+  type SceneChange,
+  type ScriptBuildResult,
+} from '@three-studio/host-api';
+import { BrowserWindow, app, dialog, ipcMain, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
+import { createDocument, readLibraryTexts, saveDocument } from './assetLibraries';
 import {
   createAssetFolder,
   moveAsset,
@@ -73,26 +46,20 @@ import {
   removeAssetFolder,
   renameAssetFolder,
 } from './assetMutations';
-import { scanAssets, updateAssetSettings } from './assetScan';
+import { applyAssetSettings, scanAssets } from './assetScan';
 import type { DeviceServer } from './devices/DeviceServer';
 import { importSessions } from './import/ImportSession';
 import { MissingFileError, isNotFound, resolveInside } from './paths';
-import {
-  loadLayoutPreferences,
-  loadShortcutPreferences,
-  saveLayoutPreferences,
-  saveShortcutPreferences,
-} from './preferences';
+import type { AppData } from './appData';
+import type { AppSettings } from './appSettings';
+import { LAYOUTS_FILE, saveLayoutPreferences } from './preferences';
 import { exportBuild, requireBuildProfile } from './build/exportBuild';
-import {
-  OUTPUT_FOLDERS_FILE_NAME,
-  readOutputFolders,
-  rememberOutputFolder,
-} from './build/outputFoldersFile';
+import { readOutputFolders, rememberOutputFolder } from './build/outputFoldersFile';
 import {
   createProject,
   discoverScenes,
   openProject,
+  projectSettings,
   readProject,
   readSceneFile,
   saveScene,
@@ -100,7 +67,7 @@ import {
 } from './project';
 import { createScene, deleteScene, duplicateScene, renameScene, setStartScene } from './scenes';
 import { buildScripts, createScript, writeScriptTypings } from './scripts';
-import { forget, listRecent } from './recentProjects';
+import { forget, listRecent, remember } from './recentProjects';
 import {
   adoptProject,
   currentProject,
@@ -114,25 +81,17 @@ import {
 } from './session';
 
 /**
- * Remembers which project a window just opened, and hands it straight back.
+ * Remembers which project a window just opened, and hands it straight back:
+ * in the session, and at the top of the launcher's recents.
  *
  * Every path the renderer names is proved to be inside the open project, so
  * something has to know which that is. It is `session.ts` — the protocol
  * handler needs the same fact, and it used to hold a copy of its own.
  */
-function adopt(opened: OpenProject): OpenProject {
+async function adopt(deps: IpcDeps, opened: OpenProject): Promise<OpenProject> {
   adoptProject(opened.summary.path);
+  await remember(deps.appData, opened.summary);
   return opened;
-}
-
-/**
- * A prefab a window sent, decoded under the asset id it names. The id is the
- * window's word only, and checked here: a script can call the bridge with one
- * that is none, and the prefab would be filed under it.
- */
-function prefabFromWindow(deps: IpcDeps, prefabJson: string, assetId: unknown): PrefabDoc {
-  if (!isAssetId(assetId)) throw new Error('A prefab is written under the asset id it is filed by.');
-  return unwrap(decodePrefab(deps.registries, prefabJson, assetId), 'Prefab');
 }
 
 /**
@@ -153,10 +112,12 @@ function prefabFromWindow(deps: IpcDeps, prefabJson: string, assetId: unknown): 
  */
 export interface IpcDeps {
   openEditor: (projectPath: string) => void;
+  /** Brings forward the window showing a scene, other than the asker; `false` when there is none. */
+  focusScene: (from: Electron.WebContents, sceneId: SceneId) => boolean;
   /**
-   * Reloads the asking window on another scene.
+   * Claims a scene for the asking window, which shows it in place.
    *
-   * `false` when the user cancelled at the unsaved-changes prompt. The window
+   * `false` when another window shows it, brought forward instead. The window
    * is passed because with several open there is no such thing as "the editor".
    */
   switchScene: (from: Electron.WebContents, sceneId: SceneId) => boolean;
@@ -171,6 +132,9 @@ export interface IpcDeps {
   /** Every editor window, for broadcasting a project that has changed. */
   editorWindows: () => readonly BrowserWindow[];
   devices: DeviceServer;
+  /** Three Studio's own files: the layouts, the recents, the output folders. */
+  appData: AppData;
+  appSettings: AppSettings;
 }
 
 /**
@@ -231,11 +195,6 @@ async function chooseScreenshotPath(
   return canceled || filePath === '' ? null : filePath;
 }
 
-/** Where each project's output folders are kept: the app's data, never the project. */
-function outputFoldersFile(): string {
-  return join(app.getPath('userData'), OUTPUT_FOLDERS_FILE_NAME);
-}
-
 export function registerIpcHandlers(deps: IpcDeps): void {
   /**
    * Tells the other windows that the project file has moved on.
@@ -258,7 +217,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
         // now, and a renderer cannot read one. Without it a scene created in
         // this window would be missing from every other window's menu until
         // that window was reloaded.
-        win.webContents.send(IPC_EVENTS.projectChanged, contents);
+        sendEvent(win.webContents, EVENTS.projectChanged, contents);
         told += 1;
       }
     }
@@ -266,9 +225,10 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     return result;
   };
 
-  ipcMain.on(IPC_EVENTS.setDirty, (event, dirty: boolean) => {
-    setDirty(event.sender.id, dirty === true);
-  });
+  ipcMain.on(
+    EVENTS.setDirty.name,
+    hearEvent(EVENTS.setDirty, (event: IpcMainEvent, dirty) => setDirty(event.sender.id, dirty)),
+  );
 
   /*
    * Every handler, in one table, and the table is the check.
@@ -308,10 +268,10 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     },
 
 
-    listRecent: (): Promise<ProjectSummary[]> => listRecent(),
+    listRecent: (): Promise<ProjectSummary[]> => listRecent(deps.appData),
 
     forget: (_event, projectPath: string): Promise<void> => {
-      return forget(projectPath);
+      return forget(deps.appData, projectPath);
     },
 
     pickDirectory: async (event): Promise<string | null> => {
@@ -323,11 +283,11 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     },
 
     create: async (_event, input: { name: string; directory: string }): Promise<OpenProject> => {
-      return adopt(await createProject(deps.registries, input.name, input.directory));
+      return adopt(deps, await createProject(deps.registries, input.name, input.directory));
     },
 
-    open: async (event, projectPath: string, sceneId?: SceneId | null): Promise<OpenProject> => {
-      const opened = adopt(await openProject(projectPath, sceneId ?? undefined));
+    open: async (event, projectPath: string, sceneId: SceneId | null): Promise<OpenProject> => {
+      const opened = await adopt(deps, await openProject(deps.registries, projectPath, sceneId ?? undefined));
       // A window opened without a scene id lands on the start scene, and this
       // is where the main process learns which that was — see `noteScene`.
       deps.noteScene(event.sender, opened.sceneId);
@@ -356,7 +316,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       const picked = result.canceled ? undefined : result.filePaths[0];
       if (picked === undefined) return null;
       // The picker selects project.json; the project is the directory holding it.
-      return adopt(await openProject(picked.endsWith(PROJECT_FILE_NAME) ? dirname(picked) : picked));
+      return adopt(deps, await openProject(deps.registries, picked.endsWith(PROJECT_FILE_NAME) ? dirname(picked) : picked));
     },
 
     saveScene: (
@@ -374,11 +334,15 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     },
 
   /*
-   * Changing scene reloads the window on another one, prompt included. The
-   * renderer cannot do this itself: the guard has to be able to say no, and a
-   * renderer asking permission to destroy itself would be asking the thing it
-   * is about to destroy.
+   * A window changes scene itself, in place, having asked about its own unsaved
+   * work. What it cannot do itself is know which scenes the other windows show:
+   * it asks first whether another one does, and claims the scene last, when the
+   * main notes it there — or refuses, if another window came to show it since.
    */
+    focusScene: (event, sceneId: SceneId): boolean => {
+      return deps.focusScene(event.sender, sceneId);
+    },
+
     switchScene: (event, sceneId: SceneId): boolean => {
       return deps.switchScene(event.sender, sceneId);
     },
@@ -395,15 +359,15 @@ export function registerIpcHandlers(deps: IpcDeps): void {
    * file system — and because a window that could write there could add a scene
    * to a project it cannot read.
    */
-    createScene: async (event, name: string, contents?: string): Promise<SceneChange> => {
-      const change = await createScene(deps.registries, requireProject(), name, contents);
+    createScene: async (event, name: string, contents: string | null): Promise<SceneChange> => {
+      const change = await createScene(deps.registries, requireProject(), name, contents ?? undefined);
       // A Save As: the asking window goes on editing this document under the
       // new id. Noted before `announce`, with nothing awaited in between, so no
       // other window hears of the scene while the table says nobody shows it —
       // it would open it a second time. A new scene is not noted: its window
       // switches to it next, `switchScene` notes that, and a Cancel at the
-      // prompt leaves the window where it was.
-      if (contents !== undefined) deps.noteScene(event.sender, change.scene.id);
+      // window's prompt leaves it where it was.
+      if (contents !== null) deps.noteScene(event.sender, change.scene.id);
       return announce(change, event.sender, change);
     },
 
@@ -433,18 +397,17 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       return announce(contents, event.sender, contents);
     },
 
-    updateSettings: async (event, patch: Partial<ProjectSettings>): Promise<ProjectFile> => {
+    setSettings: async (event, change: SettingsJson): Promise<ProjectFile> => {
       const projectPath = requireProject();
       // Re-read inside the write rather than trusting the renderer's copy: the
       // file may have moved on since the dialog opened, and another window may
       // be setting the start scene at this very moment. `updateProject` is what
-      // makes the read and the write one step.
+      // makes the read and the write one step. Each value is decoded by its
+      // registered setting here, where the registries are: the channel only
+      // knows it is JSON.
       const updated = await updateProject(projectPath, (project) => ({
         ...project,
-        // Conformed against the settings on disk, not spread in as they came:
-        // a patch is whatever the renderer sent, and this one lands in
-        // `project.json`. See `conformSettingsPatch`.
-        settings: { ...project.settings, ...conformSettingsPatch(patch, project.settings) },
+        settings: unwrap(writeSettings(deps.registries, 'project', project.settings, change), 'Project settings'),
       }));
       // Settings cannot change which scenes exist, but the broadcast carries
       // the whole of what a window holds, so the list has to come along or the
@@ -455,11 +418,11 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   assets: {
     list: (): Promise<AssetManifest> => scanAssets(deps.registries, requireProject()),
 
-    openImport: (_event, sourcePaths: readonly string[], folder?: string): Promise<ImportSessionState> => {
-      return importSessions.start(deps.registries, requireProject(), sourcePaths, folder ?? '');
+    openImport: (_event, sourcePaths: readonly string[], folder: string): Promise<ImportSessionState> => {
+      return importSessions.start(deps.registries, requireProject(), sourcePaths, folder);
     },
 
-    browseAndOpenImport: async (event, folder?: string): Promise<ImportSessionState> => {
+    browseAndOpenImport: async (event, folder: string): Promise<ImportSessionState> => {
       const projectPath = requireProject();
       const window = BrowserWindow.fromWebContents(event.sender);
       const options: Electron.OpenDialogOptions = {
@@ -468,7 +431,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
         // that refused what a drop accepts would be the odd one out.
         properties: ['openFile', 'multiSelections', 'openDirectory'],
         filters: [...assetKindInfo(deps.registries)].map(([kind, info]) => ({
-          name: `${kind[0]?.toUpperCase()}${kind.slice(1)}s`,
+          name: deps.registries.assetKinds.get(kind)?.plural ?? kind,
           extensions: [...info.extensions],
         })),
       };
@@ -477,9 +440,9 @@ export function registerIpcHandlers(deps: IpcDeps): void {
         : dialog.showOpenDialog(options));
 
       if (result.canceled || result.filePaths.length === 0) {
-        return { sessionId: '', files: [], folder: folder ?? '' };
+        return { sessionId: '', files: [], folder };
       }
-      return importSessions.start(deps.registries, projectPath, result.filePaths, folder ?? '');
+      return importSessions.start(deps.registries, projectPath, result.filePaths, folder);
     },
 
     commitImport: (
@@ -514,53 +477,29 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       return removeAssetFolder(requireProject(), folder);
     },
 
-    updateSettings: (_event, assetPath: string, settings: AssetSettings): Promise<void> => {
-      // Conformed inside, where the sidecar's kind is known; see there.
-      return updateAssetSettings(deps.registries, requireProject(), assetPath, settings);
+    setSettings: (_event, assetPath: string, settings: AssetSettingsJson): Promise<AssetEntry> => {
+      // Decoded inside, by the sidecar's kind; see there.
+      return applyAssetSettings(deps.registries, requireProject(), assetPath, settings);
     },
 
-    readMaterials: async (): Promise<Record<string, MaterialDef>> =>
-      Object.fromEntries(await readMaterialAssets(deps.registries, requireProject())),
-
-    createMaterial: (_event, name: string, material: MaterialDef): Promise<AssetId> => {
-      return createMaterialAsset(deps.registries, requireProject(), name, conformMaterial(material));
+    readLibraries: async (): Promise<Record<string, Record<string, string>>> => {
+      // Each file as it is, from one scan: the window decodes it with its own
+      // registries, and names the ones it refuses.
+      const projectPath = requireProject();
+      return readLibraryTexts(deps.registries, projectPath, await scanAssets(deps.registries, projectPath));
     },
 
-    readPrefabs: async (): Promise<Record<string, string>> => {
-      // Each file as it is: the window decodes it, and names the ones it refuses.
-      const texts = await readPrefabTexts(deps.registries, requireProject());
-      return Object.fromEntries([...texts].map(([id, { text }]) => [id, text]));
+    createDocument: (_event, kind: string, name: string, text: string, assetId: AssetId): Promise<AssetId> => {
+      // Decoded as a file, with the registries: a prefab may have been read off
+      // the disk written by a build that knew a component type this one does
+      // not, and reading it as a file is what keeps such a type as found
+      // instead of inventing a shape for it.
+      return createDocument(deps.registries, requireProject(), kind, name, text, assetId);
     },
 
-    createPrefab: (_event, name: string, prefabJson: string, assetId: AssetId): Promise<AssetId> => {
-      // Decoded as a file rather than conformed, and the difference is who
-      // wrote the data. A prefab has been read off the disk, possibly written
-      // by a build that knew a component type this one does not, and reading
-      // it as a file is what keeps such a type as found instead of inventing
-      // a shape for it. Conforming it would drop the author's work on the
-      // round trip.
-      //
-      // Under the id the window gives, checked here: a script can call the
-      // bridge with an `assetId` that is none.
-      return createPrefabAsset(deps.registries, requireProject(), name, prefabFromWindow(deps, prefabJson, assetId));
+    saveDocument: (_event, kind: string, assetPath: string, text: string): Promise<void> => {
+      return saveDocument(deps.registries, requireProject(), kind, assetPath, text);
     },
-
-    saveMaterial: (_event, assetPath: string, material: MaterialDef): Promise<void> => {
-      return saveMaterialAsset(deps.registries, requireProject(), assetPath, conformMaterial(material));
-    },
-
-    savePrefab: (_event, assetPath: string, prefabJson: string, assetId: AssetId): Promise<void> => {
-      return savePrefabAsset(deps.registries, requireProject(), assetPath, prefabFromWindow(deps, prefabJson, assetId));
-    },
-
-    readPhysicsMaterials: async (): Promise<Record<string, PhysicsMaterialDef>> =>
-      Object.fromEntries(await readPhysicsMaterialAssets(deps.registries, requireProject())),
-
-    createPhysicsMaterial: (_event, name: string, material: PhysicsMaterialDef): Promise<AssetId> =>
-      createPhysicsMaterialAsset(deps.registries, requireProject(), name, conformPhysicsMaterial(material)),
-
-    savePhysicsMaterial: (_event, path: string, material: PhysicsMaterialDef): Promise<void> =>
-      savePhysicsMaterialAsset(deps.registries, requireProject(), path, conformPhysicsMaterial(material)),
 
     revealInFileManager: async (_event, assetPath: string): Promise<void> => {
       // `showItemInFolder` takes an absolute path, so the guard still applies.
@@ -583,12 +522,9 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       return createScript(requireProject(), name);
     },
 
-    writeTypings: async (_event, text: unknown): Promise<void> => {
-      // Text, and written to one file of the open project: what the window
-      // generated, or whatever a script calling the bridge made up.
-      if (typeof text !== 'string') throw new Error('Script typings are text.');
-      await writeScriptTypings(requireProject(), text);
-    },
+    // Text, checked by its channel, and written to one file of the open
+    // project: what the window generated, or whatever a script made up.
+    writeTypings: (_event, text: string): Promise<void> => writeScriptTypings(requireProject(), text),
   },
   build: {
     export: async (event): Promise<ExportResult> => {
@@ -598,8 +534,8 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       // reproducible from.
       const project = await readProject(projectPath);
       const { profile, outputDir } = requireBuildProfile(
-        project.settings.build,
-        await readOutputFolders(outputFoldersFile(), projectPath),
+        projectSettings(deps.registries, projectPath, project),
+        await readOutputFolders(deps.appData, projectPath),
       );
 
       // Packaged, the player sits in the app's resources; in development it is
@@ -613,7 +549,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
         (progress) => {
           // `isDestroyed` because an export outlives a window that is closed
           // mid-run, and sending to a dead frame throws.
-          if (!event.sender.isDestroyed()) event.sender.send(IPC_EVENTS.buildProgress, progress);
+          if (!event.sender.isDestroyed()) sendEvent(event.sender, EVENTS.buildProgress, progress);
         },
       );
       noteExport(outputDir);
@@ -623,10 +559,8 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     chooseOutputDir: async (_event, profileId: string): Promise<string | null> => {
       // The id is the one thing the renderer says here, and it only names an
       // entry: the folder is the picker's answer, never a path the renderer sent.
-      if (typeof profileId !== 'string') throw new Error('A build profile id is a string.');
       const projectPath = requireProject();
-      const file = outputFoldersFile();
-      const remembered = (await readOutputFolders(file, projectPath))[profileId];
+      const remembered = (await readOutputFolders(deps.appData, projectPath))[profileId];
       const picked = await dialog.showOpenDialog({
         title: 'Build output folder',
         properties: ['openDirectory', 'createDirectory'],
@@ -637,13 +571,13 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       });
       const chosen = picked.canceled ? null : (picked.filePaths[0] ?? null);
       if (chosen !== null && chosen !== remembered) {
-        await rememberOutputFolder(file, projectPath, profileId, chosen);
+        await rememberOutputFolder(deps.appData, projectPath, profileId, chosen);
       }
       return chosen;
     },
 
     outputDirs: (): Promise<Record<string, string>> =>
-      readOutputFolders(outputFoldersFile(), requireProject()),
+      readOutputFolders(deps.appData, requireProject()),
 
     revealOutput: (_event, outputDir: string): void => {
       if (!wasExported(outputDir)) {
@@ -653,15 +587,14 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     },
   },
   preferences: {
-    loadLayouts: (): Promise<LayoutPreferences> => loadLayoutPreferences(),
+    loadLayouts: (): Promise<LayoutPreferences> => deps.appData.read(LAYOUTS_FILE),
 
     saveLayouts: (_event, preferences: LayoutPreferences): Promise<void> =>
-      saveLayoutPreferences(conformLayoutPreferences(preferences)),
-
-    loadShortcuts: (): Promise<ShortcutPreferences> => loadShortcutPreferences(),
-
-    saveShortcuts: (_event, preferences: ShortcutPreferences): Promise<void> =>
-      saveShortcutPreferences(conformShortcutPreferences(preferences)),
+      saveLayoutPreferences(deps.appData, preferences),
+  },
+  settings: {
+    application: (): Promise<SettingsJson> => deps.appSettings.json(),
+    setApplication: (_event, change: SettingsJson): Promise<SettingsJson> => deps.appSettings.set(change),
   },
   devices: {
     status: (): Promise<DeviceServerStatus> => deps.devices.status(),
@@ -671,31 +604,22 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     stop: (): Promise<DeviceServerStatus> => deps.devices.stop(),
 
     launch: (_event, snapshot: LaunchSnapshotJson): Promise<DeviceServerStatus | null> =>
-      // Conformed here, where it arrives: it is whatever the renderer sent, and
-      // it becomes the files a phone downloads. See `conformLaunchSnapshot`.
-      deps.devices.launch(requireProject(), conformLaunchSnapshot(deps.registries, snapshot)),
-
-    saveSettings: (_event, patch: DeviceSettingsPatch): Promise<DeviceServerStatus> =>
-      // Never the token: a script that chose it would hold a link it knows.
-      deps.devices.saveSettings(conformDeviceSettingsPatch(patch)),
+      // Decoded by its channel, where it arrives: it is whatever the renderer
+      // sent, and it becomes the files a phone downloads. Its documents are
+      // decoded here, with the registries. See `receiveLaunch`.
+      deps.devices.launch(requireProject(), receiveLaunch(deps.registries, snapshot)),
 
     reclaimPort: (event): Promise<DeviceServerStatus> =>
       deps.devices.reclaimPort((holder, port) => confirmQuit(event.sender, holder, port)),
 
-    // Nothing to conform: it takes nothing, and the token is made here.
+    // It takes nothing, and the token is made here.
     regenerateToken: (): Promise<DeviceServerStatus> => deps.devices.regenerateToken(),
 
-    restart: (_event, device: string): Promise<DeviceServerStatus> => {
-      // The id goes into the trace and is matched against the link's: only
-      // what a device could have been given gets that far.
-      if (!isDeviceId(device)) throw new Error('Unknown device.');
-      return deps.devices.restart(device);
-    },
+    // The id goes into the trace and is matched against the link's: its
+    // channel lets only what a device could have been given get that far.
+    restart: (_event, device: string): Promise<DeviceServerStatus> => deps.devices.restart(device),
 
     screenshot: async (event, device: string): Promise<DeviceScreenshot | null> => {
-      // As for a restart: only what a device could have been given gets as
-      // far as the link.
-      if (!isDeviceId(device)) throw new Error('Unknown device.');
       const shot = await deps.devices.screenshot(device, (defaultPath) =>
         chooseScreenshotPath(event.sender, defaultPath),
       );
@@ -705,7 +629,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     },
 
     revealScreenshot: (_event, path: string): void => {
-      if (typeof path !== 'string' || !wasScreenshot(path)) {
+      if (!wasScreenshot(path)) {
         throw new Error('That file was not saved by this session.');
       }
       shell.showItemInFolder(path);
@@ -713,15 +637,8 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   },
   };
 
-  /*
-   * One registration, walked. The casts are `Object.entries` widening its keys
-   * to `string` and nothing more: what may be in the table is settled above, by
-   * the type.
-   */
-  for (const [group, methods] of Object.entries(handlers)) {
-    const channels = IPC_INVOKE[group as keyof typeof IPC_INVOKE] as Record<string, string>;
-    for (const [method, handler] of Object.entries(methods as Record<string, IpcHandler>)) {
-      ipcMain.handle(channels[method]!, handler);
-    }
-  }
+  // Each channel once, its arguments decoded before its handler runs.
+  serveChannels(handlers, (name, handle) =>
+    ipcMain.handle(name, (event, ...args: unknown[]) => handle(event, args)),
+  );
 }

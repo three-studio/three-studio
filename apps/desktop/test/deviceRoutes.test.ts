@@ -9,8 +9,10 @@ import {
   LAUNCH_SNAPSHOT_VERSION,
   SCENES_DIR,
   assertDefined,
-  conformLaunchSnapshot,
-  createDeviceLaunchOptions,
+  devicesLaunchForceWebGL,
+  devicesLaunchMaxPixelRatio,
+  devicesLaunchStats,
+  noOverrides,
   createEmptyScene,
   createMeshEntity,
   decodeScene,
@@ -19,10 +21,13 @@ import {
   insertEntity,
   serializeScene,
   type BuildManifest,
-  type DeviceLaunchOptions,
+  type SettingsValues,
   type LaunchSnapshot,
   unwrap,
+  receiveLaunch,
+  type AssetKind,
 } from '@three-studio/core';
+import { settingsWith } from '../../../packages/core/test/fixtures';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { scanAssets } from '../src/main/assetScan';
 import { isOwnHost } from '../src/main/devices/addresses';
@@ -32,7 +37,7 @@ import { createDeviceHandler } from '../src/main/devices/routes';
 import { WAITING_PAGE } from '../src/main/devices/waitingPage';
 import { createProject, discoverScenes, readProject } from '../src/main/project';
 import { pngOf } from './png';
-import { builtInRegistries } from './registries';
+import { builtInRegistries, sidecarText } from './registries';
 
 const registries = builtInRegistries();
 
@@ -56,7 +61,7 @@ let templateDir = '';
 let link: DeviceLink;
 let launch: Launch;
 let current: Launch | null = null;
-let launchOptions: DeviceLaunchOptions = createDeviceLaunchOptions();
+let launchOptions: SettingsValues = noOverrides();
 let entryId = '';
 let otherSceneJson = '';
 let slashedId = '';
@@ -171,13 +176,13 @@ function hello(device: string): Record<string, unknown> {
 
 const under = (path: string): string => `/${TOKEN}/${path}`;
 
-async function writeAsset(path: string, id: string, kind: string, contents: string): Promise<void> {
+async function writeAsset(path: string, id: string, kind: AssetKind, contents: string): Promise<void> {
   const file = join(root, path);
   await mkdir(join(file, '..'), { recursive: true });
   await writeFile(file, contents, 'utf8');
   await writeFile(
     `${file}.meta.json`,
-    JSON.stringify({ version: 1, id, kind, importedAt: 1, hash: 'h', settings: { kind } }),
+    sidecarText(id, kind),
     'utf8',
   );
 }
@@ -243,14 +248,12 @@ beforeAll(async () => {
     materials: new Map(),
     physicsMaterials: new Map(),
     prefabs: new Map(),
-    rendering: settings.rendering,
-    physics: settings.physics,
-    loadingScene: null,
+    settings,
   };
   const prepared = await prepareLaunch(
     registries,
     root,
-    conformLaunchSnapshot(registries, encodeLaunchSnapshot(registries, snapshot)),
+    receiveLaunch(registries, encodeLaunchSnapshot(registries, snapshot)),
   );
 
   // A scaled copy, given by hand: what a device should download in place of
@@ -278,7 +281,7 @@ beforeAll(async () => {
 
   link = new DeviceLink({
     currentLaunch: () => current?.id ?? null,
-    clientOptions: () => ({ stats: launchOptions.stats }),
+    clientOptions: () => ({ stats: launchOptions.get(devicesLaunchStats) }),
     onChange: () => undefined,
   });
   server = createServer(
@@ -307,7 +310,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   current = launch;
-  launchOptions = createDeviceLaunchOptions();
+  launchOptions = noOverrides();
 });
 
 describe('the token', () => {
@@ -682,15 +685,15 @@ describe('build.json', () => {
   });
 
   it('carries the launch options the renderer reads, as they are when it is asked for', async () => {
-    launchOptions = { forceWebGL: true, maxPixelRatio: 1, stats: true };
+    launchOptions = settingsWith([devicesLaunchForceWebGL, true], [devicesLaunchMaxPixelRatio, '1'], [devicesLaunchStats, true]);
 
     const answer = await ask(under('game/build.json'));
 
     const served = JSON.parse(answer.body.toString()) as BuildManifest;
-    expect(served.rendering).toMatchObject({ forceWebGL: true, maxPixelRatio: 1 });
+    expect(served.settings).toMatchObject({ 'rendering.forceWebGL': true, 'rendering.maxPixelRatio': 1 });
     expect(answer.headers['cache-control']).toBe('no-store');
     // What the launch keeps is the project's: unticked, the next one is too.
-    expect(launch.manifest.rendering.forceWebGL).toBe(false);
+    expect(launch.manifest.settings['rendering.forceWebGL']).toBeUndefined();
   });
 });
 

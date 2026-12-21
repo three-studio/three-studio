@@ -1,75 +1,59 @@
-import type { AssetSettings, FieldRow } from '@three-studio/core';
-import type { FolderApi } from 'tweakpane';
-import { specFor } from '../inspector/declaredFields';
-import { PaneBinder } from '../inspector/PaneBinder';
-
-/** What a button in the settings pane asks the dialog to do. */
-export type ImportActionHandler = (key: string) => void;
+import type { SchemaRows } from '../inspector/derivePane';
+import { SchemaPane } from '../inspector/schemaPane';
+import { shapeOf } from '../inspector/signature';
 
 /**
- * Renders an importer's declared fields, and writes back what is edited.
- *
- * The rows come from the importer as `FieldRow`s and are bound by `specFor`,
- * which is the same function that binds a script's declared properties — one
- * vocabulary, one adapter, whichever producer wrote the declaration.
- *
- * The settings object is mutated in place and `onChange` is told, so the caller
- * decides what a change means: for the import dialog it is a draft to keep, and
- * for a live preview it is a reason to redraw.
+ * A draft of an asset's settings, its rows derived from its kind's schema
+ * (`deriveRows`): the import dialog's for a file, the Inspector's for an
+ * imported asset. Hands back what is edited, a plain record: the caller decodes
+ * it by the kind, which is what makes it settings again.
  */
-export class ImportSettingsPane {
-  private readonly binder: PaneBinder;
+export class SettingsPane {
+  private readonly pane: SchemaPane;
 
   constructor(
     container: HTMLElement,
-    fields: readonly FieldRow[],
-    private settings: Record<string, unknown>,
-    private readonly onChange: (settings: Record<string, unknown>) => void,
-    private readonly onAction: ImportActionHandler,
+    rows: SchemaRows,
+    private settings: object,
+    onChange: (settings: Record<string, unknown>) => void,
   ) {
-    // No plugins: an importer declares numbers, toggles, enums and buttons,
-    // and none of the controls those need is a hand-written one.
-    this.binder = new PaneBinder(container, []);
-    this.build(this.binder.pane, fields);
+    // No plugins: a kind's settings are numbers, toggles and choices, none of
+    // them a hand-written control.
+    this.pane = new SchemaPane(
+      container,
+      rows,
+      () => this.settings,
+      (row, value) => {
+        const next = withValueAt(this.settings, row.path, value);
+        this.settings = next;
+        onChange(next);
+      },
+      [],
+    );
   }
 
-  /** Pulls new values in without rebuilding, after "Fit to 1 m" or "Reset". */
-  adopt(settings: Record<string, unknown>): void {
+  /** Pulls new values in without rebuilding, after "Fit to 1 m", "Reset" or "Revert". */
+  adopt(settings: object): void {
     this.settings = settings;
-    this.binder.refresh();
+    this.pane.refresh();
   }
 
   dispose(): void {
-    this.binder.dispose();
-  }
-
-  private build(parent: FolderApi | PaneBinder['pane'], fields: readonly FieldRow[]): void {
-    for (const field of fields) {
-      if (field.type === 'group') {
-        // Expanded: a group is a heading here, not a drawer. There are two of
-        // them at most, and a collapsed one reads as "nothing to set".
-        const folder = parent.addFolder({ title: field.label, expanded: true });
-        this.build(folder, field.fields);
-        continue;
-      }
-
-      if (field.type === 'action') {
-        parent
-          .addButton({ title: field.title, label: field.label })
-          .on('click', () => this.onAction(field.key));
-        continue;
-      }
-
-      this.binder.bind(parent as FolderApi, specFor(field, [field.key]), {
-        read: () => this.settings[field.key],
-        write: (value) => {
-          this.settings = { ...this.settings, [field.key]: value };
-          this.onChange(this.settings);
-        },
-      });
-    }
+    this.pane.dispose();
   }
 }
 
-/** Every settings object an import row can hold, as a plain record. */
-export type SettingsDraft = AssetSettings & Record<string, unknown>;
+/** What decides the pane's rows: the rows derived, then which of them show. */
+export function settingsSignature(rows: SchemaRows, settings: object): string {
+  return `${rows.key}/${shapeOf(rows.entries, settings)}`;
+}
+
+/** A copy of `value` with `path` holding `held`, each record on the way copied. */
+function withValueAt(value: object, path: readonly string[], held: unknown): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...value };
+  const [key, ...rest] = path;
+  if (key === undefined) return out;
+  const inner = Reflect.get(value, key);
+  out[key] = rest.length === 0 || typeof inner !== 'object' || inner === null ? held : withValueAt(inner, rest, held);
+  return out;
+}

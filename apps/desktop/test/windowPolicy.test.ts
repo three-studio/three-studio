@@ -118,16 +118,16 @@ describe('pointing a window at another scene', () => {
     expect(planSwitchScene(editors, 1, BOSS)).toEqual({ do: 'focus', entry: editors[1] });
   });
 
-  it('reloads rather than focusing itself', () => {
-    // Asked to switch to the scene it is already on, a window reloads — which
-    // is what "reload this scene" would mean anyway.
+  it('never focuses the window asking', () => {
+    // Its own scene is not "shown elsewhere": the window does nothing for it
+    // before asking, and the claim leaves it where it is.
     const editors = [editor(1, BOSS)];
-    expect(planSwitchScene(editors, 1, BOSS)).toEqual({ do: 'reload', entry: editors[0] });
+    expect(planSwitchScene(editors, 1, BOSS)).toEqual({ do: 'switch', entry: editors[0] });
   });
 
-  it('reloads the asking window onto a scene nothing shows', () => {
+  it('notes the asking window on a scene nothing shows, with no reload', () => {
     const editors = [editor(1, MAIN)];
-    expect(planSwitchScene(editors, 1, BOSS)).toEqual({ do: 'reload', entry: editors[0] });
+    expect(planSwitchScene(editors, 1, BOSS)).toEqual({ do: 'switch', entry: editors[0] });
   });
 });
 

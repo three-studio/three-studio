@@ -13,10 +13,7 @@ import {
   type VoiceHandle,
 } from '@three-studio/runtime';
 import type { Object3D } from 'three/webgpu';
-import { findComponentById } from '@three-studio/core';
-import { editorAssetResolver } from '../state/assetStore';
-import { useDocumentStore } from '../state/documentStore';
-import { editorAudioContext } from './context';
+import { findComponentById, type SceneDoc } from '@three-studio/core';
 
 /**
  * What the audition needs from the window it is running in.
@@ -29,8 +26,10 @@ import { editorAudioContext } from './context';
  */
 export interface AudioPreviewOptions {
   /** `null` where the window has no Web Audio, which the audition tolerates. */
-  context?: () => AudioContextLike | null;
-  resolver?: AssetResolver;
+  context: () => AudioContextLike | null;
+  resolver: AssetResolver;
+  /** The document a component being auditioned is read from, as it changes: the active one. */
+  content: () => SceneDoc;
   /** Asks for the next frame, and answers with something `cancel` understands. */
   schedule?: (callback: () => void) => number;
   cancel?: (handle: number) => void;
@@ -50,6 +49,7 @@ export interface AudioPreviewOptions {
 export class AudioPreview {
   private readonly context: () => AudioContextLike | null;
   private readonly resolver: AssetResolver;
+  private readonly content: () => SceneDoc;
   private readonly schedule: (callback: () => void) => number;
   private readonly cancel: (handle: number) => void;
 
@@ -63,9 +63,10 @@ export class AudioPreview {
   /** How loud auditions are, for an engine that does not exist yet either. */
   private level = 1;
 
-  constructor(options: AudioPreviewOptions = {}) {
-    this.context = options.context ?? editorAudioContext;
-    this.resolver = options.resolver ?? editorAssetResolver;
+  constructor(options: AudioPreviewOptions) {
+    this.context = options.context;
+    this.resolver = options.resolver;
+    this.content = options.content;
     this.schedule = options.schedule ?? ((callback) => requestAnimationFrame(callback));
     this.cancel = options.cancel ?? ((handle) => cancelAnimationFrame(handle));
   }
@@ -172,6 +173,16 @@ export class AudioPreview {
   }
 
   /**
+   * Forgets a clip applied with new settings — its gain or its mono are baked
+   * into what was decoded —: stopped if it is the one playing, and decoded
+   * afresh the next time it is.
+   */
+  forget(assetId: AssetId): void {
+    if (this.assetId === assetId) this.stop();
+    this.engine?.invalidate(assetId);
+  }
+
+  /**
    * Re-reads the component being auditioned and pushes what changed.
    *
    * Volume, pitch and the whole spatial block; not the clip, not `loop`, not
@@ -190,11 +201,7 @@ export class AudioPreview {
     const voice = this.voice;
     if (held === null || voice === null || voice.state !== 'playing') return;
 
-    const found = findComponentById(
-      useDocumentStore.getState().scene,
-      held.entityId,
-      held.componentId,
-    );
+    const found = findComponentById(this.content(), held.entityId, held.componentId);
     if (found?.type !== 'audioSource') return;
 
     voice.setVolume(found.mute ? 0 : found.volume);
@@ -293,6 +300,3 @@ function worldPose(object: Object3D): { position: Vec3Tuple; forward: Vec3Tuple 
     forward: [fx / length, fy / length, fz / length],
   };
 }
-
-/** One audition for the whole editor. */
-export const audioPreview = new AudioPreview();

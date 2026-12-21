@@ -9,10 +9,10 @@ import type { AssetId, EntityId, SceneId } from '@three-studio/core';
 /** Which of the editor's handles the window has, and whether it believes it has the focus: 1 or 0 each. */
 export function editorHandles(): Record<string, number> {
   return {
-    smoke: window.studio.smoke ? 1 : 0,
-    stores: window.__studioStores === undefined ? 0 : 1,
-    viewport: window.__studioViewport ? 1 : 0,
-    dock: window.__studioDockApi ? 1 : 0,
+    smoke: window.__studioServices?.host.smoke ? 1 : 0,
+    registries: window.__studioRegistries === undefined ? 0 : 1,
+    viewport: window.__studioServices?.viewport.current() ? 1 : 0,
+    dock: window.__studioServices?.layout.dock() ? 1 : 0,
     focused: document.hasFocus() ? 1 : 0,
   };
 }
@@ -27,7 +27,7 @@ export function sceneLoaded(): Promise<Record<string, number>> {
   return new Promise((resolve, reject) => {
     const started = performance.now();
     const check = (): void => {
-      const viewport = window.__studioViewport;
+      const viewport = window.__studioServices?.viewport.current();
       if (viewport) {
         void viewport.binder.whenLoaded().then(() => resolve({ loadedAt: performance.now() }), reject);
       } else if (performance.now() - started > 120_000) {
@@ -52,7 +52,7 @@ export function poseEditorCamera(pose: {
   rotation: readonly [number, number, number];
   fov: number;
 }): Record<string, number> {
-  const viewport = window.__studioViewport;
+  const viewport = window.__studioServices?.viewport.current();
   if (!viewport) throw new Error('no viewport');
   viewport.camera.position.set(...pose.position);
   viewport.camera.rotation.set(...pose.rotation);
@@ -68,7 +68,7 @@ export function poseEditorCamera(pose: {
  */
 export function settleDraws(frames: number): Promise<Record<string, number>> {
   return new Promise((resolve, reject) => {
-    const viewport = window.__studioViewport;
+    const viewport = window.__studioServices?.viewport.current();
     if (!viewport) {
       reject(new Error('no viewport'));
       return;
@@ -94,7 +94,7 @@ export function settleDraws(frames: number): Promise<Record<string, number>> {
  * frames they hold a whole frame: every view and pass it drew.
  */
 export function rendererCounts(): Record<string, number> {
-  const viewport = window.__studioViewport;
+  const viewport = window.__studioServices?.viewport.current();
   if (!viewport) throw new Error('no viewport');
   const { render, memory } = viewport.renderer.info;
   return {
@@ -133,16 +133,17 @@ export function windowShape(): Record<string, number> {
  */
 export function pressPlay(): Promise<Record<string, number>> {
   return new Promise((resolve, reject) => {
-    const stores = window.__studioStores;
-    if (!stores) {
-      reject(new Error('no stores'));
+    const services = window.__studioServices;
+    if (!services) {
+      reject(new Error('no services'));
       return;
     }
+    const { play, viewport } = services;
     const pressed = performance.now();
-    stores.editor.getState().play();
+    play.play();
     const check = (): void => {
-      if (stores.viewport.getState().gameShown) resolve({ gameShownMs: performance.now() - pressed, pressedAt: pressed });
-      else if (stores.viewport.getState().rendererError !== null) reject(new Error('the renderer failed during Play'));
+      if (play.store.getState().gameShown) resolve({ gameShownMs: performance.now() - pressed, pressedAt: pressed });
+      else if (viewport.store.getState().rendererError !== null) reject(new Error('the renderer failed during Play'));
       else if (performance.now() - pressed > 120_000) reject(new Error('the game never showed'));
       else requestAnimationFrame(check);
     };
@@ -153,12 +154,13 @@ export function pressPlay(): Promise<Record<string, number>> {
 /** Presses Stop, and resolves once the editor is stopped. */
 export function pressStop(): Promise<Record<string, number>> {
   return new Promise((resolve) => {
-    const stores = window.__studioStores;
-    if (!stores) throw new Error('no stores');
+    const play = window.__studioServices?.play;
+    if (!play) throw new Error('no services');
     const pressed = performance.now();
-    stores.editor.getState().stop();
+    play.stop();
     const check = (): void => {
-      if (stores.editor.getState().playState === 'stopped' && !stores.viewport.getState().gameShown) {
+      const { playState, gameShown } = play.store.getState();
+      if (playState === 'stopped' && !gameShown) {
         resolve({ stoppedMs: performance.now() - pressed });
       } else {
         requestAnimationFrame(check);
@@ -194,7 +196,7 @@ export function firstFrameWithModel(entityId: EntityId): Promise<Record<string, 
   return new Promise((resolve, reject) => {
     const hasMesh = (): boolean => {
       let found = false;
-      window.__studioViewport?.binder.getObject(entityId)?.traverse((child) => {
+      window.__studioServices?.viewport.current()?.binder.getObject(entityId)?.traverse((child) => {
         if ('isMesh' in child && child.isMesh === true) found = true;
       });
       return found;
@@ -217,16 +219,16 @@ export function firstFrameWithModel(entityId: EntityId): Promise<Record<string, 
  */
 export function deleteEntity(entityId: EntityId): Promise<Record<string, number>> {
   return new Promise((resolve, reject) => {
-    const stores = window.__studioStores;
-    if (!stores) {
-      reject(new Error('no stores'));
+    const documents = window.__studioServices?.documents;
+    if (!documents) {
+      reject(new Error('no services'));
       return;
     }
-    stores.editor.getState().setSelection([entityId]);
+    documents.select([entityId]);
     const pressed = performance.now();
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', code: 'Delete', bubbles: true }));
     const check = (): void => {
-      if (!stores.document.getState().scene.entities.has(entityId)) {
+      if (!documents.content().entities.has(entityId)) {
         resolve({ deletedMs: performance.now() - pressed });
       } else if (performance.now() - pressed > 10_000) {
         reject(new Error('Delete did not delete the entity'));
@@ -250,7 +252,7 @@ export function undoUntilModel(entityId: EntityId): Promise<Record<string, numbe
   return new Promise((resolve, reject) => {
     const hasMesh = (): boolean => {
       let found = false;
-      window.__studioViewport?.binder.getObject(entityId)?.traverse((child) => {
+      window.__studioServices?.viewport.current()?.binder.getObject(entityId)?.traverse((child) => {
         if ('isMesh' in child && child.isMesh === true) found = true;
       });
       return found;
@@ -267,25 +269,83 @@ export function undoUntilModel(entityId: EntityId): Promise<Record<string, numbe
 }
 
 /**
+ * Applies the project's one model at its scale times `factor`, as the asset
+ * Inspector's Apply does, and resolves at the first frame drawn with the
+ * entity's model at that scale: how long since the apply was asked, in ms — the
+ * sidecar written, the copy made, the model parsed again and mounted.
+ *
+ * The sidecar is the project's, and the project is kept between launches: a
+ * scale left doubled doubled again at the next launch, so each one framed fewer
+ * of the model's meshes and its first frame, its geometries and its GPU memory
+ * drifted down launch after launch. The scenario applies the inverse factor
+ * once it has measured, which leaves the project as it found it.
+ */
+export function reloadModelScaled({ entityId, factor }: { entityId: EntityId; factor: number }): Promise<Record<string, number>> {
+  return new Promise((resolve, reject) => {
+    const services = window.__studioServices;
+    const [model] = services?.assets.byKind('model') ?? [];
+    if (services === undefined || model === undefined || model.settings.kind !== 'model') {
+      reject(new Error('no model to apply settings to'));
+      return;
+    }
+    const scale = model.settings.scale * factor;
+    const atScale = (): boolean => {
+      let found = false;
+      services.viewport.current()?.binder.getObject(entityId)?.traverse((child) => {
+        if (child.scale.x === scale && child.children.length > 0) found = true;
+      });
+      return found;
+    };
+    const asked = performance.now();
+    services.assets.setSettings(model.id, { ...model.settings, scale }).catch(reject);
+    const check = (): void => {
+      if (atScale()) requestAnimationFrame(() => resolve({ reloadedMs: performance.now() - asked }));
+      else if (performance.now() - asked > 600_000) reject(new Error('the model never came back at its new scale'));
+      else requestAnimationFrame(check);
+    };
+    check();
+  });
+}
+
+/**
  * Resolves at the first frame drawn with every one of these entities bound:
- * when, in ms since navigation. `late` is 1 when they all were already bound
- * when this was asked — the start was missed.
+ * when, in ms since navigation and in epoch ms (`firstFrameEpochMs`, the terms
+ * `requestSceneSwitch` answers in). `late` is 1 when
+ * they all were already bound when this was asked — the start was missed.
  */
 export function firstFrameWithEntities(ids: readonly EntityId[]): Promise<Record<string, number>> {
   return new Promise((resolve, reject) => {
     const allBound = (): boolean => {
-      const binder = window.__studioViewport?.binder;
+      const binder = window.__studioServices?.viewport.current()?.binder;
       return binder !== undefined && ids.every((id) => binder.getObject(id) !== undefined);
     };
     const late = allBound() ? 1 : 0;
     const asked = performance.now();
     const check = (): void => {
-      if (allBound()) requestAnimationFrame(() => resolve({ firstFrameAt: performance.now(), late }));
-      else if (performance.now() - asked > 300_000) reject(new Error('the entities were never all bound'));
+      if (allBound()) {
+        requestAnimationFrame(() => {
+          const now = performance.now();
+          resolve({ firstFrameAt: now, firstFrameEpochMs: performance.timeOrigin + now, late });
+        });
+      } else if (performance.now() - asked > 300_000) reject(new Error('the entities were never all bound'));
       else requestAnimationFrame(check);
     };
     check();
   });
+}
+
+/**
+ * Asks the editor for another scene, as Open Scene does, and answers at once
+ * when it asked, in epoch ms — `firstFrameWithEntities` answers the frame in
+ * the same terms. Not awaited: the driver is already waiting on that frame,
+ * asked before this, so the switch cannot be drawn before anyone looks.
+ */
+export function requestSceneSwitch(sceneId: SceneId): Record<string, number> {
+  const project = window.__studioServices?.project;
+  if (!project) throw new Error('no services');
+  const requestedAt = performance.timeOrigin + performance.now();
+  void project.openScene(sceneId);
+  return { requestedAt };
 }
 
 /**
@@ -294,21 +354,20 @@ export function firstFrameWithEntities(ids: readonly EntityId[]): Promise<Record
  */
 export function editAndSave(entityId: EntityId): Promise<Record<string, number>> {
   return new Promise((resolve, reject) => {
-    const stores = window.__studioStores;
-    if (!stores) {
-      reject(new Error('no stores'));
+    const documents = window.__studioServices?.documents;
+    if (!documents) {
+      reject(new Error('no services'));
       return;
     }
-    const scene = stores.document;
-    scene.getState().mutate('Nudge', (draft) => {
+    documents.mutate('Nudge', (draft) => {
       const entity = draft.entities.get(entityId);
       if (entity) entity.transform.position[1] += 0.01;
     });
     const pressed = performance.now();
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', code: 'KeyS', metaKey: true, bubbles: true }));
     const check = (): void => {
-      const state = scene.getState();
-      if (state.savedRevision === state.revision) resolve({ saveMs: performance.now() - pressed });
+      const { scene } = documents.store.getState();
+      if (scene.savedRevision === scene.revision) resolve({ saveMs: performance.now() - pressed });
       else if (performance.now() - pressed > 60_000) reject(new Error('the scene was never saved'));
       else setTimeout(check, 1);
     };
@@ -324,13 +383,13 @@ export function editAndSave(entityId: EntityId): Promise<Record<string, number>>
  */
 export function duplicateAndUndo(ids: readonly EntityId[]): Promise<Record<string, number>> {
   return new Promise((resolve, reject) => {
-    const stores = window.__studioStores;
-    const binder = window.__studioViewport?.binder;
-    if (!stores || !binder) {
-      reject(new Error('no stores or no viewport'));
+    const documents = window.__studioServices?.documents;
+    const binder = window.__studioServices?.viewport.current()?.binder;
+    if (!documents || !binder) {
+      reject(new Error('no services or no viewport'));
       return;
     }
-    const before = new Set(stores.document.getState().scene.entities.keys());
+    const before = new Set(documents.content().entities.keys());
     const key = (letter: string): KeyboardEvent =>
       new KeyboardEvent('keydown', { key: letter, code: `Key${letter.toUpperCase()}`, metaKey: true, bubbles: true });
     const until = (done: () => boolean, then: () => void, what: string, started: number): void => {
@@ -341,10 +400,10 @@ export function duplicateAndUndo(ids: readonly EntityId[]): Promise<Record<strin
       };
       check();
     };
-    stores.editor.getState().setSelection(ids);
+    documents.select(ids);
     const duplicated = performance.now();
     window.dispatchEvent(key('d'));
-    const added = (): EntityId[] => [...stores.document.getState().scene.entities.keys()].filter((id) => !before.has(id));
+    const added = (): EntityId[] => [...documents.content().entities.keys()].filter((id) => !before.has(id));
     let made: EntityId[] = [];
     until(
       () => {
@@ -375,9 +434,9 @@ export function duplicateAndUndo(ids: readonly EntityId[]): Promise<Record<strin
  */
 export function dragDeltas(args: { entityId: EntityId; warmup: number; frames: number }): Promise<number[]> {
   return new Promise((resolve, reject) => {
-    const stores = window.__studioStores;
-    if (!stores) {
-      reject(new Error('no stores'));
+    const documents = window.__studioServices?.documents;
+    if (!documents) {
+      reject(new Error('no services'));
       return;
     }
     const deltas: number[] = [];
@@ -388,7 +447,7 @@ export function dragDeltas(args: { entityId: EntityId; warmup: number; frames: n
       if (last >= 0 && seen > args.warmup) deltas.push(now - last);
       last = now;
       seen += 1;
-      stores.document.getState().mutate(
+      documents.mutate(
         'Move',
         (draft) => {
           const entity = draft.entities.get(args.entityId);
@@ -397,6 +456,53 @@ export function dragDeltas(args: { entityId: EntityId; warmup: number; frames: n
         { coalesceKey: 'perf-drag' },
       );
       if (deltas.length < args.frames) requestAnimationFrame(tick);
+      else resolve(deltas);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
+/**
+ * The time between frames while a value inside one entity's mesh — its
+ * material's roughness — is written every frame through the document, under
+ * one coalescing key, as the Inspector's slider writes it while dragged. A
+ * component edit, where a move is a transform's: it moves the component
+ * revision the Hierarchy follows, which is when its rows' marks are asked
+ * again. `frames` of them, after `warmup` thrown away.
+ */
+export function componentDeltas(args: { entityId: EntityId; warmup: number; frames: number }): Promise<number[]> {
+  return new Promise((resolve, reject) => {
+    const documents = window.__studioServices?.documents;
+    if (!documents) {
+      reject(new Error('no services'));
+      return;
+    }
+    const deltas: number[] = [];
+    let last = -1;
+    let seen = 0;
+    let written = false;
+    const tick = (): void => {
+      const now = performance.now();
+      if (last >= 0 && seen > args.warmup) deltas.push(now - last);
+      last = now;
+      seen += 1;
+      written = false;
+      documents.mutate(
+        'Roughness',
+        (draft) => {
+          for (const table of draft.components.values()) {
+            for (const component of table.get(args.entityId)?.values() ?? []) {
+              if (component.type !== 'mesh') continue;
+              // Two values in turn, so that every frame's write changes it.
+              component.material.roughness = seen % 2 === 0 ? 0.4 : 0.6;
+              written = true;
+            }
+          }
+        },
+        { coalesceKey: 'perf-component' },
+      );
+      if (!written) reject(new Error('the entity has no mesh to write'));
+      else if (deltas.length < args.frames) requestAnimationFrame(tick);
       else resolve(deltas);
     };
     requestAnimationFrame(tick);
@@ -448,14 +554,14 @@ export function hierarchyScroll(args: { rowCount: number; rowHeight: number }): 
   return { firstRow: Math.floor(list.scrollTop / args.rowHeight), rows: Math.round(list.scrollHeight / args.rowHeight) };
 }
 
-/** Resolves once the Project panel's store holds `count` assets: the project's scan has arrived. */
+/** Resolves once the window's assets hold `count`: the project's scan has arrived. */
 export function assetsLoaded(count: number): Promise<Record<string, number>> {
   return new Promise((resolve, reject) => {
     const started = performance.now();
     const check = (): void => {
-      const assets = window.__studioStores?.asset.getState().manifest.assets.length ?? 0;
+      const assets = window.__studioServices?.assets.store.getState().manifest.assets.length ?? 0;
       if (assets >= count) resolve({ assets, loadedAt: performance.now() });
-      else if (performance.now() - started > 120_000) reject(new Error(`the store holds ${assets} assets, not ${count}`));
+      else if (performance.now() - started > 120_000) reject(new Error(`the window holds ${assets} assets, not ${count}`));
       else setTimeout(check, 50);
     };
     check();
@@ -464,28 +570,29 @@ export function assetsLoaded(count: number): Promise<Record<string, number>> {
 
 /** One `studio.assets.list()` — the scan, over IPC — timed in ms. */
 export async function listAssets(): Promise<Record<string, number>> {
+  const host = window.__studioServices?.host;
+  if (!host) throw new Error('no services');
   const started = performance.now();
-  await window.studio.assets.list();
+  await host.assets.list();
   return { ms: performance.now() - started };
 }
 
 /**
- * One store action, as the Project panel calls it, timed in ms: the IPC, the
- * main process's work, and the store adopting what came back. Refused when
- * the store says it failed, since a failed move times nothing.
+ * One assets action, as the Project panel calls it, timed in ms: the IPC, the
+ * main process's work, and the service adopting what came back. Refused when
+ * the service says it failed, since a failed move times nothing.
  */
 export async function assetAction(
   action: { kind: 'move'; path: string; folder: string } | { kind: 'renameFolder'; folder: string; name: string } | { kind: 'refresh' },
 ): Promise<Record<string, number>> {
-  const store = window.__studioStores?.asset;
-  const registries = window.__studioRegistries;
-  if (!store || !registries) throw new Error('no stores');
+  const assets = window.__studioServices?.assets;
+  if (!assets) throw new Error('no services');
   const started = performance.now();
-  if (action.kind === 'move') await store.getState().move(action.path, action.folder);
-  else if (action.kind === 'renameFolder') await store.getState().renameFolder(action.folder, action.name);
-  else await store.getState().refresh(registries);
+  if (action.kind === 'move') await assets.move(action.path, action.folder);
+  else if (action.kind === 'renameFolder') await assets.renameFolder(action.folder, action.name);
+  else await assets.refresh();
   const ms = performance.now() - started;
-  const error = store.getState().error;
+  const error = assets.store.getState().error;
   if (error !== null) throw new Error(`${action.kind} failed: ${error}`);
   return { ms };
 }
@@ -515,10 +622,10 @@ export function switchScenes(args: {
   loadingId: string;
 }): Promise<number[]> {
   return new Promise((resolve, reject) => {
-    const stores = window.__studioStores;
+    const play = window.__studioServices?.play;
     const api = window.__perfScenes;
-    if (!stores || !api) {
-      reject(new Error('no stores, or no scene API published'));
+    if (!play || !api) {
+      reject(new Error('no services, or no scene API published'));
       return;
     }
     const times: number[] = [];
@@ -530,7 +637,7 @@ export function switchScenes(args: {
       }
       const started = performance.now();
       const shown = (): void => {
-        const running = stores.viewport.getState().runningScene;
+        const running = play.store.getState().runningScene;
         if (running === args.loadingId) reject(new Error('the loading scene ran between two switches'));
         else if (running === target.id) {
           requestAnimationFrame(() => {
@@ -564,10 +671,10 @@ export function switchScenes(args: {
  */
 export function goThroughLoading(args: { target: { name: string; id: string }; loadingId: string }): Promise<Record<string, number>> {
   return new Promise((resolve, reject) => {
-    const stores = window.__studioStores;
+    const play = window.__studioServices?.play;
     const api = window.__perfScenes;
-    if (!stores || !api) {
-      reject(new Error('no stores, or no scene API published'));
+    if (!play || !api) {
+      reject(new Error('no services, or no scene API published'));
       return;
     }
     const started = performance.now();
@@ -575,7 +682,7 @@ export function goThroughLoading(args: { target: { name: string; id: string }; l
     let longest = 0;
     let frames = 0;
     let sawLoading = 0;
-    const programs = (): number => window.__studioViewport?.renderer.info.memory.programs ?? Number.NaN;
+    const programs = (): number => window.__studioServices?.viewport.current()?.renderer.info.memory.programs ?? Number.NaN;
     // Read at every frame before the store names the target, not at the frame
     // it does: the store hears of the switch after the frame that first draws
     // the target, so a reading there already holds that frame's programs.
@@ -585,7 +692,7 @@ export function goThroughLoading(args: { target: { name: string; id: string }; l
       longest = Math.max(longest, now - last);
       last = now;
       frames += 1;
-      const running = stores.viewport.getState().runningScene;
+      const running = play.store.getState().runningScene;
       if (running === args.loadingId) sawLoading = 1;
       if (running === args.target.id) {
         requestAnimationFrame(() => {
@@ -611,9 +718,25 @@ export function goThroughLoading(args: { target: { name: string; id: string }; l
 
 /** Makes a scene the project's loading scene, or none, as the Project Settings dialog does. */
 export async function setLoadingScene(id: SceneId | null): Promise<Record<string, number>> {
-  const saved = await window.studio.project.updateSettings({ loadingScene: id });
-  window.__studioStores?.project.getState().adoptProject(saved);
+  const services = window.__studioServices;
+  if (!services) throw new Error('no services');
+  await services.project.setSettings({ 'scenes.loading': id });
   return { set: id === null ? 0 : 1 };
+}
+
+/** Lists the project's persistent scenes, as the Project page's Save does. */
+export async function setPersistentScenes(ids: readonly SceneId[]): Promise<Record<string, number>> {
+  const services = window.__studioServices;
+  if (!services) throw new Error('no services');
+  await services.project.setSettings({ 'scenes.persistent': ids });
+  return { set: ids.length };
+}
+
+/** What the `Keeper` of the persistent scene published: its starts, its frames and when it started. */
+export function keeperNow(): Record<string, number> {
+  const keeper = window.__perfKeeper;
+  if (!keeper) throw new Error('no Keeper published');
+  return { starts: keeper.starts, frames: keeper.frames, startedAt: keeper.startedAt };
 }
 
 /**
@@ -630,7 +753,7 @@ export function spawnCrates(field: {
   spacing: number;
   height: number;
 }): Record<string, number> {
-  const world = window.__studioViewport?.playWorld;
+  const world = window.__studioServices?.viewport.current()?.playWorld;
   if (!world) throw new Error('no running world');
   const rows = Math.ceil(field.count / field.columns);
   const crates: EntityId[] = [];
@@ -658,7 +781,7 @@ export function spawnCrates(field: {
 
 /** Destroys what `spawnCrates` placed, then runs the world's pass, in one task: how long, in ms. */
 export function destroyCrates(): Record<string, number> {
-  const world = window.__studioViewport?.playWorld;
+  const world = window.__studioServices?.viewport.current()?.playWorld;
   const crates = window.__perfCrates;
   if (!world || !crates) throw new Error('no running world, or no crates placed');
   const started = performance.now();
@@ -720,7 +843,7 @@ export function churnCrates(args: {
   ms: number;
 }): Promise<number[]> {
   return new Promise((resolve, reject) => {
-    const world = window.__studioViewport?.playWorld;
+    const world = window.__studioServices?.viewport.current()?.playWorld;
     const crates = window.__perfCrates;
     if (!world || !crates || crates.length !== args.count) {
       reject(new Error(`no running world, or not ${args.count} crates placed`));

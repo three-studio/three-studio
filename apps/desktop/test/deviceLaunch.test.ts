@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import {
   ASSETS_DIR,
   LAUNCH_SNAPSHOT_VERSION,
-  conformLaunchSnapshot,
   createMeshEntity,
   decodeScene,
   encodeLaunchSnapshot,
@@ -12,13 +11,14 @@ import {
   insertEntity,
   type ReceivedLaunch,
   unwrap,
+  receiveLaunch,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import { scanAssets } from '../src/main/assetScan';
 import { prepareLaunch } from '../src/main/devices/launch';
 import { launchManifest } from '../src/main/devices/launchManifest';
 import { createProject, discoverScenes, readProject } from '../src/main/project';
-import { builtInRegistries } from './registries';
+import { builtInRegistries, sidecarText } from './registries';
 
 const registries = builtInRegistries();
 
@@ -46,14 +46,7 @@ async function project(script: string | null = SCRIPT): Promise<string> {
   await writeFile(texture, 'x', 'utf8');
   await writeFile(
     `${texture}.meta.json`,
-    JSON.stringify({
-      version: 1,
-      id: TEX_BRICK,
-      kind: 'texture',
-      importedAt: 1,
-      hash: 'h',
-      settings: { kind: 'texture' },
-    }),
+    sidecarText(TEX_BRICK, 'texture'),
     'utf8',
   );
   if (script !== null) {
@@ -75,7 +68,7 @@ async function snapshot(root: string): Promise<ReceivedLaunch> {
   crate.entity.name = 'Unsaved Crate';
   insertEntity(scene, crate);
   const { settings } = await readProject(root);
-  return conformLaunchSnapshot(
+  return receiveLaunch(
     registries,
     encodeLaunchSnapshot(registries, {
       version: LAUNCH_SNAPSHOT_VERSION,
@@ -83,9 +76,7 @@ async function snapshot(root: string): Promise<ReceivedLaunch> {
       materials: new Map(),
       physicsMaterials: new Map(),
       prefabs: new Map(),
-      rendering: settings.rendering,
-      physics: settings.physics,
-      loadingScene: settings.loadingScene,
+      settings,
     }),
   );
 }

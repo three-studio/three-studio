@@ -1,8 +1,8 @@
 import {
   hasComponent,
-  splitInstancedId,
   type EntityId,
   type SceneDoc,
+  prefabKind,
 } from '@three-studio/core';
 import {
   Box,
@@ -10,38 +10,44 @@ import {
   ChevronDown,
   ChevronRight,
   Clapperboard,
-  Eye,
-  EyeOff,
   Search,
-  Trash2,
-  type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
-import { commandById, contextFor, contextForAsset, type CommandId } from '../commands/registry';
+import { useStore } from 'zustand';
+import { contextFor, currentContext } from '../commands/command';
+import { acceptsAssetDrag, placeAsset } from '../commands/placeEntity';
+import { ASSET_DRAG_MIME, droppedAssetId } from '../assets/assetDrag';
+import { rename } from '../commands/editCommands';
 import type { HierarchyIcon } from '../components/registry';
 import {
   renameEntity,
   reparentSelection,
 } from '../commands/sceneCommands';
-import { hasModifier } from '../platform';
-import { instanceInfo } from '../commands/prefabCommands';
-import { commandEntry } from '../shell/commandEntry';
-import { brokenRows, knownAssetIds } from '../state/brokenReport';
-import { expandedScene } from '../state/expansion';
+import { HIERARCHY_ROW_MENU, buildMenu } from '../shell/menus';
 import { draggedEntityIds, isBetweenRows, insertionAt, rangeSelection } from './hierarchyGestures';
+import {
+  decorateRow,
+  rowButtonLabel,
+  rowButtonResting,
+  rowButtonTargets,
+  type DecorationContext,
+  type RowButton,
+} from './hierarchyContributions';
 import { buildRows } from './hierarchyRows';
 import { ROW_HEIGHT, rowWindow } from './hierarchyWindow';
 import { Selection } from '../state/selection';
-import { useAssetStore } from '../state/assetStore';
-import { usePrefabModeStore } from '../state/prefabModeStore';
-import { useDocumentStore } from '../state/documentStore';
-import { useEditorStore } from '../state/editorStore';
-import { selectSceneName, useProjectStore } from '../state/projectStore';
+import { selectSceneName } from '../services/project';
+import {
+  selectComponentRevision,
+  selectSelection,
+  selectStructureRevision,
+} from '../services/documents';
 import { useRegistries } from '../registriesContext';
-import { STOP_TO_EDIT, isSceneLocked, refuseWhileLocked, useSceneLocked } from '../state/sceneLock';
-import { ContextMenu, type MenuEntry } from '../ui/Menu';
-import { tooltip } from '../ui/Tooltip';
+import { useServices, useServicesWhile } from '../servicesContext';
+import { STOP_TO_EDIT, useSceneLocked } from '../state/sceneLock';
+import { ContextMenu, tooltip, type Icon } from '@three-studio/ui';
 import { PanelToolbar } from './PanelShell';
+import { libraryIn } from '../services/assets';
 
 const DRAG_MIME = 'application/x-studio-entity';
 const INDENT_PX = 12;
@@ -52,16 +58,24 @@ const INDENT_PX = 12;
  *
  * @param ranked The registered icons, best first.
  */
-function entityIcon(ranked: readonly HierarchyIcon[], scene: SceneDoc, entityId: EntityId): LucideIcon {
+function entityIcon(ranked: readonly HierarchyIcon[], scene: SceneDoc, entityId: EntityId): Icon {
   return ranked.find(({ id }) => hasComponent(scene, entityId, id))?.icon ?? Box;
 }
 
 export function HierarchyPanel() {
   const registries = useRegistries();
+  const services = useServices();
   // Ranked once for the window: its registries are filled before it draws and
   // never change, and this is asked for every row of a list four thousand long.
   const rankedIcons = useMemo(
     () => [...registries.icons.values()].sort((a, b) => a.priority - b.priority),
+    [registries],
+  );
+  // The same for what marks a row and the buttons it carries. A button whose
+  // command this build lacks — a module's, absent — is not drawn.
+  const decorations = registries.hierarchyDecorations.values();
+  const buttons = useMemo(
+    () => registries.rowButtons.values().filter((button) => registries.commands.get(button.command) !== undefined),
     [registries],
   );
   /*
@@ -72,28 +86,32 @@ export function HierarchyPanel() {
    * an identical list. `structureRevision` moves only when something that is
    * *listed* changes: an entity added, removed, renamed, hidden, reparented.
    */
-  const structureRevision = useDocumentStore((s) => s.structureRevision);
-  const componentRevision = useDocumentStore((s) => s.componentRevision);
+  const { documents } = services;
+  const structureRevision = useStore(documents.store, selectStructureRevision);
+  // Followed, not read: what the decorations are asked again at. A component
+  // edit can break or mend a row — choosing a joint's Connected Body again
+  // clears its mark at once —, and so can what the project holds, which no
+  // document change says: deleting an asset breaks the rows that name it.
+  useStore(documents.store, selectComponentRevision);
+  useStore(services.assets.store, (s) => s.revision);
   // Subscribed to, not just read: editing a prefab asset changes what this tree
-  // shows without changing a single entity in the document.
-  const prefabs = useAssetStore((s) => s.prefabs);
-  // Likewise for what the project holds: deleting an asset breaks the rows that
-  // name it, and nothing about the document changes when it goes.
-  const assetRevision = useAssetStore((s) => s.revision);
-  const selection = useEditorStore((s) => s.selection);
-  const setSelection = useEditorStore((s) => s.setSelection);
+  // shows without changing a single entity in the document. The project's
+  // table, which is what the document's instances expand from.
+  const prefabs = useStore(services.assets.store, (s) => libraryIn(s, prefabKind).documents);
+  const selection = useStore(documents.store, selectSelection);
+  const setSelection = documents.select;
   // One value for the whole render, memoised on `(ids, scene)`: `has()` is asked
   // once per row, and rebuilding a Set per row is the cost this removes.
-  const expanded = expandedScene(registries).scene;
-  const selected = Selection.of(selection, expanded);
+  const expanded = documents.expanded().scene;
+  const selected = documents.selection();
 
   const [collapsed, setCollapsed] = useState<ReadonlySet<EntityId>>(new Set());
   const [filter, setFilter] = useState('');
   // The store's, not this panel's: a command has to be able to start a rename,
   // and only something outside the panel can be reached from a menu, a key or a
-  // palette. See `editorStore.renaming`.
-  const renaming = useEditorStore((s) => s.renaming);
-  const endRename = useEditorStore((s) => s.endRename);
+  // palette. See the ui service's `renaming`.
+  const renaming = useStore(services.ui.store, (s) => s.renaming);
+  const endRename = services.ui.endRename;
   const [dropTarget, setDropTarget] = useState<EntityId | null>(null);
   /** The row a between-rows drop would land above, for the insertion line. */
   const [dropBetween, setDropBetween] = useState<EntityId | null>(null);
@@ -107,21 +125,8 @@ export function HierarchyPanel() {
   const locked = useSceneLocked();
 
   const rows = useMemo(
-    () => buildRows(expandedScene(registries), collapsed, filter),
-    [registries, structureRevision, prefabs, collapsed, filter],
-  );
-
-  /*
-   * What each row's tooltip says is broken about it: see `brokenRows`.
-   *
-   * `revision` rather than the manifest itself, because the manifest is
-   * replaced on every mutation and this only has to move when what the project
-   * *holds* changes. `componentRevision` too, so choosing a joint's Connected
-   * Body again clears its mark at once.
-   */
-  const brokenBy = useMemo(
-    () => brokenRows(registries, expandedScene(registries).scene, knownAssetIds(), useAssetStore.getState().refusedPrefabs),
-    [registries, structureRevision, componentRevision, prefabs, assetRevision],
+    () => buildRows(documents.expanded(), collapsed, filter),
+    [documents, structureRevision, prefabs, collapsed, filter],
   );
 
   /* Only the rows that fit are rendered; the arithmetic is `rowWindow`. */
@@ -140,6 +145,14 @@ export function HierarchyPanel() {
 
   const { first, last, above, below } = rowWindow(rows.length, scrollTop, height);
   const visibleRows = rows.slice(first, last);
+  // What the decorations read, once for the render: they are asked for the rows
+  // in the window alone.
+  const decorationContext: DecorationContext = { scene: expanded, registries, services };
+
+  /** A row button's click: its command, on the row's entity or on the selection holding it. */
+  const runRowButton = (button: RowButton, id: EntityId) => {
+    registries.commands.get(button.command)?.run(contextFor(registries, services, rowButtonTargets(button, id, selected)));
+  };
 
   const toggleCollapsed = (id: EntityId) =>
     setCollapsed((current) => {
@@ -159,7 +172,7 @@ export function HierarchyPanel() {
         return;
       }
     }
-    if (hasModifier(event)) {
+    if (services.shortcuts.keys.hasModifier(event)) {
       setSelection(
         selection.includes(id) ? selection.filter((other) => other !== id) : [...selection, id],
       );
@@ -178,91 +191,6 @@ export function HierarchyPanel() {
     setMenu({ x: event.clientX, y: event.clientY, entityId });
   };
 
-  const menuItems = (entityId: EntityId): MenuEntry[] => {
-    const targets = selected.has(entityId) ? selected : Selection.of([entityId], expandedScene(registries).scene);
-    const many = targets.isMultiple;
-    const instance = splitInstancedId(entityId);
-    // Read when the menu opens, not subscribed to: the panel no longer re-renders
-    // on every mutation, and this is the current value either way.
-    const document = useDocumentStore.getState().scene;
-    const isPrefabHost =
-      document.entities.has(entityId) &&
-      hasComponent(document, entityId, 'prefabInstance');
-    const prefabInfo = isPrefabHost ? instanceInfo(entityId) : null;
-
-    // Built against `targets`, which is the clicked row when it is not in the
-    // selection — the reason a command's context can be supplied rather than
-    // only read. Labels, verdicts and bodies all come from the registry.
-    const ctx = { selection: targets, registries };
-    const entry = (id: CommandId): MenuEntry => commandEntry(id, ctx);
-
-    // A produced entity belongs to a prefab, not to the scene. Renaming it is an
-    // override and works; adding or removing one is a change to the asset, and
-    // an item that silently does nothing is worse than one that is greyed out.
-    if (instance) {
-      const owner = instanceInfo(instance.owner);
-      return [
-        entry('rename'),
-        entry('revertEntityOverride'),
-        null,
-        { label: 'Select Prefab Instance', onSelect: () => setSelection([instance.owner]) },
-        // The owner's asset, not this row's: the context here names the produced
-        // entity, and what is being revealed is the prefab it came out of.
-        {
-          label: 'Show Prefab in Project',
-          disabled: owner === null || owner.missing,
-          onSelect: () => {
-            if (owner && owner.assetId !== null) commandById('revealAsset').run(contextForAsset(registries, owner.assetId));
-          },
-        },
-      ];
-    }
-
-    return [
-      // No shortcut shown: renaming is bound to double-click, not a key.
-      // Label, verdict and body all the command's now — the body used to stay
-      // here because the registry had no way to ask a view for a text field.
-      entry('rename'),
-      entry('duplicate'),
-      entry('delete'),
-      null,
-      ...(isPrefabHost
-        ? ([
-            // The count in the label is the command's now, so the Inspector's
-            // button carries it too.
-            entry('selectPrefabInstances'),
-            {
-              label: 'Show Prefab in Project',
-              disabled: many || prefabInfo === null || prefabInfo.missing,
-              onSelect: () => {
-                if (prefabInfo && prefabInfo.assetId !== null) {
-                  commandById('revealAsset').run(contextForAsset(registries, prefabInfo.assetId));
-                }
-              },
-            },
-            null,
-            entry('applyPrefabOverrides'),
-            entry('revertPrefabOverrides'),
-            entry('unpackPrefab'),
-          ] satisfies MenuEntry[])
-        : []),
-      // Left out rather than greyed, because it applies to almost nothing: the
-      // entry belongs to an entity that still draws a whole file. Asked of the
-      // command rather than recomputed here — this row used to carry its own
-      // copy of the three conditions. Kept, greyed, while it only waits for
-      // Stop: a row that vanished at Play would say nothing about why.
-      ...(commandById('unpackModel').can(ctx) || commandById('unpackModel').waitsForStop(ctx)
-        ? ([
-            // Unity's "Unpack Prefab", for a file: one entity per node, each
-            // movable, hideable and re-materialable on its own.
-            entry('unpackModel'),
-            null,
-          ] satisfies MenuEntry[])
-        : []),
-      entry('createPrefab'),
-    ];
-  };
-
   /**
    * @param index Position among the target's children, for a drop that landed
    *   between two rows rather than on one. Reordering siblings was impossible
@@ -276,11 +204,17 @@ export function HierarchyPanel() {
     setDropBetween(null);
 
     const dragged = event.dataTransfer.getData(DRAG_MIME);
-    if (!dragged) return;
+    if (!dragged) {
+      // An asset from the Project panel: placed under the row it was let go on,
+      // at its origin, or at the root on the empty space — never between rows.
+      const assetId = droppedAssetId(event.dataTransfer);
+      if (assetId !== null) placeAsset(registries.assetKindViews, currentContext(registries, services), assetId, { parent: targetId });
+      return;
+    }
     // A drag begun before the press of Play, let go after it: no row can start
     // one during Play, and this one is refused where it lands, and said.
-    if (isSceneLocked()) {
-      refuseWhileLocked();
+    if (documents.locked()) {
+      services.play.refuse();
       return;
     }
 
@@ -288,7 +222,7 @@ export function HierarchyPanel() {
     // what dragging one of several highlighted rows plainly means. Read as ids:
     // the payload is text, and an empty piece of it names no entity.
     const ids = draggedEntityIds(dragged);
-    reparentSelection(Selection.of(ids, expandedScene(registries).scene), targetId, index);
+    reparentSelection(documents, services.notifications, Selection.of(ids, documents.expanded().scene), targetId, index);
   };
 
   return (
@@ -312,7 +246,8 @@ export function HierarchyPanel() {
         ref={scrollRef}
         onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
         className="flex-1 overflow-auto py-1"
-        // Dropping on empty space unparents, matching Unity's hierarchy.
+        // Dropping on empty space unparents, matching Unity's hierarchy; an
+        // asset dropped there is a root at the world's origin.
         onDragOver={(event) => event.preventDefault()}
         onDrop={(event) => onDrop(event, null)}
       >
@@ -326,19 +261,17 @@ export function HierarchyPanel() {
             the size the whole tree would be while only what fits is rendered. */}
         {above > 0 && <div style={{ height: above }} />}
 
-        {visibleRows.map(({ entity, depth, hasChildren, instance }) => {
+        {visibleRows.map((row) => {
+          const { entity, depth, hasChildren, instance } = row;
           const Icon = entityIcon(rankedIcons, expanded, entity.id);
           const isSelected = selected.has(entity.id);
           // Reparenting an entity a prefab produced would have to move it in the
           // asset, which is not what dropping it here means. And nothing is
           // reparented during Play.
           const draggable = !locked && instance === null && renaming !== entity.id;
-          // A row naming anything the project does not have — a prefab, a model,
-          // a texture in a material slot — or an entity the scene does not. It
-          // used to be prefabs only, and the reason applies to all of them: an
-          // entity that draws nothing reads as an entity that is empty, and a
-          // door whose frame was deleted reads as a door.
-          const missing = brokenBy.get(entity.id);
+          const decoration = decorateRow(decorations, row, decorationContext);
+          const tint = decoration?.tint;
+          const problems = decoration?.problems;
 
           return (
             <div
@@ -355,10 +288,16 @@ export function HierarchyPanel() {
               }}
               onDragOver={(event) => {
                 if (instance) return;
+                const { types } = event.dataTransfer;
+                const asset = types.includes(ASSET_DRAG_MIME);
+                // An asset its kind cannot place marks no row.
+                if (asset && !acceptsAssetDrag(registries.assetKindViews, types)) return;
                 event.preventDefault();
                 event.stopPropagation();
                 const box = event.currentTarget.getBoundingClientRect();
-                const between = isBetweenRows(event.clientY - box.top, box.height);
+                // An asset goes under the row, as a reparent's "inside": it has
+                // no place among siblings to keep.
+                const between = !asset && isBetweenRows(event.clientY - box.top, box.height);
                 setDropBetween(between ? entity.id : null);
                 setDropTarget(between ? null : entity.id);
               }}
@@ -371,7 +310,7 @@ export function HierarchyPanel() {
                 // same parent it has.
                 const at =
                   dropBetween === entity.id
-                    ? insertionAt(useDocumentStore.getState().scene, entity.id)
+                    ? insertionAt(documents.content(), entity.id)
                     : null;
                 if (at === null) {
                   onDrop(event, entity.id);
@@ -382,7 +321,7 @@ export function HierarchyPanel() {
               onClick={(event) => onRowClick(event, entity.id)}
               // Through the command, like the menu entry: the double-click used
               // to walk straight past `can('rename')`.
-              onDoubleClick={() => commandById('rename').run(contextFor(registries, [entity.id]))}
+              onDoubleClick={() => rename.run(contextFor(registries, services, [entity.id]))}
               onContextMenu={(event) => openMenu(event, entity.id)}
               // The height is the windowing's, not a class of its own: `h-6`
               // beside a `ROW_HEIGHT` of 24 was one number in two languages,
@@ -395,7 +334,7 @@ export function HierarchyPanel() {
               className={`group flex cursor-pointer items-center gap-1 pr-1 text-2xs ${
                 isSelected
                   ? 'bg-accent-dim text-ink'
-                  : `${instance ? (locked ? 'text-prefab/50' : 'text-prefab/75') : locked ? 'text-ink-dim' : 'text-ink-muted'} hover:bg-surface-2`
+                  : `${tint === 'prefab' ? (locked ? 'text-prefab/50' : 'text-prefab/75') : locked ? 'text-ink-dim' : 'text-ink-muted'} hover:bg-surface-2`
               } ${dropTarget === entity.id ? 'outline outline-1 -outline-offset-1 outline-accent' : ''} ${
                 dropBetween === entity.id ? 'border-t border-accent' : ''
               }`}
@@ -422,7 +361,7 @@ export function HierarchyPanel() {
                   ref={(element) => element?.focus({ preventScroll: true })}
                   defaultValue={entity.name}
                   onBlur={(event) => {
-                    renameEntity(registries, entity.id, event.target.value);
+                    renameEntity(documents, registries, entity.id, event.target.value);
                     endRename();
                   }}
                   onKeyDown={(event) => {
@@ -434,58 +373,44 @@ export function HierarchyPanel() {
                 />
               ) : (
                 <span
-                  {...tooltip(missing?.join('. '))}
+                  {...tooltip(problems?.join('. '))}
                   className={`min-w-0 flex-1 truncate ${entity.visible ? '' : 'opacity-45'} ${
-                    missing ? 'text-error' : ''
+                    problems ? 'text-error' : ''
                   }`}
                 >
                   {entity.name}
                 </span>
               )}
 
-              {/* Greyed during Play, not hidden: a hidden entity's eye is how
-                  the row says it is hidden. */}
-              <button
-                type="button"
-                tabIndex={-1}
-                disabled={locked}
-                aria-label={entity.visible ? 'Hide' : 'Show'}
-                {...tooltip(entity.visible ? 'Hide' : 'Show', { hint: locked ? STOP_TO_EDIT : undefined })}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  // Through the command, like the delete button below it. The
-                  // row's own entity, not the selection: this eye belongs to
-                  // this line.
-                  commandById('toggleVisibility').run(contextFor(registries, [entity.id]));
-                }}
-                className={`shrink-0 ${entity.visible ? 'opacity-0 group-hover:opacity-60' : 'opacity-60'} enabled:hover:opacity-100`}
-              >
-                {entity.visible ? <Eye size={12} /> : <EyeOff size={12} />}
-              </button>
-
-              <button
-                type="button"
-                tabIndex={-1}
-                disabled={locked}
-                aria-label="Delete object"
-                {...tooltip('Delete object', { hint: locked ? STOP_TO_EDIT : undefined })}
-                // Hover-only, like the asset rows. Deleting is undoable, so the
-                // cost of a mis-click is one Cmd+Z.
-                onClick={(event) => {
-                  event.stopPropagation();
-                  // Through the command, like the menu entry above it: a
-                  // padlock has to stop the row button too.
-                  commandById('delete').run(
-                    contextFor(
-                      registries,
-                      selected.has(entity.id) ? [...selected.ids] : [entity.id],
-                    ),
-                  );
-                }}
-                className="shrink-0 opacity-0 enabled:hover:text-error group-hover:opacity-60"
-              >
-                <Trash2 size={12} />
-              </button>
+              {/* Shown under the pointer, and in sight while the row's state
+                  says so. Greyed during Play, not hidden: a hidden entity's
+                  shut eye is how the row says it is hidden. Through each
+                  button's command, like the menu's rows: a padlock has to stop
+                  the row's buttons too. */}
+              {buttons.map((button) => {
+                const label = rowButtonLabel(button, row, decorationContext);
+                const resting = rowButtonResting(button, row, decorationContext);
+                const ButtonIcon = resting ?? button.icon;
+                return (
+                  <button
+                    key={button.id}
+                    type="button"
+                    tabIndex={-1}
+                    disabled={locked}
+                    aria-label={label}
+                    {...tooltip(label, { hint: locked ? STOP_TO_EDIT : undefined })}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      runRowButton(button, entity.id);
+                    }}
+                    className={`shrink-0 ${resting === null ? 'opacity-0 group-hover:opacity-60' : 'opacity-60'} ${
+                      button.tone === 'danger' ? 'enabled:hover:text-error' : 'enabled:hover:opacity-100'
+                    }`}
+                  >
+                    <ButtonIcon size={12} />
+                  </button>
+                );
+              })}
             </div>
           );
         })}
@@ -493,16 +418,30 @@ export function HierarchyPanel() {
         {below > 0 && <div style={{ height: below }} />}
       </div>
 
-      {menu && (
-        <ContextMenu
-          x={menu.x}
-          y={menu.y}
-          items={menuItems(menu.entityId)}
-          onClose={() => setMenu(null)}
-        />
-      )}
+      {menu && <RowMenu {...menu} onClose={() => setMenu(null)} />}
     </div>
   );
+}
+
+/**
+ * A row's context menu, built from its sections against the row clicked.
+ *
+ * The context's selection is what the gestures act on — the row, or the
+ * selection holding it, since right-clicking one of several highlighted rows
+ * plainly means all of them — with the row clicked last, its primary, which the
+ * sections ask about: whether it is a prefab's, whether it places one.
+ *
+ * A component of its own so that, while it is open, following the window's
+ * stores renders the menu again and not the whole tree.
+ */
+function RowMenu({ x, y, entityId, onClose }: { x: number; y: number; entityId: EntityId; onClose: () => void }) {
+  const registries = useRegistries();
+  const services = useServices();
+  useServicesWhile(true);
+  const selected = services.documents.selection();
+  const targets = selected.has(entityId) ? [...selected.ids.filter((id) => id !== entityId), entityId] : [entityId];
+  const items = buildMenu(registries, HIERARCHY_ROW_MENU, contextFor(registries, services, targets));
+  return <ContextMenu x={x} y={y} items={items} onClose={onClose} />;
 }
 
 /**
@@ -529,14 +468,15 @@ export function HierarchyPanel() {
  * rows and nothing else.
  */
 function SceneHeader({ onDrop }: { onDrop: (event: DragEvent) => void }) {
-  const sceneName = useProjectStore(selectSceneName);
+  const { project, documents } = useServices();
+  const sceneName = useStore(project.store, selectSceneName);
   // With a prefab open the document is the prefab, and so is the list under
   // this line: naming the scene there would name something not on screen.
-  const prefabName = usePrefabModeStore((s) => s.stack.at(-1)?.name ?? null);
+  const prefabName = useStore(documents.store, (s) => s.prefabs.at(-1)?.name ?? null);
   // Lit exactly when the Inspector shows the scene's pane — the test
   // `InspectorPanel` makes — so the two cannot disagree about what is in front.
-  const isSubject = useEditorStore((s) => s.selection.length === 0);
-  const clearSelection = useEditorStore((s) => s.clearSelection);
+  const isSubject = useStore(documents.store, (s) => selectSelection(s).length === 0);
+  const clearSelection = () => documents.select([]);
   const [dropping, setDropping] = useState(false);
 
   const Icon = prefabName === null ? Clapperboard : Boxes;

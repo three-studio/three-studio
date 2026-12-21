@@ -30,7 +30,8 @@ export type SceneId = Id<'scene'>;
 /**
  * An importer's: the format it reads, stable across versions, which the layers
  * that cannot live in `core` key their half of the format by. The built-ins name
- * themselves with `fixedId('importer', …)`; nothing reads one from outside yet.
+ * themselves with `fixedId('importer', …)`; a staged import names its importer
+ * to the window, and the window's reply is checked (`isImporterId`).
  */
 export type ImporterId = Id<'importer'>;
 /**
@@ -45,6 +46,61 @@ export type SubsystemId = Id<'subsystem'>;
  * a subsystem is; no file or message carries one, so there is no check.
  */
 export type ScriptMembersId = Id<'scriptMembers'>;
+/**
+ * An editor command's: what a menu row, a toolbar button, a key and the palette
+ * name a gesture by. Open, as a component type's is: the kernel's are written
+ * with `fixedId('command', …)` under their plain names (`undo`), a module's
+ * prefixed by its id (`particles.burst`). The key bindings file names them, so
+ * there is a check (`isCommandId`).
+ */
+export type CommandId = Id<'command'>;
+/**
+ * A menu's: one of the bar's, a submenu, a context menu. What a menu section
+ * names to be shown in it. Named with `fixedId('menu', …)`, a module's prefixed
+ * by its id; no file or message carries one, so there is no check.
+ */
+export type MenuId = Id<'menu'>;
+/** A menu section's: the unit a module adds to a menu. Named and unchecked as a menu's is. */
+export type MenuSectionId = Id<'menuSection'>;
+/** A toolbar item's: a command's button or a control of its own, placed in one of the editor's bars. Unchecked, as a menu's is. */
+export type ToolbarItemId = Id<'toolbarItem'>;
+/**
+ * An editor panel's: what the Window menu toggles and a saved layout names.
+ * The kernel's keep the names every layout already holds (`viewport`), a
+ * module's are prefixed by its id. A layout file names them, so there is a
+ * check (`isPanelId`).
+ */
+export type PanelId = Id<'panel'>;
+/**
+ * A viewport tool's: what the edit view's pointer is handed to. The kernel's
+ * keep the gizmo's names (`translate`), a module's are prefixed by its id; no
+ * file or message carries one, so there is no check.
+ */
+export type ViewportToolId = Id<'viewportTool'>;
+/**
+ * A world overlay's: what the editor lays over the running game, Rapier's debug
+ * view first. The kernel's under plain names (`physicsDebug`), a module's
+ * prefixed by its id; no file or message carries one, so there is no check.
+ */
+export type WorldOverlayId = Id<'worldOverlay'>;
+/**
+ * A Hierarchy decoration's: what marks a row — a prefab's tint, a broken
+ * reference. The kernel's under plain names, a module's prefixed by its id; no
+ * file or message carries one, so there is no check.
+ */
+export type HierarchyDecorationId = Id<'hierarchyDecoration'>;
+/** A Hierarchy row button's: the eye, the trash, a module's lock. Unchecked, as a decoration's is. */
+export type RowButtonId = Id<'rowButton'>;
+/**
+ * A setting's: its owner's namespace and its name, dotted (`rendering.shadows`,
+ * a module's `particles.budget`). What `project.json` and `settings.json` key
+ * their overrides by, so there is a check (`isSettingId`). A setting whose
+ * meaning changes takes a new id, so a file's old value is never read as the
+ * new one.
+ */
+export type SettingId = Id<'setting'>;
+/** A settings category's: the page a setting is shown on. Named and unchecked, as a menu's is. */
+export type SettingsCategoryId = Id<'settingsCategory'>;
 
 /**
  * Short, collision-resistant text. Uses `crypto.getRandomValues`, available in
@@ -113,6 +169,31 @@ export function isAssetId(value: unknown): value is AssetId {
 
 export function isSceneId(value: unknown): value is SceneId {
   return isIdOf<'scene'>(value);
+}
+
+export function isImporterId(value: unknown): value is ImporterId {
+  return isIdOf<'importer'>(value);
+}
+
+export function isCommandId(value: unknown): value is CommandId {
+  return isIdOf<'command'>(value);
+}
+
+export function isPanelId(value: unknown): value is PanelId {
+  return isIdOf<'panel'>(value);
+}
+
+export function isSettingId(value: unknown): value is SettingId {
+  return isIdOf<'setting'>(value);
+}
+
+/**
+ * An asset kind read from a sidecar. A kind this build defines is named by its
+ * literal (`'texture'`, a module's `'probe.note'`); this is what lets a kind
+ * read from a file be asked of the registry, and kept when it does not know it.
+ */
+export function isAssetKindId(value: unknown): value is Id<'assetKind'> {
+  return isIdOf<'assetKind'>(value);
 }
 
 /**

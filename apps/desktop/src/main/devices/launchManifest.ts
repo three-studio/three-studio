@@ -61,8 +61,7 @@ export function launchManifest(registries: CoreRegistries, contents: LaunchConte
   const { entry } = snapshot;
   return assembleManifest(registries, {
     title,
-    rendering: snapshot.rendering,
-    physics: snapshot.physics,
+    settings: snapshot.settings,
     /*
      * The entry first, under the window's id and name, then every other scene:
      * Play can go to any of them, and so must a device. The entry is always
@@ -74,7 +73,6 @@ export function launchManifest(registries: CoreRegistries, contents: LaunchConte
       { id: entry.id, name: entry.name },
       ...scenes.filter((scene) => scene.id !== entry.id && scene.shadowedBy === null),
     ].map(({ id, name }) => ({ id, name, path: launchScenePath(id) })),
-    loadingScene: snapshot.loadingScene,
     /*
      * Every asset rather than what the scenes link to: a script can load any
      * of them by id, which no walk of the scenes can see — Play can, so a

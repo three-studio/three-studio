@@ -1,7 +1,8 @@
 import type { RuntimeRegistries } from '@three-studio/runtime';
-import { commandById, currentContext } from '../commands/registry';
-import { useEditorStore } from '../state/editorStore';
-import { showPanel } from './dockApi';
+import type { EditorServices } from '../services/services';
+import { currentContext } from '../commands/command';
+import { stop } from '../commands/playCommands';
+import { VIEWPORT_PANEL } from './panel';
 
 /*
  * Closing the Viewport during Play stops the game.
@@ -26,8 +27,6 @@ import { showPanel } from './dockApi';
  * to the editor's state, and this one is the editor's state reacting to the dock.
  */
 
-const VIEWPORT = 'viewport';
-
 /** The part of the dock the rule reads: structural, so a test drives it with two emitters and a set. */
 export interface WatchedDock {
   readonly onWillMutateLayout: (listener: (event: { kind: string }) => void) => { dispose(): void };
@@ -42,8 +41,12 @@ export interface WatchedDock {
  * Once per dock: a Reset Layout disposes the dock and its emitters with it, and
  * the new dock is watched by a call of its own.
  */
-export function watchViewportClose(registries: RuntimeRegistries, dock: WatchedDock): () => void {
-  const isOpen = () => dock.getPanel(VIEWPORT) !== undefined;
+export function watchViewportClose(
+  registries: RuntimeRegistries,
+  services: EditorServices,
+  dock: WatchedDock,
+): () => void {
+  const isOpen = () => dock.getPanel(VIEWPORT_PANEL) !== undefined;
   let openBefore = false;
 
   // Nested mutations join the outermost, so this sees one will and one did for
@@ -55,11 +58,11 @@ export function watchViewportClose(registries: RuntimeRegistries, dock: WatchedD
   const did = dock.onDidMutateLayout((event) => {
     const closed = openBefore && !isOpen();
     openBefore = false;
-    if (!closed || useEditorStore.getState().playState === 'stopped') return;
+    if (!closed || services.play.store.getState().playState === 'stopped') return;
 
     // Its tab's close button or Window ▸ Viewport: closed.
     if (event.kind === 'remove') {
-      commandById('stop').run(currentContext(registries));
+      stop.run(currentContext(registries, services));
       return;
     }
 
@@ -75,7 +78,7 @@ export function watchViewportClose(registries: RuntimeRegistries, dock: WatchedD
      */
     if (event.kind === 'load' && dock.panels.length > 0) {
       queueMicrotask(() => {
-        if (useEditorStore.getState().playState !== 'stopped' && !isOpen()) showPanel(VIEWPORT);
+        if (services.play.store.getState().playState !== 'stopped' && !isOpen()) services.layout.showPanel(VIEWPORT_PANEL);
       });
     }
   });

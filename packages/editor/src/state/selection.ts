@@ -4,13 +4,10 @@ import {
   isAncestorOf,
   splitInstancedId,
   type EntityCapability,
-  type CoreRegistries,
   type EntityDoc,
   type EntityId,
   type SceneDoc,
 } from '@three-studio/core';
-import { useEditorStore } from './editorStore';
-import { expandedScene } from './expansion';
 
 /**
  * Who is selected, which subset an action should target, and what is even
@@ -20,8 +17,9 @@ import { expandedScene } from './expansion';
  * answer: is this id document-editable, is it selected, is there exactly one,
  * what are the tops of the selection, is it locked, what does the gizmo drive.
  *
- * **Immutable, and not a second store.** `editorStore.selection` remains the one
- * place the ids live; this wraps them to reason about them and never writes.
+ * **Immutable, and not a second store.** The active document's `selection`
+ * remains the one place the ids live; this wraps them to reason about them and
+ * never writes.
  * That matters here specifically: this repo already carries three live
  * `SceneDoc`s and the trouble that causes, and a class owning selection state
  * beside the store would be a fourth of the same kind. Every class in this
@@ -41,11 +39,6 @@ export class Selection {
     this.members = new Set(ids);
   }
 
-  /**
-   * Built through the private constructor rather than `of`, so it neither reads
-   * nor evicts the one-entry cache. Its scene is never consulted: every method
-   * short-circuits on having no ids.
-   */
   private static readonly EMPTY = new Selection([], createEmptyScene());
 
   static empty(): Selection {
@@ -53,29 +46,20 @@ export class Selection {
   }
 
   /**
-   * Memoised on the identity of `(ids, scene)`.
+   * The ids, less any that names nothing in `scene`: an id naming nothing
+   * makes every filter below lie, and the documents prune on mutation but not
+   * on a scene swap.
    *
-   * Not an optimisation detail: a hierarchy row asks `has()` once per render, so
-   * a fresh `Set` and a fresh filter per call would be exactly the O(n) per row
-   * this class exists to remove. Immer preserves the identity of anything a
-   * mutation did not touch, which makes reference equality an exact "nothing
-   * moved" — the same trick `expansion.ts` uses.
+   * Pure, and not cheap enough to call per row: a hierarchy row asks `has()`
+   * once per render, so the documents service memoises the active document's
+   * on the identity of the ids and of the expanded scene, which immer keeps
+   * for anything a mutation did not touch.
    */
   static of(ids: readonly EntityId[], scene: SceneDoc): Selection {
-    if (cache && cache.ids === ids && cache.scene === scene) return cache.value;
-    const value = new Selection(
-      // Dropped rather than carried: an id naming nothing makes every filter
-      // below lie, and the store prunes on mutation but not on a scene swap.
+    return new Selection(
       ids.filter((id) => scene.entities.has(id)),
       scene,
     );
-    cache = { ids, scene, value };
-    return value;
-  }
-
-  /** What is selected right now, against the scene as it is drawn with these registries. */
-  static current(registries: CoreRegistries): Selection {
-    return Selection.of(useEditorStore.getState().selection, expandedScene(registries).scene);
   }
 
   get size(): number {
@@ -168,5 +152,3 @@ export class Selection {
     return this.ids.every((id) => other.members.has(id));
   }
 }
-
-let cache: { ids: readonly EntityId[]; scene: SceneDoc; value: Selection } | null = null;

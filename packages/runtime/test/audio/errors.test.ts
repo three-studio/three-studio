@@ -1,4 +1,4 @@
-import { audioSourceType, createEntity, createRenderingSettings, fixedId } from '@three-studio/core';
+import { audioSourceType, createEntity, fixedId, noOverrides } from '@three-studio/core';
 import { Group } from 'three/webgpu';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { sceneWith } from '../../../core/test/fixtures';
@@ -77,7 +77,7 @@ describe('nothing here may bring anything down', () => {
       document: sceneWith([]),
       registries: withoutPhysics(registries),
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-      rendering: createRenderingSettings(),
+      settings: noOverrides(),
     });
     onTestFinished(() => world.dispose());
 

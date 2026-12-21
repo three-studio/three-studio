@@ -34,11 +34,13 @@ describe('the scripted project', () => {
     await rm(parent, { recursive: true, force: true });
   });
 
-  it('builds every script without an error, and sets no loading scene', async () => {
+  it('builds every script without an error, and sets no loading scene and no persistent one', async () => {
     const built = await buildScripts(registries, project, 'play');
     expect(built.errors).toEqual([]);
-    expect(built.scriptCount).toBe(2 + recipe.ballast);
-    expect((await readProject(project)).settings.loadingScene).toBeNull();
+    expect(built.scriptCount).toBe(3 + recipe.ballast);
+    const { settings } = await readProject(project);
+    expect(settings['scenes.loading']).toBeUndefined();
+    expect(settings['scenes.persistent']).toBeUndefined();
   });
 
   it('changes the bundle at each ballast edit', async () => {
@@ -60,5 +62,21 @@ describe("scenario 6's loading switch", () => {
     expect(metrics['loading.startPrograms']).toBe(4);
     expect(Number.isNaN(loadingMetrics({})['loading.startPrograms'])).toBe(true);
     expect(METRICS.get('loading.startPrograms')).toEqual({ kind: 'reported', unit: '' });
+  });
+});
+
+describe("scenario 6's persistent scene", () => {
+  it("times a Play's start with it", () => {
+    expect(METRICS.get('persistent.firstFrameMs')).toEqual({ kind: 'timing', unit: 'ms' });
+  });
+});
+
+describe("scenario 6's editor switches", () => {
+  it('declare their five metrics, timed, held in memory and reported', () => {
+    expect(METRICS.get('editorSwitch.firstFrameMs')).toEqual({ kind: 'timing', unit: 'ms' });
+    expect(METRICS.get('editorSwitch.heapBytes')).toEqual({ kind: 'memory', unit: 'B' });
+    expect(METRICS.get('editorSwitch.gpuBytes')).toEqual({ kind: 'memory', unit: 'B' });
+    expect(METRICS.get('editorSwitch.heapGrowthBytes')).toEqual({ kind: 'reported', unit: 'B' });
+    expect(METRICS.get('editorSwitch.gpuGrowthBytes')).toEqual({ kind: 'reported', unit: 'B' });
   });
 });

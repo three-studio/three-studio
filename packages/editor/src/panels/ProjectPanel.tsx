@@ -12,68 +12,60 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import { createPhysicsMaterial } from '@three-studio/core';
+import { createPhysicsMaterial, physicsMaterialKind, createAssetId } from '@three-studio/core';
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
-import { childFolders, filterAndSortAssets, useAssetStore } from '../state/assetStore';
-import { askForText } from '../state/dialogStore';
+import { useStore } from 'zustand';
+import { childFolders, filterAndSortAssets } from '../services/assets';
 import { createFolder } from '../commands/assetCommands';
-import { useScriptStore } from '../state/scriptStore';
-import { audioPreview } from '../audio/preview';
 import { PanelToolbar } from './PanelShell';
-import { browseAndImport, openImportDialog } from '../import/importStore';
-import { useRegistries } from '../registriesContext';
+import { useServices } from '../servicesContext';
 import { AssetList } from './project/AssetList';
 import { Breadcrumbs } from './project/Breadcrumbs';
-import { KIND_FILTERS, SORT_LABELS } from './project/kinds';
+import { SORT_LABELS } from './project/labels';
+import { useRegistries } from '../registriesContext';
 import { AssetTile, FolderTile } from './project/tiles';
-import { tooltip } from '../ui/Tooltip';
+import { tooltip } from '@three-studio/ui';
 
 /** What the two view buttons are called: their tooltips, and their names, since they show only an icon. */
 const VIEW_LABELS = { grid: 'Grid view', list: 'List view' } as const;
 
 /*
- * One selector per field, and it used to be `useAssetStore()` — the whole
- * store, the last such subscription in the repo. Every field woke this panel
+ * One selector per field, and it used to be the whole asset store — the last
+ * such subscription in the repo. Every field woke this panel
  * and its grid: `revision`, `loading`, and the material and prefab tables,
  * none of which it draws. The two panels beside it carry comments about the
  * re-render storms they have already paid for; this one had not paid yet.
- *
- * Actions are selected rather than read through `getState()` where they are
- * used in the markup: zustand keeps their identity, so selecting one adds no
- * wake-up and reads as what it is.
  */
 export function ProjectPanel() {
-  const registries = useRegistries();
-  const manifest = useAssetStore((s) => s.manifest);
-  const query = useAssetStore((s) => s.query);
-  const kindFilter = useAssetStore((s) => s.kindFilter);
-  const folder = useAssetStore((s) => s.folder);
-  const sortKey = useAssetStore((s) => s.sortKey);
-  const sortAscending = useAssetStore((s) => s.sortAscending);
-  const viewMode = useAssetStore((s) => s.viewMode);
-  const tileSize = useAssetStore((s) => s.tileSize);
-  const error = useAssetStore((s) => s.error);
-  const revealed = useAssetStore((s) => s.revealed);
-  const loading = useAssetStore((s) => s.loading);
-
-  const setQuery = useAssetStore((s) => s.setQuery);
-  const setKindFilter = useAssetStore((s) => s.setKindFilter);
-  const setSort = useAssetStore((s) => s.setSort);
-  const setViewMode = useAssetStore((s) => s.setViewMode);
+  const services = useServices();
+  const kinds = useRegistries().assetKinds;
+  const { assets: store, audio } = services;
+  const manifest = useStore(store.store, (s) => s.manifest);
+  const query = useStore(store.store, (s) => s.query);
+  const kindFilter = useStore(store.store, (s) => s.kindFilter);
+  const folder = useStore(store.store, (s) => s.folder);
+  const sortKey = useStore(store.store, (s) => s.sortKey);
+  const sortAscending = useStore(store.store, (s) => s.sortAscending);
+  const viewMode = useStore(store.store, (s) => s.viewMode);
+  const tileSize = useStore(store.store, (s) => s.tileSize);
+  const error = useStore(store.store, (s) => s.error);
+  const revealed = useStore(store.store, (s) => s.revealed);
+  const inspected = useStore(services.ui.store, (s) => s.inspectedAsset);
+  const loading = useStore(store.store, (s) => s.loading);
 
   const [dropping, setDropping] = useState(false);
   // Seeded from the audition itself, which is the source of truth: the value
   // then survives this panel being closed and reopened without a store of its
   // own, and without inventing a project preference nobody asked for.
-  const [previewVolume, setPreviewVolume] = useState(() => audioPreview.volume);
+  const [previewVolume, setPreviewVolume] = useState(() => audio.preview.volume);
 
   useEffect(() => {
-    void useAssetStore.getState().refresh(registries);
-  }, [registries]);
+    void store.refresh();
+  }, [store]);
 
   const assets = useMemo(
-    () => filterAndSortAssets({ manifest, query, kindFilter, folder, sortKey, sortAscending }),
-    [manifest, query, kindFilter, folder, sortKey, sortAscending],
+    () => filterAndSortAssets({ kinds, manifest, query, kindFilter, folder, sortKey, sortAscending }),
+    [kinds, manifest, query, kindFilter, folder, sortKey, sortAscending],
   );
 
   const folders = useMemo(() => childFolders(manifest, folder), [manifest, folder]);
@@ -87,9 +79,9 @@ export function ProjectPanel() {
     // `File.path` no longer exists in Electron's renderer; the preload exposes
     // `webUtils.getPathForFile`, which is the supported replacement.
     const paths = [...event.dataTransfer.files].map((file) =>
-      window.studio.assets.pathForFile(file),
+      services.host.assets.pathForFile(file),
     );
-    if (paths.length > 0) void openImportDialog(paths);
+    if (paths.length > 0) void services.import.open(paths);
   };
 
   return (
@@ -107,7 +99,7 @@ export function ProjectPanel() {
         <button
           type="button"
           disabled={loading}
-          onClick={() => void browseAndImport()}
+          onClick={() => void services.import.browse()}
           className="flex h-5 shrink-0 items-center gap-1 rounded-sm bg-surface-3 px-1.5 text-2xs text-ink hover:bg-surface-4 disabled:opacity-50"
         >
           <Plus size={11} />
@@ -118,7 +110,7 @@ export function ProjectPanel() {
           type="button"
           aria-label="New folder"
           {...tooltip('New folder')}
-          onClick={() => void createFolder(folder)}
+          onClick={() => void createFolder(services, folder)}
           className="flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-ink-muted hover:bg-surface-3 hover:text-ink"
         >
           <FolderPlus size={12} />
@@ -129,7 +121,7 @@ export function ProjectPanel() {
           aria-label="New script"
           {...tooltip('New script')}
           onClick={() => {
-            void askForText({
+            void services.dialogs.askForText({
               title: 'New Script',
               label: 'Class name',
               defaultValue: 'NewScript',
@@ -140,10 +132,10 @@ export function ProjectPanel() {
                   : 'A script name becomes a class name: letters, digits and underscores only.',
             }).then((name) => {
               if (!name) return;
-              void window.studio.scripts
+              void services.host.scripts
                 .create(name)
-                .then(() => useAssetStore.getState().refresh(registries))
-                .then(() => useScriptStore.getState().build())
+                .then(() => store.refresh())
+                .then(() => services.scripts.build())
                 .catch((cause: unknown) => {
                   console.error('[scripts] could not create the script:', cause);
                 });
@@ -160,7 +152,7 @@ export function ProjectPanel() {
           {...tooltip('New physics material')}
           onClick={() => {
             // Writes no scene, so it is no command, and Play does not refuse it.
-            void askForText({
+            void services.dialogs.askForText({
               title: 'New Physics Material',
               label: 'Name',
               defaultValue: 'Physics Material',
@@ -168,8 +160,7 @@ export function ProjectPanel() {
             })
               .then(async (name) => {
                 if (!name) return;
-                const store = useAssetStore.getState();
-                store.reveal(await store.createPhysicsMaterial(registries, name, createPhysicsMaterial()));
+                store.reveal(await store.createDocument(physicsMaterialKind, name, createPhysicsMaterial(), createAssetId()));
               })
               .catch((cause: unknown) => {
                 console.error('[assets] could not create the physics material:', cause);
@@ -184,12 +175,12 @@ export function ProjectPanel() {
           <Search size={11} className="shrink-0 text-ink-dim" />
           <input
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => store.setQuery(event.target.value)}
             placeholder="Search   t:texture  f:props"
             className="min-w-0 flex-1 bg-transparent py-0.5 text-2xs text-ink outline-none placeholder:text-ink-dim"
           />
           {searching && (
-            <button type="button" onClick={() => setQuery('')} className="text-ink-dim hover:text-ink">
+            <button type="button" onClick={() => store.setQuery('')} className="text-ink-dim hover:text-ink">
               <X size={11} />
             </button>
           )}
@@ -198,7 +189,7 @@ export function ProjectPanel() {
         <button
           type="button"
           {...tooltip(`Sort by ${SORT_LABELS[sortKey]}`)}
-          onClick={() => setSort(sortKey)}
+          onClick={() => store.setSort(sortKey)}
           className="flex h-5 shrink-0 items-center gap-1 rounded-sm px-1.5 text-2xs text-ink-muted hover:bg-surface-3 hover:text-ink"
         >
           {sortAscending ? <ArrowDownAZ size={12} /> : <ArrowUpAZ size={12} />}
@@ -221,11 +212,11 @@ export function ProjectPanel() {
             step={0.01}
             value={previewVolume}
             onChange={(event) => {
-              audioPreview.volume = Number(event.target.value);
+              audio.preview.volume = Number(event.target.value);
               // Read back rather than kept as typed: the audition clamps and
               // refuses what is not finite, and a slider that disagrees with the
               // thing it drives is worse than no slider.
-              setPreviewVolume(audioPreview.volume);
+              setPreviewVolume(audio.preview.volume);
             }}
             className="h-5 w-12 accent-accent"
           />
@@ -238,7 +229,7 @@ export function ProjectPanel() {
               type="button"
               aria-label={VIEW_LABELS[mode]}
               {...tooltip(VIEW_LABELS[mode])}
-              onClick={() => setViewMode(mode)}
+              onClick={() => store.setViewMode(mode)}
               className={`flex h-5 w-5 items-center justify-center rounded-sm ${
                 viewMode === mode ? 'bg-accent-dim text-ink' : 'text-ink-muted hover:text-ink'
               }`}
@@ -250,16 +241,17 @@ export function ProjectPanel() {
       </PanelToolbar>
 
       <div className="flex items-center gap-1 border-b border-line bg-surface-2/60 px-2 py-1">
-        {KIND_FILTERS.map((filter) => (
+        {/* All, then every registered kind in the order it registered, by its plural. */}
+        {[{ id: 'all' as const, plural: 'All' }, ...kinds.values()].map((filter) => (
           <button
-            key={filter.value}
+            key={filter.id}
             type="button"
-            onClick={() => setKindFilter(filter.value)}
+            onClick={() => store.setKindFilter(filter.id)}
             className={`rounded-sm px-1.5 py-0.5 text-2xs ${
-              kindFilter === filter.value ? 'bg-accent-dim text-ink' : 'text-ink-muted hover:text-ink'
+              kindFilter === filter.id ? 'bg-accent-dim text-ink' : 'text-ink-muted hover:text-ink'
             }`}
           >
-            {filter.label}
+            {filter.plural}
           </button>
         ))}
         <div className="flex-1" />
@@ -296,7 +288,7 @@ export function ProjectPanel() {
                 <FolderTile key={path} path={path} />
               ))}
             {assets.map((asset) => (
-              <AssetTile key={asset.id} asset={asset} revealed={asset.id === revealed} />
+              <AssetTile key={asset.id} asset={asset} revealed={asset.id === revealed} inspected={asset.id === inspected} />
             ))}
           </div>
         ) : (
@@ -305,6 +297,7 @@ export function ProjectPanel() {
             folders={searching ? [] : folders}
             sortKey={sortKey}
             revealed={revealed}
+            inspected={inspected}
           />
         )}
 

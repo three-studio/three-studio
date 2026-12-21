@@ -299,7 +299,7 @@ export function pageFunctionProblems(source: string, moduleNames: readonly strin
  * on a load passes the time the load may take.
  */
 export async function runInPage<A>(
-  session: CdpSession,
+  session: Pick<CdpSession, 'send'>,
   fn: (arg: A) => unknown,
   arg: A,
   timeoutMs = 120_000,

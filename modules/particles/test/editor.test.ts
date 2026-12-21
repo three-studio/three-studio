@@ -8,8 +8,10 @@ import { paneEntriesFor } from '../../../packages/editor/src/inspector/panes';
 import { addMenuGroups } from '../../../packages/editor/src/shell/addMenu';
 import { markerRules } from '../../../packages/editor/src/viewport/overlay/markerStyles';
 import { registriesWithParticles } from './registries';
+import { testServices } from '../../../packages/editor/test/services';
 
 const registries = registriesWithParticles();
+const services = testServices({ registries });
 
 /*
  * What the editor shows of a particle emitter, each as it stood when particles
@@ -42,7 +44,7 @@ describe('the pane of a type written as a schema', () => {
   const emitter = (shape: 'point' | 'sphere' | 'box'): ComponentDoc => ({ ...particleEmitterType.create(), shape });
 
   it('is derived from its fields, row for row what was written by hand', () => {
-    const pane = paneEntriesFor(registries, emitter('sphere'));
+    const pane = paneEntriesFor(registries, services, emitter('sphere'));
 
     // Through JSON, as the reference was taken: it drops the functions, which
     // are the conditions, and keeps every key a row declares.
@@ -54,7 +56,7 @@ describe('the pane of a type written as a schema', () => {
   it('shows the radius for a sphere, the box size for a box, and every other row always', () => {
     const shown = (shape: 'point' | 'sphere' | 'box'): string[] => {
       const component = emitter(shape);
-      return paneEntriesFor(registries, component).entries.flatMap((entry) =>
+      return paneEntriesFor(registries, services, component).entries.flatMap((entry) =>
         isSeparator(entry) || 'kind' in entry || (entry.visibleWhen && !entry.visibleWhen(component)) ? [] : [entry.label],
       );
     };
@@ -66,7 +68,7 @@ describe('the pane of a type written as a schema', () => {
   });
 
   it('is derived once: asked again, whatever the shape, it is the same pane', () => {
-    expect(paneEntriesFor(registries, emitter('box'))).toBe(paneEntriesFor(registries, emitter('point')));
+    expect(paneEntriesFor(registries, services, emitter('box'))).toBe(paneEntriesFor(registries, services, emitter('point')));
   });
 });
 

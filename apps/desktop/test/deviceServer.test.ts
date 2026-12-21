@@ -11,15 +11,29 @@ import {
   ASSETS_DIR,
   DEVICE_BODY_LIMIT,
   LAUNCH_SNAPSHOT_VERSION,
-  conformLaunchSnapshot,
   decodeScene,
+  devicesAddress,
+  devicesLaunchForceWebGL,
+  devicesLaunchMaxPixelRatio,
+  devicesLaunchStats,
+  devicesLiveReload,
+  devicesPort,
+  devicesTransport,
+  isRecord,
   encodeLaunchSnapshot,
   type DeviceLogs,
   type DeviceServerStatus,
   type ReceivedLaunch,
+  type Setting,
+  type SettingsJson,
   unwrap,
+  receiveLaunch,
+  renderingExposure,
+  withSetting,
 } from '@three-studio/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createAppData } from '../src/main/appData';
+import { createAppSettings, type AppSettings } from '../src/main/appSettings';
 import { DeviceServer } from '../src/main/devices/DeviceServer';
 import { createProject, discoverScenes, readProject } from '../src/main/project';
 import { pngOf } from './png';
@@ -104,10 +118,66 @@ function isPlayer(body: string): boolean {
   return body.includes('<body>player</body>') && body.includes('src="__studio/client.js"');
 }
 
-async function settingsFile(settings?: Record<string, unknown>): Promise<string> {
-  const file = join(await mkdtemp(join(tmpdir(), 'studio-server-settings-')), 'devices.json');
-  if (settings !== undefined) await writeFile(file, JSON.stringify(settings), 'utf8');
+/**
+ * The settings a fixture names, as Three Studio's settings hold them: the
+ * port, the protocol, the address (`null` the server's choice), live reload
+ * and the launch options (a cap `null` the project's).
+ */
+function overridesOf(fixture: Readonly<Record<string, unknown>>): SettingsJson {
+  const json: Record<string, unknown> = {};
+  const put = (setting: Setting<unknown>, value: unknown): void => {
+    if (value !== undefined) json[setting.id] = value;
+  };
+  put(devicesPort, fixture['port']);
+  put(devicesTransport, fixture['transport']);
+  if ('address' in fixture) put(devicesAddress, fixture['address'] ?? '');
+  put(devicesLiveReload, fixture['liveReload']);
+  const options = fixture['launchOptions'];
+  if (isRecord(options)) {
+    put(devicesLaunchForceWebGL, options['forceWebGL']);
+    put(devicesLaunchStats, options['stats']);
+    const cap = options['maxPixelRatio'];
+    if (cap !== undefined) put(devicesLaunchMaxPixelRatio, cap === null ? 'project' : String(cap));
+  }
+  return json;
+}
+
+/**
+ * A data directory, as the app's: `devices.json` holding the fixture's token
+ * and screenshot folders, `settings.json` its settings. Nothing is written for
+ * no fixture. Answers `devices.json`'s path.
+ */
+async function settingsFile(fixture?: Readonly<Record<string, unknown>>): Promise<string> {
+  const directory = await mkdtemp(join(tmpdir(), 'studio-server-settings-'));
+  const file = join(directory, 'devices.json');
+  if (fixture === undefined) return file;
+  const { token, screenshotFolders } = fixture;
+  if (token !== undefined) {
+    await writeFile(file, JSON.stringify({ version: 2, token, screenshotFolders: screenshotFolders ?? {} }), 'utf8');
+  }
+  await writeFile(join(directory, 'settings.json'), JSON.stringify({ version: 1, settings: overridesOf(fixture) }), 'utf8');
   return file;
+}
+
+/** Three Studio's settings each server of a test reads, beside its `devices.json`. */
+const settingsOfServer = new WeakMap<DeviceServer, AppSettings>();
+
+function settingsOf(devices: DeviceServer): AppSettings {
+  const settings = settingsOfServer.get(devices);
+  if (settings === undefined) throw new Error('a server this file did not make');
+  return settings;
+}
+
+/** A change to the settings, as a window makes it; the status once the server has followed it. */
+async function saveSettings(devices: DeviceServer, patch: Readonly<Record<string, unknown>>): Promise<DeviceServerStatus> {
+  await settingsOf(devices).set(overridesOf(patch));
+  return devices.status();
+}
+
+/** What `settings.json` holds now, beside `devices.json`. */
+async function settingsOnDisk(file: string): Promise<SettingsJson> {
+  const found: unknown = JSON.parse(await readFile(join(dirname(file), 'settings.json'), 'utf8'));
+  return isRecord(found) && isRecord(found['settings']) ? found['settings'] : {};
 }
 
 /** Where a server keeps its certificate: beside its settings, as in the app's data directory. */
@@ -120,9 +190,12 @@ function server(
   trace?: (line: string) => void,
   certificateFile = certificateFileOf(file),
 ): DeviceServer {
+  const appData = createAppData(dirname(file), () => undefined);
+  const settings = createAppSettings(appData, registries, () => undefined);
   const made = new DeviceServer({
     registries,
-    settingsFile: file,
+    appData,
+    settings,
     certificateFile,
     templateRoots: [templateRoot],
     listenHost: '127.0.0.1',
@@ -130,6 +203,7 @@ function server(
     trace,
   });
   servers.push(made);
+  settingsOfServer.set(made, settings);
   return made;
 }
 
@@ -267,7 +341,7 @@ async function project(script?: string): Promise<string> {
 async function snapshot(root: string, exposure = 1): Promise<ReceivedLaunch> {
   const [entry] = (await discoverScenes(root)).scenes;
   const { settings } = await readProject(root);
-  return conformLaunchSnapshot(
+  return receiveLaunch(
     registries,
     encodeLaunchSnapshot(registries, {
       version: LAUNCH_SNAPSHOT_VERSION,
@@ -279,9 +353,7 @@ async function snapshot(root: string, exposure = 1): Promise<ReceivedLaunch> {
       materials: new Map(),
       physicsMaterials: new Map(),
       prefabs: new Map(),
-      rendering: { ...settings.rendering, exposure },
-      physics: settings.physics,
-      loadingScene: null,
+      settings: withSetting(settings, renderingExposure, exposure),
     }),
   );
 }
@@ -364,7 +436,7 @@ describe('starting', () => {
     expect(status.state).toBe('running');
     expect(status.port).toBe(port + 1);
     expect(status.requestedPort).toBe(port);
-    expect(JSON.parse(await readFile(file, 'utf8')).port).toBe(port);
+    expect((await settingsOnDisk(file))['devices.port']).toBe(port);
   });
 
   it('is an error without a player, and runs once there is one', async () => {
@@ -448,7 +520,7 @@ describe('launching', () => {
 
     expect(second.launch?.id).not.toBe(first.launch?.id);
     const served = JSON.parse((await get(port, `/${TOKEN}/game/build.json`)).body);
-    expect(served.rendering.exposure).toBe(2.5);
+    expect(served.settings['rendering.exposure']).toBe(2.5);
   });
 
   it('is refused when the scripts do not compile, and leaves the server stopped', async () => {
@@ -499,7 +571,7 @@ describe('launching', () => {
     expect(current?.launch?.id).toBeDefined();
     expect(current?.launch?.id).toBe((await devices.status()).launch?.id);
     const served = JSON.parse((await get(port, `/${TOKEN}/game/build.json`)).body);
-    expect(served.rendering.exposure).toBe(2.5);
+    expect(served.settings['rendering.exposure']).toBe(2.5);
     expect(traced).toContain('launch dropped for a newer one');
   });
 
@@ -676,17 +748,11 @@ describe('choosing another port', () => {
     const { devices, file } = await keptPortServer(port);
     await devices.start();
 
-    const status = await devices.saveSettings({ port: target });
+    const status = await saveSettings(devices, { port: target });
 
     expect(status.port).toBe(target);
     expect(status.requestedPort).toBe(target);
-    expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({
-      version: 1,
-      port: target,
-      token: TOKEN,
-      transport: 'http',
-      future: 1,
-    });
+    expect(await settingsOnDisk(file)).toEqual({ 'devices.port': target, 'devices.transport': 'http' });
     expect((await get(target, `/${TOKEN}/`)).status).toBe(200);
     const old = await listenOn(port);
     expect(old).not.toBeNull();
@@ -700,21 +766,21 @@ describe('choosing another port', () => {
     const { devices } = await keptPortServer(port);
     await devices.start();
 
-    const status = await devices.saveSettings({ port: target });
+    const status = await saveSettings(devices, { port: target });
 
     expect(status.port).toBe(target + 1);
     expect(status.requestedPort).toBe(target);
   });
 
-  it('only writes the file while the server is stopped', async () => {
+  it('moves nothing while the server is stopped', async () => {
     const port = await freePort();
     const { devices, file } = await keptPortServer(port);
 
-    const status = await devices.saveSettings({ port: port + 1 });
+    const status = await saveSettings(devices, { port: port + 1 });
 
     expect(status.state).toBe('stopped');
     expect(status.port).toBe(port + 1);
-    expect(JSON.parse(await readFile(file, 'utf8')).port).toBe(port + 1);
+    expect((await settingsOnDisk(file))['devices.port']).toBe(port + 1);
   });
 });
 
@@ -732,7 +798,7 @@ describe('choosing the address a link is made of', () => {
     );
     await devices.start();
 
-    const status = await devices.saveSettings({ address: '10.9.9.9' });
+    const status = await saveSettings(devices, { address: '10.9.9.9' });
 
     expect(status.address).toBe('10.9.9.9');
     expect((await devices.status()).address).toBe('10.9.9.9');
@@ -743,25 +809,17 @@ describe('choosing the address a link is made of', () => {
       `started on port ${port}`,
     ]);
     await vi.waitFor(() => expect(heard.at(-1)?.address).toBe('10.9.9.9'));
-    expect(JSON.parse(await readFile(file, 'utf8')).address).toBe('10.9.9.9');
+    expect((await settingsOnDisk(file))['devices.address']).toBe('10.9.9.9');
   });
 
   it('is written while the server is stopped, which stays stopped', async () => {
     const port = await freePort();
-    const { devices, file } = await keptPortServer(port);
+    const { devices } = await keptPortServer(port);
 
-    const status = await devices.saveSettings({ address: '10.9.9.9' });
+    const status = await saveSettings(devices, { address: '10.9.9.9' });
 
     expect(status.state).toBe('stopped');
     expect(status.address).toBe('10.9.9.9');
-    expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({
-      version: 1,
-      port,
-      token: TOKEN,
-      transport: 'http',
-      future: 1,
-      address: '10.9.9.9',
-    });
     const free = await listenOn(port);
     expect(free).not.toBeNull();
     holders.push(free!);
@@ -769,106 +827,25 @@ describe('choosing the address a link is made of', () => {
 });
 
 describe('live reload', () => {
-  it('is kept by a running server, which moves nothing and keeps its launch', async () => {
+  it('is no setting of the server: a running server moves nothing and keeps its launch', async () => {
     const port = await freePort();
     const file = await settingsFile({ version: 1, port, token: TOKEN, transport: 'http' });
-    const heard: DeviceServerStatus[] = [];
     const traced: string[] = [];
-    const devices = server(
-      file,
-      await template(),
-      (status) => heard.push(status),
-      (line) => traced.push(line),
-    );
-    const root = await project();
-    const launched = await launchOn(devices, root);
-    expect(launched.liveReload).toBe(false);
+    const devices = server(file, await template(), undefined, (line) => traced.push(line));
+    const launched = await launchOn(devices, await project());
 
-    const status = await devices.saveSettings({ liveReload: true });
+    const status = await saveSettings(devices, { liveReload: true });
 
-    expect(status.liveReload).toBe(true);
-    expect((await devices.status()).liveReload).toBe(true);
     expect(status.port).toBe(port);
     expect(status.launch?.id).toBe(launched.launch?.id);
-    // The editor relaunches; the server only keeps the choice, so the one
-    // listen is the start's.
-    expect(traced.filter((line) => /^(started|moved|serving)/.test(line))).toEqual([
+    // The editor relaunches: the one listen is the start's.
+    expect(traced.filter((line) => /^(started|moved|serving|launch options)/.test(line))).toEqual([
       `started on port ${port}`,
     ]);
-    await vi.waitFor(() => expect(heard.at(-1)?.liveReload).toBe(true));
-    expect(JSON.parse(await readFile(file, 'utf8')).liveReload).toBe(true);
-  });
-
-  it('is written while the server is stopped, and nothing listens', async () => {
-    const port = await freePort();
-    const { devices, file } = await keptPortServer(port);
-
-    const status = await devices.saveSettings({ liveReload: true });
-
-    expect(status.state).toBe('stopped');
-    expect(status.liveReload).toBe(true);
-    expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({
-      version: 1,
-      port,
-      token: TOKEN,
-      transport: 'http',
-      future: 1,
-      liveReload: true,
-    });
-    const free = await listenOn(port);
-    expect(free).not.toBeNull();
-    holders.push(free!);
   });
 });
 
 describe('the launch options', () => {
-  it('are the file’s, whether the server runs or not', async () => {
-    const port = await freePort();
-    const launchOptions = { forceWebGL: true, maxPixelRatio: 1.5, stats: false };
-    const file = await settingsFile({ version: 1, port, token: TOKEN, transport: 'http', launchOptions });
-    const devices = server(file, await template());
-
-    expect((await devices.status()).launchOptions).toEqual(launchOptions);
-    expect((await devices.start()).launchOptions).toEqual(launchOptions);
-    expect((await devices.status()).launchOptions).toEqual(launchOptions);
-  });
-
-  it('are the factory’s for a file that has none, which is left alone', async () => {
-    const file = await settingsFile({ version: 1, port: 7700, token: TOKEN, transport: 'http' });
-    const before = await readFile(file, 'utf8');
-
-    const status = await server(file, await template()).status();
-
-    expect(status.launchOptions).toEqual({ forceWebGL: false, maxPixelRatio: null, stats: false });
-    expect(await readFile(file, 'utf8')).toBe(before);
-  });
-
-  it('are kept by a running server as they are saved, and the file keeps the rest', async () => {
-    const port = await freePort();
-    const file = await settingsFile({
-      version: 1,
-      port,
-      token: TOKEN,
-      transport: 'http',
-      launchOptions: { forceWebGL: true, future: 1 },
-    });
-    const heard: DeviceServerStatus[] = [];
-    const devices = server(file, await template(), (status) => heard.push(status));
-    await devices.start();
-
-    const status = await devices.saveSettings({ launchOptions: { maxPixelRatio: 2 } });
-
-    const expected = { forceWebGL: true, maxPixelRatio: 2, stats: false };
-    expect(status.launchOptions).toEqual(expected);
-    expect((await devices.status()).launchOptions).toEqual(expected);
-    await vi.waitFor(() => expect(heard.at(-1)?.launchOptions).toEqual(expected));
-    expect(JSON.parse(await readFile(file, 'utf8')).launchOptions).toEqual({
-      forceWebGL: true,
-      future: 1,
-      maxPixelRatio: 2,
-    });
-  });
-
   /** A device whose page runs the current launch: its stream open, and its hello said. */
   async function running(port: number, id: string, launch: string): Promise<Listening> {
     const stream = await listen(port, id);
@@ -898,15 +875,15 @@ describe('the launch options', () => {
     const id = launched.launch!.id;
     const phone = await running(port, 'phoneDevice00001', id);
 
-    const status = await devices.saveSettings({ launchOptions: { forceWebGL: true } });
+    const status = await saveSettings(devices, { launchOptions: { forceWebGL: true } });
 
     // No new launch: the devices fetch the same one again, served otherwise.
     expect(await phone.until((text) => text.includes(launchLine(id)))).toContain(launchLine(id));
     expect(status.launch?.id).toBe(id);
     const build = (await (
       await fetch(`http://127.0.0.1:${port}/${TOKEN}/game/build.json`)
-    ).json()) as { rendering: { forceWebGL: boolean } };
-    expect(build.rendering.forceWebGL).toBe(true);
+    ).json()) as { settings: Record<string, unknown> };
+    expect(build.settings['rendering.forceWebGL']).toBe(true);
     expect(traced).toContain('launch options: WebGL2 forced — 1 device restarts');
     await phone.close();
   });
@@ -919,7 +896,7 @@ describe('the launch options', () => {
     const launched = await launchOn(devices, await project());
     const phone = await running(port, 'phoneDevice00001', launched.launch!.id);
 
-    await devices.saveSettings({ launchOptions: { stats: true } });
+    await saveSettings(devices, { launchOptions: { stats: true } });
 
     const text = await phone.until((seen) => seen.includes('"type":"options","stats":true'));
     expect(text).toContain('"type":"options","stats":true');
@@ -932,14 +909,10 @@ describe('the launch options', () => {
     const port = await freePort();
     const { devices, file } = await keptPortServer(port);
 
-    const status = await devices.saveSettings({ launchOptions: { forceWebGL: true, stats: true } });
+    const status = await saveSettings(devices, { launchOptions: { forceWebGL: true, stats: true } });
 
     expect(status.state).toBe('stopped');
-    expect(status.launchOptions).toEqual({ forceWebGL: true, maxPixelRatio: null, stats: true });
-    expect(JSON.parse(await readFile(file, 'utf8')).launchOptions).toEqual({
-      forceWebGL: true,
-      stats: true,
-    });
+    expect(await settingsOnDisk(file)).toMatchObject({ 'devices.launch.forceWebGL': true, 'devices.launch.stats': true });
     const free = await listenOn(port);
     expect(free).not.toBeNull();
     holders.push(free!);
@@ -1014,7 +987,7 @@ describe('a new link', () => {
 
     const written = JSON.parse(await readFile(file, 'utf8'));
     expect(written.token).not.toBe(TOKEN);
-    expect(written).toEqual({ version: 1, port, token: written.token, transport: 'http', future: 1 });
+    expect(written).toEqual({ version: 2, token: written.token, screenshotFolders: {} });
     expect(status.state).toBe('stopped');
     const free = await listenOn(port);
     expect(free).not.toBeNull();
@@ -1072,9 +1045,11 @@ describe('a device’s lines', () => {
     const port = await freePort();
     const file = await settingsFile({ version: 1, port, token: TOKEN, transport: 'http' });
     const handed: DeviceLogs[] = [];
+    const appData = createAppData(dirname(file), () => undefined);
     const devices = new DeviceServer({
       registries,
-      settingsFile: file,
+      appData,
+      settings: createAppSettings(appData, registries, () => undefined),
       certificateFile: certificateFileOf(file),
       templateRoots: [await template()],
       listenHost: '127.0.0.1',
@@ -1199,7 +1174,7 @@ describe('what ends a device’s stream', () => {
     await devices.start();
     const phone = await device(port, 'phoneDevice00008');
 
-    await devices.saveSettings({ port: target });
+    await saveSettings(devices, { port: target });
 
     await phone.until(() => false);
     expect(phone.ended()).toBe(true);
@@ -1519,19 +1494,13 @@ describe('over HTTPS', () => {
 describe('switching transport', () => {
   it('takes a running server to HTTPS on its port, and its pages with it', async () => {
     const port = await freePort();
-    const file = await settingsFile({
-      version: 1,
-      port,
-      token: TOKEN,
-      transport: 'http',
-      future: { a: 1 },
-    });
+    const file = await settingsFile({ version: 1, port, token: TOKEN, transport: 'http' });
     const heard: DeviceServerStatus[] = [];
     const devices = server(file, await template(), (status) => heard.push(status));
     await devices.start();
     const phone = await device(port, 'phoneDevice00010');
 
-    const status = await devices.saveSettings({ transport: 'https' });
+    const status = await saveSettings(devices, { transport: 'https' });
 
     expect(await phone.until(() => false)).toContain('"type":"reopen","transport":"https"');
     expect(phone.ended()).toBe(true);
@@ -1543,10 +1512,7 @@ describe('switching transport', () => {
     await expect(get(port, `/${TOKEN}/`)).rejects.toThrow();
     // Never stopped on the way, for the button or the smoke device.
     expect(heard.map((one) => one.state)).not.toContain('stopped');
-    expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({
-      transport: 'https',
-      future: { a: 1 },
-    });
+    expect((await settingsOnDisk(file))['devices.transport']).toBe('https');
   });
 
   it('takes it back to HTTP, then to HTTPS again under the same certificate', async () => {
@@ -1560,7 +1526,7 @@ describe('switching transport', () => {
     const origin = `https://127.0.0.1:${port}`;
     expect(await postOverTls(port, ca, 'hello', helloFrom('phoneDevice00011'), origin)).toBe(204);
 
-    const plain = await devices.saveSettings({ transport: 'http' });
+    const plain = await saveSettings(devices, { transport: 'http' });
 
     expect(await phone.until(() => false)).toContain('"type":"reopen","transport":"http"');
     expect(phone.ended()).toBe(true);
@@ -1573,7 +1539,7 @@ describe('switching transport', () => {
     });
     expect((await get(port, `/${TOKEN}/`)).status).toBe(200);
 
-    const again = await devices.saveSettings({ transport: 'https' });
+    const again = await saveSettings(devices, { transport: 'https' });
 
     // Browsers that accepted it before need not be asked again.
     expect(again.certificate?.fingerprint).toBe(first.certificate?.fingerprint);
@@ -1587,7 +1553,7 @@ describe('switching transport', () => {
     const devices = server(file, await template());
     await devices.start();
 
-    const status = await devices.saveSettings({ transport: 'https' });
+    const status = await saveSettings(devices, { transport: 'https' });
 
     expect(status.port).toBe(port + 1);
     expect(status.requestedPort).toBe(port);
@@ -1601,7 +1567,7 @@ describe('switching transport', () => {
     const devices = server(file, await template());
     const first = await devices.start();
 
-    const moved = await devices.saveSettings({ port: target });
+    const moved = await saveSettings(devices, { port: target });
 
     expect(moved.port).toBe(target);
     expect(moved.certificate?.fingerprint).toBe(first.certificate?.fingerprint);
@@ -1609,7 +1575,7 @@ describe('switching transport', () => {
     expect(seen.fingerprint).toBe(first.certificate?.fingerprint);
   });
 
-  it('stays on HTTP when no certificate can be made, and so does the file', async () => {
+  it('stays on HTTP when no certificate can be made, the change refused, the setting kept for the next start', async () => {
     const port = await freePort();
     const file = await settingsFile({ version: 1, port, token: TOKEN, transport: 'http' });
     const blocker = join(dirname(file), 'blocker');
@@ -1618,13 +1584,14 @@ describe('switching transport', () => {
     const devices = server(file, await template(), undefined, undefined, certificateFile);
     await devices.start();
 
-    await expect(devices.saveSettings({ transport: 'https' })).rejects.toThrow(
+    await expect(saveSettings(devices, { transport: 'https' })).rejects.toThrow(
       /^Could not make the HTTPS certificate: /,
     );
 
     expect((await get(port, `/${TOKEN}/`)).status).toBe(200);
     expect((await devices.status()).transport).toBe('http');
-    expect(JSON.parse(await readFile(file, 'utf8')).transport).toBe('http');
+    // Written before the server was told: a start reads it, and says why it fails.
+    expect((await settingsOnDisk(file))['devices.transport']).toBe('https');
   });
 
   it('is written while the server is stopped, and nothing listens', async () => {
@@ -1632,10 +1599,10 @@ describe('switching transport', () => {
     const file = await settingsFile({ version: 1, port, token: TOKEN, transport: 'http' });
     const devices = server(file, await template());
 
-    const status = await devices.saveSettings({ transport: 'https' });
+    const status = await saveSettings(devices, { transport: 'https' });
 
     expect(status).toMatchObject({ state: 'stopped', transport: 'https', certificate: null });
-    expect(JSON.parse(await readFile(file, 'utf8')).transport).toBe('https');
+    expect((await settingsOnDisk(file))['devices.transport']).toBe('https');
     await expect(stat(certificateFileOf(file))).rejects.toThrow();
     const free = await listenOn(port);
     expect(free).not.toBeNull();
@@ -1741,20 +1708,19 @@ describe('a screenshot', () => {
     };
   }
 
-  /** A server running a launch of a new project, and what its settings file held at first. */
+  /** A server running a launch of a new project. */
   async function running(trace?: (line: string) => void) {
     const port = await freePort();
-    const settings = { version: 1, port, token: TOKEN, transport: 'http' };
-    const file = await settingsFile(settings);
+    const file = await settingsFile({ version: 1, port, token: TOKEN, transport: 'http' });
     const devices = server(file, await template(), undefined, trace);
     const root = await project();
     const launched = await launchOn(devices, root);
-    return { port, settings, file, devices, root, launch: launched.launch! };
+    return { port, file, devices, root, launch: launched.launch! };
   }
 
   it('is saved where the person says, first in the project’s Screenshots/, which is remembered', async () => {
     const traced: string[] = [];
-    const { port, settings, file, devices, root, launch } = await running((line) => {
+    const { port, file, devices, root, launch } = await running((line) => {
       traced.push(line);
     });
     const phone = await camera(port, 'shotDevice000001', launch.id);
@@ -1775,7 +1741,8 @@ describe('a screenshot', () => {
     expect(shot).toEqual({ path, width: 3, height: 2, bytes: png.length });
     expect(await readFile(path)).toEqual(png);
     expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({
-      ...settings,
+      version: 2,
+      token: TOKEN,
       screenshotFolders: { [root]: folder },
     });
     expect(phone.asked).toHaveLength(1);

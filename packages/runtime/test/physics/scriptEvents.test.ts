@@ -1,4 +1,4 @@
-import { createEntity, createRenderingSettings, type EntityTemplate } from '@three-studio/core';
+import { createEntity, noOverrides, type EntityTemplate } from '@three-studio/core';
 import { Vector3 } from 'three/webgpu';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { sceneWith } from '../../../core/test/fixtures';
@@ -187,7 +187,7 @@ describe('a script hearing its colliders', () => {
       registries: withoutPhysics(registries),
       scripts: bundleOf([door]),
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-      rendering: createRenderingSettings(),
+      settings: noOverrides(),
     });
     onTestFinished(() => world.dispose());
 

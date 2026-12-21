@@ -11,7 +11,7 @@
  * imports the slices, so sharing a module would make every slice a cycle.
  */
 import type { ComponentTypeId, EntityTemplate } from '@three-studio/core';
-import type { LucideIcon } from 'lucide-react';
+import type { Icon } from '@three-studio/ui';
 import type { ComponentHelper } from '../viewport/overlay/ComponentHelper';
 
 /**
@@ -54,8 +54,7 @@ export interface AddMenuGroup {
  * What to create, never how to place it: a slice says a cube is on offer, and
  * `shell/addMenu.ts` is what turns that into an `onSelect` calling
  * `addEntityInView`. The split is not tidiness — it is what keeps the viewport
- * off the command side, since the same declarations are read by the overlay,
- * and `state/projectStore` still reaches into the viewport.
+ * off the command side, since the same declarations are read by the overlay.
  */
 export type AddMenuEntry = { readonly label: string; readonly create: () => EntityTemplate } | null;
 
@@ -91,6 +90,6 @@ export interface EntityOverlay {
  */
 export interface HierarchyIcon {
   readonly id: ComponentTypeId;
-  readonly icon: LucideIcon;
+  readonly icon: Icon;
   readonly priority: number;
 }

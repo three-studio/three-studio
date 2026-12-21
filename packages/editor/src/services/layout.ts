@@ -1,0 +1,252 @@
+import {
+  emptyLayoutPreferences,
+  isRecord,
+  type LayoutPreferences,
+  type LayoutTemplateRecord,
+  type PanelId,
+  type Registry,
+} from '@three-studio/core';
+import type { StudioBridge } from '@three-studio/host-api';
+import type { DockviewApi, SerializedDockview } from 'dockview-react';
+import { createStore } from 'zustand';
+import { keepMissingPanels, panelOptions, type Panel } from '../shell/panel';
+import type { ReadonlyStore } from './store';
+
+/**
+ * What the layout service drives of dockview: structural, so that a test hands it
+ * a few functions rather than a dock.
+ */
+export type Dock = Pick<DockviewApi, 'getPanel' | 'addPanel' | 'panels' | 'toJSON' | 'fromJSON'>;
+
+/** What a view follows of the layouts: what dockview does not own. */
+export interface LayoutState {
+  /** The layouts saved under a name, by name: the Layouts menu's rows, which a delete changes while it is open. */
+  readonly templates: readonly LayoutTemplateRecord[];
+  /**
+   * How many times the default arrangement was asked for: the dock's key, so
+   * each request remounts it (see `resetToDefault`).
+   */
+  readonly resets: number;
+}
+
+/**
+ * The dock's arrangement — the one in use and the ones saved under a name — and
+ * the dock itself once it has mounted.
+ *
+ * The arrangement in use is not in the store: dockview owns it imperatively and
+ * publishes nothing to React, so the views that show it (the Window menu's
+ * ticks) read it when they open.
+ */
+export interface LayoutService {
+  readonly store: ReadonlyStore<LayoutState>;
+  /**
+   * Reads the layouts, once, before the dock is first drawn.
+   *
+   * dockview builds its layout synchronously in `onReady`, so an async read at
+   * that moment would show the default first and swap it a frame later.
+   * Loading up front avoids that flash entirely.
+   */
+  load(): Promise<void>;
+  /** Whether `load` has finished: a window remounted after it need not wait again. */
+  loaded(): boolean;
+  /** The arrangement in use when the window last changed it, if it is one this build can show. */
+  stored(): SerializedDockview | null;
+  /** Keeps the arrangement in use, if it shows anything. */
+  save(layout: SerializedDockview): void;
+  /**
+   * Forgets the arrangement in use and remounts the dock, which then builds the
+   * default.
+   *
+   * A remount rather than a rebuild in place: `api.clear()` left every panel
+   * blank, since with `renderer: 'always'` dockview parks a panel's DOM in an
+   * overlay container, and clearing detaches it from the groups the re-added
+   * panels belong to. A remount has no such halfway state.
+   */
+  resetToDefault(): void;
+  /** The layouts saved under a name, by name. */
+  templates(): readonly LayoutTemplateRecord[];
+  /** Saves under `name`, replacing any template that already uses it. */
+  saveTemplate(name: string, layout: SerializedDockview): LayoutTemplateRecord;
+  deleteTemplate(id: string): void;
+  /** Hands over the dock that mounted; a remounted dock replaces the last. */
+  attachDock(dock: Dock): void;
+  /** The live dock, or `null` before it has mounted. */
+  dock(): Dock | null;
+  isPanelOpen(id: PanelId): boolean;
+  /**
+   * Brings a panel to the front, creating it first if it was closed.
+   *
+   * Play does this for the Viewport, where the game plays. Without the "create
+   * it first" half, closing that tab and pressing Play started the game with
+   * nothing on screen to show it — running, invisible, and no way to tell.
+   */
+  showPanel(id: PanelId): void;
+  closePanel(id: PanelId): void;
+  togglePanel(id: PanelId): void;
+  /** The current arrangement, for saving as a template. */
+  captureLayout(): SerializedDockview | null;
+  /**
+   * Replaces the arrangement with a saved one.
+   *
+   * Returns false if the layout could not be applied — it would put nothing on
+   * screen. The caller restores the default rather than leaving the user with
+   * an empty window. A panel no part registers keeps its place, as missing.
+   */
+  applyLayout(layout: unknown): boolean;
+}
+
+/** The panels a window can show: what a layout's panels are read against. */
+export type Panels = Pick<Registry<PanelId, Panel>, 'get'>;
+
+/** How many panels a serialised grid node places, its branches' included. */
+function placedViews(node: unknown): number {
+  if (!isRecord(node)) return 0;
+  const data = node['data'];
+  if (node['type'] === 'leaf') return isRecord(data) && Array.isArray(data['views']) ? data['views'].length : 0;
+  return Array.isArray(data) ? data.reduce((sum: number, child: unknown) => sum + placedViews(child), 0) : 0;
+}
+
+/**
+ * Whether a stored panel is one dockview can read: what the dock and
+ * `keepMissingPanels` read of it — its id, its component — of the types they
+ * read them as.
+ */
+function isStoredPanel(panel: unknown): boolean {
+  if (!isRecord(panel) || typeof panel['id'] !== 'string') return false;
+  const component = panel['contentComponent'];
+  const params = panel['params'];
+  return (component === undefined || typeof component === 'string') && (params === undefined || isRecord(params));
+}
+
+/**
+ * True when a layout would actually put something on screen.
+ *
+ * Checked on the grid, not on `panels`. A panel that fails to construct is
+ * removed from its group but stays in the `panels` map, so the serialised
+ * layout looks complete while every group is empty:
+ *
+ *     panels: { viewport, hierarchy, inspector, ... }   // all five
+ *     grid:   leaves with `views: []`                   // none of them placed
+ *
+ * dockview restores that without complaint, into a window with the right
+ * groups, no tabs, no content and no way back except the Window menu. One
+ * broken render used to be enough to persist it and break every later start.
+ *
+ * A panel no part registers is not a refusal: it is shown as missing
+ * (`keepMissingPanels`). What it checks is what can go wrong in a file dockview
+ * wrote; the rest of the shape is dockview's to read, and `fromJSON` stays
+ * behind a `try`.
+ */
+export function isUsableLayout(layout: unknown): layout is SerializedDockview {
+  if (!isRecord(layout)) return false;
+  const panels = layout['panels'];
+  if (!isRecord(panels) || !Object.values(panels).every(isStoredPanel)) return false;
+  const grid = layout['grid'];
+  return placedViews(isRecord(grid) ? grid['root'] : undefined) > 0;
+}
+
+/**
+ * The window's layouts, read from and written to the application's data
+ * through the host. What an earlier build kept in localStorage is not read:
+ * that was application data at another place and format, and it gives way to
+ * the default as any other would.
+ */
+export function createLayoutService(host: StudioBridge, panels: Panels): LayoutService {
+  let preferences: LayoutPreferences = emptyLayoutPreferences();
+  let loaded = false;
+  let api: Dock | null = null;
+  const store = createStore<LayoutState>()(() => ({ templates: [], resets: 0 }));
+
+  const persist = (): void => void host.preferences.saveLayouts(preferences);
+  /** Replaces the saved layouts, in the file and in what the views follow. */
+  const keepTemplates = (next: LayoutTemplateRecord[]): void => {
+    preferences.templates = next;
+    store.setState({ templates: byName(next) });
+    persist();
+  };
+  const templates = (): readonly LayoutTemplateRecord[] => store.getState().templates;
+  const isPanelOpen = (id: PanelId): boolean => api?.getPanel(id) !== undefined;
+  const isRegistered = (id: PanelId): boolean => panels.get(id) !== undefined;
+
+  const showPanel = (id: PanelId): void => {
+    if (!api) return;
+    let open = api.getPanel(id);
+    if (!open) {
+      const panel = panels.get(id);
+      if (!panel) return;
+      api.addPanel(panelOptions(panel, isPanelOpen));
+      open = api.getPanel(id);
+    }
+    open?.api.setActive();
+  };
+  const closePanel = (id: PanelId): void => api?.getPanel(id)?.api.close();
+
+  return {
+    store,
+    load: async () => {
+      preferences = await host.preferences.loadLayouts();
+      loaded = true;
+      store.setState({ templates: byName(preferences.templates) });
+    },
+    loaded: () => loaded,
+
+    stored: () => {
+      const { working } = preferences;
+      return isUsableLayout(working) ? keepMissingPanels(working, isRegistered) : null;
+    },
+    save: (layout) => {
+      if (!isUsableLayout(layout)) return;
+      preferences.working = layout;
+      persist();
+    },
+    resetToDefault: () => {
+      preferences.working = null;
+      persist();
+      store.setState({ resets: store.getState().resets + 1 });
+    },
+
+    templates,
+    saveTemplate: (name, layout) => {
+      const trimmed = name.trim();
+      const existing = templates();
+      const template: LayoutTemplateRecord = {
+        id: existing.find((entry) => entry.name === trimmed)?.id ?? crypto.randomUUID(),
+        name: trimmed,
+        layout,
+        savedAt: Date.now(),
+      };
+      keepTemplates([...existing.filter((entry) => entry.name !== trimmed), template]);
+      return template;
+    },
+    deleteTemplate: (id) => {
+      keepTemplates(preferences.templates.filter((entry) => entry.id !== id));
+    },
+
+    attachDock: (next) => {
+      api = next;
+    },
+    dock: () => api,
+    isPanelOpen,
+    showPanel,
+    closePanel,
+    togglePanel: (id) => (isPanelOpen(id) ? closePanel(id) : showPanel(id)),
+    captureLayout: () => api?.toJSON() ?? null,
+    applyLayout: (layout) => {
+      if (!api) return false;
+      // An empty layout deserialises without complaint and leaves nothing on
+      // screen: rejected here rather than by the try/catch. A panel no part
+      // registers is shown as missing.
+      if (!isUsableLayout(layout)) return false;
+      try {
+        api.fromJSON(keepMissingPanels(layout, isRegistered));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
+function byName(templates: readonly LayoutTemplateRecord[]): readonly LayoutTemplateRecord[] {
+  return [...templates].sort((a, b) => a.name.localeCompare(b.name));
+}

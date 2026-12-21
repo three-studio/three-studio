@@ -12,6 +12,7 @@ import {
   WORKSPACE_PACKAGE_NAMES,
   workspaceAliases,
 } from '../workspace-aliases';
+import { specifiersIn } from './specifiers';
 
 /*
  * The layering, asserted rather than documented.
@@ -64,41 +65,8 @@ const files = scannedRoots().flatMap(sourceFiles).sort();
 
 // ------------------------------------------------------------ the specifiers
 
-/*
- * A static `import`/`export … from`, anchored to the start of its line.
- *
- * The anchor is the whole guard, and it replaces a subtler one. The scan this
- * came from matched anywhere after whitespace, so it read module specifiers out
- * of ordinary strings: five of them in this repo, including the two template
- * literals in `apps/desktop/src/main/scripts.ts` that *generate* a user script —
- * which made the desktop app look like it imported `@three-studio/runtime` when
- * it only prints that line into someone else's bundle — and a comment in
- * `Reconciler.ts` reading `… from "nothing built yet"`. A declaration can only
- * appear at the top of a statement, so requiring it to open its line costs
- * nothing and ends the whole category.
- *
- * `[^'";]*?` spans the `{ … }` clause and any newlines inside it, and stops at
- * the first quote — which, in a declaration, is always the specifier.
- */
-const STATIC_IMPORT = /^[ \t]*(?:import|export)\s+(?:[^'";]*?\bfrom\s*)?['"]([^'"]+)['"]/gm;
-
-/** `import('…')`. A deferred edge is still an edge. */
-const DYNAMIC_IMPORT = /\bimport\s*\(\s*['"]([^'"]+)['"]/g;
-
 function specifiers(file: string): string[] {
   return specifiersIn(readFileSync(file, 'utf8'));
-}
-
-/** Every specifier a source imports or re-exports, statically or not. */
-function specifiersIn(src: string): string[] {
-  const found: string[] = [];
-  for (const pattern of [STATIC_IMPORT, DYNAMIC_IMPORT]) {
-    const re = new RegExp(pattern.source, pattern.flags);
-    for (let m = re.exec(src); m !== null; m = re.exec(src)) {
-      found.push(assertDefined(m[1], 'the specifier of a matched import'));
-    }
-  }
-  return found;
 }
 
 // ------------------------------------------------------------- the resolution
@@ -182,44 +150,99 @@ const show = (file: string): string => relative(repoRoot, file);
 // ----------------------------------------------------------------- the layers
 
 /*
- * Lower may not reach higher. That single ordering is the four rules at once:
- * core reaches neither runtime nor the editor nor an app, runtime reaches
- * neither the editor nor an app, and the editor reaches no app.
+ * The kernel order: which kernel packages each layer may import, besides its
+ * own. That single table is every layer rule at once: core reaches nothing,
+ * host-api and runtime reach core and nothing else — runtime is what an
+ * exported game ships, and the desktop app's windows are none of its business
+ * —, the kit reaches no kernel package — it draws what it is handed, and knows
+ * no document, no world and no host —, the editor reaches what it builds on,
+ * and no package reaches an app.
+ *
+ * A table and not a depth, because the packages no longer stand in one line:
+ * host-api and runtime are side by side, and neither may reach the other.
  *
  * Nothing is said about one app reaching another, because nothing has ever
  * needed to say it. A rule with no violation to prevent is a rule that gets
  * deleted the first time it is inconvenient.
  */
-const LAYERS = ['core', 'runtime', 'editor', 'app'] as const;
+const LAYERS = ['core', 'host-api', 'runtime', 'ui', 'editor', 'app'] as const;
 type Layer = (typeof LAYERS)[number];
 
-function layerOf(file: string): Layer {
-  const path = show(file);
+const MAY_IMPORT: Readonly<Record<Layer, readonly Layer[]>> = {
+  core: [],
+  'host-api': ['core'],
+  runtime: ['core'],
+  ui: [],
+  editor: ['core', 'host-api', 'runtime', 'ui'],
+  app: ['core', 'host-api', 'runtime', 'ui', 'editor'],
+};
+
+/** Whether a file of the layer named `from` may import one of `to`'s. A name that is no layer may import nothing. */
+function mayImport(from: string, to: string): boolean {
+  const layer = LAYERS.find((known) => known === from);
+  return from === to || (layer !== undefined && MAY_IMPORT[layer].some((allowed) => allowed === to));
+}
+
+/** The layer of a file, by its path from the repository's root. */
+function layerOf(path: string): Layer {
   for (const layer of LAYERS) {
     if (path.startsWith(`packages/${layer}/`)) return layer;
   }
-  // A module's part sits in the layer it is named after, so the one ordering
+  // A module's part sits in the layer it is named after, so the one table
   // holds a module's core off the runtime exactly as it holds the kernel's.
   // Its tests, like any test, may reach everything.
   const part = /^modules\/[^/]+\/src\/([^/]+)\//.exec(path)?.[1];
   return LAYERS.find((layer) => layer === part) ?? 'app';
 }
 
-const depth = (layer: Layer): number => LAYERS.indexOf(layer);
+/** The imports that break the kernel order, a line each. Paths are from the repository's root. */
+function layerProblems(imports: readonly (readonly [from: string, to: string])[]): string[] {
+  const problems: string[] = [];
+  for (const [file, target] of imports) {
+    const from = layerOf(file);
+    const to = layerOf(target);
+    if (!mayImport(from, to)) problems.push(`${from}: ${file} -> ${to}: ${target}`);
+  }
+  return problems;
+}
 
-describe('the layers only ever point downwards', () => {
-  it('has no import from a lower layer into a higher one', () => {
-    const offenders: string[] = [];
-    for (const [file, imports] of graph) {
-      const from = layerOf(file);
-      for (const target of imports) {
-        const to = layerOf(target);
-        if (depth(to) > depth(from)) {
-          offenders.push(`${from}: ${show(file)} -> ${to}: ${show(target)}`);
-        }
-      }
-    }
-    expect(offenders).toEqual([]);
+describe('the layers keep the kernel order', () => {
+  it('reports a package that imports one it does not build on', () => {
+    expect(
+      layerProblems([
+        ['packages/host-api/src/channels.ts', 'packages/runtime/src/index.ts'],
+        ['packages/runtime/src/game/Game.ts', 'packages/host-api/src/index.ts'],
+        ['packages/core/src/ids.ts', 'packages/editor/src/index.ts'],
+        ['packages/editor/src/App.tsx', 'apps/desktop/src/main/ipc.ts'],
+        ['packages/ui/src/Menu.tsx', 'packages/core/src/index.ts'],
+        ['modules/sparks/src/runtime/index.ts', 'packages/ui/src/index.ts'],
+      ]),
+    ).toEqual([
+      'host-api: packages/host-api/src/channels.ts -> runtime: packages/runtime/src/index.ts',
+      'runtime: packages/runtime/src/game/Game.ts -> host-api: packages/host-api/src/index.ts',
+      'core: packages/core/src/ids.ts -> editor: packages/editor/src/index.ts',
+      'editor: packages/editor/src/App.tsx -> app: apps/desktop/src/main/ipc.ts',
+      'ui: packages/ui/src/Menu.tsx -> core: packages/core/src/index.ts',
+      'runtime: modules/sparks/src/runtime/index.ts -> ui: packages/ui/src/index.ts',
+    ]);
+  });
+
+  it('lets each layer import its own and what it builds on, and an app anything', () => {
+    expect(
+      layerProblems([
+        ['packages/host-api/src/bridge.ts', 'packages/core/src/index.ts'],
+        ['packages/editor/src/platform.ts', 'packages/host-api/src/index.ts'],
+        ['modules/sparks/src/editor/index.ts', 'packages/host-api/src/index.ts'],
+        ['apps/desktop/src/preload/index.ts', 'packages/host-api/src/index.ts'],
+        ['packages/editor/src/App.tsx', 'packages/ui/src/index.ts'],
+        ['modules/sparks/src/editor/index.ts', 'packages/ui/src/index.ts'],
+        ['apps/desktop/src/renderer/src/main.tsx', 'packages/ui/src/index.ts'],
+      ]),
+    ).toEqual([]);
+  });
+
+  it('finds none in the tree', () => {
+    expect(layerProblems([...graph].flatMap(([file, imports]) => imports.map((target) => [show(file), show(target)] as const)))).toEqual([]);
   });
 
   it('keeps core dependency-free, not merely workspace-free', () => {
@@ -231,6 +254,35 @@ describe('the layers only ever point downwards', () => {
     const offenders: string[] = [];
     for (const file of files) {
       if (!show(file).startsWith('packages/core/src/')) continue;
+      for (const spec of specifiers(file)) {
+        if (!allowed.test(spec)) offenders.push(`${show(file)} -> ${spec}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('keeps host-api to core: its sources import nothing else', () => {
+    // The same reason as core's: the main process, the preload and the editor
+    // all install it, and the preload bundles it whole into every window.
+    const allowed = /^(\.|@three-studio\/core$)/;
+    const offenders: string[] = [];
+    for (const file of files) {
+      if (!show(file).startsWith('packages/host-api/src/')) continue;
+      for (const spec of specifiers(file)) {
+        if (!allowed.test(spec)) offenders.push(`${show(file)} -> ${spec}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('keeps the kit to what its package.json declares: react, react-dom, lucide-react and qr', () => {
+    // It imports no workspace package, so any window — the launcher as well as
+    // the editor's — can be drawn with it, and its npm users install no more
+    // than it says.
+    const allowed = /^(\.|react$|react-dom$|lucide-react$|qr$)/;
+    const offenders: string[] = [];
+    for (const file of files) {
+      if (!show(file).startsWith('packages/ui/src/')) continue;
       for (const spec of specifiers(file)) {
         if (!allowed.test(spec)) offenders.push(`${show(file)} -> ${spec}`);
       }
@@ -347,15 +399,17 @@ function cycles(): string[][] {
 }
 
 /*
- * The cycles that exist today, named so that a third one cannot arrive quietly.
+ * The cycles that exist today, named so that another cannot arrive quietly.
  *
  * This list is debt, not permission. Each is closed by a task in this refactor,
  * and each entry goes away with it — the test fails on a cycle that is gone
- * just as loudly as on a new one, which is what keeps the list honest. Two have
+ * just as loudly as on a new one, which is what keeps the list honest. Three have
  * gone that way already: `assetField` reached into the import store to open a
  * dialog and into the dock to raise a panel, and both are handed to it now;
- * and the project store reached for the viewport to hand its binder a resolver
- * that the binder's asset cache now takes when it is made.
+ * the project store reached for the viewport to hand its binder a resolver
+ * that the binder's asset cache now takes when it is made; and the preview
+ * surfaces' chooser imported the previews that named its type, where each
+ * kind's view now loads its own.
  *
  * Ordered by first path, which is how `cycles()` returns them.
  */
@@ -370,21 +424,10 @@ const KNOWN_CYCLES: string[][] = [
     'apps/desktop/src/main/import/ImportPipeline.ts',
     'apps/desktop/src/main/import/ImportSession.ts',
   ],
-  /*
-   * The preview surfaces and the surface they share. The three previews take
-   * only the type; `PreviewSurface` reaches back with a dynamic `import()`,
-   * which is also why `ModelPreview` is a chunk of its own in the build.
-   */
-  [
-    'packages/editor/src/import/preview/AudioPreview.ts',
-    'packages/editor/src/import/preview/ImagePreview.ts',
-    'packages/editor/src/import/preview/ModelPreview.ts',
-    'packages/editor/src/import/preview/PreviewSurface.ts',
-  ],
 ];
 
 describe('import cycles', () => {
-  it('has exactly the two this refactor is here to remove', () => {
+  it('has exactly the one this refactor is here to remove', () => {
     expect(cycles()).toEqual(KNOWN_CYCLES);
   });
 });
@@ -425,7 +468,6 @@ interface ModuleManifest {
 
 const SCOPE = '@three-studio/';
 const KERNEL_PACKAGES: readonly string[] = WORKSPACE_PACKAGE_NAMES;
-const partDepth = (part: string): number => MODULE_PARTS.findIndex((known) => known === part);
 
 /** A module's manifest, decoded from its `package.json`; what the file gets wrong is reported instead. */
 function manifestOf(id: string, parts: readonly string[], json: unknown): ModuleManifest | string {
@@ -479,9 +521,9 @@ function moduleImportProblems(
         if (!target.startsWith(`modules/${owner.id}/src/${part}/`)) problems.push(`${path}: ${spec} leaves its part`);
       } else if (scoped !== undefined && KERNEL_PACKAGES.includes(scoped)) {
         if (rest !== undefined) problems.push(`${path}: ${spec} reaches past the entry point of ${SCOPE}${scoped}`);
-        else if (partDepth(scoped) > partDepth(part)) problems.push(`${path}: ${spec} is above its layer`);
+        else if (!mayImport(part, scoped)) problems.push(`${path}: ${spec} is above its layer`);
       } else if (namesModule) {
-        const lower = rest !== undefined && partDepth(rest) >= 0 && partDepth(rest) <= partDepth(part);
+        const lower = rest !== undefined && MODULE_PARTS.some((known) => known === rest) && mayImport(part, rest);
         if (scoped === owner.id) {
           if (rest === part || !lower) problems.push(`${path}: ${spec} is not one of its own lower parts`);
         } else if (!owner.modules.includes(scoped ?? '')) {
@@ -996,6 +1038,103 @@ describe('input', () => {
 
   it('finds none in the tree: the sticks are a screen layer of the player controllers', () => {
     expect(inputImportProblems(files.map((file) => [show(file), readFileSync(file, 'utf8')]))).toEqual([]);
+  });
+});
+
+// ------------------------------------------------------------ the editor's stores
+
+/*
+ * A React read of a store names what it reads. A hook without a selector
+ * subscribes to the whole store and renders on every change of it: that is how
+ * the Hierarchy came to rebuild every row on each nudge of a gizmo, 422 ms a
+ * frame. zustand's `useStore(store)` and a bound hook called bare are both that.
+ */
+
+/** The editor's files that subscribe to a whole store, a line each. */
+function wholeStoreProblems(sources: readonly (readonly [path: string, source: string])[]): string[] {
+  const problems: string[] = [];
+  for (const [path, source] of sources) {
+    const editor = path.startsWith('packages/editor/src/') || /^modules\/[^/]+\/src\/editor\//.test(path);
+    if (!editor) continue;
+    const ast = parse(source, { sourceType: 'module', plugins: path.endsWith('.tsx') ? ['typescript', 'jsx'] : ['typescript'] });
+    traverseFast(ast, (node) => {
+      if (node.type !== 'CallExpression' || node.callee.type !== 'Identifier') return;
+      const { name } = node.callee;
+      const selectors = name === 'useStore' ? node.arguments.length - 1 : /^use\w*Store$/.test(name) ? node.arguments.length : 1;
+      if (selectors < 1) problems.push(`${path}: ${name} without a selector subscribes to the whole store`);
+    });
+  }
+  return problems;
+}
+
+describe("the editor's stores", () => {
+  it('reports a store read without a selector, in the editor and in a module\'s editor part', () => {
+    const found = (path: string, source: string) => wholeStoreProblems([[path, source]]);
+
+    expect(found('packages/editor/src/panels/Probe.tsx', 'const all = useStore(services.play.store);')).toEqual([
+      'packages/editor/src/panels/Probe.tsx: useStore without a selector subscribes to the whole store',
+    ]);
+    expect(found('modules/probe/src/editor/Panel.tsx', 'const all = useDocumentStore();')).toEqual([
+      'modules/probe/src/editor/Panel.tsx: useDocumentStore without a selector subscribes to the whole store',
+    ]);
+    expect(found('packages/editor/src/panels/Probe.tsx', 'useStore(services.play.store, (s) => s.state); useEditorStore((s) => s.selection);')).toEqual([]);
+    // A comment may say it; only a call counts.
+    expect(found('packages/editor/src/panels/Probe.tsx', '// it used to be `useAssetStore()`')).toEqual([]);
+  });
+
+  it('finds none in the tree', () => {
+    expect(wholeStoreProblems(files.map((file) => [show(file), readFileSync(file, 'utf8')]))).toEqual([]);
+  });
+});
+
+// ------------------------------------------------------------- the host's client
+
+/*
+ * The preload exposes the host's client as `window.studio`, and one file reads
+ * it: the desktop renderer's root, which hands it on — to the launcher as a
+ * prop, to an editor window as `services.host`. Read anywhere else, it is a
+ * global again: a test has to stub `window` to reach the code, and two windows'
+ * worth of services in one test share one host.
+ */
+
+/** The one file that reads the preload's `studio`. */
+const HOST_READER = 'apps/desktop/src/renderer/src/main.tsx';
+
+/** The files that read `window.studio`, a line each. */
+function hostGlobalProblems(sources: readonly (readonly [path: string, source: string])[]): string[] {
+  const problems: string[] = [];
+  for (const [path, source] of sources) {
+    if (path === HOST_READER || !source.includes('studio')) continue;
+    const ast = parse(source, { sourceType: 'module', plugins: path.endsWith('.tsx') ? ['typescript', 'jsx'] : ['typescript'] });
+    traverseFast(ast, (node) => {
+      if (node.type !== 'MemberExpression' && node.type !== 'OptionalMemberExpression') return;
+      const { object, property, computed } = node;
+      if (object.type === 'Identifier' && object.name === 'window' && !computed && property.type === 'Identifier' && property.name === 'studio') {
+        problems.push(`${path}: reads window.studio, which only ${HOST_READER} reads`);
+      }
+    });
+  }
+  return problems;
+}
+
+describe("the host's client", () => {
+  it('reports a file that reads window.studio, and not the desktop root', () => {
+    const found = (path: string, source: string) => hostGlobalProblems([[path, source]]);
+
+    expect(found('packages/editor/src/panels/Probe.tsx', 'void window.studio.project.save();')).toEqual([
+      `packages/editor/src/panels/Probe.tsx: reads window.studio, which only ${HOST_READER} reads`,
+    ]);
+    expect(found('modules/probe/src/editor/pane.ts', 'const smoke = window.studio?.smoke;')).toEqual([
+      `modules/probe/src/editor/pane.ts: reads window.studio, which only ${HOST_READER} reads`,
+    ]);
+    expect(found(HOST_READER, 'const host = window.studio;')).toEqual([]);
+    // A comment or a string may name it; only a read counts.
+    expect(found('packages/editor/src/platform.ts', '// it read `window.studio` once\nconst probe = "typeof window.studio";')).toEqual([]);
+  });
+
+  it('finds none in the tree but the desktop root', () => {
+    expect(files.map(show)).toContain(HOST_READER);
+    expect(hostGlobalProblems(files.map((file) => [show(file), readFileSync(file, 'utf8')]))).toEqual([]);
   });
 });
 

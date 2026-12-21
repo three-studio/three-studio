@@ -1,31 +1,18 @@
+import type { CommandId } from '@three-studio/core';
 import { useEffect } from 'react';
-import { commandById, currentContext, type CommandId, type EditorContext } from '../commands/registry';
+import { currentContext, type Command, type EditorContext } from '../commands/command';
+import { stepFrame, stop, togglePause } from '../commands/playCommands';
+import type { EditorRegistries } from '../registries';
 import { useRegistries } from '../registriesContext';
-import { bindingOf, commandForBinding, isFunctionKey } from './shortcutBindings';
-import { hasModifier, isTypingTarget } from '../platform';
-import { useEditorStore, type TransformMode } from '../state/editorStore';
-import { topOverlay } from '../state/overlayStore';
-import { peekViewport } from '../viewport/viewportHost';
+import { isFunctionKey, type ShortcutBinding, type ShortcutsService } from '../services/shortcuts';
+import { isTypingTarget } from '../platform';
+import type { ViewportService } from '../services/viewport';
+import { useServices } from '../servicesContext';
 
 /**
- * Tool keys are matched on `event.code`, i.e. physical position.
- *
- * `code` names keys by their place on a US layout, so on AZERTY these four are
- * the keys labelled A, Z, E, R — the cluster that sits next to WASD. That is
- * what Unity and Blender do, and it keeps the tools under the same fingers on
- * every layout.
- */
-export const TOOL_KEYS: Readonly<Record<string, TransformMode>> = {
-  KeyQ: 'select',
-  KeyW: 'translate',
-  KeyE: 'rotate',
-  KeyR: 'scale',
-};
-
-/**
- * The handle space's key, matched by position like the tool keys. Exported with
- * them, so the toolbar names the keys this handler listens to rather than a
- * second list of letters.
+ * The handle space's key, matched by position like the tools' keys
+ * (`ShortcutsService.toolForKey`). Exported, so the toolbar names the key this
+ * handler listens to rather than a second letter.
  */
 export const SPACE_KEY = 'KeyX';
 
@@ -45,7 +32,7 @@ export interface ShortcutContext {
  * pause or step itself in the editor and in no build. By command rather than
  * by key, so that a Stop rebound to another key is kept on that key.
  */
-export const KEPT_FROM_THE_GAME: ReadonlySet<CommandId> = new Set<CommandId>(['stop', 'togglePause', 'stepFrame']);
+export const KEPT_FROM_THE_GAME: ReadonlySet<CommandId> = new Set([stop.id, togglePause.id, stepFrame.id]);
 
 /**
  * Whether an editor shortcut may act on this key press. `command` is what its
@@ -73,9 +60,19 @@ export function shortcutsApply({ typing, covered, gameHasKeys }: ShortcutContext
 }
 
 /** Whether a key was typed into the running game: it landed on the game's canvas. */
-function landedInGame(event: KeyboardEvent): boolean {
-  const game = peekViewport()?.gameView.canvas;
+function landedInGame(viewport: ViewportService, event: KeyboardEvent): boolean {
+  const game = viewport.current()?.gameView.canvas;
   return game !== undefined && event.target === game;
+}
+
+/** The command a binding runs, or `null` for one that runs nothing. */
+function commandFor(
+  shortcuts: ShortcutsService,
+  commands: EditorRegistries['commands'],
+  binding: ShortcutBinding | null,
+): Command | null {
+  const id = binding === null ? null : shortcuts.commandForBinding(binding);
+  return id === null ? null : (commands.get(id) ?? null);
 }
 
 /**
@@ -84,9 +81,9 @@ function landedInGame(event: KeyboardEvent): boolean {
  * pause and resume at the repeat rate, landing wherever the key happened to be
  * let go. Step, held, steps at that rate, which is what holding it is for.
  */
-function runBound(id: CommandId, event: KeyboardEvent, ctx: EditorContext): void {
-  if (event.repeat && id === 'togglePause') return;
-  commandById(id).run(ctx);
+function runBound(command: Command, event: KeyboardEvent, ctx: EditorContext): void {
+  if (event.repeat && command === togglePause) return;
+  command.run(ctx);
 }
 
 /**
@@ -108,27 +105,28 @@ function runBound(id: CommandId, event: KeyboardEvent, ctx: EditorContext): void
  */
 export function useShortcuts(): void {
   const registries = useRegistries();
+  const services = useServices();
   useEffect(() => {
+    const { overlays, viewport, shortcuts } = services;
     function onKeyDownBeforeTheGame(event: KeyboardEvent) {
-      if (!landedInGame(event)) return;
-      const binding = bindingOf(event);
-      const action = binding === null ? null : commandForBinding(binding);
-      const context = { typing: isTypingTarget(event.target), covered: topOverlay() !== null, gameHasKeys: true };
-      if (action === null || !shortcutsApply(context, action)) return;
+      if (!landedInGame(viewport, event)) return;
+      const action = commandFor(shortcuts, registries.commands, shortcuts.bindingOf(event));
+      const context = { typing: isTypingTarget(event.target), covered: overlays.top() !== null, gameHasKeys: true };
+      if (action === null || !shortcutsApply(context, action.id)) return;
       // Cancelled even when the command refuses — Step while the game plays:
       // the key is the editor's for as long as a game runs. Stopped at
       // `window`, the key still reaches the other listeners there, the
       // tooltips' among them; only the page below never sees it.
       event.preventDefault();
       event.stopPropagation();
-      runBound(action, event, currentContext(registries));
+      runBound(action, event, currentContext(registries, services));
     }
 
     function onKeyDown(event: KeyboardEvent) {
       // Typed into the game: the game's, but for what the capture listener
       // above has already taken.
-      if (landedInGame(event)) return;
-      const top = topOverlay();
+      if (landedInGame(viewport, event)) return;
+      const top = overlays.top();
 
       // Escape belongs to whatever is on top, and to it alone. Every surface
       // used to capture it on `document` for itself, so two open at once both
@@ -139,8 +137,8 @@ export function useShortcuts(): void {
         return;
       }
 
-      const binding = bindingOf(event);
-      const action = binding === null ? null : commandForBinding(binding);
+      const binding = shortcuts.bindingOf(event);
+      const action = commandFor(shortcuts, registries.commands, binding);
       // A bound function key is the editor's whether or not its command acts,
       // in a text field or behind a dialog too. On Windows a key the page leaves
       // alone goes on to the window, and F10 there opens the window's menu bar,
@@ -148,14 +146,12 @@ export function useShortcuts(): void {
       // until something else was pressed.
       if (binding !== null && action !== null && isFunctionKey(binding)) event.preventDefault();
 
-      if (!shortcutsApply({ typing: isTypingTarget(event.target), covered: top !== null, gameHasKeys: false }, action)) {
+      const apply = { typing: isTypingTarget(event.target), covered: top !== null, gameHasKeys: false };
+      if (!shortcutsApply(apply, action?.id ?? null)) {
         return;
       }
-      const store = useEditorStore.getState();
-
       if (action !== null) {
-        const command = commandById(action);
-        const ctx = currentContext(registries);
+        const ctx = currentContext(registries, services);
         // A modifier binding is the editor's whether or not the command will
         // act — Cmd+S must not open the browser's save dialog on a clean
         // document. A bare one is only swallowed when something will happen: a
@@ -163,7 +159,7 @@ export function useShortcuts(): void {
         // else. A command that waits for Stop counts as something happening:
         // its refusal is answered, in the toast `run` raises, so the key was
         // the editor's.
-        if (hasModifier(event) || command.can(ctx) || command.waitsForStop(ctx)) event.preventDefault();
+        if (shortcuts.keys.hasModifier(event) || action.can(ctx) || action.waitsForStop(ctx)) event.preventDefault();
 
         // Resolved, not decided. Every guard this used to hold — and the two it
         // was missing, `undo` and `save` — is the command's own `can()`, which
@@ -173,14 +169,21 @@ export function useShortcuts(): void {
       }
       // A modifier chord this table does not name belongs to the browser, not
       // to the tool keys below: Cmd+R is a reload, not the Rotate tool.
-      if (hasModifier(event)) return;
+      if (shortcuts.keys.hasModifier(event)) return;
 
-      const tool = TOOL_KEYS[event.code];
-      if (tool !== undefined) {
+      /*
+       * A tool's key is matched on `event.code`, its physical position: `code`
+       * names keys by their place on a US layout, so on AZERTY the kernel's four
+       * are the keys labelled A, Z, E, R — the cluster that sits next to WASD.
+       * What Unity and Blender do, and it keeps the tools under the same fingers
+       * on every layout.
+       */
+      const tool = shortcuts.toolForKey(event.code);
+      if (tool !== null) {
         // W/A/S/D belong to the fly camera while the right button is held;
         // switching tools mid-flight would be maddening.
-        if (!event.repeat && peekViewport()?.controls.isNavigating !== true) {
-          store.setTransformMode(tool);
+        if (!event.repeat && viewport.current()?.controls.isNavigating !== true) {
+          viewport.setTool(tool);
         }
         return;
       }
@@ -188,8 +191,8 @@ export function useShortcuts(): void {
       /*
        * The handle space, on Unity's key and matched the same way the tool keys
        * are — by position, so it stays under the same finger on AZERTY. It is
-       * not in `DEFAULT_BINDINGS` for the reason given there: it names no
-       * target, so it is not a command, and neither are Q/W/E/R.
+       * not in the binding table for the reason given at `ShortcutBinding`: it
+       * names no target, so it is not a command, and neither are Q/W/E/R.
        *
        * It steps rather than toggles, because there are three now — the order
        * is `TRANSFORM_SPACES`, which the toolbar menu lists in the same order
@@ -201,11 +204,11 @@ export function useShortcuts(): void {
        * two tools later, which is worse than a key that does nothing.
        */
       if (event.code === SPACE_KEY) {
-        if (!event.repeat && store.transformMode !== 'scale') store.cycleTransformSpace();
+        if (!event.repeat && viewport.store.getState().gizmo !== 'scale') viewport.cycleTransformSpace();
         return;
       }
 
-      if (event.key === 'Escape') store.clearSelection();
+      if (event.key === 'Escape') services.documents.select([]);
     }
 
     window.addEventListener('keydown', onKeyDownBeforeTheGame, true);
@@ -214,5 +217,5 @@ export function useShortcuts(): void {
       window.removeEventListener('keydown', onKeyDownBeforeTheGame, true);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [registries]);
+  }, [registries, services]);
 }

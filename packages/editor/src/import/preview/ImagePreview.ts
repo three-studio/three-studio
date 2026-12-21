@@ -1,5 +1,5 @@
-import type { TextureFacts } from './facts';
-import type { PreviewSurface } from './PreviewSurface';
+import type { PreviewFacts } from './facts';
+import { previewUrl, type PreviewSource, type PreviewSurface } from './PreviewSurface';
 
 /**
  * The image, on a chequerboard.
@@ -15,7 +15,7 @@ import type { PreviewSurface } from './PreviewSurface';
 export class ImagePreview implements PreviewSurface {
   private element: HTMLElement | null = null;
 
-  open(container: HTMLElement, url: string): Promise<TextureFacts | null> {
+  open(container: HTMLElement, source: PreviewSource): Promise<PreviewFacts | null> {
     const board = document.createElement('div');
     board.className = 'flex h-full w-full items-center justify-center p-4';
     board.style.backgroundImage =
@@ -36,11 +36,8 @@ export class ImagePreview implements PreviewSurface {
     return new Promise((resolve) => {
       image.addEventListener('load', () => {
         image.style.imageRendering = image.naturalWidth < 128 ? 'pixelated' : 'auto';
-        resolve({
-          kind: 'texture',
-          width: image.naturalWidth,
-          height: image.naturalHeight,
-        });
+        const size = `${image.naturalWidth} × ${image.naturalHeight}`;
+        resolve({ describe: () => [size] });
       });
       image.addEventListener('error', () => {
         // A format no `<img>` decodes. Saying so beats a broken tile, which
@@ -48,7 +45,7 @@ export class ImagePreview implements PreviewSurface {
         board.replaceChildren(message('No preview for this format'));
         resolve(null);
       });
-      image.src = url;
+      image.src = previewUrl(source);
     });
   }
 

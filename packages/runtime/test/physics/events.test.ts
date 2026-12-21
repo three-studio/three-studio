@@ -1,4 +1,4 @@
-import { createDefaultLayer, type EntityTemplate } from '@three-studio/core';
+import { createDefaultLayer, physicsLayers, type EntityTemplate } from '@three-studio/core';
 import { Vector3 } from 'three/webgpu';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Collision, Vec3Like } from '../../src/physics/PhysicsApi';
@@ -20,6 +20,7 @@ import {
   withCollider,
   withScript,
 } from './rig';
+import { settingsWith } from '../../../core/test/fixtures';
 
 /*
  * What a collider starts or stops touching is heard after the tick by the
@@ -276,7 +277,7 @@ describe('collision and trigger events', () => {
     const zone = onLayer(sensor([0, 4, 0], [6, 2, 2]), 'zone');
     const seen = withBody('sphere', [-1.5, 7, 0]);
     const unseen = onLayer(withBody('sphere', [1.5, 7, 0]), 'b');
-    const rig = await physicsRig([zone, seen, unseen, ground()], { layers });
+    const rig = await physicsRig([zone, seen, unseen, ground()], settingsWith([physicsLayers, layers]));
 
     rig.run(3);
 
@@ -296,7 +297,7 @@ describe('collision and trigger events', () => {
     ];
     const floor = ground();
     const ball = onLayer(withBody('sphere', [0, 2, 0]), 'ghost');
-    const rig = await physicsRig([floor, ball], { layers });
+    const rig = await physicsRig([floor, ball], settingsWith([physicsLayers, layers]));
 
     rig.run(1);
 

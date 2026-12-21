@@ -1,6 +1,6 @@
 import { mkdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CACHE_DIR } from '@three-studio/core';
+import { CACHE_DIR, decodeJson, isRecord } from '@three-studio/core';
 import { atomicWrite } from './atomicWrite';
 
 /*
@@ -41,29 +41,34 @@ export async function stampOf(file: string): Promise<Stamp | null> {
   }
 }
 
-/** One remembered read. Short keys: there is one of these per file in the project. */
-interface Entry<T> {
+/**
+ * One remembered read. Short keys: there is one of these per file in the
+ * project. Its value is JSON as the file held it, and as this file holds it:
+ * whoever reuses it decodes it, as it would the file, since an index is a file
+ * somebody may have edited.
+ */
+interface Entry {
   /** `mtimeMs`. */
   m: number;
   /** `size`. */
   s: number;
   /** What reading the file produced. */
-  v: T;
+  v: unknown;
 }
 
-interface IndexFile<T> {
+interface IndexFile {
   /**
    * What produced these values — see `FileIndex.open`. A mismatch discards the
    * whole file rather than trusting a value some other build computed.
    */
   builtBy: string;
-  entries: Record<string, Entry<T>>;
+  entries: Record<string, Entry>;
 }
 
-export class FileIndex<T> {
+export class FileIndex {
   /** Held in a `Map` rather than an object: a folder may be called `__proto__`. */
-  private readonly known = new Map<string, Entry<T>>();
-  private readonly next = new Map<string, Entry<T>>();
+  private readonly known = new Map<string, Entry>();
+  private readonly next = new Map<string, Entry>();
   private changed = false;
 
   private constructor(
@@ -76,28 +81,28 @@ export class FileIndex<T> {
    *
    * @param builtBy Everything the cached values were derived from, beyond the
    *   file contents themselves — the app version, and any format version whose
-   *   bump changes what a read produces. It is not decoration: `readAssetMeta`
-   *   merges `defaultSettings` into what it returns, so a build that adds a
-   *   setting produces a different value from the same bytes, and an index that
-   *   survived the upgrade would serve the old shape for ever. Anything that is
-   *   *repaired* on read — an out-of-date sidecar — must be named here too, or
-   *   the cache would hide the repair rather than skip a read.
+   *   bump changes what a read produces. A value that is the file's own JSON,
+   *   decoded at each reuse, changes with no build: only the shape of what is
+   *   cached needs naming here.
    */
-  static async open<T>(projectPath: string, name: string, builtBy: string): Promise<FileIndex<T>> {
-    const index = new FileIndex<T>(join(projectPath, CACHE_DIR, name), builtBy);
+  static async open(projectPath: string, name: string, builtBy: string): Promise<FileIndex> {
+    const index = new FileIndex(join(projectPath, CACHE_DIR, name), builtBy);
+    let text: string;
     try {
-      const parsed = JSON.parse(await readFile(index.file, 'utf8')) as Partial<IndexFile<T>>;
-      if (parsed.builtBy !== builtBy || typeof parsed.entries !== 'object' || !parsed.entries) {
-        return index;
-      }
-      for (const [path, entry] of Object.entries(parsed.entries)) {
-        if (entry && typeof entry.m === 'number' && typeof entry.s === 'number') {
-          index.known.set(path, entry);
-        }
-      }
+      text = await readFile(index.file, 'utf8');
     } catch {
-      // Absent, truncated, or written by a build that shaped it differently.
-      // All three mean the same thing: read the files.
+      return index; // Absent: read the files.
+    }
+    // Truncated, or written by a build that shaped it differently: the same
+    // answer, read the files. An entry that is not one is left out alone.
+    const parsed = decodeJson(text);
+    if (!parsed.ok || !isRecord(parsed.value) || parsed.value['builtBy'] !== builtBy) return index;
+    const entries = parsed.value['entries'];
+    if (!isRecord(entries)) return index;
+    for (const [path, entry] of Object.entries(entries)) {
+      if (isRecord(entry) && typeof entry['m'] === 'number' && typeof entry['s'] === 'number') {
+        index.known.set(path, { m: entry['m'], s: entry['s'], v: entry['v'] });
+      }
     }
     return index;
   }
@@ -109,7 +114,7 @@ export class FileIndex<T> {
    * of the project: whatever is not asked for during a scan is not written back,
    * so a deleted file leaves without anyone having to notice it went.
    */
-  reuse(path: string, stamp: Stamp): T | undefined {
+  reuse(path: string, stamp: Stamp): unknown {
     const entry = this.known.get(path);
     if (!entry || entry.m !== stamp.mtimeMs || entry.s !== stamp.size) return undefined;
     this.next.set(path, entry);
@@ -117,7 +122,7 @@ export class FileIndex<T> {
   }
 
   /** Records what reading the file at `path` produced. */
-  put(path: string, stamp: Stamp, value: T): void {
+  put(path: string, stamp: Stamp, value: unknown): void {
     this.next.set(path, { m: stamp.mtimeMs, s: stamp.size, v: value });
     this.changed = true;
   }
@@ -137,7 +142,7 @@ export class FileIndex<T> {
   async save(): Promise<void> {
     if (!this.changed && this.next.size === this.known.size) return;
 
-    const body: IndexFile<T> = {
+    const body: IndexFile = {
       builtBy: this.builtBy,
       entries: Object.fromEntries(this.next),
     };

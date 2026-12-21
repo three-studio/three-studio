@@ -1,4 +1,4 @@
-import type { LucideIcon } from 'lucide-react';
+import type { Icon as IconComponent } from '@three-studio/ui';
 import type { ComponentProps, ReactNode } from 'react';
 
 /** Panel body with the standard background and scroll behaviour. */
@@ -15,7 +15,7 @@ export function PanelPlaceholder({
   title,
   milestone,
 }: {
-  icon: LucideIcon;
+  icon: IconComponent;
   title: string;
   milestone: string;
 }) {

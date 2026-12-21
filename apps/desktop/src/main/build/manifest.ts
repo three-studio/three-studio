@@ -9,10 +9,8 @@ import {
   type CoreRegistries,
   type MaterialDef,
   type PhysicsMaterialDef,
-  type PhysicsSettings,
   type PrefabDoc,
-  type RenderingSettings,
-  type SceneId,
+  type SettingsJson,
   type TextureEncoding,
 } from '@three-studio/core';
 
@@ -31,11 +29,9 @@ export interface ShippedAsset {
 /** Everything a caller has decided to ship, and where it put it. */
 export interface ManifestContents {
   title: string;
-  rendering: RenderingSettings;
-  physics: PhysicsSettings;
+  settings: SettingsJson;
   /** Entry point first; the rest ship for a script to load later. */
   scenes: readonly BuildScene[];
-  loadingScene: SceneId | null;
   assets: readonly ShippedAsset[];
   materials: ReadonlyMap<AssetId, MaterialDef>;
   physicsMaterials: ReadonlyMap<AssetId, PhysicsMaterialDef>;
@@ -98,10 +94,8 @@ export function assembleManifest(registries: CoreRegistries, contents: ManifestC
   return {
     formatVersion: BUILD_FORMAT_VERSION,
     title: contents.title,
-    rendering: contents.rendering,
-    physics: contents.physics,
+    settings: contents.settings,
     scenes: contents.scenes.map(({ id, name, path }) => ({ id, name, path })),
-    loadingScene: contents.loadingScene,
     assets,
     materials: sortedRecord(contents.materials),
     physicsMaterials: sortedRecord(contents.physicsMaterials),
