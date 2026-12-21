@@ -16,8 +16,8 @@ import {
   type Object3D,
 } from 'three/webgpu';
 import type { EditorViewport } from '../../viewport/EditorViewport';
-import type { ViewportService } from '../../services/viewport';
-import type { ModelFacts } from './facts';
+import type { EditorServices } from '../../services/services';
+import { formatCount, formatUnits, type PreviewFacts } from './facts';
 import type { PreviewSurface } from './PreviewSurface';
 
 /** Slightly lighter than the panel, so a dark model still has an edge. */
@@ -59,15 +59,12 @@ export class ModelPreview implements PreviewSurface {
   private model: Object3D | null = null;
   private disposed = false;
 
-  /** The window's viewport service, which makes the viewport if the dock has not asked for it yet. */
-  constructor(private readonly viewports: ViewportService) {}
-
-  async open(container: HTMLElement, url: string): Promise<ModelFacts | null> {
+  async open(container: HTMLElement, url: string, services: EditorServices): Promise<PreviewFacts | null> {
     // The one viewport of this window, created if the dock has not asked for it
     // yet. Nothing here needs it to be showing anything: a viewport with no
     // panel measures a zero box for the edit view and the game's canvas, and
     // sizes its surface to whatever else is asking, which is this.
-    const viewport = await this.viewports.acquire();
+    const viewport = await services.viewport.acquire();
     if (this.disposed) return null;
     this.viewport = viewport;
 
@@ -92,9 +89,9 @@ export class ModelPreview implements PreviewSurface {
     this.model = loaded.object;
     this.pivot.add(this.model);
 
-    const facts = measure(this.model, loaded.animations.length);
-    this.fit(facts.size);
-    return facts;
+    const measured = measure(this.model, loaded.animations.length);
+    this.fit(measured.size);
+    return modelFacts(measured);
   }
 
   update(settings: AssetSettings): void {
@@ -165,12 +162,57 @@ export class ModelPreview implements PreviewSurface {
   }
 }
 
+/** What opening the file found. */
+export interface Measured {
+  readonly meshes: number;
+  readonly triangles: number;
+  readonly materials: number;
+  readonly animations: number;
+  /** Bounding box, in the file's own units — which is the point of showing it. */
+  readonly size: readonly [number, number, number];
+}
+
+/**
+ * The counts, then the bounds and what the draft's scale makes of them; and Fit
+ * to 1 m, which needs those bounds and so is the preview's to offer.
+ */
+export function modelFacts(measured: Measured): PreviewFacts {
+  const plural = (count: number, word: string, many = `${word}s`) => `${count} ${count === 1 ? word : many}`;
+  const counts = [
+    plural(measured.meshes, 'mesh', 'meshes'),
+    `${formatCount(measured.triangles)} tris`,
+    plural(measured.materials, 'material'),
+    ...(measured.animations > 0 ? [plural(measured.animations, 'animation')] : []),
+  ].join(' · ');
+  const extent = Math.max(...measured.size);
+  return {
+    describe: (settings) => {
+      if (settings.kind !== 'model') return [counts];
+      const scale = settings.scale;
+      return [
+        counts,
+        `bounds ${measured.size.map(formatUnits).join(' × ')} → ${formatUnits(extent * scale)} m at ×${scale}`,
+      ];
+    },
+    actions: [
+      {
+        label: 'Fit to 1 m',
+        // The tallest dimension becomes one unit. Not a guess at the true size —
+        // a starting point that puts an Unreal export in the same world as the
+        // grid, from which a real number is a nudge away rather than a rebuild.
+        apply: (settings) =>
+          settings.kind === 'model' && Number.isFinite(extent) && extent > 0 ? { ...settings, scale: 1 / extent } : settings,
+      },
+    ],
+  };
+}
+
 /** Unreal writes its collision hulls into the FBX under this prefix. */
 function isCollisionHull(object: Object3D): boolean {
   return object.name.toUpperCase().startsWith('UCX_');
 }
 
-function measure(model: Object3D, animations: number): ModelFacts {
+function measure(model: Object3D, animations: number): Measured {
   let meshes = 0;
   let triangles = 0;
   const materials = new Set<unknown>();
@@ -191,7 +233,6 @@ function measure(model: Object3D, animations: number): ModelFacts {
   const size = box.isEmpty() ? new Vector3() : box.getSize(new Vector3());
 
   return {
-    kind: 'model',
     meshes,
     triangles,
     materials: materials.size,

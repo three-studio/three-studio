@@ -2,7 +2,6 @@ import type {
   AssetChange,
   AssetId,
   AssetImportResultJson,
-  AssetKind,
   AssetManifestJson,
   AssetSettingsJson,
   DeviceLogs,
@@ -23,6 +22,7 @@ import type {
   Decoded,
 } from '@three-studio/core';
 import {
+  checked,
   checks,
   decodeProjectFile,
   decodeRefusedFile,
@@ -31,6 +31,7 @@ import {
   listOf,
   oneOf,
   RecordReader,
+  recordDecoder,
 } from '@three-studio/core';
 
 /** What a member takes and answers: a pair of types, never a value. */
@@ -276,11 +277,11 @@ export interface BuildSize {
   /** The compiled behaviour bundle. */
   scripts: number;
   /**
-   * What shipped out of `assets/`, by kind rather than by the three that
-   * usually matter. Read off the importers' own directories, so a kind added
-   * there arrives here with nothing to edit.
+   * What shipped out of `assets/`, by the kind's id — every registered kind,
+   * a module's included, so a kind added arrives here with nothing to edit.
+   * A record, the JSON form: the report reads it by each registered kind.
    */
-  assets: Record<AssetKind, number>;
+  assets: Readonly<Record<string, number>>;
 }
 
 export interface ExportResult {
@@ -600,24 +601,12 @@ export function decodeExportProgress(value: unknown, path: DecodePath = []): Dec
 }
 
 function readBuildSize(size: RecordReader): BuildSize {
-  const assets = size.record('assets');
   return {
     total: size.read('total', checks.number),
     player: size.read('player', checks.number),
     scenes: size.read('scenes', checks.number),
     scripts: size.read('scripts', checks.number),
-    // Every kind, as the export counts them: a kind left out is a row the
-    // report would show as nothing.
-    assets: {
-      model: assets.read('model', checks.number),
-      texture: assets.read('texture', checks.number),
-      material: assets.read('material', checks.number),
-      physicsMaterial: assets.read('physicsMaterial', checks.number),
-      prefab: assets.read('prefab', checks.number),
-      shader: assets.read('shader', checks.number),
-      audio: assets.read('audio', checks.number),
-      script: assets.read('script', checks.number),
-    },
+    assets: size.decode('assets', recordDecoder(checks.string, checked(checks.number))) ?? {},
   };
 }
 

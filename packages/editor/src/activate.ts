@@ -27,6 +27,7 @@ import { pane as waterPane } from './components/water/pane';
 import { menu as waterMenu } from './components/water/menu';
 import { overlay as waterOverlay } from './components/water/overlay';
 import { HIERARCHY_ICONS } from './components/icons';
+import { KERNEL_ASSET_KIND_VIEWS } from './assets/kindViews';
 import { ASSET_COMMANDS } from './commands/assetCommands';
 import type { Command } from './commands/command';
 import { DEVICE_COMMANDS } from './commands/deviceCommands';
@@ -181,8 +182,8 @@ const OVERLAYS: readonly EntityOverlay[] = [
 
 /**
  * Registers the kernel's commands, menus, toolbar items, panels, viewport
- * tools, panes, Add menu groups, viewport overlays, world overlays, and the Hierarchy's icons, decorations and row
- * buttons. Disposing takes them out again.
+ * tools, panes, Add menu groups, viewport overlays, world overlays, the Hierarchy's icons, decorations and row
+ * buttons, and the asset kinds' views. Disposing takes them out again.
  */
 export function activateEditor(registries: EditorRegistries): Disposable {
   return combineDisposables([
@@ -200,5 +201,6 @@ export function activateEditor(registries: EditorRegistries): Disposable {
     ...HIERARCHY_ICONS.map((icon) => registries.icons.register(icon)),
     ...KERNEL_DECORATIONS.map((decoration) => registries.hierarchyDecorations.register(decoration)),
     ...KERNEL_ROW_BUTTONS.map((button) => registries.rowButtons.register(button)),
+    ...KERNEL_ASSET_KIND_VIEWS.map((view) => registries.assetKindViews.register(view)),
   ]);
 }

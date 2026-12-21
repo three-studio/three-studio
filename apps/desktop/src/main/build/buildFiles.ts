@@ -1,11 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import {
-  BUILD_LAYOUT,
-  assetKindInfo,
-  type AssetKind,
-  type CoreRegistries,
-} from '@three-studio/core';
+import { BUILD_LAYOUT, type CoreRegistries } from '@three-studio/core';
 import type { BuildSize } from '@three-studio/host-api';
 import { AssetError } from '../assetFiles';
 import { foldKey, toBuildPath } from './buildPath';
@@ -226,10 +221,10 @@ export function parseBuildFileList(value: unknown): BuildFileList {
  * kind's default folder was counted as part of the player.
  */
 export function sizeOf(registries: CoreRegistries, files: readonly PlannedFile[]): BuildSize {
-  const assets = Object.fromEntries(
-    [...assetKindInfo(registries).keys()].map((kind) => [kind, 0]),
-  ) as Record<AssetKind, number>;
-  const size: BuildSize = { total: 0, player: 0, scenes: 0, scripts: 0, assets };
+  // Every registered kind, so the report's rows are the same whatever shipped.
+  const assets: Record<string, number> = {};
+  for (const kind of registries.assetKinds.values()) assets[kind.id] = 0;
+  const size = { total: 0, player: 0, scenes: 0, scripts: 0 };
 
   for (const file of files) {
     size.total += file.bytes;
@@ -241,7 +236,7 @@ export function sizeOf(registries: CoreRegistries, files: readonly PlannedFile[]
         size.scripts += file.bytes;
         break;
       case 'asset':
-        size.assets[file.role.assetKind] = (size.assets[file.role.assetKind] ?? 0) + file.bytes;
+        assets[file.role.assetKind] = (assets[file.role.assetKind] ?? 0) + file.bytes;
         break;
       // The page, the engine and the manifest, deliberately one row: one fixed
       // cost as far as anyone reading this is concerned, and a row nothing
@@ -254,5 +249,5 @@ export function sizeOf(registries: CoreRegistries, files: readonly PlannedFile[]
     }
   }
 
-  return size;
+  return { ...size, assets };
 }

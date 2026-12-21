@@ -10,7 +10,9 @@ import {
   type StagedFile,
   type TextureSettings,
 } from '@three-studio/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { clipFacts } from '../src/import/preview/AudioPreview';
+import { modelFacts } from '../src/import/preview/ModelPreview';
 import {
   applySettingsToKin,
   buildImportPlan,
@@ -21,6 +23,8 @@ import {
   type ImportRow,
 } from '../src/import/plan';
 import { deriveRows } from '../src/inspector/derivePane';
+import { builtInRegistries } from './registries';
+import { testHost, testServices } from './services';
 
 /*
  * What the dialog sends to the main process, and what it does not. Pure on
@@ -231,5 +235,44 @@ describe('the counts under the list', () => {
       unsupported: 1,
       duplicates: 1,
     });
+  });
+});
+
+describe('what the preview read', () => {
+  const tree = modelFacts({ meshes: 2, triangles: 4800, materials: 1, animations: 0, size: [2746, 1000, 500] });
+
+  it('says a model’s counts, then its bounds at the draft’s scale', () => {
+    expect(tree.describe(fbx({ scale: 0.01 }))).toEqual([
+      '2 meshes · 4.8k tris · 1 material',
+      'bounds 2746 × 1000 × 500 → 27.5 m at ×0.01',
+    ]);
+  });
+
+  it('offers Fit to 1 m, from the model’s bounds whatever its scale', () => {
+    const [fit] = tree.actions ?? [];
+    expect(fit?.label).toBe('Fit to 1 m');
+    expect(fit?.apply(fbx({ scale: 3 }))).toMatchObject({ scale: 1 / 2746 });
+    // Another kind's settings are left as they are.
+    const png = { ...textureKind.create() };
+    expect(fit?.apply(png)).toBe(png);
+  });
+
+  it('settles a clip’s length, channels and rate into its row once the preview has read them', async () => {
+    const registries = builtInRegistries();
+    const staged = { ...clip('step', 0), settings: audioKind.create() };
+    const services = testServices({
+      registries,
+      host: testHost({ 'assets:openImport': { sessionId: 'session', files: [staged], folder: '' } }).bridge,
+    });
+    void services.import.open(['/tmp/step.wav']);
+    await vi.waitFor(() => expect(services.import.store.getState().sessionId).toBe('session'));
+
+    const facts = clipFacts({ seconds: 3.2, channels: 1, sampleRate: 44_100 });
+    services.import.setFacts(facts);
+
+    const { rows, facts: held } = services.import.store.getState();
+    expect(held).toBe(facts);
+    expect(facts.describe(audioKind.create())).toEqual(['0:03 · mono · 44 kHz']);
+    expect(rows[0]?.settings).toMatchObject({ kind: 'audio', facts: { seconds: 3.2, channels: 1, sampleRate: 44_100 } });
   });
 });

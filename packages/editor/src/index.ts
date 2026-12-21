@@ -52,6 +52,10 @@ export type { ViewState } from './viewport/viewState';
 /* What a module's code is contained under, and the icon it hands the editor. */
 export type { Contribution } from './services/console';
 export type { Icon } from '@three-studio/ui';
+/* How an asset kind shows in the editor. */
+export type { AssetKindView } from './assets/kindView';
+export type { PreviewAction, PreviewFacts } from './import/preview/facts';
+export type { PreviewSurface } from './import/preview/PreviewSurface';
 export { ToolbarGroup } from './shell/ToolbarGroup';
 export { commandSnapshot, toolbarItems } from './shell/toolbars';
 export {

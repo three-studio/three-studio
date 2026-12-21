@@ -17,8 +17,10 @@ import {
   updateRowSettings,
   type ImportRow,
 } from '../import/plan';
-import type { AssetFacts } from '../import/preview/facts';
+import type { PreviewFacts } from '../import/preview/facts';
 import { remapFolder, type AssetsService } from './assets';
+import type { ConsoleService } from './console';
+import { contained } from './contained';
 import type { NotificationsService } from './notifications';
 import type { ReadonlyStore } from './store';
 
@@ -39,7 +41,7 @@ export interface ImportState {
    */
   readonly browsePath: string;
   /** What the preview read about the selected file; cleared when it changes. */
-  readonly facts: AssetFacts | null;
+  readonly facts: PreviewFacts | null;
   /** True while the session is opening or the import is running. */
   readonly busy: boolean;
   readonly error: string | null;
@@ -67,16 +69,12 @@ export interface ImportService {
 
   select(id: string): void;
   /**
-   * Records what the preview found, and — for a clip — writes it into the
-   * settings that will become the sidecar.
-   *
-   * The renderer is the only thing in the app that can read a sound's length:
-   * there is no `decodeAudioData` under Node, so the main process cannot sniff
-   * it the way it sniffs an Ultra HDR marker. The preview has already decoded
-   * the file to draw its waveform, and throwing the answer away meant the
-   * Project panel could never show a duration.
+   * Records what the selected file's preview found, and applies its `settle`
+   * to the row's settings, once: a clip's length, channels and rate, which only
+   * the renderer can read and the Project panel's line shows. Contained: the
+   * preview is its kind's view's code.
    */
-  setFacts(facts: AssetFacts | null): void;
+  setFacts(facts: PreviewFacts | null): void;
   /** Picks a destination. `''` is Automatic. */
   setFolder(folder: string): void;
   /** Moves the destination browser without changing the destination. */
@@ -90,14 +88,6 @@ export interface ImportService {
   editSettings(id: string, settings: AssetSettings): void;
   applyToAll(id: string): void;
   reset(id: string): void;
-  /**
-   * Scales a model row so its tallest side is one unit.
-   *
-   * Needs the bounding box, which only exists once the file has been opened,
-   * and opening files is the preview's job: so it is answered here, where both
-   * the facts and the settings are in reach.
-   */
-  fitToMetre(id: string): void;
   confirm(): Promise<void>;
   cancel(): void;
 }
@@ -121,6 +111,7 @@ export function createImportService(
   host: StudioBridge,
   assets: AssetsService,
   notifications: NotificationsService,
+  console: ConsoleService,
 ): ImportService {
   const store = createStore<ImportState>()(() => ({ ...CLOSED, folder: '', browsePath: '' }));
   const { getState: get, setState: set } = store;
@@ -193,12 +184,12 @@ export function createImportService(
     select: (id) => set({ selectedId: id, facts: null }),
     setFacts: (facts) =>
       set((state) => {
-        const id = state.selectedId;
-        if (facts?.kind !== 'audio' || id === null) return { facts };
-        const row = state.rows.find((candidate) => candidate.file.id === id);
-        if (!row || row.settings?.kind !== 'audio') return { facts };
-        const { seconds, channels, sampleRate } = facts;
-        return { facts, rows: updateRowSettings(state.rows, id, { ...row.settings, facts: { seconds, channels, sampleRate } }) };
+        const row = state.rows.find((candidate) => candidate.file.id === state.selectedId);
+        const settings = row?.settings ?? null;
+        if (facts?.settle === undefined || row === undefined || settings === null) return { facts };
+        const contribution = { kind: 'asset kind', id: settings.kind };
+        const settled = contained(console, contribution, () => facts.settle?.(settings) ?? settings, settings);
+        return { facts, rows: updateRowSettings(state.rows, row.file.id, settled) };
       }),
     setFolder: (folder) => set({ folder }),
     showFolder: (path) => set({ browsePath: path }),
@@ -227,19 +218,6 @@ export function createImportService(
     editSettings: (id, settings) => set((state) => ({ rows: updateRowSettings(state.rows, id, settings) })),
     applyToAll: (id) => set((state) => ({ rows: applySettingsToKin(state.rows, id) })),
     reset: (id) => set((state) => ({ rows: resetRow(state.rows, id) })),
-
-    fitToMetre: (id) => {
-      const state = get();
-      const row = state.rows.find((candidate) => candidate.file.id === id);
-      const facts = state.facts;
-      if (row?.settings?.kind !== 'model' || facts?.kind !== 'model') return;
-      const extent = Math.max(...facts.size);
-      if (!Number.isFinite(extent) || extent <= 0) return;
-      // The tallest dimension becomes one unit. Not a guess at the true size —
-      // a starting point that puts an Unreal export in the same world as the
-      // grid, from which a real number is a nudge away rather than a rebuild.
-      set({ rows: updateRowSettings(state.rows, id, { ...row.settings, scale: 1 / extent }) });
-    },
 
     confirm: async () => {
       const { sessionId, rows, folder } = get();

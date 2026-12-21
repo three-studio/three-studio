@@ -21,7 +21,8 @@ import { PanelToolbar } from './PanelShell';
 import { useServices } from '../servicesContext';
 import { AssetList } from './project/AssetList';
 import { Breadcrumbs } from './project/Breadcrumbs';
-import { KIND_FILTERS, SORT_LABELS } from './project/kinds';
+import { SORT_LABELS } from './project/labels';
+import { useRegistries } from '../registriesContext';
 import { AssetTile, FolderTile } from './project/tiles';
 import { tooltip } from '@three-studio/ui';
 
@@ -37,6 +38,7 @@ const VIEW_LABELS = { grid: 'Grid view', list: 'List view' } as const;
  */
 export function ProjectPanel() {
   const services = useServices();
+  const kinds = useRegistries().assetKinds;
   const { assets: store, audio } = services;
   const manifest = useStore(store.store, (s) => s.manifest);
   const query = useStore(store.store, (s) => s.query);
@@ -61,8 +63,8 @@ export function ProjectPanel() {
   }, [store]);
 
   const assets = useMemo(
-    () => filterAndSortAssets({ manifest, query, kindFilter, folder, sortKey, sortAscending }),
-    [manifest, query, kindFilter, folder, sortKey, sortAscending],
+    () => filterAndSortAssets({ kinds, manifest, query, kindFilter, folder, sortKey, sortAscending }),
+    [kinds, manifest, query, kindFilter, folder, sortKey, sortAscending],
   );
 
   const folders = useMemo(() => childFolders(manifest, folder), [manifest, folder]);
@@ -238,16 +240,17 @@ export function ProjectPanel() {
       </PanelToolbar>
 
       <div className="flex items-center gap-1 border-b border-line bg-surface-2/60 px-2 py-1">
-        {KIND_FILTERS.map((filter) => (
+        {/* All, then every registered kind in the order it registered, by its plural. */}
+        {[{ id: 'all' as const, plural: 'All' }, ...kinds.values()].map((filter) => (
           <button
-            key={filter.value}
+            key={filter.id}
             type="button"
-            onClick={() => store.setKindFilter(filter.value)}
+            onClick={() => store.setKindFilter(filter.id)}
             className={`rounded-sm px-1.5 py-0.5 text-2xs ${
-              kindFilter === filter.value ? 'bg-accent-dim text-ink' : 'text-ink-muted hover:text-ink'
+              kindFilter === filter.id ? 'bg-accent-dim text-ink' : 'text-ink-muted hover:text-ink'
             }`}
           >
-            {filter.label}
+            {filter.plural}
           </button>
         ))}
         <div className="flex-1" />

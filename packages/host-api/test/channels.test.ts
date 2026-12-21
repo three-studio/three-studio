@@ -84,10 +84,8 @@ describe('a reply missing a field', () => {
     expect(faults(CHANNELS.devices.status.reply(status, []))).toEqual(['devices: is missing']);
 
     const result = samples.build.export.reply;
-    const { audio: _audio, ...assets } = result.size.assets;
-    expect(faults(CHANNELS.build.export.reply({ ...result, size: { ...result.size, assets } }, []))).toEqual([
-      'size.assets.audio: is missing',
-    ]);
+    const { assets: _assets, ...size } = result.size;
+    expect(faults(CHANNELS.build.export.reply({ ...result, size }, []))).toEqual(['size.assets: is missing']);
   });
 });
 

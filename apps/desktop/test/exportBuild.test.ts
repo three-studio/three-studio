@@ -1535,11 +1535,11 @@ describe('what the build weighs', () => {
     // in it.
     expect(size.player).toBeGreaterThan(0);
     expect(size.scenes).toBeGreaterThan(0);
-    expect(size.assets.texture).toBeGreaterThan(0);
-    expect(size.assets.audio).toBeGreaterThan(0);
-    // Nothing shipped of these, and the rows exist anyway: a total record is
-    // what makes a kind added to the importers arrive here on its own.
-    expect(size.assets.model).toBe(0);
+    expect(size.assets['texture']).toBeGreaterThan(0);
+    expect(size.assets['audio']).toBeGreaterThan(0);
+    // Nothing shipped of these, and the rows exist anyway: one per registered
+    // kind, so a module's kind arrives here on its own.
+    expect(size.assets['model']).toBe(0);
     expect(size.scripts).toBe(0);
 
     /*

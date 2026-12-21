@@ -8,7 +8,8 @@ import { useServices } from '../../servicesContext';
 import { setAssetDragPayload } from '../../assets/assetDrag';
 import { showInFileManagerLabel } from '../../platform';
 import type { AssetSortKey } from '../../services/assets';
-import { KIND_ICON, formatBytes } from './kinds';
+import { GENERIC_ASSET_ICON } from '../../assets/kindView';
+import { formatBytes } from './labels';
 import { tooltip } from '@three-studio/ui';
 
 /**
@@ -91,7 +92,7 @@ export function AssetList({
       ))}
 
       {assets.map((asset) => {
-        const Icon = KIND_ICON[asset.kind];
+        const Icon = registries.assetKindViews.get(asset.kind)?.icon ?? GENERIC_ASSET_ICON;
         return (
           <div
             key={asset.id}
@@ -106,7 +107,7 @@ export function AssetList({
           >
             <Icon size={12} className="shrink-0 text-ink-muted" />
             <span className="min-w-0 flex-1 truncate text-ink">{asset.name}</span>
-            <span className="w-16 capitalize text-ink-dim">{asset.kind}</span>
+            <span className="w-16 truncate text-ink-dim">{registries.assetKinds.get(asset.kind)?.label ?? asset.kind}</span>
             <span className="w-16 text-right text-ink-dim">{formatBytes(asset.sizeBytes)}</span>
             <span className="w-20 text-right text-ink-dim">
               {new Date(asset.importedAt).toLocaleDateString()}

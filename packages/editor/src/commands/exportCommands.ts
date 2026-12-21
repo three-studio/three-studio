@@ -1,23 +1,10 @@
-import { fixedId, type AssetKind } from '@three-studio/core';
+import { fixedId, type CoreRegistries } from '@three-studio/core';
 import type { BuildSize } from '@three-studio/host-api';
 import { formatBytes } from '../import/preview/facts';
 import { showInFileManagerLabel } from '../platform';
 import { selectWindowUnsaved } from '../services/documents';
 import type { ViewportServices } from '../viewport/viewportServices';
 import { defineCommand, type Command } from './command';
-
-/** What each of the kernel's asset kinds is called in the report. */
-const KIND_LABELS: readonly (readonly [AssetKind, string])[] = [
-  ['model', 'Models'],
-  ['texture', 'Textures'],
-  ['audio', 'Audio'],
-  ['material', 'Materials'],
-  ['physicsMaterial', 'Physics materials'],
-  ['prefab', 'Prefabs'],
-  ['shader', 'Shaders'],
-  // Never in a build: scripts ship compiled, as the row below them.
-  ['script', 'Script sources'],
-];
 
 /**
  * Where the megabytes went, as a column that lines up.
@@ -28,9 +15,11 @@ const KIND_LABELS: readonly (readonly [AssetKind, string])[] = [
  *
  * Biggest first, because the question is always which row to attack. Empty rows
  * are dropped: a build with no audio should not have to be read past a line
- * saying it has no audio.
+ * saying it has no audio. An asset row per registered kind, by its plural —
+ * scripts' sources among them, which never ship: the compiled bundle is the
+ * Scripts row above, and theirs is always empty.
  */
-function breakdown(size: BuildSize): string {
+function breakdown(kinds: CoreRegistries['assetKinds'], size: BuildSize): string {
   type Row = [label: string, bytes: number];
 
   const rows: Row[] = [
@@ -38,7 +27,7 @@ function breakdown(size: BuildSize): string {
     ['Scenes', size.scenes],
     ['Scripts', size.scripts],
   ];
-  for (const [kind, label] of KIND_LABELS) rows.push([label, size.assets[kind]]);
+  for (const kind of kinds.values()) rows.push([kind.plural, size.assets[kind.id] ?? 0]);
 
   const shown = rows.filter(([, bytes]) => bytes > 0).sort(([, a], [, b]) => b - a);
   shown.push(['Total', size.total]);
@@ -81,7 +70,7 @@ const UNSAVED_WARNING =
  * action. The success carries a shortcut to the folder — a shortcut, not the
  * only way there, since the path is also in the message.
  */
-export function exportProject({ host, notifications, documents }: ViewportServices): void {
+export function exportProject(registries: CoreRegistries, { host, notifications, documents }: ViewportServices): void {
   // Asked as the export starts, which is when it reads the project.
   const unsaved = selectWindowUnsaved(documents.store.getState());
   const id = notifications.push({
@@ -114,7 +103,7 @@ export function exportProject({ host, notifications, documents }: ViewportServic
       // The breakdown and the folder, with any warnings above them: a warning
       // is why the disclosure opens itself, and the report is why it is worth
       // opening when there is none.
-      const report = [breakdown(result.size), '', result.outputDir].join('\n');
+      const report = [breakdown(registries.assetKinds, result.size), '', result.outputDir].join('\n');
 
       notifications.update(id, {
         kind: warnings.length > 0 ? 'warning' : 'success',
@@ -166,7 +155,7 @@ export const runExport = defineCommand({
   // The build reads the project off disk, so there has to be one open. The
   // main process refuses without it; saying so here greys the entry instead.
   can: (ctx) => ctx.services.project.store.getState().summary !== null,
-  run: (ctx) => exportProject(ctx.services),
+  run: (ctx) => exportProject(ctx.registries, ctx.services),
 });
 
 export const EXPORT_COMMANDS: readonly Command[] = [

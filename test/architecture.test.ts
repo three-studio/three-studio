@@ -399,15 +399,17 @@ function cycles(): string[][] {
 }
 
 /*
- * The cycles that exist today, named so that a third one cannot arrive quietly.
+ * The cycles that exist today, named so that another cannot arrive quietly.
  *
  * This list is debt, not permission. Each is closed by a task in this refactor,
  * and each entry goes away with it — the test fails on a cycle that is gone
- * just as loudly as on a new one, which is what keeps the list honest. Two have
+ * just as loudly as on a new one, which is what keeps the list honest. Three have
  * gone that way already: `assetField` reached into the import store to open a
  * dialog and into the dock to raise a panel, and both are handed to it now;
- * and the project store reached for the viewport to hand its binder a resolver
- * that the binder's asset cache now takes when it is made.
+ * the project store reached for the viewport to hand its binder a resolver
+ * that the binder's asset cache now takes when it is made; and the preview
+ * surfaces' chooser imported the previews that named its type, where each
+ * kind's view now loads its own.
  *
  * Ordered by first path, which is how `cycles()` returns them.
  */
@@ -422,21 +424,10 @@ const KNOWN_CYCLES: string[][] = [
     'apps/desktop/src/main/import/ImportPipeline.ts',
     'apps/desktop/src/main/import/ImportSession.ts',
   ],
-  /*
-   * The preview surfaces and the surface they share. The three previews take
-   * only the type; `PreviewSurface` reaches back with a dynamic `import()`,
-   * which is also why `ModelPreview` is a chunk of its own in the build.
-   */
-  [
-    'packages/editor/src/import/preview/AudioPreview.ts',
-    'packages/editor/src/import/preview/ImagePreview.ts',
-    'packages/editor/src/import/preview/ModelPreview.ts',
-    'packages/editor/src/import/preview/PreviewSurface.ts',
-  ],
 ];
 
 describe('import cycles', () => {
-  it('has exactly the two this refactor is here to remove', () => {
+  it('has exactly the one this refactor is here to remove', () => {
     expect(cycles()).toEqual(KNOWN_CYCLES);
   });
 });

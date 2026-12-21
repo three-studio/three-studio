@@ -23,7 +23,7 @@ export type Counts = { readonly [K in Kind]?: number };
  * `ReadonlyMap` is a table.
  */
 export const RECORD: ReadonlyMap<string, Counts> = new Map([
-  ['apps/desktop/src/main/build/buildFiles.ts', { as: 7, nonNull: 1 }],
+  ['apps/desktop/src/main/build/buildFiles.ts', { as: 6, nonNull: 1 }],
   ['apps/desktop/src/main/build/buildPath.ts', { as: 1 }],
   ['apps/desktop/src/main/build/buildPlan.ts', { as: 1, nonNull: 1 }],
   ['apps/desktop/src/main/build/outputFolder.ts', { as: 1, state: 1 }],
@@ -82,13 +82,11 @@ export const RECORD: ReadonlyMap<string, Counts> = new Map([
   ['packages/editor/src/components/audioSource/overlay.ts', { as: 2 }],
   ['packages/editor/src/components/light/menu.ts', { as: 1 }],
   ['packages/editor/src/panels/ConsolePanel.tsx', { as: 1 }],
-  ['packages/editor/src/panels/project/kinds.ts', { as: 1 }],
   ['packages/editor/src/viewport/RotationReadout.ts', { as: 1 }],
   ['packages/editor/src/viewport/SelectionOutline.ts', { as: 1 }],
   ['packages/editor/test/audioPreview.test.ts', { as: 8 }],
   ['packages/editor/test/deviceView.test.ts', { nonNull: 10 }],
   ['packages/editor/test/dropPlane.test.ts', { nonNull: 6 }],
-  ['packages/editor/test/exportCommands.test.ts', { as: 1 }],
   ['packages/editor/test/fullScreen.test.ts', { as: 1 }],
   ['packages/editor/test/hierarchyGestures.test.ts', { nonNull: 27 }],
   ['packages/editor/test/inspectorSchema.test.ts', { as: 3 }],

@@ -430,7 +430,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
         // that refused what a drop accepts would be the odd one out.
         properties: ['openFile', 'multiSelections', 'openDirectory'],
         filters: [...assetKindInfo(deps.registries)].map(([kind, info]) => ({
-          name: `${kind[0]?.toUpperCase()}${kind.slice(1)}s`,
+          name: deps.registries.assetKinds.get(kind)?.plural ?? kind,
           extensions: [...info.extensions],
         })),
       };

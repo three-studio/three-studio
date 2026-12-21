@@ -173,8 +173,10 @@ export interface AssetsService {
 /**
  * Unity's typed search: a bare word matches the name, `t:` narrows by type and
  * `f:` by folder, so a query like `t:texture rock` reads the way it does there.
+ * A type is matched by its kind's id or its label, as `kinds` registers them.
  */
 export function filterAndSortAssets(state: {
+  kinds: CoreRegistries['assetKinds'];
   manifest: AssetManifest;
   query: string;
   kindFilter: AssetKind | 'all';
@@ -199,8 +201,9 @@ export function filterAndSortAssets(state: {
 
   const filtered = state.manifest.assets.filter((asset) => {
     if (state.kindFilter !== 'all' && asset.kind !== state.kindFilter) return false;
-    // The kind lowered as the query is: `t:physicsmaterial` is how it is typed.
-    if (typeTerm !== null && !asset.kind.toLowerCase().startsWith(typeTerm)) return false;
+    // The kind lowered as the query is: `t:physicsmaterial` is how it is typed,
+    // and `t:physics` the label's first word.
+    if (typeTerm !== null && !matchesType(state.kinds, asset.kind, typeTerm)) return false;
     if (folderTerm !== null && !asset.folder.toLowerCase().includes(folderTerm)) return false;
 
     if (!searching && asset.folder !== state.folder) return false;
@@ -222,6 +225,11 @@ export function filterAndSortAssets(state: {
         return (a.importedAt - b.importedAt) * direction;
     }
   });
+}
+
+function matchesType(kinds: CoreRegistries['assetKinds'], kind: AssetKind, term: string): boolean {
+  const label = kinds.get(kind)?.label.toLowerCase();
+  return kind.toLowerCase().startsWith(term) || (label !== undefined && label.startsWith(term));
 }
 
 /**

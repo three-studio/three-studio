@@ -1,18 +1,5 @@
-import { importPreviewUrl, type AssetKind, type AssetSettings, type StagedFile } from '@three-studio/core';
-import {
-  AlertTriangle,
-  Atom,
-  Box,
-  Boxes,
-  Copy,
-  FileCode,
-  FileQuestion,
-  Image,
-  Palette,
-  Sparkles,
-  Volume2,
-  type LucideIcon,
-} from 'lucide-react';
+import { importPreviewUrl, type AssetSettings, type StagedFile } from '@three-studio/core';
+import { AlertTriangle, Copy, FileQuestion } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { DialogFrame, tooltip } from '@three-studio/ui';
@@ -20,22 +7,13 @@ import { DestinationBrowser } from './DestinationBrowser';
 import { deriveRows } from '../inspector/derivePane';
 import type { ImportRow } from './plan';
 import { summarise } from './plan';
-import { describeFacts, formatBytes, formatUnits, hasPreview } from './preview/facts';
-import { previewFor, type PreviewSurface } from './preview/PreviewSurface';
+import { assetKindContribution, GENERIC_ASSET_ICON } from '../assets/kindView';
+import { contained } from '../services/contained';
+import { formatBytes } from './preview/facts';
+import type { PreviewSurface } from './preview/PreviewSurface';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
 import { ImportSettingsPane, settingsSignature } from './settingsPane';
-
-const KIND_ICON: Record<AssetKind, LucideIcon> = {
-  model: Box,
-  texture: Image,
-  material: Palette,
-  physicsMaterial: Atom,
-  prefab: Boxes,
-  shader: Sparkles,
-  audio: Volume2,
-  script: FileCode,
-};
 
 const BUTTON =
   'rounded-xs border border-line-soft px-2.5 py-1 text-2xs text-ink-muted hover:bg-surface-3 hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent';
@@ -189,8 +167,9 @@ function FileList({
 
 function FileRow({ row, selected }: { row: ImportRow; selected: boolean }) {
   const store = useServices().import;
+  const views = useRegistries().assetKindViews;
   const supported = row.file.importerId !== null;
-  const Icon = row.file.kind ? KIND_ICON[row.file.kind] : FileQuestion;
+  const Icon = row.file.kind === null ? FileQuestion : (views.get(row.file.kind)?.icon ?? GENERIC_ASSET_ICON);
 
   return (
     <div
@@ -276,33 +255,56 @@ function SettingsColumn({ row }: { row: ImportRow }) {
  *
  * `key`ed on the file id one level up, so switching rows remounts rather than
  * trying to talk a WebGPU renderer into becoming an `<audio>` element.
+ *
+ * The surface is the kind's view's, and its code a contribution's: loading it,
+ * applying the settings and what its facts compute are contained, said once
+ * when they throw. A file that does not open is the file's fault, not the
+ * view's, and says so in the preview's place.
  */
 function Preview({ sessionId, row }: { sessionId: string; row: ImportRow }) {
-  const { viewport, import: store } = useServices();
+  const services = useServices();
+  const store = services.import;
+  const views = useRegistries().assetKindViews;
+  const kind = row.file.kind;
+  const view = kind === null ? undefined : views.get(kind);
   const containerRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<PreviewSurface | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const container = containerRef.current;
-    if (container === null || !hasPreview(row.file.kind)) return;
+    if (container === null || kind === null || view?.preview === undefined) return;
+    const contribution = assetKindContribution(kind);
+    const fileId = row.file.id;
+
+    const loading = contained(services.console, contribution, () => view.preview?.() ?? null, null);
 
     let cancelled = false;
     void (async () => {
-      const surface = await previewFor(viewport, row.file.kind);
-      if (surface === null) return;
+      let surface: PreviewSurface | null;
+      try {
+        surface = await loading;
+      } catch (cause) {
+        services.console.fault(contribution, cause);
+        surface = null;
+      }
+      if (surface === null) {
+        if (!cancelled) setFailed(true);
+        return;
+      }
       if (cancelled) {
         surface.dispose();
         return;
       }
       surfaceRef.current = surface;
       try {
-        const facts = await surface.open(container, importPreviewUrl(sessionId, row.file));
+        const facts = await surface.open(container, importPreviewUrl(sessionId, row.file), services);
         if (cancelled) return;
         store.setFacts(facts);
-        // The settings as they stand, so a model opens already scaled rather
-        // than snapping into place on the first edit.
-        if (row.settings) surface.update?.(row.settings);
+        // The settings as they stand — settled by the facts —, so a model opens
+        // already scaled rather than snapping into place on the first edit.
+        const current = store.store.getState().rows.find((candidate) => candidate.file.id === fileId)?.settings ?? null;
+        if (current !== null) contained(services.console, contribution, () => surface.update?.(current), undefined);
       } catch (cause) {
         console.warn('[import] preview failed', cause);
         if (!cancelled) setFailed(true);
@@ -314,16 +316,19 @@ function Preview({ sessionId, row }: { sessionId: string; row: ImportRow }) {
       surfaceRef.current?.dispose();
       surfaceRef.current = null;
     };
-  }, [viewport, store, sessionId, row.file.id, row.file.kind]);
+  }, [services, store, view, sessionId, row.file.id, kind]);
 
   // Settings change far more often than the file does, so this is a separate
   // effect: reloading a 40 MB FBX on every drag of the scale field is not a
   // preview, it is a stall.
   useEffect(() => {
-    if (row.settings) surfaceRef.current?.update?.(row.settings);
-  }, [row.settings]);
+    const surface = surfaceRef.current;
+    const settings = row.settings;
+    if (surface === null || settings === null || kind === null) return;
+    contained(services.console, assetKindContribution(kind), () => surface.update?.(settings), undefined);
+  }, [services, kind, row.settings]);
 
-  if (!hasPreview(row.file.kind) || failed) {
+  if (view?.preview === undefined || failed) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center border-b border-line bg-surface-0/60">
         <p className="text-2xs text-ink-dim">
@@ -342,34 +347,33 @@ function Preview({ sessionId, row }: { sessionId: string; row: ImportRow }) {
 }
 
 /**
- * The line that makes the dialog worth opening.
- *
- * For a model it ends in the bounding box *and what the current scale makes of
- * it*: 2746 units is a number, and "27.5 m at ×0.01" is the answer to the
- * question the author actually has.
+ * The line that makes the dialog worth opening: the file, its size, and what
+ * its preview says of it at the settings as they stand — for a model, its
+ * bounds and what the current scale makes of them.
  */
 function FactsLine({ row }: { row: ImportRow }) {
-  const facts = useStore(useServices().import.store, (state) => state.facts);
-  const summary = describeFacts(facts);
-  const scale = row.settings?.kind === 'model' ? row.settings.scale : null;
-  const size = facts?.kind === 'model' ? facts.size : null;
+  const services = useServices();
+  const facts = useStore(services.import.store, (state) => state.facts);
+  const settings = row.settings;
+  const kind = row.file.kind;
+  const lines =
+    facts === null || settings === null || kind === null
+      ? []
+      : contained(services.console, assetKindContribution(kind), () => facts.describe(settings), []);
+  const [summary, ...more] = lines;
 
   return (
     <div className="shrink-0 border-b border-line px-3 py-1.5">
       <p className="truncate text-2xs text-ink">
         {row.file.fileName}
         <span className="text-ink-dim"> · {formatBytes(row.file.sizeBytes)}</span>
-        {summary && <span className="text-ink-muted"> · {summary}</span>}
+        {summary !== undefined && <span className="text-ink-muted"> · {summary}</span>}
       </p>
-      {size && scale !== null && (
-        <p className="text-2xs text-ink-dim">
-          bounds {size.map(formatUnits).join(' × ')}
-          <span className="text-ink-muted">
-            {' → '}
-            {formatUnits(Math.max(...size) * scale)} m at ×{scale}
-          </span>
+      {more.map((line) => (
+        <p key={line} className="text-2xs text-ink-dim">
+          {line}
         </p>
-      )}
+      ))}
       {row.file.companions.length > 0 && (
         <p className="truncate text-2xs text-ink-dim" {...tooltip(row.file.companions.join('\n'))}>
           brings {row.file.companions.length} file
@@ -386,7 +390,9 @@ function FactsLine({ row }: { row: ImportRow }) {
  * hidden —, refreshed in place when only values do.
  */
 function Settings({ row, settings }: { row: ImportRow; settings: AssetSettings }) {
-  const store = useServices().import;
+  const services = useServices();
+  const store = services.import;
+  const facts = useStore(store.store, (state) => state.facts);
   const kind = useRegistries().assetKinds.get(settings.kind);
   const containerRef = useRef<HTMLDivElement>(null);
   const paneRef = useRef<ImportSettingsPane | null>(null);
@@ -409,7 +415,7 @@ function Settings({ row, settings }: { row: ImportRow; settings: AssetSettings }
     // Built for the rows the signature names; the settings are adopted below.
   }, [store, row.file.id, kind, signature]);
 
-  // "Fit to 1 m" and "Apply to all" change the values from outside the pane, and
+  // A preview's action and "Apply to all" change the values from outside the pane, and
   // the pane is bound to its own copy — without this it goes on showing the
   // number the author did not choose.
   useEffect(() => {
@@ -419,11 +425,22 @@ function Settings({ row, settings }: { row: ImportRow; settings: AssetSettings }
   return (
     <>
       <div ref={containerRef} />
-      {settings.kind === 'model' && (
-        <button type="button" className={`${BUTTON} m-1.5`} onClick={() => store.fitToMetre(row.file.id)}>
-          Fit to 1 m
+      {/* What the preview offers from what it read: a model's Fit to 1 m, from its bounds. */}
+      {facts?.actions?.map((action) => (
+        <button
+          key={action.label}
+          type="button"
+          className={`${BUTTON} m-1.5`}
+          onClick={() =>
+            store.editSettings(
+              row.file.id,
+              contained(services.console, assetKindContribution(settings.kind), () => action.apply(settings), settings),
+            )
+          }
+        >
+          {action.label}
         </button>
-      )}
+      ))}
     </>
   );
 }

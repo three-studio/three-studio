@@ -1,5 +1,6 @@
 import {
   Registry,
+  type AssetKind,
   type CommandId,
   type ComponentTypeId,
   type HierarchyDecorationId,
@@ -15,6 +16,7 @@ import {
 import { createRuntimeRegistries } from '@three-studio/runtime';
 import type { Icon, MenuEntry } from '@three-studio/ui';
 import type { ComponentType } from 'react';
+import type { AssetKindView } from './assets/kindView';
 import type { Command, EditorContext } from './commands/command';
 import type { AddMenuGroup, HierarchyIcon } from './components/registry';
 import type { PaneExtension } from './inspector/fields';
@@ -165,6 +167,8 @@ export interface EditorRegistries extends ViewportRegistries {
   readonly hierarchyDecorations: Registry<HierarchyDecorationId, HierarchyDecoration>;
   /** The buttons after a Hierarchy row's name, the kernel's eye and trash first, in this order. */
   readonly rowButtons: Registry<RowButtonId, RowButton>;
+  /** How each asset kind shows in the Project panel and the import dialog: its icon, thumbnail, line, preview, open. */
+  readonly assetKindViews: Registry<AssetKind, AssetKindView>;
 }
 
 /** The editor's registries, empty. A root fills them by activating, layer by layer. */
@@ -185,5 +189,6 @@ export function createEditorRegistries(): EditorRegistries {
     icons: new Registry('Hierarchy icon'),
     hierarchyDecorations: new Registry('Hierarchy decoration'),
     rowButtons: new Registry('row button'),
+    assetKindViews: new Registry('asset kind view'),
   };
 }

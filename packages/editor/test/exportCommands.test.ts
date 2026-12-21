@@ -1,8 +1,4 @@
-import {
-  assertDefined,
-  createMeshEntity,
-  type AssetKind,
-} from '@three-studio/core';
+import { assertDefined, createMeshEntity } from '@three-studio/core';
 import type { ExportResult } from '@three-studio/host-api';
 import { describe, expect, it, vi } from 'vitest';
 import { exportProject } from '../src/commands/exportCommands';
@@ -19,17 +15,6 @@ const registries = builtInRegistries();
  * say nothing about it: the build simply did not look like the editor.
  */
 
-const KINDS: AssetKind[] = [
-  'model',
-  'texture',
-  'material',
-  'physicsMaterial',
-  'prefab',
-  'shader',
-  'audio',
-  'script',
-];
-
 function result(): ExportResult {
   return {
     outputDir: '/tmp/build',
@@ -41,7 +26,7 @@ function result(): ExportResult {
       player: 10,
       scenes: 0,
       scripts: 0,
-      assets: Object.fromEntries(KINDS.map((kind) => [kind, 0])) as Record<AssetKind, number>,
+      assets: { texture: 0 },
     },
     warnings: [],
   };
@@ -61,7 +46,7 @@ describe('packaging a window with unsaved edits', () => {
   it('says the build was made from the saved files', async () => {
     const services = editorWindow();
     addEntity(services.documents, createMeshEntity('box'));
-    exportProject(services);
+    exportProject(registries, services);
 
     await vi.waitFor(() => expect(toastOf(services).kind).toBe('warning'));
     expect(toastOf(services).details).toMatch(/unsaved changes\. The build was made from the saved files/);
@@ -72,7 +57,7 @@ describe('packaging a window with unsaved edits', () => {
 
   it('says nothing of the kind when everything is saved', async () => {
     const services = editorWindow();
-    exportProject(services);
+    exportProject(registries, services);
 
     await vi.waitFor(() => expect(toastOf(services).kind).toBe('success'));
     expect(toastOf(services).details).not.toMatch(/unsaved/);
