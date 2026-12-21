@@ -105,7 +105,7 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   `this.scenes.data`. Les scènes persistantes du projet (`scenes.persistent`) se chargent en additif, dans l'ordre, et
   démarrent avant l'entrée — dans le Play, sur un device et dans un build, qui les embarque. Une scène tient chaque asset qu'elle nomme, prefabs instanciables compris, de sa lecture à son
   déchargement. Deux scènes d'un monde n'ont jamais un id d'entité en commun : un chargement en conflit est refusé avec
-  un diagnostic.
+  un diagnostic, et un switch l'est avant de quitter la scène active.
 - **Une frame se dessine en couches.** Chaque vue — la vue d'édition, le jeu, l'aperçu d'import, le player, le launcher —
   dessine par son `RenderHost` : la passe 3D d'une scène par une caméra, par la pile de post-traitement quand elle porte un
   effet et sinon par `renderer.render` comme avant ; puis la scène posée par-dessus ; puis les couches d'écran du monde montré

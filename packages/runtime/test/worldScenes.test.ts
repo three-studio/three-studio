@@ -333,6 +333,25 @@ describe('scenes in one world', () => {
     expect(world.warnings.filter((warning) => warning.includes('not loaded'))).toHaveLength(2);
   });
 
+  it('says whether a document could load once the scenes leaving are gone', async () => {
+    const shared = createEntity('Shared');
+    const kept = createEntity('Kept');
+    const world = await playing([], []);
+    const first = await loaded(world, scene('First', [shared]));
+    world.setActiveScene(first);
+    world.startScene(first);
+    const hud = await loaded(world, scene('HUD', [kept]));
+    world.startScene(hud);
+    const copyOf = (template: EntityTemplate): EntityTemplate => ({ entity: { ...template.entity }, components: [] });
+
+    const next = scene('Next', [copyOf(shared)]);
+    expect(world.refusalOf(next)).toMatch(/"Next".*"Shared".*"First"/);
+    expect(world.refusalOf(next, [first])).toBeNull();
+    expect(world.refusalOf({ ...scene('First', []), id: first.id }, [first])).toBeNull();
+    expect(world.refusalOf(scene('Clash', [copyOf(kept)]), [first])).toMatch(/"Clash".*"Kept".*"HUD"/);
+    expect(world.refusalOf({ ...scene('HUD', []), id: hud.id }, [first])).toBe('Scene "HUD" is already loaded.');
+  });
+
   it('says what is wrong with the world only at the start of a scene made active', async () => {
     const world = await playing([], []);
     const hud = await loaded(world, scene('HUD', []));

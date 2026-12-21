@@ -349,11 +349,16 @@ export class Game implements Disposable {
     try {
       const read = await this.options.source.read(next.path);
       if (next.cancelled || this.disposed) return;
+      const document = this.expand(read);
+      // Before the loading scene goes up, which takes the active scene down: a
+      // target the scenes that stay refuse — one sharing an entity id with a
+      // persistent scene, or one of them — leaves the game where it is.
+      this.refuseSwitch(document);
       // Held before the loading scene goes up, which takes the scene left down:
       // with a build's cache, which keeps nothing nobody holds, what the target
       // shares with it would be freed and fetched again.
       next.take(this.hold(read));
-      next.document = this.expand(read);
+      next.document = document;
 
       const loading = this.loadingScene;
       if (loading !== null && loading !== next.path && this.asked !== loading) {
@@ -483,6 +488,16 @@ export class Game implements Disposable {
     const world = this.made;
     const document = next.document;
     if (world === null || document === null) return;
+    // Built at once after the leave: checked again before it, as the world may
+    // have changed since `ready` — an additive scene loaded meanwhile.
+    if (next.scene === null) {
+      try {
+        this.refuseSwitch(document);
+      } catch (cause) {
+        this.cancel(next);
+        throw cause;
+      }
+    }
     next.activated = true;
     if (this.pending === next) this.pending = null;
     const mine = ++this.switches;
@@ -504,6 +519,21 @@ export class Game implements Disposable {
     if (this.switches !== mine) return;
     this.arriving = null;
     this.show(world, next.path, scene);
+  }
+
+  /**
+   * Throws, and says, why `document` could not load once the switch has taken
+   * down what it takes down — the active scene, and a target still arriving.
+   * A restart is no refusal: the active scene leaves first.
+   */
+  private refuseSwitch(document: SceneDoc): void {
+    const world = this.made;
+    if (world === null) return;
+    const leaving = [world.activeScene, this.arriving].filter((scene) => scene !== null);
+    const refusal = world.refusalOf(document, leaving);
+    if (refusal === null) return;
+    world.warn(refusal);
+    throw new Error(refusal);
   }
 
   /**

@@ -566,7 +566,7 @@ export class World {
       options.buildBudgetMs,
       options.holds ?? [],
     );
-    const refusal = this.refusalOf(scene);
+    const refusal = this.refusalOf(scene.document);
     if (refusal !== null) {
       scene.unloaded = true;
       scene.giveHoldsBack();
@@ -588,15 +588,28 @@ export class World {
     return scene;
   }
 
-  /** Why `scene` cannot load: a loaded scene, or an entity id one of the world's holds; `null` when it can. */
-  private refusalOf(scene: LoadedScene): string | null {
-    if (this.loaded.some(({ id }) => id === scene.id)) return `Scene "${scene.name}" is already loaded.`;
-    for (const [id, entity] of scene.document.entities) {
-      const holder = this.document.entities.has(id)
-        ? (this.sceneOf(id)?.name ?? this.document.name)
-        : this.loaded.find((other) => other.document.entities.has(id))?.name;
+  /**
+   * Why `document` could not load beside this world's scenes once `leaving`
+   * are gone: it is a scene that stays loaded, or shares an entity id with
+   * one; `null` when it could.
+   *
+   * Asked with what is leaving by a game before a switch leaves its active
+   * scene: refused after, the game had no active scene left to stay on.
+   */
+  refusalOf(document: SceneDoc, leaving: readonly LoadedScene[] = []): string | null {
+    const staying = this.loaded.filter((scene) => !leaving.includes(scene));
+    if (staying.some(({ id }) => id === document.id)) return `Scene "${document.name}" is already loaded.`;
+    for (const [id, entity] of document.entities) {
+      let holder: string | undefined;
+      if (this.document.entities.has(id)) {
+        const owner = this.sceneOf(id);
+        // A spawn no scene owns lives with the world, and stays.
+        if (owner === null || !leaving.includes(owner)) holder = owner?.name ?? this.document.name;
+      } else {
+        holder = staying.find((other) => other.document.entities.has(id))?.name;
+      }
       if (holder === undefined) continue;
-      return `Scene "${scene.name}" was not loaded: its entity "${entity.name}" (${id}) is in scene "${holder}" too.`;
+      return `Scene "${document.name}" was not loaded: its entity "${entity.name}" (${id}) is in scene "${holder}" too.`;
     }
     return null;
   }

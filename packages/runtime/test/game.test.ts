@@ -943,6 +943,70 @@ describe('persistent scenes', () => {
     game.dispose();
   });
 
+  it('refuses a switch the scenes that stay refuse before it leaves, with no loading scene and behind one; a restart is no refusal', async () => {
+    for (const loadingScene of [undefined, LOADING]) {
+      const log: string[] = [];
+      const scripts = new Map<AssetId, unknown>();
+      const score = createEntity('Score');
+      const hud = scene('HUD', score);
+      const a = logged('A', log, scripts);
+      const changed: string[] = [];
+      const game = gameOf(library(hud, a, scene('Clash', { entity: { ...score.entity }, components: [] }), { ...scene('Loading'), id: LOADING }), {
+        scripts,
+        persistent: [hud.id],
+        ...(loadingScene === undefined ? {} : { loadingScene }),
+      });
+      await game.start('A', structuredClone(a));
+      const world = assertDefined(game.world, 'the world');
+      game.onSceneChanged = (asked) => changed.push(asked);
+
+      await expect(framed(game, game.go('Clash'))).rejects.toThrow(/"Clash".*"Score".*"HUD"/);
+      await expect(framed(game, game.go(hud.id))).rejects.toThrow('Scene "HUD" is already loaded.');
+
+      expect(changed).toEqual([]);
+      expect(names(world)).toEqual([
+        ['A', true],
+        ['HUD', true],
+      ]);
+      expect(world.activeScene?.name).toBe('A');
+      expect(game.current).toBe('A');
+      expect(world.warnings).toEqual(
+        expect.arrayContaining([expect.stringMatching(/^Scene "Clash" was not loaded/), 'Scene "HUD" is already loaded.']),
+      );
+      log.length = 0;
+      await framesUntil(game, () => log.includes('A update'));
+      expect(log).not.toContain('A destroy');
+
+      await framed(game, game.go('A'));
+      expect(names(world)).toEqual([
+        ['HUD', true],
+        ['A', true],
+      ]);
+      game.dispose();
+    }
+  });
+
+  it('refuses a switch at its activation when the world changed after it was ready', async () => {
+    const shared = createEntity('Shared');
+    const game = gameOf(library(scene('B', shared), scene('Side', { entity: { ...shared.entity }, components: [] })));
+    await game.start('A', scene('A'));
+    const world = assertDefined(game.world, 'the world');
+
+    const toB = game.load('B');
+    await toB.ready;
+    const side = game.load('Side', { additive: true });
+    await framed(game, side.ready);
+    await side.activate();
+
+    await expect(toB.activate()).rejects.toThrow(/"B".*"Shared".*"Side"/);
+    expect(names(world)).toEqual([
+      ['A', true],
+      ['Side', true],
+    ]);
+    expect(game.current).toBe('A');
+    game.dispose();
+  });
+
   it('gives back what the reads held when stopped during its start', async () => {
     stubImages();
     const server = await serveModels();
