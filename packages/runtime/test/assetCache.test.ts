@@ -5,15 +5,26 @@ import {
   modelKind,
   modelType,
   renderingBatching,
+  textureKind,
+  createMaterial,
   type AssetId,
   type EntityId,
   type SceneDoc,
 } from '@three-studio/core';
-import { Mesh, MeshStandardMaterial, type BufferGeometry, type Object3D, type Texture } from 'three/webgpu';
+import {
+  Mesh,
+  MeshStandardMaterial,
+  RepeatWrapping,
+  SRGBColorSpace,
+  type BufferGeometry,
+  type Object3D,
+  type Texture,
+} from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { SceneBinder } from '../src/SceneBinder';
+import { buildMaterial } from '../src/systems/material';
 import { serveModels, stubImages, type ModelServer } from './assetFixtures';
 import { builtInRegistries } from './registries';
 import { CameraClaims } from '../src/world/cameras';
@@ -310,6 +321,27 @@ describe('an asset invalidated', () => {
 });
 
 describe('an image', () => {
+  it('keeps the colour space and wrapping its material chose when it lands after the material was built', () => {
+    const loads = stubImages({ manual: true });
+    // Data, clamped: what the asset says, which a base colour map overrides.
+    const settings = { ...textureKind.create(), colorSpace: 'linear', wrap: 'clamp', generateMipmaps: false } as const;
+    const cache = new AssetCache(registries, {
+      resolver: { url: () => 'http://127.0.0.1/bricks.png', settings: (id) => (id === BRICKS ? settings : null) },
+      idleBudgetBytes: ROOMY,
+    });
+    const { material } = buildMaterial({ ...createMaterial(), colorMap: BRICKS, wrap: 'repeat' }, cache);
+    const map = assertDefined(material.map, 'the base colour map');
+
+    assertDefined(loads[0], 'the load').land();
+
+    // A material built after the image landed gets these, so one built before
+    // it must too: the slot decides colour or data, the material the tiling.
+    expect(map.colorSpace).toBe(SRGBColorSpace);
+    expect(map.wrapS).toBe(RepeatWrapping);
+    // What only the asset decides still comes from its settings.
+    expect(map.generateMipmaps).toBe(false);
+  });
+
   it('is decoded once for two holds, each a clone of its own sharing the image', () => {
     const loads = stubImages({ manual: true });
     const cache = cacheOver(null, 0);

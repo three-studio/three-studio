@@ -497,11 +497,21 @@ export class AssetCache {
   private imageLanded(entry: ImageEntry): void {
     const settings = this.settingsOf(entry.id);
     for (const clone of entry.waiting) {
+      // The holder's, kept: the clone took the asset's colour space and wrapping
+      // at its hold, and a material then set its own per slot — colour or data,
+      // its tiling. Applying the settings again here put the asset's back over
+      // them, so a map read as linear or sRGB depending on whether its image
+      // landed before or after its material was built: the edit view one way,
+      // Play's start and a build the other.
+      const { colorSpace, wrapS, wrapT } = clone;
       adoptDecodedParameters(clone, entry.master);
       // After adoption, not before: `adoptDecodedParameters` copies the decoded
       // filtering and mipmaps off the master, which would otherwise undo
       // exactly the fields the author set at import.
       if (settings?.kind === 'texture') applyTextureSettings(clone, settings);
+      clone.colorSpace = colorSpace;
+      clone.wrapS = wrapS;
+      clone.wrapT = wrapT;
       clone.needsUpdate = true;
     }
     entry.waiting.clear();
