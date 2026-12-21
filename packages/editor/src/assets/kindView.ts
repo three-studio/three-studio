@@ -1,13 +1,22 @@
-import type { AssetEntry, AssetKind } from '@three-studio/core';
+import type { AssetEntry, AssetKind, EntityId, Vec3 } from '@three-studio/core';
 import type { Icon } from '@three-studio/ui';
 import { File } from 'lucide-react';
 import type { ComponentType } from 'react';
+import type { EditorContext } from '../commands/command';
 import type { PreviewSurface } from '../import/preview/PreviewSurface';
 import type { EditorServices } from '../services/services';
 
 /**
+ * Where a dropped asset goes: a point on the view, where it was let go; or under
+ * a Hierarchy row's entity, at its origin — `null`, the Hierarchy's empty
+ * space, a root at the world's origin.
+ */
+export type DropTarget = { readonly point: Vec3 } | { readonly parent: EntityId | null };
+
+/**
  * How the editor shows an asset of one kind: what its tile, its list row, its
- * import row and its preview look like, and what a double-click does.
+ * import row and its preview look like, what a double-click does and what a
+ * drop places.
  *
  * Registered by the editor part of whoever defines the kind (`assetKindViews`),
  * so the Project panel and the import dialog read it by the asset's kind and
@@ -35,6 +44,12 @@ export interface AssetKindView {
    * loaders.
    */
   preview?(): Promise<PreviewSurface>;
+  /**
+   * What a drop of it places, on the view or the Hierarchy: one undo step,
+   * selected. Asked only once the scene takes an edit and the parent a child,
+   * which the kernel checks; a kind without it is accepted by no drop.
+   */
+  place?(asset: AssetEntry, at: DropTarget, ctx: EditorContext): void;
 }
 
 /** The icon of a kind no view describes: a missing module's, or one whose part registers no view. */

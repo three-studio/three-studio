@@ -50,7 +50,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, t
 import { selectDirty, selectUndoLabel } from '../src/services/documents';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
 import { serveModels, stubImages } from '../../runtime/test/assetFixtures';
-import { addEntityInView, placeDroppedAsset } from '../src/commands/placeEntity';
+import { addEntityInView, placeAsset } from '../src/commands/placeEntity';
 import { currentContext } from '../src/commands/command';
 import { deleteSelected, duplicate, save, undo } from '../src/commands/editCommands';
 import { keepTuning } from '../src/commands/playCommands';
@@ -984,7 +984,7 @@ describe('a play session', () => {
       undo.run(currentContext(registries, services));
       services.documents.mutate('Probe', (draft) => void (assertDefined(draft.entities.get(a.entity.id), 'the box').name = 'Probed'));
       addEntityInView(registries, services, createMeshEntity('box'));
-      placeDroppedAsset(registries, services, PREFAB_ID, [0, 0, 0]);
+      placeAsset(registries.assetKindViews, currentContext(registries, services), PREFAB_ID, { point: [0, 0, 0] });
       const selected = Selection.of([b.entity.id], services.documents.expanded().scene);
       reparentSelection(services.documents, services.notifications, selected, a.entity.id);
       expect(toasts().map((toast) => toast.title)).toEqual(['Stop the game to edit the scene']);

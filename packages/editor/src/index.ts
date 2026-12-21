@@ -53,7 +53,7 @@ export type { ViewState } from './viewport/viewState';
 export type { Contribution } from './services/console';
 export type { Icon } from '@three-studio/ui';
 /* How an asset kind shows in the editor. */
-export type { AssetKindView } from './assets/kindView';
+export type { AssetKindView, DropTarget } from './assets/kindView';
 export type { PreviewAction, PreviewFacts } from './import/preview/facts';
 export type { PreviewSurface } from './import/preview/PreviewSurface';
 export { ToolbarGroup } from './shell/ToolbarGroup';

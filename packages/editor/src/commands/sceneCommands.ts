@@ -164,15 +164,7 @@ export function reparentEntity(
   // hierarchy panel offers: its rows include what prefabs produced, and those
   // are not the scene's to parent things under. Every other refusal below is a
   // guard against something the interface cannot ask for, and stays silent.
-  if (parentId !== null && splitInstancedId(parentId) !== null) {
-    notifications.push({
-      kind: 'warning',
-      title: 'Part of a prefab',
-      description:
-        'Drop onto the instance itself, or unpack it first — what a prefab places cannot take on children of its own.',
-    });
-    return;
-  }
+  if (parentId !== null && refuseChildOfInstance(notifications, parentId)) return;
 
   // A transform means "relative to my parent", so keeping the numbers across a
   // reparent moves the object: dropped under a parent standing at x=5, it went
@@ -321,6 +313,21 @@ export function transformSelection(
 }
 
 /**
+ * Whether `parentId` is an entity a prefab produced, which takes no child of its
+ * own — said, when it is: a reparent there, and an asset dropped there, would
+ * have to change the prefab's asset, which is not what a drop means.
+ */
+export function refuseChildOfInstance(notifications: NotificationsService, parentId: EntityId): boolean {
+  if (splitInstancedId(parentId) === null) return false;
+  notifications.push({
+    kind: 'warning',
+    title: 'Part of a prefab',
+    description: 'Drop onto the instance itself, or unpack it first — what a prefab places cannot take on children of its own.',
+  });
+  return true;
+}
+
+/**
  * Reparents everything the selection names, in one transaction.
  *
  * `reparentable()` is `roots()` minus what is locked and what a prefab produced:
@@ -339,15 +346,7 @@ export function reparentSelection(
   const targets = selection.reparentable();
   if (targets.length === 0) return;
 
-  if (parentId !== null && splitInstancedId(parentId) !== null) {
-    notifications.push({
-      kind: 'warning',
-      title: 'Part of a prefab',
-      description:
-        'Drop onto the instance itself, or unpack it first — what a prefab places cannot take on children of its own.',
-    });
-    return;
-  }
+  if (parentId !== null && refuseChildOfInstance(notifications, parentId)) return;
 
   // Every target's local transform under the new parent, worked out before
   // anything moves — the same reason as `transformSelection`.

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type RefObject } from 'react';
-import { DROPPABLE_KINDS, placeDroppedAsset } from '../commands/placeEntity';
+import { acceptsAssetDrag, placeAsset } from '../commands/placeEntity';
 import { currentContext } from '../commands/command';
 import { stop } from '../commands/playCommands';
 import { useStore } from 'zustand';
@@ -12,7 +12,7 @@ import { viewState } from '../viewport/viewState';
 import type { ToolbarPlace } from '../registries';
 import { ToolbarGroup } from '../shell/ToolbarGroup';
 import { StageContext } from './stage';
-import { assetKindMime, droppedAssetId } from '../assets/assetDrag';
+import { droppedAssetId } from '../assets/assetDrag';
 import { EditToolbar } from './EditToolbar';
 import { PlayBar } from './PlayBar';
 
@@ -144,7 +144,8 @@ export function ViewportPanel() {
 
   /**
    * Dropping an asset from the Project panel places it where the cursor is.
-   * What it becomes, and whether the game lets it in, is `placeDroppedAsset`'s.
+   * What it becomes is its kind's view's, and whether the game lets it in
+   * `placeAsset`'s.
    */
   const onDrop = (event: DragEvent) => {
     const assetId = droppedAssetId(event.dataTransfer);
@@ -156,7 +157,7 @@ export function ViewportPanel() {
     if (!viewport) return;
     // Measured on the edit canvas, which keeps its box on the stage during Play.
     const point = viewport.dropPoint(event.clientX, event.clientY);
-    placeDroppedAsset(registries, services, assetId, [point.x, point.y, point.z]);
+    placeAsset(registries.assetKindViews, currentContext(registries, services), assetId, { point: [point.x, point.y, point.z] });
   };
 
   return (
@@ -175,7 +176,7 @@ export function ViewportPanel() {
         className={`relative min-h-0 flex-1 overflow-hidden bg-surface-0 ${view.overlays.starting ? 'cursor-progress' : ''}`}
         onDragOver={(event) => {
           // Cancelled for what the view can place, in every mode, so that its
-          // drop arrives here even during Play, where `placeDroppedAsset` says
+          // drop arrives here even during Play, where `placeAsset` says
           // the refusal in the toast: a drop the browser refused on its own would
           // say nothing at all. Today the dock cancels every `dragover` over a
           // group anyway, in the capture phase, so that a panel can be docked
@@ -186,7 +187,7 @@ export function ViewportPanel() {
           // only for what can be placed and only while the edit view is on top,
           // where a drop places.
           const types = event.dataTransfer.types;
-          if (!DROPPABLE_KINDS.some((kind) => types.includes(assetKindMime(kind)))) return;
+          if (!acceptsAssetDrag(registries.assetKindViews, types)) return;
           event.preventDefault();
           if (!view.overlays.dropTarget) return;
           event.dataTransfer.dropEffect = 'copy';

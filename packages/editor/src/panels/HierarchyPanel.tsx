@@ -14,7 +14,9 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { useStore } from 'zustand';
-import { contextFor } from '../commands/command';
+import { contextFor, currentContext } from '../commands/command';
+import { acceptsAssetDrag, placeAsset } from '../commands/placeEntity';
+import { ASSET_DRAG_MIME, droppedAssetId } from '../assets/assetDrag';
 import { rename } from '../commands/editCommands';
 import type { HierarchyIcon } from '../components/registry';
 import {
@@ -202,7 +204,13 @@ export function HierarchyPanel() {
     setDropBetween(null);
 
     const dragged = event.dataTransfer.getData(DRAG_MIME);
-    if (!dragged) return;
+    if (!dragged) {
+      // An asset from the Project panel: placed under the row it was let go on,
+      // at its origin, or at the root on the empty space — never between rows.
+      const assetId = droppedAssetId(event.dataTransfer);
+      if (assetId !== null) placeAsset(registries.assetKindViews, currentContext(registries, services), assetId, { parent: targetId });
+      return;
+    }
     // A drag begun before the press of Play, let go after it: no row can start
     // one during Play, and this one is refused where it lands, and said.
     if (documents.locked()) {
@@ -238,7 +246,8 @@ export function HierarchyPanel() {
         ref={scrollRef}
         onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
         className="flex-1 overflow-auto py-1"
-        // Dropping on empty space unparents, matching Unity's hierarchy.
+        // Dropping on empty space unparents, matching Unity's hierarchy; an
+        // asset dropped there is a root at the world's origin.
         onDragOver={(event) => event.preventDefault()}
         onDrop={(event) => onDrop(event, null)}
       >
@@ -279,10 +288,16 @@ export function HierarchyPanel() {
               }}
               onDragOver={(event) => {
                 if (instance) return;
+                const { types } = event.dataTransfer;
+                const asset = types.includes(ASSET_DRAG_MIME);
+                // An asset its kind cannot place marks no row.
+                if (asset && !acceptsAssetDrag(registries.assetKindViews, types)) return;
                 event.preventDefault();
                 event.stopPropagation();
                 const box = event.currentTarget.getBoundingClientRect();
-                const between = isBetweenRows(event.clientY - box.top, box.height);
+                // An asset goes under the row, as a reparent's "inside": it has
+                // no place among siblings to keep.
+                const between = !asset && isBetweenRows(event.clientY - box.top, box.height);
                 setDropBetween(between ? entity.id : null);
                 setDropTarget(between ? null : entity.id);
               }}

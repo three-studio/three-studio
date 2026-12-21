@@ -1,8 +1,18 @@
-import { assetUrl, hasImagePreview, type AssetEntry, type AssetId } from '@three-studio/core';
+import {
+  assetUrl,
+  createAudioSourceEntity,
+  createComponentForEntity,
+  createModelEntity,
+  hasImagePreview,
+  type AssetEntry,
+  type AssetId,
+} from '@three-studio/core';
 import { tooltip } from '@three-studio/ui';
 import { Atom, Box, Boxes, FileCode, Image, Palette, Play, Sparkles, Volume2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { drawPeaks } from '../audio/waveform';
+import { dropParent, dropPosition, placeTemplate } from '../commands/placeEntity';
+import { instantiatePrefab } from '../commands/prefabCommands';
 import { useServices } from '../servicesContext';
 import type { AssetKindView } from './kindView';
 
@@ -148,6 +158,19 @@ export const KERNEL_ASSET_KIND_VIEWS: readonly AssetKindView[] = [
     id: 'model',
     icon: Box,
     preview: async () => new (await import('../import/preview/ModelPreview')).ModelPreview(),
+    place: (asset, at, ctx) => {
+      const template = createModelEntity(asset.id, asset.name);
+      // What *Generate colliders* asks for: the Collider Add Component gives a
+      // model, a mesh built from its triangles, in the same undo step. A model
+      // is one entity until it is unpacked, every node of it its own, so one
+      // collider covers it all; Unpack hands each piece a copy. The model's view
+      // names the collider: render3d's and physics' coupling, until both are
+      // modules of their own.
+      if (asset.settings.kind === 'model' && asset.settings.generateColliders) {
+        template.components.push(createComponentForEntity(ctx.registries, 'collider', template.components));
+      }
+      placeTemplate(ctx.services.documents, template, at);
+    },
   },
   {
     id: 'audio',
@@ -155,6 +178,7 @@ export const KERNEL_ASSET_KIND_VIEWS: readonly AssetKindView[] = [
     thumbnail: ClipThumbnail,
     detail: audioDetail,
     preview: async () => new (await import('../import/preview/AudioPreview')).AudioPreview(),
+    place: (asset, at, ctx) => placeTemplate(ctx.services.documents, createAudioSourceEntity(asset.id, asset.name), at),
   },
   {
     id: 'prefab',
@@ -162,6 +186,7 @@ export const KERNEL_ASSET_KIND_VIEWS: readonly AssetKindView[] = [
     // Unity opens a prefab on double-click; the other kernel kinds have no
     // second action worth guessing at.
     open: (asset, services) => services.documents.openPrefab(asset.id),
+    place: (asset, at, ctx) => instantiatePrefab(ctx.services, asset.id, dropPosition(at), dropParent(at)),
   },
   { id: 'material', icon: Palette },
   { id: 'physicsMaterial', icon: Atom },

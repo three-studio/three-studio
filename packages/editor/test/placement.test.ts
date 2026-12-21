@@ -9,6 +9,7 @@ import {
   defaultSettings,
   findComponent,
   fixedId,
+  instancedId,
   type AssetEntry,
   type AssetId,
   type AssetKind,
@@ -20,7 +21,9 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { selectSelection } from '../src/services/documents';
 import { close, prefabWith } from '../../core/test/fixtures';
-import { addEntityInView, placeDroppedAsset, placedAt } from '../src/commands/placeEntity';
+import { acceptsAssetDrag, addEntityInView, placeAsset, placedAt } from '../src/commands/placeEntity';
+import { assetKindMime } from '../src/assets/assetDrag';
+import type { DropTarget } from '../src/assets/kindView';
 import { addEntity } from '../src/commands/sceneCommands';
 import { worldPosition } from '../src/commands/transformSpace';
 import { currentContext } from '../src/commands/command';
@@ -44,6 +47,8 @@ const services = testServices({ registries });
  */
 
 const selection = () => selectSelection(services.documents.store.getState());
+/** An asset dropped, on the view at a point or on the Hierarchy under a parent. */
+const drop = (assetId: AssetId, at: DropTarget) => placeAsset(registries.assetKindViews, currentContext(registries, services), assetId, at);
 /** The entity a drop selected. */
 const placed = () => assertDefined(selection()[0], 'the entity a drop selected');
 const toasts = () => services.notifications.store.getState().toasts;
@@ -203,7 +208,7 @@ const CHAIR = fixedId('asset', 'chair');
 const RUINS = fixedId('asset', 'ruins');
 const BRICK = fixedId('asset', 'brick');
 
-describe('a drop on the view', () => {
+describe('a drop of an asset', () => {
   const entry = (id: AssetId, kind: AssetKind, name: string): AssetEntry => ({
     id,
     name,
@@ -240,7 +245,7 @@ describe('a drop on the view', () => {
   it('places a prefab as an instance where it was let go, selected inside its undo step', () => {
     const before = addEntity(services.documents, createEntity('Before'));
 
-    placeDroppedAsset(registries, services, CRATE, [1, 2, 3]);
+    drop(CRATE, { point: [1, 2, 3] });
 
     const id = placed();
     expect(id).not.toBe(before);
@@ -258,9 +263,9 @@ describe('a drop on the view', () => {
   });
 
   it('places a sound as an audio source, and a model as a model', () => {
-    placeDroppedAsset(registries, services, CHIME, [0, 1, 0]);
+    drop(CHIME, { point: [0, 1, 0] });
     const sound = placed();
-    placeDroppedAsset(registries, services, CHAIR, [4, 0, 0]);
+    drop(CHAIR, { point: [4, 0, 0] });
     const model = placed();
 
     expect(findComponent(services.documents.content(), sound, 'audioSource')?.assetId).toBe(CHIME);
@@ -270,7 +275,7 @@ describe('a drop on the view', () => {
   });
 
   it('places a model with the Collider its import settings ask for, in one undo step', () => {
-    placeDroppedAsset(registries, services, RUINS, [0, 0, 0]);
+    drop(RUINS, { point: [0, 0, 0] });
     const ruins = placed();
 
     // The one Add Component gives a model: a mesh built from its triangles.
@@ -282,7 +287,7 @@ describe('a drop on the view', () => {
   });
 
   it('places a model with none when its settings do not ask', () => {
-    placeDroppedAsset(registries, services, CHAIR, [0, 0, 0]);
+    drop(CHAIR, { point: [0, 0, 0] });
     const chair = placed();
 
     expect(findComponent(services.documents.content(), chair, 'model')?.assetId).toBe(CHAIR);
@@ -294,19 +299,63 @@ describe('a drop on the view', () => {
     // could never load anything, and said nothing about why.
     const revision = services.documents.store.getState().scene.revision;
 
-    placeDroppedAsset(registries, services, BRICK, [0, 0, 0]);
+    drop(BRICK, { point: [0, 0, 0] });
 
     expect(services.documents.content().rootOrder).toEqual([]);
     expect(services.documents.store.getState().scene.revision).toBe(revision);
     expect(toasts()).toEqual([]);
   });
 
+  it('places under a Hierarchy row at its origin, and at the world’s origin on its empty space, one undo step each, selected', () => {
+    const parent = addEntity(services.documents, createEntity('Shelf'));
+    services.documents.mutate('Move', (draft) => {
+      assertDefined(draft.entities.get(parent), 'the shelf').transform.position = [5, 0, 0];
+    });
+
+    drop(CRATE, { parent });
+    const crate = placed();
+    drop(CHAIR, { parent });
+    const chair = placed();
+    drop(CHIME, { parent: null });
+    const chime = placed();
+
+    const content = services.documents.content();
+    expect(assertDefined(content.entities.get(parent), 'the shelf').children).toEqual([crate, chair]);
+    for (const id of [crate, chair]) {
+      expect(assertDefined(content.entities.get(id), 'a child').transform.position).toEqual([0, 0, 0]);
+    }
+    expect(content.rootOrder).toEqual([parent, chime]);
+    expect(assertDefined(content.entities.get(chime), 'the sound').transform.position).toEqual([0, 0, 0]);
+
+    services.documents.undo();
+    expect(services.documents.content().entities.get(chime)).toBeUndefined();
+    expect(selection()).toEqual([chair]);
+  });
+
+  it('is refused under an entity a prefab produced, as a reparent there is', () => {
+    const inside = instancedId(fixedId('entity', 'instance'), fixedId('entity', 'node'));
+    const revision = services.documents.store.getState().scene.revision;
+
+    drop(CHAIR, { parent: inside });
+
+    expect(services.documents.store.getState().scene.revision).toBe(revision);
+    expect(toasts().map((toast) => toast.title)).toEqual(['Part of a prefab']);
+  });
+
+  it('is promised only by a drag of a kind whose view places it', () => {
+    const views = registries.assetKindViews;
+    for (const kind of ['prefab', 'model', 'audio'] as const) expect(acceptsAssetDrag(views, [assetKindMime(kind)])).toBe(true);
+    for (const kind of ['texture', 'material', 'physicsMaterial', 'shader', 'script'] as const) {
+      expect(acceptsAssetDrag(views, [assetKindMime(kind)])).toBe(false);
+    }
+  });
+
   it('is refused while the game runs, said once', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     play();
 
-    placeDroppedAsset(registries, services, CRATE, [1, 2, 3]);
-    placeDroppedAsset(registries, services, CHAIR, [1, 2, 3]);
+    drop(CRATE, { point: [1, 2, 3] });
+    drop(CHAIR, { point: [1, 2, 3] });
 
     expect(services.documents.content().rootOrder).toEqual([]);
     expect(toasts()).toHaveLength(1);

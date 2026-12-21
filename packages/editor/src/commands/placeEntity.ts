@@ -1,21 +1,21 @@
 import {
-  createAudioSourceEntity,
-  createComponentForEntity,
-  createModelEntity,
   isPlaceable,
   type AssetId,
   type AssetKind,
   type CoreRegistries,
   type EntityId,
   type EntityTemplate,
+  type Registry,
   type Transform,
   type Vec3,
 } from '@three-studio/core';
+import { assetKindMime } from '../assets/assetDrag';
+import { assetKindContribution, type AssetKindView, type DropTarget } from '../assets/kindView';
+import { contained } from '../services/contained';
 import type { DocumentsService } from '../services/documents';
 import type { EditorServices } from '../services/services';
-import type { ViewportServices } from '../viewport/viewportServices';
-import { instantiatePrefab } from './prefabCommands';
-import { addEntity } from './sceneCommands';
+import type { EditorContext } from './command';
+import { addEntity, refuseChildOfInstance } from './sceneCommands';
 
 /*
  * The two ways a new thing enters the scene from the view: an entry of the Add
@@ -91,57 +91,54 @@ export function addEntityInView(
   return addEntity(documents, template);
 }
 
-/**
- * What a drop on the view can place. The view's `dragover` reads it to decide
- * what it promises: there the browser shows a drag's types but not its data,
- * and an asset's kind is in its types (`assetKindMime`).
- */
-export const DROPPABLE_KINDS: readonly AssetKind[] = ['prefab', 'model', 'audio'];
+/** Whether a drag over a target carries an asset some kind's view can place. */
+export function acceptsAssetDrag(views: Registry<AssetKind, AssetKindView>, types: readonly string[]): boolean {
+  return views.values().some((view) => view.place !== undefined && types.includes(assetKindMime(view.id)));
+}
 
 /**
- * A drop on the view: the asset placed where it was let go, selected, in one
- * undo step — a prefab as an instance, a sound as an audio source, a model as a
- * model.
+ * A drop of an asset: what its kind's view places, at the point or under the
+ * parent the drop names.
  *
- * Any other kind places nothing, and says nothing. Its drop does arrive — the
- * dock cancels every `dragover` over a panel — and everything that was not a
- * prefab or a sound used to fall through to a model, so a texture, a material
- * or a script dropped here made a model entity pointing at it: an entity that
+ * A kind with nothing to place places nothing, and says nothing. Its drop does
+ * arrive — the dock cancels every `dragover` over a panel — and everything that
+ * was not a prefab or a sound used to fall through to a model, so a texture
+ * dropped on the view made a model entity pointing at a picture: an entity that
  * could never load anything, with nothing to say why.
  *
- * While the game runs a placeable drop is refused, in the toast, where the view
- * used to place it — the drop came through the dock during Play as well.
+ * Refused while the game runs, in the toast — the drop comes through the dock
+ * during Play as well —, and under an entity a prefab produced, as a reparent
+ * there is.
  */
-export function placeDroppedAsset(
-  registries: CoreRegistries,
-  services: Pick<ViewportServices, 'documents' | 'assets' | 'play'>,
-  assetId: AssetId,
-  point: Vec3,
-): void {
-  const { documents, assets, play } = services;
+export function placeAsset(views: Registry<AssetKind, AssetKindView>, ctx: EditorContext, assetId: AssetId, at: DropTarget): void {
+  const { documents, assets, play, notifications, console } = ctx.services;
   const asset = assets.byId(assetId);
-  if (!asset || !DROPPABLE_KINDS.includes(asset.kind)) return;
+  const view = asset === undefined ? undefined : views.get(asset.kind);
+  if (asset === undefined || view?.place === undefined) return;
   if (documents.locked()) {
     play.refuse();
     return;
   }
-  const position: Vec3 = [point[0], point[1], point[2]];
-  if (asset.kind === 'prefab') {
-    instantiatePrefab(services, assetId, position);
-    return;
-  }
-  const template =
-    asset.kind === 'audio'
-      ? createAudioSourceEntity(assetId, asset.name)
-      : createModelEntity(assetId, asset.name);
-  // What *Generate colliders* asks for: the Collider Add Component gives a
-  // model, a mesh built from its triangles, in the same undo step. A model is
-  // one entity until it is unpacked, every node of it its own, so one collider
-  // covers it all; Unpack hands each piece a copy. It was read by nothing.
-  if (asset.settings.kind === 'model' && asset.settings.generateColliders) {
-    template.components.push(createComponentForEntity(registries, 'collider', template.components));
-  }
+  if ('parent' in at && at.parent !== null && refuseChildOfInstance(notifications, at.parent)) return;
+  contained(console, assetKindContribution(asset.kind), () => view.place?.(asset, at, ctx), undefined);
+}
+
+/**
+ * A template placed as a drop says, in one undo step, selected: at the point,
+ * or under the parent at its origin.
+ */
+export function placeTemplate(documents: DocumentsService, template: EntityTemplate, at: DropTarget): EntityId {
   // Positioned before insertion so the drop is a single undo step.
-  template.entity.transform.position = position;
-  addEntity(documents, template);
+  template.entity.transform.position = dropPosition(at);
+  return addEntity(documents, template, dropParent(at));
+}
+
+/** Where a drop puts what it places: at its point, else at its parent's origin. */
+export function dropPosition(at: DropTarget): [number, number, number] {
+  return 'point' in at ? [at.point[0], at.point[1], at.point[2]] : [0, 0, 0];
+}
+
+/** What a drop places under: its parent, else the root. */
+export function dropParent(at: DropTarget): EntityId | null {
+  return 'parent' in at ? at.parent : null;
 }
