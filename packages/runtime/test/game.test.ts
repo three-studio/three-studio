@@ -777,7 +777,7 @@ describe('persistent scenes', () => {
   const LOADING = fixedId('scene', 'loading');
 
   afterEach(() => {
-    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   /** Each scene, readable by its id and by its name. */
@@ -791,6 +791,16 @@ describe('persistent scenes', () => {
   }
 
   const names = (world: World) => world.scenes.map(({ name, started }) => [name, started]);
+
+  /** A cache whose holds are counted as they are taken and given back, nothing fetched. */
+  function countedHolds() {
+    const counts = { taken: 0, released: 0 };
+    vi.spyOn(AssetCache.prototype, 'preload').mockImplementation(() => {
+      counts.taken += 1;
+      return { ready: Promise.resolve(), dispose: () => void (counts.released += 1) };
+    });
+    return { assets: new AssetCache(builtInRegistries(), { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }), counts };
+  }
 
   it('loads them after the entry, in order, and starts each before it, saying nothing of the world for them', async () => {
     const log: string[] = [];
@@ -908,12 +918,7 @@ describe('persistent scenes', () => {
   });
 
   it('starts without one sharing an entity id with the entry or an earlier one, or unreadable, each said and named, its holds given back', async () => {
-    stubImages();
-    const server = await serveModels();
-    const assets = new AssetCache(builtInRegistries(), {
-      resolver: { url: (id) => (id === CRATE ? server.url('crate.gltf') : null) },
-      idleBudgetBytes: 0,
-    });
+    const { assets, counts } = countedHolds();
     const ground = createEntity('Ground');
     const score = createEntity('Score');
     const entry = scene('Level', ground);
@@ -939,7 +944,7 @@ describe('persistent scenes', () => {
         expect.stringMatching(/^Scene "HUD twin" was not loaded: its entity "Score" \(.+\) is in scene "HUD" too\.$/),
       ]),
     );
-    expect(assets.stats.held).toBe(0);
+    expect(counts).toEqual({ taken: 1, released: 1 });
     game.dispose();
   });
 
@@ -1058,16 +1063,10 @@ describe('persistent scenes', () => {
     expect(heightOf(bSlab)).toBe(5);
     expect(heightOf(hudSlab)).toBe(5);
     game.dispose();
-    vi.restoreAllMocks();
   });
 
   it('gives back what the reads held when stopped during its start', async () => {
-    stubImages();
-    const server = await serveModels();
-    const assets = new AssetCache(builtInRegistries(), {
-      resolver: { url: (id) => (id === CRATE ? server.url('crate.gltf') : null) },
-      idleBudgetBytes: 0,
-    });
+    const { assets, counts } = countedHolds();
     const hud = scene('HUD', createEntity('Crate', [{ ...modelType.create(), assetId: CRATE }]));
     let open = (): void => {};
     const gate = new Promise<void>((resolve) => {
@@ -1091,7 +1090,7 @@ describe('persistent scenes', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(game.world).toBeNull();
-    expect(assets.stats.held).toBe(0);
+    expect(counts).toEqual({ taken: 1, released: 1 });
   });
 });
 
