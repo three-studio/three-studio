@@ -1,6 +1,16 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { decodeScene, isRecord, isSceneId, scenesLoading, unwrap, withSetting, type EntityId, type SceneId } from '@three-studio/core';
+import {
+  decodeScene,
+  isRecord,
+  isSceneId,
+  scenesLoading,
+  scenesPersistent,
+  unwrap,
+  withSetting,
+  type EntityId,
+  type SceneId,
+} from '@three-studio/core';
 import { openProject, updateProject } from '../../../apps/desktop/src/main/project';
 import { ballastPaths, writeScriptedProject } from '../generate/projects';
 import {
@@ -16,6 +26,7 @@ import { launchEditor } from '../launch/electron';
 import {
   firstFrameWithEntities,
   goThroughLoading,
+  keeperNow,
   pressPlay,
   pressStop,
   rendererCounts,
@@ -23,6 +34,7 @@ import {
   sceneApiFrom,
   sceneLoaded,
   setLoadingScene,
+  setPersistentScenes,
   switchScenes,
 } from '../page/editor';
 import { builtInRegistries } from '../registries';
@@ -32,12 +44,13 @@ import { type ScenarioContext, finished, prepared } from './context';
 import { checkExit, heapReading } from './readings';
 
 /*
- * S6 — Play and scenes: the scripted project of four scenes. Play's start —
+ * S6 — Play and scenes: the scripted project of five scenes. Play's start —
  * compile, import, world, first frame — five times; thirty switches between
- * `A` and `B` through the game's own scene API; a switch to `Heavy` behind `Loading`; and
- * ten cycles of a ballast script edited on disk, Play, Stop. Then, in a launch
- * of its own, ten switches of the editor's between `A` and `B`, as Open Scene
- * asks for them.
+ * `A` and `B` through the game's own scene API; a switch to `Heavy` behind `Loading`;
+ * ten cycles of a ballast script edited on disk, Play, Stop; and, `Persistent`
+ * listed as a persistent scene, five Plays and ten switches it must outlive.
+ * Then, in a launch of its own, ten switches of the editor's between `A` and
+ * `B`, as Open Scene asks for them.
  *
  * In that order: the switches run with no loading scene, which the `Game`
  * would otherwise put up before every one of them, and Play starts on its
@@ -52,9 +65,11 @@ const PLAYS = 5;
 const SWITCHES = 30;
 const CYCLES = 10;
 const EDITOR_SWITCHES = 10;
+const PERSISTENT_SWITCHES = 10;
 
 export const METRICS: ReadonlyMap<string, MetricSpec> = new Map<string, MetricSpec>([
   ['play.firstFrameMs', { kind: 'timing', unit: 'ms' }],
+  ['persistent.firstFrameMs', { kind: 'timing', unit: 'ms' }],
   ['switch.ms', { kind: 'timing', unit: 'ms' }],
   ['switch.heapBytes', { kind: 'memory', unit: 'B' }],
   ['switch.gpuBytes', { kind: 'memory', unit: 'B' }],
@@ -204,8 +219,11 @@ async function measure(
   nextRevision: () => number,
   label: string,
 ): Promise<{ metrics: Record<string, number>; notes: string[] }> {
-  // Every launch starts with no loading scene: the last one set it.
-  await updateProject(subject.project, (project) => ({ ...project, settings: withSetting(project.settings, scenesLoading, null) }));
+  // Every launch starts with no loading scene and no persistent one: the last one set both.
+  await updateProject(subject.project, (project) => ({
+    ...project,
+    settings: withSetting(withSetting(project.settings, scenesLoading, null), scenesPersistent, []),
+  }));
   const editor = await launchEditor({
     repo: context.repo,
     runDir: context.runDir,
@@ -256,6 +274,30 @@ async function measure(
     }
     const cycled = await memoryNow(editor.session);
 
+    // Straight switches again, `Persistent` beside them: its Play's start, and
+    // whether a switch ever restarted it.
+    await runInPage(editor.session, setLoadingScene, null);
+    await runInPage(editor.session, setPersistentScenes, [sceneId(subject, 'Persistent')]);
+    const persistentPlays: number[] = [];
+    for (let n = 1; n <= PLAYS; n += 1) {
+      if (n > 1) await runInPage(editor.session, pressStop, undefined);
+      persistentPlays.push(decodeNumbers(await runInPage(editor.session, pressPlay, undefined, 300_000))['gameShownMs'] ?? Number.NaN);
+    }
+    await runInPage(editor.session, sceneApiFrom, 'A');
+    const keptBefore = decodeNumbers(await runInPage(editor.session, keeperNow, undefined));
+    await runInPage(
+      editor.session,
+      switchScenes,
+      { order: order.slice(0, PERSISTENT_SWITCHES), loadingId: sceneId(subject, 'Loading') },
+      300_000,
+    );
+    const keptAfter = decodeNumbers(await runInPage(editor.session, keeperNow, undefined));
+    await runInPage(editor.session, pressStop, undefined);
+    const kept =
+      keptAfter['starts'] === 1 &&
+      keptAfter['startedAt'] === keptBefore['startedAt'] &&
+      (keptAfter['frames'] ?? 0) > (keptBefore['frames'] ?? 0);
+
     const exit = await editor.finish();
     checkExit(label, 'display', exit);
     context.say(
@@ -265,6 +307,7 @@ async function measure(
     return {
       metrics: {
         'play.firstFrameMs': median(plays),
+        'persistent.firstFrameMs': median(persistentPlays),
         'switch.ms': median(switches),
         'switch.heapBytes': switched.heap,
         'switch.gpuBytes': switched.gpu,
@@ -283,6 +326,9 @@ async function measure(
         loading['sawLoading'] === 1
           ? `Loading ran while Heavy loaded, ${loading['frames']} frames drawn meanwhile`
           : 'Loading NEVER ran while Heavy loaded',
+        kept
+          ? `Persistent started once and kept counting over ${PERSISTENT_SWITCHES} switches`
+          : `Persistent did NOT outlive ${PERSISTENT_SWITCHES} switches (starts ${keptAfter['starts']}, frames ${keptBefore['frames']} → ${keptAfter['frames']})`,
       ],
     };
   } catch (error) {

@@ -459,12 +459,13 @@ export interface ScriptedRecipe {
 }
 
 /**
- * Four scenes and 52 scripts. `A` and `B` hold 100 props and a `Director`;
+ * Five scenes and 53 scripts. `A` and `B` hold 100 props and a `Director`;
  * `Loading` a spinning cube; `Heavy` the render recipe's field and a model of
- * twelve 2 048² images. 50 ballast scripts of some 200 lines sit on entities
- * of `A`, so a bundle is worth retaining. The project sets no loading scene:
- * the scenario makes `Loading` one, after the switches it would otherwise
- * stand in front of.
+ * twelve 2 048² images; `Persistent` a `Keeper`. 50 ballast scripts of some
+ * 200 lines sit on entities of `A`, so a bundle is worth retaining. The project
+ * sets no loading scene and no persistent one: the scenario makes `Loading`
+ * one after the switches it would otherwise stand in front of, and
+ * `Persistent` one at the end.
  */
 export const SCRIPTED: ScriptedRecipe = {
   props: 100,
@@ -490,6 +491,29 @@ const DIRECTOR = [
   `export default class Director extends Behaviour {`,
   `  onStart(): void {`,
   `    Reflect.set(globalThis, '__perfScenes', this.scenes);`,
+  `  }`,
+  `}`,
+  ``,
+].join('\n');
+
+// One instance per Play while it is kept: a switch that restarted its scene
+// would publish another, started again and counting from nothing.
+const KEEPER = [
+  `import { Behaviour } from '@three-studio/runtime';`,
+  ``,
+  `export default class Keeper extends Behaviour {`,
+  `  starts = 0;`,
+  `  frames = 0;`,
+  `  startedAt = 0;`,
+  ``,
+  `  onStart(): void {`,
+  `    this.starts += 1;`,
+  `    this.startedAt = performance.now();`,
+  `    Reflect.set(globalThis, '__perfKeeper', this);`,
+  `  }`,
+  ``,
+  `  onUpdate(): void {`,
+  `    this.frames += 1;`,
   `  }`,
   `}`,
   ``,
@@ -551,6 +575,7 @@ export async function writeScriptedProject(parent: string, recipe: ScriptedRecip
   const sources = new Map<string, string>([
     [`${scriptsDir}/Director.ts`, DIRECTOR],
     [`${scriptsDir}/Spinner.ts`, SPINNER],
+    [`${scriptsDir}/Keeper.ts`, KEEPER],
     ...ballastPaths(recipe).map((path, index): [string, string] => [path, ballastSource(index)]),
   ]);
   for (const [path, source] of sources) await writeFile(join(project.path, path), source, 'utf8');
@@ -588,7 +613,10 @@ export async function writeScriptedProject(parent: string, recipe: ScriptedRecip
   const heavy = renderScene(recipe.heavy);
   place(heavy, createModelEntity(assetAt(manifest, heavyModel).id, 'Images'));
   await createScene(registries, project.path, 'Heavy', serializeScene(registries, heavy));
-  // `A` starts the game, and the scene `createProject` made is not one of the four.
+  const persistent = createEmptyScene();
+  place(persistent, createEntity('Keeper', [scriptOn(script(`${scriptsDir}/Keeper.ts`))]));
+  await createScene(registries, project.path, 'Persistent', serializeScene(registries, persistent));
+  // `A` starts the game, and the scene `createProject` made is not one of the five.
   await setStartScene(project.path, start);
   await deleteScene(project.path, project.sceneId);
   return project.path;

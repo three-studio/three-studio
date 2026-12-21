@@ -724,6 +724,21 @@ export async function setLoadingScene(id: SceneId | null): Promise<Record<string
   return { set: id === null ? 0 : 1 };
 }
 
+/** Lists the project's persistent scenes, as the Project page's Save does. */
+export async function setPersistentScenes(ids: readonly SceneId[]): Promise<Record<string, number>> {
+  const services = window.__studioServices;
+  if (!services) throw new Error('no services');
+  await services.project.setSettings({ 'scenes.persistent': ids });
+  return { set: ids.length };
+}
+
+/** What the `Keeper` of the persistent scene published: its starts, its frames and when it started. */
+export function keeperNow(): Record<string, number> {
+  const keeper = window.__perfKeeper;
+  if (!keeper) throw new Error('no Keeper published');
+  return { starts: keeper.starts, frames: keeper.frames, startedAt: keeper.startedAt };
+}
+
 /**
  * Places `count` of a prefab in the running world, one per slot of a grid in
  * the air, `columns` a row and `spacing` apart at `height`, then runs the

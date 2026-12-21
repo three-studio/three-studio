@@ -34,11 +34,13 @@ describe('the scripted project', () => {
     await rm(parent, { recursive: true, force: true });
   });
 
-  it('builds every script without an error, and sets no loading scene', async () => {
+  it('builds every script without an error, and sets no loading scene and no persistent one', async () => {
     const built = await buildScripts(registries, project, 'play');
     expect(built.errors).toEqual([]);
-    expect(built.scriptCount).toBe(2 + recipe.ballast);
-    expect((await readProject(project)).settings['scenes.loading']).toBeUndefined();
+    expect(built.scriptCount).toBe(3 + recipe.ballast);
+    const { settings } = await readProject(project);
+    expect(settings['scenes.loading']).toBeUndefined();
+    expect(settings['scenes.persistent']).toBeUndefined();
   });
 
   it('changes the bundle at each ballast edit', async () => {
@@ -60,6 +62,12 @@ describe("scenario 6's loading switch", () => {
     expect(metrics['loading.startPrograms']).toBe(4);
     expect(Number.isNaN(loadingMetrics({})['loading.startPrograms'])).toBe(true);
     expect(METRICS.get('loading.startPrograms')).toEqual({ kind: 'reported', unit: '' });
+  });
+});
+
+describe("scenario 6's persistent scene", () => {
+  it("times a Play's start with it", () => {
+    expect(METRICS.get('persistent.firstFrameMs')).toEqual({ kind: 'timing', unit: 'ms' });
   });
 });
 

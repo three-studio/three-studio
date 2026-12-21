@@ -27,6 +27,8 @@ declare global {
     __perfPlayer?: PerfPlayer;
     /** The crates `spawnCrates` placed in the running world, slot by slot: what the next call takes. */
     __perfCrates?: EntityId[];
+    /** The `scripted` recipe's `Keeper`, published as its scene starts: how often it started, and the frames since. */
+    __perfKeeper?: { readonly starts: number; readonly frames: number; readonly startedAt: number };
     /** Raised while the `dynamics` recipe's `Spawner` script is to churn its crates. */
     __perfChurn?: boolean;
   }
