@@ -29,8 +29,25 @@ import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
 import { STOP_TO_EDIT, useSceneLocked } from '../state/sceneLock';
 import { DropdownMenu, tooltip } from '@three-studio/ui';
+import { AssetInspector } from './AssetInspector';
 
+/**
+ * What the Inspector shows: the asset clicked in the Project panel, else the
+ * selected entities, else the scene. The asset and the selection exclude each
+ * other (the ui service's `inspectedAsset`), so whichever was asked for last.
+ */
 export function InspectorPanel() {
+  const services = useServices();
+  const inspected = useStore(services.ui.store, (state) => state.inspectedAsset);
+  // Gone from the manifest — removed, or refused at a refresh —, the asset
+  // leaves the Inspector to the scene.
+  const asset = useStore(services.assets.store, (state) =>
+    inspected === null ? undefined : state.manifest.assets.find((candidate) => candidate.id === inspected),
+  );
+  return asset === undefined ? <EntityInspector /> : <AssetInspector key={asset.id} asset={asset} />;
+}
+
+function EntityInspector() {
   const registries = useRegistries();
   const services = useServices();
   /*

@@ -50,6 +50,7 @@ export function ProjectPanel() {
   const tileSize = useStore(store.store, (s) => s.tileSize);
   const error = useStore(store.store, (s) => s.error);
   const revealed = useStore(store.store, (s) => s.revealed);
+  const inspected = useStore(services.ui.store, (s) => s.inspectedAsset);
   const loading = useStore(store.store, (s) => s.loading);
 
   const [dropping, setDropping] = useState(false);
@@ -287,7 +288,7 @@ export function ProjectPanel() {
                 <FolderTile key={path} path={path} />
               ))}
             {assets.map((asset) => (
-              <AssetTile key={asset.id} asset={asset} revealed={asset.id === revealed} />
+              <AssetTile key={asset.id} asset={asset} revealed={asset.id === revealed} inspected={asset.id === inspected} />
             ))}
           </div>
         ) : (
@@ -296,6 +297,7 @@ export function ProjectPanel() {
             folders={searching ? [] : folders}
             sortKey={sortKey}
             revealed={revealed}
+            inspected={inspected}
           />
         )}
 

@@ -93,9 +93,12 @@ export const FolderTile = memo(function FolderTile({ path }: { path: string }) {
 export const AssetTile = memo(function AssetTile({
   asset,
   revealed,
+  inspected,
 }: {
   asset: AssetEntry;
   revealed: boolean;
+  /** Shown in the Inspector. */
+  inspected: boolean;
 }) {
   const registries = useRegistries();
   const services = useServices();
@@ -118,16 +121,14 @@ export const AssetTile = memo(function AssetTile({
       ref={ref}
       draggable
       onDragStart={(event) => setAssetDragPayload(event.dataTransfer, asset)}
+      onClick={() => services.ui.inspectAsset(asset.id)}
       onDoubleClick={() => openAsset(registries.assetKindViews, services, asset)}
       {...tooltip(
         `${asset.path}\n${formatBytes(asset.sizeBytes)} · imported ${new Date(asset.importedAt).toLocaleDateString()}`,
       )}
-      // The hand although a single click does nothing yet: the tile is dragged
-      // into the scene and opened with a double-click, and the folder tile
-      // beside it, a button, shows the hand too.
-      className={`group relative flex aspect-square cursor-pointer flex-col items-center justify-center gap-1.5 overflow-hidden rounded-sm border bg-surface-2 p-1 hover:border-accent/60 ${
+      className={`group relative flex aspect-square cursor-pointer flex-col items-center justify-center gap-1.5 overflow-hidden rounded-sm border p-1 hover:border-accent/60 ${
         revealed ? 'border-accent ring-1 ring-accent' : 'border-line-soft/60'
-      }`}
+      } ${inspected ? 'bg-accent-dim' : 'bg-surface-2'}`}
     >
       {face.picture}
       <span className="w-full truncate px-1 text-center text-2xs text-ink">{asset.name}</span>

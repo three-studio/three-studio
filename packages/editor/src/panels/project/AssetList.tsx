@@ -25,11 +25,14 @@ export function AssetList({
   folders,
   sortKey,
   revealed,
+  inspected,
 }: {
   assets: AssetEntry[];
   folders: string[];
   sortKey: AssetSortKey;
   revealed: string | null;
+  /** The asset shown in the Inspector. */
+  inspected: string | null;
 }) {
   const registries = useRegistries();
   const services = useServices();
@@ -98,11 +101,12 @@ export function AssetList({
             key={asset.id}
             draggable
             onDragStart={(event) => setAssetDragPayload(event.dataTransfer, asset)}
+            onClick={() => services.ui.inspectAsset(asset.id)}
             ref={(element) => {
               if (asset.id === revealed) element?.scrollIntoView({ block: 'nearest' });
             }}
             className={`group flex cursor-pointer items-center gap-2 px-2 py-1 hover:bg-surface-2 ${
-              asset.id === revealed ? 'bg-accent-dim' : ''
+              asset.id === revealed || asset.id === inspected ? 'bg-accent-dim' : ''
             }`}
           >
             <Icon size={12} className="shrink-0 text-ink-muted" />

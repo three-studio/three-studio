@@ -349,7 +349,13 @@ export class EditorViewport {
     return this.view.previewView.canvas;
   }
 
-  detachPreview(): void {
+  /**
+   * Takes `scene`'s preview off, and nothing if another has replaced it: the
+   * Inspector's preview of a model and the import dialog's can both be up, the
+   * later one drawn, and the one closed first must not take the other's away.
+   */
+  detachPreview(scene: Scene): void {
+    if (this.preview?.scene !== scene) return;
     this.preview = null;
     this.view.detach(this.view.previewView);
   }

@@ -18,7 +18,7 @@ import {
 import type { EditorViewport } from '../../viewport/EditorViewport';
 import type { EditorServices } from '../../services/services';
 import { formatCount, formatUnits, type PreviewFacts } from './facts';
-import type { PreviewSurface } from './PreviewSurface';
+import type { PreviewSource, PreviewSurface } from './PreviewSurface';
 
 /** Slightly lighter than the panel, so a dark model still has an edge. */
 const BACKDROP = 0x2a2a2a;
@@ -57,9 +57,11 @@ export class ModelPreview implements PreviewSurface {
   /** The loaded file, untouched. Settings are applied to the pivot above it. */
   private readonly pivot = new Group();
   private model: Object3D | null = null;
+  /** What gives the model back: the cache's hold of an imported one, else freeing the file read here. */
+  private release: (() => void) | null = null;
   private disposed = false;
 
-  async open(container: HTMLElement, url: string, services: EditorServices): Promise<PreviewFacts | null> {
+  async open(container: HTMLElement, source: PreviewSource, services: EditorServices): Promise<PreviewFacts | null> {
     // The one viewport of this window, created if the dock has not asked for it
     // yet. Nothing here needs it to be showing anything: a viewport with no
     // panel measures a zero box for the edit view and the game's canvas, and
@@ -84,12 +86,18 @@ export class ModelPreview implements PreviewSurface {
     // having no way back is the fastest way to make a preview look broken.
     this.controls.enablePan = false;
 
-    const loaded = await loadModelFromUrl(url, new LoadingManager());
-    if (this.disposed) return null;
+    const loaded = await previewModel(source, services);
+    if (loaded === null) return null;
+    this.release = loaded.release;
+    // Freed at once when the preview went away while the file was loading.
+    if (this.disposed) {
+      loaded.release();
+      return null;
+    }
     this.model = loaded.object;
     this.pivot.add(this.model);
 
-    const measured = measure(this.model, loaded.animations.length);
+    const measured = measure(this.model, loaded.animations);
     this.fit(measured.size);
     return modelFacts(measured);
   }
@@ -116,12 +124,11 @@ export class ModelPreview implements PreviewSurface {
     this.disposed = true;
     // First, so that the frame loop has stopped asking this for a scene before
     // the geometry under it is taken apart.
-    this.viewport?.detachPreview();
+    this.viewport?.detachPreview(this.scene);
     this.viewport = null;
     this.controls?.dispose();
-    // Its textures too, which freeing the geometries and materials left on the
-    // GPU: a file previewed and cancelled kept every image it carried.
-    if (this.model !== null) disposeModel(this.model);
+    this.release?.();
+    this.release = null;
   }
 
   private buildLights(): void {
@@ -160,6 +167,40 @@ export class ModelPreview implements PreviewSurface {
     this.controls?.target.copy(centre);
     this.controls?.update();
   }
+}
+
+/**
+ * The model a source names, and what gives it back.
+ *
+ * An imported asset is held through the project's cache: the Inspector's
+ * preview of a model the scene draws shares its master rather than loading the
+ * file a second time, and gives the hold back rather than freeing geometry the
+ * scene still draws. Its clone is as imported — pruned, its materials replaced
+ * when asked —, then stood back at scale one and upright, so that the draft's
+ * scale and up axis apply to it as they do to a file not yet imported, and its
+ * bounds are the file's own units, which Fit to 1 m divides by.
+ *
+ * A file not yet imported is read here and freed with its textures, which
+ * freeing the geometries and materials alone left on the GPU: a file previewed
+ * and cancelled kept every image it carried.
+ */
+export async function previewModel(
+  source: PreviewSource,
+  services: Pick<EditorServices, 'project'>,
+): Promise<{ readonly object: Object3D; readonly animations: number; release(): void } | null> {
+  if ('asset' in source) {
+    const hold = services.project.cache.holdModel(source.asset.id, null);
+    const object = await hold.object.catch(() => null);
+    if (object === null) {
+      hold.dispose();
+      return null;
+    }
+    object.scale.setScalar(1);
+    object.rotation.set(0, 0, 0);
+    return { object, animations: object.animations.length, release: () => hold.dispose() };
+  }
+  const loaded = await loadModelFromUrl(source.url, new LoadingManager());
+  return { object: loaded.object, animations: loaded.animations.length, release: () => disposeModel(loaded.object) };
 }
 
 /** What opening the file found. */

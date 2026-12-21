@@ -1,60 +1,37 @@
-import { createEmptyScene } from '@three-studio/core';
-import { isSeparator } from '../inspector/fields';
-import { PaneBinder } from '../inspector/PaneBinder';
 import type { SchemaRows } from '../inspector/derivePane';
+import { SchemaPane } from '../inspector/schemaPane';
 import { shapeOf } from '../inspector/signature';
-import { readPath } from '../inspector/target';
 
 /**
- * Renders the rows an asset kind's settings derive (`deriveRows`), and hands
- * back what is edited.
- *
- * Bound by the Inspector's own binder, so a kind's settings look and behave as
- * a component's fields do. Built for the rows shown with the settings as they
- * stand: the caller builds it again when `signature` changes — another variant,
- * a row shown or hidden — and pulls new values in with `adopt` otherwise.
- *
- * What an edit hands back is a plain record: the caller decodes it by the
- * kind, which is what makes it settings again.
+ * A draft of an asset's settings, its rows derived from its kind's schema
+ * (`deriveRows`): the import dialog's for a file, the Inspector's for an
+ * imported asset. Hands back what is edited, a plain record: the caller decodes
+ * it by the kind, which is what makes it settings again.
  */
-export class ImportSettingsPane {
-  private readonly binder: PaneBinder;
+export class SettingsPane {
+  private readonly pane: SchemaPane;
 
   constructor(
     container: HTMLElement,
     rows: SchemaRows,
     private settings: object,
-    private readonly onChange: (settings: Record<string, unknown>) => void,
+    onChange: (settings: Record<string, unknown>) => void,
   ) {
-    // No plugins: a kind's settings are numbers, toggles and choices, and none
-    // of the controls those need is a hand-written one. Nor a scene: no row of
-    // a kind's settings lists entities.
-    this.binder = new PaneBinder(container, [], () => createEmptyScene());
-    for (const row of rows.entries) {
-      if (isSeparator(row)) {
-        this.binder.pane.addBlade({ view: 'separator' });
-        continue;
-      }
-      if (row.visibleWhen && !row.visibleWhen(settings)) continue;
-      this.binder.bind(this.binder.pane, row, {
-        read: () => readPath(this.settings, row.path),
-        write: (value) => {
-          const next = withValueAt(this.settings, row.path, value);
-          this.settings = next;
-          this.onChange(next);
-        },
-      });
-    }
+    this.pane = new SchemaPane(container, rows, () => this.settings, (row, value) => {
+      const next = withValueAt(this.settings, row.path, value);
+      this.settings = next;
+      onChange(next);
+    });
   }
 
-  /** Pulls new values in without rebuilding, after "Fit to 1 m" or "Reset". */
+  /** Pulls new values in without rebuilding, after "Fit to 1 m", "Reset" or "Revert". */
   adopt(settings: object): void {
     this.settings = settings;
-    this.binder.refresh();
+    this.pane.refresh();
   }
 
   dispose(): void {
-    this.binder.dispose();
+    this.pane.dispose();
   }
 }
 

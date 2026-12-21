@@ -73,7 +73,7 @@ export function createEditorServices(
     devices: createDevicesService(host, console),
     layout: createLayoutService(host, registries.panels),
     shortcuts: createShortcutsService(host, settings, registries.commands.values(), registries.tools.values()),
-    ui: createUiService(),
+    ui: createUiService(documents),
     viewport: createViewportService(registries, () => services),
   };
   return services;

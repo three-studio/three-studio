@@ -1,6 +1,6 @@
 import { drawWaveform } from '../../audio/waveform';
 import { formatDuration, type PreviewFacts } from './facts';
-import type { PreviewSurface } from './PreviewSurface';
+import { previewUrl, type PreviewSource, type PreviewSurface } from './PreviewSurface';
 
 const WAVE_HEIGHT = 96;
 
@@ -33,7 +33,8 @@ export class AudioPreview implements PreviewSurface {
   private element: HTMLElement | null = null;
   private resize: ResizeObserver | null = null;
 
-  async open(container: HTMLElement, url: string): Promise<PreviewFacts | null> {
+  async open(container: HTMLElement, source: PreviewSource): Promise<PreviewFacts | null> {
+    const url = previewUrl(source);
     const panel = document.createElement('div');
     panel.className = 'flex h-full w-full flex-col items-center justify-center gap-3 p-6';
     container.append(panel);

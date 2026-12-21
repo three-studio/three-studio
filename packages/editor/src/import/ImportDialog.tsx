@@ -13,7 +13,7 @@ import { formatBytes } from './preview/facts';
 import type { PreviewSurface } from './preview/PreviewSurface';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
-import { ImportSettingsPane, settingsSignature } from './settingsPane';
+import { SettingsPane, settingsSignature } from './settingsPane';
 
 const BUTTON =
   'rounded-xs border border-line-soft px-2.5 py-1 text-2xs text-ink-muted hover:bg-surface-3 hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent';
@@ -298,7 +298,7 @@ function Preview({ sessionId, row }: { sessionId: string; row: ImportRow }) {
       }
       surfaceRef.current = surface;
       try {
-        const facts = await surface.open(container, importPreviewUrl(sessionId, row.file), services);
+        const facts = await surface.open(container, { url: importPreviewUrl(sessionId, row.file) }, services);
         if (cancelled) return;
         store.setFacts(facts);
         // The settings as they stand — settled by the facts —, so a model opens
@@ -395,14 +395,14 @@ function Settings({ row, settings }: { row: ImportRow; settings: AssetSettings }
   const facts = useStore(store.store, (state) => state.facts);
   const kind = useRegistries().assetKinds.get(settings.kind);
   const containerRef = useRef<HTMLDivElement>(null);
-  const paneRef = useRef<ImportSettingsPane | null>(null);
+  const paneRef = useRef<SettingsPane | null>(null);
   const rows = kind === undefined ? null : deriveRows(kind.settings, settings);
   const signature = rows === null ? null : settingsSignature(rows, settings);
 
   useEffect(() => {
     const container = containerRef.current;
     if (container === null || kind === undefined || rows === null) return;
-    const pane = new ImportSettingsPane(container, rows, settings, (edited) => {
+    const pane = new SettingsPane(container, rows, settings, (edited) => {
       // What a control wrote, decoded by the kind: settings again, or no edit.
       const decoded = kind.decode(edited, []);
       if (decoded.ok) store.editSettings(row.file.id, decoded.value);

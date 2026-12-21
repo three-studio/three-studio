@@ -1,5 +1,6 @@
-import type { EntityId, SettingsCategoryId } from '@three-studio/core';
+import type { AssetId, EntityId, SettingsCategoryId } from '@three-studio/core';
 import { createStore } from 'zustand';
+import { selectSelection, type DocumentsService } from './documents';
 import type { ReadonlyStore } from './store';
 
 /**
@@ -59,6 +60,17 @@ export interface UiState {
    * bar's own state, which no other gesture could reach.
    */
   readonly dialog: EditorDialog | null;
+  /**
+   * The asset the Inspector shows, or `null`: a tile or a list row clicked in
+   * the Project panel.
+   *
+   * Beside the documents' selection rather than in it: an asset is no entity of
+   * any document, and an undo that brought a selection back would have to know
+   * an asset was shown in between. The two exclude each other instead — an
+   * asset inspected clears the selection, and a selection made clears the
+   * asset —, so the Inspector shows whichever was asked for last.
+   */
+  readonly inspectedAsset: AssetId | null;
 }
 
 /** The dialogs a command opens: the settings on one of their pages, or Package…. */
@@ -77,17 +89,29 @@ export interface UiService {
   requestConsole(): void;
   openDialog(dialog: EditorDialog): void;
   closeDialog(): void;
+  /** Shows an asset in the Inspector, the documents' selection cleared; `null` for none. */
+  inspectAsset(assetId: AssetId | null): void;
 }
 
-export function createUiService(): UiService {
+/** @param documents The window's, whose selection and the asset inspected exclude each other. */
+export function createUiService(documents: Pick<DocumentsService, 'store' | 'select'>): UiService {
   const store = createStore<UiState>()(() => ({
     renaming: null,
     paletteOpen: false,
     sceneSettingsRequests: 0,
     consoleRequests: 0,
     dialog: null,
+    inspectedAsset: null,
   }));
   const { getState: get, setState: set } = store;
+  // An entity selected — a click in the view or the Hierarchy, an undo that
+  // brings one back — takes the Inspector over from the asset.
+  documents.store.subscribe((state, previous) => {
+    const selection = selectSelection(state);
+    if (selection !== selectSelection(previous) && selection.length > 0 && get().inspectedAsset !== null) {
+      set({ inspectedAsset: null });
+    }
+  });
   return {
     store,
     beginRename: (renaming) => set({ renaming }),
@@ -98,5 +122,10 @@ export function createUiService(): UiService {
     requestConsole: () => set({ consoleRequests: get().consoleRequests + 1 }),
     openDialog: (dialog) => set({ dialog }),
     closeDialog: () => set({ dialog: null }),
+    inspectAsset: (inspectedAsset) => {
+      // The selection first: cleared, it is empty, and the asset set after it stays.
+      if (inspectedAsset !== null) documents.select([]);
+      set({ inspectedAsset });
+    },
   };
 }
