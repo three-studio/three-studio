@@ -6,6 +6,7 @@ import {
   INSPECTOR_PANEL,
   defineCommand,
   overlayToggle,
+  settingDrawer,
   usePanel,
   useServices,
   useStage,
@@ -22,6 +23,8 @@ import {
 import { Flag, Lock, LockOpen, Radar, ScanEye } from 'lucide-react';
 import { createElement, useSyncExternalStore } from 'react';
 import { Group, Mesh, MeshBasicMaterial, RingGeometry } from 'three/webgpu';
+// Its own core part, as a module imports `@three-studio/<id>/core`.
+import { PROBE_CATEGORY, probeMarks } from './core';
 
 /*
  * The probe: a module's editor part as a module writes it — against the
@@ -268,6 +271,11 @@ export const lockButton: RowButton = {
   shows: { when: (row, { services }) => probeOf(services).locked.has(row.entity.id), icon: Lock },
 };
 
+/** The probe's drawer for its list: it throws on purpose, so the view must contain it. */
+function MarksDrawer(): never {
+  throw new Error('the probe fails on purpose');
+}
+
 export function activate(registries: EditorRegistries): Disposable {
   return combineDisposables([
     registries.commands.register(ping),
@@ -320,6 +328,14 @@ export function activate(registries: EditorRegistries): Disposable {
       order: 80,
       when: (ctx) => ctx.selection.isSingle,
       entries: [flag.id],
+    }),
+    // A page of its own, after the kernel's Physics.
+    registries.settingsCategories.register({
+      id: PROBE_CATEGORY,
+      label: 'Probe',
+      scope: 'project',
+      order: 90,
+      drawers: [settingDrawer(probeMarks, MarksDrawer)],
     }),
   ]);
 }

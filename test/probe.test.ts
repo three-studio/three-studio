@@ -7,6 +7,9 @@ import {
   createMeshEntity,
   fixedId,
   noOverrides,
+  readSettings,
+  renderingShadows,
+  writeSettings,
 } from '@three-studio/core';
 import {
   EDIT_MENU,
@@ -20,7 +23,7 @@ import {
 } from '@three-studio/editor';
 import type { MenuEntry } from '@three-studio/ui';
 import { AssetCache, NULL_ASSET_RESOLVER, StudioTime, World, activateRuntime } from '@three-studio/runtime';
-import { createElement } from 'react';
+import { createElement, isValidElement, type ReactNode } from 'react';
 import { Group, PerspectiveCamera, Vector3 } from 'three/webgpu';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, onTestFinished } from 'vitest';
@@ -60,7 +63,12 @@ import {
   probePanel,
   toggleProbeOverlay,
 } from './probe/editor';
+import { activate as activateProbeCore, probeLevel, probeMarks } from './probe/core';
 import { specifiersIn } from './specifiers';
+import { Contained } from '../packages/editor/src/shell/Contained';
+import { settingRow } from '../packages/editor/src/shell/SettingsDialog';
+import { draftOf } from '../packages/editor/src/settings/draft';
+import { settingsPages } from '../packages/editor/src/settings/pages';
 
 /*
  * What a module adds to the editor, with no kernel edit: the probe in
@@ -74,6 +82,8 @@ function withProbe(): EditorRegistries {
   activateCore(registries);
   activateRuntime(registries);
   activateEditor(registries);
+  // Each part after the kernel's of its layer, as a root activates a module.
+  activateProbeCore(registries);
   activate(registries);
   return registries;
 }
@@ -92,10 +102,13 @@ function withCommand(keys: readonly string[]): EditorRegistries {
 
 describe('the probe', () => {
   it('imports the entry points a module may use, and nothing deeper', () => {
-    const source = readFileSync(fileURLToPath(new URL('./probe/editor.ts', import.meta.url)), 'utf8');
+    const source = (file: string) => readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf8');
     // three is the API's own: a tool draws with it, the engine being three's.
-    const allowed = ['@three-studio/core', '@three-studio/editor', 'lucide-react', 'react', 'three/webgpu'];
-    for (const specifier of specifiersIn(source)) expect(allowed, specifier).toContain(specifier);
+    // `./core` is the probe's own core part, which a module imports as
+    // `@three-studio/<id>/core`.
+    const allowed = ['@three-studio/core', '@three-studio/editor', 'lucide-react', 'react', 'three/webgpu', './core'];
+    for (const specifier of specifiersIn(source('./probe/editor.ts'))) expect(allowed, specifier).toContain(specifier);
+    for (const specifier of specifiersIn(source('./probe/core.ts'))) expect(specifier).toBe('@three-studio/core');
   });
 });
 
@@ -485,5 +498,47 @@ describe('a module’s marks and buttons on the Hierarchy’s rows', () => {
     expect(decorateRow(decorations, row('Probe'), context)).toEqual({ problems: ['Probed'] });
     expect(decorateRow(decorations, row('Lamp'), context)).toBeNull();
     expect(lines().filter((line) => line.includes('probe.faulty'))).toHaveLength(1);
+  });
+});
+
+describe('a module’s settings', () => {
+  const json = { 'probe.level': 7, 'probe.marks': ['a', 'b'], 'rendering.shadows': false };
+
+  it('are read from a project’s settings by their handles, the kernel naming neither', () => {
+    const { values, refused } = readSettings(withProbe(), 'project', json, ['settings']);
+    expect(refused).toEqual([]);
+    expect(values.get(probeLevel)).toBe(7);
+    expect(values.get(probeMarks)).toEqual(['a', 'b']);
+    expect(values.get(renderingShadows)).toBe(false);
+  });
+
+  it('stay exactly as found without the module’s core part, through a write of another setting', () => {
+    const kernel = builtInRegistries();
+    expect(readSettings(kernel, 'project', json, ['settings']).refused).toEqual([]);
+
+    const written = writeSettings(kernel, 'project', json, { 'rendering.shadows': true });
+
+    expect(written.ok).toBe(true);
+    expect(JSON.stringify(written.ok ? written.value : null)).toBe(JSON.stringify({ 'probe.level': 7, 'probe.marks': ['a', 'b'] }));
+  });
+
+  it('get a page after the kernel’s Physics: the level a derived row, the marks the probe’s drawer, contained', () => {
+    const pages = settingsPages(withProbe());
+    expect(pages.map((page) => page.label)).toEqual(['Project', 'Rendering', 'Physics', 'Probe', 'Editor', 'Devices', 'Shortcuts']);
+
+    const probe = pages.find((page) => page.label === 'Probe');
+    const draft = draftOf({ project: noOverrides(), application: noOverrides() });
+    const [level, marks] = probe?.rows ?? [];
+    if (level === undefined || marks === undefined) throw new Error('no probe rows');
+    expect(renderToStaticMarkup(createElement('div', null, settingRow(level, draft, () => undefined)))).toContain('Level');
+
+    // The drawer throws; the row around it is contained, said in the Console
+    // under its id, with no derived row to fall back on: a list has none.
+    const element = settingRow(marks, draft, () => undefined);
+    if (!isValidElement<{ contribution: unknown; fallback: unknown; children: ReactNode }>(element)) throw new Error('no element');
+    expect(element.type).toBe(Contained);
+    expect(element.props.contribution).toEqual({ kind: 'setting drawer', id: 'probe.marks' });
+    expect(element.props.fallback).toBeNull();
+    expect(() => renderToStaticMarkup(createElement('div', null, element.props.children))).toThrow('the probe fails on purpose');
   });
 });

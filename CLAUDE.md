@@ -26,9 +26,15 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   l'ouverture ; aucun décodeur ne remplit ni ne convertit ce qu'il lit, et seule la hiérarchie d'une
   scène est soignée à la lecture. Un fichier d'une autre version est refusé avec un diagnostic s'il fait
   partie du projet (`project.json`, scènes, prefabs, assets et leurs sidecars). S'il fait partie des
-  données de l'application (dispositions des panneaux, raccourcis, disposition du clavier, projets
-  récents, réglages des appareils, certificat, dossiers de sortie des builds), il n'est pas lu : l'éditeur repart des valeurs par défaut
-  et le dit une fois. Pas de code de migration : n'en ajoutez pas, et celui qui reste est appelé à
+  données de l'application (dispositions des panneaux, réglages de Three Studio — raccourcis compris —, projets
+  récents, jeton et dossiers de captures des appareils, dossiers de sortie des builds), il n'est pas lu : l'éditeur
+  repart des valeurs par défaut et le dit une fois. Seul ce qu'un téléphone retient — le jeton des appareils, leur
+  certificat — est gardé tant qu'il sert, quelle que soit la version de son fichier. Un réglage se stocke en surcharge
+  par id pointé (`project.json`, `settings.json`) : en ajouter un ne change aucun format, un id inconnu reste tel qu'il
+  a été trouvé, une valeur de projet qui ne se décode pas refuse le projet, une valeur d'application n'est pas lue et
+  c'est dit une fois. Le défaut d'un réglage de projet fait partie du format : le changer incrémente
+  `PROJECT_FORMAT_VERSION`, et à partir de la 1.0.0 il ne change plus ; celui d'un réglage d'application peut changer.
+  Un réglage qui change de sens prend un nouvel id. Pas de code de migration : n'en ajoutez pas, et celui qui reste est appelé à
   disparaître. Les données d'un type inconnu, comme le composant d'un module absent, restent exactement
   telles qu'elles ont été trouvées. **À partir de la 1.0.0, la règle additive revient :** ajoutez des
   champs, n'en supprimez jamais, et remplissez les champs manquants à partir de la factory propre au
@@ -46,6 +52,12 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   fait refuser le fichier, un type inconnu garde la sienne telle qu'elle a été trouvée. Changer les
   champs d'un type du noyau incrémente sa version et `PROJECT_FORMAT_VERSION` ; un module n'incrémente
   que la version de son type.
+- **Un réglage s'enregistre.** Une définition (`defineSetting`) : un id pointé préfixé par son propriétaire, une
+  portée (projet ou application), un champ du schéma et son défaut, une catégorie et une section ; l'`activate` de la
+  partie core l'enregistre, et il se lit par sa poignée, jamais par le texte de son id. Project Settings et Three
+  Studio Settings sont une vue dérivée des champs ; le tiroir d'un réglage et la page d'une catégorie viennent de la
+  partie éditeur. Un module ajoute un réglage, une catégorie et un tiroir sans toucher au noyau, ce que
+  `test/probe.test.ts` vérifie.
 - **Un asset chargé appartient au cache du projet.** Un modèle ou une image se tient (`holdModel`,
   `holdTexture`, `preload`) et se rend ; celui qui le tient ne le libère jamais : le cache le libère
   après la dernière prise, au-delà de son budget, à la frame suivante. Ce qu'un monde en cours de jeu
