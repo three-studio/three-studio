@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import {
   ASSETS_DIR,
   ASSET_META_SUFFIX,
-  ASSET_META_VERSION,
   CACHE_DIR,
   ENGINE_VERSION,
   SCENES_DIR,
@@ -112,9 +111,9 @@ describe('an index that is never a source of truth', () => {
   });
 
   /*
-   * `readAssetMeta` merges `defaultSettings` into what it returns, so the same
-   * bytes produce a different value in a build that added a setting. An index
-   * that survived that upgrade would serve the old shape for ever, which is why
+   * What a sidecar decodes to depends on the kinds this build registers, so the
+   * same bytes read differently in a build whose kinds changed. An index that
+   * survived that change would serve the old shape for ever, which is why
    * `builtBy` names the app version as well as the sidecar format version.
    */
   it('throws away values another build computed', async () => {
@@ -152,28 +151,22 @@ describe('an index that is never a source of truth', () => {
 
 describe('what the index declines to answer for', () => {
   /*
-   * The task's own warning: the cache avoids a read, it must not avoid a
-   * repair. A sidecar an older build wrote is upgraded in place by
-   * `readOrCreateMeta`, and a warm index must not stand in the way of that.
+   * The cache avoids a read, never a judgement: a sidecar an older build wrote
+   * is refused and left out, and a warm index must not stand in the way of that
+   * by serving what it read before.
    */
-  it('still upgrades a sidecar an older build wrote', async () => {
+  it('still refuses a sidecar an older build wrote, and leaves it as found', async () => {
     const root = await projectWith(1, 0);
     const ids = await assetIds(root);
     const file = join(root, ASSETS_DIR, 'textures', 't0.png');
 
     // Rolled back to format 1 under a warm index, exactly as opening a project
     // last touched by an older build would present it.
-    await writeFile(
-      `${file}${ASSET_META_SUFFIX}`,
-      JSON.stringify({ version: 1, id: ids['t0'], kind: 'texture', importedAt: 1, hash: 'h' }),
-      'utf8',
-    );
+    const old = JSON.stringify({ version: 1, id: ids['t0'], kind: 'texture', importedAt: 1, hash: 'h' });
+    await writeFile(`${file}${ASSET_META_SUFFIX}`, old, 'utf8');
 
-    await scanAssets(registries, root);
-    const meta = JSON.parse(await readFile(`${file}${ASSET_META_SUFFIX}`, 'utf8')) as AssetMeta;
-    expect(meta.version).toBe(ASSET_META_VERSION);
-    // Upgraded, not replaced: the id is what scenes reference.
-    expect(meta.id).toBe(ids['t0']);
+    expect((await scanAssets(registries, root)).assets).toEqual([]);
+    expect(await readFile(`${file}${ASSET_META_SUFFIX}`, 'utf8')).toBe(old);
   });
 
   it('re-reads a sidecar something else edited', async () => {
@@ -184,12 +177,12 @@ describe('what the index declines to answer for', () => {
     const meta = JSON.parse(await readFile(`${file}${ASSET_META_SUFFIX}`, 'utf8')) as AssetMeta;
     await writeFile(
       `${file}${ASSET_META_SUFFIX}`,
-      JSON.stringify({ ...meta, settings: { ...meta.settings, srgb: false } }, null, 2),
+      JSON.stringify({ ...meta, settings: { ...meta.settings, flipY: false } }, null, 2),
       'utf8',
     );
 
     const manifest = await scanAssets(registries, root);
-    expect(manifest.assets[0]?.settings).toMatchObject({ srgb: false });
+    expect(manifest.assets[0]?.settings).toMatchObject({ flipY: false });
   });
 
   it('re-reads a scene whose id changed on disk', async () => {

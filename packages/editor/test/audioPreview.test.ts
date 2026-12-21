@@ -49,7 +49,7 @@ const VOICE_GAIN = 6;
 const resolver: AssetResolver = {
   url: (assetId) => (assetId === CLIP ? `asset://${assetId}` : null),
   settings: (assetId) =>
-    assetId === CLIP ? { kind: 'audio', loadMode: 'decode', gain: 1, forceMono: false } : null,
+    assetId === CLIP ? { kind: 'audio', loadMode: 'decode', gain: 1, forceMono: false, facts: null } : null,
 };
 
 /** Drives the loop by hand, and moves the clock with it. */

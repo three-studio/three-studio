@@ -24,6 +24,7 @@ export {
   isPanelId,
   isSceneId,
   isSettingId,
+  isAssetKindId,
 } from './ids';
 export type {
   AssetId,
@@ -87,13 +88,12 @@ export {
   BUILD_LAYOUT,
   MATERIAL_ASSET_VERSION,
   PHYSICS_MATERIAL_ASSET_VERSION,
-  ASSET_KINDS,
   applyAssetChange,
   decodeAssetChange,
   decodeAssetEntry,
   decodeAssetImportResult,
   decodeAssetManifest,
-  decodeAssetSettings,
+  decodeKernelAssetSettings,
   emptyAssetChange,
   emptyManifest,
   hasImagePreview,
@@ -103,35 +103,48 @@ export type {
   AssetEntry,
   AssetImportResult,
   AssetKind,
+  AssetKindId,
+  AssetKinds,
   AssetChange,
   AssetManifest,
   AssetMeta,
   AssetSettings,
-  AudioSettings,
   BuildManifest,
   BuildScene,
-  FbxModelSettings,
-  GltfModelSettings,
   MaterialAssetFile,
-  MaterialSettings,
-  ModelSettings,
-  ModelSettingsBase,
-  ObjModelSettings,
   PhysicsMaterialAssetFile,
-  PhysicsMaterialSettings,
-  PrefabSettings,
-  ScriptSettings,
-  ShaderSettings,
-  TextureEncoding,
-  TextureSettings,
 } from './assets/schema';
+export { decodeAssetMeta, decodeAssetSettings, type SidecarRead } from './assets/sidecar';
+/* What an asset is: a kind defined by its settings' schema, and the kernel's eight. */
+export { defineAssetKind, type AssetKindDefinition } from './assets/kindDefinition';
+export {
+  audioKind,
+  materialKind,
+  modelFormat,
+  modelKind,
+  physicsMaterialKind,
+  prefabKind,
+  scriptKind,
+  shaderKind,
+  textureKind,
+  type AudioSettings,
+  type ClipFacts,
+  type MaterialSettings,
+  type ModelFormat,
+  type ModelSettings,
+  type PhysicsMaterialSettings,
+  type PrefabSettings,
+  type ScriptSettings,
+  type ShaderSettings,
+  type TextureEncoding,
+  type TextureSettings,
+} from './assets/kinds';
 
 /* How a file in the project is addressed from a page. */
 export { ASSET_HOST, ASSET_SCHEME, assetUrl, encodePath, importedAssetPath } from './assets/url';
 
 export {
   AssetImporter,
-  FIT_TO_METRE,
   IMPORT_HOST,
   IMPORT_SCHEME,
   ModelImporter,
@@ -162,21 +175,12 @@ export type {
  * importers, because it stopped belonging to them: a script declares in it too,
  * and `ScriptPropertyDef` in the runtime is now an alias of `FieldDef`.
  */
-export { field, fieldOptions } from './fields';
+export { fieldOptions } from './fields';
 /* What the renderer sends, made safe before it reaches the disk. */
 export { conform, isRecord } from './conform';
 export { assertDefined } from './assert';
-export {
-  conformAssetSettings,
-  conformMaterial,
-} from './guards';
-export type {
-  FieldAction,
-  FieldDef,
-  FieldGroup,
-  FieldOption,
-  FieldRow,
-} from './fields';
+export { conformMaterial } from './guards';
+export type { FieldDef, FieldOption } from './fields';
 /* A type's fields written once, and what reading a value from outside answers. */
 export { conditionHolds, planFields, planValue, variantDefaults, variantFactory } from './fieldSchema';
 export type { FieldPlan, FieldValue, Infer, LinkedObject, Schema, SchemaField, ShownWhen, ValuePlan } from './fieldSchema';

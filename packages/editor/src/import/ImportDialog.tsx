@@ -1,9 +1,4 @@
-import {
-  importPreviewUrl,
-  type AssetKind,
-  type FieldRow,
-  type StagedFile,
-} from '@three-studio/core';
+import { importPreviewUrl, type AssetKind, type AssetSettings, type StagedFile } from '@three-studio/core';
 import {
   AlertTriangle,
   Atom,
@@ -22,14 +17,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { DialogFrame, tooltip } from '@three-studio/ui';
 import { DestinationBrowser } from './DestinationBrowser';
-import { fieldsFor } from '../services/import';
-import type { ImportRow, SettingsDraft } from './plan';
+import { deriveRows } from '../inspector/derivePane';
+import type { ImportRow } from './plan';
 import { summarise } from './plan';
 import { describeFacts, formatBytes, formatUnits, hasPreview } from './preview/facts';
 import { previewFor, type PreviewSurface } from './preview/PreviewSurface';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
-import { ImportSettingsPane } from './settingsPane';
+import { ImportSettingsPane, settingsSignature } from './settingsPane';
 
 const KIND_ICON: Record<AssetKind, LucideIcon> = {
   model: Box,
@@ -260,11 +255,8 @@ function Empty() {
   );
 }
 
-/** The right column: the importer's own fields, laid out like the inspector. */
+/** The right column: the kind's settings, laid out like the inspector. */
 function SettingsColumn({ row }: { row: ImportRow }) {
-  const registries = useRegistries();
-  const fields = useMemo(() => fieldsFor(registries, row), [registries, row.file.id, row.settings === null]);
-
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
       {row.settings === null ? (
@@ -273,7 +265,7 @@ function SettingsColumn({ row }: { row: ImportRow }) {
           left where it is.
         </p>
       ) : (
-        <Settings row={row} fields={fields} />
+        <Settings row={row} settings={row.settings} />
       )}
     </div>
   );
@@ -388,36 +380,50 @@ function FactsLine({ row }: { row: ImportRow }) {
   );
 }
 
-/** The importer's declared fields, rendered by the inspector's own binder. */
-function Settings({ row, fields }: { row: ImportRow; fields: readonly FieldRow[] }) {
+/**
+ * The kind's settings, their rows derived from its schema and bound by the
+ * inspector's own binder. Built again when the rows change — a row shown or
+ * hidden —, refreshed in place when only values do.
+ */
+function Settings({ row, settings }: { row: ImportRow; settings: AssetSettings }) {
   const store = useServices().import;
+  const kind = useRegistries().assetKinds.get(settings.kind);
   const containerRef = useRef<HTMLDivElement>(null);
   const paneRef = useRef<ImportSettingsPane | null>(null);
+  const rows = kind === undefined ? null : deriveRows(kind.settings, settings);
+  const signature = rows === null ? null : settingsSignature(rows, settings);
 
   useEffect(() => {
     const container = containerRef.current;
-    if (container === null || row.settings === null) return;
-
-    const pane = new ImportSettingsPane(
-      container,
-      fields,
-      { ...row.settings },
-      (settings) => store.editSettings(row.file.id, settings as SettingsDraft),
-      (key) => store.runAction(row.file.id, key),
-    );
+    if (container === null || kind === undefined || rows === null) return;
+    const pane = new ImportSettingsPane(container, rows, settings, (edited) => {
+      // What a control wrote, decoded by the kind: settings again, or no edit.
+      const decoded = kind.decode(edited, []);
+      if (decoded.ok) store.editSettings(row.file.id, decoded.value);
+    });
     paneRef.current = pane;
     return () => {
       paneRef.current = null;
       pane.dispose();
     };
-  }, [store, row.file.id, fields]);
+    // Built for the rows the signature names; the settings are adopted below.
+  }, [store, row.file.id, kind, signature]);
 
   // "Fit to 1 m" and "Apply to all" change the values from outside the pane, and
   // the pane is bound to its own copy — without this it goes on showing the
   // number the author did not choose.
   useEffect(() => {
-    if (row.settings) paneRef.current?.adopt({ ...row.settings });
-  }, [row.settings]);
+    paneRef.current?.adopt(settings);
+  }, [settings]);
 
-  return <div ref={containerRef} />;
+  return (
+    <>
+      <div ref={containerRef} />
+      {settings.kind === 'model' && (
+        <button type="button" className={`${BUTTON} m-1.5`} onClick={() => store.fitToMetre(row.file.id)}>
+          Fit to 1 m
+        </button>
+      )}
+    </>
+  );
 }

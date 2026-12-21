@@ -1,4 +1,5 @@
 import type { AssetImporter } from './assets/import/AssetImporter';
+import { KERNEL_ASSET_KINDS } from './assets/kinds';
 import { AudioImporter } from './assets/import/importers/AudioImporter';
 import {
   MaterialImporter,
@@ -78,10 +79,11 @@ const IMPORTERS: readonly AssetImporter[] = [
   new ShaderImporter(),
 ];
 
-/** Registers the kernel's component types, importers and settings. Disposing takes them out again. */
+/** Registers the kernel's component types, asset kinds, importers and settings. Disposing takes them out again. */
 export function activateCore(registries: CoreRegistries): Disposable {
   return combineDisposables([
     ...COMPONENTS.map((definition) => registries.components.register(definition)),
+    ...KERNEL_ASSET_KINDS.map((kind) => registries.assetKinds.register(kind)),
     ...IMPORTERS.map((importer) => registries.importers.register(importer)),
     ...[...PROJECT_SETTINGS, ...EDITOR_SETTINGS, ...DEVICE_SETTINGS, shortcutsBindings].map((setting) => registries.settings.register(setting)),
   ]);

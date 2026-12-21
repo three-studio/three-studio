@@ -188,6 +188,15 @@ export function isSettingId(value: unknown): value is SettingId {
 }
 
 /**
+ * An asset kind read from a sidecar. A kind this build defines is named by its
+ * literal (`'texture'`, a module's `'probe.note'`); this is what lets a kind
+ * read from a file be asked of the registry, and kept when it does not know it.
+ */
+export function isAssetKindId(value: unknown): value is Id<'assetKind'> {
+  return isIdOf<'assetKind'>(value);
+}
+
+/**
  * A component type's id read from outside: the key of a table in a file. The
  * types this build defines are named by their literals and need no check; this
  * is what lets a key be asked of the registry, and kept when the registry does

@@ -25,6 +25,7 @@ import {
   type LaunchSnapshot,
   unwrap,
   receiveLaunch,
+  type AssetKind,
 } from '@three-studio/core';
 import { settingsWith } from '../../../packages/core/test/fixtures';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -36,7 +37,7 @@ import { createDeviceHandler } from '../src/main/devices/routes';
 import { WAITING_PAGE } from '../src/main/devices/waitingPage';
 import { createProject, discoverScenes, readProject } from '../src/main/project';
 import { pngOf } from './png';
-import { builtInRegistries } from './registries';
+import { builtInRegistries, sidecarText } from './registries';
 
 const registries = builtInRegistries();
 
@@ -175,13 +176,13 @@ function hello(device: string): Record<string, unknown> {
 
 const under = (path: string): string => `/${TOKEN}/${path}`;
 
-async function writeAsset(path: string, id: string, kind: string, contents: string): Promise<void> {
+async function writeAsset(path: string, id: string, kind: AssetKind, contents: string): Promise<void> {
   const file = join(root, path);
   await mkdir(join(file, '..'), { recursive: true });
   await writeFile(file, contents, 'utf8');
   await writeFile(
     `${file}.meta.json`,
-    JSON.stringify({ version: 1, id, kind, importedAt: 1, hash: 'h', settings: { kind } }),
+    sidecarText(id, kind),
     'utf8',
   );
 }

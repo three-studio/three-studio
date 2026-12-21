@@ -18,7 +18,7 @@ import { scanAssets } from '../src/main/assetScan';
 import { prepareLaunch } from '../src/main/devices/launch';
 import { launchManifest } from '../src/main/devices/launchManifest';
 import { createProject, discoverScenes, readProject } from '../src/main/project';
-import { builtInRegistries } from './registries';
+import { builtInRegistries, sidecarText } from './registries';
 
 const registries = builtInRegistries();
 
@@ -46,14 +46,7 @@ async function project(script: string | null = SCRIPT): Promise<string> {
   await writeFile(texture, 'x', 'utf8');
   await writeFile(
     `${texture}.meta.json`,
-    JSON.stringify({
-      version: 1,
-      id: TEX_BRICK,
-      kind: 'texture',
-      importedAt: 1,
-      hash: 'h',
-      settings: { kind: 'texture' },
-    }),
+    sidecarText(TEX_BRICK, 'texture'),
     'utf8',
   );
   if (script !== null) {

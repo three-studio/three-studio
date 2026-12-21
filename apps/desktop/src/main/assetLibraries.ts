@@ -2,7 +2,6 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { posix } from 'node:path';
 import {
   ASSETS_DIR,
-  ASSET_META_VERSION,
   MATERIAL_ASSET_VERSION,
   PHYSICS_MATERIAL_ASSET_VERSION,
   assertDefined,
@@ -18,7 +17,6 @@ import {
   stableJson,
   type AssetId,
   type AssetManifest,
-  type AssetMeta,
   type CoreRegistries,
   type MaterialDef,
   type PhysicsMaterialDef,
@@ -27,7 +25,7 @@ import {
 } from '@three-studio/core';
 import { resolveInside } from './paths';
 import { AssetError, hashFile, uniqueFileName } from './assetFiles';
-import { readAssetMeta, scanAssets, writeAssetMeta } from './assetScan';
+import { newAssetMeta, readAssetMeta, scanAssets, writeAssetMeta } from './assetScan';
 
 /*
  * The three asset kinds the editor writes as well as reads: materials, physics
@@ -167,14 +165,7 @@ export async function createPrefabAsset(
   // The file holds no id: the sidecar's is the asset's, and the only one.
   await writeFile(file, serializePrefab(registries, prefab), 'utf8');
 
-  const meta: AssetMeta = {
-    version: ASSET_META_VERSION,
-    id: prefab.id,
-    kind: 'prefab',
-    importedAt: Date.now(),
-    hash: await hashFile(file),
-    settings: defaultSettings(registries, 'prefab', fileName),
-  };
+  const meta = newAssetMeta(registries, 'prefab', prefab.id, await hashFile(file), defaultSettings(registries, 'prefab', fileName));
   await writeAssetMeta(file, meta);
   return meta.id;
 }
@@ -242,14 +233,7 @@ async function createInLibrary<T>(
 
   // The sidecar carries the id every scene will reference, so it is written
   // here rather than left to the next scan to invent.
-  const meta: AssetMeta = {
-    version: ASSET_META_VERSION,
-    id: createAssetId(),
-    kind: library.kind,
-    importedAt: Date.now(),
-    hash: await hashFile(file),
-    settings: defaultSettings(registries, library.kind, fileName),
-  };
+  const meta = newAssetMeta(registries, library.kind, createAssetId(), await hashFile(file), defaultSettings(registries, library.kind, fileName));
   await writeAssetMeta(file, meta);
   return meta.id;
 }

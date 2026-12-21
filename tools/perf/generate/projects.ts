@@ -32,7 +32,7 @@ import {
   type SceneId,
 } from '@three-studio/core';
 import { createPrefabAsset } from '../../../apps/desktop/src/main/assetLibraries';
-import { scanAssets, updateAssetSettings } from '../../../apps/desktop/src/main/assetScan';
+import { applyAssetSettings, scanAssets } from '../../../apps/desktop/src/main/assetScan';
 import { writeGlb } from '../../../apps/desktop/src/main/glb';
 import { createProject, saveScene } from '../../../apps/desktop/src/main/project';
 import { createScene, deleteScene, setStartScene } from '../../../apps/desktop/src/main/scenes';
@@ -412,7 +412,7 @@ export async function writeGeometryProject(parent: string, recipe: GeometryRecip
 
   const settings = assetAt(await scanAssets(registries, project.path), modelPath).settings;
   if (settings.kind !== 'model') throw new Error(`${modelPath} was not scanned as a model`);
-  await updateAssetSettings(registries, project.path, modelPath, { ...settings, compressGeometry: false });
+  await applyAssetSettings(registries, project.path, modelPath, { ...settings, compressGeometry: false });
   await rm(join(project.path, CACHE_DIR, 'imported'), { recursive: true, force: true });
 
   // The grids span 50 × 2.2 m by 30 × 2.2 m.

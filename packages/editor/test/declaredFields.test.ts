@@ -4,9 +4,7 @@ import {
   createEntity,
   createMeshComponent,
   createMeshEntity,
-  field,
   fixedId,
-  importerForFile,
   type AssetEntry,
   type AssetId,
   type EntityId,
@@ -165,7 +163,7 @@ describe('a script property, whichever variant it is', () => {
       importedAt: 0,
       hash: '',
       importedPath: null,
-      settings: { kind: 'audio', loadMode: 'decode', gain: 1, forceMono: false },
+      settings: { kind: 'audio', loadMode: 'decode', gain: 1, forceMono: false, facts: null },
     });
     const assets = [asset(STEP, 'Step', 'audio'), asset(BRICK, 'Brick', 'texture')];
 
@@ -177,40 +175,6 @@ describe('a script property, whichever variant it is', () => {
       None: '',
       Step: STEP,
       Brick: BRICK,
-    });
-  });
-});
-
-describe('an importer declares in the same words', () => {
-  it('binds a real importer row through the same adapter', () => {
-    const texture = assertDefined(importerForFile(registries, 'brick.png'), 'the texture importer');
-    const settings = texture.defaultSettings('brick.png');
-    const group = assertDefined(texture.fields(settings)[0], 'its first group');
-    if (group.type !== 'group') throw new Error('expected a group');
-
-    const colorSpace = assertDefined(
-      group.fields.find((row) => 'key' in row && row.key === 'colorSpace'),
-      'the colour space row',
-    );
-    if (!('key' in colorSpace) || colorSpace.type === 'action') throw new Error('expected a keyed field');
-
-    const spec = specFor(colorSpace, [colorSpace.key]);
-    // A key on a flat settings object, not a path into the document.
-    expect(spec.path).toEqual(['colorSpace']);
-    expect(declaredControl(colorSpace).params?.['options']).toEqual({
-      'sRGB (colour)': 'srgb',
-      'Linear (data)': 'linear',
-    });
-  });
-
-  it('spells a checkbox `toggle` and stores the tag a script writes', () => {
-    // The builder is named for what it draws; the tag has to stay `boolean`
-    // because that is what a user script — which this repo does not own —
-    // already declares.
-    expect(field.toggle('flipY', 'Flip Y')).toEqual({
-      type: 'boolean',
-      key: 'flipY',
-      label: 'Flip Y',
     });
   });
 });

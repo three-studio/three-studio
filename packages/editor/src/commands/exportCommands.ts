@@ -1,4 +1,4 @@
-import { ASSET_KINDS, fixedId, type AssetKind } from '@three-studio/core';
+import { fixedId, type AssetKind } from '@three-studio/core';
 import type { BuildSize } from '@three-studio/host-api';
 import { formatBytes } from '../import/preview/facts';
 import { showInFileManagerLabel } from '../platform';
@@ -6,23 +6,18 @@ import { selectWindowUnsaved } from '../services/documents';
 import type { ViewportServices } from '../viewport/viewportServices';
 import { defineCommand, type Command } from './command';
 
-/**
- * What each asset kind is called in the report.
- *
- * Total, so a kind added to the importers is a compile error here rather than a
- * row labelled `shader` among rows labelled properly.
- */
-const KIND_LABELS: Record<AssetKind, string> = {
-  model: 'Models',
-  texture: 'Textures',
-  audio: 'Audio',
-  material: 'Materials',
-  physicsMaterial: 'Physics materials',
-  prefab: 'Prefabs',
-  shader: 'Shaders',
+/** What each of the kernel's asset kinds is called in the report. */
+const KIND_LABELS: readonly (readonly [AssetKind, string])[] = [
+  ['model', 'Models'],
+  ['texture', 'Textures'],
+  ['audio', 'Audio'],
+  ['material', 'Materials'],
+  ['physicsMaterial', 'Physics materials'],
+  ['prefab', 'Prefabs'],
+  ['shader', 'Shaders'],
   // Never in a build: scripts ship compiled, as the row below them.
-  script: 'Script sources',
-};
+  ['script', 'Script sources'],
+];
 
 /**
  * Where the megabytes went, as a column that lines up.
@@ -43,7 +38,7 @@ function breakdown(size: BuildSize): string {
     ['Scenes', size.scenes],
     ['Scripts', size.scripts],
   ];
-  for (const kind of ASSET_KINDS) rows.push([KIND_LABELS[kind], size.assets[kind]]);
+  for (const [kind, label] of KIND_LABELS) rows.push([label, size.assets[kind]]);
 
   const shown = rows.filter(([, bytes]) => bytes > 0).sort(([, a], [, b]) => b - a);
   shown.push(['Total', size.total]);

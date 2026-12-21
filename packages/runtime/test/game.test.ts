@@ -625,7 +625,7 @@ describe('an additive scene', () => {
     return new AssetCache(builtInRegistries(), {
       resolver: {
         url: (id) => (id === HUM ? `asset://${id}` : null),
-        settings: (id) => (id === HUM ? { kind: 'audio', loadMode: 'decode', gain: 1, forceMono: false } : null),
+        settings: (id) => (id === HUM ? { kind: 'audio', loadMode: 'decode', gain: 1, forceMono: false, facts: null } : null),
       },
       idleBudgetBytes: 0,
     });

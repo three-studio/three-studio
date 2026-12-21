@@ -1,10 +1,4 @@
-import {
-  FIT_TO_METRE,
-  importerForFile,
-  type AssetImportResult,
-  type CoreRegistries,
-  type ImportSessionState,
-} from '@three-studio/core';
+import type { AssetImportResult, AssetSettings, ImportSessionState } from '@three-studio/core';
 import type { StudioBridge } from '@three-studio/host-api';
 import { createStore } from 'zustand';
 import {
@@ -14,7 +8,6 @@ import {
   resetRow,
   updateRowSettings,
   type ImportRow,
-  type SettingsDraft,
 } from '../import/plan';
 import type { AssetFacts } from '../import/preview/facts';
 import { remapFolder, type AssetsService } from './assets';
@@ -86,18 +79,17 @@ export interface ImportService {
   followFolder(from: string, to: string | null): void;
   toggle(id: string): void;
   toggleAll(included: boolean): void;
-  editSettings(id: string, settings: SettingsDraft): void;
+  editSettings(id: string, settings: AssetSettings): void;
   applyToAll(id: string): void;
   reset(id: string): void;
   /**
-   * Runs a button an importer declared.
+   * Scales a model row so its tallest side is one unit.
    *
-   * The importer cannot answer these itself — "fit to 1 m" needs the bounding
-   * box, which only exists once the file has been opened, and opening files is
-   * the preview's job. So the declaration lives with the format and the answer
-   * lives here, where both the facts and the settings are in reach.
+   * Needs the bounding box, which only exists once the file has been opened,
+   * and opening files is the preview's job: so it is answered here, where both
+   * the facts and the settings are in reach.
    */
-  runAction(id: string, key: string): void;
+  fitToMetre(id: string): void;
   confirm(): Promise<void>;
   cancel(): void;
 }
@@ -184,15 +176,8 @@ export function createImportService(
         if (facts?.kind !== 'audio' || id === null) return { facts };
         const row = state.rows.find((candidate) => candidate.file.id === id);
         if (!row || row.settings?.kind !== 'audio') return { facts };
-        return {
-          facts,
-          rows: updateRowSettings(state.rows, id, {
-            ...row.settings,
-            seconds: facts.seconds,
-            channels: facts.channels,
-            sampleRate: facts.sampleRate,
-          }),
-        };
+        const { seconds, channels, sampleRate } = facts;
+        return { facts, rows: updateRowSettings(state.rows, id, { ...row.settings, facts: { seconds, channels, sampleRate } }) };
       }),
     setFolder: (folder) => set({ folder }),
     showFolder: (path) => set({ browsePath: path }),
@@ -222,22 +207,17 @@ export function createImportService(
     applyToAll: (id) => set((state) => ({ rows: applySettingsToKin(state.rows, id) })),
     reset: (id) => set((state) => ({ rows: resetRow(state.rows, id) })),
 
-    runAction: (id, key) => {
+    fitToMetre: (id) => {
       const state = get();
       const row = state.rows.find((candidate) => candidate.file.id === id);
-      if (!row || row.settings === null) return;
-
-      if (key === FIT_TO_METRE) {
-        const facts = state.facts;
-        if (facts?.kind !== 'model') return;
-        const extent = Math.max(...facts.size);
-        if (!Number.isFinite(extent) || extent <= 0) return;
-        // The tallest dimension becomes one unit. Not a guess at the true size
-        // — a starting point that puts an Unreal export in the same world as
-        // the grid, from which a real number is a nudge away rather than a
-        // rebuild.
-        set({ rows: updateRowSettings(state.rows, id, { ...row.settings, scale: 1 / extent }) });
-      }
+      const facts = state.facts;
+      if (row?.settings?.kind !== 'model' || facts?.kind !== 'model') return;
+      const extent = Math.max(...facts.size);
+      if (!Number.isFinite(extent) || extent <= 0) return;
+      // The tallest dimension becomes one unit. Not a guess at the true size —
+      // a starting point that puts an Unreal export in the same world as the
+      // grid, from which a real number is a nudge away rather than a rebuild.
+      set({ rows: updateRowSettings(state.rows, id, { ...row.settings, scale: 1 / extent }) });
     },
 
     confirm: async () => {
@@ -275,11 +255,4 @@ export function createImportService(
     },
   };
   return service;
-}
-
-/** The declared fields for a row, or `[]` when nothing imports it. */
-export function fieldsFor(registries: CoreRegistries, row: ImportRow) {
-  const importer = importerForFile(registries, row.file.fileName);
-  if (importer === undefined || row.settings === null) return [];
-  return importer.fields(row.settings);
 }

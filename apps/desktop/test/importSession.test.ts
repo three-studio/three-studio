@@ -97,8 +97,8 @@ describe('an import session', () => {
     // And the settings the dialog decided are what landed on disk.
     const meta = JSON.parse(
       await readFile(join(root, ASSETS_DIR, 'models', `tree.fbx${ASSET_META_SUFFIX}`), 'utf8'),
-    ) as { settings: { format: string } };
-    expect(meta.settings.format).toBe('fbx');
+    ) as { settings: { format: { kind: string } } };
+    expect(meta.settings.format.kind).toBe('fbx');
   });
 
   it('honours the folder the plan names, not the importer default', async () => {
@@ -137,23 +137,16 @@ describe('an import session', () => {
     const session = await ImportSession.open(registries, root, [join(sources, 'tree.fbx')], '');
     const staged = session.state().files[0]!;
 
-    await session.commit([
-      {
-        fileId: staged.id,
-        folder: '',
-        fileName: staged.fileName,
-        // A plan is whatever the renderer sent, and what it says lands in the
-        // sidecar as the settings of a real asset.
-        settings: { kind: 'texture', scale: 'enormous', evil: 'rm -rf' } as never,
-      },
-    ]);
-
-    const asset = (await scanAssets(registries, root)).assets[0]!;
-    // The kind is the importer's, so the file cannot be made to load as
-    // something it is not, and a scale that is not a number reads as the one
-    // a fresh import would have had.
-    expect(asset.settings).toMatchObject({ kind: 'model', scale: 1 });
-    expect(asset.settings).not.toHaveProperty('evil');
+    // A plan is whatever the renderer sent. The kind is the importer's, so the
+    // file cannot be made to load as something it is not, and settings its
+    // kind refuses are named: nothing of the file reaches the project.
+    const commit = (settings: unknown) =>
+      session.commit([{ fileId: staged.id, folder: '', fileName: staged.fileName, settings: settings as never }]);
+    await expect(commit({ kind: 'texture', scale: 'enormous', evil: 'rm -rf' })).rejects.toThrow(
+      /settings\.kind: expected "model", found "texture"/,
+    );
+    await expect(commit({ ...staged.settings, scale: 'enormous' })).rejects.toThrow(/settings\.scale/);
+    expect(await assetFiles(root)).toEqual([]);
   });
 
   it('walks a dropped folder and skips what nothing imports', async () => {

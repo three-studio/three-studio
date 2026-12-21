@@ -107,8 +107,8 @@ export class ModelPreview implements PreviewSurface {
     // once it is in a Y-up scene.
     this.pivot.rotation.x = model.upAxis === 'z' ? -Math.PI / 2 : 0;
 
-    if (model.format === 'fbx') {
-      const hide = model.collisionMeshes === 'ignore';
+    if (model.format.kind === 'fbx') {
+      const hide = model.format.collisionMeshes === 'ignore';
       object.traverse((child) => {
         if (isCollisionHull(child)) child.visible = !hide;
       });

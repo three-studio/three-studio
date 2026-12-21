@@ -8,7 +8,7 @@ import {
   decodeAssetEntry,
   decodeAssetImportResult,
   decodeAssetManifest,
-  decodeAssetSettings,
+  decodeKernelAssetSettings,
   decodeImportPlanItem,
   decodeImportSessionState,
   decodeMaterial,
@@ -59,29 +59,30 @@ function entry(settings: AssetSettings): AssetEntry {
 
 describe('the asset settings', () => {
   it('covers every kind and every model format', () => {
-    const formats = samples.flatMap((settings) => (settings.kind === 'model' ? [settings.format] : []));
+    const formats = samples.flatMap((settings) => (settings.kind === 'model' ? [settings.format.kind] : []));
     expect(new Set(samples.map((settings) => settings.kind)).size).toBe(8);
     expect(new Set(formats)).toEqual(new Set(['fbx', 'gltf', 'obj']));
   });
 
   it('reads back each importer\'s, as itself', () => {
-    for (const settings of samples) expect(decodeAssetSettings(crossed(settings))).toEqual({ ok: true, value: settings });
+    for (const settings of samples) expect(decodeKernelAssetSettings(crossed(settings))).toEqual({ ok: true, value: settings });
   });
 
   it('reads an audio file\'s facts when it has them', () => {
-    const audio = { kind: 'audio', loadMode: 'decode', gain: 1, forceMono: false, seconds: 2.5, channels: 2, sampleRate: 48_000 };
-    expect(decodeAssetSettings(audio)).toEqual({ ok: true, value: audio });
+    const audio = { kind: 'audio', loadMode: 'decode', gain: 1, forceMono: false, facts: { seconds: 2.5, channels: 2, sampleRate: 48_000 } };
+    expect(decodeKernelAssetSettings(audio)).toEqual({ ok: true, value: audio });
   });
 
   it('refuses a kind or a format it does not know in one line, and a field of another variant', () => {
-    expect(faults(decodeAssetSettings({ kind: 'video' }, ['settings']))).toEqual([
+    expect(faults(decodeKernelAssetSettings({ kind: 'video' }, ['settings']))).toEqual([
       'settings.kind: expected one of "model", "texture", "material", "physicsMaterial", "prefab", "shader", "audio", "script", found "video"',
     ]);
-    expect(faults(decodeAssetSettings({ kind: 'model', format: 'blend' }))).toEqual([
-      'format: expected one of "fbx", "gltf", "obj", found "blend"',
+    const model = samples.find((settings) => settings.kind === 'model');
+    expect(faults(decodeKernelAssetSettings({ ...model, format: { kind: 'blend' } }))).toEqual([
+      'format.kind: expected one of "gltf", "fbx", "obj", found "blend"',
     ]);
     const texture = samples.find((settings) => settings.kind === 'texture');
-    expect(faults(decodeAssetSettings({ ...texture, kind: 'shader', stage: 'render' }))).toContain(
+    expect(faults(decodeKernelAssetSettings({ ...texture, kind: 'shader', stage: 'render' }))).toContain(
       'colorSpace: is no field this build reads',
     );
   });

@@ -71,12 +71,10 @@ export function formatBytes(bytes: number): string {
  */
 export function audioLine(asset: AssetEntry): string | null {
   const settings = asset.settings;
-  if (settings.kind !== 'audio' || settings.seconds === undefined) return null;
-  const seconds = Math.max(0, settings.seconds);
+  if (settings.kind !== 'audio' || settings.facts === null) return null;
+  const { channels, sampleRate } = settings.facts;
+  const seconds = Math.max(0, settings.facts.seconds);
   const minutes = Math.floor(seconds / 60);
   const rest = Math.floor(seconds % 60);
-  const parts = [`${minutes}:${String(rest).padStart(2, '0')}`];
-  if (settings.channels !== undefined) parts.push(settings.channels === 1 ? 'mono' : 'stereo');
-  if (settings.sampleRate !== undefined) parts.push(`${Math.round(settings.sampleRate / 1000)} kHz`);
-  return parts.join(' · ');
+  return [`${minutes}:${String(rest).padStart(2, '0')}`, channels === 1 ? 'mono' : 'stereo', `${Math.round(sampleRate / 1000)} kHz`].join(' · ');
 }

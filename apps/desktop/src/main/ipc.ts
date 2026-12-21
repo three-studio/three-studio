@@ -59,7 +59,7 @@ import {
   removeAssetFolder,
   renameAssetFolder,
 } from './assetMutations';
-import { scanAssets, updateAssetSettings } from './assetScan';
+import { applyAssetSettings, scanAssets } from './assetScan';
 import type { DeviceServer } from './devices/DeviceServer';
 import { importSessions } from './import/ImportSession';
 import { MissingFileError, isNotFound, resolveInside } from './paths';
@@ -500,8 +500,8 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     },
 
     updateSettings: (_event, assetPath: string, settings: AssetSettings): Promise<void> => {
-      // Conformed inside, where the sidecar's kind is known; see there.
-      return updateAssetSettings(deps.registries, requireProject(), assetPath, settings);
+      // Decoded inside, by the sidecar's kind; see there.
+      return applyAssetSettings(deps.registries, requireProject(), assetPath, settings);
     },
 
     readMaterials: async (): Promise<Record<string, MaterialDef>> =>

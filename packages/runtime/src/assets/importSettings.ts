@@ -1,7 +1,9 @@
 import type { ModelSettings, TextureSettings } from '@three-studio/core';
 import {
+  Camera,
   ClampToEdgeWrapping,
   Group,
+  Light,
   type AnimationClip,
   Line,
   LinearSRGBColorSpace,
@@ -11,8 +13,6 @@ import {
   Points,
   RepeatWrapping,
   SRGBColorSpace,
-  type Camera,
-  type Light,
   type Object3D,
   type Texture,
   type Wrapping,
@@ -47,12 +47,11 @@ export function applyModelSettings(
 ): Object3D {
   prune(loaded, settings);
 
-  if (settings.format === 'obj' && settings.computeNormals) {
+  if (settings.format.kind === 'obj' && settings.format.computeNormals) {
     // OBJ may declare no normals at all, and three shades those flat black —
     // which reads as a broken material rather than as missing data.
     loaded.traverse((child) => {
-      const geometry = (child as Partial<Mesh>).geometry;
-      if (geometry && !geometry.getAttribute('normal')) geometry.computeVertexNormals();
+      if (child instanceof Mesh && !child.geometry.getAttribute('normal')) child.geometry.computeVertexNormals();
     });
   }
 
@@ -78,17 +77,18 @@ export function applyModelSettings(
  * invisible mesh still costs a draw-call decision, a bounding box and a pick. */
 function prune(loaded: Object3D, settings: ModelSettings): void {
   const doomed: Object3D[] = [];
+  const { format } = settings;
 
   loaded.traverse((child) => {
-    if (settings.format === 'fbx' && settings.collisionMeshes === 'ignore') {
+    if (format.kind === 'fbx' && format.collisionMeshes === 'ignore') {
       if (child.name.toUpperCase().startsWith(COLLISION_PREFIX)) {
         doomed.push(child);
         return;
       }
     }
-    if (settings.format === 'gltf') {
-      if (!settings.importCameras && (child as Partial<Camera>).isCamera) doomed.push(child);
-      if (!settings.importLights && (child as Partial<Light>).isLight) doomed.push(child);
+    if (format.kind === 'gltf') {
+      if (!format.importCameras && child instanceof Camera) doomed.push(child);
+      if (!format.importLights && child instanceof Light) doomed.push(child);
     }
   });
 

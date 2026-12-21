@@ -11,14 +11,8 @@ import {
 import type { TextReader } from '../src/assets/import';
 import { GltfImporter } from '../src/assets/import/importers/GltfImporter';
 import { assertDefined } from '../src/assert';
-import type { FieldGroup } from '../src/fields';
 import { fixedId } from '../src/ids';
 import type { StagedFile } from '../src/assets/import';
-import type {
-  FbxModelSettings,
-  ObjModelSettings,
-  TextureSettings,
-} from '../src/assets/schema';
 import { activateCore } from '../src/activate';
 import { createCoreRegistries } from '../src/registries';
 import { builtInRegistries } from './registries';
@@ -32,9 +26,6 @@ const kindInfo = (kind: Parameters<typeof defaultSettings>[1]) =>
 const reading = (files: Record<string, string>): TextReader => {
   return async (path) => files[path] ?? null;
 };
-
-const groupLabels = (fields: readonly { type: string }[]): string[] =>
-  fields.filter((f): f is FieldGroup => f.type === 'group').map((group) => group.label);
 
 describe('the importer registry', () => {
   it('picks an importer per format, not per kind', () => {
@@ -128,38 +119,35 @@ describe('the importer registry', () => {
 });
 
 describe('per-format defaults', () => {
-  it('gives each model format the shared trunk plus its own', () => {
-    const fbx = defaultSettings(registries, 'model', 'tree.fbx') as FbxModelSettings;
-    expect(fbx).toMatchObject({
+  it('gives each model format the shared trunk, and its own format by the extension', () => {
+    expect(defaultSettings(registries, 'model', 'tree.fbx')).toEqual({
       kind: 'model',
-      format: 'fbx',
       scale: 1,
       upAxis: 'y',
       importMaterials: true,
       importAnimations: true,
       generateColliders: false,
-      collisionMeshes: 'ignore',
+      maxTextureSize: 2048,
+      compressGeometry: true,
+      format: { kind: 'fbx', collisionMeshes: 'ignore' },
     });
-
-    const obj = defaultSettings(registries, 'model', 'tree.obj') as ObjModelSettings;
-    expect(obj).toMatchObject({ format: 'obj', computeNormals: true });
-    expect(obj).not.toHaveProperty('collisionMeshes');
-
+    expect(defaultSettings(registries, 'model', 'tree.obj')).toMatchObject({ format: { kind: 'obj', computeNormals: true } });
     expect(defaultSettings(registries, 'model', 'tree.gltf')).toMatchObject({
-      format: 'gltf',
-      importCameras: false,
-      importLights: false,
+      format: { kind: 'gltf', importCameras: false, importLights: false },
     });
+  });
+
+  it('labels a format by its importer, else by its kind', () => {
+    expect(importerForFile(registries, 'tree.fbx')?.label).toBe('FBX');
+    expect(importerForFile(registries, 'Bounce.physics-material.json')?.label).toBe('Physics material');
+    expect(importerForFile(registries, 'kick.wav')?.label).toBe('Audio');
   });
 
   it('falls back to the first importer of the kind when there is no file name', () => {
-    // What a sidecar upgrade hits when it knows the kind and nothing else.
-    expect(defaultSettings(registries, 'model')).toMatchObject({ kind: 'model', format: 'gltf' });
+    expect(defaultSettings(registries, 'model')).toMatchObject({ kind: 'model', format: { kind: 'gltf' } });
   });
 
-  it('lets the stored kind win over what the name suggests', () => {
-    // An author who retagged a file did so deliberately; the migration must not
-    // undo it on the next read.
+  it('lets the kind win over what the name suggests', () => {
     expect(defaultSettings(registries, 'texture', 'weird.fbx')).toMatchObject({ kind: 'texture' });
   });
 
@@ -175,32 +163,6 @@ describe('per-format defaults', () => {
         importer.kind,
       );
     }
-  });
-});
-
-describe('declared fields', () => {
-  it('puts the shared trunk above the format that adds to it', () => {
-    const fbx = importerForFile(registries, 'tree.fbx')!;
-    expect(groupLabels(fbx.fields(fbx.defaultSettings('tree.fbx')))).toEqual(['Model', 'FBX']);
-
-    const gltf = importerForFile(registries, 'tree.glb')!;
-    expect(groupLabels(gltf.fields(gltf.defaultSettings('tree.glb')))).toEqual(['Model', 'glTF']);
-  });
-
-  it('drops a row whose setting cannot apply', () => {
-    const texture = importerForFile(registries, 'brick.png')!;
-    const base = texture.defaultSettings('brick.png') as TextureSettings;
-
-    const withMipmaps = texture.fields(base) as readonly FieldGroup[];
-    expect(JSON.stringify(withMipmaps)).toContain('anisotropy');
-
-    const without = texture.fields({ ...base, generateMipmaps: false });
-    expect(JSON.stringify(without)).not.toContain('anisotropy');
-  });
-
-  it('asks nothing for the formats that decide nothing', () => {
-    expect(importerForFile(registries, 'Rotator.ts')!.fields({ kind: 'script' })).toEqual([]);
-    expect(importerForFile(registries, 'Rock.prefab.json')!.fields({ kind: 'prefab' })).toEqual([]);
   });
 });
 

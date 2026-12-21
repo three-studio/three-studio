@@ -51,14 +51,15 @@ import {
   scenesLoading,
   unwrap,
   withSetting,
+  type AssetKind,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import { createPrefabAsset, readMaterialAssets, readPhysicsMaterialAssets } from '../src/main/assetLibraries';
-import { readAssetMeta, scanAssets } from '../src/main/assetScan';
+import { scanAssets } from '../src/main/assetScan';
 import { buildScripts } from '../src/main/scripts';
 import { BUILD_FILES_NAME, verifyBuild, type BuildFileList } from '../src/main/build/buildFiles';
 import { exportBuild, requireBuildProfile } from '../src/main/build/exportBuild';
-import { builtInRegistries } from './registries';
+import { builtInRegistries, sidecarText } from './registries';
 
 const registries = builtInRegistries();
 
@@ -76,7 +77,7 @@ async function writeAsset(
   root: string,
   path: string,
   id: string,
-  kind: string,
+  kind: AssetKind,
   settings: Record<string, unknown> = {},
 ): Promise<void> {
   const file = join(root, path);
@@ -84,14 +85,7 @@ async function writeAsset(
   await writeFile(file, 'x', 'utf8');
   await writeFile(
     `${file}.meta.json`,
-    JSON.stringify({
-      version: 1,
-      id,
-      kind,
-      importedAt: 1,
-      hash: 'h',
-      settings: { kind, ...settings },
-    }),
+    sidecarText(id, kind, settings),
     'utf8',
   );
 }
@@ -121,7 +115,7 @@ async function makeProject(settings: SettingsJson = {}): Promise<{ projectPath: 
     loadMode: 'decode',
     gain: 0.5,
     forceMono: true,
-    seconds: 1.5,
+    facts: { seconds: 1.5, channels: 1, sampleRate: 48_000 },
   });
 
   const scene = createStarterScene();
@@ -242,17 +236,10 @@ describe('choosing the profile an export runs', () => {
 });
 
 describe('asset and material migration', () => {
-  it('fills settings a sidecar predates, and material properties a file predates', async () => {
+  it('fills material properties a file predates', async () => {
     const { projectPath } = await makeProject();
 
-    // A sidecar from before its kind had settings, and a material from before
-    // the slots that came after it. Both shapes existed in this repo.
-    const texture = join(projectPath, ASSETS_DIR, 'textures', 'used.png');
-    await writeFile(
-      `${texture}.meta.json`,
-      JSON.stringify({ version: 1, id: TEX_USED, kind: 'texture', importedAt: 1, hash: 'h' }),
-      'utf8',
-    );
+    // A material from before the slots that came after it.
     await mkdir(join(projectPath, ASSETS_DIR, 'materials'), { recursive: true });
     const material = join(projectPath, ASSETS_DIR, 'materials', 'Old.material.json');
     await writeFile(
@@ -263,12 +250,9 @@ describe('asset and material migration', () => {
     const matOld = fixedId('asset', 'mat-old');
     await writeFile(
       `${material}.meta.json`,
-      JSON.stringify({ version: 1, id: matOld, kind: 'material', importedAt: 1, hash: 'h' }),
+      sidecarText(matOld, 'material'),
       'utf8',
     );
-
-    const meta = await readAssetMeta(registries, texture);
-    expect(meta?.settings).toBeDefined();
 
     const materials = await readMaterialAssets(registries, projectPath);
     // Kept what the file had, filled what it did not.
@@ -286,7 +270,7 @@ describe('asset and material migration', () => {
       await writeFile(file, JSON.stringify(contents), 'utf8');
       await writeFile(
         `${file}.meta.json`,
-        JSON.stringify({ version: 1, id, kind: 'physicsMaterial', importedAt: 1, hash: 'h' }),
+        sidecarText(id, 'physicsMaterial'),
         'utf8',
       );
     };
@@ -397,7 +381,7 @@ describe('web export', () => {
     );
     await writeFile(
       `${materialFile}.meta.json`,
-      JSON.stringify({ version: 1, id: 'mat-shared', kind: 'material', importedAt: 1, hash: 'h' }),
+      sidecarText('mat-shared', 'material'),
       'utf8',
     );
     const scenePath = join(projectPath, SCENES_DIR, 'main.scene.json');
@@ -494,7 +478,7 @@ describe('web export', () => {
       await writeFile(file, JSON.stringify({ version: 1, material }), 'utf8');
       await writeFile(
         `${file}.meta.json`,
-        JSON.stringify({ version: 1, id, kind: 'physicsMaterial', importedAt: 1, hash: 'h' }),
+        sidecarText(id, 'physicsMaterial'),
         'utf8',
       );
     }
@@ -569,7 +553,7 @@ describe('web export', () => {
       kind: 'audio',
       gain: 0.5,
       forceMono: true,
-      seconds: 1.5,
+      facts: { seconds: 1.5 },
     });
   });
 
@@ -1572,14 +1556,7 @@ describe('what ships through a link', () => {
     await symlink(join(library, 'shared.png'), linked);
     await writeFile(
       `${linked}.meta.json`,
-      JSON.stringify({
-        version: 1,
-        id: 'tex-shared',
-        kind: 'texture',
-        importedAt: 1,
-        hash: 'h',
-        settings: { kind: 'texture' },
-      }),
+      sidecarText('tex-shared', 'texture'),
       'utf8',
     );
 

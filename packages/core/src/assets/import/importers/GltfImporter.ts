@@ -1,7 +1,7 @@
-import type { GltfModelSettings } from '../../schema';
 import type { TextReader } from '../AssetImporter';
 import { CompanionSet } from '../companions';
-import { field, type FieldRow } from '../../../fields';
+import { modelFormat, modelKind, type ModelSettings } from '../../kinds';
+import { isRecord } from '../../../conform';
 import { fixedId } from '../../../ids';
 import { ModelImporter } from './ModelImporter';
 
@@ -13,29 +13,15 @@ import { ModelImporter } from './ModelImporter';
  * and images, and copying it alone leaves a file that cannot find its own
  * geometry.
  */
-export class GltfImporter extends ModelImporter<GltfModelSettings> {
+export class GltfImporter extends ModelImporter {
   readonly id = fixedId('importer', 'model.gltf');
   readonly extensions = ['glb', 'gltf'];
   override get label(): string {
     return 'glTF';
   }
 
-  defaultSettings(): GltfModelSettings {
-    return {
-      ...this.baseDefaults(),
-      format: 'gltf',
-      importCameras: false,
-      importLights: false,
-    };
-  }
-
-  protected override formatFields(): readonly FieldRow[] {
-    return [
-      field.group('glTF', [
-        field.toggle('importCameras', 'Import cameras'),
-        field.toggle('importLights', 'Import lights'),
-      ]),
-    ];
+  override defaultSettings(): ModelSettings {
+    return { ...modelKind.create(), format: modelFormat('gltf') };
   }
 
   /**
@@ -50,12 +36,12 @@ export class GltfImporter extends ModelImporter<GltfModelSettings> {
 
     const found = new CompanionSet();
     try {
-      const document = JSON.parse(text) as {
-        buffers?: { uri?: string }[];
-        images?: { uri?: string }[];
-      };
-      for (const buffer of document.buffers ?? []) found.add(buffer.uri);
-      for (const image of document.images ?? []) found.add(image.uri);
+      const document: unknown = JSON.parse(text);
+      for (const list of ['buffers', 'images']) {
+        const items = isRecord(document) ? document[list] : undefined;
+        if (!Array.isArray(items)) continue;
+        for (const item of items) if (isRecord(item) && typeof item['uri'] === 'string') found.add(item['uri']);
+      }
     } catch {
       // Malformed: import the file as it is rather than refuse it, and let the
       // loader produce the error the author can act on.

@@ -10,16 +10,17 @@ import {
   listDecoder,
   listOf,
   nullable,
-  oneOf,
   RecordReader,
   shown,
+  type Check,
   type DecodePath,
   type Decoded,
 } from '../decoded';
-import { ASSET_KINDS, type AssetKind } from './kind';
+import type { AssetKind, AssetSettings } from './kind';
+import type { AssetKindDefinition } from './kindDefinition';
+import { KERNEL_ASSET_KINDS, type TextureEncoding } from './kinds';
 
-export { ASSET_KINDS } from './kind';
-export type { AssetKind } from './kind';
+export type { AssetKind, AssetKindId, AssetKinds, AssetSettings } from './kind';
 
 export const MATERIAL_ASSET_VERSION = 1;
 
@@ -242,212 +243,19 @@ export interface PhysicsMaterialAssetFile {
  * photograph. Sniffed from the bytes when the sidecar is written, so nothing
  * downstream has to read the file to find out what loader it needs.
  *
- * 3 — the import dialog's settings. A model says which `format` it is and
- * carries the trunk every model shares plus its format's own; a texture gains
- * `generateMipmaps` and `anisotropy`. Every new field fills from the format's
- * own factory, and the format itself fills from the extension, so a sidecar
- * written by version 2 upgrades without being asked anything.
+ * 3 — the import dialog's settings: a model's format and its own fields, a
+ * texture's `generateMipmaps` and `anisotropy`.
+ *
+ * 4 — `kindVersion`, the version of the kind its settings were written by, and
+ * the settings decoded by their kind's schema, strictly: a sidecar of another
+ * version, of another kind version, or with a field its kind refuses is not
+ * read, filled nor upgraded, and is left as found. A model's format is a union
+ * under `format`, its own fields in it; a clip's length, channels and rate are
+ * one field, `facts`.
  */
-export const ASSET_META_VERSION = 3;
+export const ASSET_META_VERSION = 4;
 /** Sidecar written next to every asset: `tree.glb` -> `tree.glb.meta.json`. */
 export const ASSET_META_SUFFIX = '.meta.json';
-
-/**
- * How an image file stores light, which the extension can only half answer.
- *
- * `sdr` is an ordinary photograph or painted map. `hdr` is Radiance or OpenEXR,
- * which the extension does say. `ultrahdr` is the one that needs this field at
- * all: an Ultra HDR image **is a `.jpg`**, a base picture plus a gainmap, and
- * nothing but its metadata tells it from a holiday snap. Decided once, from the
- * bytes, when the sidecar is written — so no loader ever fetches a file twice
- * to find out what it is.
- *
- * It is the format worth having for a web build: a 2K sky is eight megabytes as
- * Radiance and about one as Ultra HDR, which for a game that has to download
- * before it starts is the difference between shipping the sky and not.
- */
-export type TextureEncoding = 'sdr' | 'hdr' | 'ultrahdr';
-
-export interface TextureSettings {
-  kind: 'texture';
-  /** Base-colour maps are sRGB; normal, roughness and metalness maps are not. */
-  colorSpace: 'srgb' | 'linear';
-  wrap: 'clamp' | 'repeat' | 'mirror';
-  flipY: boolean;
-  encoding: TextureEncoding;
-  generateMipmaps: boolean;
-  /**
-   * Sharpness at grazing angles, in samples. 1 is off; ground and wall textures
-   * are where it shows, and where its cost is worth paying.
-   */
-  anisotropy: number;
-  /**
-   * The longest side this texture is allowed to reach, in pixels.
-   *
-   * Unity's "Max Size", and it exists for the same reason: a source image is
-   * whatever the author was given, and an 8192-square photograph is 268 MB of
-   * RGBA on the GPU for a prop nobody walks up to. The import writes a scaled
-   * copy beside the source and everything loads that; the source is never
-   * touched, so raising this and re-importing gets the detail back.
-   *
-   * A number rather than a dropdown of powers of two, which is what it wants to
-   * be: `FieldOption` is string-valued, and giving the shared field vocabulary
-   * numeric options for one setting is a bigger change than this is worth.
-   */
-  maxSize: number;
-}
-
-/**
- * What every model carries, whatever wrote it.
- *
- * `scale` is the field this whole dialog exists for: an FBX out of Unreal is in
- * centimetres, so an ordinary tree arrives 2746 units tall and swallows the
- * camera. Applied to the loaded root, not baked into the file — the bytes on
- * disk stay the author's.
- */
-export interface ModelSettingsBase {
-  kind: 'model';
-  scale: number;
-  /**
-   * Which axis the file calls up.
-   *
-   * `z` rotates the root a quarter turn about X on load. Common, and not a
-   * property of the format: glTF says Y-up in its spec and still arrives
-   * rotated when it was converted from something that did not.
-   */
-  upAxis: 'y' | 'z';
-  /**
-   * When the model is dropped into a scene, its entity gets the Collider Add
-   * Component would give it: a mesh built from the model's triangles. A model
-   * already placed keeps what it has.
-   */
-  generateColliders: boolean;
-  /** Off drops the file's materials for three's default, which is faster to look at. */
-  importMaterials: boolean;
-  importAnimations: boolean;
-  /**
-   * The longest side an image **inside this file** may reach, in pixels.
-   *
-   * Separate from `TextureSettings.maxSize` because an embedded image is not an
-   * asset: it has no sidecar, no id and no row in the project, so there is
-   * nowhere else to say it. A glTF carrying two 8192-square JPEGs is 166 MB of
-   * download for a scene that will never resolve them.
-   */
-  maxTextureSize: number;
-  /**
-   * Whether the geometry may be made smaller where the loss has been measured.
-   *
-   * On, because the loss is one nobody has ever reported seeing and the gain is
-   * more than a third of a scanned model — the same bargain `maxTextureSize`
-   * makes, and for the same reason: the author's file on disk is untouched, and
-   * what this governs is a derived copy that can be thrown away.
-   *
-   * What it costs today: a normal is stored in a byte per axis rather than a
-   * float, which describes a direction to about half a degree. Invisible on a
-   * scanned surface; it can band on a large, smooth, softly lit one, and this
-   * is the switch to turn off when it does.
-   */
-  compressGeometry: boolean;
-}
-
-export interface FbxModelSettings extends ModelSettingsBase {
-  format: 'fbx';
-  /**
-   * What to do with `UCX_*` nodes.
-   *
-   * Unreal writes collision hulls into the FBX beside the geometry, under that
-   * prefix by convention. Rendered, they are a box around the model; they are
-   * also the empty normal layers that make three's FBXLoader throw, which is
-   * what `patches/three+0.185.1.patch` is about.
-   */
-  collisionMeshes: 'ignore' | 'keep';
-}
-
-export interface GltfModelSettings extends ModelSettingsBase {
-  format: 'gltf';
-  /** A glTF scene can contain cameras and punctual lights; usually not wanted. */
-  importCameras: boolean;
-  importLights: boolean;
-}
-
-export interface ObjModelSettings extends ModelSettingsBase {
-  format: 'obj';
-  /** OBJ may declare no normals at all, and three shades those flat black. */
-  computeNormals: boolean;
-}
-
-export type ModelSettings = FbxModelSettings | GltfModelSettings | ObjModelSettings;
-
-export interface ScriptSettings {
-  kind: 'script';
-}
-
-export interface PrefabSettings {
-  kind: 'prefab';
-}
-
-export interface PhysicsMaterialSettings {
-  kind: 'physicsMaterial';
-}
-
-export interface MaterialSettings {
-  kind: 'material';
-  /**
-   * `preset` is a serialized `MaterialDef` — plain PBR parameters.
-   * `tsl` is a module that builds a `NodeMaterial` from three's node graph, and
-   * is what a future node editor will emit.
-   */
-  authoring: 'preset' | 'tsl';
-}
-
-export interface ShaderSettings {
-  kind: 'shader';
-  /**
-   * A `render` shader feeds a material through TSL's `wgslFn`; a `compute`
-   * shader is dispatched directly, which is how GPU culling, particles and
-   * foliage scattering will work.
-   */
-  stage: 'render' | 'compute';
-}
-
-export interface AudioSettings {
-  kind: 'audio';
-  /**
-   * Unity calls this "load type". A decoded `AudioBuffer` costs roughly ten
-   * times the file size in RAM, so minutes-long music streams while short
-   * effects are decoded once and reused.
-   */
-  loadMode: 'decode' | 'stream';
-  /** Applied on top of each source's own volume. */
-  gain: number;
-  /** Collapses stereo to mono, which positional audio needs anyway. */
-  forceMono: boolean;
-
-  /*
-   * What the file turned out to be, read once when it was decoded.
-   *
-   * Optional, and absent for two legitimate reasons: a file dropped into
-   * `assets/` from outside the editor never passed through the import dialog,
-   * and a file this browser cannot decode has no facts to report. The browser is
-   * the only thing here that can read them — there is no `decodeAudioData` under
-   * Node — so the main process cannot fill them in, and asking it to would mean
-   * a header parser per format for three numbers of display.
-   */
-  /** Length in seconds, at the file's own rate. */
-  seconds?: number;
-  channels?: number;
-  sampleRate?: number;
-}
-
-export type AssetSettings =
-  | TextureSettings
-  | ModelSettings
-  | ScriptSettings
-  | MaterialSettings
-  | PhysicsMaterialSettings
-  | PrefabSettings
-  | ShaderSettings
-  | AudioSettings;
 
 /**
  * The `.meta.json` sidecar, and the source of truth for an asset's identity.
@@ -466,6 +274,8 @@ export interface AssetMeta {
   version: number;
   id: AssetId;
   kind: AssetKind;
+  /** The version of `kind` its settings were written by. */
+  kindVersion: number;
   importedAt: number;
   /** SHA-256 of the file at import, for duplicate detection. */
   hash: string;
@@ -649,108 +459,37 @@ export function emptyManifest(): AssetManifest {
  * in one build, so a refusal is a defect or a script's doing.
  */
 
-const assetKind = oneOf(ASSET_KINDS);
-
 /**
- * An asset's settings, by its kind, a model's by its format: a kind or a format
- * this build does not know is one fault, at `kind` or `format`, rather than one
- * per field read against the wrong variant. An audio file's three facts are
- * optional — the main process cannot read them, the window that decodes the
- * file writes them — and read only when there.
+ * A kind of the kernel's, for what crosses the bridge before it is decoded
+ * where the registries are: the preload activates nothing, so a kind a module
+ * adds cannot cross yet.
  */
-export function decodeAssetSettings(value: unknown, path: DecodePath = []): Decoded<AssetSettings> {
-  if (!isRecord(value)) return { ok: false, diagnostics: [invalid(path, 'an object', value)] };
-  const kind = value['kind'];
-  if (!assetKind.is(kind)) return unknownVariant(path, 'kind', assetKind.expected, kind);
-  const settings = new RecordReader(value, path);
-  switch (kind) {
-    case 'texture':
-      return settings.done({
-        kind: settings.read('kind', oneOf(['texture'])),
-        colorSpace: settings.read('colorSpace', oneOf(['srgb', 'linear'])),
-        wrap: settings.read('wrap', oneOf(['clamp', 'repeat', 'mirror'])),
-        flipY: settings.read('flipY', checks.boolean),
-        encoding: settings.read('encoding', oneOf(['sdr', 'hdr', 'ultrahdr'])),
-        generateMipmaps: settings.read('generateMipmaps', checks.boolean),
-        anisotropy: settings.read('anisotropy', checks.number),
-        maxSize: settings.read('maxSize', checks.number),
-      });
-    case 'model':
-      return decodeModelSettings(value, settings, path);
-    case 'script':
-      return settings.done({ kind: settings.read('kind', oneOf(['script'])) });
-    case 'prefab':
-      return settings.done({ kind: settings.read('kind', oneOf(['prefab'])) });
-    case 'physicsMaterial':
-      return settings.done({ kind: settings.read('kind', oneOf(['physicsMaterial'])) });
-    case 'material':
-      return settings.done({
-        kind: settings.read('kind', oneOf(['material'])),
-        authoring: settings.read('authoring', oneOf(['preset', 'tsl'])),
-      });
-    case 'shader':
-      return settings.done({
-        kind: settings.read('kind', oneOf(['shader'])),
-        stage: settings.read('stage', oneOf(['render', 'compute'])),
-      });
-    case 'audio':
-      return settings.done({
-        kind: settings.read('kind', oneOf(['audio'])),
-        loadMode: settings.read('loadMode', oneOf(['decode', 'stream'])),
-        gain: settings.read('gain', checks.number),
-        forceMono: settings.read('forceMono', checks.boolean),
-        ...(settings.has('seconds') ? { seconds: settings.read('seconds', checks.number) } : {}),
-        ...(settings.has('channels') ? { channels: settings.read('channels', checks.number) } : {}),
-        ...(settings.has('sampleRate') ? { sampleRate: settings.read('sampleRate', checks.number) } : {}),
-      });
-  }
+const kernelKinds: ReadonlyMap<string, AssetKindDefinition> = new Map(KERNEL_ASSET_KINDS.map((kind) => [kind.id, kind]));
+
+/** A kernel kind's id, as the bridge carries one. */
+export const kernelAssetKind: Check<AssetKind> = {
+  expected: `one of ${[...kernelKinds.keys()].map((kind) => shown(kind)).join(', ')}`,
+  is: (value): value is AssetKind => typeof value === 'string' && kernelKinds.has(value),
+  standIn: 'script',
+};
+
+/** An asset's settings as the bridge carries them, decoded by a kernel kind's schema. */
+export function decodeKernelAssetSettings(value: unknown, path: DecodePath = []): Decoded<AssetSettings> {
+  return decodeByKind(isRecord(value) ? kernelKinds.get(String(value['kind'])) : undefined, kernelAssetKind.expected, value, path);
 }
 
-const modelFormat = oneOf(['fbx', 'gltf', 'obj']);
-
-function decodeModelSettings(
-  value: Readonly<Record<string, unknown>>,
-  settings: RecordReader,
+/** Settings decoded by `definition`, or one fault at `kind` when there is none. */
+export function decodeByKind(
+  definition: AssetKindDefinition | undefined,
+  expected: string,
+  value: unknown,
   path: DecodePath,
-): Decoded<ModelSettings> {
-  const format = value['format'];
-  if (!modelFormat.is(format)) return unknownVariant(path, 'format', modelFormat.expected, format);
-  const base = {
-    kind: settings.read('kind', oneOf(['model'])),
-    scale: settings.read('scale', checks.number),
-    upAxis: settings.read('upAxis', oneOf(['y', 'z'])),
-    generateColliders: settings.read('generateColliders', checks.boolean),
-    importMaterials: settings.read('importMaterials', checks.boolean),
-    importAnimations: settings.read('importAnimations', checks.boolean),
-    maxTextureSize: settings.read('maxTextureSize', checks.number),
-    compressGeometry: settings.read('compressGeometry', checks.boolean),
-  };
-  switch (format) {
-    case 'fbx':
-      return settings.done({
-        ...base,
-        format: settings.read('format', oneOf(['fbx'])),
-        collisionMeshes: settings.read('collisionMeshes', oneOf(['ignore', 'keep'])),
-      });
-    case 'gltf':
-      return settings.done({
-        ...base,
-        format: settings.read('format', oneOf(['gltf'])),
-        importCameras: settings.read('importCameras', checks.boolean),
-        importLights: settings.read('importLights', checks.boolean),
-      });
-    case 'obj':
-      return settings.done({
-        ...base,
-        format: settings.read('format', oneOf(['obj'])),
-        computeNormals: settings.read('computeNormals', checks.boolean),
-      });
+): Decoded<AssetSettings> {
+  if (!isRecord(value)) return { ok: false, diagnostics: [invalid(path, 'an object', value)] };
+  if (definition === undefined) {
+    return { ok: false, diagnostics: [{ code: 'variant.unknown', message: `expected ${expected}, found ${shown(value['kind'])}`, path: [...path, 'kind'] }] };
   }
-}
-
-/** A union's discriminant that names none of its variants: one fault, where it sits. */
-function unknownVariant(path: DecodePath, key: string, expected: string, found: unknown): Decoded<never> {
-  return { ok: false, diagnostics: [{ code: 'variant.unknown', message: `expected ${expected}, found ${shown(found)}`, path: [...path, key] }] };
+  return definition.decode(value, path);
 }
 
 /** One asset of the manifest. */
@@ -759,14 +498,14 @@ export function decodeAssetEntry(value: unknown, path: DecodePath = []): Decoded
   return entry.done({
     id: entry.read('id', checks.assetId),
     name: entry.read('name', checks.string),
-    kind: entry.read('kind', assetKind),
+    kind: entry.read('kind', kernelAssetKind),
     path: entry.read('path', checks.string),
     folder: entry.read('folder', checks.string),
     sizeBytes: entry.read('sizeBytes', checks.number),
     modifiedAt: entry.read('modifiedAt', checks.number),
     importedAt: entry.read('importedAt', checks.number),
     hash: entry.read('hash', checks.string),
-    settings: entry.decode('settings', decodeAssetSettings) ?? { kind: 'script' },
+    settings: entry.decode('settings', decodeKernelAssetSettings) ?? { kind: 'script' },
     importedPath: entry.read('importedPath', nullable(checks.string)),
   });
 }

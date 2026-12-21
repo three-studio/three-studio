@@ -59,6 +59,7 @@ export function rig(
         loadMode: 'decode',
         gain: spec.gain ?? 1,
         forceMono: spec.forceMono ?? false,
+        facts: null,
       } satisfies AssetSettings;
     },
   };

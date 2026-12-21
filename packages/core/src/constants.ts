@@ -163,5 +163,8 @@ export const PREFAB_FORMAT_VERSION = 9;
  * And `settings` holds overrides by registered setting id — a value that
  * differs from its default, and nothing else — in place of the sections
  * `rendering`, `physics`, `build` and `loadingScene`.
+ *
+ * And the asset sidecars are format 4 (`ASSET_META_VERSION`): each records its
+ * kind's version, and its settings are read by their kind's schema, strictly.
  */
 export const PROJECT_FORMAT_VERSION = 4;

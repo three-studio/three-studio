@@ -13,8 +13,7 @@ import {
   type Decoded,
 } from '../../decoded';
 import type { ImporterId } from '../../ids';
-import { ASSET_KINDS } from '../kind';
-import { decodeAssetSettings, type AssetKind, type AssetSettings } from '../schema';
+import { decodeKernelAssetSettings, kernelAssetKind, type AssetKind, type AssetSettings } from '../schema';
 
 /**
  * What is already in the project that this file would collide with.
@@ -166,7 +165,7 @@ function decodeConflict(value: unknown, path: DecodePath): Decoded<ImportConflic
   }
 }
 
-const decodeSettingsOrNull = orNull(decodeAssetSettings);
+const decodeSettingsOrNull = orNull(decodeKernelAssetSettings);
 
 function decodeStagedFile(value: unknown, path: DecodePath): Decoded<StagedFile> {
   const file = new RecordReader(value, path);
@@ -176,7 +175,7 @@ function decodeStagedFile(value: unknown, path: DecodePath): Decoded<StagedFile>
     sourcePath: file.read('sourcePath', checks.string),
     sizeBytes: file.read('sizeBytes', checks.number),
     importerId: file.read('importerId', nullable(checks.importerId)),
-    kind: file.read('kind', nullable(oneOf(ASSET_KINDS))),
+    kind: file.read('kind', nullable(kernelAssetKind)),
     formatLabel: file.read('formatLabel', checks.string),
     settings: file.decode('settings', decodeSettingsOrNull) ?? null,
     conflict: file.decode('conflict', decodeConflict) ?? null,
@@ -203,6 +202,6 @@ export function decodeImportPlanItem(value: unknown, path: DecodePath = []): Dec
     fileId: item.read('fileId', checks.string),
     folder: item.read('folder', checks.string),
     fileName: item.read('fileName', checks.string),
-    settings: item.decode('settings', decodeAssetSettings) ?? { kind: 'script' },
+    settings: item.decode('settings', decodeKernelAssetSettings) ?? { kind: 'script' },
   });
 }

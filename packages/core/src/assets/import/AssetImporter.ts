@@ -1,5 +1,6 @@
-import { ASSET_META_SUFFIX, type AssetKind, type AssetSettings } from '../schema';
-import type { FieldRow } from '../../fields';
+import { ASSET_META_SUFFIX } from '../schema';
+import type { AssetKind, AssetSettings } from '../kind';
+import type { AssetKindDefinition } from '../kindDefinition';
 import type { ImporterId } from '../../ids';
 
 /**
@@ -19,8 +20,9 @@ export type TextReader = (relativePath: string) => Promise<string | null>;
  * One file format the editor knows how to bring into a project.
  *
  * Every question about a file that does not need the file's bytes is answered
- * here: whether we take it, where it lands, what settings it starts with, what
- * the import dialog should ask, and which side files must come along.
+ * here: whether we take it, where it lands, what settings it starts with, and
+ * which side files must come along. What the import dialog asks is its kind's
+ * settings' schema.
  *
  * Deliberately *not* here: hashing, copying and sidecar writing, which need the
  * disk, and probing and preview, which need three. Those live in the process
@@ -30,7 +32,8 @@ export type TextReader = (relativePath: string) => Promise<string | null>;
 export abstract class AssetImporter<S extends AssetSettings = AssetSettings> {
   /** Stable across versions: it keys the layers that cannot live in `core`. */
   abstract readonly id: ImporterId;
-  abstract readonly kind: AssetKind;
+  /** The kind its files are: their settings' schema, their label. */
+  protected abstract readonly definition: AssetKindDefinition<S>;
   /** Lowercase, no leading dot. */
   abstract readonly extensions: readonly string[];
   /** Where files of this kind land under `assets/` when nothing else is asked. */
@@ -44,9 +47,13 @@ export abstract class AssetImporter<S extends AssetSettings = AssetSettings> {
    */
   readonly suffixes: readonly string[] = [];
 
-  /** Human name for the format, for the dialog's list. */
+  get kind(): AssetKind {
+    return this.definition.id;
+  }
+
+  /** Human name for the format, for the dialog's list: its kind's, unless a format says more. */
   get label(): string {
-    return this.kind[0]!.toUpperCase() + this.kind.slice(1);
+    return this.definition.label;
   }
 
   /**
@@ -64,18 +71,12 @@ export abstract class AssetImporter<S extends AssetSettings = AssetSettings> {
   }
 
   /**
-   * The settings a freshly imported file starts with.
-   *
-   * The one place a migration is allowed to fill from, which is why it takes
-   * the file name: a field added later must be able to derive its value from
-   * what the name says, or every stored sidecar needs a second list of defaults
-   * kept in step with this one. See the format rules in `README.md`.
+   * The settings a freshly imported file starts with: its kind's defaults, and
+   * what the name says beyond them — a model's format, a texture's HDR, a TSL
+   * material.
    */
-  abstract defaultSettings(fileName: string): S;
-
-  /** What the import dialog shows. Empty means "nothing to decide". */
-  fields(_settings: S): readonly FieldRow[] {
-    return [];
+  defaultSettings(_fileName: string): S {
+    return this.definition.create();
   }
 
   /**

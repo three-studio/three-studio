@@ -1,9 +1,9 @@
 import type { CoreRegistries } from '../../registries';
-import type { AssetKind, AssetSettings } from '../schema';
+import type { AssetKind, AssetSettings } from '../kind';
 import type { AssetImporter } from './AssetImporter';
 
 export { AssetImporter, type TextReader } from './AssetImporter';
-export { ModelImporter, FIT_TO_METRE } from './importers/ModelImporter';
+export { ModelImporter } from './importers/ModelImporter';
 export * from './session';
 
 /*
@@ -67,10 +67,9 @@ export function assetDisplayName(registries: CoreRegistries, fileName: string): 
  * The settings a file starts with.
  *
  * Takes the kind as well as the name because its callers have one and not
- * always the other: a sidecar being upgraded knows the kind it was written as,
- * and the name only says which *format* within that kind. When the two
- * disagree — a `.png` in a sidecar tagged `model` — the stored kind wins, since
- * the author may have retagged it deliberately.
+ * always the other: a library document is written as its kind, and the name
+ * only says which *format* within that kind. When the two disagree — a `.png`
+ * named as a `model` — the kind wins.
  */
 export function defaultSettings(registries: CoreRegistries, kind: AssetKind, fileName = ''): AssetSettings {
   const claimed = importerForFile(registries, fileName);
