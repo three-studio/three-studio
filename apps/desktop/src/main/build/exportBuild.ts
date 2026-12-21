@@ -15,6 +15,7 @@ import {
   physicsMaterialKind,
   prefabKind,
   scenesLoading,
+  scenesPersistent,
   unwrap,
   withSetting,
   type AssetEntry,
@@ -247,6 +248,31 @@ async function planExport(
     }
   }
 
+  /*
+   * The persistent scenes ship with every profile, ticked or not: the game
+   * loads them beside every level, and a build without one would say at its
+   * start that it could not read it. After the profile's scenes and the loading
+   * scene, so that none is ever taken for the entry; their assets go with them,
+   * as every shipped scene's do. One the project no longer has is said, and the
+   * build runs without it.
+   */
+  const persistent: SceneId[] = [];
+  for (const wanted of new Set(settings.get(scenesPersistent))) {
+    const entry = findScene(known, wanted);
+    if (!entry) {
+      warnings.push(`The persistent scene (${wanted}) is not in the project any more, so this build runs without it.`);
+      continue;
+    }
+    persistent.push(entry.id);
+    if (!scenes.some((shipped) => shipped.entry.id === entry.id)) scenes.push({ entry, scene: await read(entry) });
+  }
+  const entryScene = scenes[0]?.entry;
+  if (entryScene !== undefined && persistent.includes(entryScene.id)) {
+    warnings.push(
+      `The entry scene "${entryScene.name}" is persistent: this build runs it as the active scene, and its first switch replaces it.`,
+    );
+  }
+
   report(0.15, 'Scanning assets');
   const manifest = await scanAssets(registries, projectPath);
   // Off that manifest rather than each scanning for itself. Three concurrent
@@ -348,9 +374,9 @@ async function planExport(
   const build = assembleManifest(registries, {
     title,
     // The project's as found, every id kept — the player reads those its
-    // build registers — with the build's own loading scene: `null` when its
-    // scene does not ship.
-    settings: withSetting(project.settings, scenesLoading, loadingScene),
+    // build registers — with the build's own loading scene, `null` when its
+    // scene does not ship, and the persistent scenes it ships.
+    settings: withSetting(withSetting(project.settings, scenesLoading, loadingScene), scenesPersistent, persistent),
     scenes: shippedScenes,
     assets: assets.shipped,
     // Only what a shipped scene links to. An unused material or prefab asset is

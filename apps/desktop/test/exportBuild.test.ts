@@ -48,6 +48,8 @@ import {
   type SettingsJson,
   type SceneId,
   scenesLoading,
+  scenesPersistent,
+  type Setting,
   unwrap,
   withSetting,
   type AssetKind,
@@ -1357,10 +1359,10 @@ describe('what a scene needs beyond its slots', () => {
     await writeFile(file, JSON.stringify(written), 'utf8');
   }
 
-  async function setLoadingScene(projectPath: string, id: SceneId): Promise<void> {
+  async function setProjectSetting<T>(projectPath: string, setting: Setting<T>, value: T): Promise<void> {
     const file = join(projectPath, PROJECT_FILE_NAME);
     const project = JSON.parse(await readFile(file, 'utf8')) as ProjectFile;
-    await writeFile(file, JSON.stringify({ ...project, settings: withSetting(project.settings, scenesLoading, id) }), 'utf8');
+    await writeFile(file, JSON.stringify({ ...project, settings: withSetting(project.settings, setting, value) }), 'utf8');
   }
 
   it('ships an asset a script was handed in the inspector, and leaves a sentence alone', async () => {
@@ -1391,7 +1393,7 @@ describe('what a scene needs beyond its slots', () => {
     const loading = createStarterScene();
     loading.name = 'Loading';
     await writeFile(join(projectPath, SCENES_DIR, 'loading.scene.json'), serializeScene(registries, loading), 'utf8');
-    await setLoadingScene(projectPath, loading.id);
+    await setProjectSetting(projectPath, scenesLoading, loading.id);
     const outputDir = join(projectPath, '..', 'out-loading');
 
     const result = await exportBuild(registries, projectPath, profile(), outputDir, [templateRoot]);
@@ -1407,7 +1409,7 @@ describe('what a scene needs beyond its slots', () => {
 
   it('says so when the loading scene is gone, and names none', async () => {
     const { projectPath, templateRoot } = await makeProject();
-    await setLoadingScene(projectPath, fixedId('scene', 'scene-deleted-in-the-finder'));
+    await setProjectSetting(projectPath, scenesLoading, fixedId('scene', 'scene-deleted-in-the-finder'));
     const outputDir = join(projectPath, '..', 'out-noloading');
 
     const result = await exportBuild(registries, projectPath, profile(), outputDir, [templateRoot]);
@@ -1415,6 +1417,83 @@ describe('what a scene needs beyond its slots', () => {
     expect(result.warnings.join(' ')).toMatch(/loading scene \(scene-deleted-in-the-finder\)/);
     // `null`, the default, is no override: the build has none.
     expect((await buildOf(outputDir)).settings).not.toHaveProperty('scenes.loading');
+  });
+
+  /** A scene written beside the main one, under `name`, its id handed back. */
+  async function writeScene(projectPath: string, name: string, model?: AssetId): Promise<SceneId> {
+    const scene = createStarterScene();
+    scene.name = name;
+    if (model !== undefined) {
+      putComponent(scene, assertDefined([...scene.entities.keys()][0], 'the first entity'), { ...modelType.create(), assetId: model });
+    }
+    await writeFile(join(projectPath, SCENES_DIR, `${name}.scene.json`), serializeScene(registries, scene), 'utf8');
+    return scene.id;
+  }
+
+  async function mainSceneId(projectPath: string): Promise<SceneId> {
+    return unwrap(decodeScene(registries, await readFile(join(projectPath, SCENES_DIR, 'main.scene.json'), 'utf8')), 'main').id;
+  }
+
+  it('ships the persistent scenes with every profile, after its scenes and the loading scene, their assets with them', async () => {
+    const { projectPath, templateRoot } = await makeProject();
+    const hud = fixedId('asset', 'model-hud');
+    await writeAsset(projectPath, `${ASSETS_DIR}/models/Hud.gltf`, hud, 'model');
+    await writeFile(join(projectPath, ASSETS_DIR, 'models', 'Hud.gltf'), JSON.stringify({ asset: { version: '2.0' } }), 'utf8');
+    const persistent = await writeScene(projectPath, 'Hud', hud);
+    const loading = await writeScene(projectPath, 'Loading');
+    await setProjectSetting(projectPath, scenesLoading, loading);
+    await setProjectSetting(projectPath, scenesPersistent, [persistent]);
+    const outputDir = join(projectPath, '..', 'out-persistent');
+
+    const result = await exportBuild(registries, projectPath, profile(), outputDir, [templateRoot]);
+
+    const build = await buildOf(outputDir);
+    expect(build.scenes.map(({ id }) => id)).toEqual([await mainSceneId(projectPath), loading, persistent]);
+    expect(build.settings['scenes.persistent']).toEqual([persistent]);
+    expect(build.assets[hud]).toMatch(/^assets\/models\/Hud\./);
+    expect(result.warnings).toEqual([]);
+    expect((await verifyBuild(outputDir)).ok).toBe(true);
+  });
+
+  it('ships a persistent scene the profile ticks once', async () => {
+    const { projectPath, templateRoot } = await makeProject();
+    const main = await mainSceneId(projectPath);
+    const persistent = await writeScene(projectPath, 'Hud');
+    await setProjectSetting(projectPath, scenesPersistent, [persistent]);
+    const outputDir = join(projectPath, '..', 'out-ticked');
+
+    await exportBuild(registries, projectPath, profile({ scenes: [main, persistent] }), outputDir, [templateRoot]);
+
+    expect((await buildOf(outputDir)).scenes.map(({ id }) => id)).toEqual([main, persistent]);
+  });
+
+  it('says a persistent scene the project lacks, and lists only those it ships: none, no key', async () => {
+    const { projectPath, templateRoot } = await makeProject();
+    const persistent = await writeScene(projectPath, 'Hud');
+    const gone = fixedId('scene', 'scene-deleted-in-the-finder');
+    await setProjectSetting(projectPath, scenesPersistent, [gone, persistent]);
+
+    const result = await exportBuild(registries, projectPath, profile(), join(projectPath, '..', 'out-gone'), [templateRoot]);
+
+    expect(result.warnings).toEqual([
+      'The persistent scene (scene-deleted-in-the-finder) is not in the project any more, so this build runs without it.',
+    ]);
+    expect((await buildOf(join(projectPath, '..', 'out-gone'))).settings['scenes.persistent']).toEqual([persistent]);
+
+    await setProjectSetting(projectPath, scenesPersistent, [gone]);
+    await exportBuild(registries, projectPath, profile(), join(projectPath, '..', 'out-none'), [templateRoot]);
+    expect((await buildOf(join(projectPath, '..', 'out-none'))).settings).not.toHaveProperty('scenes.persistent');
+  });
+
+  it('says when the entry scene is persistent', async () => {
+    const { projectPath, templateRoot } = await makeProject();
+    await setProjectSetting(projectPath, scenesPersistent, [await mainSceneId(projectPath)]);
+
+    const result = await exportBuild(registries, projectPath, profile(), join(projectPath, '..', 'out-entry'), [templateRoot]);
+
+    expect(result.warnings).toEqual([
+      'The entry scene "main" is persistent: this build runs it as the active scene, and its first switch replaces it.',
+    ]);
   });
 
   it('says when a scene holds a component this editor cannot see into', async () => {
