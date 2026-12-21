@@ -17,7 +17,7 @@ import {
   type SceneDoc,
   type SceneId,
 } from '@three-studio/core';
-import type { Object3D } from 'three/webgpu';
+import { Box3, BoxGeometry, Group, Mesh, Vector3, type Object3D } from 'three/webgpu';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { prefabWith, sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
@@ -1005,6 +1005,60 @@ describe('persistent scenes', () => {
     ]);
     expect(game.current).toBe('A');
     game.dispose();
+  });
+
+  it('follow an asset reloaded, as the active scene does, and so does a scene built behind the loading scene', async () => {
+    const SLAB = fixedId('asset', 'slab');
+    // The slab's height, as its settings make it.
+    const height = { current: 1 };
+    vi.spyOn(AssetCache.prototype, 'holdModel').mockImplementation(() => {
+      const size = height.current;
+      return {
+        object: new Promise<Object3D>((resolve) => {
+          setTimeout(() => resolve(new Group().add(new Mesh(new BoxGeometry(1, size, 1)))), 0);
+        }),
+        dispose: () => {},
+      };
+    });
+    // What a scene holds is not what this is about: the model's loads are the mock's.
+    vi.spyOn(AssetCache.prototype, 'preload').mockReturnValue({ ready: Promise.resolve(), dispose: () => {} });
+    const assets = new AssetCache(builtInRegistries(), { resolver: { url: () => 'file:///slab.glb' }, idleBudgetBytes: 0 });
+    const slab = (name: string) => createEntity(name, [{ ...modelType.create(), assetId: SLAB }]);
+    const hudSlab = slab('HUD slab');
+    const aSlab = slab('A slab');
+    const bSlab = slab('B slab');
+    const hud = scene('HUD', hudSlab);
+    const game = gameOf(library(hud, scene('B', bSlab), { ...scene('Loading'), id: LOADING }), {
+      assets,
+      persistent: [hud.id],
+      loadingScene: LOADING,
+    });
+    await game.start('A', scene('A', aSlab));
+    const world = assertDefined(game.world, 'the world');
+    const heightOf = ({ entity }: EntityTemplate) => {
+      const object = world.binder.getObject(entity.id);
+      return object === undefined ? null : new Box3().setFromObject(object).getSize(new Vector3()).y;
+    };
+    const landed = () => framesUntil(game, () => [hudSlab, aSlab].every((template) => heightOf(template) === height.current));
+
+    await landed();
+    height.current = 3;
+    game.reloadAsset(SLAB);
+    await landed();
+
+    const toB = game.load('B');
+    await framed(game, toB.ready);
+    expect(heightOf(bSlab)).toBe(3);
+    height.current = 5;
+    game.reloadAsset(SLAB);
+    await framesUntil(game, () => heightOf(hudSlab) === 5 && heightOf(bSlab) === 5);
+    expect(world.scenes.find(({ name }) => name === 'B')?.started).toBe(false);
+
+    await toB.activate();
+    expect(heightOf(bSlab)).toBe(5);
+    expect(heightOf(hudSlab)).toBe(5);
+    game.dispose();
+    vi.restoreAllMocks();
   });
 
   it('gives back what the reads held when stopped during its start', async () => {

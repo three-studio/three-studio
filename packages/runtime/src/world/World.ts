@@ -872,10 +872,7 @@ export class World {
    */
   reconcile(): void {
     if (this.disposed) return;
-    if (this.reloading.size > 0) {
-      for (const entityId of this.binder.remountNaming(this.reloading)) this.readAgain(entityId);
-      this.reloading.clear();
-    }
+    if (this.reloading.size > 0) this.remountReloaded();
     if (this.dirty.size === 0) return;
     const dirty = this.dirty;
     const reread = this.reread;
@@ -1022,7 +1019,8 @@ export class World {
   /**
    * Loads an asset again, its settings applied, once the asset cache has
    * forgotten it (`AssetCache.invalidate`): at the next pass, each drawn
-   * component naming it is mounted again and its entity handed to every
+   * component naming it — in every loaded scene, one still building included —
+   * is mounted again and its entity handed to every
    * subsystem as changed, so what was built from its drawing — a mesh
    * collider — is built again when the new model lands, as at a model's
    * change. What that rebuilt keeps nothing of its hot state.
@@ -1037,6 +1035,24 @@ export class World {
   /** What `setAssetValues` last gave an asset; `undefined` while its file's values stand. */
   assetValues(assetId: AssetId): object | undefined {
     return this.assetValuesOf.get(assetId);
+  }
+
+  /**
+   * Mounts again what names an asset reloaded, in every loaded scene: a
+   * started one's entities are the document's, handed to the pass; a scene
+   * still building drew from its own document, which the pass does not read —
+   * handed to it, what it built was taken down as an entity the document
+   * lacks —, so what it built is synced again from there.
+   */
+  private remountReloaded(): void {
+    const touched = this.binder.remountNaming(this.reloading);
+    this.reloading.clear();
+    for (const entityId of touched) if (this.document.entities.has(entityId)) this.readAgain(entityId);
+    for (const scene of this.loaded) {
+      if (scene.started) continue;
+      const built = new Set([...touched].filter((entityId) => scene.document.entities.has(entityId)));
+      if (built.size > 0) this.binder.draw(scene.document, built);
+    }
   }
 
   /** Hands the entity's components back to the subsystems mounting them at the next pass, as they are. */
