@@ -9,6 +9,9 @@ import {
   physicsGravity,
   physicsLayers,
   renderingShadows,
+  scenesPersistent,
+  type SceneEntry,
+  type SceneId,
   type SchemaField,
   type Setting,
   type SettingsJson,
@@ -27,6 +30,7 @@ import { Contained } from '../src/shell/Contained';
 import { SettingsPageBody, settingRow } from '../src/shell/SettingsDialog';
 import { DerivedRow } from '../src/settings/DerivedRow';
 import { draftOf } from '../src/settings/draft';
+import { PersistentScenesList } from '../src/settings/drawers/PersistentScenesDrawer';
 import { settingDrawer } from '../src/settings/drawer';
 import { settingsPages, type SettingsPage } from '../src/settings/pages';
 import { builtInRegistries } from './registries';
@@ -84,7 +88,7 @@ describe('the pages', () => {
   it('list a category’s settings in registration order, under their sections, those not shown left out', () => {
     const pages = settingsPages(registries);
     // `build.profiles` and `build.activeProfile` are Package…'s: no row here.
-    expect(rowsOf(pageOf(pages, 'Project'))).toEqual(['§ Scenes', 'scenes.loading (drawer)', 'scenes.persistent']);
+    expect(rowsOf(pageOf(pages, 'Project'))).toEqual(['§ Scenes', 'scenes.loading (drawer)', 'scenes.persistent (drawer)']);
     expect(rowsOf(pageOf(pages, 'Rendering'))).toEqual([
       'rendering.forceWebGL',
       'rendering.antialias',
@@ -154,6 +158,92 @@ describe('the pages', () => {
     expect(body('Rendering')).toContain('Batching');
     // The Project page's own top, which the fresh window has no project for, then the loading scene's drawer.
     expect(body('Project')).toContain('None — swap straight over');
+    expect(body('Project')).toContain('Persistent scenes');
+  });
+});
+
+/*
+ * The persistent scenes' rows, driven through their props: each listed scene by
+ * name in order, Up, Down and Remove on each, then the scenes to add.
+ */
+describe('the persistent scenes drawer', () => {
+  const entry = (id: SceneId, name: string, shadowedBy: string | null = null): SceneEntry => ({
+    id,
+    name,
+    path: `scenes/${name}.scene.json`,
+    shadowedBy,
+  });
+  const hud = entry(fixedId('scene', 'hud'), 'Hud');
+  const music = entry(fixedId('scene', 'music'), 'Music');
+  const level = entry(fixedId('scene', 'level'), 'Level');
+  const twin = entry(fixedId('scene', 'twin'), 'Twin', 'scenes/Hud.scene.json');
+  const gone = fixedId('scene', 'gone');
+
+  /** Every element under `node`, the list's own markup — it calls no hook, so it renders as a function. */
+  function elementsOf(node: unknown): ReactElement[] {
+    if (Array.isArray(node)) return node.flatMap(elementsOf);
+    if (!isValidElement(node)) return [];
+    const props: unknown = node.props;
+    const children = typeof props === 'object' && props !== null && 'children' in props ? props.children : null;
+    return [node, ...elementsOf(children)];
+  }
+
+  function listOf(listed: readonly SceneId[]) {
+    const changes: SceneId[][] = [];
+    const tree = PersistentScenesList({ listed, scenes: [hud, music, level, twin], onChange: (value) => changes.push(value) });
+    const labelled = (label: string): Record<string, unknown> => {
+      const found = elementsOf(tree).find((element) => {
+        const props: unknown = element.props;
+        return typeof props === 'object' && props !== null && 'aria-label' in props && props['aria-label'] === label;
+      });
+      const props: unknown = found?.props;
+      if (typeof props !== 'object' || props === null) throw new Error(`nothing labelled ${label}`);
+      return { ...props };
+    };
+    const press = (label: string) => {
+      const { onClick } = labelled(label);
+      if (typeof onClick === 'function') onClick();
+    };
+    return { changes, labelled, press, markup: renderToStaticMarkup(tree) };
+  }
+
+  it('names the listed scenes in order, a missing one by its id, and offers the unshadowed scenes not listed', () => {
+    const { markup, labelled } = listOf([music.id, gone, hud.id]);
+    expect(markup.indexOf('Music')).toBeLessThan(markup.indexOf('Missing scene (gone)'));
+    expect(markup.indexOf('Missing scene (gone)')).toBeLessThan(markup.indexOf('Hud'));
+    const offered = elementsOf(labelled('Add a persistent scene')['children'])
+      // The first, keyless, is the prompt.
+      .flatMap((element) => (element.type === 'option' && element.key !== null ? [element.key] : []));
+    expect(offered).toEqual([level.id]);
+  });
+
+  it('moves a scene up and down, removes one, a missing one included, and adds one', () => {
+    const { changes, press, labelled } = listOf([hud.id, gone, music.id]);
+    press('Move Hud up');
+    press('Move Hud down');
+    press('Move Music up');
+    press('Remove Missing scene');
+    const add = labelled('Add a persistent scene')['onChange'];
+    if (typeof add === 'function') add({ target: { value: level.id } });
+    expect(labelled('Move Hud up')['disabled']).toBe(true);
+    expect(labelled('Move Music down')['disabled']).toBe(true);
+    expect(changes).toEqual([
+      [hud.id, gone, music.id],
+      [gone, hud.id, music.id],
+      [hud.id, music.id, gone],
+      [hud.id, music.id],
+      [hud.id, gone, music.id, level.id],
+    ]);
+  });
+
+  it('saves the persistent scenes alone', async () => {
+    const sent: SettingsJson[] = [];
+    const draft = draftOf({ project: noOverrides(), application: noOverrides() }).put(scenesPersistent, [hud.id, music.id]);
+    await saveSettings(
+      { project: { setSettings: async (change) => void sent.push(change) }, settings: { setApplication: async () => {} } },
+      draft.change(),
+    );
+    expect(sent).toEqual([{ 'scenes.persistent': [hud.id, music.id] }]);
   });
 });
 

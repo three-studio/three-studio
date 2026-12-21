@@ -4,8 +4,11 @@ import {
   buildActiveProfile,
   buildProfiles,
   normalizeBasePath,
+  scenesPersistent,
   type BuildProfile,
   type BuildTargetId,
+  type SceneEntry,
+  type SceneId,
   type Setting,
 } from '@three-studio/core';
 import { Copy, FolderOpen, Trash2 } from 'lucide-react';
@@ -68,6 +71,8 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
   // claimed first would ship that other file. See `SceneEntry.shadowedBy`.
   const known = useStore(services.project.store, (s) => s.scenes).filter((scene) => scene.shadowedBy === null);
   const [draft, setDraft] = useState<BuildProfile[]>(() => services.settings.get(buildProfiles));
+  // Shipped with every profile, ticked or not: the export adds them.
+  const persistent = services.settings.get(scenesPersistent);
   const [activeId, setActiveId] = useState(() => services.settings.get(buildActiveProfile));
   const [busy, setBusy] = useState(false);
   // This computer's, by profile id, asked of the main process: they are not in
@@ -278,42 +283,9 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
 
           <Field
             label="Scenes"
-            hint="The first one is the entry point; the rest ship beside it for a script to load."
+            hint="The first one is the entry point; the rest ship beside it for a script to load. Persistent scenes ship with every profile."
           >
-            <div className="rounded-xs border border-line-soft bg-surface-0">
-              {known.map((scene, index) => {
-                const checked = scenes.includes(scene.id);
-                const isEntry = checked && scenes[0] === scene.id;
-                return (
-                  <label
-                    key={scene.id}
-                    className="flex items-center gap-2 border-b border-line-soft/40 px-2 py-1.5 last:border-b-0"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={(event) => {
-                        // Kept in the project's own order, so the entry point
-                        // does not change with the order things were ticked.
-                        const next = known
-                          .filter((candidate) =>
-                            candidate.id === scene.id
-                              ? event.target.checked
-                              : scenes.includes(candidate.id),
-                          )
-                          .map((candidate) => candidate.id);
-                        patch({ scenes: next });
-                      }}
-                    />
-                    <span className="flex-1 truncate text-2xs text-ink">{scene.name}</span>
-                    {isEntry && <span className="text-2xs text-ink-dim">entry</span>}
-                    {index === 0 && !checked && (
-                      <span className="text-2xs text-warn">start scene</span>
-                    )}
-                  </label>
-                );
-              })}
-            </div>
+            <ProfileScenes known={known} ticked={scenes} persistent={persistent} onChange={(next) => patch({ scenes: next })} />
           </Field>
 
           <Field
@@ -357,5 +329,61 @@ export function PackageDialog({ onClose }: { onClose: () => void }) {
         </section>
       )}
     </Modal>
+  );
+}
+
+/**
+ * A profile's scenes, in the project's order: ticked to ship, the first ticked
+ * the entry, a persistent scene marked — the export ships it whatever is
+ * ticked. Apart from the dialog, which floats above the window, so that its
+ * rows render on their own.
+ */
+export function ProfileScenes({
+  known,
+  ticked,
+  persistent,
+  onChange,
+}: {
+  readonly known: readonly SceneEntry[];
+  readonly ticked: readonly SceneId[];
+  readonly persistent: readonly SceneId[];
+  onChange(scenes: SceneId[]): void;
+}) {
+  return (
+    <div className="rounded-xs border border-line-soft bg-surface-0">
+      {known.map((scene, index) => {
+        const checked = ticked.includes(scene.id);
+        const isEntry = checked && ticked[0] === scene.id;
+        return (
+          <label
+            key={scene.id}
+            className="flex items-center gap-2 border-b border-line-soft/40 px-2 py-1.5 last:border-b-0"
+          >
+            <input
+              type="checkbox"
+              checked={checked}
+              onChange={(event) => {
+                // Kept in the project's own order, so the entry point
+                // does not change with the order things were ticked.
+                const next = known
+                  .filter((candidate) =>
+                    candidate.id === scene.id
+                      ? event.target.checked
+                      : ticked.includes(candidate.id),
+                  )
+                  .map((candidate) => candidate.id);
+                onChange(next);
+              }}
+            />
+            <span className="flex-1 truncate text-2xs text-ink">{scene.name}</span>
+            {isEntry && <span className="text-2xs text-ink-dim">entry</span>}
+            {persistent.includes(scene.id) && <span className="text-2xs text-ink-dim">persistent</span>}
+            {index === 0 && !checked && (
+              <span className="text-2xs text-warn">start scene</span>
+            )}
+          </label>
+        );
+      })}
+    </div>
   );
 }
