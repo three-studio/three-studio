@@ -414,6 +414,7 @@ export {
   renderingShadowMapSize,
   renderingShadows,
   scenesLoading,
+  scenesPersistent,
 } from './project/settings';
 export type { BuildProfile, BuildTargetId } from './project/settings';
 export { editorAssetCacheIdleBudget, editorSnapMove, editorSnapRotate, editorSnapScale } from './settings/editor';

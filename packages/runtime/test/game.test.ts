@@ -1,6 +1,7 @@
 import {
   assertDefined,
   audioSourceType,
+  createCameraEntity,
   createEntity,
   createLightEntity,
   createSceneId,
@@ -9,6 +10,7 @@ import {
   noOverrides,
   Registry,
   scenesLoading,
+  scenesPersistent,
   type AssetId,
   type ComponentTypeId,
   type EntityTemplate,
@@ -64,12 +66,15 @@ function running(
 
 function gameOf(
   scenes: Readonly<Record<string, SceneDoc>>,
-  extra: Partial<Pick<GameOptions, 'assets' | 'registries' | 'scripts' | 'prefabs' | 'view'>> & { loadingScene?: SceneId } = {},
+  extra: Partial<Pick<GameOptions, 'assets' | 'registries' | 'scripts' | 'prefabs' | 'view' | 'source'>> & {
+    loadingScene?: SceneId;
+    persistent?: readonly SceneId[];
+  } = {},
 ): Game {
   const registries = builtInRegistries();
   return new Game({
     time: new StudioTime(),
-    source: {
+    source: extra.source ?? {
       read: async (name) => {
         const found = scenes[name];
         if (!found) throw new Error(`No scene "${name}".`);
@@ -82,7 +87,10 @@ function gameOf(
     assets: extra.assets ?? new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
     prefabs: extra.prefabs,
     ...(extra.view === undefined ? {} : { view: extra.view }),
-    settings: extra.loadingScene === undefined ? noOverrides() : settingsWith([scenesLoading, extra.loadingScene]),
+    settings: settingsWith(
+      ...(extra.loadingScene === undefined ? [] : [[scenesLoading, extra.loadingScene] as const]),
+      ...(extra.persistent === undefined ? [] : [[scenesPersistent, extra.persistent] as const]),
+    ),
   });
 }
 
@@ -756,6 +764,216 @@ describe('an additive scene', () => {
     expect(world.warnings.some((warning) => warning.includes('Scene "HUD copy" was not loaded'))).toBe(true);
     expect(world.scenes.map(({ name }) => name)).toEqual(['Level', 'HUD']);
     game.dispose();
+  });
+});
+
+/*
+ * The project's persistent scenes: loaded by the game beside its entry, started
+ * before it, and kept by every switch — a HUD, a music manager, authored once
+ * as a scene rather than copied into each level.
+ */
+describe('persistent scenes', () => {
+  const CRATE = fixedId('asset', 'crate');
+  const LOADING = fixedId('scene', 'loading');
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** Each scene, readable by its id and by its name. */
+  function library(...scenes: readonly SceneDoc[]): Record<string, SceneDoc> {
+    return Object.fromEntries(scenes.flatMap((doc) => [[doc.id, doc], [doc.name, doc]]));
+  }
+
+  /** An entry with a camera and a light: whatever the world then says of either is a persistent scene's doing. */
+  function lit(name: string, log: string[], scripts: Map<AssetId, unknown>): SceneDoc {
+    return logged(name, log, scripts, createCameraEntity(), createLightEntity('directional'));
+  }
+
+  const names = (world: World) => world.scenes.map(({ name, started }) => [name, started]);
+
+  it('loads them after the entry, in order, and starts each before it, saying nothing of the world for them', async () => {
+    const log: string[] = [];
+    const scripts = new Map<AssetId, unknown>();
+    const hud = logged('HUD', log, scripts);
+    const music = logged('Music', log, scripts);
+    const game = gameOf(library(hud, music), { scripts, persistent: [hud.id, music.id] });
+
+    await game.start('Level', lit('Level', log, scripts));
+    const world = assertDefined(game.world, 'the world');
+
+    expect(log.slice(0, 6)).toEqual(['HUD awake', 'HUD start', 'Music awake', 'Music start', 'Level awake', 'Level start']);
+    expect(names(world)).toEqual([
+      ['Level', true],
+      ['HUD', true],
+      ['Music', true],
+    ]);
+    expect(world.activeScene?.name).toBe('Level');
+    expect(game.current).toBe('Level');
+    expect(world.warnings).toEqual([]);
+    game.dispose();
+  });
+
+  it('keeps them across a switch, with no loading scene and behind one, their scripts going on', async () => {
+    for (const loadingScene of [undefined, LOADING]) {
+      const log: string[] = [];
+      const scripts = new Map<AssetId, unknown>();
+      const hud = logged('HUD', log, scripts);
+      const game = gameOf(library(hud, scene('B'), { ...scene('Loading'), id: LOADING }), {
+        scripts,
+        persistent: [hud.id],
+        ...(loadingScene === undefined ? {} : { loadingScene }),
+      });
+      await game.start('A', scene('A'));
+      const world = assertDefined(game.world, 'the world');
+
+      await framed(game, game.go('B'));
+      log.length = 0;
+      await framesUntil(game, () => log.includes('HUD update'));
+
+      expect(names(world)).toEqual([
+        ['HUD', true],
+        ['B', true],
+      ]);
+      expect(game.current).toBe('B');
+      expect(log).not.toContain('HUD destroy');
+      game.dispose();
+    }
+  });
+
+  it('is unloaded by a script as an additive scene, and handed back by an additive load', async () => {
+    const hud = scene('HUD');
+    const game = gameOf(library(hud), { persistent: [hud.id] });
+    await game.start('A', scene('A'));
+    const world = assertDefined(game.world, 'the world');
+
+    const handed = game.load(hud.id, { additive: true });
+    expect(game.load('HUD', { additive: true })).toBe(handed);
+    await expect(handed.ready).resolves.toBeUndefined();
+    expect(handed.progress).toBe(1);
+
+    await game.unload('HUD');
+    expect(names(world)).toEqual([['A', true]]);
+    game.dispose();
+  });
+
+  it('loads a scene listed twice once', async () => {
+    const hud = scene('HUD');
+    const game = gameOf(library(hud), { persistent: [hud.id, hud.id] });
+    await game.start('A', scene('A'));
+    expect(assertDefined(game.world, 'the world').scenes.map(({ name }) => name)).toEqual(['A', 'HUD']);
+    game.dispose();
+  });
+
+  it('runs the entry listed once, as the active scene: said, replaced by a switch, restarted by a go', async () => {
+    const hub = scene('Hub');
+    const game = gameOf(library(hub, scene('B')), { persistent: [hub.id] });
+    await game.start(hub.id, structuredClone(hub));
+    const world = assertDefined(game.world, 'the world');
+
+    expect(names(world)).toEqual([['Hub', true]]);
+    expect(world.activeScene?.name).toBe('Hub');
+    expect(world.warnings).toContain(
+      'Scene "Hub" is persistent and the entry: it runs as the active scene, and the first switch replaces it.',
+    );
+
+    await game.go('B');
+    expect(names(world)).toEqual([['B', true]]);
+    await game.go(hub.id);
+    expect(names(world)).toEqual([['Hub', true]]);
+    await game.go(hub.id);
+    expect(names(world)).toEqual([['Hub', true]]);
+    game.dispose();
+  });
+
+  it('keeps the loading scene listed loaded, and a switch goes straight over: said', async () => {
+    const fade = { ...scene('Fade'), id: LOADING };
+    const game = gameOf(library(fade, scene('B')), { persistent: [LOADING], loadingScene: LOADING });
+    await game.start('A', scene('A'));
+    const world = assertDefined(game.world, 'the world');
+    expect(world.warnings).toContain(
+      'Scene "Fade" is persistent, so it is not shown as the loading scene: switches go straight to their scene.',
+    );
+
+    const changed: string[] = [];
+    game.onSceneChanged = (asked) => changed.push(asked);
+    await game.go('B');
+
+    expect(changed).toEqual(['B']);
+    expect(names(world)).toEqual([
+      ['Fade', true],
+      ['B', true],
+    ]);
+    game.dispose();
+  });
+
+  it('starts without one sharing an entity id with the entry or an earlier one, or unreadable, each said and named, its holds given back', async () => {
+    stubImages();
+    const server = await serveModels();
+    const assets = new AssetCache(builtInRegistries(), {
+      resolver: { url: (id) => (id === CRATE ? server.url('crate.gltf') : null) },
+      idleBudgetBytes: 0,
+    });
+    const ground = createEntity('Ground');
+    const score = createEntity('Score');
+    const entry = scene('Level', ground);
+    const hud = scene('HUD', score);
+    const crate = createEntity('Crate', [{ ...modelType.create(), assetId: CRATE }]);
+    const clash = scene('Clash', { entity: { ...ground.entity }, components: [] }, crate);
+    const twin = scene('HUD twin', { entity: { ...score.entity }, components: [] });
+    const gone = fixedId('scene', 'gone');
+    const game = gameOf(library(clash, hud, twin), { assets, persistent: [clash.id, hud.id, gone, twin.id] });
+
+    await game.start('Level', entry);
+    const world = assertDefined(game.world, 'the world');
+
+    expect(names(world)).toEqual([
+      ['Level', true],
+      ['HUD', true],
+    ]);
+    expect(world.activeScene?.name).toBe('Level');
+    expect(world.warnings).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^Scene "Clash" was not loaded: its entity "Ground" \(.+\) is in scene "Level" too\.$/),
+        `The persistent scene "${gone}" could not be read: No scene "${gone}".`,
+        expect.stringMatching(/^Scene "HUD twin" was not loaded: its entity "Score" \(.+\) is in scene "HUD" too\.$/),
+      ]),
+    );
+    expect(assets.stats.held).toBe(0);
+    game.dispose();
+  });
+
+  it('gives back what the reads held when stopped during its start', async () => {
+    stubImages();
+    const server = await serveModels();
+    const assets = new AssetCache(builtInRegistries(), {
+      resolver: { url: (id) => (id === CRATE ? server.url('crate.gltf') : null) },
+      idleBudgetBytes: 0,
+    });
+    const hud = scene('HUD', createEntity('Crate', [{ ...modelType.create(), assetId: CRATE }]));
+    let open = (): void => {};
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const game = gameOf({}, {
+      assets,
+      persistent: [hud.id],
+      source: {
+        read: async () => {
+          await gate;
+          return structuredClone(hud);
+        },
+      },
+    });
+
+    const starting = game.start('A', scene('A'));
+    game.dispose();
+    await starting;
+    open();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(game.world).toBeNull();
+    expect(assets.stats.held).toBe(0);
   });
 });
 

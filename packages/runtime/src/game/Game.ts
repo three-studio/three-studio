@@ -2,6 +2,7 @@ import {
   collectSceneAssets,
   expandPrefabs,
   scenesLoading,
+  scenesPersistent,
   type AssetId,
   type Disposable,
   type MaterialDef,
@@ -36,7 +37,10 @@ import { World, type WorldOptions } from '../world/World';
  * and a scene being built is mounted by nothing until it starts. One scene is
  * active, and a switch replaces it; any number are additive, loaded beside it
  * and left by a switch until they are unloaded: what must outlive a switch —
- * a score, a music manager — lives in one of them, or in `data`.
+ * a score, a music manager — lives in one of them, or in `data`. The project's
+ * persistent scenes (`scenes.persistent`) are additive scenes the game loads
+ * itself, at its start: read here, Play, a device and a build agree on them by
+ * construction.
  */
 
 export interface SceneSource {
@@ -116,9 +120,16 @@ export class Game implements Disposable {
    * enough that its own load is not worth showing anything for.
    */
   private readonly loadingScene: SceneId | null;
+  /** Loaded beside the entry at the start, each once, in the project's order, and kept as additive scenes. */
+  private readonly persistent: readonly SceneId[];
 
   constructor(private readonly options: GameOptions) {
-    this.loadingScene = options.settings.get(scenesLoading);
+    this.persistent = [...new Set(options.settings.get(scenesPersistent))];
+    const loading = options.settings.get(scenesLoading);
+    // A persistent scene is up already, beside every level: put up again in
+    // place of the scene left, it would be loaded twice. The list wins, and
+    // switches go straight to their scene; `start` says so.
+    this.loadingScene = loading !== null && this.persistent.includes(loading) ? null : loading;
     this.clips =
       options.audioContext === undefined ? null : new AudioClipCache(options.audioContext, options.assets.resolver);
   }
@@ -135,7 +146,7 @@ export class Game implements Disposable {
 
   /**
    * Makes the world, then starts `scene`, a document in hand, as the first
-   * active scene.
+   * active scene, the project's persistent scenes started before it.
    *
    * The editor's Play does this: what it runs is the scene being edited, which
    * has unsaved changes and is not what is on disk. Every switch after it goes
@@ -145,13 +156,17 @@ export class Game implements Disposable {
     if (this.disposed || this.made !== null) return;
     // Asked for before the world is made, which Rapier's start makes slow: a
     // scene's models used to load through it, and asked for after, a model
-    // waited for both.
+    // waited for both. The persistent scenes are read and held from here too.
     const holds = this.hold(scene);
+    // The entry listed is loaded once, as the active scene: a scene is loaded
+    // once into a world, and the entry is the one a switch replaces.
+    const reads = Promise.all(this.persistent.filter((id) => id !== scene.id).map((id) => this.readPersistent(id)));
     let world: World;
     try {
       world = await World.play({ ...this.options, audioCache: this.clips ?? undefined });
     } catch (cause) {
       release(holds);
+      void reads.then(releaseReads);
       throw cause;
     }
     // Stopped while the world was made: `dispose` found nothing to take down,
@@ -159,6 +174,7 @@ export class Game implements Disposable {
     // the canvas — a stopped game still grabbing the mouse.
     if (this.disposed) {
       release(holds);
+      void reads.then(releaseReads);
       world.dispose();
       return;
     }
@@ -166,10 +182,76 @@ export class Game implements Disposable {
     // Before the entry starts: the touch sticks a player controller summons
     // as it starts measure their zone, which must be in the document by then.
     this.options.view?.show(world);
+    // Loaded first, so that it wins a conflict: a persistent scene sharing an
+    // entity id with it is the one refused, and the game still starts.
     const entry = world.loadScene(this.expand(scene), { holds, scenes: this.apiFor(asked) });
-    await Promise.all([entry.ready, landed(holds)]);
+    const read = await reads;
+    // Stopped meanwhile: the world, and the entry with it, are gone already.
+    if (this.disposed) {
+      releaseReads(read);
+      return;
+    }
+    const kept = this.loadPersistent(world, scene, read);
+    await Promise.all([entry.ready, landed(holds), ...kept.map(({ ready }) => ready)]);
     if (this.disposed) return;
+    // Every behaviour of a persistent scene has run `onAwake` and `onStart`
+    // before the entry's first `onAwake`: what a level looks for in `data`, or
+    // by id, is there. None is active yet, so their starts say nothing of the
+    // world; the entry's says it for all of them.
+    for (const load of kept) {
+      if (load.scene === null) continue;
+      world.startScene(load.scene);
+      load.activated = true;
+      this.additive.push(load);
+    }
     this.show(world, asked, entry);
+  }
+
+  /** A persistent scene read and expanded, and what it names held; or why it could not be. */
+  private async readPersistent(id: SceneId): Promise<PersistentRead> {
+    try {
+      const read = await this.options.source.read(id);
+      const document = this.expand(read);
+      return { id, document, holds: this.hold(read) };
+    } catch (cause) {
+      return { id, document: null, cause };
+    }
+  }
+
+  /**
+   * Loads each persistent scene read, in order, at once — nothing is drawn yet
+   * — after the entry, and hands back a load per scene the world took, ready
+   * once built and landed. One that could not be read, or that the world
+   * refuses, is said, and the game starts without it: a missing HUD is no
+   * reason to keep the level from starting.
+   */
+  private loadPersistent(world: World, entry: SceneDoc, reads: readonly PersistentRead[]): Switch[] {
+    if (this.persistent.includes(entry.id)) {
+      world.warn(`Scene "${entry.name}" is persistent and the entry: it runs as the active scene, and the first switch replaces it.`);
+    }
+    const loading = this.options.settings.get(scenesLoading);
+    if (loading !== null && this.loadingScene === null) {
+      const name = loading === entry.id ? entry.name : (reads.find(({ id }) => id === loading)?.document?.name ?? loading);
+      world.warn(`Scene "${name}" is persistent, so it is not shown as the loading scene: switches go straight to their scene.`);
+    }
+    const kept: Switch[] = [];
+    for (const read of reads) {
+      if (read.document === null) {
+        world.warn(`The persistent scene "${read.id}" could not be read: ${read.cause instanceof Error ? read.cause.message : String(read.cause)}`);
+        continue;
+      }
+      const scene = world.loadScene(read.document, { holds: read.holds, scenes: this.apiFor(read.id) });
+      // Refused — the world said why, and gave its holds back.
+      if (scene.unloaded) continue;
+      const load = new Switch(read.id, (next) => this.activateAdditive(next), (next) => this.cancelAdditive(next));
+      load.scene = scene;
+      void Promise.all([scene.ready, landed(read.holds)]).then(
+        () => load.settle(),
+        (cause: unknown) => load.fail(cause),
+      );
+      kept.push(load);
+    }
+    return kept;
   }
 
   /**
@@ -545,6 +627,16 @@ function isScene(scene: LoadedScene, named: string): boolean {
 
 function release(holds: readonly Disposable[]): void {
   for (const hold of holds) hold.dispose();
+}
+
+/** A persistent scene as `Game.start` read it: expanded and held, or the reason it could not be read. */
+type PersistentRead =
+  | { readonly id: SceneId; readonly document: SceneDoc; readonly holds: readonly PreloadHold[] }
+  | { readonly id: SceneId; readonly document: null; readonly cause: unknown };
+
+/** Gives back what the persistent reads held, for a start stopped before it loaded them. */
+function releaseReads(reads: readonly PersistentRead[]): void {
+  for (const read of reads) if (read.document !== null) release(read.holds);
 }
 
 function landed(holds: readonly PreloadHold[]): Promise<unknown> {

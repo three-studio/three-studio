@@ -102,7 +102,8 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   `World` pour toute la partie, où une scène se construit à part, cachée et montée par aucun sous-système, puis démarre
   d'un coup quand on l'active — prête n'est pas montrée. Une scène est active, et `go` la remplace ; les scènes additives
   restent jusqu'à `unload`, et ce qui doit survivre à un changement de scène vit dans l'une d'elles ou dans
-  `this.scenes.data`. Une scène tient chaque asset qu'elle nomme, prefabs instanciables compris, de sa lecture à son
+  `this.scenes.data`. Les scènes persistantes du projet (`scenes.persistent`) se chargent en additif, dans l'ordre, et
+  démarrent avant l'entrée — dans le Play, sur un device et dans un build, qui les embarque. Une scène tient chaque asset qu'elle nomme, prefabs instanciables compris, de sa lecture à son
   déchargement. Deux scènes d'un monde n'ont jamais un id d'entité en commun : un chargement en conflit est refusé avec
   un diagnostic.
 - **Une frame se dessine en couches.** Chaque vue — la vue d'édition, le jeu, l'aperçu d'import, le player, le launcher —

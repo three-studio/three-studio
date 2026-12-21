@@ -8,6 +8,7 @@ import {
   physicsLayers,
   readSettings,
   renderingShadows,
+  scenesPersistent,
   withSetting,
   type Setting,
 } from '../src/index';
@@ -86,6 +87,17 @@ describe('the settings a file holds', () => {
     activateCore(core);
     const { refused } = readSettings(core, 'project', { 'physics.layers': [{ id: 'water', name: 'Water', ignores: [] }] }, []);
     expect(refused).toMatchObject([{ path: ['physics.layers'], message: 'expected "default" first, found "water"' }]);
+  });
+
+  it('reads the persistent scenes as scene ids, in order, refusing an item that is none at its index', () => {
+    const core = createCoreRegistries();
+    activateCore(core);
+    const hub = fixedId('scene', 'hub');
+    const hud = fixedId('scene', 'hud');
+    expect(noOverrides().get(scenesPersistent)).toEqual([]);
+    expect(readSettings(core, 'project', { 'scenes.persistent': [hud, hub] }, ['settings']).values.get(scenesPersistent)).toEqual([hud, hub]);
+    const { refused } = readSettings(core, 'project', { 'scenes.persistent': [hub, 7] }, ['settings']);
+    expect(refused).toMatchObject([{ path: ['settings', 'scenes.persistent', 1] }]);
   });
 });
 

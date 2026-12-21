@@ -15,6 +15,9 @@ import { basePathProblem } from './schema';
  * that offers only some values.
  */
 
+/** A scene, by id: an item of a list of scenes. A scene is no field kind. */
+const sceneIdField = { type: 'custom', label: 'Scene', default: null, decode: checked(checks.sceneId) } as const satisfies SchemaField;
+
 /**
  * Shown while another scene loads, by id; `null` swaps straight over.
  *
@@ -31,6 +34,26 @@ export const scenesLoading = defineSetting({
   hint: 'Shown while another scene loads. It loads first, and the target loads behind it.',
   // A scene is no field kind: its row is the Project page's drawer.
   field: { type: 'custom', label: 'Loading scene', default: null, decode: checked(nullable(checks.sceneId)) },
+});
+
+/**
+ * Loaded beside every scene, in this order, and started before the first one: a
+ * switch keeps them. What outlives a level — a HUD, a music manager, a director
+ * — is authored once as a scene rather than copied into each level or written
+ * as code that loads it.
+ *
+ * No `problem`: a project value a problem refuses refuses the project at open,
+ * and nothing here deserves that. A scene listed twice loads once, and one the
+ * project lacks is said where it is missed — at a start, at an export — as
+ * `scenes.loading` and a profile's scenes tolerate one.
+ */
+export const scenesPersistent = defineSetting({
+  id: fixedId('setting', 'scenes.persistent'),
+  scope: 'project',
+  category: PROJECT_CATEGORY,
+  section: 'Scenes',
+  hint: 'Loaded beside every scene, in this order, and started before the first one. A switch keeps them.',
+  field: { type: 'list', label: 'Persistent scenes', item: sceneIdField, default: [] },
 });
 
 /**
@@ -182,9 +205,6 @@ export function fixedStepOf(rate: (typeof physicsFixedRate)['default']): number 
   return 1 / Number(rate);
 }
 
-/** A scene, by id: an item of a profile's scenes. A scene is no field kind. */
-const sceneIdField = { type: 'custom', label: 'Scene', default: null, decode: checked(checks.sceneId) } as const satisfies SchemaField;
-
 /**
  * A named, saved set of build options — Unity's Build Profiles rather than a
  * dialog filled in from scratch each time. Kept in the project so that what a
@@ -270,6 +290,7 @@ export const buildActiveProfile = defineSetting({
 /** The project settings the kernel registers, in the order their pages show them. */
 export const PROJECT_SETTINGS: readonly Setting<unknown>[] = [
   scenesLoading,
+  scenesPersistent,
   renderingForceWebGL,
   renderingAntialias,
   renderingMaxPixelRatio,

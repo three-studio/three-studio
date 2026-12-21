@@ -333,6 +333,18 @@ describe('scenes in one world', () => {
     expect(world.warnings.filter((warning) => warning.includes('not loaded'))).toHaveLength(2);
   });
 
+  it('says what is wrong with the world only at the start of a scene made active', async () => {
+    const world = await playing([], []);
+    const hud = await loaded(world, scene('HUD', []));
+    world.startScene(hud);
+    expect(world.warnings).toEqual([]);
+
+    const level = await loaded(world, scene('Level', []));
+    world.setActiveScene(level);
+    world.startScene(level);
+    expect(world.warnings).toContain('No camera and no player controller; using a default view.');
+  });
+
   it('refuses to start or unload a scene inside a frame', async () => {
     let thrown: unknown[] = [];
     const impatient = withScript(

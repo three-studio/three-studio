@@ -657,7 +657,15 @@ export class World {
    * its root is shown, and one pass mounts it — the drawing side finds every
    * object as it built it —; then each subsystem's `start`, in registration
    * order: physics' step of no time, its behaviours made, every `onAwake`, then
-   * every `onStart`; then what is wrong with the world said. Between frames.
+   * every `onStart`; then, while a scene is active, what is wrong with the world
+   * said. Between frames.
+   *
+   * Said only while one is active because the checks are world-wide — no
+   * camera, no light — and a scene started with none active is one that starts
+   * ahead of it: a game's persistent scenes, before its entry; an additive scene
+   * in the instant a switch has left. Said then, a HUD with no camera put "No
+   * camera" over an entry that has one until the next switch cleared it; the
+   * active scene's start says them for the whole world, those scenes included.
    */
   startScene(scene: LoadedScene): void {
     this.betweenFrames('startScene');
@@ -672,7 +680,7 @@ export class World {
     scene.isStarted = true;
     for (const subsystem of this.subsystems) subsystem.start?.();
     this.cameras.refresh();
-    this.diagnose();
+    if (this.active !== null) this.diagnose();
   }
 
   /**
