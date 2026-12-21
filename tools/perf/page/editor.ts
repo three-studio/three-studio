@@ -269,12 +269,18 @@ export function undoUntilModel(entityId: EntityId): Promise<Record<string, numbe
 }
 
 /**
- * Applies the project's one model at twice its scale, as the asset Inspector's
- * Apply does, and resolves at the first frame drawn with the entity's model at
- * that scale: how long since the apply was asked, in ms — the sidecar written,
- * the copy made, the model parsed again and mounted.
+ * Applies the project's one model at its scale times `factor`, as the asset
+ * Inspector's Apply does, and resolves at the first frame drawn with the
+ * entity's model at that scale: how long since the apply was asked, in ms — the
+ * sidecar written, the copy made, the model parsed again and mounted.
+ *
+ * The sidecar is the project's, and the project is kept between launches: a
+ * scale left doubled doubled again at the next launch, so each one framed fewer
+ * of the model's meshes and its first frame, its geometries and its GPU memory
+ * drifted down launch after launch. The scenario applies the inverse factor
+ * once it has measured, which leaves the project as it found it.
  */
-export function reloadModelScaled(entityId: EntityId): Promise<Record<string, number>> {
+export function reloadModelScaled({ entityId, factor }: { entityId: EntityId; factor: number }): Promise<Record<string, number>> {
   return new Promise((resolve, reject) => {
     const services = window.__studioServices;
     const [model] = services?.assets.byKind('model') ?? [];
@@ -282,7 +288,7 @@ export function reloadModelScaled(entityId: EntityId): Promise<Record<string, nu
       reject(new Error('no model to apply settings to'));
       return;
     }
-    const scale = model.settings.scale * 2;
+    const scale = model.settings.scale * factor;
     const atScale = (): boolean => {
       let found = false;
       services.viewport.current()?.binder.getObject(entityId)?.traverse((child) => {

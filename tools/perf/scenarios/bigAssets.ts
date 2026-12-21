@@ -204,10 +204,12 @@ async function measureEditor(
       // Its settings applied: the old model freed at its last release while
       // the new one parses, so no second copy is left once it is drawn.
       if (recipe.name === 'geometry') {
-        const reloaded = decodeNumbers(await runInPage(editor.session, reloadModelScaled, entityId, 600_000));
+        const reloaded = decodeNumbers(await runInPage(editor.session, reloadModelScaled, { entityId, factor: 2 }, 600_000));
         metrics[`${recipe.name}.reload.firstFrameMs`] = reloaded['reloadedMs'] ?? Number.NaN;
         await runInPage(editor.session, waitFrames, 60);
         Object.assign(metrics, await memoryOf(editor.session, `${recipe.name}.reload`));
+        // Back to the scale it was generated at: the next launch opens this project.
+        await runInPage(editor.session, reloadModelScaled, { entityId, factor: 0.5 }, 600_000);
       }
 
       const exit = await editor.finish();
