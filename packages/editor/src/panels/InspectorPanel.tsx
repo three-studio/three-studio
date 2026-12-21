@@ -37,21 +37,12 @@ import { AssetInspector } from './AssetInspector';
  * other (the ui service's `inspectedAsset`), so whichever was asked for last.
  */
 export function InspectorPanel() {
-  const services = useServices();
-  const inspected = useStore(services.ui.store, (state) => state.inspectedAsset);
-  // Gone from the manifest — removed, or refused at a refresh —, the asset
-  // leaves the Inspector to the scene.
-  const asset = useStore(services.assets.store, (state) =>
-    inspected === null ? undefined : state.manifest.assets.find((candidate) => candidate.id === inspected),
-  );
-  return asset === undefined ? <EntityInspector /> : <AssetInspector key={asset.id} asset={asset} />;
-}
-
-function EntityInspector() {
   const registries = useRegistries();
   const services = useServices();
   /*
-   * What the Inspector's asset slots cannot reach for themselves.
+   * What the Inspector's asset slots cannot reach for themselves: a component's
+   * and an asset's alike, since a material asset holds the same texture slots a
+   * mesh's linked material does.
    *
    * The panel is where they come from because it is the outermost thing that owns
    * an Inspector: a Tweakpane control reaching into the import store closed an
@@ -69,6 +60,22 @@ function EntityInspector() {
     }),
     [registries, services],
   );
+  const inspected = useStore(services.ui.store, (state) => state.inspectedAsset);
+  // Gone from the manifest — removed, or refused at a refresh —, the asset
+  // leaves the Inspector to the scene.
+  const asset = useStore(services.assets.store, (state) =>
+    inspected === null ? undefined : state.manifest.assets.find((candidate) => candidate.id === inspected),
+  );
+  return asset === undefined ? (
+    <EntityInspector actions={actions} />
+  ) : (
+    <AssetInspector key={asset.id} asset={asset} actions={actions} />
+  );
+}
+
+function EntityInspector({ actions }: { actions: AssetFieldActions }) {
+  const registries = useRegistries();
+  const services = useServices();
   const { documents } = services;
   const selection = useStore(documents.store, selectSelection);
   // The environment alone, not the document: immer keeps the identity of what a

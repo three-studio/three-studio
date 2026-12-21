@@ -17,11 +17,19 @@ export class SettingsPane {
     private settings: object,
     onChange: (settings: Record<string, unknown>) => void,
   ) {
-    this.pane = new SchemaPane(container, rows, () => this.settings, (row, value) => {
-      const next = withValueAt(this.settings, row.path, value);
-      this.settings = next;
-      onChange(next);
-    });
+    // No plugins: a kind's settings are numbers, toggles and choices, none of
+    // them a hand-written control.
+    this.pane = new SchemaPane(
+      container,
+      rows,
+      () => this.settings,
+      (row, value) => {
+        const next = withValueAt(this.settings, row.path, value);
+        this.settings = next;
+        onChange(next);
+      },
+      [],
+    );
   }
 
   /** Pulls new values in without rebuilding, after "Fit to 1 m", "Reset" or "Revert". */

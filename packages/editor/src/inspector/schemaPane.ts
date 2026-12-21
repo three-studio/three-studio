@@ -1,4 +1,5 @@
 import { createEmptyScene } from '@three-studio/core';
+import type { TpPluginBundle } from 'tweakpane';
 import type { SchemaRows } from './derivePane';
 import { isSeparator } from './fields';
 import { PaneBinder, type FieldIO } from './PaneBinder';
@@ -22,11 +23,11 @@ export class SchemaPane {
     rows: SchemaRows,
     subject: () => object,
     write: (row: { readonly path: readonly string[]; readonly label: string }, value: unknown, gesture: Parameters<FieldIO['write']>[1]) => void,
+    /** The controls its rows need beyond Tweakpane's: a material's texture slots are asset fields. */
+    plugins: readonly TpPluginBundle[],
   ) {
-    // No plugins: a schema's value here is numbers, toggles, colours and
-    // choices, none of them a hand-written control. Nor a scene: no such row
-    // lists entities.
-    this.binder = new PaneBinder(container, [], () => createEmptyScene());
+    // No scene: no such row lists entities.
+    this.binder = new PaneBinder(container, plugins, () => createEmptyScene());
     const shown = subject();
     for (const row of rows.entries) {
       if (isSeparator(row)) {

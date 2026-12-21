@@ -12,6 +12,7 @@ import {
   settingsChanged,
   showsSettings,
 } from '../inspector/AssetInspector';
+import { assetFieldBundle, type AssetFieldActions } from '../inspector/assetField';
 import { deriveRows } from '../inspector/derivePane';
 import { SchemaPane } from '../inspector/schemaPane';
 import { useRegistries } from '../registriesContext';
@@ -37,7 +38,7 @@ type Kind = Parameters<typeof documentValues>[0];
  * Keyed on the asset by the panel, so the draft is dropped when another asset
  * or an entity is inspected, as the settings view's Cancel drops its own.
  */
-export function AssetInspector({ asset }: { asset: AssetEntry }) {
+export function AssetInspector({ asset, actions }: { asset: AssetEntry; actions: AssetFieldActions }) {
   const registries = useRegistries();
   const services = useServices();
   const kind = registries.assetKinds.get(asset.kind);
@@ -78,7 +79,7 @@ export function AssetInspector({ asset }: { asset: AssetEntry }) {
           </button>
         )}
       </div>
-      {kind !== undefined && values !== null && <DocumentValues kind={kind} schema={values} asset={asset} />}
+      {kind !== undefined && values !== null && <DocumentValues kind={kind} schema={values} asset={asset} actions={actions} />}
       {kind !== undefined && showsSettings(kind, draft) && (
         <Settings kind={kind} asset={asset} draft={draft} onDraft={setDraft} facts={facts} />
       )}
@@ -94,7 +95,17 @@ export function AssetInspector({ asset }: { asset: AssetEntry }) {
  * material —, edited as the rows of a mesh's linked material are: written to its
  * file as one undo step, tuned during Play. A file the project refused says why.
  */
-function DocumentValues({ kind, schema, asset }: { kind: Kind; schema: Schema; asset: AssetEntry }) {
+function DocumentValues({
+  kind,
+  schema,
+  asset,
+  actions,
+}: {
+  kind: Kind;
+  schema: Schema;
+  asset: AssetEntry;
+  actions: AssetFieldActions;
+}) {
   const services = useServices();
   const containerRef = useRef<HTMLDivElement>(null);
   const paneRef = useRef<SchemaPane | null>(null);
@@ -114,6 +125,7 @@ function DocumentValues({ kind, schema, asset }: { kind: Kind; schema: Schema; a
       rows,
       () => services.play.tunedAssetValues(kind.id, asset.id) ?? {},
       (row, value, { last }) => editAssetValue(services, kind, asset, row, value, last),
+      [assetFieldBundle(actions)],
     );
     paneRef.current = pane;
     return () => {
@@ -121,7 +133,7 @@ function DocumentValues({ kind, schema, asset }: { kind: Kind; schema: Schema; a
       pane.dispose();
     };
     // Built for the rows the signature names; values are pulled in below.
-  }, [services, kind, asset.id, signature]);
+  }, [services, kind, asset.id, signature, actions]);
 
   useEffect(() => {
     paneRef.current?.refresh();
