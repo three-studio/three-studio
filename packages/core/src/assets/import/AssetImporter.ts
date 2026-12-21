@@ -70,6 +70,12 @@ export abstract class AssetImporter<S extends AssetSettings = AssetSettings> {
     return this.extensions.some((extension) => lower.endsWith(`.${extension}`));
   }
 
+  /** Whether this importer takes the file by one of its double extensions, which wins over another's single one. */
+  claimsBySuffix(fileName: string): boolean {
+    const lower = fileName.toLowerCase();
+    return !lower.endsWith(ASSET_META_SUFFIX) && this.suffixes.some((suffix) => lower.endsWith(suffix));
+  }
+
   /**
    * The settings a freshly imported file starts with: its kind's defaults, and
    * what the name says beyond them — a model's format, a texture's HDR, a TSL

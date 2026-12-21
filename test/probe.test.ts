@@ -1,8 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
+  ASSET_META_VERSION,
   activateCore,
+  assertDefined,
+  assetKindForFile,
+  createAssetId,
   createEmptyScene,
+  decodeAssetMeta,
+  defaultSettings,
+  emptyManifest,
+  type AssetEntry,
   createEntity,
   createMeshEntity,
   fixedId,
@@ -63,7 +71,13 @@ import {
   probePanel,
   toggleProbeOverlay,
 } from './probe/editor';
-import { activate as activateProbeCore, probeLevel, probeMarks } from './probe/core';
+import { activate as activateProbeCore, probeLevel, probeMarks, probeNoteKind } from './probe/core';
+import { probeNoteView } from './probe/editor';
+import { placeAsset } from '../packages/editor/src/commands/placeEntity';
+import { deriveRows } from '../packages/editor/src/inspector/derivePane';
+import { assetFace } from '../packages/editor/src/panels/project/face';
+import { selectSelection } from '../packages/editor/src/services/documents';
+import { seed } from '../packages/editor/test/services';
 import { specifiersIn } from './specifiers';
 import { Contained } from '../packages/editor/src/shell/Contained';
 import { settingRow } from '../packages/editor/src/shell/SettingsDialog';
@@ -540,5 +554,127 @@ describe('a module’s settings', () => {
     expect(element.props.contribution).toEqual({ kind: 'setting drawer', id: 'probe.marks' });
     expect(element.props.fallback).toBeNull();
     expect(() => renderToStaticMarkup(createElement('div', null, element.props.children))).toThrow('the probe fails on purpose');
+  });
+});
+
+describe('a module’s asset kind', () => {
+  const NOTE = createAssetId();
+  const path = 'assets/probe-notes/Hello.probe-note.json';
+
+  function note(registries: EditorRegistries): AssetEntry {
+    return {
+      id: NOTE,
+      name: 'Hello',
+      kind: 'probe.note',
+      path,
+      folder: 'probe-notes',
+      sizeBytes: 1,
+      modifiedAt: 1,
+      importedAt: 1,
+      hash: 'h',
+      settings: defaultSettings(registries, 'probe.note', path),
+      importedPath: null,
+    };
+  }
+
+  /** A note's sidecar as the main writes one. */
+  const sidecar = {
+    version: ASSET_META_VERSION,
+    id: NOTE,
+    kind: 'probe.note',
+    kindVersion: 1,
+    importedAt: 1,
+    hash: 'h',
+    settings: { kind: 'probe.note', level: 3 },
+  };
+
+  it('is listed after the kernel’s, and claims its double extension before the material importer’s `.json`', () => {
+    const registries = withProbe();
+    expect(registries.assetKinds.values().map((kind) => kind.plural).at(-1)).toBe('Probe notes');
+    expect(assetKindForFile(registries, 'Hello.probe-note.json')).toBe('probe.note');
+    expect(assetKindForFile(builtInRegistries(), 'Hello.probe-note.json')).toBe('material');
+  });
+
+  it('decodes its sidecar, which a build without its core part reads as a kind it keeps as found', () => {
+    const read = decodeAssetMeta(withProbe(), sidecar);
+    expect(read.ok && read.value.known && read.value.meta.settings).toEqual({ kind: 'probe.note', level: 3 });
+
+    const kept = decodeAssetMeta(builtInRegistries(), sidecar);
+    expect(kept.ok && !kept.value.known && kept.value.kind).toBe('probe.note');
+  });
+
+  it('derives its settings’ row from its schema', () => {
+    const rows = deriveRows(probeNoteKind.settings, probeNoteKind.create()).entries;
+    expect(rows.map((row) => ('path' in row ? row.path.join('.') : '|'))).toEqual(['level']);
+  });
+
+  it('has its library read, created and saved through the generic channels', async () => {
+    const registries = withProbe();
+    const format = assertDefined(probeNoteKind.library, 'the library');
+    const host = testHost({
+      'assets:list': { ...emptyManifest(), assets: [note(registries)] },
+      'assets:readLibraries': { 'probe.note': { [NOTE]: format.write(registries, { text: 'hi' }) } },
+      'assets:createDocument': (_kind: string, _name: string, _text: string, id: string) => id,
+      'assets:saveDocument': undefined,
+    });
+    const { assets } = testServices({ registries, host: host.bridge });
+
+    await assets.refresh();
+    expect(assets.library(probeNoteKind).documents.get(NOTE)).toEqual({ text: 'hi' });
+
+    await assets.saveDocument(probeNoteKind, NOTE, { text: 'bye' });
+    expect(assets.library(probeNoteKind).documents.get(NOTE)).toEqual({ text: 'bye' });
+    expect(host.invoked).toContainEqual(['assets:saveDocument', ['probe.note', path, format.write(registries, { text: 'bye' })]]);
+
+    const fresh = createAssetId();
+    await assets.createDocument(probeNoteKind, 'Fresh', { text: 'new' }, fresh);
+    expect(host.invoked).toContainEqual(['assets:createDocument', ['probe.note', 'Fresh', format.write(registries, { text: 'new' }), fresh]]);
+  });
+
+  it('shows its icon and its level on its tile, and places an entity named after it, at a point or under a parent', () => {
+    const registries = withProbe();
+    const services = testServices({ registries });
+    const asset = note(registries);
+    seed(services.assets.store, { manifest: { ...emptyManifest(), assets: [asset] } });
+
+    const face = assetFace(registries.assetKindViews, services.console, asset);
+    expect(face.detail).toBe('Level 3');
+    expect(renderToStaticMarkup(face.picture)).toContain('<svg');
+
+    const parent = createEntity('Shelf');
+    services.documents.load(sceneWith([parent]));
+    const placed = () => {
+      const [id] = selectSelection(services.documents.store.getState());
+      return assertDefined(services.documents.content().entities.get(assertDefined(id, 'the placed entity')), 'the placed entity');
+    };
+
+    placeAsset(registries.assetKindViews, currentContext(registries, services), NOTE, { point: [1, 2, 3] });
+    expect(placed()).toMatchObject({ name: 'Hello', parent: null, transform: { position: [1, 2, 3] } });
+
+    placeAsset(registries.assetKindViews, currentContext(registries, services), NOTE, { parent: parent.entity.id });
+    expect(placed()).toMatchObject({ name: 'Hello', parent: parent.entity.id, transform: { position: [0, 0, 0] } });
+  });
+
+  it('a thumbnail that throws costs its own tile’s picture, contained under the kind’s id, with its icon to fall back on', () => {
+    const registries = createEditorRegistries();
+    activateCore(registries);
+    activateRuntime(registries);
+    activateEditor(registries);
+    activateProbeCore(registries);
+    registries.assetKindViews.register({
+      ...probeNoteView,
+      thumbnail: () => {
+        throw new Error('the probe fails on purpose');
+      },
+    });
+    const services = testServices({ registries });
+
+    const { picture } = assetFace(registries.assetKindViews, services.console, note(registries));
+
+    if (!isValidElement<{ contribution: unknown; fallback: ReactNode; children: ReactNode }>(picture)) throw new Error('no element');
+    expect(picture.type).toBe(Contained);
+    expect(picture.props.contribution).toEqual({ kind: 'asset kind', id: 'probe.note' });
+    expect(renderToStaticMarkup(createElement('div', null, picture.props.fallback))).toContain('<svg');
+    expect(() => renderToStaticMarkup(createElement('div', null, picture.props.children))).toThrow('the probe fails on purpose');
   });
 });

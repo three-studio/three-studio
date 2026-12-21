@@ -1,4 +1,4 @@
-import { combineDisposables, fixedId, type Disposable, type EntityId } from '@three-studio/core';
+import { combineDisposables, createEntity, fixedId, type AssetEntry, type Disposable, type EntityId } from '@three-studio/core';
 import {
   CommandButton,
   EDIT_MENU,
@@ -6,11 +6,13 @@ import {
   INSPECTOR_PANEL,
   defineCommand,
   overlayToggle,
+  placeTemplate,
   settingDrawer,
   usePanel,
   useServices,
   useStage,
   type EditorRegistries,
+  type AssetKindView,
   type EditorServices,
   type HierarchyDecoration,
   type Panel,
@@ -24,7 +26,7 @@ import { Flag, Lock, LockOpen, Radar, ScanEye } from 'lucide-react';
 import { createElement, useSyncExternalStore } from 'react';
 import { Group, Mesh, MeshBasicMaterial, RingGeometry } from 'three/webgpu';
 // Its own core part, as a module imports `@three-studio/<id>/core`.
-import { PROBE_CATEGORY, probeMarks } from './core';
+import { PROBE_CATEGORY, probeMarks, probeNoteKind } from './core';
 
 /*
  * The probe: a module's editor part as a module writes it — against the
@@ -276,6 +278,25 @@ function MarksDrawer(): never {
   throw new Error('the probe fails on purpose');
 }
 
+/** An icon of the probe's own, an SVG as a module draws one: no library's. */
+export function NoteIcon({ size = 16, strokeWidth = 1.5, className }: { size?: number; strokeWidth?: number; className?: string }) {
+  return createElement(
+    'svg',
+    { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth, className },
+    createElement('path', { d: 'M3 2h7l3 3v9H3z' }),
+  );
+}
+
+/** How a probe note shows: its icon, its level under its name, an empty entity named after it on a drop. */
+export const probeNoteView: AssetKindView = {
+  id: probeNoteKind.id,
+  icon: NoteIcon,
+  detail: (asset: AssetEntry) => (asset.settings.kind === 'probe.note' ? `Level ${asset.settings.level}` : null),
+  place: (asset, at, ctx) => {
+    placeTemplate(ctx.services.documents, createEntity(asset.name), at);
+  },
+};
+
 export function activate(registries: EditorRegistries): Disposable {
   return combineDisposables([
     registries.commands.register(ping),
@@ -337,5 +358,6 @@ export function activate(registries: EditorRegistries): Disposable {
       order: 90,
       drawers: [settingDrawer(probeMarks, MarksDrawer)],
     }),
+    registries.assetKindViews.register(probeNoteView),
   ]);
 }

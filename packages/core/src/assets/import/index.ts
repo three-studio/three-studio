@@ -19,9 +19,18 @@ export * from './session';
  * happened to return first, which is a real answer arrived at by accident.
  */
 
-/** The first registered importer that claims the file; `undefined` when none does. */
+/**
+ * The importer that claims the file by a double extension, else the first that
+ * claims it at all; `undefined` when none does.
+ *
+ * A double extension first, whoever registered it: a module's importers come
+ * after the kernel's, and the material importer, which takes every `.json` left
+ * over, would otherwise take a module's `.probe-note.json` before the module's
+ * own importer was asked.
+ */
 export function importerForFile(registries: CoreRegistries, fileName: string): AssetImporter | undefined {
-  return registries.importers.values().find((importer) => importer.claims(fileName));
+  const importers = registries.importers.values();
+  return importers.find((importer) => importer.claimsBySuffix(fileName)) ?? importers.find((importer) => importer.claims(fileName));
 }
 
 /**

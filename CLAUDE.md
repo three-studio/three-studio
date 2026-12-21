@@ -58,6 +58,18 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   Studio Settings sont une vue dérivée des champs ; le tiroir d'un réglage et la page d'une catégorie viennent de la
   partie éditeur. Un module ajoute un réglage, une catégorie et un tiroir sans toucher au noyau, ce que
   `test/probe.test.ts` vérifie.
+- **Un type d'asset s'enregistre.** Une définition (`defineAssetKind`) dans la partie core de son propriétaire : son id
+  — une ligne d'`AssetKinds`, écrite là où il est défini —, sa version, son libellé, le schéma de ses réglages et, pour
+  un type de bibliothèque, le format de ses documents (`LibraryFormat`) ; l'`activate` de la partie core l'enregistre
+  avant ses importeurs. Le sidecar d'un asset enregistre la version de son type ; ses réglages traversent le pont en
+  JSON et se décodent par le schéma de leur type là où sont les registres — le main, la fenêtre, le player. Un sidecar
+  qui ne se décode pas est nommé à l'ouverture et laissé tel qu'il a été trouvé ; le fichier d'un type inconnu et son
+  sidecar restent tels qu'ils ont été trouvés. Les documents d'une bibliothèque passent par des canaux génériques et le
+  service des assets les tient par type. Appliquer de nouveaux réglages réécrit le sidecar et la copie réduite, puis le
+  cache oublie l'asset et chaque monde remonte ce qui le nomme. La partie éditeur d'un type donne sa vue
+  (`assetKindViews` : icône, vignette, aperçu, ouverture, dépôt) ; le panneau Project, le dialogue d'import et
+  l'Inspector d'un asset en dérivent. Un module ajoute un type sans toucher au noyau, ce que `test/probe.test.ts`
+  vérifie.
 - **Un asset chargé appartient au cache du projet.** Un modèle ou une image se tient (`holdModel`,
   `holdTexture`, `preload`) et se rend ; celui qui le tient ne le libère jamais : le cache le libère
   après la dernière prise, au-delà de son budget, à la frame suivante. Ce qu'un monde en cours de jeu

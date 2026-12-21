@@ -55,7 +55,9 @@ export type { Icon } from '@three-studio/ui';
 /* How an asset kind shows in the editor. */
 export type { AssetKindView, DropTarget } from './assets/kindView';
 export type { PreviewAction, PreviewFacts } from './import/preview/facts';
-export type { PreviewSurface } from './import/preview/PreviewSurface';
+export type { PreviewSource, PreviewSurface } from './import/preview/PreviewSurface';
+/* What a kind's view places on a drop: a template, at the point or under the parent dropped on. */
+export { placeTemplate } from './commands/placeEntity';
 export { ToolbarGroup } from './shell/ToolbarGroup';
 export { commandSnapshot, toolbarItems } from './shell/toolbars';
 export {
