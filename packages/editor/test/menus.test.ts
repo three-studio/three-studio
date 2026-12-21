@@ -13,6 +13,7 @@ import {
   type ProjectFile,
   type SceneEntry,
   type SceneId,
+  prefabKind,
 } from '@three-studio/core';
 import type { MenuEntry, MenuItem } from '@three-studio/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -46,7 +47,13 @@ import {
   buildMenu,
 } from '../src/shell/menus';
 import { builtInRegistries } from './registries';
-import { captureConsole, seed, testHost, testServices } from './services';
+import {
+  captureConsole,
+  seed,
+  testHost,
+  testServices,
+  seedDocuments,
+} from './services';
 
 const registries = builtInRegistries();
 const services = testServices({ registries });
@@ -807,7 +814,7 @@ describe('a Hierarchy row', () => {
 
   beforeEach(() => {
     const inside = createMeshEntity('box');
-    seed(services.assets.store, { prefabs: new Map([[PREFAB, { ...prefabWith('Crate', [inside], inside.entity.id), id: PREFAB }]]) });
+    seedDocuments(services.assets, prefabKind, new Map([[PREFAB, { ...prefabWith('Crate', [inside], inside.entity.id), id: PREFAB }]]));
     const cube = createMeshEntity('box');
     const model = createModelEntity(fixedId('asset', 'chair-model'), 'Chair');
     const instance = createEntity('Crate', [createPrefabInstance(PREFAB)]);
@@ -891,7 +898,7 @@ describe('a Hierarchy row', () => {
   });
 
   it('greys Show Prefab in Project when the prefab is gone', () => {
-    seed(services.assets.store, { prefabs: new Map() });
+    seedDocuments(services.assets, prefabKind, new Map());
     expect(row(rightClick(crate), 'Show Prefab in Project').disabled).toBe(true);
   });
 });

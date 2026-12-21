@@ -9,6 +9,7 @@ import {
   type AssetEntry,
   type AssetId,
   type EntityId,
+  prefabKind,
 } from '@three-studio/core';
 import { describe, expect, it, vi } from 'vitest';
 import { prefabWith } from '../../core/test/fixtures';
@@ -16,7 +17,7 @@ import { addEntity, renameEntity } from '../src/commands/sceneCommands';
 import { activeDocument, selectSceneUnsaved, selectWindowUnsaved } from '../src/services/documents';
 import type { EditorServices } from '../src/services/services';
 import { builtInRegistries } from './registries';
-import { seed, testHost, testServices } from './services';
+import { seed, testHost, testServices, seedDocuments } from './services';
 
 /*
  * Save writes every open document and stays where the person is. It used to
@@ -66,18 +67,20 @@ function windowOnMain() {
       held = null;
       if (waiting) await waiting;
     },
-    'assets:savePrefab': undefined,
+    'assets:saveDocument': undefined,
   });
   const services = testServices({ registries, host: host.bridge });
   const crate = named('Crate');
   const barrel = named('Barrel');
-  seed(services.assets.store, {
-    manifest: { ...emptyManifest(), assets: [prefabEntry(CRATE, 'Crate'), prefabEntry(BARREL, 'Barrel')] },
-    prefabs: new Map([
+  seed(services.assets.store, { manifest: { ...emptyManifest(), assets: [prefabEntry(CRATE, 'Crate'), prefabEntry(BARREL, 'Barrel')] } });
+  seedDocuments(
+    services.assets,
+    prefabKind,
+    new Map([
       [CRATE, { ...prefabWith('Crate', [crate], crate.entity.id), id: CRATE }],
       [BARREL, { ...prefabWith('Barrel', [barrel], barrel.entity.id), id: BARREL }],
     ]),
-  });
+  );
   seed(services.project.store, {
     summary: { name: 'Races', path: '/projects/Races', lastOpenedAt: 1 },
     sceneId: MAIN,
@@ -94,7 +97,10 @@ function windowOnMain() {
         .filter(([name]) => name === 'project:saveScene')
         .map(([, [input]]) => (typeof input === 'object' && input !== null ? Reflect.get(input, 'contents') : null)),
     /** The prefabs written, by id, in order. */
-    prefabsWritten: () => host.invoked.filter(([name]) => name === 'assets:savePrefab').map(([, args]) => args[2]),
+    prefabsWritten: () =>
+      host.invoked
+        .filter(([name]) => name === 'assets:saveDocument')
+        .map(([, args]) => services.assets.store.getState().manifest.assets.find((asset) => asset.path === args[1])?.id),
     holdSceneWrite(): () => void {
       let release = () => {};
       held = new Promise((resolve) => (release = resolve));
@@ -123,7 +129,7 @@ describe('Save', () => {
     expect(typeof written).toBe('string');
     const saved = unwrap(decodeScene(registries, String(written)), 'Scene file');
     expect(saved.entities.get(wall)?.name).toBe('Wall');
-    expect(services.assets.store.getState().prefabs.get(CRATE)?.entities.get(crateRoot)?.name).toBe('Edited crate');
+    expect(services.assets.library(prefabKind).documents.get(CRATE)?.entities.get(crateRoot)?.name).toBe('Edited crate');
 
     expect(selectWindowUnsaved(state(services))).toBe(false);
     expect(state(services).prefabs.map(({ assetId }) => assetId)).toEqual([CRATE, BARREL]);

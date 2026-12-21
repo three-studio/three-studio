@@ -9,6 +9,7 @@ import {
   instancedId,
   type EntityId,
   type Vec3,
+  prefabKind,
 } from '@three-studio/core';
 import { Matrix4 } from 'three/webgpu';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -23,7 +24,7 @@ import { worldPosition } from '../src/commands/transformSpace';
 import { Selection } from '../src/state/selection';
 import { builtInRegistries } from './registries';
 import { createNotificationsService } from '../src/services/notifications';
-import { seed, testServices } from './services';
+import { testServices, seedDocuments } from './services';
 
 const registries = builtInRegistries();
 const services = testServices({ registries });
@@ -51,7 +52,7 @@ beforeEach(() => {
   services.documents.select([]);
   // The expansion is memoised on the prefab table as well as the scene, so a
   // file that leaves one behind hands it to the next test.
-  seed(services.assets.store, { prefabs: new Map() });
+  seedDocuments(services.assets, prefabKind, new Map());
 });
 
 function three() {
@@ -227,7 +228,7 @@ describe("moving an entity a prefab produced", () => {
 
   it('moves it by the delta rather than to it', () => {
     const { branch, prefab } = tree();
-    seed(services.assets.store, { prefabs: new Map([[TREE, prefab]]) });
+    seedDocuments(services.assets, prefabKind, new Map([[TREE, prefab]]));
 
     const host = createEntity('Tree', [createPrefabInstance(TREE)]);
     host.entity.transform = { ...createTransform(), position: [10, 0, 0] };
@@ -245,7 +246,7 @@ describe("moving an entity a prefab produced", () => {
 
   it('records the move as an override on the instance, not on the asset', () => {
     const { branch, prefab } = tree();
-    seed(services.assets.store, { prefabs: new Map([[TREE, prefab]]) });
+    seedDocuments(services.assets, prefabKind, new Map([[TREE, prefab]]));
 
     const host = createEntity('Tree', [createPrefabInstance(TREE)]);
     addEntity(services.documents, host);

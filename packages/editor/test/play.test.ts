@@ -22,6 +22,9 @@ import {
   type MaterialDef,
   type PhysicsMaterialDef,
   type SceneDoc,
+  materialKind,
+  physicsMaterialKind,
+  prefabKind,
 } from '@three-studio/core';
 import type { Toast } from '@three-studio/ui';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock, type MockInstance } from 'vitest';
@@ -49,7 +52,7 @@ import { paletteEntries } from '../src/shell/palette';
 import { STOP_TO_EDIT } from '../src/state/sceneLock';
 import { keepTunedValues, launchSnapshot, readPlayInputs } from '../src/viewport/PlaySession';
 import { builtInRegistries } from './registries';
-import { seed, testServices } from './services';
+import { testServices, seedDocuments, watchSaves } from './services';
 import { deleteAsset, revealAsset } from '../src/commands/assetCommands';
 import {
   captureDevices,
@@ -134,8 +137,8 @@ const stone = createMaterial('#777777');
 const rough: MaterialDef = { ...stone, roughness: 0.2 };
 const glossy: MaterialDef = { ...stone, roughness: 0.9 };
 /** The material writes riding the two entries, the one Undo would take back and the one Redo would make again. */
-const undoable: FileWrite = { kind: 'values', asset: STONE, assetKind: 'material', before: stone, after: rough };
-const redoable: FileWrite = { kind: 'values', asset: STONE, assetKind: 'material', before: rough, after: glossy };
+const undoable: FileWrite = { kind: 'material', asset: STONE, name: 'Stone', before: stone, after: rough };
+const redoable: FileWrite = { kind: 'material', asset: STONE, name: 'Stone', before: rough, after: glossy };
 
 /** Every promise already settled has run its callbacks: each file write asked has landed. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -181,6 +184,8 @@ describe('the play service', () => {
     createMaterial: Mock<() => Promise<AssetId>>;
   };
   let consoleError: MockInstance<typeof console.error>;
+  /** Every document write of the test's window, answered by kind. */
+  let saves: ReturnType<typeof watchSaves>;
 
   beforeEach(async () => {
     services = testServices({ registries });
@@ -192,20 +197,18 @@ describe('the play service', () => {
       // Into the table, as the service's own write does: an undo compares the
       // file with what its step left there.
       saveMaterial: vi.fn(async (assetId: AssetId, material: MaterialDef) => {
-        seed(services.assets.store, { materials: new Map(services.assets.store.getState().materials).set(assetId, material) });
+        seedDocuments(services.assets, materialKind, new Map(services.assets.library(materialKind).documents).set(assetId, material));
       }),
       createPrefab: vi.fn(async () => fixedId('asset', 'new-prefab')),
       createMaterial: vi.fn(async () => fixedId('asset', 'new-material')),
     };
-    seed(services.assets.store, {
-      // Filed under its own id, as the main process reads a prefab.
-      prefabs: new Map([[PREFAB_ID, { ...prefabWith('Crate', [inside], inside.entity.id), id: PREFAB_ID }]]),
-      materials: new Map([[STONE, stone]]),
-    });
-    vi.spyOn(services.assets, 'savePrefab').mockImplementation(recorded.savePrefab);
-    vi.spyOn(services.assets, 'saveMaterial').mockImplementation(recorded.saveMaterial);
-    vi.spyOn(services.assets, 'createPrefab').mockImplementation(recorded.createPrefab);
-    vi.spyOn(services.assets, 'createMaterial').mockImplementation(recorded.createMaterial);
+    // Filed under its own id, as the main process reads a prefab.
+    seedDocuments(services.assets, prefabKind, new Map([[PREFAB_ID, { ...prefabWith('Crate', [inside], inside.entity.id), id: PREFAB_ID }]]));
+    seedDocuments(services.assets, materialKind, new Map([[STONE, stone]]));
+    saves = watchSaves(services.assets).on(prefabKind, recorded.savePrefab).on(materialKind, recorded.saveMaterial);
+    vi.spyOn(services.assets, 'createDocument').mockImplementation((kind) =>
+      kind.id === prefabKind.id ? recorded.createPrefab() : recorded.createMaterial(),
+    );
 
     const a = createMeshEntity('box');
     const b = createMeshEntity('sphere');
@@ -736,8 +739,8 @@ describe('the play service', () => {
     it('tunes a linked physics material’s values, and writes no file', () => {
       const ice = { ...createPhysicsMaterial(), friction: 0.05 };
       const save = vi.fn(async () => {});
-      seed(services.assets.store, { physicsMaterials: new Map([[ICE, ice]]) });
-      vi.spyOn(services.assets, 'savePhysicsMaterial').mockImplementation(save);
+      seedDocuments(services.assets, physicsMaterialKind, new Map([[ICE, ice]]));
+      saves.on(physicsMaterialKind, save);
       const box = cube();
       const collider = componentOf(box, 'collider');
       collider.materialId = ICE;
@@ -785,17 +788,15 @@ describe('the play service', () => {
       const ice = { ...createPhysicsMaterial(), friction: 0.05 };
       // Into the table, as the service's own write does.
       const save = vi.fn(async (assetId: AssetId, material: PhysicsMaterialDef) => {
-        seed(services.assets.store, { physicsMaterials: new Map([[assetId, material]]) });
+        seedDocuments(services.assets, physicsMaterialKind, new Map([[assetId, material]]));
       });
       const inside = createMeshEntity('sphere');
       inside.components.push({ ...colliderType.create(), shape: createColliderShape('sphere') });
       const BALL = fixedId('asset', 'ball');
-      seed(services.assets.store, {
-        physicsMaterials: new Map([[ICE, ice]]),
-        // Filed under its own id, as the main process reads a prefab.
-        prefabs: new Map([[BALL, { ...prefabWith('Ball', [inside], inside.entity.id), id: BALL }]]),
-      });
-      vi.spyOn(services.assets, 'savePhysicsMaterial').mockImplementation(save);
+      // Filed under its own id, as the main process reads a prefab.
+      seedDocuments(services.assets, prefabKind, new Map([[BALL, { ...prefabWith('Ball', [inside], inside.entity.id), id: BALL }]]));
+      seedDocuments(services.assets, physicsMaterialKind, new Map([[ICE, ice]]));
+      saves.on(physicsMaterialKind, save);
       const box = cube();
       componentOf(box, 'collider').materialId = ICE;
       const instance = createEntity('Ball', [createPrefabInstance(BALL)]);

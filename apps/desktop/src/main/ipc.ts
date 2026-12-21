@@ -9,8 +9,6 @@ import {
   type AssetSettingsJson,
   type ImportPlanItem,
   type ImportSessionState,
-  type MaterialDef,
-  type PhysicsMaterialDef,
   type ProjectContents,
   type ProjectFile,
   type SettingsJson,
@@ -24,11 +22,9 @@ import {
   type PortHolder,
   type ProjectSummary,
   type SceneId,
-  decodePrefab,
   receiveLaunch,
   unwrap,
   writeSettings,
-  type PrefabDoc,
 } from '@three-studio/core';
 import {
   EVENTS,
@@ -41,17 +37,7 @@ import {
   type ScriptBuildResult,
 } from '@three-studio/host-api';
 import { BrowserWindow, app, dialog, ipcMain, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
-import {
-  createMaterialAsset,
-  createPhysicsMaterialAsset,
-  createPrefabAsset,
-  readMaterialAssets,
-  readPhysicsMaterialAssets,
-  readPrefabTexts,
-  saveMaterialAsset,
-  savePhysicsMaterialAsset,
-  savePrefabAsset,
-} from './assetLibraries';
+import { createDocument, readLibraryTexts, saveDocument } from './assetLibraries';
 import {
   createAssetFolder,
   moveAsset,
@@ -105,15 +91,6 @@ async function adopt(deps: IpcDeps, opened: OpenProject): Promise<OpenProject> {
   adoptProject(opened.summary.path);
   await remember(deps.appData, opened.summary);
   return opened;
-}
-
-/**
- * A prefab a window sent, decoded with the registries under the asset id it
- * names — an id its channel checked: a script can call the bridge with one that
- * is none, and the prefab would be filed under it.
- */
-function prefabFromWindow(deps: IpcDeps, prefabJson: string, assetId: AssetId): PrefabDoc {
-  return unwrap(decodePrefab(deps.registries, prefabJson, assetId), 'Prefab');
 }
 
 /**
@@ -504,43 +481,24 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       return applyAssetSettings(deps.registries, requireProject(), assetPath, settings);
     },
 
-    readMaterials: async (): Promise<Record<string, MaterialDef>> =>
-      Object.fromEntries(await readMaterialAssets(deps.registries, requireProject())),
-
-    createMaterial: (_event, name: string, material: MaterialDef): Promise<AssetId> => {
-      return createMaterialAsset(deps.registries, requireProject(), name, material);
+    readLibraries: async (): Promise<Record<string, Record<string, string>>> => {
+      // Each file as it is, from one scan: the window decodes it with its own
+      // registries, and names the ones it refuses.
+      const projectPath = requireProject();
+      return readLibraryTexts(deps.registries, projectPath, await scanAssets(deps.registries, projectPath));
     },
 
-    readPrefabs: async (): Promise<Record<string, string>> => {
-      // Each file as it is: the window decodes it, and names the ones it refuses.
-      const texts = await readPrefabTexts(deps.registries, requireProject());
-      return Object.fromEntries([...texts].map(([id, { text }]) => [id, text]));
-    },
-
-    createPrefab: (_event, name: string, prefabJson: string, assetId: AssetId): Promise<AssetId> => {
-      // Decoded as a file, with the registries: a prefab has been read off the
-      // disk, possibly written by a build that knew a component type this one
-      // does not, and reading it as a file is what keeps such a type as found
+    createDocument: (_event, kind: string, name: string, text: string, assetId: AssetId): Promise<AssetId> => {
+      // Decoded as a file, with the registries: a prefab may have been read off
+      // the disk written by a build that knew a component type this one does
+      // not, and reading it as a file is what keeps such a type as found
       // instead of inventing a shape for it.
-      return createPrefabAsset(deps.registries, requireProject(), name, prefabFromWindow(deps, prefabJson, assetId));
+      return createDocument(deps.registries, requireProject(), kind, name, text, assetId);
     },
 
-    saveMaterial: (_event, assetPath: string, material: MaterialDef): Promise<void> => {
-      return saveMaterialAsset(deps.registries, requireProject(), assetPath, material);
+    saveDocument: (_event, kind: string, assetPath: string, text: string): Promise<void> => {
+      return saveDocument(deps.registries, requireProject(), kind, assetPath, text);
     },
-
-    savePrefab: (_event, assetPath: string, prefabJson: string, assetId: AssetId): Promise<void> => {
-      return savePrefabAsset(deps.registries, requireProject(), assetPath, prefabFromWindow(deps, prefabJson, assetId));
-    },
-
-    readPhysicsMaterials: async (): Promise<Record<string, PhysicsMaterialDef>> =>
-      Object.fromEntries(await readPhysicsMaterialAssets(deps.registries, requireProject())),
-
-    createPhysicsMaterial: (_event, name: string, material: PhysicsMaterialDef): Promise<AssetId> =>
-      createPhysicsMaterialAsset(deps.registries, requireProject(), name, material),
-
-    savePhysicsMaterial: (_event, path: string, material: PhysicsMaterialDef): Promise<void> =>
-      savePhysicsMaterialAsset(deps.registries, requireProject(), path, material),
 
     revealInFileManager: async (_event, assetPath: string): Promise<void> => {
       // `showItemInFolder` takes an absolute path, so the guard still applies.

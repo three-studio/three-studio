@@ -11,6 +11,8 @@ import {
   type LaunchSnapshot,
   type SceneEntry,
   type SceneId,
+  materialKind,
+  physicsMaterialKind,
 } from '@three-studio/core';
 import {
   Game,
@@ -522,7 +524,6 @@ export function readPlayInputs({
   assets,
 }: Pick<ViewportServices, 'documents' | 'project' | 'assets'>): LaunchSnapshot {
   const { project: file, sceneId } = project.store.getState();
-  const { materials, physicsMaterials } = assets.store.getState();
   const { scene, prefabs } = documents.composed();
   return {
     version: LAUNCH_SNAPSHOT_VERSION,
@@ -530,8 +531,8 @@ export function readPlayInputs({
     // project's scene list and every reference use. The document's own is
     // only a fallback for a window with no project, which a test alone reaches.
     entry: { id: sceneId ?? scene.id, name: currentSceneName(project), scene },
-    materials,
-    physicsMaterials,
+    materials: assets.library(materialKind).documents,
+    physicsMaterials: assets.library(physicsMaterialKind).documents,
     prefabs,
     settings: file?.settings ?? {},
   };
@@ -580,7 +581,7 @@ export function keepTunedValues(
 
   const files = [...tunedAssets].flatMap(([asset, { kind, values: after }]): FileWrite[] => {
     const before = assets.values(kind, asset);
-    return before ? [{ kind: 'values', asset, assetKind: kind, before, after }] : [];
+    return before ? [{ kind, asset, name: assets.byId(asset)?.name ?? 'an asset', before, after }] : [];
   });
   documents.mutate(
     'Keep tuned values',

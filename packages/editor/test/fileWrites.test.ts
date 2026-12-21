@@ -12,6 +12,10 @@ import {
   type EntityId,
   type MaterialDef,
   type SceneDoc,
+  prefabKind,
+  assertDefined,
+  unwrap,
+  materialKind,
 } from '@three-studio/core';
 import { describe, expect, it, vi } from 'vitest';
 import { sceneWith } from '../../core/test/fixtures';
@@ -35,7 +39,7 @@ const STONE = fixedId('asset', 'stone');
 const stone = createMaterial('#777777');
 const rough: MaterialDef = { ...stone, roughness: 0.2 };
 const glossy: MaterialDef = { ...stone, roughness: 0.9 };
-const roughen: FileWrite = { kind: 'values', asset: STONE, assetKind: 'material', before: stone, after: rough };
+const roughen: FileWrite = { kind: 'material', asset: STONE, name: 'Stone', before: stone, after: rough };
 
 /** Every promise already settled has run its callbacks: each write asked has landed. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -64,45 +68,53 @@ function entryOf(id: AssetId, kind: AssetKind, path: string): AssetEntry {
  */
 function fakeMain() {
   const entries = new Map<AssetId, AssetEntry>([[STONE, entryOf(STONE, 'material', 'assets/materials/Stone.material.json')]]);
-  const materials = new Map<AssetId, MaterialDef>([[STONE, stone]]);
-  const prefabs = new Map<AssetId, string>();
+  const material = assertDefined(materialKind.library, 'the material library');
+  /** Each library kind's files, by asset id, as their texts. */
+  const files = {
+    material: new Map<AssetId, string>([[STONE, material.write(registries, stone)]]),
+    prefab: new Map<AssetId, string>(),
+  };
   /** Every material write, in the order it reached the main. */
   const materialWrites: MaterialDef[] = [];
   let held: Promise<void> | null = null;
   const idAt = (path: string): AssetId | undefined => [...entries.values()].find((entry) => entry.path === path)?.id;
+  const filesOf = (kind: string) => (kind === 'material' ? files.material : files.prefab);
   const host = testHost({
     'assets:list': () => ({ ...emptyManifest(), assets: [...entries.values()], folders: ['materials', 'prefabs'] }),
-    'assets:readMaterials': () => Object.fromEntries(materials),
-    'assets:readPhysicsMaterials': {},
-    'assets:readPrefabs': () => Object.fromEntries(prefabs),
-    'assets:createPrefab': (name: string, text: string, id: AssetId) => {
+    'assets:readLibraries': () => ({
+      material: Object.fromEntries(files.material),
+      physicsMaterial: {},
+      prefab: Object.fromEntries(files.prefab),
+    }),
+    'assets:createDocument': (kind: string, name: string, text: string, id: AssetId) => {
       entries.set(id, entryOf(id, 'prefab', `assets/prefabs/${name}.prefab.json`));
-      prefabs.set(id, text);
+      filesOf(kind).set(id, text);
       return id;
     },
-    'assets:savePrefab': (_path: string, text: string, id: AssetId) => void prefabs.set(id, text),
     'assets:remove': (path: string) => {
       const id = idAt(path);
       if (id !== undefined) {
         entries.delete(id);
-        prefabs.delete(id);
-        materials.delete(id);
+        files.prefab.delete(id);
+        files.material.delete(id);
       }
       return { ...emptyAssetChange(), removed: [path] };
     },
-    'assets:saveMaterial': async (path: string, material: MaterialDef) => {
-      materialWrites.push(material);
-      const waiting = held;
-      held = null;
-      if (waiting) await waiting;
-      const id = idAt(path);
-      if (id !== undefined) materials.set(id, material);
+    'assets:saveDocument': async (kind: string, path: string, text: string) => {
+      const id = assertDefined(idAt(path), 'the saved file');
+      if (kind === 'material') {
+        materialWrites.push(unwrap(material.read(registries, text, id), path));
+        const waiting = held;
+        held = null;
+        if (waiting) await waiting;
+      }
+      filesOf(kind).set(id, text);
     },
   });
   return {
     host,
     materialWrites,
-    prefabs,
+    prefabs: files.prefab,
     holdNextWrite(): () => void {
       let release = () => {};
       held = new Promise((resolve) => (release = resolve));
@@ -165,7 +177,7 @@ describe('an entry’s file writes', () => {
     await settle();
 
     // Changed by another hand: the Project panel, another window.
-    await services.assets.saveValues('material', STONE, glossy);
+    await services.assets.saveDocument(materialKind, STONE, glossy);
     services.documents.undo();
     await settle();
 
@@ -198,13 +210,13 @@ describe('an entry’s file writes', () => {
     services.documents.undo();
     await settle();
     expect(main.prefabs.size).toBe(0);
-    expect(services.assets.store.getState().prefabs.size).toBe(0);
+    expect(services.assets.library(prefabKind).documents.size).toBe(0);
     expect(findComponent(services.documents.content(), cube, 'prefabInstance')).toBeUndefined();
 
     services.documents.redo();
     await settle();
     expect([...main.prefabs.keys()]).toEqual([assetId]);
-    expect([...services.assets.store.getState().prefabs.keys()]).toEqual([assetId]);
+    expect([...services.assets.library(prefabKind).documents.keys()]).toEqual([assetId]);
     expect(findComponent(services.documents.content(), cube, 'prefabInstance')?.assetId).toBe(assetId);
     expect(toasts(services).filter((toast) => toast.kind === 'warning')).toEqual([]);
   });
@@ -215,7 +227,7 @@ describe('an entry’s file writes', () => {
     const cube = cubeIn(services);
     vi.spyOn(services.dialogs, 'askForText').mockResolvedValue('Crate');
     await createPrefabFromEntity(services, cube);
-    const prefab = [...services.assets.store.getState().prefabs.values()][0];
+    const prefab = [...services.assets.library(prefabKind).documents.values()][0];
     if (prefab === undefined) throw new Error('no prefab was created');
 
     services.documents.openPrefab(prefab.id);
@@ -228,7 +240,7 @@ describe('an entry’s file writes', () => {
     await settle();
 
     expect([...main.prefabs.keys()]).toEqual([prefab.id]);
-    expect(services.assets.store.getState().prefabs.get(prefab.id)?.entities.get(prefab.root)?.name).toBe('Barrel');
+    expect(services.assets.library(prefabKind).documents.get(prefab.id)?.entities.get(prefab.root)?.name).toBe('Barrel');
     expect(findComponent(services.documents.content(), cube, 'prefabInstance')).toBeUndefined();
     expect(toasts(services).filter((toast) => toast.kind === 'warning')).toMatchObject([
       { title: 'Left "Crate" as it is: it changed after this step' },

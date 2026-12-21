@@ -12,9 +12,10 @@ import {
   type ComponentDoc,
   type SceneDoc,
   unwrap,
+  prefabKind,
 } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readPrefabAssets } from '../../../apps/desktop/src/main/assetLibraries';
+import { readLibrary } from '../../../apps/desktop/src/main/assetLibraries';
 import { readAssetMeta, scanAssets } from '../../../apps/desktop/src/main/assetScan';
 import { readGlb } from '../../../apps/desktop/src/main/glb';
 import { openProject, readProject, readSceneFile } from '../../../apps/desktop/src/main/project';
@@ -276,7 +277,7 @@ describe('each recipe at a reduced size, opened by the app', () => {
       .map((box) => box.transform.position[1]);
     expect(new Set(heights)).toEqual(new Set([0.5]));
 
-    const { prefabs, refused } = await readPrefabAssets(registries, written.path);
+    const { documents: prefabs, refused } = await readLibrary(registries, written.path, prefabKind, await scanAssets(registries, written.path));
     expect(refused.size).toBe(0);
     const crate = prefabs.get(written.crate);
     if (!crate) throw new Error('the Crate prefab is not the one the project lists');

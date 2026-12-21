@@ -86,8 +86,6 @@ export {
   ASSET_META_VERSION,
   BUILD_FORMAT_VERSION,
   BUILD_LAYOUT,
-  MATERIAL_ASSET_VERSION,
-  PHYSICS_MATERIAL_ASSET_VERSION,
   applyAssetChange,
   decodeAssetChange,
   decodeAssetEntryJson,
@@ -114,8 +112,6 @@ export type {
   AssetSettingsJson,
   BuildManifest,
   BuildScene,
-  MaterialAssetFile,
-  PhysicsMaterialAssetFile,
 } from './assets/schema';
 export {
   decodeAssetMeta,
@@ -127,7 +123,10 @@ export {
 } from './assets/sidecar';
 /* What an asset is: a kind defined by its settings' schema, and the kernel's eight. */
 export { defineAssetKind, type AssetKindDefinition } from './assets/kindDefinition';
+export { valueLibrary, type LibraryFormat } from './assets/library';
 export {
+  MATERIAL_ASSET_VERSION,
+  PHYSICS_MATERIAL_ASSET_VERSION,
   audioKind,
   materialKind,
   modelFormat,
@@ -191,7 +190,6 @@ export { fieldOptions } from './fields';
 /* What the renderer sends, made safe before it reaches the disk. */
 export { conform, isRecord } from './conform';
 export { assertDefined } from './assert';
-export { conformMaterial } from './guards';
 export type { FieldDef, FieldOption } from './fields';
 /* A type's fields written once, and what reading a value from outside answers. */
 export { conditionHolds, planFields, planValue, variantDefaults, variantFactory } from './fieldSchema';

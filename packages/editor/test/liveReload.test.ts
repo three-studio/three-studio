@@ -14,13 +14,14 @@ import {
   decodeLaunchSnapshotJson,
   decodeScene,
   fixedId,
-  type AssetId,
   type DeviceServerStatus,
   type LaunchSnapshot,
   type LaunchSnapshotJson,
-  type PrefabDoc,
   type ProjectFile,
   unwrap,
+  prefabKind,
+  physicsMaterialKind,
+  materialKind,
 } from '@three-studio/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { prefabWith } from '../../core/test/fixtures';
@@ -35,7 +36,7 @@ import {
 import { launchSnapshot } from '../src/viewport/PlaySession';
 import { builtInRegistries } from './registries';
 import { settingsWith } from '../../core/test/fixtures';
-import { seed, testHost, testServices } from './services';
+import { seed, testHost, testServices, seedDocuments } from './services';
 
 const registries = builtInRegistries();
 /**
@@ -362,7 +363,7 @@ function running(launch: string, overrides: Partial<DeviceServerStatus> = {}): D
 }
 
 const { documents } = services;
-const assets = () => services.assets.store.getState();
+const materials = () => services.assets.library(materialKind).documents;
 
 /** Where this test's relaunches start among the host's calls. */
 let firstCall = 0;
@@ -428,15 +429,14 @@ describe('watching the window', () => {
     });
     const root = createMeshEntity('box');
     root.entity.name = 'Crate';
-    seed(services.assets.store, {
-      materials: new Map([[MATERIAL_ID, createMaterial()]]),
-      physicsMaterials: new Map([[ICE, createPhysicsMaterial()]]),
-      // Filed under its own id, as the main process reads a prefab.
-      prefabs: new Map([[PREFAB_ID, { ...prefabWith('Crate', [root], root.entity.id), id: PREFAB_ID }]]),
-    });
+    // Filed under its own id, as the main process reads a prefab.
+    seedDocuments(services.assets, prefabKind, new Map([[PREFAB_ID, { ...prefabWith('Crate', [root], root.entity.id), id: PREFAB_ID }]]));
+    seedDocuments(services.assets, materialKind, new Map([[MATERIAL_ID, createMaterial()]]));
+    seedDocuments(services.assets, physicsMaterialKind, new Map([[ICE, createPhysicsMaterial()]]));
     // As the service's own does once the file is written: the table takes it.
-    vi.spyOn(services.assets, 'savePrefab').mockImplementation(async (assetId: AssetId, prefab: PrefabDoc) => {
-      seed(services.assets.store, { prefabs: new Map(assets().prefabs).set(assetId, prefab) });
+    vi.spyOn(services.assets, 'saveDocument').mockImplementation(async (kind, assetId, document) => {
+      const { documents } = services.assets.library(kind);
+      seedDocuments(services.assets, kind, new Map(documents).set(assetId, document));
     });
     documents.load(createEmptyScene());
     cube = addEntity(documents, createMeshEntity('box'));
@@ -479,9 +479,7 @@ describe('watching the window', () => {
     it('a material changed', () => {
       watch();
 
-      seed(services.assets.store, {
-        materials: new Map(assets().materials).set(MATERIAL_ID, createMaterial('#ff0000')),
-      });
+      seedDocuments(services.assets, materialKind, new Map(materials()).set(MATERIAL_ID, createMaterial('#ff0000')));
       vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
 
       expect(sent()).toHaveLength(1);
@@ -490,7 +488,7 @@ describe('watching the window', () => {
     it('a physics material changed', () => {
       watch();
 
-      seed(services.assets.store, { physicsMaterials: new Map([[ICE, { ...createPhysicsMaterial(), friction: 0 }]]) });
+      seedDocuments(services.assets, physicsMaterialKind, new Map([[ICE, { ...createPhysicsMaterial(), friction: 0 }]]));
       vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
 
       expect(sent()).toHaveLength(1);
@@ -514,11 +512,10 @@ describe('watching the window', () => {
       ['the scene loaded again, an equal copy', () => documents.load(structuredClone(documents.content()))],
       [
         'the asset tables made anew, as a refresh makes them',
-        () =>
-          seed(services.assets.store, {
-            materials: structuredClone(assets().materials),
-            prefabs: structuredClone(assets().prefabs),
-          }),
+        () => {
+          seedDocuments(services.assets, materialKind, structuredClone(materials()));
+          seedDocuments(services.assets, prefabKind, structuredClone(services.assets.library(prefabKind).documents));
+        },
       ],
       [
         'the project adopted again unchanged',
@@ -629,9 +626,7 @@ describe('watching the window', () => {
       services.play.play();
       // A material, since the scene is locked during Play and the asset tables
       // are not.
-      seed(services.assets.store, {
-        materials: new Map(assets().materials).set(MATERIAL_ID, createMaterial('#ff0000')),
-      });
+      seedDocuments(services.assets, materialKind, new Map(materials()).set(MATERIAL_ID, createMaterial('#ff0000')));
       vi.advanceTimersByTime(3_000);
       expect(sent()).toEqual([]);
 

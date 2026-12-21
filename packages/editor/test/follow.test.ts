@@ -13,6 +13,8 @@ import {
   type AssetId,
   type EntityId,
   type SceneDoc,
+  materialKind,
+  prefabKind,
 } from '@three-studio/core';
 import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
@@ -22,7 +24,7 @@ import { serveModels } from '../../runtime/test/assetFixtures';
 import type { EditorServices } from '../src/services/services';
 import { createEditorProjection, type EditorProjection } from '../src/viewport/editorProjection';
 import { builtInRegistries } from './registries';
-import { seed, testHost, testServices } from './services';
+import { seed, testHost, testServices, seedDocuments } from './services';
 
 /*
  * The edit world follows the window's active document: a prefab opened or
@@ -84,7 +86,7 @@ async function editViewOf(scene: SceneDoc): Promise<{
   follow: () => Promise<void>;
 }> {
   const server = await serveModels();
-  const services = testServices({ registries, host: testHost({ 'assets:savePrefab': undefined }).bridge });
+  const services = testServices({ registries, host: testHost({ 'assets:saveDocument': undefined }).bridge });
   const cache = new AssetCache(registries, {
     resolver: { url: (id) => (id === CHAIR || id === TABLE ? server.url(`${id}.gltf`) : null) },
     idleBudgetBytes: IDLE_BUDGET,
@@ -95,7 +97,7 @@ async function editViewOf(scene: SceneDoc): Promise<{
     registries,
     assets: cache,
     settings: noOverrides(),
-    materials: services.assets.store.getState().materials,
+    materials: services.assets.library(materialKind).documents,
     time: new StudioTime(),
     console: services.console,
   });
@@ -115,10 +117,8 @@ describe('the edit world following the active document', () => {
     const cube = createMeshEntity('box');
     const root = createMeshEntity('sphere');
     const { services, projection, follow } = await editViewOf(sceneWith([cube]));
-    seed(services.assets.store, {
-      manifest: { ...emptyManifest(), assets: [prefabEntry(CRATE, 'Crate')] },
-      prefabs: new Map([[CRATE, { ...prefabWith('Crate', [root], root.entity.id), id: CRATE }]]),
-    });
+    seed(services.assets.store, { manifest: { ...emptyManifest(), assets: [prefabEntry(CRATE, 'Crate')] } });
+    seedDocuments(services.assets, prefabKind, new Map([[CRATE, { ...prefabWith('Crate', [root], root.entity.id), id: CRATE }]]));
 
     services.documents.openPrefab(CRATE);
     await follow();
@@ -186,7 +186,7 @@ describe('the edit world following the active document', () => {
     const { services, projection, follow } = await editViewOf(sceneWith([linked, own]));
     const sync = vi.spyOn(projection.binder, 'sync');
 
-    seed(services.assets.store, { materials: new Map([[BRASS, createMaterial('#b58a3c')]]) });
+    seedDocuments(services.assets, materialKind, new Map([[BRASS, createMaterial('#b58a3c')]]));
     await follow();
 
     expect(sync).toHaveBeenCalledTimes(1);

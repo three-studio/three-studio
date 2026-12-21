@@ -11,9 +11,7 @@ import {
   decodeImportSessionState,
   decodeLaunchSnapshotJson,
   decodeLayoutPreferences,
-  decodeMaterial,
   decodeOpenProject,
-  decodePhysicsMaterial,
   decodeProjectContents,
   decodeProjectFile,
   decodeProjectSummary,
@@ -96,7 +94,7 @@ export interface HostEvent<T> {
 /*
  * Each tuple built as a literal, so that none is asserted; an argument's fault
  * is at its index, written `[1]` so that a refusal reads as the call it
- * refuses. The longest call takes three.
+ * refuses. The longest call takes four.
  */
 
 const at = (index: number): readonly [string] => [`[${index}]`];
@@ -145,6 +143,24 @@ export function threeArguments<A, B, C>(a: Decoder<A>, b: Decoder<B>, c: Decoder
     const faults = [...arityFaults(values, 3), ...faultsOf(first, second, third)];
     return faults.length === 0 && first.ok && second.ok && third.ok
       ? { ok: true, value: [first.value, second.value, third.value] }
+      : { ok: false, diagnostics: faults };
+  };
+}
+
+export function fourArguments<A, B, C, D>(
+  a: Decoder<A>,
+  b: Decoder<B>,
+  c: Decoder<C>,
+  d: Decoder<D>,
+): ArgumentsDecoder<[A, B, C, D]> {
+  return (values) => {
+    const first = a(values[0], at(0));
+    const second = b(values[1], at(1));
+    const third = c(values[2], at(2));
+    const fourth = d(values[3], at(3));
+    const faults = [...arityFaults(values, 4), ...faultsOf(first, second, third, fourth)];
+    return faults.length === 0 && first.ok && second.ok && third.ok && fourth.ok
+      ? { ok: true, value: [first.value, second.value, third.value, fourth.value] }
       : { ok: false, diagnostics: faults };
   };
 }
@@ -228,31 +244,13 @@ export const CHANNELS: Channels = {
     renameFolder: { name: 'assets:renameFolder', args: twoArguments(text, text), reply: decodeAssetChange },
     removeFolder: { name: 'assets:removeFolder', args: oneArgument(text), reply: decodeAssetChange },
     updateSettings: { name: 'assets:updateSettings', args: twoArguments(text, assetSettingsJson), reply: nothing },
-    readMaterials: {
-      name: 'assets:readMaterials',
+    readLibraries: {
+      name: 'assets:readLibraries',
       args: noArguments(),
-      reply: recordDecoder(checks.assetId, decodeMaterial),
+      reply: recordDecoder(checks.string, recordDecoder(checks.assetId, text)),
     },
-    createMaterial: { name: 'assets:createMaterial', args: twoArguments(text, decodeMaterial), reply: assetId },
-    readPrefabs: { name: 'assets:readPrefabs', args: noArguments(), reply: recordDecoder(checks.assetId, text) },
-    createPrefab: { name: 'assets:createPrefab', args: threeArguments(text, text, assetId), reply: assetId },
-    saveMaterial: { name: 'assets:saveMaterial', args: twoArguments(text, decodeMaterial), reply: nothing },
-    savePrefab: { name: 'assets:savePrefab', args: threeArguments(text, text, assetId), reply: nothing },
-    readPhysicsMaterials: {
-      name: 'assets:readPhysicsMaterials',
-      args: noArguments(),
-      reply: recordDecoder(checks.assetId, decodePhysicsMaterial),
-    },
-    createPhysicsMaterial: {
-      name: 'assets:createPhysicsMaterial',
-      args: twoArguments(text, decodePhysicsMaterial),
-      reply: assetId,
-    },
-    savePhysicsMaterial: {
-      name: 'assets:savePhysicsMaterial',
-      args: twoArguments(text, decodePhysicsMaterial),
-      reply: nothing,
-    },
+    createDocument: { name: 'assets:createDocument', args: fourArguments(text, text, text, assetId), reply: assetId },
+    saveDocument: { name: 'assets:saveDocument', args: threeArguments(text, text, text), reply: nothing },
     revealInFileManager: { name: 'assets:reveal', args: oneArgument(text), reply: nothing },
   },
   scripts: {

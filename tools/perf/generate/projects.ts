@@ -30,8 +30,10 @@ import {
   type PrefabDoc,
   type SceneDoc,
   type SceneId,
+  prefabKind,
+  serializePrefab,
 } from '@three-studio/core';
-import { createPrefabAsset } from '../../../apps/desktop/src/main/assetLibraries';
+import { createDocument } from '../../../apps/desktop/src/main/assetLibraries';
 import { applyAssetSettings, scanAssets } from '../../../apps/desktop/src/main/assetScan';
 import { writeGlb } from '../../../apps/desktop/src/main/glb';
 import { createProject, saveScene } from '../../../apps/desktop/src/main/project';
@@ -717,7 +719,8 @@ export async function writeDynamicsProject(
   const spawnerPath = [ASSETS_DIR, directoryOf('script'), 'Spawner.ts'].join('/');
   await writeFile(join(project.path, spinPath), SPIN, 'utf8');
   await writeFile(join(project.path, spawnerPath), SPAWNER, 'utf8');
-  const crate = await createPrefabAsset(registries, project.path, 'Crate', cratePrefab());
+  const prefab = cratePrefab();
+  const crate = await createDocument(registries, project.path, prefabKind.id, 'Crate', serializePrefab(registries, prefab), prefab.id);
   const manifest = await scanAssets(registries, project.path);
   const ids = { spin: assetAt(manifest, spinPath).id, spawner: assetAt(manifest, spawnerPath).id, crate };
   const scene = serializeScene(registries, dynamicsScene(recipe, ids));

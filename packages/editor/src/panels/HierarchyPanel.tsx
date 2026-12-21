@@ -2,6 +2,7 @@ import {
   hasComponent,
   type EntityId,
   type SceneDoc,
+  prefabKind,
 } from '@three-studio/core';
 import {
   Box,
@@ -44,6 +45,7 @@ import { useServices, useServicesWhile } from '../servicesContext';
 import { STOP_TO_EDIT, useSceneLocked } from '../state/sceneLock';
 import { ContextMenu, tooltip, type Icon } from '@three-studio/ui';
 import { PanelToolbar } from './PanelShell';
+import { libraryIn } from '../services/assets';
 
 const DRAG_MIME = 'application/x-studio-entity';
 const INDENT_PX = 12;
@@ -93,7 +95,7 @@ export function HierarchyPanel() {
   // Subscribed to, not just read: editing a prefab asset changes what this tree
   // shows without changing a single entity in the document. The project's
   // table, which is what the document's instances expand from.
-  const prefabs = useStore(services.assets.store, (s) => s.prefabs);
+  const prefabs = useStore(services.assets.store, (s) => libraryIn(s, prefabKind).documents);
   const selection = useStore(documents.store, selectSelection);
   const setSelection = documents.select;
   // One value for the whole render, memoised on `(ids, scene)`: `has()` is asked

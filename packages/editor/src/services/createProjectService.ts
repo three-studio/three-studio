@@ -105,9 +105,10 @@ export function createProjectService(
       // project holds, and asking before the manifest lands calls every asset
       // missing — and knows of no prefab it refused.
       void assets.refresh().then(() => {
-        const { manifest, refusedPrefabs } = assets.store.getState();
+        const { manifest, libraries } = assets.store.getState();
         reportBrokenReferences(registries, documents, manifest);
-        reportRefusals(notifications, [...opened.refusedScenes, ...manifest.refused, ...refusedPrefabs.values()]);
+        const refusedDocuments = [...libraries.values()].flatMap((library) => [...library.refused.values()]);
+        reportRefusals(notifications, [...opened.refusedScenes, ...manifest.refused, ...refusedDocuments]);
       });
       // Compiled on open, not only on Play: the inspector reads a script's
       // declared properties from the compiled class, so without this a script

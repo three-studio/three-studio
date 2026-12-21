@@ -2,6 +2,7 @@ import type { ComponentId, CoreRegistries, EntityId, MaterialDef } from '@three-
 import { setComponentNestedField } from '../../commands/sceneCommands';
 import { extendPane } from '../../inspector/fields';
 import type { EditorServices } from '../../services/services';
+import { materialKind, createAssetId } from '@three-studio/core';
 
 /**
  * Writes the embedded material out as an asset and links the mesh to it.
@@ -25,7 +26,7 @@ async function extractMaterial(
   });
   if (name === null) return;
 
-  const assetId = await services.assets.createMaterial(name, material);
+  const assetId = await services.assets.createDocument(materialKind, name, material, createAssetId());
   setComponentNestedField(services.documents, registries, services.notifications, entityId, componentId, ['materialId'], assetId);
 }
 
@@ -59,7 +60,7 @@ export const pane = extendPane('mesh', {
           // Copy the shared values in before unlinking, so the object keeps the
           // look it had. Detaching to whatever was embedded before would look
           // like the material was lost.
-          const shared = services.assets.store.getState().materials.get(component.materialId);
+          const shared = services.assets.library(materialKind).documents.get(component.materialId);
           if (shared) {
             setComponentNestedField(services.documents, registries, services.notifications, entityId, componentId, ['material'], {
               ...shared,

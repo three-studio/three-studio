@@ -6,6 +6,8 @@ import { textureKind } from './texture';
 
 export { audioKind, type AudioSettings, type ClipFacts } from './audio';
 export {
+  MATERIAL_ASSET_VERSION,
+  PHYSICS_MATERIAL_ASSET_VERSION,
   materialKind,
   physicsMaterialKind,
   prefabKind,

@@ -6,18 +6,21 @@ import {
   emptyAssetChange,
   emptyManifest,
   fixedId,
-  jsonOf,
-  prefabJsonOf,
+  serializePrefab,
   type AssetEntry,
   type AssetId,
   type AssetKind,
   type PrefabDoc,
+  prefabKind,
+  materialKind,
+  physicsMaterialKind,
+  assertDefined,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import { prefabWith } from '../../core/test/fixtures';
 import { remapFolder } from '../src/services/assets';
 import { builtInRegistries } from './registries';
-import { seed, testHost, testServices } from './services';
+import { seed, seedDocuments, testHost, testServices } from './services';
 
 const registries = builtInRegistries();
 
@@ -66,9 +69,7 @@ describe('the manifest a window reads', () => {
     const broken = { ...asset(STONE, 'texture', 'assets/textures/stone.png'), settings: { ...brick.settings, anisotropy: 'lots' } };
     const host = testHost({
       'assets:list': { ...emptyManifest(), assets: [brick, broken] },
-      'assets:readMaterials': {},
-      'assets:readPhysicsMaterials': {},
-      'assets:readPrefabs': {},
+      'assets:readLibraries': {},
     });
     const { assets } = testServices({ registries, host: host.bridge });
 
@@ -136,19 +137,23 @@ describe('deleting an asset', () => {
     const stone = asset(STONE, 'material', 'assets/materials/Stone.material.json');
     seed(assets.store, {
       manifest: { ...emptyManifest(), assets: [rubber, ice, stone], folders: ['materials', 'physics-materials'] },
-      materials: new Map([[STONE, createMaterial()]]),
-      physicsMaterials: new Map([
+    });
+    seedDocuments(assets, materialKind, new Map([[STONE, createMaterial()]]));
+    seedDocuments(
+      assets,
+      physicsMaterialKind,
+      new Map([
         [RUBBER, createPhysicsMaterial()],
         [ICE, createPhysicsMaterial()],
       ]),
-    });
+    );
 
     await assets.remove(rubber.path);
-    expect(assets.store.getState().physicsMaterials).toEqual(new Map([[ICE, createPhysicsMaterial()]]));
-    expect(assets.store.getState().materials).toEqual(new Map([[STONE, createMaterial()]]));
+    expect(assets.library(physicsMaterialKind).documents).toEqual(new Map([[ICE, createPhysicsMaterial()]]));
+    expect(assets.library(materialKind).documents).toEqual(new Map([[STONE, createMaterial()]]));
 
     await assets.remove(stone.path);
-    expect(assets.store.getState().materials).toEqual(new Map());
+    expect(assets.library(materialKind).documents).toEqual(new Map());
     expect(assets.store.getState().manifest.assets.map((entry) => entry.id)).toEqual([ICE]);
   });
 });
@@ -188,42 +193,91 @@ describe('the prefab table the documents read', () => {
   it('is the service’s after a refresh', async () => {
     const host = testHost({
       'assets:list': { ...emptyManifest(), assets: [crateEntry], folders: ['prefabs'] },
-      'assets:readMaterials': {},
-      'assets:readPhysicsMaterials': {},
-      'assets:readPrefabs': { [CRATE]: jsonOf(prefabJsonOf(registries, crate())) },
+      'assets:readLibraries': { prefab: { [CRATE]: serializePrefab(registries, crate()) } },
     });
     const { assets, documents } = testServices({ registries, host: host.bridge });
 
     await assets.refresh();
 
     expect(assets.store.getState().error).toBeNull();
-    expect(documents.composed().prefabs).toBe(assets.store.getState().prefabs);
+    expect(documents.composed().prefabs).toBe(assets.library(prefabKind).documents);
     expect(documents.composed().prefabs.get(CRATE)?.name).toBe('Crate');
   });
 
   it('is the service’s after a prefab is saved, before any re-read', async () => {
-    const { assets, documents } = testServices({ registries, host: testHost({ 'assets:savePrefab': undefined }).bridge });
-    seed(assets.store, {
-      manifest: { ...emptyManifest(), assets: [crateEntry] },
-      prefabs: new Map([[CRATE, crate()]]),
-    });
+    const { assets, documents } = testServices({ registries, host: testHost({ 'assets:saveDocument': undefined }).bridge });
+    seed(assets.store, { manifest: { ...emptyManifest(), assets: [crateEntry] } });
+    seedDocuments(assets, prefabKind, new Map([[CRATE, crate()]]));
 
-    await assets.savePrefab(CRATE, crate('Barrel'));
+    await assets.saveDocument(prefabKind, CRATE, crate('Barrel'));
 
-    expect(documents.composed().prefabs).toBe(assets.store.getState().prefabs);
+    expect(documents.composed().prefabs).toBe(assets.library(prefabKind).documents);
     expect(documents.composed().prefabs.get(CRATE)?.name).toBe('Barrel');
   });
 
   it('is the service’s after a prefab is deleted', async () => {
     const { assets, documents } = testServices({ registries, host: testHost(removing).bridge });
-    seed(assets.store, {
-      manifest: { ...emptyManifest(), assets: [crateEntry] },
-      prefabs: new Map([[CRATE, crate()]]),
-    });
+    seed(assets.store, { manifest: { ...emptyManifest(), assets: [crateEntry] } });
+    seedDocuments(assets, prefabKind, new Map([[CRATE, crate()]]));
 
     await assets.remove(crateEntry.path);
 
-    expect(documents.composed().prefabs).toBe(assets.store.getState().prefabs);
+    expect(documents.composed().prefabs).toBe(assets.library(prefabKind).documents);
     expect(documents.composed().prefabs.has(CRATE)).toBe(false);
+  });
+});
+
+/*
+ * Each library kind's documents, held by kind and read by the kind's handle.
+ * The edit view and the documents' expansion compare a library by identity
+ * every frame: a library replaced only when it changes is what lets a
+ * material's edit redraw its meshes and leave the prefabs' expansion alone.
+ */
+describe('the libraries, by kind', () => {
+  const stoneText = () => assertDefined(materialKind.library, 'the material format').write(registries, createMaterial());
+  const project = () => {
+    // Read once: a crate made per read would hold new entity ids each time.
+    const crateText = serializePrefab(registries, crate());
+    return testHost({
+      'assets:list': { ...emptyManifest(), assets: [asset(STONE, 'material', 'assets/materials/Stone.material.json'), crateEntry] },
+      'assets:readLibraries': () => ({
+        material: { [STONE]: stoneText() },
+        prefab: { [CRATE]: crateText },
+      }),
+      'assets:saveDocument': undefined,
+    });
+  };
+
+  it('are read by the kind’s handle, typed as its documents', async () => {
+    const { assets } = testServices({ registries, host: project().bridge });
+
+    await assets.refresh();
+
+    expect(assets.library(materialKind).documents.get(STONE)?.roughness).toBe(createMaterial().roughness);
+    expect(assets.library(prefabKind).documents.get(CRATE)?.name).toBe('Crate');
+    expect(assets.library(physicsMaterialKind).documents.size).toBe(0);
+  });
+
+  it('keep their identity through a refresh that changed none of them', async () => {
+    const { assets } = testServices({ registries, host: project().bridge });
+    await assets.refresh();
+    const before = assets.store.getState().libraries;
+
+    await assets.refresh();
+
+    expect(assets.store.getState().libraries).toBe(before);
+  });
+
+  it('replace only the kind a save changed', async () => {
+    const { assets } = testServices({ registries, host: project().bridge });
+    await assets.refresh();
+    const materials = assets.library(materialKind);
+    const prefabs = assets.library(prefabKind);
+
+    await assets.saveDocument(prefabKind, CRATE, crate('Barrel'));
+
+    expect(assets.library(materialKind)).toBe(materials);
+    expect(assets.library(prefabKind)).not.toBe(prefabs);
+    expect(assets.library(prefabKind).documents.get(CRATE)?.name).toBe('Barrel');
   });
 });

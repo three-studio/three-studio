@@ -1,4 +1,4 @@
-import type { AssetId, AssetKind, EntityId, PrefabDoc } from '@three-studio/core';
+import type { AssetId, AssetKind, EntityId } from '@three-studio/core';
 import type { Patch } from 'immer';
 
 /*
@@ -29,23 +29,18 @@ const HISTORY_LIMIT = 200;
  * an undo writes `before` only where the file still holds `after`, and a redo
  * the other way round.
  *
- * `null` is a prefab with no file: undoing Create Prefab removes it, and redoing
- * it writes it again under the same id.
+ * One shape for every library kind: a side is a document of the kind's
+ * library, written back through its format. `null` is no file: undoing Create
+ * Prefab removes it, and redoing it writes it again under the same id.
  */
-export type FileWrite =
-  | {
-      readonly kind: 'values';
-      readonly asset: AssetId;
-      readonly assetKind: AssetKind;
-      readonly before: object;
-      readonly after: object;
-    }
-  | {
-      readonly kind: 'prefab';
-      readonly asset: AssetId;
-      readonly before: PrefabDoc | null;
-      readonly after: PrefabDoc | null;
-    };
+export interface FileWrite {
+  readonly asset: AssetId;
+  readonly kind: AssetKind;
+  /** What a message calls the file, and the name a document written again is filed under. */
+  readonly name: string;
+  readonly before: unknown;
+  readonly after: unknown;
+}
 
 /**
  * One user action, whole.

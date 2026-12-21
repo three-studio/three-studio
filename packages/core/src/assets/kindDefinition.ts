@@ -2,6 +2,7 @@ import { isRecord } from '../conform';
 import { invalid, shown, type DecodePath, type Decoded } from '../decoded';
 import { planFields, type Infer, type Schema } from '../fieldSchema';
 import type { AssetKind, AssetSettings } from './kind';
+import type { LibraryFormat } from './library';
 
 /*
  * An asset kind, defined once and registered by its owner's core part.
@@ -14,7 +15,11 @@ import type { AssetKind, AssetSettings } from './kind';
  * rows are derived.
  */
 
-export interface AssetKindDefinition<S = AssetSettings> {
+/**
+ * `D` is a library kind's document, `R` the registries it is read with (see
+ * `LibraryFormat`): `registries.ts` holds every kind as one read with its own.
+ */
+export interface AssetKindDefinition<S = AssetSettings, D = unknown, R = unknown> {
   readonly id: AssetKind;
   /**
    * Moves when its settings' fields do. A sidecar records it, and one written
@@ -31,6 +36,8 @@ export interface AssetKindDefinition<S = AssetSettings> {
   create(): S;
   /** A sidecar's settings: its `kind` this one's, every field decoded, strictly. */
   decode(value: unknown, path: DecodePath): Decoded<S>;
+  /** Set for a library kind: how its documents are filed. */
+  readonly library?: LibraryFormat<D, R>;
 }
 
 /**
@@ -40,15 +47,17 @@ export interface AssetKindDefinition<S = AssetSettings> {
  * Its `AssetKinds` line is written beside it, from the same schema constant —
  * never from the definition, which would type the map from itself.
  */
-export function defineAssetKind<const K extends AssetKind, const S extends Schema>(spec: {
+export function defineAssetKind<const K extends AssetKind, const S extends Schema, D = never, R = unknown>(spec: {
   readonly id: K;
   readonly version: number;
   readonly label: string;
   readonly plural: string;
   readonly settings: S;
-}): AssetKindDefinition<{ readonly kind: K } & Infer<S>> {
+  readonly library?: LibraryFormat<D, R>;
+}): AssetKindDefinition<{ readonly kind: K } & Infer<S>, D, R> {
   const plan = planFields(spec.settings);
   return {
+    ...(spec.library === undefined ? {} : { library: spec.library }),
     id: spec.id,
     version: spec.version,
     label: spec.label,

@@ -10,6 +10,7 @@ import {
   type ProjectFile,
   type SceneEntry,
   type SceneId,
+  prefabKind,
 } from '@three-studio/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prefabWith } from '../../core/test/fixtures';
@@ -18,7 +19,7 @@ import { addEntity, renameEntity } from '../src/commands/sceneCommands';
 import { selectSceneUnsaved, selectWindowUnsaved } from '../src/services/documents';
 import type { EditorServices } from '../src/services/services';
 import { builtInRegistries } from './registries';
-import { seed, testHost, testServices } from './services';
+import { seed, testHost, testServices, seedDocuments } from './services';
 
 /*
  * A window shows another scene in place: no reload. It brings forward the
@@ -126,7 +127,7 @@ function windowOnMain() {
       return sceneChange(entry);
     },
     'project:deleteScene': () => ({ project: startingOn(BOSS.id), scenes: [BOSS], refusedScenes: [] }),
-    'assets:savePrefab': undefined,
+    'assets:saveDocument': undefined,
   });
   const services = testServices({ registries, host: host.bridge });
 
@@ -141,10 +142,8 @@ function windowOnMain() {
   });
 
   const crate = named('Crate');
-  seed(services.assets.store, {
-    manifest: { ...emptyManifest(), assets: [crateEntry] },
-    prefabs: new Map([[CRATE, { ...prefabWith('Crate', [crate], crate.entity.id), id: CRATE }]]),
-  });
+  seed(services.assets.store, { manifest: { ...emptyManifest(), assets: [crateEntry] } });
+  seedDocuments(services.assets, prefabKind, new Map([[CRATE, { ...prefabWith('Crate', [crate], crate.entity.id), id: CRATE }]]));
   seed(services.project.store, {
     summary: { name: 'Races', path: '/projects/Races', lastOpenedAt: 1 },
     project: startingOn(MAIN.id),
@@ -221,7 +220,7 @@ describe('the unsaved work', () => {
     const done = services.project.openScene(BOSS.id);
     await vi.waitFor(() => expect(services.dialogs.store.getState().confirm).not.toBeNull());
 
-    expect(calls()).toEqual(['project:focusScene', 'assets:savePrefab']);
+    expect(calls()).toEqual(['project:focusScene', 'assets:saveDocument']);
     expect(documents().prefabs.map(({ assetId }) => assetId)).toEqual([CRATE]);
     expect(documents().prefabs[0]?.savedRevision).toBe(documents().prefabs[0]?.revision);
     expect(services.dialogs.store.getState().confirm).toMatchObject({
@@ -263,7 +262,7 @@ describe('the unsaved work', () => {
 
     await openAnswering(BOSS.id, (window) => window.dialogs.cancel());
 
-    expect(calls()).toEqual(['project:focusScene', 'assets:savePrefab']);
+    expect(calls()).toEqual(['project:focusScene', 'assets:saveDocument']);
     expectUntouched();
   });
 
@@ -394,7 +393,7 @@ describe('the gestures that change scene go through it', () => {
     await done;
 
     expect(calls()).toEqual([
-      'assets:savePrefab',
+      'assets:saveDocument',
       'project:deleteScene',
       'project:focusScene',
       'project:readScene',

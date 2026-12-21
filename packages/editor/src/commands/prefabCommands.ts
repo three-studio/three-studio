@@ -28,6 +28,7 @@ import {
   renameEntityReferences,
   setComponentsOf,
   splitInstancedId,
+  prefabKind,
 } from '@three-studio/core';
 import type { DocumentsService } from '../services/documents';
 import type { NotificationsService } from '../services/notifications';
@@ -60,10 +61,10 @@ export async function createPrefabFromEntity(services: ViewportServices, entityI
 
   try {
     const prefab = prefabFromEntities(name, scene, entityId);
-    const assetId = await assets.createPrefab(name, prefab);
+    const assetId = await assets.createDocument(prefabKind, name, prefab, prefab.id);
     // The prefab as this window read its file back, which is what an undo
     // finds there unless something changed it since.
-    const created = assets.store.getState().prefabs.get(assetId) ?? prefab;
+    const created = assets.library(prefabKind).documents.get(assetId) ?? prefab;
 
     documents.mutate(
       'Create prefab',
@@ -89,7 +90,7 @@ export async function createPrefabFromEntity(services: ViewportServices, entityI
         // mind. Redo writes it again under the *same* id — a fresh one would
         // leave the entity, restored by the undo patches, naming a prefab that
         // no longer answers to it. Written already, so the step writes nothing.
-        writes: [{ kind: 'prefab', asset: assetId, before: null, after: created }],
+        writes: [{ kind: prefabKind.id, asset: assetId, name: created.name, before: null, after: created }],
       },
     );
 
@@ -117,7 +118,7 @@ export function instantiatePrefab(
   position: [number, number, number] = [0, 0, 0],
   parentId: EntityId | null = null,
 ): void {
-  const prefab = assets.store.getState().prefabs.get(assetId);
+  const prefab = assets.library(prefabKind).documents.get(assetId);
   const template = createEntity(prefab?.name ?? 'Prefab', [createPrefabInstance(assetId)]);
   template.entity.transform.position = position;
 
@@ -146,7 +147,7 @@ export function instantiatePrefab(
  */
 export async function createVariant(services: ViewportServices, baseAssetId: AssetId): Promise<AssetId | null> {
   const { assets, dialogs, notifications } = services;
-  const base = assets.store.getState().prefabs.get(baseAssetId);
+  const base = assets.library(prefabKind).documents.get(baseAssetId);
   if (!base) {
     notifications.push({ kind: 'warning', title: 'That prefab is not in the project' });
     return null;
@@ -162,7 +163,7 @@ export async function createVariant(services: ViewportServices, baseAssetId: Ass
 
   try {
     const variant = prefabVariantOf(name, baseAssetId);
-    const assetId = await assets.createPrefab(name, variant);
+    const assetId = await assets.createDocument(prefabKind, name, variant, variant.id);
     notifications.push({
       kind: 'success',
       title: `Variant "${name}" created`,
@@ -219,7 +220,7 @@ export async function applyInstanceOverrides(
   if (!component) return;
 
   const { assetId } = component;
-  const prefab = assetId === null ? undefined : assets.store.getState().prefabs.get(assetId);
+  const prefab = assetId === null ? undefined : assets.library(prefabKind).documents.get(assetId);
   if (assetId === null || !prefab) {
     notifications.push({
       kind: 'warning',
@@ -277,7 +278,7 @@ export async function applyInstanceOverrides(
     },
     // One step. Writing the asset and clearing what it replaced is one action
     // to the user, and two entries would need two Cmd+Z to undo cleanly.
-    { writes: [{ kind: 'prefab', asset: assetId, before, after }] },
+    { writes: [{ kind: prefabKind.id, asset: assetId, name: before.name, before, after }] },
   );
 
   const instances = findPrefabInstances(assetId, scene).length;
@@ -319,7 +320,7 @@ export function instanceInfo(
   if (!component) return null;
 
   const { assetId } = component;
-  const prefab = assetId === null ? undefined : assets.store.getState().prefabs.get(assetId);
+  const prefab = assetId === null ? undefined : assets.library(prefabKind).documents.get(assetId);
   return {
     assetId,
     name: prefab?.name ?? 'Missing prefab',
@@ -369,7 +370,7 @@ export function unpackPrefabInstance(
   entityId: EntityId,
 ): void {
   const scene = documents.content();
-  const prefabs = assets.store.getState().prefabs;
+  const prefabs = assets.library(prefabKind).documents;
   const host = scene.entities.get(entityId);
   const component = host === undefined ? undefined : prefabInstanceOf(scene, entityId);
   if (!host || !component) return;

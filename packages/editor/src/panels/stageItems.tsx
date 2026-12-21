@@ -1,4 +1,4 @@
-import { variantBaseOf } from '@three-studio/core';
+import { variantBaseOf, prefabKind } from '@three-studio/core';
 import { tooltip } from '@three-studio/ui';
 import { Boxes, ChevronLeft, MousePointerClick, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -7,6 +7,7 @@ import { stop } from '../commands/playCommands';
 import { useServices } from '../servicesContext';
 import { captureHintText, type GameHold } from '../viewport/viewState';
 import { statsShown, useStage } from './stage';
+import { libraryIn } from '../services/assets';
 
 /*
  * The kernel's items over the Viewport's stage, each in its place (`stage.*`),
@@ -180,7 +181,7 @@ export function PrefabModeBar() {
   const services = useServices();
   const stack = useStore(services.documents.store, (s) => s.prefabs);
   const closeTo = (depth: number) => void services.documents.closePrefabs(depth);
-  const prefabs = useStore(services.assets.store, (s) => s.prefabs);
+  const prefabs = useStore(services.assets.store, (s) => libraryIn(s, prefabKind).documents);
 
   const deepest = stack.at(-1);
   if (!shown || deepest === undefined) return null;

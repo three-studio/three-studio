@@ -1,7 +1,16 @@
-import { componentsOfType, type EntityId, type ExpandedScene, type SceneDoc } from '@three-studio/core';
+import {
+  componentsOfType,
+  materialKind,
+  prefabKind,
+  type AssetId,
+  type EntityId,
+  type ExpandedScene,
+  type PrefabDoc,
+  type SceneDoc,
+} from '@three-studio/core';
 import { World, forgetRenderLists, type SceneBinder, type WorldOptions } from '@three-studio/runtime';
 import { DirectionalLight, GridHelper, Group, HemisphereLight, type Scene } from 'three/webgpu';
-import type { AssetsService, AssetsState } from '../services/assets';
+import type { AssetsService } from '../services/assets';
 import type { ConsoleService } from '../services/console';
 import type { DocumentsService } from '../services/documents';
 import type { ViewportRegistries } from './viewportRegistries';
@@ -140,7 +149,7 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
   let seen = 0;
   /** The libraries as the last call read them; the prefabs unread, so the first call makes a full pass. */
   let materials = options.materials;
-  let prefabs: AssetsState['prefabs'] | null = null;
+  let prefabs: ReadonlyMap<AssetId, PrefabDoc> | null = null;
   /** What the last expansion produced; see `expandDirty`. */
   let sources: ExpandedScene['sources'] = new Map();
   let lit = false;
@@ -151,11 +160,13 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
     // which is why there could only ever be one viewport.
     const changes = documents.changesSince(seen);
     seen = changes.revision;
-    const libraries = assets.store.getState();
-    const materialsMoved = libraries.materials !== materials;
-    const prefabsMoved = libraries.prefabs !== prefabs;
-    materials = libraries.materials;
-    prefabs = libraries.prefabs;
+    // By each kind's handle: a map lookup and an identity each, every frame.
+    const shared = assets.library(materialKind).documents;
+    const placed = assets.library(prefabKind).documents;
+    const materialsMoved = shared !== materials;
+    const prefabsMoved = placed !== prefabs;
+    materials = shared;
+    prefabs = placed;
 
     const entities = changes.entities === '*' ? undefined : changes.entities;
     const touchedEntities = entities === undefined || entities.size > 0;
@@ -185,7 +196,7 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
      * entities appear and vanish and there is nothing to name: the pass stays
      * full. Which is why the two tables are compared apart.
      */
-    const invalidated = materialsMoved ? binder.setMaterialLibrary(libraries.materials) : new Set<EntityId>();
+    const invalidated = materialsMoved ? binder.setMaterialLibrary(shared) : new Set<EntityId>();
 
     const dirty = prefabsMoved ? undefined : expandDirty(entities, sources, expanded.sources);
     const merged = dirty === undefined ? undefined : new Set([...dirty, ...invalidated]);

@@ -32,6 +32,9 @@ import {
   type ScriptComponent,
   type Vec3,
   unwrap,
+  prefabKind,
+  materialKind,
+  physicsMaterialKind,
 } from '@three-studio/core';
 import {
   AssetCache,
@@ -69,7 +72,14 @@ import {
 import type { Presentation } from '../src/viewport/Presentation';
 import { builtInRegistries } from './registries';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
-import { seed, testHost, testServices, type TestHost } from './services';
+import {
+  seed,
+  testHost,
+  testServices,
+  type TestHost,
+  seedDocuments,
+  watchSaves,
+} from './services';
 
 const registries = builtInRegistries();
 
@@ -200,10 +210,8 @@ describe('a play session', () => {
       scenes: [{ id: SCENE_ID, name: 'Level One', path: 'scenes/level-one.scene.json', shadowedBy: null }],
     });
     const root = createMeshEntity('box');
-    seed(services.assets.store, {
-      prefabs: new Map([[PREFAB_ID, { ...prefabWith('Crate', [root], root.entity.id), id: PREFAB_ID }]]),
-    });
-    vi.spyOn(services.assets, 'savePrefab').mockResolvedValue(undefined);
+    seedDocuments(services.assets, prefabKind, new Map([[PREFAB_ID, { ...prefabWith('Crate', [root], root.entity.id), id: PREFAB_ID }]]));
+    vi.spyOn(services.assets, 'saveDocument').mockResolvedValue(undefined);
     services.notifications.clear();
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
   });
@@ -253,7 +261,7 @@ describe('a play session', () => {
       // Leaving Prefab Mode saves, and it is the first thing a start does: a save
       // that fails is a start that throws before anything else has run.
       const cause = new Error('the prefab could not be saved');
-      vi.spyOn(services.assets, 'savePrefab').mockRejectedValue(cause);
+      vi.spyOn(services.assets, 'saveDocument').mockRejectedValue(cause);
       await services.documents.openPrefab(PREFAB_ID);
       compilesFail(services.scripts, []);
       const host = watching();
@@ -510,7 +518,7 @@ describe('a play session', () => {
       cube.entity.name = 'Cube';
       cube.components.push({ ...colliderType.create(), materialId: ICE });
       services.documents.load(sceneWith([cube]));
-      seed(services.assets.store, { physicsMaterials: new Map([[ICE, { ...createPhysicsMaterial(), friction: 0 }]]) });
+      seedDocuments(services.assets, physicsMaterialKind, new Map([[ICE, { ...createPhysicsMaterial(), friction: 0 }]]));
       watching();
 
       play();
@@ -765,9 +773,7 @@ describe('a play session', () => {
       // is in what Play would run, and not in what a launch sends, which keeps
       // the table from the press.
       const LATER = fixedId('asset', 'material-written-during-play');
-      seed(services.assets.store, {
-        materials: new Map(services.assets.store.getState().materials).set(LATER, createMaterial('#ff0000')),
-      });
+      seedDocuments(services.assets, materialKind, new Map(services.assets.library(materialKind).documents).set(LATER, createMaterial('#ff0000')));
       expect(readPlayInputs().materials.get(LATER)).toBeDefined();
       expect(launchSnapshot().materials.get(LATER)).toBeUndefined();
       expect(launchSnapshot().materials).toBe(atPress.materials);
@@ -786,7 +792,7 @@ describe('a play session', () => {
       // Stop pressed during that save is handled before Play has taken its
       // inputs, so nothing after it would clear what Play then takes.
       let finishSave: () => void = () => {};
-      vi.spyOn(services.assets, 'savePrefab').mockImplementation(
+      vi.spyOn(services.assets, 'saveDocument').mockImplementation(
         () => new Promise<void>((resolve) => (finishSave = resolve)),
       );
       vi.spyOn(services.scripts, 'build').mockImplementation(() => new Promise<boolean>(() => {}));
@@ -1152,8 +1158,8 @@ describe('a play session', () => {
     it('plays a linked physics material with the values tuned on it', async () => {
       const ice = { ...createPhysicsMaterial(), friction: 0.05 };
       const save = vi.fn(async () => {});
-      seed(services.assets.store, { physicsMaterials: new Map([[ICE, ice]]) });
-      vi.spyOn(services.assets, 'savePhysicsMaterial').mockImplementation(save);
+      seedDocuments(services.assets, physicsMaterialKind, new Map([[ICE, ice]]));
+      watchSaves(services.assets).on(physicsMaterialKind, save);
       const box = cube();
       const collider = componentOf(box, 'collider');
       collider.materialId = ICE;
@@ -1302,7 +1308,7 @@ describe('a play session', () => {
       const inside = createMeshEntity('sphere');
       inside.components.push({ ...colliderType.create(), shape: createColliderShape('sphere') });
       const BALL = fixedId('asset', 'ball');
-      seed(services.assets.store, { prefabs: new Map([[BALL, { ...prefabWith('Ball', [inside], inside.entity.id), id: BALL }]]) });
+      seedDocuments(services.assets, prefabKind, new Map([[BALL, { ...prefabWith('Ball', [inside], inside.entity.id), id: BALL }]]));
       const instance = createEntity('Ball', [createPrefabInstance(BALL)]);
       services.documents.load(sceneWith([instance]));
       const ball = componentOf(inside, 'collider');

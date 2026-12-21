@@ -512,7 +512,7 @@ export function editLinkedAsset(
   const after = structuredClone(linked.values);
   writePath(after, linked.path, value);
   documents.recordWrites(`Edit ${linked.noun} ${label}`, [
-    { kind: 'values', asset: linked.assetId, assetKind: linked.kind, before: linked.values, after },
+    { kind: linked.kind, asset: linked.assetId, name: linked.noun, before: linked.values, after },
   ]);
 }
 

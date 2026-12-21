@@ -1,43 +1,90 @@
 import {
   applyAssetChange,
   assetUrl,
-  conformMaterial,
-  conformPhysicsMaterial,
-  decodePrefab,
   emptyManifest,
   idMapOf,
   isAssetId,
-  jsonOf,
-  prefabJsonOf,
+  isRecord,
   readAssetManifest,
   type AssetChange,
   type AssetEntry,
   type AssetId,
+  type AssetKind,
   type AssetManifest,
   type CoreRegistries,
-  type PrefabDoc,
   type RefusedFile,
 } from '@three-studio/core';
 import type { StudioBridge } from '@three-studio/host-api';
 import { createStore } from 'zustand';
-import { remapFolder, type AssetsService, type AssetsState } from './assets';
+import { sameData } from '../state/sameData';
+import { libraryIn, remapFolder, type AssetsService, type AssetsState, type HeldLibrary } from './assets';
 
 /**
- * The window's assets service, given the registries every prefab's components
- * are decoded through and the host that reads and writes the files.
- *
- * Each time the prefab table moves, it is pushed into the document, whose
- * instances expand from it: the document is a module store until it has a
- * service of its own, and asking this one back would make it reach the
- * window's services.
+ * Every library kind's documents read from their files' texts, by kind: each
+ * file decoded by its kind's format under its key, here, with the window's
+ * registries, so that a document this build refuses is one the window can
+ * name with why. A kind whose documents and refusals are those `previous`
+ * holds keeps that object — a refresh that changed no prefab leaves the
+ * prefabs' identity, and the expansion, alone —, and the table is `previous`
+ * itself when no kind changed.
+ */
+function readLibraries(
+  registries: CoreRegistries,
+  texts: Readonly<Record<string, Readonly<Record<string, string>>>>,
+  manifest: AssetManifest,
+  previous: ReadonlyMap<AssetKind, HeldLibrary>,
+): ReadonlyMap<AssetKind, HeldLibrary> {
+  const paths = new Map(manifest.assets.map((asset) => [asset.id, asset.path]));
+  const next = new Map<AssetKind, HeldLibrary>();
+  for (const kind of registries.assetKinds.values()) {
+    const format = kind.library;
+    if (format === undefined) continue;
+    const documents = new Map<AssetId, unknown>();
+    const refused: [AssetId, RefusedFile][] = [];
+    for (const [id, text] of idMapOf(texts[kind.id] ?? {}, isAssetId)) {
+      const decoded = format.read(registries, text, id);
+      if (decoded.ok) documents.set(id, decoded.value);
+      else refused.push([id, { path: paths.get(id) ?? id, diagnostics: decoded.diagnostics }]);
+    }
+    // By path, in an order that does not depend on which read the main
+    // process finished first.
+    refused.sort(([, a], [, b]) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    const held = previous.get(kind.id);
+    const read = { format, documents, refused: new Map(refused) };
+    next.set(
+      kind.id,
+      held?.format === format && sameData(held.documents, read.documents) && sameData(held.refused, read.refused)
+        ? held
+        : read,
+    );
+  }
+  const unchanged = next.size === previous.size && [...next].every(([kind, held]) => previous.get(kind) === held);
+  return unchanged ? previous : next;
+}
+
+/** `libraries` without the documents of `gone`, each kind's object kept where it held none of them. */
+function withoutAssets(
+  libraries: ReadonlyMap<AssetKind, HeldLibrary>,
+  gone: ReadonlySet<AssetId>,
+): ReadonlyMap<AssetKind, HeldLibrary> {
+  const kept = <T,>(table: ReadonlyMap<AssetId, T>) => new Map([...table].filter(([id]) => !gone.has(id)));
+  const touches = (held: HeldLibrary) => [...gone].some((id) => held.documents.has(id) || held.refused.has(id));
+  return new Map(
+    [...libraries].map(([kind, held]) => [
+      kind,
+      touches(held) ? { format: held.format, documents: kept(held.documents), refused: kept(held.refused) } : held,
+    ]),
+  );
+}
+
+/**
+ * The window's assets service, given the registries every library document
+ * is decoded through and the host that reads and writes the files.
  */
 export function createAssetsService(registries: CoreRegistries, host: StudioBridge): AssetsService {
   const store = createStore<AssetsState>()(() => ({
     manifest: emptyManifest(),
-    materials: new Map(),
-    physicsMaterials: new Map(),
-    prefabs: new Map(),
-    refusedPrefabs: new Map(),
+    libraries: new Map(),
     revision: 0,
     loading: false,
     error: null,
@@ -51,14 +98,6 @@ export function createAssetsService(registries: CoreRegistries, host: StudioBrid
     tileSize: 88,
   }));
   const { getState: get, setState: set } = store;
-
-  /*
-   * The prefabs, a new table whenever one moves: the documents' expansion and
-   * the edit view read it by identity, with nothing pushed to them.
-   */
-  const setPrefabs = (prefabs: ReadonlyMap<AssetId, PrefabDoc>, partial: Partial<AssetsState> = {}): void => {
-    set({ ...partial, prefabs });
-  };
 
   /*
    * The manifest's entries by id, built at the first lookup after the manifest
@@ -142,81 +181,45 @@ export function createAssetsService(registries: CoreRegistries, host: StudioBrid
 
     refresh: () =>
       guard(async () => {
-        const [manifestJson, materialRecord, physicsMaterialRecord, prefabTexts] = await Promise.all([
-          host.assets.list(),
-          host.assets.readMaterials(),
-          host.assets.readPhysicsMaterials(),
-          host.assets.readPrefabs(),
-        ]);
+        const [manifestJson, texts] = await Promise.all([host.assets.list(), host.assets.readLibraries()]);
         // Each asset's settings crossed as JSON, read here by their kind with
         // the window's registries: the preload could not, a module's kind
         // included.
         const manifest = readAssetManifest(registries, manifestJson);
-        // Records over the bridge, Maps here: a key read back as an id is
-        // checked as one, and each file is decoded under it, here, so that a
-        // prefab this build refuses is one the window can name with why.
-        const prefabs = new Map<AssetId, PrefabDoc>();
-        const refused: [AssetId, RefusedFile][] = [];
-        for (const [id, text] of idMapOf(prefabTexts, isAssetId)) {
-          const decoded = decodePrefab(registries, text, id);
-          if (decoded.ok) prefabs.set(id, decoded.value);
-          else refused.push([id, { path: manifest.assets.find((asset) => asset.id === id)?.path ?? id, diagnostics: decoded.diagnostics }]);
-        }
-        // By path, in an order that does not depend on which read the main
-        // process finished first.
-        refused.sort(([, a], [, b]) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-        setPrefabs(prefabs, {
+        set({
           manifest,
-          materials: idMapOf(materialRecord, isAssetId),
-          physicsMaterials: idMapOf(physicsMaterialRecord, isAssetId),
-          refusedPrefabs: new Map(refused),
+          libraries: readLibraries(registries, texts, manifest, get().libraries),
           revision: get().revision + 1,
         });
       }),
 
-    createPrefab: async (name, prefab, assetId) => {
-      const created = await host.assets.createPrefab(name, jsonOf(prefabJsonOf(registries, prefab)), assetId ?? prefab.id);
+    library: (kind) => libraryIn(get(), kind),
+
+    createDocument: async (kind, name, document, assetId) => {
+      const format = kind.library;
+      if (format === undefined) throw new Error(`A ${kind.label.toLowerCase()} has no document to write.`);
+      const created = await host.assets.createDocument(kind.id, name, format.write(registries, document), assetId);
       await service.refresh();
       return created;
     },
 
-    createMaterial: async (name, material) => {
-      const assetId = await host.assets.createMaterial(name, material);
-      await service.refresh();
-      return assetId;
-    },
-
-    saveMaterial: async (assetId, material) => {
+    saveDocument: async (kind, assetId, document) => {
       const entry = service.byId(assetId);
-      if (!entry) return;
-      await host.assets.saveMaterial(entry.path, material);
-      // Update in place as well as re-reading: the round trip is a few
-      // milliseconds, and a slider that snaps back in between reads as a bug.
-      set({ materials: new Map(get().materials).set(assetId, material) });
-    },
-
-    createPhysicsMaterial: async (name, material) => {
-      const assetId = await host.assets.createPhysicsMaterial(name, material);
-      await service.refresh();
-      return assetId;
-    },
-
-    savePhysicsMaterial: async (assetId, material) => {
-      const entry = service.byId(assetId);
-      if (!entry) return;
-      await host.assets.savePhysicsMaterial(entry.path, material);
-      // In place as well, as `saveMaterial` does, so a slider does not snap back.
-      set({ physicsMaterials: new Map(get().physicsMaterials).set(assetId, material) });
-    },
-
-    savePrefab: async (assetId, prefab) => {
-      const entry = service.byId(assetId);
-      if (!entry) return;
-      await host.assets.savePrefab(entry.path, jsonOf(prefabJsonOf(registries, prefab)), assetId);
-      // Updated in place as well as written: every instance re-expands from
-      // this table, and waiting for a re-read would show the old shape in
-      // between.
-      setPrefabs(new Map(get().prefabs).set(assetId, prefab), { revision: get().revision + 1 });
+      const format = kind.library;
+      if (!entry || format === undefined) return;
+      await host.assets.saveDocument(kind.id, entry.path, format.write(registries, document));
+      const { libraries } = get();
+      const held = libraries.get(kind.id);
+      if (held === undefined) return;
+      const refused = new Map(held.refused);
+      refused.delete(assetId);
+      set({
+        libraries: new Map(libraries).set(kind.id, {
+          format: held.format,
+          documents: new Map(held.documents).set(assetId, document),
+          refused,
+        }),
+      });
     },
 
     remove: (assetPath) =>
@@ -226,13 +229,11 @@ export function createAssetsService(registries: CoreRegistries, host: StudioBrid
         const gone = new Set(get().manifest.assets.filter((a) => removed.has(a.path)).map((a) => a.id));
         adopt(change);
         if (gone.size === 0) return;
-        // Out of the tables too, which nothing reads again until a refresh:
+        // Out of the libraries too, which nothing reads again until a refresh:
         // Play went on bouncing a ball by a physics material the hierarchy
         // called gone, and a deleted material or prefab went on being drawn,
         // where the delete dialog says what linked it shows nothing.
-        const kept = <T,>(table: ReadonlyMap<AssetId, T>) => new Map([...table].filter(([id]) => !gone.has(id)));
-        const { materials, physicsMaterials, prefabs } = get();
-        setPrefabs(kept(prefabs), { materials: kept(materials), physicsMaterials: kept(physicsMaterials) });
+        set({ libraries: withoutAssets(get().libraries, gone) });
       }),
 
     move: (assetPath, targetFolder) =>
@@ -286,25 +287,9 @@ export function createAssetsService(registries: CoreRegistries, host: StudioBrid
     byKind: (kind) => get().manifest.assets.filter((asset) => asset.kind === kind),
 
     values(kind, assetId) {
-      const { materials, physicsMaterials } = get();
-      switch (kind) {
-        case 'material':
-          return materials.get(assetId) ?? null;
-        case 'physicsMaterial':
-          return physicsMaterials.get(assetId) ?? null;
-        default:
-          return null;
-      }
-    },
-    async saveValues(kind, assetId, values) {
-      switch (kind) {
-        case 'material':
-          return service.saveMaterial(assetId, conformMaterial(values));
-        case 'physicsMaterial':
-          return service.savePhysicsMaterial(assetId, conformPhysicsMaterial(values));
-        default:
-          return;
-      }
+      const held = get().libraries.get(kind);
+      const document = held?.format.values === undefined ? undefined : held.documents.get(assetId);
+      return isRecord(document) ? document : null;
     },
   };
   return service;

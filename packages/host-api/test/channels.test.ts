@@ -40,7 +40,7 @@ describe('every channel', () => {
   it('has a name of its own', () => {
     const names: string[] = [];
     eachChannel((channel) => names.push(channel.name));
-    expect(names.length).toBeGreaterThan(60);
+    expect(names.length).toBeGreaterThan(50);
     expect(new Set(names).size).toBe(names.length);
   });
 
@@ -95,7 +95,7 @@ describe('an argument out of its rule', () => {
   it('is refused at its index and its path', () => {
     expect(faults(CHANNELS.project.readScene.args([42]))).toEqual(['[0]: expected a string, found 42']);
     expect(faults(CHANNELS.project.open.args(['/p', 3]))).toEqual(['[1]: expected a scene id or null, found 3']);
-    expect(faults(CHANNELS.assets.createPrefab.args(['Crate', '{}', '']))).toEqual(['[2]: expected an asset id, found ""']);
+    expect(faults(CHANNELS.assets.createDocument.args(['prefab', 'Crate', '{}', '']))).toEqual(['[3]: expected an asset id, found ""']);
     expect(faults(CHANNELS.devices.restart.args(['../x']))).toEqual(['[0]: expected a device id, found "../x"']);
   });
 });

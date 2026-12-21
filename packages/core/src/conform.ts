@@ -1,10 +1,7 @@
 /*
  * Reading a value against the factory of its type.
  *
- * A leaf: it imports nothing, so any module may read its data through it. These
- * lived in `guards.ts`, which imports the project, asset and preference schemas
- * to name its four payloads, and a component's `fill` reaching for `conform`
- * there closed a cycle through `assets/schema.ts` and back into the scene.
+ * A leaf: it imports nothing, so any module may read its data through it.
  */
 
 /** An object that is neither `null` nor an array: what a record that arrived from elsewhere has to be. */

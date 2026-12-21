@@ -6,9 +6,16 @@ import {
   decodeAssetMeta,
   decodeAssetSettings,
   defineAssetKind,
+  createMaterial,
+  createMeshEntity,
+  createPrefabDoc,
   modelFormat,
   modelKind,
+  materialKind,
+  physicsMaterialKind,
+  prefabKind,
   textureKind,
+  valueLibrary,
   type Decoded,
 } from '../src/index';
 import { createCoreRegistries } from '../src/registries';
@@ -138,5 +145,56 @@ describe('a sidecar', () => {
     // The same sidecar in registries that know no kind at all.
     const bare = decodeAssetMeta(createCoreRegistries(), sidecar(textureKind.create()));
     expect(assertDefined(bare.ok ? bare.value : undefined, 'the read')).toMatchObject({ known: false, kind: 'texture' });
+  });
+});
+
+/*
+ * A library kind says how its documents are filed, once: the main, the window
+ * and the build read and write them through it. Read strictly, as a scene is.
+ */
+describe('a library kind’s format', () => {
+  const notes = valueLibrary({
+    suffix: '.note.json',
+    version: 2,
+    values: { text: { type: 'string', label: 'Text', default: '' } },
+  });
+
+  it('writes stable bytes, which read back as the document', () => {
+    const text = notes.write(registries, { text: 'hello' });
+    expect(text).toBe(JSON.stringify({ material: { text: 'hello' }, version: 2 }, null, 2));
+    expect(notes.read(registries, text, createAssetId())).toEqual({ ok: true, value: { text: 'hello' } });
+  });
+
+  it('refuses another version in one line, and a field missing or unknown at its path', () => {
+    const id = createAssetId();
+    expect(faults(notes.read(registries, JSON.stringify({ version: 1, material: { text: 'a' } }), id))).toEqual([
+      'version: written in format 1; this build reads format 2 and does not convert it',
+    ]);
+    expect(faults(notes.read(registries, JSON.stringify({ version: 2, material: { size: 3 } }), id))).toEqual([
+      'material.text: is missing',
+      'material.size: is no field this build reads',
+    ]);
+    expect(faults(notes.read(registries, JSON.stringify({ version: 2 }), id))).toEqual(['material: is missing']);
+    expect(faults(notes.read(registries, '{ not json', id))[0]).toContain('is not JSON');
+  });
+
+  it('is on the kernel’s three library kinds, a prefab read under the id it is given', () => {
+    expect([materialKind, physicsMaterialKind, prefabKind].map((kind) => kind.library?.suffix)).toEqual([
+      '.material.json',
+      '.physics-material.json',
+      '.prefab.json',
+    ]);
+    expect(materialKind.library?.values).toBeDefined();
+    expect(prefabKind.library?.values).toBeUndefined();
+    const material = assertDefined(materialKind.library, 'the material format');
+    expect(material.read(registries, material.write(registries, createMaterial()), createAssetId())).toEqual({
+      ok: true,
+      value: createMaterial(),
+    });
+    const prefab = assertDefined(prefabKind.library, 'the prefab format');
+    const crate = createMeshEntity('box');
+    const id = createAssetId();
+    const read = prefab.read(registries, prefab.write(registries, createPrefabDoc('Crate', [crate.entity], crate.entity.id)), id);
+    expect(read.ok && read.value.id).toBe(id);
   });
 });

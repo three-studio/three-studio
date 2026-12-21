@@ -18,6 +18,8 @@ import {
   type MaterialDef,
   type MeshComponent,
   type PhysicsMaterialDef,
+  materialKind,
+  physicsMaterialKind,
 } from '@three-studio/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { selectUndoLabel } from '../src/services/documents';
@@ -26,7 +28,7 @@ import { paneEntriesFor } from '../src/inspector/panes';
 import { editLinkedAsset, effectiveComponent, linkedAsset } from '../src/inspector/buildInspector';
 import { isAction, type ActionSpec } from '../src/inspector/schema';
 import { builtInRegistries } from './registries';
-import { seed, testServices } from './services';
+import { testServices, seedDocuments, watchSaves } from './services';
 
 const registries = builtInRegistries();
 const services = testServices({ registries });
@@ -54,25 +56,20 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
  * file with what its step left there.
  */
 const saves = {
-  saveMaterial: vi.spyOn(services.assets, 'saveMaterial').mockImplementation(async (assetId: AssetId, material: MaterialDef) => {
-    seed(services.assets.store, { materials: new Map(services.assets.store.getState().materials).set(assetId, material) });
+  saveMaterial: vi.fn((assetId: AssetId, material: MaterialDef) => {
+    seedDocuments(services.assets, materialKind, new Map(services.assets.library(materialKind).documents).set(assetId, material));
   }),
-  savePhysicsMaterial: vi
-    .spyOn(services.assets, 'savePhysicsMaterial')
-    .mockImplementation(async (assetId: AssetId, material: PhysicsMaterialDef) => {
-      seed(services.assets.store, {
-        physicsMaterials: new Map(services.assets.store.getState().physicsMaterials).set(assetId, material),
-      });
-    }),
-  createPhysicsMaterial: vi.spyOn(services.assets, 'createPhysicsMaterial').mockImplementation(async () => NEW_PHYSICS_MATERIAL),
+  savePhysicsMaterial: vi.fn((assetId: AssetId, material: PhysicsMaterialDef) => {
+    seedDocuments(services.assets, physicsMaterialKind, new Map(services.assets.library(physicsMaterialKind).documents).set(assetId, material));
+  }),
+  createDocument: vi.spyOn(services.assets, 'createDocument').mockImplementation(async () => NEW_PHYSICS_MATERIAL),
 };
+watchSaves(services.assets).on(materialKind, saves.saveMaterial).on(physicsMaterialKind, saves.savePhysicsMaterial);
 
 beforeEach(() => {
   for (const save of Object.values(saves)) save.mockClear();
-  seed(services.assets.store, {
-    materials: new Map([[STONE, stone]]),
-    physicsMaterials: new Map([[ICE, ice]]),
-  });
+  seedDocuments(services.assets, materialKind, new Map([[STONE, stone]]));
+  seedDocuments(services.assets, physicsMaterialKind, new Map([[ICE, ice]]));
   services.dialogs.cancel();
 });
 
@@ -216,15 +213,17 @@ describe('the collider’s two actions', () => {
     expect(services.dialogs.store.getState().prompt?.defaultValue).toBe('Cube Physics Material');
     services.dialogs.submit('Ice');
     await vi.waitFor(() => expect(colliderOf(cube).materialId).toBe(NEW_PHYSICS_MATERIAL));
-    expect(saves.createPhysicsMaterial).toHaveBeenCalledWith('Ice', own);
+    expect(saves.createDocument).toHaveBeenCalledWith(physicsMaterialKind, 'Ice', own, expect.anything());
 
     // The table as a refresh leaves it, the asset holding Ice's values.
-    seed(services.assets.store, {
-      physicsMaterials: new Map([
+    seedDocuments(
+      services.assets,
+      physicsMaterialKind,
+      new Map([
         [ICE, ice],
         [NEW_PHYSICS_MATERIAL, ice],
       ]),
-    });
+    );
     run(cube, 'Make Unique');
 
     expect(colliderOf(cube).material).toEqual(ice);

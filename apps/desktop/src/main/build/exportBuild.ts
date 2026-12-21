@@ -10,7 +10,10 @@ import {
   decodeScene,
   formatDiagnostics,
   jsonOf,
+  materialKind,
   normalizeBasePath,
+  physicsMaterialKind,
+  prefabKind,
   scenesLoading,
   unwrap,
   withSetting,
@@ -25,7 +28,7 @@ import {
 } from '@three-studio/core';
 import type { ExportProgress, ExportResult } from '@three-studio/host-api';
 import { AssetError } from '../assetFiles';
-import { readMaterialAssets, readPhysicsMaterialAssets, readPrefabAssets } from '../assetLibraries';
+import { readLibrary } from '../assetLibraries';
 import { scanAssets } from '../assetScan';
 import { resolveInside } from '../paths';
 import { findTemplate } from '../prebuilt';
@@ -251,11 +254,12 @@ async function planExport(
   // sidecars it finds missing or out of date, they also raced: a reader
   // catching a half-written one adopts the asset under a fresh id, and the
   // export ships a scene pointing at an id no longer on disk.
-  const [materials, physicsMaterials, { prefabs, refused: refusedPrefabs }] = await Promise.all([
-    readMaterialAssets(registries, projectPath, manifest),
-    readPhysicsMaterialAssets(registries, projectPath, manifest),
-    readPrefabAssets(registries, projectPath, manifest),
-  ]);
+  const [{ documents: materials }, { documents: physicsMaterials }, { documents: prefabs, refused: refusedPrefabs }] =
+    await Promise.all([
+      readLibrary(registries, projectPath, materialKind, manifest),
+      readLibrary(registries, projectPath, physicsMaterialKind, manifest),
+      readLibrary(registries, projectPath, prefabKind, manifest),
+    ]);
   const byId = new Map(manifest.assets.map((asset) => [asset.id, asset]));
 
   report(0.2, 'Reading the player');

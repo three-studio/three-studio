@@ -16,6 +16,9 @@ import {
   type AssetId,
   type OpenProject,
   type RefusedFile,
+  prefabKind,
+  materialKind,
+  createMaterial,
 } from '@three-studio/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prefabWith } from '../../core/test/fixtures';
@@ -140,16 +143,14 @@ describe('a prefab this build refuses', () => {
         ...emptyManifest(),
         assets: [prefabAsset(TREE, 'assets/prefabs/Tree.prefab.json'), prefabAsset(OLD, 'assets/prefabs/Old.prefab.json')],
       },
-      'assets:readMaterials': {},
-      'assets:readPhysicsMaterials': {},
-      'assets:readPrefabs': { [TREE]: tree, [OLD]: old },
+      'assets:readLibraries': { prefab: { [TREE]: tree, [OLD]: old } },
     });
     const { assets } = testServices({ registries, host: host.bridge });
 
     await assets.refresh();
 
-    expect([...assets.store.getState().prefabs.keys()]).toEqual([TREE]);
-    expect(assets.store.getState().refusedPrefabs).toEqual(
+    expect([...assets.library(prefabKind).documents.keys()]).toEqual([TREE]);
+    expect(assets.library(prefabKind).refused).toEqual(
       new Map([
         [
           OLD,
@@ -163,6 +164,29 @@ describe('a prefab this build refuses', () => {
   });
 });
 
+describe('a material file this build refuses', () => {
+  it('is named when the project opens, as a refused prefab is, and what links it plays its own values', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const FUTURE = fixedId('asset', 'future');
+    const path = 'assets/materials/Future.material.json';
+    const host = testHost({
+      'assets:list': {
+        ...emptyManifest(),
+        assets: [{ ...prefabAsset(FUTURE, path), kind: 'material', settings: defaultSettings(registries, 'material', path) }],
+      },
+      'assets:readLibraries': { material: { [FUTURE]: JSON.stringify({ version: 99, material: createMaterial() }) } },
+    });
+    const { project, assets, notifications } = testServices({ registries, host: host.bridge });
+
+    project.adopt(opened(serializeScene(registries, createEmptyScene())));
+
+    await vi.waitFor(() => expect(notifications.store.getState().toasts.filter((toast) => toast.kind === 'warning')).toHaveLength(1));
+    expect(assets.library(materialKind).documents.size).toBe(0);
+    expect(assets.values('material', FUTURE)).toBeNull();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(path));
+  });
+});
+
 describe('a sidecar this build refuses', () => {
   const SIDECAR: RefusedFile = {
     path: 'assets/textures/brick.png.meta.json',
@@ -173,9 +197,7 @@ describe('a sidecar this build refuses', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const host = testHost({
       'assets:list': { ...emptyManifest(), refused: [SIDECAR] },
-      'assets:readMaterials': {},
-      'assets:readPhysicsMaterials': {},
-      'assets:readPrefabs': {},
+      'assets:readLibraries': {},
     });
     const { project, notifications } = testServices({ registries, host: host.bridge });
 

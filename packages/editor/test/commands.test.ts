@@ -16,6 +16,7 @@ import {
   type ProjectFile,
   type SceneEntry,
   type SceneId,
+  prefabKind,
 } from '@three-studio/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
@@ -23,7 +24,7 @@ import { addEntity, groupSelection } from '../src/commands/sceneCommands';
 import { contextFor, contextForAsset, contextForScene, currentContext, defineCommand } from '../src/commands/command';
 import { paletteEntries } from '../src/shell/palette';
 import { builtInRegistries } from './registries';
-import { captureConsole, seed, testServices } from './services';
+import { captureConsole, seed, testServices, seedDocuments } from './services';
 import { deleteAsset, revealAsset } from '../src/commands/assetCommands';
 import {
   captureDevices,
@@ -310,8 +311,10 @@ describe('the two prefab menus ask one question', () => {
     services.documents.mutate('Instance', (draft) => {
       putComponent(draft, id, createPrefabInstance(PREFAB));
     });
-    seed(services.assets.store, {
-      prefabs: new Map([
+    seedDocuments(
+      services.assets,
+      prefabKind,
+      new Map([
         [
           PREFAB,
           {
@@ -325,7 +328,7 @@ describe('the two prefab menus ask one question', () => {
           },
         ],
       ]),
-    });
+    );
     services.documents.select([id]);
     return id;
   }
@@ -708,7 +711,7 @@ describe('the gestures that were rows of the menus', () => {
   /** A cube, an instance of a prefab the project holds, and what the instance produces. */
   function placed(): { cube: EntityId; crate: EntityId; produced: EntityId } {
     const inside = createMeshEntity('box');
-    seed(services.assets.store, { prefabs: new Map([[PREFAB, { ...prefabWith('Crate', [inside], inside.entity.id), id: PREFAB }]]) });
+    seedDocuments(services.assets, prefabKind, new Map([[PREFAB, { ...prefabWith('Crate', [inside], inside.entity.id), id: PREFAB }]]));
     const cube = createMeshEntity('box');
     const instance = createEntity('Crate', [createPrefabInstance(PREFAB)]);
     services.documents.load(sceneWith([cube, instance]));
@@ -731,7 +734,7 @@ describe('the gestures that were rows of the menus', () => {
     expect(revealPrefab.can(contextFor(registries, services, [crate, cube]))).toBe(false);
 
     // A prefab the project no longer holds has no tile to show.
-    seed(services.assets.store, { prefabs: new Map() });
+    seedDocuments(services.assets, prefabKind, new Map());
     expect(revealPrefab.can(contextFor(registries, services, [crate]))).toBe(false);
     expect(revealPrefab.can(contextFor(registries, services, [produced]))).toBe(false);
   });

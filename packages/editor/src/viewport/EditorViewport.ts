@@ -5,6 +5,7 @@ import {
   capabilitiesOf,
   type EntityId,
   type SettingsValues,
+  materialKind,
 } from '@three-studio/core';
 import {
   StudioTime,
@@ -207,7 +208,7 @@ export class EditorViewport {
       renderer: view.renderer,
       // Shared materials are pushed in rather than pulled: the binder builds a
       // mesh synchronously, so it cannot await one.
-      materials: services.assets.store.getState().materials,
+      materials: services.assets.library(materialKind).documents,
       time: this.time,
       console: services.console,
     });

@@ -21,11 +21,9 @@ import {
 } from '../decoded';
 import type { AssetKind, AssetKindId, AssetSettings } from './kind';
 import type { AssetKindDefinition } from './kindDefinition';
-import type { TextureEncoding } from './kinds';
+import type { TextureEncoding } from './kinds/texture';
 
 export type { AssetKind, AssetKindId, AssetKinds, AssetSettings } from './kind';
-
-export const MATERIAL_ASSET_VERSION = 1;
 
 /**
  * Shape of the files an exported build carries beside the player.
@@ -208,36 +206,6 @@ export interface BuildManifest {
    * that can be answered reliably.
    */
   scripts: string | null;
-}
-
-/**
- * On-disk shape of a preset material, `assets/materials/<name>.material.json`.
- *
- * The parameters are the same `MaterialDef` a mesh carries inline, which is
- * what makes extraction a move rather than a conversion: saving an embedded
- * material as an asset writes exactly what was already there.
- */
-export interface MaterialAssetFile {
-  version: number;
-  material: MaterialDef;
-}
-
-/**
- * Shape of `assets/physics-materials/<name>.physics-material.json`.
- *
- * A file of a later version is left out, and the colliders that link it play
- * with their own values: a newer build may have given the material something
- * this one would drop.
- */
-export const PHYSICS_MATERIAL_ASSET_VERSION = 1;
-
-/**
- * A physics material on disk: the same `PhysicsMaterialDef` a collider embeds,
- * so saving a collider's own values as an asset is a move, as it is for a mesh.
- */
-export interface PhysicsMaterialAssetFile {
-  version: number;
-  material: PhysicsMaterialDef;
 }
 
 /**

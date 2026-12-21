@@ -12,9 +12,7 @@ import type {
   ImportSessionStateJson,
   LaunchSnapshotJson,
   LayoutPreferences,
-  MaterialDef,
   OpenProject,
-  PhysicsMaterialDef,
   ProjectContents,
   ProjectFile,
   ProjectSummary,
@@ -332,40 +330,26 @@ export type AssetCalls = {
   removeFolder: Call<[folder: string], AssetChange>;
   updateSettings: Call<[assetPath: string, settings: AssetSettingsJson], void>;
   /**
-   * Every preset material in the project, by asset id.
+   * Every library kind's documents — materials, physics materials, prefabs, a
+   * module's —, each file's text, by kind id then asset id.
    *
-   * Read in one go rather than per reference: the binder builds a mesh
-   * synchronously, so a material it has to await would render untextured for a
-   * frame. They are a few hundred bytes each. A record, as a message is; the
-   * window reads it into a Map with `idMapOf`.
+   * Read in one go rather than per reference: the binder builds a mesh and
+   * expands a prefab synchronously, so a document it has to await would show
+   * a frame without it. Text because a document may hold Maps, which Electron
+   * does not promise its bridge carries, and because only the window's
+   * registries read every kind: it decodes each by its kind's format, and
+   * names the ones it refuses.
    */
-  readMaterials: Call<[], Record<string, MaterialDef>>;
-  /** Writes a new material asset and returns its id. */
-  createMaterial: Call<[name: string, material: MaterialDef], AssetId>;
+  readLibraries: Call<[], Record<string, Record<string, string>>>;
   /**
-   * Every prefab in the project, by asset id, each as the JSON of its document.
-   * Read in one go, like materials. Text because a document holds Maps, which
-   * Electron does not promise its bridge carries: the window reads each with
-   * `decodePrefab`, under its key.
+   * Writes a new document of a library kind, from its file's text, under
+   * `assetId` — a prefab's own, or the one an undone creation had — with its
+   * sidecar; returns the id. Decoded by the kind's format first: a document it
+   * refuses rejects the call, naming each fault.
    */
-  readPrefabs: Call<[], Record<string, string>>;
-  /**
-   * Writes a new prefab asset from its document's JSON under `assetId`, and
-   * returns it: the id the document was made with, or — for the redo of an
-   * undone creation — the one the entity already names. A prefab's JSON holds
-   * no id of its own.
-   */
-  createPrefab: Call<[name: string, prefabJson: string, assetId: AssetId], AssetId>;
-  /** Overwrites an existing material asset, by project-relative path. */
-  saveMaterial: Call<[assetPath: string, material: MaterialDef], void>;
-  /** Every physics material in the project, by asset id. Read in one go, like materials. */
-  readPhysicsMaterials: Call<[], Record<string, PhysicsMaterialDef>>;
-  /** Writes a new physics material asset and returns its id. */
-  createPhysicsMaterial: Call<[name: string, material: PhysicsMaterialDef], AssetId>;
-  /** Overwrites an existing physics material asset, by project-relative path. */
-  savePhysicsMaterial: Call<[assetPath: string, material: PhysicsMaterialDef], void>;
-  /** Overwrites an existing prefab asset, by project-relative path, with its document's JSON, read under its asset id. */
-  savePrefab: Call<[assetPath: string, prefabJson: string, assetId: AssetId], void>;
+  createDocument: Call<[kind: string, name: string, text: string, assetId: AssetId], AssetId>;
+  /** Overwrites a document of a library kind, by project-relative path, with its file's text, decoded first. */
+  saveDocument: Call<[kind: string, assetPath: string, text: string], void>;
   /**
    * Opens the containing folder in the OS file browser, the file selected.
    *

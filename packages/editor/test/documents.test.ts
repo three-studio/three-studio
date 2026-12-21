@@ -31,6 +31,7 @@ import {
   type EntityId,
   type EntityTemplate,
   type PrefabDoc,
+  prefabKind,
 } from '@three-studio/core';
 import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '@three-studio/runtime/assets/AssetResolver';
@@ -70,7 +71,7 @@ import {
 import { Selection } from '../src/state/selection';
 import { builtInRegistries } from './registries';
 import { watchUnsaved } from '../src/state/unsaved';
-import { seed, testHost, testServices } from './services';
+import { seed, testHost, testServices, seedDocuments } from './services';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
 import { createNotificationsService } from '../src/services/notifications';
 
@@ -100,7 +101,7 @@ const GONE = fixedId('entity', 'gone');
 
 beforeEach(() => {
   documents.load(createEmptyScene());
-  seed(services.assets.store, { prefabs: new Map() });
+  seedDocuments(services.assets, prefabKind, new Map());
 });
 
 /*
@@ -944,9 +945,7 @@ describe('the companions a rigid body brings', () => {
   it('sees the colliders inside a prefab placed under it', () => {
     const crate = withCollider();
     const CRATE = fixedId('asset', 'crate');
-    seed(services.assets.store, {
-      prefabs: new Map([[CRATE, { ...prefabWith('Crate', [crate], crate.entity.id), id: CRATE }]]),
-    });
+    seedDocuments(services.assets, prefabKind, new Map([[CRATE, { ...prefabWith('Crate', [crate], crate.entity.id), id: CRATE }]]));
     const cart = cartOver(createEntity('Crate', [createPrefabInstance(CRATE)]));
 
     addComponentWithDependencies(documents, registries, cart, 'rigidbody');
@@ -1067,9 +1066,7 @@ describe('references to the entities copied with them', () => {
     frame.entity.children = [door.entity.id];
     door.entity.parent = frame.entity.id;
     const DOORWAY = fixedId('asset', 'doorway');
-    seed(services.assets.store, {
-      prefabs: new Map([[DOORWAY, { ...prefabWith('Doorway', [frame, door], frame.entity.id), id: DOORWAY }]]),
-    });
+    seedDocuments(services.assets, prefabKind, new Map([[DOORWAY, { ...prefabWith('Doorway', [frame, door], frame.entity.id), id: DOORWAY }]]));
     const host = addEntity(documents, createEntity('Doorway', [createPrefabInstance(DOORWAY)]));
 
     unpackPrefabInstance(registries, { ...services, notifications: quiet() }, host);
@@ -1380,22 +1377,27 @@ describe('the scene and the prefabs opened over it', () => {
 
   /** A window of its own, a room and a crate in its project, and a host that takes their saves. */
   function windowWithPrefabs() {
-    const host = testHost({ 'assets:savePrefab': undefined });
+    const host = testHost({ 'assets:saveDocument': undefined });
     const own = testServices({ registries, host: host.bridge });
-    seed(own.assets.store, {
-      manifest: { ...emptyManifest(), assets: [prefabEntry(CRATE, 'Crate'), prefabEntry(ROOM, 'Room')] },
-      prefabs: new Map([
+    seed(own.assets.store, { manifest: { ...emptyManifest(), assets: [prefabEntry(CRATE, 'Crate'), prefabEntry(ROOM, 'Room')] } });
+    seedDocuments(
+      own.assets,
+      prefabKind,
+      new Map([
         [CRATE, prefabNamed('Crate', CRATE)],
         [ROOM, prefabNamed('Room', ROOM)],
       ]),
-    });
+    );
     return {
       host,
       services: own,
       documents: own.documents,
       /** The prefabs written, by id, in order. */
-      saves: () => host.invoked.filter(([name]) => name === 'assets:savePrefab').map(([, args]) => args[2]),
-      stored: (id: AssetId) => assertDefined(own.assets.store.getState().prefabs.get(id), 'the stored prefab'),
+      saves: () =>
+        host.invoked
+          .filter(([name]) => name === 'assets:saveDocument')
+          .map(([, args]) => own.assets.store.getState().manifest.assets.find((asset) => asset.path === args[1])?.id),
+      stored: (id: AssetId) => assertDefined(own.assets.library(prefabKind).documents.get(id), 'the stored prefab'),
     };
   }
 
@@ -1533,7 +1535,7 @@ describe('the scene and the prefabs opened over it', () => {
     const before = documents.expanded();
 
     const barrel = prefabNamed('Barrel', CRATE);
-    await own.assets.savePrefab(CRATE, barrel);
+    await own.assets.saveDocument(prefabKind, CRATE, barrel);
 
     const after = documents.expanded();
     expect(after).not.toBe(before);
@@ -1615,7 +1617,7 @@ describe('the expansion everything shares', () => {
   const ROCK = fixedId('entity', 'rock');
 
   beforeEach(() => {
-    seed(services.assets.store, { prefabs: new Map([[TREE, treePrefab()]]) });
+    seedDocuments(services.assets, prefabKind, new Map([[TREE, treePrefab()]]));
     const rock = createEntity('Rock');
     rock.entity.id = ROCK;
     documents.load(sceneWith([createEntity('Tree', [createPrefabInstance(TREE)]), rock]));
@@ -1633,7 +1635,7 @@ describe('the expansion everything shares', () => {
 
     // Editing a prefab changes what a scene shows without touching a single
     // entity in it: the table's identity is what says so.
-    seed(services.assets.store, { prefabs: new Map([[TREE, treePrefab()]]) });
+    seedDocuments(services.assets, prefabKind, new Map([[TREE, treePrefab()]]));
     expect(documents.expanded()).not.toBe(second);
   });
 

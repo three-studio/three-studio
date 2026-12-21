@@ -1,7 +1,7 @@
 import { rm } from 'node:fs/promises';
 import { basename, join, posix } from 'node:path';
 import { ASSETS_DIR, CACHE_DIR, decodeAssetManifestJson, formatDiagnostics, isRecord, readAssetManifest } from '@three-studio/core';
-import { readMaterialAssets, readPhysicsMaterialAssets, readPrefabAssets } from '../../../apps/desktop/src/main/assetLibraries';
+import { readLibraryTexts } from '../../../apps/desktop/src/main/assetLibraries';
 import { moveAsset, renameAssetFolder } from '../../../apps/desktop/src/main/assetMutations';
 import { scanAssets } from '../../../apps/desktop/src/main/assetScan';
 import { ASSETS, assetTextures, writeAssetsProject } from '../generate/projects';
@@ -104,16 +104,13 @@ export async function ipcBytes(
   const newName = renamed.addedFolders[0];
   if (newName === undefined) throw new Error(`renaming ${subject.folder} renamed nothing`);
   await renameAssetFolder(project, newName, basename(subject.folder));
-  const libraries = [
-    await readMaterialAssets(registries, project, manifest),
-    await readPhysicsMaterialAssets(registries, project, manifest),
-    (await readPrefabAssets(registries, project, manifest)).prefabs,
-  ];
+  // Every library kind's files, as `assets.readLibraries` carries them.
+  const libraries = await readLibraryTexts(registries, project, manifest);
   return {
     list: jsonBytes(manifest),
     move: jsonBytes(moved),
     renameFolder: jsonBytes(renamed),
-    refresh: jsonBytes(manifest) + libraries.reduce((sum, library) => sum + jsonBytes(library), 0),
+    refresh: jsonBytes(manifest) + jsonBytes(libraries),
   };
 }
 

@@ -217,14 +217,9 @@ export function watchLiveReload(
     services.documents.store.subscribe((state, before) => {
       if (state.scene.content !== before.scene.content || state.prefabs !== before.prefabs) poke();
     }),
+    // The libraries, a new table only when one of them changes.
     services.assets.store.subscribe((state, before) => {
-      if (
-        state.materials !== before.materials ||
-        state.physicsMaterials !== before.physicsMaterials ||
-        state.prefabs !== before.prefabs
-      ) {
-        poke();
-      }
+      if (state.libraries !== before.libraries) poke();
     }),
     services.project.store.subscribe((state, before) => {
       if (state.project !== before.project || state.scenes !== before.scenes) poke();

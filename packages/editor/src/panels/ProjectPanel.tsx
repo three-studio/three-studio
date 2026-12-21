@@ -12,7 +12,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import { createPhysicsMaterial } from '@three-studio/core';
+import { createPhysicsMaterial, physicsMaterialKind, createAssetId } from '@three-studio/core';
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { useStore } from 'zustand';
 import { childFolders, filterAndSortAssets } from '../services/assets';
@@ -157,7 +157,7 @@ export function ProjectPanel() {
             })
               .then(async (name) => {
                 if (!name) return;
-                store.reveal(await store.createPhysicsMaterial(name, createPhysicsMaterial()));
+                store.reveal(await store.createDocument(physicsMaterialKind, name, createPhysicsMaterial(), createAssetId()));
               })
               .catch((cause: unknown) => {
                 console.error('[assets] could not create the physics material:', cause);

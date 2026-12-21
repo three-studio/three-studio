@@ -5,6 +5,8 @@ import {
   type CoreRegistries,
   type EntityId,
   type PhysicsMaterialDef,
+  physicsMaterialKind,
+  createAssetId,
 } from '@three-studio/core';
 import { setComponentNestedField } from '../../commands/sceneCommands';
 import { extendPane } from '../../inspector/fields';
@@ -32,7 +34,7 @@ async function extractPhysicsMaterial(
   });
   if (name === null) return;
 
-  const assetId = await services.assets.createPhysicsMaterial(name, material);
+  const assetId = await services.assets.createDocument(physicsMaterialKind, name, material, createAssetId());
   setComponentNestedField(services.documents, registries, services.notifications, entityId, componentId, ['materialId'], assetId);
 }
 
@@ -80,8 +82,7 @@ export const pane = extendPane('collider', {
           if (component.type !== 'collider' || component.materialId === null) return;
           // The shared values copied in before unlinking, so the collider grips
           // as it did. A link the project cannot answer played its own already.
-          const { physicsMaterials } = services.assets.store.getState();
-          const shared = linkedPhysicsMaterial(component.materialId, physicsMaterials);
+          const shared = linkedPhysicsMaterial(component.materialId, services.assets.library(physicsMaterialKind).documents);
           if (shared) {
             setComponentNestedField(services.documents, registries, services.notifications, entityId, componentId, ['material'], {
               ...shared,

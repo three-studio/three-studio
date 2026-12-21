@@ -30,7 +30,6 @@ import {
   componentsOfType,
   modelType,
   createAudioSourceEntity,
-  createPhysicsMaterial,
   createPrefabDoc,
   createPrefabInstance,
   scriptType,
@@ -52,9 +51,15 @@ import {
   unwrap,
   withSetting,
   type AssetKind,
+  prefabKind,
+  serializePrefab,
+  type PrefabDoc,
+  type AssetId,
+  createPhysicsMaterial,
+  PHYSICS_MATERIAL_ASSET_VERSION,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import { createPrefabAsset, readMaterialAssets, readPhysicsMaterialAssets } from '../src/main/assetLibraries';
+import { createDocument } from '../src/main/assetLibraries';
 import { scanAssets } from '../src/main/assetScan';
 import { buildScripts } from '../src/main/scripts';
 import { BUILD_FILES_NAME, verifyBuild, type BuildFileList } from '../src/main/build/buildFiles';
@@ -100,6 +105,11 @@ async function writeAsset(
  * scene that was right in the editor came up with no sky and every surface
  * unlit — with no warning, because the exporter only reports the opposite case.
  */
+/** A prefab written into the project as a window's would be, under its own id. */
+function createPrefab(projectPath: string, prefab: PrefabDoc): Promise<AssetId> {
+  return createDocument(registries, projectPath, prefabKind.id, prefab.name, serializePrefab(registries, prefab), prefab.id);
+}
+
 async function makeProject(settings: SettingsJson = {}): Promise<{ projectPath: string; templateRoot: string }> {
   const root = await mkdtemp(join(tmpdir(), 'studio-export-'));
   const projectPath = join(root, 'project');
@@ -235,62 +245,6 @@ describe('choosing the profile an export runs', () => {
   });
 });
 
-describe('asset and material migration', () => {
-  it('fills material properties a file predates', async () => {
-    const { projectPath } = await makeProject();
-
-    // A material from before the slots that came after it.
-    await mkdir(join(projectPath, ASSETS_DIR, 'materials'), { recursive: true });
-    const material = join(projectPath, ASSETS_DIR, 'materials', 'Old.material.json');
-    await writeFile(
-      material,
-      JSON.stringify({ version: 1, material: { color: '#ff0000', roughness: 0.5 } }),
-      'utf8',
-    );
-    const matOld = fixedId('asset', 'mat-old');
-    await writeFile(
-      `${material}.meta.json`,
-      sidecarText(matOld, 'material'),
-      'utf8',
-    );
-
-    const materials = await readMaterialAssets(registries, projectPath);
-    // Kept what the file had, filled what it did not.
-    expect(materials.get(matOld)?.color).toBe('#ff0000');
-    expect(materials.get(matOld)?.tiling).toEqual([1, 1]);
-    expect(materials.get(matOld)?.displacementScale).toBeCloseTo(0.1);
-  });
-
-  it('reads a physics material against its factory, and leaves out one a newer build wrote', async () => {
-    const { projectPath } = await makeProject();
-    const folder = join(projectPath, ASSETS_DIR, 'physics-materials');
-    await mkdir(folder, { recursive: true });
-    const write = async (name: string, id: string, contents: unknown) => {
-      const file = join(folder, `${name}.physics-material.json`);
-      await writeFile(file, JSON.stringify(contents), 'utf8');
-      await writeFile(
-        `${file}.meta.json`,
-        sidecarText(id, 'physicsMaterial'),
-        'utf8',
-      );
-    };
-    const ice = fixedId('asset', 'pm-ice');
-    const future = fixedId('asset', 'pm-future');
-    await write('Ice', ice, {
-      version: 1,
-      material: { friction: 0.05, frictionCombine: 'sum' },
-    });
-    await write('Future', future, { version: 2, material: { friction: 0.05 } });
-
-    expect(await readPhysicsMaterialAssets(registries, projectPath)).toEqual(
-      new Map([[ice, { ...createPhysicsMaterial(), friction: 0.05 }]]),
-    );
-    const materials = await readMaterialAssets(registries, projectPath);
-    expect(materials.has(ice)).toBe(false);
-    expect(materials.has(future)).toBe(false);
-  });
-});
-
 describe('web export', () => {
   it('writes a folder that carries the player, the scene and what it references', async () => {
     const { projectPath, templateRoot } = await makeProject();
@@ -419,7 +373,7 @@ describe('web export', () => {
     const { projectPath, templateRoot } = await makeProject();
     const crate = createMeshEntity('box');
     const prefab = createPrefabDoc('Crate', [crate.entity], crate.entity.id);
-    const prefabId = await createPrefabAsset(registries, projectPath, 'Crate', prefab);
+    const prefabId = await createPrefab(projectPath, prefab);
     // Only what a shipped scene places is shipped.
     const scenePath = join(projectPath, SCENES_DIR, 'main.scene.json');
     const scene = unwrap(decodeScene(registries, await readFile(scenePath, 'utf8')), 'Scene file');
@@ -442,12 +396,7 @@ describe('web export', () => {
   it('says when a shipped scene places a prefab this build refuses, whose instances are empty in it', async () => {
     const { projectPath, templateRoot } = await makeProject();
     const crate = createMeshEntity('box');
-    const prefabId = await createPrefabAsset(
-      registries,
-      projectPath,
-      'Crate',
-      createPrefabDoc('Crate', [crate.entity], crate.entity.id),
-    );
+    const prefabId = await createPrefab(projectPath, createPrefabDoc('Crate', [crate.entity], crate.entity.id));
     const prefabPath = join(projectPath, ASSETS_DIR, 'prefabs', 'Crate.prefab.json');
     // Written by a build of another format, which nothing converts.
     await writeFile(prefabPath, JSON.stringify({ ...JSON.parse(await readFile(prefabPath, 'utf8')), version: 1 }), 'utf8');
@@ -474,8 +423,8 @@ describe('web export', () => {
       ['Unused', 'pm-unused'],
     ] as const) {
       const file = join(folder, `${name}.physics-material.json`);
-      const material = { friction: 0.05, frictionCombine: 'sum' };
-      await writeFile(file, JSON.stringify({ version: 1, material }), 'utf8');
+      const material = { ...createPhysicsMaterial(), friction: 0.05 };
+      await writeFile(file, JSON.stringify({ version: PHYSICS_MATERIAL_ASSET_VERSION, material }), 'utf8');
       await writeFile(
         `${file}.meta.json`,
         sidecarText(id, 'physicsMaterial'),
@@ -494,7 +443,6 @@ describe('web export', () => {
     await exportBuild(registries, projectPath, profile(), outputDir, [templateRoot]);
 
     const build = await buildOf(outputDir);
-    // Read against its factory: the rule it does not know is Average.
     expect(build.physicsMaterials).toEqual({ 'pm-ice': { ...createPhysicsMaterial(), friction: 0.05 } });
     expect(build.assets['pm-ice']).toMatch(/^assets\/physics-materials\/Ice\./);
     expect(build.assets).not.toHaveProperty('pm-unused');

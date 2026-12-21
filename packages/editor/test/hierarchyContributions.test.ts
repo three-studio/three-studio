@@ -14,6 +14,7 @@ import {
   type EntityId,
   type HierarchyDecorationId,
   type SceneDoc,
+  prefabKind,
 } from '@three-studio/core';
 import { EyeOff } from 'lucide-react';
 import { createElement } from 'react';
@@ -40,7 +41,7 @@ import type { EditorServices } from '../src/services/services';
 import { ServicesContext } from '../src/servicesContext';
 import { Selection } from '../src/state/selection';
 import { builtInRegistries } from './registries';
-import { captureConsole, seed, testServices } from './services';
+import { captureConsole, seed, testServices, seedDocuments } from './services';
 
 const registries = builtInRegistries();
 
@@ -71,8 +72,13 @@ function projectServices(): EditorServices {
   const services = testServices({ registries });
   seed(services.assets.store, {
     manifest: { ...emptyManifest(), assets: [entry(PREFAB, 'assets/prefabs/Door.prefab.json'), entry(OLD, OLD_PATH)] },
-    refusedPrefabs: new Map([[OLD, { path: OLD_PATH, ...versionRefusal(PREFAB_FORMAT_VERSION - 1, PREFAB_FORMAT_VERSION) }]]),
   });
+  seedDocuments(
+    services.assets,
+    prefabKind,
+    services.assets.library(prefabKind).documents,
+    new Map([[OLD, { path: OLD_PATH, ...versionRefusal(PREFAB_FORMAT_VERSION - 1, PREFAB_FORMAT_VERSION) }]]),
+  );
   return services;
 }
 

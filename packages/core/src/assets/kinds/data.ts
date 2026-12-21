@@ -1,5 +1,9 @@
 import type { Infer, Schema } from '../../fieldSchema';
+import { materialFields } from '../../scene/material';
+import { physicsMaterialFields } from '../../scene/physicsMaterial';
+import { decodePrefab, serializePrefab } from '../../scene/prefab';
 import { defineAssetKind } from '../kindDefinition';
+import { valueLibrary } from '../library';
 
 /*
  * The kinds the editor writes itself, plus the two source kinds.
@@ -7,6 +11,18 @@ import { defineAssetKind } from '../kindDefinition';
  * One file because none of them has much to decide: a prefab and a material
  * come out of the editor already shaped, and a script is a module.
  */
+
+/**
+ * A preset material's file, `{ version, material }`: the same `MaterialDef` a
+ * mesh carries inline, which is what makes extraction a move rather than a
+ * conversion. Another version is refused, named, and what links it plays its
+ * own values: a newer build may have given the material something this one
+ * would drop.
+ */
+export const MATERIAL_ASSET_VERSION = 1;
+
+/** A physics material's file, `{ version, material }`, as a material's is. */
+export const PHYSICS_MATERIAL_ASSET_VERSION = 1;
 
 export const materialSettings = {
   /**
@@ -66,6 +82,7 @@ export const materialKind = defineAssetKind({
   label: 'Material',
   plural: 'Materials',
   settings: materialSettings,
+  library: valueLibrary({ suffix: '.material.json', version: MATERIAL_ASSET_VERSION, values: materialFields }),
 });
 
 export const physicsMaterialKind = defineAssetKind({
@@ -74,9 +91,22 @@ export const physicsMaterialKind = defineAssetKind({
   label: 'Physics material',
   plural: 'Physics materials',
   settings: {},
+  library: valueLibrary({
+    suffix: '.physics-material.json',
+    version: PHYSICS_MATERIAL_ASSET_VERSION,
+    values: physicsMaterialFields,
+  }),
 });
 
-export const prefabKind = defineAssetKind({ id: 'prefab', version: 1, label: 'Prefab', plural: 'Prefabs', settings: {} });
+export const prefabKind = defineAssetKind({
+  id: 'prefab',
+  version: 1,
+  label: 'Prefab',
+  plural: 'Prefabs',
+  settings: {},
+  // The file holds no id: the asset's, its sidecar's, is the one it is read under.
+  library: { suffix: '.prefab.json', read: decodePrefab, write: serializePrefab },
+});
 
 export const shaderKind = defineAssetKind({ id: 'shader', version: 1, label: 'Shader', plural: 'Shaders', settings: shaderSettings });
 

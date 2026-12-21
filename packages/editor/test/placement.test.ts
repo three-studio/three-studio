@@ -15,6 +15,7 @@ import {
   type AssetSettings,
   type EntityId,
   type EntityTemplate,
+  prefabKind,
 } from '@three-studio/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { selectSelection } from '../src/services/documents';
@@ -27,7 +28,7 @@ import { ADD_MENU, buildMenu } from '../src/shell/menus';
 import { STOP_TO_EDIT } from '../src/state/sceneLock';
 import type { MenuEntry, MenuItem } from '@three-studio/ui';
 import { builtInRegistries } from './registries';
-import { seed, testServices } from './services';
+import { seed, testServices, seedDocuments } from './services';
 
 const registries = builtInRegistries();
 const services = testServices({ registries });
@@ -48,7 +49,8 @@ const placed = () => assertDefined(selection()[0], 'the entity a drop selected')
 const toasts = () => services.notifications.store.getState().toasts;
 const play = () => services.play.play();
 const stop = () => services.play.stop();
-const { manifest: realManifest, prefabs: realPrefabs } = services.assets.store.getState();
+const { manifest: realManifest } = services.assets.store.getState();
+const realPrefabs = services.assets.library(prefabKind).documents;
 
 beforeEach(() => {
   stop();
@@ -59,7 +61,8 @@ beforeEach(() => {
 
 afterEach(() => {
   stop();
-  seed(services.assets.store, { manifest: realManifest, prefabs: realPrefabs });
+  seed(services.assets.store, { manifest: realManifest });
+  seedDocuments(services.assets, prefabKind, realPrefabs);
   vi.restoreAllMocks();
 });
 
@@ -230,8 +233,8 @@ describe('a drop on the view', () => {
         ],
         folders: [],
       },
-      prefabs: new Map([[CRATE, { ...prefabWith('Crate', [inside], inside.entity.id), id: CRATE }]]),
     });
+    seedDocuments(services.assets, prefabKind, new Map([[CRATE, { ...prefabWith('Crate', [inside], inside.entity.id), id: CRATE }]]));
   });
 
   it('places a prefab as an instance where it was let go, selected inside its undo step', () => {

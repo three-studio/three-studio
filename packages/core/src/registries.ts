@@ -1,6 +1,6 @@
 import { Registry } from './Registry';
 import type { AssetImporter } from './assets/import/AssetImporter';
-import type { AssetKindId } from './assets/kind';
+import type { AssetKindId, AssetSettings } from './assets/kind';
 import type { AssetKindDefinition } from './assets/kindDefinition';
 import type { ComponentDefinition } from './components/registry';
 import type { ImporterId, SettingId } from './ids';
@@ -28,7 +28,7 @@ import type { Setting } from './settings/setting';
 export interface CoreRegistries {
   readonly components: Registry<ComponentTypeId, ComponentDefinition>;
   /** What an asset is: its settings' schema, its label. Registered before the importers that name it. */
-  readonly assetKinds: Registry<AssetKindId, AssetKindDefinition>;
+  readonly assetKinds: Registry<AssetKindId, AssetKindDefinition<AssetSettings, unknown, CoreRegistries>>;
   readonly importers: Registry<ImporterId, AssetImporter>;
   /** Every setting of both scopes, in the order their pages show them. */
   readonly settings: Registry<SettingId, Setting<unknown>>;

@@ -7,6 +7,8 @@ import {
   isUsed,
   type SceneDoc,
   totalUses,
+  materialKind,
+  prefabKind,
 } from '@three-studio/core';
 import { defineCommand, type Command, type EditorContext } from './command';
 import { ipcErrorMessage } from './ipcError';
@@ -26,9 +28,14 @@ import type { ViewportServices } from '../viewport/viewportServices';
  */
 async function removeAsset(registries: CoreRegistries, services: ViewportServices, asset: AssetEntry): Promise<void> {
   const { assets, dialogs, notifications, documents } = services;
-  const { materials, prefabs } = assets.store.getState();
   const scene = documents.content();
-  const usage = findAssetUsage(registries, asset.id, scene, materials, prefabs);
+  const usage = findAssetUsage(
+    registries,
+    asset.id,
+    scene,
+    assets.library(materialKind).documents,
+    assets.library(prefabKind).documents,
+  );
 
   const details = describe(assets, scene, usage);
   const confirmed = await dialogs.askToConfirm({
@@ -213,7 +220,7 @@ export async function showAssetFile(services: ViewportServices, path: string): P
 
 /** One readable line per user, capped: a wall of ids helps nobody decide. */
 function describe(assets: AssetsService, scene: SceneDoc, usage: ReturnType<typeof findAssetUsage>): string[] {
-  const { prefabs } = assets.store.getState();
+  const prefabs = assets.library(prefabKind).documents;
   const lines: string[] = [];
 
   for (const id of usage.entities.slice(0, 12)) {

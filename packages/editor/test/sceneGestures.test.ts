@@ -13,6 +13,7 @@ import {
   type SceneEntry,
   type SceneId,
   unwrap,
+  prefabKind,
 } from '@three-studio/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { selectDirty, selectSceneUnsaved, selectSelection, selectUndoLabel, selectWindowUnsaved } from '../src/services/documents';
@@ -35,7 +36,13 @@ import {
 import { Selection } from '../src/state/selection';
 import { watchUnsaved } from '../src/state/unsaved';
 import { builtInRegistries } from './registries';
-import { seed, testHost, testServices } from './services';
+import {
+  seed,
+  testHost,
+  testServices,
+  seedDocuments,
+  watchSaves,
+} from './services';
 
 
 /*
@@ -222,10 +229,8 @@ beforeEach(async () => {
 
   const root = named('Crate');
   crateRoot = root.entity.id;
-  seed(services.assets.store, {
-    prefabs: new Map([[CRATE, { ...prefabWith('Crate', [root], crateRoot), id: CRATE }]]),
-  });
-  vi.spyOn(services.assets, 'savePrefab').mockImplementation(async (assetId, prefab) => {
+  seedDocuments(services.assets, prefabKind, new Map([[CRATE, { ...prefabWith('Crate', [root], crateRoot), id: CRATE }]]));
+  watchSaves(services.assets).on(prefabKind, (assetId, prefab) => {
     log.push(['savePrefab', assetId]);
     savedPrefabs.push(prefab);
   });
@@ -374,7 +379,7 @@ describe('Save As, Rename and Delete from Prefab Mode', () => {
     ['Rename', () => renameCurrentSceneWithPrompt(services), () => answerName('Renamed')],
     ['Delete', () => deleteCurrentScene(services), confirm],
   ])('stops at a prefab that fails to save, before %s asks anything else', async (_, gesture, answer) => {
-    vi.spyOn(services.assets, 'savePrefab').mockImplementation(async (assetId) => {
+    watchSaves(services.assets).on(prefabKind, (assetId) => {
       log.push(['savePrefab', assetId]);
       throw new Error('disk full');
     });
@@ -636,7 +641,7 @@ describe('Scene Settings', () => {
   });
 
   it('stops at a prefab that fails to save, the pane not asked for', async () => {
-    vi.spyOn(services.assets, 'savePrefab').mockImplementation(async (assetId) => {
+    watchSaves(services.assets).on(prefabKind, (assetId) => {
       log.push(['savePrefab', assetId]);
       throw new Error('disk full');
     });

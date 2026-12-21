@@ -7,6 +7,7 @@ import {
   type HierarchyDecorationId,
   type RowButtonId,
   type SceneDoc,
+  prefabKind,
 } from '@three-studio/core';
 import type { RuntimeRegistries } from '@three-studio/runtime';
 import type { Icon } from '@three-studio/ui';
@@ -157,7 +158,7 @@ export const brokenReferences: HierarchyDecoration = {
       entityId,
       (assetId) => services.assets.byId(assetId) !== undefined,
     );
-    const { refusedPrefabs } = services.assets.store.getState();
+    const refusedPrefabs = services.assets.library(prefabKind).refused;
     let refused: string[] | null = null;
     if (refusedPrefabs.size > 0) {
       for (const instance of findComponents(scene, entityId, 'prefabInstance')) {

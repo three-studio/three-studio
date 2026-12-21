@@ -68,7 +68,6 @@ export const RECORD: ReadonlyMap<string, Counts> = new Map([
   ['apps/web-template/test/deviceStats.test.ts', { as: 4, nonNull: 12 }],
   ['modules/particles/src/runtime/particleSprite.ts', { state: 1 }],
   ['packages/core/src/conform.ts', { as: 4 }],
-  ['packages/core/src/guards.ts', { as: 1 }],
   ['packages/core/src/logFormat.ts', { as: 2, nonNull: 1 }],
   ['packages/core/src/scene/graph.ts', { as: 1 }],
   ['packages/core/src/scene/prefab.ts', { as: 1 }],

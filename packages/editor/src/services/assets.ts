@@ -2,10 +2,11 @@ import type {
   AssetEntry,
   AssetId,
   AssetKind,
+  AssetKindDefinition,
   AssetManifest,
-  MaterialDef,
-  PhysicsMaterialDef,
-  PrefabDoc,
+  AssetSettings,
+  CoreRegistries,
+  LibraryFormat,
   RefusedFile,
 } from '@three-studio/core';
 import type { AssetResolver } from '@three-studio/runtime';
@@ -16,6 +17,45 @@ import type { ReadonlyStore } from './store';
  * (`createAssetsService.ts`), which reaches the document: see `play.ts` for
  * why the two are kept in two files.
  */
+
+/** A library kind's documents as this window holds them, by asset id, and the files it refused, each with why. */
+export interface Library<D> {
+  readonly documents: ReadonlyMap<AssetId, D>;
+  /**
+   * Left out of `documents`: what links one plays its own values, a prefab's
+   * instances draw empty and are marked as a missing prefab's are. Kept to be
+   * named when the project opens.
+   */
+  readonly refused: ReadonlyMap<AssetId, RefusedFile>;
+}
+
+/** A library as the store holds it: with the format that read it, which tells whose documents they are. */
+export interface HeldLibrary extends Library<unknown> {
+  readonly format: LibraryFormat<unknown, CoreRegistries>;
+}
+
+/** A library kind's handle, as the registries hold it with its documents' type. */
+export type LibraryKind<D> = AssetKindDefinition<AssetSettings, D, CoreRegistries>;
+
+const NO_DOCUMENTS: ReadonlyMap<AssetId, never> = new Map<AssetId, never>();
+const NO_REFUSALS: ReadonlyMap<AssetId, RefusedFile> = new Map();
+const NO_LIBRARY: Library<never> = { documents: NO_DOCUMENTS, refused: NO_REFUSALS };
+
+/**
+ * Whether `held` was read by `format`, so that its documents are `format`'s:
+ * the registries hold one definition of a kind, and its handle's format is the
+ * one its library was read by. What gives a kind's documents back typed, with
+ * no assertion.
+ */
+function readBy<D>(held: HeldLibrary, format: LibraryFormat<D, CoreRegistries> | undefined): held is HeldLibrary & Library<D> {
+  return held.format === format;
+}
+
+/** `kind`'s library in `state`: the same object until that kind's library changes; empty for a kind with none. */
+export function libraryIn<D>(state: AssetsState, kind: LibraryKind<D>): Library<D> {
+  const held = state.libraries.get(kind.id);
+  return held !== undefined && readBy(held, kind.library) ? held : NO_LIBRARY;
+}
 
 export type AssetSortKey = 'name' | 'importedAt' | 'sizeBytes' | 'kind';
 export type AssetViewMode = 'grid' | 'list';
@@ -33,28 +73,16 @@ export interface AssetsState {
    */
   readonly revision: number;
   /**
-   * Contents of every preset material asset, by id.
+   * Every library kind's documents, by kind: a material's values, a physics
+   * material's, a prefab, a module's.
    *
    * Held here rather than fetched on demand because the binder builds a mesh
-   * synchronously; see `SceneBinder.setMaterialLibrary`.
+   * and expands a prefab synchronously. Read through `library` by the kind's
+   * handle; each kind's is replaced only when it changes, so the edit view and
+   * the documents' expansion, which compare a library by identity, see a
+   * material's change and not a prefab's.
    */
-  readonly materials: ReadonlyMap<AssetId, MaterialDef>;
-  /**
-   * Every physics material, by asset id. Nothing in the edit view reads one:
-   * Play, a launch and the Inspector read the table itself.
-   */
-  readonly physicsMaterials: ReadonlyMap<AssetId, PhysicsMaterialDef>;
-  /**
-   * Every prefab, by asset id. The document holds the same table, pushed each
-   * time it moves: its instances expand from it.
-   */
-  readonly prefabs: ReadonlyMap<AssetId, PrefabDoc>;
-  /**
-   * The prefab files this build refused, each with why: left out of `prefabs`,
-   * so their instances draw empty and are marked as a missing prefab's are,
-   * and kept here to be named when the project opens.
-   */
-  readonly refusedPrefabs: ReadonlyMap<AssetId, RefusedFile>;
+  readonly libraries: ReadonlyMap<AssetKind, HeldLibrary>;
   readonly loading: boolean;
   readonly error: string | null;
 
@@ -89,18 +117,20 @@ export interface AssetsService {
 
   /** Reads the manifest and the libraries again. */
   refresh(): Promise<void>;
-  /** Extracts an embedded material into a new asset; returns its id. */
-  createMaterial(name: string, material: MaterialDef): Promise<AssetId>;
-  /** Writes a new prefab, under `assetId` when given — a redo writes it back under the id it had. */
-  createPrefab(name: string, prefab: PrefabDoc, assetId?: AssetId): Promise<AssetId>;
-  /** Writes back to a material asset, then re-reads so every user updates. */
-  saveMaterial(assetId: AssetId, material: MaterialDef): Promise<void>;
-  /** Writes a new physics material asset; returns its id. */
-  createPhysicsMaterial(name: string, material: PhysicsMaterialDef): Promise<AssetId>;
-  /** Writes back to a physics material asset, every collider linking it following. */
-  savePhysicsMaterial(assetId: AssetId, material: PhysicsMaterialDef): Promise<void>;
-  /** Writes a prefab back, its file recording the versions of the types the window's registries define. */
-  savePrefab(assetId: AssetId, prefab: PrefabDoc): Promise<void>;
+  /** `kind`'s library: the same object until that kind's library changes. */
+  library<D>(kind: LibraryKind<D>): Library<D>;
+  /**
+   * Writes a new document of `kind` under `assetId` — a prefab's own, a fresh
+   * one for anything else, or, for the redo of a creation, the one it had —
+   * then reads the project again; returns the id.
+   */
+  createDocument<D>(kind: LibraryKind<D>, name: string, document: D, assetId: AssetId): Promise<AssetId>;
+  /**
+   * Writes a document back, its file as its kind's format writes it, and puts
+   * it in place at once: every user reads the library, and waiting for a
+   * re-read would show the old one in between — a slider snapping back.
+   */
+  saveDocument<D>(kind: LibraryKind<D>, assetId: AssetId, document: D): Promise<void>;
   remove(assetPath: string): Promise<void>;
   move(assetPath: string, targetFolder: string): Promise<void>;
   /**
@@ -131,18 +161,13 @@ export interface AssetsService {
   byId(assetId: AssetId): AssetEntry | undefined;
   byKind(kind: AssetKind): AssetEntry[];
 
-  /*
-   * The values of the assets an object of a component can be filled by — a
-   * mesh's material, a collider's physics material — through one way in for
-   * every kind: the Inspector shows, edits and tunes them by the kind a
-   * schema's link names, and names no library. The libraries are named here
-   * alone, until asset kinds register their own.
+  /**
+   * The values of the asset `assetId` names, an object of a component can be
+   * filled by — a mesh's material, a collider's physics material —: a document
+   * of its kind's library when that library's documents are a schema's values;
+   * `null` for any other kind, or an id the project lacks.
    */
-
-  /** The values of the asset `assetId` names, from its kind's library; `null` for a kind with none, or an id the project lacks. */
   values(kind: AssetKind, assetId: AssetId): object | null;
-  /** Writes an asset's values to its file, made whole by its kind first; nothing for a kind with no values. */
-  saveValues(kind: AssetKind, assetId: AssetId, values: object): Promise<void>;
 }
 
 /**
@@ -229,8 +254,8 @@ export function childFolders(manifest: AssetManifest, parent: string): string[] 
 }
 
 /**
- * The libraries whose content a pane shows without the document moving: a
- * linked asset's values, a prefab's contents. Read with `useShallow`, so that
- * a change to one of them, and only that, is a change.
+ * The libraries, whose content a pane shows without the document moving: a
+ * linked asset's values, a prefab's contents. A new table only when one of
+ * them changes.
  */
-export const selectLibraries = (state: AssetsState) => [state.materials, state.physicsMaterials, state.prefabs] as const;
+export const selectLibraries = (state: AssetsState): ReadonlyMap<AssetKind, HeldLibrary> => state.libraries;

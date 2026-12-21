@@ -2,6 +2,7 @@ import {
   assertDefined,
   createEmptyScene,
   expandPrefabs,
+  prefabKind,
   prefabToScene,
   sceneToPrefab,
   splitInstancedId,
@@ -290,25 +291,24 @@ function withActive(state: DocumentsState, next: Document): Pick<DocumentsState,
 
 type Side = 'before' | 'after';
 
-/** What the file `write` names holds now, as this window last read or wrote it: `null` for a prefab with no file. */
+/** What the file `write` names holds now, as this window last read or wrote it: `null` for no file. */
 function heldNow(assets: AssetsService, write: FileWrite): unknown {
-  return write.kind === 'values'
-    ? assets.values(write.assetKind, write.asset)
-    : (assets.store.getState().prefabs.get(write.asset) ?? null);
+  return assets.store.getState().libraries.get(write.kind)?.documents.get(write.asset) ?? null;
 }
 
-/** Writes one side of `write` to its file: a prefab `null` there is removed, and one with no file yet is created. */
-async function put(assets: AssetsService, write: FileWrite, side: Side): Promise<void> {
-  if (write.kind === 'values') return assets.saveValues(write.assetKind, write.asset, write[side]);
-  const prefab = write[side];
-  if (prefab === null) {
+/** Writes one side of `write` to its file: `null` there is removed, and a document with no file yet is created. */
+async function put(registries: RuntimeRegistries, assets: AssetsService, write: FileWrite, side: Side): Promise<void> {
+  const kind = registries.assetKinds.get(write.kind);
+  if (kind === undefined) return;
+  const document = write[side];
+  if (document === null) {
     const path = assets.byId(write.asset)?.path;
     if (path !== undefined) await assets.remove(path);
-  } else if (assets.store.getState().prefabs.has(write.asset)) {
-    await assets.savePrefab(write.asset, prefab);
+  } else if (heldNow(assets, write) !== null) {
+    await assets.saveDocument(kind, write.asset, document);
   } else {
     // Under the id it had: the instance an undo's patches put back names it.
-    await assets.createPrefab(prefab.name, prefab, write.asset);
+    await assets.createDocument(kind, write.name, document, write.asset);
   }
 }
 
@@ -422,10 +422,7 @@ export function createDocumentsService({
    */
   let writing: Promise<void> = Promise.resolve();
 
-  const nameOf = (write: FileWrite): string =>
-    assets.byId(write.asset)?.name ??
-    (write.kind === 'prefab' ? (write.after ?? write.before)?.name : undefined) ??
-    'an asset';
+  const nameOf = (write: FileWrite): string => assets.byId(write.asset)?.name ?? write.name;
 
   /**
    * Brings each file of `writes` to its `to` side, after every write asked
@@ -453,7 +450,7 @@ export function createDocumentsService({
           continue;
         }
         try {
-          await put(assets, write, to);
+          await put(registries, assets, write, to);
         } catch (cause) {
           notifications.push({
             kind: 'error',
@@ -475,7 +472,7 @@ export function createDocumentsService({
 
     expanded() {
       const content = service.content();
-      const prefabs = assets.store.getState().prefabs;
+      const prefabs = assets.library(prefabKind).documents;
       if (expansion !== null && expansion.content === content && expansion.prefabs === prefabs) return expansion.expanded;
       expansion = { content, prefabs, expanded: expandPrefabs(registries, content, prefabs, expansion?.expanded) };
       return expansion.expanded;
@@ -634,7 +631,7 @@ export function createDocumentsService({
       // started — and what is refused here is a mode, not an edit, so it says
       // so in words of its own.
       if (service.locked()) return warn('Stop the game to open a prefab');
-      const prefab = assets.store.getState().prefabs.get(assetId);
+      const prefab = assets.library(prefabKind).documents.get(assetId);
       if (!prefab) return warn('That prefab is not in the project');
       const state = store.getState();
       // A prefab that is already open cannot be opened inside itself. Reachable
@@ -658,12 +655,12 @@ export function createDocumentsService({
       // will read when its own turn comes.
       while (store.getState().prefabs.length > target) {
         const deepest = assertDefined(store.getState().prefabs.at(-1), 'the deepest open prefab');
-        const original = assets.store.getState().prefabs.get(deepest.assetId);
+        const original = assets.library(prefabKind).documents.get(deepest.assetId);
         // Saved on the way out rather than on a button. Unity defaults to auto
         // save in Prefab Mode, and the alternative — a mode you can leave having
         // silently lost the last ten minutes — is not worth the toggle. A prefab
         // gone from the project is not written back.
-        if (original) await assets.savePrefab(deepest.assetId, sceneToPrefab(deepest.content, original));
+        if (original) await assets.saveDocument(prefabKind, deepest.assetId, sceneToPrefab(deepest.content, original));
         const state = store.getState();
         switched(state, { scene: state.scene, prefabs: state.prefabs.slice(0, -1) });
       }
@@ -671,9 +668,9 @@ export function createDocumentsService({
 
     async savePrefabs() {
       for (const document of [...store.getState().prefabs].reverse()) {
-        const original = assets.store.getState().prefabs.get(document.assetId);
+        const original = assets.library(prefabKind).documents.get(document.assetId);
         if (!original) continue;
-        await assets.savePrefab(document.assetId, sceneToPrefab(document.content, original));
+        await assets.saveDocument(prefabKind, document.assetId, sceneToPrefab(document.content, original));
         // Clean at what was written: an edit made while the write was awaited
         // stays unsaved.
         const { prefabs } = store.getState();
@@ -687,7 +684,7 @@ export function createDocumentsService({
 
     composed() {
       const state = store.getState();
-      const stored = assets.store.getState().prefabs;
+      const stored = assets.library(prefabKind).documents;
       if (state.prefabs.length === 0) return { scene: state.scene.content, prefabs: stored };
       const prefabs = new Map(stored);
       for (const document of state.prefabs) {

@@ -2,7 +2,9 @@ import { createStudioBridge, type HostTransport, type StudioBridge, type WindowI
 import { createOverlayStack } from '@three-studio/ui';
 import { onTestFinished, vi } from 'vitest';
 import type { StoreApi } from 'zustand';
+import { assertDefined, unwrap, type AssetId, type RefusedFile } from '@three-studio/core';
 import type { EditorRegistries } from '../src/registries';
+import type { AssetsService, LibraryKind } from '../src/services/assets';
 import { createEditorServices } from '../src/services/createEditorServices';
 import type { ConsoleService } from '../src/services/console';
 import type { EditorServices } from '../src/services/services';
@@ -99,6 +101,17 @@ export function seed<S>(store: ReadonlyStore<S>, state: Partial<S>): void {
   store.setState(state);
 }
 
+/** `kind`'s library as a refresh would leave it, held by the kind's own format; the other kinds' kept. */
+export function seedDocuments<D>(
+  assets: AssetsService,
+  kind: LibraryKind<D>,
+  documents: ReadonlyMap<AssetId, D>,
+  refused: ReadonlyMap<AssetId, RefusedFile> = new Map(),
+): void {
+  const format = assertDefined(kind.library, `the ${kind.id} kind's library`);
+  seed(assets.store, { libraries: new Map(assets.store.getState().libraries).set(kind.id, { format, documents, refused }) });
+}
+
 /**
  * The Console's lines from here to the end of the test, captured as the
  * window's root captures them: what a contribution's fault says. Devtools'
@@ -115,4 +128,30 @@ export function captureConsole(console: ConsoleService): () => string[] {
     vi.unstubAllGlobals();
   });
   return () => console.store.getState().entries.map(({ text }) => text);
+}
+
+/**
+ * `assets.saveDocument` answered in the test instead of sent, by kind: each
+ * `on` answers one kind's writes, the document read back through its kind's
+ * format — written to its file's text and read again, as the main reads it —,
+ * so the answer is typed as the kind's own documents with nothing asserted. A
+ * write of a kind nobody answers throws: the test saw more than it watched.
+ */
+export function watchSaves(assets: AssetsService) {
+  const registries = builtInRegistries();
+  const answers = new Map<string, (assetId: AssetId, text: string) => unknown>();
+  const spy = vi.spyOn(assets, 'saveDocument').mockImplementation(async (kind, assetId, document) => {
+    const answer = answers.get(kind.id);
+    if (answer === undefined) throw new Error(`a ${kind.id} was saved, and the test answers no such write`);
+    await answer(assetId, assertDefined(kind.library, `the ${kind.id} kind's library`).write(registries, document));
+  });
+  const watcher = {
+    spy,
+    on<D>(kind: LibraryKind<D>, answer: (assetId: AssetId, document: D) => unknown) {
+      const format = assertDefined(kind.library, `the ${kind.id} kind's library`);
+      answers.set(kind.id, (assetId, text) => answer(assetId, unwrap(format.read(registries, text, assetId), kind.label)));
+      return watcher;
+    },
+  };
+  return watcher;
 }

@@ -11,6 +11,9 @@ import {
   type PrefabDoc,
   type ProjectFile,
   type Vec3,
+  prefabKind,
+  materialKind,
+  physicsMaterialKind,
 } from '@three-studio/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { prefabWith } from '../../core/test/fixtures';
@@ -18,7 +21,7 @@ import { addEntity } from '../src/commands/sceneCommands';
 import { readPlayInputs as readInputs } from '../src/viewport/PlaySession';
 import { playSceneSource } from '../src/viewport/PlaySession';
 import { builtInRegistries } from './registries';
-import { seed, testServices } from './services';
+import { seed, testServices, seedDocuments, watchSaves } from './services';
 
 const registries = builtInRegistries();
 
@@ -59,12 +62,10 @@ beforeEach(async () => {
   });
   const root = createMeshEntity('box');
   root.entity.name = 'Crate';
-  seed(services.assets.store, {
-    materials: new Map([[MATERIAL_ID, createMaterial()]]),
-    physicsMaterials: new Map([[fixedId('asset', 'ice'), createPhysicsMaterial()]]),
-    // Filed under its own id, as the main process reads a prefab.
-    prefabs: new Map([[PREFAB_ID, { ...prefabWith('Crate', [root], root.entity.id), id: PREFAB_ID }]]),
-  });
+  // Filed under its own id, as the main process reads a prefab.
+  seedDocuments(services.assets, prefabKind, new Map([[PREFAB_ID, { ...prefabWith('Crate', [root], root.entity.id), id: PREFAB_ID }]]));
+  seedDocuments(services.assets, materialKind, new Map([[MATERIAL_ID, createMaterial()]]));
+  seedDocuments(services.assets, physicsMaterialKind, new Map([[fixedId('asset', 'ice'), createPhysicsMaterial()]]));
 });
 
 afterEach(() => {
@@ -76,9 +77,7 @@ describe('what Play runs, read in one place', () => {
 
   beforeEach(() => {
     saved.length = 0;
-    vi.spyOn(services.assets, 'savePrefab').mockImplementation(async (assetId, prefab) => {
-      saved.push([assetId, prefab]);
-    });
+    watchSaves(services.assets).on(prefabKind, (assetId, prefab) => saved.push([assetId, prefab]));
   });
 
   it('reads the scene on screen under the window’s id and name, with the project’s settings', () => {
@@ -91,9 +90,9 @@ describe('what Play runs, read in one place', () => {
     expect(inputs.entry.scene).toBe(services.documents.content());
     // As the project file holds them, overrides by id: what a launch carries.
     expect(inputs.settings).toEqual(settings);
-    expect(inputs.materials).toBe(services.assets.store.getState().materials);
-    expect(inputs.physicsMaterials).toBe(services.assets.store.getState().physicsMaterials);
-    expect(inputs.prefabs).toBe(services.assets.store.getState().prefabs);
+    expect(inputs.materials).toBe(services.assets.library(materialKind).documents);
+    expect(inputs.physicsMaterials).toBe(services.assets.library(physicsMaterialKind).documents);
+    expect(inputs.prefabs).toBe(services.assets.library(prefabKind).documents);
   });
 
   it('reads the scene set aside in Prefab Mode, with the prefab as edited, and saves nothing', async () => {
