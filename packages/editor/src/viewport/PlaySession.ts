@@ -27,6 +27,7 @@ import {
 import type { WebGPURenderer } from 'three/webgpu';
 import { writeComponentPath } from '../commands/sceneCommands';
 import { currentSceneName } from '../commands/sceneFiles';
+import { reloadedSince } from '../services/assets';
 import { selectPrefabOpen } from '../services/documents';
 import type { ProjectService } from '../services/project';
 import type { ToastSlot } from '../services/notifications';
@@ -133,6 +134,8 @@ export class PlaySession {
   private world: World | null = null;
   /** Owns the world while playing, and moves it between scenes. */
   private game: Game | null = null;
+  /** The assets' reload count the running game has followed to: what it loads again past it. */
+  private reloadsSeen = 0;
   private unsubscribePlayState: (() => void) | null = null;
   private unsubscribeScene: (() => void) | null = null;
   /**
@@ -178,6 +181,14 @@ export class PlaySession {
     const world = this.world;
     if (game === null || world === null) return;
     const play = this.services.play;
+    // An asset applied with new settings during Play: the running game loads
+    // it again too, its next pass mounting again what names it. A count
+    // compared, each frame, and nothing more while nothing was applied.
+    const { reloads } = this.services.assets.store.getState();
+    if (reloads.count !== this.reloadsSeen) {
+      for (const assetId of reloadedSince(reloads, this.reloadsSeen)) game.reloadAsset(assetId);
+      this.reloadsSeen = reloads.count;
+    }
     const { playState } = play.store.getState();
     if (playState === 'playing') game.update(delta);
     else if (play.consumeStep()) {
@@ -353,6 +364,8 @@ export class PlaySession {
         audioContext: this.services.audio.context() ?? undefined,
       });
       this.game = game;
+      // What was applied before it started, it loads as it is now.
+      this.reloadsSeen = this.services.assets.store.getState().reloads.count;
 
       // A copy of the document, through the door a restart takes — never the
       // document. A script's `this.entity` is the entity the game is handed,

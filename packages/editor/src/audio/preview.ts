@@ -173,6 +173,16 @@ export class AudioPreview {
   }
 
   /**
+   * Forgets a clip applied with new settings — its gain or its mono are baked
+   * into what was decoded —: stopped if it is the one playing, and decoded
+   * afresh the next time it is.
+   */
+  forget(assetId: AssetId): void {
+    if (this.assetId === assetId) this.stop();
+    this.engine?.invalidate(assetId);
+  }
+
+  /**
    * Re-reads the component being auditioned and pushes what changed.
    *
    * Volume, pitch and the whole spatial block; not the clip, not `loop`, not

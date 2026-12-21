@@ -2,6 +2,7 @@ import type {
   AssetChange,
   AssetId,
   AssetImportResultJson,
+  AssetEntryJson,
   AssetManifestJson,
   AssetSettingsJson,
   DeviceLogs,
@@ -329,7 +330,12 @@ export type AssetCalls = {
   renameFolder: Call<[folder: string, name: string], AssetChange>;
   /** Removes a folder under `assets/`. Rejects one that is not empty. */
   removeFolder: Call<[folder: string], AssetChange>;
-  updateSettings: Call<[assetPath: string, settings: AssetSettingsJson], void>;
+  /**
+   * An asset's new settings: decoded by its sidecar's kind, written to the
+   * sidecar, its scaled copy made for them. Answers its entry, settings as JSON;
+   * the window reloads the asset from it.
+   */
+  setSettings: Call<[assetPath: string, settings: AssetSettingsJson], AssetEntryJson>;
   /**
    * Every library kind's documents — materials, physics materials, prefabs, a
    * module's —, each file's text, by kind id then asset id.

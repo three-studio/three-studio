@@ -83,6 +83,8 @@ export interface AssetsState {
    * material's change and not a prefab's.
    */
   readonly libraries: ReadonlyMap<AssetKind, HeldLibrary>;
+  /** Each asset applied with new settings, at the count it was applied at: what its followers load again. */
+  readonly reloads: AssetReloads;
   readonly loading: boolean;
   readonly error: string | null;
 
@@ -97,6 +99,30 @@ export interface AssetsState {
   /** Set by `reveal`, cleared by the panel once it has drawn the highlight. */
   readonly revealed: AssetId | null;
 }
+
+/**
+ * The assets applied with new settings, by count: a follower — the asset cache,
+ * the edit view, Play, the audio — keeps the count it last saw and loads again
+ * each asset applied past it (`reloadedSince`). A count rather than a list of
+ * events: two followers read it each at its own pace, and nothing is drained.
+ */
+export interface AssetReloads {
+  readonly count: number;
+  readonly at: ReadonlyMap<AssetId, number>;
+}
+
+const NO_COUNTS: ReadonlyMap<AssetId, number> = new Map();
+export const NO_RELOADS: AssetReloads = { count: 0, at: NO_COUNTS };
+
+/** The assets applied past `seen`; empty, and nothing made, while nothing was. */
+export function reloadedSince(reloads: AssetReloads, seen: number): ReadonlySet<AssetId> {
+  if (reloads.count <= seen) return NO_ASSETS;
+  const found = new Set<AssetId>();
+  for (const [assetId, count] of reloads.at) if (count > seen) found.add(assetId);
+  return found;
+}
+
+const NO_ASSETS: ReadonlySet<AssetId> = new Set();
 
 /**
  * The project's assets as this window knows them: the manifest, the libraries
@@ -131,6 +157,14 @@ export interface AssetsService {
    * re-read would show the old one in between — a slider snapping back.
    */
   saveDocument<D>(kind: LibraryKind<D>, assetId: AssetId, document: D): Promise<void>;
+  /**
+   * Applies new settings to an asset: the main decodes them by its kind, writes
+   * its sidecar and makes its scaled copy — a model's re-compression takes as
+   * long as its import's —; its entry is replaced, and its reload recorded for
+   * every follower (`reloads`). Rejects, naming the faults, settings its kind
+   * refuses.
+   */
+  setSettings(assetId: AssetId, settings: AssetSettings): Promise<void>;
   remove(assetPath: string): Promise<void>;
   move(assetPath: string, targetFolder: string): Promise<void>;
   /**

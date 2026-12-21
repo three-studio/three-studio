@@ -49,7 +49,7 @@ function handlers(ran: [string, readonly unknown[]][]): BridgeHandlers<string> {
       createFolder: answer('createFolder', samples.assets.createFolder.reply),
       renameFolder: answer('renameFolder', samples.assets.renameFolder.reply),
       removeFolder: answer('removeFolder', samples.assets.removeFolder.reply),
-      updateSettings: answer('updateSettings', undefined),
+      setSettings: answer('setSettings', samples.assets.setSettings.reply),
       readLibraries: answer('readLibraries', samples.assets.readLibraries.reply),
       createDocument: answer('createDocument', samples.assets.createDocument.reply),
       saveDocument: answer('saveDocument', undefined),

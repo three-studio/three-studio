@@ -387,3 +387,55 @@ describe('Play’s world, built at once', () => {
     expect(Math.abs((hit?.point.y ?? 0) - 0.5)).toBeLessThan(1e-4);
   });
 });
+
+describe('an asset reloaded in a running world', () => {
+  it('mounts again what names it, a mesh Collider built from the new model, and leaves what names another alone', async () => {
+    const SLAB = fixedId('asset', 'slab');
+    const POST = fixedId('asset', 'post');
+    // The slab's height, as its settings make it: 1 at first, 3 once applied.
+    const height = { current: 1 };
+    const holds: string[] = [];
+    vi.spyOn(AssetCache.prototype, 'holdModel').mockImplementation((assetId) => {
+      holds.push(assetId === SLAB ? `slab ${height.current}` : 'post');
+      const size = assetId === SLAB ? height.current : 1;
+      return {
+        object: new Promise<Object3D>((resolve) => {
+          setTimeout(() => resolve(new Group().add(new Mesh(new BoxGeometry(4, size, 4)))), 0);
+        }),
+        dispose: () => {},
+      };
+    });
+    const slab = createEntity('Slab', [
+      { ...modelType.create(), assetId: SLAB },
+      { ...colliderType.create(), shape: { kind: 'mesh', build: 'triangles' } },
+    ]);
+    const post = createEntity('Post', [{ ...modelType.create(), assetId: POST }]);
+    post.entity.transform.position = [20, 0, 0];
+
+    const world = await World.play({
+      ...optionsFor([], undefined, { url: () => 'file:///model.glb' }),
+      document: sceneWith([slab, post]),
+    });
+    onTestFinished(() => world.dispose());
+    const top = () => physicsOf(world)?.raycast({ x: 1.5, y: 5, z: 1.5 }, { x: 0, y: -1, z: 0 }, 10)?.point.y ?? 0;
+    expect(Math.abs(top() - 0.5)).toBeLessThan(1e-4);
+
+    height.current = 3;
+    world.reloadAsset(SLAB);
+    // The pass mounts it again; the model lands; the next pass builds the
+    // collider from it; the tick after makes it what a query finds.
+    world.frame(STEP);
+    await settled();
+    world.frame(STEP);
+    world.frame(STEP);
+
+    expect(holds).toEqual(['slab 1', 'post', 'slab 3']);
+    expect(Math.abs(top() - 1.5)).toBeLessThan(1e-4);
+  });
+
+  it('is refused by the edit view’s world, whose binder the editor’s projection drives', () => {
+    const world = World.edit({ ...optionsFor([]), document: sceneWith([]) });
+    onTestFinished(() => world.dispose());
+    expect(() => world.reloadAsset(CRATE)).toThrow(/reloadAsset/);
+  });
+});

@@ -384,6 +384,8 @@ export class World {
   private spareReread = new Set<ComponentDoc>();
   /** What a pass changes, as it begins: see `handBackNamers`. */
   private readonly changed: EntityId[] = [];
+  /** The assets whose settings were applied since the last pass: what it mounts again. */
+  private readonly reloading = new Set<AssetId>();
   /** What `setAssetValues` gave each asset. */
   private readonly assetValuesOf = new Map<AssetId, object>();
   /** What `instantiate` places. */
@@ -848,7 +850,12 @@ export class World {
    * changed. Nothing asked, it returns at once and makes nothing.
    */
   reconcile(): void {
-    if (this.disposed || this.dirty.size === 0) return;
+    if (this.disposed) return;
+    if (this.reloading.size > 0) {
+      for (const entityId of this.binder.remountNaming(this.reloading)) this.readAgain(entityId);
+      this.reloading.clear();
+    }
+    if (this.dirty.size === 0) return;
     const dirty = this.dirty;
     const reread = this.reread;
     this.dirty = this.spareDirty;
@@ -989,6 +996,21 @@ export class World {
         }
       }
     }
+  }
+
+  /**
+   * Loads an asset again, its settings applied, once the asset cache has
+   * forgotten it (`AssetCache.invalidate`): at the next pass, each drawn
+   * component naming it is mounted again and its entity handed to every
+   * subsystem as changed, so what was built from its drawing — a mesh
+   * collider — is built again when the new model lands, as at a model's
+   * change. What that rebuilt keeps nothing of its hot state.
+   *
+   * A running world's: the edit view's binder is the editor's projection's.
+   */
+  reloadAsset(assetId: AssetId): void {
+    this.playing('reloadAsset');
+    this.reloading.add(assetId);
   }
 
   /** What `setAssetValues` last gave an asset; `undefined` while its file's values stand. */

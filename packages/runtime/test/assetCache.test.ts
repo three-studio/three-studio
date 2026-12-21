@@ -2,6 +2,7 @@ import {
   assertDefined,
   createEntity,
   fixedId,
+  modelKind,
   modelType,
   renderingBatching,
   type AssetId,
@@ -240,6 +241,71 @@ describe('a model', () => {
 
     expect(shape.nodes.map((node) => node.path)).toEqual(['0', '0.0']);
     expect(cache.stats.held).toBe(0);
+  });
+});
+
+describe('an asset invalidated', () => {
+  it('is evicted when idle, freed at the next frame, and fetched again by the next hold', async () => {
+    stubImages();
+    const server = await serveModels();
+    const cache = cacheOver(server, ROOMY);
+    const hold = cache.holdModel(CRATE, null);
+    const freed = freedOf(partsOf(await hold.object));
+    hold.dispose();
+    expect(cache.stats.idleBytes).toBeGreaterThan(0);
+
+    cache.invalidate(CRATE);
+    expect(cache.stats).toEqual({ entries: 0, held: 0, idleBytes: 0 });
+    expect(freed()).toEqual(NOTHING_FREED);
+    cache.beginFrame();
+    expect(freed()).toEqual(ALL_FREED);
+
+    await cache.holdModel(CRATE, null).object;
+    expect(server.requests('crate.gltf')).toBe(2);
+  });
+
+  it('is loaded afresh with its new settings by the next hold, the old copy freed at its last release', async () => {
+    stubImages();
+    const server = await serveModels();
+    const settings = { current: modelKind.create() };
+    const cache = new AssetCache(registries, {
+      resolver: { url: () => server.url('crate.gltf'), settings: () => settings.current },
+      idleBudgetBytes: ROOMY,
+    });
+    const old = cache.holdModel(CRATE, null);
+    const oldObject = await old.object;
+    const freed = freedOf(partsOf(oldObject));
+    expect(oldObject?.scale.x).toBe(1);
+
+    settings.current = { ...modelKind.create(), scale: 2 };
+    cache.invalidate(CRATE);
+    const fresh = await cache.holdModel(CRATE, null).object;
+    expect(server.requests('crate.gltf')).toBe(2);
+    expect(fresh?.scale.x).toBe(2);
+
+    // Held, it stays until its holder lets go — then at the next frame, never idle.
+    cache.beginFrame();
+    expect(freed()).toEqual(NOTHING_FREED);
+    old.dispose();
+    expect(cache.stats).toEqual({ entries: 1, held: 1, idleBytes: 0 });
+    cache.beginFrame();
+    expect(freed()).toEqual(ALL_FREED);
+  });
+
+  it('is freed once it lands when invalidated while it loaded, and kept by none', async () => {
+    const loads = stubImages({ manual: true });
+    const cache = cacheOver(null, ROOMY);
+    const hold = assertDefined(cache.holdTexture(BRICKS), 'a hold');
+    const load = assertDefined(loads[0], 'the load');
+    let freed = 0;
+    load.texture.addEventListener('dispose', () => void (freed += 1));
+
+    cache.invalidate(BRICKS);
+    hold.dispose();
+    load.land();
+    expect(cache.stats).toEqual({ entries: 0, held: 0, idleBytes: 0 });
+    cache.beginFrame();
+    expect(freed).toBe(1);
   });
 });
 

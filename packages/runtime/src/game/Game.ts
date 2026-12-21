@@ -224,6 +224,17 @@ export class Game implements Disposable {
     this.made?.frame(delta);
   }
 
+  /**
+   * An asset's settings applied, the asset cache having forgotten it: its
+   * decoded clip forgotten too — a sound's gain or mono is baked into it —,
+   * then each loaded scene's components naming it mounted again at the next
+   * pass (`World.reloadAsset`). Voices already playing finish with the old one.
+   */
+  reloadAsset(assetId: AssetId): void {
+    this.clips?.invalidate(assetId);
+    this.made?.reloadAsset(assetId);
+  }
+
   /** What the world was asked since its last frame, taken without one: a paused host's. */
   reconcile(): void {
     this.made?.reconcile();

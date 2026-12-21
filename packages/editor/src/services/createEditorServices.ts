@@ -69,7 +69,7 @@ export function createEditorServices(
     documents,
     project,
     import: createImportService(registries, host, assets, notifications, console),
-    audio: createAudioService(assets.resolver, documents),
+    audio: createAudioService(assets, documents),
     devices: createDevicesService(host, console),
     layout: createLayoutService(host, registries.panels),
     shortcuts: createShortcutsService(host, settings, registries.commands.values(), registries.tools.values()),

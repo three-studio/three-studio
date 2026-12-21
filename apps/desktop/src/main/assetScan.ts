@@ -16,6 +16,7 @@ import {
   emptyManifest,
   formatDiagnostics,
   importerForFile,
+  type AssetEntry,
   type AssetId,
   type AssetKind,
   type TextReader,
@@ -132,23 +133,7 @@ export async function scanAssets(registries: CoreRegistries, projectPath: string
       if (!read.value.known) continue;
       const { meta } = read.value;
 
-      manifest.assets.push({
-        id: meta.id,
-        name: assetDisplayName(registries, entry.name),
-        kind: meta.kind,
-        path: key,
-        folder: toPosix(relative(assetsRoot, directory)),
-        sizeBytes: info.size,
-        modifiedAt: info.mtimeMs,
-        importedAt: meta.importedAt,
-        hash: meta.hash,
-        settings: meta.settings,
-        // Built here, once, and a `stat` on every scan after that. The scan is
-        // the only walk that already holds an asset's id, its hash and its
-        // settings together, so doing it anywhere else would mean reading the
-        // sidecars a second time.
-        importedPath: await ensureImported(projectPath, meta, key, info.size),
-      });
+      manifest.assets.push(await entryOf(registries, projectPath, full, meta, info));
     }
   };
 
@@ -165,6 +150,37 @@ export async function scanAssets(registries: CoreRegistries, projectPath: string
   manifest.refused.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   await index.save();
   return manifest;
+}
+
+/**
+ * An asset's manifest entry, from its sidecar and its file's stat.
+ *
+ * Its scaled copy is built here, once, and a `stat` on every scan after that:
+ * the scan is the only walk that already holds an asset's id, its hash and its
+ * settings together, so doing it anywhere else would mean reading the sidecars
+ * a second time. New settings make it here too (`applyAssetSettings`).
+ */
+async function entryOf(
+  registries: CoreRegistries,
+  projectPath: string,
+  assetFile: string,
+  meta: AssetMeta,
+  info: { readonly size: number; readonly mtimeMs: number },
+): Promise<AssetEntry> {
+  const key = toPosix(relative(projectPath, assetFile));
+  return {
+    id: meta.id,
+    name: assetDisplayName(registries, basename(assetFile)),
+    kind: meta.kind,
+    path: key,
+    folder: toPosix(relative(join(projectPath, ASSETS_DIR), dirname(assetFile))),
+    sizeBytes: info.size,
+    modifiedAt: info.mtimeMs,
+    importedAt: meta.importedAt,
+    hash: meta.hash,
+    settings: meta.settings,
+    importedPath: await ensureImported(projectPath, meta, key, info.size),
+  };
 }
 
 /**
@@ -341,20 +357,26 @@ async function adopt(registries: CoreRegistries, assetFile: string, kind: AssetK
  * kind, never the payload's: a renderer that could choose the kind could have a
  * `.png` read as a model, and the next load would build a mesh out of an image.
  * Settings that kind refuses are refused, named, and nothing is written.
+ *
+ * Answers the asset's entry, its scaled copy made for the new settings — a
+ * model's re-compression takes as long as its import's. The copy for the old
+ * ones stays in the cache folder, which is deletable as a whole.
  */
 export async function applyAssetSettings(
   registries: CoreRegistries,
   projectPath: string,
   assetPath: string,
   settings: unknown,
-): Promise<void> {
+): Promise<AssetEntry> {
   const assetFile = resolveInside(projectPath, assetPath);
   const meta = await readAssetMeta(registries, assetFile);
   if (!meta) throw new AssetError(`No metadata for ${assetPath}.`);
   const kind = assertDefined(registries.assetKinds.get(meta.kind), `the "${meta.kind}" asset kind`);
   const decoded = kind.decode(settings, ['settings']);
   if (!decoded.ok) throw new AssetError(formatDiagnostics(`The settings for ${assetPath} were refused:`, decoded.diagnostics));
-  await writeAssetMeta(assetFile, { ...meta, settings: decoded.value });
+  const applied = { ...meta, settings: decoded.value };
+  await writeAssetMeta(assetFile, applied);
+  return entryOf(registries, projectPath, assetFile, applied, await stat(assetFile));
 }
 
 /**

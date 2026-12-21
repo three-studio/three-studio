@@ -269,6 +269,39 @@ export function undoUntilModel(entityId: EntityId): Promise<Record<string, numbe
 }
 
 /**
+ * Applies the project's one model at twice its scale, as the asset Inspector's
+ * Apply does, and resolves at the first frame drawn with the entity's model at
+ * that scale: how long since the apply was asked, in ms — the sidecar written,
+ * the copy made, the model parsed again and mounted.
+ */
+export function reloadModelScaled(entityId: EntityId): Promise<Record<string, number>> {
+  return new Promise((resolve, reject) => {
+    const services = window.__studioServices;
+    const [model] = services?.assets.byKind('model') ?? [];
+    if (services === undefined || model === undefined || model.settings.kind !== 'model') {
+      reject(new Error('no model to apply settings to'));
+      return;
+    }
+    const scale = model.settings.scale * 2;
+    const atScale = (): boolean => {
+      let found = false;
+      services.viewport.current()?.binder.getObject(entityId)?.traverse((child) => {
+        if (child.scale.x === scale && child.children.length > 0) found = true;
+      });
+      return found;
+    };
+    const asked = performance.now();
+    services.assets.setSettings(model.id, { ...model.settings, scale }).catch(reject);
+    const check = (): void => {
+      if (atScale()) requestAnimationFrame(() => resolve({ reloadedMs: performance.now() - asked }));
+      else if (performance.now() - asked > 600_000) reject(new Error('the model never came back at its new scale'));
+      else requestAnimationFrame(check);
+    };
+    check();
+  });
+}
+
+/**
  * Resolves at the first frame drawn with every one of these entities bound:
  * when, in ms since navigation and in epoch ms (`firstFrameEpochMs`, the terms
  * `requestSceneSwitch` answers in). `late` is 1 when

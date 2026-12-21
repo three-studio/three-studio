@@ -368,6 +368,22 @@ export class AssetCache {
   }
 
   /**
+   * Forgets an asset's model and image — its settings or its file changed —, so
+   * the next hold loads it afresh, through the resolver's new settings and URL.
+   * An idle entry is evicted, freed at the next frame; a held one at its last
+   * release, which is the frame after its holders took their new holds.
+   */
+  invalidate(assetId: AssetId): void {
+    for (const entry of [this.models.get(assetId), this.images.get(assetId)]) {
+      if (entry === undefined) continue;
+      this.forget(entry);
+      if (!this.idle.delete(entry)) continue;
+      this.idleBytes -= entry.bytes;
+      this.evicted.push(entry);
+    }
+  }
+
+  /**
    * Frees what was evicted before the frame in flight. Once per frame, by the
    * window's loop, which forgets three's render lists when this frees anything:
    * a list not drawn again keeps what it last drew (`forgetRenderLists`).
@@ -504,6 +520,11 @@ export class AssetCache {
       free(entry);
       return;
     }
+    // Invalidated while it loaded: freed once nothing holds it, never idle.
+    if (!this.owns(entry)) {
+      if (entry.holds === 0) this.evicted.push(entry);
+      return;
+    }
     if (entry.holds === 0) this.makeIdle(entry);
   }
 
@@ -523,7 +544,12 @@ export class AssetCache {
       if (!held) return;
       held = false;
       entry.holds -= 1;
-      if (entry.holds === 0 && entry.landed && this.owns(entry)) this.makeIdle(entry);
+      if (entry.holds !== 0 || !entry.landed) return;
+      if (this.owns(entry)) this.makeIdle(entry);
+      // Forgotten while held — invalidated: nothing can hold it again, so its
+      // last release frees it at the next frame. Not after `dispose`, which
+      // has freed it already.
+      else if (!this.disposed) this.evicted.push(entry);
     };
   }
 

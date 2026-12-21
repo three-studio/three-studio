@@ -24,6 +24,7 @@ import {
   pressPlay,
   pressStop,
   rendererCounts,
+  reloadModelScaled,
   undoUntilModel,
   windowShape,
 } from '../page/editor';
@@ -103,6 +104,8 @@ function recipeMetrics(name: string): [string, MetricSpec][] {
     timing(`${name}.restored.firstFrameMs`),
     ...timings('build'),
     ...memory('build'),
+    // The big model applied with new settings: one recipe's, as it holds the model worth reloading.
+    ...(name === 'geometry' ? [timing(`${name}.reload.firstFrameMs`), ...memory('reload')] : []),
   ];
 }
 
@@ -197,6 +200,15 @@ async function measureEditor(
       // was freed at the delete, so the undo loads it again.
       const restored = decodeNumbers(await runInPage(editor.session, undoUntilModel, entityId, 600_000));
       metrics[`${recipe.name}.restored.firstFrameMs`] = restored['restoredMs'] ?? Number.NaN;
+
+      // Its settings applied: the old model freed at its last release while
+      // the new one parses, so no second copy is left once it is drawn.
+      if (recipe.name === 'geometry') {
+        const reloaded = decodeNumbers(await runInPage(editor.session, reloadModelScaled, entityId, 600_000));
+        metrics[`${recipe.name}.reload.firstFrameMs`] = reloaded['reloadedMs'] ?? Number.NaN;
+        await runInPage(editor.session, waitFrames, 60);
+        Object.assign(metrics, await memoryOf(editor.session, `${recipe.name}.reload`));
+      }
 
       const exit = await editor.finish();
       checkExit(label, 'display', exit);

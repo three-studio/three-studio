@@ -3,6 +3,8 @@ import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  ASSET_META_SUFFIX,
+  ASSETS_DIR,
   BUILD_LAYOUT,
   CACHE_DIR,
   LAUNCH_SNAPSHOT_VERSION,
@@ -29,10 +31,13 @@ import {
   unwrap,
   MATERIAL_ASSET_VERSION,
   materialKind,
+  modelKind,
+  textureKind,
 } from '@three-studio/core';
 import { CHANNELS, EVENTS } from '@three-studio/host-api';
 import type { BrowserWindow } from 'electron';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pngOf } from './png';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
@@ -337,6 +342,25 @@ describe('what a window sends is refused before anything is written', () => {
 
     expect(saved.settings).toEqual({ 'weather.wind': { speed: 3 }, 'rendering.exposure': 1.5 });
     expect((await readProject(root)).settings).toEqual(saved.settings);
+  });
+
+  it('applies an asset’s settings as its sidecar’s kind reads them, and answers its entry', async () => {
+    const root = await project();
+    const file = join(root, ASSETS_DIR, 'brick.png');
+    await writeFile(file, pngOf());
+    const entry = assertDefined((await invoke(CHANNELS.assets.list, 1)).assets[0], 'the scanned texture');
+    const sidecar = `${file}${ASSET_META_SUFFIX}`;
+    const before = await readFile(sidecar, 'utf8');
+
+    // The kind is the sidecar's: a model's settings sent for a `.png` are refused, named.
+    await expect(invoke(CHANNELS.assets.setSettings, 1, entry.path, modelKind.create())).rejects.toThrow(
+      /settings\.kind: expected "texture", found "model"/,
+    );
+    expect(await readFile(sidecar, 'utf8')).toBe(before);
+
+    const applied = await invoke(CHANNELS.assets.setSettings, 1, entry.path, { ...textureKind.create(), anisotropy: 8 });
+    expect(applied).toMatchObject({ id: entry.id, path: entry.path, settings: { kind: 'texture', anisotropy: 8 } });
+    expect(JSON.parse(await readFile(sidecar, 'utf8'))).toMatchObject({ id: entry.id, settings: { anisotropy: 8 } });
   });
 
   it('refuses a settings change naming no project setting, or a value its setting refuses, and leaves project.json', async () => {

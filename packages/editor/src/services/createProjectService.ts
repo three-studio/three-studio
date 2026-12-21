@@ -5,7 +5,7 @@ import { createStore } from 'zustand';
 import { ipcErrorMessage } from '../commands/ipcError';
 import { reportBrokenReferences } from '../state/brokenReport';
 import { reportRefusals } from '../state/refusalReport';
-import type { AssetsService } from './assets';
+import { reloadedSince, type AssetsService } from './assets';
 import type { DialogsService } from './dialogs';
 import { selectSceneUnsaved, type DocumentsService } from './documents';
 import type { NotificationsService } from './notifications';
@@ -65,6 +65,16 @@ export function createProjectService(
   // The person's budget, as Three Studio's settings are loaded and each time
   // it changes: a lower one evicts at once. Not on every settings change —
   // trimming is a walk of the idle entries.
+  // An asset applied with new settings is forgotten at once, before any frame
+  // takes a hold — synchronously, as the store tells — so that the edit view
+  // and Play, following the same count, load it afresh through the resolver's
+  // new settings and copy.
+  let reloadsSeen = 0;
+  assets.store.subscribe(({ reloads }) => {
+    if (reloads.count === reloadsSeen) return;
+    for (const assetId of reloadedSince(reloads, reloadsSeen)) cache.invalidate(assetId);
+    reloadsSeen = reloads.count;
+  });
   settings.store.subscribe(({ application }, previous) => {
     if (application.get(editorAssetCacheIdleBudget) !== previous.application.get(editorAssetCacheIdleBudget)) {
       cache.setIdleBudgetBytes(idleBudgetBytes());

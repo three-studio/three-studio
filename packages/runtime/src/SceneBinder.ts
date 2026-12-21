@@ -1,4 +1,5 @@
 import {
+  componentAssets,
   componentEntities,
   componentsOf,
   isEntityId,
@@ -23,7 +24,7 @@ import type { ModelShape } from './assets/modelNodes';
 import { Reconciler } from './Reconciler';
 import type { SystemContext, SystemDefinition, SystemHandle } from './systems/ComponentSystem';
 import { ENTITY_ID_KEY, resolveEntityId } from './systems/identity';
-import { buildMaterial, patchMaterial, sameTextureSlots } from './systems/material';
+import { buildMaterial, drawsTexture, patchMaterial, sameTextureSlots } from './systems/material';
 import { MeshBatcher } from './MeshBatcher';
 import { ResourceArena, SharedMaterial } from './systems/ResourceArena';
 import type { StudioTime } from './time/StudioTime';
@@ -378,6 +379,46 @@ export class SceneBinder {
     return invalidated;
   }
 
+
+  /**
+   * Builds again what `assetIds` loaded, once the asset cache has forgotten
+   * them — their settings were applied: each mounted component naming one is
+   * dropped and mounted again, its system taking new holds; each pooled
+   * material drawing one as a texture is built again, as a change of slot is,
+   * and its meshes read it at the next sync.
+   *
+   * @returns The entities to sync: what was mounted again, and the meshes of
+   *   a material built again.
+   */
+  remountNaming(assetIds: ReadonlySet<AssetId>): ReadonlySet<EntityId> {
+    const touched = new Set<EntityId>();
+    let rebuilt = false;
+    for (const [assetId, definition] of this.materials) {
+      if (this.arena.peekMaterial(assetId) === undefined) continue;
+      if (![...assetIds].some((id) => drawsTexture(definition, id))) continue;
+      this.arena.replaceMaterial(assetId, new SharedMaterial(buildMaterial(definition, this.assets)));
+      rebuilt = true;
+    }
+    if (rebuilt) {
+      for (const id of this.reconciler.entitiesUsingMaterialAssets()) {
+        const view = this.reconciler.view(id);
+        // `[]` never matches, so the next sync reconciles this entity.
+        if (view) view.components = [];
+        touched.add(id);
+      }
+    }
+
+    const ctx = this.context;
+    for (const [entityId, view] of this.reconciler.all()) {
+      // A snapshot: a component mounted again is filed again under its id.
+      for (const [componentId, { doc }] of [...view.mounted]) {
+        if (!componentAssets(this.registries, doc).some((id) => id !== null && assetIds.has(id))) continue;
+        this.reconciler.remount(entityId, componentId, ctx);
+        touched.add(entityId);
+      }
+    }
+    return touched;
+  }
 
   /**
    * Frees what the previous frame let go of. Call once per rendered frame.

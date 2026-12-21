@@ -5,6 +5,8 @@ import {
   idMapOf,
   isAssetId,
   isRecord,
+  formatDiagnostics,
+  readAssetEntry,
   readAssetManifest,
   type AssetChange,
   type AssetEntry,
@@ -17,7 +19,7 @@ import {
 import type { StudioBridge } from '@three-studio/host-api';
 import { createStore } from 'zustand';
 import { sameData } from '../state/sameData';
-import { libraryIn, remapFolder, type AssetsService, type AssetsState, type HeldLibrary } from './assets';
+import { libraryIn, NO_RELOADS, remapFolder, type AssetsService, type AssetsState, type HeldLibrary } from './assets';
 
 /**
  * Every library kind's documents read from their files' texts, by kind: each
@@ -85,6 +87,7 @@ export function createAssetsService(registries: CoreRegistries, host: StudioBrid
   const store = createStore<AssetsState>()(() => ({
     manifest: emptyManifest(),
     libraries: new Map(),
+    reloads: NO_RELOADS,
     revision: 0,
     loading: false,
     error: null,
@@ -219,6 +222,22 @@ export function createAssetsService(registries: CoreRegistries, host: StudioBrid
           documents: new Map(held.documents).set(assetId, document),
           refused,
         }),
+      });
+    },
+
+    setSettings: async (assetId, settings) => {
+      const entry = service.byId(assetId);
+      if (!entry) return;
+      // Read back by its kind with the window's registries, as the manifest is:
+      // the entry crossed as JSON.
+      const read = readAssetEntry(registries, await host.assets.setSettings(entry.path, settings));
+      if (!read.ok) throw new Error(formatDiagnostics(`The settings applied to ${entry.path} came back unreadable:`, read.diagnostics));
+      const { manifest, reloads, revision } = get();
+      const count = reloads.count + 1;
+      set({
+        manifest: { ...manifest, assets: manifest.assets.map((asset) => (asset.id === assetId ? read.value : asset)) },
+        revision: revision + 1,
+        reloads: { count, at: new Map(reloads.at).set(assetId, count) },
       });
     },
 

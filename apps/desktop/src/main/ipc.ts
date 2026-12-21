@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import {
   PROJECT_FILE_NAME,
   assetKindInfo,
+  type AssetEntry,
   type AssetId,
   type AssetImportResult,
   type AssetManifest,
@@ -476,7 +477,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       return removeAssetFolder(requireProject(), folder);
     },
 
-    updateSettings: (_event, assetPath: string, settings: AssetSettingsJson): Promise<void> => {
+    setSettings: (_event, assetPath: string, settings: AssetSettingsJson): Promise<AssetEntry> => {
       // Decoded inside, by the sidecar's kind; see there.
       return applyAssetSettings(deps.registries, requireProject(), assetPath, settings);
     },

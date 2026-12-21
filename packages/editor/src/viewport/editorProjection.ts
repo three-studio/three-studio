@@ -10,7 +10,7 @@ import {
 } from '@three-studio/core';
 import { World, forgetRenderLists, type SceneBinder, type WorldOptions } from '@three-studio/runtime';
 import { DirectionalLight, GridHelper, Group, HemisphereLight, type Scene } from 'three/webgpu';
-import type { AssetsService } from '../services/assets';
+import { reloadedSince, type AssetsService } from '../services/assets';
 import type { ConsoleService } from '../services/console';
 import type { DocumentsService } from '../services/documents';
 import type { ViewportRegistries } from './viewportRegistries';
@@ -153,6 +153,8 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
   /** What the last expansion produced; see `expandDirty`. */
   let sources: ExpandedScene['sources'] = new Map();
   let lit = false;
+  /** The assets' reload count this view has followed to. */
+  let reloadsSeen = 0;
 
   const follow = (documents: DocumentsService, assets: AssetsService): boolean => {
     // Its own place in the log, asked for and never cleared. The old channel was
@@ -168,9 +170,14 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
     materials = shared;
     prefabs = placed;
 
+    // An asset applied with new settings: a count compared, each frame.
+    const { reloads } = assets.store.getState();
+    const reloaded = reloads.count === reloadsSeen ? null : reloadedSince(reloads, reloadsSeen);
+    reloadsSeen = reloads.count;
+
     const entities = changes.entities === '*' ? undefined : changes.entities;
     const touchedEntities = entities === undefined || entities.size > 0;
-    if (!touchedEntities && !changes.environment && !materialsMoved && !prefabsMoved) return lit;
+    if (!touchedEntities && !changes.environment && !materialsMoved && !prefabsMoved && reloaded === null) return lit;
 
     // The binder, the picker and the physics world all take a plain `SceneDoc`.
     // Expanding here is what keeps them from each needing to know what a prefab
@@ -196,7 +203,10 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
      * entities appear and vanish and there is nothing to name: the pass stays
      * full. Which is why the two tables are compared apart.
      */
-    const invalidated = materialsMoved ? binder.setMaterialLibrary(shared) : new Set<EntityId>();
+    const invalidated = new Set<EntityId>(materialsMoved ? binder.setMaterialLibrary(shared) : []);
+    // What names an asset applied anew, mounted again — the cache forgot it
+    // when it was applied, so it loads afresh —, and synced with the rest.
+    if (reloaded !== null) for (const id of binder.remountNaming(reloaded)) invalidated.add(id);
 
     const dirty = prefabsMoved ? undefined : expandDirty(entities, sources, expanded.sources);
     const merged = dirty === undefined ? undefined : new Set([...dirty, ...invalidated]);

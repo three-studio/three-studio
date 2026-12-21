@@ -131,7 +131,7 @@ export const samples: { readonly [G in keyof HostCalls]: SamplesOf<HostCalls[G]>
     createFolder: { args: ['textures/new'], reply: moved },
     renameFolder: { args: ['textures', 'images'], reply: moved },
     removeFolder: { args: ['textures'], reply: moved },
-    updateSettings: { args: ['assets/textures/brick.png', asset.settings], reply: nothing },
+    setSettings: { args: ['assets/a.png', asset.settings], reply: asset },
     readLibraries: { args: [], reply: { material: { [ASSET]: '{}' }, prefab: {} } },
     createDocument: { args: ['prefab', 'Crate', '{}', ASSET], reply: ASSET },
     saveDocument: { args: ['material', 'assets/materials/Brick.material.json', '{}'], reply: nothing },

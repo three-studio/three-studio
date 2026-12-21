@@ -3,6 +3,7 @@ import {
   checks,
   decodeAssetChange,
   decodeAssetImportResult,
+  decodeAssetEntryJson,
   decodeAssetManifestJson,
   decodeDeviceLogs,
   decodeDeviceScreenshot,
@@ -243,7 +244,7 @@ export const CHANNELS: Channels = {
     createFolder: { name: 'assets:createFolder', args: oneArgument(text), reply: decodeAssetChange },
     renameFolder: { name: 'assets:renameFolder', args: twoArguments(text, text), reply: decodeAssetChange },
     removeFolder: { name: 'assets:removeFolder', args: oneArgument(text), reply: decodeAssetChange },
-    updateSettings: { name: 'assets:updateSettings', args: twoArguments(text, assetSettingsJson), reply: nothing },
+    setSettings: { name: 'assets:setSettings', args: twoArguments(text, assetSettingsJson), reply: decodeAssetEntryJson },
     readLibraries: {
       name: 'assets:readLibraries',
       args: noArguments(),

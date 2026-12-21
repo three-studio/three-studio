@@ -1,6 +1,6 @@
-import type { AssetResolver } from '@three-studio/runtime';
 import { ClipPeaks } from '../audio/peaks';
 import { AudioPreview } from '../audio/preview';
+import { reloadedSince, type AssetsService } from './assets';
 import type { DocumentsService } from './documents';
 
 /** What the window plays, and the one audio context it plays it on. */
@@ -34,15 +34,25 @@ export interface AudioService {
  * The window's audio, reading the project's files through the assets service's
  * resolver, and an auditioned source's values from the active document.
  */
-export function createAudioService(resolver: AssetResolver, documents: DocumentsService): AudioService {
+export function createAudioService(assets: AssetsService, documents: DocumentsService): AudioService {
   let shared: AudioContext | null = null;
   const context = (): AudioContext | null => {
     if (shared === null && typeof AudioContext !== 'undefined') shared = new AudioContext();
     return shared;
   };
-  return {
-    context,
-    preview: new AudioPreview({ context, resolver, content: () => documents.content() }),
-    peaks: new ClipPeaks({ context, resolver }),
-  };
+  const { resolver } = assets;
+  const preview = new AudioPreview({ context, resolver, content: () => documents.content() });
+  const peaks = new ClipPeaks({ context, resolver });
+  // A clip applied with new settings: its tile's shape measured again, and its
+  // audition stopped and decoded afresh.
+  let reloadsSeen = 0;
+  assets.store.subscribe(({ reloads }) => {
+    if (reloads.count === reloadsSeen) return;
+    for (const assetId of reloadedSince(reloads, reloadsSeen)) {
+      peaks.invalidate(assetId);
+      preview.forget(assetId);
+    }
+    reloadsSeen = reloads.count;
+  });
+  return { context, preview, peaks };
 }

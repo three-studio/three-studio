@@ -16,9 +16,9 @@ import {
   physicsMaterialKind,
   assertDefined,
 } from '@three-studio/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { prefabWith } from '../../core/test/fixtures';
-import { remapFolder } from '../src/services/assets';
+import { reloadedSince, remapFolder } from '../src/services/assets';
 import { builtInRegistries } from './registries';
 import { seed, seedDocuments, testHost, testServices } from './services';
 
@@ -80,6 +80,35 @@ describe('the manifest a window reads', () => {
     expect(manifest.refused.map((file) => [file.path, file.diagnostics.map((fault) => fault.path.join('.'))])).toEqual([
       ['assets/textures/stone.png', ['settings.anisotropy']],
     ]);
+  });
+});
+
+/*
+ * Settings applied to an asset replace its entry and are recorded as a reload,
+ * by count: the cache forgets the asset as the store says so — before any
+ * frame of the edit view or Play, following the same count, mounts again what
+ * names it and takes a hold that would otherwise be answered by the old load.
+ */
+describe('settings applied to an asset', () => {
+  it('replace its entry, record its reload, and have the cache forget it at once', async () => {
+    const BRICK = fixedId('asset', 'tex-brick');
+    const brick = asset(BRICK, 'texture', 'assets/textures/brick.png');
+    const sharper = { ...brick, settings: { ...brick.settings, anisotropy: 8 } };
+    const host = testHost({ 'assets:setSettings': () => sharper });
+    const { assets, project } = testServices({ registries, host: host.bridge });
+    seed(assets.store, { manifest: { ...emptyManifest(), assets: [brick, crateEntry] } });
+    const invalidate = vi.spyOn(project.cache, 'invalidate');
+
+    await assets.setSettings(BRICK, sharper.settings);
+
+    expect(host.invoked).toContainEqual(['assets:setSettings', [brick.path, sharper.settings]]);
+    expect(assets.byId(BRICK)).toEqual(sharper);
+    expect(assets.byId(CRATE)).toBe(crateEntry);
+    expect(invalidate.mock.calls).toEqual([[BRICK]]);
+    const { reloads } = assets.store.getState();
+    expect(reloads.count).toBe(1);
+    expect([...reloadedSince(reloads, 0)]).toEqual([BRICK]);
+    expect(reloadedSince(reloads, 1).size).toBe(0);
   });
 });
 
