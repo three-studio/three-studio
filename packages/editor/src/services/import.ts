@@ -181,7 +181,10 @@ export function createImportService(
     open: (sourcePaths) => start(() => host.assets.openImport(sourcePaths, assets.store.getState().folder)),
     browse: () => start(() => host.assets.browseAndOpenImport(assets.store.getState().folder)),
 
-    select: (id) => set({ selectedId: id, facts: null }),
+    // The same row again changes nothing: its preview stays open and reads the
+    // file no second time, so facts cleared here never came back — and with
+    // them went the row's line and the preview's actions (Fit to 1 m).
+    select: (id) => set((state) => (state.selectedId === id ? {} : { selectedId: id, facts: null })),
     setFacts: (facts) =>
       set((state) => {
         const row = state.rows.find((candidate) => candidate.file.id === state.selectedId);

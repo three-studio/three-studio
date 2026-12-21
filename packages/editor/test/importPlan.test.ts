@@ -275,4 +275,22 @@ describe('what the preview read', () => {
     expect(facts.describe(audioKind.create())).toEqual(['0:03 · mono · 44 kHz']);
     expect(rows[0]?.settings).toMatchObject({ kind: 'audio', facts: { seconds: 3.2, channels: 1, sampleRate: 44_100 } });
   });
+
+  it('keeps what the preview read when the row already selected is clicked again', async () => {
+    const registries = builtInRegistries();
+    const staged = { ...clip('step', 0), settings: audioKind.create() };
+    const services = testServices({
+      registries,
+      host: testHost({ 'assets:openImport': { sessionId: 'session', files: [staged], folder: '' } }).bridge,
+    });
+    void services.import.open(['/tmp/step.wav']);
+    await vi.waitFor(() => expect(services.import.store.getState().sessionId).toBe('session'));
+    const facts = clipFacts({ seconds: 3.2, channels: 1, sampleRate: 44_100 });
+    services.import.setFacts(facts);
+
+    const { selectedId } = services.import.store.getState();
+    services.import.select(assertDefined(selectedId, 'the row opened selected'));
+
+    expect(services.import.store.getState().facts).toBe(facts);
+  });
 });
