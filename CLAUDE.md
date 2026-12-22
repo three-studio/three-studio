@@ -143,8 +143,10 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   fenêtre. `test/architecture.test.ts` vérifie les racines.
 - **Un module est un dossier, et le noyau ne le nomme pas.** `modules/<id>/` contient un `package.json`
   (`@three-studio/<id>`, son manifeste : ses modules et ses paquets tiers y sont déclarés) et une partie
-  par couche où il a quelque chose, `src/core`, `src/runtime`, `src/editor`, chacune avec un `index.ts`
-  qui exporte son `activate` et s'importe par `@three-studio/<id>/<partie>`. Une partie n'atteint le noyau
+  par couche où il a quelque chose, `src/core`, `src/runtime`, `src/editor`, `src/backend` — ce qu'il fait
+  côté projet, dans le main —, chacune avec un `index.ts` qui exporte son `activate` et s'importe par
+  `@three-studio/<id>/<partie>` ; `src/host-api` définit ce que sa fenêtre et son backend se disent, et
+  n'active rien. Une partie n'atteint le noyau
   que par les points d'entrée de ses paquets (`@three-studio/core`, jamais un chemin profond), à sa couche
   ou en dessous ; ses propres parties plus basses et celles d'un module déclaré par leur chemin de paquet ;
   un import relatif ne sort pas de sa partie. Un type de composant s'ajoute au document depuis le module
@@ -163,7 +165,16 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   ne les voie ; `ipc.ts` enregistre par `serveChannels`, qui décode les arguments avant le handler. Un refus rejette
   l'appel avec le nom du canal et chaque faute à sa place (`[1].side: …`). Aucun paramètre optionnel ne traverse ; un
   payload se décode à côté de son type (dans core pour les siens), et un document reste du texte, décodé là où sont les
-  registres.
+  registres. Un canal du noyau est une ligne de ces tables. Celui d'une fonctionnalité ou d'un module est une
+  contribution : une valeur définie une fois — un id brandé préfixé par son propriétaire, les décodeurs de ses arguments et
+  de sa réponse — dans la partie `host-api` de son propriétaire, et servie par sa partie backend (`serveChannel`, dans
+  `BackendRegistries.channels`), que la racine du main active. Le preload la passe telle quelle sous un préfixe réservé
+  qu'il ajoute lui-même, et la fenêtre la décode (`callHost`, `listenHost` pour un événement) ; ce qu'un registre décrit
+  traverse en JSON et se lit avec les registres. Un handler reçoit l'hôte du backend (`BackendHost` : le projet ouvert, les
+  données et les réglages de l'application, `tell` vers chaque fenêtre de l'éditeur) et la fenêtre qui demande ; un service
+  du processus, comme le serveur de devices, est un accesseur à `WeakMap` sur cet hôte, fait au premier usage. Ce qu'un
+  handler écrit dans `assets/` passe par `Project.writeAssets`, et chaque fenêtre l'apprend par un delta. Un module ajoute
+  un canal sans toucher au noyau, ce que `test/probe.test.ts` vérifie.
 - **Le main tient un projet ouvert, et sa racine fait son état.** Le projet ouvert (`Project`,
   `@three-studio/project`) est un par processus : `createProject` ou `openProject` le fait avec ce que l'hôte lui
   donne (`ProjectHost` : ses registres, l'emplacement du player), la session le tient — ouvrir son dossier le reprend,

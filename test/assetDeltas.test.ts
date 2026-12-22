@@ -1,40 +1,16 @@
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  activateCore,
-  assertDefined,
-  createAssetId,
-  createCoreRegistries,
-  createMaterial,
-  createMeshEntity,
-  materialKind,
-  prefabKind,
-  textureKind,
-  type AssetDelta,
-} from '@three-studio/core';
-import {
-  EVENTS,
-  createStudioBridge,
-  sendEvent,
-  serveChannels,
-  type HostHandle,
-  type HostTransport,
-  type WindowIdentity,
-} from '@three-studio/host-api';
+import { assertDefined, createAssetId, createMaterial, createMeshEntity, materialKind, prefabKind, textureKind } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import { createAppData } from '../apps/desktop/src/main/appData';
-import { createAppSettings } from '../apps/desktop/src/main/appSettings';
-import { createHandlers, type CallEvent } from '../apps/desktop/src/main/ipc';
-import { createSession } from '../apps/desktop/src/main/session';
-import type { Sender } from '../apps/desktop/src/main/windows';
+import { builtInRegistries } from '../apps/desktop/test/registries';
 import { prefabWith } from '../packages/core/test/fixtures';
 import { createAssetsService } from '../packages/editor/src/services/createAssetsService';
+import { openStudio } from './studio';
 
 /*
  * Two windows on one project, from the store of one to the store of the other:
- * the real client, the real handlers and the real project, with Electron's two
- * functions — carry a call, carry an event — written out here.
+ * the real client, the real handlers and the real project (`openStudio`).
  *
  * What it holds: whatever one window does to the assets, the other shows, and
  * neither asks for the whole list again to see it. A window used to read every
@@ -42,96 +18,12 @@ import { createAssetsService } from '../packages/editor/src/services/createAsset
  * the other's until it happened to do the same.
  */
 
-/** What crosses between two processes is a copy: nothing one holds is shared with the other. */
-const crossed = (value: unknown): unknown => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
-
-const IDENTITY: WindowIdentity = {
-  platform: 'darwin',
-  windowRole: 'editor',
-  projectPath: null,
-  sceneId: null,
-  versions: { electron: 'test', chrome: 'test', node: 'test' },
-  smoke: false,
-};
-
-function registriesOf() {
-  const registries = createCoreRegistries();
-  activateCore(registries);
-  return registries;
-}
-
-/** A new project, open, and as many windows on it as are asked for. */
+/** A new project, open, and as many windows on it as are asked for, each with its assets service over its own client. */
 async function studio() {
-  const registries = registriesOf();
-  const editors: Sender[] = [];
-  const told: AssetDelta[] = [];
-  const session = createSession({
-    registries,
-    playerRoots: [],
-    onAssetsChanged: (delta) => {
-      told.push(delta);
-      for (const editor of editors) sendEvent(editor, EVENTS.assetsChanged, delta);
-    },
-  });
-  const userData = await mkdtemp(join(tmpdir(), 'studio-deltas-data-'));
-  const appData = createAppData(userData, () => undefined);
-  const appSettings = createAppSettings(appData, registries, () => undefined);
-  const { path } = await session.create('Two Windows', await mkdtemp(join(tmpdir(), 'studio-deltas-')));
-
-  const served = new Map<string, HostHandle<CallEvent>>();
-  serveChannels(
-    createHandlers({
-      registries,
-      session,
-      windows: {
-        openEditor: () => Promise.resolve(null),
-        openSceneWindow: () => null,
-        focusScene: () => false,
-        switchScene: () => true,
-        noteScene: () => undefined,
-        isSceneOpenElsewhere: () => false,
-        editorContents: () => editors,
-        projectOf: () => path,
-        pickPaths: () => Promise.resolve([]),
-        showItemInFolder: () => undefined,
-        openPath: () => undefined,
-      },
-      appData,
-      appSettings,
-      trace: () => undefined,
-    }),
-    (name, handle) => served.set(name, handle),
-  );
-
-  /** A window: its assets service over the client its preload builds, and the calls it made. */
+  const { path, told, openBridge } = await openStudio(builtInRegistries());
   const openWindow = async () => {
-    const calls: string[] = [];
-    const listeners = new Map<string, (value: unknown) => void>();
-    const sender: Sender = {
-      id: editors.length + 1,
-      isDestroyed: () => false,
-      // Later than the send, as between two processes.
-      send: (channel, payload) => {
-        const copy = crossed(payload);
-        setTimeout(() => listeners.get(channel)?.(copy), 0);
-      },
-    };
-    const transport: HostTransport = {
-      invoke: async (name, args) => {
-        calls.push(name);
-        const handle = assertDefined(served.get(name), `a handler on ${name}`);
-        return crossed(await handle({ sender }, args.map(crossed)));
-      },
-      send: () => undefined,
-      on: (name, listener) => {
-        listeners.set(name, listener);
-        return () => listeners.delete(name);
-      },
-      pathForFile: (file) => file.name,
-    };
-    const bridge = createStudioBridge(transport, IDENTITY);
-    const assets = createAssetsService(registriesOf(), bridge);
-    editors.push(sender);
+    const { bridge, calls } = openBridge();
+    const assets = createAssetsService(builtInRegistries(), bridge);
     await assets.refresh();
     expect(assets.store.getState().error).toBeNull();
     return { assets, bridge, calls };

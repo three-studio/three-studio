@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ASSET_META_VERSION,
@@ -29,12 +31,14 @@ import {
   defineCommand,
   type EditorRegistries,
 } from '@three-studio/editor';
+import { callHost, listenHost } from '@three-studio/host-api';
 import type { MenuEntry } from '@three-studio/ui';
 import { AssetCache, NULL_ASSET_RESOLVER, StudioTime, World, activateRuntime } from '@three-studio/runtime';
 import { createElement, isValidElement, type ReactNode } from 'react';
 import { Group, PerspectiveCamera, Vector3 } from 'three/webgpu';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { builtInRegistries as backendRegistries } from '../apps/desktop/test/registries';
 import { contextFor, currentContext } from '../packages/editor/src/commands/command';
 import { addEntity } from '../packages/editor/src/commands/sceneCommands';
 import { paletteEntries } from '../packages/editor/src/shell/palette';
@@ -70,7 +74,10 @@ import {
   probeOverlay,
   probePanel,
   toggleProbeOverlay,
+  writeHello,
 } from './probe/editor';
+import { activate as activateProbeBackend } from './probe/backend';
+import { noteWritten, writeNote } from './probe/host-api';
 import { activate as activateProbeCore, probeLevel, probeMarks, probeNoteKind } from './probe/core';
 import { probeNoteView } from './probe/editor';
 import { placeAsset } from '../packages/editor/src/commands/placeEntity';
@@ -79,6 +86,7 @@ import { assetFace } from '../packages/editor/src/panels/project/face';
 import { selectSelection } from '../packages/editor/src/services/documents';
 import { seed } from '../packages/editor/test/services';
 import { specifiersIn } from './specifiers';
+import { openStudio } from './studio';
 import { Contained } from '../packages/editor/src/shell/Contained';
 import { settingRow } from '../packages/editor/src/shell/SettingsDialog';
 import { draftOf } from '../packages/editor/src/settings/draft';
@@ -118,11 +126,17 @@ describe('the probe', () => {
   it('imports the entry points a module may use, and nothing deeper', () => {
     const source = (file: string) => readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf8');
     // three is the API's own: a tool draws with it, the engine being three's.
-    // `./core` is the probe's own core part, which a module imports as
-    // `@three-studio/<id>/core`.
-    const allowed = ['@three-studio/core', '@three-studio/editor', 'lucide-react', 'react', 'three/webgpu', './core'];
-    for (const specifier of specifiersIn(source('./probe/editor.ts'))) expect(allowed, specifier).toContain(specifier);
-    for (const specifier of specifiersIn(source('./probe/core.ts'))) expect(specifier).toBe('@three-studio/core');
+    // `./core` and `./host-api` are the probe's own parts, which a module
+    // imports as `@three-studio/<id>/core`.
+    const allowed = {
+      core: ['@three-studio/core'],
+      'host-api': ['@three-studio/core', '@three-studio/host-api'],
+      editor: ['@three-studio/core', '@three-studio/host-api', '@three-studio/editor', 'lucide-react', 'react', 'three/webgpu', './core', './host-api'],
+      backend: ['@three-studio/core', '@three-studio/project', 'node:fs/promises', 'node:path', './core', './host-api'],
+    };
+    for (const [part, entries] of Object.entries(allowed)) {
+      for (const specifier of specifiersIn(source(`./probe/${part}.ts`))) expect(entries, `${part}: ${specifier}`).toContain(specifier);
+    }
   });
 });
 
@@ -134,7 +148,7 @@ describe('a module command', () => {
 
     const kernel = builtInRegistries();
     const alone = paletteEntries(kernel, currentContext(kernel, testServices({ registries: kernel })));
-    expect(listed).toEqual([...alone.map((entry) => entry.id), 'probe.ping', 'probe.flag', 'probe.toggleOverlay', 'probe.lock']);
+    expect(listed).toEqual([...alone.map((entry) => entry.id), 'probe.ping', 'probe.flag', 'probe.toggleOverlay', 'probe.lock', 'probe.writeHello']);
   });
 
   it('runs on the key it declares, through the window’s table, counted in its own state', () => {
@@ -678,5 +692,60 @@ describe('a module’s asset kind', () => {
     expect(picture.props.contribution).toEqual({ kind: 'asset kind', id: 'probe.note' });
     expect(renderToStaticMarkup(createElement('div', null, picture.props.fallback))).toContain('<svg');
     expect(() => renderToStaticMarkup(createElement('div', null, picture.props.children))).toThrow('the probe fails on purpose');
+  });
+});
+
+describe('a module’s channel', () => {
+  /** A main whose root activates the probe's core and backend parts after the kernel's, and a window's services over its own client. */
+  async function studio() {
+    const registries = backendRegistries();
+    activateProbeCore(registries);
+    activateProbeBackend(registries);
+    const { path, told, openBridge } = await openStudio(registries);
+    const openWindow = async () => {
+      const editor = withProbe();
+      const { bridge } = openBridge();
+      const services = testServices({ registries: editor, host: bridge });
+      const heard: number[] = [];
+      listenHost(bridge, noteWritten, (count) => heard.push(count));
+      await services.assets.refresh();
+      return { registries: editor, services, heard };
+    };
+    return { path, told, openWindow };
+  }
+
+  it('writes a note from one window, which every window lists and hears of', async () => {
+    const { path, told, openWindow } = await studio();
+    const first = await openWindow();
+    const second = await openWindow();
+    const notes = ({ services }: typeof first) =>
+      services.assets.store.getState().manifest.assets.map(({ name, kind, path: at }) => ({ name, kind, path: at }));
+
+    writeHello.run(currentContext(first.registries, first.services));
+
+    await vi.waitFor(() => expect([first.heard, second.heard]).toEqual([[1], [1]]));
+    const { number } = assertDefined(told.at(-1), 'the delta of the note');
+    const hello = { name: 'Hello', kind: 'probe.note', path: 'assets/probe-notes/Hello.probe-note.json' };
+    for (const window of [first, second]) {
+      await window.services.assets.reached(number);
+      expect(notes(window)).toEqual([hello]);
+      expect([...window.services.assets.library(probeNoteKind).documents.values()]).toEqual([{ text: 'Hello from the probe' }]);
+    }
+    const format = assertDefined(probeNoteKind.library, 'the library');
+    expect(await readFile(join(path, hello.path), 'utf8')).toBe(format.write(first.registries, { text: 'Hello from the probe' }));
+
+    // The count is the process's, whichever window asked.
+    expect(await callHost(second.services.host, writeNote, 'Second', 'hi')).toBe('assets/probe-notes/Second.probe-note.json');
+    await vi.waitFor(() => expect(first.heard).toEqual([1, 2]));
+  });
+
+  it('is refused by name when an argument is not one, before its handler runs', async () => {
+    const { told, openWindow } = await studio();
+    const { services, heard } = await openWindow();
+
+    await expect(callHost(services.host, writeNote, '../../escaped', 'hi')).rejects.toThrow(
+      'probe.writeNote: arguments refused\n[0]: expected a note\'s name, found "../../escaped"',
+    );
+    expect([told, heard]).toEqual([[], []]);
   });
 });
