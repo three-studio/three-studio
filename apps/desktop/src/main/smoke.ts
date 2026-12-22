@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { DeviceServerStatus } from '@three-studio/core';
 import { BrowserWindow, app } from 'electron';
-import { beginQuit } from './windows';
+import type { Windows } from './windows';
 
 /** How long after a device first runs `STUDIO_SMOKE_DEVICE_CRASH` ends the smoke device's page. */
 const CRASH_AFTER_MS = 4_000;
@@ -39,14 +39,14 @@ const PROBE = `(() => ({
  *   renderer to start again before there is anything worth measuring, and a
  *   probe that runs too early reports a half-painted page as a failure.
  */
-export function runSmokeTest(win: BrowserWindow): void {
+export function runSmokeTest(win: BrowserWindow, windows: Pick<Windows, 'beginQuit'>): void {
   const errors: string[] = [];
   win.webContents.on('console-message', ({ level, message }) => {
     if (level === 'error') errors.push(message);
   });
 
   win.webContents.once('did-finish-load', () => {
-    void run(win, errors);
+    void run(win, windows, errors);
   });
 }
 
@@ -70,7 +70,7 @@ function evaluate(win: BrowserWindow, script: string): Promise<unknown> {
   ]);
 }
 
-async function run(win: BrowserWindow, errors: string[]): Promise<void> {
+async function run(win: BrowserWindow, windows: Pick<Windows, 'beginQuit'>, errors: string[]): Promise<void> {
   try {
     // Long enough for React to commit *and* for the WebGPU device request and
     // the first frames to complete, otherwise the stats overlay reads as empty.
@@ -98,11 +98,11 @@ async function run(win: BrowserWindow, errors: string[]): Promise<void> {
       console.log(`[smoke] screenshot: ${shotPath}`);
     }
 
-    beginQuit();
+    windows.beginQuit();
     app.exit(errors.length > 0 ? 1 : 0);
   } catch (error) {
     console.error('[smoke] failed:', error);
-    beginQuit();
+    windows.beginQuit();
     app.exit(1);
   }
 }

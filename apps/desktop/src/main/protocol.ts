@@ -3,7 +3,7 @@ import { net, protocol } from 'electron';
 import { ASSET_HOST, ASSET_SCHEME, IMPORT_SCHEME, parseImportPreviewUrl } from '@three-studio/core';
 import { PathEscapeError, resolveInside } from '@three-studio/project';
 import { importSessions } from './import/ImportSession';
-import { currentProject } from './session';
+import type { Session } from './session';
 
 /**
  * Must run before `app.whenReady()`. Without the privileged registration the
@@ -42,13 +42,13 @@ export function registerAssetScheme(): void {
  * must be exactly `project` (so a URL cannot name a different root), and the
  * path goes through `resolveInside`, which proves it did not escape.
  */
-export function handleAssetProtocol(): void {
+export function handleAssetProtocol(session: Pick<Session, 'project'>): void {
   protocol.handle(ASSET_SCHEME, async (request) => {
-    // Read rather than held: this used to be a copy of `session.ts`'s, set by
+    // Read rather than held: this used to be a copy of the session's, set by
     // hand from the IPC layer, and a copy that falls out of step is either an
     // asset that will not load or a scheme still serving a project that has
     // been closed.
-    const projectPath = currentProject();
+    const projectPath = session.project();
     if (projectPath === null) {
       return new Response('No project is open', { status: 409 });
     }

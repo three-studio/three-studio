@@ -29,16 +29,13 @@ import {
 } from '@three-studio/core';
 import {
   EVENTS,
-  hearEvent,
   sendEvent,
-  serveChannels,
   type BridgeHandlers,
   type ExportResult,
   type SceneChange,
   type ScriptBuildResult,
 } from '@three-studio/host-api';
 import { MissingFileError, isNotFound, resolveInside } from '@three-studio/project';
-import { BrowserWindow, app, dialog, ipcMain, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import { createDocument, readLibraryTexts, saveDocument } from './assetLibraries';
 import {
   createAssetFolder,
@@ -68,73 +65,56 @@ import {
 import { createScene, deleteScene, duplicateScene, renameScene, setStartScene } from './scenes';
 import { buildScripts, createScript, writeScriptTypings } from './scripts';
 import { forget, listRecent, remember } from './recentProjects';
-import {
-  adoptProject,
-  currentProject,
-  noteExport,
-  noteScreenshot,
-  releaseProject,
-  requireProject,
-  setDirty,
-  wasExported,
-  wasScreenshot,
-} from './session';
+import type { Session } from './session';
+import type { Sender, Windows } from './windows';
 
 /**
- * Remembers which project a window just opened, and hands it straight back:
- * in the session, and at the top of the launcher's recents.
- *
- * Every path the renderer names is proved to be inside the open project, so
- * something has to know which that is. It is `session.ts` — the protocol
- * handler needs the same fact, and it used to hold a copy of its own.
+ * What a handler is given of the call it answers: the window that made it, to
+ * answer for the right one and to parent a dialog to it. Electron's own event
+ * is one.
  */
-async function adopt(deps: IpcDeps, opened: OpenProject): Promise<OpenProject> {
-  adoptProject(opened.summary.path);
-  await remember(deps.appData, opened.summary);
-  return opened;
+export interface CallEvent {
+  readonly sender: Sender;
 }
 
 /**
- * Every capability the renderer has. Handlers are the trust boundary: the
- * renderer is sandboxed and cannot touch the file system on its own, so
- * anything reachable from the page has to be justified here.
- */
-/**
- * What the handlers need from outside themselves: the window layer, the device
- * server, and the registries the process activated.
+ * What the handlers need from outside themselves: the process's registries, the
+ * session, the window table, the device server and Three Studio's own files.
  *
- * Injected rather than imported. The cycle this used to avoid is gone —
- * `windows.ts` read `isDirty` from here, and now reads it from `session.ts` —
- * but the seam is worth more than the cycle was: what a window does when a
- * scene changes under it is a policy of its own, and the handlers are supposed
- * to ask for it rather than contain it. The device server is one per process,
- * made where the app starts, so a test can hand in one listening on loopback.
+ * Given by the main's root, which made each of them, and none of it Electron's
+ * by name: `import { ipcMain } from 'electron'` once put every rule here out of
+ * a test's reach. What a window does when a scene changes under it is a policy
+ * of the table's, which the handlers ask for rather than contain; and the
+ * device server is one per process, so a test hands in one listening on
+ * loopback.
  */
 export interface IpcDeps {
-  openEditor: (projectPath: string) => void;
-  /** Brings forward the window showing a scene, other than the asker; `false` when there is none. */
-  focusScene: (from: Electron.WebContents, sceneId: SceneId) => boolean;
-  /**
-   * Claims a scene for the asking window, which shows it in place.
-   *
-   * `false` when another window shows it, brought forward instead. The window
-   * is passed because with several open there is no such thing as "the editor".
-   */
-  switchScene: (from: Electron.WebContents, sceneId: SceneId) => boolean;
-  /** Opens a scene of the same project in a window of its own. */
-  openSceneWindow: (sceneId: SceneId) => void;
-  /** Records which scene a window's renderer settled on, and after a Save As. */
-  noteScene: (from: Electron.WebContents, sceneId: SceneId) => void;
-  /** True when a scene is open in a window other than the one asking. */
-  isSceneOpenElsewhere: (from: Electron.WebContents, sceneId: SceneId) => boolean;
   /** Every component type the handlers decode a scene, a prefab or a launch through. */
   registries: CoreRegistries;
-  /** Every editor window, for broadcasting a project that has changed. */
-  editorWindows: () => readonly BrowserWindow[];
+  session: Session;
+  windows: Pick<
+    Windows,
+    | 'openEditor'
+    | 'openSceneWindow'
+    | 'focusScene'
+    | 'switchScene'
+    | 'noteScene'
+    | 'isSceneOpenElsewhere'
+    | 'editorContents'
+    | 'pickPaths'
+    | 'pickSavePath'
+    | 'ask'
+    | 'showItemInFolder'
+    | 'openPath'
+  >;
   devices: DeviceServer;
   /** Three Studio's own files: the layouts, the recents, the output folders. */
   appData: AppData;
   appSettings: AppSettings;
+  /** Where an export looks for the prebuilt player. */
+  templateRoots: readonly string[];
+  /** What the windows were told, said in development. */
+  trace: (line: string) => void;
 }
 
 /**
@@ -145,15 +125,13 @@ export interface IpcDeps {
  * and the server goes on answering phones while it is open.
  */
 async function confirmQuit(
-  sender: Electron.WebContents,
+  windows: Pick<Windows, 'ask'>,
+  from: number,
   holder: PortHolder,
   port: number,
 ): Promise<boolean> {
-  // Quitting a process is not undone, and a headless check has nobody to ask.
-  if (process.env['STUDIO_SMOKE']) return false;
-  const window = BrowserWindow.fromWebContents(sender);
   const program = holder.program === null ? '' : `: ${holder.program}`;
-  const options: Electron.MessageBoxOptions = {
+  const pressed = await windows.ask(from, {
     type: 'warning',
     buttons: ['Cancel', 'Quit It'],
     defaultId: 0,
@@ -162,40 +140,35 @@ async function confirmQuit(
     detail:
       `It holds port ${port} (process ${holder.pid}${program}). Quitting it closes its windows, ` +
       'and whatever it has not saved is lost.',
-  };
-  const { response } = await (window
-    ? dialog.showMessageBox(window, options)
-    : dialog.showMessageBox(options));
-  return response === 1;
+  });
+  return pressed === 1;
 }
 
 /**
- * Where a device's screenshot goes, asked in a native Save dialog on the
- * window that asked for it: the path chosen, or `null` when cancelled.
+ * Every capability the renderer has. Handlers are the trust boundary: the
+ * renderer is sandboxed and cannot touch the file system on its own, so
+ * anything reachable from the page has to be justified here.
  *
- * Under the smoke harness, no dialog: the path offered, so that a run saves
- * into its scratch copy of a project. `confirmQuit` answers no there because
- * it would quit a process; this one only writes a file into that copy.
+ * Served by the main's root, which decodes each call's arguments before its
+ * handler runs (`serveChannels`).
  */
-async function chooseScreenshotPath(
-  sender: Electron.WebContents,
-  defaultPath: string,
-): Promise<string | null> {
-  if (process.env['STUDIO_SMOKE']) return defaultPath;
-  const window = BrowserWindow.fromWebContents(sender);
-  const options: Electron.SaveDialogOptions = {
-    title: 'Save Screenshot',
-    defaultPath,
-    filters: [{ name: 'PNG Image', extensions: ['png'] }],
-    properties: ['createDirectory', 'showOverwriteConfirmation'],
-  };
-  const { canceled, filePath } = await (window
-    ? dialog.showSaveDialog(window, options)
-    : dialog.showSaveDialog(options));
-  return canceled || filePath === '' ? null : filePath;
-}
+export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
+  const { registries, session, windows, devices, appData, appSettings, templateRoots, trace } = deps;
 
-export function registerIpcHandlers(deps: IpcDeps): void {
+  /**
+   * Remembers which project a window just opened, and hands it straight back:
+   * in the session, and at the top of the launcher's recents.
+   *
+   * Every path the renderer names is proved to be inside the open project, so
+   * something has to know which that is, and the asset protocol needs the same
+   * fact.
+   */
+  const adopt = async (opened: OpenProject): Promise<OpenProject> => {
+    session.adopt(opened.summary.path);
+    await remember(appData, opened.summary);
+    return opened;
+  };
+
   /**
    * Tells the other windows that the project file has moved on.
    *
@@ -205,30 +178,21 @@ export function registerIpcHandlers(deps: IpcDeps): void {
    * start-scene radio on a choice that has been replaced. The window that asked
    * already has the answer as the call's return value.
    */
-  const announce = <T>(
-    contents: ProjectContents,
-    from: Electron.WebContents,
-    result: T,
-  ): T => {
+  const announce = <T>(contents: ProjectContents, from: Sender, result: T): T => {
     let told = 0;
-    for (const win of deps.editorWindows()) {
-      if (win.webContents.id !== from.id && !win.isDestroyed()) {
+    for (const editor of windows.editorContents()) {
+      if (editor.id !== from.id && !editor.isDestroyed()) {
         // The scene list as well as the file: it is the `scenes/` directory
         // now, and a renderer cannot read one. Without it a scene created in
         // this window would be missing from every other window's menu until
         // that window was reloaded.
-        sendEvent(win.webContents, EVENTS.projectChanged, contents);
+        sendEvent(editor, EVENTS.projectChanged, contents);
         told += 1;
       }
     }
-    if (told > 0 && !app.isPackaged) console.log(`[windows] project change sent to ${told}`);
+    if (told > 0) trace(`project change sent to ${told}`);
     return result;
   };
-
-  ipcMain.on(
-    EVENTS.setDirty.name,
-    hearEvent(EVENTS.setDirty, (event: IpcMainEvent, dirty) => setDirty(event.sender.id, dirty)),
-  );
 
   /*
    * Every handler, in one table, and the table is the check.
@@ -241,82 +205,65 @@ export function registerIpcHandlers(deps: IpcDeps): void {
    * with no handler at all was nothing anyone could be told about.
    *
    * The event comes first, as it does for `ipcMain.handle`, because a handler
-   * often has to know which window asked — which one to reload onto another
-   * scene, which one to parent a dialog to.
+   * often has to know which window asked — which one shows another scene, which
+   * one to parent a dialog to.
    */
-  const handlers: BridgeHandlers<IpcMainInvokeEvent> = {
+  return {
   project: {
     launch: (_event, projectPath: string): void => {
-      deps.openEditor(projectPath);
+      windows.openEditor(projectPath);
     },
 
     browseForProject: async (event): Promise<string | null> => {
-      const window = BrowserWindow.fromWebContents(event.sender);
-      const options: Electron.OpenDialogOptions = {
+      const [picked] = await windows.pickPaths(event.sender.id, {
         title: 'Open Project',
         properties: ['openFile'],
         filters: [{ name: 'Three Studio Project', extensions: ['json'] }],
-      };
-      const result = await (window
-        ? dialog.showOpenDialog(window, options)
-        : dialog.showOpenDialog(options));
-
-      const picked = result.canceled ? undefined : result.filePaths[0];
+      });
       if (picked === undefined) return null;
       // The picker selects project.json; the project is the directory holding it.
       return picked.endsWith(PROJECT_FILE_NAME) ? dirname(picked) : picked;
     },
 
-
-    listRecent: (): Promise<ProjectSummary[]> => listRecent(deps.appData),
+    listRecent: (): Promise<ProjectSummary[]> => listRecent(appData),
 
     forget: (_event, projectPath: string): Promise<void> => {
-      return forget(deps.appData, projectPath);
+      return forget(appData, projectPath);
     },
 
     pickDirectory: async (event): Promise<string | null> => {
-      const window = BrowserWindow.fromWebContents(event.sender);
-      const result = await (window
-        ? dialog.showOpenDialog(window, { properties: ['openDirectory', 'createDirectory'] })
-        : dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] }));
-      return result.canceled ? null : (result.filePaths[0] ?? null);
+      const [picked] = await windows.pickPaths(event.sender.id, { properties: ['openDirectory', 'createDirectory'] });
+      return picked ?? null;
     },
 
     create: async (_event, input: { name: string; directory: string }): Promise<OpenProject> => {
-      return adopt(deps, await createProject(deps.registries, input.name, input.directory));
+      return adopt(await createProject(registries, input.name, input.directory));
     },
 
     open: async (event, projectPath: string, sceneId: SceneId | null): Promise<OpenProject> => {
-      const opened = await adopt(deps, await openProject(deps.registries, projectPath, sceneId ?? undefined));
+      const opened = await adopt(await openProject(registries, projectPath, sceneId ?? undefined));
       // A window opened without a scene id lands on the start scene, and this
       // is where the main process learns which that was — see `noteScene`.
-      deps.noteScene(event.sender, opened.sceneId);
+      windows.noteScene(event.sender.id, opened.sceneId);
       return opened;
     },
 
     close: () => {
       // Any import still open belongs to a project that is not open any more, and
       // its staged sources were checked against a manifest nobody can reach.
-      const projectPath = currentProject();
+      const projectPath = session.release();
       if (projectPath !== null) importSessions.closeProject(projectPath);
-      releaseProject();
     },
 
     browseAndOpen: async (event): Promise<OpenProject | null> => {
-      const window = BrowserWindow.fromWebContents(event.sender);
-      const options: Electron.OpenDialogOptions = {
+      const [picked] = await windows.pickPaths(event.sender.id, {
         title: 'Open Project',
         properties: ['openFile'],
         filters: [{ name: 'Three Studio Project', extensions: ['json'] }],
-      };
-      const result = await (window
-        ? dialog.showOpenDialog(window, options)
-        : dialog.showOpenDialog(options));
-
-      const picked = result.canceled ? undefined : result.filePaths[0];
+      });
       if (picked === undefined) return null;
       // The picker selects project.json; the project is the directory holding it.
-      return adopt(deps, await openProject(deps.registries, picked.endsWith(PROJECT_FILE_NAME) ? dirname(picked) : picked));
+      return adopt(await openProject(registries, picked.endsWith(PROJECT_FILE_NAME) ? dirname(picked) : picked));
     },
 
     saveScene: (
@@ -330,7 +277,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   // it moves to the next level. Guarded like everything else: the renderer
   // names a path, and `readSceneFile` proves it stayed inside the project.
     readScene: (_event, scenePath: string): Promise<string> => {
-      return readSceneFile(requireProject(), scenePath);
+      return readSceneFile(session.requireProject(), scenePath);
     },
 
   /*
@@ -340,15 +287,15 @@ export function registerIpcHandlers(deps: IpcDeps): void {
    * main notes it there — or refuses, if another window came to show it since.
    */
     focusScene: (event, sceneId: SceneId): boolean => {
-      return deps.focusScene(event.sender, sceneId);
+      return windows.focusScene(event.sender.id, sceneId);
     },
 
     switchScene: (event, sceneId: SceneId): boolean => {
-      return deps.switchScene(event.sender, sceneId);
+      return windows.switchScene(event.sender.id, sceneId);
     },
 
     openSceneWindow: (_event, sceneId: SceneId): void => {
-      deps.openSceneWindow(sceneId);
+      windows.openSceneWindow(sceneId);
     },
 
   /*
@@ -360,24 +307,24 @@ export function registerIpcHandlers(deps: IpcDeps): void {
    * to a project it cannot read.
    */
     createScene: async (event, name: string, contents: string | null): Promise<SceneChange> => {
-      const change = await createScene(deps.registries, requireProject(), name, contents ?? undefined);
+      const change = await createScene(registries, session.requireProject(), name, contents ?? undefined);
       // A Save As: the asking window goes on editing this document under the
       // new id. Noted before `announce`, with nothing awaited in between, so no
       // other window hears of the scene while the table says nobody shows it —
       // it would open it a second time. A new scene is not noted: its window
       // switches to it next, `switchScene` notes that, and a Cancel at the
       // window's prompt leaves it where it was.
-      if (contents !== null) deps.noteScene(event.sender, change.scene.id);
+      if (contents !== null) windows.noteScene(event.sender.id, change.scene.id);
       return announce(change, event.sender, change);
     },
 
     duplicateScene: async (event, sceneId: SceneId, name: string): Promise<SceneChange> => {
-      const change = await duplicateScene(deps.registries, requireProject(), sceneId, name);
+      const change = await duplicateScene(registries, session.requireProject(), sceneId, name);
       return announce(change, event.sender, change);
     },
 
     renameScene: async (event, sceneId: SceneId, name: string): Promise<SceneChange> => {
-      const change = await renameScene(requireProject(), sceneId, name);
+      const change = await renameScene(session.requireProject(), sceneId, name);
       return announce(change, event.sender, change);
     },
 
@@ -385,20 +332,20 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       // Refused rather than left to go wrong later: the file would go, the other
       // window would stay open on it, and its next save would write back a scene
       // the project no longer lists.
-      if (deps.isSceneOpenElsewhere(event.sender, sceneId)) {
+      if (windows.isSceneOpenElsewhere(event.sender.id, sceneId)) {
         throw new Error('That scene is open in another window. Close that window first.');
       }
-      const contents = await deleteScene(requireProject(), sceneId);
+      const contents = await deleteScene(session.requireProject(), sceneId);
       return announce(contents, event.sender, contents);
     },
 
     setStartScene: async (event, sceneId: SceneId): Promise<ProjectContents> => {
-      const contents = await setStartScene(requireProject(), sceneId);
+      const contents = await setStartScene(session.requireProject(), sceneId);
       return announce(contents, event.sender, contents);
     },
 
     setSettings: async (event, change: SettingsJson): Promise<ProjectFile> => {
-      const projectPath = requireProject();
+      const projectPath = session.requireProject();
       // Re-read inside the write rather than trusting the renderer's copy: the
       // file may have moved on since the dialog opened, and another window may
       // be setting the start scene at this very moment. `updateProject` is what
@@ -407,7 +354,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       // knows it is JSON.
       const updated = await updateProject(projectPath, (project) => ({
         ...project,
-        settings: unwrap(writeSettings(deps.registries, 'project', project.settings, change), 'Project settings'),
+        settings: unwrap(writeSettings(registries, 'project', project.settings, change), 'Project settings'),
       }));
       // Settings cannot change which scenes exist, but the broadcast carries
       // the whole of what a window holds, so the list has to come along or the
@@ -416,33 +363,27 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     },
   },
   assets: {
-    list: (): Promise<AssetManifest> => scanAssets(deps.registries, requireProject()),
+    list: (): Promise<AssetManifest> => scanAssets(registries, session.requireProject()),
 
     openImport: (_event, sourcePaths: readonly string[], folder: string): Promise<ImportSessionState> => {
-      return importSessions.start(deps.registries, requireProject(), sourcePaths, folder);
+      return importSessions.start(registries, session.requireProject(), sourcePaths, folder);
     },
 
     browseAndOpenImport: async (event, folder: string): Promise<ImportSessionState> => {
-      const projectPath = requireProject();
-      const window = BrowserWindow.fromWebContents(event.sender);
-      const options: Electron.OpenDialogOptions = {
+      const projectPath = session.requireProject();
+      const picked = await windows.pickPaths(event.sender.id, {
         title: 'Import Assets',
         // Folders too: dropping one onto the panel already works, and a picker
         // that refused what a drop accepts would be the odd one out.
         properties: ['openFile', 'multiSelections', 'openDirectory'],
-        filters: [...assetKindInfo(deps.registries)].map(([kind, info]) => ({
-          name: deps.registries.assetKinds.get(kind)?.plural ?? kind,
+        filters: [...assetKindInfo(registries)].map(([kind, info]) => ({
+          name: registries.assetKinds.get(kind)?.plural ?? kind,
           extensions: [...info.extensions],
         })),
-      };
-      const result = await (window
-        ? dialog.showOpenDialog(window, options)
-        : dialog.showOpenDialog(options));
+      });
 
-      if (result.canceled || result.filePaths.length === 0) {
-        return { sessionId: '', files: [], folder };
-      }
-      return importSessions.start(deps.registries, projectPath, result.filePaths, folder);
+      if (picked.length === 0) return { sessionId: '', files: [], folder };
+      return importSessions.start(registries, projectPath, picked, folder);
     },
 
     commitImport: (
@@ -458,35 +399,35 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     },
 
     remove: (_event, assetPath: string): Promise<AssetChange> => {
-      return removeAsset(deps.registries, requireProject(), assetPath);
+      return removeAsset(registries, session.requireProject(), assetPath);
     },
 
     move: (_event, assetPath: string, targetFolder: string): Promise<AssetChange> => {
-      return moveAsset(deps.registries, requireProject(), assetPath, targetFolder);
+      return moveAsset(registries, session.requireProject(), assetPath, targetFolder);
     },
 
     createFolder: (_event, folder: string): Promise<AssetChange> => {
-      return createAssetFolder(requireProject(), folder);
+      return createAssetFolder(session.requireProject(), folder);
     },
 
     renameFolder: (_event, folder: string, name: string): Promise<AssetChange> => {
-      return renameAssetFolder(requireProject(), folder, name);
+      return renameAssetFolder(session.requireProject(), folder, name);
     },
 
     removeFolder: (_event, folder: string): Promise<AssetChange> => {
-      return removeAssetFolder(requireProject(), folder);
+      return removeAssetFolder(session.requireProject(), folder);
     },
 
     setSettings: (_event, assetPath: string, settings: AssetSettingsJson): Promise<AssetEntry> => {
       // Decoded inside, by the sidecar's kind; see there.
-      return applyAssetSettings(deps.registries, requireProject(), assetPath, settings);
+      return applyAssetSettings(registries, session.requireProject(), assetPath, settings);
     },
 
     readLibraries: async (): Promise<Record<string, Record<string, string>>> => {
       // Each file as it is, from one scan: the window decodes it with its own
       // registries, and names the ones it refuses.
-      const projectPath = requireProject();
-      return readLibraryTexts(deps.registries, projectPath, await scanAssets(deps.registries, projectPath));
+      const projectPath = session.requireProject();
+      return readLibraryTexts(registries, projectPath, await scanAssets(registries, projectPath));
     },
 
     createDocument: (_event, kind: string, name: string, text: string, assetId: AssetId): Promise<AssetId> => {
@@ -494,16 +435,16 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       // the disk written by a build that knew a component type this one does
       // not, and reading it as a file is what keeps such a type as found
       // instead of inventing a shape for it.
-      return createDocument(deps.registries, requireProject(), kind, name, text, assetId);
+      return createDocument(registries, session.requireProject(), kind, name, text, assetId);
     },
 
     saveDocument: (_event, kind: string, assetPath: string, text: string): Promise<void> => {
-      return saveDocument(deps.registries, requireProject(), kind, assetPath, text);
+      return saveDocument(registries, session.requireProject(), kind, assetPath, text);
     },
 
     revealInFileManager: async (_event, assetPath: string): Promise<void> => {
       // `showItemInFolder` takes an absolute path, so the guard still applies.
-      const target = resolveInside(requireProject(), assetPath);
+      const target = resolveInside(session.requireProject(), assetPath);
       // Looked for first, because Electron answers nothing either way: a path
       // with nothing at it — a file moved away in the Finder — opened nothing
       // and said nothing, and the person clicked again.
@@ -512,56 +453,54 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       } catch (cause) {
         throw isNotFound(cause) ? new MissingFileError(assetPath) : cause;
       }
-      shell.showItemInFolder(target);
+      windows.showItemInFolder(target);
     },
   },
   scripts: {
-    build: (): Promise<ScriptBuildResult> => buildScripts(deps.registries, requireProject()),
+    build: (): Promise<ScriptBuildResult> => buildScripts(registries, session.requireProject()),
 
     create: (_event, name: string): Promise<string> => {
-      return createScript(requireProject(), name);
+      return createScript(session.requireProject(), name);
     },
 
     // Text, checked by its channel, and written to one file of the open
     // project: what the window generated, or whatever a script made up.
-    writeTypings: (_event, text: string): Promise<void> => writeScriptTypings(requireProject(), text),
+    writeTypings: (_event, text: string): Promise<void> => writeScriptTypings(session.requireProject(), text),
   },
   build: {
     export: async (event): Promise<ExportResult> => {
-      const projectPath = requireProject();
+      const projectPath = session.requireProject();
       // Re-read rather than trusting what the dialog held: the dialog saved the
       // active profile before asking, and the file is what a build has to be
       // reproducible from.
       const project = await readProject(projectPath);
       const { profile, outputDir } = requireBuildProfile(
-        projectSettings(deps.registries, projectPath, project),
-        await readOutputFolders(deps.appData, projectPath),
+        projectSettings(registries, projectPath, project),
+        await readOutputFolders(appData, projectPath),
       );
 
-      // Packaged, the player sits in the app's resources; in development it is
-      // the workspace build, found by walking up from the app path.
       const result = await exportBuild(
-        deps.registries,
+        registries,
         projectPath,
         profile,
         outputDir,
-        [process.resourcesPath, app.getAppPath()],
+        templateRoots,
         (progress) => {
           // `isDestroyed` because an export outlives a window that is closed
           // mid-run, and sending to a dead frame throws.
           if (!event.sender.isDestroyed()) sendEvent(event.sender, EVENTS.buildProgress, progress);
         },
       );
-      noteExport(outputDir);
+      session.noteExport(outputDir);
       return result;
     },
 
-    chooseOutputDir: async (_event, profileId: string): Promise<string | null> => {
+    chooseOutputDir: async (event, profileId: string): Promise<string | null> => {
       // The id is the one thing the renderer says here, and it only names an
       // entry: the folder is the picker's answer, never a path the renderer sent.
-      const projectPath = requireProject();
-      const remembered = (await readOutputFolders(deps.appData, projectPath))[profileId];
-      const picked = await dialog.showOpenDialog({
+      const projectPath = session.requireProject();
+      const remembered = (await readOutputFolders(appData, projectPath))[profileId];
+      const [chosen] = await windows.pickPaths(event.sender.id, {
         title: 'Build output folder',
         properties: ['openDirectory', 'createDirectory'],
         // Left out, not `undefined`, with nowhere to start in: Electron's type
@@ -569,76 +508,74 @@ export function registerIpcHandlers(deps: IpcDeps): void {
         ...(remembered === undefined ? {} : { defaultPath: remembered }),
         buttonLabel: 'Choose',
       });
-      const chosen = picked.canceled ? null : (picked.filePaths[0] ?? null);
-      if (chosen !== null && chosen !== remembered) {
-        await rememberOutputFolder(deps.appData, projectPath, profileId, chosen);
-      }
+      if (chosen === undefined) return null;
+      if (chosen !== remembered) await rememberOutputFolder(appData, projectPath, profileId, chosen);
       return chosen;
     },
 
     outputDirs: (): Promise<Record<string, string>> =>
-      readOutputFolders(deps.appData, requireProject()),
+      readOutputFolders(appData, session.requireProject()),
 
     revealOutput: (_event, outputDir: string): void => {
-      if (!wasExported(outputDir)) {
+      if (!session.wasExported(outputDir)) {
         throw new Error('That folder was not produced by this session.');
       }
-      shell.openPath(outputDir).catch(() => undefined);
+      windows.openPath(outputDir);
     },
   },
   preferences: {
-    loadLayouts: (): Promise<LayoutPreferences> => deps.appData.read(LAYOUTS_FILE),
+    loadLayouts: (): Promise<LayoutPreferences> => appData.read(LAYOUTS_FILE),
 
     saveLayouts: (_event, preferences: LayoutPreferences): Promise<void> =>
-      saveLayoutPreferences(deps.appData, preferences),
+      saveLayoutPreferences(appData, preferences),
   },
   settings: {
-    application: (): Promise<SettingsJson> => deps.appSettings.json(),
-    setApplication: (_event, change: SettingsJson): Promise<SettingsJson> => deps.appSettings.set(change),
+    application: (): Promise<SettingsJson> => appSettings.json(),
+    setApplication: (_event, change: SettingsJson): Promise<SettingsJson> => appSettings.set(change),
   },
   devices: {
-    status: (): Promise<DeviceServerStatus> => deps.devices.status(),
+    status: (): Promise<DeviceServerStatus> => devices.status(),
 
-    start: (): Promise<DeviceServerStatus> => deps.devices.start(),
+    start: (): Promise<DeviceServerStatus> => devices.start(),
 
-    stop: (): Promise<DeviceServerStatus> => deps.devices.stop(),
+    stop: (): Promise<DeviceServerStatus> => devices.stop(),
 
     launch: (_event, snapshot: LaunchSnapshotJson): Promise<DeviceServerStatus | null> =>
       // Decoded by its channel, where it arrives: it is whatever the renderer
       // sent, and it becomes the files a phone downloads. Its documents are
       // decoded here, with the registries. See `receiveLaunch`.
-      deps.devices.launch(requireProject(), receiveLaunch(deps.registries, snapshot)),
+      devices.launch(session.requireProject(), receiveLaunch(registries, snapshot)),
 
     reclaimPort: (event): Promise<DeviceServerStatus> =>
-      deps.devices.reclaimPort((holder, port) => confirmQuit(event.sender, holder, port)),
+      devices.reclaimPort((holder, port) => confirmQuit(windows, event.sender.id, holder, port)),
 
     // It takes nothing, and the token is made here.
-    regenerateToken: (): Promise<DeviceServerStatus> => deps.devices.regenerateToken(),
+    regenerateToken: (): Promise<DeviceServerStatus> => devices.regenerateToken(),
 
     // The id goes into the trace and is matched against the link's: its
     // channel lets only what a device could have been given get that far.
-    restart: (_event, device: string): Promise<DeviceServerStatus> => deps.devices.restart(device),
+    restart: (_event, device: string): Promise<DeviceServerStatus> => devices.restart(device),
 
     screenshot: async (event, device: string): Promise<DeviceScreenshot | null> => {
-      const shot = await deps.devices.screenshot(device, (defaultPath) =>
-        chooseScreenshotPath(event.sender, defaultPath),
+      const shot = await devices.screenshot(device, (defaultPath) =>
+        windows.pickSavePath(event.sender.id, {
+          title: 'Save Screenshot',
+          defaultPath,
+          filters: [{ name: 'PNG Image', extensions: ['png'] }],
+          properties: ['createDirectory', 'showOverwriteConfirmation'],
+        }),
       );
       // The one file *Show in Finder* may now show.
-      if (shot !== null) noteScreenshot(shot.path);
+      if (shot !== null) session.noteScreenshot(shot.path);
       return shot;
     },
 
     revealScreenshot: (_event, path: string): void => {
-      if (!wasScreenshot(path)) {
+      if (!session.wasScreenshot(path)) {
         throw new Error('That file was not saved by this session.');
       }
-      shell.showItemInFolder(path);
+      windows.showItemInFolder(path);
     },
   },
   };
-
-  // Each channel once, its arguments decoded before its handler runs.
-  serveChannels(handlers, (name, handle) =>
-    ipcMain.handle(name, (event, ...args: unknown[]) => handle(event, args)),
-  );
 }

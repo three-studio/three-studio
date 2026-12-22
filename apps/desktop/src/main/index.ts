@@ -1,28 +1,19 @@
 import { join } from 'node:path';
 import { activateCore, createCoreRegistries } from '@three-studio/core';
-import { EVENTS, sendEvent, type HostEvent } from '@three-studio/host-api';
+import { EVENTS, hearEvent, sendEvent, serveChannels, type HostEvent } from '@three-studio/host-api';
 import * as particlesCore from '@three-studio/particles/core';
-import { BrowserWindow, app, session } from 'electron';
+import { BrowserWindow, app, session as webSession, ipcMain, type IpcMainEvent } from 'electron';
 import { createAppData } from './appData';
 import { createAppSettings } from './appSettings';
 import { DeviceServer } from './devices/DeviceServer';
-import { registerIpcHandlers } from './ipc';
+import { importSessions } from './import/ImportSession';
+import { createHandlers } from './ipc';
 import { handleAssetProtocol, handleImportProtocol, registerAssetScheme } from './protocol';
 import { esbuildBinaryPath } from './scripts';
 import { applyContentSecurityPolicy } from './security';
+import { createSession } from './session';
 import { followWithSmokeDevice, runSmokeTest } from './smoke';
-import {
-  editorWindows,
-  focusScene,
-  isSceneOpenElsewhere,
-  isTransitioning,
-  noteScene,
-  onProjectLeft,
-  openEditor,
-  openLauncher,
-  openSceneWindow,
-  switchScene,
-} from './windows';
+import { createWindows } from './windows';
 
 // Must happen before the app is ready, or the scheme is treated as insecure
 // and loaders cannot fetch through it.
@@ -61,9 +52,7 @@ if (app.isPackaged) {
 }
 
 void app.whenReady().then(() => {
-  applyContentSecurityPolicy(session.defaultSession, isDev);
-  handleAssetProtocol();
-  handleImportProtocol();
+  applyContentSecurityPolicy(webSession.defaultSession, isDev);
 
   // The process's own, for as long as it runs: core alone, since what the main
   // process does with a component is decode it, and none of it runs a game.
@@ -73,6 +62,25 @@ void app.whenReady().then(() => {
   // which assets each component names for an export.
   particlesCore.activate(registries);
 
+  // What the process remembers and the windows it shows: made here, once, and
+  // handed to whatever reads them, so that no module holds either.
+  const session = createSession();
+  const windows = createWindows({
+    session,
+    // The project closes with its last editor window, whatever closed it.
+    onProjectLeft: () => {
+      const left = session.release();
+      // Any import still open belongs to a project that is not open any more, and
+      // its staged sources were checked against a manifest nobody can reach.
+      if (left !== null) importSessions.closeProject(left);
+      // The server serves the project's files, and nothing else would close it
+      // once the last window showing them has gone.
+      void devices.stop();
+    },
+  });
+  handleAssetProtocol(session);
+  handleImportProtocol();
+
   // A hidden window standing in for a phone, for the smoke harness. See
   // `followWithSmokeDevice`.
   const smokeDevice = process.env['STUDIO_SMOKE_DEVICE'] ? followWithSmokeDevice() : null;
@@ -80,8 +88,8 @@ void app.whenReady().then(() => {
   // What the device server says goes to every editor window alike: each one
   // shows the server, and any of them may be the one whose Console is open.
   const toEditors = <T>(event: HostEvent<T>, payload: T): void => {
-    for (const win of editorWindows()) {
-      if (!win.isDestroyed()) sendEvent(win.webContents, event, payload);
+    for (const editor of windows.editorContents()) {
+      if (!editor.isDestroyed()) sendEvent(editor, event, payload);
     }
   };
 
@@ -96,6 +104,11 @@ void app.whenReady().then(() => {
   const appData = createAppData(app.getPath('userData'), (notice) => toWindows(EVENTS.appDataRefused, notice));
   const appSettings = createAppSettings(appData, registries, (json) => toEditors(EVENTS.settingsChanged, json));
 
+  // Where an export and the device server find the player: packaged, in the
+  // app's resources; in development, the workspace build, found by walking up
+  // from the app path.
+  const templateRoots = [process.resourcesPath, app.getAppPath()];
+
   // One per process, and idle until something asks it to serve: it listens on
   // every interface, so it must never be listening without someone knowing.
   const devices = new DeviceServer({
@@ -103,9 +116,7 @@ void app.whenReady().then(() => {
     appData,
     settings: appSettings,
     certificateFile: join(app.getPath('userData'), 'device-certificate.json'),
-    // Where the exporter looks for the player: packaged, the app's resources;
-    // in development, the workspace build.
-    templateRoots: [process.resourcesPath, app.getAppPath()],
+    templateRoots,
     onChange: (status) => {
       toEditors(EVENTS.devicesChanged, status);
       smokeDevice?.(status);
@@ -115,23 +126,37 @@ void app.whenReady().then(() => {
       if (isDev) console.log(`[devices] ${line}`);
     },
   });
-  registerIpcHandlers({
-    openEditor,
-    focusScene,
-    switchScene,
-    openSceneWindow,
-    noteScene,
-    isSceneOpenElsewhere,
+  app.on('will-quit', () => void devices.stop());
+
+  const handlers = createHandlers({
     registries,
-    editorWindows,
+    session,
+    windows,
     devices,
     appData,
     appSettings,
+    templateRoots,
+    trace: (line) => {
+      if (isDev) console.log(`[windows] ${line}`);
+    },
   });
-  // Stopped with the project: the server serves the project's files, and
-  // nothing else would close it once the last window showing them has gone.
-  onProjectLeft(() => void devices.stop());
-  app.on('will-quit', () => void devices.stop());
+  // Each channel once, its arguments decoded before its handler runs.
+  serveChannels(handlers, (name, handle) =>
+    ipcMain.handle(name, (event, ...args: unknown[]) => handle(event, args)),
+  );
+  // The one thing a window says without asking: whether it holds unsaved work.
+  ipcMain.on(
+    EVENTS.setDirty.name,
+    hearEvent(EVENTS.setDirty, (event: IpcMainEvent, dirty) => session.setDirty(event.sender.id, dirty)),
+  );
+
+  app.on('window-all-closed', () => {
+    // Every platform, macOS included: closing the last window means leaving.
+    // Except between projects: every editor window has to be gone before the
+    // next one is built, because any of their prompts may still cancel, and that
+    // gap would otherwise read here as "the user closed the last window".
+    if (!windows.isTransitioning()) app.quit();
+  });
 
   // The check can start in either window. Given a project it boots straight
   // into the editor, because driving the launcher through a picker from a
@@ -140,21 +165,13 @@ void app.whenReady().then(() => {
   // returns null — but the check keeps that assumption out of the type system's
   // way if this ever moves.
   const smokeProject = process.env['STUDIO_SMOKE_PROJECT'];
-  const win = smokeProject ? openEditor(smokeProject) : openLauncher();
-  if (process.env['STUDIO_SMOKE'] && win) runSmokeTest(win);
+  const win = smokeProject ? windows.openEditor(smokeProject) : windows.openLauncher();
+  if (process.env['STUDIO_SMOKE'] && win) runSmokeTest(win, windows);
 
   app.on('activate', () => {
     // macOS only, and only reachable while the app is still running with every
     // window closed — which this app does not do, since closing the launcher
     // quits. Kept as the belt to that brace.
-    if (BrowserWindow.getAllWindows().length === 0) openLauncher();
+    if (BrowserWindow.getAllWindows().length === 0) windows.openLauncher();
   });
-});
-
-app.on('window-all-closed', () => {
-  // Every platform, macOS included: closing the last window means leaving.
-  // Except between projects: every editor window has to be gone before the
-  // next one is built, because any of their prompts may still cancel, and that
-  // gap would otherwise read here as "the user closed the last window".
-  if (!isTransitioning()) app.quit();
 });

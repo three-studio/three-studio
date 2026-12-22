@@ -27,16 +27,21 @@ import {
   formatDiagnostics,
   isRecord,
   type Decoder,
-  type ProjectContents,
   unwrap,
   MATERIAL_ASSET_VERSION,
   materialKind,
   modelKind,
   textureKind,
 } from '@three-studio/core';
-import { CHANNELS, EVENTS } from '@three-studio/host-api';
-import type { BrowserWindow } from 'electron';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CHANNELS, EVENTS, serveChannels, type HostHandle } from '@three-studio/host-api';
+import { describe, expect, it, onTestFinished } from 'vitest';
+import { createAppData } from '../src/main/appData';
+import { createAppSettings } from '../src/main/appSettings';
+import { DeviceServer } from '../src/main/devices/DeviceServer';
+import { createHandlers, type CallEvent, type IpcDeps } from '../src/main/ipc';
+import { createProject, discoverScenes, readProject } from '../src/main/project';
+import { createSession } from '../src/main/session';
+import type { Sender } from '../src/main/windows';
 import { pngOf } from './png';
 import { builtInRegistries } from './registries';
 
@@ -52,85 +57,64 @@ const registries = builtInRegistries();
  * decoder the window's client runs. A value a channel refuses is refused
  * before anything is written.
  *
- * Electron is why it went untested, so Electron is what is replaced: `ipcMain`
- * keeps the handlers instead of registering them, and the four other members
- * are the ones the handlers below actually touch. Nothing else is faked —
- * these run against a real project on disk, the real `session.ts`, and the
- * real writes.
+ * Electron is why it went untested, so the handlers name none of it: the window
+ * table is what they are given, and a plain one stands in for it here. Nothing
+ * else is faked — these run against a real project on disk, a real session and
+ * a real device server, and the real writes.
  */
 
-const stub = vi.hoisted(() => ({
-  /** Where `preferences.ts` writes. A temporary directory, made below. */
-  userData: '',
-  handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
-  /** What `shell.showItemInFolder` was asked to show. */
-  shown: [] as string[],
-  /** The folder the next open dialog answers with; empty is a dismissed one. */
-  picked: '',
-}));
-
-vi.mock('electron', () => ({
-  // `isPackaged` true only so `announce` does not log. What it would have
-  // counted is checked here by looking at who was sent to.
-  app: {
-    isPackaged: true,
-    getPath: (): string => stub.userData,
-    getAppPath: (): string => stub.userData,
-  },
-  BrowserWindow: { fromWebContents: () => null },
-  dialog: {
-    showOpenDialog: () =>
-      Promise.resolve(
-        stub.picked === '' ? { canceled: true, filePaths: [] } : { canceled: false, filePaths: [stub.picked] },
-      ),
-    showSaveDialog: () => Promise.resolve({ canceled: true, filePath: '' }),
-    showMessageBox: () => Promise.resolve({ response: 0, checkboxChecked: false }),
-  },
-  ipcMain: {
-    on: () => undefined,
-    handle: (channel: string, handler: (event: unknown, ...args: unknown[]) => unknown) => {
-      stub.handlers.set(channel, handler);
-    },
-  },
-  shell: {
-    showItemInFolder: (path: string) => {
-      stub.shown.push(path);
-    },
-    openPath: () => Promise.resolve(''),
-  },
-}));
-
-const { registerIpcHandlers } = await import('../src/main/ipc');
-const { createAppData } = await import('../src/main/appData');
-const { createAppSettings } = await import('../src/main/appSettings');
-const { DeviceServer } = await import('../src/main/devices/DeviceServer');
-const { createProject, discoverScenes, readProject } = await import('../src/main/project');
-const { adoptProject, noteScreenshot, releaseProject } = await import('../src/main/session');
+/** An editor window as the handlers see one: an id, a mailbox, and a grave. */
+interface FakeEditor extends Sender {
+  readonly told: { readonly channel: string; readonly payload: unknown }[];
+}
 
 /**
- * What the windows were sent and which scenes the table noted, in the order it
- * happened: a Save As has to note its window before any other hears of the copy.
+ * The window table, standing in for Electron's: it answers as it is set to, and
+ * notes what it is asked in the order it happens — a Save As has to note its
+ * window before any other hears of the copy.
  */
-const timeline: unknown[][] = [];
-
-/** An editor window, as `announce` uses one: an id, a mailbox, and a grave. */
-function editorWindow(id: number, destroyed = false) {
-  const told: { channel: string; payload: unknown }[] = [];
-  return {
-    told,
-    isDestroyed: (): boolean => destroyed,
-    webContents: {
+function windowTable() {
+  const timeline: unknown[][] = [];
+  const shown: string[] = [];
+  const editors: FakeEditor[] = [];
+  /** What the next picker answers with, none being a dismissed one; and whether another window has the scene. */
+  const answers: { picked: readonly string[]; sceneOpenElsewhere: boolean } = { picked: [], sceneOpenElsewhere: false };
+  const windows: IpcDeps['windows'] = {
+    openEditor: () => null,
+    openSceneWindow: () => null,
+    focusScene: (from, sceneId) => {
+      timeline.push(['focused', from, sceneId]);
+      return false;
+    },
+    switchScene: (from, sceneId) => {
+      timeline.push(['claimed', from, sceneId]);
+      return true;
+    },
+    noteScene: (from, sceneId) => void timeline.push(['noted', from, sceneId]),
+    isSceneOpenElsewhere: () => answers.sceneOpenElsewhere,
+    editorContents: () => editors,
+    pickPaths: () => Promise.resolve(answers.picked),
+    pickSavePath: () => Promise.resolve(null),
+    ask: () => Promise.resolve(0),
+    showItemInFolder: (path) => void shown.push(path),
+    openPath: () => undefined,
+  };
+  const openEditor = (id: number, destroyed = false): FakeEditor => {
+    const told: FakeEditor['told'] = [];
+    const editor: FakeEditor = {
       id,
-      send: (channel: string, payload: unknown): void => {
+      told,
+      isDestroyed: () => destroyed,
+      send: (channel, payload) => {
         told.push({ channel, payload });
         timeline.push(['told', id, channel]);
       },
-    },
+    };
+    editors.push(editor);
+    return editor;
   };
+  return { windows, timeline, shown, answers, openEditor };
 }
-
-let windows: ReturnType<typeof editorWindow>[] = [];
-let sceneOpenElsewhere = false;
 
 /** A port nothing holds, below the range the system hands out to every other test's sockets. */
 async function freePort(): Promise<number> {
@@ -145,101 +129,90 @@ async function freePort(): Promise<number> {
   }
 }
 
-/** The device server the handlers drive, on loopback, so a test wakes no firewall. */
-let devices: InstanceType<typeof DeviceServer>;
-const devicesFile = { path: '', contents: '' };
-/** Three Studio's settings, where the server's port is. */
-const settingsFile = { path: '', contents: '' };
+/** A file of the app's data, written as a run before this one left it. */
+async function appFile(userData: string, name: string, content: unknown): Promise<{ path: string; contents: string }> {
+  const file = { path: join(userData, name), contents: JSON.stringify(content) };
+  await writeFile(file.path, file.contents, 'utf8');
+  return file;
+}
 
-beforeAll(async () => {
-  stub.userData = await mkdtemp(join(tmpdir(), 'studio-ipc-prefs-'));
-  const appData = createAppData(stub.userData, () => undefined);
-  const templateRoot = await mkdtemp(join(tmpdir(), 'studio-ipc-template-'));
-  await mkdir(join(templateRoot, 'web-template'), { recursive: true });
-  await writeFile(join(templateRoot, 'web-template', 'index.html'), '<html></html>', 'utf8');
-  await mkdir(join(templateRoot, 'device-client'), { recursive: true });
-  await writeFile(join(templateRoot, 'device-client', 'client.js'), '// client', 'utf8');
-  devicesFile.path = join(stub.userData, 'devices.json');
-  devicesFile.contents = JSON.stringify({ version: 2, token: 'abcdefghijKLMNOPQRST01', screenshotFolders: {} });
-  await writeFile(devicesFile.path, devicesFile.contents, 'utf8');
-  settingsFile.path = join(stub.userData, 'settings.json');
-  settingsFile.contents = JSON.stringify({ version: 1, settings: { 'devices.port': await freePort() } });
-  await writeFile(settingsFile.path, settingsFile.contents, 'utf8');
-  const appSettings = createAppSettings(appData, registries, () => undefined);
-  devices = new DeviceServer({
-    registries,
-    appData,
-    settings: appSettings,
-    certificateFile: join(stub.userData, 'device-certificate.json'),
-    templateRoots: [templateRoot],
-    listenHost: '127.0.0.1',
-  });
-  registerIpcHandlers({
-    openEditor: () => undefined,
-    focusScene: (from, sceneId) => {
-      timeline.push(['focused', from.id, sceneId]);
-      return false;
-    },
-    switchScene: (from, sceneId) => {
-      timeline.push(['claimed', from.id, sceneId]);
-      return true;
-    },
-    openSceneWindow: () => undefined,
-    noteScene: (from, sceneId) => void timeline.push(['noted', from.id, sceneId]),
-    isSceneOpenElsewhere: () => sceneOpenElsewhere,
-    registries,
-    editorWindows: () => windows as unknown as BrowserWindow[],
-    devices,
-    appData,
-    appSettings,
-  });
-});
-
-afterAll(async () => {
-  await devices.stop();
-});
-
-beforeEach(() => {
-  windows = [];
-  timeline.length = 0;
-  sceneOpenElsewhere = false;
-  stub.picked = '';
-  releaseProject();
-});
-
-/** A project with one scene, open, as every handler below assumes. */
-async function project(): Promise<string> {
-  const parent = await mkdtemp(join(tmpdir(), 'studio-ipc-'));
-  const root = (await createProject(registries, 'Races', parent)).summary.path;
-  adoptProject(root);
+/** Where the device server finds a player and a client, neither of them built. */
+async function templates(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'studio-ipc-template-'));
+  for (const [folder, name, text] of [
+    ['web-template', 'index.html', '<html></html>'],
+    ['device-client', 'client.js', '// client'],
+  ] as const) {
+    await mkdir(join(root, folder), { recursive: true });
+    await writeFile(join(root, folder, name), text, 'utf8');
+  }
   return root;
 }
 
 /**
- * One call, as a window makes it, through both ends: the arguments as `ipcMain`
- * hands them to what `serveChannels` registered, which decodes them, and the
- * reply through the decoder the window's client runs. The asking window first.
+ * The handlers as the main's root makes them, for one test, over a project with
+ * one scene, open, as nearly every one of them assumes.
  */
-async function invoke<R>(channel: { name: string; reply: Decoder<R> }, from: number, ...args: unknown[]): Promise<R> {
-  const handler = stub.handlers.get(channel.name);
-  if (!handler) throw new Error(`nothing is registered on ${channel.name}`);
-  const reply = channel.reply(
-    await handler({ sender: { id: from, isDestroyed: () => false, send: () => undefined } }, ...args),
-    [],
+async function desk() {
+  const userData = await mkdtemp(join(tmpdir(), 'studio-ipc-prefs-'));
+  const devicesFile = await appFile(userData, 'devices.json', { version: 2, token: 'abcdefghijKLMNOPQRST01', screenshotFolders: {} });
+  const settingsFile = await appFile(userData, 'settings.json', { version: 1, settings: { 'devices.port': await freePort() } });
+  const appData = createAppData(userData, () => undefined);
+  const appSettings = createAppSettings(appData, registries, () => undefined);
+  const templateRoots = [await templates()];
+  // On loopback, so a test wakes no firewall.
+  const devices = new DeviceServer({
+    registries,
+    appData,
+    settings: appSettings,
+    certificateFile: join(userData, 'device-certificate.json'),
+    templateRoots,
+    listenHost: '127.0.0.1',
+  });
+  onTestFinished(async () => {
+    await devices.stop();
+  });
+
+  const session = createSession();
+  const table = windowTable();
+  const served = new Map<string, HostHandle<CallEvent>>();
+  serveChannels(
+    createHandlers({ registries, session, windows: table.windows, devices, appData, appSettings, templateRoots, trace: () => undefined }),
+    (name, handle) => served.set(name, handle),
   );
-  if (!reply.ok) throw new Error(formatDiagnostics(`${channel.name}: reply refused`, reply.diagnostics));
-  return reply.value;
+
+  /**
+   * One call, as a window makes it, through both ends: the arguments as `ipcMain`
+   * hands them to what `serveChannels` registered, which decodes them, and the
+   * reply through the decoder the window's client runs. The asking window first.
+   */
+  const invoke = async <R>(channel: { name: string; reply: Decoder<R> }, from: number, ...args: unknown[]): Promise<R> => {
+    const handle = assertDefined(served.get(channel.name), `a handler on ${channel.name}`);
+    const reply = channel.reply(await handle({ sender: { id: from, isDestroyed: () => false, send: () => undefined } }, args), []);
+    if (!reply.ok) throw new Error(formatDiagnostics(`${channel.name}: reply refused`, reply.diagnostics));
+    return reply.value;
+  };
+
+  const root = (await createProject(registries, 'Races', await mkdtemp(join(tmpdir(), 'studio-ipc-')))).summary.path;
+  session.adopt(root);
+  return { root, invoke, served, session, userData, devicesFile, settingsFile, ...table };
+}
+
+/** The one scene the desk's project starts with. */
+async function firstScene(root: string) {
+  return assertDefined((await discoverScenes(root)).scenes[0], 'the project’s scene');
 }
 
 describe('the table that is registered', () => {
-  it('answers on every channel the bridge names, and on no other', () => {
+  it('answers on every channel the bridge names, and on no other', async () => {
     // `BridgeHandlers` makes the table total at compile time; this is the
     // registration that walks it, each channel once.
+    const { served } = await desk();
     const named = Object.values(CHANNELS)
       .flatMap((group) => Object.values(group).map((channel) => channel.name))
       .sort();
 
-    expect([...stub.handlers.keys()].sort()).toEqual(named);
+    expect([...served.keys()].sort()).toEqual(named);
   });
 });
 
@@ -260,10 +233,9 @@ describe('what a window sends is refused before anything is written', () => {
    * one the format refuses rejects the call, each fault named.
    */
   const fileOf = (material: unknown, version = MATERIAL_ASSET_VERSION) => JSON.stringify({ version, material });
-  const libraries = () => invoke(CHANNELS.assets.readLibraries, 1);
 
   it('refuses a material that is not one, and writes nothing', async () => {
-    await project();
+    const { invoke } = await desk();
 
     await expect(
       invoke(
@@ -279,11 +251,11 @@ describe('what a window sends is refused before anything is written', () => {
       '"texture" is no asset kind with a library',
     );
 
-    expect((await libraries())['material']).toEqual({});
+    expect((await invoke(CHANNELS.assets.readLibraries, 1))['material']).toEqual({});
   });
 
   it('refuses it again on the way back, which is a second call site, and leaves the file', async () => {
-    await project();
+    const { invoke } = await desk();
     const id = await invoke(CHANNELS.assets.createDocument, 1, 'material', 'Brick', fileOf(createMaterial('#00ff00')), createAssetId());
     const manifest = await invoke(CHANNELS.assets.list, 1);
     const entry = assertDefined(
@@ -296,12 +268,12 @@ describe('what a window sends is refused before anything is written', () => {
     ).rejects.toThrow('material.wrap: expected one of');
 
     const format = assertDefined(materialKind.library, 'the material format');
-    const text = assertDefined((await libraries())['material']?.[id], 'the material read back');
+    const text = assertDefined((await invoke(CHANNELS.assets.readLibraries, 1))['material']?.[id], 'the material read back');
     expect(unwrap(format.read(registries, text, id), 'Material file').color).toBe('#00ff00');
   });
 
   it('writes a physics material only as one, and refuses what is not', async () => {
-    const root = await project();
+    const { root, invoke } = await desk();
     const path = 'assets/physics-materials/Ice.physics-material.json';
     const file = join(root, ...path.split('/'));
     const stored = async (): Promise<unknown> => JSON.parse(await readFile(file, 'utf8'));
@@ -332,7 +304,7 @@ describe('what a window sends is refused before anything is written', () => {
   });
 
   it('writes the settings named, a default as no key, and keeps every other key as found', async () => {
-    const root = await project();
+    const { root, invoke } = await desk();
     const file = join(root, PROJECT_FILE_NAME);
     const written: unknown = JSON.parse(await readFile(file, 'utf8'));
     if (!isRecord(written)) throw new Error('no project');
@@ -345,7 +317,7 @@ describe('what a window sends is refused before anything is written', () => {
   });
 
   it('applies an asset’s settings as its sidecar’s kind reads them, and answers its entry', async () => {
-    const root = await project();
+    const { root, invoke } = await desk();
     const file = join(root, ASSETS_DIR, 'brick.png');
     await writeFile(file, pngOf());
     const entry = assertDefined((await invoke(CHANNELS.assets.list, 1)).assets[0], 'the scanned texture');
@@ -364,7 +336,7 @@ describe('what a window sends is refused before anything is written', () => {
   });
 
   it('refuses a settings change naming no project setting, or a value its setting refuses, and leaves project.json', async () => {
-    const root = await project();
+    const { root, invoke } = await desk();
     const before = await readFile(join(root, PROJECT_FILE_NAME), 'utf8');
 
     await expect(invoke(CHANNELS.project.setSettings, 1, { evil: 1, 'rendering.shadows': false })).rejects.toThrow(
@@ -386,8 +358,8 @@ describe('what a window sends is refused before anything is written', () => {
   });
 
   it('refuses a launch snapshot with a material that is not one, before a phone is served anything', async () => {
-    const root = await project();
-    const entry = assertDefined((await discoverScenes(root)).scenes[0], 'the project’s scene');
+    const { root, invoke } = await desk();
+    const entry = await firstScene(root);
 
     await expect(
       invoke(CHANNELS.devices.launch, 1, {
@@ -403,8 +375,8 @@ describe('what a window sends is refused before anything is written', () => {
   });
 
   it('serves the entry scene exactly as the window wrote it, and refuses a snapshot from before documents were text', async () => {
-    const root = await project();
-    const entry = assertDefined((await discoverScenes(root)).scenes[0], 'the project’s scene');
+    const { root, invoke } = await desk();
+    const entry = await firstScene(root);
     // Compact, which no writer of ours produces for a file: re-encoded, it would
     // come out indented and key-sorted, and the bytes would say so. Read and
     // written again as JSON, not as a document, whose Maps `JSON.stringify` would
@@ -437,7 +409,7 @@ describe('what a window sends is refused before anything is written', () => {
   });
 
   it('takes a prefab as text, writes the codec’s bytes, and reads it back equal', async () => {
-    const root = await project();
+    const { root, invoke } = await desk();
     const crate = createMeshEntity('box');
     const prefab = createPrefabDoc('Crate', [crate.entity], crate.entity.id);
     // Written as a window writes a message: in the order the document was built.
@@ -461,7 +433,7 @@ describe('what a window sends is refused before anything is written', () => {
     );
     expect(await readFile(file, 'utf8')).toBe(serializePrefab(registries, renamed));
 
-    const read = (await libraries())['prefab'] ?? {};
+    const read = (await invoke(CHANNELS.assets.readLibraries, 1))['prefab'] ?? {};
     expect(Object.keys(read)).toEqual([id]);
     expect(unwrap(decodePrefab(registries, assertDefined(read[id], 'the prefab read'), prefab.id), 'Prefab file')).toEqual(
       renamed,
@@ -469,7 +441,7 @@ describe('what a window sends is refused before anything is written', () => {
   });
 
   it('refuses a prefab that is not JSON, or sent under no asset id, and writes nothing', async () => {
-    const root = await project();
+    const { root, invoke } = await desk();
     const crate = createMeshEntity('box');
     const prefab = createPrefabDoc('Crate', [crate.entity], crate.entity.id);
 
@@ -488,7 +460,7 @@ describe('what a window sends is refused before anything is written', () => {
    * text, and it writes it to one file of the open project.
    */
   it('writes the script typings a window sends, and refuses what is not text', async () => {
-    const root = await project();
+    const { root, invoke } = await desk();
     const typings = join(root, CACHE_DIR, 'studio-runtime.d.ts');
 
     await invoke(CHANNELS.scripts.writeTypings, 1, "declare module '@three-studio/runtime' {}\n");
@@ -507,7 +479,7 @@ describe('what a window sends is refused before anything is written', () => {
    * file holds none now, and the sidecar the one the window gave.
    */
   it('writes a prefab under the id it was made with, held by its sidecar alone', async () => {
-    const root = await project();
+    const { root, invoke } = await desk();
     const crate = createMeshEntity('box');
     const prefab = createPrefabDoc('Crate', [crate.entity], crate.entity.id);
 
@@ -520,7 +492,7 @@ describe('what a window sends is refused before anything is written', () => {
   });
 
   it('writes a prefab again under the id it was given, for the redo of an undone creation', async () => {
-    const root = await project();
+    const { root, invoke } = await desk();
     const crate = createMeshEntity('box');
     const prefab = createPrefabDoc('Crate', [crate.entity], crate.entity.id);
     const given = createAssetId();
@@ -538,7 +510,7 @@ describe('what a window sends is refused before anything is written', () => {
    * under its sidecar's id.
    */
   it('hands every prefab file over as it is, under its sidecar\'s id, refused or not', async () => {
-    const root = await project();
+    const { root, invoke } = await desk();
     const crate = createMeshEntity('box');
     const crates = createPrefabDoc('Crate', [crate.entity], crate.entity.id);
     const barrel = createMeshEntity('cylinder');
@@ -551,7 +523,7 @@ describe('what a window sends is refused before anything is written', () => {
     const edited = JSON.stringify({ ...JSON.parse(await readFile(file, 'utf8')), id: 'a-name-from-the-past' });
     await writeFile(file, edited, 'utf8');
 
-    const read = (await libraries())['prefab'] ?? {};
+    const read = (await invoke(CHANNELS.assets.readLibraries, 1))['prefab'] ?? {};
 
     expect(Object.keys(read).sort()).toEqual([barrels.id, crates.id].sort());
     expect(read[crates.id]).toBe(edited);
@@ -564,6 +536,7 @@ describe('what a window sends is refused before anything is written', () => {
   it('never lets a window choose the token: it is no setting, and nothing is written', async () => {
     // The token is the one secret a phone's link carries; a script that could
     // set it would hold a link it already knows.
+    const { invoke, devicesFile, settingsFile } = await desk();
     await expect(
       invoke(CHANNELS.settings.setApplication, 1, { 'devices.token': 'ZYXWVUTSRQPONMLKJIHGFEDCBA', 'devices.port': 70000 }),
     ).rejects.toThrow(/devices\.token: is no application setting this build registers[\s\S]*devices\.port: must be a whole number from 1 to 65535/);
@@ -572,6 +545,7 @@ describe('what a window sends is refused before anything is written', () => {
   });
 
   it('lets a window choose an address, a transport and live reload, as settings', async () => {
+    const { invoke, devicesFile, settingsFile } = await desk();
     await invoke(CHANNELS.settings.setApplication, 1, {
       'devices.address': '192.168.1.42',
       'devices.transport': 'https',
@@ -585,12 +559,11 @@ describe('what a window sends is refused before anything is written', () => {
       'devices.liveReload': true,
     });
     expect(await readFile(devicesFile.path, 'utf8')).toBe(devicesFile.contents);
-    // Put back, so that every other test here finds the settings it was given.
-    await invoke(CHANNELS.settings.setApplication, 1, { 'devices.address': '', 'devices.transport': 'http', 'devices.liveReload': false });
   });
 
   it('refuses layout preferences dockview could not read back, and writes nothing', async () => {
-    const file = join(stub.userData, 'layouts.json');
+    const { invoke, userData } = await desk();
+    const file = join(userData, 'layouts.json');
     const before = await readFile(file, 'utf8').catch(() => null);
 
     await expect(
@@ -608,6 +581,7 @@ describe('what a window sends is refused before anything is written', () => {
 
 describe('restarting a device', () => {
   it('names a device by its id, and nothing else', async () => {
+    const { invoke } = await desk();
     await expect(invoke(CHANNELS.devices.restart, 1, '../x')).rejects.toThrow(
       'devices:restart: arguments refused\n[0]: expected a device id, found "../x"',
     );
@@ -619,6 +593,7 @@ describe('restarting a device', () => {
 
 describe('a device’s screenshot', () => {
   it('names a device by its id, and nothing else', async () => {
+    const { invoke } = await desk();
     await expect(invoke(CHANNELS.devices.screenshot, 1, '../x')).rejects.toThrow(
       'devices:screenshot: arguments refused\n[0]: expected a device id, found "../x"',
     );
@@ -628,7 +603,7 @@ describe('a device’s screenshot', () => {
   });
 
   it('is shown in the file manager only when this session saved it', async () => {
-    stub.shown.length = 0;
+    const { invoke, session, shown } = await desk();
     const saved = join(tmpdir(), 'Level 1 — iPhone · Safari — 2026-10-01 at 14.32.05.png');
 
     await expect(invoke(CHANNELS.devices.revealScreenshot, 1, saved)).rejects.toThrow(
@@ -637,42 +612,40 @@ describe('a device’s screenshot', () => {
     await expect(invoke(CHANNELS.devices.revealScreenshot, 1, { path: saved })).rejects.toThrow(
       'devices:revealScreenshot: arguments refused',
     );
-    expect(stub.shown).toEqual([]);
+    expect(shown).toEqual([]);
 
-    noteScreenshot(saved);
+    session.noteScreenshot(saved);
     await invoke(CHANNELS.devices.revealScreenshot, 1, saved);
-    expect(stub.shown).toEqual([saved]);
+    expect(shown).toEqual([saved]);
   });
 });
 
 describe('showing a file in the file manager', () => {
   it("shows a file of the project, a scene's as much as an asset's", async () => {
-    const root = await project();
-    const scene = (await discoverScenes(root)).scenes[0]!;
-    stub.shown.length = 0;
+    const { root, invoke, shown } = await desk();
+    const scene = await firstScene(root);
 
     await invoke(CHANNELS.assets.revealInFileManager, 1, scene.path);
 
-    expect(stub.shown).toEqual([join(root, scene.path)]);
+    expect(shown).toEqual([join(root, scene.path)]);
   });
 
   it('says so when nothing is there, and shows nothing', async () => {
     // `showItemInFolder` answers nothing either way: a file moved away in the
     // Finder opened nothing and said nothing.
-    await project();
-    stub.shown.length = 0;
+    const { invoke, shown } = await desk();
 
     await expect(
       invoke(CHANNELS.assets.revealInFileManager, 1, 'scenes/gone.scene.json'),
     ).rejects.toThrow('There is no file at scenes/gone.scene.json');
-    expect(stub.shown).toEqual([]);
+    expect(shown).toEqual([]);
   });
 
   it('reads a scene that is there, and names one that has gone', async () => {
     // Revert reads the window's own file back; a game moving on reads the next
     // scene's. Node's `ENOENT` and an absolute path told the person nothing.
-    const root = await project();
-    const scene = (await discoverScenes(root)).scenes[0]!;
+    const { root, invoke } = await desk();
+    const scene = await firstScene(root);
 
     const read = await invoke(CHANNELS.project.readScene, 1, scene.path);
     expect(unwrap(decodeScene(registries, read), 'Scene file').id).toBe(scene.id);
@@ -682,18 +655,18 @@ describe('showing a file in the file manager', () => {
   });
 
   it('still refuses a path outside the project', async () => {
-    await project();
-    stub.shown.length = 0;
+    const { invoke, shown } = await desk();
 
     await expect(invoke(CHANNELS.assets.revealInFileManager, 1, '../outside')).rejects.toThrow(
       'outside the project',
     );
-    expect(stub.shown).toEqual([]);
+    expect(shown).toEqual([]);
   });
 });
 
 describe('a new device link', () => {
   it('changes nothing in the file but the token', async () => {
+    const { invoke, devicesFile } = await desk();
     const found: unknown = JSON.parse(devicesFile.contents);
 
     await invoke(CHANNELS.devices.regenerateToken, 1);
@@ -701,16 +674,14 @@ describe('a new device link', () => {
     const written: unknown = JSON.parse(await readFile(devicesFile.path, 'utf8'));
     expect(written).toEqual({ version: 2, token: expect.any(String), screenshotFolders: {} });
     expect(written).not.toEqual(found);
-    // Put back, so that every other test here finds the file it was given.
-    await writeFile(devicesFile.path, devicesFile.contents, 'utf8');
   });
 });
 
 describe('the refusals that exist only at the boundary', () => {
   it('will not delete a scene another window has open, and leaves the file', async () => {
-    const root = await project();
-    const scene = (await discoverScenes(root)).scenes[0]!;
-    sceneOpenElsewhere = true;
+    const { root, invoke, answers } = await desk();
+    const scene = await firstScene(root);
+    answers.sceneOpenElsewhere = true;
 
     await expect(invoke(CHANNELS.project.deleteScene, 1, scene.id)).rejects.toThrow(
       'open in another window',
@@ -723,7 +694,7 @@ describe('the refusals that exist only at the boundary', () => {
   });
 
   it('will not reveal a folder this session did not export to', async () => {
-    await project();
+    const { invoke } = await desk();
 
     await expect(invoke(CHANNELS.build.revealOutput, 1, tmpdir())).rejects.toThrow(
       'not produced by this session',
@@ -733,33 +704,34 @@ describe('the refusals that exist only at the boundary', () => {
   it('keeps an output folder on this computer, and out of the project', async () => {
     // `project.json` is shared with the game, and the folder is a path on the
     // author's disk: their home folder, so usually their name.
-    const root = await project();
-    stub.picked = join(stub.userData, 'Races for the web');
+    const { root, invoke, userData, answers } = await desk();
+    const folder = join(userData, 'Races for the web');
+    answers.picked = [folder];
 
-    expect(await invoke(CHANNELS.build.chooseOutputDir, 1, 'web')).toBe(stub.picked);
-    expect(await invoke(CHANNELS.build.outputDirs, 1)).toEqual({ web: stub.picked });
+    expect(await invoke(CHANNELS.build.chooseOutputDir, 1, 'web')).toBe(folder);
+    expect(await invoke(CHANNELS.build.outputDirs, 1)).toEqual({ web: folder });
     expect(await readFile(join(root, PROJECT_FILE_NAME), 'utf8')).not.toContain('Races for the web');
   });
 });
 
 describe('what the other windows are told', () => {
   it('tells every other editor window, and never the one that asked', async () => {
-    await project();
-    windows = [editorWindow(1), editorWindow(2), editorWindow(3)];
+    const { invoke, openEditor } = await desk();
+    const [asking, second, third] = [openEditor(1), openEditor(2), openEditor(3)];
 
     await invoke(CHANNELS.project.createScene, 1, 'Boss', null);
 
     // The asker already has the answer as the call's return value; sending it
     // again would be a second render of a change it has already applied.
-    expect(windows[0]!.told).toEqual([]);
-    expect(windows[1]!.told.map((entry) => entry.channel)).toEqual([EVENTS.projectChanged.name]);
-    expect(windows[2]!.told).toHaveLength(1);
+    expect(asking.told).toEqual([]);
+    expect(second.told.map((entry) => entry.channel)).toEqual([EVENTS.projectChanged.name]);
+    expect(third.told).toHaveLength(1);
   });
 
   it('skips a window that has been destroyed', async () => {
-    await project();
-    const gone = editorWindow(2, true);
-    windows = [editorWindow(1), gone];
+    const { invoke, openEditor } = await desk();
+    openEditor(1);
+    const gone = openEditor(2, true);
 
     await invoke(CHANNELS.project.createScene, 1, 'Boss', null);
 
@@ -767,8 +739,9 @@ describe('what the other windows are told', () => {
   });
 
   it('notes the window a Save As moves onto the copy, before any other hears of it', async () => {
-    await project();
-    windows = [editorWindow(1), editorWindow(2)];
+    const { invoke, timeline, openEditor } = await desk();
+    openEditor(1);
+    openEditor(2);
 
     const { scene } = await invoke(
       CHANNELS.project.createScene,
@@ -786,6 +759,7 @@ describe('what the other windows are told', () => {
   });
 
   it('asks the windows, then claims the scene, for the window asking: nothing is reloaded', async () => {
+    const { invoke, timeline } = await desk();
     const boss = fixedId('scene', 'boss');
 
     expect(await invoke(CHANNELS.project.focusScene, 1, boss)).toBe(false);
@@ -798,14 +772,16 @@ describe('what the other windows are told', () => {
   });
 
   it('refuses to focus or claim what is not a scene id, before the windows hear of it', async () => {
+    const { invoke, timeline } = await desk();
     await expect(invoke(CHANNELS.project.focusScene, 1, 42)).rejects.toThrow(/^project:focusScene: arguments refused/);
     await expect(invoke(CHANNELS.project.switchScene, 1, 42)).rejects.toThrow(/^project:switchScene: arguments refused/);
     expect(timeline).toEqual([]);
   });
 
   it('notes no window for a new scene, which its own switch moves onto', async () => {
-    await project();
-    windows = [editorWindow(1), editorWindow(2)];
+    const { invoke, timeline, openEditor } = await desk();
+    openEditor(1);
+    openEditor(2);
 
     await invoke(CHANNELS.project.createScene, 1, 'Boss', null);
 
@@ -813,8 +789,9 @@ describe('what the other windows are told', () => {
   });
 
   it('broadcasts the scene list even when only the settings changed', async () => {
-    await project();
-    windows = [editorWindow(1), editorWindow(2)];
+    const { invoke, openEditor } = await desk();
+    openEditor(1);
+    const other = openEditor(2);
 
     const returned = await invoke(CHANNELS.project.setSettings, 1, { 'scenes.loading': 'splash' });
 
@@ -822,8 +799,9 @@ describe('what the other windows are told', () => {
     // hold a whole `ProjectContents`, so handing them the file alone would
     // leave them adopting an empty scene list.
     expect(returned).not.toHaveProperty('scenes');
-    const payload = windows[1]!.told[0]!.payload as ProjectContents;
-    expect(payload.project.settings['scenes.loading']).toBe('splash');
-    expect(payload.scenes.length).toBeGreaterThan(0);
+    const { payload } = assertDefined(other.told[0], 'what the other window was told');
+    const contents = unwrap(EVENTS.projectChanged.decode(payload, []), 'projectChanged');
+    expect(contents.project.settings['scenes.loading']).toBe('splash');
+    expect(contents.scenes.length).toBeGreaterThan(0);
   });
 });
