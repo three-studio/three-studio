@@ -15,5 +15,6 @@ export default defineConfig({
       'tools/*/test/**/*.test.ts',
     ],
     environment: 'node',
+    globalSetup: './test/temporaryFolder.ts',
   },
 });
