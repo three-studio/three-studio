@@ -7,7 +7,9 @@ import {
   isRecord,
   readAssetEntry,
   readAssetManifest,
+  readDocument,
   sameData,
+  writeDocument,
   type AssetDeltaJson,
   type AssetEntry,
   type AssetId,
@@ -51,7 +53,7 @@ function librariesAfter(
       moved = refused.delete(id) || listed || moved;
     }
     for (const [id, text] of idMapOf(texts[kind.id] ?? {}, isAssetId)) {
-      const decoded = format.read(registries, text, id);
+      const decoded = readDocument(registries, kind, text, id);
       if (!decoded.ok) {
         documents.delete(id);
         refused.set(id, { path: pathOf(id), diagnostics: decoded.diagnostics });
@@ -255,17 +257,13 @@ export function createAssetsService(registries: CoreRegistries, host: StudioBrid
     library: (kind) => libraryIn(get(), kind),
 
     createDocument: async (kind, name, document, assetId) => {
-      const format = kind.library;
-      if (format === undefined) throw new Error(`A ${kind.label.toLowerCase()} has no document to write.`);
-      await reached(await host.assets.createDocument(kind.id, name, format.write(registries, document), assetId));
+      await reached(await host.assets.createDocument(kind.id, name, writeDocument(registries, kind, document), assetId));
       return assetId;
     },
 
     saveDocument: async (kind, assetId, document) => {
       const entry = service.byId(assetId);
-      const format = kind.library;
-      if (!entry || format === undefined) return;
-      await reached(await host.assets.saveDocument(kind.id, entry.path, format.write(registries, document)));
+      if (entry) await reached(await host.assets.saveDocument(kind.id, entry.path, writeDocument(registries, kind, document)));
     },
 
     setSettings: async (assetId, settings) => {

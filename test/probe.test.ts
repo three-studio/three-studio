@@ -12,6 +12,7 @@ import {
   decodeAssetMeta,
   defaultSettings,
   emptyManifest,
+  writeDocument,
   type AssetEntry,
   createEntity,
   createMeshEntity,
@@ -624,9 +625,8 @@ describe('a module’s asset kind', () => {
 
   it('has its library read, created and saved through the generic channels', async () => {
     const registries = withProbe();
-    const format = assertDefined(probeNoteKind.library, 'the library');
     const host = assetsHost(
-      () => ({ assets: [note(registries)], documents: { 'probe.note': { [NOTE]: format.write(registries, { text: 'hi' }) } } }),
+      () => ({ assets: [note(registries)], documents: { 'probe.note': { [NOTE]: writeDocument(registries, probeNoteKind, { text: 'hi' }) } } }),
       (tell) => ({
         'assets:createDocument': (kind: string, _name: string, text: string, id: string) => tell({ documents: { [kind]: { [id]: text } } }),
         'assets:saveDocument': (kind: string, _path: string, text: string) => tell({ documents: { [kind]: { [NOTE]: text } } }),
@@ -639,11 +639,11 @@ describe('a module’s asset kind', () => {
 
     await assets.saveDocument(probeNoteKind, NOTE, { text: 'bye' });
     expect(assets.library(probeNoteKind).documents.get(NOTE)).toEqual({ text: 'bye' });
-    expect(host.invoked).toContainEqual(['assets:saveDocument', ['probe.note', path, format.write(registries, { text: 'bye' })]]);
+    expect(host.invoked).toContainEqual(['assets:saveDocument', ['probe.note', path, writeDocument(registries, probeNoteKind, { text: 'bye' })]]);
 
     const fresh = createAssetId();
     await assets.createDocument(probeNoteKind, 'Fresh', { text: 'new' }, fresh);
-    expect(host.invoked).toContainEqual(['assets:createDocument', ['probe.note', 'Fresh', format.write(registries, { text: 'new' }), fresh]]);
+    expect(host.invoked).toContainEqual(['assets:createDocument', ['probe.note', 'Fresh', writeDocument(registries, probeNoteKind, { text: 'new' }), fresh]]);
     expect(assets.library(probeNoteKind).documents.get(fresh)).toEqual({ text: 'new' });
   });
 
@@ -731,8 +731,7 @@ describe('a module’s channel', () => {
       expect(notes(window)).toEqual([hello]);
       expect([...window.services.assets.library(probeNoteKind).documents.values()]).toEqual([{ text: 'Hello from the probe' }]);
     }
-    const format = assertDefined(probeNoteKind.library, 'the library');
-    expect(await readFile(join(path, hello.path), 'utf8')).toBe(format.write(first.registries, { text: 'Hello from the probe' }));
+    expect(await readFile(join(path, hello.path), 'utf8')).toBe(writeDocument(first.registries, probeNoteKind, { text: 'Hello from the probe' }));
 
     // The count is the process's, whichever window asked.
     expect(await callHost(second.services.host, writeNote, 'Second', 'hi')).toBe('assets/probe-notes/Second.probe-note.json');

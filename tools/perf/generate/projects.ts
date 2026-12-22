@@ -31,7 +31,7 @@ import {
   type SceneDoc,
   type SceneId,
   prefabKind,
-  serializePrefab,
+  writeDocument,
 } from '@three-studio/core';
 import { createProject, type Project } from '@three-studio/project';
 import { writeGlb } from '../../../packages/project/src/copies/glb';
@@ -793,7 +793,7 @@ export async function writeDynamicsProject(
   await writeFile(join(project.path, spawnerPath), SPAWNER, 'utf8');
   const prefab = cratePrefab();
   const crate = prefab.id;
-  await project.createDocument(prefabKind.id, 'Crate', serializePrefab(registries, prefab), crate);
+  await project.createDocument(prefabKind.id, 'Crate', writeDocument(registries, prefabKind, prefab), crate);
   const { manifest } = await project.listAssets();
   const ids = { spin: assetAt(manifest, spinPath).id, spawner: assetAt(manifest, spawnerPath).id, crate };
   const scene = serializeScene(registries, dynamicsScene(recipe, ids));

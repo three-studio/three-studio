@@ -133,6 +133,18 @@ export {
 /* What an asset is: a kind defined by its settings' schema, and the kernel's eight. */
 export { defineAssetKind, type AssetKindDefinition } from './assets/kindDefinition';
 export { valueLibrary, type LibraryFormat } from './assets/library';
+/* The library kinds' documents, read, written and held by kind. */
+export {
+  decodeLibraries,
+  documentsOf,
+  heldFor,
+  readDocument,
+  writeDocument,
+  type HeldDocuments,
+  type Libraries,
+  type LibraryKind,
+  type LibraryValues,
+} from './assets/libraries';
 export {
   MATERIAL_ASSET_VERSION,
   PHYSICS_MATERIAL_ASSET_VERSION,
@@ -454,7 +466,6 @@ export {
   applyPrefabOverride,
   createPrefabDoc,
   decodePrefab,
-  decodePrefabValue,
   expandPrefabs,
   instanceOwnerOf,
   instancedId,
@@ -463,10 +474,8 @@ export {
   prefabInstanceOf,
   prefabToScene,
   prefabVariantOf,
-  prefabsFromJson,
   sceneToPrefab,
   prefabJsonOf,
-  serializePrefab,
   splitInstancedId,
   variantBaseOf,
 } from './scene/prefab';

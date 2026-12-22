@@ -37,9 +37,10 @@ import {
   decodeScene,
   fixedId,
   insertEntity,
-  prefabsFromJson,
   putComponent,
   serializeScene,
+  decodeLibraries,
+  documentsOf,
   type BuildManifest,
   type BuildProfile,
   type ComponentDoc,
@@ -54,7 +55,7 @@ import {
   withSetting,
   type AssetKind,
   prefabKind,
-  serializePrefab,
+  writeDocument,
   type PrefabDoc,
   type AssetId,
   createPhysicsMaterial,
@@ -110,7 +111,7 @@ async function writeAsset(
  */
 /** A prefab written into the project as a window's would be, under its own id. */
 async function createPrefab(projectPath: string, prefab: PrefabDoc): Promise<AssetId> {
-  await createDocument(registries, projectPath, prefabKind.id, prefab.name, serializePrefab(registries, prefab), prefab.id);
+  await createDocument(registries, projectPath, prefabKind.id, prefab.name, writeDocument(registries, prefabKind, prefab), prefab.id);
   return prefab.id;
 }
 
@@ -456,7 +457,7 @@ describe('web export', () => {
     expect(Object.keys(build.prefabs)).toEqual([prefabId]);
     expect(build.prefabs[prefabId]).toMatchObject({ name: 'Crate', root: crate.entity.id });
     // As the player reads it: the JSON of each prefab becomes a document.
-    expect(prefabsFromJson(registries, build.prefabs).get(prefabId)?.entities).toBeInstanceOf(Map);
+    expect(documentsOf(unwrap(decodeLibraries(registries, { prefab: build.prefabs }), 'build.json'), prefabKind).get(prefabId)?.entities).toBeInstanceOf(Map);
   });
 
   it('says when a shipped scene places a prefab this build refuses, whose instances are empty in it', async () => {

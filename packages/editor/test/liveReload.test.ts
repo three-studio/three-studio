@@ -10,10 +10,10 @@ import {
   createPhysicsMaterial,
   createPrefabInstance,
   createStarterScene,
-  decodePrefab,
   decodeLaunchSnapshotJson,
   decodeScene,
   fixedId,
+  readDocument,
   type DeviceServerStatus,
   type LaunchSnapshot,
   type LaunchSnapshotJson,
@@ -554,7 +554,7 @@ describe('watching the window', () => {
     expect(sent()).toHaveLength(1);
     expect(sentScene(0)).toEqual(scene);
     const prefab = unwrap(
-      decodePrefab(registries, assertDefined(sent()[0]?.prefabs[PREFAB_ID], 'the prefab sent'), PREFAB_ID),
+      readDocument(registries, prefabKind, assertDefined(sent()[0]?.prefabs[PREFAB_ID], 'the prefab sent'), PREFAB_ID),
       'Prefab file',
     );
     expect(prefab.entities.get(inside)).toBeDefined();

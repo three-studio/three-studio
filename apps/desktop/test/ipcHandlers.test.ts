@@ -14,15 +14,16 @@ import {
   createMeshEntity,
   createPhysicsMaterial,
   createPrefabDoc,
-  decodePrefab,
   fixedId,
   decodeScene,
   jsonOf,
   prefabJsonOf,
-  serializePrefab,
   serializeScene,
   formatDiagnostics,
   isRecord,
+  prefabKind,
+  readDocument,
+  writeDocument,
   type Decoder,
   unwrap,
   MATERIAL_ASSET_VERSION,
@@ -245,9 +246,8 @@ describe('what a window sends is refused before anything is written', () => {
       invoke(CHANNELS.assets.saveDocument, 1, 'material', entry.path, fileOf({ ...createMaterial('#ff0000'), wrap: 'sideways' })),
     ).rejects.toThrow('material.wrap: expected one of');
 
-    const format = assertDefined(materialKind.library, 'the material format');
     const text = assertDefined((await invoke(CHANNELS.assets.list, 1)).documents['material']?.[id], 'the material read back');
-    expect(unwrap(format.read(registries, text, id), 'Material file').color).toBe('#00ff00');
+    expect(unwrap(readDocument(registries, materialKind, text, id), 'Material file').color).toBe('#00ff00');
   });
 
   it('writes a physics material only as one, and refuses what is not', async () => {
@@ -350,10 +350,10 @@ describe('what a window sends is refused before anything is written', () => {
 
     // The file is the codec's, key-sorted for a diff, whatever order it arrived in.
     const created = await readFile(file, 'utf8');
-    expect(created).toBe(serializePrefab(registries, unwrap(decodePrefab(registries, sent, prefab.id), 'Prefab file')));
+    expect(created).toBe(writeDocument(registries, prefabKind, unwrap(readDocument(registries, prefabKind, sent, prefab.id), 'Prefab file')));
     expect(Object.keys(JSON.parse(created))).toEqual(Object.keys(JSON.parse(created)).sort());
 
-    const renamed = { ...unwrap(decodePrefab(registries, sent, prefab.id), 'Prefab file'), name: 'Renamed' };
+    const renamed = { ...unwrap(readDocument(registries, prefabKind, sent, prefab.id), 'Prefab file'), name: 'Renamed' };
     await invoke(
       CHANNELS.assets.saveDocument,
       1,
@@ -361,11 +361,11 @@ describe('what a window sends is refused before anything is written', () => {
       'assets/prefabs/Crate.prefab.json',
       jsonOf(prefabJsonOf(registries, renamed)),
     );
-    expect(await readFile(file, 'utf8')).toBe(serializePrefab(registries, renamed));
+    expect(await readFile(file, 'utf8')).toBe(writeDocument(registries, prefabKind, renamed));
 
     const read = (await invoke(CHANNELS.assets.list, 1)).documents['prefab'] ?? {};
     expect(Object.keys(read)).toEqual([prefab.id]);
-    expect(unwrap(decodePrefab(registries, assertDefined(read[prefab.id], 'the prefab read'), prefab.id), 'Prefab file')).toEqual(
+    expect(unwrap(readDocument(registries, prefabKind, assertDefined(read[prefab.id], 'the prefab read'), prefab.id), 'Prefab file')).toEqual(
       renamed,
     );
   });
@@ -455,10 +455,10 @@ describe('what a window sends is refused before anything is written', () => {
 
     expect(Object.keys(read).sort()).toEqual([barrels.id, crates.id].sort());
     expect(read[crates.id]).toBe(edited);
-    expect(unwrap(decodePrefab(registries, assertDefined(read[barrels.id], 'the barrel read'), barrels.id), 'Prefab file').id).toBe(
+    expect(unwrap(readDocument(registries, prefabKind, assertDefined(read[barrels.id], 'the barrel read'), barrels.id), 'Prefab file').id).toBe(
       barrels.id,
     );
-    expect(decodePrefab(registries, edited, crates.id).ok).toBe(false);
+    expect(readDocument(registries, prefabKind, edited, crates.id).ok).toBe(false);
   });
 
   it('never lets a window choose the token: it is no setting, and nothing is written', async () => {

@@ -1,3 +1,5 @@
+import { prefabKind } from '../assets/kinds';
+import { readDocument } from '../assets/libraries';
 import { isRecord } from '../conform';
 import {
   checked,
@@ -21,7 +23,7 @@ import { decodeProjectSettings, decodeSettingsJson, type SettingsJson } from '..
 import { decodeMaterial } from '../scene/material';
 import { decodePhysicsMaterial, type PhysicsMaterialDef } from '../scene/physicsMaterial';
 import type { CoreRegistries } from '../registries';
-import { decodePrefab, prefabJsonOf, type PrefabDoc } from '../scene/prefab';
+import { prefabJsonOf, type PrefabDoc } from '../scene/prefab';
 import type { MaterialDef, SceneDoc } from '../scene/schema';
 import { decodeScene, sceneJsonOf } from '../scene/serialization';
 import {
@@ -171,7 +173,7 @@ export function receiveLaunch(registries: CoreRegistries, json: LaunchSnapshotJs
   unwrap(decodeProjectSettings(registries, json.settings), 'The launch\'s settings');
   const prefabs = new Map<AssetId, PrefabDoc>();
   for (const [assetId, text] of idMapOf(json.prefabs, isAssetId)) {
-    prefabs.set(assetId, unwrap(decodePrefab(registries, text, assetId), `Prefab ${assetId}`));
+    prefabs.set(assetId, unwrap(readDocument(registries, prefabKind, text, assetId), `Prefab ${assetId}`));
   }
   return {
     snapshot: {

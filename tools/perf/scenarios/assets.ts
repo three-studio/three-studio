@@ -3,7 +3,6 @@ import { basename, dirname, join, posix } from 'node:path';
 import {
   ASSETS_DIR,
   CACHE_DIR,
-  assertDefined,
   createAssetId,
   createMaterial,
   decodeAssetSnapshot,
@@ -11,6 +10,7 @@ import {
   isRecord,
   materialKind,
   readAssetManifest,
+  writeDocument,
   type AssetDelta,
 } from '@three-studio/core';
 import { openProject, type Project } from '@three-studio/project';
@@ -171,7 +171,7 @@ export async function ipcBytes(path: string, subject: Subject): Promise<Bytes> {
   const renamedTo = `${basename(subject.folder)}-renamed`;
   const renameFolder = await toldBy(() => project.renameAssetFolder(subject.folder, renamedTo));
   await project.renameAssetFolder(posix.join(posix.dirname(subject.folder), renamedTo), basename(subject.folder));
-  const text = assertDefined(materialKind.library, 'the material format').write(builtInRegistries(), createMaterial());
+  const text = writeDocument(builtInRegistries(), materialKind, createMaterial());
   const created = await toldBy(() => project.createDocument(materialKind.id, MATERIAL, text, createAssetId()));
   await project.removeAsset(MATERIAL_PATH);
   return { list, move, renameFolder, createMaterial: created };

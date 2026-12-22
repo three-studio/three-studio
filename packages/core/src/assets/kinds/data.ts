@@ -1,7 +1,7 @@
 import type { Infer, Schema } from '../../fieldSchema';
 import { materialFields } from '../../scene/material';
 import { physicsMaterialFields } from '../../scene/physicsMaterial';
-import { decodePrefab, serializePrefab } from '../../scene/prefab';
+import { decodePrefab, prefabJsonOf } from '../../scene/prefab';
 import { defineAssetKind } from '../kindDefinition';
 import { valueLibrary } from '../library';
 
@@ -105,7 +105,7 @@ export const prefabKind = defineAssetKind({
   plural: 'Prefabs',
   settings: {},
   // The file holds no id: the asset's, its sidecar's, is the one it is read under.
-  library: { suffix: '.prefab.json', read: decodePrefab, write: serializePrefab },
+  library: { suffix: '.prefab.json', decode: decodePrefab, encode: prefabJsonOf },
 });
 
 export const shaderKind = defineAssetKind({ id: 'shader', version: 1, label: 'Shader', plural: 'Shaders', settings: shaderSettings });

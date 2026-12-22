@@ -178,7 +178,7 @@ export interface BuildManifest {
    * Each one is the JSON of its document, as a file holds it. A document keeps
    * its entities in a Map, which a manifest cannot say, so a declaration of
    * `PrefabDoc` here would claim a record to be one: the player reads each
-   * through `prefabsFromJson`.
+   * through its kind (`decodeLibraries`).
    */
   prefabs: Readonly<Record<string, unknown>>;
   /**

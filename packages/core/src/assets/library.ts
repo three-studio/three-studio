@@ -1,8 +1,7 @@
 import { isRecord } from '../conform';
-import { checks, decodeJson, RecordReader, versionRefusal, type Decoded } from '../decoded';
+import { checks, RecordReader, versionRefusal, type Decoded } from '../decoded';
 import { planFields, type Infer, type Schema } from '../fieldSchema';
 import type { AssetId } from '../ids';
-import { stableJson } from '../json';
 
 /*
  * The documents of a library kind — a material, a physics material, a prefab:
@@ -12,8 +11,12 @@ import { stableJson } from '../json';
  * both sides of the bridge, nine channels for three kinds, and each read
  * filled what a file lacked and skipped in silence one of another version. A
  * library kind now says how its documents are filed, once, and the main, the
- * window and the build read and write them through it; a document that does
- * not decode is refused with why, as a scene is.
+ * window, the build and the player read and write them through it; a document
+ * that does not decode is refused with why, as a scene is.
+ *
+ * On a file's JSON rather than its text, which two functions alone meet
+ * (`readDocument` and `writeDocument`, in `libraries.ts`): a build's manifest
+ * holds documents too, parsed with the rest of it.
  */
 
 /**
@@ -27,10 +30,10 @@ import { stableJson } from '../json';
 export interface LibraryFormat<D, R = unknown> {
   /** What a document's file name ends with: only those files of the kind are its documents (a TSL material is not). */
   readonly suffix: string;
-  /** A file's text read as a document: another version, or what this build cannot read, refused with why. */
-  read(registries: R, text: string, assetId: AssetId): Decoded<D>;
-  /** A document as its file's text, stable: an unchanged document writes the same bytes. */
-  write(registries: R, document: D): string;
+  /** A file's JSON read as a document: another version, or what this build cannot read, refused with why. */
+  decode(registries: R, value: unknown, assetId: AssetId): Decoded<D>;
+  /** A document as its file's JSON, a Map standing for an object, as `jsonOf` and `stableJson` write one. */
+  encode(registries: R, document: D): unknown;
   /** Set when a document is a schema's value, which a component's object may be filled by (`linkedBy`). */
   readonly values?: Schema;
 }
@@ -50,18 +53,14 @@ export function valueLibrary<const S extends Schema>(spec: {
   return {
     suffix: spec.suffix,
     values: spec.values,
-    read: (_registries, text) => {
-      const parsed = decodeJson(text);
-      if (!parsed.ok) return parsed;
+    decode: (_registries, value) => {
       // Another version first, in one line: a file of format 2 refused field by field would read as damage.
-      if (isRecord(parsed.value) && parsed.value['version'] !== spec.version) {
-        return versionRefusal(parsed.value['version'], spec.version);
-      }
-      const file = new RecordReader(parsed.value);
+      if (isRecord(value) && value['version'] !== spec.version) return versionRefusal(value['version'], spec.version);
+      const file = new RecordReader(value);
       file.read('version', checks.number);
       const values = file.decode('material', plan.decode);
       return values === undefined ? file.refused() : file.done(values);
     },
-    write: (_registries, document) => stableJson({ version: spec.version, material: document }),
+    encode: (_registries, document) => ({ version: spec.version, material: document }),
   };
 }

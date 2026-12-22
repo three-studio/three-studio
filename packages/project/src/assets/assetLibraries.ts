@@ -6,14 +6,14 @@ import {
   defaultSettings,
   formatDiagnostics,
   isAssetKindId,
+  readDocument,
   safeFileName,
+  writeDocument,
   type AssetEntry,
   type AssetId,
-  type AssetKindDefinition,
   type AssetManifest,
-  type AssetSettings,
   type CoreRegistries,
-  type LibraryFormat,
+  type LibraryKind,
   type LibraryTexts,
   type RefusedFile,
 } from '@three-studio/core';
@@ -34,14 +34,11 @@ import { newAssetMeta, readAssetMeta, writeAssetMeta } from './assetScan';
  * a hundred round trips.
  */
 
-type LibraryKind = AssetKindDefinition<AssetSettings, unknown, CoreRegistries>;
-
-/** A kind's definition and its format, from an id a window sent: refused, in words, when it is no library kind. */
-function libraryOf(registries: CoreRegistries, kind: string): { definition: LibraryKind; format: LibraryFormat<unknown, CoreRegistries> } {
-  const definition = isAssetKindId(kind) ? registries.assetKinds.get(kind) : undefined;
-  const format = definition?.library;
-  if (definition === undefined || format === undefined) throw new AssetError(`"${kind}" is no asset kind with a library.`);
-  return { definition, format };
+/** A library kind from an id a window sent, with its files' suffix: refused, in words, when it is none. */
+function libraryOf(registries: CoreRegistries, id: string): { kind: LibraryKind<unknown>; suffix: string } {
+  const kind = isAssetKindId(id) ? registries.assetKinds.get(id) : undefined;
+  if (kind?.library === undefined) throw new AssetError(`"${id}" is no asset kind with a library.`);
+  return { kind, suffix: kind.library.suffix };
 }
 
 /**
@@ -51,7 +48,7 @@ function libraryOf(registries: CoreRegistries, kind: string): { definition: Libr
  */
 async function documentTexts(
   projectPath: string,
-  kind: LibraryKind,
+  kind: LibraryKind<unknown>,
   assets: readonly AssetEntry[],
 ): Promise<Map<AssetId, { readonly path: string; readonly text: string }>> {
   const texts = new Map<AssetId, { readonly path: string; readonly text: string }>();
@@ -101,15 +98,13 @@ export async function readLibraryTexts(
 export async function readLibrary<D>(
   registries: CoreRegistries,
   projectPath: string,
-  kind: AssetKindDefinition<AssetSettings, D, CoreRegistries>,
+  kind: LibraryKind<D>,
   manifest: AssetManifest,
 ): Promise<{ documents: Map<AssetId, D>; refused: Map<AssetId, RefusedFile> }> {
   const documents = new Map<AssetId, D>();
   const refused = new Map<AssetId, RefusedFile>();
-  const format = kind.library;
-  if (format === undefined) return { documents, refused };
   for (const [id, { path, text }] of await documentTexts(projectPath, kind, manifest.assets)) {
-    const decoded = format.read(registries, text, id);
+    const decoded = readDocument(registries, kind, text, id);
     if (decoded.ok) documents.set(id, decoded.value);
     else refused.set(id, { path, diagnostics: decoded.diagnostics });
   }
@@ -122,10 +117,10 @@ export async function readLibrary<D>(
  * reader will read, never the bytes a window chose. A document refused rejects
  * the call, naming each fault.
  */
-function fileText(registries: CoreRegistries, format: LibraryFormat<unknown, CoreRegistries>, label: string, text: string, assetId: AssetId): string {
-  const decoded = format.read(registries, text, assetId);
-  if (!decoded.ok) throw new AssetError(formatDiagnostics(`${label} could not be written:`, decoded.diagnostics));
-  return format.write(registries, decoded.value);
+function fileText(registries: CoreRegistries, kind: LibraryKind<unknown>, text: string, assetId: AssetId): string {
+  const decoded = readDocument(registries, kind, text, assetId);
+  if (!decoded.ok) throw new AssetError(formatDiagnostics(`${kind.label} could not be written:`, decoded.diagnostics));
+  return writeDocument(registries, kind, decoded.value);
 }
 
 /**
@@ -136,27 +131,27 @@ function fileText(registries: CoreRegistries, format: LibraryFormat<unknown, Cor
 export async function createDocument(
   registries: CoreRegistries,
   projectPath: string,
-  kind: string,
+  kindId: string,
   name: string,
   text: string,
   assetId: AssetId,
 ): Promise<AssetChange> {
-  const { definition, format } = libraryOf(registries, kind);
-  const content = fileText(registries, format, definition.label, text, assetId);
-  const info = assetKindInfo(registries).get(definition.id);
-  if (info === undefined) throw new AssetError(`No importer files a ${definition.label.toLowerCase()}.`);
+  const { kind, suffix } = libraryOf(registries, kindId);
+  const content = fileText(registries, kind, text, assetId);
+  const info = assetKindInfo(registries).get(kind.id);
+  if (info === undefined) throw new AssetError(`No importer files a ${kind.label.toLowerCase()}.`);
   const directory = posix.join(ASSETS_DIR, info.directory);
   await mkdir(resolveInside(projectPath, directory), { recursive: true });
 
-  const safe = safeFileName(name) || definition.label;
-  const fileName = await uniqueFileName(projectPath, directory, `${safe}${format.suffix}`, format.suffix);
+  const safe = safeFileName(name) || kind.label;
+  const fileName = await uniqueFileName(projectPath, directory, `${safe}${suffix}`, suffix);
   const path = posix.join(directory, fileName);
   const file = resolveInside(projectPath, path);
   await writeFile(file, content, 'utf8');
 
   // The sidecar carries the id every scene will reference, so it is written
   // here rather than left to the next scan to invent.
-  const meta = newAssetMeta(registries, definition.id, assetId, await hashFile(file), defaultSettings(registries, definition.id, fileName));
+  const meta = newAssetMeta(registries, kind.id, assetId, await hashFile(file), defaultSettings(registries, kind.id, fileName));
   await writeAssetMeta(file, meta);
   return { ...emptyAssetChange(), addedFolders: foldersTo(info.directory), read: [path] };
 }
@@ -169,17 +164,17 @@ export async function createDocument(
 export async function saveDocument(
   registries: CoreRegistries,
   projectPath: string,
-  kind: string,
+  kindId: string,
   assetPath: string,
   text: string,
 ): Promise<AssetChange> {
-  const { definition, format } = libraryOf(registries, kind);
+  const { kind, suffix } = libraryOf(registries, kindId);
   const file = resolveInside(projectPath, assetPath);
   const meta = await readAssetMeta(registries, file);
-  if (meta?.kind !== definition.id || !file.endsWith(format.suffix)) {
-    throw new AssetError(`${assetPath} is not a ${definition.label.toLowerCase()} asset.`);
+  if (meta?.kind !== kind.id || !file.endsWith(suffix)) {
+    throw new AssetError(`${assetPath} is not a ${kind.label.toLowerCase()} asset.`);
   }
-  await writeFile(file, fileText(registries, format, definition.label, text, meta.id), 'utf8');
+  await writeFile(file, fileText(registries, kind, text, meta.id), 'utf8');
   // The hash names the content, so leaving it stale would make a later
   // duplicate check compare against a file that no longer exists.
   await writeAssetMeta(file, { ...meta, hash: await hashFile(file) });

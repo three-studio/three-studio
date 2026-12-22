@@ -5,7 +5,7 @@ import {
   defaultSettings,
   emptyManifest,
   fixedId,
-  serializePrefab,
+  writeDocument,
   type AssetEntry,
   type AssetId,
   type AssetKind,
@@ -13,7 +13,6 @@ import {
   prefabKind,
   materialKind,
   physicsMaterialKind,
-  assertDefined,
 } from '@three-studio/core';
 import { describe, expect, it, vi } from 'vitest';
 import { prefabWith } from '../../core/test/fixtures';
@@ -52,10 +51,10 @@ function crate(name = 'Crate'): PrefabDoc {
 
 const crateEntry = asset(CRATE, 'prefab', 'assets/prefabs/Crate.prefab.json');
 
-const stoneText = () => assertDefined(materialKind.library, 'the material format').write(registries, createMaterial());
+const stoneText = () => writeDocument(registries, materialKind, createMaterial());
 
 /** The text a prefab's file holds. */
-const crateText = (prefab: PrefabDoc) => serializePrefab(registries, prefab);
+const crateText = (prefab: PrefabDoc) => writeDocument(registries, prefabKind, prefab);
 
 /** A project of one material and one prefab. */
 function stoneAndCrate() {
@@ -192,7 +191,7 @@ describe('deleting an asset', () => {
     const rubber = asset(RUBBER, 'physicsMaterial', 'assets/physics-materials/Rubber.physics-material.json');
     const ice = asset(ICE, 'physicsMaterial', 'assets/physics-materials/Ice.physics-material.json');
     const stone = asset(STONE, 'material', 'assets/materials/Stone.material.json');
-    const physicsText = assertDefined(physicsMaterialKind.library, 'the physics material format').write(registries, createPhysicsMaterial());
+    const physicsText = writeDocument(registries, physicsMaterialKind, createPhysicsMaterial());
     const { assets } = await windowOn({
       assets: [rubber, ice, stone],
       folders: ['materials', 'physics-materials'],

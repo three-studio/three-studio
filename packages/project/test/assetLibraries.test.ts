@@ -5,7 +5,6 @@ import {
   ASSETS_DIR,
   ASSET_META_SUFFIX,
   MATERIAL_ASSET_VERSION,
-  assertDefined,
   createAssetId,
   createMaterial,
   createMeshEntity,
@@ -15,7 +14,7 @@ import {
   materialKind,
   physicsMaterialKind,
   prefabKind,
-  serializePrefab,
+  writeDocument,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import { createDocument, readLibrary, readLibraryTexts, saveDocument } from '../src/assets/assetLibraries';
@@ -36,8 +35,6 @@ async function project(): Promise<string> {
   return mkdtemp(join(tmpdir(), 'studio-libraries-'));
 }
 
-const material = assertDefined(materialKind.library, 'the material format');
-const physicsMaterial = assertDefined(physicsMaterialKind.library, 'the physics material format');
 
 /** Puts a document's file and its sidecar, by hand: a file this build did not write. */
 async function put(root: string, path: string, id: string, kind: 'material' | 'physicsMaterial', text: string): Promise<void> {
@@ -51,15 +48,15 @@ describe('the libraries a window reads', () => {
   it('are every library kind’s files as text, from one look, a kind with none left out', async () => {
     const root = await project();
     const STONE = fixedId('asset', 'stone');
-    await put(root, 'materials/Stone.material.json', STONE, 'material', material.write(registries, createMaterial()));
+    await put(root, 'materials/Stone.material.json', STONE, 'material', writeDocument(registries, materialKind, createMaterial()));
     const crate = createMeshEntity('box');
     const prefab = createPrefabDoc('Crate', [crate.entity], crate.entity.id);
-    await createDocument(registries, root, prefabKind.id, 'Crate', serializePrefab(registries, prefab), prefab.id);
+    await createDocument(registries, root, prefabKind.id, 'Crate', writeDocument(registries, prefabKind, prefab), prefab.id);
 
     const texts = await readLibraryTexts(registries, root, (await scanAssets(registries, root)).assets);
 
     expect(Object.keys(texts).sort()).toEqual(['material', 'prefab']);
-    expect(texts['material']).toEqual({ [STONE]: material.write(registries, createMaterial()) });
+    expect(texts['material']).toEqual({ [STONE]: writeDocument(registries, materialKind, createMaterial()) });
     expect(Object.keys(texts['prefab'] ?? {})).toEqual([prefab.id]);
   });
 });
@@ -70,7 +67,7 @@ describe('a document read in this process', () => {
     const STONE = fixedId('asset', 'stone');
     const FUTURE = fixedId('asset', 'future');
     const OLD = fixedId('asset', 'old');
-    await put(root, 'materials/Stone.material.json', STONE, 'material', material.write(registries, createMaterial()));
+    await put(root, 'materials/Stone.material.json', STONE, 'material', writeDocument(registries, materialKind, createMaterial()));
     await put(root, 'materials/Future.material.json', FUTURE, 'material', JSON.stringify({ version: 99, material: createMaterial() }));
     // Written before a property existed: nothing fills it now.
     await put(root, 'materials/Old.material.json', OLD, 'material', JSON.stringify({ version: MATERIAL_ASSET_VERSION, material: { color: '#ff0000' } }));
@@ -93,21 +90,21 @@ describe('a document a window writes', () => {
     const id = createAssetId();
     const file = join(root, ASSETS_DIR, 'physics-materials', 'Ice.physics-material.json');
 
-    const created = await createDocument(registries, root, 'physicsMaterial', 'Ice', physicsMaterial.write(registries, createPhysicsMaterial()), id);
+    const created = await createDocument(registries, root, 'physicsMaterial', 'Ice', writeDocument(registries, physicsMaterialKind, createPhysicsMaterial()), id);
     expect(created).toMatchObject({ addedFolders: ['physics-materials'], read: ['assets/physics-materials/Ice.physics-material.json'] });
     expect(JSON.parse(await readFile(`${file}${ASSET_META_SUFFIX}`, 'utf8'))).toMatchObject({ id, kind: 'physicsMaterial' });
 
     const icy = { ...createPhysicsMaterial(), friction: 0.05 };
-    await saveDocument(registries, root, 'physicsMaterial', 'assets/physics-materials/Ice.physics-material.json', physicsMaterial.write(registries, icy));
+    await saveDocument(registries, root, 'physicsMaterial', 'assets/physics-materials/Ice.physics-material.json', writeDocument(registries, physicsMaterialKind, icy));
 
-    expect(await readFile(file, 'utf8')).toBe(physicsMaterial.write(registries, icy));
+    expect(await readFile(file, 'utf8')).toBe(writeDocument(registries, physicsMaterialKind, icy));
     expect(JSON.parse(await readFile(`${file}${ASSET_META_SUFFIX}`, 'utf8'))).toMatchObject({ id, hash: await hashFile(file) });
   });
 
   it('is refused, each fault named, when its format refuses it, and nothing is written', async () => {
     const root = await project();
     const id = createAssetId();
-    await createDocument(registries, root, 'material', 'Brick', material.write(registries, createMaterial()), id);
+    await createDocument(registries, root, 'material', 'Brick', writeDocument(registries, materialKind, createMaterial()), id);
     const file = join(root, ASSETS_DIR, 'materials', 'Brick.material.json');
     const before = await readFile(file, 'utf8');
 

@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { assertDefined, type Disposable } from '@three-studio/core';
+import { writeDocument, type Disposable } from '@three-studio/core';
 import { atomicWrite, resolveInside, serveChannel, type BackendHost, type BackendRegistries } from '@three-studio/project';
 // Its own lower parts, as a module imports `@three-studio/<id>/core`.
 import { probeNoteKind } from './core';
@@ -29,7 +29,7 @@ export function activate(registries: BackendRegistries): Disposable {
       const project = host.project();
       const path = `assets/probe-notes/${name}.probe-note.json`;
       const file = resolveInside(project.path, path);
-      const contents = assertDefined(probeNoteKind.library, 'the notes’ library').write(host.registries, { text });
+      const contents = writeDocument(host.registries, probeNoteKind, { text });
       // In its turn among whatever writes there: every window hears of the note.
       await project.writeAssets(async () => {
         await mkdir(dirname(file), { recursive: true });

@@ -4,6 +4,8 @@ import {
   defaultSettings,
   findComponent,
   fixedId,
+  readDocument,
+  writeDocument,
   type AssetEntry,
   type AssetId,
   type AssetKind,
@@ -66,10 +68,9 @@ function entryOf(id: AssetId, kind: AssetKind, path: string): AssetEntry {
  */
 function fakeMain() {
   const entries = new Map<AssetId, AssetEntry>([[STONE, entryOf(STONE, 'material', 'assets/materials/Stone.material.json')]]);
-  const material = assertDefined(materialKind.library, 'the material library');
   /** Each library kind's files, by asset id, as their texts. */
   const files = {
-    material: new Map<AssetId, string>([[STONE, material.write(registries, stone)]]),
+    material: new Map<AssetId, string>([[STONE, writeDocument(registries, materialKind, stone)]]),
     prefab: new Map<AssetId, string>(),
   };
   /** Every material write, in the order it reached the main. */
@@ -100,7 +101,7 @@ function fakeMain() {
       'assets:saveDocument': async (kind: string, path: string, text: string) => {
         const id = assertDefined(idAt(path), 'the saved file');
         if (kind === 'material') {
-          materialWrites.push(unwrap(material.read(registries, text, id), path));
+          materialWrites.push(unwrap(readDocument(registries, materialKind, text, id), path));
           const waiting = held;
           held = null;
           if (waiting) await waiting;

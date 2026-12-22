@@ -1,13 +1,14 @@
-import type {
-  AssetEntry,
-  AssetId,
-  AssetKind,
-  AssetKindDefinition,
-  AssetManifest,
-  AssetSettings,
-  CoreRegistries,
-  LibraryFormat,
-  RefusedFile,
+import {
+  heldFor,
+  type AssetEntry,
+  type AssetId,
+  type AssetKind,
+  type AssetManifest,
+  type AssetSettings,
+  type CoreRegistries,
+  type HeldDocuments,
+  type LibraryKind,
+  type RefusedFile,
 } from '@three-studio/core';
 import type { AssetResolver } from '@three-studio/runtime';
 import type { ReadonlyStore } from './store';
@@ -30,31 +31,17 @@ export interface Library<D> {
 }
 
 /** A library as the store holds it: with the format that read it, which tells whose documents they are. */
-export interface HeldLibrary extends Library<unknown> {
-  readonly format: LibraryFormat<unknown, CoreRegistries>;
+export interface HeldLibrary extends HeldDocuments {
+  readonly refused: ReadonlyMap<AssetId, RefusedFile>;
 }
-
-/** A library kind's handle, as the registries hold it with its documents' type. */
-export type LibraryKind<D> = AssetKindDefinition<AssetSettings, D, CoreRegistries>;
 
 const NO_DOCUMENTS: ReadonlyMap<AssetId, never> = new Map<AssetId, never>();
 const NO_REFUSALS: ReadonlyMap<AssetId, RefusedFile> = new Map();
 const NO_LIBRARY: Library<never> = { documents: NO_DOCUMENTS, refused: NO_REFUSALS };
 
-/**
- * Whether `held` was read by `format`, so that its documents are `format`'s:
- * the registries hold one definition of a kind, and its handle's format is the
- * one its library was read by. What gives a kind's documents back typed, with
- * no assertion.
- */
-function readBy<D>(held: HeldLibrary, format: LibraryFormat<D, CoreRegistries> | undefined): held is HeldLibrary & Library<D> {
-  return held.format === format;
-}
-
 /** `kind`'s library in `state`: the same object until that kind's library changes; empty for a kind with none. */
 export function libraryIn<D>(state: AssetsState, kind: LibraryKind<D>): Library<D> {
-  const held = state.libraries.get(kind.id);
-  return held !== undefined && readBy(held, kind.library) ? held : NO_LIBRARY;
+  return heldFor(state.libraries, kind) ?? NO_LIBRARY;
 }
 
 export type AssetSortKey = 'name' | 'importedAt' | 'sizeBytes' | 'kind';

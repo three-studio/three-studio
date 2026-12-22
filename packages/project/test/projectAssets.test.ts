@@ -10,6 +10,7 @@ import {
   importedAssetPath,
   materialKind,
   textureKind,
+  writeDocument,
 } from '@three-studio/core';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
@@ -76,7 +77,7 @@ describe('the assets of an open project', () => {
     const file = (path: string): string => join(target.path, ASSETS_DIR, path);
     await mkdir(file('walls'), { recursive: true });
     await writeFile(file('walls/brick.png'), await readFile(file('textures/brick.png')).then((bytes) => Buffer.concat([bytes, Buffer.from('other')])));
-    const text = assertDefined(materialKind.library, 'the material format').write(registries, createMaterial());
+    const text = writeDocument(registries, materialKind, createMaterial());
     await target.createDocument('material', 'Paint', text, createAssetId());
     await mkdir(file('walls'), { recursive: true });
     await writeFile(file('walls/Paint.material.json'), text, 'utf8');

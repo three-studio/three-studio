@@ -5,15 +5,18 @@ import type { StoreApi } from 'zustand';
 import {
   assertDefined,
   emptyManifest,
+  readDocument,
   unwrap,
+  writeDocument,
   type AssetDeltaJson,
   type AssetEntryJson,
   type AssetId,
+  type LibraryKind,
   type LibraryTexts,
   type RefusedFile,
 } from '@three-studio/core';
 import type { EditorRegistries } from '../src/registries';
-import type { AssetsService, LibraryKind } from '../src/services/assets';
+import type { AssetsService } from '../src/services/assets';
 import { createEditorServices } from '../src/services/createEditorServices';
 import type { ConsoleService } from '../src/services/console';
 import type { EditorServices } from '../src/services/services';
@@ -127,7 +130,7 @@ export function savingInto(service: () => AssetsService): (kind: string, path: s
     const assets = service();
     const kind = assertDefined([...registries.assetKinds.values()].find(({ id }) => id === kindId), `the ${kindId} kind`);
     const { id } = assertDefined(assets.store.getState().manifest.assets.find((asset) => asset.path === path), path);
-    const document = unwrap(assertDefined(kind.library, `the ${kindId} kind's library`).read(registries, text, id), path);
+    const document = unwrap(readDocument(registries, kind, text, id), path);
     seedDocuments(assets, kind, new Map(assets.library(kind).documents).set(id, document));
     return 0;
   };
@@ -207,13 +210,12 @@ export function watchSaves(assets: AssetsService) {
   const spy = vi.spyOn(assets, 'saveDocument').mockImplementation(async (kind, assetId, document) => {
     const answer = answers.get(kind.id);
     if (answer === undefined) throw new Error(`a ${kind.id} was saved, and the test answers no such write`);
-    await answer(assetId, assertDefined(kind.library, `the ${kind.id} kind's library`).write(registries, document));
+    await answer(assetId, writeDocument(registries, kind, document));
   });
   const watcher = {
     spy,
     on<D>(kind: LibraryKind<D>, answer: (assetId: AssetId, document: D) => unknown) {
-      const format = assertDefined(kind.library, `the ${kind.id} kind's library`);
-      answers.set(kind.id, (assetId, text) => answer(assetId, unwrap(format.read(registries, text, assetId), kind.label)));
+      answers.set(kind.id, (assetId, text) => answer(assetId, unwrap(readDocument(registries, kind, text, assetId), kind.label)));
       return watcher;
     },
   };
