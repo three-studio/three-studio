@@ -20,8 +20,8 @@ import {
 import { describe, expect, it } from 'vitest';
 import { createDocument, readLibrary, readLibraryTexts, saveDocument } from '../src/assets/assetLibraries';
 import { hashFile } from '../src/assets/assetFiles';
-import { scanAssets } from '../src/assets/assetScan';
 import { builtInRegistries, sidecarText } from './registries';
+import { scanAssets } from './scan';
 
 const registries = builtInRegistries();
 
@@ -94,7 +94,8 @@ describe('a document a window writes', () => {
     const id = createAssetId();
     const file = join(root, ASSETS_DIR, 'physics-materials', 'Ice.physics-material.json');
 
-    expect(await createDocument(registries, root, 'physicsMaterial', 'Ice', physicsMaterial.write(registries, createPhysicsMaterial()), id)).toBe(id);
+    const created = await createDocument(registries, root, 'physicsMaterial', 'Ice', physicsMaterial.write(registries, createPhysicsMaterial()), id);
+    expect(created).toMatchObject({ addedFolders: ['physics-materials'], read: ['assets/physics-materials/Ice.physics-material.json'] });
     expect(JSON.parse(await readFile(`${file}${ASSET_META_SUFFIX}`, 'utf8'))).toMatchObject({ id, kind: 'physicsMaterial' });
 
     const icy = { ...createPhysicsMaterial(), friction: 0.05 };

@@ -10,7 +10,7 @@ import {
   type CoreRegistries,
 } from '@three-studio/core';
 import { resolveInside } from '../paths';
-import { AssetError, toPosix, uniqueFolderName } from './assetFiles';
+import { AssetError, foldersTo, toPosix, uniqueFolderName } from './assetFiles';
 import { companionsOf } from './assetScan';
 
 /*
@@ -20,15 +20,15 @@ import { companionsOf } from './assetScan';
  * what to do, which is the line between this and `assetScan`.
  *
  * **Each one returns an `AssetChange` describing what it did**, so that the
- * renderer's manifest can follow the mutation instead of being rebuilt by a full
- * scan after it. That scan cost 196 ms on a project of three thousand assets,
- * from fourteen call sites, for changes that usually touch one file.
+ * asset index can follow the mutation instead of being rebuilt by a full scan
+ * after it. That scan cost 196 ms on a project of three thousand assets, from
+ * fourteen call sites, for changes that usually touch one file.
  *
- * It is said here rather than worked out on the other side because this is the
- * only side that can: deleting a model takes the companion files named *inside*
+ * It is said here rather than worked out by whoever asked because this is the
+ * only place that can: deleting a model takes the companion files named *inside*
  * it, moving one carries them along and may make a folder for them, and both
- * prune whatever they emptied. A renderer predicting any of that would be a
- * second copy of rules that live on disk.
+ * prune whatever they emptied. Predicting any of that would be a second copy of
+ * rules that live on disk.
  *
  * The change is also where a caller reads the path an operation settled on — the
  * `to` of a move, the one entry in `addedFolders` of a create — rather than a
@@ -170,7 +170,8 @@ export async function moveAsset(
   // nothing moved, so the manifest has nothing to follow.
   if (destination === source) return emptyAssetChange();
 
-  const addedFolders = directory === base ? [] : [directory.slice(ASSETS_DIR.length + 1)];
+  const landed = posix.relative(ASSETS_DIR, directory);
+  const addedFolders = new Set(foldersTo(landed));
   const moved = [{ from: assetPath, to: toPosix(relative(projectPath, destination)) }];
 
   await rename(source, destination);
@@ -197,6 +198,7 @@ export async function moveAsset(
         from: toPosix(relative(projectPath, from)),
         to: toPosix(relative(projectPath, to)),
       });
+      for (const folder of foldersTo(posix.join(landed, posix.dirname(toPosix(companion))))) addedFolders.add(folder);
     } catch {
       // Already missing. The model is the thing being moved; a companion that
       // was not there before is not this operation's to report.
@@ -206,7 +208,7 @@ export async function moveAsset(
   return {
     ...emptyAssetChange(),
     moved,
-    addedFolders,
+    addedFolders: [...addedFolders],
     removedFolders: await pruneEmptyFolders(projectPath, dirname(source)),
   };
 }
@@ -233,13 +235,8 @@ export async function createAssetFolder(projectPath: string, folder: string): Pr
   await mkdir(resolveInside(projectPath, posix.join(ASSETS_DIR, created)));
 
   // Every segment, not just the leaf: `mkdir` was recursive above, so asking for
-  // `props/crates/small` may have made three folders. A segment the manifest
-  // already knows is dropped when the change is applied.
-  const segments = created.split('/');
-  return {
-    ...emptyAssetChange(),
-    addedFolders: segments.map((_, index) => segments.slice(0, index + 1).join('/')),
-  };
+  // `props/crates/small` may have made three folders.
+  return { ...emptyAssetChange(), addedFolders: foldersTo(created) };
 }
 
 /**
@@ -247,8 +244,7 @@ export async function createAssetFolder(projectPath: string, folder: string): Pr
  *
  * Nothing else has to be rewritten. An asset's id lives in the `.meta.json`
  * beside it and scenes only ever reference ids, so renaming the directory
- * carries every identity with it — see the note on `AssetMeta`. What does go
- * stale is the manifest, which the caller re-reads.
+ * carries every identity with it — see the note on `AssetMeta`.
  */
 export async function renameAssetFolder(
   projectPath: string,

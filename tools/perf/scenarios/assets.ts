@@ -134,15 +134,19 @@ async function removeIndexes(project: string): Promise<void> {
   }
 }
 
-/** The scan warm, with its own index removed, and with every index removed: the medians. */
+/**
+ * The scan warm, with its own index removed, and with every index removed: the
+ * medians. Each on a project opened for it, outside the clock: one that has
+ * looked at its assets holds them, and answers from memory.
+ */
 async function scanTimings(path: string): Promise<{ warm: number; cold: number; fresh: number }> {
-  const project = await opened(path);
   const timed = async (): Promise<number> => {
+    const project = await opened(path);
     const started = performance.now();
     await project.listAssets();
     return performance.now() - started;
   };
-  for (let n = 0; n < SCAN_WARMUPS; n += 1) await project.listAssets();
+  for (let n = 0; n < SCAN_WARMUPS; n += 1) await timed();
   const warm: number[] = [];
   for (let n = 0; n < SCANS; n += 1) warm.push(await timed());
   const cold: number[] = [];

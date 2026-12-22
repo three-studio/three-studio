@@ -1,4 +1,4 @@
-import { isRecord } from '@three-studio/core';
+import { isRecord } from './conform';
 
 /**
  * Plain data compared by content, whatever the order of its keys — two paths

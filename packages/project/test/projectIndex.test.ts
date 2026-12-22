@@ -17,8 +17,8 @@ import {
 } from '@three-studio/core';
 import { discoverScenes } from '../src/sceneScan';
 import { describe, expect, it, vi } from 'vitest';
-import { scanAssets } from '../src/assets/assetScan';
 import { builtInRegistries } from './registries';
+import { scanAssets } from './scan';
 
 const registries = builtInRegistries();
 

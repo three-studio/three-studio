@@ -8,8 +8,10 @@ import {
   PROJECT_FORMAT_VERSION,
   SCENES_DIR,
   SCENE_FILE_SUFFIX,
+  assertDefined,
   assetKindInfo,
   createStarterScene,
+  emptyAssetChange,
   findScene,
   safeFileName,
   serializeScene,
@@ -31,9 +33,10 @@ import {
 } from '@three-studio/core';
 import type { ExportProgress, ExportResult, SceneChange, ScriptBuildResult } from '@three-studio/host-api';
 import { AssetError } from './assets/assetFiles';
-import { createDocument, readLibraryTexts, saveDocument } from './assets/assetLibraries';
+import { createAssetIndex } from './assets/assetIndex';
+import { createDocument, saveDocument } from './assets/assetLibraries';
 import { createAssetFolder, moveAsset, removeAsset, removeAssetFolder, renameAssetFolder } from './assets/assetMutations';
-import { applyAssetSettings, scanAssets } from './assets/assetScan';
+import { applyAssetSettings } from './assets/assetScan';
 import { atomicWrite } from './atomicWrite';
 import { exportBuild, requireBuildProfile } from './build/exportBuild';
 import type { ProjectHost } from './host';
@@ -44,7 +47,7 @@ import { ProjectError, projectSettings, readProject, updateQueue } from './proje
 import { createScene, deleteScene, duplicateScene, renameScene, setStartScene } from './scenes';
 import { discoverScenes } from './sceneScan';
 import { writeScriptTsconfig } from './scriptConfig';
-import { buildScripts, createScript, writeScriptTypings } from './scripts/scripts';
+import { compileScripts, createScript, writeScriptTypings } from './scripts/scripts';
 
 const DEFAULT_SCENE_PATH = `${SCENES_DIR}/main${SCENE_FILE_SUFFIX}`;
 
@@ -53,14 +56,17 @@ const DEFAULT_SCENE_PATH = `${SCENES_DIR}/main${SCENE_FILE_SUFFIX}`;
  *
  * An object, because an open project has a state and a lifetime: the queue that
  * writes its file, which nothing outside can reach, and which has to be the only
- * one; the imports a dialog is still deciding, and the folders its exports are
- * writing into, which end with it. Its methods keep the folder and what the host
- * gave out of every call.
+ * one; what it holds of `assets/`, and the queue of whatever writes there; the
+ * imports a dialog is still deciding, and the folders its exports are writing
+ * into, which end with it. Its methods keep the folder and what the host gave
+ * out of every call.
  *
  * The disk stays the truth. Nothing of `project.json` or of `scenes/` is held
  * between two calls, so what the Finder, git or an editor of text changed is
  * read by the next one, and a project of another format is refused at whichever
- * door it is met (`readProject`).
+ * door it is met (`readProject`). `assets/` is held, thousands of files walked
+ * for a rename being what it cost not to: it is looked at again before anything
+ * is compiled, shipped or launched from it.
  */
 export interface Project {
   /** The project's folder, absolute: its identity, and the root a window's paths resolve inside. */
@@ -104,9 +110,9 @@ export interface Project {
   /** Writes the settings `change` names, each decoded by its registered setting, and leaves every other as found. */
   setSettings(change: SettingsJson): Promise<ProjectContents>;
 
-  /** What is in `assets/`, each file with its sidecar, repaired or written where it was missing. */
+  /** What is in `assets/`, each file with its sidecar, written where it was missing; walked once, then held. */
   listAssets(): Promise<AssetManifest>;
-  /** Applies settings to an asset, decoded by its kind, and answers it as the next scan would list it. */
+  /** Applies settings to an asset, decoded by its kind, and answers it as it is then listed, its copy made. */
   setAssetSettings(assetPath: string, settings: unknown): Promise<AssetEntry>;
   moveAsset(assetPath: string, folder: string): Promise<AssetChange>;
   removeAsset(assetPath: string): Promise<AssetChange>;
@@ -231,12 +237,20 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
   // it includes are the window's to write, from the registries it runs.
   await writeScriptTsconfig(path).catch(() => undefined);
   const update = updateQueue(path);
+  const assets = createAssetIndex({ registries, projectPath: path });
   // In memory and nowhere else, so an import that is abandoned, or a crash with
   // one open, leaves nothing behind.
   const imports = new Map<string, ImportSession>();
   // The folders an export is writing into right now: two windows can ask for the
   // same profile's.
   const exporting = new Set<string>();
+
+  /** Runs a change in its turn, and answers what it did. */
+  const changed = async (work: () => Promise<AssetChange>): Promise<AssetChange> => {
+    let done = emptyAssetChange();
+    await assets.change(async () => (done = await work()));
+    return done;
+  };
 
   return {
     path,
@@ -296,19 +310,27 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
       return { project, ...(await discoverScenes(path)) };
     },
 
-    listAssets: () => scanAssets(registries, path),
-    setAssetSettings: (assetPath, settings) => applyAssetSettings(registries, path, assetPath, settings),
-    moveAsset: (assetPath, folder) => moveAsset(registries, path, assetPath, folder),
-    removeAsset: (assetPath) => removeAsset(registries, path, assetPath),
-    createAssetFolder: (folder) => createAssetFolder(path, folder),
-    renameAssetFolder: (folder, name) => renameAssetFolder(path, folder, name),
-    removeAssetFolder: (folder) => removeAssetFolder(path, folder),
-    readLibraries: async () => readLibraryTexts(registries, path, await scanAssets(registries, path)),
-    createDocument: (kind, name, text, assetId) => createDocument(registries, path, kind, name, text, assetId),
-    saveDocument: (kind, assetPath, text) => saveDocument(registries, path, kind, assetPath, text),
+    listAssets: async () => (await assets.snapshot()).manifest,
+    async setAssetSettings(assetPath, settings) {
+      await assets.change(() => applyAssetSettings(registries, path, assetPath, settings));
+      const { manifest } = await assets.snapshot();
+      return assertDefined(manifest.assets.find((asset) => asset.path === assetPath), `the asset at ${assetPath}`);
+    },
+    moveAsset: (assetPath, folder) => changed(() => moveAsset(registries, path, assetPath, folder)),
+    removeAsset: (assetPath) => changed(() => removeAsset(registries, path, assetPath)),
+    createAssetFolder: (folder) => changed(() => createAssetFolder(path, folder)),
+    renameAssetFolder: (folder, name) => changed(() => renameAssetFolder(path, folder, name)),
+    removeAssetFolder: (folder) => changed(() => removeAssetFolder(path, folder)),
+    readLibraries: async () => (await assets.snapshot()).documents,
+    async createDocument(kind, name, text, assetId) {
+      await assets.change(() => createDocument(registries, path, kind, name, text, assetId));
+      return assetId;
+    },
+    saveDocument: (kind, assetPath, text) => assets.change(() => saveDocument(registries, path, kind, assetPath, text)),
 
     async openImport(sourcePaths, folder) {
-      const session = await ImportSession.open(registries, path, sourcePaths, folder);
+      const { manifest } = await assets.snapshot();
+      const session = await ImportSession.open(registries, path, manifest, sourcePaths, folder);
       imports.set(session.id, session);
       return session.state();
     },
@@ -316,7 +338,9 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
       const session = imports.get(sessionId);
       if (session === undefined) throw new AssetError('That import is no longer open.');
       try {
-        return await session.commit(plan);
+        const { imported, unsupported } = await assets.write(() => session.commit(plan));
+        const entries = new Map((await assets.settled()).assets.map((asset) => [asset.id, asset]));
+        return { imported: imported.flatMap((id) => entries.get(id) ?? []), duplicates: [], unsupported };
       } finally {
         imports.delete(sessionId);
       }
@@ -325,16 +349,20 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
     importFile: (sessionId, fileId, relativePath) =>
       imports.get(sessionId)?.resolvePreview(fileId, relativePath) ?? null,
 
-    buildScripts: () => buildScripts(registries, path),
-    createScript: (name) => createScript(path, name),
+    buildScripts: async () => compileScripts(path, (await assets.rescan()).assets),
+    async createScript(name) {
+      const script = await assets.write(() => createScript(path, name));
+      await assets.rescan();
+      return script;
+    },
     writeScriptTypings: (text) => writeScriptTypings(path, text),
 
     async exportBuild(outputDirs, onProgress) {
       const project = await readProject(path);
       const { profile, outputDir } = requireBuildProfile(projectSettings(registries, path, project), outputDirs);
-      return exportBuild(host, path, profile, outputDir, exporting, onProgress);
+      return exportBuild(host, path, profile, outputDir, { exporting, assets: assets.settled }, onProgress);
     },
-    prepareLaunch: (received) => prepareLaunch(registries, path, received),
+    prepareLaunch: async (received) => prepareLaunch(registries, path, (await assets.settled()).assets, received),
   };
 }
 

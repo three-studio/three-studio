@@ -9,8 +9,7 @@ import {
 } from '@three-studio/core';
 import { readProject } from '../projectFile';
 import { discoverScenes } from '../sceneScan';
-import { scanAssets } from '../assets/assetScan';
-import { buildScripts } from '../scripts/scripts';
+import { compileScripts } from '../scripts/scripts';
 import { launchManifest } from './launchManifest';
 
 /**
@@ -49,30 +48,24 @@ export interface Launch {
 /**
  * A launch, from the editor's snapshot and the project's files.
  *
- * Saves nothing, and copies nothing: what it writes is what Play writes, the
- * sidecars a scan repairs.
+ * Saves nothing, and copies nothing. The scripts come first, so that a project
+ * whose scripts do not compile is refused before anything else is read — as
+ * Play refuses it, and in the exporter's words.
  *
- * One step after the other, never two at once. `buildScripts` scans the assets
- * itself, and a scan writes the sidecars it finds missing or stale: two at once
- * race on the same files, and a reader that catches one half-written adopts
- * the asset under a fresh id.
- *
- * The scripts come first, so that a project whose scripts do not compile is
- * refused before anything else is read — as Play refuses it, and in the
- * exporter's words.
+ * @param assets The project's, as its files stand now, each with its copy.
  */
 export async function prepareLaunch(
   registries: CoreRegistries,
   projectPath: string,
+  assets: readonly AssetEntry[],
   received: ReceivedLaunch,
 ): Promise<Launch> {
   const { snapshot, entryJson } = received;
-  const compiled = await buildScripts(registries, projectPath);
+  const compiled = await compileScripts(projectPath, assets);
   if (compiled.errors.length > 0) {
     throw new Error(`Scripts did not compile:\n${compiled.errors.join('\n')}`);
   }
   const scripts = compiled.scriptCount > 0 ? compiled.code : null;
-  const { assets } = await scanAssets(registries, projectPath);
   const { scenes } = await discoverScenes(projectPath);
   // The project's name, not a build profile's title: a launch runs no profile.
   const { name: title } = await readProject(projectPath);

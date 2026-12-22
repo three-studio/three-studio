@@ -68,6 +68,16 @@ export async function uniqueFileName(
   return `${base}-${Date.now()}${extension}`;
 }
 
+/**
+ * A folder under `assets/` and each one it is in, the shallowest first: what
+ * `mkdir -p` may have made. The ones the manifest already holds are dropped
+ * where the change is applied.
+ */
+export function foldersTo(folder: string): string[] {
+  const segments = folder === '' ? [] : folder.split('/');
+  return segments.map((_, index) => segments.slice(0, index + 1).join('/'));
+}
+
 /** Manifest paths are always posix so they read the same on every platform. */
 export function toPosix(path: string): string {
   return path.split(sep).join(posix.sep);

@@ -103,7 +103,7 @@ describe('the asset payloads', () => {
     expect(json).toEqual(manifest);
     expect(readAssetManifest(registries, json)).toEqual(manifest);
 
-    const change = { moved: [{ from: 'a', to: 'b' }], removed: ['c'], addedFolders: ['d'], removedFolders: [] };
+    const change = { moved: [{ from: 'a', to: 'b' }], removed: ['c'], addedFolders: ['d'], removedFolders: [], read: ['e'] };
     expect(decodeAssetChange(crossed(change))).toEqual({ ok: true, value: change });
 
     const result = { imported: assets.slice(0, 1), duplicates: [{ fileName: 'x.png', existingPath: 'assets/x.png' }], unsupported: ['y.zip'] };

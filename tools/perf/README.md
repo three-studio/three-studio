@@ -47,7 +47,7 @@ The harness's own tests — the generators, the statistics, the CDP decoding —
 ## The projects
 
 Each scenario writes the scratch projects it measures, with the app's own code (`generate/projects.ts`): the
-layout from `createProject`, sidecars and asset ids from `scanAssets`, scenes from `createScene` and
+layout from `createProject`, sidecars and asset ids from its first look at `assets/`, scenes from `createScene` and
 `saveScene`, models through `writeGlb`. Deterministic in everything measured; only the ids are random.
 
 | Recipe | What | Written in |

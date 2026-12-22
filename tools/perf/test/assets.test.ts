@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { emptyAssetChange, emptyManifest } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { scanAssets } from '../../../packages/project/src/assets/assetScan';
+import { scanAssets } from '../../../packages/project/test/scan';
 import { writeAssetsProject } from '../generate/projects';
 import { builtInRegistries } from '../registries';
 import { decodeListTiming, ipcBytes, jsonBytes } from '../scenarios/assets';

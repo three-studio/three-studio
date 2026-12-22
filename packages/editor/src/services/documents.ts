@@ -4,6 +4,7 @@ import {
   expandPrefabs,
   prefabKind,
   prefabToScene,
+  sameData,
   sceneToPrefab,
   splitInstancedId,
   validateHierarchy,
@@ -18,7 +19,6 @@ import { applyPatches, enableMapSet, enablePatches, produceWithPatches, type Pat
 import { createStore } from 'zustand';
 import { pushEdit, type FileWrite, type HistoryEntry } from '../state/history';
 import { createRevisionLog, type Changes } from '../state/revisionLog';
-import { sameData } from '../state/sameData';
 import { Selection } from '../state/selection';
 import type { AssetsService } from './assets';
 import type { NotificationsService } from './notifications';

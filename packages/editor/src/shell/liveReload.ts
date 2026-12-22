@@ -1,6 +1,5 @@
-import { devicesLiveReload, type CoreRegistries, type LaunchSnapshot } from '@three-studio/core';
+import { devicesLiveReload, sameData, type CoreRegistries, type LaunchSnapshot } from '@three-studio/core';
 import { relaunchOnDevices } from '../commands/deviceCommands';
-import { sameData } from '../state/sameData';
 import { launchSnapshot } from '../viewport/PlaySession';
 import { liveReloadState, type DevicesState } from '../services/devices';
 import type { ViewportServices } from '../viewport/viewportServices';

@@ -1,7 +1,6 @@
-import type { AssetEntry, AssetKindDefinition, AssetSettings, CoreRegistries, Schema } from '@three-studio/core';
+import { sameData, type AssetEntry, type AssetKindDefinition, type AssetSettings, type CoreRegistries, type Schema } from '@three-studio/core';
 import { ipcErrorMessage } from '../commands/ipcError';
 import type { EditorServices } from '../services/services';
-import { sameData } from '../state/sameData';
 import { editLinkedAsset } from './buildInspector';
 import { deriveRows } from './derivePane';
 import { isSeparator } from './fields';

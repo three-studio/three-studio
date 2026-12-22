@@ -19,8 +19,9 @@ import {
 } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readLibrary } from '../../../packages/project/src/assets/assetLibraries';
-import { readAssetMeta, scanAssets } from '../../../packages/project/src/assets/assetScan';
+import { readAssetMeta } from '../../../packages/project/src/assets/assetScan';
 import { readGlb } from '../../../packages/project/src/copies/glb';
+import { scanAssets } from '../../../packages/project/test/scan';
 import { openProject } from '@three-studio/project';
 import {
   GEOMETRY,

@@ -11,9 +11,10 @@ import {
 } from '@three-studio/core';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { applyAssetSettings, scanAssets } from '../src/assets/assetScan';
+import { applyAssetSettings } from '../src/assets/assetScan';
 import { imageSize } from '../src/images/textureProcessing';
 import { builtInRegistries, sidecarText } from './registries';
+import { scanAssets } from './scan';
 
 const registries = builtInRegistries();
 
@@ -230,8 +231,7 @@ describe('the copy a texture is drawn through', () => {
     await garble(brick);
     expect(await copies(root)).toEqual(made);
 
-    const wood = await applyAssetSettings(registries, root, 'assets/textures/wood.png', { ...textureKind.create(), maxSize: 256 });
-    expect(wood.importedPath).toBe(importedAssetPath('wood.png', 'h', '256', '.png'));
-    expect(await copies(root)).toEqual([made[0], wood.importedPath]);
+    await applyAssetSettings(registries, root, 'assets/textures/wood.png', { ...textureKind.create(), maxSize: 256 });
+    expect(await copies(root)).toEqual([made[0], importedAssetPath('wood.png', 'h', '256', '.png')]);
   });
 });

@@ -2,7 +2,6 @@ import { mkdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
   ASSETS_DIR,
-  CACHE_DIR,
   assertDefined,
   buildProfiles,
   assetKindInfo,
@@ -35,8 +34,6 @@ import {
   serializePrefab,
 } from '@three-studio/core';
 import { createProject, type Project } from '@three-studio/project';
-import { createDocument } from '../../../packages/project/src/assets/assetLibraries';
-import { applyAssetSettings, scanAssets } from '../../../packages/project/src/assets/assetScan';
 import { writeGlb } from '../../../packages/project/src/copies/glb';
 import { projectHost } from '../registries';
 import { GEOMETRY, TEXTURES, baseColorPng, geometryGlb, texturesGlb, type GeometryRecipe, type TexturesRecipe } from './glb';
@@ -46,9 +43,9 @@ import { encodePng } from './png';
  * The scratch projects the harness measures, one function per recipe.
  *
  * Each builds its documents and buffers in memory, and the app's own code puts
- * them on disk: `createProject` lays the project out, `scanAssets` writes the
- * sidecars and hands out the asset ids, the project's own doors write the
- * scenes. A project made a year from now is then one that build can open, and
+ * them on disk: `createProject` lays the project out, its first look at
+ * `assets/` writes the sidecars and hands out the asset ids, its own doors write
+ * the scenes. A project made a year from now is then one that build can open, and
  * a format change breaks the generators' test before it breaks a run.
  *
  * Deterministic in everything measured. Only the ids are random.
@@ -364,7 +361,7 @@ export async function writeAssetsProject(parent: string, recipe: AssetsRecipe = 
     await writeFile(file, png);
     await utimes(file, ASSET_TIME_SECONDS, ASSET_TIME_SECONDS);
   }
-  await scanAssets(registries, project.path);
+  await project.listAssets();
   await project.setSettings({
     [buildProfiles.id]: buildProfiles.default.map((profile) => ({ ...profile, includeAllAssets: true })),
   });
@@ -427,23 +424,23 @@ function modelPathIn(name: string): string {
  * Loaded as written, and that takes a step of its own. The scan gives a new
  * model the importer's defaults, and above 2 MB those load it through a copy
  * whose geometry is quantised and meshopt-encoded, about a quarter of the
- * size. The brief asks for several hundred MB *loaded*: so right after the scan
+ * size. The brief asks for several hundred MB *loaded*: so right after the look
  * that creates its sidecar, compression is turned off as the Inspector would,
- * the copy is removed, and the second scan writes the marker that says the
- * source needs nothing. The one compression this costs is paid per generation.
+ * which leaves the marker that says the source needs nothing, and the copy
+ * goes. The one compression this costs is paid per generation.
  */
 export async function writeGeometryProject(parent: string, recipe: GeometryRecipe = GEOMETRY): Promise<string> {
   const project = await createProject(host, 'Geometry', parent);
   const modelPath = modelPathIn('geometry.glb');
   await writeFile(join(project.path, modelPath), writeGlb(geometryGlb(recipe)));
 
-  const settings = assetAt(await scanAssets(registries, project.path), modelPath).settings;
+  const { settings, importedPath } = assetAt(await project.listAssets(), modelPath);
   if (settings.kind !== 'model') throw new Error(`${modelPath} was not scanned as a model`);
-  await applyAssetSettings(registries, project.path, modelPath, { ...settings, compressGeometry: false });
-  await rm(join(project.path, CACHE_DIR, 'imported'), { recursive: true, force: true });
+  await project.setAssetSettings(modelPath, { ...settings, compressGeometry: false });
+  if (importedPath !== null) await rm(join(project.path, importedPath));
 
   // The grids span 50 × 2.2 m by 30 × 2.2 m.
-  await saveModelScene(project, await scanAssets(registries, project.path), modelPath, { x: 60, z: 40 });
+  await saveModelScene(project, await project.listAssets(), modelPath, { x: 60, z: 40 });
   return project.path;
 }
 
@@ -459,7 +456,7 @@ export async function writeTexturesProject(parent: string, recipe: TexturesRecip
   await writeFile(join(project.path, modelPath), writeGlb(texturesGlb(recipe)));
   // The quads stand in a row 20 m long, facing +z: Play's camera stands back
   // just far enough to show the whole row, so the images are drawn large.
-  await saveModelScene(project, await scanAssets(registries, project.path), modelPath, { x: 12, z: 6 }, [0, 1, 18]);
+  await saveModelScene(project, await project.listAssets(), modelPath, { x: 12, z: 6 }, [0, 1, 18]);
   return project.path;
 }
 
@@ -604,7 +601,7 @@ export async function writeScriptedProject(parent: string, recipe: ScriptedRecip
   for (const [path, source] of sources) await writeFile(join(project.path, path), source, 'utf8');
   const heavyModel = modelPathIn('heavy.glb');
   await writeFile(join(project.path, heavyModel), writeGlb(texturesGlb(recipe.heavyImages)));
-  const manifest = await scanAssets(registries, project.path);
+  const manifest = await project.listAssets();
   const script = (path: string): AssetId => assetAt(manifest, path).id;
 
   const field: RenderRecipe = { props: recipe.props, columns: 10 };
@@ -770,8 +767,8 @@ export async function writeDynamicsProject(
   await writeFile(join(project.path, spinPath), SPIN, 'utf8');
   await writeFile(join(project.path, spawnerPath), SPAWNER, 'utf8');
   const prefab = cratePrefab();
-  const crate = await createDocument(registries, project.path, prefabKind.id, 'Crate', serializePrefab(registries, prefab), prefab.id);
-  const manifest = await scanAssets(registries, project.path);
+  const crate = await project.createDocument(prefabKind.id, 'Crate', serializePrefab(registries, prefab), prefab.id);
+  const manifest = await project.listAssets();
   const ids = { spin: assetAt(manifest, spinPath).id, spawner: assetAt(manifest, spawnerPath).id, crate };
   const scene = serializeScene(registries, dynamicsScene(recipe, ids));
   const start = (await project.createScene('Dynamics', scene)).scene.id;

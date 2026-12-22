@@ -147,7 +147,7 @@ describe('moving and deleting such a model', () => {
     // The companions are in the change too, so the manifest follows them
     // without a rescan — and the folder the move made for them is named.
     expect(moved.moved.map((move) => move.to)).toContain(`${ASSETS_DIR}/props/Tri/Tri.bin`);
-    expect(moved.addedFolders).toEqual(['props/Tri']);
+    expect(moved.addedFolders).toEqual(['props', 'props/Tri', 'props/Tri/maps']);
 
     // The id travels with the sidecar, so every scene reference still resolves.
     const { assets } = await target.listAssets();

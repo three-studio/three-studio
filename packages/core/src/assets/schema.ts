@@ -329,10 +329,15 @@ export interface AssetChange {
   removed: readonly string[];
   addedFolders: readonly string[];
   removedFolders: readonly string[];
+  /**
+   * Files whose bytes or sidecar were written: what the change cannot say of
+   * them — an id, a hash, a size — is read back from the disk.
+   */
+  read: readonly string[];
 }
 
 export function emptyAssetChange(): AssetChange {
-  return { moved: [], removed: [], addedFolders: [], removedFolders: [] };
+  return { moved: [], removed: [], addedFolders: [], removedFolders: [], read: [] };
 }
 
 /**
@@ -344,7 +349,8 @@ export function emptyAssetChange(): AssetChange {
  *
  * A `from` naming an asset the manifest does not hold is ignored rather than
  * inserted: the manifest is a cache of the disk, and inventing an entry out of a
- * path would be inventing an id, a hash and a size with it.
+ * path would be inventing an id, a hash and a size with it. A sidecar refused
+ * goes where its file does, as the listed ones do.
  */
 export function applyAssetChange(manifest: AssetManifest, change: AssetChange): AssetManifest {
   const gone = new Set(change.removed);
@@ -364,7 +370,15 @@ export function applyAssetChange(manifest: AssetManifest, change: AssetChange): 
     ...change.addedFolders.filter((folder) => !manifest.folders.includes(folder)),
   ].sort();
 
-  return { ...manifest, assets, folders };
+  const assetOf = (path: string): string => path.slice(0, -ASSET_META_SUFFIX.length);
+  const refused = manifest.refused
+    .filter((file) => !gone.has(assetOf(file.path)))
+    .map((file) => {
+      const to = destination.get(assetOf(file.path));
+      return to === undefined ? file : { ...file, path: `${to}${ASSET_META_SUFFIX}` };
+    });
+
+  return { ...manifest, assets, folders, refused };
 }
 
 /** The `folder` an asset at this project-relative path belongs to. */
@@ -518,6 +532,7 @@ export function decodeAssetChange(value: unknown, path: DecodePath = []): Decode
     removed: change.read('removed', strings),
     addedFolders: change.read('addedFolders', strings),
     removedFolders: change.read('removedFolders', strings),
+    read: change.read('read', strings),
   });
 }
 

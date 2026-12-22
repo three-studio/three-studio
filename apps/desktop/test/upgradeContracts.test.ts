@@ -23,8 +23,9 @@ import {
   scriptTypings,
 } from '@three-studio/runtime';
 import { describe, expect, it } from 'vitest';
-import { applyAssetSettings, readAssetMeta, scanAssets } from '../../../packages/project/src/assets/assetScan';
-import { buildScripts, writeScriptTypings } from '../../../packages/project/src/scripts/scripts';
+import { applyAssetSettings, readAssetMeta } from '../../../packages/project/src/assets/assetScan';
+import { writeScriptTypings } from '../../../packages/project/src/scripts/scripts';
+import { buildScripts, scanAssets } from '../../../packages/project/test/scan';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();

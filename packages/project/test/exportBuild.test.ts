@@ -63,8 +63,7 @@ import {
 import type { ExportResult } from '@three-studio/host-api';
 import { describe, expect, it } from 'vitest';
 import { createDocument } from '../src/assets/assetLibraries';
-import { scanAssets } from '../src/assets/assetScan';
-import { buildScripts } from '../src/scripts/scripts';
+import { buildScripts, scanAssets } from './scan';
 import { BUILD_FILES_NAME, verifyBuild, type BuildFileList } from '../src/build/buildFiles';
 import { exportBuild, requireBuildProfile } from '../src/build/exportBuild';
 import { openProject } from '../src/project';
@@ -110,8 +109,9 @@ async function writeAsset(
  * unlit — with no warning, because the exporter only reports the opposite case.
  */
 /** A prefab written into the project as a window's would be, under its own id. */
-function createPrefab(projectPath: string, prefab: PrefabDoc): Promise<AssetId> {
-  return createDocument(registries, projectPath, prefabKind.id, prefab.name, serializePrefab(registries, prefab), prefab.id);
+async function createPrefab(projectPath: string, prefab: PrefabDoc): Promise<AssetId> {
+  await createDocument(registries, projectPath, prefabKind.id, prefab.name, serializePrefab(registries, prefab), prefab.id);
+  return prefab.id;
 }
 
 async function makeProject(settings: SettingsJson = {}): Promise<{ projectPath: string; templateRoot: string }> {
@@ -186,7 +186,15 @@ const exportInto = (
   chosen: BuildProfile,
   outputDir: string,
   playerRoots: readonly string[],
-): Promise<ExportResult> => exportBuild({ registries, playerRoots }, projectPath, chosen, outputDir, new Set(), () => undefined);
+): Promise<ExportResult> => 
+  exportBuild(
+    { registries, playerRoots },
+    projectPath,
+    chosen,
+    outputDir,
+    { exporting: new Set(), assets: () => scanAssets(registries, projectPath) },
+    () => undefined,
+  );
 
 const manifestOf = (json: string): BuildManifest => JSON.parse(json) as BuildManifest;
 

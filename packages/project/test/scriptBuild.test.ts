@@ -4,8 +4,9 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildScripts, esbuildBinaryPath } from '../src/scripts/scripts';
+import { esbuildBinaryPath } from '../src/scripts/scripts';
 import { builtInRegistries } from './registries';
+import { buildScripts } from './scan';
 
 const registries = builtInRegistries();
 

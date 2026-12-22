@@ -5,13 +5,11 @@ import {
   SCRIPT_API_VERSION,
   isRecord,
   type AssetEntry,
-  type CoreRegistries,
 } from '@three-studio/core';
 import type { ScriptBuildResult } from '@three-studio/host-api';
 import { atomicWrite } from '../atomicWrite';
 import { resolveInside } from '../paths';
 import type { Plugin } from 'esbuild';
-import { scanAssets } from '../assets/assetScan';
 
 // The shape is defined once, in @three-studio/core, because it crosses the bridge:
 // two copies drifting apart is how the build cache field went missing on one
@@ -87,8 +85,8 @@ export function esbuildBinaryPath(nodeModules: string): string {
 export type ScriptBuildPurpose = 'play' | 'export';
 
 /**
- * Compiles every script asset in the project into one ES module, from what is
- * on disk, on every call.
+ * Compiles every script among a project's assets into one ES module, from what
+ * is on disk, on every call.
  *
  * A generated entry imports each script and exports it beside its asset id, as
  * `scripts`, so the host resolves a `script` component without knowing anything
@@ -105,13 +103,12 @@ export type ScriptBuildPurpose = 'play' | 'export';
  * copy of the bundle — which rests on the same input compiling to the same
  * text, as esbuild's does.
  */
-export async function buildScripts(
-  registries: CoreRegistries,
+export async function compileScripts(
   projectPath: string,
+  assets: readonly AssetEntry[],
   purpose: ScriptBuildPurpose = 'play',
 ): Promise<ScriptBuildResult> {
-  const manifest = await scanAssets(registries, projectPath);
-  const scripts = manifest.assets.filter((asset) => asset.kind === 'script');
+  const scripts = assets.filter((asset) => asset.kind === 'script');
 
   if (scripts.length === 0) {
     return { code: 'export {};\n', errors: [], warnings: [], scriptCount: 0 };

@@ -1,5 +1,5 @@
-import { link, open, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { basename, dirname, join, relative } from 'node:path';
+import { link, open, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, posix } from 'node:path';
 import {
   ASSETS_DIR,
   ASSET_META_SUFFIX,
@@ -13,176 +13,219 @@ import {
   decodeAssetMeta,
   decodeJson,
   defaultSettings,
-  emptyManifest,
+  emptyAssetChange,
   formatDiagnostics,
   importerForFile,
+  type AssetChange,
   type AssetEntry,
   type AssetId,
   type AssetKind,
   type TextReader,
-  type AssetManifest,
   type AssetMeta,
   type AssetSettings,
   type CoreRegistries,
   type Decoded,
+  type RefusedFile,
   type SidecarRead,
   type TextureEncoding,
 } from '@three-studio/core';
 import { atomicWrite } from '../atomicWrite';
-import { resolveInside } from '../paths';
-import { FileIndex, stampOf } from '../projectIndex';
+import { importedCopy, openImageSizes, type MissingCopy } from '../copies/importedAssets';
+import { isNotFound, resolveInside } from '../paths';
+import { FileIndex, stampOf, type Stamp } from '../projectIndex';
 import { AssetError, hashFile, toPosix } from './assetFiles';
-import { ensureImported, openImageSizes } from '../copies/importedAssets';
 
 /*
  * What is in `assets/`, and what each file says about itself.
  *
  * The walk, the sidecars it reads and writes, the content sniffing that
  * answers what a name cannot, and the reader that lets `core`'s importers
- * follow a `.gltf` into its buffers without knowing Node exists.
+ * follow a `.gltf` into its buffers without knowing Node exists. What is held
+ * of it between two walks, and who may write while one runs, is the asset
+ * index's (`assetIndex`).
  */
 
+/** What `assets/` is read with: the host's registries, and what was read of its files before. */
+export interface AssetReader {
+  readonly registries: CoreRegistries;
+  readonly projectPath: string;
+  /**
+   * Each sidecar's JSON as read, by its asset's path. Decoded at every use, with
+   * the registries above: a kind registered or gone since, or moved to another
+   * version, is judged afresh with no index to throw away.
+   */
+  readonly sidecars: FileIndex;
+  readonly sizes: FileIndex;
+}
+
+export async function openAssetReader(registries: CoreRegistries, projectPath: string): Promise<AssetReader> {
+  const [sidecars, sizes] = await Promise.all([
+    FileIndex.open(projectPath, 'assets.index.json', `${ENGINE_VERSION}:sidecar-json`),
+    openImageSizes(projectPath),
+  ]);
+  return { registries, projectPath, sidecars, sizes };
+}
+
+/** A file of `assets/` an importer claims, as it stands on disk. */
+export interface AssetFile {
+  /** Relative to the project, with forward slashes, as the manifest names it. */
+  readonly path: string;
+  readonly kind: AssetKind;
+  readonly stamp: Stamp;
+  /** Its sidecar's stamp; `null` when it has none yet. */
+  readonly sidecar: Stamp | null;
+}
+
 /**
- * Rebuilds the asset list by walking `assets/`, reading the sidecars that have
- * moved since the last walk.
+ * The asset file at a path; `null` for one no importer claims, and for one that
+ * is not there: a link to nothing, or a file gone since its folder was listed.
+ *
+ * What a file is — whether it is an asset, of which kind, under which name — is
+ * the registered importers' answer, asked of the registries.
+ */
+export async function assetFileAt({ registries, projectPath }: AssetReader, path: string): Promise<AssetFile | null> {
+  const kind = assetKindForFile(registries, posix.basename(path));
+  if (kind === undefined) return null;
+  const file = join(projectPath, path);
+  const [stamp, sidecar] = await Promise.all([stampOf(file), stampOf(`${file}${ASSET_META_SUFFIX}`)]);
+  return stamp === null ? null : { path, kind, stamp, sidecar };
+}
+
+/** What a walk of `assets/` found: the files an importer claims, in the order of their folders, and every folder. */
+export interface AssetTree {
+  readonly files: readonly AssetFile[];
+  readonly folders: readonly string[];
+}
+
+/**
+ * Walks `assets/`, and opens none of its files.
  *
  * Walking rather than trusting a stored list is what makes the editor tolerant
  * of the file system: a model moved in Finder keeps its id, a file copied in by
- * hand is adopted, and a deleted file simply stops appearing. The index below
- * does not weaken that — it is keyed on each sidecar's own mtime and size, so
- * it can only ever answer for a file that is still byte for byte the one it
- * read. What it saves is the open and the parse, which is nearly all of the
- * cost: 3000 assets took 284 ms before it and a small fraction of that after.
+ * hand is adopted, and a deleted file simply stops appearing.
  *
- * A file with no sidecar is adopted: its sidecar is written once, claimed. A
- * sidecar that does not decode — another version, another kind version, a
- * field its kind refuses — leaves its asset out, joins `refused` with why, and
- * is never written over: nothing converts it, and the next scan finds it as it
- * was. A file of a kind no part registers is left out with its sidecar, both
- * untouched, so that a module removed and added back finds its assets where it
- * left them. A sidecar is deleted only when its file is gone.
- *
- * The index holds each sidecar's JSON as read, and the scan decodes it every
- * time, with the registries it is given: a kind registered or gone since, or
- * moved to another version, is judged afresh with no index to throw away.
- *
- * What a file is — whether it is an asset, of which kind, under which name — is
- * the registered importers' answer, asked of the registries it is given.
+ * A sidecar whose file is gone is deleted: it would resurrect a stale id if a
+ * different file were later given the same name. One whose file is there stays,
+ * whoever reads it: a kind this build lacks is not a file gone. So nothing else
+ * may be moving files while this runs, or a sidecar whose file is on its way
+ * would go, its id with it — which is what the index's queue is for.
  */
-export async function scanAssets(registries: CoreRegistries, projectPath: string): Promise<AssetManifest> {
-  const assetsRoot = join(projectPath, ASSETS_DIR);
-  const manifest = emptyManifest();
-  const index = await FileIndex.open(projectPath, 'assets.index.json', `${ENGINE_VERSION}:sidecar-json`);
-  const sizes = await openImageSizes(projectPath);
+export async function walkAssets(reader: AssetReader): Promise<AssetTree> {
+  const { projectPath } = reader;
+  const files: AssetFile[] = [];
+  const folders: string[] = [];
+  /** Every name found but the sidecars': what a sidecar is kept for. */
+  const named = new Set<string>();
+  const sidecars: string[] = [];
 
-  /** Every file walked but the sidecars: what a sidecar is kept for. */
-  const files = new Set<string>();
-  const sidecarsFound: string[] = [];
-
-  const walk = async (directory: string): Promise<void> => {
+  const walk = async (folder: string): Promise<void> => {
+    const inside = posix.join(ASSETS_DIR, folder);
     let entries;
     try {
-      entries = await readdir(directory, { withFileTypes: true });
+      entries = await readdir(join(projectPath, inside), { withFileTypes: true });
     } catch {
       return; // The project may predate the assets tree.
     }
 
-    for (const entry of entries) {
-      const full = join(directory, entry.name);
-
+    // A folder's files together: two stats each, the asset's, whose size and
+    // time its entry carries, and the sidecar's, which says whether what was
+    // read of it still stands. One after another, three thousand took twice as
+    // long.
+    const found = await Promise.all(
+      entries.map((entry) =>
+        entry.isDirectory() || entry.name.endsWith(ASSET_META_SUFFIX) ? null : assetFileAt(reader, posix.join(inside, entry.name)),
+      ),
+    );
+    for (const [at, entry] of entries.entries()) {
+      const path = posix.join(inside, entry.name);
       if (entry.isDirectory()) {
-        manifest.folders.push(toPosix(relative(assetsRoot, full)));
-        await walk(full);
-        continue;
+        const child = posix.join(folder, entry.name);
+        folders.push(child);
+        await walk(child);
+      } else if (entry.name.endsWith(ASSET_META_SUFFIX)) {
+        sidecars.push(path);
+      } else {
+        named.add(path);
+        const file = found[at];
+        if (file) files.push(file);
       }
-
-      if (entry.name.endsWith(ASSET_META_SUFFIX)) {
-        sidecarsFound.push(full);
-        continue;
-      }
-      files.add(full);
-
-      const kind = assetKindForFile(registries, entry.name);
-      if (kind === undefined) continue;
-
-      const metaFile = `${full}${ASSET_META_SUFFIX}`;
-      const key = toPosix(relative(projectPath, full));
-
-      // Two stats where there used to be a stat and a read: the asset's, whose
-      // size and time the manifest carries anyway, and the sidecar's, which is
-      // what says whether what was read last time still stands.
-      const [info, stamp] = await Promise.all([stat(full), stampOf(metaFile)]);
-
-      const cached = stamp === null ? undefined : index.reuse(key, stamp);
-      let json = cached === undefined ? await readSidecarJson(full) : { ok: true as const, value: cached };
-      if (json === null) json = { ok: true, value: await adopt(registries, full, kind) };
-      if (cached === undefined && json.ok) {
-        // Stamped after the fact rather than before: `adopt` may have just
-        // written this file, and on a first scan of hand-dropped files it may
-        // have adopted a sidecar another scan won the race to create. Either
-        // way what is on disk now is what to remember.
-        const written = await stampOf(metaFile);
-        if (written) index.put(key, written, json.value);
-      }
-
-      const read = json.ok ? decodeAssetMeta(registries, json.value) : json;
-      if (!read.ok) {
-        manifest.refused.push({ path: toPosix(relative(projectPath, metaFile)), diagnostics: read.diagnostics });
-        continue;
-      }
-      // Of a kind no part registers: left out, and left as found.
-      if (!read.value.known) continue;
-      const { meta } = read.value;
-
-      manifest.assets.push(await entryOf(registries, projectPath, full, meta, info, sizes));
     }
   };
+  await walk('');
 
-  await walk(assetsRoot);
-
-  // A sidecar whose asset is gone is dead weight, and would resurrect a stale
-  // id if a different file were later given the same name. One whose file is
-  // there stays, whoever reads it: a kind this build lacks is not a file gone.
-  for (const sidecar of sidecarsFound) {
-    if (!files.has(sidecar.slice(0, -ASSET_META_SUFFIX.length))) await rm(sidecar, { force: true });
+  for (const sidecar of sidecars) {
+    if (!named.has(sidecar.slice(0, -ASSET_META_SUFFIX.length))) await rm(join(projectPath, sidecar), { force: true });
   }
-
-  manifest.folders.sort();
-  manifest.refused.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  await Promise.all([index.save(), sizes.save()]);
-  return manifest;
+  return { files, folders: folders.sort() };
 }
 
+/** What a file and its sidecar say: an asset, with the copy it still lacks, or a sidecar this build refuses. */
+export type AssetReading =
+  | {
+      readonly kind: 'asset';
+      /** Its `importedPath` is `null` while `missing` is not. */
+      readonly entry: AssetEntry;
+      /** The stamp of the sidecar it was read from. */
+      readonly sidecar: Stamp | null;
+      /** The copy its settings ask for, when it is not made yet. */
+      readonly missing: MissingCopy | null;
+    }
+  | { readonly kind: 'refused'; readonly file: RefusedFile };
+
 /**
- * An asset's manifest entry, from its sidecar and its file's stat.
+ * Reads one asset from its sidecar and its file; `null` for one that is none.
  *
- * Its scaled copy is built here, once, and a `stat` on every scan after that:
- * the scan is the only walk that already holds an asset's id, its hash and its
- * settings together, so doing it anywhere else would mean reading the sidecars
- * a second time. New settings make it here too (`applyAssetSettings`).
+ * A file with no sidecar is adopted: its sidecar is written once, claimed. A
+ * sidecar that does not decode — another version, another kind version, a
+ * field its kind refuses — is refused with why, and is never written over:
+ * nothing converts it, and the next look finds it as it was. A file of a kind
+ * no part registers is no asset of this build's, and is left with its sidecar,
+ * both untouched, so that a module removed and added back finds its assets
+ * where it left them.
  */
-async function entryOf(
-  registries: CoreRegistries,
-  projectPath: string,
-  assetFile: string,
-  meta: AssetMeta,
-  info: { readonly size: number; readonly mtimeMs: number },
-  sizes: FileIndex,
-): Promise<AssetEntry> {
-  const key = toPosix(relative(projectPath, assetFile));
-  return {
+export async function readAsset(reader: AssetReader, file: AssetFile): Promise<AssetReading | null> {
+  const { registries, projectPath, sidecars, sizes } = reader;
+  const { path, kind, stamp } = file;
+  const full = join(projectPath, path);
+  const metaFile = `${full}${ASSET_META_SUFFIX}`;
+
+  const cached = file.sidecar === null ? undefined : sidecars.reuse(path, file.sidecar);
+  let json = cached === undefined ? await readSidecarJson(full) : { ok: true as const, value: cached };
+  if (json === null) {
+    try {
+      json = { ok: true, value: await adopt(registries, full, kind) };
+    } catch (cause) {
+      if (isNotFound(cause)) return null; // Gone since its folder was listed.
+      throw cause;
+    }
+  }
+  // Taken before the sidecar was read, so that one written meanwhile is read
+  // again at the next look; an adopted one has no stamp until it is there.
+  const sidecar = file.sidecar ?? (await stampOf(metaFile));
+  if (cached === undefined && json.ok && sidecar !== null) sidecars.put(path, sidecar, json.value);
+
+  const read = json.ok ? decodeAssetMeta(registries, json.value) : json;
+  if (!read.ok) {
+    return { kind: 'refused', file: { path: `${path}${ASSET_META_SUFFIX}`, diagnostics: read.diagnostics } };
+  }
+  if (!read.value.known) return null;
+  const { meta } = read.value;
+
+  const copy = await importedCopy({ projectPath, meta, path, stamp }, sizes);
+  const entry: AssetEntry = {
     id: meta.id,
-    name: assetDisplayName(registries, basename(assetFile)),
+    name: assetDisplayName(registries, posix.basename(path)),
     kind: meta.kind,
-    path: key,
-    folder: toPosix(relative(join(projectPath, ASSETS_DIR), dirname(assetFile))),
-    sizeBytes: info.size,
-    modifiedAt: info.mtimeMs,
+    path,
+    folder: posix.relative(ASSETS_DIR, posix.dirname(path)),
+    sizeBytes: stamp.size,
+    modifiedAt: stamp.mtimeMs,
     importedAt: meta.importedAt,
     hash: meta.hash,
     settings: meta.settings,
-    importedPath: await ensureImported({ projectPath, meta, path: key, stamp: info }, sizes),
+    importedPath: copy.path,
   };
+  return { kind: 'asset', entry, sidecar, missing: copy.missing };
 }
 
 /**
@@ -245,8 +288,8 @@ function isAlreadyExists(error: unknown): boolean {
  * Writes the first sidecar a file has ever had, and loses gracefully.
  *
  * `link` refuses rather than replaces, which is what makes this a claim instead
- * of a write: two scans running at once on a project of hand-dropped files each
- * mint an id, exactly one lands, and the loser adopts the winner's. Without
+ * of a write: two processes reading one project of hand-dropped files each mint
+ * an id, exactly one lands, and the loser adopts the winner's. Without
  * that they hand back different ids for the same file — and the id is what
  * every scene in the project references, so the two disagree about what the
  * project even contains.
@@ -305,8 +348,8 @@ const ULTRAHDR_MARKERS = ['urn:iso:std:iso:ts:21496:-1', 'hdrgm:Version'];
  * extension, which `defaultSettings` already reads. Returns `null` for anything
  * it has no opinion on, so the caller keeps the guess it already had.
  *
- * Done where the sidecar is written and nowhere else. Doing it per scan would
- * be a quarter-megabyte read per image per refresh; doing it at load time would
+ * Done where the sidecar is written and nowhere else. Doing it per look would
+ * be a quarter-megabyte read per image each time; doing it at load time would
  * be a second fetch of a file already being downloaded.
  */
 async function sniffTextureEncoding(assetFile: string): Promise<TextureEncoding | null> {
@@ -347,7 +390,7 @@ export async function settingsFor(registries: CoreRegistries, assetFile: string,
 /**
  * Adopts a file that has no sidecar yet — the "dropped in by hand" case.
  *
- * Claimed, because the id is newly minted and two scans would mint two.
+ * Claimed, because the id is newly minted and two processes would mint two.
  */
 async function adopt(registries: CoreRegistries, assetFile: string, kind: AssetKind): Promise<AssetMeta> {
   const meta = newAssetMeta(registries, kind, createAssetId(), await hashFile(assetFile), await settingsFor(registries, assetFile, kind));
@@ -360,27 +403,23 @@ async function adopt(registries: CoreRegistries, assetFile: string, kind: AssetK
  * `.png` read as a model, and the next load would build a mesh out of an image.
  * Settings that kind refuses are refused, named, and nothing is written.
  *
- * Answers the asset's entry, its scaled copy made for the new settings — a
- * model's re-compression takes as long as its import's. The copy for the old
- * ones stays in the cache folder, which is deletable as a whole.
+ * The copy for the old ones stays in the cache folder, which is deletable as a
+ * whole; the one for these is made as the asset is read back.
  */
 export async function applyAssetSettings(
   registries: CoreRegistries,
   projectPath: string,
   assetPath: string,
   settings: unknown,
-): Promise<AssetEntry> {
+): Promise<AssetChange> {
   const assetFile = resolveInside(projectPath, assetPath);
   const meta = await readAssetMeta(registries, assetFile);
   if (!meta) throw new AssetError(`No metadata for ${assetPath}.`);
   const kind = assertDefined(registries.assetKinds.get(meta.kind), `the "${meta.kind}" asset kind`);
   const decoded = kind.decode(settings, ['settings']);
   if (!decoded.ok) throw new AssetError(formatDiagnostics(`The settings for ${assetPath} were refused:`, decoded.diagnostics));
-  const applied = { ...meta, settings: decoded.value };
-  await writeAssetMeta(assetFile, applied);
-  // The sizes read and not written back: an index keeps what a pass asked it
-  // for, and this one asks for a single image of the project's.
-  return entryOf(registries, projectPath, assetFile, applied, await stat(assetFile), await openImageSizes(projectPath));
+  await writeAssetMeta(assetFile, { ...meta, settings: decoded.value });
+  return { ...emptyAssetChange(), read: [assetPath] };
 }
 
 /**

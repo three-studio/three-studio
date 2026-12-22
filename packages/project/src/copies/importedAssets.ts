@@ -24,19 +24,21 @@ import { imageFormatOf, imageSize, processTexture, scaledSize, type ImageSize } 
  * produced it and by the version of the code that produced it, in a directory
  * that can be deleted at any moment.
  *
- * Built during the scan rather than at the end of the import dialog, which is
- * one place instead of three: it then also covers assets that were imported
- * before this existed, a cache the author deleted, and a Max Size changed after
- * the fact. The scan pays for it once and every later scan is a `stat`.
+ * Asked for as an asset is read rather than at the end of the import dialog,
+ * which is one place instead of three: it then also covers assets that were
+ * imported before this existed, a cache the author deleted, and a Max Size
+ * changed after the fact. Deciding which copy an asset needs is one thing here
+ * and making it another: the first is a header and a `stat`, the second can
+ * take seconds, and nothing that writes in `assets/` should wait for it.
  */
 
-/** A project's asset, as the scan holds it when it asks for its copy. */
+/** A project's asset, as its reading holds it when it asks for its copy. */
 export interface ImportSource {
   readonly projectPath: string;
   readonly meta: AssetMeta;
   /** The asset's file, relative to the project. */
   readonly path: string;
-  /** That file's stamp, as the scan just took it. */
+  /** That file's stamp, as the reading took it. */
   readonly stamp: { readonly mtimeMs: number; readonly size: number };
 }
 
@@ -53,20 +55,41 @@ export function openImageSizes(projectPath: string): Promise<FileIndex> {
   return FileIndex.open(projectPath, 'images.index.json', `${ENGINE_VERSION}:image-size`);
 }
 
+/** A copy an asset needs and does not have yet. */
+export interface MissingCopy {
+  /**
+   * Where it goes, relative to the project. The name carries the file's content
+   * and the settings that ask for it, so it can be made at any time after.
+   */
+  readonly target: string;
+  readonly source: ImportSource;
+  /** Its bytes from the source's; `null` when there is nothing to change. */
+  readonly build: (bytes: Buffer) => Promise<Buffer | null>;
+}
+
+/** What an asset is loaded through. */
+export interface ImportedCopy {
+  /** Its copy, relative to the project; `null` for its source. */
+  readonly path: string | null;
+  /** The copy it should be loaded through, once it is made. */
+  readonly missing: MissingCopy | null;
+}
+
 /**
- * The path an asset should be loaded through, building the copy if it is not
- * there yet.
- *
- * `null` means "load the source", and it covers every case where that is the
- * right answer: a kind with no cap, an image already under it, a format that
- * cannot be written back, a model too small to be worth opening or whose
- * container cannot be rebuilt safely. The caller does the same thing in all of
- * them.
- *
- * Never throws. A scan that failed because one asset was awkward would be a
- * project that will not open.
+ * "Load the source", which covers every case where that is the right answer: a
+ * kind with no cap, an image already under it, a format that cannot be written
+ * back, a model too small to be worth opening or whose container cannot be
+ * rebuilt safely. The caller does the same thing in all of them.
  */
-export async function ensureImported(source: ImportSource, sizes: FileIndex): Promise<string | null> {
+const SOURCE: ImportedCopy = { path: null, missing: null };
+
+/**
+ * Which copy an asset should be loaded through, and whether it is there.
+ *
+ * Never throws, nor does `makeCopy`. A scan that failed because one asset was
+ * awkward would be a project that will not open; the source still loads.
+ */
+export async function importedCopy(source: ImportSource, sizes: FileIndex): Promise<ImportedCopy> {
   try {
     switch (source.meta.settings.kind) {
       case 'texture':
@@ -74,14 +97,33 @@ export async function ensureImported(source: ImportSource, sizes: FileIndex): Pr
       case 'model':
         return await modelCopy(source, source.meta.settings);
       default:
-        return null;
+        return SOURCE;
     }
   } catch (cause) {
-    // Said and moved past. The source still loads, which is the whole reason
-    // `null` is a legitimate answer here rather than a failure.
-    console.warn(`[assets] could not build a scaled copy of ${source.path}:`, cause);
+    sayUnmade(source, cause);
+    return SOURCE;
+  }
+}
+
+/** Makes a copy, and answers its path; `null` for "load the source", when there was nothing to change or it could not be made. */
+export async function makeCopy({ target, source, build }: MissingCopy): Promise<string | null> {
+  const absolute = join(source.projectPath, target);
+  try {
+    // Made already, for the place its asset has since been moved from.
+    if (await exists(absolute)) return target;
+
+    const built = await build(await readFile(join(source.projectPath, source.path)));
+    await mkdir(dirname(absolute), { recursive: true });
+    await atomicWrite(built === null ? absolute + NOTHING_TO_DO : absolute, built ?? '');
+    return built === null ? null : target;
+  } catch (cause) {
+    sayUnmade(source, cause);
     return null;
   }
+}
+
+function sayUnmade({ path }: ImportSource, cause: unknown): void {
+  console.warn(`[assets] could not build a scaled copy of ${path}:`, cause);
 }
 
 /**
@@ -96,11 +138,11 @@ async function textureCopy(
   source: ImportSource,
   { maxSize, encoding }: TextureSettings,
   sizes: FileIndex,
-): Promise<string | null> {
+): Promise<ImportedCopy> {
   const format = imageFormatOf(source.path);
-  if (format === null || encoding === 'ultrahdr') return null;
+  if (format === null || encoding === 'ultrahdr') return SOURCE;
   const { width, height } = await sizeOf(source, sizes);
-  if (scaledSize(width, height, maxSize) === null) return null;
+  if (scaledSize(width, height, maxSize) === null) return SOURCE;
   return copyOf(source, `${maxSize}`, (bytes) => processTexture(bytes, format, maxSize));
 }
 
@@ -130,8 +172,8 @@ const WORTH_OPENING_BYTES = 2 * 1024 * 1024;
 async function modelCopy(
   source: ImportSource,
   { maxTextureSize, compressGeometry }: ModelSettings,
-): Promise<string | null> {
-  if (source.stamp.size < WORTH_OPENING_BYTES) return null;
+): Promise<ImportedCopy> {
+  if (source.stamp.size < WORTH_OPENING_BYTES) return SOURCE;
   return copyOf(source, compressGeometry ? `${maxTextureSize}-c` : `${maxTextureSize}`, async (bytes) => {
     // The encoder carries a WASM module it compiles once. Awaited here because
     // `rewriteGlb` takes its encoder as it takes its image scaler, ready to run.
@@ -144,7 +186,7 @@ async function modelCopy(
  * Marks "the source is already fine", so the next scan does not open it again.
  *
  * Without it, a model with nothing to make smaller is read, parsed and thrown
- * away on every single scan — which is the cost this whole file exists to
+ * away each time the project opens — which is the cost this whole file exists to
  * remove, paid for ever instead of once. Keyed by the same name, so it is
  * invalidated by the same things — the pipeline version among them, which is
  * what lets a file that had nothing to do last time be looked at again once the
@@ -162,32 +204,21 @@ async function exists(path: string): Promise<boolean> {
 }
 
 /**
- * The copy of an asset built with these answers, made if it is not there yet;
- * `null` when `build` finds nothing to change.
+ * The copy of an asset built with these answers: there, still to make, or never
+ * to be, when a pass before found nothing to change.
  *
  * `variant` is the part of its name that says which answers produced it.
  * Spelled out rather than hashed, so a cache directory can be read by eye: the
  * question "why is this file here twice" is answered by looking at it.
  */
-async function copyOf(
-  { projectPath, meta, path }: ImportSource,
-  variant: string,
-  build: (bytes: Buffer) => Promise<Buffer | null>,
-): Promise<string | null> {
+async function copyOf(source: ImportSource, variant: string, build: MissingCopy['build']): Promise<ImportedCopy> {
+  const { projectPath, meta, path } = source;
   const target = importedAssetPath(meta.id, meta.hash, variant, extname(path).toLowerCase());
   const absolute = join(projectPath, target);
 
-  if (await exists(absolute)) return target;
-  if (await exists(absolute + NOTHING_TO_DO)) return null;
-
-  const built = await build(await readFile(join(projectPath, path)));
-  await mkdir(dirname(absolute), { recursive: true });
-  if (built === null) {
-    await atomicWrite(absolute + NOTHING_TO_DO, '');
-    return null;
-  }
-  await atomicWrite(absolute, built);
-  return target;
+  if (await exists(absolute)) return { path: target, missing: null };
+  if (await exists(absolute + NOTHING_TO_DO)) return SOURCE;
+  return { path: null, missing: { target, source, build } };
 }
 
 /**

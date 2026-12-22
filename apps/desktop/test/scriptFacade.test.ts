@@ -39,7 +39,8 @@ import {
 } from '@three-studio/runtime';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { standInCanvas, standInForTheBrowser, takeTheBrowserBack } from '../../../packages/runtime/test/physics/rig';
-import { buildScripts, writeScriptTypings } from '../../../packages/project/src/scripts/scripts';
+import { writeScriptTypings } from '../../../packages/project/src/scripts/scripts';
+import { buildScripts } from '../../../packages/project/test/scan';
 import { builtInRegistries } from './registries';
 import { settingsWith } from '../../../packages/core/test/fixtures';
 

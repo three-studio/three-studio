@@ -6,10 +6,10 @@ import { createId } from '@three-studio/core';
  *
  * The bytes go to a temporary file beside the target and are renamed onto it,
  * which is atomic: a reader gets the old content or the new, never a truncated
- * file. `writeFile` alone does not give that, and the gap is reachable — a scan
- * writes sidecars as well as reading them, and more than one can be in flight;
- * `exportBuild` ran three at once until it was made to read the tree once, and
- * the handlers behind the material and prefab libraries still scan on their own.
+ * file. `writeFile` alone does not give that, and the gap is reachable: an open
+ * project writes in `assets/` through one queue, but it is not the only reader —
+ * a page loads an asset, a script runs `git status`, a second process has the
+ * same project open.
  *
  * The failure that motivated it was not a crash. A half-written sidecar failed
  * to parse, and the asset was adopted **with a fresh id** — so a scene that

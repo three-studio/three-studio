@@ -69,7 +69,7 @@ const asset: AssetEntry = {
 };
 
 const staged = { sessionId: 's', files: [], folder: '' };
-const moved = { moved: [], removed: ['assets/a.png'], addedFolders: [], removedFolders: [] };
+const moved = { moved: [], removed: ['assets/a.png'], addedFolders: [], removedFolders: [], read: [] };
 
 const status: DeviceServerStatus = {
   state: 'stopped',

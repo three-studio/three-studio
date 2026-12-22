@@ -1,6 +1,6 @@
-import { BUILD_LAYOUT, type CoreRegistries } from '@three-studio/core';
+import { BUILD_LAYOUT, type AssetEntry } from '@three-studio/core';
 import { AssetError } from '../../assets/assetFiles';
-import { buildScripts } from '../../scripts/scripts';
+import { compileScripts } from '../../scripts/scripts';
 import { digestOf, type BuildPlan } from '../buildPlan';
 
 export interface PlannedScripts {
@@ -21,12 +21,12 @@ export interface PlannedScripts {
  * behaviours the scenes no longer had.
  */
 export async function planScripts(
-  registries: CoreRegistries,
   plan: BuildPlan,
   projectPath: string,
+  assets: readonly AssetEntry[],
 ): Promise<PlannedScripts> {
   // Compiled for strangers: no source map, and no path from the author's disk.
-  const scripts = await buildScripts(registries, projectPath, 'export');
+  const scripts = await compileScripts(projectPath, assets, 'export');
   if (scripts.errors.length > 0) {
     throw new AssetError(`Scripts did not compile:\n${scripts.errors.join('\n')}`);
   }

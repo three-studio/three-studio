@@ -4,9 +4,11 @@ import {
   ASSETS_DIR,
   assetKindInfo,
   defaultSettings,
+  emptyAssetChange,
   formatDiagnostics,
   isAssetKindId,
   safeFileName,
+  type AssetChange,
   type AssetId,
   type AssetKindDefinition,
   type AssetManifest,
@@ -16,7 +18,7 @@ import {
   type RefusedFile,
 } from '@three-studio/core';
 import { resolveInside } from '../paths';
-import { AssetError, hashFile, uniqueFileName } from './assetFiles';
+import { AssetError, foldersTo, hashFile, uniqueFileName } from './assetFiles';
 import { newAssetMeta, readAssetMeta, writeAssetMeta } from './assetScan';
 
 /*
@@ -74,9 +76,7 @@ async function documentTexts(
  * document it refuses is one it can name to its author with why. Every library
  * kind has its record, empty when it has no document.
  *
- * @param manifest A scan the caller already made. A scan walks the tree and
- *   writes any sidecar that is missing, so running one per kind is both
- *   wasteful and a race — see `writeAssetMeta`.
+ * @param manifest What the project holds of `assets/`: no kind walks it again.
  */
 export async function readLibraryTexts(
   registries: CoreRegistries,
@@ -128,8 +128,8 @@ function fileText(registries: CoreRegistries, format: LibraryFormat<unknown, Cor
 }
 
 /**
- * Writes a new document of `kind` and its sidecar under `assetId`, and returns
- * it: the window's — a prefab's own, which its document is read under, or the
+ * Writes a new document of `kind` and its sidecar under `assetId`, the window's:
+ * a prefab's own, which its document is read under, or the
  * one an undone creation had, which what the undo put back already names.
  */
 export async function createDocument(
@@ -139,7 +139,7 @@ export async function createDocument(
   name: string,
   text: string,
   assetId: AssetId,
-): Promise<AssetId> {
+): Promise<AssetChange> {
   const { definition, format } = libraryOf(registries, kind);
   const content = fileText(registries, format, definition.label, text, assetId);
   const info = assetKindInfo(registries).get(definition.id);
@@ -149,14 +149,15 @@ export async function createDocument(
 
   const safe = safeFileName(name) || definition.label;
   const fileName = await uniqueFileName(projectPath, directory, `${safe}${format.suffix}`, format.suffix);
-  const file = resolveInside(projectPath, posix.join(directory, fileName));
+  const path = posix.join(directory, fileName);
+  const file = resolveInside(projectPath, path);
   await writeFile(file, content, 'utf8');
 
   // The sidecar carries the id every scene will reference, so it is written
   // here rather than left to the next scan to invent.
   const meta = newAssetMeta(registries, definition.id, assetId, await hashFile(file), defaultSettings(registries, definition.id, fileName));
   await writeAssetMeta(file, meta);
-  return meta.id;
+  return { ...emptyAssetChange(), addedFolders: foldersTo(info.directory), read: [path] };
 }
 
 /**
@@ -170,7 +171,7 @@ export async function saveDocument(
   kind: string,
   assetPath: string,
   text: string,
-): Promise<void> {
+): Promise<AssetChange> {
   const { definition, format } = libraryOf(registries, kind);
   const file = resolveInside(projectPath, assetPath);
   const meta = await readAssetMeta(registries, file);
@@ -181,4 +182,5 @@ export async function saveDocument(
   // The hash names the content, so leaving it stale would make a later
   // duplicate check compare against a file that no longer exists.
   await writeAssetMeta(file, { ...meta, hash: await hashFile(file) });
+  return { ...emptyAssetChange(), read: [assetPath] };
 }

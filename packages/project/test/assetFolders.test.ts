@@ -9,8 +9,8 @@ import {
   removeAssetFolder,
   renameAssetFolder,
 } from '../src/assets/assetMutations';
-import { scanAssets } from '../src/assets/assetScan';
 import { builtInRegistries } from './registries';
+import { scanAssets } from './scan';
 
 const registries = builtInRegistries();
 

@@ -20,6 +20,7 @@ import {
   withSetting,
   type AssetEntry,
   type AssetId,
+  type AssetManifest,
   type BuildProfile,
   type CoreRegistries,
   type SceneDoc,
@@ -34,7 +35,6 @@ import { projectSettings, readProject } from '../projectFile';
 import { discoverScenes } from '../sceneScan';
 import { AssetError } from '../assets/assetFiles';
 import { readLibrary } from '../assets/assetLibraries';
-import { scanAssets } from '../assets/assetScan';
 import { findTemplate } from './prebuilt';
 import { sizeOf } from './buildFiles';
 import { BuildPlan } from './buildPlan';
@@ -85,6 +85,14 @@ export function requireBuildProfile(
   return { profile, outputDir };
 }
 
+/** What an export takes of the open project beside its folder. */
+export interface ExportSource {
+  /** The folders this project's exports are writing into: one that is there is refused. */
+  readonly exporting: Set<string>;
+  /** The project's assets as its files stand now, each with its copy; asked once everything that needs none has been refused. */
+  readonly assets: () => Promise<AssetManifest>;
+}
+
 /**
  * Writes a self-contained web build from a build profile.
  *
@@ -103,8 +111,7 @@ export async function exportBuild(
   projectPath: string,
   profile: BuildProfile,
   outputDir: string,
-  /** The folders this project's exports are writing into: one that is there is refused. */
-  exporting: Set<string>,
+  held: ExportSource,
   onProgress: (progress: ExportProgress) => void,
 ): Promise<ExportResult> {
   const report = (fraction: number, step: string) => onProgress({ fraction, step });
@@ -145,10 +152,10 @@ export async function exportBuild(
   // Before anything is read or written, and after the two refusals above that
   // need no folder at all: a folder the export must not touch is the author's
   // to fix, and finding out once the copy has started is too late.
-  const release = await claimOutputFolder(outputDir, projectPath, roots, exporting);
+  const release = await claimOutputFolder(outputDir, projectPath, roots, held.exporting);
   try {
     const plan = new BuildPlan(new Set(roots));
-    const planned = await planExport(registries, plan, projectPath, profile, template, base, report);
+    const planned = await planExport(registries, plan, projectPath, held.assets, profile, template, base, report);
 
     report(0.8, 'Writing the build');
     await writeBuild(plan, outputDir, roots, (fraction) =>
@@ -173,6 +180,7 @@ async function planExport(
   registries: CoreRegistries,
   plan: BuildPlan,
   projectPath: string,
+  assetsNow: ExportSource['assets'],
   profile: BuildProfile,
   template: string,
   base: string,
@@ -267,12 +275,7 @@ async function planExport(
   }
 
   report(0.15, 'Scanning assets');
-  const manifest = await scanAssets(registries, projectPath);
-  // Off that manifest rather than each scanning for itself. Three concurrent
-  // walks of `assets/` was already two too many, and since a scan writes the
-  // sidecars it finds missing or out of date, they also raced: a reader
-  // catching a half-written one adopts the asset under a fresh id, and the
-  // export ships a scene pointing at an id no longer on disk.
+  const manifest = await assetsNow();
   const [{ documents: materials }, { documents: physicsMaterials }, { documents: prefabs, refused: refusedPrefabs }] =
     await Promise.all([
       readLibrary(registries, projectPath, materialKind, manifest),
@@ -355,7 +358,7 @@ async function planExport(
   const shippedScenes = planScenes(registries, plan, scenes);
 
   report(0.7, 'Compiling scripts');
-  const scripts = await planScripts(registries, plan, projectPath);
+  const scripts = await planScripts(plan, projectPath, manifest.assets);
 
   /*
    * One file, and the only one the player reads before it knows anything.

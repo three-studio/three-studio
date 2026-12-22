@@ -8,6 +8,7 @@ import {
   formatDiagnostics,
   readAssetEntry,
   readAssetManifest,
+  sameData,
   type AssetChange,
   type AssetEntry,
   type AssetId,
@@ -18,7 +19,6 @@ import {
 } from '@three-studio/core';
 import type { StudioBridge } from '@three-studio/host-api';
 import { createStore } from 'zustand';
-import { sameData } from '../state/sameData';
 import { libraryIn, NO_RELOADS, remapFolder, type AssetsService, type AssetsState, type HeldLibrary } from './assets';
 
 /**

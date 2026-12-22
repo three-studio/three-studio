@@ -1,5 +1,5 @@
-import { copyFile, mkdir, rename, rm, stat } from 'node:fs/promises';
-import { basename, dirname, join, posix, relative, sep } from 'node:path';
+import { copyFile, mkdir, rename, rm } from 'node:fs/promises';
+import { basename, dirname, join, posix } from 'node:path';
 import {
   ASSETS_DIR,
   ASSET_META_SUFFIX,
@@ -9,7 +9,7 @@ import {
   createId,
   formatDiagnostics,
   importerForFile,
-  type AssetEntry,
+  type AssetId,
   type CoreRegistries,
   type ImportPlanItem,
   type StagedFile,
@@ -34,7 +34,8 @@ export interface StagedSource extends StagedFile {
 }
 
 /**
- * Copies one staged file into the project and writes its sidecar.
+ * Copies one staged file into the project and writes its sidecar, and answers
+ * the id it gave: the asset itself is read back with the others.
  *
  * The steps are the same for every format — where it lands, what it is called
  * when something is already called that, which side files come with it, what
@@ -50,7 +51,7 @@ export class ImportPipeline {
     private readonly projectPath: string,
   ) {}
 
-  async run(source: StagedSource, item: ImportPlanItem): Promise<AssetEntry> {
+  async run(source: StagedSource, item: ImportPlanItem): Promise<AssetId> {
     const importer = importerForFile(this.registries, source.fileName);
     if (importer === undefined) {
       throw new AssetError(`Nothing imports ${source.fileName}.`);
@@ -115,26 +116,7 @@ export class ImportPipeline {
 
     await this.copyCompanions(source, directory, companions);
 
-    const info = await stat(destination);
-    return {
-      id: meta.id,
-      name: assetDisplayName(this.registries, unique),
-      kind: importer.kind,
-      path: relativePath,
-      folder: toPosix(
-        relative(join(this.projectPath, ASSETS_DIR), destination).split(sep).slice(0, -1).join(sep),
-      ),
-      sizeBytes: info.size,
-      modifiedAt: info.mtimeMs,
-      importedAt: meta.importedAt,
-      hash: meta.hash,
-      settings: meta.settings,
-      // Built by the scan that follows an import, not here: this runs inside a
-      // loop the dialog is waiting on, and decoding an 8192-square photograph
-      // is half a second the author would spend staring at a spinner. It is a
-      // `stat` away from being right, and nothing loads the asset in between.
-      importedPath: null,
-    };
+    return meta.id;
   }
 
   private async copyCompanions(

@@ -4,7 +4,8 @@ import {
   createId,
   importerForFile,
   type AssetEntry,
-  type AssetImportResult,
+  type AssetId,
+  type AssetManifest,
   type CoreRegistries,
   type ImportConflict,
   type ImportPlanItem,
@@ -12,7 +13,7 @@ import {
 } from '@three-studio/core';
 import { resolveInside } from '../paths';
 import { hashFile } from '../assets/assetFiles';
-import { companionsOf, scanAssets, settingsFor } from '../assets/assetScan';
+import { companionsOf, settingsFor } from '../assets/assetScan';
 import { ImportPipeline, type StagedSource } from './ImportPipeline';
 import { expandSources } from './sources';
 
@@ -46,17 +47,19 @@ export class ImportSession {
    * The hash is taken here rather than at commit because it is what answers
    * "you already have this", and that answer belongs in the list the author is
    * looking at, not in a message after the fact.
+   *
+   * @param existing What the project holds already, for that answer.
    */
   static async open(
     registries: CoreRegistries,
     projectPath: string,
+    existing: AssetManifest,
     paths: readonly string[],
     folder: string,
   ): Promise<ImportSession> {
     const session = new ImportSession(registries, projectPath, folder);
     const { paths: expanded } = await expandSources(registries, paths);
 
-    const existing = await scanAssets(registries, projectPath);
     const byHash = new Map(existing.assets.map((asset) => [asset.hash, asset]));
     const byName = new Map(existing.assets.map((asset) => [basename(asset.path), asset]));
 
@@ -101,10 +104,10 @@ export class ImportSession {
     }
   }
 
-  /** Runs the import the author confirmed. The first thing to touch the disk. */
-  async commit(plan: readonly ImportPlanItem[]): Promise<AssetImportResult> {
+  /** Runs the import the author confirmed, the first thing to touch the disk, and answers the ids it gave. */
+  async commit(plan: readonly ImportPlanItem[]): Promise<{ readonly imported: readonly AssetId[]; readonly unsupported: string[] }> {
     const pipeline = new ImportPipeline(this.registries, this.projectPath);
-    const imported: AssetEntry[] = [];
+    const imported: AssetId[] = [];
     const unsupported: string[] = [];
 
     for (const item of plan) {
@@ -118,7 +121,7 @@ export class ImportSession {
       imported.push(await pipeline.run(source, item));
     }
 
-    return { imported, duplicates: [], unsupported };
+    return { imported, unsupported };
   }
 }
 

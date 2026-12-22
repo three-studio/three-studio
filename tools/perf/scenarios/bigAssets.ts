@@ -1,7 +1,6 @@
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { decodeScene, unwrap, entitiesWith, isRecord, type EntityId } from '@three-studio/core';
-import { scanAssets } from '../../../packages/project/src/assets/assetScan';
 import { openProject } from '@three-studio/project';
 import { writeGeometryProject, writeTexturesProject } from '../generate/projects';
 import { builtInRegistries, projectHost } from '../registries';
@@ -262,7 +261,7 @@ async function prepareRecipe(context: ScenarioContext, recipe: Recipe, folder: s
   const project = await recipe.write(folder);
   const entityId = await modelEntityOf(project);
   await measureEditor(context, recipe, project, entityId, `S1-${recipe.name}-warmup`);
-  const model = (await scanAssets(builtInRegistries(), project)).assets.find((asset) => asset.kind === 'model');
+  const model = (await (await openProject(projectHost(), project)).listAssets()).assets.find((asset) => asset.kind === 'model');
   const out = join(folder, 'export');
   await exportProject(context.repo, project, out);
   // Read where the disk is fullest: the model, its copy if it has one, the
