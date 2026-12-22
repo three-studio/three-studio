@@ -86,7 +86,7 @@ function windowTable() {
     project: string | null;
   } = { picked: [], sceneOpenElsewhere: false, project: null };
   const windows: IpcDeps['windows'] = {
-    openEditor: () => null,
+    openEditor: () => Promise.resolve(null),
     openSceneWindow: () => null,
     focusScene: (from, sceneId) => {
       timeline.push(['focused', from, sceneId]);

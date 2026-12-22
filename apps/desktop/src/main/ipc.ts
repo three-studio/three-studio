@@ -194,8 +194,8 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
    */
   return {
   project: {
-    launch: (_event, projectPath: string): void => {
-      windows.openEditor(projectPath);
+    launch: async (_event, projectPath: string): Promise<void> => {
+      await windows.openEditor(projectPath);
     },
 
     browseForProject: async (event): Promise<string | null> => {

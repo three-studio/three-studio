@@ -61,10 +61,11 @@ export interface Windows {
    * project is open, so take its windows down first; or there is a window to
    * build.
    *
-   * @returns `null` when a window of the other project said no at its
-   *   unsaved-changes prompt.
+   * @returns `null` when a window of the other project stayed — its person said
+   *   no at its unsaved-changes prompt — and while the app is already on its way
+   *   to another project: the first one asked for goes on.
    */
-  openEditor(projectPath: string, sceneId?: SceneId): BrowserWindow | null;
+  openEditor(projectPath: string, sceneId?: SceneId): Promise<BrowserWindow | null>;
   /**
    * Opens a scene of the project already open, in a window of its own.
    *
@@ -419,18 +420,25 @@ export function createWindows({ session, onProjectLeft }: WindowsOptions): Windo
     return win;
   }
 
-  function openEditor(projectPath: string, sceneId?: SceneId): BrowserWindow | null {
+  async function openEditor(projectPath: string, sceneId?: SceneId): Promise<BrowserWindow | null> {
+    if (transitioning) return null;
     const plan = planOpenEditor(editors, projectPath, sceneId);
     if (plan.do === 'focus') {
       plan.entry.win.focus();
       return plan.entry.win;
     }
+    if (plan.do === 'build') return createEditor(projectPath, sceneId);
+
     // Another project. Every window has to go, and any of them may still say no
     // at its unsaved-changes prompt — so nothing is built until they have all
-    // actually gone.
-    if (plan.do === 'replace' && !closeAllEditors()) return null;
-
-    return createEditor(projectPath, sceneId);
+    // actually gone. The flag stands until the next window is there: the app
+    // quits when its last one closes, and that is what is happening here.
+    transitioning = true;
+    try {
+      return (await closeAllEditors()) ? createEditor(projectPath, sceneId) : null;
+    } finally {
+      transitioning = false;
+    }
   }
 
   function openSceneWindow(sceneId: SceneId): BrowserWindow | null {
@@ -474,7 +482,7 @@ export function createWindows({ session, onProjectLeft }: WindowsOptions): Windo
     trace(`editor opened on ${sceneId ?? 'the start scene'}`);
 
     win.on('close', (event) => {
-      if (entry.allowClose || !needsDiscardPrompt(session.isDirty(entry.contentsId), smokeTest())) return;
+      if (mayClose(entry)) return;
       event.preventDefault();
 
       if (confirmDiscard(win, 'Closing now discards them.')) {
@@ -502,21 +510,40 @@ export function createWindows({ session, onProjectLeft }: WindowsOptions): Windo
     return win;
   }
 
-  /** @returns `false` when a window said no at its unsaved-changes prompt. */
-  function closeAllEditors(): boolean {
-    transitioning = true;
-    try {
-      // `every` stops at the first window that is still here, which means it was
-      // cancelled. Everything already closed stays closed — the alternative is
-      // reopening windows the user has watched disappear. Over a copy, because
-      // each close splices the entry out of `editors` from its own handler.
-      return [...editors].every((entry) => {
-        entry.win.close();
-        return entry.win.isDestroyed();
-      });
-    } finally {
-      transitioning = false;
-    }
+  /** Whether nothing unsaved holds a window back: it has none, or its person said to discard it. */
+  function mayClose(entry: Editor): boolean {
+    return entry.allowClose || !needsDiscardPrompt(session.isDirty(entry.contentsId), smokeTest());
+  }
+
+  /**
+   * Closes a window, and waits until it has gone.
+   *
+   * `close()` only asks: the prompt is answered before it returns, but the page
+   * is then told, in its own process, and the window goes a moment later. Read
+   * as gone or kept straight after the call, every window looked kept: Open
+   * Project… closed the project and never opened the one that was picked.
+   *
+   * @returns `false` when it stays: its person said no at the prompt, or a
+   *   script of the project holds the page with a `beforeunload` of its own.
+   */
+  async function closeEditor(entry: Editor): Promise<boolean> {
+    entry.win.close();
+    if (entry.win.isDestroyed()) return true;
+    if (!mayClose(entry)) return false;
+    return new Promise((resolve) => {
+      entry.win.once('closed', () => resolve(true));
+      entry.win.webContents.once('will-prevent-unload', () => resolve(false));
+    });
+  }
+
+  /** @returns `false` when a window stays; see `closeEditor`. */
+  async function closeAllEditors(): Promise<boolean> {
+    // One after the other, up to the first that stays. Everything already
+    // closed stays closed — the alternative is reopening windows the user has
+    // watched disappear. Over a copy, because each close splices the entry out
+    // of `editors` from its own handler.
+    for (const entry of [...editors]) if (!(await closeEditor(entry))) return false;
+    return true;
   }
 
   function focusScene(from: number, sceneId: SceneId): boolean {

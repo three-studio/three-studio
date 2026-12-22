@@ -51,7 +51,7 @@ if (app.isPackaged) {
   );
 }
 
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
   applyContentSecurityPolicy(webSession.defaultSession, isDev);
 
   // The process's own, for as long as it runs: core alone, since what the main
@@ -165,7 +165,7 @@ void app.whenReady().then(() => {
   // returns null — but the check keeps that assumption out of the type system's
   // way if this ever moves.
   const smokeProject = process.env['STUDIO_SMOKE_PROJECT'];
-  const win = smokeProject ? windows.openEditor(smokeProject) : windows.openLauncher();
+  const win = smokeProject ? await windows.openEditor(smokeProject) : windows.openLauncher();
   if (process.env['STUDIO_SMOKE'] && win) runSmokeTest(win, windows);
 
   app.on('activate', () => {
