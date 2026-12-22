@@ -158,7 +158,11 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
    * start-scene radio on a choice that has been replaced. The window that asked
    * already has the answer as the call's return value.
    */
-  const announce = <T>(contents: ProjectContents, from: Sender, result: T): T => {
+  const announce = <T>({ project, scenes, refusedScenes }: ProjectContents, from: Sender, result: T): T => {
+    // Rebuilt, never passed on: a call that made a scene hands over its answer,
+    // which carries that scene as well, and a window refuses an event holding a
+    // field it does not read — the whole of it, the list included.
+    const contents: ProjectContents = { project, scenes, refusedScenes };
     let told = 0;
     for (const editor of windows.editorContents()) {
       if (editor.id !== from.id && !editor.isDestroyed()) {

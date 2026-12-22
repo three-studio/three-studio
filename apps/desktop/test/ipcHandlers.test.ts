@@ -845,6 +845,29 @@ describe('what the other windows are told', () => {
     expect(timeline).toEqual([['told', 2, EVENTS.projectChanged.name]]);
   });
 
+  it('sends a scene made, copied, renamed or deleted as the project it leaves, which every window reads', async () => {
+    // A call answers its asker with the scene too, and the event has no field
+    // for it: sent as it was, the other windows refused the whole message, and
+    // their Scene menu went on without the new scene.
+    const { root, invoke, openEditor } = await desk();
+    openEditor(1);
+    const other = openEditor(2);
+    const { id: first, name } = await firstScene(root);
+    const listed = () => {
+      const { payload } = assertDefined(other.told.at(-1), 'what the other window was told');
+      return unwrap(EVENTS.projectChanged.decode(payload, []), 'projectChanged').scenes.map((scene) => scene.name).sort();
+    };
+
+    const { scene } = await invoke(CHANNELS.project.createScene, 1, 'Boss', null);
+    expect(listed()).toEqual(['Boss', name]);
+    await invoke(CHANNELS.project.duplicateScene, 1, first, 'Copy');
+    expect(listed()).toEqual(['Boss', 'Copy', name]);
+    await invoke(CHANNELS.project.renameScene, 1, scene.id, 'Finale');
+    expect(listed()).toEqual(['Copy', 'Finale', name]);
+    await invoke(CHANNELS.project.deleteScene, 1, scene.id);
+    expect(listed()).toEqual(['Copy', name]);
+  });
+
   it('broadcasts the scene list even when only the settings changed', async () => {
     const { invoke, openEditor } = await desk();
     openEditor(1);
