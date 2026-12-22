@@ -247,7 +247,12 @@ export function createAssetIndex({ registries, projectPath, onChanged }: AssetIn
 
     const owners = ownersOf(read, byId);
     const left = new Map<string, Waiting>();
-    /** Files come or changed since the last look, each once, whatever its copy then takes. */
+    /**
+     * Files come or changed since they were last read, each once. Read, and not
+     * held: an asset waiting for its copy is still held as it was before, and a
+     * look that found the copy made took its file for one changed again, and had
+     * the models that draw it loaded a second time.
+     */
     const changed: string[] = [];
     for (const reading of read) {
       const { id, path } = reading.entry;
@@ -255,16 +260,16 @@ export function createAssetIndex({ registries, projectPath, onChanged }: AssetIn
       const owner = owners.get(id);
       if (owner !== undefined && owner !== path) {
         after.refused.push(sameId(path, owner));
-      } else if (reading.missing === null) {
-        if (rewritten(held, reading.entry)) changed.push(path);
+        continue;
+      }
+      if (rewritten(waiting.get(path)?.entry ?? held, reading.entry)) changed.push(path);
+      if (reading.missing === null) {
         after.assets.push(kept(held, reading));
       } else if (state === null) {
         const importedPath = await makeCopy(reading.missing);
         after.assets.push(kept(undefined, { ...reading, entry: { ...reading.entry, importedPath } }));
       } else {
-        const wait = waitingFor(path, reading, reading.missing);
-        if (wait !== waiting.get(path) && rewritten(held, reading.entry)) changed.push(path);
-        left.set(path, wait);
+        left.set(path, waitingFor(path, reading, reading.missing));
         if (held !== undefined) after.assets.push(held);
       }
     }

@@ -13,7 +13,7 @@ import {
   type AssetEntry,
 } from '@three-studio/core';
 import sharp from 'sharp';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { hashFile } from '../src/assets/assetFiles';
 import { createAssetIndex, type AssetIndex } from '../src/assets/assetIndex';
 import { renameAssetFolder } from '../src/assets/assetMutations';
@@ -265,6 +265,31 @@ describe('a texture repainted beside a model', () => {
     await write(root, TEXTURE, await image('#0000ff'));
     // The second look finds the copy still being made.
     await Promise.all([index.rescan(), index.rescan().then(() => index.rescan())]);
+    await index.settled();
+
+    expect(told.filter(({ reloaded }) => reloaded.includes(chair))).toHaveLength(1);
+    expect(told.filter(({ entries }) => entries.length > 0)).toHaveLength(1);
+  });
+
+  /*
+   * A copy is on the disk before its asset is held: that takes a turn of its
+   * own, behind whatever the queue has. A look in between finds nothing missing,
+   * and took the file for one just repainted.
+   */
+  it('is drawn once when a look finds its copy made, and its asset not held yet', async () => {
+    const root = await folder();
+    const { index, told, at } = await pack(root);
+    const [texture, chair] = [(await at(TEXTURE)).id, (await at('models/pack/Chair.gltf')).id];
+    await index.change(() =>
+      applyAssetSettings(registries, root, `${ASSETS_DIR}/${TEXTURE}`, { ...textureKind.create(), ...CAPPED }),
+    );
+    told.length = 0;
+
+    const file = await write(root, TEXTURE, await image('#0000ff'));
+    const copy = join(root, importedAssetPath(texture, await hashFile(file), '256', '.png'));
+    await index.rescan();
+    // Both queued before the copy can be there: the look comes right behind it, and ahead of its asset.
+    await Promise.all([index.write(() => vi.waitFor(() => stat(copy), { timeout: 4_000 })), index.rescan()]);
     await index.settled();
 
     expect(told.filter(({ reloaded }) => reloaded.includes(chair))).toHaveLength(1);
