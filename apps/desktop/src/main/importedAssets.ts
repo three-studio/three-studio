@@ -1,7 +1,7 @@
 import { readFile, mkdir, stat } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
 import { importedAssetPath, type AssetMeta } from '@three-studio/core';
-import { atomicWrite } from './atomicWrite';
+import { atomicWrite } from '@three-studio/project';
 import { readGlb, rewriteGlb, writeGlb } from './glb';
 import { encodeGeometry, geometryEncoderReady } from './meshopt';
 import { imageFormatOf, processTexture } from './textureProcessing';

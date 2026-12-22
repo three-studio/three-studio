@@ -9,7 +9,7 @@ import {
   type AssetChange,
   type CoreRegistries,
 } from '@three-studio/core';
-import { resolveInside } from './paths';
+import { resolveInside } from '@three-studio/project';
 import { AssetError, toPosix, uniqueFolderName } from './assetFiles';
 import { companionsOf } from './assetScan';
 

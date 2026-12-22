@@ -21,9 +21,9 @@ import {
   type SettingId,
   type SettingsValues,
 } from '@three-studio/core';
+import { atomicWrite } from '@three-studio/project';
 import type { AppData } from '../appData';
 import type { AppSettings } from '../appSettings';
-import { atomicWrite } from '../atomicWrite';
 import { findDeviceClient, findTemplate } from '../prebuilt';
 import {
   deviceUrls,

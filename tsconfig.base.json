@@ -30,6 +30,8 @@
       "@three-studio/core/*": ["./packages/core/src/*"],
       "@three-studio/host-api": ["./packages/host-api/src/index.ts"],
       "@three-studio/host-api/*": ["./packages/host-api/src/*"],
+      "@three-studio/project": ["./packages/project/src/index.ts"],
+      "@three-studio/project/*": ["./packages/project/src/*"],
       "@three-studio/runtime": ["./packages/runtime/src/index.ts"],
       "@three-studio/runtime/*": ["./packages/runtime/src/*"],
       "@three-studio/ui": ["./packages/ui/src/index.ts"],

@@ -37,6 +37,7 @@ import {
   type SceneChange,
   type ScriptBuildResult,
 } from '@three-studio/host-api';
+import { MissingFileError, isNotFound, resolveInside } from '@three-studio/project';
 import { BrowserWindow, app, dialog, ipcMain, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import { createDocument, readLibraryTexts, saveDocument } from './assetLibraries';
 import {
@@ -49,7 +50,6 @@ import {
 import { applyAssetSettings, scanAssets } from './assetScan';
 import type { DeviceServer } from './devices/DeviceServer';
 import { importSessions } from './import/ImportSession';
-import { MissingFileError, isNotFound, resolveInside } from './paths';
 import type { AppData } from './appData';
 import type { AppSettings } from './appSettings';
 import { LAYOUTS_FILE, saveLayoutPreferences } from './preferences';

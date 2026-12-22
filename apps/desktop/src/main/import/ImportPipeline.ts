@@ -13,9 +13,9 @@ import {
   type CoreRegistries,
   type ImportPlanItem,
 } from '@three-studio/core';
+import { resolveInside } from '@three-studio/project';
 import { AssetError, toPosix, uniqueFileName, uniqueFolderName } from '../assetFiles';
 import { newAssetMeta, writeAssetMeta } from '../assetScan';
-import { resolveInside } from '../paths';
 import type { StagedSource } from './ImportSession';
 
 /**

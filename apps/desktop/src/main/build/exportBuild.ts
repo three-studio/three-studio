@@ -28,10 +28,10 @@ import {
   type SettingsValues,
 } from '@three-studio/core';
 import type { ExportProgress, ExportResult } from '@three-studio/host-api';
+import { resolveInside } from '@three-studio/project';
 import { AssetError } from '../assetFiles';
 import { readLibrary } from '../assetLibraries';
 import { scanAssets } from '../assetScan';
-import { resolveInside } from '../paths';
 import { findTemplate } from '../prebuilt';
 import { discoverScenes, projectSettings, readProject } from '../project';
 import { sizeOf } from './buildFiles';

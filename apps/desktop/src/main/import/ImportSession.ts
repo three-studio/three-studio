@@ -11,9 +11,9 @@ import {
   type ImportSessionState,
   type StagedFile,
 } from '@three-studio/core';
+import { resolveInside } from '@three-studio/project';
 import { AssetError, hashFile } from '../assetFiles';
 import { companionsOf, scanAssets, settingsFor } from '../assetScan';
-import { resolveInside } from '../paths';
 import { ImportPipeline } from './ImportPipeline';
 import { expandSources } from './sources';
 

@@ -10,7 +10,7 @@ import {
   type Diagnostic,
 } from '@three-studio/core';
 import type { AppDataNotice } from '@three-studio/host-api';
-import { atomicWrite } from './atomicWrite';
+import { atomicWrite } from '@three-studio/project';
 
 /*
  * Three Studio's own files, in the app's data directory: the layouts, the

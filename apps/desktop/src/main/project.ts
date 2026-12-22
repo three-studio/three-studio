@@ -34,9 +34,7 @@ import {
   type SceneId,
   type SettingsValues,
 } from '@three-studio/core';
-import { atomicWrite } from './atomicWrite';
-import { MissingFileError, isNotFound, resolveInside } from './paths';
-import { FileIndex, stampOf } from './projectIndex';
+import { FileIndex, MissingFileError, atomicWrite, isNotFound, resolveInside, stampOf } from '@three-studio/project';
 import { writeScriptTsconfig } from './scripts';
 
 const DEFAULT_SCENE_PATH = `${SCENES_DIR}/main${SCENE_FILE_SUFFIX}`;

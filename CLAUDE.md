@@ -195,10 +195,12 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   est un composant (`Icon`), et aucune API de contribution n'expose la bibliothèque du dock. Un module ajoute chacun
   d'eux sans toucher au noyau, ce que `test/probe.test.ts` vérifie avec le module d'essai de `test/probe/`.
 - **Les paquets du noyau suivent un ordre, pas une pile.** `packages/core` n'importe rien d'autre que `.` et `node:` ;
-  `packages/host-api` — le contrat entre l'app de bureau et ses fenêtres — n'importe que core ; `packages/runtime`
+  `packages/host-api` — le contrat entre l'app de bureau et ses fenêtres — n'importe que core ; `packages/project` —
+  le projet ouvert, en Node — n'importe que core et host-api, ni Electron ni un paquet tiers ; `packages/runtime`
   n'importe que core, jamais host-api ni l'éditeur ; `packages/ui` — le kit — n'importe aucun paquet du dépôt ;
-  l'éditeur importe les quatre ; aucun paquet n'importe une app. `test/architecture.test.ts` vérifie cet ordre. Les paquets publiés portent la version de la racine, se nomment à
-  cette version exacte et se construisent dans l'ordre (`build:packages`), ce que `test/packages.test.ts` vérifie.
+  l'éditeur importe core, host-api, runtime et ui ; aucun paquet n'importe une app. `test/architecture.test.ts` vérifie
+  cet ordre. Les paquets publiés portent la version de la racine, se nomment à cette version exacte et se construisent
+  dans l'ordre (`build:packages`), ce que `test/packages.test.ts` vérifie.
 - **Le kit ne connaît que ce qu'on lui donne.** `@three-studio/ui` dessine les fenêtres — dialogues, menus, popovers,
   tooltips, toasts, prompts — et n'importe que react, react-dom, lucide-react et qr, ce que
   `test/architecture.test.ts` vérifie : ce qu'une surface montre lui arrive en props, et l'éditeur branche ses stores

@@ -244,6 +244,8 @@ packages/core        @three-studio/core — Pure data: scene schema, project sch
                      Depends on nothing — not three, not react, not node.
 packages/host-api    @three-studio/host-api — The contract between the desktop app and its windows: calls, channels, handlers.
                      Depends on core alone.
+packages/project     @three-studio/project — A project on disk, in Node: its file, its scenes, its settings.
+                     Depends on core and host-api: no Electron.
 packages/runtime     @three-studio/runtime — The game engine: three.js + Rapier + audio + script host.
                      Never imports the editor.
 packages/ui          @three-studio/ui — The kit the windows are drawn with: dialogs, menus, tooltips, toasts, prompts,
@@ -253,18 +255,18 @@ apps/desktop         Electron main / preload / renderer, import sessions, packag
 apps/web-template    The player an exported game ships with.
 ```
 
-Inside the monorepo the five packages are consumed as **TypeScript source**: Vite, electron-vite and
+Inside the monorepo the six packages are consumed as **TypeScript source**: Vite, electron-vite and
 Vitest all alias `@three-studio/*` onto `packages/*/src`, mirroring the `paths` in
 `tsconfig.base.json`. Nothing here reads a build.
 
 They do have one, and it exists only for npm — `npm run build:packages` writes an ESM bundle and a
 declaration tree into each `packages/*/dist`, which is what `npm publish` ships. It runs core →
-host-api → runtime → ui → editor, in that order: the build configs clear the root `paths`, so each package resolves
-its siblings the way a consumer does.
+host-api → project → runtime → ui → editor, in that order: the build configs clear the root `paths`, so
+each package resolves its siblings the way a consumer does.
 
-`test/architecture.test.ts` keeps the order: `core` dependency-free, `host-api` on `core` alone,
-`runtime` on `core` alone, `ui` on no workspace package, the editor on the four of them, and no package on an
-app.
+`test/architecture.test.ts` keeps the order: `core` dependency-free, `host-api` on `core` alone, `project` on
+those two, `runtime` on `core` alone, `ui` on no workspace package, the editor on `core`, `host-api`, `runtime`
+and `ui`, and no package on an app.
 
 ## 🤝 Contributing
 
@@ -275,8 +277,9 @@ unknown type is kept exactly as found.
 
 ## 📄 License
 
-[MIT](LICENSE). The five library packages — [`@three-studio/core`](packages/core),
-[`@three-studio/host-api`](packages/host-api), [`@three-studio/runtime`](packages/runtime),
+[MIT](LICENSE). The six library packages — [`@three-studio/core`](packages/core),
+[`@three-studio/host-api`](packages/host-api), [`@three-studio/project`](packages/project),
+[`@three-studio/runtime`](packages/runtime),
 [`@three-studio/ui`](packages/ui) and [`@three-studio/editor`](packages/editor) — are published under the `@three-studio` npm scope, at one version and pinned to each other, as ESM with type declarations. `three`, `react` and
 `react-dom` are peer dependencies, and a consumer has to alias `three` to `three/webgpu`: three's own
 addons import the bare specifier, and a second copy of three makes every `instanceof` across the

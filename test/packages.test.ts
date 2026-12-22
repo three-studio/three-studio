@@ -7,15 +7,16 @@ import { describe, expect, it } from 'vitest';
 /*
  * The published packages move in step.
  *
- * The kernel is published as several packages — core, host-api, runtime, ui,
- * the editor — that are only ever tested together, at one version, from source. A
- * consumer installs them from npm instead, each resolving the others through
- * its own `dependencies`. A package left at an older version, or one that
- * accepts a range, lets npm pair an editor with a core it was never built
- * against; a build order that builds a package before one it depends on
- * compiles it against a stale `dist/` (the build configs clear the root's
- * `paths`, so a package resolves its siblings the way a consumer does). None
- * of that shows in a test run, which reads the sources: it shows on npm.
+ * The kernel is published as several packages — core, host-api, project,
+ * runtime, ui, the editor — that are only ever tested together, at one
+ * version, from source. A consumer installs them from npm instead, each
+ * resolving the others through its own `dependencies`. A package left at an
+ * older version, or one that accepts a range, lets npm pair an editor with a
+ * core it was never built against; a build order that builds a package before
+ * one it depends on compiles it against a stale `dist/` (the build configs
+ * clear the root's `paths`, so a package resolves its siblings the way a
+ * consumer does). None of that shows in a test run, which reads the sources:
+ * it shows on npm.
  */
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));

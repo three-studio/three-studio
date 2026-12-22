@@ -2,7 +2,7 @@ import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { atomicWrite } from '../src/main/atomicWrite';
+import { atomicWrite } from '../src/atomicWrite';
 
 /*
  * The mode a file is written with. One file in the app's data directory holds

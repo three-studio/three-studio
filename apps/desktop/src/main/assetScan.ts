@@ -28,9 +28,7 @@ import {
   type SidecarRead,
   type TextureEncoding,
 } from '@three-studio/core';
-import { atomicWrite } from './atomicWrite';
-import { resolveInside } from './paths';
-import { FileIndex, stampOf } from './projectIndex';
+import { FileIndex, atomicWrite, resolveInside, stampOf } from '@three-studio/project';
 import { AssetError, hashFile, toPosix } from './assetFiles';
 import { ensureImported } from './importedAssets';
 

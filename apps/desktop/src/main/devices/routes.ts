@@ -19,9 +19,9 @@ import {
   type DeviceTransport,
   type SettingsValues,
 } from '@three-studio/core';
+import { resolveInside } from '@three-studio/project';
 import { companionsOf } from '../assetScan';
 import { escapeAttribute, insertIntoHead } from '../html';
-import { resolveInside } from '../paths';
 import { plainAddress } from './addresses';
 import type { DeviceLink } from './deviceLink';
 import type { Launch } from './launch';

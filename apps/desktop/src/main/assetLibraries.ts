@@ -15,7 +15,7 @@ import {
   type LibraryFormat,
   type RefusedFile,
 } from '@three-studio/core';
-import { resolveInside } from './paths';
+import { resolveInside } from '@three-studio/project';
 import { AssetError, hashFile, uniqueFileName } from './assetFiles';
 import { newAssetMeta, readAssetMeta, writeAssetMeta } from './assetScan';
 

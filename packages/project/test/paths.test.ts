@@ -1,6 +1,6 @@
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { PathEscapeError, resolveInside } from '../src/main/paths';
+import { PathEscapeError, resolveInside } from '../src/paths';
 
 const ROOT = resolve('/tmp/studio-project');
 

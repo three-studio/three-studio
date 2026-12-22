@@ -8,10 +8,9 @@ import {
   type CoreRegistries,
 } from '@three-studio/core';
 import type { ScriptBuildResult } from '@three-studio/host-api';
+import { atomicWrite, resolveInside } from '@three-studio/project';
 import type { Plugin } from 'esbuild';
 import { scanAssets } from './assetScan';
-import { atomicWrite } from './atomicWrite';
-import { resolveInside } from './paths';
 
 // The shape is defined once, in @three-studio/core, because it crosses the bridge:
 // two copies drifting apart is how the build cache field went missing on one

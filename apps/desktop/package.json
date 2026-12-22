@@ -27,6 +27,7 @@
     "@three-studio/core": "*",
     "@three-studio/editor": "*",
     "@three-studio/host-api": "*",
+    "@three-studio/project": "*",
     "@three-studio/runtime": "*",
     "@three-studio/ui": "*",
     "esbuild": "0.28.1",

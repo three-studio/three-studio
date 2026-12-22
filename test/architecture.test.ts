@@ -147,6 +147,9 @@ const graph: ReadonlyMap<string, readonly string[]> = new Map(
 
 const show = (file: string): string => relative(repoRoot, file);
 
+/** Every import of the tree: the file it is in, and what it names. */
+const imported = files.flatMap((file) => specifiers(file).map((spec) => [show(file), spec] as const));
+
 // ----------------------------------------------------------------- the layers
 
 /*
@@ -154,27 +157,31 @@ const show = (file: string): string => relative(repoRoot, file);
  * own. That single table is every layer rule at once: core reaches nothing,
  * host-api and runtime reach core and nothing else — runtime is what an
  * exported game ships, and the desktop app's windows are none of its business
- * —, the kit reaches no kernel package — it draws what it is handed, and knows
- * no document, no world and no host —, the editor reaches what it builds on,
- * and no package reaches an app.
+ * —, project reaches core and host-api, whose payloads it answers with, the kit
+ * reaches no kernel package — it draws what it is handed, and knows no
+ * document, no world and no host —, the editor reaches what it builds on, and
+ * no package reaches an app.
  *
  * A table and not a depth, because the packages no longer stand in one line:
- * host-api and runtime are side by side, and neither may reach the other.
+ * host-api and runtime are side by side, and neither may reach the other. Nor
+ * may the editor or the runtime reach project: it is files on a disk, and a
+ * window has none, nor has a game.
  *
  * Nothing is said about one app reaching another, because nothing has ever
  * needed to say it. A rule with no violation to prevent is a rule that gets
  * deleted the first time it is inconvenient.
  */
-const LAYERS = ['core', 'host-api', 'runtime', 'ui', 'editor', 'app'] as const;
+const LAYERS = ['core', 'host-api', 'project', 'runtime', 'ui', 'editor', 'app'] as const;
 type Layer = (typeof LAYERS)[number];
 
 const MAY_IMPORT: Readonly<Record<Layer, readonly Layer[]>> = {
   core: [],
   'host-api': ['core'],
+  project: ['core', 'host-api'],
   runtime: ['core'],
   ui: [],
   editor: ['core', 'host-api', 'runtime', 'ui'],
-  app: ['core', 'host-api', 'runtime', 'ui', 'editor'],
+  app: ['core', 'host-api', 'project', 'runtime', 'ui', 'editor'],
 };
 
 /** Whether a file of the layer named `from` may import one of `to`'s. A name that is no layer may import nothing. */
@@ -206,6 +213,11 @@ function layerProblems(imports: readonly (readonly [from: string, to: string])[]
   return problems;
 }
 
+/** What the sources under `folder` import that `allowed` does not match, a line each. */
+function strayImports(folder: string, allowed: RegExp, imports: readonly (readonly [file: string, spec: string])[]): string[] {
+  return imports.filter(([file, spec]) => file.startsWith(folder) && !allowed.test(spec)).map(([file, spec]) => `${file} -> ${spec}`);
+}
+
 describe('the layers keep the kernel order', () => {
   it('reports a package that imports one it does not build on', () => {
     expect(
@@ -216,6 +228,8 @@ describe('the layers keep the kernel order', () => {
         ['packages/editor/src/App.tsx', 'apps/desktop/src/main/ipc.ts'],
         ['packages/ui/src/Menu.tsx', 'packages/core/src/index.ts'],
         ['modules/sparks/src/runtime/index.ts', 'packages/ui/src/index.ts'],
+        ['packages/project/src/project.ts', 'packages/editor/src/index.ts'],
+        ['packages/editor/src/App.tsx', 'packages/project/src/index.ts'],
       ]),
     ).toEqual([
       'host-api: packages/host-api/src/channels.ts -> runtime: packages/runtime/src/index.ts',
@@ -224,6 +238,8 @@ describe('the layers keep the kernel order', () => {
       'editor: packages/editor/src/App.tsx -> app: apps/desktop/src/main/ipc.ts',
       'ui: packages/ui/src/Menu.tsx -> core: packages/core/src/index.ts',
       'runtime: modules/sparks/src/runtime/index.ts -> ui: packages/ui/src/index.ts',
+      'project: packages/project/src/project.ts -> editor: packages/editor/src/index.ts',
+      'editor: packages/editor/src/App.tsx -> project: packages/project/src/index.ts',
     ]);
   });
 
@@ -237,6 +253,8 @@ describe('the layers keep the kernel order', () => {
         ['packages/editor/src/App.tsx', 'packages/ui/src/index.ts'],
         ['modules/sparks/src/editor/index.ts', 'packages/ui/src/index.ts'],
         ['apps/desktop/src/renderer/src/main.tsx', 'packages/ui/src/index.ts'],
+        ['packages/project/src/scenes.ts', 'packages/host-api/src/index.ts'],
+        ['apps/desktop/src/main/index.ts', 'packages/project/src/index.ts'],
       ]),
     ).toEqual([]);
   });
@@ -250,44 +268,38 @@ describe('the layers keep the kernel order', () => {
     // nothing but a relative path and `node:`. Its published build resolves
     // through node_modules like any consumer's would, so a third-party import
     // here is a dependency someone else has to install.
-    const allowed = /^(\.|node:)/;
-    const offenders: string[] = [];
-    for (const file of files) {
-      if (!show(file).startsWith('packages/core/src/')) continue;
-      for (const spec of specifiers(file)) {
-        if (!allowed.test(spec)) offenders.push(`${show(file)} -> ${spec}`);
-      }
-    }
-    expect(offenders).toEqual([]);
+    expect(strayImports('packages/core/src/', /^(\.|node:)/, imported)).toEqual([]);
   });
 
   it('keeps host-api to core: its sources import nothing else', () => {
     // The same reason as core's: the main process, the preload and the editor
     // all install it, and the preload bundles it whole into every window.
-    const allowed = /^(\.|@three-studio\/core$)/;
-    const offenders: string[] = [];
-    for (const file of files) {
-      if (!show(file).startsWith('packages/host-api/src/')) continue;
-      for (const spec of specifiers(file)) {
-        if (!allowed.test(spec)) offenders.push(`${show(file)} -> ${spec}`);
-      }
-    }
-    expect(offenders).toEqual([]);
+    expect(strayImports('packages/host-api/src/', /^(\.|@three-studio\/core$)/, imported)).toEqual([]);
+  });
+
+  it('keeps project to Node, core and host-api: its sources import no Electron and no third-party package', () => {
+    // What it does to a project's files runs wherever Node does: in the
+    // desktop app's main process, and in its tests with nothing standing in
+    // for Electron. A third-party package here is one its npm users install.
+    const allowed = /^(\.|node:|@three-studio\/(core|host-api)$)/;
+    expect(
+      strayImports('packages/project/src/', allowed, [
+        ['packages/project/src/project.ts', 'electron'],
+        ['packages/project/src/project.ts', 'node:path'],
+        ['packages/project/src/scenes.ts', '@three-studio/core/ids'],
+        ['packages/project/src/scenes.ts', '@three-studio/host-api'],
+        ['apps/desktop/src/main/windows.ts', 'electron'],
+      ]),
+    ).toEqual(['packages/project/src/project.ts -> electron', 'packages/project/src/scenes.ts -> @three-studio/core/ids']);
+
+    expect(strayImports('packages/project/src/', allowed, imported)).toEqual([]);
   });
 
   it('keeps the kit to what its package.json declares: react, react-dom, lucide-react and qr', () => {
     // It imports no workspace package, so any window — the launcher as well as
     // the editor's — can be drawn with it, and its npm users install no more
     // than it says.
-    const allowed = /^(\.|react$|react-dom$|lucide-react$|qr$)/;
-    const offenders: string[] = [];
-    for (const file of files) {
-      if (!show(file).startsWith('packages/ui/src/')) continue;
-      for (const spec of specifiers(file)) {
-        if (!allowed.test(spec)) offenders.push(`${show(file)} -> ${spec}`);
-      }
-    }
-    expect(offenders).toEqual([]);
+    expect(strayImports('packages/ui/src/', /^(\.|react$|react-dom$|lucide-react$|qr$)/, imported)).toEqual([]);
   });
 
   it('lets only packages/runtime/src/physics/ import Rapier', () => {

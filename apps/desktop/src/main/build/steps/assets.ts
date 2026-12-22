@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { dirname, posix, relative } from 'node:path';
 import { ASSETS_DIR, BUILD_LAYOUT, type AssetEntry, type CoreRegistries } from '@three-studio/core';
+import { resolveInside } from '@three-studio/project';
 import { toPosix } from '../../assetFiles';
 import { companionsOf } from '../../assetScan';
-import { resolveInside } from '../../paths';
 import { digestOfFile, type BuildPlan, type Digest, type FileRole } from '../buildPlan';
 import type { ShippedAsset } from '../manifest';
 

@@ -1,7 +1,7 @@
 import { mkdir, readdir, rm, rmdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { BUILD_LAYOUT } from '@three-studio/core';
-import { atomicCopy, atomicWrite } from '../atomicWrite';
+import { atomicCopy, atomicWrite } from '@three-studio/project';
 import { BUILD_FILES_NAME, buildFileList } from './buildFiles';
 import type { BuildPlan, PlannedFile } from './buildPlan';
 import { walkFiles, type WalkedFile } from './walk';

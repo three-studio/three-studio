@@ -18,8 +18,7 @@ import {
   type SceneId,
 } from '@three-studio/core';
 import type { SceneChange } from '@three-studio/host-api';
-import { atomicWrite } from './atomicWrite';
-import { resolveInside } from './paths';
+import { atomicWrite, resolveInside } from '@three-studio/project';
 import { ProjectError, discoverScenes, readProject, updateProject } from './project';
 
 /*
