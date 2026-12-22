@@ -382,27 +382,6 @@ export type AssetApi = Invocations<AssetCalls> & {
   pathForFile: (file: File) => string;
 };
 
-export interface ScriptBuildResult {
-  /** ES module source, imported by the renderer as a blob. */
-  code: string;
-  errors: string[];
-  warnings: string[];
-  scriptCount: number;
-}
-
-export type ScriptCalls = {
-  /** Creates a script file from a template and returns its asset path. */
-  create: Call<[name: string], string>;
-  /**
-   * Writes the scripts' typings into the open project, as the window generated
-   * them: from the registries it runs, which know what each module gives
-   * scripts. The main process activates core alone, and cannot.
-   */
-  writeTypings: Call<[text: string], void>;
-};
-
-export type ScriptApi = Invocations<ScriptCalls>;
-
 export type PreferenceCalls = {
   /** Window layouts, stored in the app's data directory. */
   loadLayouts: Call<[], LayoutPreferences>;
@@ -554,7 +533,6 @@ export interface WindowIdentity {
 export interface StudioBridge extends WindowIdentity {
   readonly project: ProjectApi;
   readonly assets: AssetApi;
-  readonly scripts: ScriptApi;
   readonly build: BuildApi;
   readonly preferences: PreferencesApi;
   readonly settings: SettingsApi;
@@ -574,7 +552,6 @@ export interface StudioBridge extends WindowIdentity {
 export type HostCalls = {
   project: ProjectCalls;
   assets: AssetCalls;
-  scripts: ScriptCalls;
   build: BuildCalls;
   preferences: PreferenceCalls;
   settings: SettingsCalls;
@@ -638,16 +615,5 @@ export function decodeExportResult(value: unknown, path: DecodePath = []): Decod
     scriptCount: result.read('scriptCount', checks.number),
     size: readBuildSize(result.record('size')),
     warnings: result.read('warnings', listOf(checks.string)),
-  });
-}
-
-/** The scripts compiled into one module, with what the compiler said. */
-export function decodeScriptBuildResult(value: unknown, path: DecodePath = []): Decoded<ScriptBuildResult> {
-  const result = new RecordReader(value, path);
-  return result.done({
-    code: result.read('code', checks.string),
-    errors: result.read('errors', listOf(checks.string)),
-    warnings: result.read('warnings', listOf(checks.string)),
-    scriptCount: result.read('scriptCount', checks.number),
   });
 }

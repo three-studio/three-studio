@@ -1,4 +1,4 @@
-import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
@@ -129,6 +129,42 @@ describe('what each call on a project tells', () => {
     const path = await project.createScript('Player');
     expect(deltas.pop()).toMatchObject({ number: 3, entries: [{ kind: 'script', path }], reloaded: [] });
     expect(deltas).toEqual([]);
+  });
+
+  /*
+   * What a feature's handler writes in `assets/` — a note, a map's tiles — goes
+   * through the queue of everything else that does: a look taken between a file
+   * and its sidecar would take the one for an orphan.
+   */
+  it('says what a feature wrote, in one delta, in its turn behind the change before it', async () => {
+    const { project, brick, deltas } = await told();
+    const order: string[] = [];
+    const move = project.moveAsset(brick.path, 'props').then(() => order.push('moved'));
+    const wrote = project.writeAssets(async () => {
+      // The move before it is over on disk: this reads what it left.
+      order.push(await readFile(join(project.path, ASSETS_DIR, 'props/brick.png')).then(() => 'after the move', () => 'before the move'));
+      await put(project.path, 'textures/a.png', 'a');
+      await put(project.path, 'textures/b.png', 'b');
+      return 2;
+    });
+
+    expect(await wrote).toBe(2);
+    await move;
+    expect(order).toContain('after the move');
+    expect(deltas).toHaveLength(2);
+    expect(deltas[1]).toMatchObject({ entries: [{ path: 'assets/textures/a.png' }, { path: 'assets/textures/b.png' }] });
+  });
+
+  it('says what a feature wrote before it failed, then hands its error on', async () => {
+    const { project, deltas } = await told();
+    const failed = project.writeAssets(async () => {
+      await put(project.path, 'textures/half.png', 'half');
+      throw new Error('the network went');
+    });
+
+    await expect(failed).rejects.toThrow('the network went');
+    expect(deltas).toHaveLength(1);
+    expect(deltas[0]).toMatchObject({ entries: [{ path: 'assets/textures/half.png' }] });
   });
 
   it('is nothing when nothing changed', async () => {

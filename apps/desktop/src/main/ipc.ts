@@ -391,13 +391,6 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
       windows.showItemInFolder(target);
     },
   },
-  scripts: {
-    create: (_event, name: string): Promise<string> => session.requireProject().createScript(name),
-
-    // Text, checked by its channel, and written to one file of the open
-    // project: what the window generated, or whatever a script made up.
-    writeTypings: (_event, text: string): Promise<void> => session.requireProject().writeScriptTypings(text),
-  },
   build: {
     export: async (event): Promise<ExportResult> => {
       const project = session.requireProject();

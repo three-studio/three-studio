@@ -40,7 +40,7 @@ describe('every channel', () => {
   it('has a name of its own', () => {
     const names: string[] = [];
     eachChannel((channel) => names.push(channel.name));
-    expect(names.length).toBeGreaterThan(50);
+    expect(names.length).toBeGreaterThan(45);
     expect(new Set(names).size).toBe(names.length);
   });
 

@@ -140,10 +140,6 @@ export const samples: { readonly [G in keyof HostCalls]: SamplesOf<HostCalls[G]>
     saveDocument: { args: ['material', 'assets/materials/Brick.material.json', '{}'], reply: 10 },
     revealInFileManager: { args: ['assets/a.png'], reply: nothing },
   },
-  scripts: {
-    create: { args: ['Player'], reply: 'assets/scripts/Player.ts' },
-    writeTypings: { args: ['declare module "x" {}'], reply: nothing },
-  },
   build: {
     export: {
       args: [],

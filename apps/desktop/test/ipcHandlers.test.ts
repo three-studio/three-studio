@@ -477,11 +477,11 @@ describe('what a window sends is refused before anything is written', () => {
     const { root, invoke } = await desk();
     const typings = join(root, CACHE_DIR, 'studio-runtime.d.ts');
 
-    await invoke(CHANNELS.scripts.writeTypings, 1, "declare module '@three-studio/runtime' {}\n");
+    await invoke(SCRIPT_CHANNELS.writeTypings, 1, "declare module '@three-studio/runtime' {}\n");
     expect(await readFile(typings, 'utf8')).toBe("declare module '@three-studio/runtime' {}\n");
 
-    await expect(invoke(CHANNELS.scripts.writeTypings, 1, { text: 'declare const x: 1;' })).rejects.toThrow(
-      refusal(CHANNELS.scripts.writeTypings, '[0]: expected a string'),
+    await expect(invoke(SCRIPT_CHANNELS.writeTypings, 1, { text: 'declare const x: 1;' })).rejects.toThrow(
+      refusal(SCRIPT_CHANNELS.writeTypings, '[0]: expected a string'),
     );
     expect(await readFile(typings, 'utf8')).toBe("declare module '@three-studio/runtime' {}\n");
   });
@@ -824,7 +824,7 @@ describe('the scripts and the export of the open project', () => {
   it('makes a script, and compiles it as Play runs it', async () => {
     const { root, invoke } = await desk();
 
-    const path = await invoke(CHANNELS.scripts.create, 1, 'Spinner');
+    const path = await invoke(SCRIPT_CHANNELS.create, 1, 'Spinner');
     expect(await readFile(join(root, path), 'utf8')).toContain('class Spinner');
 
     const built = await invoke(SCRIPT_CHANNELS.build, 1);

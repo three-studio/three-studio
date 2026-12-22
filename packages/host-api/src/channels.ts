@@ -167,7 +167,7 @@ export function fourArguments<A, B, C, D>(
 
 // ---------------------------------------------------------------- the leaves
 
-const text = checked(checks.string);
+export const text = checked(checks.string);
 const textOrNull = checked(nullable(checks.string));
 const flag = checked(checks.boolean);
 /** The number of the delta a change to the assets led to. */
@@ -179,7 +179,7 @@ const texts = checked(listOf(checks.string));
 const assetSettingsJson = jsonObject('an object of settings');
 
 /** A call that answers nothing: what `ipcMain.handle` sends back for `undefined`. */
-const nothing: Decoder<void> = (value, path) =>
+export const nothing: Decoder<void> = (value, path) =>
   value === undefined ? { ok: true, value: undefined } : { ok: false, diagnostics: [invalid(path, 'nothing', value)] };
 
 const projectCreation: Decoder<{ name: string; directory: string }> = (value, path) => {
@@ -238,10 +238,6 @@ export const CHANNELS: Channels = {
     createDocument: { name: 'assets:createDocument', args: fourArguments(text, text, text, assetId), reply: changeNumber },
     saveDocument: { name: 'assets:saveDocument', args: threeArguments(text, text, text), reply: changeNumber },
     revealInFileManager: { name: 'assets:reveal', args: oneArgument(text), reply: nothing },
-  },
-  scripts: {
-    create: { name: 'scripts:create', args: oneArgument(text), reply: text },
-    writeTypings: { name: 'scripts:writeTypings', args: oneArgument(text), reply: nothing },
   },
   build: {
     export: { name: 'build:export', args: noArguments(), reply: decodeExportResult },

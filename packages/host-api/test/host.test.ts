@@ -52,10 +52,6 @@ function handlers(ran: [string, readonly unknown[]][]): BridgeHandlers<string> {
       saveDocument: answer('saveDocument', samples.assets.saveDocument.reply),
       revealInFileManager: answer('revealInFileManager', undefined),
     },
-    scripts: {
-      create: answer('create', samples.scripts.create.reply),
-      writeTypings: answer('writeTypings', undefined),
-    },
     build: {
       export: answer('export', samples.build.export.reply),
       chooseOutputDir: answer('chooseOutputDir', samples.build.chooseOutputDir.reply),

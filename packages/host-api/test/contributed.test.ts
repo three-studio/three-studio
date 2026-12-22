@@ -123,10 +123,17 @@ describe('a contributed event', () => {
 });
 
 describe("the scripts' channels", () => {
-  it('build answers a build, and refuses a reply that is none', () => {
-    const built = { code: 'export {};', errors: [], warnings: [], scriptCount: 0 };
+  it('read what crosses on each, and refuse what does not belong there', () => {
+    const built = { code: 'export {};', errors: [], warnings: ['w'], scriptCount: 1 };
     expect(SCRIPT_CHANNELS.build.args([])).toEqual({ ok: true, value: [] });
     expect(SCRIPT_CHANNELS.build.reply(structuredClone(built), [])).toEqual({ ok: true, value: built });
-    expect(SCRIPT_CHANNELS.build.reply({ code: 1 }, []).ok).toBe(false);
+    expect(SCRIPT_CHANNELS.build.reply({ ...built, code: 1 }, []).ok).toBe(false);
+
+    expect(SCRIPT_CHANNELS.create.args(['Player'])).toEqual({ ok: true, value: ['Player'] });
+    expect(SCRIPT_CHANNELS.create.args([]).ok).toBe(false);
+    expect(SCRIPT_CHANNELS.create.reply('assets/scripts/Player.ts', []).ok).toBe(true);
+
+    expect(SCRIPT_CHANNELS.writeTypings.args([{ text: 'declare const x: 1;' }]).ok).toBe(false);
+    expect(SCRIPT_CHANNELS.writeTypings.reply(undefined, []).ok).toBe(true);
   });
 });

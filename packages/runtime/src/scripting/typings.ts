@@ -314,7 +314,7 @@ ${entries.join('\n')}
  * only place a mistake shows.
  *
  * From the registries the editor window runs, and only there: the main process
- * activates core alone and must not load three, so it cannot see what a
+ * activates no runtime part and must not load three, so it cannot see what a
  * feature gives scripts. A module left out of the editor is left out of the
  * typings as it is left out of Play.
  */

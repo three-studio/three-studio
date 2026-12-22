@@ -18,9 +18,15 @@ export function createBackendRegistries(): BackendRegistries {
   return { ...createCoreRegistries(), channels: new Registry('channel') };
 }
 
-/** Registers the kernel's own: the scripts' channels. */
+/** The kernel's own: the scripts' channels, each the open project's to answer. */
+const CHANNELS: readonly ServedChannel[] = [
+  serveChannel(SCRIPT_CHANNELS.build, ({ host }) => host.project().buildScripts()),
+  serveChannel(SCRIPT_CHANNELS.create, ({ host }, name) => host.project().createScript(name)),
+  // Text, checked by its channel, and written to one file of the open project:
+  // what the window generated, or whatever a script made up.
+  serveChannel(SCRIPT_CHANNELS.writeTypings, ({ host }, text) => host.project().writeScriptTypings(text)),
+];
+
 export function activateBackend(registries: BackendRegistries): Disposable {
-  return combineDisposables([
-    registries.channels.register(serveChannel(SCRIPT_CHANNELS.build, ({ host }) => host.project().buildScripts())),
-  ]);
+  return combineDisposables(CHANNELS.map((channel) => registries.channels.register(channel)));
 }

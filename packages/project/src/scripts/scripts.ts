@@ -220,7 +220,7 @@ function generateEntry(projectPath: string, scripts: readonly AssetEntry[]): str
 /**
  * The declaration of `@three-studio/runtime` its scripts see, which the editor
  * window generates from the registries it runs (`scriptTypings`): what each
- * module gives scripts is known there, and this process activates core alone.
+ * module gives scripts is known there, and this process activates no runtime part.
  *
  * Whole or not at all, as each window of a project writes it as it opens.
  */

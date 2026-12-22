@@ -20,8 +20,8 @@ const registries = builtInRegistries();
 /*
  * A project the window opens is the window's from then on: the scripts' typings
  * are written into it from the registries the window runs, the only place that
- * knows what a module gives scripts, since the main process activates core
- * alone.
+ * knows what a module gives scripts, since the main process activates no
+ * runtime part.
  */
 
 /** A project opened on `sceneJson`, as the main process answers. */
@@ -49,7 +49,7 @@ function host() {
   const pending = () => new Promise<never>(() => {});
   return testHost({
     'assets:list': pending,
-    'scripts:writeTypings': undefined,
+    'contributed:scripts.writeTypings': undefined,
   });
 }
 
@@ -60,8 +60,8 @@ describe('a project opened in the window', () => {
 
     project.adopt(opened(serializeScene(registries, createEmptyScene())));
 
-    const typings = window.invoked.filter(([name]) => name === 'scripts:writeTypings');
-    expect(typings).toEqual([['scripts:writeTypings', [scriptTypings(registries)]]]);
+    const typings = window.invoked.filter(([name]) => name === 'contributed:scripts.writeTypings');
+    expect(typings).toEqual([['contributed:scripts.writeTypings', [scriptTypings(registries)]]]);
   });
 
   it('asks for the project the window was opened for, on its scene, and names no folder', async () => {
@@ -126,7 +126,7 @@ describe('a project changed under the window', () => {
   async function windowOn(held: HeldAssets = {}, open: OpenProject = base) {
     const host = assetsHost(
       () => held,
-      () => ({ 'scripts:writeTypings': undefined, 'project:saveScene': undefined }),
+      () => ({ 'contributed:scripts.writeTypings': undefined, 'project:saveScene': undefined }),
     );
     const services = testServices({ registries, host: host.bridge });
     const build = vi.spyOn(services.scripts, 'build').mockResolvedValue(true);

@@ -135,6 +135,15 @@ export interface Project {
   removeAssetFolder(folder: string): Promise<number>;
   createDocument(kind: string, name: string, text: string, assetId: AssetId): Promise<number>;
   saveDocument(kind: string, assetPath: string, text: string): Promise<number>;
+  /**
+   * Runs `work`, which writes in `assets/` what no member above does, in the
+   * turn of whatever writes there, then looks at the folder: every window hears
+   * what was written, whether `work` finished or threw, and the caller gets its
+   * answer or its error.
+   *
+   * Never from inside another's `work`, whose turn would wait for itself.
+   */
+  writeAssets<T>(work: () => Promise<T>): Promise<T>;
 
   /** Stages files from anywhere on the disk, and writes nothing: the import a dialog then decides. */
   openImport(sourcePaths: readonly string[], folder: string): Promise<ImportSessionState>;
@@ -276,6 +285,13 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
     return { number, folder };
   };
 
+  const writeAssets = async <T>(work: () => Promise<T>): Promise<T> => {
+    // One that throws has been looked at already, in its own turn.
+    const result = await assets.write(work);
+    await assets.rescan();
+    return result;
+  };
+
   return {
     path,
 
@@ -351,6 +367,7 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
     createDocument: (kind, name, text, assetId) =>
       assets.change(() => createDocument(registries, path, kind, name, text, assetId)),
     saveDocument: (kind, assetPath, text) => assets.change(() => saveDocument(registries, path, kind, assetPath, text)),
+    writeAssets,
 
     async openImport(sourcePaths, folder) {
       const { manifest } = await assets.snapshot();
@@ -374,11 +391,7 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
       imports.get(sessionId)?.resolvePreview(fileId, relativePath) ?? null,
 
     buildScripts: async () => compileScripts(path, (await assets.rescan()).manifest.assets),
-    async createScript(name) {
-      const script = await assets.write(() => createScript(path, name));
-      await assets.rescan();
-      return script;
-    },
+    createScript: (name) => writeAssets(() => createScript(path, name)),
     writeScriptTypings: (text) => writeScriptTypings(path, text),
 
     async exportBuild(outputDirs, onProgress) {

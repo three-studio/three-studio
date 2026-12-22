@@ -10,7 +10,7 @@ import {
   type RefusedFile,
   type SceneId,
 } from '@three-studio/core';
-import type { StudioBridge } from '@three-studio/host-api';
+import { SCRIPT_CHANNELS, callHost, type StudioBridge } from '@three-studio/host-api';
 import { AssetCache, scriptTypings, type RuntimeRegistries } from '@three-studio/runtime';
 import { createStore } from 'zustand';
 import { ipcErrorMessage } from '../commands/ipcError';
@@ -203,10 +203,10 @@ export function createProjectService(
         followAssets();
       });
       // The scripts' typings, for an editor of the author's own, written from
-      // these registries: the main process activates core alone, and cannot
+      // these registries: the main process activates no runtime part, and cannot
       // know what a module gives scripts. An aid and not the project: one that
       // cannot be written leaves the project open, as it always did.
-      void host.scripts.writeTypings(scriptTypings(registries)).catch(() => undefined);
+      void callHost(host, SCRIPT_CHANNELS.writeTypings, scriptTypings(registries)).catch(() => undefined);
       settings.adoptProject(opened.project.settings);
       set({
         summary: opened.summary,
