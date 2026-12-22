@@ -1748,6 +1748,11 @@ describe('a screenshot', () => {
     });
     expect(phone.asked).toHaveLength(1);
     expect(traced).toContain(`screenshot from iPhone · Safari saved as ${basename(path)}`);
+    // That file may now be shown, and nothing beside it: not its folder, which
+    // would open whatever the renderer named.
+    expect(devices.hasSaved(path)).toBe(true);
+    expect(devices.hasSaved(folder)).toBe(false);
+    expect(devices.hasSaved(join(folder, 'other.png'))).toBe(false);
     await phone.close();
   });
 

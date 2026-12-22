@@ -15,14 +15,9 @@ import {
   type SettingsJson,
   type CoreRegistries,
   type LayoutPreferences,
-  type DeviceScreenshot,
-  type DeviceServerStatus,
-  type LaunchSnapshotJson,
   type OpenProject,
-  type PortHolder,
   type ProjectSummary,
   type SceneId,
-  receiveLaunch,
 } from '@three-studio/core';
 import {
   EVENTS,
@@ -31,9 +26,7 @@ import {
   type ExportResult,
   type SceneChange,
 } from '@three-studio/host-api';
-import { MissingFileError, isNotFound, resolveInside } from '@three-studio/project';
-import type { DeviceServer } from './devices/DeviceServer';
-import type { AppData } from './appData';
+import { MissingFileError, isNotFound, resolveInside, type AppData } from '@three-studio/project';
 import type { AppSettings } from './appSettings';
 import { LAYOUTS_FILE, saveLayoutPreferences } from './preferences';
 import { readOutputFolders, rememberOutputFolder } from './build/outputFoldersFile';
@@ -52,14 +45,13 @@ export interface CallEvent {
 
 /**
  * What the handlers need from outside themselves: the process's registries, the
- * session, the window table, the device server and Three Studio's own files.
+ * session, the window table and Three Studio's own files.
  *
  * Given by the main's root, which made each of them, and none of it Electron's
  * by name: `import { ipcMain } from 'electron'` once put every rule here out of
  * a test's reach. What a window does when a scene changes under it is a policy
- * of the table's, which the handlers ask for rather than contain; and the
- * device server is one per process, so a test hands in one listening on
- * loopback.
+ * of the table's, which the handlers ask for rather than contain. What a
+ * feature contributes is served apart, and reads none of this (`backend.ts`).
  */
 export interface IpcDeps {
   /** Every component type the handlers decode a scene, a prefab or a launch through. */
@@ -76,44 +68,14 @@ export interface IpcDeps {
     | 'projectOf'
     | 'editorContents'
     | 'pickPaths'
-    | 'pickSavePath'
-    | 'ask'
     | 'showItemInFolder'
     | 'openPath'
   >;
-  devices: DeviceServer;
   /** Three Studio's own files: the layouts, the recents, the output folders. */
   appData: AppData;
   appSettings: AppSettings;
   /** What the windows were told, said in development. */
   trace: (line: string) => void;
-}
-
-/**
- * Asks, in a native dialog, before another Three Studio is quit to free a port.
- *
- * In the main process, and asynchronous: the renderer cannot answer it for
- * itself, so a script calling the bridge gets this dialog and never a kill,
- * and the server goes on answering phones while it is open.
- */
-async function confirmQuit(
-  windows: Pick<Windows, 'ask'>,
-  from: number,
-  holder: PortHolder,
-  port: number,
-): Promise<boolean> {
-  const program = holder.program === null ? '' : `: ${holder.program}`;
-  const pressed = await windows.ask(from, {
-    type: 'warning',
-    buttons: ['Cancel', 'Quit It'],
-    defaultId: 0,
-    cancelId: 0,
-    message: 'Quit the other Three Studio?',
-    detail:
-      `It holds port ${port} (process ${holder.pid}${program}). Quitting it closes its windows, ` +
-      'and whatever it has not saved is lost.',
-  });
-  return pressed === 1;
 }
 
 /**
@@ -125,7 +87,7 @@ async function confirmQuit(
  * handler runs (`serveChannels`).
  */
 export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
-  const { registries, session, windows, devices, appData, appSettings, trace } = deps;
+  const { registries, session, windows, appData, appSettings, trace } = deps;
 
   /** Puts a project just opened at the top of the launcher's recents, and hands it straight back. */
   const remembered = async (opened: OpenProject): Promise<OpenProject> => {
@@ -440,50 +402,6 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
   settings: {
     application: (): Promise<SettingsJson> => appSettings.json(),
     setApplication: (_event, change: SettingsJson): Promise<SettingsJson> => appSettings.set(change),
-  },
-  devices: {
-    status: (): Promise<DeviceServerStatus> => devices.status(),
-
-    start: (): Promise<DeviceServerStatus> => devices.start(),
-
-    stop: (): Promise<DeviceServerStatus> => devices.stop(),
-
-    launch: (_event, snapshot: LaunchSnapshotJson): Promise<DeviceServerStatus | null> =>
-      // Decoded by its channel, where it arrives: it is whatever the renderer
-      // sent, and it becomes the files a phone downloads. Its documents are
-      // decoded here, with the registries. See `receiveLaunch`.
-      devices.launch(session.requireProject(), receiveLaunch(registries, snapshot)),
-
-    reclaimPort: (event): Promise<DeviceServerStatus> =>
-      devices.reclaimPort((holder, port) => confirmQuit(windows, event.sender.id, holder, port)),
-
-    // It takes nothing, and the token is made here.
-    regenerateToken: (): Promise<DeviceServerStatus> => devices.regenerateToken(),
-
-    // The id goes into the trace and is matched against the link's: its
-    // channel lets only what a device could have been given get that far.
-    restart: (_event, device: string): Promise<DeviceServerStatus> => devices.restart(device),
-
-    screenshot: async (event, device: string): Promise<DeviceScreenshot | null> => {
-      const shot = await devices.screenshot(device, (defaultPath) =>
-        windows.pickSavePath(event.sender.id, {
-          title: 'Save Screenshot',
-          defaultPath,
-          filters: [{ name: 'PNG Image', extensions: ['png'] }],
-          properties: ['createDirectory', 'showOverwriteConfirmation'],
-        }),
-      );
-      // The one file *Show in Finder* may now show.
-      if (shot !== null) session.noteScreenshot(shot.path);
-      return shot;
-    },
-
-    revealScreenshot: (_event, path: string): void => {
-      if (!session.wasScreenshot(path)) {
-        throw new Error('That file was not saved by this session.');
-      }
-      windows.showItemInFolder(path);
-    },
   },
   };
 }

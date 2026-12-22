@@ -14,7 +14,7 @@ import {
   type ProjectFile,
   type Setting,
 } from '@three-studio/core';
-import type { DevicesApi } from '@three-studio/host-api';
+import { DEVICE_CHANNELS, contributedName } from '@three-studio/host-api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   captureDevice,
@@ -87,8 +87,8 @@ function status(overrides: Partial<DeviceServerStatus> = {}): DeviceServerStatus
 
 type Answers = Partial<Record<HostCall, (...args: unknown[]) => Promise<unknown>>>;
 
-/** What the device server answers with an invoke: every call of `DevicesApi` but its two events. */
-type DeviceCall = Exclude<keyof DevicesApi, 'onChanged' | 'onLog'>;
+/** What the device server answers with an invoke: every channel of `DEVICE_CHANNELS`. */
+type DeviceCall = keyof typeof DEVICE_CHANNELS;
 /** The device calls, and the write of Three Studio's settings, where the device server's are. */
 type HostCall = DeviceCall | 'setApplication';
 
@@ -109,7 +109,7 @@ const answer = vi.fn<(method: HostCall, args: readonly unknown[]) => unknown>();
 
 /** One host for the file, whose device calls reach `answer` and whose replies are decoded as the window's are. */
 const host = testHost({
-  ...Object.fromEntries(DEVICE_CALLS.map((method) => [`devices:${method}`, (...args: unknown[]) => answer(method, args)])),
+  ...Object.fromEntries(DEVICE_CALLS.map((method) => [contributedName(DEVICE_CHANNELS[method].name), (...args: unknown[]) => answer(method, args)])),
   'settings:setApplication': (...args: unknown[]) => answer('setApplication', args),
 });
 
@@ -153,7 +153,7 @@ function install(answers: Answers): Bridge {
   vi.stubGlobal('window', { open: (...args: unknown[]) => void opened.push(args) });
   return {
     get calls() {
-      return host.invoked.slice(from).map(([name, args]) => ({ method: name.replace(/^(devices|settings):/, ''), args }));
+      return host.invoked.slice(from).map(([name, args]) => ({ method: name.replace(/^(contributed:devices\.|settings:)/, ''), args }));
     },
     opened,
   };
@@ -373,7 +373,7 @@ describe('Launch on Devices', () => {
   });
 
   it('gives the Windows command on Windows', async () => {
-    const windows = onWindows({ 'devices:launch': status({ port: 7701 }) });
+    const windows = onWindows({ 'contributed:devices.launch': status({ port: 7701 }) });
     await launchProject(registries, windows);
 
     expect(lastToast(windows).description).toContain('another program');
@@ -400,7 +400,7 @@ describe('Launch on Devices', () => {
     install({
       launch: async () => {
         throw new Error(
-          "Error invoking remote method 'devices:launch': Error: Scripts did not compile:\nSpin.ts:1:28: Expected \"}\"",
+          "Error invoking remote method 'contributed:devices.launch': Error: Scripts did not compile:\nSpin.ts:1:28: Expected \"}\"",
         );
       },
     });
@@ -432,7 +432,7 @@ describe('relaunching, for live reload', () => {
   ];
 
   const REFUSAL =
-    "Error invoking remote method 'devices:launch': Error: Scripts did not compile:\nShout.ts:3:1: Expected \";\"";
+    "Error invoking remote method 'contributed:devices.launch': Error: Scripts did not compile:\nShout.ts:3:1: Expected \";\"";
 
   it('says so in one Console line, which the next relaunch folds into, and in no toast', async () => {
     let launches = 1;
@@ -738,7 +738,7 @@ describe('restarting one device', () => {
     install({
       restart: async () => {
         throw new Error(
-          "Error invoking remote method 'devices:restart': Error: That device is not connected.",
+          "Error invoking remote method 'contributed:devices.restart': Error: That device is not connected.",
         );
       },
     });
@@ -826,7 +826,7 @@ describe('a screenshot on one device', () => {
   it("names the file manager in the platform's words", async () => {
     // The same toast on Windows: the label follows the platform rather than a
     // literal that said Finder everywhere.
-    const windows = onWindows({ 'devices:screenshot': shot });
+    const windows = onWindows({ 'contributed:devices.screenshot': shot });
     seed(windows.devices.store, { status: services.devices.store.getState().status });
 
     await captureDevice(windows, 'abc12345');
@@ -848,7 +848,7 @@ describe('a screenshot on one device', () => {
     install({
       screenshot: async () => {
         throw new Error(
-          "Error invoking remote method 'devices:screenshot': Error: No frame came back from " +
+          "Error invoking remote method 'contributed:devices.screenshot': Error: No frame came back from " +
             'iPhone · Safari within 10 s. Is the game in front on the device?',
         );
       },
@@ -953,7 +953,7 @@ describe('Take Back Port', () => {
     install({
       reclaimPort: async () => {
         throw new Error(
-          "Error invoking remote method 'devices:reclaimPort': Error: Port 7700 is still in use.",
+          "Error invoking remote method 'contributed:devices.reclaimPort': Error: Port 7700 is still in use.",
         );
       },
     });
@@ -1142,7 +1142,7 @@ describe('New Device Link…', () => {
   it('says why it was refused', async () => {
     install({
       regenerateToken: async () => {
-        throw new Error("Error invoking remote method 'devices:regenerateToken': Error: EACCES");
+        throw new Error("Error invoking remote method 'contributed:devices.regenerateToken': Error: EACCES");
       },
     });
 

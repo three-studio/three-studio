@@ -1,13 +1,10 @@
-import { mkdir, mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises';
-import { createServer as createNetServer } from 'node:net';
+import { mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   ASSET_META_SUFFIX,
   ASSETS_DIR,
-  BUILD_LAYOUT,
   CACHE_DIR,
-  LAUNCH_SNAPSHOT_VERSION,
   PHYSICS_MATERIAL_ASSET_VERSION,
   PROJECT_FILE_NAME,
   assertDefined,
@@ -35,16 +32,16 @@ import {
 } from '@three-studio/core';
 import { CHANNELS, EVENTS, SCRIPT_CHANNELS, contributedName, serveChannels, type HostHandle } from '@three-studio/host-api';
 import { createProject } from '@three-studio/project';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createAppData } from '../src/main/appData';
 import { createAppSettings } from '../src/main/appSettings';
-import { serveContributed } from '../src/main/backend';
-import { DeviceServer } from '../src/main/devices/DeviceServer';
+import { createBackendHost, serveContributed } from '../src/main/backend';
 import { createHandlers, type CallEvent, type IpcDeps } from '../src/main/ipc';
 import { createSession, type Session } from '../src/main/session';
 import type { Sender } from '../src/main/windows';
 import { pngOf } from './png';
 import { builtInRegistries } from './registries';
+import { playerTemplates } from './templates';
 
 const registries = builtInRegistries();
 
@@ -60,8 +57,8 @@ const registries = builtInRegistries();
  *
  * Electron is why it went untested, so the handlers name none of it: the window
  * table is what they are given, and a plain one stands in for it here. Nothing
- * else is faked — these run against a real project on disk, a real session and
- * a real device server, and the real writes.
+ * else is faked — these run against a real project on disk and a real session,
+ * and the real writes. The devices' channels have a file of their own.
  */
 
 /** An editor window as the handlers see one: an id, a mailbox, and a grave. */
@@ -102,8 +99,6 @@ function windowTable() {
     editorContents: () => editors,
     projectOf: () => answers.project,
     pickPaths: () => Promise.resolve(answers.picked),
-    pickSavePath: () => Promise.resolve(null),
-    ask: () => Promise.resolve(0),
     showItemInFolder: (path) => void shown.push(path),
     openPath: (path) => void shown.push(path),
   };
@@ -124,37 +119,11 @@ function windowTable() {
   return { windows, timeline, shown, answers, openEditor };
 }
 
-/** A port nothing holds, below the range the system hands out to every other test's sockets. */
-async function freePort(): Promise<number> {
-  for (;;) {
-    const port = 20000 + Math.floor(Math.random() * 20000);
-    const free = await new Promise<boolean>((resolve) => {
-      const probe = createNetServer();
-      probe.once('error', () => resolve(false));
-      probe.listen(port, '127.0.0.1', () => probe.close(() => resolve(true)));
-    });
-    if (free) return port;
-  }
-}
-
 /** A file of the app's data, written as a run before this one left it. */
 async function appFile(userData: string, name: string, content: unknown): Promise<{ path: string; contents: string }> {
   const file = { path: join(userData, name), contents: JSON.stringify(content) };
   await writeFile(file.path, file.contents, 'utf8');
   return file;
-}
-
-/** Where the device server finds a player and a client, neither of them built. */
-async function templates(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), 'studio-ipc-template-'));
-  for (const [folder, name, text] of [
-    ['web-template', 'index.html', '<html><head><title>Player</title></head></html>'],
-    ['device-client', 'client.js', '// client'],
-  ] as const) {
-    await mkdir(join(root, folder), { recursive: true });
-    await writeFile(join(root, folder, name), text, 'utf8');
-  }
-  return root;
 }
 
 /**
@@ -164,31 +133,29 @@ async function templates(): Promise<string> {
 async function desk() {
   const userData = await mkdtemp(join(tmpdir(), 'studio-ipc-prefs-'));
   const devicesFile = await appFile(userData, 'devices.json', { version: 2, token: 'abcdefghijKLMNOPQRST01', screenshotFolders: {} });
-  const settingsFile = await appFile(userData, 'settings.json', { version: 1, settings: { 'devices.port': await freePort() } });
+  const settingsFile = await appFile(userData, 'settings.json', { version: 1, settings: { 'devices.port': 7701 } });
   const appData = createAppData(userData, () => undefined);
   const appSettings = createAppSettings(appData, registries, () => undefined);
-  const playerRoots = [await templates()];
-  // On loopback, so a test wakes no firewall.
-  const devices = new DeviceServer({
-    registries,
-    appData,
-    settings: appSettings,
-    certificateFile: join(userData, 'device-certificate.json'),
-    templateRoots: playerRoots,
-    listenHost: '127.0.0.1',
-  });
-  onTestFinished(async () => {
-    await devices.stop();
-  });
-
+  const playerRoots = [await playerTemplates()];
   const session = createSession({ registries, playerRoots, onAssetsChanged: () => undefined });
   const table = windowTable();
   const served = new Map<string, HostHandle<CallEvent>>();
   serveChannels(
-    createHandlers({ registries, session, windows: table.windows, devices, appData, appSettings, trace: () => undefined }),
+    createHandlers({ registries, session, windows: table.windows, appData, appSettings, trace: () => undefined }),
     (name, handle) => served.set(name, handle),
   );
-  serveContributed(registries, { project: () => session.requireProject() }, (name, handle) => served.set(name, handle));
+  const { host } = createBackendHost({
+    registries,
+    playerRoots,
+    project: () => session.requireProject(),
+    appData,
+    settings: appSettings,
+    send: () => undefined,
+    showInFileManager: () => undefined,
+    trace: () => undefined,
+  });
+  const dialogs = { ask: () => Promise.resolve(0), pickSavePath: () => Promise.resolve(null) };
+  serveContributed(registries, host, dialogs, (name, handle) => served.set(name, handle));
 
   /**
    * One call, as a window makes it, through both ends: the arguments as `ipcMain`
@@ -369,57 +336,6 @@ describe('what a window sends is refused before anything is written', () => {
     );
 
     expect(await readFile(join(root, PROJECT_FILE_NAME), 'utf8')).toBe(before);
-  });
-
-  it('refuses a launch snapshot with a material that is not one, before a phone is served anything', async () => {
-    const { root, invoke, session } = await desk();
-    const entry = await firstScene(session);
-
-    await expect(
-      invoke(CHANNELS.devices.launch, 1, {
-        version: LAUNCH_SNAPSHOT_VERSION,
-        entry: { id: entry.id, name: entry.name, sceneJson: await readFile(join(root, entry.path), 'utf8') },
-        materials: { stone: { ...createMaterial(), side: 'sideways' } },
-        physicsMaterials: {},
-        prefabs: {},
-        settings: {},
-      }),
-    ).rejects.toThrow(refusal(CHANNELS.devices.launch, '[0].materials.stone.side: expected one of'));
-    expect((await invoke(CHANNELS.devices.status, 1)).launch).toBeNull();
-  });
-
-  it('serves the entry scene exactly as the window wrote it, and refuses a snapshot from before documents were text', async () => {
-    const { root, invoke, session } = await desk();
-    const entry = await firstScene(session);
-    // Compact, which no writer of ours produces for a file: re-encoded, it would
-    // come out indented and key-sorted, and the bytes would say so. Read and
-    // written again as JSON, not as a document, whose Maps `JSON.stringify` would
-    // write as `{}`.
-    const sceneJson = JSON.stringify(JSON.parse(await readFile(join(root, entry.path), 'utf8')));
-    const snapshot = {
-      version: LAUNCH_SNAPSHOT_VERSION,
-      entry: { id: entry.id, name: entry.name, sceneJson },
-      materials: {},
-      physicsMaterials: {},
-      prefabs: {},
-      settings: {},
-    };
-
-    const status = assertDefined(await invoke(CHANNELS.devices.launch, 1, snapshot), 'the launch');
-
-    const local = assertDefined(
-      status.urls.find((url) => url.address === 'localhost'),
-      'the address of this computer',
-    ).url.replace('localhost', '127.0.0.1');
-    const manifestUrl = `${local}${BUILD_LAYOUT.manifest}`;
-    const build = await (await fetch(manifestUrl)).json();
-    const served = await (await fetch(new URL(build.scenes[0].path, manifestUrl))).text();
-    expect(served).toBe(sceneJson);
-
-    const before = { ...snapshot, version: 1, entry: { id: entry.id, name: entry.name, scene: {} } };
-    await expect(invoke(CHANNELS.devices.launch, 1, before)).rejects.toThrow(
-      refusal(CHANNELS.devices.launch, '[0].version: written in format 1'),
-    );
   });
 
   it('takes a prefab as text, writes the codec’s bytes, and reads it back equal', async () => {
@@ -635,47 +551,6 @@ describe('the assets a window asks for', () => {
   });
 });
 
-describe('restarting a device', () => {
-  it('names a device by its id, and nothing else', async () => {
-    const { invoke } = await desk();
-    await expect(invoke(CHANNELS.devices.restart, 1, '../x')).rejects.toThrow(
-      'devices:restart: arguments refused\n[0]: expected a device id, found "../x"',
-    );
-    await expect(invoke(CHANNELS.devices.restart, 1, { device: 'abc12345' })).rejects.toThrow(
-      'devices:restart: arguments refused',
-    );
-  });
-});
-
-describe('a device’s screenshot', () => {
-  it('names a device by its id, and nothing else', async () => {
-    const { invoke } = await desk();
-    await expect(invoke(CHANNELS.devices.screenshot, 1, '../x')).rejects.toThrow(
-      'devices:screenshot: arguments refused\n[0]: expected a device id, found "../x"',
-    );
-    await expect(invoke(CHANNELS.devices.screenshot, 1, { device: 'abc12345' })).rejects.toThrow(
-      'devices:screenshot: arguments refused',
-    );
-  });
-
-  it('is shown in the file manager only when this session saved it', async () => {
-    const { invoke, session, shown } = await desk();
-    const saved = join(tmpdir(), 'Level 1 — iPhone · Safari — 2026-10-01 at 14.32.05.png');
-
-    await expect(invoke(CHANNELS.devices.revealScreenshot, 1, saved)).rejects.toThrow(
-      'That file was not saved by this session.',
-    );
-    await expect(invoke(CHANNELS.devices.revealScreenshot, 1, { path: saved })).rejects.toThrow(
-      'devices:revealScreenshot: arguments refused',
-    );
-    expect(shown).toEqual([]);
-
-    session.noteScreenshot(saved);
-    await invoke(CHANNELS.devices.revealScreenshot, 1, saved);
-    expect(shown).toEqual([saved]);
-  });
-});
-
 describe('showing a file in the file manager', () => {
   it("shows a file of the project, a scene's as much as an asset's", async () => {
     const { root, invoke, shown, session } = await desk();
@@ -717,19 +592,6 @@ describe('showing a file in the file manager', () => {
       'outside the project',
     );
     expect(shown).toEqual([]);
-  });
-});
-
-describe('a new device link', () => {
-  it('changes nothing in the file but the token', async () => {
-    const { invoke, devicesFile } = await desk();
-    const found: unknown = JSON.parse(devicesFile.contents);
-
-    await invoke(CHANNELS.devices.regenerateToken, 1);
-
-    const written: unknown = JSON.parse(await readFile(devicesFile.path, 'utf8'));
-    expect(written).toEqual({ version: 2, token: expect.any(String), screenshotFolders: {} });
-    expect(written).not.toEqual(found);
   });
 });
 

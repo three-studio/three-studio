@@ -1,16 +1,24 @@
 import type { Decoded } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import { CHANNELS, EVENTS, type Call, type Calls, type Channel, type ChannelsOf, type HostCalls } from '../src/index';
-import { samples, type SamplesOf } from './samples';
+import {
+  CHANNELS,
+  DEVICE_CHANNELS,
+  DEVICE_EVENTS,
+  EVENTS,
+  SCRIPT_CHANNELS,
+  type Calls,
+  type ChannelsOf,
+  type HostCalls,
+} from '../src/index';
+import { eachContributed, samples, status, type SamplesOf, type Visit } from './samples';
 
 /*
  * Every channel's decoders, on one sample each: what the window sends and what
  * the host answers decode to themselves, and a value that is not one is
- * refused where it sits. The samples are typed by the call tables, so a call
- * without one does not compile, and this walks them all.
+ * refused where it sits. The kernel's samples are typed by the call tables, so
+ * a call without one does not compile, and this walks them all, then those of
+ * the channels features contribute.
  */
-
-type Visit = <A extends readonly unknown[], R>(channel: Channel<A, R>, sample: Call<A, R>) => void;
 
 function keysOf<T extends object>(record: T): (keyof T)[] {
   return Object.keys(record).filter((key): key is Extract<keyof T, string> => Object.hasOwn(record, key));
@@ -18,6 +26,7 @@ function keysOf<T extends object>(record: T): (keyof T)[] {
 
 function eachChannel(visit: Visit): void {
   for (const group of keysOf(CHANNELS)) eachOfGroup(group, visit);
+  eachContributed(visit);
 }
 
 function eachOfGroup<G extends keyof HostCalls>(group: G, visit: Visit): void {
@@ -40,8 +49,14 @@ describe('every channel', () => {
   it('has a name of its own', () => {
     const names: string[] = [];
     eachChannel((channel) => names.push(channel.name));
-    expect(names.length).toBeGreaterThan(45);
+    expect(names.length).toBeGreaterThan(50);
     expect(new Set(names).size).toBe(names.length);
+  });
+
+  it('is walked here, a contributed one like the kernel\'s', () => {
+    const contributed: string[] = [];
+    eachContributed((channel) => contributed.push(channel.name));
+    expect(contributed.sort()).toEqual([...Object.values(SCRIPT_CHANNELS), ...Object.values(DEVICE_CHANNELS)].map(({ name }) => name).sort());
   });
 
   it('decodes its sample\'s arguments and reply to themselves, as they cross', () => {
@@ -80,8 +95,8 @@ describe('a reply missing a field', () => {
     const { scene: _scene, ...contents } = samples.project.createScene.reply;
     expect(faults(CHANNELS.project.createScene.reply(contents, []))).toEqual(['scene: is missing']);
 
-    const { devices: _devices, ...status } = samples.devices.status.reply;
-    expect(faults(CHANNELS.devices.status.reply(status, []))).toEqual(['devices: is missing']);
+    const { devices: _devices, ...rest } = status;
+    expect(faults(DEVICE_CHANNELS.status.reply(rest, []))).toEqual(['devices: is missing']);
 
     const result = samples.build.export.reply;
     const { assets: _assets, ...size } = result.size;
@@ -94,7 +109,7 @@ describe('an argument out of its rule', () => {
     expect(faults(CHANNELS.project.readScene.args([42]))).toEqual(['[0]: expected a string, found 42']);
     expect(faults(CHANNELS.project.open.args([3]))).toEqual(['[0]: expected a scene id or null, found 3']);
     expect(faults(CHANNELS.assets.createDocument.args(['prefab', 'Crate', '{}', '']))).toEqual(['[3]: expected an asset id, found ""']);
-    expect(faults(CHANNELS.devices.restart.args(['../x']))).toEqual(['[0]: expected a device id, found "../x"']);
+    expect(faults(DEVICE_CHANNELS.restart.args(['../x']))).toEqual(['[0]: expected a device id, found "../x"']);
   });
 });
 
@@ -124,9 +139,9 @@ describe('the events', () => {
     const delta = { number: 2, entries: manifest.assets, removed: [], folders: null, refused: manifest.refused, documents, reloaded: [] };
     expect(EVENTS.assetsChanged.decode(structuredClone(delta), [])).toEqual({ ok: true, value: delta });
     expect(faults(EVENTS.assetsChanged.decode({ ...delta, removed: 'all' }, []))).toEqual([expect.stringContaining('removed: expected a list')]);
-    expect(EVENTS.devicesChanged.decode(structuredClone(samples.devices.status.reply), []).ok).toBe(true);
+    expect(DEVICE_EVENTS.changed.decode(structuredClone(status), []).ok).toBe(true);
     expect(EVENTS.buildProgress.decode({ fraction: 0.5, step: 'Scenes' }, []).ok).toBe(true);
-    expect(faults(EVENTS.devicesLog.decode({}, [])).length).toBe(5);
+    expect(faults(DEVICE_EVENTS.log.decode({}, [])).length).toBe(5);
     expect(EVENTS.settingsChanged.decode({ 'editor.snap.move': 0.25 }, []).ok).toBe(true);
     expect(faults(EVENTS.settingsChanged.decode({ 'editor.snap.move': Number.NaN }, []))).toEqual([
       'editor.snap.move: expected a JSON value, found NaN',

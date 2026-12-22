@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   CHANNELS,
   EVENTS,
-  SCRIPT_CHANNELS,
   callHost,
   contributedName,
   createStudioBridge,
@@ -119,21 +118,5 @@ describe('a contributed event', () => {
     stop();
     expect(listeners.size).toBe(0);
     error.mockRestore();
-  });
-});
-
-describe("the scripts' channels", () => {
-  it('read what crosses on each, and refuse what does not belong there', () => {
-    const built = { code: 'export {};', errors: [], warnings: ['w'], scriptCount: 1 };
-    expect(SCRIPT_CHANNELS.build.args([])).toEqual({ ok: true, value: [] });
-    expect(SCRIPT_CHANNELS.build.reply(structuredClone(built), [])).toEqual({ ok: true, value: built });
-    expect(SCRIPT_CHANNELS.build.reply({ ...built, code: 1 }, []).ok).toBe(false);
-
-    expect(SCRIPT_CHANNELS.create.args(['Player'])).toEqual({ ok: true, value: ['Player'] });
-    expect(SCRIPT_CHANNELS.create.args([]).ok).toBe(false);
-    expect(SCRIPT_CHANNELS.create.reply('assets/scripts/Player.ts', []).ok).toBe(true);
-
-    expect(SCRIPT_CHANNELS.writeTypings.args([{ text: 'declare const x: 1;' }]).ok).toBe(false);
-    expect(SCRIPT_CHANNELS.writeTypings.reply(undefined, []).ok).toBe(true);
   });
 });

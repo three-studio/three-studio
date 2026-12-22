@@ -22,10 +22,9 @@ import {
   type HostTransport,
   type WindowIdentity,
 } from '@three-studio/host-api';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createAppData } from '../apps/desktop/src/main/appData';
 import { createAppSettings } from '../apps/desktop/src/main/appSettings';
-import { DeviceServer } from '../apps/desktop/src/main/devices/DeviceServer';
 import { createHandlers, type CallEvent } from '../apps/desktop/src/main/ipc';
 import { createSession } from '../apps/desktop/src/main/session';
 import type { Sender } from '../apps/desktop/src/main/windows';
@@ -77,17 +76,6 @@ async function studio() {
   const userData = await mkdtemp(join(tmpdir(), 'studio-deltas-data-'));
   const appData = createAppData(userData, () => undefined);
   const appSettings = createAppSettings(appData, registries, () => undefined);
-  const devices = new DeviceServer({
-    registries,
-    appData,
-    settings: appSettings,
-    certificateFile: join(userData, 'device-certificate.json'),
-    templateRoots: [],
-    listenHost: '127.0.0.1',
-  });
-  onTestFinished(async () => {
-    await devices.stop();
-  });
   const { path } = await session.create('Two Windows', await mkdtemp(join(tmpdir(), 'studio-deltas-')));
 
   const served = new Map<string, HostHandle<CallEvent>>();
@@ -105,12 +93,9 @@ async function studio() {
         editorContents: () => editors,
         projectOf: () => path,
         pickPaths: () => Promise.resolve([]),
-        pickSavePath: () => Promise.resolve(null),
-        ask: () => Promise.resolve(0),
         showItemInFolder: () => undefined,
         openPath: () => undefined,
       },
-      devices,
       appData,
       appSettings,
       trace: () => undefined,

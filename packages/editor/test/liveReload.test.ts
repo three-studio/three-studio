@@ -44,7 +44,7 @@ const registries = builtInRegistries();
  * server's next status would say.
  */
 const host = testHost({
-  'devices:launch': () => {
+  'contributed:devices.launch': () => {
     const status = running(`L${sent().length + 1}`);
     seed(services.devices.store, { status });
     return status;
@@ -375,7 +375,7 @@ let firstCall = 0;
 const sent = (): LaunchSnapshotJson[] =>
   host.invoked
     .slice(firstCall)
-    .filter(([name]) => name === 'devices:launch')
+    .filter(([name]) => name === 'contributed:devices.launch')
     .map(([, args]) => unwrap(decodeLaunchSnapshotJson(args[0]), 'Launch'));
 const stops: (() => void)[] = [];
 let cube = fixedId('entity', 'cube');

@@ -372,7 +372,8 @@ describe('the layers keep the kernel order', () => {
       [
         ...['Project', 'ProjectError', 'ProjectHost', 'createProject', 'openProject'],
         // What the app's features register on the project's side, and what their handlers work with.
-        ...['BackendCall', 'BackendHost', 'BackendRegistries', 'ServedChannel', 'activateBackend', 'createBackendRegistries', 'serveChannel'],
+        ...['BackendRegistries', 'ServedChannel', 'activateBackend', 'createBackendRegistries', 'serveChannel'],
+        ...['AppData', 'AppDataFile', 'AskingWindow', 'BackendCall', 'BackendHost'],
         // The app's own files, and the paths a window names.
         ...['MissingFileError', 'PathEscapeError', 'atomicWrite', 'isNotFound', 'resolveInside'],
         // What the device server serves a launch from.

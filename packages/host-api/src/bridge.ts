@@ -5,12 +5,8 @@ import type {
   AssetImportResult,
   AssetSettingsJson,
   AssetSnapshotJson,
-  DeviceLogs,
-  DeviceScreenshot,
-  DeviceServerStatus,
   ImportPlanItem,
   ImportSessionStateJson,
-  LaunchSnapshotJson,
   LayoutPreferences,
   OpenProject,
   ProjectContents,
@@ -427,75 +423,6 @@ export interface AppDataNotice {
 }
 
 /**
- * The device server: a phone on the same network runs what is on screen.
- *
- * Every member but the screenshot's answers with the whole status, which is
- * small, so a window never has to piece one together. Nothing here lets the
- * renderer read a file or open a connection: it asks the main process to
- * serve, and what is served is decided there. A screenshot is written where
- * the person says, in a dialog the main process shows.
- */
-export type DeviceCalls = {
-  status: Call<[], DeviceServerStatus>;
-  /** Listens, on the kept port or the next free one above it. */
-  start: Call<[], DeviceServerStatus>;
-  /** Closes the server and every connection, and forgets the launch and every device, each told first. */
-  stop: Call<[], DeviceServerStatus>;
-  /**
-   * Serves what is on screen: the snapshot Play would run, unsaved edits
-   * included, and restarts every connected device on it. Starts the server
-   * when it is stopped, once the launch is ready, so scripts that do not
-   * compile refuse it and leave the server as it was.
-   *
-   * Resolves the status in which this launch is current, or `null` when a
-   * newer launch — from any window — or a stop dropped it while it was
-   * prepared. That is how a window knows whether the devices run its launch,
-   * which a status of the moment cannot say.
-   */
-  launch: Call<[snapshot: LaunchSnapshotJson], DeviceServerStatus | null>;
-  /**
-   * Moves a server that slid back onto the kept port. When another Three
-   * Studio holds it, the main process asks in a native dialog before quitting
-   * it: no process id crosses the bridge, so a script calling this gets the
-   * dialog, never a kill.
-   */
-  reclaimPort: Call<[], DeviceServerStatus>;
-  /**
-   * A new link: a new token, made and written in the main process. A running
-   * server answers it at once, and no longer the old one — every link a device
-   * saved stops working.
-   */
-  regenerateToken: Call<[], DeviceServerStatus>;
-  /**
-   * Restarts one device on the current launch, as Launch restarts them all —
-   * without taking a new snapshot. Refused before anything is launched, and
-   * for a device with no stream to be told on.
-   */
-  restart: Call<[device: string], DeviceServerStatus>;
-  /**
-   * Takes the next frame a device running the current launch draws, then asks
-   * the person where to save it, in a native Save dialog, and saves it there.
-   * Resolves what was written once it is, or `null` when the person cancelled
-   * the dialog. Refused for a device that is not running the game, and when
-   * no frame comes back in time.
-   */
-  screenshot: Call<[device: string], DeviceScreenshot | null>;
-  /** Shows a screenshot in the file manager: only one this session saved. */
-  revealScreenshot: Call<[path: string], void>;
-};
-
-export type DevicesApi = Invocations<DeviceCalls> & {
-  /** Every new status of the server, in order. Returns an unsubscribe. */
-  onChanged: (listener: (status: DeviceServerStatus) => void) => () => void;
-  /**
-   * Each batch of lines a device's page logged, as it arrives, with the
-   * device's name and browser. Every editor window hears every device.
-   * Returns an unsubscribe.
-   */
-  onLog: (listener: (logs: DeviceLogs) => void) => () => void;
-};
-
-/**
  * What a window is, read from what it was handed when it was made: through argv
  * and the URL, never over IPC — see `WindowRole`.
  */
@@ -536,7 +463,6 @@ export interface StudioBridge extends WindowIdentity {
   readonly build: BuildApi;
   readonly preferences: PreferencesApi;
   readonly settings: SettingsApi;
-  readonly devices: DevicesApi;
   /**
    * The channels and events features contribute, and the bridge's one door
    * whose values nobody has decoded: `callHost` and `listenHost` go through it
@@ -555,7 +481,6 @@ export type HostCalls = {
   build: BuildCalls;
   preferences: PreferenceCalls;
   settings: SettingsCalls;
-  devices: DeviceCalls;
 };
 
 // ------------------------------------------------------------- the bridge's own payloads

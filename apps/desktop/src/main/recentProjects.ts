@@ -1,5 +1,5 @@
 import { decodeRecentProjects, type ProjectSummary, type RecentProjects } from '@three-studio/core';
-import type { AppData, AppDataFile } from './appData';
+import type { AppData, AppDataFile } from '@three-studio/project';
 
 const MAX_ENTRIES = 20;
 

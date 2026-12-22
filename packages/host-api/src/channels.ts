@@ -5,12 +5,8 @@ import {
   decodeAssetFolderChange,
   decodeAssetImportResult,
   decodeAssetSnapshot,
-  decodeDeviceLogs,
-  decodeDeviceScreenshot,
-  decodeDeviceServerStatus,
   decodeImportPlanItem,
   decodeImportSessionState,
-  decodeLaunchSnapshotJson,
   decodeLayoutPreferences,
   decodeOpenProject,
   decodeProjectContents,
@@ -18,12 +14,10 @@ import {
   decodeProjectSummary,
   decodeSettingsJson,
   invalid,
-  isDeviceId,
   jsonObject,
   listDecoder,
   listOf,
   nullable,
-  orNull,
   RecordReader,
   recordDecoder,
   type Decoded,
@@ -187,9 +181,6 @@ const projectCreation: Decoder<{ name: string; directory: string }> = (value, pa
   return input.done({ name: input.read('name', checks.string), directory: input.read('directory', checks.string) });
 };
 
-/** A device is named by the id its page made up, of the form the device protocol checks. */
-const deviceId = checked({ expected: 'a device id', is: isDeviceId, standIn: '' });
-
 // ---------------------------------------------------------------- the table
 
 /**
@@ -253,33 +244,18 @@ export const CHANNELS: Channels = {
     application: { name: 'settings:application', args: noArguments(), reply: decodeSettingsJson },
     setApplication: { name: 'settings:setApplication', args: oneArgument(decodeSettingsJson), reply: decodeSettingsJson },
   },
-  devices: {
-    status: { name: 'devices:status', args: noArguments(), reply: decodeDeviceServerStatus },
-    start: { name: 'devices:start', args: noArguments(), reply: decodeDeviceServerStatus },
-    stop: { name: 'devices:stop', args: noArguments(), reply: decodeDeviceServerStatus },
-    launch: { name: 'devices:launch', args: oneArgument(decodeLaunchSnapshotJson), reply: orNull(decodeDeviceServerStatus) },
-    reclaimPort: { name: 'devices:reclaimPort', args: noArguments(), reply: decodeDeviceServerStatus },
-    regenerateToken: { name: 'devices:regenerateToken', args: noArguments(), reply: decodeDeviceServerStatus },
-    restart: { name: 'devices:restart', args: oneArgument(deviceId), reply: decodeDeviceServerStatus },
-    screenshot: { name: 'devices:screenshot', args: oneArgument(deviceId), reply: orNull(decodeDeviceScreenshot) },
-    revealScreenshot: { name: 'devices:revealScreenshot', args: oneArgument(text), reply: nothing },
-  },
 };
 
 /**
  * The messages that are no call and reply. All but one are the host speaking
  * first — a project that changed under another window, its assets changed under
- * any, an export's progress,
- * the device server's status, the lines a device logged, Three Studio's
- * settings changed, a file of its own data not read —, and one is the window
- * telling and not asking.
+ * any, an export's progress, Three Studio's settings changed, a file of its own
+ * data not read —, and one is the window telling and not asking.
  */
 export const EVENTS = {
   projectChanged: { name: 'project:changed', decode: decodeProjectContents },
   assetsChanged: { name: 'assets:changed', decode: decodeAssetDelta },
   buildProgress: { name: 'build:progress', decode: decodeExportProgress },
-  devicesChanged: { name: 'devices:changed', decode: decodeDeviceServerStatus },
-  devicesLog: { name: 'devices:log', decode: decodeDeviceLogs },
   settingsChanged: { name: 'settings:changed', decode: decodeSettingsJson },
   appDataRefused: { name: 'appData:refused', decode: decodeAppDataNotice },
   setDirty: { name: 'project:setDirty', decode: flag },

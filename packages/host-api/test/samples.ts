@@ -10,7 +10,7 @@ import {
   type ProjectContents,
   type ProjectFile,
 } from '@three-studio/core';
-import type { Call, Calls, HostCalls, SceneChange } from '../src/index';
+import { DEVICE_CHANNELS, SCRIPT_CHANNELS, type Call, type Calls, type Channel, type HostCalls, type SceneChange } from '../src/index';
 
 /*
  * One call of each channel, its arguments and its reply, as the window and the
@@ -70,7 +70,7 @@ const asset: AssetEntry = {
 
 const staged = { sessionId: 's', files: [], folder: '' };
 
-const status: DeviceServerStatus = {
+export const status: DeviceServerStatus = {
   state: 'stopped',
   transport: 'http',
   port: 7700,
@@ -170,27 +170,35 @@ export const samples: { readonly [G in keyof HostCalls]: SamplesOf<HostCalls[G]>
     application: { args: [], reply: { 'editor.snap.move': 0.25 } },
     setApplication: { args: [{ 'editor.snap.move': 0.5 }], reply: {} },
   },
-  devices: {
-    status: { args: [], reply: status },
-    start: { args: [], reply: { ...status, state: 'running' } },
-    stop: { args: [], reply: status },
-    launch: {
-      args: [
-        {
-          version: LAUNCH_SNAPSHOT_VERSION,
-          entry: { id: SCENE, name: 'Main', sceneJson: '{}' },
-          materials: { [ASSET]: createMaterial() },
-          physicsMaterials: {},
-          prefabs: {},
-          settings: { 'rendering.shadows': false },
-        },
-      ],
-      reply: null,
-    },
-    reclaimPort: { args: [], reply: status },
-    regenerateToken: { args: [], reply: status },
-    restart: { args: ['abc12345'], reply: status },
-    screenshot: { args: ['abc12345'], reply: { path: '/shots/a.png', width: 1, height: 1, bytes: 1 } },
-    revealScreenshot: { args: ['/shots/a.png'], reply: nothing },
-  },
 };
+
+/** A channel, with one call of it. */
+export type Visit = <A extends readonly unknown[], R>(channel: Channel<A, R>, sample: Call<A, R>) => void;
+
+/** One call of each contributed channel. Written out, since no table of the kernel's types them: a test holds that none is left out. */
+export function eachContributed(visit: Visit): void {
+  visit(SCRIPT_CHANNELS.build, { args: [], reply: { code: 'export {}', errors: [], warnings: ['w'], scriptCount: 1 } });
+  visit(SCRIPT_CHANNELS.create, { args: ['Player'], reply: 'assets/scripts/Player.ts' });
+  visit(SCRIPT_CHANNELS.writeTypings, { args: ['declare module "x" {}'], reply: nothing });
+  visit(DEVICE_CHANNELS.status, { args: [], reply: status });
+  visit(DEVICE_CHANNELS.start, { args: [], reply: { ...status, state: 'running' } });
+  visit(DEVICE_CHANNELS.stop, { args: [], reply: status });
+  visit(DEVICE_CHANNELS.launch, {
+    args: [
+      {
+        version: LAUNCH_SNAPSHOT_VERSION,
+        entry: { id: SCENE, name: 'Main', sceneJson: '{}' },
+        materials: { [ASSET]: createMaterial() },
+        physicsMaterials: {},
+        prefabs: {},
+        settings: { 'rendering.shadows': false },
+      },
+    ],
+    reply: null,
+  });
+  visit(DEVICE_CHANNELS.reclaimPort, { args: [], reply: status });
+  visit(DEVICE_CHANNELS.regenerateToken, { args: [], reply: status });
+  visit(DEVICE_CHANNELS.restart, { args: ['abc12345'], reply: status });
+  visit(DEVICE_CHANNELS.screenshot, { args: ['abc12345'], reply: { path: '/shots/a.png', width: 1, height: 1, bytes: 1 } });
+  visit(DEVICE_CHANNELS.revealScreenshot, { args: ['/shots/a.png'], reply: nothing });
+}

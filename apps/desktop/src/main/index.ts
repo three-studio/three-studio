@@ -6,8 +6,8 @@ import { activateBackend, createBackendRegistries, esbuildBinaryPath } from '@th
 import { BrowserWindow, app, session as webSession, ipcMain, type IpcMainEvent } from 'electron';
 import { createAppData } from './appData';
 import { createAppSettings } from './appSettings';
-import { serveContributed } from './backend';
-import { DeviceServer } from './devices/DeviceServer';
+import { createBackendHost, serveContributed } from './backend';
+import { activateDevices } from './devices/channels';
 import { createHandlers, type CallEvent } from './ipc';
 import { handleAssetProtocol, handleImportProtocol, registerAssetScheme } from './protocol';
 import { applyContentSecurityPolicy } from './security';
@@ -63,6 +63,8 @@ void app.whenReady().then(async () => {
   // which assets each component names for an export.
   particlesCore.activate(registries);
   activateBackend(registries);
+  // The devices' channels are the app's own: their server lives here.
+  activateDevices(registries);
 
   // What the process remembers and the windows it shows: made here, once, and
   // handed to whatever reads them, so that no module holds either.
@@ -83,9 +85,8 @@ void app.whenReady().then(async () => {
     onProjectLeft: () => {
       // Any import still open goes with it.
       session.release();
-      // The server serves the project's files, and nothing else would close it
-      // once the last window showing them has gone.
-      void devices.stop();
+      // Then what the features hold of it: the device server serves its files.
+      projectLeft();
     },
     // At each focus, with no throttle: a look that finds nothing is a few tens
     // of milliseconds for thousands of assets, during which this process goes
@@ -103,13 +104,15 @@ void app.whenReady().then(async () => {
   // `followWithSmokeDevice`.
   const smokeDevice = process.env['STUDIO_SMOKE_DEVICE'] ? followWithSmokeDevice() : null;
 
-  // What the device server says goes to every editor window alike: each one
-  // shows the server, and any of them may be the one whose Console is open.
-  const toEditors = <T>(event: HostEvent<T>, payload: T): void => {
+  // Every editor window alike, by a message's wire name: the kernel's events,
+  // and those the features tell.
+  const sendEditors = (name: string, value: unknown): void => {
     for (const editor of windows.editorContents()) {
-      if (!editor.isDestroyed()) sendEvent(editor, event, payload);
+      if (!editor.isDestroyed()) editor.send(name, value);
     }
+    smokeDevice?.send(name, value);
   };
+  const toEditors = <T>(event: HostEvent<T>, payload: T): void => sendEvent({ send: sendEditors }, event, payload);
 
   // Three Studio's own files, read and written by this process alone. What a
   // file not read says goes to every window, the launcher's included: any of
@@ -122,30 +125,25 @@ void app.whenReady().then(async () => {
   const appData = createAppData(app.getPath('userData'), (notice) => toWindows(EVENTS.appDataRefused, notice));
   const appSettings = createAppSettings(appData, registries, (json) => toEditors(EVENTS.settingsChanged, json));
 
-  // One per process, and idle until something asks it to serve: it listens on
-  // every interface, so it must never be listening without someone knowing.
-  const devices = new DeviceServer({
+  // What the features' handlers work with, one for the process: a service one
+  // of them keeps, the device server first, is made on it at its first use.
+  const { host, projectLeft } = createBackendHost({
     registries,
+    playerRoots,
+    project: () => session.requireProject(),
     appData,
     settings: appSettings,
-    certificateFile: join(app.getPath('userData'), 'device-certificate.json'),
-    templateRoots: playerRoots,
-    onChange: (status) => {
-      toEditors(EVENTS.devicesChanged, status);
-      smokeDevice?.(status);
-    },
-    onLog: (logs) => toEditors(EVENTS.devicesLog, logs),
+    send: sendEditors,
+    showInFileManager: (path) => windows.showItemInFolder(path),
     trace: (line) => {
-      if (isDev) console.log(`[devices] ${line}`);
+      if (isDev) console.log(line);
     },
   });
-  app.on('will-quit', () => void devices.stop());
 
   const handlers = createHandlers({
     registries,
     session,
     windows,
-    devices,
     appData,
     appSettings,
     trace: (line) => {
@@ -156,7 +154,7 @@ void app.whenReady().then(async () => {
   const register = (name: string, handle: HostHandle<CallEvent>): void =>
     ipcMain.handle(name, (event, ...args: unknown[]) => handle(event, args));
   serveChannels(handlers, register);
-  serveContributed(registries, { project: () => session.requireProject() }, register);
+  serveContributed(registries, host, windows, register);
   // The one thing a window says without asking: whether it holds unsaved work.
   ipcMain.on(
     EVENTS.setDirty.name,

@@ -70,16 +70,16 @@ describe('the client', () => {
     const heard = vi.fn();
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
-    const stop = bridge.devices.onChanged(heard);
-    const deliver = listeners.get(EVENTS.devicesChanged.name);
-    deliver?.(samples.devices.status.reply);
-    deliver?.({ state: 'paused' });
+    const stop = bridge.build.onProgress(heard);
+    const deliver = listeners.get(EVENTS.buildProgress.name);
+    deliver?.({ fraction: 0.5, step: 'Scenes' });
+    deliver?.({ fraction: 'half' });
 
-    expect(heard.mock.calls).toEqual([[samples.devices.status.reply]]);
+    expect(heard.mock.calls).toEqual([[{ fraction: 0.5, step: 'Scenes' }]]);
     expect(error).toHaveBeenCalledTimes(1);
-    expect(String(error.mock.calls[0]?.[0])).toMatch(/^devices:changed: event refused/);
+    expect(String(error.mock.calls[0]?.[0])).toMatch(/^build:progress: event refused/);
     stop();
-    expect(listeners.has(EVENTS.devicesChanged.name)).toBe(false);
+    expect(listeners.has(EVENTS.buildProgress.name)).toBe(false);
     error.mockRestore();
   });
 

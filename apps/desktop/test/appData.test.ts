@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { checks, RecordReader, type DecodePath, type Decoded } from '@three-studio/core';
 import type { AppDataNotice } from '@three-studio/host-api';
 import { describe, expect, it } from 'vitest';
-import { createAppData, type AppDataFile } from '../src/main/appData';
+import type { AppDataFile } from '@three-studio/project';
+import { createAppData } from '../src/main/appData';
 
 /*
  * Three Studio's own files, read alike: decoded past the version stamped, and

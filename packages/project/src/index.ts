@@ -10,7 +10,8 @@ export type { ProjectHost } from './host';
 // What the app's features register on the project's side, and what their handlers work with.
 export { activateBackend, createBackendRegistries, type BackendRegistries } from './backend/registries';
 export { serveChannel, type ServedChannel } from './backend/channel';
-export type { BackendCall, BackendHost } from './backend/host';
+export type { AskingWindow, BackendCall, BackendHost } from './backend/host';
+export type { AppData, AppDataFile } from './backend/appData';
 
 // Files written whole, and paths that stay inside the folder they are named in.
 export { atomicWrite } from './atomicWrite';

@@ -66,17 +66,6 @@ function handlers(ran: [string, readonly unknown[]][]): BridgeHandlers<string> {
       application: answer('application', samples.settings.application.reply),
       setApplication: answer('setApplication', samples.settings.setApplication.reply),
     },
-    devices: {
-      status: answer('status', samples.devices.status.reply),
-      start: answer('start', samples.devices.start.reply),
-      stop: answer('stop', samples.devices.stop.reply),
-      launch: answer('launch', samples.devices.launch.reply),
-      reclaimPort: answer('reclaimPort', samples.devices.reclaimPort.reply),
-      regenerateToken: answer('regenerateToken', samples.devices.regenerateToken.reply),
-      restart: answer('restart', samples.devices.restart.reply),
-      screenshot: answer('screenshot', samples.devices.screenshot.reply),
-      revealScreenshot: answer('revealScreenshot', undefined),
-    },
   };
 }
 

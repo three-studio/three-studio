@@ -21,9 +21,7 @@ import {
   type SettingId,
   type SettingsValues,
 } from '@three-studio/core';
-import { atomicWrite, findDeviceClient, findTemplate, type Launch, type Project } from '@three-studio/project';
-import type { AppData } from '../appData';
-import type { AppSettings } from '../appSettings';
+import { atomicWrite, findDeviceClient, findTemplate, type AppData, type BackendHost, type Launch, type Project } from '@three-studio/project';
 import {
   deviceUrls,
   isFromOutside,
@@ -54,7 +52,7 @@ export interface DeviceServerOptions {
    * Three Studio's settings, where the port, the protocol, the address and
    * the launch options are: read at a start, and followed while running.
    */
-  settings: Pick<AppSettings, 'values' | 'onChange'>;
+  settings: BackendHost['settings'];
   /** `device-certificate.json`, beside it: the certificate HTTPS is served under, and its key. */
   certificateFile: string;
   /** Where to look for the prebuilt player, as the exporter looks, and for the device client beside it. */
@@ -186,6 +184,12 @@ export class DeviceServer {
   private changes: Promise<void> = Promise.resolve();
   /** Screenshots under way, by device: asked again meanwhile, a device gives the same one. */
   private readonly screenshots = new Map<string, Promise<DeviceScreenshot | null>>();
+  /**
+   * The screenshots this run saved, and the whole of what makes *Show in
+   * Finder* safe: the renderer may have a file it was just handed back shown,
+   * and nothing beside it.
+   */
+  private readonly saved = new Set<string>();
   /** The last Save dialog in line: one at a time, whichever device its frame came from. */
   private dialogs: Promise<unknown> = Promise.resolve();
 
@@ -326,6 +330,11 @@ export class DeviceServer {
     return taken;
   }
 
+  /** Whether that file is a screenshot this run saved, which it may then show. */
+  hasSaved(path: string): boolean {
+    return this.saved.has(path);
+  }
+
   private async takeScreenshot(
     device: string,
     choose: ChooseScreenshotPath,
@@ -380,6 +389,7 @@ export class DeviceServer {
     }
     const path = withPngExtension(chosen);
     await atomicWrite(path, frame.bytes);
+    this.saved.add(path);
     if (dirname(path) !== remembered) await rememberScreenshotFolder(appData, projectPath, dirname(path));
     this.trace(`screenshot from ${label} saved as ${basename(path)}`);
     return { path, width: frame.width, height: frame.height, bytes: frame.bytes.length };

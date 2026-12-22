@@ -5,7 +5,7 @@ import { createProject, openProject, type Project, type ProjectHost } from '@thr
 /*
  * What the main process remembers between calls.
  *
- * Four facts, and they are together because they have the same lifetime — the
+ * Three facts, and they are together because they have the same lifetime — the
  * run of the app — and because more than one module reads each of them: the
  * handlers, the window table, the asset protocol. The main's root makes the one
  * session and hands it to each of them; a test makes its own, and what it holds
@@ -51,10 +51,6 @@ export interface Session {
   /** A folder this run exported to, which it may then reveal. */
   noteExport(directory: string): void;
   wasExported(directory: string): boolean;
-
-  /** A device's screenshot this run saved, which it may then show. */
-  noteScreenshot(path: string): void;
-  wasScreenshot(path: string): boolean;
 }
 
 /**
@@ -108,14 +104,6 @@ export function createSession(host: ProjectHost): Session {
    */
   const exported = new Set<string>();
 
-  /*
-   * The device screenshots this run saved, for *Show in Finder* — a set apart
-   * from the exports, for the same reason, and of files rather than folders:
-   * the renderer may have the file it was just handed back shown, and nothing
-   * beside it.
-   */
-  const screenshots = new Set<string>();
-
   return {
     project: () => project,
     requireProject() {
@@ -158,8 +146,5 @@ export function createSession(host: ProjectHost): Session {
 
     noteExport: (directory) => void exported.add(directory),
     wasExported: (directory) => exported.has(directory),
-
-    noteScreenshot: (path) => void screenshots.add(path),
-    wasScreenshot: (path) => screenshots.has(path),
   };
 }

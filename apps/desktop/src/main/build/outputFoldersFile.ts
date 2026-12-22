@@ -1,5 +1,5 @@
 import { decodeOutputFolders, type OutputFolders } from '@three-studio/core';
-import type { AppData, AppDataFile } from '../appData';
+import type { AppData, AppDataFile } from '@three-studio/project';
 
 /*
  * `output-folders.json`, in the app's data directory: the folder each build

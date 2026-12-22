@@ -1,7 +1,7 @@
 import { X509Certificate } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { DeviceServerStatus } from '@three-studio/core';
+import { DEVICE_EVENTS, contributedName, hearEvent, type EventTarget } from '@three-studio/host-api';
 import { BrowserWindow, app } from 'electron';
 import type { Windows } from './windows';
 
@@ -134,8 +134,11 @@ async function run(win: BrowserWindow, windows: Pick<Windows, 'beginQuit'>, erro
  * no event reaches the page — then loaded again, as Safari does by itself and
  * Chrome's *Reload* does: a smoke run then carries the detection of a reload
  * nobody asked for from end to end.
+ *
+ * Told what every editor window is, and it reads the server's status there as
+ * one does, through the event's decoder.
  */
-export function followWithSmokeDevice(): (status: DeviceServerStatus) => void {
+export function followWithSmokeDevice(): EventTarget {
   let device: BrowserWindow | null = null;
   let fingerprint: string | null = null;
   const crash = process.env['STUDIO_SMOKE_DEVICE_CRASH'] === '1';
@@ -159,7 +162,7 @@ export function followWithSmokeDevice(): (status: DeviceServerStatus) => void {
     accepted = fingerprint;
     console.log(`[smoke device] accepted the certificate ${fingerprint.slice(0, 23)}…`);
   });
-  return (status) => {
+  const follow = hearEvent(DEVICE_EVENTS.changed, (_sender: null, status) => {
     fingerprint = status.certificate?.fingerprint ?? null;
     if (status.state === 'stopped') {
       if (device !== null && !device.isDestroyed()) device.destroy();
@@ -210,5 +213,10 @@ export function followWithSmokeDevice(): (status: DeviceServerStatus) => void {
     opened.loadURL(url).catch(() => {
       // Said by `did-fail-load`, with what failed.
     });
+  });
+  return {
+    send(name, value) {
+      if (name === contributedName(DEVICE_EVENTS.changed.name)) follow(null, value);
+    },
   };
 }

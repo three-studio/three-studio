@@ -38,7 +38,7 @@ export function createStudioBridge(transport: HostTransport, identity: WindowIde
     <T>(event: HostEvent<T>) =>
     (listener: (value: T) => void): (() => void) =>
       transport.on(event.name, hearing(event, listener));
-  const { project, assets, build, preferences, settings, devices } = CHANNELS;
+  const { project, assets, build, preferences, settings } = CHANNELS;
 
   return {
     platform: identity.platform,
@@ -103,19 +103,6 @@ export function createStudioBridge(transport: HostTransport, identity: WindowIde
       setApplication: call(settings.setApplication),
       onChanged: listen(EVENTS.settingsChanged),
       onAppDataRefused: listen(EVENTS.appDataRefused),
-    },
-    devices: {
-      status: call(devices.status),
-      start: call(devices.start),
-      stop: call(devices.stop),
-      launch: call(devices.launch),
-      reclaimPort: call(devices.reclaimPort),
-      regenerateToken: call(devices.regenerateToken),
-      restart: call(devices.restart),
-      screenshot: call(devices.screenshot),
-      revealScreenshot: call(devices.revealScreenshot),
-      onChanged: listen(EVENTS.devicesChanged),
-      onLog: listen(EVENTS.devicesLog),
     },
     contributed: {
       invoke: (id, args) => transport.invoke(contributedName(id), args),

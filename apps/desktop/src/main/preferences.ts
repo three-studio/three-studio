@@ -1,5 +1,5 @@
 import { decodeLayoutPreferences, emptyLayoutPreferences, type LayoutPreferences } from '@three-studio/core';
-import type { AppData, AppDataFile } from './appData';
+import type { AppData, AppDataFile } from '@three-studio/project';
 
 /**
  * `layouts.json`. A file written by another build may describe panels this
