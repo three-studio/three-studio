@@ -30,7 +30,7 @@ beforeEach(() => {
   // A service of its own for each case: what was imported is the service's.
   service = createScriptsService(
     testHost({
-      'scripts:build': () => {
+      'contributed:scripts.build': () => {
         const next = answers.shift();
         if (next === undefined) throw new Error('scripts.build was not expected');
         return next;
@@ -93,7 +93,7 @@ describe('Play’s scripts', () => {
     const finish: ((result: ScriptBuildResult) => void)[] = [];
     service = createScriptsService(
       testHost({
-        'scripts:build': () => {
+        'contributed:scripts.build': () => {
           asked.push('build');
           return new Promise<ScriptBuildResult>((resolve) => finish.push(resolve));
         },

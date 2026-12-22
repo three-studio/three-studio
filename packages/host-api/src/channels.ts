@@ -35,7 +35,6 @@ import {
   decodeExportProgress,
   decodeExportResult,
   decodeSceneChange,
-  decodeScriptBuildResult,
   type Calls,
   type HostCalls,
 } from './bridge';
@@ -241,7 +240,6 @@ export const CHANNELS: Channels = {
     revealInFileManager: { name: 'assets:reveal', args: oneArgument(text), reply: nothing },
   },
   scripts: {
-    build: { name: 'scripts:build', args: noArguments(), reply: decodeScriptBuildResult },
     create: { name: 'scripts:create', args: oneArgument(text), reply: text },
     writeTypings: { name: 'scripts:writeTypings', args: oneArgument(text), reply: nothing },
   },

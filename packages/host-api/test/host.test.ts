@@ -53,7 +53,6 @@ function handlers(ran: [string, readonly unknown[]][]): BridgeHandlers<string> {
       revealInFileManager: answer('revealInFileManager', undefined),
     },
     scripts: {
-      build: answer('build', samples.scripts.build.reply),
       create: answer('create', samples.scripts.create.reply),
       writeTypings: answer('writeTypings', undefined),
     },

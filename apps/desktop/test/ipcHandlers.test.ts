@@ -33,11 +33,12 @@ import {
   modelKind,
   textureKind,
 } from '@three-studio/core';
-import { CHANNELS, EVENTS, serveChannels, type HostHandle } from '@three-studio/host-api';
+import { CHANNELS, EVENTS, SCRIPT_CHANNELS, contributedName, serveChannels, type HostHandle } from '@three-studio/host-api';
 import { createProject } from '@three-studio/project';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { createAppData } from '../src/main/appData';
 import { createAppSettings } from '../src/main/appSettings';
+import { serveContributed } from '../src/main/backend';
 import { DeviceServer } from '../src/main/devices/DeviceServer';
 import { createHandlers, type CallEvent, type IpcDeps } from '../src/main/ipc';
 import { createSession, type Session } from '../src/main/session';
@@ -187,14 +188,16 @@ async function desk() {
     createHandlers({ registries, session, windows: table.windows, devices, appData, appSettings, trace: () => undefined }),
     (name, handle) => served.set(name, handle),
   );
+  serveContributed(registries, { project: () => session.requireProject() }, (name, handle) => served.set(name, handle));
 
   /**
    * One call, as a window makes it, through both ends: the arguments as `ipcMain`
    * hands them to what `serveChannels` registered, which decodes them, and the
    * reply through the decoder the window's client runs. The asking window first.
+   * A contributed channel is reached by its id, behind the prefix the preload adds.
    */
   const invoke = async <R>(channel: { name: string; reply: Decoder<R> }, from: number, ...args: unknown[]): Promise<R> => {
-    const handle = assertDefined(served.get(channel.name), `a handler on ${channel.name}`);
+    const handle = assertDefined(served.get(channel.name) ?? served.get(contributedName(channel.name)), `a handler on ${channel.name}`);
     const reply = channel.reply(await handle({ sender: { id: from, isDestroyed: () => false, send: () => undefined } }, args), []);
     if (!reply.ok) throw new Error(formatDiagnostics(`${channel.name}: reply refused`, reply.diagnostics));
     return reply.value;
@@ -212,14 +215,14 @@ async function firstScene(session: Session) {
 
 describe('the table that is registered', () => {
   it('answers on every channel the bridge names, and on no other', async () => {
-    // `BridgeHandlers` makes the table total at compile time; this is the
-    // registration that walks it, each channel once.
+    // `BridgeHandlers` makes the kernel's table total at compile time; this is
+    // the registration that walks it, each channel once, then what the backend's
+    // activation contributes, each behind the prefix.
     const { served } = await desk();
-    const named = Object.values(CHANNELS)
-      .flatMap((group) => Object.values(group).map((channel) => channel.name))
-      .sort();
+    const named = Object.values(CHANNELS).flatMap((group) => Object.values(group).map((channel) => channel.name));
+    const contributed = registries.channels.values().map(({ id }) => contributedName(id));
 
-    expect([...served.keys()].sort()).toEqual(named);
+    expect([...served.keys()].sort()).toEqual([...named, ...contributed].sort());
   });
 });
 
@@ -824,7 +827,7 @@ describe('the scripts and the export of the open project', () => {
     const path = await invoke(CHANNELS.scripts.create, 1, 'Spinner');
     expect(await readFile(join(root, path), 'utf8')).toContain('class Spinner');
 
-    const built = await invoke(CHANNELS.scripts.build, 1);
+    const built = await invoke(SCRIPT_CHANNELS.build, 1);
     expect(built).toMatchObject({ scriptCount: 1, errors: [] });
     expect(built.code).toContain('Spinner');
   });

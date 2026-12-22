@@ -30,7 +30,6 @@ import {
   type BridgeHandlers,
   type ExportResult,
   type SceneChange,
-  type ScriptBuildResult,
 } from '@three-studio/host-api';
 import { MissingFileError, isNotFound, resolveInside } from '@three-studio/project';
 import type { DeviceServer } from './devices/DeviceServer';
@@ -393,8 +392,6 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
     },
   },
   scripts: {
-    build: (): Promise<ScriptBuildResult> => session.requireProject().buildScripts(),
-
     create: (_event, name: string): Promise<string> => session.requireProject().createScript(name),
 
     // Text, checked by its channel, and written to one file of the open

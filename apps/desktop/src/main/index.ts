@@ -1,13 +1,14 @@
 import { join } from 'node:path';
-import { activateCore, createCoreRegistries } from '@three-studio/core';
-import { EVENTS, hearEvent, sendEvent, serveChannels, type HostEvent } from '@three-studio/host-api';
+import { activateCore } from '@three-studio/core';
+import { EVENTS, hearEvent, sendEvent, serveChannels, type HostEvent, type HostHandle } from '@three-studio/host-api';
 import * as particlesCore from '@three-studio/particles/core';
-import { esbuildBinaryPath } from '@three-studio/project';
+import { activateBackend, createBackendRegistries, esbuildBinaryPath } from '@three-studio/project';
 import { BrowserWindow, app, session as webSession, ipcMain, type IpcMainEvent } from 'electron';
 import { createAppData } from './appData';
 import { createAppSettings } from './appSettings';
+import { serveContributed } from './backend';
 import { DeviceServer } from './devices/DeviceServer';
-import { createHandlers } from './ipc';
+import { createHandlers, type CallEvent } from './ipc';
 import { handleAssetProtocol, handleImportProtocol, registerAssetScheme } from './protocol';
 import { applyContentSecurityPolicy } from './security';
 import { createSession } from './session';
@@ -53,13 +54,15 @@ if (app.isPackaged) {
 void app.whenReady().then(async () => {
   applyContentSecurityPolicy(webSession.defaultSession, isDev);
 
-  // The process's own, for as long as it runs: core alone, since what the main
-  // process does with a component is decode it, and none of it runs a game.
-  const registries = createCoreRegistries();
+  // The process's own, for as long as it runs: core and the backend, since what
+  // the main process does with a component is decode it, and none of it runs a
+  // game.
+  const registries = createBackendRegistries();
   activateCore(registries);
   // The modules' core parts too: the main process decodes scenes, and reads
   // which assets each component names for an export.
   particlesCore.activate(registries);
+  activateBackend(registries);
 
   // What the process remembers and the windows it shows: made here, once, and
   // handed to whatever reads them, so that no module holds either.
@@ -150,9 +153,10 @@ void app.whenReady().then(async () => {
     },
   });
   // Each channel once, its arguments decoded before its handler runs.
-  serveChannels(handlers, (name, handle) =>
-    ipcMain.handle(name, (event, ...args: unknown[]) => handle(event, args)),
-  );
+  const register = (name: string, handle: HostHandle<CallEvent>): void =>
+    ipcMain.handle(name, (event, ...args: unknown[]) => handle(event, args));
+  serveChannels(handlers, register);
+  serveContributed(registries, { project: () => session.requireProject() }, register);
   // The one thing a window says without asking: whether it holds unsaved work.
   ipcMain.on(
     EVENTS.setDirty.name,

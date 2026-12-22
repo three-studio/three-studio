@@ -391,8 +391,6 @@ export interface ScriptBuildResult {
 }
 
 export type ScriptCalls = {
-  /** Compiles every script in the project into one module. */
-  build: Call<[], ScriptBuildResult>;
   /** Creates a script file from a template and returns its asset path. */
   create: Call<[name: string], string>;
   /**
@@ -561,6 +559,15 @@ export interface StudioBridge extends WindowIdentity {
   readonly preferences: PreferencesApi;
   readonly settings: SettingsApi;
   readonly devices: DevicesApi;
+  /**
+   * The channels and events features contribute, and the bridge's one door
+   * whose values nobody has decoded: `callHost` and `listenHost` go through it
+   * with a definition, which reads them, and nothing else should.
+   */
+  readonly contributed: {
+    readonly invoke: (id: string, args: readonly unknown[]) => Promise<unknown>;
+    readonly on: (id: string, listener: (value: unknown) => void) => () => void;
+  };
 }
 
 /** Every call a window may make of its host, by group: the contract the channels, the client and the handlers derive from. */

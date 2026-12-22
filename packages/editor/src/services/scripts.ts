@@ -1,5 +1,5 @@
 import { isAssetId } from '@three-studio/core';
-import type { StudioBridge } from '@three-studio/host-api';
+import { SCRIPT_CHANNELS, callHost, type StudioBridge } from '@three-studio/host-api';
 import {
   NO_SCRIPTS,
   publishScriptApi,
@@ -61,7 +61,7 @@ export function createScriptsService(host: StudioBridge): ScriptsService {
   const buildNow = async (): Promise<boolean> => {
     set({ building: true, errors: [], warnings: [] });
     try {
-      const result = await host.scripts.build();
+      const result = await callHost(host, SCRIPT_CHANNELS.build);
       if (result.errors.length > 0) {
         // Dropped even on failure. Leaving them in place meant a typo in a
         // script silently ran the *previous* version, which looks like the

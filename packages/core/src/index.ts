@@ -28,6 +28,7 @@ export {
 } from './ids';
 export type {
   AssetId,
+  ChannelId,
   CommandId,
   ComponentId,
   EntityId,

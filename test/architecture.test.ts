@@ -167,11 +167,14 @@ const imported = files.flatMap((file) => specifiers(file).map((spec) => [show(fi
  * may the editor or the runtime reach project: it is files on a disk, and a
  * window has none, nor has a game.
  *
+ * `backend` is no package: it is a module's part, the one that runs in the
+ * main process, over the open project. Only an app reaches one.
+ *
  * Nothing is said about one app reaching another, because nothing has ever
  * needed to say it. A rule with no violation to prevent is a rule that gets
  * deleted the first time it is inconvenient.
  */
-const LAYERS = ['core', 'host-api', 'project', 'runtime', 'ui', 'editor', 'app'] as const;
+const LAYERS = ['core', 'host-api', 'project', 'runtime', 'ui', 'editor', 'backend', 'app'] as const;
 type Layer = (typeof LAYERS)[number];
 
 const MAY_IMPORT: Readonly<Record<Layer, readonly Layer[]>> = {
@@ -181,7 +184,8 @@ const MAY_IMPORT: Readonly<Record<Layer, readonly Layer[]>> = {
   runtime: ['core'],
   ui: [],
   editor: ['core', 'host-api', 'runtime', 'ui'],
-  app: ['core', 'host-api', 'project', 'runtime', 'ui', 'editor'],
+  backend: ['core', 'host-api', 'project'],
+  app: ['core', 'host-api', 'project', 'runtime', 'ui', 'editor', 'backend'],
 };
 
 /** Whether a file of the layer named `from` may import one of `to`'s. A name that is no layer may import nothing. */
@@ -269,6 +273,8 @@ describe('the layers keep the kernel order', () => {
         ['modules/sparks/src/runtime/index.ts', 'packages/ui/src/index.ts'],
         ['packages/project/src/project.ts', 'packages/editor/src/index.ts'],
         ['packages/editor/src/App.tsx', 'packages/project/src/index.ts'],
+        ['modules/sparks/src/backend/index.ts', 'packages/runtime/src/index.ts'],
+        ['modules/sparks/src/host-api/index.ts', 'packages/project/src/index.ts'],
       ]),
     ).toEqual([
       'host-api: packages/host-api/src/channels.ts -> runtime: packages/runtime/src/index.ts',
@@ -279,6 +285,8 @@ describe('the layers keep the kernel order', () => {
       'runtime: modules/sparks/src/runtime/index.ts -> ui: packages/ui/src/index.ts',
       'project: packages/project/src/project.ts -> editor: packages/editor/src/index.ts',
       'editor: packages/editor/src/App.tsx -> project: packages/project/src/index.ts',
+      'backend: modules/sparks/src/backend/index.ts -> runtime: packages/runtime/src/index.ts',
+      'host-api: modules/sparks/src/host-api/index.ts -> project: packages/project/src/index.ts',
     ]);
   });
 
@@ -294,6 +302,9 @@ describe('the layers keep the kernel order', () => {
         ['apps/desktop/src/renderer/src/main.tsx', 'packages/ui/src/index.ts'],
         ['packages/project/src/scenes.ts', 'packages/host-api/src/index.ts'],
         ['apps/desktop/src/main/index.ts', 'packages/project/src/index.ts'],
+        ['modules/sparks/src/backend/index.ts', 'packages/project/src/index.ts'],
+        ['modules/sparks/src/host-api/index.ts', 'packages/host-api/src/index.ts'],
+        ['apps/desktop/src/main/index.ts', 'modules/sparks/src/backend/index.ts'],
       ]),
     ).toEqual([]);
   });
@@ -360,6 +371,8 @@ describe('the layers keep the kernel order', () => {
     expect(exportedNames(readFileSync(join(repoRoot, 'packages/project/src/index.ts'), 'utf8')).sort()).toEqual(
       [
         ...['Project', 'ProjectError', 'ProjectHost', 'createProject', 'openProject'],
+        // What the app's features register on the project's side, and what their handlers work with.
+        ...['BackendCall', 'BackendHost', 'BackendRegistries', 'ServedChannel', 'activateBackend', 'createBackendRegistries', 'serveChannel'],
         // The app's own files, and the paths a window names.
         ...['MissingFileError', 'PathEscapeError', 'atomicWrite', 'isNotFound', 'resolveInside'],
         // What the device server serves a launch from.
@@ -765,25 +778,26 @@ async function typeIdsOf(module: ModuleManifest): Promise<string[]> {
  * root activates reloads the window instead, which is what Vite does when no
  * module on the way accepts the update.
  */
-const ROOTS: ReadonlyMap<string, readonly ('Core' | 'Runtime' | 'Editor')[]> = new Map([
+const ROOTS: ReadonlyMap<string, readonly ('Core' | 'Runtime' | 'Editor' | 'Backend')[]> = new Map([
   ['apps/desktop/src/renderer/src/main.tsx', ['Core', 'Runtime', 'Editor']],
   ['apps/web-template/src/main.ts', ['Core', 'Runtime']],
-  ['apps/desktop/src/main/index.ts', ['Core']],
+  ['apps/desktop/src/main/index.ts', ['Core', 'Backend']],
 ]);
 
-/** Where else registries may be made: the three files that declare them, the tools, and the tests. */
+/** Where else registries may be made: the four files that declare them, the tools, and the tests. */
 function mayMakeRegistries(path: string): boolean {
   return (
     ROOTS.has(path) ||
     path === 'packages/core/src/registries.ts' ||
     path === 'packages/runtime/src/registries.ts' ||
     path === 'packages/editor/src/registries.ts' ||
+    path === 'packages/project/src/backend/registries.ts' ||
     path.startsWith('tools/') ||
     /(^|\/)test\//.test(path)
   );
 }
 
-const MAKES_REGISTRIES = /\bcreate(?:Core|Runtime|Editor)Registries\(/;
+const MAKES_REGISTRIES = /\bcreate(?:Core|Runtime|Editor|Backend)Registries\(/;
 
 /**
  * What the rules of the roots find wrong in these files, a line each.
@@ -828,6 +842,9 @@ describe('the composition roots', () => {
     expect(rootProblems([['packages/editor/src/panel.ts', 'const own = createRuntimeRegistries();']])).toEqual([
       'packages/editor/src/panel.ts: makes registries, and is no composition root',
     ]);
+    expect(rootProblems([['apps/desktop/src/main/ipc.ts', 'const own = createBackendRegistries();']])).toEqual([
+      'apps/desktop/src/main/ipc.ts: makes registries, and is no composition root',
+    ]);
   });
 
   it('reports a root that leaves a layer it builds unactivated', () => {
@@ -845,7 +862,7 @@ describe('the composition roots', () => {
   });
 
   it('reports a root that reads import.meta.hot', () => {
-    const root = 'activateCore(registries);\nimport.meta.hot?.accept();\n';
+    const root = 'activateCore(registries);\nactivateBackend(registries);\nimport.meta.hot?.accept();\n';
     expect(rootProblems([['apps/desktop/src/main/index.ts', root]])).toEqual([
       'apps/desktop/src/main/index.ts: reads import.meta.hot',
     ]);
@@ -873,6 +890,16 @@ describe('the composition roots', () => {
     expect(root(`${imports}sparksCore.activate(r);\nactivateCore(r);\nactivateRuntime(r);\nsparksRuntime.activate(r);\n`)).toEqual([
       "apps/web-template/src/main.ts: activates @three-studio/sparks/core before the kernel's own core",
     ]);
+  });
+
+  it("reports the main's root when it leaves a module's backend part unactivated", () => {
+    const sparks: ModuleManifest = { id: 'sparks', parts: ['core', 'host-api', 'editor', 'backend'], modules: [], packages: [] };
+    const root = (body: string): string[] => rootProblems([['apps/desktop/src/main/index.ts', body]], [sparks]);
+    const core = "import * as sparksCore from '@three-studio/sparks/core';\nactivateCore(r);\nsparksCore.activate(r);\nactivateBackend(r);\n";
+
+    // Its `host-api` part holds definitions and has nothing to activate.
+    expect(root(`import * as sparksBackend from '@three-studio/sparks/backend';\n${core}sparksBackend.activate(r);\n`)).toEqual([]);
+    expect(root(core)).toEqual(['apps/desktop/src/main/index.ts: never activates @three-studio/sparks/backend']);
   });
 });
 
@@ -911,6 +938,24 @@ describe('the modules', () => {
     ]);
     expect(found('modules/sparks/src/core/index.ts', "import { trail } from '@three-studio/trails/runtime';")).toEqual([
       'modules/sparks/src/core/index.ts: @three-studio/trails/runtime is above its layer',
+    ]);
+  });
+
+  it("lets the editor and backend parts reach the module's host-api part, and neither reach the other", () => {
+    const flares: ModuleManifest = { id: 'flares', parts: ['core', 'host-api', 'runtime', 'editor', 'backend'], modules: [], packages: [] };
+    const problems = (path: string, source: string): string[] => moduleImportProblems([flares], roots, [[path, source]]);
+    const channels = "import { FLARE_CHANNELS } from '@three-studio/flares/host-api';";
+
+    expect(problems('modules/flares/src/editor/index.ts', channels)).toEqual([]);
+    expect(problems('modules/flares/src/backend/index.ts', `${channels}\nimport { serveChannel } from '@three-studio/project';`)).toEqual([]);
+    expect(problems('modules/flares/src/runtime/index.ts', channels)).toEqual([
+      'modules/flares/src/runtime/index.ts: @three-studio/flares/host-api is not one of its own lower parts',
+    ]);
+    expect(problems('modules/flares/src/editor/index.ts', "import { activate } from '@three-studio/flares/backend';")).toEqual([
+      'modules/flares/src/editor/index.ts: @three-studio/flares/backend is not one of its own lower parts',
+    ]);
+    expect(problems('modules/flares/src/backend/index.ts', "import { panel } from '@three-studio/flares/editor';")).toEqual([
+      'modules/flares/src/backend/index.ts: @three-studio/flares/editor is not one of its own lower parts',
     ]);
   });
 

@@ -32,4 +32,6 @@ export { decodeAppDataNotice, decodeExportProgress, decodeExportResult, decodeSc
 export type { ArgumentsDecoder, BridgeHandlers, Channel, Channels, ChannelsOf, HandlersOf, HostEvent } from './channels';
 export { CHANNELS, EVENTS, noArguments, oneArgument, threeArguments, twoArguments } from './channels';
 export { createStudioBridge, type HostTransport } from './client';
-export { hearEvent, sendEvent, serveChannels, type EventTarget, type HostHandle } from './host';
+export { callHost, contributedName, listenHost, type ContributedChannel, type ContributedEvent } from './contributed';
+export { handleOf, hearEvent, sendEvent, serveChannels, type EventTarget, type HostHandle } from './host';
+export { SCRIPT_CHANNELS } from './scripts';

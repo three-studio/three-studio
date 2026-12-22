@@ -141,7 +141,6 @@ export const samples: { readonly [G in keyof HostCalls]: SamplesOf<HostCalls[G]>
     revealInFileManager: { args: ['assets/a.png'], reply: nothing },
   },
   scripts: {
-    build: { args: [], reply: { code: 'export {}', errors: [], warnings: ['w'], scriptCount: 1 } },
     create: { args: ['Player'], reply: 'assets/scripts/Player.ts' },
     writeTypings: { args: ['declare module "x" {}'], reply: nothing },
   },
