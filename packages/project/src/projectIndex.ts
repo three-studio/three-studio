@@ -123,6 +123,20 @@ export class FileIndex {
     return entry.v;
   }
 
+  /** What the file at `path` held when it was last read, changed since or not. */
+  last(path: string): unknown {
+    return (this.next.get(path) ?? this.known.get(path))?.v;
+  }
+
+  /** Follows a file renamed: its time and its size go with it, so what was read of it does too. */
+  move(from: string, to: string): void {
+    const entry = this.next.get(from) ?? this.known.get(from);
+    if (entry === undefined) return;
+    this.next.delete(from);
+    this.next.set(to, entry);
+    this.changed = true;
+  }
+
   /** Records what reading the file at `path` produced. */
   put(path: string, stamp: Stamp, value: unknown): void {
     this.next.set(path, { m: stamp.mtimeMs, s: stamp.size, v: value });

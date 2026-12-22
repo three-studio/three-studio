@@ -15,6 +15,7 @@ import {
   defaultSettings,
   formatDiagnostics,
   importerForFile,
+  isRecord,
   type AssetEntry,
   type AssetId,
   type AssetKind,
@@ -32,7 +33,7 @@ import { atomicWrite } from '../atomicWrite';
 import { importedCopy, openImageSizes, type MissingCopy } from '../copies/importedAssets';
 import { isNotFound, resolveInside } from '../paths';
 import { FileIndex, stampOf, type Stamp } from '../projectIndex';
-import { AssetError, hashFile, toPosix } from './assetFiles';
+import { AssetError, foldersTo, hashFile, toPosix } from './assetFiles';
 
 /*
  * What is in `assets/`, and what each file says about itself.
@@ -49,9 +50,10 @@ export interface AssetReader {
   readonly registries: CoreRegistries;
   readonly projectPath: string;
   /**
-   * Each sidecar's JSON as read, by its asset's path. Decoded at every use, with
-   * the registries above: a kind registered or gone since, or moved to another
-   * version, is judged afresh with no index to throw away.
+   * Each sidecar's JSON as read, with the stamp its asset's file had (`SidecarNote`),
+   * by that file's path. Decoded at every use, with the registries above: a kind
+   * registered or gone since, or moved to another version, is judged afresh with
+   * no index to throw away.
    */
   readonly sidecars: FileIndex;
   readonly sizes: FileIndex;
@@ -59,10 +61,23 @@ export interface AssetReader {
 
 export async function openAssetReader(registries: CoreRegistries, projectPath: string): Promise<AssetReader> {
   const [sidecars, sizes] = await Promise.all([
-    FileIndex.open(projectPath, 'assets.index.json', `${ENGINE_VERSION}:sidecar-json`),
+    FileIndex.open(projectPath, 'assets.index.json', `${ENGINE_VERSION}:sidecar-beside-file`),
     openImageSizes(projectPath),
   ]);
   return { registries, projectPath, sidecars, sizes };
+}
+
+/** What `AssetReader.sidecars` keeps of an asset: its sidecar's JSON, and the file whose hash it says. */
+interface SidecarNote {
+  readonly meta: unknown;
+  readonly file: Stamp;
+}
+
+/** A note as the index gives it back; `null` for none, and for a value of another shape: a sidecar never read. */
+function noteOf(value: unknown): SidecarNote | null {
+  if (!isRecord(value) || !isRecord(value['file'])) return null;
+  const { mtimeMs, size } = value['file'];
+  return typeof mtimeMs === 'number' && typeof size === 'number' ? { meta: value['meta'], file: { mtimeMs, size } } : null;
 }
 
 /** A file of `assets/` an importer claims, as it stands on disk. */
@@ -181,34 +196,61 @@ export type AssetReading =
  * no part registers is no asset of this build's, and is left with its sidecar,
  * both untouched, so that a module removed and added back finds its assets
  * where it left them.
+ *
+ * A file whose time or size moved since its sidecar was read, the sidecar saying
+ * the same hash, was changed outside the editor: it is hashed again, and its
+ * sidecar says so, which gives its copy another name. The hash is compared, not
+ * the sidecar's own stamp, because the editor writes one too: settings applied
+ * to a file repainted a moment before would vouch for a hash nobody took. A
+ * sidecar never read here is believed about its file: a clone writes both, and
+ * hashing them would read the whole project.
  */
 export async function readAsset(reader: AssetReader, file: AssetFile): Promise<AssetReading | null> {
+  try {
+    return await readingOf(reader, file);
+  } catch (cause) {
+    if (isNotFound(cause)) return null; // Gone since its folder was listed.
+    throw cause;
+  }
+}
+
+async function readingOf(reader: AssetReader, file: AssetFile): Promise<AssetReading | null> {
   const { registries, projectPath, sidecars, sizes } = reader;
   const { path, kind, stamp } = file;
   const full = join(projectPath, path);
   const metaFile = `${full}${ASSET_META_SUFFIX}`;
 
-  const cached = file.sidecar === null ? undefined : sidecars.reuse(path, file.sidecar);
-  let json = cached === undefined ? await readSidecarJson(full) : { ok: true as const, value: cached };
-  if (json === null) {
-    try {
-      json = { ok: true, value: await adopt(registries, full, kind) };
-    } catch (cause) {
-      if (isNotFound(cause)) return null; // Gone since its folder was listed.
-      throw cause;
-    }
-  }
+  const noted = noteOf(sidecars.last(path));
+  const standing = noted !== null && file.sidecar !== null && sidecars.reuse(path, file.sidecar) !== undefined;
+  let json = standing ? { ok: true as const, value: noted.meta } : await readSidecarJson(full);
+  json ??= { ok: true, value: await adopt(registries, full, kind) };
   // Taken before the sidecar was read, so that one written meanwhile is read
   // again at the next look; an adopted one has no stamp until it is there.
-  const sidecar = file.sidecar ?? (await stampOf(metaFile));
-  if (cached === undefined && json.ok && sidecar !== null) sidecars.put(path, sidecar, json.value);
+  let sidecar = file.sidecar ?? (await stampOf(metaFile));
+  const note = (value: unknown, beside: Stamp): void => {
+    if (sidecar !== null) sidecars.put(path, sidecar, { meta: value, file: beside } satisfies SidecarNote);
+  };
 
   const read = json.ok ? decodeAssetMeta(registries, json.value) : json;
-  if (!read.ok) {
-    return { kind: 'refused', file: { path: `${path}${ASSET_META_SUFFIX}`, diagnostics: read.diagnostics } };
+  if (!read.ok || !read.value.known) {
+    // Left as found, a file changed beside it included: that is still to be
+    // seen by the build that reads the sidecar.
+    if (json.ok && !standing) note(json.value, noted?.file ?? stamp);
+    return read.ok ? null : { kind: 'refused', file: { path: `${path}${ASSET_META_SUFFIX}`, diagnostics: read.diagnostics } };
   }
-  if (!read.value.known) return null;
-  const { meta } = read.value;
+
+  let { meta } = read.value;
+  const moved = noted !== null && (noted.file.mtimeMs !== stamp.mtimeMs || noted.file.size !== stamp.size);
+  if (moved && isRecord(noted.meta) && noted.meta['hash'] === meta.hash) {
+    const hash = await hashFile(full);
+    if (hash !== meta.hash) {
+      meta = { ...meta, hash };
+      await writeAssetMeta(full, meta);
+      sidecar = await stampOf(metaFile);
+      json = { ok: true, value: meta };
+    }
+  }
+  if (json.ok && (moved || !standing)) note(json.value, stamp);
 
   const copy = await importedCopy({ projectPath, meta, path, stamp }, sizes);
   const entry: AssetEntry = {
@@ -216,7 +258,7 @@ export async function readAsset(reader: AssetReader, file: AssetFile): Promise<A
     name: assetDisplayName(registries, posix.basename(path)),
     kind: meta.kind,
     path,
-    folder: posix.relative(ASSETS_DIR, posix.dirname(path)),
+    folder: folderUnderAssets(path),
     sizeBytes: stamp.size,
     modifiedAt: stamp.mtimeMs,
     importedAt: meta.importedAt,
@@ -461,3 +503,30 @@ export async function companionsOf(registries: CoreRegistries, source: string): 
   if (importer === undefined) return [];
   return [...(await importer.companions(fileName, readerBeside(source)))];
 }
+
+/**
+ * Which of these assets name one of the files at `paths` inside them, by id: a
+ * glTF and an OBJ draw the images beside them, and nothing of their own file
+ * says that one was repainted.
+ *
+ * Asked of those at or above a file's folder alone, which is where whoever
+ * names it is: a reference never leaves its model's folder.
+ */
+export async function assetsNaming(
+  { registries, projectPath }: AssetReader,
+  paths: readonly string[],
+  assets: readonly AssetEntry[],
+): Promise<AssetId[]> {
+  const named = new Set(paths);
+  const folders = new Set(paths.flatMap((path) => ['', ...foldersTo(folderUnderAssets(path))]));
+  const naming: AssetId[] = [];
+  for (const { id, path, folder } of assets) {
+    if (!folders.has(folder)) continue;
+    const companions = await companionsOf(registries, join(projectPath, path));
+    if (companions.some((companion) => named.has(posix.join(posix.dirname(path), toPosix(companion))))) naming.push(id);
+  }
+  return naming;
+}
+
+/** The folder a file is in, under `assets/`: its entry's `folder`. */
+const folderUnderAssets = (path: string): string => posix.relative(ASSETS_DIR, posix.dirname(path));

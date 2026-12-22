@@ -60,7 +60,7 @@ describe('the kinds’ views', () => {
 
   it('draw a texture’s image, an `.hdr`’s icon and a model’s icon', () => {
     expect(markup(assetFace(registries.assetKindViews, services.console, asset('texture', 'assets/textures/Rock.png')).picture)).toMatch(
-      /<img src="[^"]*assets\/textures\/Rock\.png"/,
+      /<img src="[^"]*assets\/textures\/Rock\.png\?v=h"/,
     );
     const hdr = markup(assetFace(registries.assetKindViews, services.console, asset('texture', 'assets/textures/Sky.hdr')).picture);
     expect(hdr).not.toContain('<img');

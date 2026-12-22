@@ -19,6 +19,7 @@ import { differenceOf, rewritten } from './assetDelta';
 import { readLibraryTexts } from './assetLibraries';
 import {
   assetFileAt,
+  assetsNaming,
   openAssetReader,
   readAsset,
   walkAssets,
@@ -155,9 +156,13 @@ export function createAssetIndex({ registries, projectPath, onChanged }: AssetIn
    * manifest goes through the delta too, by the function every window applies it
    * with: what it holds is what they hold.
    */
-  const hold = async (after: AssetManifest, left: ReadonlyMap<string, Waiting>): Promise<AssetState> => {
+  const hold = async (
+    after: AssetManifest,
+    left: ReadonlyMap<string, Waiting>,
+    naming: readonly AssetId[] = [],
+  ): Promise<AssetState> => {
     const before = state;
-    const difference = before === null ? null : differenceOf(registries, before.manifest, after);
+    const difference = before === null ? null : differenceOf(registries, before.manifest, after, naming);
     let delta: AssetDelta | null = null;
     if (before !== null && difference !== null) {
       const known = new Map(before.manifest.assets.map((entry) => [entry.id, entry]));
@@ -242,6 +247,8 @@ export function createAssetIndex({ registries, projectPath, onChanged }: AssetIn
 
     const owners = ownersOf(read, byId);
     const left = new Map<string, Waiting>();
+    /** Files come or changed since the last look, each once, whatever its copy then takes. */
+    const changed: string[] = [];
     for (const reading of read) {
       const { id, path } = reading.entry;
       const held = byId.get(id);
@@ -249,18 +256,23 @@ export function createAssetIndex({ registries, projectPath, onChanged }: AssetIn
       if (owner !== undefined && owner !== path) {
         after.refused.push(sameId(path, owner));
       } else if (reading.missing === null) {
+        if (rewritten(held, reading.entry)) changed.push(path);
         after.assets.push(kept(held, reading));
       } else if (state === null) {
         const importedPath = await makeCopy(reading.missing);
         after.assets.push(kept(undefined, { ...reading, entry: { ...reading.entry, importedPath } }));
       } else {
-        left.set(path, waitingFor(path, reading, reading.missing));
+        const wait = waitingFor(path, reading, reading.missing);
+        if (wait !== waiting.get(path) && rewritten(held, reading.entry)) changed.push(path);
+        left.set(path, wait);
         if (held !== undefined) after.assets.push(held);
       }
     }
     after.refused.sort(byRefusedPath);
+    // Only of what was held: nothing has loaded a model that has just come.
+    const naming = state === null ? [] : await assetsNaming(from, changed, after.assets.filter((entry) => byId.has(entry.id)));
     await Promise.all([from.sidecars.save(), from.sizes.save()]);
-    return hold(after, left);
+    return hold(after, left, naming);
   };
 
   /** Holds what a change did, reading the files it wrote and no other. */
@@ -269,6 +281,10 @@ export function createAssetIndex({ registries, projectPath, onChanged }: AssetIn
     const from = await opened();
     const left = new Map(waiting);
     const paths = new Set(change.read);
+    for (const { from: old, to } of change.moved) {
+      from.sidecars.move(old, to);
+      from.sizes.move(old, to);
+    }
     for (const path of change.removed) left.delete(path);
     // One still waiting for its copy is in no manifest to be moved in: it is
     // read where it now is.

@@ -114,7 +114,23 @@ describe('one index over two looks', () => {
     expect(reopened.reuse('kept', STAMP)).toBe('one');
     expect(reopened.reuse('gone', STAMP)).toBeUndefined();
   });
+
+  it('says what a file last held once it has changed, and follows one renamed', async () => {
+    const index = await open(await projectWith(0, 0));
+    index.put('old', STAMP, 'one');
+    index.move('old', 'new');
+    index.move('never read', 'elsewhere');
+
+    expect(index.last('new')).toBe('one');
+    expect(index.reuse('new', STAMP)).toBe('one');
+    expect([index.last('old'), index.last('elsewhere')]).toEqual([undefined, undefined]);
+  });
 });
+
+/** Changes the sidecar's JSON in what the asset index holds of it. */
+const ofMeta =
+  (change: (meta: Record<string, unknown>) => unknown) =>
+  (value: Record<string, unknown>): unknown => ({ ...value, meta: isRecord(value['meta']) ? change(value['meta']) : value['meta'] });
 
 describe('an index that is never a source of truth', () => {
   it('gives the same answer warm as it did cold', async () => {
@@ -169,7 +185,7 @@ describe('an index that is never a source of truth', () => {
     const past = fixedId('asset', 'an-id-from-the-past');
 
     // Poisoned, so that serving from it would be visible rather than plausible.
-    await rewriteValues(root, 'assets.index.json', 'some-older-build:meta1', (value) => ({ ...value, id: past }));
+    await rewriteValues(root, 'assets.index.json', 'some-older-build:meta1', ofMeta((meta) => ({ ...meta, id: past })));
 
     const manifest = await scanAssets(registries, root);
     expect(manifest.assets.map((asset) => asset.id)).not.toContain(past);
@@ -184,16 +200,25 @@ describe('an index that is never a source of truth', () => {
     const root = await projectWith(1, 0);
     await scanAssets(registries, root);
     const builtBy = (await readRecord(indexFile(root, 'assets.index.json')))['builtBy'];
-    await rewriteValues(root, 'assets.index.json', String(builtBy), (value) => ({
-      ...value,
-      settings: isRecord(value['settings']) ? { ...value['settings'], anisotropy: 'lots' } : value['settings'],
-    }));
+    await rewriteValues(root, 'assets.index.json', String(builtBy), ofMeta((meta) => ({
+      ...meta,
+      settings: isRecord(meta['settings']) ? { ...meta['settings'], anisotropy: 'lots' } : meta['settings'],
+    })));
 
     const manifest = await scanAssets(registries, root);
     expect(manifest.assets).toEqual([]);
     expect(manifest.refused.map((file) => [file.path, file.diagnostics.map((fault) => fault.path.join('.'))])).toEqual([
       ['assets/textures/t0.png.meta.json', ['settings.anisotropy']],
     ]);
+  });
+
+  it('reads a sidecar again when what it holds of it is of another shape', async () => {
+    const root = await projectWith(1, 0);
+    const ids = await assetIds(root);
+    const builtBy = (await readRecord(indexFile(root, 'assets.index.json')))['builtBy'];
+    await rewriteValues(root, 'assets.index.json', String(builtBy), (value) => ({ ...value, file: 'the day before' }));
+
+    expect(await assetIds(root)).toEqual(ids);
   });
 
   it('drops a file that is gone rather than remembering it for ever', async () => {

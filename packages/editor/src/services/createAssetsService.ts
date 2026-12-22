@@ -214,7 +214,7 @@ export function createAssetsService(registries: CoreRegistries, host: StudioBrid
         // nothing downstream — not the cache, not a system, not a material slot
         // — learns that a source file and the file being loaded are ever
         // different.
-        return entry ? assetUrl(entry.importedPath ?? entry.path) : null;
+        return entry ? assetUrl(entry.importedPath ?? entry.path, entry.hash) : null;
       },
       // Off the sidecar, where the import worked it out from the file's own
       // bytes. The manifest is a cache of those sidecars, so this costs a map

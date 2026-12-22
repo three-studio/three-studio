@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFile, stat } from 'node:fs/promises';
+import { open, stat } from 'node:fs/promises';
 import { extname, join, posix, sep } from 'node:path';
 import { safeFileName } from '@three-studio/core';
 
@@ -19,9 +19,32 @@ export class AssetError extends Error {
   }
 }
 
+/** What is read and hashed at a time: under a millisecond's work, between which the process answers. */
+const HASHED_AT_ONCE = 1024 * 1024;
+
+/**
+ * A file's SHA-256, a piece at a time: a model of 200 MB hashed whole held the
+ * main process for the tenth of a second it takes, and its bytes in memory.
+ *
+ * A loop rather than a stream, which costs a small file 0.1 ms more, and a
+ * project just copied has thousands to adopt.
+ */
 export async function hashFile(path: string): Promise<string> {
-  const bytes = await readFile(path);
-  return createHash('sha256').update(bytes).digest('hex');
+  const hash = createHash('sha256');
+  const file = await open(path);
+  try {
+    let { size: left } = await file.stat();
+    const piece = Buffer.allocUnsafe(Math.min(left, HASHED_AT_ONCE));
+    while (left > 0) {
+      const { bytesRead } = await file.read(piece, 0, piece.length);
+      if (bytesRead === 0) break; // Shorter than it was a moment ago.
+      hash.update(piece.subarray(0, bytesRead));
+      left -= bytesRead;
+    }
+    return hash.digest('hex');
+  } finally {
+    await file.close();
+  }
 }
 
 /** `tree.glb`, then `tree-1.glb`, so an import never silently overwrites. */

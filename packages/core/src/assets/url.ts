@@ -40,10 +40,24 @@ export function encodePath(path: string): string {
   return path.split('/').map(encodeURIComponent).join('/');
 }
 
-/** Where the main process serves an asset at `path`, relative to the project. */
-export function assetUrl(path: string): string {
-  return `${ASSET_SCHEME}://${ASSET_HOST}/${encodePath(path)}`;
+/**
+ * Where the main process serves an asset at `path`, relative to the project,
+ * whose file has this hash.
+ *
+ * The hash is for the page alone, the main process reading the path: an `<img>`
+ * asked for a URL its document has loaded draws the image it holds, without a
+ * request and whatever cache headers it was served with, so a texture repainted
+ * under the same URL went on showing the old one.
+ */
+export function assetUrl(path: string, hash: string): string {
+  return `${ASSET_SCHEME}://${ASSET_HOST}/${encodePath(path)}?v=${hash.slice(0, HASH_DIGITS)}`;
 }
+
+/**
+ * Twelve characters of SHA-256. Enough that two versions of one asset cannot
+ * collide, short enough that a path stays readable in a file browser.
+ */
+const HASH_DIGITS = 12;
 
 /**
  * How the scaled copy of an asset is built, as a number that goes in its name.
@@ -91,8 +105,6 @@ export function importedAssetPath(
   variant: string,
   extension: string,
 ): string {
-  // Twelve characters of SHA-256. Enough that two versions of one asset cannot
-  // collide, short enough that the path stays readable in a file browser.
-  const name = `${hash.slice(0, 12)}-${variant}-v${IMPORT_PIPELINE_VERSION}`;
+  const name = `${hash.slice(0, HASH_DIGITS)}-${variant}-v${IMPORT_PIPELINE_VERSION}`;
   return `${CACHE_DIR}/imported/${assetId}/${name}${extension}`;
 }

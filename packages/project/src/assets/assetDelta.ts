@@ -10,22 +10,31 @@ export type AssetDifference = Pick<AssetDelta, 'entries' | 'removed' | 'folders'
  * Every delta is made here, whatever moved the manifest: a window's call, an
  * import, a copy just made, a look at the disk. An entry whose object is the
  * same is not compared: three thousand are walked for a change to one.
+ *
+ * @param naming Assets to load again with nothing of their own changed: a model
+ *   that draws a file beside it (`assetsNaming`).
  */
-export function differenceOf(registries: CoreRegistries, before: AssetManifest, after: AssetManifest): AssetDifference | null {
+export function differenceOf(
+  registries: CoreRegistries,
+  before: AssetManifest,
+  after: AssetManifest,
+  naming: readonly AssetId[] = [],
+): AssetDifference | null {
   const known = new Map(before.assets.map((entry) => [entry.id, entry]));
   const entries: AssetEntry[] = [];
-  const reloaded: AssetId[] = [];
+  const loadedAgain = new Set<AssetId>(naming);
   for (const entry of after.assets) {
     const held = known.get(entry.id);
     known.delete(entry.id);
     if (held === entry || sameData(held, entry)) continue;
     entries.push(entry);
-    if (held !== undefined && loadsAnew(registries, held, entry)) reloaded.push(entry.id);
+    if (held !== undefined && loadsAnew(registries, held, entry)) loadedAgain.add(entry.id);
   }
+  const reloaded = [...loadedAgain];
   const removed = [...known.keys()];
   const folders = sameData(before.folders, after.folders) ? null : after.folders;
   const refused = sameData(before.refused, after.refused) ? null : after.refused;
-  if (entries.length === 0 && removed.length === 0 && folders === null && refused === null) return null;
+  if (entries.length + removed.length + reloaded.length === 0 && folders === null && refused === null) return null;
   return { entries, removed, folders, refused, reloaded };
 }
 
