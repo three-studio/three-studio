@@ -15,7 +15,14 @@ import {
   serializeScene,
   unwrap,
   writeSettings,
+  type AssetChange,
+  type AssetEntry,
+  type AssetId,
+  type AssetImportResult,
+  type AssetManifest,
   type CoreRegistries,
+  type ImportPlanItem,
+  type ImportSessionState,
   type OpenProject,
   type ProjectContents,
   type ProjectFile,
@@ -23,7 +30,12 @@ import {
   type SettingsJson,
 } from '@three-studio/core';
 import type { SceneChange } from '@three-studio/host-api';
+import { AssetError } from './assets/assetFiles';
+import { createDocument, readLibraryTexts, saveDocument } from './assets/assetLibraries';
+import { createAssetFolder, moveAsset, removeAsset, removeAssetFolder, renameAssetFolder } from './assets/assetMutations';
+import { applyAssetSettings, scanAssets } from './assets/assetScan';
 import { atomicWrite } from './atomicWrite';
+import { ImportSession } from './import/ImportSession';
 import { MissingFileError, isNotFound, resolveInside } from './paths';
 import { ProjectError, projectSettings, readProject, updateQueue } from './projectFile';
 import { createScene, deleteScene, duplicateScene, renameScene, setStartScene } from './scenes';
@@ -37,7 +49,8 @@ const DEFAULT_SCENE_PATH = `${SCENES_DIR}/main${SCENE_FILE_SUFFIX}`;
  *
  * An object, because an open project has a state and a lifetime: the queue that
  * writes its file, which nothing outside can reach, and which has to be the only
- * one. Its methods keep the folder and the registries out of every call.
+ * one; and the imports a dialog is still deciding, which end with it. Its methods
+ * keep the folder and the registries out of every call.
  *
  * The disk stays the truth. Nothing of `project.json` or of `scenes/` is held
  * between two calls, so what the Finder, git or an editor of text changed is
@@ -85,6 +98,42 @@ export interface Project {
   setStartScene(sceneId: SceneId): Promise<ProjectContents>;
   /** Writes the settings `change` names, each decoded by its registered setting, and leaves every other as found. */
   setSettings(change: SettingsJson): Promise<ProjectContents>;
+
+  /** What is in `assets/`, each file with its sidecar, repaired or written where it was missing. */
+  listAssets(): Promise<AssetManifest>;
+  /** Applies settings to an asset, decoded by its kind, and answers it as the next scan would list it. */
+  setAssetSettings(assetPath: string, settings: unknown): Promise<AssetEntry>;
+  moveAsset(assetPath: string, folder: string): Promise<AssetChange>;
+  removeAsset(assetPath: string): Promise<AssetChange>;
+  createAssetFolder(folder: string): Promise<AssetChange>;
+  renameAssetFolder(folder: string, name: string): Promise<AssetChange>;
+  removeAssetFolder(folder: string): Promise<AssetChange>;
+  /** Every library document as its file's text, by kind then by id: whoever asked decodes it with its own registries. */
+  readLibraries(): Promise<Record<string, Record<string, string>>>;
+  createDocument(kind: string, name: string, text: string, assetId: AssetId): Promise<AssetId>;
+  saveDocument(kind: string, assetPath: string, text: string): Promise<void>;
+
+  /** Stages files from anywhere on the disk, and writes nothing: the import a dialog then decides. */
+  openImport(sourcePaths: readonly string[], folder: string): Promise<ImportSessionState>;
+  /**
+   * Runs the import a dialog confirmed, and spends it.
+   *
+   * Finished or thrown, it is over: its files were staged against the assets
+   * this very call has just changed, so a second commit would settle names
+   * against a list one import out of date — and an import left open after a
+   * failure would go on serving previews of files the author walked away from.
+   *
+   * Refused for an import this project does not hold, which is a dialog left
+   * open across a change of project: ordinary, and said in those words.
+   */
+  commitImport(sessionId: string, plan: readonly ImportPlanItem[]): Promise<AssetImportResult>;
+  cancelImport(sessionId: string): void;
+  /**
+   * The file a preview of an import names — one staged, or a companion its
+   * importer read out of it — and `null` for any other: a window previews what
+   * was dropped, and cannot ask for a file by spelling its path.
+   */
+  importFile(sessionId: string, fileId: string, relativePath: string): string | null;
 }
 
 /** Lays a new project out on disk, in a folder of its own inside `directory`, and opens it. */
@@ -154,6 +203,9 @@ async function projectAt(registries: CoreRegistries, path: string): Promise<Proj
   // it includes are the window's to write, from the registries it runs.
   await writeScriptTsconfig(path).catch(() => undefined);
   const update = updateQueue(path);
+  // In memory and nowhere else, so an import that is abandoned, or a crash with
+  // one open, leaves nothing behind.
+  const imports = new Map<string, ImportSession>();
 
   return {
     path,
@@ -212,6 +264,35 @@ async function projectAt(registries: CoreRegistries, path: string): Promise<Proj
       }));
       return { project, ...(await discoverScenes(path)) };
     },
+
+    listAssets: () => scanAssets(registries, path),
+    setAssetSettings: (assetPath, settings) => applyAssetSettings(registries, path, assetPath, settings),
+    moveAsset: (assetPath, folder) => moveAsset(registries, path, assetPath, folder),
+    removeAsset: (assetPath) => removeAsset(registries, path, assetPath),
+    createAssetFolder: (folder) => createAssetFolder(path, folder),
+    renameAssetFolder: (folder, name) => renameAssetFolder(path, folder, name),
+    removeAssetFolder: (folder) => removeAssetFolder(path, folder),
+    readLibraries: async () => readLibraryTexts(registries, path, await scanAssets(registries, path)),
+    createDocument: (kind, name, text, assetId) => createDocument(registries, path, kind, name, text, assetId),
+    saveDocument: (kind, assetPath, text) => saveDocument(registries, path, kind, assetPath, text),
+
+    async openImport(sourcePaths, folder) {
+      const session = await ImportSession.open(registries, path, sourcePaths, folder);
+      imports.set(session.id, session);
+      return session.state();
+    },
+    async commitImport(sessionId, plan) {
+      const session = imports.get(sessionId);
+      if (session === undefined) throw new AssetError('That import is no longer open.');
+      try {
+        return await session.commit(plan);
+      } finally {
+        imports.delete(sessionId);
+      }
+    },
+    cancelImport: (sessionId) => void imports.delete(sessionId),
+    importFile: (sessionId, fileId, relativePath) =>
+      imports.get(sessionId)?.resolvePreview(fileId, relativePath) ?? null,
   };
 }
 

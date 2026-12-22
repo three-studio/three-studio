@@ -1,11 +1,16 @@
 import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ASSETS_DIR } from '@three-studio/core';
+import {
+  ASSETS_DIR,
+  assertDefined,
+  type AssetEntry,
+  type AssetImportResult,
+  type ImportPlanItem,
+  type StagedFile,
+} from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import { moveAsset, removeAsset } from '../src/assets/assetMutations';
-import { scanAssets } from '../src/assets/assetScan';
-import { ImportSession } from '../src/import/ImportSession';
+import { createProject, type Project } from '../src/project';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
@@ -16,28 +21,32 @@ const registries = builtInRegistries();
  * names, and the materials in a `.mtl` nothing tracks.
  */
 
+/** What the dialog sends for these files when nothing was changed in it. */
+const planFor = (files: readonly StagedFile[]): ImportPlanItem[] =>
+  files.map((file) => ({
+    fileId: file.id,
+    folder: '',
+    fileName: file.fileName,
+    settings: assertDefined(file.settings, `the settings ${file.fileName} was staged with`),
+  }));
+
 /**
- * Stages a file and imports it with the settings the session staged.
+ * Stages files and imports them with the settings they were staged with.
  *
- * Through the session rather than around it: the companion walk is what these
- * tests are about, and it happens when the file is staged.
+ * Through an import rather than around it: the companion walk is what these
+ * tests are about, and it happens when a file is staged.
  */
-async function importAssets(root: string, sources: readonly string[]) {
-  const session = await ImportSession.open(registries, root, sources, '');
-  return session.commit(
-    session.state().files.map((file) => ({
-      fileId: file.id,
-      folder: '',
-      fileName: file.fileName,
-      settings: file.settings!,
-    })),
-  );
+async function importAssets(target: Project, sources: readonly string[]): Promise<AssetImportResult> {
+  const { sessionId, files } = await target.openImport(sources, '');
+  return target.commitImport(sessionId, planFor(files));
 }
 
-async function project(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), 'studio-companions-'));
-  await mkdir(join(root, ASSETS_DIR), { recursive: true });
-  return root;
+/** The one model an import brought in. */
+const only = ({ imported }: AssetImportResult): AssetEntry => assertDefined(imported[0], 'the imported model');
+
+/** A new project, with no asset yet. */
+async function project(): Promise<Project> {
+  return createProject(registries, 'Companions', await mkdtemp(join(tmpdir(), 'studio-companions-')));
 }
 
 /** A glTF with an external buffer and an image one folder down. */
@@ -88,12 +97,12 @@ async function listFiles(root: string): Promise<string[]> {
 describe('importing a model that comes with other files', () => {
   it('brings the buffer and the images, in the folders the model names them by', async () => {
     const source = await mkdtemp(join(tmpdir(), 'studio-source-'));
-    const root = await project();
+    const target = await project();
 
-    const result = await importAssets(root, [await writeGltf(source)]);
+    const result = await importAssets(target, [await writeGltf(source)]);
     expect(result.imported).toHaveLength(1);
 
-    const files = await listFiles(join(root, ASSETS_DIR));
+    const files = await listFiles(join(target.path, ASSETS_DIR));
     expect(files).toEqual([
       'models/Tri/Tri.bin',
       'models/Tri/Tri.gltf',
@@ -103,13 +112,13 @@ describe('importing a model that comes with other files', () => {
 
   it('follows an .mtl into its own folder, and its textures relative to it', async () => {
     const source = await mkdtemp(join(tmpdir(), 'studio-source-'));
-    const root = await project();
+    const target = await project();
 
-    await importAssets(root, [await writeObj(source)]);
+    await importAssets(target, [await writeObj(source)]);
 
     // `map_Kd wood.png` inside `mats/Crate.mtl` means `mats/wood.png` — the
     // path is relative to the library, not to the model that names it.
-    expect(await listFiles(join(root, ASSETS_DIR))).toEqual([
+    expect(await listFiles(join(target.path, ASSETS_DIR))).toEqual([
       'models/Crate/Crate.obj',
       'models/Crate/mats/Crate.mtl',
       'models/Crate/mats/wood.png',
@@ -120,14 +129,14 @@ describe('importing a model that comes with other files', () => {
 describe('moving and deleting such a model', () => {
   it('takes its companions along when it moves', async () => {
     const source = await mkdtemp(join(tmpdir(), 'studio-source-'));
-    const root = await project();
-    const { imported } = await importAssets(root, [await writeGltf(source)]);
+    const target = await project();
+    const model = only(await importAssets(target, [await writeGltf(source)]));
 
-    const moved = await moveAsset(registries, root, imported[0]!.path, 'props');
+    const moved = await target.moveAsset(model.path, 'props');
 
     // Moving the `.gltf` alone leaves the geometry behind: the model loads to
     // an empty scene, and nothing says why.
-    const files = await listFiles(join(root, ASSETS_DIR));
+    const files = await listFiles(join(target.path, ASSETS_DIR));
     expect(files).toContain('props/Tri/Tri.gltf');
     expect(files).toContain('props/Tri/Tri.bin');
     expect(files).toContain('props/Tri/maps/albedo.png');
@@ -139,26 +148,26 @@ describe('moving and deleting such a model', () => {
     expect(moved.addedFolders).toEqual(['props/Tri']);
 
     // The id travels with the sidecar, so every scene reference still resolves.
-    const manifest = await scanAssets(registries, root);
-    expect(manifest.assets.find((asset) => asset.kind === 'model')?.id).toBe(imported[0]!.id);
+    const { assets } = await target.listAssets();
+    expect(assets.find((asset) => asset.kind === 'model')?.id).toBe(model.id);
   });
 
   it('takes its companions with it when it is deleted', async () => {
     const source = await mkdtemp(join(tmpdir(), 'studio-source-'));
-    const root = await project();
-    const { imported } = await importAssets(root, [await writeGltf(source)]);
+    const target = await project();
+    const model = only(await importAssets(target, [await writeGltf(source)]));
 
-    const change = await removeAsset(registries, root, imported[0]!.path);
+    const change = await target.removeAsset(model.path);
 
     // Named, not merely deleted: the renderer drops these from its manifest
     // rather than rescanning to find out they are gone.
-    expect(change.removed).toContain(imported[0]!.path);
+    expect(change.removed).toContain(model.path);
     expect(change.removed.length).toBeGreaterThan(1);
 
     // Otherwise a deleted model leaves its buffer and its textures behind, and
     // the textures come back as assets of their own on the next scan.
-    expect(await listFiles(join(root, ASSETS_DIR))).toEqual([]);
-    expect((await scanAssets(registries, root)).assets).toEqual([]);
+    expect(await listFiles(join(target.path, ASSETS_DIR))).toEqual([]);
+    expect((await target.listAssets()).assets).toEqual([]);
   });
 });
 
@@ -190,19 +199,17 @@ describe('a model that names a file outside its own folder', () => {
 
   it('imports the model and nothing it reaches for', async () => {
     const { model } = await writeReachingGltf();
-    const root = await project();
+    const target = await project();
 
-    const session = await ImportSession.open(registries, root, [model], '');
-    const staged = session.state().files[0]!;
+    const { sessionId, files } = await target.openImport([model], '');
+    const staged = assertDefined(files[0], 'the staged model');
     expect(staged.companions).toEqual([]);
     // Not served to the preview either, under either spelling.
-    expect(session.resolvePreview(staged.id, '../../secret.txt')).toBeNull();
-    expect(session.resolvePreview(staged.id, '%2e%2e/%2e%2e/secret.txt')).toBeNull();
+    expect(target.importFile(sessionId, staged.id, '../../secret.txt')).toBeNull();
+    expect(target.importFile(sessionId, staged.id, '%2e%2e/%2e%2e/secret.txt')).toBeNull();
 
-    await session.commit([
-      { fileId: staged.id, folder: '', fileName: staged.fileName, settings: staged.settings! },
-    ]);
-    const everything = await listFiles(root);
+    await target.commitImport(sessionId, planFor(files));
+    const everything = await listFiles(target.path);
     expect(everything.some((path) => path.endsWith('secret.txt'))).toBe(false);
   });
 });
@@ -210,14 +217,14 @@ describe('a model that names a file outside its own folder', () => {
 describe('what the model imports as', () => {
   it('reports the model, not its parts', async () => {
     const source = await mkdtemp(join(tmpdir(), 'studio-source-'));
-    const root = await project();
-    const { imported } = await importAssets(root, [await writeGltf(source)]);
+    const target = await project();
+    const { imported } = await importAssets(target, [await writeGltf(source)]);
 
     // One entry in the browser, as Unity shows one Model asset — the buffer is
     // not something anyone places in a scene.
     expect(imported.map((asset) => asset.name)).toEqual(['Tri']);
-    const manifest = await scanAssets(registries, root);
-    expect(manifest.assets.filter((asset) => asset.kind === 'model')).toHaveLength(1);
-    expect(await readFile(join(root, imported[0]!.path), 'utf8')).toContain('Tri.bin');
+    const { assets } = await target.listAssets();
+    expect(assets.filter((asset) => asset.kind === 'model')).toHaveLength(1);
+    expect(await readFile(join(target.path, assertDefined(imported[0], 'the imported model').path), 'utf8')).toContain('Tri.bin');
   });
 });

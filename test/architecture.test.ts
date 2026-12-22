@@ -465,36 +465,13 @@ function cycles(): string[][] {
 }
 
 /*
- * The cycles that exist today, named so that another cannot arrive quietly.
- *
- * This list is debt, not permission. Each is closed by a task in this refactor,
- * and each entry goes away with it — the test fails on a cycle that is gone
- * just as loudly as on a new one, which is what keeps the list honest. Three have
- * gone that way already: `assetField` reached into the import store to open a
- * dialog and into the dock to raise a panel, and both are handed to it now;
- * the project store reached for the viewport to hand its binder a resolver
- * that the binder's asset cache now takes when it is made; and the preview
- * surfaces' chooser imported the previews that named its type, where each
- * kind's view now loads its own.
- *
- * Ordered by first path, which is how `cycles()` returns them.
+ * None, and none is let in quietly: two files in a cycle can only be read, moved
+ * or loaded together. There were four when this was written, and each was one
+ * file reaching back for what it is handed now.
  */
-const KNOWN_CYCLES: string[][] = [
-  /*
-   * Two modules of one import pipeline, closed by `import type` in the one
-   * direction that would otherwise be a load-order problem. Erased at compile
-   * time, so it has never cost anything at runtime — which is exactly why it
-   * survived unnoticed.
-   */
-  [
-    'packages/project/src/import/ImportPipeline.ts',
-    'packages/project/src/import/ImportSession.ts',
-  ],
-];
-
 describe('import cycles', () => {
-  it('has exactly the one this refactor is here to remove', () => {
-    expect(cycles()).toEqual(KNOWN_CYCLES);
+  it('has none', () => {
+    expect(cycles()).toEqual([]);
   });
 });
 

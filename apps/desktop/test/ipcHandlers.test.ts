@@ -586,6 +586,49 @@ describe('what a window sends is refused before anything is written', () => {
   });
 });
 
+describe('the assets a window asks for', () => {
+  /** The paths the window is given for the project's assets. */
+  const listed = async ({ invoke }: Pick<Awaited<ReturnType<typeof desk>>, 'invoke'>): Promise<string[]> =>
+    (await invoke(CHANNELS.assets.list, 1)).assets.map((asset) => asset.path);
+
+  /** An image on the author's disk, outside any project. */
+  async function dropped(): Promise<string> {
+    const source = join(await mkdtemp(join(tmpdir(), 'studio-ipc-drop-')), 'brick.png');
+    await writeFile(source, pngOf());
+    return source;
+  }
+
+  it('are the open project’s, from the picker to the Trash', async () => {
+    const { invoke, answers } = await desk();
+    answers.picked = [await dropped()];
+
+    const { sessionId, files, folder } = await invoke(CHANNELS.assets.browseAndOpenImport, 1, 'walls');
+    expect(await listed({ invoke })).toEqual([]);
+    const plan = files.map(({ id, fileName, settings }) => ({ fileId: id, fileName, folder, settings }));
+    expect((await invoke(CHANNELS.assets.commitImport, 1, sessionId, plan)).imported).toHaveLength(1);
+    expect(await listed({ invoke })).toEqual(['assets/walls/brick.png']);
+
+    await invoke(CHANNELS.assets.createFolder, 1, 'props');
+    await invoke(CHANNELS.assets.createFolder, 1, 'later');
+    await invoke(CHANNELS.assets.move, 1, 'assets/walls/brick.png', 'props');
+    await invoke(CHANNELS.assets.renameFolder, 1, 'props', 'rooms');
+    expect((await invoke(CHANNELS.assets.removeFolder, 1, 'later')).removedFolders).toEqual(['later']);
+    expect(await listed({ invoke })).toEqual(['assets/rooms/brick.png']);
+
+    await invoke(CHANNELS.assets.remove, 1, 'assets/rooms/brick.png');
+    expect(await listed({ invoke })).toEqual([]);
+  });
+
+  it('are refused to an import that was cancelled, and a picker dismissed opens none', async () => {
+    const { invoke } = await desk();
+    const { sessionId } = await invoke(CHANNELS.assets.openImport, 1, [await dropped()], '');
+    await invoke(CHANNELS.assets.cancelImport, 1, sessionId);
+
+    await expect(invoke(CHANNELS.assets.commitImport, 1, sessionId, [])).rejects.toThrow('That import is no longer open.');
+    expect(await invoke(CHANNELS.assets.browseAndOpenImport, 1, '')).toMatchObject({ sessionId: '', files: [] });
+  });
+});
+
 describe('restarting a device', () => {
   it('names a device by its id, and nothing else', async () => {
     const { invoke } = await desk();

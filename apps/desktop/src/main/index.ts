@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { activateCore, createCoreRegistries } from '@three-studio/core';
 import { EVENTS, hearEvent, sendEvent, serveChannels, type HostEvent } from '@three-studio/host-api';
 import * as particlesCore from '@three-studio/particles/core';
-import { esbuildBinaryPath, importSessions } from '@three-studio/project';
+import { esbuildBinaryPath } from '@three-studio/project';
 import { BrowserWindow, app, session as webSession, ipcMain, type IpcMainEvent } from 'electron';
 import { createAppData } from './appData';
 import { createAppSettings } from './appSettings';
@@ -68,17 +68,15 @@ void app.whenReady().then(async () => {
     session,
     // The project closes with its last editor window, whatever closed it.
     onProjectLeft: () => {
-      const left = session.release();
-      // Any import still open belongs to a project that is not open any more, and
-      // its staged sources were checked against a manifest nobody can reach.
-      if (left !== null) importSessions.closeProject(left.path);
+      // Any import still open goes with it.
+      session.release();
       // The server serves the project's files, and nothing else would close it
       // once the last window showing them has gone.
       void devices.stop();
     },
   });
   handleAssetProtocol(session);
-  handleImportProtocol();
+  handleImportProtocol(session);
 
   // A hidden window standing in for a phone, for the smoke harness. See
   // `followWithSmokeDevice`.

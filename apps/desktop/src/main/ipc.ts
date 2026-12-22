@@ -35,25 +35,14 @@ import {
 } from '@three-studio/host-api';
 import {
   MissingFileError,
-  applyAssetSettings,
   buildScripts,
-  createAssetFolder,
-  createDocument,
   createScript,
   exportBuild,
-  importSessions,
   isNotFound,
-  moveAsset,
   projectSettings,
-  readLibraryTexts,
   readProject,
-  removeAsset,
-  removeAssetFolder,
-  renameAssetFolder,
   requireBuildProfile,
   resolveInside,
-  saveDocument,
-  scanAssets,
   writeScriptTypings,
 } from '@three-studio/project';
 import type { DeviceServer } from './devices/DeviceServer';
@@ -331,14 +320,14 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
     },
   },
   assets: {
-    list: (): Promise<AssetManifest> => scanAssets(registries, session.requireProject().path),
+    list: (): Promise<AssetManifest> => session.requireProject().listAssets(),
 
     openImport: (_event, sourcePaths: readonly string[], folder: string): Promise<ImportSessionState> => {
-      return importSessions.start(registries, session.requireProject().path, sourcePaths, folder);
+      return session.requireProject().openImport(sourcePaths, folder);
     },
 
     browseAndOpenImport: async (event, folder: string): Promise<ImportSessionState> => {
-      const projectPath = session.requireProject().path;
+      const project = session.requireProject();
       const picked = await windows.pickPaths(event.sender.id, {
         title: 'Import Assets',
         // Folders too: dropping one onto the panel already works, and a picker
@@ -351,7 +340,7 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
       });
 
       if (picked.length === 0) return { sessionId: '', files: [], folder };
-      return importSessions.start(registries, projectPath, picked, folder);
+      return project.openImport(picked, folder);
     },
 
     commitImport: (
@@ -359,43 +348,42 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
       sessionId: string,
       plan: readonly ImportPlanItem[],
     ): Promise<AssetImportResult> => {
-      return importSessions.commit(sessionId, plan);
+      return session.requireProject().commitImport(sessionId, plan);
     },
 
     cancelImport: (_event, sessionId: string): void => {
-      importSessions.close(sessionId);
+      session.project()?.cancelImport(sessionId);
     },
 
     remove: (_event, assetPath: string): Promise<AssetChange> => {
-      return removeAsset(registries, session.requireProject().path, assetPath);
+      return session.requireProject().removeAsset(assetPath);
     },
 
     move: (_event, assetPath: string, targetFolder: string): Promise<AssetChange> => {
-      return moveAsset(registries, session.requireProject().path, assetPath, targetFolder);
+      return session.requireProject().moveAsset(assetPath, targetFolder);
     },
 
     createFolder: (_event, folder: string): Promise<AssetChange> => {
-      return createAssetFolder(session.requireProject().path, folder);
+      return session.requireProject().createAssetFolder(folder);
     },
 
     renameFolder: (_event, folder: string, name: string): Promise<AssetChange> => {
-      return renameAssetFolder(session.requireProject().path, folder, name);
+      return session.requireProject().renameAssetFolder(folder, name);
     },
 
     removeFolder: (_event, folder: string): Promise<AssetChange> => {
-      return removeAssetFolder(session.requireProject().path, folder);
+      return session.requireProject().removeAssetFolder(folder);
     },
 
     setSettings: (_event, assetPath: string, settings: AssetSettingsJson): Promise<AssetEntry> => {
       // Decoded inside, by the sidecar's kind; see there.
-      return applyAssetSettings(registries, session.requireProject().path, assetPath, settings);
+      return session.requireProject().setAssetSettings(assetPath, settings);
     },
 
-    readLibraries: async (): Promise<Record<string, Record<string, string>>> => {
+    readLibraries: (): Promise<Record<string, Record<string, string>>> => {
       // Each file as it is, from one scan: the window decodes it with its own
       // registries, and names the ones it refuses.
-      const projectPath = session.requireProject().path;
-      return readLibraryTexts(registries, projectPath, await scanAssets(registries, projectPath));
+      return session.requireProject().readLibraries();
     },
 
     createDocument: (_event, kind: string, name: string, text: string, assetId: AssetId): Promise<AssetId> => {
@@ -403,11 +391,11 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
       // the disk written by a build that knew a component type this one does
       // not, and reading it as a file is what keeps such a type as found
       // instead of inventing a shape for it.
-      return createDocument(registries, session.requireProject().path, kind, name, text, assetId);
+      return session.requireProject().createDocument(kind, name, text, assetId);
     },
 
     saveDocument: (_event, kind: string, assetPath: string, text: string): Promise<void> => {
-      return saveDocument(registries, session.requireProject().path, kind, assetPath, text);
+      return session.requireProject().saveDocument(kind, assetPath, text);
     },
 
     revealInFileManager: async (_event, assetPath: string): Promise<void> => {

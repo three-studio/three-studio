@@ -1,10 +1,16 @@
 import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ASSETS_DIR, ASSET_META_SUFFIX, type ImportPlanItem } from '@three-studio/core';
+import {
+  ASSETS_DIR,
+  ASSET_META_SUFFIX,
+  assertDefined,
+  type ImportPlanItem,
+  type ImportSessionState,
+  type StagedFile,
+} from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import { scanAssets } from '../src/assets/assetScan';
-import { ImportSession, importSessions } from '../src/import/ImportSession';
+import { createProject, type Project } from '../src/project';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
@@ -13,12 +19,14 @@ const registries = builtInRegistries();
  * The buffer, and what it promises: nothing reaches the project until the
  * import is confirmed, and what the renderer may read is decided here rather
  * than by whatever path it asks for.
+ *
+ * Asked of the open project, as a window asks: it holds the imports a dialog is
+ * deciding, and they go when it does.
  */
 
-async function project(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), 'studio-import-'));
-  await mkdir(join(root, ASSETS_DIR), { recursive: true });
-  return root;
+/** A new project, with no asset yet. */
+async function project(): Promise<Project> {
+  return createProject(registries, 'Import', await mkdtemp(join(tmpdir(), 'studio-import-')));
 }
 
 async function sourceFolder(files: Record<string, string>): Promise<string> {
@@ -32,7 +40,7 @@ async function sourceFolder(files: Record<string, string>): Promise<string> {
 }
 
 /** Every file under `assets/`, so "nothing was written" can be asserted. */
-async function assetFiles(root: string): Promise<string[]> {
+async function assetFiles({ path }: Project): Promise<string[]> {
   const found: string[] = [];
   const walk = async (directory: string, prefix: string): Promise<void> => {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -41,116 +49,108 @@ async function assetFiles(root: string): Promise<string[]> {
       else found.push(name);
     }
   };
-  await walk(join(root, ASSETS_DIR), '');
+  await walk(join(path, ASSETS_DIR), '');
   return found.sort();
 }
 
-const planFor = (
-  files: readonly { id: string; fileName: string; settings: unknown }[],
-  folder = '',
-): ImportPlanItem[] =>
-  files.map((file) => ({
-    fileId: file.id,
-    folder,
-    fileName: file.fileName,
-    settings: file.settings as ImportPlanItem['settings'],
-  }));
+/** The settings a file was staged with: every one these tests stage has an importer. */
+const settingsOf = (file: StagedFile): ImportPlanItem['settings'] =>
+  assertDefined(file.settings, `the settings ${file.fileName} was staged with`);
 
-describe('an import session', () => {
-  it('writes nothing to the project while it is open', async () => {
-    const root = await project();
+/** What the dialog sends for these files when nothing was changed in it. */
+const planFor = (files: readonly StagedFile[], folder = ''): ImportPlanItem[] =>
+  files.map((file) => ({ fileId: file.id, folder, fileName: file.fileName, settings: settingsOf(file) }));
+
+/** The one file an import staged. */
+const only = ({ files }: ImportSessionState): StagedFile => assertDefined(files[0], 'the staged file');
+
+/** Stages files and imports them as they were staged. */
+async function importAll(target: Project, sources: readonly string[]): Promise<void> {
+  const { sessionId, files } = await target.openImport(sources, '');
+  await target.commitImport(sessionId, planFor(files));
+}
+
+describe('an import', () => {
+  it('writes nothing to the project while it is open, nor when it is abandoned', async () => {
+    const target = await project();
     const sources = await sourceFolder({ 'tree.fbx': 'geometry', 'brick.png': 'pixels' });
 
-    const session = await ImportSession.open(
-      registries,
-      root,
-      [join(sources, 'tree.fbx'), join(sources, 'brick.png')],
-      '',
-    );
-
-    expect(session.state().files).toHaveLength(2);
+    const { sessionId, files } = await target.openImport([join(sources, 'tree.fbx'), join(sources, 'brick.png')], '');
+    expect(files).toHaveLength(2);
     // The whole point of the buffer: abandoning here, or crashing here, leaves
-    // the project exactly as it was.
-    expect(await assetFiles(root)).toEqual([]);
+    // the project exactly as it was — no staged copy, no temporary folder, no
+    // half-written sidecar.
+    expect(await assetFiles(target)).toEqual([]);
+
+    target.cancelImport(sessionId);
+    expect(await assetFiles(target)).toEqual([]);
   });
 
-  it('leaves nothing behind when it is abandoned', async () => {
-    const root = await project();
+  it('copies the file and its sidecar only once it is confirmed', async () => {
+    const target = await project();
     const sources = await sourceFolder({ 'tree.fbx': 'geometry' });
-    await ImportSession.open(registries, root, [join(sources, 'tree.fbx')], '');
-    // Nothing to undo, because nothing was done — no staged copy, no temporary
-    // directory, no half-written sidecar.
-    expect(await assetFiles(root)).toEqual([]);
-  });
+    const { sessionId, files } = await target.openImport([join(sources, 'tree.fbx')], '');
 
-  it('copies the file and its sidecar only once the import is confirmed', async () => {
-    const root = await project();
-    const sources = await sourceFolder({ 'tree.fbx': 'geometry' });
-    const session = await ImportSession.open(registries, root, [join(sources, 'tree.fbx')], '');
+    const { imported } = await target.commitImport(sessionId, planFor(files));
 
-    const result = await session.commit(planFor(session.state().files as never[]));
-
-    expect(result.imported).toHaveLength(1);
-    expect(result.imported[0]).toMatchObject({ name: 'tree', kind: 'model', path: 'assets/models/tree.fbx' });
-    expect(await assetFiles(root)).toEqual(['models/tree.fbx', `models/tree.fbx${ASSET_META_SUFFIX}`]);
+    expect(imported).toHaveLength(1);
+    expect(imported[0]).toMatchObject({ name: 'tree', kind: 'model', path: 'assets/models/tree.fbx' });
+    expect(await assetFiles(target)).toEqual(['models/tree.fbx', `models/tree.fbx${ASSET_META_SUFFIX}`]);
 
     // And the settings the dialog decided are what landed on disk.
-    const meta = JSON.parse(
-      await readFile(join(root, ASSETS_DIR, 'models', `tree.fbx${ASSET_META_SUFFIX}`), 'utf8'),
-    ) as { settings: { format: { kind: string } } };
-    expect(meta.settings.format.kind).toBe('fbx');
+    const meta: unknown = JSON.parse(
+      await readFile(join(target.path, ASSETS_DIR, 'models', `tree.fbx${ASSET_META_SUFFIX}`), 'utf8'),
+    );
+    expect(meta).toMatchObject({ settings: { format: { kind: 'fbx' } } });
   });
 
   it('honours the folder the plan names, not the importer default', async () => {
-    const root = await project();
+    const target = await project();
     const sources = await sourceFolder({ 'brick.png': 'pixels' });
-    const session = await ImportSession.open(registries, root, [join(sources, 'brick.png')], 'props/walls');
+    const { sessionId, files } = await target.openImport([join(sources, 'brick.png')], 'props/walls');
 
-    await session.commit(planFor(session.state().files as never[], 'props/walls'));
-    expect(await assetFiles(root)).toContain('props/walls/brick.png');
+    await target.commitImport(sessionId, planFor(files, 'props/walls'));
+    expect(await assetFiles(target)).toContain('props/walls/brick.png');
   });
 
   it('writes what the author changed rather than what was staged', async () => {
-    const root = await project();
+    const target = await project();
     const sources = await sourceFolder({ 'tree.fbx': 'geometry' });
-    const session = await ImportSession.open(registries, root, [join(sources, 'tree.fbx')], '');
-    const staged = session.state().files[0]!;
+    const state = await target.openImport([join(sources, 'tree.fbx')], '');
+    const staged = only(state);
 
-    await session.commit([
-      {
-        fileId: staged.id,
-        folder: '',
-        fileName: staged.fileName,
-        // The dialog's whole reason for being: Unreal's centimetres, corrected
-        // before the asset exists rather than after it is in a scene.
-        settings: { ...staged.settings!, scale: 0.01 } as never,
-      },
+    // The dialog's whole reason for being: Unreal's centimetres, corrected
+    // before the asset exists rather than after it is in a scene.
+    await target.commitImport(state.sessionId, [
+      { fileId: staged.id, folder: '', fileName: staged.fileName, settings: { ...settingsOf(staged), scale: 0.01 } },
     ]);
 
-    const asset = (await scanAssets(registries, root)).assets[0]!;
-    expect(asset.settings).toMatchObject({ kind: 'model', scale: 0.01 });
+    expect((await target.listAssets()).assets[0]?.settings).toMatchObject({ kind: 'model', scale: 0.01 });
   });
 
   it('refuses settings the plan made up rather than writing them to the sidecar', async () => {
-    const root = await project();
+    const target = await project();
     const sources = await sourceFolder({ 'tree.fbx': 'geometry' });
-    const session = await ImportSession.open(registries, root, [join(sources, 'tree.fbx')], '');
-    const staged = session.state().files[0]!;
 
     // A plan is whatever the renderer sent. The kind is the importer's, so the
     // file cannot be made to load as something it is not, and settings its
     // kind refuses are named: nothing of the file reaches the project.
-    const commit = (settings: unknown) =>
-      session.commit([{ fileId: staged.id, folder: '', fileName: staged.fileName, settings: settings as never }]);
-    await expect(commit({ kind: 'texture', scale: 'enormous', evil: 'rm -rf' })).rejects.toThrow(
+    const commit = async (made: (staged: StagedFile) => ImportPlanItem['settings']) => {
+      const state = await target.openImport([join(sources, 'tree.fbx')], '');
+      const staged = only(state);
+      return target.commitImport(state.sessionId, [
+        { fileId: staged.id, folder: '', fileName: staged.fileName, settings: made(staged) },
+      ]);
+    };
+    await expect(commit(() => ({ kind: 'texture', scale: 'enormous', evil: 'rm -rf' }))).rejects.toThrow(
       /settings\.kind: expected "model", found "texture"/,
     );
-    await expect(commit({ ...staged.settings, scale: 'enormous' })).rejects.toThrow(/settings\.scale/);
-    expect(await assetFiles(root)).toEqual([]);
+    await expect(commit((staged) => ({ ...settingsOf(staged), scale: 'enormous' }))).rejects.toThrow(/settings\.scale/);
+    expect(await assetFiles(target)).toEqual([]);
   });
 
   it('walks a dropped folder and skips what nothing imports', async () => {
-    const root = await project();
+    const target = await project();
     const sources = await sourceFolder({
       'tree.fbx': 'geometry',
       'notes.txt': 'nothing',
@@ -158,21 +158,17 @@ describe('an import session', () => {
       'nested/rock.obj': 'o rock\n',
     });
 
-    const session = await ImportSession.open(registries, root, [sources], '');
-    expect(session.state().files.map((file) => file.fileName).sort()).toEqual([
-      'rock.obj',
-      'tree.fbx',
-    ]);
+    const { files } = await target.openImport([sources], '');
+    expect(files.map((file) => file.fileName).sort()).toEqual(['rock.obj', 'tree.fbx']);
   });
 
   it('says so when a file is named outright and nothing can import it', async () => {
     // Named, not swept up by a folder walk: the author meant this file, so the
     // answer is a row explaining why rather than a silent omission.
-    const root = await project();
+    const target = await project();
     const sources = await sourceFolder({ 'notes.txt': 'nothing' });
-    const session = await ImportSession.open(registries, root, [join(sources, 'notes.txt')], '');
 
-    expect(session.state().files[0]).toMatchObject({
+    expect(only(await target.openImport([join(sources, 'notes.txt')], ''))).toMatchObject({
       fileName: 'notes.txt',
       importerId: null,
       kind: null,
@@ -181,150 +177,124 @@ describe('an import session', () => {
   });
 
   it('reports the bytes the project already has, without refusing them', async () => {
-    const root = await project();
+    const target = await project();
     const first = await sourceFolder({ 'tree.fbx': 'geometry' });
-    const opening = await ImportSession.open(registries, root, [join(first, 'tree.fbx')], '');
-    await opening.commit(planFor(opening.state().files as never[]));
+    await importAll(target, [join(first, 'tree.fbx')]);
 
     const again = await sourceFolder({ 'copy-of-tree.fbx': 'geometry' });
-    const session = await ImportSession.open(registries, root, [join(again, 'copy-of-tree.fbx')], '');
-
-    expect(session.state().files[0]?.conflict).toMatchObject({
+    expect(only(await target.openImport([join(again, 'copy-of-tree.fbx')], '')).conflict).toMatchObject({
       kind: 'duplicate',
       existingPath: 'assets/models/tree.fbx',
     });
   });
 
-  it('reports a name already taken separately from identical bytes', async () => {
-    const root = await project();
+  it('reports a name already taken separately from identical bytes, and never overwrites the file there', async () => {
+    const target = await project();
     const first = await sourceFolder({ 'tree.fbx': 'geometry' });
-    const opening = await ImportSession.open(registries, root, [join(first, 'tree.fbx')], '');
-    await opening.commit(planFor(opening.state().files as never[]));
+    await importAll(target, [join(first, 'tree.fbx')]);
 
     const other = await sourceFolder({ 'tree.fbx': 'a different tree entirely' });
-    const session = await ImportSession.open(registries, root, [join(other, 'tree.fbx')], '');
+    const state = await target.openImport([join(other, 'tree.fbx')], '');
+    expect(only(state).conflict).toMatchObject({ kind: 'name', existingPath: 'assets/models/tree.fbx' });
 
-    expect(session.state().files[0]?.conflict).toMatchObject({
-      kind: 'name',
-      existingPath: 'assets/models/tree.fbx',
-    });
-  });
-
-  it('never overwrites the file already there', async () => {
-    const root = await project();
-    const first = await sourceFolder({ 'tree.fbx': 'geometry' });
-    const opening = await ImportSession.open(registries, root, [join(first, 'tree.fbx')], '');
-    await opening.commit(planFor(opening.state().files as never[]));
-
-    const other = await sourceFolder({ 'tree.fbx': 'a different tree entirely' });
-    const session = await ImportSession.open(registries, root, [join(other, 'tree.fbx')], '');
-    await session.commit(planFor(session.state().files as never[]));
-
-    expect(await assetFiles(root)).toContain('models/tree-1.fbx');
-    expect(await readFile(join(root, ASSETS_DIR, 'models', 'tree.fbx'), 'utf8')).toBe('geometry');
+    await target.commitImport(state.sessionId, planFor(state.files));
+    expect(await assetFiles(target)).toContain('models/tree-1.fbx');
+    expect(await readFile(join(target.path, ASSETS_DIR, 'models', 'tree.fbx'), 'utf8')).toBe('geometry');
   });
 
   it("brings a model's side files with it, into a folder of their own", async () => {
-    const root = await project();
+    const target = await project();
     const sources = await sourceFolder({
       'tree.obj': 'mtllib tree.mtl\n',
       'tree.mtl': 'map_Kd bark.png\n',
       'bark.png': 'pixels',
     });
-    const session = await ImportSession.open(registries, root, [join(sources, 'tree.obj')], '');
-    const staged = session.state().files[0]!;
-    expect([...staged.companions].sort()).toEqual(['bark.png', 'tree.mtl']);
+    const { sessionId, files } = await target.openImport([join(sources, 'tree.obj')], '');
+    expect(files.flatMap((file) => file.companions).sort()).toEqual(['bark.png', 'tree.mtl']);
 
-    await session.commit(planFor([staged] as never[]));
+    await target.commitImport(sessionId, planFor(files));
     // A folder of its own, because the names come from inside the model: two
     // such imports side by side would otherwise overwrite each other's parts.
-    expect(await assetFiles(root)).toEqual(
-      expect.arrayContaining([
-        'models/tree/tree.obj',
-        'models/tree/tree.mtl',
-        'models/tree/bark.png',
-      ]),
+    expect(await assetFiles(target)).toEqual(
+      expect.arrayContaining(['models/tree/tree.obj', 'models/tree/tree.mtl', 'models/tree/bark.png']),
     );
   });
 });
 
 describe('what a preview may read', () => {
-  it('serves the staged file and the side files read out of it', async () => {
-    const root = await project();
+  it('serves the staged file and the side files read out of it, and no other', async () => {
+    const target = await project();
     const sources = await sourceFolder({
       'tree.obj': 'mtllib tree.mtl\n',
       'tree.mtl': 'map_Kd bark.png\n',
       'bark.png': 'pixels',
+      'secret.txt': 'private',
     });
-    const session = await ImportSession.open(registries, root, [join(sources, 'tree.obj')], '');
-    const staged = session.state().files[0]!;
+    const state = await target.openImport([join(sources, 'tree.obj')], '');
+    const staged = only(state);
+    const served = (relativePath: string, fileId = staged.id): string | null =>
+      target.importFile(state.sessionId, fileId, relativePath);
 
-    expect(session.resolvePreview(staged.id, 'tree.obj')).toBe(join(sources, 'tree.obj'));
-    expect(session.resolvePreview(staged.id, 'bark.png')).toBe(join(sources, 'bark.png'));
+    expect(served('tree.obj')).toBe(join(sources, 'tree.obj'));
+    expect(served('bark.png')).toBe(join(sources, 'bark.png'));
+
+    // Without this the scheme would be an arbitrary read of the whole machine,
+    // reachable from anything running in the renderer. The first is in the same
+    // folder, and still not ours to serve.
+    expect(served('secret.txt')).toBeNull();
+    expect(served('../../../etc/passwd')).toBeNull();
+    expect(served('tree.obj', 'not-a-file-id')).toBeNull();
+    expect(target.importFile('not-an-import', staged.id, 'tree.obj')).toBeNull();
   });
 
-  it('refuses a path the session never staged', async () => {
-    // Without this the scheme would be an arbitrary read of the whole machine,
-    // reachable from anything running in the renderer.
-    const root = await project();
-    const sources = await sourceFolder({ 'tree.obj': 'o tree\n', 'secret.txt': 'private' });
-    const session = await ImportSession.open(registries, root, [join(sources, 'tree.obj')], '');
-    const staged = session.state().files[0]!;
+  it('serves nothing of an import that is over', async () => {
+    const target = await project();
+    const sources = await sourceFolder({ 'tree.obj': 'o tree\n' });
+    const state = await target.openImport([join(sources, 'tree.obj')], '');
 
-    // In the same folder, and still not ours to serve.
-    expect(session.resolvePreview(staged.id, 'secret.txt')).toBeNull();
-    expect(session.resolvePreview(staged.id, '../../../etc/passwd')).toBeNull();
-    expect(session.resolvePreview('not-a-file-id', 'tree.obj')).toBeNull();
+    target.cancelImport(state.sessionId);
+    expect(target.importFile(state.sessionId, only(state).id, 'tree.obj')).toBeNull();
   });
 });
 
-describe('the store the import handler talks to', () => {
+describe('an import that is over', () => {
   /*
-   * The lookup, the refusal and the `finally` were four lines inside an IPC
-   * handler that no test imports. They are the difference between a dialog left
-   * open across a project close being an ordinary refusal and being a crash, and
-   * between a failed import ending the session and leaving it serving previews
-   * of files the author walked away from.
+   * A dialog left open across a project close is an ordinary refusal and not a
+   * crash, and a failed import ends like a finished one: left open, it went on
+   * serving previews of files the author had walked away from.
    */
 
-  it('refuses a session that is no longer open', async () => {
-    await expect(importSessions.commit('never-existed', [])).rejects.toThrow(
-      'That import is no longer open.',
-    );
+  it('refuses one the project does not hold', async () => {
+    await expect((await project()).commitImport('never-existed', [])).rejects.toThrow('That import is no longer open.');
   });
 
-  it('spends the session when the import succeeds', async () => {
-    const root = await project();
+  it('is spent when it succeeds, and by its cancel', async () => {
+    const target = await project();
     const sources = await sourceFolder({ 'tree.fbx': 'geometry' });
-    const state = await importSessions.start(registries, root, [join(sources, 'tree.fbx')], '');
+    const { sessionId, files } = await target.openImport([join(sources, 'tree.fbx')], '');
 
-    await importSessions.commit(state.sessionId, planFor(state.files as never[]));
-    expect(await assetFiles(root)).toContain('models/tree.fbx');
-
+    await target.commitImport(sessionId, planFor(files));
+    expect(await assetFiles(target)).toContain('models/tree.fbx');
     // A second commit would be deciding collisions against a manifest one
     // import out of date.
-    await expect(importSessions.commit(state.sessionId, [])).rejects.toThrow(
-      'That import is no longer open.',
-    );
+    await expect(target.commitImport(sessionId, [])).rejects.toThrow('That import is no longer open.');
+
+    const abandoned = await target.openImport([join(sources, 'tree.fbx')], '');
+    target.cancelImport(abandoned.sessionId);
+    await expect(target.commitImport(abandoned.sessionId, [])).rejects.toThrow('That import is no longer open.');
   });
 
-  it('spends it when the import throws, which is the case that used to leak', async () => {
-    const root = await project();
+  it('is spent when it throws, which is the case that used to leak', async () => {
+    const target = await project();
     const sources = await sourceFolder({ 'tree.fbx': 'geometry' });
-    const state = await importSessions.start(registries, root, [join(sources, 'tree.fbx')], '');
-    const staged = state.files[0]!;
+    const state = await target.openImport([join(sources, 'tree.fbx')], '');
+    const staged = only(state);
 
     await expect(
-      importSessions.commit(state.sessionId, [
-        // A folder that is not a path at all: `posix.join` refuses it before
-        // anything reaches the project.
-        { fileId: staged.id, folder: 42 as never, fileName: staged.fileName, settings: staged.settings! },
-      ]),
+      target.commitImport(state.sessionId, [{ fileId: staged.id, folder: '', fileName: staged.fileName, settings: {} }]),
     ).rejects.toThrow();
 
-    expect(await assetFiles(root)).toEqual([]);
-    await expect(importSessions.commit(state.sessionId, [])).rejects.toThrow(
-      'That import is no longer open.',
-    );
+    expect(await assetFiles(target)).toEqual([]);
+    await expect(target.commitImport(state.sessionId, [])).rejects.toThrow('That import is no longer open.');
   });
 });

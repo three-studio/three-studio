@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { PROJECT_FILE_NAME } from '@three-studio/core';
 import { createProject } from '@three-studio/project';
 import { describe, expect, it } from 'vitest';
-import { createSession } from '../src/main/session';
+import { createSession, type Session } from '../src/main/session';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
@@ -93,6 +93,36 @@ describe('the open project', () => {
     expect(session.release()).toBe(races);
     expect(() => session.requireProject()).toThrow('No project is open.');
     expect(session.release()).toBeNull();
+  });
+});
+
+describe('an import a window has open', () => {
+  /** The id of an import of one file from the author's disk, opened into the project the session holds. */
+  async function importing(session: Session): Promise<string> {
+    const source = join(await folder(), 'brick.png');
+    await writeFile(source, 'pixels', 'utf8');
+    return (await session.requireProject().openImport([source], '')).sessionId;
+  }
+
+  it('goes with its project, replaced or released', async () => {
+    // Its dialog went with its window. Committed after that, it would write
+    // into a project nobody shows, on the word of a list nobody sees.
+    const session = createSession(registries);
+    const path = await onDisk('Races');
+    const commit = (id: string) => session.requireProject().commitImport(id, []);
+
+    await session.open(path);
+    const replaced = await importing(session);
+    await session.open(await onDisk('Other'));
+    await expect(commit(replaced)).rejects.toThrow('That import is no longer open.');
+
+    await session.open(path);
+    await expect(commit(replaced)).rejects.toThrow('That import is no longer open.');
+
+    const released = await importing(session);
+    session.release();
+    await session.open(path);
+    await expect(commit(released)).rejects.toThrow('That import is no longer open.');
   });
 });
 

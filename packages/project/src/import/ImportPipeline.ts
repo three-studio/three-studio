@@ -12,11 +12,11 @@ import {
   type AssetEntry,
   type CoreRegistries,
   type ImportPlanItem,
+  type StagedFile,
 } from '@three-studio/core';
 import { resolveInside } from '../paths';
 import { AssetError, toPosix, uniqueFileName, uniqueFolderName } from '../assets/assetFiles';
 import { newAssetMeta, writeAssetMeta } from '../assets/assetScan';
-import type { StagedSource } from './ImportSession';
 
 /**
  * The suffix a file wears while it is being copied in.
@@ -27,6 +27,11 @@ import type { StagedSource } from './ImportSession';
  * like a real asset, and the only symptom is a mesh that will not load.
  */
 const STAGING_SUFFIX = '.importing';
+
+/** A staged file plus what only the project needs to know about it. */
+export interface StagedSource extends StagedFile {
+  hash: string;
+}
 
 /**
  * Copies one staged file into the project and writes its sidecar.

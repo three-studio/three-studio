@@ -1,9 +1,7 @@
 import { readdir, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join, posix } from 'node:path';
 import { ASSETS_DIR, CACHE_DIR, decodeAssetManifestJson, formatDiagnostics, isRecord, readAssetManifest } from '@three-studio/core';
-import { readLibraryTexts } from '../../../packages/project/src/assets/assetLibraries';
-import { moveAsset, renameAssetFolder } from '../../../packages/project/src/assets/assetMutations';
-import { scanAssets } from '../../../packages/project/src/assets/assetScan';
+import { openProject, type Project } from '@three-studio/project';
 import { ASSETS, assetTextures, writeAssetsProject, writeBigTexture } from '../generate/projects';
 import { builtInRegistries } from '../registries';
 import { type CdpSession, decodeNumbers, freePort, numberAt, recordAt, runInPage, stringAt } from '../launch/cdp';
@@ -21,9 +19,9 @@ import { checkExit } from './readings';
  * timed end to end; what each carries over IPC, counted as its JSON; and one
  * big texture imported.
  *
- * The bytes are taken in Node, with the very functions the IPC handlers call
- * with the project's path: `window.studio` is frozen, so the renderer cannot
- * be shown what crossed, and the main process's answer is what crosses.
+ * The bytes are taken in Node, from the open project the IPC handlers ask:
+ * `window.studio` is frozen, so the renderer cannot be shown what crossed, and
+ * the main process's answer is what crosses.
  *
  * The window's preload decodes every reply before the page sees it, and the
  * manifest is by far the largest: `ipc.listMs` includes that decoding, and
@@ -97,27 +95,29 @@ function folderOf(assetPath: string): string {
   return posix.dirname(assetPath).slice(ASSETS_DIR.length + 1);
 }
 
+/** The project on disk, opened as the desktop main opens it: once, before anything is timed. */
+const opened = (path: string): Promise<Project> => openProject(builtInRegistries(), path);
+
 /**
- * What each gesture carries over IPC, made in Node by the functions the
- * handlers call, each undone after: a move there and back, a folder renamed
- * and back. A refresh is four answers — the manifest and the three libraries.
+ * What each gesture carries over IPC, answered in Node by the open project,
+ * each undone after: a move there and back, a folder renamed and back. A
+ * refresh is four answers — the manifest and the three libraries.
  */
 export async function ipcBytes(
-  project: string,
+  path: string,
   subject: Subject,
 ): Promise<{ list: number; move: number; renameFolder: number; refresh: number }> {
-  const registries = builtInRegistries();
-  const manifest = await scanAssets(registries, project);
-  const moved = await moveAsset(registries, project, subject.asset, subject.to);
+  const project = await opened(path);
+  const manifest = await project.listAssets();
+  const moved = await project.moveAsset(subject.asset, subject.to);
   const landed = moved.moved[0]?.to;
   if (landed === undefined) throw new Error(`moving ${subject.asset} moved nothing`);
-  await moveAsset(registries, project, landed, folderOf(subject.asset));
-  const renamed = await renameAssetFolder(project, subject.folder, `${basename(subject.folder)}-renamed`);
+  await project.moveAsset(landed, folderOf(subject.asset));
+  const renamed = await project.renameAssetFolder(subject.folder, `${basename(subject.folder)}-renamed`);
   const newName = renamed.addedFolders[0];
   if (newName === undefined) throw new Error(`renaming ${subject.folder} renamed nothing`);
-  await renameAssetFolder(project, newName, basename(subject.folder));
-  // Every library kind's files, as `assets.readLibraries` carries them.
-  const libraries = await readLibraryTexts(registries, project, manifest);
+  await project.renameAssetFolder(newName, basename(subject.folder));
+  const libraries = await project.readLibraries();
   return {
     list: jsonBytes(manifest),
     move: jsonBytes(moved),
@@ -135,26 +135,25 @@ async function removeIndexes(project: string): Promise<void> {
 }
 
 /** The scan warm, with its own index removed, and with every index removed: the medians. */
-async function scanTimings(project: string): Promise<{ warm: number; cold: number; fresh: number }> {
-  // Made before the clock starts: a root makes them once, and the scan is what is timed.
-  const registries = builtInRegistries();
+async function scanTimings(path: string): Promise<{ warm: number; cold: number; fresh: number }> {
+  const project = await opened(path);
   const timed = async (): Promise<number> => {
     const started = performance.now();
-    await scanAssets(registries, project);
+    await project.listAssets();
     return performance.now() - started;
   };
-  for (let n = 0; n < SCAN_WARMUPS; n += 1) await scanAssets(registries, project);
+  for (let n = 0; n < SCAN_WARMUPS; n += 1) await project.listAssets();
   const warm: number[] = [];
   for (let n = 0; n < SCANS; n += 1) warm.push(await timed());
   const cold: number[] = [];
   for (let n = 0; n < COLD_SCANS; n += 1) {
     // Every sidecar read again, and nothing else.
-    await rm(join(project, CACHE_DIR, 'assets.index.json'), { force: true });
+    await rm(join(path, CACHE_DIR, 'assets.index.json'), { force: true });
     cold.push(await timed());
   }
   const fresh: number[] = [];
   for (let n = 0; n < COLD_SCANS; n += 1) {
-    await removeIndexes(project);
+    await removeIndexes(path);
     fresh.push(await timed());
   }
   return { warm: median(warm), cold: median(cold), fresh: median(fresh) };
@@ -180,9 +179,9 @@ async function exportTiming(context: ScenarioContext, project: string): Promise<
  * manifest the preload refuses, or an asset the window refuses, throws — the
  * editor would not show it either.
  */
-export async function decodeListTiming(project: string): Promise<number> {
+export async function decodeListTiming(path: string): Promise<number> {
   const registries = builtInRegistries();
-  const manifest: unknown = JSON.parse(JSON.stringify(await scanAssets(registries, project)));
+  const manifest: unknown = JSON.parse(JSON.stringify(await (await opened(path)).listAssets()));
   const decode = (): void => {
     const decoded = decodeAssetManifestJson(manifest);
     if (!decoded.ok) throw new Error(formatDiagnostics('the scanned manifest', decoded.diagnostics));

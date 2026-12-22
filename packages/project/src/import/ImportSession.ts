@@ -9,18 +9,12 @@ import {
   type ImportConflict,
   type ImportPlanItem,
   type ImportSessionState,
-  type StagedFile,
 } from '@three-studio/core';
 import { resolveInside } from '../paths';
-import { AssetError, hashFile } from '../assets/assetFiles';
+import { hashFile } from '../assets/assetFiles';
 import { companionsOf, scanAssets, settingsFor } from '../assets/assetScan';
-import { ImportPipeline } from './ImportPipeline';
+import { ImportPipeline, type StagedSource } from './ImportPipeline';
 import { expandSources } from './sources';
-
-/** A staged file plus what only the main process needs to know about it. */
-export interface StagedSource extends StagedFile {
-  hash: string;
-}
 
 /**
  * Files waiting to be imported, and nothing else.
@@ -40,10 +34,10 @@ export class ImportSession {
   private readonly sources = new Map<string, StagedSource>();
 
   private constructor(
-    /** What a dropped file is, and which importer reads it: the process's registries. */
+    /** What a dropped file is, and which importer reads it. */
     private readonly registries: CoreRegistries,
-    readonly projectPath: string,
-    readonly folder: string,
+    private readonly projectPath: string,
+    private readonly folder: string,
   ) {}
 
   /**
@@ -190,65 +184,3 @@ function conflictFor(
   const named = byName.get(fileName);
   return named ? { kind: 'name', existingPath: named.path } : null;
 }
-
-/**
- * Every open import session in this window.
- *
- * Sessions are in memory and nowhere else, so quitting is the only cleanup
- * there is to get wrong — and there is nothing on disk for it to leave behind.
- */
-class ImportSessionStore {
-  private readonly open = new Map<string, ImportSession>();
-
-  async start(
-    registries: CoreRegistries,
-    projectPath: string,
-    paths: readonly string[],
-    folder: string,
-  ): Promise<ImportSessionState> {
-    const session = await ImportSession.open(registries, projectPath, paths, folder);
-    this.open.set(session.id, session);
-    return session.state();
-  }
-
-  get(sessionId: string): ImportSession | undefined {
-    return this.open.get(sessionId);
-  }
-
-  /**
-   * Runs the import a session was staged for, and spends the session.
-   *
-   * Committed or thrown, the session is over: its sources were staged against
-   * a project state this very call has just changed, so a second commit would
-   * be deciding collisions against a manifest that is one import out of date.
-   * The `finally` is what makes that true of the failure path too — which is
-   * the path where a session left open is a set of file handles and a preview
-   * scheme still serving files the author walked away from.
-   *
-   * The refusal is the ordinary case of a dialog left open across a project
-   * close, not an exceptional one.
-   */
-  async commit(sessionId: string, plan: readonly ImportPlanItem[]): Promise<AssetImportResult> {
-    const session = this.open.get(sessionId);
-    if (session === undefined) throw new AssetError('That import is no longer open.');
-    try {
-      return await session.commit(plan);
-    } finally {
-      this.close(sessionId);
-    }
-  }
-
-  /** Ends the session whether it was committed or abandoned. */
-  close(sessionId: string): void {
-    this.open.delete(sessionId);
-  }
-
-  /** Every session belonging to a project that is no longer open. */
-  closeProject(projectPath: string): void {
-    for (const [id, session] of this.open) {
-      if (session.projectPath === projectPath) this.open.delete(id);
-    }
-  }
-}
-
-export const importSessions = new ImportSessionStore();
