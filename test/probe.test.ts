@@ -1,16 +1,20 @@
 import { readFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ASSET_META_VERSION,
+  BUILD_LAYOUT,
   activateCore,
   assertDefined,
   assetKindForFile,
+  buildProfiles,
   createAssetId,
   createEmptyScene,
   decodeAssetMeta,
   defaultSettings,
+  documentsOf,
   emptyManifest,
   writeDocument,
   type AssetEntry,
@@ -33,6 +37,7 @@ import {
   type EditorRegistries,
 } from '@three-studio/editor';
 import { callHost, listenHost } from '@three-studio/host-api';
+import { createProject, type BackendRegistries } from '@three-studio/project';
 import type { MenuEntry } from '@three-studio/ui';
 import { AssetCache, NULL_ASSET_RESOLVER, StudioTime, World, activateRuntime } from '@three-studio/runtime';
 import { createElement, isValidElement, type ReactNode } from 'react';
@@ -40,6 +45,7 @@ import { Group, PerspectiveCamera, Vector3 } from 'three/webgpu';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { builtInRegistries as backendRegistries } from '../apps/desktop/test/registries';
+import { readBuild } from '../apps/web-template/src/manifest';
 import { contextFor, currentContext } from '../packages/editor/src/commands/command';
 import { addEntity } from '../packages/editor/src/commands/sceneCommands';
 import { paletteEntries } from '../packages/editor/src/shell/palette';
@@ -108,6 +114,14 @@ function withProbe(): EditorRegistries {
   // Each part after the kernel's of its layer, as a root activates a module.
   activateProbeCore(registries);
   activate(registries);
+  return registries;
+}
+
+/** The main's registries as its root fills them: the kernel's, then the probe's core and backend parts. */
+function mainWithProbe(): BackendRegistries {
+  const registries = backendRegistries();
+  activateProbeCore(registries);
+  activateProbeBackend(registries);
   return registries;
 }
 
@@ -600,7 +614,7 @@ describe('a module’s asset kind', () => {
     kindVersion: 1,
     importedAt: 1,
     hash: 'h',
-    settings: { kind: 'probe.note', level: 3 },
+    settings: { kind: 'probe.note', level: 3, words: 0 },
   };
 
   it('is listed after the kernel’s, and claims its double extension before the material importer’s `.json`', () => {
@@ -612,7 +626,7 @@ describe('a module’s asset kind', () => {
 
   it('decodes its sidecar, which a build without its core part reads as a kind it keeps as found', () => {
     const read = decodeAssetMeta(withProbe(), sidecar);
-    expect(read.ok && read.value.known && read.value.meta.settings).toEqual({ kind: 'probe.note', level: 3 });
+    expect(read.ok && read.value.known && read.value.meta.settings).toEqual({ kind: 'probe.note', level: 3, words: 0 });
 
     const kept = decodeAssetMeta(builtInRegistries(), sidecar);
     expect(kept.ok && !kept.value.known && kept.value.kind).toBe('probe.note');
@@ -695,13 +709,54 @@ describe('a module’s asset kind', () => {
   });
 });
 
+describe('a module’s asset kind where projects are opened', () => {
+  const HELLO = 'assets/probe-notes/Hello.probe-note.json';
+
+  /** A new project in a folder of its own, a player beside it to export, and one note written as the Finder would drop it. */
+  async function notebook(text: string) {
+    const registries = mainWithProbe();
+    const root = await mkdtemp(join(tmpdir(), 'studio-probe-'));
+    await mkdir(join(root, 'web-template'));
+    await writeFile(join(root, 'web-template', 'index.html'), '<!doctype html><html><head><title>Game</title></head><body></body></html>');
+    const project = await createProject({ registries, playerRoots: [root], onAssetsChanged: () => undefined }, 'Notebook', root);
+    const write = (words: string) => writeFile(join(project.path, HELLO), writeDocument(registries, probeNoteKind, { text: words }));
+    await write(text);
+    return { registries, project, write, outputDir: join(root, 'build') };
+  }
+
+  it('has what only a note’s file says asked of its part: as it is found, and again once the file changed', async () => {
+    const { project, write } = await notebook('three short words');
+    const settings = async () => (await project.listAssets()).manifest.assets.map((asset) => asset.settings);
+
+    expect(await settings()).toEqual([{ kind: 'probe.note', level: 3, words: 3 }]);
+
+    await project.setAssetSettings(HELLO, { kind: 'probe.note', level: 7, words: 3 });
+    await write('and now there are six words');
+    await project.rescan();
+    // Counted again, and what its author chose kept.
+    expect(await settings()).toEqual([{ kind: 'probe.note', level: 7, words: 6 }]);
+  });
+
+  it('ships its documents under its kind, read by a player with its core part, passed by without it', async () => {
+    const { registries, project, outputDir } = await notebook('shipped');
+    const everything = { ...assertDefined(buildProfiles.default[0], 'the default profile'), includeAllAssets: true };
+    await project.setSettings({ [buildProfiles.id]: [everything] });
+    await project.exportBuild({ [everything.id]: outputDir }, () => undefined);
+    const text = await readFile(join(outputDir, ...BUILD_LAYOUT.manifest.split('/')), 'utf8');
+
+    const { libraries } = readBuild(registries, text);
+    expect([...documentsOf(libraries, probeNoteKind).values()]).toEqual([{ text: 'shipped' }]);
+
+    const without = readBuild(backendRegistries(), text);
+    expect(Object.keys(without.manifest.libraries)).toEqual(['probe.note']);
+    expect([...without.libraries.keys()]).toEqual([]);
+  });
+});
+
 describe('a module’s channel', () => {
-  /** A main whose root activates the probe's core and backend parts after the kernel's, and a window's services over its own client. */
+  /** A main with the probe's parts in it, and a window's services over its own client. */
   async function studio() {
-    const registries = backendRegistries();
-    activateProbeCore(registries);
-    activateProbeBackend(registries);
-    const { path, told, openBridge } = await openStudio(registries);
+    const { path, told, openBridge } = await openStudio(mainWithProbe());
     const openWindow = async () => {
       const editor = withProbe();
       const { bridge } = openBridge();

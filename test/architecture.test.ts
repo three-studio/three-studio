@@ -709,6 +709,20 @@ function typesItMayName(path: string): readonly string[] | null {
   return null;
 }
 
+/** What a source holds as a value — its strings, its templates' text, its objects' keys — and no identifier, no comment. */
+function valuesIn(path: string, source: string): ReadonlySet<string> {
+  const values = new Set<string>();
+  const ast = parse(source, { sourceType: 'module', plugins: path.endsWith('.tsx') ? ['typescript', 'jsx'] : ['typescript'] });
+  traverseFast(ast, (node) => {
+    if (node.type === 'StringLiteral') values.add(node.value);
+    else if (node.type === 'TemplateElement') values.add(node.value.raw);
+    else if ((node.type === 'ObjectProperty' || node.type === 'ObjectMethod') && !node.computed && node.key.type === 'Identifier') {
+      values.add(node.key.name);
+    }
+  });
+  return values;
+}
+
 /** The files that name a component type whose rules are its own, a line each. */
 function typeNameProblems(
   names: ReadonlySet<string>,
@@ -718,20 +732,35 @@ function typeNameProblems(
   for (const [path, source] of sources) {
     const allowed = typesItMayName(path);
     if (allowed === null) continue;
-    const named = new Set<string>();
-    const ast = parse(source, { sourceType: 'module', plugins: path.endsWith('.tsx') ? ['typescript', 'jsx'] : ['typescript'] });
-    traverseFast(ast, (node) => {
-      const value =
-        node.type === 'StringLiteral'
-          ? node.value
-          : node.type === 'TemplateElement'
-            ? node.value.raw
-            : (node.type === 'ObjectProperty' || node.type === 'ObjectMethod') && !node.computed && node.key.type === 'Identifier'
-              ? node.key.name
-              : null;
-      if (value !== null && value !== KERNEL_OWN_TYPE && names.has(value) && !allowed.includes(value)) named.add(value);
-    });
-    for (const name of [...named].sort()) problems.push(`${path}: names the component type ${name}, whose rules are its own`);
+    const named = [...valuesIn(path, source)].filter(
+      (value) => value !== KERNEL_OWN_TYPE && names.has(value) && !allowed.includes(value),
+    );
+    for (const name of named.sort()) problems.push(`${path}: names the component type ${name}, whose rules are its own`);
+  }
+  return problems;
+}
+
+// --------------------------------------- the project, which knows no asset kind
+
+/*
+ * What the backend knows of an asset kind beyond its definition — what its
+ * files' bytes say, the copy one is loaded through, the one file it ships as —
+ * is the kind's part, registered beside the channels. The scan, the copies and
+ * the build held it in switches on the kind, and a module's kind had no way
+ * into any of them. A document the export reads of a kind, it reads by the
+ * kind's handle, which an import shows.
+ */
+
+/** The files of the project package that name an asset kind and are no kind's part, a line each. */
+function kindNameProblems(
+  kinds: ReadonlySet<string>,
+  sources: readonly (readonly [path: string, source: string])[],
+): string[] {
+  const problems: string[] = [];
+  for (const [path, source] of sources) {
+    if (!path.startsWith('packages/project/src/') || path.startsWith('packages/project/src/kinds/')) continue;
+    const named = [...valuesIn(path, source)].filter((value) => kinds.has(value));
+    for (const name of named.sort()) problems.push(`${path}: names the asset kind ${name}, whose backend part is in kinds/`);
   }
   return problems;
 }
@@ -1074,6 +1103,39 @@ describe('the frameworks that read the types', () => {
     const sources = files.map((file) => [show(file), readFileSync(file, 'utf8')] as const);
 
     expect(typeNameProblems(kernelTypes, sources)).toEqual([]);
+  });
+});
+
+describe('the project, which knows no asset kind', () => {
+  const kinds: ReadonlySet<string> = new Set(['texture', 'prefab']);
+
+  it('reports a kind named as a value where projects are scanned, copied and built', () => {
+    expect(kindNameProblems(kinds, [['packages/project/src/build/exportBuild.ts', "if (asset.kind === 'prefab') skip();"]])).toEqual([
+      'packages/project/src/build/exportBuild.ts: names the asset kind prefab, whose backend part is in kinds/',
+    ]);
+    expect(kindNameProblems(kinds, [['packages/project/src/assets/assetScan.ts', 'const VARIANTS = { texture: capOf };']])).toEqual([
+      'packages/project/src/assets/assetScan.ts: names the asset kind texture, whose backend part is in kinds/',
+    ]);
+  });
+
+  it('leaves a kind\'s own part alone, a kind\'s handle, and what another package says', () => {
+    expect(
+      kindNameProblems(kinds, [
+        ['packages/project/src/kinds/texture.ts', "export const textureBackend = { id: 'texture' };"],
+        ['packages/project/src/build/exportBuild.ts', 'const prefabs = documentsOf(libraries, prefabKind); // a prefab'],
+        ['packages/editor/src/panels/project/face.tsx', "if (asset.kind === 'prefab') draw();"],
+      ]),
+    ).toEqual([]);
+  });
+
+  it('finds none in the tree', () => {
+    const registries = createCoreRegistries();
+    activateCore(registries);
+    const kernelKinds = new Set<string>(registries.assetKinds.values().map(({ id }) => id));
+    const sources = files.map((file) => [show(file), readFileSync(file, 'utf8')] as const);
+
+    expect(kernelKinds.size).toBe(8);
+    expect(kindNameProblems(kernelKinds, sources)).toEqual([]);
   });
 });
 

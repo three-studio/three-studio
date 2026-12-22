@@ -65,12 +65,19 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   JSON et se décodent par le schéma de leur type là où sont les registres — le main, la fenêtre, le player. Un sidecar
   qui ne se décode pas est nommé, à l'ouverture ou quand il arrive, et laissé tel qu'il a été trouvé ; le fichier d'un type inconnu et son
   sidecar restent tels qu'ils ont été trouvés. Les documents d'une bibliothèque passent par des canaux génériques et le
-  service des assets les tient par type. Appliquer de nouveaux réglages réécrit le sidecar et la copie réduite ;
-  eux, ou un fichier changé hors de l'éditeur, font oublier l'asset au cache de chaque fenêtre, et chaque monde remonte ce
-  qui le nomme. La partie éditeur d'un type donne sa vue
-  (`assetKindViews` : icône, vignette, aperçu, ouverture, dépôt) ; le panneau Project, le dialogue d'import et
-  l'Inspector d'un asset en dérivent. Un module ajoute un type sans toucher au noyau, ce que `test/probe.test.ts`
-  vérifie.
+  service des assets les tient par type. Ce que le projet ne sait que de son fichier est dans sa partie backend
+  (`BackendRegistries.assetKindBackends`), s'il en a besoin : ce que ses octets disent de ses réglages (`settle`, demandé
+  à l'adoption, à l'import et quand le fichier change hors de l'éditeur — l'encodage d'une image), la copie par laquelle
+  il se charge (`copy`), le fichier unique où partent ses assets (`bundle` : les scripts compilés). Elle reçoit des
+  fichiers et des réglages, jamais le projet ni l'hôte du backend, et n'écrit rien ; aucun autre fichier de
+  `packages/project` ne nomme un type d'asset, ce que `test/architecture.test.ts` vérifie. Un asset part une seule fois
+  dans un build : avec son fichier et ses compagnons, en document dans `build.json`, ou dans le fichier unique de son
+  type. `build.json` range documents et fichiers uniques par type ; le player le lit par `decodeBuildManifest`, puis avec
+  ses registres, et un refus arrête le jeu en nommant sa place. Appliquer de nouveaux réglages réécrit le sidecar et la
+  copie réduite ; eux, ou un fichier changé hors de l'éditeur, font oublier l'asset au cache de chaque fenêtre, et chaque
+  monde remonte ce qui le nomme. La partie éditeur d'un type donne sa vue (`assetKindViews` : icône, vignette, aperçu,
+  ouverture, dépôt) ; le panneau Project, le dialogue d'import et l'Inspector d'un asset en dérivent. Un module ajoute un
+  type sans toucher au noyau, ce que `test/probe.test.ts` vérifie.
 - **Un asset chargé appartient au cache du projet.** Un modèle ou une image se tient (`holdModel`,
   `holdTexture`, `preload`) et se rend ; celui qui le tient ne le libère jamais : le cache le libère
   après la dernière prise, au-delà de son budget, à la frame suivante. Ce qu'un monde en cours de jeu

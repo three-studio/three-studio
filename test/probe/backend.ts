@@ -1,7 +1,22 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { writeDocument, type Disposable } from '@three-studio/core';
-import { atomicWrite, resolveInside, serveChannel, type BackendHost, type BackendRegistries } from '@three-studio/project';
+import {
+  combineDisposables,
+  createAssetId,
+  readDocument,
+  unwrap,
+  writeDocument,
+  type CoreRegistries,
+  type Disposable,
+} from '@three-studio/core';
+import {
+  atomicWrite,
+  resolveInside,
+  serveChannel,
+  type AssetKindBackend,
+  type BackendHost,
+  type BackendRegistries,
+} from '@three-studio/project';
 // Its own lower parts, as a module imports `@three-studio/<id>/core`.
 import { probeNoteKind } from './core';
 import { noteWritten, writeNote } from './host-api';
@@ -9,7 +24,7 @@ import { noteWritten, writeNote } from './host-api';
 /*
  * The probe's backend part, as a module writes it: what it does beside the
  * open project, in the main process, against the project package's entry point
- * alone.
+ * alone — a channel of its own, and what its asset kind asks of a file.
  */
 
 const counts = new WeakMap<BackendHost, { written: number }>();
@@ -23,22 +38,36 @@ function countOf(host: BackendHost): { written: number } {
   return made;
 }
 
+/** What only a note's file says: how many words its text has. */
+const noteBackend = (registries: CoreRegistries): AssetKindBackend => ({
+  id: probeNoteKind.id,
+  async settle(file, settings) {
+    if (settings.kind !== 'probe.note') return settings;
+    // A note holds no id, so whichever it is read under says the same.
+    const { text } = unwrap(readDocument(registries, probeNoteKind, await readFile(file, 'utf8'), createAssetId()), file);
+    return { ...settings, words: text.match(/\S+/g)?.length ?? 0 };
+  },
+});
+
 export function activate(registries: BackendRegistries): Disposable {
-  return registries.channels.register(
-    serveChannel(writeNote, async ({ host }, name, text) => {
-      const project = host.project();
-      const path = `assets/probe-notes/${name}.probe-note.json`;
-      const file = resolveInside(project.path, path);
-      const contents = writeDocument(host.registries, probeNoteKind, { text });
-      // In its turn among whatever writes there: every window hears of the note.
-      await project.writeAssets(async () => {
-        await mkdir(dirname(file), { recursive: true });
-        await atomicWrite(file, contents);
-      });
-      const count = countOf(host);
-      count.written += 1;
-      host.tell(noteWritten, count.written);
-      return path;
-    }),
-  );
+  return combineDisposables([
+    registries.assetKindBackends.register(noteBackend(registries)),
+    registries.channels.register(
+      serveChannel(writeNote, async ({ host }, name, text) => {
+        const project = host.project();
+        const path = `assets/probe-notes/${name}.probe-note.json`;
+        const file = resolveInside(project.path, path);
+        const contents = writeDocument(host.registries, probeNoteKind, { text });
+        // In its turn among whatever writes there: every window hears of the note.
+        await project.writeAssets(async () => {
+          await mkdir(dirname(file), { recursive: true });
+          await atomicWrite(file, contents);
+        });
+        const count = countOf(host);
+        count.written += 1;
+        host.tell(noteWritten, count.written);
+        return path;
+      }),
+    ),
+  ]);
 }
