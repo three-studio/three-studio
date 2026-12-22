@@ -165,9 +165,10 @@ project folder — the editor window opens on it, with renderer HMR live.
 ### Packaging
 
 `npm run dist` packages for the machine it runs on. The per-platform variants exist for CI, and only
-work there: `esbuild` is a *runtime* dependency — the packaged app compiles user scripts with it —
-and npm installs only the current machine's binary, so `npm run dist:win` from a Mac produces an
-installer that launches and then cannot compile a single script, with nothing failing along the way.
+work there: `esbuild` and `sharp` are *runtime* dependencies — the packaged app compiles user scripts
+with one and scales imported images with the other — and npm installs only the current machine's
+binaries, so `npm run dist:win` from a Mac produces an installer that launches and then cannot compile
+a single script, with nothing failing along the way.
 
 Releases therefore go through GitHub Actions, one native runner per target. One manual workflow in the
 **Actions** tab — **Release** (`.github/workflows/release.yml`) — and nothing fires on a push.

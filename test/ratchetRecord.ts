@@ -49,7 +49,6 @@ export const RECORD: ReadonlyMap<string, Counts> = new Map([
   ['apps/desktop/test/importSession.test.ts', { as: 13, nonNull: 9 }],
   ['apps/desktop/test/modelCompanions.test.ts', { nonNull: 8 }],
   ['apps/desktop/test/prebuilt.test.ts', { state: 1 }],
-  ['apps/desktop/test/textureProcessing.test.ts', { as: 2 }],
   ['apps/desktop/test/upgradeContracts.test.ts', { as: 2, nonNull: 2 }],
   ['apps/desktop/test/writeBuild.test.ts', { as: 1 }],
   ['apps/web-template/src/device/capture.ts', { as: 3 }],

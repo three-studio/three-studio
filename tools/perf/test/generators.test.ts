@@ -179,7 +179,7 @@ describe('each recipe at a reduced size, opened by the app', () => {
     expect(active?.includeAllAssets).toBe(true);
   });
 
-  it('the texture to import: 8192² as its header says, and past the 2 MiB below which a scan opens no file', async () => {
+  it('the texture to import: 8192² as its header says, and megabytes to decode rather than a flat colour', async () => {
     const file = await writeBigTexture(parent);
     const png = await readFile(file);
     expect(png.subarray(0, PNG_SIGNATURE.length)).toEqual(PNG_SIGNATURE);

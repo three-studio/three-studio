@@ -151,12 +151,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # A native runner per target is not a convenience. esbuild is a
-          # runtime dependency here — the packaged app compiles user scripts
-          # with it — and npm installs only the binary for the machine doing the
-          # install. Cross-compiling would ship the wrong one, and the build
-          # would stay green while Play and Export for Web broke on the user's
-          # machine.
+          # A native runner per target is not a convenience. esbuild and sharp
+          # are runtime dependencies here — the packaged app compiles user
+          # scripts with one and scales imported images with the other — and npm
+          # installs only their binaries for the machine doing the install.
+          # Cross-compiling would ship the wrong ones, and the build would stay
+          # green while Play, Export for Web and imported textures broke on the
+          # user's machine.
           - name: macOS arm64
             slug: mac-arm64
             os: macos-latest

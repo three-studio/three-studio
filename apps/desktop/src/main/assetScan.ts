@@ -30,7 +30,7 @@ import {
 } from '@three-studio/core';
 import { FileIndex, atomicWrite, resolveInside, stampOf } from '@three-studio/project';
 import { AssetError, hashFile, toPosix } from './assetFiles';
-import { ensureImported } from './importedAssets';
+import { ensureImported, openImageSizes } from './importedAssets';
 
 /*
  * What is in `assets/`, and what each file says about itself.
@@ -71,6 +71,7 @@ export async function scanAssets(registries: CoreRegistries, projectPath: string
   const assetsRoot = join(projectPath, ASSETS_DIR);
   const manifest = emptyManifest();
   const index = await FileIndex.open(projectPath, 'assets.index.json', `${ENGINE_VERSION}:sidecar-json`);
+  const sizes = await openImageSizes(projectPath);
 
   /** Every file walked but the sidecars: what a sidecar is kept for. */
   const files = new Set<string>();
@@ -131,7 +132,7 @@ export async function scanAssets(registries: CoreRegistries, projectPath: string
       if (!read.value.known) continue;
       const { meta } = read.value;
 
-      manifest.assets.push(await entryOf(registries, projectPath, full, meta, info));
+      manifest.assets.push(await entryOf(registries, projectPath, full, meta, info, sizes));
     }
   };
 
@@ -146,7 +147,7 @@ export async function scanAssets(registries: CoreRegistries, projectPath: string
 
   manifest.folders.sort();
   manifest.refused.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  await index.save();
+  await Promise.all([index.save(), sizes.save()]);
   return manifest;
 }
 
@@ -164,6 +165,7 @@ async function entryOf(
   assetFile: string,
   meta: AssetMeta,
   info: { readonly size: number; readonly mtimeMs: number },
+  sizes: FileIndex,
 ): Promise<AssetEntry> {
   const key = toPosix(relative(projectPath, assetFile));
   return {
@@ -177,7 +179,7 @@ async function entryOf(
     importedAt: meta.importedAt,
     hash: meta.hash,
     settings: meta.settings,
-    importedPath: await ensureImported(projectPath, meta, key, info.size),
+    importedPath: await ensureImported({ projectPath, meta, path: key, stamp: info }, sizes),
   };
 }
 
@@ -374,7 +376,9 @@ export async function applyAssetSettings(
   if (!decoded.ok) throw new AssetError(formatDiagnostics(`The settings for ${assetPath} were refused:`, decoded.diagnostics));
   const applied = { ...meta, settings: decoded.value };
   await writeAssetMeta(assetFile, applied);
-  return entryOf(registries, projectPath, assetFile, applied, await stat(assetFile));
+  // The sizes read and not written back: an index keeps what a pass asked it
+  // for, and this one asks for a single image of the project's.
+  return entryOf(registries, projectPath, assetFile, applied, await stat(assetFile), await openImageSizes(projectPath));
 }
 
 /**

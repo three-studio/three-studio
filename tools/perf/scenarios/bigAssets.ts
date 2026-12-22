@@ -257,12 +257,7 @@ function decodeSubject(value: unknown): RecipeSubject {
   };
 }
 
-/**
- * A model written, opened once to warm the caches, and exported. The warm-up
- * also builds `textures`' capped copy, which only the editor's own scan can
- * make (in Node it cannot scale an embedded image): the export ships what it
- * finds.
- */
+/** A model written, opened once to warm the caches, and exported. */
 async function prepareRecipe(context: ScenarioContext, recipe: Recipe, folder: string): Promise<RecipeSubject> {
   const project = await recipe.write(folder);
   const entityId = await modelEntityOf(project);

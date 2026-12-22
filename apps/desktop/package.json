@@ -31,9 +31,10 @@
     "@three-studio/runtime": "*",
     "@three-studio/ui": "*",
     "esbuild": "0.28.1",
-    "meshoptimizer": "1.1.1"
+    "meshoptimizer": "1.1.1",
+    "sharp": "0.35.6"
   },
-  "//dependencies": "esbuild is a runtime dependency, not a build tool here: the app compiles user scripts while it runs. Being a dependency keeps electron-vite from bundling it, which matters because its JS API locates a native binary by a path relative to its own package.",
+  "//dependencies": "esbuild and sharp are runtime dependencies, not build tools here: the app compiles user scripts with one and scales imported images with the other while it runs. Being dependencies keeps electron-vite from bundling them, which matters because each locates a native binary by a path relative to its own package.",
   "//devDependencies": "What the renderer imports — the launcher's react, lucide-react and three — is bundled by Vite, so it is a development dependency: as a dependency, electron-builder would copy it into the app beside the bundle that already holds it.",
   "devDependencies": {
     "@tailwindcss/vite": "4.3.3",

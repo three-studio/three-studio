@@ -448,10 +448,8 @@ export async function writeGeometryProject(parent: string, recipe: GeometryRecip
 /**
  * Writes the `textures` recipe's project into `parent`, and answers its path.
  *
- * The default import, which is what a user gets. Its capped copy is not built
- * here: in Node the scan cannot scale an embedded image (that takes Electron's
- * `nativeImage`), so it says so once and leaves the copy to the editor's first
- * scan — the scenario's warm-up launch.
+ * The default import, which is what a user gets: the scan makes the capped copy
+ * the model is loaded through, as the editor's would.
  */
 export async function writeTexturesProject(parent: string, recipe: TexturesRecipe = TEXTURES): Promise<string> {
   const project = await createProject(registries, 'Textures', parent);

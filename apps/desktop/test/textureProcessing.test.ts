@@ -1,55 +1,23 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { crc32 } from 'node:zlib';
+import { assertDefined } from '@three-studio/core';
+import sharp, { type Sharp } from 'sharp';
+import { describe, expect, it } from 'vitest';
+import { imageFormatOf, imageSize, processTexture, scaledSize } from '../src/main/textureProcessing';
 
 /*
- * The cap on how large an image is allowed to be, and the two questions that
- * decide it.
+ * The cap on how large an image is allowed to be, and the questions that
+ * decide it: its size, its format, and whether there is anything to do at all.
  *
- * `nativeImage` is Chromium's decoder and cannot be run here, so it is replaced
- * by one that records what it was asked for. What is being checked is not that
- * Chromium can scale a JPEG — it can, measured: 471 ms to decode a 42 MB
- * 8192-square one, 60 ms to scale it, 1.77 MB out — but that this asks for the
- * right size, in the right format, and knows when to ask for nothing at all.
+ * On images made here and copies read back, so that what is checked is a file a
+ * browser would draw and not what an encoder was asked for.
  */
 
-const stub = vi.hoisted(() => ({
-  calls: [] as { width: number; height: number; quality?: string }[],
-  size: { width: 8192, height: 8192 },
-  empty: false,
-  encoded: [] as string[],
-}));
+/** What `flat` is made of, at half its alpha. */
+const COLOUR: readonly number[] = [200, 120, 40, 128];
 
-vi.mock('electron', () => ({
-  nativeImage: {
-    createFromBuffer: () => ({
-      isEmpty: () => stub.empty,
-      getSize: () => stub.size,
-      resize: (options: { width: number; height: number; quality?: string }) => {
-        stub.calls.push(options);
-        return {
-          toPNG: () => {
-            stub.encoded.push('png');
-            return Buffer.from('png');
-          },
-          toJPEG: (quality: number) => {
-            stub.encoded.push(`jpeg:${quality}`);
-            return Buffer.from('jpeg');
-          },
-        };
-      },
-    }),
-  },
-}));
-
-const { imageFormatOf, processTexture, scaledSize } = await import(
-  '../src/main/textureProcessing'
-);
-
-beforeEach(() => {
-  stub.calls = [];
-  stub.encoded = [];
-  stub.size = { width: 8192, height: 8192 };
-  stub.empty = false;
-});
+/** An image of one colour. */
+const flat = (width: number, height: number, alpha = 1): Sharp =>
+  sharp({ create: { width, height, channels: 4, background: { r: 200, g: 120, b: 40, alpha } } });
 
 describe('the size to reduce to', () => {
   it('caps the longest side and keeps the shape', () => {
@@ -80,16 +48,15 @@ describe('the size to reduce to', () => {
 });
 
 describe('the format to write back', () => {
-  it('recognises the two Chromium will both read and write', () => {
+  it('recognises the two that are written back as they were read', () => {
     expect(imageFormatOf('bark.PNG')).toBe('png');
     expect(imageFormatOf('bark.jpeg')).toBe('jpeg');
     expect(imageFormatOf('image/jpeg')).toBe('jpeg');
   });
 
-  it('leaves alone what it would damage or cannot write', () => {
+  it('leaves alone what it would damage or does not write', () => {
     // An HDR stores light rather than pixels, so re-encoding it as either of
-    // those destroys what it is for; a KTX2 is already compressed for a GPU;
-    // and `nativeImage` will not write WebP back.
+    // those destroys what it is for; a KTX2 is already compressed for a GPU.
     expect(imageFormatOf('sky.hdr')).toBeNull();
     expect(imageFormatOf('sky.exr')).toBeNull();
     expect(imageFormatOf('bark.ktx2')).toBeNull();
@@ -97,28 +64,74 @@ describe('the format to write back', () => {
   });
 });
 
+describe('the size of an image', () => {
+  it('is its header’s, and none for a file that is no image', async () => {
+    expect(await imageSize(await flat(300, 20).png().toBuffer())).toEqual({ width: 300, height: 20 });
+    expect(await imageSize(await flat(300, 20).jpeg().toBuffer())).toEqual({ width: 300, height: 20 });
+    expect(await imageSize(Buffer.from('not an image'))).toBeNull();
+    expect(await imageSize('/nowhere/at/all.png')).toBeNull();
+  });
+
+  it('is read past the number of pixels sharp refuses by default', async () => {
+    // A small PNG whose header is made to say 20 000 by 20 000: the size and
+    // the check that ends its chunk, and none of the pixels.
+    const png = await flat(16, 16).png().toBuffer();
+    png.writeUInt32BE(20_000, 16);
+    png.writeUInt32BE(20_000, 20);
+    png.writeUInt32BE(crc32(png.subarray(12, 29)), 29);
+    expect(await imageSize(png)).toEqual({ width: 20_000, height: 20_000 });
+  });
+});
+
 describe('processing an image', () => {
-  it('scales an oversized one and writes it back in its own format', () => {
-    expect(processTexture(Buffer.from('x'), 'jpeg', 2048)).toEqual(Buffer.from('jpeg'));
-    expect(stub.calls).toEqual([{ width: 2048, height: 2048, quality: 'good' }]);
-    expect(stub.encoded).toEqual(['jpeg:90']);
+  it('scales an oversized one and writes it back in its own format', async () => {
+    for (const format of ['png', 'jpeg'] as const) {
+      const copy = assertDefined(await processTexture(await flat(4096, 1024).toFormat(format).toBuffer(), format, 1024), 'a copy');
+      expect(await imageSize(copy)).toEqual({ width: 1024, height: 256 });
+      expect((await sharp(copy).metadata()).format).toBe(format);
+    }
   });
 
-  it('keeps PNG as PNG, because that is where the alpha is', () => {
-    processTexture(Buffer.from('x'), 'png', 2048);
-    expect(stub.encoded).toEqual(['png']);
+  it('keeps a PNG’s alpha', async () => {
+    const copy = assertDefined(await processTexture(await flat(256, 256, 0.5).png().toBuffer(), 'png', 64), 'a copy');
+    const { channels } = await sharp(copy).stats();
+    // Within one level: a colour is scaled by its alpha and back.
+    expect(channels.map((channel, index) => Math.abs(channel.mean - (COLOUR[index] ?? 0)) <= 1)).toEqual([true, true, true, true]);
   });
 
-  it('does not touch an image already under the cap', () => {
-    stub.size = { width: 1024, height: 1024 };
-    expect(processTexture(Buffer.from('x'), 'jpeg', 2048)).toBeNull();
-    expect(stub.calls).toEqual([]);
+  it('turns a photograph the way its camera held it, since the copy no longer says', async () => {
+    // Orientation 6: stored on its side, shown a quarter turn clockwise — the
+    // red half, on the left of the file, at the top of the picture.
+    const red = await sharp({ create: { width: 128, height: 128, channels: 3, background: '#ff0000' } }).png().toBuffer();
+    const stored = await sharp({ create: { width: 256, height: 128, channels: 3, background: '#0000ff' } })
+      .composite([{ input: red, left: 0, top: 0 }])
+      .withMetadata({ orientation: 6 })
+      .jpeg()
+      .toBuffer();
+    expect(await imageSize(stored)).toEqual({ width: 128, height: 256 });
+
+    const copy = assertDefined(await processTexture(stored, 'jpeg', 64), 'a copy');
+    expect(await imageSize(copy)).toEqual({ width: 32, height: 64 });
+    expect((await sharp(copy).metadata()).orientation).toBeUndefined();
+    // Written before it is measured: `stats` reads what sharp was given, not
+    // what it was asked to do with it.
+    const top = await sharp(await sharp(copy).extract({ left: 0, top: 0, width: 32, height: 16 }).toBuffer()).stats();
+    expect(top.dominant.r).toBeGreaterThan(top.dominant.b);
   });
 
-  it('gives up quietly on bytes that do not decode', () => {
+  it('scales a photograph cut short, as a browser draws it', async () => {
+    const whole = await flat(1024, 1024).jpeg().toBuffer();
+    const copy = assertDefined(await processTexture(whole.subarray(0, whole.length - 400), 'jpeg', 64), 'a copy');
+    expect(await imageSize(copy)).toEqual({ width: 64, height: 64 });
+  });
+
+  it('does not touch an image already under the cap', async () => {
+    expect(await processTexture(await flat(1024, 1024).jpeg().toBuffer(), 'jpeg', 2048)).toBeNull();
+  });
+
+  it('gives up quietly on bytes that do not decode', async () => {
     // An import that fails because one image was awkward is far worse than a
     // texture that stays large.
-    stub.empty = true;
-    expect(processTexture(Buffer.from('not an image'), 'png', 2048)).toBeNull();
+    expect(await processTexture(Buffer.from('not an image'), 'png', 2048)).toBeNull();
   });
 });

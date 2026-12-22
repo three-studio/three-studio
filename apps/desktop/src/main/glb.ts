@@ -296,7 +296,7 @@ export type EncodeMode = 'ATTRIBUTES' | 'TRIANGLES';
 
 export interface RewriteOptions {
   /** A smaller copy of one embedded image, or `null` to leave it as it is. */
-  scaleImage(bytes: Buffer, mimeType: string): Buffer | null;
+  scaleImage(bytes: Buffer, mimeType: string): Promise<Buffer | null>;
   /**
    * Whether a normal may be stored in a byte rather than a float.
    *
@@ -365,7 +365,7 @@ export interface RewriteOptions {
  * pointing at what it pointed at — including from places this file does not
  * read, such as a Draco extension naming its own view by number.
  */
-export function rewriteGlb(contents: GlbContents, options: RewriteOptions): GlbContents | null {
+export async function rewriteGlb(contents: GlbContents, options: RewriteOptions): Promise<GlbContents | null> {
   const { json, bin } = contents;
   if (!canRebuild(json)) return null;
 
@@ -399,7 +399,9 @@ export function rewriteGlb(contents: GlbContents, options: RewriteOptions): GlbC
     const view = views[index];
     if (view === undefined) continue;
     const at = view.byteOffset ?? 0;
-    const bytes = options.scaleImage(bin.subarray(at, at + view.byteLength), image.mimeType ?? '');
+    // One after the other: a model carries tens of them, and a 4096-square one
+    // is 64 MB while it is decoded.
+    const bytes = await options.scaleImage(bin.subarray(at, at + view.byteLength), image.mimeType ?? '');
     if (bytes !== null) scaled.set(index, bytes);
   }
 

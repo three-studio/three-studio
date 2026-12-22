@@ -66,9 +66,8 @@ Times on an M1 Pro. Two recipes depend on the import pipeline, and say so:
   quantised and meshopt-encoded, a quarter of the size. Right after the scan that makes its sidecar, the
   generator turns `compressGeometry` off, removes the copy, and scans again, which writes the `.none` marker:
   the editor, Play and the export read the source. A change to those rules fails the generators' test first.
-- **`textures` keeps the default import**, which is what a user gets. In Node the scan cannot scale an
-  embedded image (it takes Electron's `nativeImage`), so the capped copy is built by the editor's own first
-  scan — the scenario's warm-up launch, before which an export would ship the 4096² sources.
+- **`textures` keeps the default import**, which is what a user gets: the generator's scan caps its images at
+  2 048, and the editor, Play and the export load that copy.
 
 ## Options
 

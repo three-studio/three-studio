@@ -77,7 +77,7 @@ function sample(over: Partial<GltfJson> = {}): { json: GltfJson; bin: Buffer } {
 const options = (
   scaleImage: (bytes: Buffer, mimeType: string) => Buffer | null = () => null,
 ): RewriteOptions => ({
-  scaleImage,
+  scaleImage: async (bytes, mimeType) => scaleImage(bytes, mimeType),
   quantizeNormals: false,
   quantizePositions: false,
   quantizeTexCoords: false,
@@ -122,8 +122,8 @@ describe('reading and writing the container', () => {
 });
 
 describe('replacing the images inside', () => {
-  it('moves every view that follows a replaced one, and keeps the rest byte for byte', () => {
-    const rewritten = rewriteGlb(sample(), options(shrink));
+  it('moves every view that follows a replaced one, and keeps the rest byte for byte', async () => {
+    const rewritten = await rewriteGlb(sample(), options(shrink));
     const views = rewritten?.json.bufferViews ?? [];
     const bin = rewritten?.bin ?? Buffer.alloc(0);
 
@@ -138,49 +138,49 @@ describe('replacing the images inside', () => {
       .toEqual(SECOND);
   });
 
-  it('keeps every view on a four-byte boundary, which accessors depend on', () => {
-    const rewritten = rewriteGlb(sample(), options(shrink));
+  it('keeps every view on a four-byte boundary, which accessors depend on', async () => {
+    const rewritten = await rewriteGlb(sample(), options(shrink));
 
     for (const view of rewritten?.json.bufferViews ?? []) {
       expect(view.byteOffset! % 4).toBe(0);
     }
   });
 
-  it('restates the buffer length, which no longer matches the source', () => {
-    const rewritten = rewriteGlb(sample(), options(shrink));
+  it('restates the buffer length, which no longer matches the source', async () => {
+    const rewritten = await rewriteGlb(sample(), options(shrink));
 
     expect(rewritten?.json.buffers?.[0]?.byteLength).toBe(rewritten?.bin.length);
     expect(rewritten?.bin.length).toBeLessThan(sample().bin.length);
   });
 
-  it('leaves the accessors and the images alone, since they address by index', () => {
+  it('leaves the accessors and the images alone, since they address by index', async () => {
     const before = sample().json;
-    const rewritten = rewriteGlb(sample(), options(shrink));
+    const rewritten = await rewriteGlb(sample(), options(shrink));
 
     expect(rewritten?.json.accessors).toEqual(before.accessors);
     expect(rewritten?.json.images).toEqual(before.images);
   });
 
-  it('says nothing changed when no image was worth scaling', () => {
+  it('says nothing changed when no image was worth scaling', async () => {
     // `null` is "serve the source". Writing an identical copy would double the
     // largest files in the project on disk for no gain at all.
-    expect(rewriteGlb(sample(), options())).toBeNull();
-    expect(rewriteGlb({ json: { buffers: [{ byteLength: 0 }] }, bin: Buffer.alloc(0) }, options(shrink)))
+    expect(await rewriteGlb(sample(), options())).toBeNull();
+    expect(await rewriteGlb({ json: { buffers: [{ byteLength: 0 }] }, bin: Buffer.alloc(0) }, options(shrink)))
       .toBeNull();
   });
 
-  it('refuses a meshopt-compressed file rather than corrupting it', () => {
+  it('refuses a meshopt-compressed file rather than corrupting it', async () => {
     // Its `bufferView.extensions` entry addresses the blob directly rather than
     // through the view it hangs off, so moving views and rewriting only their
     // own offsets leaves it pointing at the wrong bytes — and the geometry
     // decodes into noise with nothing in the file to say why.
     const { json, bin } = sample({ extensionsUsed: ['EXT_meshopt_compression'] });
-    expect(rewriteGlb({ json, bin }, options(shrink))).toBeNull();
+    expect(await rewriteGlb({ json, bin }, options(shrink))).toBeNull();
   });
 
-  it('refuses a file whose bytes are not all in it', () => {
+  it('refuses a file whose bytes are not all in it', async () => {
     const external = sample({ buffers: [{ byteLength: 10, uri: 'scene.bin' }] });
-    expect(rewriteGlb(external, options(shrink))).toBeNull();
+    expect(await rewriteGlb(external, options(shrink))).toBeNull();
   });
 });
 
@@ -251,8 +251,8 @@ function indicesOf(contents: GlbContents, at: number): number[] {
 }
 
 describe('narrowing the indices', () => {
-  it('halves the ones that fit and leaves the ones that do not', () => {
-    const rewritten = rewriteGlb(indexed(), options());
+  it('halves the ones that fit and leaves the ones that do not', async () => {
+    const rewritten = await rewriteGlb(indexed(), options());
 
     expect(rewritten?.json.accessors?.[0]?.componentType).toBe(UNSIGNED_SHORT);
     // One value at 65536 is enough. Narrowing it would wrap it to 0 — a
@@ -261,8 +261,8 @@ describe('narrowing the indices', () => {
     expect(rewritten?.json.accessors?.[1]?.componentType).toBe(UNSIGNED_INT);
   });
 
-  it('still reads back the same numbers, both of them', () => {
-    const rewritten = rewriteGlb(indexed(), options());
+  it('still reads back the same numbers, both of them', async () => {
+    const rewritten = await rewriteGlb(indexed(), options());
 
     expect(indicesOf(rewritten!, 0)).toEqual([...NARROW]);
     // The one that moved: it sat after an accessor that halved, so its offset
@@ -271,9 +271,9 @@ describe('narrowing the indices', () => {
     expect(rewritten?.json.accessors?.[1]?.byteOffset).not.toBe(indexed().json.accessors?.[1]?.byteOffset);
   });
 
-  it('restates the view and the buffer, which are both shorter now', () => {
+  it('restates the view and the buffer, which are both shorter now', async () => {
     const source = indexed();
-    const rewritten = rewriteGlb(source, options());
+    const rewritten = await rewriteGlb(source, options());
 
     expect(rewritten?.json.bufferViews?.[0]?.byteLength).toBe(
       NARROW.length * 2 + WIDE.length * 4,
@@ -282,8 +282,8 @@ describe('narrowing the indices', () => {
     expect(rewritten?.bin.length).toBeLessThan(source.bin.length);
   });
 
-  it('keeps every view on a four-byte boundary, and every accessor inside one', () => {
-    const rewritten = rewriteGlb(indexed(), options());
+  it('keeps every view on a four-byte boundary, and every accessor inside one', async () => {
+    const rewritten = await rewriteGlb(indexed(), options());
 
     for (const view of rewritten?.json.bufferViews ?? []) expect(view.byteOffset! % 4).toBe(0);
     for (const accessor of rewritten?.json.accessors ?? []) {
@@ -291,16 +291,16 @@ describe('narrowing the indices', () => {
     }
   });
 
-  it('narrows an accessor two primitives share, once', () => {
+  it('narrows an accessor two primitives share, once', async () => {
     const shared = indexed({ meshes: [{ primitives: [{ indices: 0 }, { indices: 0 }] }] });
-    const rewritten = rewriteGlb(shared, options());
+    const rewritten = await rewriteGlb(shared, options());
 
     expect(rewritten?.json.accessors?.[0]?.componentType).toBe(UNSIGNED_SHORT);
     expect(indicesOf(rewritten!, 0)).toEqual([...NARROW]);
   });
 
-  it('scales the images in the same pass', () => {
-    const rewritten = rewriteGlb(indexed(), options(() => Buffer.from('SM')));
+  it('scales the images in the same pass', async () => {
+    const rewritten = await rewriteGlb(indexed(), options(() => Buffer.from('SM')));
     const views = rewritten?.json.bufferViews ?? [];
 
     expect(indicesOf(rewritten!, 0)).toEqual([...NARROW]);
@@ -308,7 +308,7 @@ describe('narrowing the indices', () => {
       .toEqual(Buffer.from('SM'));
   });
 
-  it('says nothing changed when every index already fits its width', () => {
+  it('says nothing changed when every index already fits its width', async () => {
     const already = indexed({
       meshes: [{ primitives: [{ indices: 1 }] }],
       images: [],
@@ -316,7 +316,7 @@ describe('narrowing the indices', () => {
     // Accessor 1 holds 65536, so there is nothing to narrow and no image to
     // scale: writing an identical copy of a large model would be the one thing
     // worse than leaving it alone.
-    expect(rewriteGlb(already, options())).toBeNull();
+    expect(await rewriteGlb(already, options())).toBeNull();
   });
 });
 
@@ -347,12 +347,12 @@ describe('the views it will not repack', () => {
     expect(indicesOf(rewritten!, 1)).toEqual([...WIDE]);
   }
 
-  it('leaves a view an image also addresses, and does not scale that image either', () => {
+  it('leaves a view an image also addresses, and does not scale that image either', async () => {
     // The dangerous overlap, and repacking is not the half that bites: a scaled
     // image is a *different length*, so the accessor's offset would land in the
     // middle of a JPEG. Neither half happens — while the other image, on a view
     // of its own, is scaled as usual.
-    const rewritten = rewriteGlb(indexed(bothViews), options(() => Buffer.from('SM')));
+    const rewritten = await rewriteGlb(indexed(bothViews), options(() => Buffer.from('SM')));
     const views = rewritten?.json.bufferViews ?? [];
 
     untouched(rewritten);
@@ -361,7 +361,7 @@ describe('the views it will not repack', () => {
       .toEqual(Buffer.from('SM'));
   });
 
-  it('leaves a genuinely interleaved view alone', () => {
+  it('leaves a genuinely interleaved view alone', async () => {
     // Accessors take turns inside one stride there; laying them out end to end
     // would be a different file. Eight and not four: a stride of *exactly* one
     // element is what the spec asks for whenever two accessors share a view,
@@ -370,13 +370,13 @@ describe('the views it will not repack', () => {
     const interleaved = indexed();
     interleaved.json.bufferViews![0]!.byteStride = 8;
 
-    untouched(rewriteGlb(interleaved, options(() => Buffer.from('SM'))));
+    untouched(await rewriteGlb(interleaved, options(() => Buffer.from('SM'))));
   });
 
-  it('repacks a view whose stride is exactly one element', () => {
+  it('repacks a view whose stride is exactly one element', async () => {
     const decorative = indexed();
     decorative.json.bufferViews![0]!.byteStride = 4;
-    const rewritten = rewriteGlb(decorative, options());
+    const rewritten = await rewriteGlb(decorative, options());
 
     expect(rewritten?.json.accessors?.[0]?.componentType).toBe(UNSIGNED_SHORT);
     expect(indicesOf(rewritten!, 0)).toEqual([...NARROW]);
@@ -385,14 +385,14 @@ describe('the views it will not repack', () => {
     expect(rewritten?.json.bufferViews?.[0]?.byteStride).toBeUndefined();
   });
 
-  it('leaves a view carrying its own extension alone', () => {
+  it('leaves a view carrying its own extension alone', async () => {
     const extended = indexed();
     extended.json.bufferViews![0]!.extensions = { EXT_something: {} };
 
-    untouched(rewriteGlb(extended, options(() => Buffer.from('SM'))));
+    untouched(await rewriteGlb(extended, options(() => Buffer.from('SM'))));
   });
 
-  it('repacks nothing at all once one accessor is sparse', () => {
+  it('repacks nothing at all once one accessor is sparse', async () => {
     // A sparse accessor keeps its indices and its values in other views, at
     // offsets it holds itself and this does not follow. One is enough to stop
     // every repack in the file — they are unheard of in models, so the blunt
@@ -400,7 +400,7 @@ describe('the views it will not repack', () => {
     const sparse = indexed();
     sparse.json.accessors![1]!.sparse = { count: 1 };
 
-    untouched(rewriteGlb(sparse, options(() => Buffer.from('SM'))));
+    untouched(await rewriteGlb(sparse, options(() => Buffer.from('SM'))));
   });
 });
 
@@ -421,7 +421,7 @@ describe('the views it will not repack', () => {
 const BYTE = 5120;
 const FLOAT = 5126;
 const quantising: RewriteOptions = {
-  scaleImage: () => null,
+  scaleImage: async () => null,
   quantizeNormals: true,
   quantizePositions: false,
   quantizeTexCoords: false,
@@ -493,8 +493,8 @@ function vectorsOf(contents: GlbContents, at: number): number[][] {
 }
 
 describe('quantising the normals', () => {
-  it('stores a direction in a byte, to about half a degree', () => {
-    const rewritten = rewriteGlb(meshed(UNIT), quantising);
+  it('stores a direction in a byte, to about half a degree', async () => {
+    const rewritten = await rewriteGlb(meshed(UNIT), quantising);
 
     expect(rewritten?.json.accessors?.[1]?.componentType).toBe(BYTE);
     expect(rewritten?.json.accessors?.[1]?.normalized).toBe(true);
@@ -503,8 +503,8 @@ describe('quantising the normals', () => {
     }
   });
 
-  it('gives the normals a view of their own, appended so no index moves', () => {
-    const rewritten = rewriteGlb(meshed(UNIT), quantising);
+  it('gives the normals a view of their own, appended so no index moves', async () => {
+    const rewritten = await rewriteGlb(meshed(UNIT), quantising);
     const views = rewritten?.json.bufferViews ?? [];
 
     // Four bytes a normal, three of them used: a stride has to be a multiple of
@@ -520,27 +520,27 @@ describe('quantising the normals', () => {
     expect(views[0]?.byteStride).toBe(12);
   });
 
-  it('leaves the positions reading exactly as they did', () => {
+  it('leaves the positions reading exactly as they did', async () => {
     const source = meshed(UNIT);
-    const rewritten = rewriteGlb(source, quantising);
+    const rewritten = await rewriteGlb(source, quantising);
 
     expect(vectorsOf(rewritten!, 0)).toEqual(vectorsOf(source, 0));
   });
 
-  it('declares the extension as required, not merely used', () => {
+  it('declares the extension as required, not merely used', async () => {
     // A reader that does not know it cannot make sense of a byte where it
     // expects a float, so `extensionsUsed` alone would be a lie of omission.
-    const rewritten = rewriteGlb(meshed(UNIT), quantising);
+    const rewritten = await rewriteGlb(meshed(UNIT), quantising);
 
     expect(rewritten?.json.extensionsUsed).toContain('KHR_mesh_quantization');
     expect(rewritten?.json.extensionsRequired).toContain('KHR_mesh_quantization');
   });
 
-  it('restates min and max in the units it stored, where the file had them', () => {
+  it('restates min and max in the units it stored, where the file had them', async () => {
     const source = meshed(UNIT);
     source.json.accessors![1]!.min = [-1, -1, -1];
     source.json.accessors![1]!.max = [1, 1, 1];
-    const rewritten = rewriteGlb(source, quantising);
+    const rewritten = await rewriteGlb(source, quantising);
 
     // Integers, because that is what the accessor now holds, and three reads
     // these to build a bounding box.
@@ -550,28 +550,28 @@ describe('quantising the normals', () => {
     expect(rewritten?.json.accessors?.[0]?.min).toEqual([0, 0, 0]);
   });
 
-  it('adds no bounds to an accessor that carried none', () => {
-    const rewritten = rewriteGlb(meshed(UNIT), quantising);
+  it('adds no bounds to an accessor that carried none', async () => {
+    const rewritten = await rewriteGlb(meshed(UNIT), quantising);
 
     expect(rewritten?.json.accessors?.[1]?.min).toBeUndefined();
   });
 
-  it('refuses a normal that is not a unit vector', () => {
+  it('refuses a normal that is not a unit vector', async () => {
     // A signed byte is read back as `value / 127`, so a normal 1.4 long comes
     // back at 1.0 and the surface is lit differently. Nothing downstream would
     // report it — the model would simply look a little wrong.
     const stretched = meshed([...UNIT.slice(0, 3), [1.4, 0, 0]]);
 
-    expect(rewriteGlb(stretched, quantising)).toBeNull();
+    expect(await rewriteGlb(stretched, quantising)).toBeNull();
   });
 
-  it('refuses a normal of no length at all', () => {
-    expect(rewriteGlb(meshed([...UNIT.slice(0, 3), [0, 0, 0]]), quantising)).toBeNull();
+  it('refuses a normal of no length at all', async () => {
+    expect(await rewriteGlb(meshed([...UNIT.slice(0, 3), [0, 0, 0]]), quantising)).toBeNull();
   });
 
-  it('does nothing when the author turned it off', () => {
-    expect(rewriteGlb(meshed(UNIT), {
-        scaleImage: () => null,
+  it('does nothing when the author turned it off', async () => {
+    expect(await rewriteGlb(meshed(UNIT), {
+        scaleImage: async () => null,
         quantizeNormals: false,
         quantizePositions: false,
         quantizeTexCoords: false,
@@ -602,7 +602,7 @@ const fakeEncoder = (source: Buffer, count: number, size: number, mode: EncodeMo
 const compressing = (
   encodeGeometry: RewriteOptions['encodeGeometry'] = fakeEncoder,
 ): RewriteOptions => ({
-  scaleImage: () => null,
+  scaleImage: async () => null,
   quantizeNormals: false,
   quantizePositions: false,
   quantizeTexCoords: false,
@@ -646,8 +646,8 @@ describe('compressing the geometry', () => {
     calls.length = 0;
   });
 
-  it('asks for triangles on the indices and attributes on everything else', () => {
-    rewriteGlb(compressible(), compressing());
+  it('asks for triangles on the indices and attributes on everything else', async () => {
+    await rewriteGlb(compressible(), compressing());
 
     // Six indices narrowed to two bytes each, and four positions of twelve.
     expect(calls).toEqual([
@@ -656,8 +656,8 @@ describe('compressing the geometry', () => {
     ]);
   });
 
-  it('leaves the view describing what comes out, not what is stored', () => {
-    const rewritten = rewriteGlb(compressible(), compressing());
+  it('leaves the view describing what comes out, not what is stored', async () => {
+    const rewritten = await rewriteGlb(compressible(), compressing());
     const view = rewritten?.json.bufferViews?.[0];
 
     // The length and the offset are the decoder's output, in the buffer that
@@ -675,8 +675,8 @@ describe('compressing the geometry', () => {
     });
   });
 
-  it('declares a fallback buffer, which is a length and nothing else', () => {
-    const rewritten = rewriteGlb(compressible(), compressing());
+  it('declares a fallback buffer, which is a length and nothing else', async () => {
+    const rewritten = await rewriteGlb(compressible(), compressing());
 
     expect(rewritten?.json.buffers?.[1]).toEqual({
       byteLength: 60,
@@ -686,40 +686,40 @@ describe('compressing the geometry', () => {
     expect(rewritten?.json.buffers?.[0]?.byteLength).toBe(rewritten?.bin.length);
   });
 
-  it('declares the extension as required', () => {
-    const rewritten = rewriteGlb(compressible(), compressing());
+  it('declares the extension as required', async () => {
+    const rewritten = await rewriteGlb(compressible(), compressing());
 
     expect(rewritten?.json.extensionsRequired).toContain('EXT_meshopt_compression');
     expect(rewritten?.json.extensionsUsed).toContain('EXT_meshopt_compression');
   });
 
-  it('compresses a view nothing else was going to touch', () => {
+  it('compresses a view nothing else was going to touch', async () => {
     // The point of laying every view out again: the texture coordinates of the
     // reference model are rewritten by nothing at all, and are 14.98 MB.
-    const rewritten = rewriteGlb(meshed(UNIT), compressing());
+    const rewritten = await rewriteGlb(meshed(UNIT), compressing());
 
     expect(calls).toEqual(['ATTRIBUTES count=8 size=12 in=96']);
     expect(meshopt(rewritten?.json.bufferViews?.[0])?.mode).toBe('ATTRIBUTES');
   });
 
-  it('stores a stream the encoder made no smaller', () => {
+  it('stores a stream the encoder made no smaller', async () => {
     // A view is never made bigger by being compressed.
-    const rewritten = rewriteGlb(compressible(), compressing(() => Buffer.alloc(4096)));
+    const rewritten = await rewriteGlb(compressible(), compressing(() => Buffer.alloc(4096)));
 
     expect(meshopt(rewritten?.json.bufferViews?.[0])).toBeUndefined();
     expect(rewritten?.json.buffers).toHaveLength(1);
     expect(rewritten?.json.extensionsRequired ?? []).not.toContain('EXT_meshopt_compression');
   });
 
-  it('leaves an index count that is not whole triangles', () => {
+  it('leaves an index count that is not whole triangles', async () => {
     // Four indices is a line list wearing the wrong name, and the triangle
     // codec would be describing it as something it is not.
-    rewriteGlb(compressible([0, 1, 2, 3]), compressing());
+    await rewriteGlb(compressible([0, 1, 2, 3]), compressing());
 
     expect(calls).toEqual(['ATTRIBUTES count=4 size=12 in=48']);
   });
 
-  it('leaves no gap between two runs of the same width', () => {
+  it('leaves no gap between two runs of the same width', async () => {
     /*
      * Nine indices then three, both whole triangles, both in one view. Nine of
      * two bytes is eighteen, which four does not divide — so padding the next
@@ -738,7 +738,7 @@ describe('compressing the geometry', () => {
     for (let at = 0; at < 12; at++) positions.writeFloatLE(at, at * 4);
     const bin = Buffer.concat([index, positions]);
 
-    rewriteGlb(
+    await rewriteGlb(
       {
         bin,
         json: {
@@ -770,8 +770,8 @@ describe('compressing the geometry', () => {
     expect(calls).toContain('TRIANGLES count=12 size=2 in=24');
   });
 
-  it('leaves the images alone', () => {
-    const rewritten = rewriteGlb(indexed(), compressing());
+  it('leaves the images alone', async () => {
+    const rewritten = await rewriteGlb(indexed(), compressing());
     const image = rewritten?.json.bufferViews?.[1];
 
     expect(meshopt(image)).toBeUndefined();
@@ -820,9 +820,9 @@ describe('what the real decoder gives back', () => {
    */
   const strip = Array.from({ length: 900 }, (_, at) => at % 3 === 2 ? (at % 400) + 1 : at % 400);
 
-  it('hands back exactly what was stored, view by view', () => {
-    const plain = rewriteGlb(compressible(strip), compressing(null));
-    const packed = rewriteGlb(compressible(strip), compressing(real));
+  it('hands back exactly what was stored, view by view', async () => {
+    const plain = await rewriteGlb(compressible(strip), compressing(null));
+    const packed = await rewriteGlb(compressible(strip), compressing(real));
 
     for (const [index, view] of (packed?.json.bufferViews ?? []).entries()) {
       const extension = meshopt(view);
@@ -908,7 +908,7 @@ const CORNERS = [
 ] as const;
 
 const shortening: RewriteOptions = {
-  scaleImage: () => null,
+  scaleImage: async () => null,
   quantizeNormals: false,
   quantizePositions: true,
   quantizeTexCoords: false,
@@ -935,8 +935,8 @@ function restored(contents: GlbContents, wrapper: number): number[][] {
 }
 
 describe('quantising the positions', () => {
-  it('puts every point back where it was, to within a short', () => {
-    const rewritten = rewriteGlb(placed(CORNERS), shortening);
+  it('puts every point back where it was, to within a short', async () => {
+    const rewritten = await rewriteGlb(placed(CORNERS), shortening);
 
     expect(rewritten?.json.accessors?.[0]?.componentType).toBe(SHORT);
     expect(rewritten?.json.accessors?.[0]?.normalized).toBe(true);
@@ -945,8 +945,8 @@ describe('quantising the positions', () => {
     }
   });
 
-  it('hangs the factor on a wrapper, not on the node that was already there', () => {
-    const rewritten = rewriteGlb(placed(CORNERS, { name: 'Trunk', scale: [2, 2, 2] }), shortening);
+  it('hangs the factor on a wrapper, not on the node that was already there', async () => {
+    const rewritten = await rewriteGlb(placed(CORNERS, { name: 'Trunk', scale: [2, 2, 2] }), shortening);
     const [node, wrapper] = rewritten?.json.nodes ?? [];
 
     // The original keeps its name, its scale and its index; it has handed the
@@ -956,11 +956,11 @@ describe('quantising the positions', () => {
     expect(wrapper).toEqual({ mesh: 0, translation: [11, 22, 33], scale: [1, 2, 3] });
   });
 
-  it('gives two nodes carrying one mesh the same wrapper', () => {
+  it('gives two nodes carrying one mesh the same wrapper', async () => {
     const source = placed(CORNERS);
     source.json.nodes!.push({ mesh: 0, translation: [100, 0, 0] });
     source.json['scenes'] = [{ nodes: [0, 1] }];
-    const rewritten = rewriteGlb(source, shortening);
+    const rewritten = await rewriteGlb(source, shortening);
     const nodes = rewritten?.json.nodes ?? [];
 
     // The box belongs to the mesh, so both wrappers say the same thing.
@@ -970,14 +970,14 @@ describe('quantising the positions', () => {
     expect(nodes[1]?.children).toEqual([3]);
   });
 
-  it('restates min and max in the units it stored', () => {
-    const rewritten = rewriteGlb(placed(CORNERS), shortening);
+  it('restates min and max in the units it stored', async () => {
+    const rewritten = await rewriteGlb(placed(CORNERS), shortening);
 
     expect(rewritten?.json.accessors?.[0]?.min).toEqual([-32767, -32767, -32767]);
     expect(rewritten?.json.accessors?.[0]?.max).toEqual([32767, 32767, 32767]);
   });
 
-  it('survives a mesh that is flat on one axis', () => {
+  it('survives a mesh that is flat on one axis', async () => {
     /*
      * Half of nothing is nothing, and a scale with a zero in it is a matrix
      * that cannot be inverted. The positions would still come back — zero
@@ -990,7 +990,7 @@ describe('quantising the positions', () => {
       [9, 7, 2],
       [5, 11, 2],
     ] as const;
-    const rewritten = rewriteGlb(placed(flat), shortening);
+    const rewritten = await rewriteGlb(placed(flat), shortening);
     const wrapper = rewritten?.json.nodes?.[1] as { scale: number[] } | undefined;
 
     expect(wrapper?.scale.every((value) => value !== 0)).toBe(true);
@@ -999,42 +999,42 @@ describe('quantising the positions', () => {
     }
   });
 
-  it('refuses a skinned mesh, whose node transform is ignored', () => {
+  it('refuses a skinned mesh, whose node transform is ignored', async () => {
     // glTF says the skinned mesh node's own transform does not apply — so a
     // wrapper above it would do nothing and the model would be drawn at the
     // size of a unit cube.
     const source = placed(CORNERS, { skin: 0 });
     source.json['skins'] = [{ joints: [0] }];
 
-    expect(rewriteGlb(source, shortening)).toBeNull();
+    expect(await rewriteGlb(source, shortening)).toBeNull();
   });
 
-  it('refuses a mesh with morph targets', () => {
+  it('refuses a mesh with morph targets', async () => {
     // A target is a displacement in the mesh's own space; scaling the base and
     // not the targets pulls the shape apart the moment the morph is applied.
     const source = placed(CORNERS);
     source.json.meshes![0]!.primitives![0]!.targets = [{ POSITION: 0 }];
 
-    expect(rewriteGlb(source, shortening)).toBeNull();
+    expect(await rewriteGlb(source, shortening)).toBeNull();
   });
 
-  it('refuses a mesh no node carries', () => {
+  it('refuses a mesh no node carries', async () => {
     const source = placed(CORNERS);
     source.json.nodes = [];
 
-    expect(rewriteGlb(source, shortening)).toBeNull();
+    expect(await rewriteGlb(source, shortening)).toBeNull();
   });
 
-  it('refuses a position two meshes share, which would need two boxes', () => {
+  it('refuses a position two meshes share, which would need two boxes', async () => {
     const source = placed(CORNERS);
     source.json.meshes!.push({ primitives: [{ attributes: { POSITION: 0 } }] });
     source.json.nodes!.push({ mesh: 1 });
 
-    expect(rewriteGlb(source, shortening)).toBeNull();
+    expect(await rewriteGlb(source, shortening)).toBeNull();
   });
 
-  it('does nothing when the author turned it off', () => {
-    expect(rewriteGlb(placed(CORNERS), { ...shortening, quantizePositions: false })).toBeNull();
+  it('does nothing when the author turned it off', async () => {
+    expect(await rewriteGlb(placed(CORNERS), { ...shortening, quantizePositions: false })).toBeNull();
   });
 });
 
@@ -1095,7 +1095,7 @@ const INSIDE = [
 ] as const;
 
 const mapping: RewriteOptions = {
-  scaleImage: () => null,
+  scaleImage: async () => null,
   quantizeNormals: false,
   quantizePositions: false,
   quantizeTexCoords: true,
@@ -1120,8 +1120,8 @@ function coordinates(contents: GlbContents): number[][] {
 }
 
 describe('quantising the texture coordinates', () => {
-  it('stores a coordinate inside the unit square as the short it already is', () => {
-    const rewritten = rewriteGlb(textured(INSIDE), mapping);
+  it('stores a coordinate inside the unit square as the short it already is', async () => {
+    const rewritten = await rewriteGlb(textured(INSIDE), mapping);
 
     expect(rewritten?.json.accessors?.[1]?.componentType).toBe(UNSIGNED_SHORT);
     expect(rewritten?.json.accessors?.[1]?.normalized).toBe(true);
@@ -1130,36 +1130,36 @@ describe('quantising the texture coordinates', () => {
     }
   });
 
-  it('adds no extension, because nothing has to be undone', () => {
+  it('adds no extension, because nothing has to be undone', async () => {
     // This is the whole point of stopping at the unit square. A normalised
     // short *is* the coordinate: plain glTF 2.0, no transform, nothing for a
     // material to know.
-    const rewritten = rewriteGlb(textured(INSIDE), mapping);
+    const rewritten = await rewriteGlb(textured(INSIDE), mapping);
 
     expect(rewritten?.json.extensionsRequired ?? []).toEqual([]);
     expect(rewritten?.json.extensionsUsed ?? []).toEqual([]);
   });
 
-  it('needs four bytes and no padding, which is a format WebGPU has', () => {
-    const rewritten = rewriteGlb(textured(INSIDE), mapping);
+  it('needs four bytes and no padding, which is a format WebGPU has', async () => {
+    const rewritten = await rewriteGlb(textured(INSIDE), mapping);
 
     expect(rewritten?.json.bufferViews?.[1]?.byteStride).toBe(4);
     expect(rewritten?.json.bufferViews?.[1]?.byteLength).toBe(INSIDE.length * 4);
   });
 
-  it('leaves a coordinate that tiles past one alone', () => {
+  it('leaves a coordinate that tiles past one alone', async () => {
     const tiling = [...INSIDE.slice(0, 3), [2, 0]] as const;
-    const rewritten = rewriteGlb(textured(tiling), mapping);
+    const rewritten = await rewriteGlb(textured(tiling), mapping);
 
     // Nothing else in this file changes, so there is no copy to write at all.
     expect(rewritten).toBeNull();
   });
 
-  it('leaves a negative coordinate alone', () => {
-    expect(rewriteGlb(textured([...INSIDE.slice(0, 3), [-0.5, 0]]), mapping)).toBeNull();
+  it('leaves a negative coordinate alone', async () => {
+    expect(await rewriteGlb(textured([...INSIDE.slice(0, 3), [-0.5, 0]]), mapping)).toBeNull();
   });
 
-  it('clamps a float that overshoots one by a rounding error', () => {
+  it('clamps a float that overshoots one by a rounding error', async () => {
     /*
      * Refusing the whole accessor over a rounding error would cost far more
      * than the fiftieth of a texel the clamp costs. And the clamp is not
@@ -1169,34 +1169,34 @@ describe('quantising the texture coordinates', () => {
      * agree with each other.
      */
     const nearly = [...INSIDE.slice(0, 3), [1 + 9e-6, -9e-6]] as const;
-    const rewritten = rewriteGlb(textured(nearly), mapping);
+    const rewritten = await rewriteGlb(textured(nearly), mapping);
 
     expect(rewritten?.json.accessors?.[1]?.componentType).toBe(UNSIGNED_SHORT);
     expect(coordinates(rewritten!)[3]).toEqual([1, 0]);
   });
 
-  it('takes a second set as readily as the first', () => {
+  it('takes a second set as readily as the first', async () => {
     // A lightmap lives in `TEXCOORD_1` and is the set most likely to sit inside
     // the square. The rule is the same because neither needs anything applied.
-    const rewritten = rewriteGlb(textured(INSIDE, 'TEXCOORD_1'), mapping);
+    const rewritten = await rewriteGlb(textured(INSIDE, 'TEXCOORD_1'), mapping);
 
     expect(rewritten?.json.accessors?.[1]?.componentType).toBe(UNSIGNED_SHORT);
   });
 
-  it('restates min and max in the units it stored', () => {
-    const rewritten = rewriteGlb(textured(INSIDE), mapping);
+  it('restates min and max in the units it stored', async () => {
+    const rewritten = await rewriteGlb(textured(INSIDE), mapping);
 
     expect(rewritten?.json.accessors?.[1]?.min).toBeUndefined();
     const withBounds = textured(INSIDE);
     withBounds.json.accessors![1]!.min = [0, 0];
     withBounds.json.accessors![1]!.max = [1, 1];
-    const bounded = rewriteGlb(withBounds, mapping);
+    const bounded = await rewriteGlb(withBounds, mapping);
 
     expect(bounded?.json.accessors?.[1]?.min).toEqual([0, 0]);
     expect(bounded?.json.accessors?.[1]?.max).toEqual([65535, 65535]);
   });
 
-  it('does nothing when the author turned it off', () => {
-    expect(rewriteGlb(textured(INSIDE), { ...mapping, quantizeTexCoords: false })).toBeNull();
+  it('does nothing when the author turned it off', async () => {
+    expect(await rewriteGlb(textured(INSIDE), { ...mapping, quantizeTexCoords: false })).toBeNull();
   });
 });
