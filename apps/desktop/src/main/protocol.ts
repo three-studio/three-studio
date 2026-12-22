@@ -48,8 +48,8 @@ export function handleAssetProtocol(session: Pick<Session, 'project'>): void {
     // hand from the IPC layer, and a copy that falls out of step is either an
     // asset that will not load or a scheme still serving a project that has
     // been closed.
-    const projectPath = session.project();
-    if (projectPath === null) {
+    const project = session.project();
+    if (project === null) {
       return new Response('No project is open', { status: 409 });
     }
 
@@ -67,7 +67,7 @@ export function handleAssetProtocol(session: Pick<Session, 'project'>): void {
     const relative = decodeURIComponent(url.pathname).replace(/^\/+/, '');
     let absolute: string;
     try {
-      absolute = resolveInside(projectPath, relative);
+      absolute = resolveInside(project.path, relative);
     } catch (error) {
       if (error instanceof PathEscapeError) {
         console.warn(`[assets] blocked traversal attempt: ${relative}`);

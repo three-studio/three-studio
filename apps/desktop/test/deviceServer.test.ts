@@ -35,7 +35,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAppData } from '../src/main/appData';
 import { createAppSettings, type AppSettings } from '../src/main/appSettings';
 import { DeviceServer } from '../src/main/devices/DeviceServer';
-import { createProject, discoverScenes, readProject } from '../src/main/project';
+import { createProject, discoverScenes, readProject } from '@three-studio/project';
 import { pngOf } from './png';
 import { builtInRegistries } from './registries';
 
@@ -329,7 +329,7 @@ async function launchOn(
 
 async function project(script?: string): Promise<string> {
   const parent = await mkdtemp(join(tmpdir(), 'studio-server-project-'));
-  const root = (await createProject(registries, 'Races', parent)).summary.path;
+  const root = (await createProject(registries, 'Races', parent)).path;
   if (script !== undefined) {
     await mkdir(join(root, ASSETS_DIR, 'scripts'), { recursive: true });
     await writeFile(join(root, ASSETS_DIR, 'scripts', 'Spin.ts'), script, 'utf8');

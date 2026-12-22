@@ -18,8 +18,10 @@ import {
   type SceneId,
 } from '@three-studio/core';
 import type { SceneChange } from '@three-studio/host-api';
-import { atomicWrite, resolveInside } from '@three-studio/project';
-import { ProjectError, discoverScenes, readProject, updateProject } from './project';
+import { atomicWrite } from './atomicWrite';
+import { resolveInside } from './paths';
+import { ProjectError, readProject, type UpdateProject } from './projectFile';
+import { discoverScenes } from './sceneScan';
 
 /*
  * The five things that can be done to the scenes of a project: create one —
@@ -37,7 +39,7 @@ import { ProjectError, discoverScenes, readProject, updateProject } from './proj
  * Four invariants used to live here, each held by hand. Three were about
  * keeping `project.json`'s copy of the directory honest and went with the copy:
  *
- * - **`startScene` is one of `scenes`** — `openProject` falls back to the first
+ * - **`startScene` is one of `scenes`** — `Project.load` falls back to the first
  *   scene now, so an id with no file costs nothing.
  * - **`BuildProfile.scenes` follows a deletion** — an id with no file is an
  *   export warning now, and the profile is not this module's business.
@@ -56,7 +58,7 @@ import { ProjectError, discoverScenes, readProject, updateProject } from './proj
  *    hold a `Boss.scene.json` each; this refuses to be what creates it, and
  *    `resolveScene` takes the first by path order when it meets one anyway.
  * 2. **The last scene stays.** Not an invariant of a list — a property of
- *    `openProject`, which has to hand a window a scene to show. It is the one
+ *    `Project.load`, which has to hand a window a scene to show. It is the one
  *    refusal that stops the editor producing a project it cannot reopen, and it
  *    is why deleting the last scene is refused while the Finder may still do
  *    it: the Finder's version says so on the next open, in a sentence; a
@@ -155,7 +157,7 @@ function requireScene(scenes: readonly SceneEntry[], sceneId: SceneId): SceneEnt
  *
  * All that is left of the four references a deletion used to rewrite, and it is
  * here for a different reason than the other three were: not to keep a list
- * honest — `openProject` falls back on its own — but so that `project.json`
+ * honest — `Project.load` falls back on its own — but so that `project.json`
  * goes on saying something true. A start scene that names a file nobody can
  * find is a line someone reads in a diff and has to go and check.
  *
@@ -173,7 +175,7 @@ function repointStartScene(
   if (findScene(remaining, sceneId)) return project;
 
   // `remaining` cannot be empty: deleting the last scene is refused. Were it
-  // to be, the line keeps the id it had, which `openProject` falls back from.
+  // to be, the line keeps the id it had, which `Project.load` falls back from.
   return { ...project, startScene: remaining[0]?.id ?? project.startScene };
 }
 
@@ -201,13 +203,13 @@ export async function createScene(
   registries: CoreRegistries,
   projectPath: string,
   name: string,
-  contents?: string,
+  contents: string | null,
 ): Promise<SceneChange> {
   // Read before anything is written, so a document that does not decode leaves
   // no file behind. Read as Duplicate reads its source: with a component type
   // this build does not know filed away untouched, so the round trip loses
   // nothing.
-  const from = contents === undefined ? undefined : unwrap(decodeScene(registries, contents), name);
+  const from = contents === null ? undefined : unwrap(decodeScene(registries, contents), name);
   const project = await readProject(projectPath);
   const { scenes } = await discoverScenes(projectPath);
 
@@ -309,6 +311,7 @@ export async function renameScene(
 
 export async function deleteScene(
   projectPath: string,
+  update: UpdateProject,
   sceneId: SceneId,
 ): Promise<ProjectContents> {
   let remaining: Pick<ProjectContents, 'scenes' | 'refusedScenes'> = { scenes: [], refusedScenes: [] };
@@ -316,15 +319,15 @@ export async function deleteScene(
   // The whole operation is inside the queue, the refusal below included. That
   // is the difference between this and `setStartScene`, which checks outside:
   // there, the worst a check gone stale costs is a `startScene` naming a file
-  // another window has taken away, and `openProject` falls back from that. Here
-  // it is a project with no scenes at all, which `openProject` cannot open —
+  // another window has taken away, and `Project.load` falls back from that. Here
+  // it is a project with no scenes at all, which `Project.load` cannot show —
   // and two windows each deleting one of the last two would each have seen two.
-  const project = await updateProject(projectPath, async (current) => {
+  const project = await update(async (current) => {
     const { scenes } = await discoverScenes(projectPath);
     const scene = requireScene(scenes, sceneId);
     if (scenes.length <= 1) {
       // The one refusal that survived the registry, and the only one here that
-      // is not about a file: `openProject` has to hand a window a scene to
+      // is not about a file: `Project.load` has to hand a window a scene to
       // show, and throws for a project with no scenes. Letting this through
       // would mean a confirmed menu action that leaves a project unopenable —
       // worse than the Finder doing the same thing, which at least says so on
@@ -340,7 +343,7 @@ export async function deleteScene(
     await rm(resolveInside(projectPath, scene.path), { force: true });
     remaining = await discoverScenes(projectPath);
     // Returning `current` unchanged is what stops a delete that did not touch
-    // the start scene from writing at all; `updateProject` honours it.
+    // the start scene from writing at all; see `updateQueue`.
     return repointStartScene(current, sceneId, remaining.scenes);
   });
   return { project, ...remaining };
@@ -348,15 +351,13 @@ export async function deleteScene(
 
 export async function setStartScene(
   projectPath: string,
+  update: UpdateProject,
   sceneId: SceneId,
 ): Promise<ProjectContents> {
   const discovered = await discoverScenes(projectPath);
   requireScene(discovered.scenes, sceneId);
 
-  const project = await updateProject(projectPath, (current) => ({
-    ...current,
-    startScene: sceneId,
-  }));
+  const project = await update((current) => ({ ...current, startScene: sceneId }));
   return { project, ...discovered };
 }
 

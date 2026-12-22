@@ -13,6 +13,7 @@ import {
   textureKind,
   type AssetEntry,
 } from '@three-studio/core';
+import { writeScriptTsconfig } from '@three-studio/project';
 import {
   Behaviour,
   activateRuntime,
@@ -23,7 +24,7 @@ import {
 } from '@three-studio/runtime';
 import { describe, expect, it } from 'vitest';
 import { applyAssetSettings, readAssetMeta, scanAssets } from '../src/main/assetScan';
-import { buildScripts, writeScriptTsconfig, writeScriptTypings } from '../src/main/scripts';
+import { buildScripts, writeScriptTypings } from '../src/main/scripts';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();

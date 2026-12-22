@@ -15,9 +15,9 @@ import {
   isRecord,
   unwrap,
 } from '@three-studio/core';
+import { discoverScenes } from '@three-studio/project';
 import { describe, expect, it, vi } from 'vitest';
 import { scanAssets } from '../src/main/assetScan';
-import { discoverScenes } from '../src/main/project';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();

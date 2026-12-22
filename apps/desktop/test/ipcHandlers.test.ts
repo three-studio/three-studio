@@ -34,12 +34,12 @@ import {
   textureKind,
 } from '@three-studio/core';
 import { CHANNELS, EVENTS, serveChannels, type HostHandle } from '@three-studio/host-api';
+import { discoverScenes, readProject } from '@three-studio/project';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { createAppData } from '../src/main/appData';
 import { createAppSettings } from '../src/main/appSettings';
 import { DeviceServer } from '../src/main/devices/DeviceServer';
 import { createHandlers, type CallEvent, type IpcDeps } from '../src/main/ipc';
-import { createProject, discoverScenes, readProject } from '../src/main/project';
 import { createSession } from '../src/main/session';
 import type { Sender } from '../src/main/windows';
 import { pngOf } from './png';
@@ -173,7 +173,7 @@ async function desk() {
     await devices.stop();
   });
 
-  const session = createSession();
+  const session = createSession(registries);
   const table = windowTable();
   const served = new Map<string, HostHandle<CallEvent>>();
   serveChannels(
@@ -193,8 +193,7 @@ async function desk() {
     return reply.value;
   };
 
-  const root = (await createProject(registries, 'Races', await mkdtemp(join(tmpdir(), 'studio-ipc-')))).summary.path;
-  session.adopt(root);
+  const { path: root } = await session.create('Races', await mkdtemp(join(tmpdir(), 'studio-ipc-')));
   return { root, invoke, served, session, userData, devicesFile, settingsFile, ...table };
 }
 

@@ -24,8 +24,6 @@ import {
   type ProjectSummary,
   type SceneId,
   receiveLaunch,
-  unwrap,
-  writeSettings,
 } from '@three-studio/core';
 import {
   EVENTS,
@@ -35,7 +33,7 @@ import {
   type SceneChange,
   type ScriptBuildResult,
 } from '@three-studio/host-api';
-import { MissingFileError, isNotFound, resolveInside } from '@three-studio/project';
+import { MissingFileError, isNotFound, projectSettings, readProject, resolveInside } from '@three-studio/project';
 import { createDocument, readLibraryTexts, saveDocument } from './assetLibraries';
 import {
   createAssetFolder,
@@ -52,17 +50,6 @@ import type { AppSettings } from './appSettings';
 import { LAYOUTS_FILE, saveLayoutPreferences } from './preferences';
 import { exportBuild, requireBuildProfile } from './build/exportBuild';
 import { readOutputFolders, rememberOutputFolder } from './build/outputFoldersFile';
-import {
-  createProject,
-  discoverScenes,
-  openProject,
-  projectSettings,
-  readProject,
-  readSceneFile,
-  saveScene,
-  updateProject,
-} from './project';
-import { createScene, deleteScene, duplicateScene, renameScene, setStartScene } from './scenes';
 import { buildScripts, createScript, writeScriptTypings } from './scripts';
 import { forget, listRecent, remember } from './recentProjects';
 import type { Session } from './session';
@@ -155,16 +142,8 @@ async function confirmQuit(
 export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
   const { registries, session, windows, devices, appData, appSettings, templateRoots, trace } = deps;
 
-  /**
-   * Remembers which project a window just opened, and hands it straight back:
-   * in the session, and at the top of the launcher's recents.
-   *
-   * Every path the renderer names is proved to be inside the open project, so
-   * something has to know which that is, and the asset protocol needs the same
-   * fact.
-   */
-  const adopt = async (opened: OpenProject): Promise<OpenProject> => {
-    session.adopt(opened.summary.path);
+  /** Puts a project just opened at the top of the launcher's recents, and hands it straight back. */
+  const remembered = async (opened: OpenProject): Promise<OpenProject> => {
     await remember(appData, opened.summary);
     return opened;
   };
@@ -237,11 +216,13 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
     },
 
     create: async (_event, input: { name: string; directory: string }): Promise<OpenProject> => {
-      return adopt(await createProject(registries, input.name, input.directory));
+      const project = await session.create(input.name, input.directory);
+      return remembered(await project.load(null));
     },
 
     open: async (event, projectPath: string, sceneId: SceneId | null): Promise<OpenProject> => {
-      const opened = await adopt(await openProject(registries, projectPath, sceneId ?? undefined));
+      const project = await session.open(projectPath);
+      const opened = await remembered(await project.load(sceneId));
       // A window opened without a scene id lands on the start scene, and this
       // is where the main process learns which that was — see `noteScene`.
       windows.noteScene(event.sender.id, opened.sceneId);
@@ -251,8 +232,8 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
     close: () => {
       // Any import still open belongs to a project that is not open any more, and
       // its staged sources were checked against a manifest nobody can reach.
-      const projectPath = session.release();
-      if (projectPath !== null) importSessions.closeProject(projectPath);
+      const left = session.release();
+      if (left !== null) importSessions.closeProject(left.path);
     },
 
     browseAndOpen: async (event): Promise<OpenProject | null> => {
@@ -263,21 +244,22 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
       });
       if (picked === undefined) return null;
       // The picker selects project.json; the project is the directory holding it.
-      return adopt(await openProject(registries, picked.endsWith(PROJECT_FILE_NAME) ? dirname(picked) : picked));
+      const project = await session.open(picked.endsWith(PROJECT_FILE_NAME) ? dirname(picked) : picked);
+      return remembered(await project.load(null));
     },
 
     saveScene: (
       _event,
       input: { projectPath: string; scenePath: string; contents: string },
     ): Promise<void> => {
-      return saveScene(input.projectPath, input.scenePath, input.contents);
+      return session.requireProject().saveScene(input.scenePath, input.contents);
     },
 
   // Reading a scene other than the open one is what a running game does when
   // it moves to the next level. Guarded like everything else: the renderer
-  // names a path, and `readSceneFile` proves it stayed inside the project.
+  // names a path, and the project proves it stayed inside its folder.
     readScene: (_event, scenePath: string): Promise<string> => {
-      return readSceneFile(session.requireProject(), scenePath);
+      return session.requireProject().readScene(scenePath);
     },
 
   /*
@@ -307,7 +289,7 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
    * to a project it cannot read.
    */
     createScene: async (event, name: string, contents: string | null): Promise<SceneChange> => {
-      const change = await createScene(registries, session.requireProject(), name, contents ?? undefined);
+      const change = await session.requireProject().createScene(name, contents);
       // A Save As: the asking window goes on editing this document under the
       // new id. Noted before `announce`, with nothing awaited in between, so no
       // other window hears of the scene while the table says nobody shows it —
@@ -319,12 +301,12 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
     },
 
     duplicateScene: async (event, sceneId: SceneId, name: string): Promise<SceneChange> => {
-      const change = await duplicateScene(registries, session.requireProject(), sceneId, name);
+      const change = await session.requireProject().duplicateScene(sceneId, name);
       return announce(change, event.sender, change);
     },
 
     renameScene: async (event, sceneId: SceneId, name: string): Promise<SceneChange> => {
-      const change = await renameScene(session.requireProject(), sceneId, name);
+      const change = await session.requireProject().renameScene(sceneId, name);
       return announce(change, event.sender, change);
     },
 
@@ -335,42 +317,32 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
       if (windows.isSceneOpenElsewhere(event.sender.id, sceneId)) {
         throw new Error('That scene is open in another window. Close that window first.');
       }
-      const contents = await deleteScene(session.requireProject(), sceneId);
+      const contents = await session.requireProject().deleteScene(sceneId);
       return announce(contents, event.sender, contents);
     },
 
     setStartScene: async (event, sceneId: SceneId): Promise<ProjectContents> => {
-      const contents = await setStartScene(session.requireProject(), sceneId);
+      const contents = await session.requireProject().setStartScene(sceneId);
       return announce(contents, event.sender, contents);
     },
 
     setSettings: async (event, change: SettingsJson): Promise<ProjectFile> => {
-      const projectPath = session.requireProject();
-      // Re-read inside the write rather than trusting the renderer's copy: the
-      // file may have moved on since the dialog opened, and another window may
-      // be setting the start scene at this very moment. `updateProject` is what
-      // makes the read and the write one step. Each value is decoded by its
-      // registered setting here, where the registries are: the channel only
-      // knows it is JSON.
-      const updated = await updateProject(projectPath, (project) => ({
-        ...project,
-        settings: unwrap(writeSettings(registries, 'project', project.settings, change), 'Project settings'),
-      }));
-      // Settings cannot change which scenes exist, but the broadcast carries
-      // the whole of what a window holds, so the list has to come along or the
-      // other windows would adopt an empty one.
-      return announce({ project: updated, ...(await discoverScenes(projectPath)) }, event.sender, updated);
+      // The asker gets the file it changed. The others hold the scene list with
+      // it, so they are sent the whole: the file alone would leave them adopting
+      // an empty list.
+      const contents = await session.requireProject().setSettings(change);
+      return announce(contents, event.sender, contents.project);
     },
   },
   assets: {
-    list: (): Promise<AssetManifest> => scanAssets(registries, session.requireProject()),
+    list: (): Promise<AssetManifest> => scanAssets(registries, session.requireProject().path),
 
     openImport: (_event, sourcePaths: readonly string[], folder: string): Promise<ImportSessionState> => {
-      return importSessions.start(registries, session.requireProject(), sourcePaths, folder);
+      return importSessions.start(registries, session.requireProject().path, sourcePaths, folder);
     },
 
     browseAndOpenImport: async (event, folder: string): Promise<ImportSessionState> => {
-      const projectPath = session.requireProject();
+      const projectPath = session.requireProject().path;
       const picked = await windows.pickPaths(event.sender.id, {
         title: 'Import Assets',
         // Folders too: dropping one onto the panel already works, and a picker
@@ -399,34 +371,34 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
     },
 
     remove: (_event, assetPath: string): Promise<AssetChange> => {
-      return removeAsset(registries, session.requireProject(), assetPath);
+      return removeAsset(registries, session.requireProject().path, assetPath);
     },
 
     move: (_event, assetPath: string, targetFolder: string): Promise<AssetChange> => {
-      return moveAsset(registries, session.requireProject(), assetPath, targetFolder);
+      return moveAsset(registries, session.requireProject().path, assetPath, targetFolder);
     },
 
     createFolder: (_event, folder: string): Promise<AssetChange> => {
-      return createAssetFolder(session.requireProject(), folder);
+      return createAssetFolder(session.requireProject().path, folder);
     },
 
     renameFolder: (_event, folder: string, name: string): Promise<AssetChange> => {
-      return renameAssetFolder(session.requireProject(), folder, name);
+      return renameAssetFolder(session.requireProject().path, folder, name);
     },
 
     removeFolder: (_event, folder: string): Promise<AssetChange> => {
-      return removeAssetFolder(session.requireProject(), folder);
+      return removeAssetFolder(session.requireProject().path, folder);
     },
 
     setSettings: (_event, assetPath: string, settings: AssetSettingsJson): Promise<AssetEntry> => {
       // Decoded inside, by the sidecar's kind; see there.
-      return applyAssetSettings(registries, session.requireProject(), assetPath, settings);
+      return applyAssetSettings(registries, session.requireProject().path, assetPath, settings);
     },
 
     readLibraries: async (): Promise<Record<string, Record<string, string>>> => {
       // Each file as it is, from one scan: the window decodes it with its own
       // registries, and names the ones it refuses.
-      const projectPath = session.requireProject();
+      const projectPath = session.requireProject().path;
       return readLibraryTexts(registries, projectPath, await scanAssets(registries, projectPath));
     },
 
@@ -435,16 +407,16 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
       // the disk written by a build that knew a component type this one does
       // not, and reading it as a file is what keeps such a type as found
       // instead of inventing a shape for it.
-      return createDocument(registries, session.requireProject(), kind, name, text, assetId);
+      return createDocument(registries, session.requireProject().path, kind, name, text, assetId);
     },
 
     saveDocument: (_event, kind: string, assetPath: string, text: string): Promise<void> => {
-      return saveDocument(registries, session.requireProject(), kind, assetPath, text);
+      return saveDocument(registries, session.requireProject().path, kind, assetPath, text);
     },
 
     revealInFileManager: async (_event, assetPath: string): Promise<void> => {
       // `showItemInFolder` takes an absolute path, so the guard still applies.
-      const target = resolveInside(session.requireProject(), assetPath);
+      const target = resolveInside(session.requireProject().path, assetPath);
       // Looked for first, because Electron answers nothing either way: a path
       // with nothing at it — a file moved away in the Finder — opened nothing
       // and said nothing, and the person clicked again.
@@ -457,19 +429,19 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
     },
   },
   scripts: {
-    build: (): Promise<ScriptBuildResult> => buildScripts(registries, session.requireProject()),
+    build: (): Promise<ScriptBuildResult> => buildScripts(registries, session.requireProject().path),
 
     create: (_event, name: string): Promise<string> => {
-      return createScript(session.requireProject(), name);
+      return createScript(session.requireProject().path, name);
     },
 
     // Text, checked by its channel, and written to one file of the open
     // project: what the window generated, or whatever a script made up.
-    writeTypings: (_event, text: string): Promise<void> => writeScriptTypings(session.requireProject(), text),
+    writeTypings: (_event, text: string): Promise<void> => writeScriptTypings(session.requireProject().path, text),
   },
   build: {
     export: async (event): Promise<ExportResult> => {
-      const projectPath = session.requireProject();
+      const projectPath = session.requireProject().path;
       // Re-read rather than trusting what the dialog held: the dialog saved the
       // active profile before asking, and the file is what a build has to be
       // reproducible from.
@@ -498,7 +470,7 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
     chooseOutputDir: async (event, profileId: string): Promise<string | null> => {
       // The id is the one thing the renderer says here, and it only names an
       // entry: the folder is the picker's answer, never a path the renderer sent.
-      const projectPath = session.requireProject();
+      const projectPath = session.requireProject().path;
       const remembered = (await readOutputFolders(appData, projectPath))[profileId];
       const [chosen] = await windows.pickPaths(event.sender.id, {
         title: 'Build output folder',
@@ -514,7 +486,7 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
     },
 
     outputDirs: (): Promise<Record<string, string>> =>
-      readOutputFolders(appData, session.requireProject()),
+      readOutputFolders(appData, session.requireProject().path),
 
     revealOutput: (_event, outputDir: string): void => {
       if (!session.wasExported(outputDir)) {
@@ -544,7 +516,7 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
       // Decoded by its channel, where it arrives: it is whatever the renderer
       // sent, and it becomes the files a phone downloads. Its documents are
       // decoded here, with the registries. See `receiveLaunch`.
-      devices.launch(session.requireProject(), receiveLaunch(registries, snapshot)),
+      devices.launch(session.requireProject().path, receiveLaunch(registries, snapshot)),
 
     reclaimPort: (event): Promise<DeviceServerStatus> =>
       devices.reclaimPort((holder, port) => confirmQuit(windows, event.sender.id, holder, port)),

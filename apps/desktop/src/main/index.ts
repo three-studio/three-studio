@@ -64,7 +64,7 @@ void app.whenReady().then(() => {
 
   // What the process remembers and the windows it shows: made here, once, and
   // handed to whatever reads them, so that no module holds either.
-  const session = createSession();
+  const session = createSession(registries);
   const windows = createWindows({
     session,
     // The project closes with its last editor window, whatever closed it.
@@ -72,7 +72,7 @@ void app.whenReady().then(() => {
       const left = session.release();
       // Any import still open belongs to a project that is not open any more, and
       // its staged sources were checked against a manifest nobody can reach.
-      if (left !== null) importSessions.closeProject(left);
+      if (left !== null) importSessions.closeProject(left.path);
       // The server serves the project's files, and nothing else would close it
       // once the last window showing them has gone.
       void devices.stop();

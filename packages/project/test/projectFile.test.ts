@@ -1,9 +1,10 @@
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PROJECT_FILE_NAME, PROJECT_FORMAT_VERSION, isRecord } from '@three-studio/core';
+import { ENGINE_VERSION, PROJECT_FILE_NAME, PROJECT_FORMAT_VERSION, SCENES_DIR, isRecord } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import { ProjectError, createProject, openProject, readProject } from '../src/main/project';
+import { createProject, openProject, type Project } from '../src/project';
+import { ProjectError, readProject } from '../src/projectFile';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
@@ -18,10 +19,10 @@ const registries = builtInRegistries();
  */
 
 /** A project as `createProject` makes it, in a throwaway folder. */
-async function created(): Promise<{ root: string; file: string }> {
+async function created(): Promise<{ project: Project; root: string; file: string }> {
   const parent = await mkdtemp(join(tmpdir(), 'studio-project-'));
-  const root = (await createProject(registries, 'Decoded', parent)).summary.path;
-  return { root, file: join(root, PROJECT_FILE_NAME) };
+  const project = await createProject(registries, 'Decoded', parent);
+  return { project, root: project.path, file: join(project.path, PROJECT_FILE_NAME) };
 }
 
 /** The project's file with `change` applied to it as a record. */
@@ -34,10 +35,15 @@ async function rewritten(file: string, change: (project: Record<string, unknown>
 
 describe('a project file', () => {
   it('reads back as `createProject` made it', async () => {
-    const parent = await mkdtemp(join(tmpdir(), 'studio-project-'));
-    const opened = await createProject(registries, 'Decoded', parent);
+    const { project, root } = await created();
 
-    expect(await readProject(opened.summary.path)).toEqual(opened.project);
+    expect(await readProject(root)).toEqual({
+      version: PROJECT_FORMAT_VERSION,
+      name: 'Decoded',
+      engineVersion: ENGINE_VERSION,
+      startScene: (await project.load(null)).sceneId,
+      settings: {},
+    });
   });
 
   it('is refused at another version, in one line naming the file and both versions', async () => {
@@ -51,11 +57,26 @@ describe('a project file', () => {
     );
   });
 
-  it('is refused before a scene is read, by every door that opens it', async () => {
-    const { root, file } = await created();
-    await rewritten(file, (project) => (project['version'] = PROJECT_FORMAT_VERSION + 1));
+  it('is refused before a scene is read or written, by every door to it', async () => {
+    const { project, root, file } = await created();
+    const scenePath = `${SCENES_DIR}/main.scene.json`;
+    const { sceneId, sceneJson } = await project.load(null);
+    // As a pull does it, under a project that is already open.
+    await rewritten(file, (written) => (written['version'] = PROJECT_FORMAT_VERSION + 1));
 
-    await expect(openProject(registries, root)).rejects.toThrow(`${file}\nversion: written in format ${PROJECT_FORMAT_VERSION + 1}`);
+    const refusal = `${file}\nversion: written in format ${PROJECT_FORMAT_VERSION + 1}`;
+    await expect(openProject(registries, root)).rejects.toThrow(refusal);
+    await expect(project.load(null)).rejects.toThrow(refusal);
+    await expect(project.readScene(scenePath)).rejects.toThrow(refusal);
+    await expect(project.saveScene(scenePath, '{}')).rejects.toThrow(refusal);
+    await expect(project.createScene('Boss', null)).rejects.toThrow(refusal);
+    await expect(project.duplicateScene(sceneId, 'Boss')).rejects.toThrow(refusal);
+    await expect(project.renameScene(sceneId, 'Boss')).rejects.toThrow(refusal);
+    await expect(project.deleteScene(sceneId)).rejects.toThrow(refusal);
+    await expect(project.setStartScene(sceneId)).rejects.toThrow(refusal);
+    await expect(project.setSettings({})).rejects.toThrow(refusal);
+    expect(await readdir(join(root, SCENES_DIR))).toEqual(['main.scene.json']);
+    expect(await readFile(join(root, scenePath), 'utf8')).toBe(sceneJson);
   });
 
   it('is refused with each malformed field where it sits', async () => {
@@ -92,7 +113,8 @@ describe('a project file', () => {
     const { root, file } = await created();
     await rewritten(file, (project) => (project['settings'] = { 'weather.wind': { speed: 3 } }));
 
-    expect((await openProject(registries, root)).project.settings).toEqual({ 'weather.wind': { speed: 3 } });
+    const opened = await (await openProject(registries, root)).load(null);
+    expect(opened.project.settings).toEqual({ 'weather.wind': { speed: 3 } });
   });
 
   it('is refused when it is not JSON at all', async () => {

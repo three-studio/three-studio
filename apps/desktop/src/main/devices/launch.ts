@@ -7,8 +7,8 @@ import {
   type ReceivedLaunch,
   type SceneEntry,
 } from '@three-studio/core';
+import { discoverScenes, readProject } from '@three-studio/project';
 import { scanAssets } from '../assetScan';
-import { discoverScenes, readProject } from '../project';
 import { buildScripts } from '../scripts';
 import { launchManifest } from './launchManifest';
 

@@ -1,15 +1,17 @@
-import { mkdtemp, readFile, readdir } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   ASSETS_DIR,
   CACHE_DIR,
   ENGINE_VERSION,
+  PROJECT_FILE_NAME,
   SCENES_DIR,
   assetKindInfo,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import { createProject, readProject, updateProject } from '../src/main/project';
+import { createProject, type Project } from '../src/project';
+import { readProject } from '../src/projectFile';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
@@ -22,14 +24,13 @@ const registries = builtInRegistries();
  */
 
 /** A new project in a throwaway parent directory. */
-async function scaffold(): Promise<string> {
-  const parent = await mkdtemp(join(tmpdir(), 'studio-new-'));
-  return (await createProject(registries, 'Fresh', parent)).summary.path;
+async function scaffold(): Promise<Project> {
+  return createProject(registries, 'Fresh', await mkdtemp(join(tmpdir(), 'studio-new-')));
 }
 
 describe('the folders a new project starts with', () => {
   it('gives every importer somewhere to import into', async () => {
-    const root = await scaffold();
+    const { path } = await scaffold();
 
     // Derived on both sides, and that is the point of the test: the list here
     // used to be four names typed into `createProject`, so `prefabs`, `shaders`
@@ -37,46 +38,47 @@ describe('the folders a new project starts with', () => {
     // `directory` now brings its folder with it, and this fails if anyone types
     // the list back in.
     const declared = [...new Set([...assetKindInfo(registries).values()].map((it) => it.directory))];
-    expect((await readdir(join(root, ASSETS_DIR))).sort()).toEqual(declared.sort());
+    expect((await readdir(join(path, ASSETS_DIR))).sort()).toEqual(declared.sort());
   });
 
   it('has a scene to open and a cache to write into', async () => {
-    const root = await scaffold();
+    const project = await scaffold();
 
-    expect(await readdir(join(root, SCENES_DIR))).toEqual(['main.scene.json']);
-    expect((await readProject(root)).name).toBe('Fresh');
+    expect(await readdir(join(project.path, SCENES_DIR))).toEqual(['main.scene.json']);
+    const opened = await project.load(null);
+    expect(opened.summary).toMatchObject({ name: 'Fresh', path: project.path });
+    expect(opened.scenePath).toBe(`${SCENES_DIR}/main.scene.json`);
+    expect(opened.sceneId).toBe(opened.project.startScene);
   });
 });
 
 describe('the cache and the repository around it', () => {
   it('ignores the cache from the project root, not only from inside it', async () => {
-    const root = await scaffold();
+    const { path } = await scaffold();
 
     // A project committed without this brings its own build output and
     // thumbnails along, and the author has no reason to suspect the folder is
     // there. The one inside `.studio/` does not cover it: git never looks in a
     // directory that nothing has asked it to track.
-    expect(await readFile(join(root, '.gitignore'), 'utf8')).toBe(`${CACHE_DIR}/\n`);
-    expect(await readFile(join(root, CACHE_DIR, '.gitignore'), 'utf8')).toBe('*\n');
+    expect(await readFile(join(path, '.gitignore'), 'utf8')).toBe(`${CACHE_DIR}/\n`);
+    expect(await readFile(join(path, CACHE_DIR, '.gitignore'), 'utf8')).toBe('*\n');
   });
 });
 
 describe('engineVersion', () => {
   it('names the build that last wrote the file, not the one that made it', async () => {
-    const root = await scaffold();
-    const project = await readProject(root);
-    expect(project.engineVersion).toBe(ENGINE_VERSION);
+    const project = await scaffold();
+    const made = await readProject(project.path);
+    expect(made.engineVersion).toBe(ENGINE_VERSION);
 
     // As a project carried forward from an older build arrives: the value on
     // disk is whatever wrote it last, and this build writing it is what makes
     // that true again. Project Settings shows this field, so a stale one is a
     // wrong answer to the first question a bug report asks.
-    const written = await updateProject(root, (current) => ({
-      ...current,
-      engineVersion: '0.0.1',
-    }));
+    await writeFile(join(project.path, PROJECT_FILE_NAME), JSON.stringify({ ...made, engineVersion: '0.0.1' }), 'utf8');
+    const { project: written } = await project.setSettings({ 'scenes.loading': made.startScene });
 
-    expect((await readProject(root)).engineVersion).toBe(ENGINE_VERSION);
+    expect((await readProject(project.path)).engineVersion).toBe(ENGINE_VERSION);
     // Stamped on the object handed back too: it is the one that goes to the
     // window, and the two must not disagree.
     expect(written.engineVersion).toBe(ENGINE_VERSION);

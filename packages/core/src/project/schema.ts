@@ -85,7 +85,7 @@ export interface ProjectFile {
    * Scene **id** the project opens on, and a build starts with.
    *
    * Not a promise that the scene is there: the file it names can be deleted in
-   * the Finder. `openProject` falls back to the first scene rather than
+   * the Finder. `Project.load` falls back to the first scene rather than
    * refusing, so one stale line here never costs a project.
    */
   startScene: SceneId;

@@ -18,7 +18,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readLibrary } from '../../../apps/desktop/src/main/assetLibraries';
 import { readAssetMeta, scanAssets } from '../../../apps/desktop/src/main/assetScan';
 import { readGlb } from '../../../apps/desktop/src/main/glb';
-import { openProject, readProject, readSceneFile } from '../../../apps/desktop/src/main/project';
+import { openProject, readProject } from '@three-studio/project';
 import {
   GEOMETRY,
   TEXTURES,
@@ -79,7 +79,8 @@ async function references(projectPath: string, scenes: readonly SceneDoc[]): Pro
 
 /** The project's start scene, as the editor reads it. */
 async function startScene(projectPath: string): Promise<SceneDoc> {
-  return unwrap(decodeScene(registries, (await openProject(builtInRegistries(), projectPath)).sceneJson), 'Scene file');
+  const { sceneJson } = await (await openProject(registries, projectPath)).load(null);
+  return unwrap(decodeScene(registries, sceneJson), 'Scene file');
 }
 
 /**
@@ -235,7 +236,8 @@ describe('each recipe at a reduced size, opened by the app', () => {
       heavyImages: { primitives: 1, imageSide: 64 },
     };
     const path = await writeScriptedProject(parent, recipe);
-    const opened = await openProject(builtInRegistries(), path);
+    const project = await openProject(registries, path);
+    const opened = await project.load(null);
     expect(opened.scenes.map((scene) => scene.name).sort()).toEqual(['A', 'B', 'Heavy', 'Loading', 'Persistent']);
     expect(opened.scenes.find((scene) => scene.id === opened.sceneId)?.name).toBe('A');
     expect((await readProject(path)).settings['scenes.loading']).toBeUndefined();
@@ -243,7 +245,7 @@ describe('each recipe at a reduced size, opened by the app', () => {
 
     const scenes = new Map<string, SceneDoc>();
     for (const entry of opened.scenes) {
-      scenes.set(entry.name, unwrap(decodeScene(registries, await readSceneFile(path, entry.path)), 'Scene file'));
+      scenes.set(entry.name, unwrap(decodeScene(registries, await project.readScene(entry.path)), 'Scene file'));
     }
     const counts = Object.fromEntries([...scenes].map(([name, scene]) => [name, entityCount(scene)]));
     // A: the props, a sun, a camera, the Director and one entity per ballast
@@ -261,7 +263,7 @@ describe('each recipe at a reduced size, opened by the app', () => {
 
   it('dynamics: one scene, Dynamics, its boxes resting on a solid floor, and the Crate prefab', async () => {
     const written = await writeDynamicsProject(parent, { boxes: 20, columns: 5 });
-    const opened = await openProject(builtInRegistries(), written.path);
+    const opened = await (await openProject(registries, written.path)).load(null);
     expect(opened.scenes.map((scene) => scene.name)).toEqual(['Dynamics']);
 
     const scene = await startScene(written.path);

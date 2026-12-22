@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { scanAssets } from '../src/main/assetScan';
 import { prepareLaunch } from '../src/main/devices/launch';
 import { launchManifest } from '../src/main/devices/launchManifest';
-import { createProject, discoverScenes, readProject } from '../src/main/project';
+import { createProject, discoverScenes, readProject } from '@three-studio/project';
 import { builtInRegistries, sidecarText } from './registries';
 
 const registries = builtInRegistries();
@@ -41,7 +41,7 @@ const TEX_BRICK = fixedId('asset', 'tex-brick');
 /** A project with a texture and, unless asked otherwise, a script. */
 async function project(script: string | null = SCRIPT): Promise<string> {
   const parent = await mkdtemp(join(tmpdir(), 'studio-launch-'));
-  const root = (await createProject(registries, 'Races', parent)).summary.path;
+  const root = (await createProject(registries, 'Races', parent)).path;
   const texture = join(root, ASSETS_DIR, 'textures', 'brick.png');
   await writeFile(texture, 'x', 'utf8');
   await writeFile(

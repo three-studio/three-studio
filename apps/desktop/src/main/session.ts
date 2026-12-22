@@ -1,3 +1,7 @@
+import { resolve } from 'node:path';
+import type { CoreRegistries } from '@three-studio/core';
+import { createProject, openProject, type Project } from '@three-studio/project';
+
 /*
  * What the main process remembers between calls.
  *
@@ -13,13 +17,19 @@
 
 export interface Session {
   /** The open project, or `null`. For a caller that has an answer for `null`. */
-  project(): string | null;
+  project(): Project | null;
   /** The open project, or a refusal. For everything the renderer can reach. */
-  requireProject(): string;
-  /** Called when a project is opened, in whichever window opened it. */
-  adopt(projectPath: string): void;
+  requireProject(): Project;
+  /**
+   * The project in a folder, held: the open one when it is this folder's, else
+   * opened in its place. What a window opens, whichever window it is, so that
+   * every window of a project writes through one queue.
+   */
+  open(path: string): Promise<Project>;
+  /** Makes a project in a folder of its own inside `directory`, and holds it. */
+  create(name: string, directory: string): Promise<Project>;
   /** Lets go of the open project, and hands it over; `null` when none was open. */
-  release(): string | null;
+  release(): Project | null;
 
   /** Whether a window, by its contents' id, holds work that is not on disk. */
   setDirty(windowId: number, dirty: boolean): void;
@@ -39,7 +49,7 @@ export interface Session {
   wasScreenshot(path: string): boolean;
 }
 
-export function createSession(): Session {
+export function createSession(registries: CoreRegistries): Session {
   /*
    * The project the renderer is working in, held here rather than passed on
    * every call.
@@ -51,7 +61,7 @@ export function createSession(): Session {
    * copies, and the failure of them disagreeing is either an asset that will not
    * load or a scheme still serving a project that has been closed.
    */
-  let project: string | null = null;
+  let project: Project | null = null;
 
   /*
    * Which windows hold work that is not on disk, so the close guard warns about
@@ -88,8 +98,18 @@ export function createSession(): Session {
       if (project === null) throw new Error('No project is open.');
       return project;
     },
-    adopt(projectPath) {
-      project = projectPath;
+    async open(path) {
+      const folder = resolve(path);
+      const held = (): Project | null => (project?.path === folder ? project : null);
+      const opened = held() ?? (await openProject(registries, folder));
+      // Asked again once it is open: another window may have opened it meanwhile,
+      // and a second object would be a second queue.
+      project = held() ?? opened;
+      return project;
+    },
+    async create(name, directory) {
+      project = await createProject(registries, name, directory);
+      return project;
     },
     release() {
       const held = project;

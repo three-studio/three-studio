@@ -9,11 +9,15 @@ import {
   createEmptyScene,
   fixedId,
   serializeScene,
+  type OpenProject,
   type ProjectFile,
+  type SceneEntry,
   type SceneId,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import { ProjectError, discoverScenes, openProject } from '../src/main/project';
+import { openProject } from '../src/project';
+import { ProjectError } from '../src/projectFile';
+import { discoverScenes } from '../src/sceneScan';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
@@ -53,6 +57,11 @@ async function projectWith(paths: readonly string[]): Promise<string> {
   };
   await writeFile(join(root, PROJECT_FILE_NAME), JSON.stringify(project, null, 2), 'utf8');
   return root;
+}
+
+/** What a window opening the project gets, on the scene it asked for or the start one. */
+async function load(root: string, wanted: SceneId | null = null): Promise<OpenProject> {
+  return (await openProject(registries, root)).load(wanted);
 }
 
 describe('the scenes of a project are the files under scenes/', () => {
@@ -105,7 +114,7 @@ describe('the scenes of a project are the files under scenes/', () => {
     await writeFile(join(root, SCENES_DIR, 'Boss.scene.json'), '{ half a file', 'utf8');
 
     expect((await discoverScenes(root)).scenes.map((scene) => scene.name)).toEqual(['main']);
-    expect((await openProject(registries, root)).sceneId).toBeTruthy();
+    expect((await load(root)).sceneId).toBeTruthy();
   });
 
   /*
@@ -146,7 +155,7 @@ describe('the scenes of a project are the files under scenes/', () => {
       [`${SCENES_DIR}/List.scene.json`, ['field.invalid ']],
       [`${SCENES_DIR}/Number.scene.json`, ['field.invalid id']],
     ]);
-    expect((await openProject(registries, root)).refusedScenes).toEqual(refusedScenes);
+    expect((await load(root)).refusedScenes).toEqual(refusedScenes);
   });
 });
 
@@ -158,22 +167,22 @@ describe('opening a project whose scenes moved without it', () => {
     // project must fall back rather than refuse.
     await rm(join(root, SCENES_DIR, 'Boss.scene.json'));
 
-    const opened = await openProject(registries, root);
-    expect(opened.sceneId).toBe(scenes[1]!.id);
+    const opened = await load(root);
+    expect(opened.sceneId).toBe(assertDefined(scenes[1], 'the scene main').id);
     expect(opened.scenes.map((scene) => scene.name)).toEqual(['main']);
   });
 
   it('ignores a wanted scene that is no longer on disk', async () => {
     const root = await projectWith(['main']);
     // A window reopening on a URL from before the scene was deleted.
-    const opened = await openProject(registries, root, fixedId('scene', 'an-id-nothing-has'));
-    expect(opened.sceneId).toBe((await discoverScenes(root)).scenes[0]!.id);
+    const opened = await load(root, fixedId('scene', 'an-id-nothing-has'));
+    expect(opened.sceneId).toBe(opened.project.startScene);
   });
 
   it('refuses only when there is no scene at all', async () => {
     const root = await projectWith(['main']);
     await rm(join(root, SCENES_DIR, 'main.scene.json'));
-    await expect(openProject(registries, root)).rejects.toBeInstanceOf(ProjectError);
+    await expect(load(root)).rejects.toBeInstanceOf(ProjectError);
   });
 });
 
@@ -185,31 +194,30 @@ describe('two files claiming one id', () => {
    * that exists, holds work, and has vanished from the editor with no
    * explanation — much harder to find than a row with a reason next to it.
    */
-  async function withDuplicate(): Promise<string> {
+  async function withDuplicate(): Promise<{ root: string; winner: SceneEntry; loser: SceneEntry }> {
     const root = await projectWith(['Boss']);
     await cp(
       join(root, SCENES_DIR, 'Boss.scene.json'),
       join(root, SCENES_DIR, 'Boss copy.scene.json'),
     );
-    return root;
+    const [winner, loser] = (await discoverScenes(root)).scenes;
+    return { root, winner: assertDefined(winner, 'the first file'), loser: assertDefined(loser, 'the second') };
   }
 
   it('keeps both files and says which one lost', async () => {
-    const { scenes } = await discoverScenes(await withDuplicate());
+    const { winner, loser } = await withDuplicate();
 
-    expect(scenes.map((scene) => scene.name)).toEqual(['Boss copy', 'Boss']);
+    expect([winner.name, loser.name]).toEqual(['Boss copy', 'Boss']);
     // Path order, not the order the file system listed them: `Boss copy` sorts
     // first, so it is the one every reference to that id resolves to.
-    expect(scenes[0]!.shadowedBy).toBeNull();
-    expect(scenes[1]!.shadowedBy).toBe(`${SCENES_DIR}/Boss copy.scene.json`);
-    expect(scenes[0]!.id).toBe(scenes[1]!.id);
+    expect(winner.shadowedBy).toBeNull();
+    expect(loser.shadowedBy).toBe(`${SCENES_DIR}/Boss copy.scene.json`);
+    expect(winner.id).toBe(loser.id);
   });
 
   it('opens the winner when the shared id is asked for', async () => {
-    const root = await withDuplicate();
-    const { scenes } = await discoverScenes(root);
+    const { root, winner } = await withDuplicate();
 
-    const opened = await openProject(registries, root, scenes[0]!.id);
-    expect(opened.scenePath).toBe(`${SCENES_DIR}/Boss copy.scene.json`);
+    expect((await load(root, winner.id)).scenePath).toBe(`${SCENES_DIR}/Boss copy.scene.json`);
   });
 });

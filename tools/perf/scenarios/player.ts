@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { buildActiveProfile, buildProfiles, isRecord } from '@three-studio/core';
 import { exportBuild } from '../../../apps/desktop/src/main/build/exportBuild';
-import { projectSettings, readProject } from '../../../apps/desktop/src/main/project';
+import { projectSettings, readProject } from '@three-studio/project';
 import { writeRenderProject } from '../generate/projects';
 import { builtInRegistries } from '../registries';
 import { stringAt } from '../launch/cdp';

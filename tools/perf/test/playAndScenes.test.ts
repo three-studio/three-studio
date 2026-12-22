@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildScripts } from '../../../apps/desktop/src/main/scripts';
-import { readProject } from '../../../apps/desktop/src/main/project';
+import { readProject } from '@three-studio/project';
 import { ballastPaths, writeScriptedProject, type ScriptedRecipe } from '../generate/projects';
 import { builtInRegistries } from '../registries';
 import { METRICS, editBallast, loadingMetrics } from '../scenarios/playAndScenes';

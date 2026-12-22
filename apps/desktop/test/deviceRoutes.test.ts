@@ -35,7 +35,7 @@ import { DeviceLink } from '../src/main/devices/deviceLink';
 import { prepareLaunch, type Launch } from '../src/main/devices/launch';
 import { createDeviceHandler } from '../src/main/devices/routes';
 import { WAITING_PAGE } from '../src/main/devices/waitingPage';
-import { createProject, discoverScenes, readProject } from '../src/main/project';
+import { createProject, discoverScenes, readProject } from '@three-studio/project';
 import { pngOf } from './png';
 import { builtInRegistries, sidecarText } from './registries';
 
@@ -189,7 +189,7 @@ async function writeAsset(path: string, id: string, kind: AssetKind, contents: s
 
 beforeAll(async () => {
   const parent = await mkdtemp(join(tmpdir(), 'studio-routes-'));
-  root = (await createProject(registries, 'Races', parent)).summary.path;
+  root = (await createProject(registries, 'Races', parent)).path;
   // The project's one scene, before the others below join it.
   const [main] = (await discoverScenes(root)).scenes;
 
