@@ -13,10 +13,12 @@ import {
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { imageSize } from '../src/images/textureProcessing';
+import type { ProjectHost } from '../src/host';
 import { createProject, type Project } from '../src/project';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+const host: ProjectHost = { registries, playerRoots: [] };
 
 /*
  * The asset database as an open project answers for it: what a window may ask
@@ -28,7 +30,7 @@ const registries = builtInRegistries();
 
 /** A new project, with one image in it: 8192 pixels wide, a few kilobytes on disk. */
 async function project(): Promise<Project> {
-  const made = await createProject(registries, 'Assets', await mkdtemp(join(tmpdir(), 'studio-assets-')));
+  const made = await createProject(host, 'Assets', await mkdtemp(join(tmpdir(), 'studio-assets-')));
   const file = join(made.path, ASSETS_DIR, 'textures', 'brick.png');
   await mkdir(dirname(file), { recursive: true });
   await sharp({ create: { width: 8192, height: 64, channels: 3, background: '#c87828' } })

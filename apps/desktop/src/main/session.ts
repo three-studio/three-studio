@@ -1,6 +1,5 @@
 import { resolve } from 'node:path';
-import type { CoreRegistries } from '@three-studio/core';
-import { createProject, openProject, type Project } from '@three-studio/project';
+import { createProject, openProject, type Project, type ProjectHost } from '@three-studio/project';
 
 /*
  * What the main process remembers between calls.
@@ -49,7 +48,8 @@ export interface Session {
   wasScreenshot(path: string): boolean;
 }
 
-export function createSession(registries: CoreRegistries): Session {
+/** @param host What every project this run opens is given. */
+export function createSession(host: ProjectHost): Session {
   /*
    * The project the renderer is working in, held here rather than passed on
    * every call.
@@ -101,14 +101,14 @@ export function createSession(registries: CoreRegistries): Session {
     async open(path) {
       const folder = resolve(path);
       const held = (): Project | null => (project?.path === folder ? project : null);
-      const opened = held() ?? (await openProject(registries, folder));
+      const opened = held() ?? (await openProject(host, folder));
       // Asked again once it is open: another window may have opened it meanwhile,
       // and a second object would be a second queue.
       project = held() ?? opened;
       return project;
     },
     async create(name, directory) {
-      project = await createProject(registries, name, directory);
+      project = await createProject(host, name, directory);
       return project;
     },
     release() {

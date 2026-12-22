@@ -21,12 +21,14 @@ import {
   unwrap,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import type { ProjectHost } from '../src/host';
 import { openProject, type Project } from '../src/project';
 import { readProject } from '../src/projectFile';
 import { discoverScenes } from '../src/sceneScan';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+const host: ProjectHost = { registries, playerRoots: [] };
 
 /*
  * The five operations on the scenes of a project, each one a file operation
@@ -71,7 +73,7 @@ async function projectWith(names: readonly string[]): Promise<Project> {
     settings: withSetting({}, buildProfiles, profiles),
   };
   await writeFile(join(root, PROJECT_FILE_NAME), JSON.stringify(file, null, 2), 'utf8');
-  return openProject(registries, root);
+  return openProject(host, root);
 }
 
 async function idOf(project: Project, name: string): Promise<SceneId> {

@@ -4,7 +4,7 @@ import { decodeScene, unwrap, entitiesWith, isRecord, type EntityId } from '@thr
 import { scanAssets } from '../../../packages/project/src/assets/assetScan';
 import { openProject } from '@three-studio/project';
 import { writeGeometryProject, writeTexturesProject } from '../generate/projects';
-import { builtInRegistries } from '../registries';
+import { builtInRegistries, projectHost } from '../registries';
 import {
   type CdpSession,
   decodeNumberList,
@@ -116,7 +116,7 @@ export const BIG_ASSETS_METRICS: ReadonlyMap<string, MetricSpec> = new Map(
 
 /** The entity holding the model, read from the start scene with the app's own code. */
 async function modelEntityOf(projectPath: string): Promise<EntityId> {
-  const { sceneJson } = await (await openProject(builtInRegistries(), projectPath)).load(null);
+  const { sceneJson } = await (await openProject(projectHost(), projectPath)).load(null);
   const scene = unwrap(decodeScene(builtInRegistries(), sceneJson), projectPath);
   const [entityId] = entitiesWith(scene, 'model');
   if (entityId === undefined) throw new Error('the scene holds no model');

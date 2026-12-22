@@ -10,10 +10,12 @@ import {
   type StagedFile,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import type { ProjectHost } from '../src/host';
 import { createProject, type Project } from '../src/project';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+const host: ProjectHost = { registries, playerRoots: [] };
 
 /*
  * The buffer, and what it promises: nothing reaches the project until the
@@ -26,7 +28,7 @@ const registries = builtInRegistries();
 
 /** A new project, with no asset yet. */
 async function project(): Promise<Project> {
-  return createProject(registries, 'Import', await mkdtemp(join(tmpdir(), 'studio-import-')));
+  return createProject(host, 'Import', await mkdtemp(join(tmpdir(), 'studio-import-')));
 }
 
 async function sourceFolder(files: Record<string, string>): Promise<string> {

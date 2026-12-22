@@ -38,7 +38,7 @@ import { createProject, type Project } from '@three-studio/project';
 import { createDocument } from '../../../packages/project/src/assets/assetLibraries';
 import { applyAssetSettings, scanAssets } from '../../../packages/project/src/assets/assetScan';
 import { writeGlb } from '../../../packages/project/src/copies/glb';
-import { builtInRegistries } from '../registries';
+import { projectHost } from '../registries';
 import { GEOMETRY, TEXTURES, baseColorPng, geometryGlb, texturesGlb, type GeometryRecipe, type TexturesRecipe } from './glb';
 import { encodePng } from './png';
 
@@ -54,8 +54,10 @@ import { encodePng } from './png';
  * Deterministic in everything measured. Only the ids are random.
  */
 
-/** What every project here is written, scanned and read through, as the desktop main's are. */
-const registries = builtInRegistries();
+/** What every project here is created with, as the desktop main gives it. */
+const host = projectHost();
+/** What it is written, scanned and read through. */
+const { registries } = host;
 
 /** Where the importers file a kind under `assets/`. */
 function directoryOf(kind: AssetKind): string {
@@ -285,14 +287,14 @@ async function startOn(project: Project, start: SceneId): Promise<void> {
 
 /** Writes the `render` recipe's project into `parent`, and answers its path. */
 export async function writeRenderProject(parent: string, recipe: RenderRecipe = RENDER): Promise<string> {
-  const project = await createProject(registries, 'Render', parent);
+  const project = await createProject(host, 'Render', parent);
   await saveAsStartScene(project, renderScene(recipe));
   return project.path;
 }
 
 /** Writes the `large` recipe's project into `parent`, and answers its path. */
 export async function writeLargeProject(parent: string, recipe: LargeRecipe = LARGE): Promise<string> {
-  const project = await createProject(registries, 'Large', parent);
+  const project = await createProject(host, 'Large', parent);
   await saveAsStartScene(project, largeScene(recipe));
   return project.path;
 }
@@ -344,7 +346,7 @@ export function assetTextures(recipe: AssetsRecipe = ASSETS): { path: string; co
  * is then the assets', where the starter scene names none.
  */
 export async function writeAssetsProject(parent: string, recipe: AssetsRecipe = ASSETS): Promise<string> {
-  const project = await createProject(registries, 'Assets', parent);
+  const project = await createProject(host, 'Assets', parent);
   for (const texture of assetTextures(recipe)) {
     const file = join(project.path, texture.path);
     await mkdir(dirname(file), { recursive: true });
@@ -431,7 +433,7 @@ function modelPathIn(name: string): string {
  * source needs nothing. The one compression this costs is paid per generation.
  */
 export async function writeGeometryProject(parent: string, recipe: GeometryRecipe = GEOMETRY): Promise<string> {
-  const project = await createProject(registries, 'Geometry', parent);
+  const project = await createProject(host, 'Geometry', parent);
   const modelPath = modelPathIn('geometry.glb');
   await writeFile(join(project.path, modelPath), writeGlb(geometryGlb(recipe)));
 
@@ -452,7 +454,7 @@ export async function writeGeometryProject(parent: string, recipe: GeometryRecip
  * the model is loaded through, as the editor's would.
  */
 export async function writeTexturesProject(parent: string, recipe: TexturesRecipe = TEXTURES): Promise<string> {
-  const project = await createProject(registries, 'Textures', parent);
+  const project = await createProject(host, 'Textures', parent);
   const modelPath = modelPathIn('textures.glb');
   await writeFile(join(project.path, modelPath), writeGlb(texturesGlb(recipe)));
   // The quads stand in a row 20 m long, facing +z: Play's camera stands back
@@ -591,7 +593,7 @@ function scriptOn(assetId: AssetId): ComponentDoc {
 
 /** Writes the `scripted` recipe's project into `parent`, and answers its path. */
 export async function writeScriptedProject(parent: string, recipe: ScriptedRecipe = SCRIPTED): Promise<string> {
-  const project = await createProject(registries, 'Scripted', parent);
+  const project = await createProject(host, 'Scripted', parent);
   const scriptsDir = [ASSETS_DIR, directoryOf('script')].join('/');
   const sources = new Map<string, string>([
     [`${scriptsDir}/Director.ts`, DIRECTOR],
@@ -762,7 +764,7 @@ export async function writeDynamicsProject(
   parent: string,
   recipe: DynamicsRecipe = DYNAMICS,
 ): Promise<{ path: string; crate: AssetId }> {
-  const project = await createProject(registries, 'Dynamics', parent);
+  const project = await createProject(host, 'Dynamics', parent);
   const spinPath = [ASSETS_DIR, directoryOf('script'), 'Spin.ts'].join('/');
   const spawnerPath = [ASSETS_DIR, directoryOf('script'), 'Spawner.ts'].join('/');
   await writeFile(join(project.path, spinPath), SPIN, 'utf8');

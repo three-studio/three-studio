@@ -86,7 +86,7 @@ export async function writeBuild(
    */
   for (const file of found) {
     if (misspelled.some((raw) => file.raw === raw || file.raw.startsWith(`${raw}/`))) continue;
-    if (plan.has(file.path as PlannedFile['path']) && file.raw === file.path) continue;
+    if (plan.has(file.path) && file.raw === file.path) continue;
     await rm(file.absolute, { force: true });
   }
   for (const root of roots) await pruneEmptyFolders(join(outputDir, root));

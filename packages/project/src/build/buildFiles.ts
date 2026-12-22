@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { BUILD_LAYOUT, type CoreRegistries } from '@three-studio/core';
+import { BUILD_LAYOUT, isRecord, type CoreRegistries } from '@three-studio/core';
 import type { BuildSize } from '@three-studio/host-api';
 import { AssetError } from '../assets/assetFiles';
 import { foldKey, toBuildPath } from './buildPath';
@@ -103,7 +103,7 @@ export function buildFileList(files: readonly PlannedFile[]): BuildFileList {
  */
 export async function verifyBuild(outputDir: string): Promise<BuildVerification> {
   const listed = await readBuildFiles(outputDir);
-  const roots = new Set(listed.map((file) => file.path.split('/')[0]!));
+  const roots = new Set(listed.map((file) => file.path.split('/')[0]));
   // Emptied as it is matched, so what is left over at the end is what the list
   // never mentioned — one pass, and no second set to keep in step with it.
   const present = new Map(
@@ -175,8 +175,8 @@ function unreadable(reason: string): never {
  * build, and a missing digest crash it.
  */
 export function parseBuildFileList(value: unknown): BuildFileList {
-  if (typeof value !== 'object' || value === null) unreadable('it is not an object');
-  const { formatVersion, files } = value as { formatVersion?: unknown; files?: unknown };
+  if (!isRecord(value)) unreadable('it is not an object');
+  const { formatVersion, files } = value;
   if (formatVersion !== BUILD_FILES_VERSION) {
     unreadable(`it is format ${String(formatVersion)}, and this reads ${BUILD_FILES_VERSION}`);
   }
@@ -184,19 +184,20 @@ export function parseBuildFileList(value: unknown): BuildFileList {
 
   const seen = new Set<string>();
   const checked: BuildFile[] = [];
-  for (const [index, entry] of (files as unknown[]).entries()) {
-    if (typeof entry !== 'object' || entry === null) unreadable(`entry ${index} is not an object`);
-    const { path, bytes, sha256 } = entry as { path?: unknown; bytes?: unknown; sha256?: unknown };
+  const entries: readonly unknown[] = files;
+  for (const [index, entry] of entries.entries()) {
+    if (!isRecord(entry)) unreadable(`entry ${index} is not an object`);
+    const { path, bytes, sha256 } = entry;
     if (typeof path !== 'string') unreadable(`entry ${index} has no path`);
     let valid: string;
     try {
-      valid = toBuildPath(path as string);
+      valid = toBuildPath(path);
     } catch (cause) {
       unreadable(cause instanceof Error ? cause.message.replace(/\.$/, '') : String(cause));
     }
     // A name the writer would never have written — decomposed, say — is a list
     // something else wrote.
-    if (valid !== path) unreadable(`${String(path)} is not spelled the way an export spells it`);
+    if (valid !== path) unreadable(`${path} is not spelled the way an export spells it`);
     if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 0) {
       unreadable(`${valid} has no size`);
     }
@@ -206,7 +207,7 @@ export function parseBuildFileList(value: unknown): BuildFileList {
     const key = foldKey(toBuildPath(valid));
     if (seen.has(key)) unreadable(`${valid} is listed twice`);
     seen.add(key);
-    checked.push({ path: valid, bytes: bytes as number, sha256: sha256 as string });
+    checked.push({ path: valid, bytes, sha256 });
   }
   return { formatVersion: BUILD_FILES_VERSION, files: checked };
 }

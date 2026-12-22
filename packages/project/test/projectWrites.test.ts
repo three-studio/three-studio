@@ -3,12 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assertDefined, type SceneId } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import type { ProjectHost } from '../src/host';
 import { createProject, type Project } from '../src/project';
 import { readProject } from '../src/projectFile';
 import { discoverScenes } from '../src/sceneScan';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+const host: ProjectHost = { registries, playerRoots: [] };
 
 /*
  * A project has one editor window per open scene, and every one of them can
@@ -25,7 +27,7 @@ const registries = builtInRegistries();
 
 /** A project with two scenes, `main` and `Boss`. */
 async function races(): Promise<Project> {
-  const project = await createProject(registries, 'Races', await mkdtemp(join(tmpdir(), 'studio-writes-')));
+  const project = await createProject(host, 'Races', await mkdtemp(join(tmpdir(), 'studio-writes-')));
   await project.createScene('Boss', null);
   return project;
 }

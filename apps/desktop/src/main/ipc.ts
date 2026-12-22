@@ -33,18 +33,7 @@ import {
   type SceneChange,
   type ScriptBuildResult,
 } from '@three-studio/host-api';
-import {
-  MissingFileError,
-  buildScripts,
-  createScript,
-  exportBuild,
-  isNotFound,
-  projectSettings,
-  readProject,
-  requireBuildProfile,
-  resolveInside,
-  writeScriptTypings,
-} from '@three-studio/project';
+import { MissingFileError, isNotFound, resolveInside } from '@three-studio/project';
 import type { DeviceServer } from './devices/DeviceServer';
 import type { AppData } from './appData';
 import type { AppSettings } from './appSettings';
@@ -98,8 +87,6 @@ export interface IpcDeps {
   /** Three Studio's own files: the layouts, the recents, the output folders. */
   appData: AppData;
   appSettings: AppSettings;
-  /** Where an export looks for the prebuilt player. */
-  templateRoots: readonly string[];
   /** What the windows were told, said in development. */
   trace: (line: string) => void;
 }
@@ -140,7 +127,7 @@ async function confirmQuit(
  * handler runs (`serveChannels`).
  */
 export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
-  const { registries, session, windows, devices, appData, appSettings, templateRoots, trace } = deps;
+  const { registries, session, windows, devices, appData, appSettings, trace } = deps;
 
   /** Puts a project just opened at the top of the launcher's recents, and hands it straight back. */
   const remembered = async (opened: OpenProject): Promise<OpenProject> => {
@@ -413,41 +400,23 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
     },
   },
   scripts: {
-    build: (): Promise<ScriptBuildResult> => buildScripts(registries, session.requireProject().path),
+    build: (): Promise<ScriptBuildResult> => session.requireProject().buildScripts(),
 
-    create: (_event, name: string): Promise<string> => {
-      return createScript(session.requireProject().path, name);
-    },
+    create: (_event, name: string): Promise<string> => session.requireProject().createScript(name),
 
     // Text, checked by its channel, and written to one file of the open
     // project: what the window generated, or whatever a script made up.
-    writeTypings: (_event, text: string): Promise<void> => writeScriptTypings(session.requireProject().path, text),
+    writeTypings: (_event, text: string): Promise<void> => session.requireProject().writeScriptTypings(text),
   },
   build: {
     export: async (event): Promise<ExportResult> => {
-      const projectPath = session.requireProject().path;
-      // Re-read rather than trusting what the dialog held: the dialog saved the
-      // active profile before asking, and the file is what a build has to be
-      // reproducible from.
-      const project = await readProject(projectPath);
-      const { profile, outputDir } = requireBuildProfile(
-        projectSettings(registries, projectPath, project),
-        await readOutputFolders(appData, projectPath),
-      );
-
-      const result = await exportBuild(
-        registries,
-        projectPath,
-        profile,
-        outputDir,
-        templateRoots,
-        (progress) => {
-          // `isDestroyed` because an export outlives a window that is closed
-          // mid-run, and sending to a dead frame throws.
-          if (!event.sender.isDestroyed()) sendEvent(event.sender, EVENTS.buildProgress, progress);
-        },
-      );
-      session.noteExport(outputDir);
+      const project = session.requireProject();
+      const result = await project.exportBuild(await readOutputFolders(appData, project.path), (progress) => {
+        // `isDestroyed` because an export outlives a window that is closed
+        // mid-run, and sending to a dead frame throws.
+        if (!event.sender.isDestroyed()) sendEvent(event.sender, EVENTS.buildProgress, progress);
+      });
+      session.noteExport(result.outputDir);
       return result;
     },
 

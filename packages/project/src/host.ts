@@ -1,0 +1,12 @@
+import type { CoreRegistries } from '@three-studio/core';
+
+/**
+ * What whoever runs a project gives it, once, as it opens: what differs from one
+ * host to another, and nothing of what a call says about itself.
+ */
+export interface ProjectHost {
+  /** What the project's files are decoded through: every component type, asset kind and setting the host registered. */
+  readonly registries: CoreRegistries;
+  /** Where the prebuilt player is looked for, in order: the app's resources, then the workspace build. */
+  readonly playerRoots: readonly string[];
+}

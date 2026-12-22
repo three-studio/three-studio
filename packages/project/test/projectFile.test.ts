@@ -3,11 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ENGINE_VERSION, PROJECT_FILE_NAME, PROJECT_FORMAT_VERSION, SCENES_DIR, isRecord } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import type { ProjectHost } from '../src/host';
 import { createProject, openProject, type Project } from '../src/project';
 import { ProjectError, readProject } from '../src/projectFile';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+const host: ProjectHost = { registries, playerRoots: [] };
 
 /*
  * `project.json` as the main process reads it: decoded, and refused with its
@@ -21,7 +23,7 @@ const registries = builtInRegistries();
 /** A project as `createProject` makes it, in a throwaway folder. */
 async function created(): Promise<{ project: Project; root: string; file: string }> {
   const parent = await mkdtemp(join(tmpdir(), 'studio-project-'));
-  const project = await createProject(registries, 'Decoded', parent);
+  const project = await createProject(host, 'Decoded', parent);
   return { project, root: project.path, file: join(project.path, PROJECT_FILE_NAME) };
 }
 
@@ -65,7 +67,7 @@ describe('a project file', () => {
     await rewritten(file, (written) => (written['version'] = PROJECT_FORMAT_VERSION + 1));
 
     const refusal = `${file}\nversion: written in format ${PROJECT_FORMAT_VERSION + 1}`;
-    await expect(openProject(registries, root)).rejects.toThrow(refusal);
+    await expect(openProject(host, root)).rejects.toThrow(refusal);
     await expect(project.load(null)).rejects.toThrow(refusal);
     await expect(project.readScene(scenePath)).rejects.toThrow(refusal);
     await expect(project.saveScene(scenePath, '{}')).rejects.toThrow(refusal);
@@ -104,7 +106,7 @@ describe('a project file', () => {
       project['settings'] = { 'physics.layers': [{ id: 'default', name: 'Default', ignores: [] }, { id: 'ghost', name: 3, ignores: [] }] };
     });
 
-    await expect(openProject(registries, root)).rejects.toThrow(
+    await expect(openProject(host, root)).rejects.toThrow(
       [file, 'settings.physics.layers.1.name: expected a string, found 3'].join('\n'),
     );
   });
@@ -113,7 +115,7 @@ describe('a project file', () => {
     const { root, file } = await created();
     await rewritten(file, (project) => (project['settings'] = { 'weather.wind': { speed: 3 } }));
 
-    const opened = await (await openProject(registries, root)).load(null);
+    const opened = await (await openProject(host, root)).load(null);
     expect(opened.project.settings).toEqual({ 'weather.wind': { speed: 3 } });
   });
 

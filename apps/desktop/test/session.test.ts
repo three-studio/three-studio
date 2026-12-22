@@ -2,12 +2,13 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PROJECT_FILE_NAME } from '@three-studio/core';
-import { createProject } from '@three-studio/project';
+import { createProject, type ProjectHost } from '@three-studio/project';
 import { describe, expect, it } from 'vitest';
 import { createSession, type Session } from '../src/main/session';
 import { builtInRegistries } from './registries';
 
-const registries = builtInRegistries();
+/** What every project a session opens is given: these open none that exports. */
+const host: ProjectHost = { registries: builtInRegistries(), playerRoots: [] };
 
 /*
  * What the main process remembers between calls, and the refusals built on it.
@@ -21,18 +22,18 @@ const registries = builtInRegistries();
 const folder = (): Promise<string> => mkdtemp(join(tmpdir(), 'studio-session-'));
 
 /** A project on disk that no session has opened, by its path. */
-const onDisk = async (name: string): Promise<string> => (await createProject(registries, name, await folder())).path;
+const onDisk = async (name: string): Promise<string> => (await createProject(host, name, await folder())).path;
 
 describe('the open project', () => {
   it('refuses to name one when none is open', () => {
-    const session = createSession(registries);
+    const session = createSession(host);
 
     expect(() => session.requireProject()).toThrow('No project is open.');
     expect(session.project()).toBeNull();
   });
 
   it('holds the one that was opened, or made', async () => {
-    const session = createSession(registries);
+    const session = createSession(host);
     const path = await onDisk('Races');
 
     expect((await session.open(path)).path).toBe(path);
@@ -45,7 +46,7 @@ describe('the open project', () => {
   it('is the same one for every window of its folder, however the folder is written', async () => {
     // One object per project is one queue writing `project.json`: a second one
     // would let two windows lose each other's change.
-    const session = createSession(registries);
+    const session = createSession(host);
     const path = await onDisk('Races');
     const first = await session.open(path);
 
@@ -54,7 +55,7 @@ describe('the open project', () => {
   });
 
   it('is one object even when two windows open the folder at once', async () => {
-    const session = createSession(registries);
+    const session = createSession(host);
     const path = await onDisk('Races');
 
     const [first, second] = await Promise.all([session.open(path), session.open(path)]);
@@ -64,7 +65,7 @@ describe('the open project', () => {
   });
 
   it('gives way to another folder', async () => {
-    const session = createSession(registries);
+    const session = createSession(host);
     await session.open(await onDisk('Races'));
     const platformer = await onDisk('Platformer');
 
@@ -74,7 +75,7 @@ describe('the open project', () => {
   });
 
   it('stays, when what was asked for does not open', async () => {
-    const session = createSession(registries);
+    const session = createSession(host);
     const races = await session.open(await onDisk('Races'));
     const broken = await onDisk('Broken');
     await writeFile(join(broken, PROJECT_FILE_NAME), '{', 'utf8');
@@ -87,7 +88,7 @@ describe('the open project', () => {
   it('refuses again once it is released, and hands over the one it held', async () => {
     // The refusal that matters more than the answer: a request arriving after
     // the project closed must not be resolved against the one before it.
-    const session = createSession(registries);
+    const session = createSession(host);
     const races = await session.open(await onDisk('Races'));
 
     expect(session.release()).toBe(races);
@@ -107,7 +108,7 @@ describe('an import a window has open', () => {
   it('goes with its project, replaced or released', async () => {
     // Its dialog went with its window. Committed after that, it would write
     // into a project nobody shows, on the word of a list nobody sees.
-    const session = createSession(registries);
+    const session = createSession(host);
     const path = await onDisk('Races');
     const commit = (id: string) => session.requireProject().commitImport(id, []);
 
@@ -128,14 +129,14 @@ describe('an import a window has open', () => {
 
 describe('unsaved work', () => {
   it('is not claimed for a window nobody has spoken for', () => {
-    expect(createSession(registries).isDirty(9001)).toBe(false);
+    expect(createSession(host).isDirty(9001)).toBe(false);
   });
 
   it('answers per window, which is the whole reason it is a map', () => {
     // One boolean was enough with one editor window. With two it named
     // whichever renderer spoke last, so the close guard would throw away
     // another window's work or block this one over a document it does not hold.
-    const session = createSession(registries);
+    const session = createSession(host);
     session.setDirty(1, true);
     session.setDirty(2, false);
 
@@ -147,7 +148,7 @@ describe('unsaved work', () => {
     // A `webContents.id` is not reused within a run, but a window reloaded onto
     // another scene comes back through here — and coming back dirty would block
     // its own close over a document it no longer holds.
-    const session = createSession(registries);
+    const session = createSession(host);
     session.setDirty(3, true);
     session.forgetWindow(3);
 
@@ -159,7 +160,7 @@ describe('the folders this session produced', () => {
   it('refuses one it never handed back, then accepts it once exported to', () => {
     // The renderer naming a path and the main process opening it in the file
     // manager is a hole. This is the token that closes it.
-    const session = createSession(registries);
+    const session = createSession(host);
     expect(session.wasExported('/builds/Races')).toBe(false);
 
     session.noteExport('/builds/Races');
@@ -169,7 +170,7 @@ describe('the folders this session produced', () => {
   it('compares the whole path, not a prefix of it', () => {
     // `startsWith` here would hand back the parent of every export, and the
     // parent of a build folder is usually somebody's home directory.
-    const session = createSession(registries);
+    const session = createSession(host);
     session.noteExport('/builds/Races');
 
     expect(session.wasExported('/builds')).toBe(false);
@@ -181,7 +182,7 @@ describe('the screenshots this session saved', () => {
   const saved = '/projects/Races/Screenshots/Level 1 — iPhone · Safari — 2026-10-01 at 14.32.05.png';
 
   it('refuses a file it never saved, then accepts it once saved', () => {
-    const session = createSession(registries);
+    const session = createSession(host);
     expect(session.wasScreenshot(saved)).toBe(false);
 
     session.noteScreenshot(saved);
@@ -190,7 +191,7 @@ describe('the screenshots this session saved', () => {
 
   it('accepts that file alone, never its folder', () => {
     // *Show in Finder* on a folder would open whatever the renderer named.
-    const session = createSession(registries);
+    const session = createSession(host);
     session.noteScreenshot(saved);
 
     expect(session.wasScreenshot('/projects/Races/Screenshots')).toBe(false);
@@ -198,7 +199,7 @@ describe('the screenshots this session saved', () => {
   });
 
   it('is kept apart from the folders exports wrote', () => {
-    const session = createSession(registries);
+    const session = createSession(host);
     session.noteExport('/builds/Shots');
 
     expect(session.wasScreenshot('/builds/Shots')).toBe(false);

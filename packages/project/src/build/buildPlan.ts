@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import type { AssetKind, SceneId } from '@three-studio/core';
 import { AssetError, hashFile } from '../assets/assetFiles';
-import { foldKey, toBuildPath, type BuildPath } from './buildPath';
+import { foldKey, isBuildPath, toBuildPath, type BuildPath } from './buildPath';
 
 /*
  * Every file a build will hold, decided before one of them is written.
@@ -104,7 +104,8 @@ export class BuildPlan {
   add(path: string, source: FileSource, role: FileRole, digest: Digest): PlannedFile {
     const checked = toBuildPath(path);
     const segments = checked.split('/');
-    if (!this.roots.has(segments[0]!)) {
+    const [root = ''] = segments;
+    if (!this.roots.has(root)) {
       throw new Error(`${describeRole(role)} planned ${checked}, outside the names the export owns.`);
     }
 
@@ -123,7 +124,7 @@ export class BuildPlan {
     }
     const parents = segments
       .slice(0, -1)
-      .map((_, index) => foldKey(segments.slice(0, index + 1).join('/') as BuildPath));
+      .map((_, index) => foldKey(toBuildPath(segments.slice(0, index + 1).join('/'))));
     for (const parent of parents) {
       const file = this.byKey.get(parent);
       if (file !== undefined) {
@@ -165,7 +166,8 @@ export class BuildPlan {
     return [...this.byKey.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   }
 
-  has(path: BuildPath): boolean {
-    return this.byKey.get(foldKey(path))?.path === path;
+  /** Whether the build holds this very path. Asked of names read off a disk, which may be none a build could hold. */
+  has(path: string): boolean {
+    return isBuildPath(path) && this.byKey.get(foldKey(path))?.path === path;
   }
 }

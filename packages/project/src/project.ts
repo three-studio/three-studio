@@ -20,7 +20,6 @@ import {
   type AssetId,
   type AssetImportResult,
   type AssetManifest,
-  type CoreRegistries,
   type ImportPlanItem,
   type ImportSessionState,
   type OpenProject,
@@ -29,18 +28,21 @@ import {
   type SceneId,
   type SettingsJson,
 } from '@three-studio/core';
-import type { SceneChange } from '@three-studio/host-api';
+import type { ExportProgress, ExportResult, SceneChange, ScriptBuildResult } from '@three-studio/host-api';
 import { AssetError } from './assets/assetFiles';
 import { createDocument, readLibraryTexts, saveDocument } from './assets/assetLibraries';
 import { createAssetFolder, moveAsset, removeAsset, removeAssetFolder, renameAssetFolder } from './assets/assetMutations';
 import { applyAssetSettings, scanAssets } from './assets/assetScan';
 import { atomicWrite } from './atomicWrite';
+import { exportBuild, requireBuildProfile } from './build/exportBuild';
+import type { ProjectHost } from './host';
 import { ImportSession } from './import/ImportSession';
 import { MissingFileError, isNotFound, resolveInside } from './paths';
 import { ProjectError, projectSettings, readProject, updateQueue } from './projectFile';
 import { createScene, deleteScene, duplicateScene, renameScene, setStartScene } from './scenes';
 import { discoverScenes } from './sceneScan';
 import { writeScriptTsconfig } from './scriptConfig';
+import { buildScripts, createScript, writeScriptTypings } from './scripts/scripts';
 
 const DEFAULT_SCENE_PATH = `${SCENES_DIR}/main${SCENE_FILE_SUFFIX}`;
 
@@ -49,8 +51,9 @@ const DEFAULT_SCENE_PATH = `${SCENES_DIR}/main${SCENE_FILE_SUFFIX}`;
  *
  * An object, because an open project has a state and a lifetime: the queue that
  * writes its file, which nothing outside can reach, and which has to be the only
- * one; and the imports a dialog is still deciding, which end with it. Its methods
- * keep the folder and the registries out of every call.
+ * one; the imports a dialog is still deciding, and the folders its exports are
+ * writing into, which end with it. Its methods keep the folder and what the host
+ * gave out of every call.
  *
  * The disk stays the truth. Nothing of `project.json` or of `scenes/` is held
  * between two calls, so what the Finder, git or an editor of text changed is
@@ -134,14 +137,30 @@ export interface Project {
    * was dropped, and cannot ask for a file by spelling its path.
    */
   importFile(sessionId: string, fileId: string, relativePath: string): string | null;
+
+  /** Every script of the project compiled into one module, as Play runs it. */
+  buildScripts(): Promise<ScriptBuildResult>;
+  createScript(name: string): Promise<string>;
+  /** Writes the typings the project's scripts are checked against, which the window made from the registries it runs. */
+  writeScriptTypings(text: string): Promise<void>;
+  /**
+   * Exports the active build profile, read from the file: a build has to be
+   * reproducible from what is on disk, not from what a dialog held.
+   *
+   * @param outputDirs Where each profile is built, by its id. The host's to
+   *   keep: a folder on this computer has no place in a project that gets shared.
+   * @param onProgress Told as the export goes. This call's, since it is the
+   *   window that asked for the export that shows it.
+   */
+  exportBuild(
+    outputDirs: Readonly<Record<string, string>>,
+    onProgress: (progress: ExportProgress) => void,
+  ): Promise<ExportResult>;
 }
 
 /** Lays a new project out on disk, in a folder of its own inside `directory`, and opens it. */
-export async function createProject(
-  registries: CoreRegistries,
-  name: string,
-  directory: string,
-): Promise<Project> {
+export async function createProject(host: ProjectHost, name: string, directory: string): Promise<Project> {
+  const { registries } = host;
   const trimmed = name.trim();
   if (trimmed === '') throw new ProjectError('Project name cannot be empty.');
 
@@ -187,17 +206,18 @@ export async function createProject(
   await writeFile(join(projectPath, '.gitignore'), `${CACHE_DIR}/\n`, 'utf8');
   await writeFile(join(projectPath, CACHE_DIR, '.gitignore'), '*\n', 'utf8');
 
-  return projectAt(registries, projectPath);
+  return projectAt(host, projectPath);
 }
 
 /** Opens the project in a folder. Refused, with its diagnostics, when its file or one of its settings does not read. */
-export async function openProject(registries: CoreRegistries, path: string): Promise<Project> {
+export async function openProject(host: ProjectHost, path: string): Promise<Project> {
   const projectPath = resolve(path);
-  projectSettings(registries, projectPath, await readProject(projectPath));
-  return projectAt(registries, projectPath);
+  projectSettings(host.registries, projectPath, await readProject(projectPath));
+  return projectAt(host, projectPath);
 }
 
-async function projectAt(registries: CoreRegistries, path: string): Promise<Project> {
+async function projectAt(host: ProjectHost, path: string): Promise<Project> {
+  const { registries } = host;
   // Written each time a project opens, so the config tracks the editor version
   // rather than whatever shipped when the project was first created. The typings
   // it includes are the window's to write, from the registries it runs.
@@ -206,6 +226,9 @@ async function projectAt(registries: CoreRegistries, path: string): Promise<Proj
   // In memory and nowhere else, so an import that is abandoned, or a crash with
   // one open, leaves nothing behind.
   const imports = new Map<string, ImportSession>();
+  // The folders an export is writing into right now: two windows can ask for the
+  // same profile's.
+  const exporting = new Set<string>();
 
   return {
     path,
@@ -293,6 +316,16 @@ async function projectAt(registries: CoreRegistries, path: string): Promise<Proj
     cancelImport: (sessionId) => void imports.delete(sessionId),
     importFile: (sessionId, fileId, relativePath) =>
       imports.get(sessionId)?.resolvePreview(fileId, relativePath) ?? null,
+
+    buildScripts: () => buildScripts(registries, path),
+    createScript: (name) => createScript(path, name),
+    writeScriptTypings: (text) => writeScriptTypings(path, text),
+
+    async exportBuild(outputDirs, onProgress) {
+      const project = await readProject(path);
+      const { profile, outputDir } = requireBuildProfile(projectSettings(registries, path, project), outputDirs);
+      return exportBuild(host, path, profile, outputDir, exporting, onProgress);
+    },
   };
 }
 

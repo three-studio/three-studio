@@ -1,7 +1,7 @@
 import { mkdir, readFile, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, parse, resolve } from 'node:path';
-import { ASSETS_DIR, BUILD_LAYOUT, CACHE_DIR, SCENES_DIR } from '@three-studio/core';
+import { ASSETS_DIR, BUILD_LAYOUT, CACHE_DIR, SCENES_DIR, isRecord } from '@three-studio/core';
 import { AssetError } from '../assets/assetFiles';
 
 /*
@@ -119,8 +119,7 @@ async function isBuildFolder(outputDir: string): Promise<boolean> {
       const parsed: unknown = JSON.parse(
         await readFile(join(outputDir, ...manifest.split('/')), 'utf8'),
       );
-      const version = (parsed as { formatVersion?: unknown } | null)?.formatVersion;
-      if (typeof version === 'number') return true;
+      if (isRecord(parsed) && typeof parsed['formatVersion'] === 'number') return true;
     } catch {
       // Not this one; the other, or none.
     }
@@ -147,14 +146,6 @@ async function takenNames(outputDir: string, owned: readonly string[]): Promise<
 }
 
 /**
- * Folders an export is writing into right now, by identity.
- *
- * Two windows can ask for an export of the same profile, and two exports into
- * one folder interleave their deletes and copies into a folder that is neither.
- */
-const busy = new Set<string>();
-
-/**
  * Checks the folder, creates it, and holds it for one export.
  *
  * In that order, and the order is the point: every refusal that can be decided
@@ -162,12 +153,16 @@ const busy = new Set<string>();
  * not even an empty folder inside the project.
  *
  * @param owned Every name the export will write at the top of the folder.
+ * @param exporting The folders this project's exports are writing into, by
+ *   identity, which this one joins until it is released: two into one folder
+ *   interleave their deletes and copies into a folder that is neither.
  * @returns What releases the folder, which the caller runs however the export ends.
  */
 export async function claimOutputFolder(
   outputDir: string,
   projectPath: string,
   owned: readonly string[],
+  exporting: Set<string>,
   home?: string,
 ): Promise<() => void> {
   const problem = await outputFolderProblem(outputDir, projectPath, home);
@@ -186,11 +181,11 @@ export async function claimOutputFolder(
   if (identity === null) throw new AssetError(`${outputDir} could not be created as a folder.`);
   // Checked and taken with nothing awaited in between, so two exports that got
   // this far together cannot both take it.
-  if (busy.has(identity)) {
+  if (exporting.has(identity)) {
     throw new AssetError('An export into this folder is already running. Wait for it to finish.');
   }
-  busy.add(identity);
+  exporting.add(identity);
   return () => {
-    busy.delete(identity);
+    exporting.delete(identity);
   };
 }

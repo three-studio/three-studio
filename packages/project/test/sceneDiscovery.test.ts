@@ -15,12 +15,14 @@ import {
   type SceneId,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import type { ProjectHost } from '../src/host';
 import { openProject } from '../src/project';
 import { ProjectError } from '../src/projectFile';
 import { discoverScenes } from '../src/sceneScan';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+const host: ProjectHost = { registries, playerRoots: [] };
 
 /*
  * `scenes/` is the list of scenes. `project.json` used to hold a copy of it,
@@ -61,7 +63,7 @@ async function projectWith(paths: readonly string[]): Promise<string> {
 
 /** What a window opening the project gets, on the scene it asked for or the start one. */
 async function load(root: string, wanted: SceneId | null = null): Promise<OpenProject> {
-  return (await openProject(registries, root)).load(wanted);
+  return (await openProject(host, root)).load(wanted);
 }
 
 describe('the scenes of a project are the files under scenes/', () => {

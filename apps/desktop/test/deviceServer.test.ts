@@ -329,7 +329,7 @@ async function launchOn(
 
 async function project(script?: string): Promise<string> {
   const parent = await mkdtemp(join(tmpdir(), 'studio-server-project-'));
-  const root = (await createProject(registries, 'Races', parent)).path;
+  const root = (await createProject({ registries, playerRoots: [] }, 'Races', parent)).path;
   if (script !== undefined) {
     await mkdir(join(root, ASSETS_DIR, 'scripts'), { recursive: true });
     await writeFile(join(root, ASSETS_DIR, 'scripts', 'Spin.ts'), script, 'utf8');

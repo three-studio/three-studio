@@ -17,12 +17,14 @@ import { describe, expect, it } from 'vitest';
 import { scanAssets } from '../src/assets/assetScan';
 import { prepareLaunch } from '../src/launch/launch';
 import { launchManifest } from '../src/launch/launchManifest';
+import type { ProjectHost } from '../src/host';
 import { createProject } from '../src/project';
 import { readProject } from '../src/projectFile';
 import { discoverScenes } from '../src/sceneScan';
 import { builtInRegistries, sidecarText } from './registries';
 
 const registries = builtInRegistries();
+const host: ProjectHost = { registries, playerRoots: [] };
 
 /*
  * A launch, prepared from what is on screen: the editor's snapshot for the
@@ -43,7 +45,7 @@ const TEX_BRICK = fixedId('asset', 'tex-brick');
 /** A project with a texture and, unless asked otherwise, a script. */
 async function project(script: string | null = SCRIPT): Promise<string> {
   const parent = await mkdtemp(join(tmpdir(), 'studio-launch-'));
-  const root = (await createProject(registries, 'Races', parent)).path;
+  const root = (await createProject(host, 'Races', parent)).path;
   const texture = join(root, ASSETS_DIR, 'textures', 'brick.png');
   await writeFile(texture, 'x', 'utf8');
   await writeFile(

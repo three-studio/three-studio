@@ -1,13 +1,11 @@
-import { buildActiveProfile, buildProfiles } from '@three-studio/core';
-import { projectSettings, readProject } from '@three-studio/project';
-import { exportBuild } from '../../../packages/project/src/build/exportBuild';
-import { builtInRegistries } from '../registries';
+import { buildActiveProfile } from '@three-studio/core';
+import { openProject, projectSettings, readProject } from '@three-studio/project';
+import { projectHost } from '../registries';
 
 /** The project exported into `out` as File > Export for Web exports it: its active profile, and the player `repo` built. */
-export async function exportProject(repo: string, project: string, out: string): Promise<void> {
-  const registries = builtInRegistries();
-  const settings = projectSettings(registries, project, await readProject(project));
-  const profile = settings.get(buildProfiles).find((candidate) => candidate.id === settings.get(buildActiveProfile));
-  if (!profile) throw new Error(`${project} has no active build profile`);
-  await exportBuild(registries, project, profile, out, [repo]);
+export async function exportProject(repo: string, path: string, out: string): Promise<void> {
+  const host = projectHost(repo);
+  const project = await openProject(host, path);
+  const active = projectSettings(host.registries, path, await readProject(path)).get(buildActiveProfile);
+  await project.exportBuild({ [active]: out }, () => undefined);
 }

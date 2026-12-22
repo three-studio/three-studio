@@ -3,7 +3,7 @@ import { basename, dirname, join, posix } from 'node:path';
 import { ASSETS_DIR, CACHE_DIR, decodeAssetManifestJson, formatDiagnostics, isRecord, readAssetManifest } from '@three-studio/core';
 import { openProject, type Project } from '@three-studio/project';
 import { ASSETS, assetTextures, writeAssetsProject, writeBigTexture } from '../generate/projects';
-import { builtInRegistries } from '../registries';
+import { builtInRegistries, projectHost } from '../registries';
 import { type CdpSession, decodeNumbers, freePort, numberAt, recordAt, runInPage, stringAt } from '../launch/cdp';
 import { launchEditor } from '../launch/electron';
 import { assetAction, assetsLoaded, importTexture, listAssets } from '../page/editor';
@@ -96,7 +96,7 @@ function folderOf(assetPath: string): string {
 }
 
 /** The project on disk, opened as the desktop main opens it: once, before anything is timed. */
-const opened = (path: string): Promise<Project> => openProject(builtInRegistries(), path);
+const opened = (path: string): Promise<Project> => openProject(projectHost(), path);
 
 /**
  * What each gesture carries over IPC, answered in Node by the open project,

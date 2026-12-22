@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { decodeScene, unwrap, entitiesWith, findComponent, isRecord } from '@three-studio/core';
 import { openProject } from '@three-studio/project';
 import { writeRenderProject } from '../generate/projects';
-import { builtInRegistries } from '../registries';
+import { builtInRegistries, projectHost } from '../registries';
 import {
   type CdpSession,
   decodeNumberList,
@@ -69,7 +69,7 @@ interface CameraPose {
 
 /** The scene's main camera, read from its file with the app's own code. */
 async function mainCameraPose(projectPath: string): Promise<CameraPose> {
-  const { sceneJson } = await (await openProject(builtInRegistries(), projectPath)).load(null);
+  const { sceneJson } = await (await openProject(projectHost(), projectPath)).load(null);
   const scene = unwrap(decodeScene(builtInRegistries(), sceneJson), projectPath);
   for (const entityId of entitiesWith(scene, 'camera')) {
     const camera = findComponent(scene, entityId, 'camera');

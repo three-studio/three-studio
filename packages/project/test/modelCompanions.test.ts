@@ -10,10 +10,12 @@ import {
   type StagedFile,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import type { ProjectHost } from '../src/host';
 import { createProject, type Project } from '../src/project';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+const host: ProjectHost = { registries, playerRoots: [] };
 
 /*
  * A `.gltf` or `.obj` is not one file, and every operation that treats it as
@@ -46,7 +48,7 @@ const only = ({ imported }: AssetImportResult): AssetEntry => assertDefined(impo
 
 /** A new project, with no asset yet. */
 async function project(): Promise<Project> {
-  return createProject(registries, 'Companions', await mkdtemp(join(tmpdir(), 'studio-companions-')));
+  return createProject(host, 'Companions', await mkdtemp(join(tmpdir(), 'studio-companions-')));
 }
 
 /** A glTF with an external buffer and an image one folder down. */

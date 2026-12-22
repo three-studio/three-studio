@@ -104,7 +104,7 @@ function windowTable() {
     pickSavePath: () => Promise.resolve(null),
     ask: () => Promise.resolve(0),
     showItemInFolder: (path) => void shown.push(path),
-    openPath: () => undefined,
+    openPath: (path) => void shown.push(path),
   };
   const openEditor = (id: number, destroyed = false): FakeEditor => {
     const told: FakeEditor['told'] = [];
@@ -147,7 +147,7 @@ async function appFile(userData: string, name: string, content: unknown): Promis
 async function templates(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'studio-ipc-template-'));
   for (const [folder, name, text] of [
-    ['web-template', 'index.html', '<html></html>'],
+    ['web-template', 'index.html', '<html><head><title>Player</title></head></html>'],
     ['device-client', 'client.js', '// client'],
   ] as const) {
     await mkdir(join(root, folder), { recursive: true });
@@ -166,25 +166,25 @@ async function desk() {
   const settingsFile = await appFile(userData, 'settings.json', { version: 1, settings: { 'devices.port': await freePort() } });
   const appData = createAppData(userData, () => undefined);
   const appSettings = createAppSettings(appData, registries, () => undefined);
-  const templateRoots = [await templates()];
+  const playerRoots = [await templates()];
   // On loopback, so a test wakes no firewall.
   const devices = new DeviceServer({
     registries,
     appData,
     settings: appSettings,
     certificateFile: join(userData, 'device-certificate.json'),
-    templateRoots,
+    templateRoots: playerRoots,
     listenHost: '127.0.0.1',
   });
   onTestFinished(async () => {
     await devices.stop();
   });
 
-  const session = createSession(registries);
+  const session = createSession({ registries, playerRoots });
   const table = windowTable();
   const served = new Map<string, HostHandle<CallEvent>>();
   serveChannels(
-    createHandlers({ registries, session, windows: table.windows, devices, appData, appSettings, templateRoots, trace: () => undefined }),
+    createHandlers({ registries, session, windows: table.windows, devices, appData, appSettings, trace: () => undefined }),
     (name, handle) => served.set(name, handle),
   );
 
@@ -755,7 +755,7 @@ describe('the project a window opens', () => {
     // Whatever runs in the window can call the bridge, a project's own script
     // included, and there are other projects on the disk.
     const { root, invoke, session } = await desk();
-    const { path: other } = await createProject(registries, 'Other', await mkdtemp(join(tmpdir(), 'studio-ipc-')));
+    const { path: other } = await createProject({ registries, playerRoots: [] }, 'Other', await mkdtemp(join(tmpdir(), 'studio-ipc-')));
 
     // Read as a scene id, which no scene of this project has.
     expect((await invoke(CHANNELS.project.open, 1, other)).summary.path).toBe(root);
@@ -811,6 +811,33 @@ describe('the refusals that exist only at the boundary', () => {
     expect(await invoke(CHANNELS.build.chooseOutputDir, 1, 'web')).toBe(folder);
     expect(await invoke(CHANNELS.build.outputDirs, 1)).toEqual({ web: folder });
     expect(await readFile(join(root, PROJECT_FILE_NAME), 'utf8')).not.toContain('Races for the web');
+  });
+});
+
+describe('the scripts and the export of the open project', () => {
+  it('makes a script, and compiles it as Play runs it', async () => {
+    const { root, invoke } = await desk();
+
+    const path = await invoke(CHANNELS.scripts.create, 1, 'Spinner');
+    expect(await readFile(join(root, path), 'utf8')).toContain('class Spinner');
+
+    const built = await invoke(CHANNELS.scripts.build, 1);
+    expect(built).toMatchObject({ scriptCount: 1, errors: [] });
+    expect(built.code).toContain('Spinner');
+  });
+
+  it('exports into the folder this computer keeps, and shows that folder afterwards', async () => {
+    const { invoke, answers, shown, userData } = await desk();
+    const folder = join(userData, 'web');
+    answers.picked = [folder];
+    await expect(invoke(CHANNELS.build.export, 1)).rejects.toThrow('has no output folder');
+
+    await invoke(CHANNELS.build.chooseOutputDir, 1, 'web');
+    expect((await invoke(CHANNELS.build.export, 1)).outputDir).toBe(folder);
+    expect(await readdir(folder)).toContain('index.html');
+
+    await invoke(CHANNELS.build.revealOutput, 1, folder);
+    expect(shown).toEqual([folder]);
   });
 });
 

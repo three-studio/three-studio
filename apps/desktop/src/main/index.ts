@@ -63,7 +63,12 @@ void app.whenReady().then(async () => {
 
   // What the process remembers and the windows it shows: made here, once, and
   // handed to whatever reads them, so that no module holds either.
-  const session = createSession(registries);
+  //
+  // Every project it opens is given the registries and where the player is
+  // found: packaged, in the app's resources; in development, the workspace
+  // build, found by walking up from the app path.
+  const playerRoots = [process.resourcesPath, app.getAppPath()];
+  const session = createSession({ registries, playerRoots });
   const windows = createWindows({
     session,
     // The project closes with its last editor window, whatever closed it.
@@ -101,11 +106,6 @@ void app.whenReady().then(async () => {
   const appData = createAppData(app.getPath('userData'), (notice) => toWindows(EVENTS.appDataRefused, notice));
   const appSettings = createAppSettings(appData, registries, (json) => toEditors(EVENTS.settingsChanged, json));
 
-  // Where an export and the device server find the player: packaged, in the
-  // app's resources; in development, the workspace build, found by walking up
-  // from the app path.
-  const templateRoots = [process.resourcesPath, app.getAppPath()];
-
   // One per process, and idle until something asks it to serve: it listens on
   // every interface, so it must never be listening without someone knowing.
   const devices = new DeviceServer({
@@ -113,7 +113,7 @@ void app.whenReady().then(async () => {
     appData,
     settings: appSettings,
     certificateFile: join(app.getPath('userData'), 'device-certificate.json'),
-    templateRoots,
+    templateRoots: playerRoots,
     onChange: (status) => {
       toEditors(EVENTS.devicesChanged, status);
       smokeDevice?.(status);
@@ -132,7 +132,6 @@ void app.whenReady().then(async () => {
     devices,
     appData,
     appSettings,
-    templateRoots,
     trace: (line) => {
       if (isDev) console.log(`[windows] ${line}`);
     },

@@ -36,7 +36,7 @@ import {
   setPersistentScenes,
   switchScenes,
 } from '../page/editor';
-import { builtInRegistries } from '../registries';
+import { builtInRegistries, projectHost } from '../registries';
 import { type MetricSpec, metricsOf, type ScenarioResult } from '../report/results';
 import { median } from '../report/stats';
 import { type ScenarioContext, finished, prepared } from './context';
@@ -145,7 +145,7 @@ function sceneId(subject: Subject, name: string): SceneId {
 
 /** Every entity of a scene, read from its file as the editor will bind them. */
 async function entitiesOf(project: string, id: SceneId): Promise<EntityId[]> {
-  const opened = await (await openProject(builtInRegistries(), project)).load(id);
+  const opened = await (await openProject(projectHost(), project)).load(id);
   if (opened.sceneId !== id) throw new Error(`the scripted project lists no scene ${id}`);
   return [...unwrap(decodeScene(builtInRegistries(), opened.sceneJson), opened.scenePath).entities.keys()];
 }
@@ -218,7 +218,7 @@ async function measure(
   label: string,
 ): Promise<{ metrics: Record<string, number>; notes: string[] }> {
   // Every launch starts with no loading scene and no persistent one: the last one set both.
-  const project = await openProject(builtInRegistries(), subject.project);
+  const project = await openProject(projectHost(), subject.project);
   await project.setSettings({ [scenesLoading.id]: null, [scenesPersistent.id]: [] });
   const editor = await launchEditor({
     repo: context.repo,
@@ -344,7 +344,7 @@ export async function playAndScenesScenario(context: ScenarioContext): Promise<S
     'S6',
     async (folder) => {
       const project = await writeScriptedProject(folder);
-      const opened = await (await openProject(builtInRegistries(), project)).load(null);
+      const opened = await (await openProject(projectHost(), project)).load(null);
       const [ballast] = ballastPaths();
       if (ballast === undefined) throw new Error('the scripted recipe has no ballast script');
       const made: Subject = {

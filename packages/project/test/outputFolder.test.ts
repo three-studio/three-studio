@@ -66,7 +66,7 @@ describe('what an export may replace', () => {
     await mkdir(join(site, 'Game'), { recursive: true });
     await writeFile(join(site, 'index.html'), '<h1>My site</h1>', 'utf8');
 
-    await expect(claimOutputFolder(site, projectPath, OWNED, home)).rejects.toThrow(
+    await expect(claimOutputFolder(site, projectPath, OWNED, new Set(), home)).rejects.toThrow(
       /Game, index\.html/,
     );
     expect((await readdir(site)).sort()).toEqual(['Game', 'index.html']);
@@ -78,7 +78,7 @@ describe('what an export may replace', () => {
     await mkdir(join(repository, '.git'), { recursive: true });
     await writeFile(join(repository, 'README.md'), '# Demo', 'utf8');
 
-    const release = await claimOutputFolder(repository, projectPath, OWNED, home);
+    const release = await claimOutputFolder(repository, projectPath, OWNED, new Set(), home);
     release();
   });
 
@@ -88,7 +88,7 @@ describe('what an export may replace', () => {
     await mkdir(join(build, 'game'), { recursive: true });
     await writeFile(join(build, 'index.html'), '<!doctype html>', 'utf8');
     await writeFile(join(build, 'game', 'build.json'), JSON.stringify({ formatVersion: 7 }), 'utf8');
-    (await claimOutputFolder(build, projectPath, OWNED, home))();
+    (await claimOutputFolder(build, projectPath, OWNED, new Set(), home))();
 
     // Before format 7 the manifest sat at the top, beside the page: the folder
     // is still one an export filled, and its old files are left as they are.
@@ -96,23 +96,24 @@ describe('what an export may replace', () => {
     await mkdir(join(older, '_studio'), { recursive: true });
     await writeFile(join(older, 'index.html'), '<!doctype html>', 'utf8');
     await writeFile(join(older, 'build.json'), JSON.stringify({ formatVersion: 6 }), 'utf8');
-    (await claimOutputFolder(older, projectPath, OWNED, home))();
+    (await claimOutputFolder(older, projectPath, OWNED, new Set(), home))();
   });
 
   it('holds a folder for one export at a time', async () => {
     const { root, home, projectPath } = await setUp();
     const out = join(root, 'out');
+    const exporting = new Set<string>();
 
-    const release = await claimOutputFolder(out, projectPath, OWNED, home);
-    await expect(claimOutputFolder(out, projectPath, OWNED, home)).rejects.toThrow(/already running/);
+    const release = await claimOutputFolder(out, projectPath, OWNED, exporting, home);
+    await expect(claimOutputFolder(out, projectPath, OWNED, exporting, home)).rejects.toThrow(/already running/);
     release();
-    (await claimOutputFolder(out, projectPath, OWNED, home))();
+    (await claimOutputFolder(out, projectPath, OWNED, exporting, home))();
   });
 
   it('creates nothing when it refuses', async () => {
     const { home, projectPath } = await setUp();
     await expect(
-      claimOutputFolder(join(projectPath, 'assets', 'build'), projectPath, OWNED, home),
+      claimOutputFolder(join(projectPath, 'assets', 'build'), projectPath, OWNED, new Set(), home),
     ).rejects.toThrow();
     expect(await readdir(join(projectPath, 'assets'))).toEqual([]);
   });

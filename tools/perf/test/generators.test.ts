@@ -49,7 +49,7 @@ import {
   writeTexturesProject,
   type ScriptedRecipe,
 } from '../generate/projects';
-import { builtInRegistries } from '../registries';
+import { builtInRegistries, projectHost } from '../registries';
 
 const registries = builtInRegistries();
 
@@ -82,7 +82,7 @@ async function references(projectPath: string, scenes: readonly SceneDoc[]): Pro
 
 /** The project's start scene, as the editor reads it. */
 async function startScene(projectPath: string): Promise<SceneDoc> {
-  const { sceneJson } = await (await openProject(registries, projectPath)).load(null);
+  const { sceneJson } = await (await openProject(projectHost(), projectPath)).load(null);
   return unwrap(decodeScene(registries, sceneJson), 'Scene file');
 }
 
@@ -252,7 +252,7 @@ describe('each recipe at a reduced size, opened by the app', () => {
       heavyImages: { primitives: 1, imageSide: 64 },
     };
     const path = await writeScriptedProject(parent, recipe);
-    const project = await openProject(registries, path);
+    const project = await openProject(projectHost(), path);
     const opened = await project.load(null);
     expect(opened.scenes.map((scene) => scene.name).sort()).toEqual(['A', 'B', 'Heavy', 'Loading', 'Persistent']);
     expect(opened.scenes.find((scene) => scene.id === opened.sceneId)?.name).toBe('A');
@@ -279,7 +279,7 @@ describe('each recipe at a reduced size, opened by the app', () => {
 
   it('dynamics: one scene, Dynamics, its boxes resting on a solid floor, and the Crate prefab', async () => {
     const written = await writeDynamicsProject(parent, { boxes: 20, columns: 5 });
-    const opened = await (await openProject(registries, written.path)).load(null);
+    const opened = await (await openProject(projectHost(), written.path)).load(null);
     expect(opened.scenes.map((scene) => scene.name)).toEqual(['Dynamics']);
 
     const scene = await startScene(written.path);

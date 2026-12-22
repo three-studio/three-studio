@@ -11,7 +11,7 @@
 
 declare const buildPathBrand: unique symbol;
 
-/** A path a build may hold: relative, `/`-separated, NFC. Only `toBuildPath` makes one. */
+/** A path a build may hold: relative, `/`-separated, NFC. Only `toBuildPath` makes one, and `isBuildPath` recognises one. */
 export type BuildPath = string & { readonly [buildPathBrand]: true };
 
 export class BuildPathError extends Error {
@@ -28,6 +28,28 @@ const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i;
 // path short where Node hands it to the system.
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/;
+
+/** Why a build may not hold a path as it is spelled, or `null` when it may. */
+function problemOf(path: string): string | null {
+  if (path !== path.normalize('NFC')) return 'it is not spelled as Unicode composes it';
+  if (path === '') return 'it is empty';
+  if (path.startsWith('/')) return 'it is absolute';
+  if (path.includes('\\')) return 'it holds a backslash';
+  if (CONTROL.test(path)) return 'it holds a control character';
+
+  for (const segment of path.split('/')) {
+    if (segment === '') return 'it holds an empty folder name';
+    if (segment === '.' || segment === '..') return `"${segment}" is not a name a build can hold`;
+    if (WINDOWS_DEVICE.test(segment)) return `Windows reserves the name "${segment}"`;
+    if (/[. ]$/.test(segment)) return `Windows drops the dot or space "${segment}" ends with`;
+  }
+  return null;
+}
+
+/** Whether a build may hold a path, spelled exactly as it is. */
+export function isBuildPath(path: string): path is BuildPath {
+  return problemOf(path) === null;
+}
 
 /**
  * The path as one a build may hold, or a `BuildPathError` saying why not.
@@ -47,24 +69,8 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
  */
 export function toBuildPath(raw: string): BuildPath {
   const path = raw.normalize('NFC');
-  if (path === '') throw new BuildPathError(raw, 'it is empty');
-  if (path.startsWith('/')) throw new BuildPathError(raw, 'it is absolute');
-  if (path.includes('\\')) throw new BuildPathError(raw, 'it holds a backslash');
-  if (CONTROL.test(path)) throw new BuildPathError(raw, 'it holds a control character');
-
-  for (const segment of path.split('/')) {
-    if (segment === '') throw new BuildPathError(raw, 'it holds an empty folder name');
-    if (segment === '.' || segment === '..') {
-      throw new BuildPathError(raw, `"${segment}" is not a name a build can hold`);
-    }
-    if (WINDOWS_DEVICE.test(segment)) {
-      throw new BuildPathError(raw, `Windows reserves the name "${segment}"`);
-    }
-    if (/[. ]$/.test(segment)) {
-      throw new BuildPathError(raw, `Windows drops the dot or space "${segment}" ends with`);
-    }
-  }
-  return path as BuildPath;
+  if (isBuildPath(path)) return path;
+  throw new BuildPathError(raw, problemOf(path) ?? 'no build can hold it');
 }
 
 /**

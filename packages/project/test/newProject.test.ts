@@ -10,11 +10,13 @@ import {
   assetKindInfo,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import type { ProjectHost } from '../src/host';
 import { createProject, type Project } from '../src/project';
 import { readProject } from '../src/projectFile';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+const host: ProjectHost = { registries, playerRoots: [] };
 
 /*
  * What a brand new project has in it, which is a promise made once and kept
@@ -25,7 +27,7 @@ const registries = builtInRegistries();
 
 /** A new project in a throwaway parent directory. */
 async function scaffold(): Promise<Project> {
-  return createProject(registries, 'Fresh', await mkdtemp(join(tmpdir(), 'studio-new-')));
+  return createProject(host, 'Fresh', await mkdtemp(join(tmpdir(), 'studio-new-')));
 }
 
 describe('the folders a new project starts with', () => {

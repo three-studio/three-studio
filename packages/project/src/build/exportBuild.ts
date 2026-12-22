@@ -28,6 +28,7 @@ import {
   type SettingsValues,
 } from '@three-studio/core';
 import type { ExportProgress, ExportResult } from '@three-studio/host-api';
+import type { ProjectHost } from '../host';
 import { resolveInside } from '../paths';
 import { projectSettings, readProject } from '../projectFile';
 import { discoverScenes } from '../sceneScan';
@@ -60,19 +61,14 @@ import { writeBuild } from './writeBuild';
  * because a build has to be reproducible from what is on disk. An override
  * would be the dialog's copy of the choice quietly beating the file's.
  *
- * The folder is this computer's, by profile id (`outputFoldersFile.ts`): a
- * path on the author's disk does not belong in a project that gets shared.
+ * The folder is this computer's, by profile id, and the host keeps it: a path on
+ * the author's disk does not belong in a project that gets shared.
  *
  * Both refusals are the ones a person can act on: an `active` no profile
  * answers to is a stale project file or a profile someone deleted in another
  * window, and a profile with no output folder is the ordinary state of a new
  * one, or of a project just opened on another computer — the message names
  * the panel where it is chosen.
- *
- * Here rather than in the IPC handler that used to hold it, because the whole
- * of it is a decision about the build settings and nothing about Electron. See the
- * note on `searchRoots` below: this module has kept out of electron's way from
- * the start, and this is the same argument one step earlier.
  */
 export function requireBuildProfile(
   settings: SettingsValues,
@@ -103,17 +99,13 @@ export function requireBuildProfile(
  * hold is found while the folder still holds the previous build, whole.
  */
 export async function exportBuild(
-  registries: CoreRegistries,
+  { registries, playerRoots }: ProjectHost,
   projectPath: string,
   profile: BuildProfile,
   outputDir: string,
-  /**
-   * Where to look for the prebuilt player. Passed in rather than read from
-   * `app`, so this module stays free of electron and can be tested as the file
-   * operation it is.
-   */
-  searchRoots: readonly string[] = [],
-  onProgress: (progress: ExportProgress) => void = () => {},
+  /** The folders this project's exports are writing into: one that is there is refused. */
+  exporting: Set<string>,
+  onProgress: (progress: ExportProgress) => void,
 ): Promise<ExportResult> {
   const report = (fraction: number, step: string) => onProgress({ fraction, step });
   report(0, 'Locating the player');
@@ -135,7 +127,7 @@ export async function exportBuild(
   if (problem) throw new AssetError(problem);
   const base = normalizeBasePath(profile.basePath);
 
-  const template = await findTemplate(searchRoots);
+  const template = await findTemplate(playerRoots);
   // The player's own names have to be the layout's, or the export would ship
   // what it does not own — a player built before format 7 still has `_studio/`.
   const playerNames: readonly string[] = [BUILD_LAYOUT.page, BUILD_LAYOUT.icon, BUILD_LAYOUT.player];
@@ -153,7 +145,7 @@ export async function exportBuild(
   // Before anything is read or written, and after the two refusals above that
   // need no folder at all: a folder the export must not touch is the author's
   // to fix, and finding out once the copy has started is too late.
-  const release = await claimOutputFolder(outputDir, projectPath, roots);
+  const release = await claimOutputFolder(outputDir, projectPath, roots, exporting);
   try {
     const plan = new BuildPlan(new Set(roots));
     const planned = await planExport(registries, plan, projectPath, profile, template, base, report);

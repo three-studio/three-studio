@@ -190,7 +190,7 @@ async function writeAsset(path: string, id: string, kind: AssetKind, contents: s
 
 beforeAll(async () => {
   const parent = await mkdtemp(join(tmpdir(), 'studio-routes-'));
-  root = (await createProject(registries, 'Races', parent)).path;
+  root = (await createProject({ registries, playerRoots: [] }, 'Races', parent)).path;
   // The project's one scene, before the others below join it.
   const [main] = (await discoverScenes(root)).scenes;
 
