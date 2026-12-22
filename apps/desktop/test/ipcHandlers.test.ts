@@ -1,7 +1,7 @@
-import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   ASSET_META_SUFFIX,
   ASSETS_DIR,
@@ -34,7 +34,7 @@ import {
   textureKind,
 } from '@three-studio/core';
 import { CHANNELS, EVENTS, serveChannels, type HostHandle } from '@three-studio/host-api';
-import { discoverScenes, readProject } from '@three-studio/project';
+import { createProject, discoverScenes, readProject } from '@three-studio/project';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { createAppData } from '../src/main/appData';
 import { createAppSettings } from '../src/main/appSettings';
@@ -77,8 +77,14 @@ function windowTable() {
   const timeline: unknown[][] = [];
   const shown: string[] = [];
   const editors: FakeEditor[] = [];
-  /** What the next picker answers with, none being a dismissed one; and whether another window has the scene. */
-  const answers: { picked: readonly string[]; sceneOpenElsewhere: boolean } = { picked: [], sceneOpenElsewhere: false };
+  const answers: {
+    /** What the next picker answers with; nothing for one dismissed. */
+    picked: readonly string[];
+    /** Whether another window has the scene. */
+    sceneOpenElsewhere: boolean;
+    /** The project the asking window was built for; `null` for the launcher, or a window that has gone. */
+    project: string | null;
+  } = { picked: [], sceneOpenElsewhere: false, project: null };
   const windows: IpcDeps['windows'] = {
     openEditor: () => null,
     openSceneWindow: () => null,
@@ -93,6 +99,7 @@ function windowTable() {
     noteScene: (from, sceneId) => void timeline.push(['noted', from, sceneId]),
     isSceneOpenElsewhere: () => answers.sceneOpenElsewhere,
     editorContents: () => editors,
+    projectOf: () => answers.project,
     pickPaths: () => Promise.resolve(answers.picked),
     pickSavePath: () => Promise.resolve(null),
     ask: () => Promise.resolve(0),
@@ -194,6 +201,7 @@ async function desk() {
   };
 
   const { path: root } = await session.create('Races', await mkdtemp(join(tmpdir(), 'studio-ipc-')));
+  table.answers.project = root;
   return { root, invoke, served, session, userData, devicesFile, settingsFile, ...table };
 }
 
@@ -673,6 +681,56 @@ describe('a new device link', () => {
     const written: unknown = JSON.parse(await readFile(devicesFile.path, 'utf8'));
     expect(written).toEqual({ version: 2, token: expect.any(String), screenshotFolders: {} });
     expect(written).not.toEqual(found);
+  });
+});
+
+describe('the project a window opens', () => {
+  it('is the one the main built the window for, on the scene it settles on', async () => {
+    const { root, invoke, session, timeline } = await desk();
+    session.release();
+
+    const opened = await invoke(CHANNELS.project.open, 1, null);
+
+    expect(opened.summary.path).toBe(root);
+    expect(session.requireProject().path).toBe(root);
+    // The window was opened without a scene id: this is how the table learns
+    // which one it shows.
+    expect(timeline).toEqual([['noted', 1, opened.project.startScene]]);
+  });
+
+  it('is refused to a window that was built for none', async () => {
+    const { invoke, session, answers } = await desk();
+    session.release();
+    answers.project = null;
+
+    await expect(invoke(CHANNELS.project.open, 1, null)).rejects.toThrow('This window was opened for no project.');
+
+    expect(session.project()).toBeNull();
+  });
+
+  it('is never a folder the window names', async () => {
+    // Whatever runs in the window can call the bridge, a project's own script
+    // included, and there are other projects on the disk.
+    const { root, invoke, session } = await desk();
+    const { path: other } = await createProject(registries, 'Other', await mkdtemp(join(tmpdir(), 'studio-ipc-')));
+
+    // Read as a scene id, which no scene of this project has.
+    expect((await invoke(CHANNELS.project.open, 1, other)).summary.path).toBe(root);
+    expect(session.requireProject().path).toBe(root);
+  });
+});
+
+describe('a scene saved', () => {
+  it('is written inside the open project, and nowhere else', async () => {
+    const { root, invoke } = await desk();
+    const { path } = await firstScene(root);
+    const scene = serializeScene(registries, createEmptyScene('Saved'));
+
+    await invoke(CHANNELS.project.saveScene, 1, path, scene);
+    expect(await readFile(join(root, path), 'utf8')).toBe(scene);
+
+    await expect(invoke(CHANNELS.project.saveScene, 1, '../outside.scene.json', '{}')).rejects.toThrow('outside the project');
+    expect(await readdir(dirname(root))).toEqual(['Races']);
   });
 });
 

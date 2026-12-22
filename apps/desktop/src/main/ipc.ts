@@ -87,6 +87,7 @@ export interface IpcDeps {
     | 'switchScene'
     | 'noteScene'
     | 'isSceneOpenElsewhere'
+    | 'projectOf'
     | 'editorContents'
     | 'pickPaths'
     | 'pickSavePath'
@@ -220,8 +221,11 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
       return remembered(await project.load(null));
     },
 
-    open: async (event, projectPath: string, sceneId: SceneId | null): Promise<OpenProject> => {
-      const project = await session.open(projectPath);
+    open: async (event, sceneId: SceneId | null): Promise<OpenProject> => {
+      // The table's word for which project it is, never the window's.
+      const path = windows.projectOf(event.sender.id);
+      if (path === null) throw new Error('This window was opened for no project.');
+      const project = await session.open(path);
       const opened = await remembered(await project.load(sceneId));
       // A window opened without a scene id lands on the start scene, and this
       // is where the main process learns which that was — see `noteScene`.
@@ -229,30 +233,8 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
       return opened;
     },
 
-    close: () => {
-      // Any import still open belongs to a project that is not open any more, and
-      // its staged sources were checked against a manifest nobody can reach.
-      const left = session.release();
-      if (left !== null) importSessions.closeProject(left.path);
-    },
-
-    browseAndOpen: async (event): Promise<OpenProject | null> => {
-      const [picked] = await windows.pickPaths(event.sender.id, {
-        title: 'Open Project',
-        properties: ['openFile'],
-        filters: [{ name: 'Three Studio Project', extensions: ['json'] }],
-      });
-      if (picked === undefined) return null;
-      // The picker selects project.json; the project is the directory holding it.
-      const project = await session.open(picked.endsWith(PROJECT_FILE_NAME) ? dirname(picked) : picked);
-      return remembered(await project.load(null));
-    },
-
-    saveScene: (
-      _event,
-      input: { projectPath: string; scenePath: string; contents: string },
-    ): Promise<void> => {
-      return session.requireProject().saveScene(input.scenePath, input.contents);
+    saveScene: (_event, scenePath: string, contents: string): Promise<void> => {
+      return session.requireProject().saveScene(scenePath, contents);
     },
 
   // Reading a scene other than the open one is what a running game does when

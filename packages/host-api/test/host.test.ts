@@ -24,7 +24,6 @@ function handlers(ran: [string, readonly unknown[]][]): BridgeHandlers<string> {
       focusScene: answer('focusScene', samples.project.focusScene.reply),
       switchScene: answer('switchScene', samples.project.switchScene.reply),
       openSceneWindow: answer('openSceneWindow', undefined),
-      browseAndOpen: answer('browseAndOpen', samples.project.browseAndOpen.reply),
       launch: answer('launch', undefined),
       browseForProject: answer('browseForProject', samples.project.browseForProject.reply),
       saveScene: answer('saveScene', undefined),
@@ -35,7 +34,6 @@ function handlers(ran: [string, readonly unknown[]][]): BridgeHandlers<string> {
       deleteScene: answer('deleteScene', samples.project.deleteScene.reply),
       setStartScene: answer('setStartScene', samples.project.setStartScene.reply),
       forget: answer('forget', undefined),
-      close: answer('close', undefined),
       setSettings: answer('setSettings', samples.project.setSettings.reply),
     },
     assets: {
@@ -106,8 +104,8 @@ describe('the host', () => {
   it('runs a handler with the arguments decoded, and answers what it answered', async () => {
     const ran: [string, readonly unknown[]][] = [];
     const open = served(ran).get(CHANNELS.project.open.name);
-    expect(await open?.('window', ['/projects/Samples', null])).toEqual(samples.project.open.reply);
-    expect(ran).toEqual([['open', ['/projects/Samples', null]]]);
+    expect(await open?.('window', [null])).toEqual(samples.project.open.reply);
+    expect(ran).toEqual([['open', [null]]]);
   });
 
   it('never runs a handler with arguments its channel refuses', async () => {

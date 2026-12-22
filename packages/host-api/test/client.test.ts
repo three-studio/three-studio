@@ -45,8 +45,8 @@ describe('the client', () => {
 
     expect(bridge.windowRole).toBe('editor');
     expect(bridge.platform).toBe('darwin');
-    expect(await bridge.project.open('/projects/Samples', null)).toEqual(samples.project.open.reply);
-    expect(invoked).toEqual([[CHANNELS.project.open.name, ['/projects/Samples', null]]]);
+    expect(await bridge.project.open(null)).toEqual(samples.project.open.reply);
+    expect(invoked).toEqual([[CHANNELS.project.open.name, [null]]]);
     expect(bridge.assets.pathForFile(new File([], 'file.png'))).toBe('/dropped/file.png');
   });
 
@@ -54,7 +54,7 @@ describe('the client', () => {
     const { sceneJson: _gone, ...opened } = samples.project.open.reply;
     const bridge = createStudioBridge(transport(opened).fake, identity);
 
-    await expect(bridge.project.open('/projects/Samples', null)).rejects.toThrow(
+    await expect(bridge.project.open(null)).rejects.toThrow(
       'project:open: reply refused\nsceneJson: is missing',
     );
   });

@@ -92,9 +92,26 @@ describe('a reply missing a field', () => {
 describe('an argument out of its rule', () => {
   it('is refused at its index and its path', () => {
     expect(faults(CHANNELS.project.readScene.args([42]))).toEqual(['[0]: expected a string, found 42']);
-    expect(faults(CHANNELS.project.open.args(['/p', 3]))).toEqual(['[1]: expected a scene id or null, found 3']);
+    expect(faults(CHANNELS.project.open.args([3]))).toEqual(['[0]: expected a scene id or null, found 3']);
     expect(faults(CHANNELS.assets.createDocument.args(['prefab', 'Crate', '{}', '']))).toEqual(['[3]: expected an asset id, found ""']);
     expect(faults(CHANNELS.devices.restart.args(['../x']))).toEqual(['[0]: expected a device id, found "../x"']);
+  });
+});
+
+describe('a project\'s folder', () => {
+  /*
+   * Named only to open or make a project. Every other call is about the project
+   * the main process holds: a window that could name a folder there, or a script
+   * running in it, would have the main read or write any project on the disk.
+   */
+  it('is no argument of a call on the open project', () => {
+    expect(CHANNELS.project.open.args([null])).toEqual({ ok: true, value: [null] });
+    expect(faults(CHANNELS.project.open.args(['/projects/Samples', null]))).toEqual([': expected 1 argument, found 2']);
+    expect(faults(CHANNELS.project.saveScene.args([{ projectPath: '/projects/Samples', scenePath: 'a', contents: '{}' }]))).toEqual([
+      ': expected 2 arguments, found 1',
+      expect.stringContaining('[0]: expected a string'),
+      expect.stringContaining('[1]: expected a string'),
+    ]);
   });
 });
 

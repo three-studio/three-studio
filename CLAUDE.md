@@ -163,6 +163,13 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   l'appel avec le nom du canal et chaque faute à sa place (`[1].side: …`). Aucun paramètre optionnel ne traverse ; un
   payload se décode à côté de son type (dans core pour les siens), et un document reste du texte, décodé là où sont les
   registres.
+- **Le main tient un projet ouvert, et sa racine fait son état.** Le projet ouvert (`Project`,
+  `@three-studio/project`) est un par processus : `createProject` ou `openProject` le fait, la session le tient —
+  ouvrir son dossier le reprend, un autre dossier le remplace — et la dernière fenêtre du projet le rend. Ses méthodes
+  sont ses portes, sa file est la seule à écrire `project.json`, et le disque reste la vérité. Une fenêtre ne nomme
+  jamais la racine d'un projet : le main lui ouvre celui pour lequel il l'a construite, et chaque chemin qu'elle nomme
+  se résout dedans. `index.ts` fait la session et la table des fenêtres et les passe en paramètre, jamais un état de
+  module, ce que le ratchet compte, et `ipc.ts` n'importe pas Electron : ses tests tournent en Node.
 - **Une fenêtre de l'éditeur tient ses services.** La racine de l'app de bureau les fait
   (`createEditorServices(registries, host, overlays)`) avant le premier rendu ; on les lit par `useServices()` en React,
   par `ctx.services` dans une commande, par le contexte d'une extension de pane et en paramètre partout ailleurs, jamais

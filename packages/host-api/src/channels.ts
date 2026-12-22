@@ -186,15 +186,6 @@ const projectCreation: Decoder<{ name: string; directory: string }> = (value, pa
   return input.done({ name: input.read('name', checks.string), directory: input.read('directory', checks.string) });
 };
 
-const sceneSave: Decoder<{ projectPath: string; scenePath: string; contents: string }> = (value, path) => {
-  const input = new RecordReader(value, path);
-  return input.done({
-    projectPath: input.read('projectPath', checks.string),
-    scenePath: input.read('scenePath', checks.string),
-    contents: input.read('contents', checks.string),
-  });
-};
-
 /** A device is named by the id its page made up, of the form the device protocol checks. */
 const deviceId = checked({ expected: 'a device id', is: isDeviceId, standIn: '' });
 
@@ -211,14 +202,13 @@ export const CHANNELS: Channels = {
     listRecent: { name: 'project:listRecent', args: noArguments(), reply: listDecoder(decodeProjectSummary) },
     pickDirectory: { name: 'project:pickDirectory', args: noArguments(), reply: textOrNull },
     create: { name: 'project:create', args: oneArgument(projectCreation), reply: decodeOpenProject },
-    open: { name: 'project:open', args: twoArguments(text, checked(nullable(checks.sceneId))), reply: decodeOpenProject },
+    open: { name: 'project:open', args: oneArgument(checked(nullable(checks.sceneId))), reply: decodeOpenProject },
     focusScene: { name: 'project:focusScene', args: oneArgument(sceneId), reply: flag },
     switchScene: { name: 'project:switchScene', args: oneArgument(sceneId), reply: flag },
     openSceneWindow: { name: 'project:openSceneWindow', args: oneArgument(sceneId), reply: nothing },
-    browseAndOpen: { name: 'project:browseAndOpen', args: noArguments(), reply: orNull(decodeOpenProject) },
     launch: { name: 'project:launch', args: oneArgument(text), reply: nothing },
     browseForProject: { name: 'project:browseForProject', args: noArguments(), reply: textOrNull },
-    saveScene: { name: 'project:saveScene', args: oneArgument(sceneSave), reply: nothing },
+    saveScene: { name: 'project:saveScene', args: twoArguments(text, text), reply: nothing },
     readScene: { name: 'project:readScene', args: oneArgument(text), reply: text },
     createScene: { name: 'project:createScene', args: twoArguments(text, textOrNull), reply: decodeSceneChange },
     duplicateScene: { name: 'project:duplicateScene', args: twoArguments(sceneId, text), reply: decodeSceneChange },
@@ -226,7 +216,6 @@ export const CHANNELS: Channels = {
     deleteScene: { name: 'project:deleteScene', args: oneArgument(sceneId), reply: decodeProjectContents },
     setStartScene: { name: 'project:setStartScene', args: oneArgument(sceneId), reply: decodeProjectContents },
     forget: { name: 'project:forget', args: oneArgument(text), reply: nothing },
-    close: { name: 'project:close', args: noArguments(), reply: nothing },
     setSettings: { name: 'project:setSettings', args: oneArgument(decodeSettingsJson), reply: decodeProjectFile },
   },
   assets: {

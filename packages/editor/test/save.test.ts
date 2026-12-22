@@ -95,7 +95,7 @@ function windowOnMain() {
     scenesWritten: () =>
       host.invoked
         .filter(([name]) => name === 'project:saveScene')
-        .map(([, [input]]) => (typeof input === 'object' && input !== null ? Reflect.get(input, 'contents') : null)),
+        .map(([, [, contents]]) => contents),
     /** The prefabs written, by id, in order. */
     prefabsWritten: () =>
       host.invoked

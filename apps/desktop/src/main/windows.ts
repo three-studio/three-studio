@@ -114,6 +114,12 @@ export interface Windows {
   noteScene(from: number, sceneId: SceneId): void;
   /** True when a scene is open in a window other than the one asking. See `windowPolicy`. */
   isSceneOpenElsewhere(from: number, sceneId: SceneId): boolean;
+  /**
+   * The folder of the project a window was opened for; `null` for the launcher
+   * and for a window that has gone. What `project:open` opens: a window is never
+   * asked which project it is on.
+   */
+  projectOf(from: number): string | null;
   /** Every editor window, for telling them all that something has changed. */
   editorContents(): readonly Sender[];
 
@@ -562,6 +568,7 @@ export function createWindows({ session, onProjectLeft }: WindowsOptions): Windo
     switchScene,
     noteScene,
     isSceneOpenElsewhere: (from, sceneId) => isSceneOpenElsewhere(editors, from, sceneId),
+    projectOf: (from) => editorFor(from)?.projectPath ?? null,
     editorContents: () => editors.map((entry) => entry.win.webContents),
     isTransitioning: () => transitioning,
     beginQuit: () => {

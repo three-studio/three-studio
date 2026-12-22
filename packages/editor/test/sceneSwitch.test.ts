@@ -112,9 +112,9 @@ function windowOnMain() {
       if (file === undefined) throw new Error(`There is no file at ${path}.`);
       return file;
     },
-    'project:saveScene': (input: { scenePath: string; contents: string }) => {
+    'project:saveScene': (scenePath: string, contents: string) => {
       if (main.saveFails) throw new Error('disk full');
-      main.files.set(input.scenePath, input.contents);
+      main.files.set(scenePath, contents);
     },
     'project:createScene': (name: string) => {
       const entry: SceneEntry = { id: fixedId('scene', 'new'), name, path: `scenes/${name}.scene.json`, shadowedBy: null };

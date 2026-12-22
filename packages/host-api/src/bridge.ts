@@ -97,19 +97,21 @@ export type ProjectCalls = {
    * serving assets for a project nobody has open.
    */
   launch: Call<[projectPath: string], void>;
-  /**
-   * Native picker for a project folder. Resolves `null` when dismissed.
-   *
-   * Distinct from `browseAndOpen`, which also opens what it picked: the
-   * launcher only needs the path, and hands it to `launch`.
-   */
+  /** Native picker for a project folder, which `launch` then opens. Resolves `null` when dismissed. */
   browseForProject: Call<[], string | null>;
   listRecent: Call<[], ProjectSummary[]>;
   /** Native directory picker. Resolves `null` when the user cancels. */
   pickDirectory: Call<[], string | null>;
   create: Call<[input: { name: string; directory: string }], OpenProject>;
-  /** @param sceneId A scene of the project, instead of its start scene; `null` for its start scene. */
-  open: Call<[projectPath: string, sceneId: SceneId | null], OpenProject>;
+  /**
+   * Opens this window's project: the one the main process opened the window
+   * for, which the window does not name. A window that could would have the main
+   * process read, and then write, any project on the disk, on the word of
+   * whatever runs in the page. Refused to a window opened for none.
+   *
+   * @param sceneId A scene of the project, instead of its start scene; `null` for its start scene.
+   */
+  open: Call<[sceneId: SceneId | null], OpenProject>;
   /**
    * Brings forward the window that shows this scene, other than this one.
    *
@@ -134,9 +136,11 @@ export type ProjectCalls = {
    * twice: two documents over one file means whichever saves last wins.
    */
   openSceneWindow: Call<[sceneId: SceneId], void>;
-  /** Native file picker scoped to project files, then opens it. */
-  browseAndOpen: Call<[], OpenProject | null>;
-  saveScene: Call<[input: { projectPath: string; scenePath: string; contents: string }], void>;
+  /**
+   * Writes a scene of the open project, whole or not at all. The path is the
+   * scene's place in the project; one that leaves it is refused.
+   */
+  saveScene: Call<[scenePath: string, contents: string], void>;
   /**
    * Reads a scene of the open project: for a game moving to the next one, and
    * for Revert Scene, which reads the window's own file back. Refused, in
@@ -178,8 +182,6 @@ export type ProjectCalls = {
   setStartScene: Call<[sceneId: SceneId], ProjectContents>;
   /** Drops a project from the recents list without touching the files. */
   forget: Call<[projectPath: string], void>;
-  /** Clears the main process's notion of the open project. */
-  close: Call<[], void>;
   /**
    * Writes these project settings, by id, into `project.json` and returns the
    * saved file. Each id must be a registered project setting's and each value

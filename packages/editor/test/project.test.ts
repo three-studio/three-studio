@@ -61,7 +61,16 @@ describe('a project opened in the window', () => {
     expect(typings).toEqual([['scripts:writeTypings', [scriptTypings(registries)]]]);
   });
 
-  it('opens what the window was handed, and says why when it cannot', async () => {
+  it('asks for the project the window was opened for, on its scene, and names no folder', async () => {
+    const window = testHost({ 'project:open': () => new Promise<never>(() => {}) }, { projectPath: '/projects/typed', sceneId: fixedId('scene', 'boss') });
+    const { project } = testServices({ registries, host: window.bridge });
+
+    void project.open();
+
+    expect(window.invoked).toEqual([['project:open', ['boss']]]);
+  });
+
+  it('says why when it cannot open', async () => {
     const { project } = testServices({
       registries,
       host: testHost({ 'project:open': () => Promise.reject(new Error('the project moved')) }, { projectPath: '/projects/typed' }).bridge,

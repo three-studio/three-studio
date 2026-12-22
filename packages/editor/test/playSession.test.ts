@@ -1008,8 +1008,8 @@ describe('a play session', () => {
   });
 
   describe('Save during Play', () => {
-    /** Each scene save the window asked of its host. */
-    const saves = () => windowHost.invoked.flatMap(([name, args]) => (name === 'project:saveScene' ? [args[0]] : []));
+    /** Each scene save the window asked of its host: the file, then what it wrote there. */
+    const saves = () => windowHost.invoked.flatMap(([name, args]) => (name === 'project:saveScene' ? [args] : []));
 
     beforeEach(() => {
       seed(services.project.store, {
@@ -1030,7 +1030,7 @@ describe('a play session', () => {
       save.run(currentContext(registries, services));
       await until(() => saves().length === 1 && !services.project.store.getState().saving, 'the save');
 
-      expect(saves()).toEqual([expect.objectContaining({ contents: serializeScene(registries, scene) })]);
+      expect(saves()).toEqual([['scenes/level-one.scene.json', serializeScene(registries, scene)]]);
 
       stop();
       await compiles.finish(0, false);

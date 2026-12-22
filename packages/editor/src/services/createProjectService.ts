@@ -86,13 +86,12 @@ export function createProjectService(
     cache,
 
     async open() {
-      const path = host.projectPath;
-      if (path === null || get().summary !== null) return;
+      if (host.projectPath === null || get().summary !== null) return;
       try {
         // The scene id comes from the URL, so a window reloaded after a switch
         // lands on the scene it showed rather than on the project's start
         // scene. Null falls back to that start scene, which is the first open.
-        service.adopt(await host.project.open(path, host.sceneId));
+        service.adopt(await host.project.open(host.sceneId));
       } catch (cause) {
         // Without the bridge's own words before it: a `project.json` this
         // build refuses reads as a refused scene does, the file then each fault.
@@ -208,8 +207,8 @@ export function createProjectService(
     },
 
     async save() {
-      const { summary, scenePath } = get();
-      if (!summary || scenePath === null) return;
+      const { scenePath } = get();
+      if (scenePath === null) return;
 
       // Every open document, and the person stays where they are: Save used to
       // leave Prefab Mode first, so Cmd+S in a prefab closed it behind them.
@@ -219,7 +218,7 @@ export function createProjectService(
       set({ saving: true, error: null });
       try {
         const { content, revision } = documents.store.getState().scene;
-        await host.project.saveScene({ projectPath: summary.path, scenePath, contents: serializeScene(registries, content) });
+        await host.project.saveScene(scenePath, serializeScene(registries, content));
         // Clean at what was written: an edit made while the write was awaited
         // stays unsaved.
         documents.sceneSaved(revision);
