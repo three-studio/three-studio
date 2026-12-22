@@ -1,6 +1,6 @@
 import { buildActiveProfile, buildProfiles } from '@three-studio/core';
 import { projectSettings, readProject } from '@three-studio/project';
-import { exportBuild } from '../../../apps/desktop/src/main/build/exportBuild';
+import { exportBuild } from '../../../packages/project/src/build/exportBuild';
 import { builtInRegistries } from '../registries';
 
 /** The project exported into `out` as File > Export for Web exports it: its active profile, and the player `repo` built. */

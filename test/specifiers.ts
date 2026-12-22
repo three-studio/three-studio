@@ -12,7 +12,7 @@ import { assertDefined } from '@three-studio/core';
  * The anchor is the whole guard, and it replaces a subtler one. The scan this
  * came from matched anywhere after whitespace, so it read module specifiers out
  * of ordinary strings: five of them in this repo, including the two template
- * literals in `apps/desktop/src/main/scripts.ts` that *generate* a user script —
+ * literals in `packages/project/src/scripts/scripts.ts` that *generate* a user script —
  * which made the desktop app look like it imported `@three-studio/runtime` when
  * it only prints that line into someone else's bundle — and a comment in
  * `Reconciler.ts` reading `… from "nothing built yet"`. A declaration can only

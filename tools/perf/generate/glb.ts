@@ -1,4 +1,4 @@
-import type { GlbContents, GltfAccessor, GltfJson } from '../../../apps/desktop/src/main/glb';
+import type { GlbContents, GltfAccessor, GltfJson } from '../../../packages/project/src/copies/glb';
 import { encodePng } from './png';
 
 /*

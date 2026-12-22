@@ -1,7 +1,7 @@
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { decodeScene, unwrap, entitiesWith, isRecord, type EntityId } from '@three-studio/core';
-import { scanAssets } from '../../../apps/desktop/src/main/assetScan';
+import { scanAssets } from '../../../packages/project/src/assets/assetScan';
 import { openProject } from '@three-studio/project';
 import { writeGeometryProject, writeTexturesProject } from '../generate/projects';
 import { builtInRegistries } from '../registries';

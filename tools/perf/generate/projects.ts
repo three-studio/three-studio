@@ -35,9 +35,9 @@ import {
   serializePrefab,
 } from '@three-studio/core';
 import { createProject, type Project } from '@three-studio/project';
-import { createDocument } from '../../../apps/desktop/src/main/assetLibraries';
-import { applyAssetSettings, scanAssets } from '../../../apps/desktop/src/main/assetScan';
-import { writeGlb } from '../../../apps/desktop/src/main/glb';
+import { createDocument } from '../../../packages/project/src/assets/assetLibraries';
+import { applyAssetSettings, scanAssets } from '../../../packages/project/src/assets/assetScan';
+import { writeGlb } from '../../../packages/project/src/copies/glb';
 import { builtInRegistries } from '../registries';
 import { GEOMETRY, TEXTURES, baseColorPng, geometryGlb, texturesGlb, type GeometryRecipe, type TexturesRecipe } from './glb';
 import { encodePng } from './png';

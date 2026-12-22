@@ -21,10 +21,9 @@ import {
   type SettingId,
   type SettingsValues,
 } from '@three-studio/core';
-import { atomicWrite } from '@three-studio/project';
+import { atomicWrite, findDeviceClient, findTemplate, prepareLaunch, type Launch } from '@three-studio/project';
 import type { AppData } from '../appData';
 import type { AppSettings } from '../appSettings';
-import { findDeviceClient, findTemplate } from '../prebuilt';
 import {
   deviceUrls,
   isFromOutside,
@@ -37,7 +36,6 @@ import {
 } from './addresses';
 import { ensureDeviceCertificate, type ServerCertificate } from './certificateFile';
 import { DeviceLink, type DeviceFrame } from './deviceLink';
-import { prepareLaunch, type Launch } from './launch';
 import { portHolderOf } from './portHolder';
 import { createDeviceHandler, type DeviceRequestHandler } from './routes';
 import { ensureDevicesFile, rememberScreenshotFolder, renewDeviceToken, screenshotFolderOf } from './devicesFile';

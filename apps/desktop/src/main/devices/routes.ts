@@ -19,13 +19,16 @@ import {
   type DeviceTransport,
   type SettingsValues,
 } from '@three-studio/core';
-import { resolveInside } from '@three-studio/project';
-import { companionsOf } from '../assetScan';
-import { escapeAttribute, insertIntoHead } from '../html';
+import {
+  companionsOf,
+  escapeAttribute,
+  insertIntoHead,
+  launchAssetPath,
+  resolveInside,
+  type Launch,
+} from '@three-studio/project';
 import { plainAddress } from './addresses';
 import type { DeviceLink } from './deviceLink';
-import type { Launch } from './launch';
-import { launchAssetPath } from './launchManifest';
 import { applyLaunchOptions } from './launchOptions';
 import { readPngSize } from './screenshots';
 import { WAITING_PAGE } from './waitingPage';

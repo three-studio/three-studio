@@ -29,15 +29,16 @@ import {
 } from '@three-studio/core';
 import { settingsWith } from '../../../packages/core/test/fixtures';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { scanAssets } from '../src/main/assetScan';
+import { scanAssets } from '../../../packages/project/src/assets/assetScan';
 import { isOwnHost } from '../src/main/devices/addresses';
 import { DeviceLink } from '../src/main/devices/deviceLink';
-import { prepareLaunch, type Launch } from '../src/main/devices/launch';
+import { prepareLaunch, type Launch } from '../../../packages/project/src/launch/launch';
 import { createDeviceHandler } from '../src/main/devices/routes';
 import { WAITING_PAGE } from '../src/main/devices/waitingPage';
 import { createProject, discoverScenes, readProject } from '@three-studio/project';
 import { pngOf } from './png';
-import { builtInRegistries, sidecarText } from './registries';
+import { sidecarText } from '../../../packages/project/test/registries';
+import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
 

@@ -218,6 +218,35 @@ function strayImports(folder: string, allowed: RegExp, imports: readonly (readon
   return imports.filter(([file, spec]) => file.startsWith(folder) && !allowed.test(spec)).map(([file, spec]) => `${file} -> ${spec}`);
 }
 
+/**
+ * The third-party packages packages/project uses, and the one folder of its
+ * sources each is imported from.
+ *
+ * Each brings a native binary or a WASM module, and what it is good for is one
+ * thing the project does: behind one folder, replacing it rewrites that folder,
+ * and nobody else in the package comes to lean on a second of its features.
+ */
+const PROJECT_TOOLS: readonly (readonly [spec: RegExp, folder: string])[] = [
+  [/^sharp(\/|$)/, 'packages/project/src/images/'],
+  [/^esbuild(\/|$)/, 'packages/project/src/scripts/'],
+  [/^meshoptimizer(\/|$)/, 'packages/project/src/copies/'],
+];
+
+/** What packages/project's sources import beyond Node, core, host-api and their own folder's tool, a line each. */
+function projectProblems(imports: readonly (readonly [file: string, spec: string])[]): string[] {
+  const untooled = imports.filter(
+    ([file, spec]) => !PROJECT_TOOLS.some(([tool, folder]) => tool.test(spec) && file.startsWith(folder)),
+  );
+  return strayImports('packages/project/src/', /^(\.|node:|@three-studio\/(core|host-api)$)/, untooled);
+}
+
+/** Who imports Electron outside the desktop app, a line each. */
+function electronProblems(imports: readonly (readonly [file: string, spec: string])[]): string[] {
+  return imports
+    .filter(([file, spec]) => /^electron(\/|$)/.test(spec) && !file.startsWith('apps/desktop/'))
+    .map(([file, spec]) => `${file} -> ${spec}`);
+}
+
 describe('the layers keep the kernel order', () => {
   it('reports a package that imports one it does not build on', () => {
     expect(
@@ -277,22 +306,47 @@ describe('the layers keep the kernel order', () => {
     expect(strayImports('packages/host-api/src/', /^(\.|@three-studio\/core$)/, imported)).toEqual([]);
   });
 
-  it('keeps project to Node, core and host-api: its sources import no Electron and no third-party package', () => {
-    // What it does to a project's files runs wherever Node does: in the
-    // desktop app's main process, and in its tests with nothing standing in
-    // for Electron. A third-party package here is one its npm users install.
-    const allowed = /^(\.|node:|@three-studio\/(core|host-api)$)/;
+  it('keeps project to Node, core, host-api, and each third-party package to the one folder that uses it', () => {
     expect(
-      strayImports('packages/project/src/', allowed, [
-        ['packages/project/src/project.ts', 'electron'],
+      projectProblems([
         ['packages/project/src/project.ts', 'node:path'],
+        ['packages/project/src/project.ts', 'chokidar'],
         ['packages/project/src/scenes.ts', '@three-studio/core/ids'],
         ['packages/project/src/scenes.ts', '@three-studio/host-api'],
-        ['apps/desktop/src/main/windows.ts', 'electron'],
+        ['packages/project/src/assets/x.ts', 'sharp'],
+        ['packages/project/src/images/x.ts', 'sharp'],
+        ['packages/project/src/build/x.ts', 'esbuild'],
+        ['packages/project/src/scripts/x.ts', 'esbuild'],
+        ['packages/project/src/import/x.ts', 'meshoptimizer/encoder'],
+        ['packages/project/src/copies/x.ts', 'meshoptimizer/encoder'],
+        ['packages/project/src/images/x.ts', 'esbuild'],
       ]),
-    ).toEqual(['packages/project/src/project.ts -> electron', 'packages/project/src/scenes.ts -> @three-studio/core/ids']);
+    ).toEqual([
+      'packages/project/src/project.ts -> chokidar',
+      'packages/project/src/scenes.ts -> @three-studio/core/ids',
+      'packages/project/src/assets/x.ts -> sharp',
+      'packages/project/src/build/x.ts -> esbuild',
+      'packages/project/src/import/x.ts -> meshoptimizer/encoder',
+      'packages/project/src/images/x.ts -> esbuild',
+    ]);
 
-    expect(strayImports('packages/project/src/', allowed, imported)).toEqual([]);
+    expect(projectProblems(imported)).toEqual([]);
+  });
+
+  it('keeps Electron to the desktop app', () => {
+    // What everything else does runs wherever Node or a browser does, and its
+    // tests with nothing standing in for Electron: a build made on a machine
+    // with no screen is the same code as the editor's.
+    expect(
+      electronProblems([
+        ['packages/project/src/x.ts', 'electron'],
+        ['tools/x.ts', 'electron/main'],
+        ['apps/desktop/src/main/windows.ts', 'electron'],
+        ['apps/desktop/electron.vite.config.ts', 'electron-vite'],
+      ]),
+    ).toEqual(['packages/project/src/x.ts -> electron', 'tools/x.ts -> electron/main']);
+
+    expect(electronProblems(imported)).toEqual([]);
   });
 
   it('keeps the kit to what its package.json declares: react, react-dom, lucide-react and qr', () => {
@@ -433,8 +487,8 @@ const KNOWN_CYCLES: string[][] = [
    * survived unnoticed.
    */
   [
-    'apps/desktop/src/main/import/ImportPipeline.ts',
-    'apps/desktop/src/main/import/ImportSession.ts',
+    'packages/project/src/import/ImportPipeline.ts',
+    'packages/project/src/import/ImportSession.ts',
   ],
 ];
 

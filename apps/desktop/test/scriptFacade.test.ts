@@ -25,7 +25,7 @@ import {
   type EntityTemplate,
   type SceneDoc,
 } from '@three-studio/core';
-import { writeScriptTsconfig } from '@three-studio/project';
+import { writeScriptTsconfig } from '../../../packages/project/src/scriptConfig';
 import {
   AssetCache,
   NULL_ASSET_RESOLVER,
@@ -39,7 +39,7 @@ import {
 } from '@three-studio/runtime';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { standInCanvas, standInForTheBrowser, takeTheBrowserBack } from '../../../packages/runtime/test/physics/rig';
-import { buildScripts, writeScriptTypings } from '../src/main/scripts';
+import { buildScripts, writeScriptTypings } from '../../../packages/project/src/scripts/scripts';
 import { builtInRegistries } from './registries';
 import { settingsWith } from '../../../packages/core/test/fixtures';
 

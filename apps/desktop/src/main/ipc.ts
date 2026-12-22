@@ -33,24 +33,34 @@ import {
   type SceneChange,
   type ScriptBuildResult,
 } from '@three-studio/host-api';
-import { MissingFileError, isNotFound, projectSettings, readProject, resolveInside } from '@three-studio/project';
-import { createDocument, readLibraryTexts, saveDocument } from './assetLibraries';
 import {
+  MissingFileError,
+  applyAssetSettings,
+  buildScripts,
   createAssetFolder,
+  createDocument,
+  createScript,
+  exportBuild,
+  importSessions,
+  isNotFound,
   moveAsset,
+  projectSettings,
+  readLibraryTexts,
+  readProject,
   removeAsset,
   removeAssetFolder,
   renameAssetFolder,
-} from './assetMutations';
-import { applyAssetSettings, scanAssets } from './assetScan';
+  requireBuildProfile,
+  resolveInside,
+  saveDocument,
+  scanAssets,
+  writeScriptTypings,
+} from '@three-studio/project';
 import type { DeviceServer } from './devices/DeviceServer';
-import { importSessions } from './import/ImportSession';
 import type { AppData } from './appData';
 import type { AppSettings } from './appSettings';
 import { LAYOUTS_FILE, saveLayoutPreferences } from './preferences';
-import { exportBuild, requireBuildProfile } from './build/exportBuild';
 import { readOutputFolders, rememberOutputFolder } from './build/outputFoldersFile';
-import { buildScripts, createScript, writeScriptTypings } from './scripts';
 import { forget, listRecent, remember } from './recentProjects';
 import type { Session } from './session';
 import type { Sender, Windows } from './windows';

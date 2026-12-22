@@ -1,9 +1,9 @@
 import { readdir, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join, posix } from 'node:path';
 import { ASSETS_DIR, CACHE_DIR, decodeAssetManifestJson, formatDiagnostics, isRecord, readAssetManifest } from '@three-studio/core';
-import { readLibraryTexts } from '../../../apps/desktop/src/main/assetLibraries';
-import { moveAsset, renameAssetFolder } from '../../../apps/desktop/src/main/assetMutations';
-import { scanAssets } from '../../../apps/desktop/src/main/assetScan';
+import { readLibraryTexts } from '../../../packages/project/src/assets/assetLibraries';
+import { moveAsset, renameAssetFolder } from '../../../packages/project/src/assets/assetMutations';
+import { scanAssets } from '../../../packages/project/src/assets/assetScan';
 import { ASSETS, assetTextures, writeAssetsProject, writeBigTexture } from '../generate/projects';
 import { builtInRegistries } from '../registries';
 import { type CdpSession, decodeNumbers, freePort, numberAt, recordAt, runInPage, stringAt } from '../launch/cdp';

@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { buildScripts } from '../../../apps/desktop/src/main/scripts';
+import { buildScripts } from '../../../packages/project/src/scripts/scripts';
 import { readProject } from '@three-studio/project';
 import { ballastPaths, writeScriptedProject, type ScriptedRecipe } from '../generate/projects';
 import { builtInRegistries } from '../registries';

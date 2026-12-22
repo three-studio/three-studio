@@ -1,8 +1,7 @@
 import { pathToFileURL } from 'node:url';
 import { net, protocol } from 'electron';
 import { ASSET_HOST, ASSET_SCHEME, IMPORT_SCHEME, parseImportPreviewUrl } from '@three-studio/core';
-import { PathEscapeError, resolveInside } from '@three-studio/project';
-import { importSessions } from './import/ImportSession';
+import { PathEscapeError, importSessions, resolveInside } from '@three-studio/project';
 import type { Session } from './session';
 
 /**

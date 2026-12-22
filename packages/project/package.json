@@ -15,7 +15,7 @@
   "publishConfig": {
     "access": "public"
   },
-  "description": "A Three Studio project on disk, in Node: its file, its scenes and its settings, read and written whole.",
+  "description": "A Three Studio project on disk, in Node: its scenes, its assets and their import, its scripts, and its exports.",
   "keywords": [
     "three-studio",
     "gamedev",
@@ -46,9 +46,9 @@
   },
   "dependencies": {
     "@three-studio/core": "0.6.0",
-    "@three-studio/host-api": "0.6.0"
-  },
-  "devDependencies": {
-    "esbuild": "0.28.1"
+    "@three-studio/host-api": "0.6.0",
+    "esbuild": "0.28.1",
+    "meshoptimizer": "1.1.1",
+    "sharp": "0.35.6"
   }
 }

@@ -17,9 +17,9 @@ import {
   prefabKind,
 } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readLibrary } from '../../../apps/desktop/src/main/assetLibraries';
-import { readAssetMeta, scanAssets } from '../../../apps/desktop/src/main/assetScan';
-import { readGlb } from '../../../apps/desktop/src/main/glb';
+import { readLibrary } from '../../../packages/project/src/assets/assetLibraries';
+import { readAssetMeta, scanAssets } from '../../../packages/project/src/assets/assetScan';
+import { readGlb } from '../../../packages/project/src/copies/glb';
 import { openProject, projectSettings, readProject } from '@three-studio/project';
 import {
   GEOMETRY,
