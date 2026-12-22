@@ -15,6 +15,7 @@ import {
   isRecord,
   unwrap,
 } from '@three-studio/core';
+import { FileIndex } from '../src/projectIndex';
 import { discoverScenes } from '../src/sceneScan';
 import { describe, expect, it, vi } from 'vitest';
 import { builtInRegistries } from './registries';
@@ -86,6 +87,34 @@ async function rewriteValues(root: string, name: string, builtBy: string, change
   ]);
   await writeFile(indexFile(root, name), JSON.stringify({ builtBy, entries: Object.fromEntries(entries) }), 'utf8');
 }
+
+/*
+ * The open project looks at its assets more than once, through one index: each
+ * look starts from what the last one saved, without reading the file again.
+ */
+describe('one index over two looks', () => {
+  const STAMP = { mtimeMs: 1, size: 2 };
+  const open = (root: string) => FileIndex.open(root, 'looks.index.json', 'test');
+
+  it('answers the second from what the first saved, and lets go of what it did not ask for', async () => {
+    const root = await projectWith(0, 0);
+    const index = await open(root);
+    index.put('kept', STAMP, 'one');
+    index.put('gone', STAMP, 'two');
+    await index.save();
+    // Out of reach of the second look, which must not need it.
+    await rm(indexFile(root, 'looks.index.json'));
+
+    expect(index.reuse('kept', STAMP)).toBe('one');
+    expect(index.reuse('kept', { ...STAMP, size: 3 })).toBeUndefined();
+    await index.save();
+
+    expect(index.reuse('gone', STAMP)).toBeUndefined();
+    const reopened = await open(root);
+    expect(reopened.reuse('kept', STAMP)).toBe('one');
+    expect(reopened.reuse('gone', STAMP)).toBeUndefined();
+  });
+});
 
 describe('an index that is never a source of truth', () => {
   it('gives the same answer warm as it did cold', async () => {

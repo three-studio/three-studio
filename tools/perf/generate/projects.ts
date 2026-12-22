@@ -434,13 +434,13 @@ export async function writeGeometryProject(parent: string, recipe: GeometryRecip
   const modelPath = modelPathIn('geometry.glb');
   await writeFile(join(project.path, modelPath), writeGlb(geometryGlb(recipe)));
 
-  const { settings, importedPath } = assetAt(await project.listAssets(), modelPath);
+  const { settings, importedPath } = assetAt((await project.listAssets()).manifest, modelPath);
   if (settings.kind !== 'model') throw new Error(`${modelPath} was not scanned as a model`);
   await project.setAssetSettings(modelPath, { ...settings, compressGeometry: false });
   if (importedPath !== null) await rm(join(project.path, importedPath));
 
   // The grids span 50 × 2.2 m by 30 × 2.2 m.
-  await saveModelScene(project, await project.listAssets(), modelPath, { x: 60, z: 40 });
+  await saveModelScene(project, (await project.listAssets()).manifest, modelPath, { x: 60, z: 40 });
   return project.path;
 }
 
@@ -456,7 +456,7 @@ export async function writeTexturesProject(parent: string, recipe: TexturesRecip
   await writeFile(join(project.path, modelPath), writeGlb(texturesGlb(recipe)));
   // The quads stand in a row 20 m long, facing +z: Play's camera stands back
   // just far enough to show the whole row, so the images are drawn large.
-  await saveModelScene(project, await project.listAssets(), modelPath, { x: 12, z: 6 }, [0, 1, 18]);
+  await saveModelScene(project, (await project.listAssets()).manifest, modelPath, { x: 12, z: 6 }, [0, 1, 18]);
   return project.path;
 }
 
@@ -601,7 +601,7 @@ export async function writeScriptedProject(parent: string, recipe: ScriptedRecip
   for (const [path, source] of sources) await writeFile(join(project.path, path), source, 'utf8');
   const heavyModel = modelPathIn('heavy.glb');
   await writeFile(join(project.path, heavyModel), writeGlb(texturesGlb(recipe.heavyImages)));
-  const manifest = await project.listAssets();
+  const { manifest } = await project.listAssets();
   const script = (path: string): AssetId => assetAt(manifest, path).id;
 
   const field: RenderRecipe = { props: recipe.props, columns: 10 };
@@ -767,8 +767,9 @@ export async function writeDynamicsProject(
   await writeFile(join(project.path, spinPath), SPIN, 'utf8');
   await writeFile(join(project.path, spawnerPath), SPAWNER, 'utf8');
   const prefab = cratePrefab();
-  const crate = await project.createDocument(prefabKind.id, 'Crate', serializePrefab(registries, prefab), prefab.id);
-  const manifest = await project.listAssets();
+  const crate = prefab.id;
+  await project.createDocument(prefabKind.id, 'Crate', serializePrefab(registries, prefab), crate);
+  const { manifest } = await project.listAssets();
   const ids = { spin: assetAt(manifest, spinPath).id, spawner: assetAt(manifest, spawnerPath).id, crate };
   const scene = serializeScene(registries, dynamicsScene(recipe, ids));
   const start = (await project.createScene('Dynamics', scene)).scene.id;

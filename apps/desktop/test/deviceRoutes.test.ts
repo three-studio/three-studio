@@ -264,7 +264,7 @@ beforeAll(async () => {
   launch = { ...prepared, assets };
   modelId = [...assets.values()].find((asset) => asset.path.endsWith('Tri.gltf'))!.id;
   objId = [...assets.values()].find((asset) => asset.path.endsWith('Crate.obj'))!.id;
-  scriptId = (await project.listAssets()).assets.find((asset) => asset.kind === 'script')!.id;
+  scriptId = (await project.listAssets()).manifest.assets.find((asset) => asset.kind === 'script')!.id;
 
   templateDir = join(parent, 'web-template');
   await mkdir(join(templateDir, 'player'), { recursive: true });

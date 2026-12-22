@@ -9,12 +9,12 @@ import {
   assertDefined,
   createAssetId,
   createMaterial,
-  emptyAssetChange,
   importedAssetPath,
   textureKind,
   type AssetEntry,
   type AssetManifest,
 } from '@three-studio/core';
+import { emptyAssetChange } from '../src/assets/assetChange';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAssetIndex, type AssetIndex, type AssetState } from '../src/assets/assetIndex';

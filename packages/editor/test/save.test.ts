@@ -17,7 +17,7 @@ import { addEntity, renameEntity } from '../src/commands/sceneCommands';
 import { activeDocument, selectSceneUnsaved, selectWindowUnsaved } from '../src/services/documents';
 import type { EditorServices } from '../src/services/services';
 import { builtInRegistries } from './registries';
-import { seed, testHost, testServices, seedDocuments } from './services';
+import { savingInto, seed, testHost, testServices, seedDocuments } from './services';
 
 /*
  * Save writes every open document and stays where the person is. It used to
@@ -67,9 +67,9 @@ function windowOnMain() {
       held = null;
       if (waiting) await waiting;
     },
-    'assets:saveDocument': undefined,
+    'assets:saveDocument': savingInto(() => services.assets),
   });
-  const services = testServices({ registries, host: host.bridge });
+  const services: EditorServices = testServices({ registries, host: host.bridge });
   const crate = named('Crate');
   const barrel = named('Barrel');
   seed(services.assets.store, { manifest: { ...emptyManifest(), assets: [prefabEntry(CRATE, 'Crate'), prefabEntry(BARREL, 'Barrel')] } });

@@ -69,7 +69,6 @@ const asset: AssetEntry = {
 };
 
 const staged = { sessionId: 's', files: [], folder: '' };
-const moved = { moved: [], removed: ['assets/a.png'], addedFolders: [], removedFolders: [], read: [] };
 
 const status: DeviceServerStatus = {
   state: 'stopped',
@@ -116,23 +115,29 @@ export const samples: { readonly [G in keyof HostCalls]: SamplesOf<HostCalls[G]>
     setSettings: { args: [{ 'scenes.loading': SCENE }], reply: project },
   },
   assets: {
-    list: { args: [], reply: { version: ASSET_MANIFEST_VERSION, assets: [asset], folders: ['textures'], refused: [] } },
+    list: {
+      args: [],
+      reply: {
+        number: 1,
+        manifest: { version: ASSET_MANIFEST_VERSION, assets: [asset], folders: ['textures'], refused: [] },
+        documents: { material: { [ASSET]: '{}' }, prefab: {} },
+      },
+    },
     openImport: { args: [['/in/a.png'], 'textures'], reply: staged },
     browseAndOpenImport: { args: [''], reply: staged },
     commitImport: {
       args: ['s', [{ fileId: 'f', folder: 'textures', fileName: 'a.png', settings: asset.settings }]],
-      reply: { imported: [asset], duplicates: [], unsupported: [] },
+      reply: { number: 2, imported: [ASSET], duplicates: [], unsupported: [] },
     },
     cancelImport: { args: ['s'], reply: nothing },
-    remove: { args: ['assets/a.png'], reply: moved },
-    move: { args: ['assets/a.png', 'textures'], reply: moved },
-    createFolder: { args: ['textures/new'], reply: moved },
-    renameFolder: { args: ['textures', 'images'], reply: moved },
-    removeFolder: { args: ['textures'], reply: moved },
-    setSettings: { args: ['assets/a.png', asset.settings], reply: asset },
-    readLibraries: { args: [], reply: { material: { [ASSET]: '{}' }, prefab: {} } },
-    createDocument: { args: ['prefab', 'Crate', '{}', ASSET], reply: ASSET },
-    saveDocument: { args: ['material', 'assets/materials/Brick.material.json', '{}'], reply: nothing },
+    remove: { args: ['assets/a.png'], reply: 3 },
+    move: { args: ['assets/a.png', 'textures'], reply: 4 },
+    createFolder: { args: ['textures/new'], reply: { number: 5, folder: 'textures/new' } },
+    renameFolder: { args: ['textures', 'images'], reply: { number: 6, folder: 'images' } },
+    removeFolder: { args: ['textures'], reply: 7 },
+    setSettings: { args: ['assets/a.png', asset.settings], reply: 8 },
+    createDocument: { args: ['prefab', 'Crate', '{}', ASSET], reply: 9 },
+    saveDocument: { args: ['material', 'assets/materials/Brick.material.json', '{}'], reply: 10 },
     revealInFileManager: { args: ['assets/a.png'], reply: nothing },
   },
   scripts: {

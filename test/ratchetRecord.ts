@@ -47,7 +47,6 @@ export const RECORD: ReadonlyMap<string, Counts> = new Map([
   ['packages/core/src/logFormat.ts', { as: 2, nonNull: 1 }],
   ['packages/core/src/scene/graph.ts', { as: 1 }],
   ['packages/core/src/scene/prefab.ts', { as: 1 }],
-  ['packages/core/test/assetChange.test.ts', { as: 1, nonNull: 1 }],
   ['packages/core/test/assetImporters.test.ts', { nonNull: 12 }],
   ['packages/core/test/collider.test.ts', { nonNull: 1 }],
   ['packages/core/test/componentTables.test.ts', { as: 1, nonNull: 3 }],

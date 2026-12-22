@@ -83,7 +83,6 @@ export function createStudioBridge(transport: HostTransport, identity: WindowIde
       renameFolder: call(assets.renameFolder),
       removeFolder: call(assets.removeFolder),
       setSettings: call(assets.setSettings),
-      readLibraries: call(assets.readLibraries),
       createDocument: call(assets.createDocument),
       saveDocument: call(assets.saveDocument),
       revealInFileManager: call(assets.revealInFileManager),

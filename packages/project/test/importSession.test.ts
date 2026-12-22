@@ -96,7 +96,8 @@ describe('an import', () => {
     const { imported } = await target.commitImport(sessionId, planFor(files));
 
     expect(imported).toHaveLength(1);
-    expect(imported[0]).toMatchObject({ name: 'tree', kind: 'model', path: 'assets/models/tree.fbx' });
+    const { assets } = (await target.listAssets()).manifest;
+    expect(assets).toMatchObject([{ id: imported[0], name: 'tree', kind: 'model', path: 'assets/models/tree.fbx' }]);
     expect(await assetFiles(target)).toEqual(['models/tree.fbx', `models/tree.fbx${ASSET_META_SUFFIX}`]);
 
     // And the settings the dialog decided are what landed on disk.
@@ -127,7 +128,7 @@ describe('an import', () => {
       { fileId: staged.id, folder: '', fileName: staged.fileName, settings: { ...settingsOf(staged), scale: 0.01 } },
     ]);
 
-    expect((await target.listAssets()).assets[0]?.settings).toMatchObject({ kind: 'model', scale: 0.01 });
+    expect((await target.listAssets()).manifest.assets[0]?.settings).toMatchObject({ kind: 'model', scale: 0.01 });
   });
 
   it('refuses settings the plan made up rather than writing them to the sidecar', async () => {

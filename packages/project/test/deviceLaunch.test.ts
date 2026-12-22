@@ -107,7 +107,7 @@ describe('a launch', () => {
     const expected = launchManifest(registries, {
       snapshot: shown.snapshot,
       scenes,
-      assets: (await target.listAssets()).assets,
+      assets: (await target.listAssets()).manifest.assets,
       title: 'Races',
       scripts: launch.scripts,
     });
@@ -121,7 +121,7 @@ describe('a launch', () => {
 
     const launch = await target.prepareLaunch(await snapshot(target));
 
-    const scanned = (await target.listAssets()).assets;
+    const scanned = (await target.listAssets()).manifest.assets;
     const script = assertDefined(scanned.find((asset) => asset.kind === 'script'), 'the script');
     expect(launch.assets.get(TEX_BRICK)?.path).toBe(`${ASSETS_DIR}/textures/brick.png`);
     expect(launch.assets.has(script.id)).toBe(false);

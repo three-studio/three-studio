@@ -24,7 +24,7 @@ import { serveModels } from '../../runtime/test/assetFixtures';
 import type { EditorServices } from '../src/services/services';
 import { createEditorProjection, type EditorProjection } from '../src/viewport/editorProjection';
 import { builtInRegistries } from './registries';
-import { seed, testHost, testServices, seedDocuments } from './services';
+import { savingInto, seed, testHost, testServices, seedDocuments } from './services';
 
 /*
  * The edit world follows the window's active document: a prefab opened or
@@ -86,7 +86,8 @@ async function editViewOf(scene: SceneDoc): Promise<{
   follow: () => Promise<void>;
 }> {
   const server = await serveModels();
-  const services = testServices({ registries, host: testHost({ 'assets:saveDocument': undefined }).bridge });
+  const host = testHost({ 'assets:saveDocument': savingInto(() => services.assets) });
+  const services: EditorServices = testServices({ registries, host: host.bridge });
   const cache = new AssetCache(registries, {
     resolver: { url: (id) => (id === CHAIR || id === TABLE ? server.url(`${id}.gltf`) : null) },
     idleBudgetBytes: IDLE_BUDGET,

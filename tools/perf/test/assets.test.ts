@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { emptyAssetChange, emptyManifest } from '@three-studio/core';
+import { emptyManifest } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { scanAssets } from '../../../packages/project/test/scan';
 import { writeAssetsProject } from '../generate/projects';
@@ -11,16 +11,16 @@ import { decodeListTiming, ipcBytes, jsonBytes } from '../scenarios/assets';
 const registries = builtInRegistries();
 
 /*
- * What a mutation carries over IPC, counted as its JSON: the manifest the
- * scan answers, the `AssetChange` a move or a folder rename answers. Counted
+ * What crosses IPC, counted as its JSON: the project's assets as a window
+ * opens, then the delta a move, a folder rename or a new material tells. Counted
  * in UTF-8 bytes, not characters — an asset may be named in any script.
  */
 
 describe('the bytes of what crosses IPC', () => {
-  it('counts an AssetChange as its JSON, in UTF-8', () => {
-    const change = { ...emptyAssetChange(), moved: [{ from: 'assets/a/é.png', to: 'assets/b/é.png' }] };
-    expect(jsonBytes(change)).toBe(Buffer.byteLength(JSON.stringify(change), 'utf8'));
-    expect(jsonBytes(change)).toBe(JSON.stringify(change).length + 2);
+  it('counts a value as its JSON, in UTF-8', () => {
+    const folders = ['é', 'ü'];
+    expect(jsonBytes(folders)).toBe(Buffer.byteLength(JSON.stringify(folders), 'utf8'));
+    expect(jsonBytes(folders)).toBe(JSON.stringify(folders).length + 2);
   });
 
   it('counts a manifest the same way', () => {
@@ -45,12 +45,13 @@ describe('the mutations measured in Node, with the main process’s own code', (
       to: 'textures/pack-01',
       folder: 'textures/pack-02',
     });
-    expect(bytes.list).toBe(jsonBytes(before));
+    expect(bytes.list).toBe(jsonBytes({ number: 1, manifest: before, documents: {} }));
     expect(bytes.move).toBeGreaterThan(50);
-    // A folder of ten moves ten files: its change holds ten entries where a
-    // move holds one, beside the same empty lists.
+    // A folder of ten moves ten files: its delta holds ten entries where a
+    // move's holds one.
     expect(bytes.renameFolder).toBeGreaterThan(bytes.move * 5);
-    expect(bytes.refresh).toBeGreaterThan(bytes.list);
+    // A material's is its entry and its text, and nothing of the thirty others.
+    expect(bytes.createMaterial).toBeLessThan(bytes.list / 5);
     const after = await scanAssets(registries, project);
     expect(after.assets.map((asset) => [asset.id, asset.path]).sort()).toEqual(
       before.assets.map((asset) => [asset.id, asset.path]).sort(),

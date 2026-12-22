@@ -1,11 +1,10 @@
 import type {
-  AssetChange,
   AssetDeltaJson,
   AssetId,
-  AssetImportResultJson,
-  AssetEntryJson,
-  AssetManifestJson,
+  AssetFolderChange,
+  AssetImportResult,
   AssetSettingsJson,
+  AssetSnapshotJson,
   DeviceLogs,
   DeviceScreenshot,
   DeviceServerStatus,
@@ -298,13 +297,23 @@ export interface ExportResult {
   warnings: string[];
 }
 
+/*
+ * A window asks for the project's assets whole once, as it opens. After that
+ * every change comes to it as a delta (`onAssetsChanged`), its own among them,
+ * and the call that made one answers only its number: Electron orders no event
+ * against a reply, so a window waits until it has applied that delta before it
+ * says its change is made.
+ */
 export type AssetCalls = {
   /**
-   * Rebuilt by scanning `assets/`; the sidecars are the source of truth. Each
-   * asset's settings cross as JSON, read by their kind in the window
-   * (`readAssetManifest`), which the preload cannot: it activates nothing.
+   * Every asset the project holds, each one's settings as JSON, and every
+   * library document — a material, a prefab, a module's —, as its file's text:
+   * read in the window by their kinds, which the preload cannot, activating
+   * nothing. All of them at once because the binder builds a mesh and expands a
+   * prefab synchronously, so a document it had to await would show a frame
+   * without it.
    */
-  list: Call<[], AssetManifestJson>;
+  list: Call<[], AssetSnapshotJson>;
   /**
    * Reads what was dropped and stages it, **without writing anything**.
    *
@@ -316,50 +325,38 @@ export type AssetCalls = {
   /** Native file picker, then the same staging. */
   browseAndOpenImport: Call<[folder: string], ImportSessionStateJson>;
   /** Copies the staged files in and writes their sidecars. Ends the session. */
-  commitImport: Call<[sessionId: string, plan: readonly ImportPlanItem[]], AssetImportResultJson>;
+  commitImport: Call<[sessionId: string, plan: readonly ImportPlanItem[]], AssetImportResult>;
   /** Drops the session. Nothing was written, so there is nothing to undo. */
   cancelImport: Call<[sessionId: string], void>;
   /** Deletes the file and its sidecar. Takes a project-relative path. */
-  remove: Call<[assetPath: string], AssetChange>;
-  /** Moves an asset and its sidecar; returns the new project-relative path. */
-  move: Call<[assetPath: string, targetFolder: string], AssetChange>;
-  /** Creates a folder under `assets/`; returns the path it actually got. */
-  createFolder: Call<[folder: string], AssetChange>;
+  remove: Call<[assetPath: string], number>;
+  /** Moves an asset and its sidecar. */
+  move: Call<[assetPath: string, targetFolder: string], number>;
+  /** Creates a folder under `assets/`; answers the path it actually got too. */
+  createFolder: Call<[folder: string], AssetFolderChange>;
   /**
-   * Renames a folder under `assets/`; returns its new path.
+   * Renames a folder under `assets/`; answers its new path too.
    *
    * Safe for references: ids live in the sidecars, which move with their files.
    */
-  renameFolder: Call<[folder: string, name: string], AssetChange>;
+  renameFolder: Call<[folder: string, name: string], AssetFolderChange>;
   /** Removes a folder under `assets/`. Rejects one that is not empty. */
-  removeFolder: Call<[folder: string], AssetChange>;
+  removeFolder: Call<[folder: string], number>;
   /**
    * An asset's new settings: decoded by its sidecar's kind, written to the
-   * sidecar, its scaled copy made for them. Answers its entry, settings as JSON;
-   * the window reloads the asset from it.
+   * sidecar, its scaled copy made for them.
    */
-  setSettings: Call<[assetPath: string, settings: AssetSettingsJson], AssetEntryJson>;
-  /**
-   * Every library kind's documents — materials, physics materials, prefabs, a
-   * module's —, each file's text, by kind id then asset id.
-   *
-   * Read in one go rather than per reference: the binder builds a mesh and
-   * expands a prefab synchronously, so a document it has to await would show
-   * a frame without it. Text because a document may hold Maps, which Electron
-   * does not promise its bridge carries, and because only the window's
-   * registries read every kind: it decodes each by its kind's format, and
-   * names the ones it refuses.
-   */
-  readLibraries: Call<[], Record<string, Record<string, string>>>;
+  setSettings: Call<[assetPath: string, settings: AssetSettingsJson], number>;
   /**
    * Writes a new document of a library kind, from its file's text, under
    * `assetId` — a prefab's own, or the one an undone creation had — with its
-   * sidecar; returns the id. Decoded by the kind's format first: a document it
-   * refuses rejects the call, naming each fault.
+   * sidecar. Decoded by the kind's format first: a document it refuses rejects
+   * the call, naming each fault. Text because a document may hold Maps, which
+   * Electron does not promise its bridge carries.
    */
-  createDocument: Call<[kind: string, name: string, text: string, assetId: AssetId], AssetId>;
+  createDocument: Call<[kind: string, name: string, text: string, assetId: AssetId], number>;
   /** Overwrites a document of a library kind, by project-relative path, with its file's text, decoded first. */
-  saveDocument: Call<[kind: string, assetPath: string, text: string], void>;
+  saveDocument: Call<[kind: string, assetPath: string, text: string], number>;
   /**
    * Opens the containing folder in the OS file browser, the file selected.
    *

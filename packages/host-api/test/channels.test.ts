@@ -120,8 +120,8 @@ describe('the events', () => {
     expect(EVENTS.setDirty.decode(true, [])).toEqual({ ok: true, value: true });
     expect(faults(EVENTS.setDirty.decode('yes', []))).toEqual([': expected true or false, found "yes"']);
     expect(EVENTS.projectChanged.decode(structuredClone(samples.project.deleteScene.reply), []).ok).toBe(true);
-    const { assets, ...manifest } = samples.assets.list.reply;
-    const delta = { number: 2, entries: assets, removed: [], folders: null, refused: manifest.refused, documents: {}, reloaded: [] };
+    const { manifest, documents } = samples.assets.list.reply;
+    const delta = { number: 2, entries: manifest.assets, removed: [], folders: null, refused: manifest.refused, documents, reloaded: [] };
     expect(EVENTS.assetsChanged.decode(structuredClone(delta), [])).toEqual({ ok: true, value: delta });
     expect(faults(EVENTS.assetsChanged.decode({ ...delta, removed: 'all' }, []))).toEqual([expect.stringContaining('removed: expected a list')]);
     expect(EVENTS.devicesChanged.decode(structuredClone(samples.devices.status.reply), []).ok).toBe(true);

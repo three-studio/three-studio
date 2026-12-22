@@ -63,7 +63,7 @@ describe('what each call on a project tells', () => {
       await mkdtemp(join(tmpdir(), 'studio-deltas-')),
     );
     await put(project.path, 'textures/brick.png');
-    const { assets, folders } = await project.listAssets();
+    const { assets, folders } = (await project.listAssets()).manifest;
     // The first look is what a window asks for whole: it is told of nothing.
     expect(deltas).toEqual([]);
     return { project, brick: assertDefined(assets[0], 'the image'), deltas, folders };
@@ -82,8 +82,8 @@ describe('what each call on a project tells', () => {
     await project.removeAssetFolder('later');
     expect(deltas.pop()).toEqual({ ...nothing, number: 4, folders: left });
 
-    const applied = await project.setAssetSettings(inWalls.path, { ...textureKind.create(), anisotropy: 8 });
-    expect(applied.settings).toMatchObject({ anisotropy: 8 });
+    const applied = { ...inWalls, settings: { ...textureKind.create(), anisotropy: 8 } };
+    expect(await project.setAssetSettings(inWalls.path, applied.settings)).toBe(5);
     expect(deltas.pop()).toEqual({ ...nothing, number: 5, entries: [applied], reloaded: [brick.id] });
 
     await project.renameAssetFolder('walls', 'floors');
@@ -96,7 +96,8 @@ describe('what each call on a project tells', () => {
 
   it('carries the text of a document created or saved, which is no asset to load again', async () => {
     const { project, deltas } = await told();
-    const id = await project.createDocument('material', 'Brick', materialText('#00ff00'), createAssetId());
+    const id = createAssetId();
+    await project.createDocument('material', 'Brick', materialText('#00ff00'), id);
     const created = assertDefined(deltas.pop(), 'what the creation told');
     expect(created).toMatchObject({ number: 2, entries: [{ id, path: 'assets/materials/Brick.material.json' }], reloaded: [] });
     expect(created.documents['material']?.[id]).toContain('#00ff00');
@@ -121,8 +122,9 @@ describe('what each call on a project tells', () => {
     const settings = assertDefined(file.settings, 'its settings');
     expect(deltas).toEqual([]);
 
-    const { imported } = await project.commitImport(sessionId, [{ fileId: file.id, folder: 'textures', fileName: 'sky.png', settings }]);
-    expect(deltas.pop()).toEqual({ ...nothing, number: 2, entries: imported });
+    const result = await project.commitImport(sessionId, [{ fileId: file.id, folder: 'textures', fileName: 'sky.png', settings }]);
+    expect(result).toMatchObject({ number: 2, imported: [expect.any(String)] });
+    expect(deltas.pop()).toMatchObject({ ...nothing, number: 2, entries: [{ id: result.imported[0], path: 'assets/textures/sky.png' }] });
 
     const path = await project.createScript('Player');
     expect(deltas.pop()).toMatchObject({ number: 3, entries: [{ kind: 'script', path }], reloaded: [] });

@@ -1,6 +1,18 @@
 import { readdir, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join, posix } from 'node:path';
-import { ASSETS_DIR, CACHE_DIR, decodeAssetManifestJson, formatDiagnostics, isRecord, readAssetManifest } from '@three-studio/core';
+import {
+  ASSETS_DIR,
+  CACHE_DIR,
+  assertDefined,
+  createAssetId,
+  createMaterial,
+  decodeAssetSnapshot,
+  formatDiagnostics,
+  isRecord,
+  materialKind,
+  readAssetManifest,
+  type AssetDelta,
+} from '@three-studio/core';
 import { openProject, type Project } from '@three-studio/project';
 import { ASSETS, assetTextures, writeAssetsProject, writeBigTexture } from '../generate/projects';
 import { builtInRegistries, projectHost } from '../registries';
@@ -20,11 +32,12 @@ import { checkExit } from './readings';
  * big texture imported.
  *
  * The bytes are taken in Node, from the open project the IPC handlers ask:
- * `window.studio` is frozen, so the renderer cannot be shown what crossed, and
- * the main process's answer is what crosses.
+ * `window.studio` is frozen, so the renderer cannot be shown what crossed. What
+ * a gesture carries is the delta the project tells its host, which the main
+ * sends each window; its reply is a number.
  *
  * The window's preload decodes every reply before the page sees it, and the
- * manifest is by far the largest: `ipc.listMs` includes that decoding, and
+ * assets' snapshot is by far the largest: `ipc.listMs` includes that decoding, and
  * `node.decodeListMs` reads it alone, so that a rise in the list can be told
  * apart from a rise in the decoder.
  */
@@ -69,8 +82,9 @@ const METRICS: ReadonlyMap<string, MetricSpec> = new Map<string, MetricSpec>([
   ['move.bytes', { kind: 'count', unit: 'B' }],
   ['renameFolder.ms', { kind: 'timing', unit: 'ms' }],
   ['renameFolder.bytes', { kind: 'count', unit: 'B' }],
-  ['refresh.ms', { kind: 'timing', unit: 'ms' }],
-  ['refresh.bytes', { kind: 'count', unit: 'B' }],
+  // The gesture after which a window used to read the whole manifest again.
+  ['createMaterial.ms', { kind: 'timing', unit: 'ms' }],
+  ['createMaterial.bytes', { kind: 'count', unit: 'B' }],
   ['import.ms', { kind: 'timing', unit: 'ms' }],
   // Shown, not judged: the longest of a few hundred answers.
   ['import.mainStallMs', { kind: 'reported', unit: 'ms' }],
@@ -98,32 +112,44 @@ function folderOf(assetPath: string): string {
 /** The project on disk, opened as the desktop main opens it: once, before anything is timed. */
 const opened = (path: string): Promise<Project> => openProject(projectHost(), path);
 
+/** Where the subject's texture lands when it is moved. */
+const landedAt = (subject: Subject): string => `${ASSETS_DIR}/${subject.to}/${basename(subject.asset)}`;
+
+/** The material each launch creates and removes, and where its file goes. */
+const MATERIAL = 'Perf';
+const MATERIAL_PATH = `${ASSETS_DIR}/materials/${MATERIAL}.material.json`;
+
+interface Bytes {
+  readonly list: number;
+  readonly move: number;
+  readonly renameFolder: number;
+  readonly createMaterial: number;
+}
+
 /**
- * What each gesture carries over IPC, answered in Node by the open project,
- * each undone after: a move there and back, a folder renamed and back. A
- * refresh is four answers — the manifest and the three libraries.
+ * What the opening and each gesture carry over IPC, told in Node by the open
+ * project, each gesture undone after: a move there and back, a folder renamed
+ * and back, a material created and removed.
  */
-export async function ipcBytes(
-  path: string,
-  subject: Subject,
-): Promise<{ list: number; move: number; renameFolder: number; refresh: number }> {
-  const project = await opened(path);
-  const manifest = await project.listAssets();
-  const moved = await project.moveAsset(subject.asset, subject.to);
-  const landed = moved.moved[0]?.to;
-  if (landed === undefined) throw new Error(`moving ${subject.asset} moved nothing`);
-  await project.moveAsset(landed, folderOf(subject.asset));
-  const renamed = await project.renameAssetFolder(subject.folder, `${basename(subject.folder)}-renamed`);
-  const newName = renamed.addedFolders[0];
-  if (newName === undefined) throw new Error(`renaming ${subject.folder} renamed nothing`);
-  await project.renameAssetFolder(newName, basename(subject.folder));
-  const libraries = await project.readLibraries();
-  return {
-    list: jsonBytes(manifest),
-    move: jsonBytes(moved),
-    renameFolder: jsonBytes(renamed),
-    refresh: jsonBytes(manifest) + jsonBytes(libraries),
+export async function ipcBytes(path: string, subject: Subject): Promise<Bytes> {
+  let told: AssetDelta[] = [];
+  const project = await openProject({ ...projectHost(), onAssetsChanged: (delta) => told.push(delta) }, path);
+  const toldBy = async (gesture: () => Promise<unknown>): Promise<number> => {
+    told = [];
+    await gesture();
+    if (told.length !== 1) throw new Error(`a gesture told ${told.length} changes, not one`);
+    return jsonBytes(told[0]);
   };
+  const list = jsonBytes(await project.listAssets());
+  const move = await toldBy(() => project.moveAsset(subject.asset, subject.to));
+  await project.moveAsset(landedAt(subject), folderOf(subject.asset));
+  const renamedTo = `${basename(subject.folder)}-renamed`;
+  const renameFolder = await toldBy(() => project.renameAssetFolder(subject.folder, renamedTo));
+  await project.renameAssetFolder(posix.join(posix.dirname(subject.folder), renamedTo), basename(subject.folder));
+  const text = assertDefined(materialKind.library, 'the material format').write(builtInRegistries(), createMaterial());
+  const created = await toldBy(() => project.createDocument(materialKind.id, MATERIAL, text, createAssetId()));
+  await project.removeAsset(MATERIAL_PATH);
+  return { list, move, renameFolder, createMaterial: created };
 }
 
 /** Removes every index of `.studio/`: what a scan of a fresh checkout finds. */
@@ -176,7 +202,7 @@ async function exportTiming(context: ScenarioContext, project: string): Promise<
 }
 
 /**
- * The median time the manifest's two decodings take: the preload's, of the
+ * The median time the snapshot's two decodings take: the preload's, of the
  * envelope and the JSON, then the window's, of each asset's settings by its
  * kind. It decodes what came out of a JSON round trip, as the window's reply
  * does after structured cloning: fresh objects, none the scan still holds. A
@@ -185,11 +211,11 @@ async function exportTiming(context: ScenarioContext, project: string): Promise<
  */
 export async function decodeListTiming(path: string): Promise<number> {
   const registries = builtInRegistries();
-  const manifest: unknown = JSON.parse(JSON.stringify(await (await opened(path)).listAssets()));
+  const snapshot: unknown = JSON.parse(JSON.stringify(await (await opened(path)).listAssets()));
   const decode = (): void => {
-    const decoded = decodeAssetManifestJson(manifest);
-    if (!decoded.ok) throw new Error(formatDiagnostics('the scanned manifest', decoded.diagnostics));
-    const read = readAssetManifest(registries, decoded.value);
+    const decoded = decodeAssetSnapshot(snapshot);
+    if (!decoded.ok) throw new Error(formatDiagnostics('the project’s assets', decoded.diagnostics));
+    const read = readAssetManifest(registries, decoded.value.manifest);
     const refused = read.refused[0];
     if (refused !== undefined) throw new Error(formatDiagnostics(refused.path, refused.diagnostics));
   };
@@ -249,15 +275,15 @@ async function measureEditor(
     }
     const moves: number[] = [];
     const renames: number[] = [];
-    const refreshes: number[] = [];
-    const landed = `${ASSETS_DIR}/${subject.to}/${basename(subject.asset)}`;
+    const creations: number[] = [];
     const renamedTo = `${posix.dirname(subject.folder)}/${basename(subject.folder)}-renamed`;
     for (let n = 0; n < GESTURES; n += 1) {
       moves.push(await ms({ kind: 'move', path: subject.asset, folder: subject.to }));
-      moves.push(await ms({ kind: 'move', path: landed, folder: folderOf(subject.asset) }));
+      moves.push(await ms({ kind: 'move', path: landedAt(subject), folder: folderOf(subject.asset) }));
       renames.push(await ms({ kind: 'renameFolder', folder: subject.folder, name: basename(renamedTo) }));
       renames.push(await ms({ kind: 'renameFolder', folder: renamedTo, name: basename(subject.folder) }));
-      refreshes.push(await ms({ kind: 'refresh' }));
+      creations.push(await ms({ kind: 'createMaterial', name: MATERIAL, id: createAssetId(), material: createMaterial() }));
+      await ms({ kind: 'remove', path: MATERIAL_PATH });
     }
     const imports: TimedImport[] = [];
     for (let n = 0; n < IMPORTS; n += 1) imports.push(await timeImport(editor.session, project, big));
@@ -266,7 +292,7 @@ async function measureEditor(
     const importMs = median(imports.map((it) => it.ms));
     const stallMs = Math.max(...imports.map((it) => it.stallMs));
     context.say(
-      `${label}: list ${median(lists).toFixed(0)} ms, move ${median(moves).toFixed(0)} ms, refresh ${median(refreshes).toFixed(0)} ms, ` +
+      `${label}: list ${median(lists).toFixed(0)} ms, move ${median(moves).toFixed(0)} ms, a material ${median(creations).toFixed(0)} ms, ` +
         `import ${importMs.toFixed(0)} ms, the main held ${stallMs.toFixed(0)} ms`,
     );
     return {
@@ -274,7 +300,7 @@ async function measureEditor(
         'ipc.listMs': median(lists),
         'move.ms': median(moves),
         'renameFolder.ms': median(renames),
-        'refresh.ms': median(refreshes),
+        'createMaterial.ms': median(creations),
         'import.ms': importMs,
         'import.mainStallMs': stallMs,
       },
@@ -291,7 +317,7 @@ interface Prepared {
   readonly subject: Subject;
   /** The texture each launch imports, beside the project. */
   readonly big: string;
-  readonly bytes: { readonly list: number; readonly move: number; readonly renameFolder: number; readonly refresh: number };
+  readonly bytes: Bytes;
 }
 
 function decodePrepared(value: unknown): Prepared {
@@ -306,7 +332,7 @@ function decodePrepared(value: unknown): Prepared {
       list: numberAt(bytes, 'list'),
       move: numberAt(bytes, 'move'),
       renameFolder: numberAt(bytes, 'renameFolder'),
-      refresh: numberAt(bytes, 'refresh'),
+      createMaterial: numberAt(bytes, 'createMaterial'),
     },
   };
 }
@@ -345,7 +371,7 @@ export async function assetsScenario(context: ScenarioContext): Promise<Scenario
         'ipc.listBytes': ready.bytes.list,
         'move.bytes': ready.bytes.move,
         'renameFolder.bytes': ready.bytes.renameFolder,
-        'refresh.bytes': ready.bytes.refresh,
+        'createMaterial.bytes': ready.bytes.createMaterial,
         ...editor.metrics,
       });
     }

@@ -71,9 +71,10 @@ import {
 import { Selection } from '../src/state/selection';
 import { builtInRegistries } from './registries';
 import { watchUnsaved } from '../src/state/unsaved';
-import { seed, testHost, testServices, seedDocuments } from './services';
+import { savingInto, seed, testHost, testServices, seedDocuments } from './services';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
 import { createNotificationsService } from '../src/services/notifications';
+import type { EditorServices } from '../src/services/services';
 
 const registries = builtInRegistries();
 /** The window's services, its documents loaded afresh before each test. */
@@ -1377,8 +1378,8 @@ describe('the scene and the prefabs opened over it', () => {
 
   /** A window of its own, a room and a crate in its project, and a host that takes their saves. */
   function windowWithPrefabs() {
-    const host = testHost({ 'assets:saveDocument': undefined });
-    const own = testServices({ registries, host: host.bridge });
+    const host = testHost({ 'assets:saveDocument': savingInto(() => own.assets) });
+    const own: EditorServices = testServices({ registries, host: host.bridge });
     seed(own.assets.store, { manifest: { ...emptyManifest(), assets: [prefabEntry(CRATE, 'Crate'), prefabEntry(ROOM, 'Room')] } });
     seedDocuments(
       own.assets,

@@ -8,23 +8,19 @@ import {
   PROJECT_FORMAT_VERSION,
   SCENES_DIR,
   SCENE_FILE_SUFFIX,
-  assertDefined,
   assetKindInfo,
   createStarterScene,
-  emptyAssetChange,
   findScene,
   safeFileName,
   serializeScene,
   unwrap,
   writeSettings,
-  type AssetChange,
-  type AssetEntry,
+  type AssetFolderChange,
   type AssetId,
   type AssetImportResult,
-  type AssetManifest,
+  type AssetSnapshot,
   type ImportPlanItem,
   type ImportSessionState,
-  type LibraryTexts,
   type OpenProject,
   type ReceivedLaunch,
   type ProjectContents,
@@ -33,6 +29,7 @@ import {
   type SettingsJson,
 } from '@three-studio/core';
 import type { ExportProgress, ExportResult, SceneChange, ScriptBuildResult } from '@three-studio/host-api';
+import type { FolderChange } from './assets/assetChange';
 import { AssetError } from './assets/assetFiles';
 import { createAssetIndex } from './assets/assetIndex';
 import { createDocument, saveDocument } from './assets/assetLibraries';
@@ -111,19 +108,25 @@ export interface Project {
   /** Writes the settings `change` names, each decoded by its registered setting, and leaves every other as found. */
   setSettings(change: SettingsJson): Promise<ProjectContents>;
 
-  /** What is in `assets/`, each file with its sidecar, written where it was missing; walked once, then held. */
-  listAssets(): Promise<AssetManifest>;
-  /** Applies settings to an asset, decoded by its kind, and answers it as it is then listed, its copy made. */
-  setAssetSettings(assetPath: string, settings: unknown): Promise<AssetEntry>;
-  moveAsset(assetPath: string, folder: string): Promise<AssetChange>;
-  removeAsset(assetPath: string): Promise<AssetChange>;
-  createAssetFolder(folder: string): Promise<AssetChange>;
-  renameAssetFolder(folder: string, name: string): Promise<AssetChange>;
-  removeAssetFolder(folder: string): Promise<AssetChange>;
-  /** Every library document as its file's text, by kind then by id: whoever asked decodes it with its own registries. */
-  readLibraries(): Promise<LibraryTexts>;
-  createDocument(kind: string, name: string, text: string, assetId: AssetId): Promise<AssetId>;
-  saveDocument(kind: string, assetPath: string, text: string): Promise<void>;
+  /**
+   * What is in `assets/`, each file with its sidecar, written where it was
+   * missing, and each library document as its file's text, which whoever asked
+   * decodes with its own registries. Walked once, then held.
+   *
+   * What changes after it is told to the host (`ProjectHost.onAssetsChanged`),
+   * whichever member changed it: each of those below answers the number of the
+   * delta it led to, already told, and nothing of what it did.
+   */
+  listAssets(): Promise<AssetSnapshot>;
+  /** Applies settings to an asset, decoded by its kind, and makes the copy they ask for. */
+  setAssetSettings(assetPath: string, settings: unknown): Promise<number>;
+  moveAsset(assetPath: string, folder: string): Promise<number>;
+  removeAsset(assetPath: string): Promise<number>;
+  createAssetFolder(folder: string): Promise<AssetFolderChange>;
+  renameAssetFolder(folder: string, name: string): Promise<AssetFolderChange>;
+  removeAssetFolder(folder: string): Promise<number>;
+  createDocument(kind: string, name: string, text: string, assetId: AssetId): Promise<number>;
+  saveDocument(kind: string, assetPath: string, text: string): Promise<number>;
 
   /** Stages files from anywhere on the disk, and writes nothing: the import a dialog then decides. */
   openImport(sourcePaths: readonly string[], folder: string): Promise<ImportSessionState>;
@@ -246,11 +249,15 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
   // same profile's.
   const exporting = new Set<string>();
 
-  /** Runs a change in its turn, and answers what it did. */
-  const changed = async (work: () => Promise<AssetChange>): Promise<AssetChange> => {
-    let done = emptyAssetChange();
-    await assets.change(async () => (done = await work()));
-    return done;
+  /** A change that makes or renames a folder, with the path that folder got. */
+  const folderChanged = async (work: () => Promise<FolderChange>): Promise<AssetFolderChange> => {
+    let folder = '';
+    const number = await assets.change(async () => {
+      const change = await work();
+      folder = change.folder;
+      return change;
+    });
+    return { number, folder };
   };
 
   return {
@@ -311,25 +318,17 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
       return { project, ...(await discoverScenes(path)) };
     },
 
-    listAssets: async () => (await assets.snapshot()).manifest,
-    async setAssetSettings(assetPath, settings) {
-      await assets.change(() => applyAssetSettings(registries, path, assetPath, settings));
-      const { manifest } = await assets.snapshot();
-      return assertDefined(manifest.assets.find((asset) => asset.path === assetPath), `the asset at ${assetPath}`);
-    },
-    moveAsset: (assetPath, folder) => changed(() => moveAsset(registries, path, assetPath, folder)),
-    removeAsset: (assetPath) => changed(() => removeAsset(registries, path, assetPath)),
-    createAssetFolder: (folder) => changed(() => createAssetFolder(path, folder)),
-    renameAssetFolder: (folder, name) => changed(() => renameAssetFolder(path, folder, name)),
-    removeAssetFolder: (folder) => changed(() => removeAssetFolder(path, folder)),
-    readLibraries: async () => (await assets.snapshot()).documents,
-    async createDocument(kind, name, text, assetId) {
-      await assets.change(() => createDocument(registries, path, kind, name, text, assetId));
-      return assetId;
-    },
-    async saveDocument(kind, assetPath, text) {
-      await assets.change(() => saveDocument(registries, path, kind, assetPath, text));
-    },
+    listAssets: () => assets.snapshot(),
+    setAssetSettings: (assetPath, settings) =>
+      assets.change(() => applyAssetSettings(registries, path, assetPath, settings)),
+    moveAsset: (assetPath, folder) => assets.change(() => moveAsset(registries, path, assetPath, folder)),
+    removeAsset: (assetPath) => assets.change(() => removeAsset(registries, path, assetPath)),
+    createAssetFolder: (folder) => folderChanged(() => createAssetFolder(path, folder)),
+    renameAssetFolder: (folder, name) => folderChanged(() => renameAssetFolder(path, folder, name)),
+    removeAssetFolder: (folder) => assets.change(() => removeAssetFolder(path, folder)),
+    createDocument: (kind, name, text, assetId) =>
+      assets.change(() => createDocument(registries, path, kind, name, text, assetId)),
+    saveDocument: (kind, assetPath, text) => assets.change(() => saveDocument(registries, path, kind, assetPath, text)),
 
     async openImport(sourcePaths, folder) {
       const { manifest } = await assets.snapshot();
@@ -342,8 +341,8 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
       if (session === undefined) throw new AssetError('That import is no longer open.');
       try {
         const { imported, unsupported } = await assets.write(() => session.commit(plan));
-        const entries = new Map((await assets.settled()).manifest.assets.map((asset) => [asset.id, asset]));
-        return { imported: imported.flatMap((id) => entries.get(id) ?? []), duplicates: [], unsupported };
+        const { number } = await assets.settled();
+        return { number, imported: [...imported], duplicates: [], unsupported };
       } finally {
         imports.delete(sessionId);
       }

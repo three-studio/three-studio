@@ -2,7 +2,16 @@ import { createStudioBridge, type HostTransport, type StudioBridge, type WindowI
 import { createOverlayStack } from '@three-studio/ui';
 import { onTestFinished, vi } from 'vitest';
 import type { StoreApi } from 'zustand';
-import { assertDefined, unwrap, type AssetId, type RefusedFile } from '@three-studio/core';
+import {
+  assertDefined,
+  emptyManifest,
+  unwrap,
+  type AssetDeltaJson,
+  type AssetEntryJson,
+  type AssetId,
+  type LibraryTexts,
+  type RefusedFile,
+} from '@three-studio/core';
 import type { EditorRegistries } from '../src/registries';
 import type { AssetsService, LibraryKind } from '../src/services/assets';
 import { createEditorServices } from '../src/services/createEditorServices';
@@ -69,6 +78,61 @@ export function testHost(answers: Readonly<Record<string, unknown>> = {}, identi
   };
 }
 
+/** What a project's `assets/` holds, for a window that opens on it. */
+export interface HeldAssets {
+  readonly assets?: readonly AssetEntryJson[];
+  readonly folders?: readonly string[];
+  readonly refused?: readonly RefusedFile[];
+  readonly documents?: LibraryTexts;
+}
+
+/** Tells the window a change, as the next delta: what it leaves out did not move. Its number, which is what the call that made it answers. */
+export type Tell = (change: Partial<AssetDeltaJson>) => number;
+
+/**
+ * A host whose project holds these assets: the window reads them whole by
+ * `assets.refresh()`, then hears each change it is told. `held` is asked at
+ * each list, so a test may move what it holds; `answers` are the other calls',
+ * made with `tell` for those that change the assets.
+ */
+export function assetsHost(
+  held: () => HeldAssets,
+  answers: (tell: Tell) => Readonly<Record<string, unknown>> = () => ({}),
+): TestHost & { readonly tell: Tell } {
+  let number = 1;
+  const tell: Tell = (change) => {
+    number += 1;
+    host.fire('assets:changed', { number, entries: [], removed: [], folders: null, refused: null, documents: {}, reloaded: [], ...change });
+    return number;
+  };
+  const host = testHost({
+    'assets:list': () => {
+      const { assets = [], folders = [], refused = [], documents = {} } = held();
+      return { number, manifest: { ...emptyManifest(), assets, folders, refused }, documents };
+    },
+    ...answers(tell),
+  });
+  return { ...host, tell };
+}
+
+/**
+ * Answers `assets:saveDocument` for a test that seeded the store rather than
+ * opened a project: the document goes into the library it was seeded in, as the
+ * delta of a real save would put it there, and the call answers a number the
+ * window is already past.
+ */
+export function savingInto(service: () => AssetsService): (kind: string, path: string, text: string) => number {
+  const registries = builtInRegistries();
+  return (kindId, path, text) => {
+    const assets = service();
+    const kind = assertDefined([...registries.assetKinds.values()].find(({ id }) => id === kindId), `the ${kindId} kind`);
+    const { id } = assertDefined(assets.store.getState().manifest.assets.find((asset) => asset.path === path), path);
+    const document = unwrap(assertDefined(kind.library, `the ${kindId} kind's library`).read(registries, text, id), path);
+    seedDocuments(assets, kind, new Map(assets.library(kind).documents).set(id, document));
+    return 0;
+  };
+}
+
 /**
  * A window's services as its root makes them: the built-in registries unless a
  * test hands its own, a host that answers nothing unless it hands one, and a
@@ -101,7 +165,7 @@ export function seed<S>(store: ReadonlyStore<S>, state: Partial<S>): void {
   store.setState(state);
 }
 
-/** `kind`'s library as a refresh would leave it, held by the kind's own format; the other kinds' kept. */
+/** `kind`'s library as the window's opening would leave it, held by the kind's own format; the other kinds' kept. */
 export function seedDocuments<D>(
   assets: AssetsService,
   kind: LibraryKind<D>,

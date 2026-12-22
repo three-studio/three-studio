@@ -13,10 +13,8 @@ import {
   decodeAssetMeta,
   decodeJson,
   defaultSettings,
-  emptyAssetChange,
   formatDiagnostics,
   importerForFile,
-  type AssetChange,
   type AssetEntry,
   type AssetId,
   type AssetKind,
@@ -29,6 +27,7 @@ import {
   type SidecarRead,
   type TextureEncoding,
 } from '@three-studio/core';
+import { emptyAssetChange, type AssetChange } from './assetChange';
 import { atomicWrite } from '../atomicWrite';
 import { importedCopy, openImageSizes, type MissingCopy } from '../copies/importedAssets';
 import { isNotFound, resolveInside } from '../paths';

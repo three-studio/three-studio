@@ -48,9 +48,8 @@ function handlers(ran: [string, readonly unknown[]][]): BridgeHandlers<string> {
       renameFolder: answer('renameFolder', samples.assets.renameFolder.reply),
       removeFolder: answer('removeFolder', samples.assets.removeFolder.reply),
       setSettings: answer('setSettings', samples.assets.setSettings.reply),
-      readLibraries: answer('readLibraries', samples.assets.readLibraries.reply),
       createDocument: answer('createDocument', samples.assets.createDocument.reply),
-      saveDocument: answer('saveDocument', undefined),
+      saveDocument: answer('saveDocument', samples.assets.saveDocument.reply),
       revealInFileManager: answer('revealInFileManager', undefined),
     },
     scripts: {

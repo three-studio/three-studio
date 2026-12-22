@@ -1,11 +1,9 @@
 import {
   ASSET_META_SUFFIX,
-  applyAssetChange,
   applyAssetDelta,
   assertDefined,
   emptyManifest,
   sameData,
-  type AssetChange,
   type AssetDelta,
   type AssetEntry,
   type AssetId,
@@ -14,6 +12,7 @@ import {
   type CoreRegistries,
   type RefusedFile,
 } from '@three-studio/core';
+import { applyAssetChange, type AssetChange } from './assetChange';
 import { makeCopy, type MissingCopy } from '../copies/importedAssets';
 import type { Stamp } from '../projectIndex';
 import { differenceOf, rewritten } from './assetDelta';

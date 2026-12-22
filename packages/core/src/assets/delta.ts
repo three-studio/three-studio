@@ -69,6 +69,12 @@ export interface AssetSnapshot<M = AssetManifest> {
   readonly documents: LibraryTexts;
 }
 
+/** What a folder made or renamed answers: the state it led to, and its path under `assets/`, a name taken being suffixed. */
+export interface AssetFolderChange {
+  readonly number: number;
+  readonly folder: string;
+}
+
 /** A delta as the bridge carries it: each entry's settings JSON, read by their kind where the registries are. */
 export type AssetDeltaJson = AssetDelta<AssetEntryJson>;
 
@@ -131,4 +137,10 @@ export function decodeAssetSnapshot(value: unknown, path: DecodePath = []): Deco
     manifest: snapshot.decode('manifest', decodeAssetManifestJson) ?? emptyManifest(),
     documents: snapshot.decode('documents', decodeTexts) ?? {},
   });
+}
+
+/** A folder's change, as the window that asked for it reads it. */
+export function decodeAssetFolderChange(value: unknown, path: DecodePath = []): Decoded<AssetFolderChange> {
+  const change = new RecordReader(value, path);
+  return change.done({ number: change.read('number', checks.number), folder: change.read('folder', checks.string) });
 }

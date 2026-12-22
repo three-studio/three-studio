@@ -45,7 +45,7 @@ import { GameOverlays } from '../packages/editor/src/viewport/worldOverlays';
 import { viewState } from '../packages/editor/src/viewport/viewState';
 import { StageContext } from '../packages/editor/src/panels/stage';
 import { withoutPhysics } from '../packages/runtime/test/registries';
-import { captureConsole, testHost, testServices } from '../packages/editor/test/services';
+import { assetsHost, captureConsole, testHost, testServices } from '../packages/editor/test/services';
 import { sceneWith } from '../packages/core/test/fixtures';
 import { buildRows } from '../packages/editor/src/panels/hierarchyRows';
 import {
@@ -611,12 +611,13 @@ describe('a module’s asset kind', () => {
   it('has its library read, created and saved through the generic channels', async () => {
     const registries = withProbe();
     const format = assertDefined(probeNoteKind.library, 'the library');
-    const host = testHost({
-      'assets:list': { ...emptyManifest(), assets: [note(registries)] },
-      'assets:readLibraries': { 'probe.note': { [NOTE]: format.write(registries, { text: 'hi' }) } },
-      'assets:createDocument': (_kind: string, _name: string, _text: string, id: string) => id,
-      'assets:saveDocument': undefined,
-    });
+    const host = assetsHost(
+      () => ({ assets: [note(registries)], documents: { 'probe.note': { [NOTE]: format.write(registries, { text: 'hi' }) } } }),
+      (tell) => ({
+        'assets:createDocument': (kind: string, _name: string, text: string, id: string) => tell({ documents: { [kind]: { [id]: text } } }),
+        'assets:saveDocument': (kind: string, _path: string, text: string) => tell({ documents: { [kind]: { [NOTE]: text } } }),
+      }),
+    );
     const { assets } = testServices({ registries, host: host.bridge });
 
     await assets.refresh();
@@ -629,6 +630,7 @@ describe('a module’s asset kind', () => {
     const fresh = createAssetId();
     await assets.createDocument(probeNoteKind, 'Fresh', { text: 'new' }, fresh);
     expect(host.invoked).toContainEqual(['assets:createDocument', ['probe.note', 'Fresh', format.write(registries, { text: 'new' }), fresh]]);
+    expect(assets.library(probeNoteKind).documents.get(fresh)).toEqual({ text: 'new' });
   });
 
   it('shows its icon and its level on its tile, and places an entity named after it, at a point or under a parent', () => {

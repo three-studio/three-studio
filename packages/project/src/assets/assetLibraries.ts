@@ -4,11 +4,9 @@ import {
   ASSETS_DIR,
   assetKindInfo,
   defaultSettings,
-  emptyAssetChange,
   formatDiagnostics,
   isAssetKindId,
   safeFileName,
-  type AssetChange,
   type AssetEntry,
   type AssetId,
   type AssetKindDefinition,
@@ -19,6 +17,7 @@ import {
   type LibraryTexts,
   type RefusedFile,
 } from '@three-studio/core';
+import { emptyAssetChange, type AssetChange } from './assetChange';
 import { resolveInside } from '../paths';
 import { AssetError, foldersTo, hashFile, uniqueFileName } from './assetFiles';
 import { newAssetMeta, readAssetMeta, writeAssetMeta } from './assetScan';

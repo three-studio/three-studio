@@ -1,11 +1,10 @@
 import {
   checked,
   checks,
-  decodeAssetChange,
   decodeAssetDelta,
+  decodeAssetFolderChange,
   decodeAssetImportResult,
-  decodeAssetEntryJson,
-  decodeAssetManifestJson,
+  decodeAssetSnapshot,
   decodeDeviceLogs,
   decodeDeviceScreenshot,
   decodeDeviceServerStatus,
@@ -172,6 +171,8 @@ export function fourArguments<A, B, C, D>(
 const text = checked(checks.string);
 const textOrNull = checked(nullable(checks.string));
 const flag = checked(checks.boolean);
+/** The number of the delta a change to the assets led to. */
+const changeNumber = checked(checks.number);
 const sceneId = checked(checks.sceneId);
 const assetId = checked(checks.assetId);
 const texts = checked(listOf(checks.string));
@@ -220,7 +221,7 @@ export const CHANNELS: Channels = {
     setSettings: { name: 'project:setSettings', args: oneArgument(decodeSettingsJson), reply: decodeProjectFile },
   },
   assets: {
-    list: { name: 'assets:list', args: noArguments(), reply: decodeAssetManifestJson },
+    list: { name: 'assets:list', args: noArguments(), reply: decodeAssetSnapshot },
     openImport: { name: 'assets:openImport', args: twoArguments(texts, text), reply: decodeImportSessionState },
     browseAndOpenImport: { name: 'assets:browseAndOpenImport', args: oneArgument(text), reply: decodeImportSessionState },
     commitImport: {
@@ -229,19 +230,14 @@ export const CHANNELS: Channels = {
       reply: decodeAssetImportResult,
     },
     cancelImport: { name: 'assets:cancelImport', args: oneArgument(text), reply: nothing },
-    remove: { name: 'assets:remove', args: oneArgument(text), reply: decodeAssetChange },
-    move: { name: 'assets:move', args: twoArguments(text, text), reply: decodeAssetChange },
-    createFolder: { name: 'assets:createFolder', args: oneArgument(text), reply: decodeAssetChange },
-    renameFolder: { name: 'assets:renameFolder', args: twoArguments(text, text), reply: decodeAssetChange },
-    removeFolder: { name: 'assets:removeFolder', args: oneArgument(text), reply: decodeAssetChange },
-    setSettings: { name: 'assets:setSettings', args: twoArguments(text, assetSettingsJson), reply: decodeAssetEntryJson },
-    readLibraries: {
-      name: 'assets:readLibraries',
-      args: noArguments(),
-      reply: recordDecoder(checks.string, recordDecoder(checks.assetId, text)),
-    },
-    createDocument: { name: 'assets:createDocument', args: fourArguments(text, text, text, assetId), reply: assetId },
-    saveDocument: { name: 'assets:saveDocument', args: threeArguments(text, text, text), reply: nothing },
+    remove: { name: 'assets:remove', args: oneArgument(text), reply: changeNumber },
+    move: { name: 'assets:move', args: twoArguments(text, text), reply: changeNumber },
+    createFolder: { name: 'assets:createFolder', args: oneArgument(text), reply: decodeAssetFolderChange },
+    renameFolder: { name: 'assets:renameFolder', args: twoArguments(text, text), reply: decodeAssetFolderChange },
+    removeFolder: { name: 'assets:removeFolder', args: oneArgument(text), reply: changeNumber },
+    setSettings: { name: 'assets:setSettings', args: twoArguments(text, assetSettingsJson), reply: changeNumber },
+    createDocument: { name: 'assets:createDocument', args: fourArguments(text, text, text, assetId), reply: changeNumber },
+    saveDocument: { name: 'assets:saveDocument', args: threeArguments(text, text, text), reply: changeNumber },
     revealInFileManager: { name: 'assets:reveal', args: oneArgument(text), reply: nothing },
   },
   scripts: {

@@ -43,8 +43,11 @@ async function importAssets(target: Project, sources: readonly string[]): Promis
   return target.commitImport(sessionId, planFor(files));
 }
 
-/** The one model an import brought in. */
-const only = ({ imported }: AssetImportResult): AssetEntry => assertDefined(imported[0], 'the imported model');
+/** The one model an import brought in, as the project then lists it. */
+async function only(target: Project, { imported }: AssetImportResult): Promise<AssetEntry> {
+  const { manifest } = await target.listAssets();
+  return assertDefined(manifest.assets.find((asset) => asset.id === imported[0]), 'the imported model');
+}
 
 /** A new project, with no asset yet. */
 async function project(): Promise<Project> {
@@ -132,9 +135,9 @@ describe('moving and deleting such a model', () => {
   it('takes its companions along when it moves', async () => {
     const source = await mkdtemp(join(tmpdir(), 'studio-source-'));
     const target = await project();
-    const model = only(await importAssets(target, [await writeGltf(source)]));
+    const model = await only(target, await importAssets(target, [await writeGltf(source)]));
 
-    const moved = await target.moveAsset(model.path, 'props');
+    await target.moveAsset(model.path, 'props');
 
     // Moving the `.gltf` alone leaves the geometry behind: the model loads to
     // an empty scene, and nothing says why.
@@ -143,33 +146,27 @@ describe('moving and deleting such a model', () => {
     expect(files).toContain('props/Tri/Tri.bin');
     expect(files).toContain('props/Tri/maps/albedo.png');
     expect(files).not.toContain('models/Tri/Tri.bin');
-    expect(moved.moved[0]?.to).toBe(`${ASSETS_DIR}/props/Tri/Tri.gltf`);
-    // The companions are in the change too, so the manifest follows them
-    // without a rescan — and the folder the move made for them is named.
-    expect(moved.moved.map((move) => move.to)).toContain(`${ASSETS_DIR}/props/Tri/Tri.bin`);
-    expect(moved.addedFolders).toEqual(['props', 'props/Tri', 'props/Tri/maps']);
+    // The companions are listed where they went, without a look at the disk —
+    // and so is every folder the move made for them.
+    const { assets, folders } = (await target.listAssets()).manifest;
+    expect(assets.map((asset) => asset.path)).toContain(`${ASSETS_DIR}/props/Tri/maps/albedo.png`);
+    expect(folders.filter((folder) => folder.startsWith('props'))).toEqual(['props', 'props/Tri', 'props/Tri/maps']);
 
     // The id travels with the sidecar, so every scene reference still resolves.
-    const { assets } = await target.listAssets();
     expect(assets.find((asset) => asset.kind === 'model')?.id).toBe(model.id);
   });
 
   it('takes its companions with it when it is deleted', async () => {
     const source = await mkdtemp(join(tmpdir(), 'studio-source-'));
     const target = await project();
-    const model = only(await importAssets(target, [await writeGltf(source)]));
+    const model = await only(target, await importAssets(target, [await writeGltf(source)]));
 
-    const change = await target.removeAsset(model.path);
-
-    // Named, not merely deleted: the renderer drops these from its manifest
-    // rather than rescanning to find out they are gone.
-    expect(change.removed).toContain(model.path);
-    expect(change.removed.length).toBeGreaterThan(1);
+    await target.removeAsset(model.path);
 
     // Otherwise a deleted model leaves its buffer and its textures behind, and
     // the textures come back as assets of their own on the next scan.
     expect(await listFiles(join(target.path, ASSETS_DIR))).toEqual([]);
-    expect((await target.listAssets()).assets).toEqual([]);
+    expect((await target.listAssets()).manifest.assets).toEqual([]);
   });
 });
 
@@ -220,13 +217,15 @@ describe('what the model imports as', () => {
   it('reports the model, not its parts', async () => {
     const source = await mkdtemp(join(tmpdir(), 'studio-source-'));
     const target = await project();
-    const { imported } = await importAssets(target, [await writeGltf(source)]);
+    const result = await importAssets(target, [await writeGltf(source)]);
 
     // One entry in the browser, as Unity shows one Model asset — the buffer is
     // not something anyone places in a scene.
-    expect(imported.map((asset) => asset.name)).toEqual(['Tri']);
-    const { assets } = await target.listAssets();
+    expect(result.imported).toHaveLength(1);
+    const model = await only(target, result);
+    expect(model.name).toBe('Tri');
+    const { assets } = (await target.listAssets()).manifest;
     expect(assets.filter((asset) => asset.kind === 'model')).toHaveLength(1);
-    expect(await readFile(join(target.path, assertDefined(imported[0], 'the imported model').path), 'utf8')).toContain('Tri.bin');
+    expect(await readFile(join(target.path, model.path), 'utf8')).toContain('Tri.bin');
   });
 });

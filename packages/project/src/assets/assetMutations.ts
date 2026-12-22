@@ -4,11 +4,10 @@ import {
   ASSETS_DIR,
   ASSET_META_SUFFIX,
   assetDisplayName,
-  emptyAssetChange,
   safeFileName,
-  type AssetChange,
   type CoreRegistries,
 } from '@three-studio/core';
+import { emptyAssetChange, type AssetChange, type FolderChange } from './assetChange';
 import { resolveInside } from '../paths';
 import { AssetError, foldersTo, toPosix, uniqueFolderName } from './assetFiles';
 import { companionsOf } from './assetScan';
@@ -221,7 +220,7 @@ export async function moveAsset(
  * gives a second folder rather than silently doing nothing — and the caller can
  * navigate into whatever was created rather than into what it asked for.
  */
-export async function createAssetFolder(projectPath: string, folder: string): Promise<AssetChange> {
+export async function createAssetFolder(projectPath: string, folder: string): Promise<FolderChange> {
   const parent = posix.dirname(folder);
   const base = parent === '.' ? '' : parent;
   const leaf = safeFileName(posix.basename(folder));
@@ -236,7 +235,7 @@ export async function createAssetFolder(projectPath: string, folder: string): Pr
 
   // Every segment, not just the leaf: `mkdir` was recursive above, so asking for
   // `props/crates/small` may have made three folders.
-  return { ...emptyAssetChange(), addedFolders: foldersTo(created) };
+  return { ...emptyAssetChange(), addedFolders: foldersTo(created), folder: created };
 }
 
 /**
@@ -250,7 +249,7 @@ export async function renameAssetFolder(
   projectPath: string,
   folder: string,
   name: string,
-): Promise<AssetChange> {
+): Promise<FolderChange> {
   if (folder === '') throw new AssetError('The assets folder itself cannot be renamed.');
 
   const safe = safeFileName(name);
@@ -258,7 +257,7 @@ export async function renameAssetFolder(
 
   const parent = posix.dirname(folder);
   const target = parent === '.' ? safe : posix.join(parent, safe);
-  if (target === folder) return emptyAssetChange();
+  if (target === folder) return { ...emptyAssetChange(), folder };
 
   const source = resolveInside(projectPath, posix.join(ASSETS_DIR, folder));
   const destination = resolveInside(projectPath, posix.join(ASSETS_DIR, target));
@@ -292,6 +291,7 @@ export async function renameAssetFolder(
     })),
     addedFolders: [target, ...folders.map((sub) => retarget(sub, folder, target))],
     removedFolders: [folder, ...folders],
+    folder: target,
   };
 }
 

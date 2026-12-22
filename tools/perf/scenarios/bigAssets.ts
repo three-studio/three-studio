@@ -261,7 +261,7 @@ async function prepareRecipe(context: ScenarioContext, recipe: Recipe, folder: s
   const project = await recipe.write(folder);
   const entityId = await modelEntityOf(project);
   await measureEditor(context, recipe, project, entityId, `S1-${recipe.name}-warmup`);
-  const model = (await (await openProject(projectHost(), project)).listAssets()).assets.find((asset) => asset.kind === 'model');
+  const model = (await (await openProject(projectHost(), project)).listAssets()).manifest.assets.find((asset) => asset.kind === 'model');
   const out = join(folder, 'export');
   await exportProject(context.repo, project, out);
   // Read where the disk is fullest: the model, its copy if it has one, the

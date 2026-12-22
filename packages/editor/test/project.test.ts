@@ -44,7 +44,6 @@ function host() {
   const pending = () => new Promise<never>(() => {});
   return testHost({
     'assets:list': pending,
-    'assets:readLibraries': pending,
     'scripts:build': pending,
     'scripts:writeTypings': undefined,
   });

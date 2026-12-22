@@ -63,7 +63,10 @@ export type AssetViewMode = 'grid' | 'list';
 export interface AssetsState {
   readonly manifest: AssetManifest;
   /**
-   * Bumped whenever the manifest is replaced.
+   * Bumped when what a pane lists has changed: an asset or a folder added,
+   * removed or moved, an asset loaded again. Not when a document is written:
+   * the Inspector builds its pane again on it, and a material saved in another
+   * window would take the focus from the field being typed in.
    *
    * The inspector computes a dropdown's options when it builds the pane, so
    * importing a texture while an object was selected left the slot listing the
@@ -83,7 +86,7 @@ export interface AssetsState {
    * material's change and not a prefab's.
    */
   readonly libraries: ReadonlyMap<AssetKind, HeldLibrary>;
-  /** Each asset applied with new settings, at the count it was applied at: what its followers load again. */
+  /** Each asset whose file, copy or settings changed, at the count it changed at: what its followers load again. */
   readonly reloads: AssetReloads;
   readonly loading: boolean;
   readonly error: string | null;
@@ -101,9 +104,10 @@ export interface AssetsState {
 }
 
 /**
- * The assets applied with new settings, by count: a follower — the asset cache,
- * the edit view, Play, the audio — keeps the count it last saw and loads again
- * each asset applied past it (`reloadedSince`). A count rather than a list of
+ * The assets to load again, by count — new settings applied in any window, a
+ * file changed on disk —: a follower — the asset cache, the edit view, Play, the
+ * audio — keeps the count it last saw and loads again each asset counted past
+ * it (`reloadedSince`). A count rather than a list of
  * events: two followers read it each at its own pace, and nothing is drained.
  */
 export interface AssetReloads {
@@ -114,7 +118,7 @@ export interface AssetReloads {
 const NO_COUNTS: ReadonlyMap<AssetId, number> = new Map();
 export const NO_RELOADS: AssetReloads = { count: 0, at: NO_COUNTS };
 
-/** The assets applied past `seen`; empty, and nothing made, while nothing was. */
+/** The assets to load again past `seen`; empty, and nothing made, while there is none. */
 export function reloadedSince(reloads: AssetReloads, seen: number): ReadonlySet<AssetId> {
   if (reloads.count <= seen) return NO_ASSETS;
   const found = new Set<AssetId>();
@@ -128,6 +132,11 @@ const NO_ASSETS: ReadonlySet<AssetId> = new Set();
  * The project's assets as this window knows them: the manifest, the libraries
  * read from their files, the Project panel's browsing, and every write to an
  * asset file.
+ *
+ * Read whole once, as the window opens, then moved by the deltas the project
+ * tells, whichever window made the change, or none. A method that writes
+ * changes nothing here itself: it resolves once this window has applied the
+ * delta its call led to, so what it wrote is in the store.
  */
 export interface AssetsService {
   readonly store: ReadonlyStore<AssetsState>;
@@ -141,28 +150,25 @@ export interface AssetsService {
    */
   readonly resolver: AssetResolver;
 
-  /** Reads the manifest and the libraries again. */
+  /** Reads the manifest and the libraries whole: as the window opens, and never after. */
   refresh(): Promise<void>;
+  /** Resolves once this window has applied the delta of this number: what a call that changes assets answers. */
+  reached(number: number): Promise<void>;
   /** `kind`'s library: the same object until that kind's library changes. */
   library<D>(kind: LibraryKind<D>): Library<D>;
   /**
    * Writes a new document of `kind` under `assetId` — a prefab's own, a fresh
-   * one for anything else, or, for the redo of a creation, the one it had —
-   * then reads the project again; returns the id.
+   * one for anything else, or, for the redo of a creation, the one it had —;
+   * returns the id.
    */
   createDocument<D>(kind: LibraryKind<D>, name: string, document: D, assetId: AssetId): Promise<AssetId>;
-  /**
-   * Writes a document back, its file as its kind's format writes it, and puts
-   * it in place at once: every user reads the library, and waiting for a
-   * re-read would show the old one in between — a slider snapping back.
-   */
+  /** Writes a document back, its file as its kind's format writes it; nothing, for one gone from the project. */
   saveDocument<D>(kind: LibraryKind<D>, assetId: AssetId, document: D): Promise<void>;
   /**
    * Applies new settings to an asset: the main decodes them by its kind, writes
    * its sidecar and makes its scaled copy — a model's re-compression takes as
-   * long as its import's —; its entry is replaced, and its reload recorded for
-   * every follower (`reloads`). Rejects, naming the faults, settings its kind
-   * refuses.
+   * long as its import's —, then every window loads it again (`reloads`).
+   * Rejects, naming the faults, settings its kind refuses.
    */
   setSettings(assetId: AssetId, settings: AssetSettings): Promise<void>;
   remove(assetPath: string): Promise<void>;
@@ -175,9 +181,9 @@ export interface AssetsService {
    * whatever the Project panel happened to be showing behind it.
    */
   createFolder(path: string): Promise<string | null>;
-  /** Renames a folder and follows the current one through it. */
+  /** Renames a folder, following the one browsed through it. */
   renameFolder(folder: string, name: string): Promise<string | null>;
-  /** Removes an empty folder; falls back to its parent if it was the one open. */
+  /** Removes an empty folder. */
   removeFolder(folder: string): Promise<void>;
 
   /** Brings an asset into view in the browser and flags it for a moment. */
@@ -267,7 +273,8 @@ function matchesType(kinds: CoreRegistries['assetKinds'], kind: AssetKind, term:
 }
 
 /**
- * Follows a folder through a rename or a removal of one of its ancestors.
+ * Follows a folder through a rename or a removal of one of its ancestors, for
+ * the window that made it: another only sees the folder go.
  *
  * `to === null` means it was removed, and the answer is its parent. The prefix
  * test is on `${from}/` rather than `from` because a bare `startsWith` also

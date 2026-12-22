@@ -3,17 +3,16 @@ import { dirname } from 'node:path';
 import {
   PROJECT_FILE_NAME,
   assetKindInfo,
-  type AssetEntry,
   type AssetId,
   type AssetImportResult,
-  type AssetManifest,
+  type AssetFolderChange,
+  type AssetSnapshot,
   type AssetSettingsJson,
   type ImportPlanItem,
   type ImportSessionState,
   type ProjectContents,
   type ProjectFile,
   type SettingsJson,
-  type AssetChange,
   type CoreRegistries,
   type LayoutPreferences,
   type DeviceScreenshot,
@@ -307,7 +306,7 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
     },
   },
   assets: {
-    list: (): Promise<AssetManifest> => session.requireProject().listAssets(),
+    list: (): Promise<AssetSnapshot> => session.requireProject().listAssets(),
 
     openImport: (_event, sourcePaths: readonly string[], folder: string): Promise<ImportSessionState> => {
       return session.requireProject().openImport(sourcePaths, folder);
@@ -342,38 +341,32 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
       session.project()?.cancelImport(sessionId);
     },
 
-    remove: (_event, assetPath: string): Promise<AssetChange> => {
+    remove: (_event, assetPath: string): Promise<number> => {
       return session.requireProject().removeAsset(assetPath);
     },
 
-    move: (_event, assetPath: string, targetFolder: string): Promise<AssetChange> => {
+    move: (_event, assetPath: string, targetFolder: string): Promise<number> => {
       return session.requireProject().moveAsset(assetPath, targetFolder);
     },
 
-    createFolder: (_event, folder: string): Promise<AssetChange> => {
+    createFolder: (_event, folder: string): Promise<AssetFolderChange> => {
       return session.requireProject().createAssetFolder(folder);
     },
 
-    renameFolder: (_event, folder: string, name: string): Promise<AssetChange> => {
+    renameFolder: (_event, folder: string, name: string): Promise<AssetFolderChange> => {
       return session.requireProject().renameAssetFolder(folder, name);
     },
 
-    removeFolder: (_event, folder: string): Promise<AssetChange> => {
+    removeFolder: (_event, folder: string): Promise<number> => {
       return session.requireProject().removeAssetFolder(folder);
     },
 
-    setSettings: (_event, assetPath: string, settings: AssetSettingsJson): Promise<AssetEntry> => {
+    setSettings: (_event, assetPath: string, settings: AssetSettingsJson): Promise<number> => {
       // Decoded inside, by the sidecar's kind; see there.
       return session.requireProject().setAssetSettings(assetPath, settings);
     },
 
-    readLibraries: (): Promise<Record<string, Record<string, string>>> => {
-      // Each file as it is, from one scan: the window decodes it with its own
-      // registries, and names the ones it refuses.
-      return session.requireProject().readLibraries();
-    },
-
-    createDocument: (_event, kind: string, name: string, text: string, assetId: AssetId): Promise<AssetId> => {
+    createDocument: (_event, kind: string, name: string, text: string, assetId: AssetId): Promise<number> => {
       // Decoded as a file, with the registries: a prefab may have been read off
       // the disk written by a build that knew a component type this one does
       // not, and reading it as a file is what keeps such a type as found
@@ -381,7 +374,7 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
       return session.requireProject().createDocument(kind, name, text, assetId);
     },
 
-    saveDocument: (_event, kind: string, assetPath: string, text: string): Promise<void> => {
+    saveDocument: (_event, kind: string, assetPath: string, text: string): Promise<number> => {
       return session.requireProject().saveDocument(kind, assetPath, text);
     },
 

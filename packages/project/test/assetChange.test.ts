@@ -1,23 +1,22 @@
 import {
-  applyAssetChange,
+  assertDefined,
   createAssetId,
-  emptyAssetChange,
   emptyManifest,
-  type AssetChange,
+  textureKind,
   type AssetEntry,
   type AssetId,
   type AssetManifest,
 } from '@three-studio/core';
+import { applyAssetChange, emptyAssetChange, type AssetChange } from '../src/assets/assetChange';
 import { describe, expect, it } from 'vitest';
 
 /*
  * The manifest follows a mutation instead of being rebuilt by one.
  *
- * A full scan after every mutation cost 196 ms on three thousand assets — 130 ms
- * of walking and stat-ing, plus a 1.2 MB manifest crossing the process boundary —
- * for a rename that touched one file. This is the arithmetic that replaces it,
- * and it is pure: the main process says what it did, and this says what the
- * manifest looks like afterwards.
+ * A full scan after every mutation cost 130 ms of walking and stat-ing on three
+ * thousand assets, for a rename that touched one file. This is the arithmetic
+ * that replaces it, and it is pure: what wrote says what it did, and this says
+ * what the manifest looks like afterwards.
  */
 
 function asset(path: string, id: AssetId = createAssetId()): AssetEntry {
@@ -34,7 +33,7 @@ function asset(path: string, id: AssetId = createAssetId()): AssetEntry {
     importedAt: 0,
     hash: 'h',
     importedPath: null,
-    settings: { kind: 'texture' } as AssetEntry['settings'],
+    settings: textureKind.create(),
   };
 }
 
@@ -53,7 +52,7 @@ describe('an asset that moved', () => {
       change({ moved: [{ from: 'assets/textures/a.png', to: 'assets/sprites/a.png' }] }),
     );
 
-    const moved = after.assets[0]!;
+    const moved = assertDefined(after.assets[0], 'the moved asset');
     // The sidecar travels with the file, so the id is the one thing that must
     // not change — every scene reference is made of it.
     expect(moved.id).toBe(before.assets[0]?.id);
@@ -132,9 +131,9 @@ describe('folders', () => {
 
     const after = applyAssetChange(before, change({ addedFolders: ['a', 'c'] }));
 
-    // `scanAssets` sorts `folders` before returning, so a manifest that followed
-    // a change instead of being rebuilt has to arrive in the same order or the
-    // folder tree reorders itself the next time anything scans.
+    // A look sorts `folders` before returning, so a manifest that followed a
+    // change instead of being rebuilt has to arrive in the same order or the
+    // folder tree reorders itself the next time anything looks.
     expect(after.folders).toEqual(['a', 'b', 'c']);
   });
 });

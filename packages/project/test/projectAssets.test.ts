@@ -40,30 +40,31 @@ async function project(): Promise<Project> {
 }
 
 /** The project's one asset, as its scan lists it. */
-const only = async (of: Project) => assertDefined((await of.listAssets()).assets[0], 'the asset');
+const only = async (of: Project) => assertDefined((await of.listAssets()).manifest.assets[0], 'the asset');
 
 describe('the assets of an open project', () => {
   it('are filed, moved and removed, each keeping its id', async () => {
     const target = await project();
     const brick = await only(target);
 
-    expect((await target.createAssetFolder('props')).addedFolders).toEqual(['props']);
-    expect((await target.moveAsset(brick.path, 'props')).moved).toMatchObject([
-      { from: 'assets/textures/brick.png', to: 'assets/props/brick.png' },
-    ]);
-    await target.renameAssetFolder('props', 'walls');
+    // A name taken is suffixed, and the answer says which one the folder got.
+    expect(await target.createAssetFolder('props')).toEqual({ number: 2, folder: 'props' });
+    const { folder } = await target.createAssetFolder('props');
+    expect(folder).not.toBe('props');
+    await target.removeAssetFolder(folder);
+    await target.moveAsset(brick.path, 'props');
+    expect((await target.renameAssetFolder('props', 'walls')).folder).toBe('walls');
     expect(await only(target)).toMatchObject({ id: brick.id, path: 'assets/walls/brick.png', folder: 'walls' });
 
     // The folder a delete empties goes with it; an empty one goes when it is named.
-    expect(await target.removeAsset('assets/walls/brick.png')).toMatchObject({
-      removed: ['assets/walls/brick.png'],
-      removedFolders: ['walls'],
-    });
+    await target.removeAsset('assets/walls/brick.png');
     await target.createAssetFolder('later');
-    expect((await target.removeAssetFolder('later')).removedFolders).toEqual(['later']);
-    const { assets, folders } = await target.listAssets();
-    expect(assets).toEqual([]);
-    expect(folders).not.toContain('later');
+    const last = await target.removeAssetFolder('later');
+    const { number, manifest } = await target.listAssets();
+    expect(number).toBe(last);
+    expect(manifest.assets).toEqual([]);
+    expect(manifest.folders).not.toContain('walls');
+    expect(manifest.folders).not.toContain('later');
   });
 
   it('take new settings, and are drawn through the copy those ask for', async () => {
@@ -71,11 +72,12 @@ describe('the assets of an open project', () => {
     const { id, path, hash, importedPath } = await only(target);
     expect(importedPath).toBe(importedAssetPath(id, hash, '2048', '.png'));
 
-    const applied = await target.setAssetSettings(path, { ...textureKind.create(), maxSize: 512 });
+    await target.setAssetSettings(path, { ...textureKind.create(), maxSize: 512 });
+    const applied = await only(target);
 
     expect(applied.importedPath).toBe(importedAssetPath(id, hash, '512', '.png'));
     expect(await imageSize(join(target.path, applied.importedPath ?? ''))).toEqual({ width: 512, height: 4 });
-    expect(await only(target)).toEqual(applied);
+    expect(applied.settings).toMatchObject({ maxSize: 512 });
   });
 
   it('hold the documents a window creates and saves, read whole by their library', async () => {
@@ -83,9 +85,10 @@ describe('the assets of an open project', () => {
     const material = (color: string): string =>
       JSON.stringify({ version: MATERIAL_ASSET_VERSION, material: createMaterial(color) });
     const colorOf = async (id: string): Promise<unknown> =>
-      JSON.parse(assertDefined((await target.readLibraries())['material']?.[id], 'the material read back'));
+      JSON.parse(assertDefined((await target.listAssets()).documents['material']?.[id], 'the material read back'));
 
-    const id = await target.createDocument('material', 'Brick', material('#00ff00'), createAssetId());
+    const id = createAssetId();
+    await target.createDocument('material', 'Brick', material('#00ff00'), id);
     expect(await colorOf(id)).toMatchObject({ material: { color: '#00ff00' } });
 
     await target.saveDocument('material', 'assets/materials/Brick.material.json', material('#ff0000'));

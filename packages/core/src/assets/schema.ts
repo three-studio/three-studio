@@ -1,6 +1,5 @@
 import type { PhysicsMaterialDef } from '../scene/physicsMaterial';
 import type { AssetId, SceneId } from '../ids';
-import { ASSETS_DIR } from '../project/schema';
 import type { SettingsJson } from '../settings/values';
 import type { MaterialDef } from '../scene/schema';
 import { isRecord } from '../conform';
@@ -304,91 +303,6 @@ export interface AssetManifest {
 export const ASSET_MANIFEST_VERSION = 1;
 
 /**
- * What one mutation did to the asset tree, so the manifest can follow without
- * being rebuilt.
- *
- * The manifest used to be re-derived by a full scan after every mutation — from
- * fourteen call sites — and that cost 196 ms on a project of three thousand
- * assets: 130 ms of walking and stat-ing, plus a 1.2 MB manifest crossing the
- * process boundary. For a rename that touched one file.
- *
- * **The main process is the only side that can describe the change**, which is
- * why it says it rather than the renderer working it out. Deleting a model takes
- * the companion files named *inside* it; moving one carries them along and then
- * prunes whatever folders it emptied. A renderer that tried to predict either
- * would be a second copy of rules that live on disk.
- *
- * Asset paths are relative to the project root, folders to `assets/` — the same
- * two frames `AssetEntry.path` and `AssetEntry.folder` use, so applying a change
- * is a substitution and never a recomputation.
- */
-export interface AssetChange {
-  /** Files that moved and kept their identity: the sidecar travels with them. */
-  moved: readonly { from: string; to: string }[];
-  /** Files that are gone, companions included. */
-  removed: readonly string[];
-  addedFolders: readonly string[];
-  removedFolders: readonly string[];
-  /**
-   * Files whose bytes or sidecar were written: what the change cannot say of
-   * them — an id, a hash, a size — is read back from the disk.
-   */
-  read: readonly string[];
-}
-
-export function emptyAssetChange(): AssetChange {
-  return { moved: [], removed: [], addedFolders: [], removedFolders: [], read: [] };
-}
-
-/**
- * The manifest as it stands after a change, without touching the disk.
- *
- * Order is preserved — the scan returns assets in walk order and the panel sorts
- * for itself, so a moved entry stays where it was rather than jumping to the end
- * of the list under the reader's cursor.
- *
- * A `from` naming an asset the manifest does not hold is ignored rather than
- * inserted: the manifest is a cache of the disk, and inventing an entry out of a
- * path would be inventing an id, a hash and a size with it. A sidecar refused
- * goes where its file does, as the listed ones do.
- */
-export function applyAssetChange(manifest: AssetManifest, change: AssetChange): AssetManifest {
-  const gone = new Set(change.removed);
-  const destination = new Map(change.moved.map((move) => [move.from, move.to]));
-
-  const assets = manifest.assets
-    .filter((asset) => !gone.has(asset.path))
-    .map((asset) => {
-      const to = destination.get(asset.path);
-      if (to === undefined) return asset;
-      return { ...asset, path: to, folder: folderOf(to) };
-    });
-
-  const removedFolders = new Set(change.removedFolders);
-  const folders = [
-    ...manifest.folders.filter((folder) => !removedFolders.has(folder)),
-    ...change.addedFolders.filter((folder) => !manifest.folders.includes(folder)),
-  ].sort();
-
-  const assetOf = (path: string): string => path.slice(0, -ASSET_META_SUFFIX.length);
-  const refused = manifest.refused
-    .filter((file) => !gone.has(assetOf(file.path)))
-    .map((file) => {
-      const to = destination.get(assetOf(file.path));
-      return to === undefined ? file : { ...file, path: `${to}${ASSET_META_SUFFIX}` };
-    });
-
-  return { ...manifest, assets, folders, refused };
-}
-
-/** The `folder` an asset at this project-relative path belongs to. */
-function folderOf(path: string): string {
-  const inside = path.startsWith(`${ASSETS_DIR}/`) ? path.slice(ASSETS_DIR.length + 1) : path;
-  const cut = inside.lastIndexOf('/');
-  return cut === -1 ? '' : inside.slice(0, cut);
-}
-
-/**
  * Outcome of an import.
  *
  * `duplicates` and `unsupported` are all but empty now that a session answers
@@ -400,7 +314,9 @@ function folderOf(path: string): string {
  * than importing nothing without a word.
  */
 export interface AssetImportResult {
-  imported: AssetEntry[];
+  /** The state the import led to: every asset it names is in it, its copy made. See `AssetDelta.number`. */
+  number: number;
+  imported: AssetId[];
   /** An identical file is already in the project. */
   duplicates: { fileName: string; existingPath: string }[];
   /** No importer claims that extension. */
@@ -465,9 +381,6 @@ export type AssetEntryJson = Omit<AssetEntry, 'kind' | 'settings'> & { kind: Ass
 /** The manifest as the bridge carries it; `readAssetManifest` reads it where the registries are. */
 export type AssetManifestJson = Omit<AssetManifest, 'assets'> & { assets: AssetEntryJson[] };
 
-/** An import's outcome as the bridge carries it. */
-export type AssetImportResultJson = Omit<AssetImportResult, 'imported'> & { imported: AssetEntryJson[] };
-
 const decodeSettingsJson = jsonObject('an object of settings');
 
 /** One asset of the manifest, its settings left for its kind. */
@@ -517,25 +430,6 @@ export function decodeAssetManifestJson(value: unknown, path: DecodePath = []): 
   });
 }
 
-function decodeMove(value: unknown, path: DecodePath): Decoded<{ from: string; to: string }> {
-  const move = new RecordReader(value, path);
-  return move.done({ from: move.read('from', checks.string), to: move.read('to', checks.string) });
-}
-
-const decodeMoves = listDecoder(decodeMove);
-
-/** What a change to the asset folder did, as the window applies it to its manifest. */
-export function decodeAssetChange(value: unknown, path: DecodePath = []): Decoded<AssetChange> {
-  const change = new RecordReader(value, path);
-  return change.done({
-    moved: change.decode('moved', decodeMoves) ?? [],
-    removed: change.read('removed', strings),
-    addedFolders: change.read('addedFolders', strings),
-    removedFolders: change.read('removedFolders', strings),
-    read: change.read('read', strings),
-  });
-}
-
 function decodeDuplicate(value: unknown, path: DecodePath): Decoded<{ fileName: string; existingPath: string }> {
   const duplicate = new RecordReader(value, path);
   return duplicate.done({
@@ -547,10 +441,11 @@ function decodeDuplicate(value: unknown, path: DecodePath): Decoded<{ fileName: 
 const decodeDuplicates = listDecoder(decodeDuplicate);
 
 /** What an import wrote, skipped as a duplicate, and could not read. */
-export function decodeAssetImportResult(value: unknown, path: DecodePath = []): Decoded<AssetImportResultJson> {
+export function decodeAssetImportResult(value: unknown, path: DecodePath = []): Decoded<AssetImportResult> {
   const result = new RecordReader(value, path);
   return result.done({
-    imported: result.decode('imported', decodeAssetEntries) ?? [],
+    number: result.read('number', checks.number),
+    imported: result.read('imported', listOf(checks.assetId)),
     duplicates: result.decode('duplicates', decodeDuplicates) ?? [],
     unsupported: result.read('unsupported', strings),
   });

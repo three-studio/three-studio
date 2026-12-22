@@ -4,7 +4,7 @@
  * handles `devtools.ts` declares on `window`.
  */
 
-import type { AssetId, EntityId, SceneId } from '@three-studio/core';
+import type { AssetId, EntityId, MaterialDef, SceneId } from '@three-studio/core';
 
 /** Which of the editor's handles the window has, and whether it believes it has the focus: 1 or 0 each. */
 export function editorHandles(): Record<string, number> {
@@ -568,7 +568,7 @@ export function assetsLoaded(count: number): Promise<Record<string, number>> {
   });
 }
 
-/** One `studio.assets.list()` — the scan, over IPC — timed in ms. */
+/** One `studio.assets.list()` — every asset, and every document's text, over IPC — timed in ms. */
 export async function listAssets(): Promise<Record<string, number>> {
   const host = window.__studioServices?.host;
   if (!host) throw new Error('no services');
@@ -578,16 +578,16 @@ export async function listAssets(): Promise<Record<string, number>> {
 }
 
 /**
- * One assets action, as the Project panel calls it, timed in ms: the IPC, the
- * main process's work, and the service adopting what came back. Refused when
- * the service says it failed, since a failed move times nothing.
+ * One assets action, as the editor's own code calls it, timed in ms: the IPC,
+ * the main process's work, and the window applying the delta it led to. Refused
+ * when the service says it failed, since a failed move times nothing.
  */
 export async function assetAction(
   action:
     | { kind: 'move'; path: string; folder: string }
     | { kind: 'renameFolder'; folder: string; name: string }
     | { kind: 'remove'; path: string }
-    | { kind: 'refresh' },
+    | { kind: 'createMaterial'; name: string; id: AssetId; material: MaterialDef },
 ): Promise<Record<string, number>> {
   const assets = window.__studioServices?.assets;
   if (!assets) throw new Error('no services');
@@ -595,7 +595,11 @@ export async function assetAction(
   if (action.kind === 'move') await assets.move(action.path, action.folder);
   else if (action.kind === 'renameFolder') await assets.renameFolder(action.folder, action.name);
   else if (action.kind === 'remove') await assets.remove(action.path);
-  else await assets.refresh();
+  else {
+    const kind = window.__studioRegistries?.assetKinds.get('material');
+    if (!kind) throw new Error('no material kind');
+    await assets.createDocument(kind, action.name, action.material, action.id);
+  }
   const ms = performance.now() - started;
   const error = assets.store.getState().error;
   if (error !== null) throw new Error(`${action.kind} failed: ${error}`);
@@ -604,8 +608,8 @@ export async function assetAction(
 
 /**
  * One file imported as the Import dialog imports it — staged, then confirmed
- * with the settings it opens with — timed in ms until the window lists it: the
- * refresh that ends an import is the scan that makes the file's scaled copy.
+ * with the settings it opens with — timed in ms until the window lists it, its
+ * scaled copy made.
  *
  * Meanwhile a call the main process answers from memory is asked every 10 ms,
  * and `stallMs` is its longest answer: how long the main's thread was held,
@@ -647,7 +651,7 @@ export async function importTexture(
     // An import that fails keeps its dialog open, and its answer waiting.
     const { error } = dialog.store.getState();
     if (error !== null) throw new Error(`importing ${file} failed: ${error}`);
-    const entry = (await result)?.imported[0];
+    const entry = (await result)?.[0];
     if (entry === undefined) throw new Error(`${file} was not imported`);
     return { ms, stallMs, id: entry.id, path: entry.path, importedPath: entry.importedPath };
   } finally {

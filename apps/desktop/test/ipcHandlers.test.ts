@@ -258,13 +258,14 @@ describe('what a window sends is refused before anything is written', () => {
       '"texture" is no asset kind with a library',
     );
 
-    expect(await invoke(CHANNELS.assets.readLibraries, 1)).toEqual({});
+    expect((await invoke(CHANNELS.assets.list, 1)).documents).toEqual({});
   });
 
   it('refuses it again on the way back, which is a second call site, and leaves the file', async () => {
     const { invoke } = await desk();
-    const id = await invoke(CHANNELS.assets.createDocument, 1, 'material', 'Brick', fileOf(createMaterial('#00ff00')), createAssetId());
-    const manifest = await invoke(CHANNELS.assets.list, 1);
+    const id = createAssetId();
+    await invoke(CHANNELS.assets.createDocument, 1, 'material', 'Brick', fileOf(createMaterial('#00ff00')), id);
+    const { manifest } = await invoke(CHANNELS.assets.list, 1);
     const entry = assertDefined(
       manifest.assets.find((asset) => asset.id === id),
       'the material in the manifest',
@@ -275,7 +276,7 @@ describe('what a window sends is refused before anything is written', () => {
     ).rejects.toThrow('material.wrap: expected one of');
 
     const format = assertDefined(materialKind.library, 'the material format');
-    const text = assertDefined((await invoke(CHANNELS.assets.readLibraries, 1))['material']?.[id], 'the material read back');
+    const text = assertDefined((await invoke(CHANNELS.assets.list, 1)).documents['material']?.[id], 'the material read back');
     expect(unwrap(format.read(registries, text, id), 'Material file').color).toBe('#00ff00');
   });
 
@@ -291,7 +292,8 @@ describe('what a window sends is refused before anything is written', () => {
     ).rejects.toThrow('material.friction: expected a finite number');
     await expect(stat(file)).rejects.toThrow();
 
-    const id = await invoke(CHANNELS.assets.createDocument, 1, 'physicsMaterial', 'Ice', ice(createPhysicsMaterial()), createAssetId());
+    const id = createAssetId();
+    await invoke(CHANNELS.assets.createDocument, 1, 'physicsMaterial', 'Ice', ice(createPhysicsMaterial()), id);
     expect(await stored()).toEqual({ version: PHYSICS_MATERIAL_ASSET_VERSION, material: createPhysicsMaterial() });
     expect(JSON.parse(await readFile(`${file}.meta.json`, 'utf8'))).toMatchObject({ id, kind: 'physicsMaterial' });
 
@@ -323,11 +325,11 @@ describe('what a window sends is refused before anything is written', () => {
     expect((await session.requireProject().load(null)).project.settings).toEqual(saved.settings);
   });
 
-  it('applies an asset’s settings as its sidecar’s kind reads them, and answers its entry', async () => {
+  it('applies an asset’s settings as its sidecar’s kind reads them', async () => {
     const { root, invoke } = await desk();
     const file = join(root, ASSETS_DIR, 'brick.png');
     await writeFile(file, pngOf());
-    const entry = assertDefined((await invoke(CHANNELS.assets.list, 1)).assets[0], 'the scanned texture');
+    const entry = assertDefined((await invoke(CHANNELS.assets.list, 1)).manifest.assets[0], 'the scanned texture');
     const sidecar = `${file}${ASSET_META_SUFFIX}`;
     const before = await readFile(sidecar, 'utf8');
 
@@ -337,8 +339,10 @@ describe('what a window sends is refused before anything is written', () => {
     );
     expect(await readFile(sidecar, 'utf8')).toBe(before);
 
-    const applied = await invoke(CHANNELS.assets.setSettings, 1, entry.path, { ...textureKind.create(), anisotropy: 8 });
-    expect(applied).toMatchObject({ id: entry.id, path: entry.path, settings: { kind: 'texture', anisotropy: 8 } });
+    const number = await invoke(CHANNELS.assets.setSettings, 1, entry.path, { ...textureKind.create(), anisotropy: 8 });
+    const after = await invoke(CHANNELS.assets.list, 1);
+    expect(after.number).toBe(number);
+    expect(after.manifest.assets).toMatchObject([{ id: entry.id, path: entry.path, settings: { kind: 'texture', anisotropy: 8 } }]);
     expect(JSON.parse(await readFile(sidecar, 'utf8'))).toMatchObject({ id: entry.id, settings: { anisotropy: 8 } });
   });
 
@@ -423,7 +427,7 @@ describe('what a window sends is refused before anything is written', () => {
     const sent = jsonOf(prefabJsonOf(registries, prefab));
     const file = join(root, 'assets', 'prefabs', 'Crate.prefab.json');
 
-    const id = await invoke(CHANNELS.assets.createDocument, 1, 'prefab', 'Crate', sent, prefab.id);
+    await invoke(CHANNELS.assets.createDocument, 1, 'prefab', 'Crate', sent, prefab.id);
 
     // The file is the codec's, key-sorted for a diff, whatever order it arrived in.
     const created = await readFile(file, 'utf8');
@@ -440,9 +444,9 @@ describe('what a window sends is refused before anything is written', () => {
     );
     expect(await readFile(file, 'utf8')).toBe(serializePrefab(registries, renamed));
 
-    const read = (await invoke(CHANNELS.assets.readLibraries, 1))['prefab'] ?? {};
-    expect(Object.keys(read)).toEqual([id]);
-    expect(unwrap(decodePrefab(registries, assertDefined(read[id], 'the prefab read'), prefab.id), 'Prefab file')).toEqual(
+    const read = (await invoke(CHANNELS.assets.list, 1)).documents['prefab'] ?? {};
+    expect(Object.keys(read)).toEqual([prefab.id]);
+    expect(unwrap(decodePrefab(registries, assertDefined(read[prefab.id], 'the prefab read'), prefab.id), 'Prefab file')).toEqual(
       renamed,
     );
   });
@@ -490,12 +494,11 @@ describe('what a window sends is refused before anything is written', () => {
     const crate = createMeshEntity('box');
     const prefab = createPrefabDoc('Crate', [crate.entity], crate.entity.id);
 
-    const id = await invoke(CHANNELS.assets.createDocument, 1, 'prefab', 'Crate', jsonOf(prefabJsonOf(registries, prefab)), prefab.id);
+    await invoke(CHANNELS.assets.createDocument, 1, 'prefab', 'Crate', jsonOf(prefabJsonOf(registries, prefab)), prefab.id);
 
     const file = join(root, 'assets', 'prefabs', 'Crate.prefab.json');
-    expect(id).toBe(prefab.id);
     expect(JSON.parse(await readFile(file, 'utf8'))).not.toHaveProperty('id');
-    expect(JSON.parse(await readFile(`${file}.meta.json`, 'utf8')).id).toBe(id);
+    expect(JSON.parse(await readFile(`${file}.meta.json`, 'utf8')).id).toBe(prefab.id);
   });
 
   it('writes a prefab again under the id it was given, for the redo of an undone creation', async () => {
@@ -504,10 +507,9 @@ describe('what a window sends is refused before anything is written', () => {
     const prefab = createPrefabDoc('Crate', [crate.entity], crate.entity.id);
     const given = createAssetId();
 
-    const id = await invoke(CHANNELS.assets.createDocument, 1, 'prefab', 'Crate', jsonOf(prefabJsonOf(registries, prefab)), given);
+    await invoke(CHANNELS.assets.createDocument, 1, 'prefab', 'Crate', jsonOf(prefabJsonOf(registries, prefab)), given);
 
     const file = join(root, 'assets', 'prefabs', 'Crate.prefab.json');
-    expect(id).toBe(given);
     expect(JSON.parse(await readFile(`${file}.meta.json`, 'utf8')).id).toBe(given);
   });
 
@@ -530,7 +532,7 @@ describe('what a window sends is refused before anything is written', () => {
     const edited = JSON.stringify({ ...JSON.parse(await readFile(file, 'utf8')), id: 'a-name-from-the-past' });
     await writeFile(file, edited, 'utf8');
 
-    const read = (await invoke(CHANNELS.assets.readLibraries, 1))['prefab'] ?? {};
+    const read = (await invoke(CHANNELS.assets.list, 1)).documents['prefab'] ?? {};
 
     expect(Object.keys(read).sort()).toEqual([barrels.id, crates.id].sort());
     expect(read[crates.id]).toBe(edited);
@@ -589,7 +591,7 @@ describe('what a window sends is refused before anything is written', () => {
 describe('the assets a window asks for', () => {
   /** The paths the window is given for the project's assets. */
   const listed = async ({ invoke }: Pick<Awaited<ReturnType<typeof desk>>, 'invoke'>): Promise<string[]> =>
-    (await invoke(CHANNELS.assets.list, 1)).assets.map((asset) => asset.path);
+    (await invoke(CHANNELS.assets.list, 1)).manifest.assets.map((asset) => asset.path);
 
   /** An image on the author's disk, outside any project. */
   async function dropped(): Promise<string> {
@@ -612,7 +614,8 @@ describe('the assets a window asks for', () => {
     await invoke(CHANNELS.assets.createFolder, 1, 'later');
     await invoke(CHANNELS.assets.move, 1, 'assets/walls/brick.png', 'props');
     await invoke(CHANNELS.assets.renameFolder, 1, 'props', 'rooms');
-    expect((await invoke(CHANNELS.assets.removeFolder, 1, 'later')).removedFolders).toEqual(['later']);
+    await invoke(CHANNELS.assets.removeFolder, 1, 'later');
+    expect((await invoke(CHANNELS.assets.list, 1)).manifest.folders).not.toContain('later');
     expect(await listed({ invoke })).toEqual(['assets/rooms/brick.png']);
 
     await invoke(CHANNELS.assets.remove, 1, 'assets/rooms/brick.png');
