@@ -12,6 +12,7 @@ import {
   createStarterScene,
   findScene,
   safeFileName,
+  scriptKind,
   serializeScene,
   unwrap,
   writeSettings,
@@ -390,7 +391,10 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
     importFile: (sessionId, fileId, relativePath) =>
       imports.get(sessionId)?.resolvePreview(fileId, relativePath) ?? null,
 
-    buildScripts: async () => compileScripts(path, (await assets.rescan()).manifest.assets),
+    async buildScripts() {
+      const { manifest } = await assets.rescan();
+      return compileScripts(path, manifest.assets.filter(({ kind }) => kind === scriptKind.id), 'play');
+    },
     createScript: (name) => writeAssets(() => createScript(path, name)),
     writeScriptTypings: (text) => writeScriptTypings(path, text),
 

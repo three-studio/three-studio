@@ -1,13 +1,21 @@
 import { posix } from 'node:path';
-import type {
-  AssetEntry,
-  BuildManifest,
-  CoreRegistries,
-  LaunchSnapshot,
-  SceneEntry,
-  SceneId,
+import {
+  assertDefined,
+  encodeLibraries,
+  materialKind,
+  physicsMaterialKind,
+  prefabKind,
+  type AssetEntry,
+  type AssetKind,
+  type BuildManifest,
+  type HeldDocuments,
+  type LaunchSnapshot,
+  type SceneEntry,
+  type SceneId,
 } from '@three-studio/core';
 import { assembleManifest } from '../build/manifest';
+import { shippingOf } from '../build/shipping';
+import type { ProjectRegistries } from '../kinds/kindBackend';
 
 /** What a launch is made of: the editor's memory, and what was read from disk for it. */
 export interface LaunchContents {
@@ -18,8 +26,8 @@ export interface LaunchContents {
   assets: readonly AssetEntry[];
   /** The project's name: a launch runs no build profile to borrow a title from. */
   title: string;
-  /** The compiled bundle, or `null` when the project has no scripts. */
-  scripts: string | null;
+  /** The name of each file a kind's assets ship as. */
+  bundles: ReadonlyMap<AssetKind, string>;
 }
 
 /**
@@ -52,14 +60,14 @@ export function launchScenePath(sceneId: SceneId): string {
 /**
  * The `build.json` a device runs, from what is on screen.
  *
- * Pure: the caller reads the disk — the scene list, one scan, the script
- * build, the project's name — and this decides what the manifest lists. What
+ * Pure: the caller reads the disk — the scene list, one scan, the kinds'
+ * bundles, the project's name — and this decides what the manifest lists. What
  * the manifest *says* about it is `assembleManifest`'s, as for an export.
  */
-export function launchManifest(registries: CoreRegistries, contents: LaunchContents): BuildManifest {
-  const { snapshot, scenes, assets, title, scripts } = contents;
+export function launchManifest(registries: ProjectRegistries, contents: LaunchContents): BuildManifest {
+  const { snapshot, scenes, assets, title, bundles } = contents;
   const { entry } = snapshot;
-  return assembleManifest(registries, {
+  return assembleManifest({
     title,
     settings: snapshot.settings,
     /*
@@ -76,15 +84,20 @@ export function launchManifest(registries: CoreRegistries, contents: LaunchConte
     /*
      * Every asset rather than what the scenes link to: a script can load any
      * of them by id, which no walk of the scenes can see — Play can, so a
-     * device has to. Scripts are the exception, shipped compiled in the bundle.
+     * device has to.
      */
     assets: assets
-      .filter((asset) => asset.kind !== 'script')
+      .filter((asset) => shippingOf(registries, asset) === 'file')
       .map((asset) => ({ entry: asset, path: launchAssetPath(asset) })),
     // Whole, and with Prefab Mode's unsaved edits in them: what Play would run.
-    materials: snapshot.materials,
-    physicsMaterials: snapshot.physicsMaterials,
-    prefabs: snapshot.prefabs,
-    scripts: scripts === null ? null : 'scripts.mjs',
+    libraries: encodeLibraries(
+      registries,
+      new Map<AssetKind, HeldDocuments>([
+        [materialKind.id, { format: assertDefined(materialKind.library, 'the materials'), documents: snapshot.materials }],
+        [physicsMaterialKind.id, { format: assertDefined(physicsMaterialKind.library, 'the physics materials'), documents: snapshot.physicsMaterials }],
+        [prefabKind.id, { format: assertDefined(prefabKind.library, 'the prefabs'), documents: snapshot.prefabs }],
+      ]),
+    ),
+    bundles,
   });
 }

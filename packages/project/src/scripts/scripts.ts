@@ -85,8 +85,8 @@ export function esbuildBinaryPath(nodeModules: string): string {
 export type ScriptBuildPurpose = 'play' | 'export';
 
 /**
- * Compiles every script among a project's assets into one ES module, from what
- * is on disk, on every call.
+ * Compiles a project's scripts into one ES module, from what is on disk, on
+ * every call.
  *
  * A generated entry imports each script and exports it beside its asset id, as
  * `scripts`, so the host resolves a `script` component without knowing anything
@@ -105,11 +105,9 @@ export type ScriptBuildPurpose = 'play' | 'export';
  */
 export async function compileScripts(
   projectPath: string,
-  assets: readonly AssetEntry[],
-  purpose: ScriptBuildPurpose = 'play',
+  scripts: readonly AssetEntry[],
+  purpose: ScriptBuildPurpose,
 ): Promise<ScriptBuildResult> {
-  const scripts = assets.filter((asset) => asset.kind === 'script');
-
   if (scripts.length === 0) {
     return { code: 'export {};\n', errors: [], warnings: [], scriptCount: 0 };
   }

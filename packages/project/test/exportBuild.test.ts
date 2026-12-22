@@ -28,6 +28,7 @@ import {
   createMaterial,
   createMeshEntity,
   componentsOfType,
+  meshType,
   modelType,
   createAudioSourceEntity,
   createPrefabDoc,
@@ -39,12 +40,15 @@ import {
   insertEntity,
   putComponent,
   serializeScene,
+  decodeBuildManifest,
+  decodeJson,
   decodeLibraries,
+  decodeProjectFile,
   documentsOf,
+  physicsMaterialKind,
   type BuildManifest,
   type BuildProfile,
   type ComponentDoc,
-  type MeshComponent,
   type ProjectFile,
   type SettingsJson,
   type SceneId,
@@ -65,7 +69,7 @@ import type { ExportResult } from '@three-studio/host-api';
 import { describe, expect, it } from 'vitest';
 import { createDocument } from '../src/assets/assetLibraries';
 import { buildScripts, scanAssets } from './scan';
-import { BUILD_FILES_NAME, verifyBuild, type BuildFileList } from '../src/build/buildFiles';
+import { BUILD_FILES_NAME, parseBuildFileList, verifyBuild, type BuildFileList } from '../src/build/buildFiles';
 import { exportBuild, requireBuildProfile } from '../src/build/exportBuild';
 import { openProject } from '../src/project';
 import { builtInRegistries, sidecarText } from './registries';
@@ -134,8 +138,7 @@ async function makeProject(settings: SettingsJson = {}): Promise<{ projectPath: 
   });
 
   const scene = createStarterScene();
-  const cube = createMeshEntity('box');
-  (cube.components[0] as MeshComponent).material = { ...createMaterial(), colorMap: TEX_USED };
+  const cube = createEntity('Cube', [{ ...meshType.create(), material: { ...createMaterial(), colorMap: TEX_USED } }]);
   insertEntity(scene, cube);
   // One image in both slots, which is the usual way a scene is lit.
   scene.environment.backgroundMode = 'texture';
@@ -197,9 +200,13 @@ const exportInto = (
     () => undefined,
   );
 
-const manifestOf = (json: string): BuildManifest => JSON.parse(json) as BuildManifest;
+/** The manifest an export wrote, read as its player reads it. */
+const manifestOf = (json: string): BuildManifest => unwrap(decodeBuildManifest(unwrap(decodeJson(json), 'build.json')), 'build.json');
 
-/** The manifest an export wrote, read against the declaration the exporter writes to. */
+/** The first scene of a manifest, or the one at `index`: a build that lists fewer is the failure itself. */
+const sceneAt = (build: BuildManifest, index = 0): BuildManifest['scenes'][number] =>
+  assertDefined(build.scenes[index], `scene ${index} of the build`);
+
 const buildOf = async (outputDir: string): Promise<BuildManifest> =>
   manifestOf(await readFile(join(outputDir, ...BUILD_LAYOUT.manifest.split('/')), 'utf8'));
 
@@ -208,7 +215,7 @@ const inGame = (outputDir: string, path: string): string =>
   join(outputDir, BUILD_LAYOUT.game, ...path.split('/'));
 
 const listOf = async (outputDir: string): Promise<BuildFileList> =>
-  JSON.parse(await readFile(join(outputDir, BUILD_FILES_NAME), 'utf8')) as BuildFileList;
+  parseBuildFileList(JSON.parse(await readFile(join(outputDir, BUILD_FILES_NAME), 'utf8')));
 
 function profile(overrides: Partial<BuildProfile> = {}): BuildProfile {
   return {
@@ -333,16 +340,13 @@ describe('web export', () => {
      * builds. Nothing at the root: the entry scene used to be renamed to
      * `scene.json` there while the others went under `scenes/`.
      */
-    const entry = build.scenes[0]!;
+    const entry = sceneAt(build);
     expect(entry.name).toBe('main');
     expect(entry.path).toMatch(/^scenes\/main\.[0-9a-f]{8}\.json$/);
     expect(await readdir(outputDir)).not.toContain('scene.json');
-    const scene = JSON.parse(await readFile(inGame(outputDir, entry.path), 'utf8')) as {
-      id: string;
-      entities: Record<string, unknown>;
-    };
+    const scene = unwrap(decodeScene(registries, await readFile(inGame(outputDir, entry.path), 'utf8')), entry.path);
     expect(scene.id).toBe(entry.id);
-    expect(Object.keys(scene.entities).length).toBeGreaterThan(0);
+    expect(scene.entities.size).toBeGreaterThan(0);
 
     /*
      * Only the referenced texture, and reachable at the path the manifest
@@ -369,8 +373,8 @@ describe('web export', () => {
     // Named, not probed for: a static server that answers unknown paths with
     // its index page returns 200 and HTML, so asking it whether the bundle
     // exists cannot be answered. This project has no scripts.
-    expect(build.scripts).toBeNull();
-    expect(await readdir(join(outputDir, 'game'))).not.toContain('scripts');
+    expect(build.bundles).toEqual({});
+    expect((await readdir(join(outputDir, 'game'))).sort()).toEqual(['assets', 'build.json', 'scenes']);
 
     // The clip travels like anything else. `collectSceneAssets` reaches it
     // through `componentAssets`, which has followed `audioSource.assetId` since
@@ -382,12 +386,13 @@ describe('web export', () => {
     expect(result).toMatchObject({ sceneCount: 1, assetCount: 3, warnings: [] });
   });
 
-  it('carries the asset table, the materials and the prefabs in the manifest itself', async () => {
+  it('carries the asset table and the documents in the manifest itself, and no file of a document', async () => {
     /*
      * Six requests before the first frame, three of them for documents that are
-     * small and always needed. Since format 4 they are fields of `build.json`,
-     * and the three files are not written any more — which is the half of the
-     * change a reader of the player cannot check.
+     * small and always needed. Since format 4 they are in `build.json`, and the
+     * three files are not written any more — which is the half of the change a
+     * reader of the player cannot check. Nor is a shared material's own file,
+     * which shipped beside the manifest and nothing ever read.
      */
     const { projectPath, templateRoot } = await makeProject();
 
@@ -415,14 +420,21 @@ describe('web export', () => {
     await writeFile(scenePath, serializeScene(registries, scene), 'utf8');
 
     const outputDir = join(projectPath, '..', 'out-manifest');
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    const result = await exportInto(projectPath, profile(), outputDir, [templateRoot]);
 
     const build = await buildOf(outputDir);
     expect(build.formatVersion).toBe(BUILD_FORMAT_VERSION);
     expect(build.assets['tex-used']).toMatch(/^assets\/textures\/used\./);
-    expect(build.materials['mat-shared']).toMatchObject({ color: '#00ff00' });
-    // An object rather than absent, as every field of the manifest is.
-    expect(build.prefabs).toEqual({});
+    // The JSON of its file, its version with it; and no kind that ships none.
+    expect(Object.keys(build.libraries)).toEqual(['material']);
+    expect(build.libraries['material']).toEqual({
+      'mat-shared': { version: 1, material: { ...createMaterial(), color: '#00ff00' } },
+    });
+    expect(build.assets).not.toHaveProperty('mat-shared');
+    expect(build.assetSettings).not.toHaveProperty('mat-shared');
+    expect(await readdir(join(outputDir, 'game', 'assets'))).not.toContain('materials');
+    // It is one of the assets that ship all the same: the texture, the sky, the clip, and it.
+    expect(result.assetCount).toBe(4);
 
     const files = await readdir(outputDir);
     for (const gone of ['assets.json', 'materials.json', 'prefabs.json']) {
@@ -454,31 +466,68 @@ describe('web export', () => {
     const build = manifestOf(text);
     expect(text.startsWith('{\n  "formatVersion": ')).toBe(true);
     expect(Object.keys(build)).not.toEqual(Object.keys(build).sort());
-    expect(Object.keys(build.prefabs)).toEqual([prefabId]);
-    expect(build.prefabs[prefabId]).toMatchObject({ name: 'Crate', root: crate.entity.id });
+    expect(build.libraries).toMatchObject({ prefab: { [prefabId]: { name: 'Crate', root: crate.entity.id } } });
     // As the player reads it: the JSON of each prefab becomes a document.
-    expect(documentsOf(unwrap(decodeLibraries(registries, { prefab: build.prefabs }), 'build.json'), prefabKind).get(prefabId)?.entities).toBeInstanceOf(Map);
+    expect(documentsOf(unwrap(decodeLibraries(registries, build.libraries), 'build.json'), prefabKind).get(prefabId)?.entities).toBeInstanceOf(Map);
   });
 
-  it('says when a shipped scene places a prefab this build refuses, whose instances are empty in it', async () => {
+  it('says when a shipped scene names a document this build refuses, which is not in it: a prefab, a material', async () => {
     const { projectPath, templateRoot } = await makeProject();
     const crate = createMeshEntity('box');
     const prefabId = await createPrefab(projectPath, createPrefabDoc('Crate', [crate.entity], crate.entity.id));
     const prefabPath = join(projectPath, ASSETS_DIR, 'prefabs', 'Crate.prefab.json');
     // Written by a build of another format, which nothing converts.
     await writeFile(prefabPath, JSON.stringify({ ...JSON.parse(await readFile(prefabPath, 'utf8')), version: 1 }), 'utf8');
+    // A material written by hand, which used to be left out with nothing said; and one no scene names.
+    for (const id of ['mat-old', 'mat-unused']) {
+      const material = join(projectPath, ASSETS_DIR, 'materials', `${id}.material.json`);
+      await mkdir(join(material, '..'), { recursive: true });
+      await writeFile(material, JSON.stringify({ version: 1, material: { color: '#ff0000' } }), 'utf8');
+      await writeFile(`${material}.meta.json`, sidecarText(id, 'material'), 'utf8');
+    }
     const scenePath = join(projectPath, SCENES_DIR, 'main.scene.json');
     const scene = unwrap(decodeScene(registries, await readFile(scenePath, 'utf8')), 'Scene file');
     insertEntity(scene, createEntity('Crate', [createPrefabInstance(prefabId)]));
+    insertEntity(scene, createEntity('Ball', [{ ...meshType.create(), materialId: fixedId('asset', 'mat-old') }]));
     await writeFile(scenePath, serializeScene(registries, scene), 'utf8');
     const outputDir = join(projectPath, '..', 'out-refused');
 
     const result = await exportInto(projectPath, profile(), outputDir, [templateRoot]);
 
-    expect(result.warnings.join('\n')).toMatch(
-      /Prefab assets\/prefabs\/Crate\.prefab\.json could not be read, and its instances are empty in this build:\nversion: written in format 1/,
+    const said = result.warnings.join('\n');
+    expect(said).toMatch(
+      /Prefab assets\/prefabs\/Crate\.prefab\.json could not be read and is not in this build:\nversion: written in format 1/,
     );
-    expect(manifestOf(await readFile(join(outputDir, ...BUILD_LAYOUT.manifest.split('/')), 'utf8')).prefabs).toEqual({});
+    expect(said).toMatch(/Material assets\/materials\/mat-old\.material\.json could not be read and is not in this build:\nmaterial\./);
+    expect(said).not.toContain('mat-unused');
+    expect((await buildOf(outputDir)).libraries).toEqual({});
+  });
+
+  it('says when a document a shipped scene names is gone by the time it is read', async () => {
+    const { projectPath, templateRoot } = await makeProject();
+    const crate = createMeshEntity('box');
+    const prefabId = await createPrefab(projectPath, createPrefabDoc('Crate', [crate.entity], crate.entity.id));
+    const scenePath = join(projectPath, SCENES_DIR, 'main.scene.json');
+    const scene = unwrap(decodeScene(registries, await readFile(scenePath, 'utf8')), 'Scene file');
+    insertEntity(scene, createEntity('Crate', [createPrefabInstance(prefabId)]));
+    await writeFile(scenePath, serializeScene(registries, scene), 'utf8');
+
+    // Deleted in the Finder while the export runs, right after its look at the assets.
+    const assets = async () => {
+      const seen = await scanAssets(registries, projectPath);
+      await rm(join(projectPath, ASSETS_DIR, 'prefabs', 'Crate.prefab.json'));
+      return seen;
+    };
+    const result = await exportBuild(
+      { registries, playerRoots: [templateRoot] },
+      projectPath,
+      profile(),
+      join(projectPath, '..', 'out-gone'),
+      { exporting: new Set(), assets },
+      () => undefined,
+    );
+
+    expect(result.warnings).toEqual(['Prefab assets/prefabs/Crate.prefab.json could not be read and is not in this build.']);
   });
 
   it('carries the physics materials a shipped scene’s colliders link to, and no other', async () => {
@@ -510,9 +559,13 @@ describe('web export', () => {
     await exportInto(projectPath, profile(), outputDir, [templateRoot]);
 
     const build = await buildOf(outputDir);
-    expect(build.physicsMaterials).toEqual({ 'pm-ice': { ...createPhysicsMaterial(), friction: 0.05 } });
-    expect(build.assets['pm-ice']).toMatch(/^assets\/physics-materials\/Ice\./);
-    expect(build.assets).not.toHaveProperty('pm-unused');
+    expect(Object.keys(build.libraries['physicsMaterial'] ?? {})).toEqual(['pm-ice']);
+    const read = unwrap(decodeLibraries(registries, build.libraries), 'build.json');
+    expect(documentsOf(read, physicsMaterialKind).get(fixedId('asset', 'pm-ice'))).toEqual({
+      ...createPhysicsMaterial(),
+      friction: 0.05,
+    });
+    expect(await readdir(join(outputDir, 'game', 'assets'))).not.toContain('physics-materials');
   });
 
   it('renames an asset whose bytes changed, so a re-export is not served stale', async () => {
@@ -635,12 +688,9 @@ describe('web export', () => {
 
     const build = await buildOf(outputDir);
     const manifest = await scanAssets(registries, projectPath);
-    const gain = manifest.assets.find((asset) => asset.path.endsWith('gain.jpg'))!;
-    expect(build.textureEncodings[gain.id]).toBe('ultrahdr');
-
-    // Only the ones that need saying. Radiance and PNG are named by their
-    // extension, and listing them would be a second place to keep in step.
-    expect(Object.keys(build.textureEncodings)).toEqual([gain.id]);
+    const gain = assertDefined(manifest.assets.find((asset) => asset.path.endsWith('gain.jpg')), 'the Ultra HDR image');
+    expect(build.assetSettings[gain.id]).toMatchObject({ kind: 'texture', encoding: 'ultrahdr' });
+    expect(build.assetSettings['tex-used']).toMatchObject({ kind: 'texture', encoding: 'sdr' });
   });
 
   it('says when a name of the project will not be published by GitHub Pages', async () => {
@@ -740,7 +790,7 @@ describe('a profile that names a scene the project no longer has', () => {
     const build = await buildOf(outputDir);
     expect(build.scenes.map(({ id }) => id)).toEqual([scene.id]);
     expect(await readdir(join(outputDir, 'game', 'scenes'))).toEqual([
-      build.scenes[0]!.path.slice('scenes/'.length),
+      sceneAt(build).path.slice('scenes/'.length),
     ]);
   });
 
@@ -1078,7 +1128,7 @@ describe('the list of what an export wrote', () => {
     expect((await listOf(outputDir)).formatVersion).toBe(1);
     expect(paths).toContain('index.html');
     expect(paths).toContain('player/player.js');
-    expect(paths).toContain(`game/${build.scenes[0]!.path}`);
+    expect(paths).toContain(`game/${sceneAt(build).path}`);
     expect(paths).toContain(`game/${assertDefined(build.assets['tex-used'], 'the used texture')}`);
     // Itself included, and that is what a file of its own buys: a manifest
     // cannot carry its own digest, so `build.json` could not be checked while
@@ -1308,13 +1358,12 @@ describe('what a re-export takes back', () => {
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-noscripts');
     await exportInto(projectPath, profile(), outputDir, [templateRoot]);
-    await mkdir(join(outputDir, 'game', 'scripts'), { recursive: true });
-    await writeFile(join(outputDir, 'game', 'scripts', 'bundle.1a2b3c4d.mjs'), 'export {};', 'utf8');
+    await writeFile(join(outputDir, 'game', 'scripts.1a2b3c4d.mjs'), 'export {};', 'utf8');
 
     await exportInto(projectPath, profile(), outputDir, [templateRoot]);
 
-    expect(await readdir(join(outputDir, 'game'))).not.toContain('scripts');
-    expect((await buildOf(outputDir)).scripts).toBeNull();
+    expect((await readdir(join(outputDir, 'game'))).sort()).toEqual(['assets', 'build.json', 'scenes']);
+    expect((await buildOf(outputDir)).bundles).toEqual({});
   });
 
   it('a folder spelled differently by the previous build', async () => {
@@ -1409,7 +1458,7 @@ describe('what a scene needs beyond its slots', () => {
 
   async function setProjectSetting<T>(projectPath: string, setting: Setting<T>, value: T): Promise<void> {
     const file = join(projectPath, PROJECT_FILE_NAME);
-    const project = JSON.parse(await readFile(file, 'utf8')) as ProjectFile;
+    const project = unwrap(decodeProjectFile(JSON.parse(await readFile(file, 'utf8'))), PROJECT_FILE_NAME);
     await writeFile(file, JSON.stringify({ ...project, settings: withSetting(project.settings, setting, value) }), 'utf8');
   }
 
@@ -1450,7 +1499,7 @@ describe('what a scene needs beyond its slots', () => {
     expect(build.settings['scenes.loading']).toBe(loading.id);
     // Last, so it is never taken for the entry.
     expect(build.scenes.map(({ id }) => id).at(-1)).toBe(loading.id);
-    expect(build.scenes[0]!.name).toBe('main');
+    expect(sceneAt(build).name).toBe('main');
     expect(result.sceneCount).toBe(2);
     expect((await verifyBuild(outputDir)).ok).toBe(true);
   });
@@ -1572,11 +1621,17 @@ describe('what a published script bundle carries', () => {
     );
     const outputDir = join(projectPath, '..', 'out-bundle');
 
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    const { assetCount, size } = await exportInto(projectPath, profile(), outputDir, [templateRoot]);
 
+    // At the path the manifest gives, named by its content as every file of the game is.
     const build = await buildOf(outputDir);
-    expect(build.scripts).toMatch(/^scripts\/bundle\.[0-9a-f]{8}\.mjs$/);
-    const code = await readFile(inGame(outputDir, build.scripts!), 'utf8');
+    const bundle = assertDefined(build.bundles['script'], 'the script bundle in the build');
+    expect(bundle).toMatch(/^scripts\.[0-9a-f]{8}\.mjs$/);
+    // The kind's own row weighs it, and its asset is counted though it is no file.
+    expect(size.assets['script']).toBe((await readFile(inGame(outputDir, bundle))).byteLength);
+    expect(assetCount).toBe(4);
+    expect(build.assets).not.toHaveProperty('script-door');
+    const code = await readFile(inGame(outputDir, bundle), 'utf8');
     expect(code).not.toContain('sourceMappingURL');
     expect(code).not.toContain('a private note');
     // Relative to the project, so it reads as the project does.
@@ -1610,7 +1665,7 @@ describe('a scene whose id is not a name', () => {
     );
 
     expect(result.sceneCount).toBe(2);
-    const shipped = (await buildOf(outputDir)).scenes[1]!;
+    const shipped = sceneAt(await buildOf(outputDir), 1);
     expect(shipped).toMatchObject({ id: '../../escaped', name: 'evil' });
     expect(shipped.path).toMatch(/^scenes\/evil\.[0-9a-f]{8}\.json$/);
     expect(await readdir(join(projectPath, '..'))).not.toContain('escaped.json');
@@ -1648,7 +1703,7 @@ describe('what ships through a link', () => {
 
 /*
  * The first thing an author looks at after an export, and the one thing the
- * result could not answer: it counted scenes, assets and scripts, never bytes.
+ * result could not answer: it counted scenes and assets, never bytes.
  */
 describe('what the build weighs', () => {
   it('puts every file in one row, and the rows add up', async () => {
@@ -1664,9 +1719,10 @@ describe('what the build weighs', () => {
     expect(size.assets['texture']).toBeGreaterThan(0);
     expect(size.assets['audio']).toBeGreaterThan(0);
     // Nothing shipped of these, and the rows exist anyway: one per registered
-    // kind, so a module's kind arrives here on its own.
+    // kind, so a module's kind arrives here on its own. A script among them,
+    // whose row is its bundle's; a material's stays empty, being in `build.json`.
     expect(size.assets['model']).toBe(0);
-    expect(size.scripts).toBe(0);
+    expect(size.assets['script']).toBe(0);
 
     /*
      * The invariant that makes the breakdown worth reading. A set of numbers
@@ -1674,7 +1730,7 @@ describe('what the build weighs', () => {
      * row does not claim falls into `player` rather than into nothing.
      */
     const assets = Object.values(size.assets).reduce((sum, bytes) => sum + bytes, 0);
-    expect(size.player + size.scenes + size.scripts + assets).toBe(size.total);
+    expect(size.player + size.scenes + assets).toBe(size.total);
 
     // And the total is what the list says, since that is where it comes from —
     // minus the list itself, which cannot appear in it.

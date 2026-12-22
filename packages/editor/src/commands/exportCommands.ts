@@ -15,9 +15,8 @@ import { defineCommand, type Command } from './command';
  *
  * Biggest first, because the question is always which row to attack. Empty rows
  * are dropped: a build with no audio should not have to be read past a line
- * saying it has no audio. An asset row per registered kind, by its plural —
- * scripts' sources among them, which never ship: the compiled bundle is the
- * Scripts row above, and theirs is always empty.
+ * saying it has no audio. An asset row per registered kind, by its plural: the
+ * compiled scripts are the Scripts row.
  */
 function breakdown(kinds: CoreRegistries['assetKinds'], size: BuildSize): string {
   type Row = [label: string, bytes: number];
@@ -25,7 +24,6 @@ function breakdown(kinds: CoreRegistries['assetKinds'], size: BuildSize): string
   const rows: Row[] = [
     ['Player', size.player],
     ['Scenes', size.scenes],
-    ['Scripts', size.scripts],
   ];
   for (const kind of kinds.values()) rows.push([kind.plural, size.assets[kind.id] ?? 0]);
 
@@ -97,7 +95,6 @@ export function exportProject(registries: CoreRegistries, { host, notifications,
         formatBytes(result.size.total),
         `${result.sceneCount} scene${result.sceneCount === 1 ? '' : 's'}`,
         `${result.assetCount} asset${result.assetCount === 1 ? '' : 's'}`,
-        `${result.scriptCount} script${result.scriptCount === 1 ? '' : 's'}`,
       ].join(' · ');
 
       // The breakdown and the folder, with any warnings above them: a warning

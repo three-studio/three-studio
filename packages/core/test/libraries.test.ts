@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   MATERIAL_ASSET_VERSION,
   PHYSICS_MATERIAL_ASSET_VERSION,
+  assertDefined,
   createAssetId,
   createMaterial,
   createMeshEntity,
@@ -9,6 +10,7 @@ import {
   createPrefabDoc,
   decodeLibraries,
   documentsOf,
+  encodeLibraries,
   fixedId,
   jsonOf,
   materialKind,
@@ -93,6 +95,9 @@ describe('documents held by kind', () => {
     expect(documentsOf(libraries, prefabKind)).toEqual(new Map([[CRATE, crate]]));
     expect(documentsOf(libraries, prefabKind).get(CRATE)?.entities).toBeInstanceOf(Map);
     expect(documentsOf(libraries, physicsMaterialKind).size).toBe(0);
+    // Written again, as a build is: the values that were read, and no kind that holds nothing.
+    const empty: Libraries = new Map([...libraries, ['physicsMaterial', { format: assertDefined(physicsMaterialKind.library, 'its format'), documents: new Map() }]]);
+    expect(JSON.parse(jsonOf(encodeLibraries(registries, empty)))).toEqual(values());
   });
 
   it('are none for a kind another format read: a library is its own handle’s alone', () => {

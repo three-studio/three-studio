@@ -10,6 +10,7 @@ import {
   findComponent,
   decodeProjectSettings,
   decodeScene,
+  documentsOf,
   fixedId,
   isAssetId,
   type ComponentDoc,
@@ -18,7 +19,7 @@ import {
   prefabKind,
 } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readLibrary } from '../../../packages/project/src/assets/assetLibraries';
+import { readLibraries } from '../../../packages/project/src/assets/assetLibraries';
 import { readAssetMeta } from '../../../packages/project/src/assets/assetScan';
 import { readGlb } from '../../../packages/project/src/copies/glb';
 import { scanAssets } from '../../../packages/project/test/scan';
@@ -318,9 +319,9 @@ describe('each recipe at a reduced size, opened by the app', () => {
       .map((box) => box.transform.position[1]);
     expect(new Set(heights)).toEqual(new Set([0.5]));
 
-    const { documents: prefabs, refused } = await readLibrary(registries, written.path, prefabKind, await scanAssets(registries, written.path));
-    expect(refused.size).toBe(0);
-    const crate = prefabs.get(written.crate);
+    const libraries = await readLibraries(registries, written.path, (await scanAssets(registries, written.path)).assets);
+    expect(libraries.get(prefabKind.id)?.refused.size).toBe(0);
+    const crate = documentsOf(libraries, prefabKind).get(written.crate);
     if (!crate) throw new Error('the Crate prefab is not the one the project lists');
     expect(crate.name).toBe('Crate');
     expect(crate.entities.size).toBe(1);

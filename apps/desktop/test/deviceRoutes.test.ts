@@ -15,12 +15,12 @@ import {
   noOverrides,
   createEmptyScene,
   createMeshEntity,
+  decodeBuildManifest,
   decodeScene,
   encodeLaunchSnapshot,
   fixedId,
   insertEntity,
   serializeScene,
-  type BuildManifest,
   type SettingsValues,
   type LaunchSnapshot,
   unwrap,
@@ -687,7 +687,7 @@ describe('build.json', () => {
 
     const answer = await ask(under('game/build.json'));
 
-    const served = JSON.parse(answer.body.toString()) as BuildManifest;
+    const served = unwrap(decodeBuildManifest(JSON.parse(answer.body.toString())), 'build.json');
     expect(served.settings).toMatchObject({ 'rendering.forceWebGL': true, 'rendering.maxPixelRatio': 1 });
     expect(answer.headers['cache-control']).toBe('no-store');
     // What the launch keeps is the project's: unticked, the next one is too.
@@ -794,18 +794,22 @@ describe('a model’s side files', () => {
   });
 });
 
-describe('the script bundle', () => {
-  it('is the launch’s, never kept', async () => {
-    const answer = await ask(under('game/scripts.mjs'));
+describe('a kind’s bundle', () => {
+  it('is the launch’s, at the path its manifest gives, never kept', async () => {
+    const path = assertDefined(launch.manifest.bundles['script'], 'the script bundle’s path');
+    const answer = await ask(under(`game/${path}`));
 
     expect(answer.status).toBe(200);
-    expect(answer.body.toString()).toBe(launch.scripts);
+    expect(answer.body.toString()).toBe(launch.bundles.get(path));
     expect(answer.headers['content-type']).toBe('text/javascript; charset=utf-8');
     expect(answer.headers['cache-control']).toBe('no-store');
   });
 
-  it('is not there for a launch without scripts', async () => {
-    current = { ...launch, scripts: null };
+  it('is served by its path alone, and is not there for a launch without one', async () => {
+    expect((await ask(under('game/script.mjs'))).status).toBe(404);
+    expect((await ask(under('game/scripts.mjs/scripts.mjs'))).status).toBe(404);
+
+    current = { ...launch, bundles: new Map() };
 
     expect((await ask(under('game/scripts.mjs'))).status).toBe(404);
   });

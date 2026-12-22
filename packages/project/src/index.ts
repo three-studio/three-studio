@@ -12,7 +12,7 @@ export { activateBackend, createBackendRegistries, type BackendRegistries } from
 export { serveChannel, type ServedChannel } from './backend/channel';
 export type { AskingWindow, BackendCall, BackendHost } from './backend/host';
 export type { AppData, AppDataFile } from './backend/appData';
-export type { AssetKindBackend, CopySource, ProjectRegistries } from './kinds/kindBackend';
+export type { AssetKindBackend, CopySource, KindBundle, ProjectRegistries } from './kinds/kindBackend';
 
 // Files written whole, and paths that stay inside the folder they are named in.
 export { atomicWrite } from './atomicWrite';

@@ -24,12 +24,9 @@ function manifest(overrides: Partial<BuildManifest> = {}): BuildManifest {
     settings: { 'rendering.exposure': 1.5 },
     scenes: [{ id: fixedId('scene', 'main'), name: 'Main', path: 'scenes/main.json' }],
     assets: {},
-    materials: {},
-    physicsMaterials: {},
-    prefabs: {},
-    textureEncodings: {},
     assetSettings: {},
-    scripts: null,
+    libraries: {},
+    bundles: {},
     ...overrides,
   };
 }

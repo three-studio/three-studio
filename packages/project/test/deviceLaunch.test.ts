@@ -109,7 +109,7 @@ describe('a launch', () => {
       scenes,
       assets: (await target.listAssets()).manifest.assets,
       title: 'Races',
-      scripts: launch.scripts,
+      bundles: new Map([['script', 'scripts.mjs']]),
     });
     expect(launch.manifest).toEqual(expected);
     expect(expected.title).toBe('Races');
@@ -137,10 +137,12 @@ describe('a launch', () => {
     const launch = await withScript.prepareLaunch(await snapshot(withScript));
     const bare = await without.prepareLaunch(await snapshot(without));
 
-    expect(launch.scripts).toMatch(/export\s*\{[^}]*\bscripts\b/);
-    expect(launch.manifest.scripts).toBe('scripts.mjs');
-    expect(bare.scripts).toBeNull();
-    expect(bare.manifest.scripts).toBeNull();
+    // By the path the manifest gives, which is where a device asks for it.
+    expect(launch.manifest.bundles).toEqual({ script: 'scripts.mjs' });
+    expect([...launch.bundles.keys()]).toEqual(['scripts.mjs']);
+    expect(launch.bundles.get('scripts.mjs')).toMatch(/export\s*\{[^}]*\bscripts\b/);
+    expect(bare.bundles.size).toBe(0);
+    expect(bare.manifest.bundles).toEqual({});
   });
 
   it('is refused when a script does not compile, in the compiler’s words', async () => {

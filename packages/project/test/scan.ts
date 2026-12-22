@@ -1,4 +1,4 @@
-import type { AssetManifest } from '@three-studio/core';
+import { scriptKind, type AssetManifest } from '@three-studio/core';
 import type { ScriptBuildResult } from '@three-studio/host-api';
 import { createAssetIndex } from '../src/assets/assetIndex';
 import type { ProjectRegistries } from '../src/kinds/kindBackend';
@@ -20,5 +20,6 @@ export async function buildScripts(
   projectPath: string,
   purpose: ScriptBuildPurpose = 'play',
 ): Promise<ScriptBuildResult> {
-  return compileScripts(projectPath, (await scanAssets(registries, projectPath)).assets, purpose);
+  const { assets } = await scanAssets(registries, projectPath);
+  return compileScripts(projectPath, assets.filter(({ kind }) => kind === scriptKind.id), purpose);
 }

@@ -10,6 +10,7 @@ import {
   createMeshEntity,
   createPhysicsMaterial,
   createPrefabDoc,
+  documentsOf,
   fixedId,
   materialKind,
   physicsMaterialKind,
@@ -17,7 +18,7 @@ import {
   writeDocument,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import { createDocument, readLibrary, readLibraryTexts, saveDocument } from '../src/assets/assetLibraries';
+import { createDocument, readLibraries, readLibraryTexts, saveDocument } from '../src/assets/assetLibraries';
 import { hashFile } from '../src/assets/assetFiles';
 import { builtInRegistries, sidecarText } from './registries';
 import { scanAssets } from './scan';
@@ -72,15 +73,19 @@ describe('a document read in this process', () => {
     // Written before a property existed: nothing fills it now.
     await put(root, 'materials/Old.material.json', OLD, 'material', JSON.stringify({ version: MATERIAL_ASSET_VERSION, material: { color: '#ff0000' } }));
 
-    const { documents, refused } = await readLibrary(registries, root, materialKind, await scanAssets(registries, root));
+    const libraries = await readLibraries(registries, root, (await scanAssets(registries, root)).assets);
 
+    // Every library kind, one with no file of its own among them.
+    expect([...libraries.keys()].sort()).toEqual(['material', 'physicsMaterial', 'prefab']);
+    const documents = documentsOf(libraries, materialKind);
     expect([...documents.keys()]).toEqual([STONE]);
     expect(documents.get(STONE)?.color).toBe(createMaterial().color);
-    expect(refused.get(FUTURE)).toMatchObject({ path: 'assets/materials/Future.material.json' });
-    expect(refused.get(FUTURE)?.diagnostics.map((fault) => fault.message)).toEqual([
+    const refused = libraries.get('material')?.refused;
+    expect(refused?.get(FUTURE)).toMatchObject({ path: 'assets/materials/Future.material.json' });
+    expect(refused?.get(FUTURE)?.diagnostics.map((fault) => fault.message)).toEqual([
       `written in format 99; this build reads format ${MATERIAL_ASSET_VERSION} and does not convert it`,
     ]);
-    expect(refused.get(OLD)?.diagnostics.map((fault) => fault.path.join('.'))).toContain('material.roughness');
+    expect(refused?.get(OLD)?.diagnostics.map((fault) => fault.path.join('.'))).toContain('material.roughness');
   });
 });
 

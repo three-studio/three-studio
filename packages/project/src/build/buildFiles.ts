@@ -225,7 +225,7 @@ export function sizeOf(registries: CoreRegistries, files: readonly PlannedFile[]
   // Every registered kind, so the report's rows are the same whatever shipped.
   const assets: Record<string, number> = {};
   for (const kind of registries.assetKinds.values()) assets[kind.id] = 0;
-  const size = { total: 0, player: 0, scenes: 0, scripts: 0 };
+  const size = { total: 0, player: 0, scenes: 0 };
 
   for (const file of files) {
     size.total += file.bytes;
@@ -233,9 +233,8 @@ export function sizeOf(registries: CoreRegistries, files: readonly PlannedFile[]
       case 'scene':
         size.scenes += file.bytes;
         break;
-      case 'scripts':
-        size.scripts += file.bytes;
-        break;
+      // A kind's one file is its assets, as a file of each would be.
+      case 'bundle':
       case 'asset':
         assets[file.role.assetKind] = (assets[file.role.assetKind] ?? 0) + file.bytes;
         break;

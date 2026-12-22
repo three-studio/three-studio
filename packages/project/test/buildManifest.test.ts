@@ -1,9 +1,10 @@
 import {
   BUILD_FORMAT_VERSION,
-  createPhysicsMaterial,
-  createPrefabDoc,
+  decodeBuildManifest,
   defaultSettings,
   fixedId,
+  textureKind,
+  unwrap,
   type AssetEntry,
   type AssetId,
   type AssetKind,
@@ -49,10 +50,8 @@ function contents(overrides: Partial<ManifestContents> = {}): ManifestContents {
     settings: {},
     scenes: [{ id: fixedId('scene', 'main'), name: 'Main', path: 'scenes/main.json' }],
     assets: [],
-    materials: new Map(),
-    physicsMaterials: new Map(),
-    prefabs: new Map(),
-    scripts: null,
+    libraries: {},
+    bundles: new Map(),
     ...overrides,
   };
 }
@@ -64,44 +63,47 @@ describe('assembling build.json', () => {
     // machines showed a diff in a build that had not changed.
     const a = { entry: asset(fixedId('asset', 'tex-a'), 'texture', 'assets/textures/a.png'), path: 'textures/a.1.png' };
     const b = { entry: asset(fixedId('asset', 'tex-b'), 'texture', 'assets/textures/b.png'), path: 'textures/b.2.png' };
-    const material = (color: string) => ({ color }) as never;
-    // Each library in one order, and in the other: a Map keeps the order it was filled in.
-    const materials = [
-      [fixedId('asset', 'mat-a'), material('#a')],
-      [fixedId('asset', 'mat-b'), material('#b')],
-    ] as const;
-    const physicsMaterials = [
-      [fixedId('asset', 'pm-a'), createPhysicsMaterial()],
-      [fixedId('asset', 'pm-b'), createPhysicsMaterial()],
-    ] as const;
-    const prefabs = [
-      [fixedId('asset', 'pre-a'), createPrefabDoc('A', [], fixedId('entity', 'root'))],
-      [fixedId('asset', 'pre-b'), createPrefabDoc('B', [], fixedId('entity', 'root'))],
-    ] as const;
+    const stone = { version: 1, material: { color: '#a' } };
+    const ice = { version: 1, material: { friction: 0 } };
 
-    const one = assembleManifest(registries, 
+    // Each kind and each document in one order, and in the other: a record keeps the order it was filled in.
+    const one = assembleManifest(
       contents({
         assets: [a, b],
-        materials: new Map(materials),
-        physicsMaterials: new Map(physicsMaterials),
-        prefabs: new Map(prefabs),
+        libraries: { material: { 'mat-a': stone, 'mat-b': stone }, physicsMaterial: { 'pm-a': ice, 'pm-b': ice } },
+        bundles: new Map([
+          ['prefab', 'prefabs.1.bin'],
+          ['script', 'scripts.2.mjs'],
+        ]),
       }),
     );
-    const other = assembleManifest(registries, 
+    const other = assembleManifest(
       contents({
         assets: [b, a],
-        materials: new Map([...materials].reverse()),
-        physicsMaterials: new Map([...physicsMaterials].reverse()),
-        prefabs: new Map([...prefabs].reverse()),
+        libraries: { physicsMaterial: { 'pm-b': ice, 'pm-a': ice }, material: { 'mat-b': stone, 'mat-a': stone } },
+        bundles: new Map([
+          ['script', 'scripts.2.mjs'],
+          ['prefab', 'prefabs.1.bin'],
+        ]),
       }),
     );
     expect(JSON.stringify(other)).toBe(JSON.stringify(one));
-    expect(Object.keys(one.physicsMaterials)).toEqual(['pm-a', 'pm-b']);
+    expect(Object.keys(one.libraries)).toEqual(['material', 'physicsMaterial']);
+    expect(Object.keys(one.libraries['physicsMaterial'] ?? {})).toEqual(['pm-a', 'pm-b']);
+  });
+
+  it('leaves out a kind with nothing to ship, and is read back whole by the player’s decoder', () => {
+    const build = assembleManifest(contents({ libraries: { material: {}, prefab: { crate: { version: 3 } } } }));
+    expect(build.libraries).toEqual({ prefab: { crate: { version: 3 } } });
+    expect(build.bundles).toEqual({});
+    expect(unwrap(decodeBuildManifest(JSON.parse(JSON.stringify(build))), 'build.json')).toEqual(build);
   });
 
   it('describes each shipped asset at the path it was given', () => {
     const texture = defaultSettings(registries, 'texture', 'brick.png');
-    const gain = { ...defaultSettings(registries, 'texture', 'gain.jpg'), encoding: 'ultrahdr' } as AssetSettings;
+    // An image whose file name does not say how it stores light: its settings do.
+    const gain: AssetSettings = { ...textureKind.create(), encoding: 'ultrahdr' };
+    const beep = asset(fixedId('asset', 'beep'), 'audio', 'assets/audio/beep.wav');
     const shipped: ShippedAsset[] = [
       {
         entry: asset(fixedId('asset', 'brick'), 'texture', 'assets/textures/brick.png', texture),
@@ -111,23 +113,17 @@ describe('assembling build.json', () => {
         entry: asset(fixedId('asset', 'gain'), 'texture', 'assets/textures/gain.jpg', gain),
         path: 'textures/gain.2.jpg',
       },
-      { entry: asset(fixedId('asset', 'beep'), 'audio', 'assets/audio/beep.wav'), path: 'audio/beep.3.wav' },
+      { entry: beep, path: 'audio/beep.3.wav' },
     ];
 
-    const build = assembleManifest(registries, contents({ assets: shipped }));
+    const build = assembleManifest(contents({ assets: shipped }));
 
     expect(build.assets).toEqual({
       brick: 'textures/brick.1.png',
       gain: 'textures/gain.2.jpg',
       beep: 'audio/beep.3.wav',
     });
-    // Only the image whose file name does not say how it stores light.
-    expect(build.textureEncodings).toEqual({ gain: 'ultrahdr' });
-    expect(build.assetSettings).toEqual({
-      brick: texture,
-      gain,
-      beep: shipped[2]!.entry.settings,
-    });
+    expect(build.assetSettings).toEqual({ brick: texture, gain, beep: beep.settings });
   });
 
   it('carries the settings as overrides by id, as given, and nothing beside them', () => {
@@ -135,7 +131,7 @@ describe('assembling build.json', () => {
     // `rendering`. This file only ever travels with its own player, so a field
     // kept for an older reader is a field nobody reads.
     const settings = { 'rendering.forceWebGL': true, 'scenes.loading': 'loading', 'weather.wind': 3 };
-    const build = assembleManifest(registries, contents({ settings }));
+    const build = assembleManifest(contents({ settings }));
     expect(build.settings).toEqual(settings);
     expect(Object.keys(build)).not.toContain('forceWebGL');
     expect(Object.keys(build)).not.toContain('rendering');
@@ -149,20 +145,15 @@ describe('assembling build.json', () => {
       { id: fixedId('scene', 'a'), name: 'Level', path: 'scenes/level.1.json' },
       { id: fixedId('scene', 'c'), name: '__proto__', path: 'scenes/proto.3.json' },
     ];
-    const build = assembleManifest(registries, contents({ scenes }));
+    const build = assembleManifest(contents({ scenes }));
     expect(build.scenes).toEqual(scenes);
     expect(Object.keys(build)).not.toContain('sceneNames');
   });
 
   it('passes the rest through, and says which format it is', () => {
-    const build = assembleManifest(registries, 
-      contents({
-        title: 'Mine',
-        scripts: 'scripts/bundle.1a2b3c4d.mjs',
-      }),
-    );
+    const build = assembleManifest(contents({ title: 'Mine', bundles: new Map([['script', 'scripts.1a2b3c4d.mjs']]) }));
     expect(build.title).toBe('Mine');
-    expect(build.scripts).toBe('scripts/bundle.1a2b3c4d.mjs');
+    expect(build.bundles).toEqual({ script: 'scripts.1a2b3c4d.mjs' });
     expect(build.formatVersion).toBe(BUILD_FORMAT_VERSION);
   });
 });

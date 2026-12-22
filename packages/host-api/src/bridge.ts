@@ -251,8 +251,8 @@ export interface ExportProgress {
  * What a build weighs, in bytes, and where the weight is.
  *
  * The first thing an author looks at after an export, and the one thing the
- * result could not answer: it counted scenes, assets and scripts, and never
- * counted bytes.
+ * result could not answer: it counted scenes and assets, and never counted
+ * bytes.
  *
  * Every file the export wrote falls in exactly one row, so the parts sum to
  * `total`. That is what makes a breakdown worth reading — a set of numbers that
@@ -265,20 +265,20 @@ export interface BuildSize {
    */
   total: number;
   /**
-   * The page, the engine bundle and the build's own manifest — what a build
-   * carries whatever is in it.
+   * The page, the engine bundle and the build's own manifest, the materials
+   * and the prefabs in it — what a build carries whatever is in it.
    *
    * Also where anything the rows below do not claim lands, so the parts always
    * sum to the total rather than nearly summing to it.
    */
   player: number;
   scenes: number;
-  /** The compiled behaviour bundle. */
-  scripts: number;
   /**
-   * What shipped out of `assets/`, by the kind's id — every registered kind,
-   * a module's included, so a kind added arrives here with nothing to edit.
-   * A record, the JSON form: the report reads it by each registered kind.
+   * What shipped out of `assets/` as files, by the kind's id — every registered
+   * kind, a module's included, so a kind added arrives here with nothing to
+   * edit. The compiled scripts are their kind's; a document is in the manifest,
+   * which is the player's row. A record, the JSON form: the report reads it by
+   * each registered kind.
    */
   assets: Readonly<Record<string, number>>;
 }
@@ -286,8 +286,8 @@ export interface BuildSize {
 export interface ExportResult {
   outputDir: string;
   sceneCount: number;
+  /** Every asset in the build, whichever way it ships: a file, a document of the manifest, part of its kind's bundle. */
   assetCount: number;
-  scriptCount: number;
   size: BuildSize;
   /** Non-fatal: assets a scene references that are no longer in the project. */
   warnings: string[];
@@ -525,7 +525,6 @@ function readBuildSize(size: RecordReader): BuildSize {
     total: size.read('total', checks.number),
     player: size.read('player', checks.number),
     scenes: size.read('scenes', checks.number),
-    scripts: size.read('scripts', checks.number),
     assets: size.decode('assets', recordDecoder(checks.string, checked(checks.number))) ?? {},
   };
 }
@@ -537,7 +536,6 @@ export function decodeExportResult(value: unknown, path: DecodePath = []): Decod
     outputDir: result.read('outputDir', checks.string),
     sceneCount: result.read('sceneCount', checks.number),
     assetCount: result.read('assetCount', checks.number),
-    scriptCount: result.read('scriptCount', checks.number),
     size: readBuildSize(result.record('size')),
     warnings: result.read('warnings', listOf(checks.string)),
   });

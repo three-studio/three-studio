@@ -76,6 +76,22 @@ export function documentsOf<D>(libraries: Libraries, kind: LibraryKind<D>): Read
 export type LibraryValues = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 
 /**
+ * Documents as the JSON of their files, a Map in one standing for an object:
+ * `jsonOf` writes it, and `decodeLibraries` reads back what it wrote. A kind
+ * with no document is left out.
+ */
+export function encodeLibraries(registries: CoreRegistries, libraries: Libraries): LibraryValues {
+  return Object.fromEntries(
+    [...libraries]
+      .filter(([, { documents }]) => documents.size > 0)
+      .map(([kind, { format, documents }]) => [
+        kind,
+        Object.fromEntries([...documents].map(([id, document]) => [id, format.encode(registries, document)])),
+      ]),
+  );
+}
+
+/**
  * Documents read each by its kind, every fault of every one at its place:
  * `libraries.material.<id>.material.roughness`. A kind these registries do not
  * hold is passed by: its module is not here to read it, nor to draw it.

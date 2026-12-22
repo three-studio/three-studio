@@ -11,8 +11,9 @@ import {
   writeDocument,
   type AssetEntry,
   type AssetId,
-  type AssetManifest,
+  type AssetKind,
   type CoreRegistries,
+  type HeldDocuments,
   type LibraryKind,
   type LibraryTexts,
   type RefusedFile,
@@ -42,21 +43,25 @@ function libraryOf(registries: CoreRegistries, id: string): { kind: LibraryKind<
 }
 
 /**
- * Each document of `kind` among `assets`, as its file's text, by asset id.
- * Only the files its format's suffix names: a TSL material is a material, and
- * no document. A file gone by the time it is read is left out.
+ * Whether an asset is one of its kind's documents: a file its format's suffix
+ * names. A TSL material is a material, and no document.
  */
+export function isDocument({ assetKinds }: CoreRegistries, { kind, path }: AssetEntry): boolean {
+  const suffix = assetKinds.get(kind)?.library?.suffix;
+  return suffix !== undefined && path.endsWith(suffix);
+}
+
+/** Each document of `kind` among `assets`, as its file's text, by asset id. A file gone by the time it is read is left out. */
 async function documentTexts(
+  registries: CoreRegistries,
   projectPath: string,
-  kind: LibraryKind<unknown>,
+  kind: AssetKind,
   assets: readonly AssetEntry[],
 ): Promise<Map<AssetId, { readonly path: string; readonly text: string }>> {
   const texts = new Map<AssetId, { readonly path: string; readonly text: string }>();
-  const suffix = kind.library?.suffix;
-  if (suffix === undefined) return texts;
   await Promise.all(
     assets
-      .filter((asset) => asset.kind === kind.id && asset.path.endsWith(suffix))
+      .filter((asset) => asset.kind === kind && isDocument(registries, asset))
       .map(async (asset) => {
         try {
           texts.set(asset.id, { path: asset.path, text: await readFile(resolveInside(projectPath, asset.path), 'utf8') });
@@ -79,7 +84,7 @@ export async function readLibraryTexts(
   assets: readonly AssetEntry[],
 ): Promise<LibraryTexts> {
   const read = await Promise.all(
-    [...registries.assetKinds.values()].map(async (kind) => [kind.id, await documentTexts(projectPath, kind, assets)] as const),
+    registries.assetKinds.values().map(async ({ id }) => [id, await documentTexts(registries, projectPath, id, assets)] as const),
   );
   return Object.fromEntries(
     read
@@ -88,27 +93,38 @@ export async function readLibraryTexts(
   );
 }
 
+/** One kind's documents, read in this process, with the files it refused and why. */
+export interface ReadLibrary extends HeldDocuments {
+  readonly refused: ReadonlyMap<AssetId, RefusedFile>;
+}
+
 /**
- * The documents of one library kind, decoded, by asset id, and those it
- * refuses with why: for a reader in this process — the build. One that does
- * not decode — of another format, which nothing converts, or with a field this
- * build cannot read — is left out and must not cost the others: what links it
- * plays its own values, and a prefab's instances are empty and say so.
+ * The documents of every library kind, decoded, by kind then by asset id: for a
+ * reader in this process — the build. One that does not decode — of another
+ * format, which nothing converts, or with a field this build cannot read — is
+ * left out and must not cost the others: what links it plays its own values, and
+ * a prefab's instances are empty and say so.
  */
-export async function readLibrary<D>(
+export async function readLibraries(
   registries: CoreRegistries,
   projectPath: string,
-  kind: LibraryKind<D>,
-  manifest: AssetManifest,
-): Promise<{ documents: Map<AssetId, D>; refused: Map<AssetId, RefusedFile> }> {
-  const documents = new Map<AssetId, D>();
-  const refused = new Map<AssetId, RefusedFile>();
-  for (const [id, { path, text }] of await documentTexts(projectPath, kind, manifest.assets)) {
-    const decoded = readDocument(registries, kind, text, id);
-    if (decoded.ok) documents.set(id, decoded.value);
-    else refused.set(id, { path, diagnostics: decoded.diagnostics });
-  }
-  return { documents, refused };
+  assets: readonly AssetEntry[],
+): Promise<ReadonlyMap<AssetKind, ReadLibrary>> {
+  const libraries = new Map<AssetKind, ReadLibrary>();
+  await Promise.all(
+    registries.assetKinds.values().map(async (kind) => {
+      if (kind.library === undefined) return;
+      const documents = new Map<AssetId, unknown>();
+      const refused = new Map<AssetId, RefusedFile>();
+      libraries.set(kind.id, { format: kind.library, documents, refused });
+      for (const [id, { path, text }] of await documentTexts(registries, projectPath, kind.id, assets)) {
+        const decoded = readDocument(registries, kind, text, id);
+        if (decoded.ok) documents.set(id, decoded.value);
+        else refused.set(id, { path, diagnostics: decoded.diagnostics });
+      }
+    }),
+  );
+  return libraries;
 }
 
 /**

@@ -8,11 +8,12 @@ import {
   buildActiveProfile,
   buildProfiles,
   decodeScene,
+  documentsOf,
+  encodeLibraries,
   formatDiagnostics,
   jsonOf,
   materialKind,
   normalizeBasePath,
-  physicsMaterialKind,
   prefabKind,
   scenesLoading,
   scenesPersistent,
@@ -22,7 +23,7 @@ import {
   type AssetId,
   type AssetManifest,
   type BuildProfile,
-  type CoreRegistries,
+  type Libraries,
   type SceneDoc,
   type SceneEntry,
   type SceneId,
@@ -34,16 +35,18 @@ import { resolveInside } from '../paths';
 import { projectSettings, readProject } from '../projectFile';
 import { discoverScenes } from '../sceneScan';
 import { AssetError } from '../assets/assetFiles';
-import { readLibrary } from '../assets/assetLibraries';
+import { readLibraries } from '../assets/assetLibraries';
+import type { ProjectRegistries } from '../kinds/kindBackend';
 import { findTemplate } from './prebuilt';
 import { sizeOf } from './buildFiles';
 import { BuildPlan } from './buildPlan';
 import { assembleManifest } from './manifest';
 import { BUILD_ROOTS, claimOutputFolder } from './outputFolder';
+import { shippingOf } from './shipping';
 import { planAssets } from './steps/assets';
+import { planBundles } from './steps/bundles';
 import { planPlayer } from './steps/player';
 import { planScenes } from './steps/scenes';
-import { planScripts } from './steps/scripts';
 import { writeBuild } from './writeBuild';
 
 /*
@@ -97,9 +100,9 @@ export interface ExportSource {
  * Writes a self-contained web build from a build profile.
  *
  * The player itself is prebuilt (`apps/web-template`), so exporting copies it
- * and adds what the profile asks for: the scenes, the assets they reference,
- * the materials they link to, and the compiled scripts. No bundler runs here —
- * an export should not depend on a toolchain being installed next to the app.
+ * and adds what the profile asks for: the scenes, the assets and the documents
+ * they reference, and the compiled scripts. No bundler runs here — an export
+ * should not depend on a toolchain being installed next to the app.
  *
  * **Planned, then written.** Every file is decided, read and hashed first, and
  * nothing in the output folder changes until all of it has worked: a script
@@ -177,7 +180,7 @@ export async function exportBuild(
 
 /** Everything the export decides, read and hashed, with nothing written. */
 async function planExport(
-  registries: CoreRegistries,
+  registries: ProjectRegistries,
   plan: BuildPlan,
   projectPath: string,
   assetsNow: ExportSource['assets'],
@@ -276,12 +279,9 @@ async function planExport(
 
   report(0.15, 'Scanning assets');
   const manifest = await assetsNow();
-  const [{ documents: materials }, { documents: physicsMaterials }, { documents: prefabs, refused: refusedPrefabs }] =
-    await Promise.all([
-      readLibrary(registries, projectPath, materialKind, manifest),
-      readLibrary(registries, projectPath, physicsMaterialKind, manifest),
-      readLibrary(registries, projectPath, prefabKind, manifest),
-    ]);
+  const libraries = await readLibraries(registries, projectPath, manifest.assets);
+  const materials = documentsOf(libraries, materialKind);
+  const prefabs = documentsOf(libraries, prefabKind);
   const byId = new Map(manifest.assets.map((asset) => [asset.id, asset]));
 
   report(0.2, 'Reading the player');
@@ -314,37 +314,45 @@ async function planExport(
         )),
   ].sort();
 
-  const shippable: AssetEntry[] = [];
+  // Each the one way its kind ships: a file here, a document in the manifest, or
+  // its kind's bundle, which holds every asset of the kind, named by a scene or not.
+  const files: AssetEntry[] = [];
   for (const id of referenced) {
     const entry = byId.get(id);
     if (!entry) {
       warnings.push(`Asset ${id} is referenced by a scene but is not in the project.`);
       continue;
     }
-    // Scripts ship compiled, not as source: the build has no TypeScript in it.
-    if (entry.kind !== 'script') shippable.push(entry);
+    const shipping = shippingOf(registries, entry);
+    if (shipping === 'file') files.push(entry);
+    // A document that was refused, or gone before it was read, ships nowhere: a
+    // prefab's instances are empty and a material's links play their own values,
+    // as in the editor, which names the file too.
+    const library = libraries.get(entry.kind);
+    if (shipping === 'document' && library?.documents.has(id) !== true) {
+      const label = registries.assetKinds.get(entry.kind)?.label ?? entry.kind;
+      const faults = library?.refused.get(id)?.diagnostics ?? [];
+      const said = `${label} ${entry.path} could not be read and is not in this build`;
+      warnings.push(formatDiagnostics(faults.length > 0 ? `${said}:` : `${said}.`, faults));
+    }
   }
-  const assets = await planAssets(registries, plan, projectPath, shippable, (done, total) =>
+  const assets = await planAssets(registries, plan, projectPath, files, (done, total) =>
     report(0.25 + 0.4 * (done / Math.max(total, 1)), 'Reading assets'),
   );
   warnings.push(...assets.warnings);
 
-  // A prefab this build refuses ships nowhere: the instances of one the build
-  // names are empty in it, as they are in the editor, which says so as it says
-  // an unknown type below is not followed.
-  for (const [id, file] of refusedPrefabs) {
-    if (referenced.includes(id)) {
-      warnings.push(formatDiagnostics(`Prefab ${file.path} could not be read, and its instances are empty in this build:`, file.diagnostics));
-    }
-  }
+  // Only what a shipped scene links to. An unused material or prefab asset is
+  // no more part of the build than an unused texture is.
+  const shippedLibraries: Libraries = new Map(
+    [...libraries].map(([kind, { format, documents }]) => [kind, { format, documents: pick(documents, referenced) }]),
+  );
 
   // A plugin's component, or a newer editor's: kept as found, and opaque. What
   // it needs cannot ship, and a scene that works in the editor holding the
   // plugin should not fail in silence everywhere else.
-  const shippedPrefabs = pick(prefabs, referenced);
   for (const [label, host] of [
     ...scenes.map(({ entry, scene }) => [`Scene "${entry.name}"`, scene] as const),
-    ...[...shippedPrefabs].map(([id, prefab]) => [`Prefab ${id}`, prefab] as const),
+    ...[...documentsOf(shippedLibraries, prefabKind)].map(([id, prefab]) => [`Prefab ${id}`, prefab] as const),
   ]) {
     const unknown = unknownComponentTypes(host);
     if (unknown.length > 0) {
@@ -357,8 +365,8 @@ async function planExport(
 
   const shippedScenes = planScenes(registries, plan, scenes);
 
-  report(0.7, 'Compiling scripts');
-  const scripts = await planScripts(plan, projectPath, manifest.assets);
+  report(0.7, 'Compiling');
+  const bundles = await planBundles(registries, plan, projectPath, manifest.assets);
 
   /*
    * One file, and the only one the player reads before it knows anything.
@@ -367,7 +375,7 @@ async function planExport(
    * beside this one — three more round trips before the first frame, for
    * documents that are small and always needed. See format 4.
    */
-  const build = assembleManifest(registries, {
+  const build = assembleManifest({
     title,
     // The project's as found, every id kept — the player reads those its
     // build registers — with the build's own loading scene, `null` when its
@@ -375,12 +383,8 @@ async function planExport(
     settings: withSetting(withSetting(project.settings, scenesLoading, loadingScene), scenesPersistent, persistent),
     scenes: shippedScenes,
     assets: assets.shipped,
-    // Only what a shipped scene links to. An unused material or prefab asset is
-    // no more part of the build than an unused texture is.
-    materials: pick(materials, referenced),
-    physicsMaterials: pick(physicsMaterials, referenced),
-    prefabs: shippedPrefabs,
-    scripts: scripts.file,
+    libraries: encodeLibraries(registries, shippedLibraries),
+    bundles: bundles.paths,
   });
   plan.addBytes(BUILD_LAYOUT.manifest, jsonOf(build, 2), { kind: 'manifest' });
 
@@ -404,8 +408,11 @@ async function planExport(
 
   return {
     sceneCount: scenes.length,
-    assetCount: assets.shipped.length,
-    scriptCount: scripts.count,
+    // Every asset that ships, whichever way it does.
+    assetCount:
+      assets.shipped.length +
+      [...shippedLibraries.values()].reduce((count, { documents }) => count + documents.size, 0) +
+      bundles.assetCount,
     warnings,
   };
 }

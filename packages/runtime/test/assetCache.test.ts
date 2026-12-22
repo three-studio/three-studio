@@ -342,6 +342,26 @@ describe('an image', () => {
     expect(map.generateMipmaps).toBe(false);
   });
 
+  it('stores light as its settings say, and as its name does when it has none', () => {
+    const SKY = fixedId('asset', 'sky');
+    const PHOTO = fixedId('asset', 'photo');
+    const urls = new Map<AssetId, string>([
+      [BRICKS, 'http://127.0.0.1/gain.jpg'],
+      [SKY, 'http://127.0.0.1/sky.hdr'],
+      [PHOTO, 'http://127.0.0.1/photo.jpg'],
+    ]);
+    // An Ultra HDR image is a `.jpg`: what its bytes said at import is all that tells it from a photograph.
+    const settings = { ...textureKind.create(), encoding: 'ultrahdr' } as const;
+    const cache = new AssetCache(registries, {
+      resolver: { url: (id) => urls.get(id) ?? null, settings: (id) => (id === BRICKS ? settings : null) },
+      idleBudgetBytes: 0,
+    });
+
+    expect(cache.isLinearTexture(BRICKS)).toBe(true);
+    expect(cache.isLinearTexture(SKY)).toBe(true);
+    expect(cache.isLinearTexture(PHOTO)).toBe(false);
+  });
+
   it('is decoded once for two holds, each a clone of its own sharing the image', () => {
     const loads = stubImages({ manual: true });
     const cache = cacheOver(null, 0);

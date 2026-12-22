@@ -1,14 +1,15 @@
-import type { AssetKind, AssetKindId, AssetSettings, CoreRegistries, Registry } from '@three-studio/core';
+import type { AssetEntry, AssetKind, AssetKindId, AssetSettings, CoreRegistries, Registry } from '@three-studio/core';
 import type { ImageSize } from '../images/textureProcessing';
 
 /*
  * What an asset kind adds where projects are opened.
  *
  * Its definition, in core, says what is true of it wherever it is read. What
- * only a file's bytes say, and the copy that file is loaded through, take Node
- * and a library per format, so they are a part of their own, registered by the
- * backend's activation. The scan and the copies used to hold them in switches on
- * the kind, which a module's kind had no way into.
+ * only a file's bytes say, the copy that file is loaded through, and the one
+ * file its assets ship as, take Node and a library per format, so they are a
+ * part of their own, registered by the backend's activation. The scan, the
+ * copies and the build used to hold them in switches on the kind, which a
+ * module's kind had no way into.
  *
  * In a file that names neither a project nor a handler: `ProjectHost` gives a
  * project these registries, and the backend's extend them with the channels,
@@ -18,7 +19,7 @@ import type { ImageSize } from '../images/textureProcessing';
 
 /** What a project is opened with: core's registries, and the kinds' parts here. */
 export interface ProjectRegistries extends CoreRegistries {
-  /** By the kind each is of. A kind with none keeps the settings its importer gave, and is loaded from its source. */
+  /** By the kind each is of. A kind with none keeps the settings its importer gave, and is loaded and shipped as its files are. */
   readonly assetKindBackends: Registry<AssetKindId, AssetKindBackend>;
 }
 
@@ -29,8 +30,9 @@ export interface ProjectRegistries extends CoreRegistries {
  * under a command line, writes nothing, and cannot wait on the queue it is
  * called from. The project names, writes and remembers.
  *
- * What one throws is said in the log, and takes nothing with it: the settings
- * stay as they were, the source is what is loaded.
+ * What `settle` or `copy` throws is said in the log, and takes nothing with it:
+ * the settings stay as they were, the source is what is loaded. What `bundle`
+ * throws refuses the export or the launch, in its own words.
  */
 export interface AssetKindBackend {
   readonly id: AssetKind;
@@ -56,6 +58,22 @@ export interface AssetKindBackend {
      */
     make(file: string, settings: AssetSettings): Promise<Uint8Array | null>;
   };
+  /**
+   * The one file its assets ship as, in place of theirs; `null` when there is
+   * nothing to ship. Handed every asset of the kind, those no scene names
+   * included, and asked before anything is written.
+   *
+   * @param purpose `play` for a device, on the author's own machine; `export`
+   *   for a build that strangers download.
+   */
+  bundle?(projectPath: string, assets: readonly AssetEntry[], purpose: 'play' | 'export'): Promise<KindBundle | null>;
+}
+
+/** The file a kind's assets ship as. */
+export interface KindBundle {
+  /** Its name, no other kind's: served as it is by a launch, named by its content in an export. */
+  readonly fileName: string;
+  readonly text: string;
 }
 
 /** The file a copy would be made of, and what is cheap to know of it. */

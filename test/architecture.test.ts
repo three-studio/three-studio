@@ -375,7 +375,7 @@ describe('the layers keep the kernel order', () => {
         ...['BackendRegistries', 'ServedChannel', 'activateBackend', 'createBackendRegistries', 'serveChannel'],
         ...['AppData', 'AppDataFile', 'AskingWindow', 'BackendCall', 'BackendHost'],
         // What an asset kind adds where projects are opened.
-        ...['AssetKindBackend', 'CopySource', 'ProjectRegistries'],
+        ...['AssetKindBackend', 'CopySource', 'KindBundle', 'ProjectRegistries'],
         // The app's own files, and the paths a window names.
         ...['MissingFileError', 'PathEscapeError', 'atomicWrite', 'isNotFound', 'resolveInside'],
         // What the device server serves a launch from.

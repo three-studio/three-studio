@@ -1,4 +1,4 @@
-import type { AssetId, AssetSettings, TextureEncoding } from '@three-studio/core';
+import type { AssetId, AssetSettings } from '@three-studio/core';
 
 /**
  * Turns an asset id into a URL the loaders can fetch.
@@ -12,30 +12,17 @@ export interface AssetResolver {
   /** `null` when the asset is unknown — a scene referencing a deleted file. */
   url: (assetId: AssetId) => string | null;
   /**
-   * How an image stores light, when its name cannot say.
-   *
-   * An Ultra HDR file is a `.jpg`, and only its gainmap metadata tells it from
-   * a photograph — so the extension, which decides every other format, is not
-   * enough. Worked out once when the asset was imported and carried here rather
-   * than re-derived, because the alternative is fetching a file twice: once to
-   * find out what it is and once to decode it.
-   *
-   * Optional so a resolver that does not know can say so by leaving it out;
-   * `AssetCache` falls back to the extension, which is right for everything
-   * except the one format that needs this.
-   */
-  encoding?: (assetId: AssetId) => TextureEncoding | null;
-  /**
    * What the author chose when the file was imported.
    *
    * The scale that turns Unreal's centimetres into metres, the colour space a
    * normal map has to be read in, the gain on a sound effect. Decided once, in
    * the import dialog, written into the sidecar, and applied here — so a model
    * is the size it was imported at in the editor, in play mode and in an
-   * exported build alike.
+   * exported build alike. And what the file's own bytes said then: how an image
+   * stores light, which finding out here would take a second fetch.
    *
-   * Optional, like `encoding`: a resolver that has no sidecars to read leaves it
-   * out, and every consumer falls back to the format's defaults.
+   * Optional: a resolver that has no sidecars to read leaves it out, and every
+   * consumer falls back to the format's defaults.
    */
   settings?: (assetId: AssetId) => AssetSettings | null;
 }

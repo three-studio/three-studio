@@ -3,13 +3,13 @@ import {
   type AssetEntry,
   type AssetId,
   type BuildManifest,
-  type CoreRegistries,
   type ReceivedLaunch,
   type SceneEntry,
 } from '@three-studio/core';
+import { bundleKinds } from '../build/shipping';
+import type { ProjectRegistries } from '../kinds/kindBackend';
 import { readProject } from '../projectFile';
 import { discoverScenes } from '../sceneScan';
-import { compileScripts } from '../scripts/scripts';
 import { launchManifest } from './launchManifest';
 
 /**
@@ -37,9 +37,9 @@ export interface Launch {
    * served, and they may change while the launch runs.
    */
   readonly manifest: BuildManifest;
-  /** The compiled bundle, or `null` when the project has no scripts. */
-  readonly scripts: string | null;
-  /** Every asset a device may ask for, by id. Scripts are not among them: they ship compiled. */
+  /** The one file of each kind that ships as one — the compiled scripts —, by its path relative to `build.json`. */
+  readonly bundles: ReadonlyMap<string, string>;
+  /** Every asset a device may ask for, by id: those the manifest lists as files. */
   readonly assets: ReadonlyMap<AssetId, AssetEntry>;
   /** The project's scenes, for every one but the entry, which is read from disk when asked for. */
   readonly scenes: readonly SceneEntry[];
@@ -48,28 +48,30 @@ export interface Launch {
 /**
  * A launch, from the editor's snapshot and the project's files.
  *
- * Saves nothing, and copies nothing. The scripts come first, so that a project
+ * Saves nothing, and copies nothing. The bundles come first, so that a project
  * whose scripts do not compile is refused before anything else is read — as
  * Play refuses it, and in the exporter's words.
  *
  * @param assets The project's, as its files stand now, each with its copy.
  */
 export async function prepareLaunch(
-  registries: CoreRegistries,
+  registries: ProjectRegistries,
   projectPath: string,
   assets: readonly AssetEntry[],
   received: ReceivedLaunch,
 ): Promise<Launch> {
   const { snapshot, entryJson } = received;
-  const compiled = await compileScripts(projectPath, assets);
-  if (compiled.errors.length > 0) {
-    throw new Error(`Scripts did not compile:\n${compiled.errors.join('\n')}`);
-  }
-  const scripts = compiled.scriptCount > 0 ? compiled.code : null;
+  const bundles = await bundleKinds(registries, projectPath, assets, 'play');
   const { scenes } = await discoverScenes(projectPath);
   // The project's name, not a build profile's title: a launch runs no profile.
   const { name: title } = await readProject(projectPath);
-  const manifest = launchManifest(registries, { snapshot, scenes, assets, title, scripts });
+  const manifest = launchManifest(registries, {
+    snapshot,
+    scenes,
+    assets,
+    title,
+    bundles: new Map(bundles.map(({ kind, fileName }) => [kind, fileName])),
+  });
 
   return {
     id: createId(),
@@ -79,10 +81,8 @@ export async function prepareLaunch(
     entryId: snapshot.entry.id,
     entryJson,
     manifest,
-    scripts,
-    assets: new Map(
-      assets.filter((asset) => asset.kind !== 'script').map((asset) => [asset.id, asset]),
-    ),
+    bundles: new Map(bundles.map(({ fileName, text }) => [fileName, text])),
+    assets: new Map(assets.filter(({ id }) => Object.hasOwn(manifest.assets, id)).map((asset) => [asset.id, asset])),
     scenes,
   };
 }

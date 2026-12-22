@@ -2,15 +2,23 @@ import {
   BUILD_FORMAT_VERSION,
   LAUNCH_SNAPSHOT_VERSION,
   createMaterial,
+  createMeshEntity,
   createPhysicsMaterial,
   createPrefabDoc,
   createStarterScene,
+  decodeLibraries,
   defaultSettings,
+  documentsOf,
   fixedId,
-  prefabJsonOf,
+  jsonOf,
+  materialKind,
+  physicsMaterialKind,
+  prefabKind,
+  unwrap,
   type AssetEntry,
   type AssetId,
   type AssetKind,
+  type BuildManifest,
   type LaunchSnapshot,
   type SceneEntry,
   type SceneId,
@@ -70,7 +78,8 @@ const ALPHA = fixedId('scene', 'alpha');
 const BETA = fixedId('scene', 'beta');
 
 function snapshot(): LaunchSnapshot {
-  const crate = createPrefabDoc('Crate', [], fixedId('entity', 'root'));
+  const box = createMeshEntity('box');
+  const crate = createPrefabDoc('Crate', [box.entity], box.entity.id);
   return {
     version: LAUNCH_SNAPSHOT_VERSION,
     entry: { id: ENTRY, name: 'Level', scene: createStarterScene() },
@@ -87,7 +96,7 @@ function contents(overrides: Partial<LaunchContents> = {}): LaunchContents {
     scenes: [],
     assets: [],
     title: 'My Game',
-    scripts: null,
+    bundles: new Map(),
     ...overrides,
   };
 }
@@ -102,7 +111,7 @@ describe('the scenes a launch lists', () => {
     scene(ALPHA, 'Alpha copy', 'scenes/sub/z-alpha.scene.json', 'scenes/alpha.scene.json'),
   ];
 
-  const ids = (build: { scenes: { id: string }[] }) => build.scenes.map(({ id }) => id);
+  const ids = (build: BuildManifest) => build.scenes.map(({ id }) => id);
 
   it('starts on the entry, under the window’s id and name, at a path that carries its id', () => {
     const build = launchManifest(registries, contents({ scenes: ON_DISK }));
@@ -147,15 +156,14 @@ describe('what else a launch says', () => {
     const launched = snapshot();
     const build = launchManifest(registries, contents({ snapshot: launched }));
     expect(build.settings).toEqual(launched.settings);
-    expect(build.materials).toEqual(Object.fromEntries(launched.materials));
-    expect(build.physicsMaterials).toEqual(Object.fromEntries(launched.physicsMaterials));
-    // Each as the JSON a prefab is written as, which is what a device reads.
-    expect(build.prefabs).toEqual(
-      Object.fromEntries([...launched.prefabs].map(([id, prefab]) => [id, prefabJsonOf(registries, prefab)])),
-    );
+    // Each as the JSON of its file, which is what a device reads.
+    const read = unwrap(decodeLibraries(registries, JSON.parse(jsonOf(build.libraries))), 'build.json');
+    expect(documentsOf(read, materialKind)).toEqual(launched.materials);
+    expect(documentsOf(read, physicsMaterialKind)).toEqual(launched.physicsMaterials);
+    expect(documentsOf(read, prefabKind)).toEqual(launched.prefabs);
   });
 
-  it('lists every asset but the scripts, under its id and its source’s file name', () => {
+  it('lists every asset that is a file, under its id and its source’s file name: no script, no document', () => {
     const build = launchManifest(registries, 
       contents({
         assets: [
@@ -164,20 +172,26 @@ describe('what else a launch says', () => {
           asset(BRICK, 'texture', 'assets/textures/brick.png', IMPORTED_BRICK),
           asset(fixedId('asset', 'tree'), 'model', 'assets/models/forest/tree.gltf'),
           asset(fixedId('asset', 'spin'), 'script', 'assets/scripts/Spin.ts'),
+          asset(fixedId('asset', 'stone'), 'material', 'assets/materials/Stone.material.json'),
+          // A material that is a module, and no document: a file as any other.
+          asset(fixedId('asset', 'lava'), 'material', 'assets/materials/Lava.tsl.js'),
         ],
       }),
     );
     // Relative to `build.json`, as every path in it is.
     expect(build.assets).toEqual({
       brick: 'assets/brick/brick.png',
+      lava: 'assets/lava/Lava.tsl.js',
       tree: 'assets/tree/tree.gltf',
     });
-    expect(Object.keys(build.assetSettings)).toEqual(['brick', 'tree']);
+    expect(Object.keys(build.assetSettings)).toEqual(['brick', 'lava', 'tree']);
   });
 
-  it('names the bundle when there is one', () => {
-    expect(launchManifest(registries, contents({ scripts: null })).scripts).toBeNull();
-    expect(launchManifest(registries, contents({ scripts: 'export {};' })).scripts).toBe('scripts.mjs');
+  it('names each kind’s bundle when there is one', () => {
+    expect(launchManifest(registries, contents()).bundles).toEqual({});
+    expect(launchManifest(registries, contents({ bundles: new Map([['script', 'scripts.mjs']]) })).bundles).toEqual({
+      script: 'scripts.mjs',
+    });
   });
 
   it('is titled with what it is given, at the current format', () => {

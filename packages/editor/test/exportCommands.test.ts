@@ -19,14 +19,12 @@ function result(): ExportResult {
   return {
     outputDir: '/tmp/build',
     sceneCount: 1,
-    assetCount: 0,
-    scriptCount: 0,
+    assetCount: 2,
     size: {
       total: 10,
-      player: 10,
+      player: 7,
       scenes: 0,
-      scripts: 0,
-      assets: { texture: 0 },
+      assets: { texture: 0, script: 3 },
     },
     warnings: [],
   };
@@ -61,5 +59,22 @@ describe('packaging a window with unsaved edits', () => {
 
     await vi.waitFor(() => expect(toastOf(services).kind).toBe('success'));
     expect(toastOf(services).details).not.toMatch(/unsaved/);
+  });
+
+  it('reports what shipped, a row per kind that weighs something: the compiled scripts are theirs', async () => {
+    const services = editorWindow();
+    exportProject(registries, services);
+
+    await vi.waitFor(() => expect(toastOf(services).kind).toBe('success'));
+    const { description, details } = toastOf(services);
+    expect(description).toBe('10 B · 1 scene · 2 assets');
+    expect(String(details).split('\n').map((line) => line.replace(/ {2,}/, ' '))).toEqual([
+      'Player 7 B',
+      'Scripts 3 B',
+      expect.stringMatching(/^-+$/),
+      'Total 10 B',
+      '',
+      '/tmp/build',
+    ]);
   });
 });

@@ -218,17 +218,10 @@ export function createAssetsService(registries: CoreRegistries, host: StudioBrid
         // different.
         return entry ? assetUrl(entry.importedPath ?? entry.path, entry.hash) : null;
       },
-      // Off the sidecar, where the import worked it out from the file's own
-      // bytes. The manifest is a cache of those sidecars, so this costs a map
-      // lookup where deriving it again would cost a read of every image in the
-      // project.
-      encoding: (assetId) => {
-        const settings = service.byId(assetId)?.settings;
-        return settings?.kind === 'texture' ? settings.encoding : null;
-      },
-      // What the author chose in the import dialog, from the same cache. This
-      // is what makes an Unreal FBX the size it was imported at rather than the
-      // size it was exported at.
+      // Off the sidecar, which the manifest is a cache of: what the author
+      // chose in the import dialog, and what the file's own bytes said then,
+      // how an image stores light. This is what makes an Unreal FBX the size it
+      // was imported at rather than the size it was exported at.
       settings: (assetId) => service.byId(assetId)?.settings ?? null,
     },
 

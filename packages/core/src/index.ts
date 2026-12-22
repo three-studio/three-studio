@@ -85,8 +85,6 @@ export {
   ASSET_MANIFEST_VERSION,
   ASSET_META_SUFFIX,
   ASSET_META_VERSION,
-  BUILD_FORMAT_VERSION,
-  BUILD_LAYOUT,
   decodeAssetEntryJson,
   decodeAssetImportResult,
   decodeAssetManifestJson,
@@ -106,9 +104,15 @@ export type {
   AssetMeta,
   AssetSettings,
   AssetSettingsJson,
-  BuildManifest,
-  BuildScene,
 } from './assets/schema';
+/* What an exported build carries, and where: written by the exporter, read by the player. */
+export {
+  BUILD_FORMAT_VERSION,
+  BUILD_LAYOUT,
+  decodeBuildManifest,
+  type BuildManifest,
+  type BuildScene,
+} from './assets/buildManifest';
 /* What a project says of its assets, whole at a window's opening and then by difference. */
 export {
   applyAssetDelta,
@@ -137,6 +141,7 @@ export { valueLibrary, type LibraryFormat } from './assets/library';
 export {
   decodeLibraries,
   documentsOf,
+  encodeLibraries,
   heldFor,
   readDocument,
   writeDocument,

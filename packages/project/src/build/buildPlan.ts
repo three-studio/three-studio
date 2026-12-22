@@ -21,7 +21,7 @@ import { foldKey, isBuildPath, toBuildPath, type BuildPath } from './buildPath';
 export type FileSource =
   /** A file on disk, copied as it is: one of the player's, an asset, a model's side file. */
   | { kind: 'file'; path: string }
-  /** Bytes the export made itself: the page, the manifest, a scene, the scripts. */
+  /** Bytes the export made itself: the page, the manifest, a scene, a kind's bundle. */
   | { kind: 'bytes'; data: Uint8Array };
 
 /**
@@ -37,7 +37,7 @@ export type FileRole =
   | { kind: 'player' }
   | { kind: 'manifest' }
   | { kind: 'scene'; sceneId: SceneId }
-  | { kind: 'scripts' }
+  | { kind: 'bundle'; assetKind: AssetKind }
   | { kind: 'asset'; assetId: string; assetKind: AssetKind };
 
 export interface PlannedFile {
@@ -72,8 +72,8 @@ function describeRole(role: FileRole): string {
       return 'the manifest';
     case 'scene':
       return `scene ${role.sceneId}`;
-    case 'scripts':
-      return 'the scripts';
+    case 'bundle':
+      return `the ${role.assetKind} bundle`;
     case 'asset':
       return `asset ${role.assetId}`;
   }

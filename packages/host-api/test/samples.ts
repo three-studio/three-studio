@@ -147,12 +147,10 @@ export const samples: { readonly [G in keyof HostCalls]: SamplesOf<HostCalls[G]>
         outputDir: '/out',
         sceneCount: 1,
         assetCount: 1,
-        scriptCount: 0,
         size: {
           total: 10,
           player: 4,
           scenes: 2,
-          scripts: 0,
           assets: { model: 0, texture: 4, material: 0, physicsMaterial: 0, prefab: 0, shader: 0, audio: 0, script: 0 },
         },
         warnings: [],

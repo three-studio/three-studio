@@ -17,8 +17,8 @@ export interface PlannedAssets {
  * The assets a build ships, each named by its content, with the side files a
  * model names.
  *
- * @param assets The ones to ship, scripts excluded — they ship compiled. Read
- *   in the order given, which the caller makes the same on every machine.
+ * @param assets Those that ship as files of their own. Read in the order given,
+ *   which the caller makes the same on every machine.
  * @param onAsset Called before each one: on a project with a few hundred
  *   textures this is the part that takes the time, and a bar that sits still
  *   reads as a hang.
