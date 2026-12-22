@@ -9,12 +9,14 @@ import {
   isAssetKindId,
   safeFileName,
   type AssetChange,
+  type AssetEntry,
   type AssetId,
   type AssetKindDefinition,
   type AssetManifest,
   type AssetSettings,
   type CoreRegistries,
   type LibraryFormat,
+  type LibraryTexts,
   type RefusedFile,
 } from '@three-studio/core';
 import { resolveInside } from '../paths';
@@ -44,20 +46,20 @@ function libraryOf(registries: CoreRegistries, kind: string): { definition: Libr
 }
 
 /**
- * Each document of `kind` the manifest lists, as its file's text, by asset id.
+ * Each document of `kind` among `assets`, as its file's text, by asset id.
  * Only the files its format's suffix names: a TSL material is a material, and
  * no document. A file gone by the time it is read is left out.
  */
 async function documentTexts(
   projectPath: string,
   kind: LibraryKind,
-  manifest: AssetManifest,
+  assets: readonly AssetEntry[],
 ): Promise<Map<AssetId, { readonly path: string; readonly text: string }>> {
   const texts = new Map<AssetId, { readonly path: string; readonly text: string }>();
   const suffix = kind.library?.suffix;
   if (suffix === undefined) return texts;
   await Promise.all(
-    manifest.assets
+    assets
       .filter((asset) => asset.kind === kind.id && asset.path.endsWith(suffix))
       .map(async (asset) => {
         try {
@@ -71,22 +73,22 @@ async function documentTexts(
 }
 
 /**
- * Every library kind's documents, each file's text, by kind id then asset id:
- * what a window reads and decodes itself, with its own registries, so that a
- * document it refuses is one it can name to its author with why. Every library
- * kind has its record, empty when it has no document.
- *
- * @param manifest What the project holds of `assets/`: no kind walks it again.
+ * The library documents among `assets`, each file's text: what a window reads
+ * and decodes itself, with its own registries, so that a document it refuses is
+ * one it can name to its author with why.
  */
 export async function readLibraryTexts(
   registries: CoreRegistries,
   projectPath: string,
-  manifest: AssetManifest,
-): Promise<Record<string, Record<string, string>>> {
-  const kinds = registries.assetKinds.values().filter((kind) => kind.library !== undefined);
-  const read = await Promise.all(kinds.map((kind) => documentTexts(projectPath, kind, manifest)));
+  assets: readonly AssetEntry[],
+): Promise<LibraryTexts> {
+  const read = await Promise.all(
+    [...registries.assetKinds.values()].map(async (kind) => [kind.id, await documentTexts(projectPath, kind, assets)] as const),
+  );
   return Object.fromEntries(
-    kinds.map((kind, at) => [kind.id, Object.fromEntries([...(read[at] ?? [])].map(([id, { text }]) => [id, text]))]),
+    read
+      .filter(([, texts]) => texts.size > 0)
+      .map(([kind, texts]) => [kind, Object.fromEntries([...texts].map(([id, { text }]) => [id, text]))]),
   );
 }
 
@@ -107,7 +109,7 @@ export async function readLibrary<D>(
   const refused = new Map<AssetId, RefusedFile>();
   const format = kind.library;
   if (format === undefined) return { documents, refused };
-  for (const [id, { path, text }] of await documentTexts(projectPath, kind, manifest)) {
+  for (const [id, { path, text }] of await documentTexts(projectPath, kind, manifest.assets)) {
     const decoded = format.read(registries, text, id);
     if (decoded.ok) documents.set(id, decoded.value);
     else refused.set(id, { path, diagnostics: decoded.diagnostics });

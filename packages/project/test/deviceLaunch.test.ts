@@ -21,7 +21,7 @@ import { createProject, type Project } from '../src/project';
 import { builtInRegistries, sidecarText } from './registries';
 
 const registries = builtInRegistries();
-const host: ProjectHost = { registries, playerRoots: [] };
+const host: ProjectHost = { registries, playerRoots: [], onAssetsChanged: () => undefined };
 
 /*
  * A launch, prepared from what is on screen: the editor's snapshot for the

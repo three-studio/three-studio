@@ -17,7 +17,7 @@ import {
 } from '@three-studio/core';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createAssetIndex, type AssetIndex } from '../src/assets/assetIndex';
+import { createAssetIndex, type AssetIndex, type AssetState } from '../src/assets/assetIndex';
 import { createDocument, saveDocument } from '../src/assets/assetLibraries';
 import { moveAsset, renameAssetFolder } from '../src/assets/assetMutations';
 import { applyAssetSettings } from '../src/assets/assetScan';
@@ -42,7 +42,7 @@ async function folder(): Promise<string> {
   return root;
 }
 
-const indexOf = (root: string): AssetIndex => createAssetIndex({ registries, projectPath: root });
+const indexOf = (root: string): AssetIndex => createAssetIndex({ registries, projectPath: root, onChanged: () => undefined });
 
 /** Puts a file under `assets/`, with a sidecar of its own when it is given an id. */
 async function put(root: string, path: string, bytes: string | Buffer = 'bytes', id?: string): Promise<string> {
@@ -81,7 +81,7 @@ describe('what the index holds', () => {
     await writeFile(`${file}${ASSET_META_SUFFIX}`, sidecarText('tex-brick', 'texture', { anisotropy: 8 }), 'utf8');
     expect((await held(index)).assets[0]).toBe(before);
 
-    expect((await index.rescan()).assets[0]?.settings).toMatchObject({ anisotropy: 8 });
+    expect((await index.rescan()).manifest.assets[0]?.settings).toMatchObject({ anisotropy: 8 });
     await expectAsOnDisk(root, await held(index));
   });
 
@@ -92,14 +92,14 @@ describe('what the index holds', () => {
     const first = await held(index);
 
     await put(root, 'textures/c.png');
-    const second = await index.rescan();
+    const second = (await index.rescan()).manifest;
     expect(paths(second)).toEqual(['assets/textures/a.png', 'assets/textures/b.png', 'assets/textures/c.png']);
     for (const path of ['assets/textures/a.png', 'assets/textures/b.png']) expect(at(second, path)).toBe(at(first, path));
 
     await index.change(() => renameAssetFolder(root, 'textures', 'walls'));
     const moved = at(await held(index), 'assets/walls/a.png');
-    expect(at(await index.rescan(), 'assets/walls/a.png')).toBe(moved);
-    expect(at(await index.rescan(), 'assets/walls/a.png')).toBe(moved);
+    expect(at((await index.rescan()).manifest, 'assets/walls/a.png')).toBe(moved);
+    expect(at((await index.rescan()).manifest, 'assets/walls/a.png')).toBe(moved);
   });
 
   it('leaves out a link to nothing, and goes on past it', async () => {
@@ -129,7 +129,7 @@ describe('the one queue of what writes in assets/', () => {
     const ids = new Map((await held(index)).assets.map((asset) => [asset.name, asset.id]));
 
     // A move is two renames: a look between them took the sidecar for an orphan.
-    let looked: Promise<AssetManifest> | null = null;
+    let looked: Promise<AssetState> | null = null;
     await index.change(async () => {
       const file = join(root, ASSETS_DIR, 'textures', 't0.png');
       await mkdir(join(root, ASSETS_DIR, 'walls'));
@@ -216,7 +216,7 @@ describe('an asset’s copy, made out of the queue', () => {
     await index.change(() => createDocument(registries, root, 'material', 'Brick', materialText('#00ff00'), id));
     await put(root, 'textures/sky.png', await big());
 
-    const listed = await index.rescan();
+    const listed = (await index.rescan()).manifest;
     expect(paths(listed)).toEqual(['assets/materials/Brick.material.json']);
 
     await index.change(() => saveDocument(registries, root, 'material', 'assets/materials/Brick.material.json', materialText('#ff0000')));
@@ -224,7 +224,7 @@ describe('an asset’s copy, made out of the queue', () => {
     expect(paths(saved.manifest)).toEqual(['assets/materials/Brick.material.json']);
     expect(saved.documents['material']?.[id]).toContain('#ff0000');
 
-    const settled = await index.settled();
+    const settled = (await index.settled()).manifest;
     const sky = at(settled, 'assets/textures/sky.png');
     expect(sky.importedPath).toBe(importedAssetPath(sky.id, sky.hash, '2048', '.png'));
     await expectAsOnDisk(root, settled);
@@ -253,7 +253,7 @@ describe('an asset’s copy, made out of the queue', () => {
     await index.rescan();
 
     await index.change(() => renameAssetFolder(root, 'textures', 'skies'));
-    const settled = await index.settled();
+    const settled = (await index.settled()).manifest;
     expect(paths(settled)).toEqual(['assets/skies/sky.png']);
     expect(at(settled, 'assets/skies/sky.png').importedPath).not.toBeNull();
     await expectAsOnDisk(root, settled);
@@ -270,7 +270,7 @@ describe('an asset’s copy, made out of the queue', () => {
     await mkdir(join(root, CACHE_DIR, 'imported'), { recursive: true });
     await writeFile(join(root, CACHE_DIR, 'imported', 'tex-barred'), '');
 
-    const settled = await index.settled();
+    const settled = (await index.settled()).manifest;
     expect(at(settled, 'assets/textures/barred.png').importedPath).toBeNull();
     expect(at(settled, 'assets/textures/sky.png').importedPath).not.toBeNull();
     expect(warned).toHaveBeenCalledWith(expect.stringContaining('assets/textures/barred.png'), expect.anything());

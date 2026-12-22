@@ -48,7 +48,11 @@ export interface Session {
   wasScreenshot(path: string): boolean;
 }
 
-/** @param host What every project this run opens is given. */
+/**
+ * @param host What every project this run opens is given. It hears of the held
+ *   project's assets alone: a copy that finishes in one already replaced is
+ *   news to no window.
+ */
 export function createSession(host: ProjectHost): Session {
   /*
    * The project the renderer is working in, held here rather than passed on
@@ -62,6 +66,17 @@ export function createSession(host: ProjectHost): Session {
    * load or a scheme still serving a project that has been closed.
    */
   let project: Project | null = null;
+
+  /** Opens or makes a project whose changes are passed on for as long as it is the one held. */
+  const made = async (make: (given: ProjectHost) => Promise<Project>): Promise<Project> => {
+    const opened: Project = await make({
+      ...host,
+      onAssetsChanged: (delta) => {
+        if (project === opened) host.onAssetsChanged(delta);
+      },
+    });
+    return opened;
+  };
 
   /*
    * Which windows hold work that is not on disk, so the close guard warns about
@@ -101,14 +116,14 @@ export function createSession(host: ProjectHost): Session {
     async open(path) {
       const folder = resolve(path);
       const held = (): Project | null => (project?.path === folder ? project : null);
-      const opened = held() ?? (await openProject(host, folder));
+      const opened = held() ?? (await made((given) => openProject(given, folder)));
       // Asked again once it is open: another window may have opened it meanwhile,
       // and a second object would be a second queue.
       project = held() ?? opened;
       return project;
     },
     async create(name, directory) {
-      project = await createProject(host, name, directory);
+      project = await made((given) => createProject(given, name, directory));
       return project;
     },
     release() {

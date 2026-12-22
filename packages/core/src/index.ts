@@ -113,6 +113,17 @@ export type {
   BuildManifest,
   BuildScene,
 } from './assets/schema';
+/* What a project says of its assets, whole at a window's opening and then by difference. */
+export {
+  applyAssetDelta,
+  decodeAssetDelta,
+  decodeAssetSnapshot,
+  type AssetDelta,
+  type AssetDeltaJson,
+  type AssetSnapshot,
+  type AssetSnapshotJson,
+  type LibraryTexts,
+} from './assets/delta';
 export {
   decodeAssetMeta,
   decodeAssetSettings,

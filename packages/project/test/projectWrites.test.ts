@@ -10,7 +10,7 @@ import { discoverScenes } from '../src/sceneScan';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
-const host: ProjectHost = { registries, playerRoots: [] };
+const host: ProjectHost = { registries, playerRoots: [], onAssetsChanged: () => undefined };
 
 /*
  * A project has one editor window per open scene, and every one of them can

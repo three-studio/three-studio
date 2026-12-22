@@ -64,11 +64,16 @@ void app.whenReady().then(async () => {
   // What the process remembers and the windows it shows: made here, once, and
   // handed to whatever reads them, so that no module holds either.
   //
-  // Every project it opens is given the registries and where the player is
-  // found: packaged, in the app's resources; in development, the workspace
-  // build, found by walking up from the app path.
+  // Every project it opens is given the registries, who hears that its assets
+  // changed — every editor window, the one that asked included — and where the
+  // player is found: packaged, in the app's resources; in development, the
+  // workspace build, found by walking up from the app path.
   const playerRoots = [process.resourcesPath, app.getAppPath()];
-  const session = createSession({ registries, playerRoots });
+  const session = createSession({
+    registries,
+    playerRoots,
+    onAssetsChanged: (delta) => toEditors(EVENTS.assetsChanged, delta),
+  });
   const windows = createWindows({
     session,
     // The project closes with its last editor window, whatever closed it.

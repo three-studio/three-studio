@@ -1,14 +1,22 @@
 import {
+  ASSET_META_SUFFIX,
   applyAssetChange,
+  applyAssetDelta,
+  assertDefined,
   emptyManifest,
   sameData,
   type AssetChange,
+  type AssetDelta,
   type AssetEntry,
+  type AssetId,
   type AssetManifest,
+  type AssetSnapshot,
   type CoreRegistries,
+  type RefusedFile,
 } from '@three-studio/core';
 import { makeCopy, type MissingCopy } from '../copies/importedAssets';
 import type { Stamp } from '../projectIndex';
+import { differenceOf, rewritten } from './assetDelta';
 import { readLibraryTexts } from './assetLibraries';
 import {
   assetFileAt,
@@ -20,11 +28,10 @@ import {
   type AssetReading,
 } from './assetScan';
 
-/** What a window needs of the project's assets to show them. */
-export interface AssetSnapshot {
+/** The project's assets, and the number of the last delta that led there: 1 at the first look, one more at each. */
+export interface AssetState {
+  readonly number: number;
   readonly manifest: AssetManifest;
-  /** Each library document as its file's text, by kind, then by asset id. */
-  readonly documents: Record<string, Record<string, string>>;
 }
 
 /**
@@ -39,21 +46,24 @@ export interface AssetSnapshot {
  * The disk stays the truth: what the Finder, git or a text editor changed is
  * found by the next `rescan`, and nothing here outlives the process but the
  * cache of what was read (`FileIndex`).
+ *
+ * Whatever moves what is held is told as one delta, in order, and an asset only
+ * once the copy it is loaded through is there.
  */
 export interface AssetIndex {
   /** As it stands, with every library document's text; walks only the first time. */
   snapshot(): Promise<AssetSnapshot>;
-  /** Looks at `assets/` again, and holds what differs. */
-  rescan(): Promise<AssetManifest>;
+  /** Looks at `assets/` again, and tells what differs. */
+  rescan(): Promise<AssetState>;
   /** `rescan`, then until no copy is left to make: for whoever ships what an asset is loaded through. */
-  settled(): Promise<AssetManifest>;
-  /** Writes in its turn, then holds what it wrote, each asset with its copy. */
-  change(work: () => Promise<AssetChange>): Promise<void>;
+  settled(): Promise<AssetState>;
+  /** Writes in its turn, then tells what it wrote, each asset with its copy; the number it led to. */
+  change(work: () => Promise<AssetChange>): Promise<number>;
   /** Writes in its turn, for the `rescan` that follows to find: an import's files, a script. */
   write<T>(work: () => Promise<T>): Promise<T>;
 }
 
-/** An asset read and not held yet: the copy it is loaded through is still to make. */
+/** An asset read and not told yet: the copy it is loaded through is still to make. */
 interface Waiting {
   readonly entry: AssetEntry;
   readonly sidecar: Stamp | null;
@@ -62,9 +72,14 @@ interface Waiting {
 
 type Read = Extract<AssetReading, { kind: 'asset' }>;
 
-export function createAssetIndex(given: { readonly registries: CoreRegistries; readonly projectPath: string }): AssetIndex {
-  const { registries, projectPath } = given;
+export interface AssetIndexDeps {
+  readonly registries: CoreRegistries;
+  readonly projectPath: string;
+  /** Told each delta, once and in order: the host's (`ProjectHost.onAssetsChanged`). */
+  readonly onChanged: (delta: AssetDelta) => void;
+}
 
+export function createAssetIndex({ registries, projectPath, onChanged }: AssetIndexDeps): AssetIndex {
   /** The tail of the queue. Never rejects: a change that threw must not take down those queued behind it. */
   let tail: Promise<unknown> = Promise.resolve();
   const turn = <T>(work: () => Promise<T>): Promise<T> => {
@@ -78,14 +93,14 @@ export function createAssetIndex(given: { readonly registries: CoreRegistries; r
   const opened = async (): Promise<AssetReader> => (reader ??= await openAssetReader(registries, projectPath));
 
   /** `null` until the first look. */
-  let manifest: AssetManifest | null = null;
+  let state: AssetState | null = null;
   /**
    * The sidecar each entry held was read from. The file's own stamp is on the
    * entry; an entry with none here — moved since — is read again by the next
    * look, which finds it the same and keeps the object.
    */
   const readFrom = new WeakMap<AssetEntry, Stamp>();
-  /** By path. Replaced whole, never changed in place, as `manifest` is: who reads it outside a turn never sees half a look. */
+  /** By path. Replaced whole, never changed in place, as `state` is: who reads it outside a turn never sees half a look. */
   let waiting: ReadonlyMap<string, Waiting> = new Map();
 
   /** The copy being made, until its asset is held. */
@@ -106,12 +121,12 @@ export function createAssetIndex(given: { readonly registries: CoreRegistries; r
         turn(async () => {
           // Moved, removed or given other settings meanwhile: it waits again
           // under what it is now, or for nothing.
-          if (manifest === null || waiting.get(path) !== asset) return;
+          if (state === null || waiting.get(path) !== asset) return;
           const left = new Map(waiting);
           left.delete(path);
           const entry = { ...asset.entry, importedPath };
           if (asset.sidecar !== null) readFrom.set(entry, asset.sidecar);
-          hold({ ...manifest, assets: placed(manifest.assets, [entry]) }, left);
+          await hold({ ...state.manifest, assets: placed(state.manifest.assets, [entry]) }, left);
         }),
       )
       .finally(() => {
@@ -127,10 +142,40 @@ export function createAssetIndex(given: { readonly registries: CoreRegistries; r
     }
   };
 
-  const hold = (next: AssetManifest, left: ReadonlyMap<string, Waiting>): AssetManifest => {
-    manifest = next;
+  /** Whoever hears it failing takes nothing with it: what was written is written, and the next copy is still to make. */
+  const tell = (delta: AssetDelta): void => {
+    try {
+      onChanged(delta);
+    } catch (cause) {
+      console.error(`The change ${delta.number} to the assets reached nobody:`, cause);
+    }
+  };
+
+  /**
+   * Moves on to what was just read, and tells what differs. The project's own
+   * manifest goes through the delta too, by the function every window applies it
+   * with: what it holds is what they hold.
+   */
+  const hold = async (after: AssetManifest, left: ReadonlyMap<string, Waiting>): Promise<AssetState> => {
+    const before = state;
+    const difference = before === null ? null : differenceOf(registries, before.manifest, after);
+    let delta: AssetDelta | null = null;
+    if (before !== null && difference !== null) {
+      const known = new Map(before.manifest.assets.map((entry) => [entry.id, entry]));
+      const written = difference.entries.filter((entry) => rewritten(known.get(entry.id), entry));
+      const documents = await readLibraryTexts(registries, projectPath, written);
+      delta = { number: before.number + 1, ...difference, documents };
+    }
+    const next =
+      before === null
+        ? { number: 1, manifest: after }
+        : delta === null
+          ? before
+          : { number: delta.number, manifest: applyAssetDelta(before.manifest, delta) };
+    state = next;
     waiting = left;
     makeNext();
+    if (delta !== null) tell(delta);
     return next;
   };
 
@@ -167,39 +212,50 @@ export function createAssetIndex(given: { readonly registries: CoreRegistries; r
    * for its manifest once, and an asset left out of it would be reported as a
    * broken reference. After that, an asset whose copy is missing keeps the
    * entry it had, or is not listed, until its copy is made.
+   *
+   * An id is one asset's. Two files whose sidecars hold the same — a folder
+   * duplicated in the file manager — are the one already held there, or the
+   * first walked, and a sidecar refused, left as found: a new id written into it
+   * would strand every reference to a file moved by copying it, then deleting
+   * the first.
    */
-  const look = async (): Promise<AssetManifest> => {
+  const look = async (): Promise<AssetState> => {
     const from = await opened();
-    const before = manifest;
-    const byPath = new Map(before?.assets.map((entry) => [entry.path, entry]));
-    const byId = new Map(before?.assets.map((entry) => [entry.id, entry]));
+    const byPath = new Map(state?.manifest.assets.map((entry) => [entry.path, entry]));
+    const byId = new Map(state?.manifest.assets.map((entry) => [entry.id, entry]));
     const { files, folders } = await walkAssets(from);
 
     const after: AssetManifest = { ...emptyManifest(), folders: [...folders] };
-    const left = new Map<string, Waiting>();
+    const read: Read[] = [];
     for (const file of files) {
       const standing = byPath.get(file.path);
       if (standing !== undefined && file.sidecar !== null && stands(standing, file)) {
         // Asked of the indexes all the same: they keep what a look asks for.
         from.sidecars.reuse(file.path, file.sidecar);
         from.sizes.reuse(file.path, file.stamp);
-        after.assets.push(standing);
+        read.push({ kind: 'asset', entry: standing, sidecar: file.sidecar, missing: null });
         continue;
       }
       const reading = await readAsset(from, file);
-      if (reading === null) continue;
-      if (reading.kind === 'refused') {
-        after.refused.push(reading.file);
-        continue;
-      }
-      const held = byId.get(reading.entry.id);
-      if (reading.missing === null) {
+      if (reading?.kind === 'refused') after.refused.push(reading.file);
+      else if (reading !== null) read.push(reading);
+    }
+
+    const owners = ownersOf(read, byId);
+    const left = new Map<string, Waiting>();
+    for (const reading of read) {
+      const { id, path } = reading.entry;
+      const held = byId.get(id);
+      const owner = owners.get(id);
+      if (owner !== undefined && owner !== path) {
+        after.refused.push(sameId(path, owner));
+      } else if (reading.missing === null) {
         after.assets.push(kept(held, reading));
-      } else if (before === null) {
+      } else if (state === null) {
         const importedPath = await makeCopy(reading.missing);
         after.assets.push(kept(undefined, { ...reading, entry: { ...reading.entry, importedPath } }));
       } else {
-        left.set(file.path, waitingFor(file.path, reading, reading.missing));
+        left.set(path, waitingFor(path, reading, reading.missing));
         if (held !== undefined) after.assets.push(held);
       }
     }
@@ -210,7 +266,7 @@ export function createAssetIndex(given: { readonly registries: CoreRegistries; r
 
   /** Holds what a change did, reading the files it wrote and no other. */
   const take = async (change: AssetChange): Promise<void> => {
-    if (manifest === null) return void (await look());
+    if (state === null) return void (await look());
     const from = await opened();
     const left = new Map(waiting);
     const paths = new Set(change.read);
@@ -219,7 +275,7 @@ export function createAssetIndex(given: { readonly registries: CoreRegistries; r
     // read where it now is.
     for (const move of change.moved) if (left.delete(move.from)) paths.add(move.to);
 
-    const moved = applyAssetChange(manifest, change);
+    const moved = applyAssetChange(state.manifest, change);
     const byId = new Map(moved.assets.map((entry) => [entry.id, entry]));
     const read: AssetEntry[] = [];
     for (const path of paths) {
@@ -230,7 +286,7 @@ export function createAssetIndex(given: { readonly registries: CoreRegistries; r
       if (reading.missing === null) read.push(kept(byId.get(reading.entry.id), reading));
       else left.set(path, waitingFor(path, reading, reading.missing));
     }
-    hold({ ...moved, assets: placed(moved.assets, read) }, left);
+    await hold({ ...moved, assets: placed(moved.assets, read) }, left);
   };
 
   /** Runs what writes; when it throws half-way, what it did is looked for before the error goes on. */
@@ -244,8 +300,8 @@ export function createAssetIndex(given: { readonly registries: CoreRegistries; r
   };
 
   /** A look still waiting its turn, which serves whoever asks for one meanwhile. */
-  let coming: Promise<AssetManifest> | null = null;
-  const rescan = (): Promise<AssetManifest> =>
+  let coming: Promise<AssetState> | null = null;
+  const rescan = (): Promise<AssetState> =>
     (coming ??= turn(() => {
       coming = null;
       return look();
@@ -254,14 +310,14 @@ export function createAssetIndex(given: { readonly registries: CoreRegistries; r
   return {
     snapshot: () =>
       turn(async () => {
-        const held = manifest ?? (await look());
-        return { manifest: held, documents: await readLibraryTexts(registries, projectPath, held) };
+        const { number, manifest } = state ?? (await look());
+        return { number, manifest, documents: await readLibraryTexts(registries, projectPath, manifest.assets) };
       }),
     rescan,
     async settled() {
       const found = await rescan();
       await untilMade();
-      return manifest ?? found;
+      return state ?? found;
     },
     async change(work) {
       const paths = await turn(async () => {
@@ -270,6 +326,7 @@ export function createAssetIndex(given: { readonly registries: CoreRegistries; r
         return change.read;
       });
       await untilMade(paths);
+      return assertDefined(state, 'the assets just changed').number;
     },
     write: (work) => turn(() => written(work)),
   };
@@ -284,6 +341,21 @@ function placed(entries: readonly AssetEntry[], read: readonly AssetEntry[]): As
     return now ?? entry;
   });
   return [...assets, ...byId.values()];
+}
+
+/** Whose each id is: the file it is held at, when it is still there, else the first walked. */
+function ownersOf(read: readonly Read[], held: ReadonlyMap<AssetId, AssetEntry>): ReadonlyMap<AssetId, string> {
+  const owners = new Map<AssetId, string>();
+  for (const { entry } of read) {
+    if (!owners.has(entry.id) || held.get(entry.id)?.path === entry.path) owners.set(entry.id, entry.path);
+  }
+  return owners;
+}
+
+/** A sidecar whose id is another file's: refused as one that does not decode is, naming that file. */
+function sameId(path: string, owner: string): RefusedFile {
+  const message = `the id of ${owner} already: delete this sidecar for a copy to be an asset of its own`;
+  return { path: `${path}${ASSET_META_SUFFIX}`, diagnostics: [{ code: 'field.invalid', message, path: ['id'] }] };
 }
 
 function byRefusedPath(a: { readonly path: string }, b: { readonly path: string }): number {

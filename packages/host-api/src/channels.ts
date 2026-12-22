@@ -2,6 +2,7 @@ import {
   checked,
   checks,
   decodeAssetChange,
+  decodeAssetDelta,
   decodeAssetImportResult,
   decodeAssetEntryJson,
   decodeAssetManifestJson,
@@ -277,13 +278,15 @@ export const CHANNELS: Channels = {
 
 /**
  * The messages that are no call and reply. All but one are the host speaking
- * first — a project that changed under another window, an export's progress,
+ * first — a project that changed under another window, its assets changed under
+ * any, an export's progress,
  * the device server's status, the lines a device logged, Three Studio's
  * settings changed, a file of its own data not read —, and one is the window
  * telling and not asking.
  */
 export const EVENTS = {
   projectChanged: { name: 'project:changed', decode: decodeProjectContents },
+  assetsChanged: { name: 'assets:changed', decode: decodeAssetDelta },
   buildProgress: { name: 'build:progress', decode: decodeExportProgress },
   devicesChanged: { name: 'devices:changed', decode: decodeDeviceServerStatus },
   devicesLog: { name: 'devices:log', decode: decodeDeviceLogs },

@@ -1,4 +1,4 @@
-import type { CoreRegistries } from '@three-studio/core';
+import type { AssetDelta, CoreRegistries } from '@three-studio/core';
 
 /**
  * What whoever runs a project gives it, once, as it opens: what differs from one
@@ -9,4 +9,9 @@ export interface ProjectHost {
   readonly registries: CoreRegistries;
   /** Where the prebuilt player is looked for, in order: the app's resources, then the workspace build. */
   readonly playerRoots: readonly string[];
+  /**
+   * Told each change to what the project holds of `assets/`, once and in order,
+   * whatever made it: a call, an import, a copy just made, a look at the disk.
+   */
+  readonly onAssetsChanged: (delta: AssetDelta) => void;
 }

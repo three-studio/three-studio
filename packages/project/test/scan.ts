@@ -10,7 +10,7 @@ import { compileScripts, type ScriptBuildPurpose } from '../src/scripts/scripts'
 
 /** What is in `assets/`: a first look, its copies made, by an index made for it and let go of. */
 export async function scanAssets(registries: CoreRegistries, projectPath: string): Promise<AssetManifest> {
-  return (await createAssetIndex({ registries, projectPath }).snapshot()).manifest;
+  return (await createAssetIndex({ registries, projectPath, onChanged: () => undefined }).snapshot()).manifest;
 }
 
 /** Every script of a folder compiled, from such a look. */

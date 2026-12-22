@@ -15,7 +15,7 @@ import { createProject, type Project } from '../src/project';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
-const host: ProjectHost = { registries, playerRoots: [] };
+const host: ProjectHost = { registries, playerRoots: [], onAssetsChanged: () => undefined };
 
 /*
  * The buffer, and what it promises: nothing reaches the project until the

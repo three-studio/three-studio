@@ -9,7 +9,7 @@ import { ProjectError, readProject } from '../src/projectFile';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
-const host: ProjectHost = { registries, playerRoots: [] };
+const host: ProjectHost = { registries, playerRoots: [], onAssetsChanged: () => undefined };
 
 /*
  * `project.json` as the main process reads it: decoded, and refused with its

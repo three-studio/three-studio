@@ -180,7 +180,7 @@ async function desk() {
     await devices.stop();
   });
 
-  const session = createSession({ registries, playerRoots });
+  const session = createSession({ registries, playerRoots, onAssetsChanged: () => undefined });
   const table = windowTable();
   const served = new Map<string, HostHandle<CallEvent>>();
   serveChannels(
@@ -258,7 +258,7 @@ describe('what a window sends is refused before anything is written', () => {
       '"texture" is no asset kind with a library',
     );
 
-    expect((await invoke(CHANNELS.assets.readLibraries, 1))['material']).toEqual({});
+    expect(await invoke(CHANNELS.assets.readLibraries, 1)).toEqual({});
   });
 
   it('refuses it again on the way back, which is a second call site, and leaves the file', async () => {
@@ -755,7 +755,7 @@ describe('the project a window opens', () => {
     // Whatever runs in the window can call the bridge, a project's own script
     // included, and there are other projects on the disk.
     const { root, invoke, session } = await desk();
-    const { path: other } = await createProject({ registries, playerRoots: [] }, 'Other', await mkdtemp(join(tmpdir(), 'studio-ipc-')));
+    const { path: other } = await createProject({ registries, playerRoots: [], onAssetsChanged: () => undefined }, 'Other', await mkdtemp(join(tmpdir(), 'studio-ipc-')));
 
     // Read as a scene id, which no scene of this project has.
     expect((await invoke(CHANNELS.project.open, 1, other)).summary.path).toBe(root);

@@ -1,5 +1,6 @@
 import type {
   AssetChange,
+  AssetDeltaJson,
   AssetId,
   AssetImportResultJson,
   AssetEntryJson,
@@ -370,6 +371,11 @@ export type AssetCalls = {
 };
 
 export type AssetApi = Invocations<AssetCalls> & {
+  /**
+   * Each change to the project's assets, whoever made it — this window, another
+   * one, or the disk —, numbered in their order. Returns an unsubscribe.
+   */
+  onAssetsChanged: (listener: (delta: AssetDeltaJson) => void) => () => void;
   /**
    * Absolute path of a dropped `File`.
    *

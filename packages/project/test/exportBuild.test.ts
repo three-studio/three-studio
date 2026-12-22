@@ -276,7 +276,7 @@ describe('an export of the open project', () => {
       [buildProfiles.id]: [profile(), itch],
       [buildActiveProfile.id]: 'itch',
     });
-    const project = await openProject({ registries, playerRoots: [join(templateRoot, 'nothing-here'), templateRoot] }, projectPath);
+    const project = await openProject({ registries, playerRoots: [join(templateRoot, 'nothing-here'), templateRoot], onAssetsChanged: () => undefined }, projectPath);
     const outputDir = join(projectPath, '..', 'out-itch');
     const steps: string[] = [];
 
@@ -290,13 +290,13 @@ describe('an export of the open project', () => {
 
   it('refuses a profile this computer has no folder for', async () => {
     const { projectPath, templateRoot } = await makeProject();
-    const project = await openProject({ registries, playerRoots: [templateRoot] }, projectPath);
+    const project = await openProject({ registries, playerRoots: [templateRoot], onAssetsChanged: () => undefined }, projectPath);
     await expect(project.exportBuild({}, () => undefined)).rejects.toThrow('has no output folder. Choose one in Package.');
   });
 
   it('refuses a second export into a folder while the first is still writing, and takes it after', async () => {
     const { projectPath, templateRoot } = await makeProject();
-    const project = await openProject({ registries, playerRoots: [templateRoot] }, projectPath);
+    const project = await openProject({ registries, playerRoots: [templateRoot], onAssetsChanged: () => undefined }, projectPath);
     const folders = { web: join(projectPath, '..', 'out-twice') };
 
     const both = await Promise.allSettled([

@@ -1,14 +1,14 @@
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PROJECT_FILE_NAME } from '@three-studio/core';
+import { PROJECT_FILE_NAME, type AssetDelta } from '@three-studio/core';
 import { createProject, type ProjectHost } from '@three-studio/project';
 import { describe, expect, it } from 'vitest';
 import { createSession, type Session } from '../src/main/session';
 import { builtInRegistries } from './registries';
 
 /** What every project a session opens is given: these open none that exports. */
-const host: ProjectHost = { registries: builtInRegistries(), playerRoots: [] };
+const host: ProjectHost = { registries: builtInRegistries(), playerRoots: [], onAssetsChanged: () => undefined };
 
 /*
  * What the main process remembers between calls, and the refusals built on it.
@@ -94,6 +94,30 @@ describe('the open project', () => {
     expect(session.release()).toBe(races);
     expect(() => session.requireProject()).toThrow('No project is open.');
     expect(session.release()).toBeNull();
+  });
+});
+
+describe('what a project tells of its assets', () => {
+  it('is passed on while it is the one held, and to nobody once it is replaced or released', async () => {
+    // A copy finishing late in a project just closed would otherwise be applied
+    // to the next one's assets, by every window showing them.
+    const told: AssetDelta[] = [];
+    const session = createSession({ ...host, onAssetsChanged: (delta) => told.push(delta) });
+    const races = await session.open(await onDisk('Races'));
+    await races.listAssets();
+    await races.createAssetFolder('props');
+    expect(told).toMatchObject([{ number: 2, folders: expect.arrayContaining(['props']) }]);
+
+    const made = await session.create('Platformer', await folder());
+    await races.createAssetFolder('walls');
+    expect(told).toHaveLength(1);
+
+    await made.listAssets();
+    await made.createAssetFolder('props');
+    expect(told).toHaveLength(2);
+    session.release();
+    await made.createAssetFolder('walls');
+    expect(told).toHaveLength(2);
   });
 });
 

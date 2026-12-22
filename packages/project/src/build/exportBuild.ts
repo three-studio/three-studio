@@ -107,7 +107,7 @@ export interface ExportSource {
  * hold is found while the folder still holds the previous build, whole.
  */
 export async function exportBuild(
-  { registries, playerRoots }: ProjectHost,
+  { registries, playerRoots }: Pick<ProjectHost, 'registries' | 'playerRoots'>,
   projectPath: string,
   profile: BuildProfile,
   outputDir: string,

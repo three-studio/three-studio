@@ -24,6 +24,7 @@ import {
   type AssetManifest,
   type ImportPlanItem,
   type ImportSessionState,
+  type LibraryTexts,
   type OpenProject,
   type ReceivedLaunch,
   type ProjectContents,
@@ -120,7 +121,7 @@ export interface Project {
   renameAssetFolder(folder: string, name: string): Promise<AssetChange>;
   removeAssetFolder(folder: string): Promise<AssetChange>;
   /** Every library document as its file's text, by kind then by id: whoever asked decodes it with its own registries. */
-  readLibraries(): Promise<Record<string, Record<string, string>>>;
+  readLibraries(): Promise<LibraryTexts>;
   createDocument(kind: string, name: string, text: string, assetId: AssetId): Promise<AssetId>;
   saveDocument(kind: string, assetPath: string, text: string): Promise<void>;
 
@@ -237,7 +238,7 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
   // it includes are the window's to write, from the registries it runs.
   await writeScriptTsconfig(path).catch(() => undefined);
   const update = updateQueue(path);
-  const assets = createAssetIndex({ registries, projectPath: path });
+  const assets = createAssetIndex({ registries, projectPath: path, onChanged: host.onAssetsChanged });
   // In memory and nowhere else, so an import that is abandoned, or a crash with
   // one open, leaves nothing behind.
   const imports = new Map<string, ImportSession>();
@@ -326,7 +327,9 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
       await assets.change(() => createDocument(registries, path, kind, name, text, assetId));
       return assetId;
     },
-    saveDocument: (kind, assetPath, text) => assets.change(() => saveDocument(registries, path, kind, assetPath, text)),
+    async saveDocument(kind, assetPath, text) {
+      await assets.change(() => saveDocument(registries, path, kind, assetPath, text));
+    },
 
     async openImport(sourcePaths, folder) {
       const { manifest } = await assets.snapshot();
@@ -339,7 +342,7 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
       if (session === undefined) throw new AssetError('That import is no longer open.');
       try {
         const { imported, unsupported } = await assets.write(() => session.commit(plan));
-        const entries = new Map((await assets.settled()).assets.map((asset) => [asset.id, asset]));
+        const entries = new Map((await assets.settled()).manifest.assets.map((asset) => [asset.id, asset]));
         return { imported: imported.flatMap((id) => entries.get(id) ?? []), duplicates: [], unsupported };
       } finally {
         imports.delete(sessionId);
@@ -349,7 +352,7 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
     importFile: (sessionId, fileId, relativePath) =>
       imports.get(sessionId)?.resolvePreview(fileId, relativePath) ?? null,
 
-    buildScripts: async () => compileScripts(path, (await assets.rescan()).assets),
+    buildScripts: async () => compileScripts(path, (await assets.rescan()).manifest.assets),
     async createScript(name) {
       const script = await assets.write(() => createScript(path, name));
       await assets.rescan();
@@ -360,9 +363,9 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
     async exportBuild(outputDirs, onProgress) {
       const project = await readProject(path);
       const { profile, outputDir } = requireBuildProfile(projectSettings(registries, path, project), outputDirs);
-      return exportBuild(host, path, profile, outputDir, { exporting, assets: assets.settled }, onProgress);
+      return exportBuild(host, path, profile, outputDir, { exporting, assets: async () => (await assets.settled()).manifest }, onProgress);
     },
-    prepareLaunch: async (received) => prepareLaunch(registries, path, (await assets.settled()).assets, received),
+    prepareLaunch: async (received) => prepareLaunch(registries, path, (await assets.settled()).manifest.assets, received),
   };
 }
 

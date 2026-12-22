@@ -192,7 +192,7 @@ const sceneAt = async (file: string) =>
 
 beforeAll(async () => {
   const parent = await mkdtemp(join(tmpdir(), 'studio-routes-'));
-  project = await createProject({ registries, playerRoots: [] }, 'Races', parent);
+  project = await createProject({ registries, playerRoots: [], onAssetsChanged: () => undefined }, 'Races', parent);
   // The project's one scene, before the others below join it.
   const opened = await project.load(null);
   const main = assertDefined(opened.scenes[0], 'the project’s scene');

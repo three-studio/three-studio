@@ -87,6 +87,7 @@ export function createStudioBridge(transport: HostTransport, identity: WindowIde
       createDocument: call(assets.createDocument),
       saveDocument: call(assets.saveDocument),
       revealInFileManager: call(assets.revealInFileManager),
+      onAssetsChanged: listen(EVENTS.assetsChanged),
       pathForFile: (file) => transport.pathForFile(file),
     },
     scripts: {

@@ -17,5 +17,5 @@ export function builtInRegistries(): CoreRegistries {
  * one it exports, the repository its player was built in.
  */
 export function projectHost(repo?: string): ProjectHost {
-  return { registries: builtInRegistries(), playerRoots: repo === undefined ? [] : [repo] };
+  return { registries: builtInRegistries(), playerRoots: repo === undefined ? [] : [repo], onAssetsChanged: () => undefined };
 }

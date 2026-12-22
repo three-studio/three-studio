@@ -48,7 +48,7 @@ async function put(root: string, path: string, id: string, kind: 'material' | 'p
 }
 
 describe('the libraries a window reads', () => {
-  it('are every library kind’s files as text, from one scan, each kind with its record', async () => {
+  it('are every library kind’s files as text, from one look, a kind with none left out', async () => {
     const root = await project();
     const STONE = fixedId('asset', 'stone');
     await put(root, 'materials/Stone.material.json', STONE, 'material', material.write(registries, createMaterial()));
@@ -56,11 +56,10 @@ describe('the libraries a window reads', () => {
     const prefab = createPrefabDoc('Crate', [crate.entity], crate.entity.id);
     await createDocument(registries, root, prefabKind.id, 'Crate', serializePrefab(registries, prefab), prefab.id);
 
-    const texts = await readLibraryTexts(registries, root, await scanAssets(registries, root));
+    const texts = await readLibraryTexts(registries, root, (await scanAssets(registries, root)).assets);
 
-    expect(Object.keys(texts).sort()).toEqual(['material', 'physicsMaterial', 'prefab']);
+    expect(Object.keys(texts).sort()).toEqual(['material', 'prefab']);
     expect(texts['material']).toEqual({ [STONE]: material.write(registries, createMaterial()) });
-    expect(texts['physicsMaterial']).toEqual({});
     expect(Object.keys(texts['prefab'] ?? {})).toEqual([prefab.id]);
   });
 });
