@@ -37,6 +37,10 @@ The harness's own tests — the generators, the statistics, the CDP decoding —
   'binding.startupData'"), which the harness counts as a renderer error. `Page.getFrameTree` runs no script;
   polled until the frame is the editor's, it lets the driver in about a quarter of a second after
   navigation, well before a scene is drawn.
+- **A second window, and the focus.** `openBeside` opens another scene of the project in a window of its own and
+  attaches to its page; the smoke harness counts the first window's errors only, so the scenario reads the second's.
+  A harness window never takes the focus, so `raiseFocus` has the main process hear that its first window did,
+  through the main's own inspector (`--inspect`, for a launch given an `inspectPort`): the app keeps no door for it.
 - **Page functions** (`page/`) are TypeScript, typechecked against the editor's own declarations
   (`packages/editor/src/devtools.ts`) and the harness's (`page/globals.ts`), and run with `toString()` through
   `Runtime.evaluate`. Each is whole in itself: no import but types, nothing from its module's scope.
@@ -54,7 +58,7 @@ layout from `createProject`, sidecars and asset ids from its first look at `asse
 |---|---|---|
 | `render` | September's scene: 3 000 props on a 60 × 50 grid (6 shapes × 6 colours, 36 batches), a ground, a shadowed sun, 90 × 90 water, a main camera, the analytic sky; 3 004 entities, 5.4 MB | 0.1 s |
 | `large` | 1 000 groups of 9 low-poly children on a 40 × 25 grid, a ground, a sun, a camera; 10 003 entities, 17 MB | 0.3 s |
-| `assets` | the starter scene and 3 000 16 × 16 PNGs of distinct colours, in 30 folders, every one shipped by its build profile; beside it `big.png`, 8192², which each launch imports at the default Max size | 4 s |
+| `assets` | the starter scene, a second empty one for a second window, and 3 000 16 × 16 PNGs of distinct colours, in 30 folders, every one shipped by its build profile; beside it `big.png`, 8192², which each launch imports at the default Max size | 4 s |
 | `geometry` | one GLB, 331 MB: 30 groups × 50 meshes, each its own displaced 71 × 71 grid (float positions, normals and uvs, 16-bit indices), 8 untextured materials; about 15 million triangles; loaded as written | 6 s |
 | `textures` | one GLB, 66 MB: 8 quads, each material with a base colour, a normal and a metallic-roughness PNG of 4096²; the default import caps them at 2 048 | 8 s |
 | `scripted` | scenes `A` and `B` (100 props and a `Director` each), `Loading` (a spinning cube), `Heavy` (the `render` field); 50 ballast scripts of 200 lines on entities of `A`; no loading scene set | 0.3 s |

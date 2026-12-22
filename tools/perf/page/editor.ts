@@ -581,6 +581,8 @@ export async function listAssets(): Promise<Record<string, number>> {
  * One assets action, as the editor's own code calls it, timed in ms: the IPC,
  * the main process's work, and the window applying the delta it led to. Refused
  * when the service says it failed, since a failed move times nothing.
+ * `askedAt` is when it was asked, in epoch ms: what another window's hearing of
+ * it is counted from.
  */
 export async function assetAction(
   action:
@@ -603,7 +605,49 @@ export async function assetAction(
   const ms = performance.now() - started;
   const error = assets.store.getState().error;
   if (error !== null) throw new Error(`${action.kind} failed: ${error}`);
-  return { ms };
+  return { ms, askedAt: performance.timeOrigin + started };
+}
+
+/**
+ * Opens a scene of the project, by name, in a window of its own, as Open Scene
+ * ▸ In New Window does.
+ */
+export async function openSceneBeside(name: string): Promise<void> {
+  const services = window.__studioServices;
+  const scene = services?.project.store.getState().scenes.find((candidate) => candidate.name === name);
+  if (!services || !scene) throw new Error(`no scene is named ${name}`);
+  await services.host.project.openSceneWindow(scene.id);
+}
+
+/**
+ * Starts watching what the window holds at an asset's path, and answers at
+ * once: the change comes from elsewhere — another window, the disk — and the
+ * driver asks for it only once this has answered, so that it cannot come first.
+ */
+export function watchAsset(path: string): void {
+  const assets = window.__studioServices?.assets;
+  if (!assets) throw new Error('no services');
+  const held = (): string | null => assets.store.getState().manifest.assets.find((asset) => asset.path === path)?.hash ?? null;
+  const before = held();
+  window.__perfArrival = new Promise((resolve, reject) => {
+    const late = setTimeout(() => {
+      stop();
+      reject(new Error(`the window never came to hold another ${path}`));
+    }, 30_000);
+    const stop = assets.store.subscribe(() => {
+      const now = held();
+      if (now === null || now === before) return;
+      clearTimeout(late);
+      stop();
+      resolve(performance.timeOrigin + performance.now());
+    });
+  });
+}
+
+/** When the window came to hold what `watchAsset` waits for, in epoch ms: a clock two windows share. */
+export async function assetArrived(): Promise<Record<string, number>> {
+  if (window.__perfArrival === undefined) throw new Error('nothing is watched');
+  return { at: await window.__perfArrival };
 }
 
 /**

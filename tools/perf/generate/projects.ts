@@ -316,6 +316,15 @@ const ASSET_TIME_SECONDS = Date.UTC(2026, 0, 1) / 1000;
 
 const ASSET_SIDE = 16;
 
+/** The scene a second window opens on, beside the starter one: a scene is shown in one window at a time. */
+export const SECOND_SCENE = 'Second';
+
+/** One of the recipe's textures: its path in the project, and the colour it is filled with. */
+export interface AssetTexture {
+  readonly path: string;
+  readonly color: number;
+}
+
 /**
  * Every texture the recipe writes, by its path in the project.
  *
@@ -324,7 +333,7 @@ const ASSET_SIDE = 16;
  * per file, so no two files hash alike: a scan of 3 000 copies of one hash is
  * not the scan a real project performs.
  */
-export function assetTextures(recipe: AssetsRecipe = ASSETS): { path: string; color: number }[] {
+export function assetTextures(recipe: AssetsRecipe = ASSETS): AssetTexture[] {
   const digits = String(recipe.textures - 1).length;
   return Array.from({ length: recipe.textures }, (_, i) => ({
     path: [
@@ -337,6 +346,34 @@ export function assetTextures(recipe: AssetsRecipe = ASSETS): { path: string; co
   }));
 }
 
+/** Writes one of the recipe's textures into the project, as the recipe leaves it: its colour and its time. */
+export async function writeAssetTexture(project: string, texture: AssetTexture): Promise<void> {
+  const file = join(project, texture.path);
+  const png = encodePng({
+    width: ASSET_SIDE,
+    height: ASSET_SIDE,
+    fillRow: (_y, rgb) => {
+      for (let x = 0; x < ASSET_SIDE; x += 1) {
+        rgb[x * 3] = (texture.color >> 16) & 0xff;
+        rgb[x * 3 + 1] = (texture.color >> 8) & 0xff;
+        rgb[x * 3 + 2] = texture.color & 0xff;
+      }
+    },
+  });
+  await writeFile(file, png);
+  await utimes(file, ASSET_TIME_SECONDS, ASSET_TIME_SECONDS);
+}
+
+/**
+ * Paints one of the recipe's textures over, as another program would: a colour
+ * none of them has, saved a day after. `writeAssetTexture` puts it back.
+ */
+export async function repaintAssetTexture(project: string, texture: AssetTexture): Promise<void> {
+  await writeAssetTexture(project, { ...texture, color: texture.color ^ 0xff0000 });
+  const aDayAfter = ASSET_TIME_SECONDS + 86_400;
+  await utimes(join(project, texture.path), aDayAfter, aDayAfter);
+}
+
 /**
  * Writes the `assets` recipe's project into `parent`, sidecars included, and
  * answers its path. Its build profile ships every asset: what an export costs
@@ -345,22 +382,10 @@ export function assetTextures(recipe: AssetsRecipe = ASSETS): { path: string; co
 export async function writeAssetsProject(parent: string, recipe: AssetsRecipe = ASSETS): Promise<string> {
   const project = await createProject(host, 'Assets', parent);
   for (const texture of assetTextures(recipe)) {
-    const file = join(project.path, texture.path);
-    await mkdir(dirname(file), { recursive: true });
-    const png = encodePng({
-      width: ASSET_SIDE,
-      height: ASSET_SIDE,
-      fillRow: (_y, rgb) => {
-        for (let x = 0; x < ASSET_SIDE; x += 1) {
-          rgb[x * 3] = (texture.color >> 16) & 0xff;
-          rgb[x * 3 + 1] = (texture.color >> 8) & 0xff;
-          rgb[x * 3 + 2] = texture.color & 0xff;
-        }
-      },
-    });
-    await writeFile(file, png);
-    await utimes(file, ASSET_TIME_SECONDS, ASSET_TIME_SECONDS);
+    await mkdir(dirname(join(project.path, texture.path)), { recursive: true });
+    await writeAssetTexture(project.path, texture);
   }
+  await project.createScene(SECOND_SCENE, serializeScene(registries, createEmptyScene()));
   await project.listAssets();
   await project.setSettings({
     [buildProfiles.id]: buildProfiles.default.map((profile) => ({ ...profile, includeAllAssets: true })),

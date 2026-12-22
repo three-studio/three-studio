@@ -4,9 +4,9 @@ import { join } from 'node:path';
 import { emptyManifest } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { scanAssets } from '../../../packages/project/test/scan';
-import { writeAssetsProject } from '../generate/projects';
+import { assetTextures, repaintAssetTexture, writeAssetsProject } from '../generate/projects';
 import { builtInRegistries } from '../registries';
-import { decodeListTiming, ipcBytes, jsonBytes } from '../scenarios/assets';
+import { decodeListTiming, ipcBytes, jsonBytes, rescanTiming } from '../scenarios/assets';
 
 const registries = builtInRegistries();
 
@@ -66,5 +66,17 @@ describe('the mutations measured in Node, with the main process’s own code', (
     const ms = await decodeListTiming(project);
     expect(Number.isFinite(ms)).toBe(true);
     expect(ms).toBeGreaterThan(0);
+  });
+
+  it('times a look that finds nothing changed, and refuses one that finds something', async () => {
+    const folder = join(parent, 'rescan');
+    await mkdir(folder);
+    const recipe = { textures: 30, folders: 3 };
+    const project = await writeAssetsProject(folder, recipe);
+    expect(await rescanTiming(project)).toBeGreaterThan(0);
+
+    const [texture] = assetTextures(recipe);
+    if (texture === undefined) throw new Error('no texture');
+    await expect(rescanTiming(project, () => repaintAssetTexture(project, texture))).rejects.toThrow('found something changed');
   });
 });

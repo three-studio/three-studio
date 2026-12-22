@@ -63,10 +63,11 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   un type de bibliothèque, le format de ses documents (`LibraryFormat`) ; l'`activate` de la partie core l'enregistre
   avant ses importeurs. Le sidecar d'un asset enregistre la version de son type ; ses réglages traversent le pont en
   JSON et se décodent par le schéma de leur type là où sont les registres — le main, la fenêtre, le player. Un sidecar
-  qui ne se décode pas est nommé à l'ouverture et laissé tel qu'il a été trouvé ; le fichier d'un type inconnu et son
+  qui ne se décode pas est nommé, à l'ouverture ou quand il arrive, et laissé tel qu'il a été trouvé ; le fichier d'un type inconnu et son
   sidecar restent tels qu'ils ont été trouvés. Les documents d'une bibliothèque passent par des canaux génériques et le
-  service des assets les tient par type. Appliquer de nouveaux réglages réécrit le sidecar et la copie réduite, puis le
-  cache oublie l'asset et chaque monde remonte ce qui le nomme. La partie éditeur d'un type donne sa vue
+  service des assets les tient par type. Appliquer de nouveaux réglages réécrit le sidecar et la copie réduite ;
+  eux, ou un fichier changé hors de l'éditeur, font oublier l'asset au cache de chaque fenêtre, et chaque monde remonte ce
+  qui le nomme. La partie éditeur d'un type donne sa vue
   (`assetKindViews` : icône, vignette, aperçu, ouverture, dépôt) ; le panneau Project, le dialogue d'import et
   l'Inspector d'un asset en dérivent. Un module ajoute un type sans toucher au noyau, ce que `test/probe.test.ts`
   vérifie.
@@ -175,6 +176,16 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   serveur de devices — qui lit le projet ouvert : `index.ts` fait la session et la table des fenêtres et les passe en
   paramètre, le main ne tient aucun état de module, ce que le ratchet compte, et `ipc.ts` n'importe pas Electron : ses
   tests tournent en Node.
+- **Un changement d'asset est dit par le projet, en delta, à chaque fenêtre.** Le projet ouvert tient l'index de ses
+  assets en mémoire : il parcourt `assets/` une fois, puis chaque changement — une de ses méthodes, un import, ce qu'un
+  nouveau parcours trouve quand une fenêtre de l'éditeur reprend le focus — passe par une seule file et donne un delta :
+  les entrées ajoutées ou changées, entières, les ids partis, les documents de bibliothèque écrits, les assets à charger
+  de nouveau. Ce qui écrit dans `assets/` passe par cette file. Un delta porte son numéro et va à chaque fenêtre, la
+  demandeuse comprise, par ce que l'hôte donne au projet (`ProjectHost.onAssetsChanged`) ; la réponse d'un appel ne porte
+  que le numéro où il a mené, que la fenêtre attend d'avoir atteint, et un manifeste entier ne passe qu'à l'ouverture.
+  Une copie réduite se fait hors de la file, et un asset n'est dit qu'avec sa copie. Un fichier changé hors de l'éditeur
+  se reconnaît à sa date et à sa taille : son sidecar en reprend le hash, sa copie est refaite, et l'URL d'un asset porte
+  ce hash, sans quoi une page redessine l'image qu'elle tient déjà.
 - **Une fenêtre de l'éditeur tient ses services.** La racine de l'app de bureau les fait
   (`createEditorServices(registries, host, overlays)`) avant le premier rendu ; on les lit par `useServices()` en React,
   par `ctx.services` dans une commande, par le contexte d'une extension de pane et en paramètre partout ailleurs, jamais

@@ -32,6 +32,12 @@ describe('an editor launch', () => {
     expect(args).toContain('--remote-debugging-port=9555');
   });
 
+  // Asked for by the one scenario that raises the focus: every other launch runs the app as it ships.
+  it('opens the main process’s inspector only when given a port for it, on this machine alone', () => {
+    expect(editorCommand({ ...launch('display'), inspectPort: 9777 }, 'electron').args).toContain('--inspect=127.0.0.1:9777');
+    expect(editorCommand(launch('display'), 'electron').args.filter((arg) => arg.startsWith('--inspect'))).toEqual([]);
+  });
+
   it('frees the frame from the display only when uncapped', () => {
     const uncapped = ['--disable-frame-rate-limit', '--disable-gpu-vsync'];
     expect(editorCommand(launch('uncapped'), 'electron').args).toEqual(expect.arrayContaining(uncapped));

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
@@ -36,7 +36,10 @@ import {
   DYNAMICS,
   LARGE,
   RENDER,
+  SECOND_SCENE,
   assetTextures,
+  repaintAssetTexture,
+  writeAssetTexture,
   ballastPaths,
   dynamicsScene,
   largeScene,
@@ -170,16 +173,32 @@ describe('each recipe at a reduced size, opened by the app', () => {
   });
 
   it('assets', async () => {
-    const path = await writeAssetsProject(parent, { textures: 30, folders: 3 });
+    const recipe = { textures: 30, folders: 3 };
+    const path = await writeAssetsProject(parent, recipe);
     await startScene(path);
     const manifest = await scanAssets(registries, path);
     expect(manifest.assets.filter((asset) => asset.kind === 'texture')).toHaveLength(30);
     expect(manifest.folders).toEqual(expect.arrayContaining(['textures/pack-00', 'textures/pack-01', 'textures/pack-02']));
     // An export of it carries every asset, not the starter scene's none.
-    const { project } = await (await openProject(projectHost(), path)).load(null);
+    const { project, scenes } = await (await openProject(projectHost(), path)).load(null);
+    // Shown in a second window: a window of its own shows a scene of its own.
+    expect(scenes.map((scene) => scene.name)).toContain(SECOND_SCENE);
     const settings = unwrap(decodeProjectSettings(registries, project.settings), 'settings');
     const active = settings.get(buildProfiles).find((profile) => profile.id === settings.get(buildActiveProfile));
     expect(active?.includeAllAssets).toBe(true);
+
+    // Repainted, then put back as it was: the next launch finds the project as this one did.
+    const [, texture] = assetTextures(recipe);
+    if (texture === undefined) throw new Error('no second texture');
+    const hash = async () => (await scanAssets(registries, path)).assets.find((asset) => asset.path === texture.path)?.hash;
+    const file = join(path, texture.path);
+    const [before, written, { mtimeMs }] = [await hash(), await readFile(file), await stat(file)];
+    await repaintAssetTexture(path, texture);
+    expect(await hash()).not.toBe(before);
+    await writeAssetTexture(path, texture);
+    expect(await hash()).toBe(before);
+    expect(await readFile(file)).toEqual(written);
+    expect((await stat(file)).mtimeMs).toBe(mtimeMs);
   });
 
   it('the texture to import: 8192² as its header says, and megabytes to decode rather than a flat colour', async () => {

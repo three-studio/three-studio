@@ -14,11 +14,19 @@ import {
   type AssetDelta,
 } from '@three-studio/core';
 import { openProject, type Project } from '@three-studio/project';
-import { ASSETS, assetTextures, writeAssetsProject, writeBigTexture } from '../generate/projects';
+import {
+  ASSETS,
+  SECOND_SCENE,
+  assetTextures,
+  repaintAssetTexture,
+  writeAssetTexture,
+  writeAssetsProject,
+  writeBigTexture,
+} from '../generate/projects';
 import { builtInRegistries, projectHost } from '../registries';
 import { type CdpSession, decodeNumbers, freePort, numberAt, recordAt, runInPage, stringAt } from '../launch/cdp';
-import { launchEditor } from '../launch/electron';
-import { assetAction, assetsLoaded, importTexture, listAssets } from '../page/editor';
+import { type EditorInstance, launchEditor } from '../launch/electron';
+import { assetAction, assetArrived, assetsLoaded, importTexture, listAssets, watchAsset } from '../page/editor';
 import { type MetricSpec, metricsOf, type ScenarioResult } from '../report/results';
 import { median } from '../report/stats';
 import { type ScenarioContext, finished, prepared, scenarioFolder } from './context';
@@ -63,6 +71,9 @@ const EXPORT_WARMUPS = 2;
 const EXPORTS = 5;
 /** `big.png`'s imports a launch, each undone before the next. */
 const IMPORTS = 3;
+/** Moves asked in one window and heard in a second, there and back; textures repainted and put back, each with a focus. */
+const HEARD_BESIDE = 10;
+const REPAINTS = 5;
 const LISTS = 9;
 /** The decoder's untimed passes, then its timed ones: the same JIT warm-up as the scan's. */
 const DECODE_WARMUPS = 3;
@@ -88,11 +99,24 @@ const METRICS: ReadonlyMap<string, MetricSpec> = new Map<string, MetricSpec>([
   ['import.ms', { kind: 'timing', unit: 'ms' }],
   // Shown, not judged: the longest of a few hundred answers.
   ['import.mainStallMs', { kind: 'reported', unit: 'ms' }],
+  ['node.rescanMs', { kind: 'timing', unit: 'ms' }],
+  // Shown, not judged: between two processes, a few milliseconds each.
+  ['secondWindow.ms', { kind: 'reported', unit: 'ms' }],
+  ['focus.ms', { kind: 'reported', unit: 'ms' }],
 ]);
 
 /** What a value weighs as the JSON that carries it, in UTF-8 bytes. */
 export function jsonBytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value), 'utf8');
+}
+
+/**
+ * A delta's bytes, each file's time cut to the millisecond: a file the gesture
+ * just wrote has the time it was written at, whose decimals vary in number, and
+ * a count that moved by a byte from one run to the next would read as changed.
+ */
+function deltaBytes(delta: AssetDelta): number {
+  return jsonBytes({ ...delta, entries: delta.entries.map((entry) => ({ ...entry, modifiedAt: Math.trunc(entry.modifiedAt) })) });
 }
 
 interface Subject {
@@ -137,8 +161,9 @@ export async function ipcBytes(path: string, subject: Subject): Promise<Bytes> {
   const toldBy = async (gesture: () => Promise<unknown>): Promise<number> => {
     told = [];
     await gesture();
-    if (told.length !== 1) throw new Error(`a gesture told ${told.length} changes, not one`);
-    return jsonBytes(told[0]);
+    const [delta] = told;
+    if (delta === undefined || told.length > 1) throw new Error(`a gesture told ${told.length} changes, not one`);
+    return deltaBytes(delta);
   };
   const list = jsonBytes(await project.listAssets());
   const move = await toldBy(() => project.moveAsset(subject.asset, subject.to));
@@ -187,6 +212,26 @@ async function scanTimings(path: string): Promise<{ warm: number; cold: number; 
     fresh.push(await timed());
   }
   return { warm: median(warm), cold: median(cold), fresh: median(fresh) };
+}
+
+/**
+ * A look at the open project's folder that finds nothing changed, as each focus
+ * of a window takes: the median. Refused when a look tells a change, which
+ * would time something else; `before` runs ahead of each, for the test of that.
+ */
+export async function rescanTiming(path: string, before: () => Promise<void> = async () => undefined): Promise<number> {
+  let told = 0;
+  const project = await openProject({ ...projectHost(), onAssetsChanged: () => (told += 1) }, path);
+  await project.listAssets();
+  const times: number[] = [];
+  for (let n = 0; n < SCAN_WARMUPS + SCANS; n += 1) {
+    await before();
+    const started = performance.now();
+    await project.rescan();
+    if (n >= SCAN_WARMUPS) times.push(performance.now() - started);
+    if (told > 0) throw new Error('a look at a project nobody changed found something changed');
+  }
+  return median(times);
 }
 
 /** The project exported whole — its 3 000 assets and the player —, the median. */
@@ -252,6 +297,45 @@ async function timeImport(session: CdpSession, project: string, big: string): Pr
   return { ms: numberAt(imported, 'ms'), stallMs: numberAt(imported, 'stallMs'), copy: `${copy}, ${size} B` };
 }
 
+/**
+ * A second window on the project's other scene, opened once the first has been
+ * measured alone: how long a move asked in the first takes to reach it, and how
+ * long after a focus a texture repainted on disk reaches the first. The medians.
+ */
+async function measureBeside(editor: EditorInstance, project: string, subject: Subject): Promise<{ besideMs: number; focusMs: number }> {
+  const beside = await editor.openBeside(SECOND_SCENE);
+  await runInPage(beside.session, assetsLoaded, ASSETS.textures, 120_000);
+  /** From when `act` says it acted to when `session`'s window holds another asset at `path`. */
+  const reaches = async (session: CdpSession, path: string, act: () => Promise<number>): Promise<number> => {
+    await runInPage(session, watchAsset, path, 10_000);
+    const at = await act();
+    return numberAt(decodeNumbers(await runInPage(session, assetArrived, undefined, 60_000)), 'at') - at;
+  };
+  const move = async (path: string, folder: string): Promise<number> =>
+    numberAt(decodeNumbers(await runInPage(editor.session, assetAction, { kind: 'move', path, folder }, 60_000)), 'askedAt');
+  const heard: number[] = [];
+  for (let n = 0; n < HEARD_BESIDE; n += 1) {
+    heard.push(await reaches(beside.session, landedAt(subject), () => move(subject.asset, subject.to)));
+    heard.push(await reaches(beside.session, subject.asset, () => move(landedAt(subject), folderOf(subject.asset))));
+  }
+
+  const [, texture] = assetTextures(ASSETS);
+  if (texture === undefined) throw new Error('the assets recipe has no second texture');
+  const focused: number[] = [];
+  for (let n = 0; n < REPAINTS; n += 1) {
+    for (const paint of [repaintAssetTexture, writeAssetTexture]) {
+      focused.push(
+        await reaches(editor.session, texture.path, async () => {
+          await paint(project, texture);
+          return editor.raiseFocus();
+        }),
+      );
+    }
+  }
+  if (beside.errors.length > 0) throw new Error(`the second window logged errors: ${beside.errors.join('\n')}`);
+  return { besideMs: median(heard), focusMs: median(focused) };
+}
+
 async function measureEditor(
   context: ScenarioContext,
   { project, subject, big }: Pick<Prepared, 'project' | 'subject' | 'big'>,
@@ -264,6 +348,7 @@ async function measureEditor(
     mode: 'display',
     label,
     port: await freePort(),
+    inspectPort: await freePort(),
   });
   try {
     await runInPage(editor.session, assetsLoaded, ASSETS.textures, 120_000);
@@ -287,13 +372,15 @@ async function measureEditor(
     }
     const imports: TimedImport[] = [];
     for (let n = 0; n < IMPORTS; n += 1) imports.push(await timeImport(editor.session, project, big));
+    const beside = await measureBeside(editor, project, subject);
     const exit = await editor.finish();
     checkExit(label, 'display', exit);
     const importMs = median(imports.map((it) => it.ms));
     const stallMs = Math.max(...imports.map((it) => it.stallMs));
     context.say(
       `${label}: list ${median(lists).toFixed(0)} ms, move ${median(moves).toFixed(0)} ms, a material ${median(creations).toFixed(0)} ms, ` +
-        `import ${importMs.toFixed(0)} ms, the main held ${stallMs.toFixed(0)} ms`,
+        `import ${importMs.toFixed(0)} ms, the main held ${stallMs.toFixed(0)} ms, ` +
+        `a second window hears a move in ${beside.besideMs.toFixed(0)} ms, a focus finds a file in ${beside.focusMs.toFixed(0)} ms`,
     );
     return {
       metrics: {
@@ -303,6 +390,8 @@ async function measureEditor(
         'createMaterial.ms': median(creations),
         'import.ms': importMs,
         'import.mainStallMs': stallMs,
+        'secondWindow.ms': beside.besideMs,
+        'focus.ms': beside.focusMs,
       },
       copy: imports.at(-1)?.copy ?? 'none',
     };
@@ -358,6 +447,7 @@ export async function assetsScenario(context: ScenarioContext): Promise<Scenario
     const notes: string[] = [];
     for (let n = 1; n <= context.launches; n += 1) {
       const scan = await scanTimings(ready.project);
+      const rescanMs = await rescanTiming(ready.project);
       const decodeListMs = await decodeListTiming(ready.project);
       const exportMs = await exportTiming(context, ready.project);
       const editor = await measureEditor(context, ready, `S5-${n}`);
@@ -366,6 +456,7 @@ export async function assetsScenario(context: ScenarioContext): Promise<Scenario
         'node.scanWarmMs': scan.warm,
         'node.scanColdMs': scan.cold,
         'node.scanFreshMs': scan.fresh,
+        'node.rescanMs': rescanMs,
         'node.exportMs': exportMs,
         'node.decodeListMs': decodeListMs,
         'ipc.listBytes': ready.bytes.list,
