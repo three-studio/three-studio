@@ -11,6 +11,7 @@ import {
   ASSETS_DIR,
   DEVICE_BODY_LIMIT,
   LAUNCH_SNAPSHOT_VERSION,
+  assertDefined,
   decodeScene,
   devicesAddress,
   devicesLaunchForceWebGL,
@@ -35,7 +36,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAppData } from '../src/main/appData';
 import { createAppSettings, type AppSettings } from '../src/main/appSettings';
 import { DeviceServer } from '../src/main/devices/DeviceServer';
-import { createProject, discoverScenes, readProject } from '@three-studio/project';
+import { createProject, type Project } from '@three-studio/project';
 import { pngOf } from './png';
 import { builtInRegistries } from './registries';
 
@@ -319,41 +320,41 @@ const launchLine = (id: string | undefined): string => `"type":"launch","launch"
 /** A launch nothing overtakes: the status in which it is current, never `null`. */
 async function launchOn(
   devices: DeviceServer,
-  root: string,
+  target: Project,
   launch?: ReceivedLaunch,
 ): Promise<DeviceServerStatus> {
-  const status = await devices.launch(root, launch ?? (await snapshot(root)));
+  const status = await devices.launch(target, launch ?? (await snapshot(target)));
   if (status === null) throw new Error('the launch was dropped');
   return status;
 }
 
-async function project(script?: string): Promise<string> {
+async function project(script?: string): Promise<Project> {
   const parent = await mkdtemp(join(tmpdir(), 'studio-server-project-'));
-  const root = (await createProject({ registries, playerRoots: [] }, 'Races', parent)).path;
+  const made = await createProject({ registries, playerRoots: [] }, 'Races', parent);
   if (script !== undefined) {
-    await mkdir(join(root, ASSETS_DIR, 'scripts'), { recursive: true });
-    await writeFile(join(root, ASSETS_DIR, 'scripts', 'Spin.ts'), script, 'utf8');
+    await mkdir(join(made.path, ASSETS_DIR, 'scripts'), { recursive: true });
+    await writeFile(join(made.path, ASSETS_DIR, 'scripts', 'Spin.ts'), script, 'utf8');
   }
-  return root;
+  return made;
 }
 
 /** The window's scene, as the main process has it once the window has sent it: written, then read back. */
-async function snapshot(root: string, exposure = 1): Promise<ReceivedLaunch> {
-  const [entry] = (await discoverScenes(root)).scenes;
-  const { settings } = await readProject(root);
+async function snapshot(target: Project, exposure = 1): Promise<ReceivedLaunch> {
+  const opened = await target.load(null);
+  const entry = assertDefined(opened.scenes[0], 'the project’s scene');
   return receiveLaunch(
     registries,
     encodeLaunchSnapshot(registries, {
       version: LAUNCH_SNAPSHOT_VERSION,
       entry: {
-        id: entry!.id,
-        name: entry!.name,
-        scene: unwrap(decodeScene(registries, await readFile(join(root, entry!.path), 'utf8')), 'Scene file'),
+        id: entry.id,
+        name: entry.name,
+        scene: unwrap(decodeScene(registries, opened.sceneJson), 'Scene file'),
       },
       materials: new Map(),
       physicsMaterials: new Map(),
       prefabs: new Map(),
-      settings: withSetting(settings, renderingExposure, exposure),
+      settings: withSetting(opened.project.settings, renderingExposure, exposure),
     }),
   );
 }
@@ -500,12 +501,12 @@ describe('launching', () => {
     const port = await freePort();
     const file = await settingsFile({ version: 1, port, token: TOKEN, transport: 'http' });
     const devices = server(file, await template());
-    const root = await project();
+    const target = await project();
 
-    const status = await launchOn(devices, root);
+    const status = await launchOn(devices, target);
 
     expect(status.state).toBe('running');
-    expect(status.launch?.sceneName).toBe((await discoverScenes(root)).scenes[0]!.name);
+    expect(status.launch?.sceneName).toBe((await target.load(null)).scenes[0]?.name);
     expect(isPlayer((await get(port, `/${TOKEN}/`)).body)).toBe(true);
   });
 
@@ -513,10 +514,10 @@ describe('launching', () => {
     const port = await freePort();
     const file = await settingsFile({ version: 1, port, token: TOKEN, transport: 'http' });
     const devices = server(file, await template());
-    const root = await project();
+    const target = await project();
 
-    const first = await launchOn(devices, root, await snapshot(root, 1.25));
-    const second = await launchOn(devices, root, await snapshot(root, 2.5));
+    const first = await launchOn(devices, target, await snapshot(target, 1.25));
+    const second = await launchOn(devices, target, await snapshot(target, 2.5));
 
     expect(second.launch?.id).not.toBe(first.launch?.id);
     const served = JSON.parse((await get(port, `/${TOKEN}/game/build.json`)).body);
@@ -527,9 +528,9 @@ describe('launching', () => {
     const port = await freePort();
     const file = await settingsFile({ version: 1, port, token: TOKEN, transport: 'http' });
     const devices = server(file, await template());
-    const root = await project('export default class Broken {\n');
+    const target = await project('export default class Broken {\n');
 
-    await expect(devices.launch(root, await snapshot(root))).rejects.toThrow(
+    await expect(devices.launch(target, await snapshot(target))).rejects.toThrow(
       'Scripts did not compile',
     );
 
@@ -544,9 +545,9 @@ describe('launching', () => {
     const file = await settingsFile({ version: 1, port, token: TOKEN, transport: 'http' });
     const traced: string[] = [];
     const devices = server(file, await template(), undefined, (line) => traced.push(line));
-    const root = await project('export default class Spin {}\n');
+    const target = await project('export default class Spin {}\n');
 
-    const launching = devices.launch(root, await snapshot(root));
+    const launching = devices.launch(target, await snapshot(target));
     await devices.stop();
 
     // `null` rather than a status: a window keeps the launch it made, and a
@@ -561,10 +562,10 @@ describe('launching', () => {
     const file = await settingsFile({ version: 1, port, token: TOKEN, transport: 'http' });
     const traced: string[] = [];
     const devices = server(file, await template(), undefined, (line) => traced.push(line));
-    const root = await project();
+    const target = await project();
 
-    const first = devices.launch(root, await snapshot(root, 1.25));
-    const second = devices.launch(root, await snapshot(root, 2.5));
+    const first = devices.launch(target, await snapshot(target, 1.25));
+    const second = devices.launch(target, await snapshot(target, 2.5));
 
     expect(await first).toBeNull();
     const current = await second;
@@ -579,8 +580,8 @@ describe('launching', () => {
     const port = await freePort();
     const file = await settingsFile({ version: 1, port, token: TOKEN, transport: 'http' });
     const devices = server(file, await template());
-    const root = await project();
-    await devices.launch(root, await snapshot(root));
+    const target = await project();
+    await devices.launch(target, await snapshot(target));
 
     await devices.stop();
     const restarted = await devices.start();
@@ -597,10 +598,10 @@ describe('what the editor is told', () => {
     const file = await settingsFile({ version: 1, port, token: TOKEN, transport: 'http' });
     const heard: DeviceServerStatus[] = [];
     const devices = server(file, await template(), (status) => heard.push(status));
-    const root = await project();
+    const target = await project();
 
     await devices.start();
-    await devices.launch(root, await snapshot(root));
+    await devices.launch(target, await snapshot(target));
     await devices.stop();
     // Handed over in turn, so the last may arrive just after `stop` resolves.
     await vi.waitFor(() => expect(heard).toHaveLength(4));
@@ -693,8 +694,8 @@ describe('a kept port held by another Three Studio', () => {
     const port = await freePort();
     const child = await holdFromChild(port);
     const { devices } = await keptPortServer(port);
-    const root = await project();
-    const launched = await launchOn(devices, root);
+    const target = await project();
+    const launched = await launchOn(devices, target);
 
     const status = await devices.reclaimPort(async () => true);
     await exited(child);
@@ -956,8 +957,8 @@ describe('a new link', () => {
     const file = await settingsFile({ version: 1, port, token: TOKEN, transport: 'http' });
     const heard: DeviceServerStatus[] = [];
     const devices = server(file, await template(), (status) => heard.push(status));
-    const root = await project();
-    await devices.launch(root, await snapshot(root));
+    const target = await project();
+    await devices.launch(target, await snapshot(target));
     const agent = new Agent({ keepAlive: true, maxSockets: 1 });
     const before = await get(port, `/${TOKEN}/`, agent);
     expect(before.status).toBe(200);
@@ -1006,11 +1007,11 @@ describe('the devices', () => {
     const port = await freePort();
     const file = await settingsFile({ version: 1, port, token: TOKEN, transport: 'http' });
     const devices = server(file, await template());
-    const root = await project();
+    const target = await project();
     await devices.start();
     const phone = await device(port, 'phoneDevice00001');
 
-    const status = await launchOn(devices, root);
+    const status = await launchOn(devices, target);
 
     expect(await phone.until((text) => text.includes(launchLine(status.launch?.id)))).toContain(
       launchLine(status.launch?.id),
@@ -1025,11 +1026,11 @@ describe('the devices', () => {
     const port = await freePort();
     const file = await settingsFile({ version: 1, port, token: TOKEN, transport: 'http' });
     const devices = server(file, await template());
-    const root = await project('export default class Broken {\n');
+    const target = await project('export default class Broken {\n');
     await devices.start();
     const phone = await device(port, 'phoneDevice00002');
 
-    await expect(devices.launch(root, await snapshot(root))).rejects.toThrow(
+    await expect(devices.launch(target, await snapshot(target))).rejects.toThrow(
       'Scripts did not compile',
     );
 
@@ -1085,11 +1086,11 @@ describe('restarting one device', () => {
     const port = await freePort();
     const file = await settingsFile({ version: 1, port, token: TOKEN, transport: 'http' });
     const devices = server(file, await template());
-    const root = await project();
+    const target = await project();
     await devices.start();
     const first = await device(port, 'phoneDevice00003');
     const second = await device(port, 'phoneDevice00004');
-    const launched = await launchOn(devices, root);
+    const launched = await launchOn(devices, target);
     const line = launchLine(launched.launch?.id);
     await first.until((text) => text.includes(line));
     await second.until((text) => text.includes(line));
@@ -1121,8 +1122,8 @@ describe('restarting one device', () => {
     const port = await freePort();
     const file = await settingsFile({ version: 1, port, token: TOKEN, transport: 'http' });
     const devices = server(file, await template());
-    const root = await project();
-    await devices.launch(root, await snapshot(root));
+    const target = await project();
+    await devices.launch(target, await snapshot(target));
 
     await expect(devices.restart('nobody00')).rejects.toThrow('That device is not connected.');
   });
@@ -1389,7 +1390,7 @@ describe('over HTTPS', () => {
 
   it('serves the player, the client, a stream and messages through it', async () => {
     const { devices, port, file } = await httpsServer();
-    const root = await project();
+    const target = await project();
     await devices.start();
     const ca = await certificateOf(file);
     const stream = await streamOverTls(port, ca, 'phoneDevice00009');
@@ -1403,7 +1404,7 @@ describe('over HTTPS', () => {
     expect(await postOverTls(port, ca, 'hello', hello, `https://127.0.0.1:${port}`)).toBe(204);
     expect((await devices.status()).devices.map((one) => one.id)).toEqual(['phoneDevice00009']);
 
-    const launched = await launchOn(devices, root);
+    const launched = await launchOn(devices, target);
 
     const line = launchLine(launched.launch?.id);
     expect(await stream.until((text) => text.includes(line))).toContain(line);
@@ -1713,9 +1714,9 @@ describe('a screenshot', () => {
     const port = await freePort();
     const file = await settingsFile({ version: 1, port, token: TOKEN, transport: 'http' });
     const devices = server(file, await template(), undefined, trace);
-    const root = await project();
-    const launched = await launchOn(devices, root);
-    return { port, file, devices, root, launch: launched.launch! };
+    const target = await project();
+    const launched = await launchOn(devices, target);
+    return { port, file, devices, root: target.path, launch: launched.launch! };
   }
 
   it('is saved where the person says, first in the project’s Screenshots/, which is remembered', async () => {

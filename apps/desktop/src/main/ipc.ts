@@ -469,7 +469,7 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
       // Decoded by its channel, where it arrives: it is whatever the renderer
       // sent, and it becomes the files a phone downloads. Its documents are
       // decoded here, with the registries. See `receiveLaunch`.
-      devices.launch(session.requireProject().path, receiveLaunch(registries, snapshot)),
+      devices.launch(session.requireProject(), receiveLaunch(registries, snapshot)),
 
     reclaimPort: (event): Promise<DeviceServerStatus> =>
       devices.reclaimPort((holder, port) => confirmQuit(windows, event.sender.id, holder, port)),

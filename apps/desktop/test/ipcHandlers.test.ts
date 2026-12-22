@@ -34,13 +34,13 @@ import {
   textureKind,
 } from '@three-studio/core';
 import { CHANNELS, EVENTS, serveChannels, type HostHandle } from '@three-studio/host-api';
-import { createProject, discoverScenes, readProject } from '@three-studio/project';
+import { createProject } from '@three-studio/project';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { createAppData } from '../src/main/appData';
 import { createAppSettings } from '../src/main/appSettings';
 import { DeviceServer } from '../src/main/devices/DeviceServer';
 import { createHandlers, type CallEvent, type IpcDeps } from '../src/main/ipc';
-import { createSession } from '../src/main/session';
+import { createSession, type Session } from '../src/main/session';
 import type { Sender } from '../src/main/windows';
 import { pngOf } from './png';
 import { builtInRegistries } from './registries';
@@ -206,8 +206,8 @@ async function desk() {
 }
 
 /** The one scene the desk's project starts with. */
-async function firstScene(root: string) {
-  return assertDefined((await discoverScenes(root)).scenes[0], 'the project’s scene');
+async function firstScene(session: Session) {
+  return assertDefined((await session.requireProject().load(null)).scenes[0], 'the project’s scene');
 }
 
 describe('the table that is registered', () => {
@@ -311,7 +311,7 @@ describe('what a window sends is refused before anything is written', () => {
   });
 
   it('writes the settings named, a default as no key, and keeps every other key as found', async () => {
-    const { root, invoke } = await desk();
+    const { root, invoke, session } = await desk();
     const file = join(root, PROJECT_FILE_NAME);
     const written: unknown = JSON.parse(await readFile(file, 'utf8'));
     if (!isRecord(written)) throw new Error('no project');
@@ -320,7 +320,7 @@ describe('what a window sends is refused before anything is written', () => {
     const saved = await invoke(CHANNELS.project.setSettings, 1, { 'rendering.exposure': 1.5, 'rendering.shadows': true });
 
     expect(saved.settings).toEqual({ 'weather.wind': { speed: 3 }, 'rendering.exposure': 1.5 });
-    expect((await readProject(root)).settings).toEqual(saved.settings);
+    expect((await session.requireProject().load(null)).project.settings).toEqual(saved.settings);
   });
 
   it('applies an asset’s settings as its sidecar’s kind reads them, and answers its entry', async () => {
@@ -365,8 +365,8 @@ describe('what a window sends is refused before anything is written', () => {
   });
 
   it('refuses a launch snapshot with a material that is not one, before a phone is served anything', async () => {
-    const { root, invoke } = await desk();
-    const entry = await firstScene(root);
+    const { root, invoke, session } = await desk();
+    const entry = await firstScene(session);
 
     await expect(
       invoke(CHANNELS.devices.launch, 1, {
@@ -382,8 +382,8 @@ describe('what a window sends is refused before anything is written', () => {
   });
 
   it('serves the entry scene exactly as the window wrote it, and refuses a snapshot from before documents were text', async () => {
-    const { root, invoke } = await desk();
-    const entry = await firstScene(root);
+    const { root, invoke, session } = await desk();
+    const entry = await firstScene(session);
     // Compact, which no writer of ours produces for a file: re-encoded, it would
     // come out indented and key-sorted, and the bytes would say so. Read and
     // written again as JSON, not as a document, whose Maps `JSON.stringify` would
@@ -672,8 +672,8 @@ describe('a device’s screenshot', () => {
 
 describe('showing a file in the file manager', () => {
   it("shows a file of the project, a scene's as much as an asset's", async () => {
-    const { root, invoke, shown } = await desk();
-    const scene = await firstScene(root);
+    const { root, invoke, shown, session } = await desk();
+    const scene = await firstScene(session);
 
     await invoke(CHANNELS.assets.revealInFileManager, 1, scene.path);
 
@@ -694,8 +694,8 @@ describe('showing a file in the file manager', () => {
   it('reads a scene that is there, and names one that has gone', async () => {
     // Revert reads the window's own file back; a game moving on reads the next
     // scene's. Node's `ENOENT` and an absolute path told the person nothing.
-    const { root, invoke } = await desk();
-    const scene = await firstScene(root);
+    const { invoke, session } = await desk();
+    const scene = await firstScene(session);
 
     const read = await invoke(CHANNELS.project.readScene, 1, scene.path);
     expect(unwrap(decodeScene(registries, read), 'Scene file').id).toBe(scene.id);
@@ -765,8 +765,8 @@ describe('the project a window opens', () => {
 
 describe('a scene saved', () => {
   it('is written inside the open project, and nowhere else', async () => {
-    const { root, invoke } = await desk();
-    const { path } = await firstScene(root);
+    const { root, invoke, session } = await desk();
+    const { path } = await firstScene(session);
     const scene = serializeScene(registries, createEmptyScene('Saved'));
 
     await invoke(CHANNELS.project.saveScene, 1, path, scene);
@@ -779,8 +779,8 @@ describe('a scene saved', () => {
 
 describe('the refusals that exist only at the boundary', () => {
   it('will not delete a scene another window has open, and leaves the file', async () => {
-    const { root, invoke, answers } = await desk();
-    const scene = await firstScene(root);
+    const { root, invoke, answers, session } = await desk();
+    const scene = await firstScene(session);
     answers.sceneOpenElsewhere = true;
 
     await expect(invoke(CHANNELS.project.deleteScene, 1, scene.id)).rejects.toThrow(
@@ -919,10 +919,10 @@ describe('what the other windows are told', () => {
     // A call answers its asker with the scene too, and the event has no field
     // for it: sent as it was, the other windows refused the whole message, and
     // their Scene menu went on without the new scene.
-    const { root, invoke, openEditor } = await desk();
+    const { invoke, openEditor, session } = await desk();
     openEditor(1);
     const other = openEditor(2);
-    const { id: first, name } = await firstScene(root);
+    const { id: first, name } = await firstScene(session);
     const listed = () => {
       const { payload } = assertDefined(other.told.at(-1), 'what the other window was told');
       return unwrap(EVENTS.projectChanged.decode(payload, []), 'projectChanged').scenes.map((scene) => scene.name).sort();

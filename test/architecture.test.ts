@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from '@babel/parser';
-import { traverseFast } from '@babel/types';
+import { getBindingIdentifiers, traverseFast } from '@babel/types';
 import { activateCore, assertDefined, createCoreRegistries, isRecord } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import {
@@ -240,6 +240,16 @@ function projectProblems(imports: readonly (readonly [file: string, spec: string
   return strayImports('packages/project/src/', /^(\.|node:|@three-studio\/(core|host-api)$)/, untooled);
 }
 
+/** Every name a module's source exports, types included, in the order it does. */
+function exportedNames(source: string): string[] {
+  return parse(source, { sourceType: 'module', plugins: ['typescript'] }).program.body.flatMap((statement) => {
+    if (statement.type === 'ExportAllDeclaration') throw new Error(`exports everything ${statement.source.value} does`);
+    if (statement.type !== 'ExportNamedDeclaration') return [];
+    const declared = statement.declaration == null ? [] : Object.keys(getBindingIdentifiers(statement.declaration, false, true));
+    return [...declared, ...statement.specifiers.map(({ exported }) => (exported.type === 'Identifier' ? exported.name : exported.value))];
+  });
+}
+
 /** Who imports Electron outside the desktop app, a line each. */
 function electronProblems(imports: readonly (readonly [file: string, spec: string])[]): string[] {
   return imports
@@ -331,6 +341,33 @@ describe('the layers keep the kernel order', () => {
     ]);
 
     expect(projectProblems(imported)).toEqual([]);
+  });
+
+  it('hands out of project the open project, and the helpers that hold nothing of one', () => {
+    // An entry that also exported the functions behind `Project` would be a
+    // second way to write a project's files: past its queue, on a path nobody
+    // opened, with registries that are not the ones it was opened with. Adding a
+    // name here is deciding that the desktop app needs it and the project cannot
+    // answer for it.
+    expect(exportedNames('export { a, type B } from "./x"; export type { C } from "./y"; export const d = 1;')).toEqual([
+      'a',
+      'B',
+      'C',
+      'd',
+    ]);
+    expect(() => exportedNames('export * from "./x";')).toThrow('exports everything');
+
+    expect(exportedNames(readFileSync(join(repoRoot, 'packages/project/src/index.ts'), 'utf8')).sort()).toEqual(
+      [
+        ...['Project', 'ProjectError', 'ProjectHost', 'createProject', 'openProject'],
+        // The app's own files, and the paths a window names.
+        ...['MissingFileError', 'PathEscapeError', 'atomicWrite', 'isNotFound', 'resolveInside'],
+        // What the device server serves a launch from.
+        ...['Launch', 'companionsOf', 'escapeAttribute', 'findDeviceClient', 'findTemplate', 'insertIntoHead', 'launchAssetPath'],
+        // Where a packaged app keeps esbuild's binary.
+        'esbuildBinaryPath',
+      ].sort(),
+    );
   });
 
   it('keeps Electron to the desktop app', () => {

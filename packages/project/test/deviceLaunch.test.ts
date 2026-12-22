@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import {
   ASSETS_DIR,
   LAUNCH_SNAPSHOT_VERSION,
+  assertDefined,
   createMeshEntity,
   decodeScene,
   encodeLaunchSnapshot,
@@ -14,13 +15,9 @@ import {
   receiveLaunch,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import { scanAssets } from '../src/assets/assetScan';
-import { prepareLaunch } from '../src/launch/launch';
 import { launchManifest } from '../src/launch/launchManifest';
 import type { ProjectHost } from '../src/host';
-import { createProject } from '../src/project';
-import { readProject } from '../src/projectFile';
-import { discoverScenes } from '../src/sceneScan';
+import { createProject, type Project } from '../src/project';
 import { builtInRegistries, sidecarText } from './registries';
 
 const registries = builtInRegistries();
@@ -43,10 +40,10 @@ export default class Spin extends Behaviour {
 const TEX_BRICK = fixedId('asset', 'tex-brick');
 
 /** A project with a texture and, unless asked otherwise, a script. */
-async function project(script: string | null = SCRIPT): Promise<string> {
+async function project(script: string | null = SCRIPT): Promise<Project> {
   const parent = await mkdtemp(join(tmpdir(), 'studio-launch-'));
-  const root = (await createProject(host, 'Races', parent)).path;
-  const texture = join(root, ASSETS_DIR, 'textures', 'brick.png');
+  const made = await createProject(host, 'Races', parent);
+  const texture = join(made.path, ASSETS_DIR, 'textures', 'brick.png');
   await writeFile(texture, 'x', 'utf8');
   await writeFile(
     `${texture}.meta.json`,
@@ -54,10 +51,10 @@ async function project(script: string | null = SCRIPT): Promise<string> {
     'utf8',
   );
   if (script !== null) {
-    await mkdir(join(root, ASSETS_DIR, 'scripts'), { recursive: true });
-    await writeFile(join(root, ASSETS_DIR, 'scripts', 'Spin.ts'), script, 'utf8');
+    await mkdir(join(made.path, ASSETS_DIR, 'scripts'), { recursive: true });
+    await writeFile(join(made.path, ASSETS_DIR, 'scripts', 'Spin.ts'), script, 'utf8');
   }
-  return root;
+  return made;
 }
 
 /**
@@ -65,69 +62,69 @@ async function project(script: string | null = SCRIPT): Promise<string> {
  * nobody has saved yet. As the main process has it once the window has sent it:
  * written, then read back.
  */
-async function snapshot(root: string): Promise<ReceivedLaunch> {
-  const [entry] = (await discoverScenes(root)).scenes;
-  const scene = unwrap(decodeScene(registries, await readFile(join(root, entry!.path), 'utf8')), 'Scene file');
+async function snapshot(target: Project): Promise<ReceivedLaunch> {
+  const opened = await target.load(null);
+  const entry = assertDefined(opened.scenes[0], 'the project’s scene');
+  const scene = unwrap(decodeScene(registries, opened.sceneJson), 'Scene file');
   const crate = createMeshEntity('box');
   crate.entity.name = 'Unsaved Crate';
   insertEntity(scene, crate);
-  const { settings } = await readProject(root);
   return receiveLaunch(
     registries,
     encodeLaunchSnapshot(registries, {
       version: LAUNCH_SNAPSHOT_VERSION,
-      entry: { id: entry!.id, name: entry!.name, scene },
+      entry: { id: entry.id, name: entry.name, scene },
       materials: new Map(),
       physicsMaterials: new Map(),
       prefabs: new Map(),
-      settings,
+      settings: opened.project.settings,
     }),
   );
 }
 
 describe('a launch', () => {
   it('serves the scene on screen as the window sent it, though a file on disk claims its id', async () => {
-    const root = await project();
-    const shown = await snapshot(root);
+    const target = await project();
+    const shown = await snapshot(target);
 
-    const launch = await prepareLaunch(registries, root, shown);
+    const launch = await target.prepareLaunch(shown);
 
     expect(launch.entryId).toBe(shown.snapshot.entry.id);
     expect(launch.sceneName).toBe(shown.snapshot.entry.name);
     expect(launch.entryJson).toBe(shown.entryJson);
     expect(launch.entryJson).toContain('Unsaved Crate');
-    expect(launch.projectPath).toBe(root);
+    expect(launch.projectPath).toBe(target.path);
     expect(launch.id).toMatch(/^[A-Za-z0-9]+$/);
   });
 
   it('serves the manifest launchManifest makes, titled with the project’s name', async () => {
-    const root = await project();
-    const shown = await snapshot(root);
+    const target = await project();
+    const shown = await snapshot(target);
 
-    const launch = await prepareLaunch(registries, root, shown);
+    const launch = await target.prepareLaunch(shown);
 
+    const { scenes } = await target.load(null);
     const expected = launchManifest(registries, {
       snapshot: shown.snapshot,
-      scenes: (await discoverScenes(root)).scenes,
-      assets: (await scanAssets(registries, root)).assets,
+      scenes,
+      assets: (await target.listAssets()).assets,
       title: 'Races',
       scripts: launch.scripts,
     });
     expect(launch.manifest).toEqual(expected);
     expect(expected.title).toBe('Races');
-    expect(launch.scenes).toEqual((await discoverScenes(root)).scenes);
+    expect(launch.scenes).toEqual(scenes);
   });
 
   it('finds every asset but the scripts by id', async () => {
-    const root = await project();
+    const target = await project();
 
-    const launch = await prepareLaunch(registries, root, await snapshot(root));
+    const launch = await target.prepareLaunch(await snapshot(target));
 
-    const scanned = (await scanAssets(registries, root)).assets;
-    const script = scanned.find((asset) => asset.kind === 'script');
-    expect(script).toBeDefined();
+    const scanned = (await target.listAssets()).assets;
+    const script = assertDefined(scanned.find((asset) => asset.kind === 'script'), 'the script');
     expect(launch.assets.get(TEX_BRICK)?.path).toBe(`${ASSETS_DIR}/textures/brick.png`);
-    expect(launch.assets.has(script!.id)).toBe(false);
+    expect(launch.assets.has(script.id)).toBe(false);
     expect([...launch.assets.keys()].sort()).toEqual(
       scanned.filter((asset) => asset.kind !== 'script').map((asset) => asset.id).sort(),
     );
@@ -137,8 +134,8 @@ describe('a launch', () => {
     const withScript = await project();
     const without = await project(null);
 
-    const launch = await prepareLaunch(registries, withScript, await snapshot(withScript));
-    const bare = await prepareLaunch(registries, without, await snapshot(without));
+    const launch = await withScript.prepareLaunch(await snapshot(withScript));
+    const bare = await without.prepareLaunch(await snapshot(without));
 
     expect(launch.scripts).toMatch(/export\s*\{[^}]*\bscripts\b/);
     expect(launch.manifest.scripts).toBe('scripts.mjs');
@@ -147,20 +144,20 @@ describe('a launch', () => {
   });
 
   it('is refused when a script does not compile, in the compiler’s words', async () => {
-    const root = await project('export default class Broken {\n');
+    const target = await project('export default class Broken {\n');
 
-    await expect(prepareLaunch(registries, root, await snapshot(root))).rejects.toThrow(
+    await expect(target.prepareLaunch(await snapshot(target))).rejects.toThrow(
       /^Scripts did not compile:\n.*Spin\.ts.*\n?/s,
     );
   });
 
   it('leaves the scene’s file exactly as it was', async () => {
-    const root = await project();
-    const [entry] = (await discoverScenes(root)).scenes;
-    const before = await readFile(join(root, entry!.path));
+    const target = await project();
+    const file = join(target.path, (await target.load(null)).scenePath);
+    const before = await readFile(file);
 
-    await prepareLaunch(registries, root, await snapshot(root));
+    await target.prepareLaunch(await snapshot(target));
 
-    expect((await readFile(join(root, entry!.path))).equals(before)).toBe(true);
+    expect((await readFile(file)).equals(before)).toBe(true);
   });
 });

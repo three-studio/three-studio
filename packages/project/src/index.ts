@@ -1,17 +1,22 @@
+/*
+ * The open project, and what the desktop app cannot take from it: helpers that
+ * hold nothing of a project's state, for the files the app keeps of its own and
+ * for what its device server sends a phone.
+ */
+export { ProjectError } from './projectFile';
+export { createProject, openProject, type Project } from './project';
+export type { ProjectHost } from './host';
+
+// Files written whole, and paths that stay inside the folder they are named in.
 export { atomicWrite } from './atomicWrite';
 export { MissingFileError, PathEscapeError, isNotFound, resolveInside } from './paths';
-export type { ProjectHost } from './host';
-export { createProject, openProject, type Project } from './project';
-export { ProjectError, projectSettings, readProject } from './projectFile';
-export { discoverScenes } from './sceneScan';
 
-/*
- * What the desktop main still calls on a project's path rather than on the open
- * project: the launch on a device, and what the device server serves it from.
- */
+// What the device server serves a launch from.
 export { companionsOf } from './assets/assetScan';
 export { escapeAttribute, insertIntoHead } from './build/html';
 export { findDeviceClient, findTemplate } from './build/prebuilt';
-export { prepareLaunch, type Launch } from './launch/launch';
+export type { Launch } from './launch/launch';
 export { launchAssetPath } from './launch/launchManifest';
+
+// Named by the app before anything loads esbuild: packaged, its binary is outside the archive.
 export { esbuildBinaryPath } from './scripts/scripts';

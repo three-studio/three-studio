@@ -8,6 +8,7 @@ import {
   componentAssets,
   componentsOf,
   findComponent,
+  decodeProjectSettings,
   decodeScene,
   fixedId,
   isAssetId,
@@ -20,7 +21,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readLibrary } from '../../../packages/project/src/assets/assetLibraries';
 import { readAssetMeta, scanAssets } from '../../../packages/project/src/assets/assetScan';
 import { readGlb } from '../../../packages/project/src/copies/glb';
-import { openProject, projectSettings, readProject } from '@three-studio/project';
+import { openProject } from '@three-studio/project';
 import {
   GEOMETRY,
   TEXTURES,
@@ -174,7 +175,8 @@ describe('each recipe at a reduced size, opened by the app', () => {
     expect(manifest.assets.filter((asset) => asset.kind === 'texture')).toHaveLength(30);
     expect(manifest.folders).toEqual(expect.arrayContaining(['textures/pack-00', 'textures/pack-01', 'textures/pack-02']));
     // An export of it carries every asset, not the starter scene's none.
-    const settings = projectSettings(registries, path, await readProject(path));
+    const { project } = await (await openProject(projectHost(), path)).load(null);
+    const settings = unwrap(decodeProjectSettings(registries, project.settings), 'settings');
     const active = settings.get(buildProfiles).find((profile) => profile.id === settings.get(buildActiveProfile));
     expect(active?.includeAllAssets).toBe(true);
   });
@@ -256,8 +258,8 @@ describe('each recipe at a reduced size, opened by the app', () => {
     const opened = await project.load(null);
     expect(opened.scenes.map((scene) => scene.name).sort()).toEqual(['A', 'B', 'Heavy', 'Loading', 'Persistent']);
     expect(opened.scenes.find((scene) => scene.id === opened.sceneId)?.name).toBe('A');
-    expect((await readProject(path)).settings['scenes.loading']).toBeUndefined();
-    expect((await readProject(path)).settings['scenes.persistent']).toBeUndefined();
+    expect(opened.project.settings['scenes.loading']).toBeUndefined();
+    expect(opened.project.settings['scenes.persistent']).toBeUndefined();
 
     const scenes = new Map<string, SceneDoc>();
     for (const entry of opened.scenes) {

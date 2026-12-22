@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildScripts } from '../../../packages/project/src/scripts/scripts';
-import { readProject } from '@three-studio/project';
+import { openProject } from '@three-studio/project';
 import { ballastPaths, writeScriptedProject, type ScriptedRecipe } from '../generate/projects';
-import { builtInRegistries } from '../registries';
+import { builtInRegistries, projectHost } from '../registries';
 import { METRICS, editBallast, loadingMetrics } from '../scenarios/playAndScenes';
 
 const registries = builtInRegistries();
@@ -38,7 +38,7 @@ describe('the scripted project', () => {
     const built = await buildScripts(registries, project, 'play');
     expect(built.errors).toEqual([]);
     expect(built.scriptCount).toBe(3 + recipe.ballast);
-    const { settings } = await readProject(project);
+    const { settings } = (await (await openProject(projectHost(), project)).load(null)).project;
     expect(settings['scenes.loading']).toBeUndefined();
     expect(settings['scenes.persistent']).toBeUndefined();
   });

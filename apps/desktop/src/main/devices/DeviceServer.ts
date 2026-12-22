@@ -21,7 +21,7 @@ import {
   type SettingId,
   type SettingsValues,
 } from '@three-studio/core';
-import { atomicWrite, findDeviceClient, findTemplate, prepareLaunch, type Launch } from '@three-studio/project';
+import { atomicWrite, findDeviceClient, findTemplate, type Launch, type Project } from '@three-studio/project';
 import type { AppData } from '../appData';
 import type { AppSettings } from '../appSettings';
 import {
@@ -264,10 +264,10 @@ export class DeviceServer {
    * the launch it made, to know whether the devices still run its scene,
    * would take another window's for its own.
    */
-  async launch(projectPath: string, received: ReceivedLaunch): Promise<DeviceServerStatus | null> {
+  async launch(project: Pick<Project, 'prepareLaunch'>, received: ReceivedLaunch): Promise<DeviceServerStatus | null> {
     const ticket = (this.ticket += 1);
     this.overtakenBy = 'launch';
-    const prepared = await prepareLaunch(this.options.registries, projectPath, received);
+    const prepared = await project.prepareLaunch(received);
     if (ticket !== this.ticket) return this.dropped();
     await this.start();
     if (ticket !== this.ticket) return this.dropped();

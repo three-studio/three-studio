@@ -23,6 +23,7 @@ import {
   type ImportPlanItem,
   type ImportSessionState,
   type OpenProject,
+  type ReceivedLaunch,
   type ProjectContents,
   type ProjectFile,
   type SceneId,
@@ -37,6 +38,7 @@ import { atomicWrite } from './atomicWrite';
 import { exportBuild, requireBuildProfile } from './build/exportBuild';
 import type { ProjectHost } from './host';
 import { ImportSession } from './import/ImportSession';
+import { prepareLaunch, type Launch } from './launch/launch';
 import { MissingFileError, isNotFound, resolveInside } from './paths';
 import { ProjectError, projectSettings, readProject, updateQueue } from './projectFile';
 import { createScene, deleteScene, duplicateScene, renameScene, setStartScene } from './scenes';
@@ -156,6 +158,12 @@ export interface Project {
     outputDirs: Readonly<Record<string, string>>,
     onProgress: (progress: ExportProgress) => void,
   ): Promise<ExportResult>;
+  /**
+   * What a device runs, from the scene a window holds in memory and this
+   * project's files for the rest. Saves nothing, and is served as it is made
+   * here: what changes in the project after it is the next launch's.
+   */
+  prepareLaunch(received: ReceivedLaunch): Promise<Launch>;
 }
 
 /** Lays a new project out on disk, in a folder of its own inside `directory`, and opens it. */
@@ -326,6 +334,7 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
       const { profile, outputDir } = requireBuildProfile(projectSettings(registries, path, project), outputDirs);
       return exportBuild(host, path, profile, outputDir, exporting, onProgress);
     },
+    prepareLaunch: (received) => prepareLaunch(registries, path, received),
   };
 }
 
