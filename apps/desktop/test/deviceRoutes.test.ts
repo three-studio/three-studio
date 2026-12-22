@@ -247,9 +247,7 @@ beforeAll(async () => {
   const snapshot: LaunchSnapshot = {
     version: LAUNCH_SNAPSHOT_VERSION,
     entry: { id: main.id, name: main.name, scene },
-    materials: new Map(),
-    physicsMaterials: new Map(),
-    prefabs: new Map(),
+    libraries: new Map(),
     settings: opened.project.settings,
   };
   const prepared = await project.prepareLaunch(receiveLaunch(registries, encodeLaunchSnapshot(registries, snapshot)));

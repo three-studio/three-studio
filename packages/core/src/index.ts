@@ -124,7 +124,6 @@ export {
   type AssetFolderChange,
   type AssetSnapshot,
   type AssetSnapshotJson,
-  type LibraryTexts,
 } from './assets/delta';
 export {
   decodeAssetMeta,
@@ -148,6 +147,7 @@ export {
   type HeldDocuments,
   type Libraries,
   type LibraryKind,
+  type LibraryTexts,
   type LibraryValues,
 } from './assets/libraries';
 export {
@@ -340,11 +340,10 @@ export { createEnvironment, decodeEnvironment, environmentAssets, environmentSch
 export { createEntity, createTransform } from './scene/entity';
 /* The two shared vocabularies a component is built out of. */
 export { createGeometry, geometryField, restingOffsetY } from './scene/geometry';
-export { createMaterial, decodeMaterial, materialAssets, materialFields } from './scene/material';
+export { createMaterial, materialAssets, materialFields } from './scene/material';
 export {
   conformPhysicsMaterial,
   createPhysicsMaterial,
-  decodePhysicsMaterial,
   linkedPhysicsMaterial,
 } from './scene/physicsMaterial';
 export type { EntityTemplate } from './scene/entity';

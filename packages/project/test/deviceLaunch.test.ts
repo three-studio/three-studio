@@ -6,15 +6,18 @@ import {
   LAUNCH_SNAPSHOT_VERSION,
   assertDefined,
   createMeshEntity,
+  createPhysicsMaterial,
   decodeScene,
   encodeLaunchSnapshot,
   fixedId,
   insertEntity,
+  physicsMaterialKind,
   type ReceivedLaunch,
   unwrap,
   receiveLaunch,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import { held } from '../../core/test/fixtures';
 import { launchManifest } from '../src/launch/launchManifest';
 import type { ProjectHost } from '../src/host';
 import { createProject, type Project } from '../src/project';
@@ -38,6 +41,8 @@ export default class Spin extends Behaviour {
 `;
 
 const TEX_BRICK = fixedId('asset', 'tex-brick');
+const ICE = fixedId('asset', 'ice');
+const SLIPPERY = { ...createPhysicsMaterial(), friction: 0 };
 
 /** A project with a texture and, unless asked otherwise, a script. */
 async function project(script: string | null = SCRIPT): Promise<Project> {
@@ -74,9 +79,7 @@ async function snapshot(target: Project): Promise<ReceivedLaunch> {
     encodeLaunchSnapshot(registries, {
       version: LAUNCH_SNAPSHOT_VERSION,
       entry: { id: entry.id, name: entry.name, scene },
-      materials: new Map(),
-      physicsMaterials: new Map(),
-      prefabs: new Map(),
+      libraries: new Map([held(physicsMaterialKind, new Map([[ICE, SLIPPERY]]))]),
       settings: opened.project.settings,
     }),
   );
@@ -89,9 +92,9 @@ describe('a launch', () => {
 
     const launch = await target.prepareLaunch(shown);
 
-    expect(launch.entryId).toBe(shown.snapshot.entry.id);
-    expect(launch.sceneName).toBe(shown.snapshot.entry.name);
-    expect(launch.entryJson).toBe(shown.entryJson);
+    expect(launch.entryId).toBe(shown.entry.id);
+    expect(launch.sceneName).toBe(shown.entry.name);
+    expect(launch.entryJson).toBe(shown.entry.sceneJson);
     expect(launch.entryJson).toContain('Unsaved Crate');
     expect(launch.projectPath).toBe(target.path);
     expect(launch.id).toMatch(/^[A-Za-z0-9]+$/);
@@ -105,7 +108,7 @@ describe('a launch', () => {
 
     const { scenes } = await target.load(null);
     const expected = launchManifest(registries, {
-      snapshot: shown.snapshot,
+      received: shown,
       scenes,
       assets: (await target.listAssets()).manifest.assets,
       title: 'Races',
@@ -113,6 +116,8 @@ describe('a launch', () => {
     });
     expect(launch.manifest).toEqual(expected);
     expect(expected.title).toBe('Races');
+    // From the window's memory: the project on disk has no such file.
+    expect(launch.manifest.libraries).toEqual({ physicsMaterial: { ice: { version: 1, material: SLIPPERY } } });
     expect(launch.scenes).toEqual(scenes);
   });
 

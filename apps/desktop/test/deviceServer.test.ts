@@ -351,9 +351,7 @@ async function snapshot(target: Project, exposure = 1): Promise<ReceivedLaunch> 
         name: entry.name,
         scene: unwrap(decodeScene(registries, opened.sceneJson), 'Scene file'),
       },
-      materials: new Map(),
-      physicsMaterials: new Map(),
-      prefabs: new Map(),
+      libraries: new Map(),
       settings: withSetting(opened.project.settings, renderingExposure, exposure),
     }),
   );

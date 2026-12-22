@@ -1,5 +1,5 @@
 import { assertDefined } from '../assert';
-import { decodeJson, type DecodePath, type Decoded, type Diagnostic } from '../decoded';
+import { checked, checks, decodeJson, recordDecoder, type DecodePath, type Decoded, type Diagnostic } from '../decoded';
 import { idMapOf, isAssetId, type AssetId } from '../ids';
 import { stableJson } from '../json';
 import type { CoreRegistries } from '../registries';
@@ -71,6 +71,15 @@ const NO_DOCUMENTS: ReadonlyMap<AssetId, never> = new Map<AssetId, never>();
 export function documentsOf<D>(libraries: Libraries, kind: LibraryKind<D>): ReadonlyMap<AssetId, D> {
   return heldFor(libraries, kind)?.documents ?? NO_DOCUMENTS;
 }
+
+/**
+ * Documents as text, by kind, then by asset id; a kind with none is left out.
+ * What crosses between a window and the main process: a document may hold a Map,
+ * which Electron's table of what its context bridge carries does not list.
+ */
+export type LibraryTexts = Readonly<Record<string, Readonly<Record<string, string>>>>;
+
+export const decodeLibraryTexts = recordDecoder(checks.string, recordDecoder(checks.assetId, checked(checks.string)));
 
 /** Documents as the JSON of their files, by kind, then by asset id: what a build's manifest holds. */
 export type LibraryValues = Readonly<Record<string, Readonly<Record<string, unknown>>>>;

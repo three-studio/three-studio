@@ -476,12 +476,12 @@ export function jsonObject(expected: string): Decoder<JsonObject> {
  * A text read as JSON: the value, or the one fault that it is none, in the
  * parser's own words. What a file's decoder reads first.
  */
-export function decodeJson(text: string): Decoded<unknown> {
+export function decodeJson(text: string, path: DecodePath = []): Decoded<unknown> {
   try {
     return { ok: true, value: JSON.parse(text) };
   } catch (cause) {
     const reason = cause instanceof Error ? cause.message : String(cause);
-    return { ok: false, diagnostics: [{ code: 'field.invalid', message: `is not JSON (${reason})`, path: [] }] };
+    return { ok: false, diagnostics: [{ code: 'field.invalid', message: `is not JSON (${reason})`, path }] };
   }
 }
 

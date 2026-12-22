@@ -1,6 +1,7 @@
 import {
   LAUNCH_SNAPSHOT_VERSION,
   decodeScene,
+  documentsOf,
   findComponentById,
   formatLogArgs,
   resolveScene,
@@ -9,10 +10,12 @@ import {
   type CoreRegistries,
   type EntityId,
   type LaunchSnapshot,
+  type Libraries,
   type SceneEntry,
   type SceneId,
   materialKind,
   physicsMaterialKind,
+  prefabKind,
 } from '@three-studio/core';
 import {
   Game,
@@ -340,11 +343,11 @@ export class PlaySession {
         // Without this a mesh linked to a material asset would play with its
         // embedded material — the scene would look different the moment you
         // pressed Play, for no reason the author could see.
-        materials: inputs.materials,
+        materials: documentsOf(inputs.libraries, materialKind),
         // And without this a collider linked to a physics material would play
         // with its own values, for the same unseen reason.
-        physicsMaterials: inputs.physicsMaterials,
-        prefabs: inputs.prefabs,
+        physicsMaterials: documentsOf(inputs.libraries, physicsMaterialKind),
+        prefabs: documentsOf(inputs.libraries, prefabKind),
         // Play mode draws on this same renderer, so the running scene captures
         // its sky on the device the editor already holds.
         renderer: this.host.renderer,
@@ -538,15 +541,21 @@ export function readPlayInputs({
 }: Pick<ViewportServices, 'documents' | 'project' | 'assets'>): LaunchSnapshot {
   const { project: file, sceneId } = project.store.getState();
   const { scene, prefabs } = documents.composed();
+  // Every library kind's, a module's included: what of them a world runs is its
+  // own to take, and a device is sent what Play holds.
+  const libraries: Libraries = new Map(
+    [...assets.store.getState().libraries].map(([kind, held]) => [
+      kind,
+      { format: held.format, documents: kind === prefabKind.id ? prefabs : held.documents },
+    ]),
+  );
   return {
     version: LAUNCH_SNAPSHOT_VERSION,
     // The window's id, never the document's: the window's is the one the
     // project's scene list and every reference use. The document's own is
     // only a fallback for a window with no project, which a test alone reaches.
     entry: { id: sceneId ?? scene.id, name: currentSceneName(project), scene },
-    materials: assets.library(materialKind).documents,
-    physicsMaterials: assets.library(physicsMaterialKind).documents,
-    prefabs,
+    libraries,
     settings: file?.settings ?? {},
   };
 }

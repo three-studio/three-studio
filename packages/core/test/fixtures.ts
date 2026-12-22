@@ -1,14 +1,19 @@
 import {
+  assertDefined,
   createEmptyScene,
   createPrefabDoc,
   fixedId,
   noOverrides,
   setComponentsOf,
   unwrap,
+  type AssetId,
+  type AssetKind,
   type Setting,
   type SettingsValues,
   type EntityId,
   type EntityTemplate,
+  type HeldDocuments,
+  type LibraryKind,
   type PrefabDoc,
   type SceneDoc,
 } from '@three-studio/core';
@@ -98,4 +103,9 @@ export function nest(parent: EntityTemplate, ...children: readonly EntityTemplat
  */
 export function settingsWith(...overrides: readonly (readonly [Setting<unknown>, unknown])[]): SettingsValues {
   return overrides.reduce((values, [setting, value]) => unwrap(values.set(setting, value), setting.id), noOverrides());
+}
+
+/** One kind's documents as a table of libraries holds them: `new Map([held(materialKind, stones)])`. */
+export function held<D>(kind: LibraryKind<D>, documents: ReadonlyMap<AssetId, D>): readonly [AssetKind, HeldDocuments] {
+  return [kind.id, { format: assertDefined(kind.library, `the "${kind.id}" kind's library`), documents }];
 }

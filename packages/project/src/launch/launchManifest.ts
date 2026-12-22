@@ -1,25 +1,12 @@
 import { posix } from 'node:path';
-import {
-  assertDefined,
-  encodeLibraries,
-  materialKind,
-  physicsMaterialKind,
-  prefabKind,
-  type AssetEntry,
-  type AssetKind,
-  type BuildManifest,
-  type HeldDocuments,
-  type LaunchSnapshot,
-  type SceneEntry,
-  type SceneId,
-} from '@three-studio/core';
+import type { AssetEntry, AssetKind, BuildManifest, ReceivedLaunch, SceneEntry, SceneId } from '@three-studio/core';
 import { assembleManifest } from '../build/manifest';
 import { shippingOf } from '../build/shipping';
 import type { ProjectRegistries } from '../kinds/kindBackend';
 
 /** What a launch is made of: the editor's memory, and what was read from disk for it. */
 export interface LaunchContents {
-  snapshot: LaunchSnapshot;
+  received: ReceivedLaunch;
   /** The project's scenes as `discoverScenes` lists them, which is path order. */
   scenes: readonly SceneEntry[];
   /** Every asset in the project, as a scan lists them. */
@@ -65,17 +52,17 @@ export function launchScenePath(sceneId: SceneId): string {
  * the manifest *says* about it is `assembleManifest`'s, as for an export.
  */
 export function launchManifest(registries: ProjectRegistries, contents: LaunchContents): BuildManifest {
-  const { snapshot, scenes, assets, title, bundles } = contents;
-  const { entry } = snapshot;
+  const { received, scenes, assets, title, bundles } = contents;
+  const { entry, settings, libraries } = received;
   return assembleManifest({
     title,
-    settings: snapshot.settings,
+    settings,
     /*
      * The entry first, under the window's id and name, then every other scene:
      * Play can go to any of them, and so must a device. The entry is always
-     * answered from the snapshot, so it needs no file of its own, and its file
-     * is not listed a second time. A shadowed file is left out: its id answers
-     * to the first file by path order, which is the one served.
+     * answered from what the window sent, so it needs no file of its own, and
+     * its file is not listed a second time. A shadowed file is left out: its id
+     * answers to the first file by path order, which is the one served.
      */
     scenes: [
       { id: entry.id, name: entry.name },
@@ -90,14 +77,7 @@ export function launchManifest(registries: ProjectRegistries, contents: LaunchCo
       .filter((asset) => shippingOf(registries, asset) === 'file')
       .map((asset) => ({ entry: asset, path: launchAssetPath(asset) })),
     // Whole, and with Prefab Mode's unsaved edits in them: what Play would run.
-    libraries: encodeLibraries(
-      registries,
-      new Map<AssetKind, HeldDocuments>([
-        [materialKind.id, { format: assertDefined(materialKind.library, 'the materials'), documents: snapshot.materials }],
-        [physicsMaterialKind.id, { format: assertDefined(physicsMaterialKind.library, 'the physics materials'), documents: snapshot.physicsMaterials }],
-        [prefabKind.id, { format: assertDefined(prefabKind.library, 'the prefabs'), documents: snapshot.prefabs }],
-      ]),
-    ),
+    libraries,
     bundles,
   });
 }

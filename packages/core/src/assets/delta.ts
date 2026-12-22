@@ -6,12 +6,12 @@ import {
   listDecoder,
   listOf,
   orNull,
-  recordDecoder,
   type Decoded,
   type DecodePath,
   type RefusedFile,
 } from '../decoded';
 import type { AssetId } from '../ids';
+import { decodeLibraryTexts, type LibraryTexts } from './libraries';
 import {
   decodeAssetEntryJson,
   decodeAssetManifestJson,
@@ -31,9 +31,6 @@ import {
  * window that had asked: any other went on showing what it opened with. A
  * delta is a few hundred bytes, and goes to every window alike.
  */
-
-/** Library documents as their files' texts, by kind, then by asset id; a kind with none is left out. */
-export type LibraryTexts = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
 /**
  * What differs between two states of a project's assets.
@@ -113,7 +110,6 @@ const strings = checked(listOf(checks.string));
 const decodeAssetIds = checked(listOf(checks.assetId));
 const decodeEntries = listDecoder(decodeAssetEntryJson);
 const decodeRefused = listDecoder(decodeRefusedFile);
-const decodeTexts = recordDecoder(checks.string, recordDecoder(checks.assetId, checked(checks.string)));
 
 /** A delta as a window hears it. */
 export function decodeAssetDelta(value: unknown, path: DecodePath = []): Decoded<AssetDeltaJson> {
@@ -124,7 +120,7 @@ export function decodeAssetDelta(value: unknown, path: DecodePath = []): Decoded
     removed: delta.decode('removed', decodeAssetIds) ?? [],
     folders: delta.decode('folders', orNull(strings)) ?? null,
     refused: delta.decode('refused', orNull(decodeRefused)) ?? null,
-    documents: delta.decode('documents', decodeTexts) ?? {},
+    documents: delta.decode('documents', decodeLibraryTexts) ?? {},
     reloaded: delta.decode('reloaded', decodeAssetIds) ?? [],
   });
 }
@@ -135,7 +131,7 @@ export function decodeAssetSnapshot(value: unknown, path: DecodePath = []): Deco
   return snapshot.done({
     number: snapshot.read('number', checks.number),
     manifest: snapshot.decode('manifest', decodeAssetManifestJson) ?? emptyManifest(),
-    documents: snapshot.decode('documents', decodeTexts) ?? {},
+    documents: snapshot.decode('documents', decodeLibraryTexts) ?? {},
   });
 }
 

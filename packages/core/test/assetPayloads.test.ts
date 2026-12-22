@@ -2,16 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   ASSET_MANIFEST_VERSION,
   createAssetId,
-  createMaterial,
-  createPhysicsMaterial,
   decodeAssetEntryJson,
   decodeAssetImportResult,
   decodeAssetManifestJson,
   decodeAssetSettings,
   decodeImportPlanItem,
   decodeImportSessionState,
-  decodeMaterial,
-  decodePhysicsMaterial,
   defaultSettings,
   assertDefined,
   fixedId,
@@ -186,15 +182,5 @@ describe('an import session', () => {
     const second = assertDefined(json.files[1], 'the staged text file');
     const files = [second, { ...first, settings: { ...first.settings, scale: 'big' } }];
     expect(faults(readImportSession(registries, { ...json, files }))).toEqual(['files.1.settings.scale: expected a finite number, found "big"']);
-  });
-});
-
-describe('the materials', () => {
-  it('read back as themselves, and refuse a value out of their schema at its path', () => {
-    expect(decodeMaterial(crossed(createMaterial('#ff0000')))).toEqual({ ok: true, value: createMaterial('#ff0000') });
-    expect(decodePhysicsMaterial(crossed(createPhysicsMaterial()))).toEqual({ ok: true, value: createPhysicsMaterial() });
-    expect(faults(decodePhysicsMaterial({ ...createPhysicsMaterial(), frictionCombine: 'sum' }, ['material']))).toEqual([
-      'material.frictionCombine: expected one of "average", "min", "multiply", "max", found "sum"',
-    ]);
   });
 });

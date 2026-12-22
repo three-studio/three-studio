@@ -60,13 +60,13 @@ export async function prepareLaunch(
   assets: readonly AssetEntry[],
   received: ReceivedLaunch,
 ): Promise<Launch> {
-  const { snapshot, entryJson } = received;
+  const { entry } = received;
   const bundles = await bundleKinds(registries, projectPath, assets, 'play');
   const { scenes } = await discoverScenes(projectPath);
   // The project's name, not a build profile's title: a launch runs no profile.
   const { name: title } = await readProject(projectPath);
   const manifest = launchManifest(registries, {
-    snapshot,
+    received,
     scenes,
     assets,
     title,
@@ -77,9 +77,9 @@ export async function prepareLaunch(
     id: createId(),
     at: Date.now(),
     projectPath,
-    sceneName: snapshot.entry.name,
-    entryId: snapshot.entry.id,
-    entryJson,
+    sceneName: entry.name,
+    entryId: entry.id,
+    entryJson: entry.sceneJson,
     manifest,
     bundles: new Map(bundles.map(({ fileName, text }) => [fileName, text])),
     assets: new Map(assets.filter(({ id }) => Object.hasOwn(manifest.assets, id)).map((asset) => [asset.id, asset])),

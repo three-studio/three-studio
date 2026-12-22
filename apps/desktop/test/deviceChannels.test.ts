@@ -124,9 +124,7 @@ async function launchOf({ project }: Awaited<ReturnType<typeof desk>>) {
     // Read and written again as JSON, not as a document, whose Maps
     // `JSON.stringify` would write as `{}`.
     entry: { id, name, sceneJson: JSON.stringify(JSON.parse(sceneJson)) },
-    materials: {},
-    physicsMaterials: {},
-    prefabs: {},
+    libraries: {},
     settings: {},
   };
 }
@@ -179,10 +177,17 @@ describe('a launch', () => {
   it('is refused with a material that is not one, before a phone is served anything', async () => {
     const main = await desk();
     main.server();
-    const snapshot = { ...(await launchOf(main)), materials: { stone: { ...createMaterial(), side: 'sideways' } } };
+    const snapshot = await launchOf(main);
+    const launch = (libraries: unknown) =>
+      main.window.contributed.invoke(DEVICE_CHANNELS.launch.name, [{ ...snapshot, libraries }]);
 
-    await expect(main.window.contributed.invoke(DEVICE_CHANNELS.launch.name, [snapshot])).rejects.toThrow(
-      /^devices\.launch: arguments refused\n\[0\]\.materials\.stone\.side: expected one of/,
+    await expect(launch({ material: { stone: createMaterial() } })).rejects.toThrow(
+      /^devices\.launch: arguments refused\n\[0\]\.libraries\.material\.stone: expected a string/,
+    );
+    // Text, and a material its kind refuses: named by the registries, where they are.
+    const sideways = JSON.stringify({ version: 1, material: { ...createMaterial(), side: 'sideways' } });
+    await expect(launch({ material: { stone: sideways } })).rejects.toThrow(
+      "The launch's documents\nmaterial.stone.material.side: expected one of",
     );
     expect((await callHost(main.window, DEVICE_CHANNELS.status)).launch).toBeNull();
   });

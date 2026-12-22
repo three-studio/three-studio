@@ -1,7 +1,7 @@
 import {
   LAUNCH_SNAPSHOT_VERSION,
+  MATERIAL_ASSET_VERSION,
   PREFAB_FORMAT_VERSION,
-  assertDefined,
   createDefaultLayer,
   createMaterial,
   createPhysicsMaterial,
@@ -9,10 +9,14 @@ import {
   createPrefabDoc,
   createStarterScene,
   decodeLaunchSnapshotJson,
+  decodeLibraries,
   encodeLaunchSnapshot,
   decodeScene,
   receiveLaunch,
   fixedId,
+  materialKind,
+  physicsMaterialKind,
+  prefabKind,
   serializeScene,
   type Decoded,
   type LaunchSnapshot,
@@ -20,6 +24,7 @@ import {
   unwrap,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import { held } from './fixtures';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
@@ -30,15 +35,14 @@ const registries = builtInRegistries();
  * the bridge — and it becomes the files a phone downloads, so every value below
  * that is not a factory's is deliberately wrong.
  *
- * It crosses as the window writes it: the entry scene and each prefab are text,
- * since a document holds Maps and Electron does not promise a Map survives its
+ * It crosses as the window writes it: the entry scene and each document are
+ * text, since one may hold Maps and Electron does not promise a Map survives its
  * bridge. Play keeps its documents in memory and encodes nothing.
  */
 
 const STONE = fixedId('asset', 'stone');
 const ICE = fixedId('asset', 'ice');
 const CRATE = fixedId('asset', 'crate');
-const TREE = fixedId('asset', 'tree');
 
 /** A crate whose one entity is its root, under ids that are the same at every call. */
 function crate(): PrefabDoc {
@@ -51,11 +55,11 @@ function snapshot(): LaunchSnapshot {
   return {
     version: LAUNCH_SNAPSHOT_VERSION,
     entry: { id: fixedId('scene', 'scene-1'), name: 'Level', scene: createStarterScene() },
-    materials: new Map([[STONE, createMaterial('#777777')]]),
-    physicsMaterials: new Map([[ICE, { ...createPhysicsMaterial(), friction: 0, frictionCombine: 'min' }]]),
-    // Under the id it is filed by, as a prefab read from a library always is.
-    prefabs: new Map([
-      [CRATE, crate()],
+    libraries: new Map([
+      held(materialKind, new Map([[STONE, createMaterial('#777777')]])),
+      held(physicsMaterialKind, new Map([[ICE, { ...createPhysicsMaterial(), friction: 0, frictionCombine: 'min' }]])),
+      // Under the id it is filed by, as a prefab read from a library always is.
+      held(prefabKind, new Map([[CRATE, crate()]])),
     ]),
     settings: {
       'rendering.exposure': 1.5,
@@ -70,7 +74,7 @@ function snapshot(): LaunchSnapshot {
 const sent = () => encodeLaunchSnapshot(registries, snapshot());
 
 describe('a launch snapshot, as it is sent', () => {
-  it('carries its entry scene and each prefab as text, and everything else as it is', () => {
+  it('carries its entry scene as text, and each document, by kind, and its settings as they are', () => {
     const original = snapshot();
 
     const wire = encodeLaunchSnapshot(registries, original);
@@ -82,8 +86,11 @@ describe('a launch snapshot, as it is sent', () => {
     expect(serializeScene(registries, unwrap(decodeScene(registries, wire.entry.sceneJson), 'Scene file'))).toBe(
       serializeScene(registries, original.entry.scene),
     );
-    expect(wire.prefabs).toEqual({ [CRATE]: expect.any(String) });
-    expect(wire.materials).toEqual(Object.fromEntries(original.materials));
+    expect(wire.libraries).toEqual({
+      material: { [STONE]: JSON.stringify({ version: MATERIAL_ASSET_VERSION, material: createMaterial('#777777') }) },
+      physicsMaterial: { [ICE]: expect.any(String) },
+      prefab: { [CRATE]: expect.any(String) },
+    });
     expect(wire.settings).toEqual(original.settings);
   });
 });
@@ -93,14 +100,15 @@ describe('a launch snapshot, decoded where it arrives and received with its docu
     decoded.ok ? [] : decoded.diagnostics.map((fault) => `${fault.path.join('.')}: ${fault.message}`);
   const received = (value: unknown) => receiveLaunch(registries, unwrap(decodeLaunchSnapshotJson(value), 'Launch'));
 
-  it('comes back as it was sent, with the entry scene as it arrived', () => {
+  it('comes back as it was sent: its entry scene the text that arrived, each kind’s documents their JSON', () => {
     const original = snapshot();
     const wire = encodeLaunchSnapshot(registries, original);
 
     expect(decodeLaunchSnapshotJson(structuredClone(wire))).toEqual({ ok: true, value: wire });
-    const { snapshot: back, entryJson } = received(structuredClone(wire));
-    expect(back).toEqual(original);
-    expect(entryJson).toBe(wire.entry.sceneJson);
+    const back = received(structuredClone(wire));
+    expect(back.entry).toEqual(wire.entry);
+    expect(back.settings).toEqual(original.settings);
+    expect(unwrap(decodeLibraries(registries, back.libraries), 'the documents')).toEqual(original.libraries);
   });
 
   it('refuses a snapshot of another version in one line, before anything else in it', () => {
@@ -123,15 +131,10 @@ describe('a launch snapshot, decoded where it arrives and received with its docu
     );
   });
 
-  it('refuses rather than fills or drops: a material out of its schema, a library key that is no id, a field it does not know', () => {
-    expect(faults(decodeLaunchSnapshotJson({ ...sent(), materials: { stone: { ...createMaterial(), side: 'sideways' } } }))[0]).toMatch(
-      /^materials\.stone\.side: expected one of/,
-    );
-    expect(faults(decodeLaunchSnapshotJson({ ...sent(), physicsMaterials: { '': createPhysicsMaterial() } }))).toEqual([
-      'physicsMaterials.: expected a key that is an asset id, found ""',
-    ]);
-    expect(faults(decodeLaunchSnapshotJson({ ...sent(), prefabs: { tree: { not: 'text' } } }))).toEqual([
-      'prefabs.tree: expected a prefab as text, found {"not":"text"}',
+  it('refuses rather than fills or drops: a library key that is no id, a document that is not text, a field it does not know', () => {
+    expect(faults(decodeLaunchSnapshotJson({ ...sent(), libraries: { material: { '': '{}' }, prefab: { tree: { not: 'text' } } } }))).toEqual([
+      'libraries.material.: expected a key that is an asset id, found ""',
+      'libraries.prefab.tree: expected a string, found {"not":"text"}',
     ]);
     expect(faults(decodeLaunchSnapshotJson({ ...sent(), settings: 'x', trap: 1 }))).toEqual([
       'settings: expected an object of settings, found "x"',
@@ -144,20 +147,25 @@ describe('a launch snapshot, decoded where it arrives and received with its docu
       "The launch's settings\nsettings.physics.gravity: expected three finite numbers",
     );
     const settings = { ...sent().settings, 'modules.weather.wind': 3 };
-    expect(received({ ...sent(), settings }).snapshot.settings).toEqual(settings);
+    expect(received({ ...sent(), settings }).settings).toEqual(settings);
   });
 
-  it('refuses an entry scene or a prefab its decoder refuses, in words naming it', () => {
-    const { entry } = sent();
+  it('refuses an entry scene or a document its kind refuses, in words naming it', () => {
+    const { entry, libraries } = sent();
     expect(() => received({ ...sent(), entry: { ...entry, sceneJson: '[]' } })).toThrow('Scene Level');
-    const older = JSON.stringify({ ...JSON.parse(sent().prefabs[CRATE] ?? '{}'), version: PREFAB_FORMAT_VERSION - 1 });
-    expect(() => received({ ...sent(), prefabs: { tree: older } })).toThrow(
-      `Prefab tree\nversion: written in format ${PREFAB_FORMAT_VERSION - 1}`,
+
+    const sideways = JSON.stringify({ version: MATERIAL_ASSET_VERSION, material: { ...createMaterial(), side: 'sideways' } });
+    const older = JSON.stringify({ ...JSON.parse(libraries['prefab']?.[CRATE] ?? '{}'), version: PREFAB_FORMAT_VERSION - 1 });
+    const both = () => received({ ...sent(), libraries: { material: { stone: sideways }, prefab: { tree: older } } });
+    expect(both).toThrow("The launch's documents\nmaterial.stone.material.side: expected one of");
+    expect(both).toThrow(`\nprefab.tree.version: written in format ${PREFAB_FORMAT_VERSION - 1}`);
+    expect(() => received({ ...sent(), libraries: { prefab: { tree: '{ not json' } } })).toThrow(
+      /^The launch's documents\nprefab\.tree: is not JSON/,
     );
   });
 
-  it('reads each prefab under the id it arrived by', () => {
-    const { prefabs } = received({ ...sent(), prefabs: { tree: sent().prefabs[CRATE] } }).snapshot;
-    expect(assertDefined(prefabs.get(TREE), 'the tree prefab').id).toBe(TREE);
+  it('carries a document of a kind it does not register as it came: its module may be in the player', () => {
+    const { libraries } = received({ ...sent(), libraries: { 'probe.note': { n1: '{"version":9}' } } });
+    expect(libraries).toEqual({ 'probe.note': { n1: { version: 9 } } });
   });
 });

@@ -1,25 +1,12 @@
 import {
   BUILD_FORMAT_VERSION,
-  LAUNCH_SNAPSHOT_VERSION,
-  createMaterial,
-  createMeshEntity,
-  createPhysicsMaterial,
-  createPrefabDoc,
-  createStarterScene,
-  decodeLibraries,
   defaultSettings,
-  documentsOf,
   fixedId,
-  jsonOf,
-  materialKind,
-  physicsMaterialKind,
-  prefabKind,
-  unwrap,
   type AssetEntry,
   type AssetId,
   type AssetKind,
   type BuildManifest,
-  type LaunchSnapshot,
+  type ReceivedLaunch,
   type SceneEntry,
   type SceneId,
 } from '@three-studio/core';
@@ -77,22 +64,22 @@ const ENTRY = fixedId('scene', 'entry');
 const ALPHA = fixedId('scene', 'alpha');
 const BETA = fixedId('scene', 'beta');
 
-function snapshot(): LaunchSnapshot {
-  const box = createMeshEntity('box');
-  const crate = createPrefabDoc('Crate', [box.entity], box.entity.id);
+function received(): ReceivedLaunch {
   return {
-    version: LAUNCH_SNAPSHOT_VERSION,
-    entry: { id: ENTRY, name: 'Level', scene: createStarterScene() },
-    materials: new Map([[fixedId('asset', 'stone'), createMaterial()]]),
-    physicsMaterials: new Map([[fixedId('asset', 'ice'), { ...createPhysicsMaterial(), friction: 0 }]]),
-    prefabs: new Map([[crate.id, crate]]),
+    entry: { id: ENTRY, name: 'Level', sceneJson: '{}' },
+    // Already proven by their kinds, and only carried from here.
+    libraries: {
+      prefab: { crate: { version: 3, name: 'Crate' } },
+      material: { stone: { version: 1, material: { color: '#808080' } } },
+      'probe.note': { n1: { level: 2 } },
+    },
     settings: { 'rendering.exposure': 1.5, 'physics.gravity': [0, -3, 0], 'scenes.loading': fixedId('scene', 'loading') },
   };
 }
 
 function contents(overrides: Partial<LaunchContents> = {}): LaunchContents {
   return {
-    snapshot: snapshot(),
+    received: received(),
     scenes: [],
     assets: [],
     title: 'My Game',
@@ -152,15 +139,13 @@ describe('the scenes a launch lists', () => {
 });
 
 describe('what else a launch says', () => {
-  it('carries the snapshot’s settings, materials, physics materials and prefabs', () => {
-    const launched = snapshot();
-    const build = launchManifest(registries, contents({ snapshot: launched }));
-    expect(build.settings).toEqual(launched.settings);
-    // Each as the JSON of its file, which is what a device reads.
-    const read = unwrap(decodeLibraries(registries, JSON.parse(jsonOf(build.libraries))), 'build.json');
-    expect(documentsOf(read, materialKind)).toEqual(launched.materials);
-    expect(documentsOf(read, physicsMaterialKind)).toEqual(launched.physicsMaterials);
-    expect(documentsOf(read, prefabKind)).toEqual(launched.prefabs);
+  it('carries the settings and every document as the window sent them, a module’s kind with the kernel’s', () => {
+    const launched = received();
+    const build = launchManifest(registries, contents({ received: launched }));
+    expect(build.settings).toBe(launched.settings);
+    expect(build.libraries).toEqual(launched.libraries);
+    // The JSON that was read, with no document written again.
+    expect(build.libraries['prefab']?.['crate']).toBe(launched.libraries['prefab']?.['crate']);
   });
 
   it('lists every asset that is a file, under its id and its source’s file name: no script, no document', () => {

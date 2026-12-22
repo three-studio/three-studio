@@ -15,6 +15,8 @@ import {
   instancedId,
   lightType,
   Registry,
+  documentsOf,
+  meshType,
   type ComponentDefinition,
   type ComponentDoc,
   type ComponentTypeId,
@@ -35,6 +37,7 @@ import {
   prefabKind,
   materialKind,
   physicsMaterialKind,
+  type LaunchSnapshot,
 } from '@three-studio/core';
 import {
   AssetCache,
@@ -45,7 +48,7 @@ import {
   inputOf,
   physicsOf,
 } from '@three-studio/runtime';
-import type { WebGPURenderer } from 'three/webgpu';
+import { Mesh, MeshStandardNodeMaterial, type WebGPURenderer } from 'three/webgpu';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { selectDirty, selectUndoLabel } from '../src/services/documents';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
@@ -527,6 +530,23 @@ describe('a play session', () => {
       expect(running().warnings.filter((line) => line.includes('"Cube"'))).toEqual([]);
     });
 
+    it('plays a mesh with the shared material it links', async () => {
+      const STONE = fixedId('asset', 'stone');
+      const cube = createEntity('Cube', [{ ...meshType.create(), materialId: STONE }]);
+      services.documents.load(sceneWith([cube]));
+      seedDocuments(services.assets, materialKind, new Map([[STONE, createMaterial('#c08040')]]));
+      watching();
+
+      play();
+      await until(() => live().playWorld !== null, 'the world');
+
+      const colours: string[] = [];
+      running().scene.traverse((object) => {
+        if (object instanceof Mesh && object.material instanceof MeshStandardNodeMaterial) colours.push(object.material.color.getHexString());
+      });
+      expect(colours).toEqual(['c08040']);
+    });
+
     it('takes a running game down once when the session goes', async () => {
       // The host owns the world: taking both down freed its physics world twice,
       // and Rapier throws on the second.
@@ -744,6 +764,7 @@ describe('a play session', () => {
   describe('what a launch sends while the editor plays', () => {
     const launchSnapshot = () => snapshotOf(services);
     const readPlayInputs = () => inputsOf(services);
+    const materialsOf = ({ libraries }: LaunchSnapshot) => documentsOf(libraries, materialKind);
 
     it('is what Play started from, until Stop', async () => {
       // The compile held open, so Play stays at the point where it has taken its
@@ -774,13 +795,13 @@ describe('a play session', () => {
       // the table from the press.
       const LATER = fixedId('asset', 'material-written-during-play');
       seedDocuments(services.assets, materialKind, new Map(services.assets.library(materialKind).documents).set(LATER, createMaterial('#ff0000')));
-      expect(readPlayInputs().materials.get(LATER)).toBeDefined();
-      expect(launchSnapshot().materials.get(LATER)).toBeUndefined();
-      expect(launchSnapshot().materials).toBe(atPress.materials);
+      expect(materialsOf(readPlayInputs()).get(LATER)).toBeDefined();
+      expect(materialsOf(launchSnapshot()).get(LATER)).toBeUndefined();
+      expect(launchSnapshot().libraries).toBe(atPress.libraries);
       expect(launchSnapshot().entry.scene).toBe(atPress.entry.scene);
 
       stop();
-      expect(launchSnapshot().materials.get(LATER)).toBeDefined();
+      expect(materialsOf(launchSnapshot()).get(LATER)).toBeDefined();
       expect(launchSnapshot().entry.scene).toBe(services.documents.content());
 
       finishBuild(false);

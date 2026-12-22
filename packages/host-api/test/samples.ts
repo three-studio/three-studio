@@ -2,7 +2,6 @@ import {
   ASSET_MANIFEST_VERSION,
   LAUNCH_SNAPSHOT_VERSION,
   PROJECT_FORMAT_VERSION,
-  createMaterial,
   fixedId,
   type AssetEntry,
   type DeviceServerStatus,
@@ -186,9 +185,7 @@ export function eachContributed(visit: Visit): void {
       {
         version: LAUNCH_SNAPSHOT_VERSION,
         entry: { id: SCENE, name: 'Main', sceneJson: '{}' },
-        materials: { [ASSET]: createMaterial() },
-        physicsMaterials: {},
-        prefabs: {},
+        libraries: { material: { [ASSET]: '{}' } },
         settings: { 'rendering.shadows': false },
       },
     ],
