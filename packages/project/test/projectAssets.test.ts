@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
@@ -8,13 +8,14 @@ import {
   createAssetId,
   createMaterial,
   importedAssetPath,
+  materialKind,
   textureKind,
 } from '@three-studio/core';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { imageSize } from '../src/images/textureProcessing';
 import type { ProjectHost } from '../src/host';
-import { createProject, type Project } from '../src/project';
+import { createProject, openProject, type Project } from '../src/project';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
@@ -65,6 +66,46 @@ describe('the assets of an open project', () => {
     expect(manifest.assets).toEqual([]);
     expect(manifest.folders).not.toContain('walls');
     expect(manifest.folders).not.toContain('later');
+  });
+
+  // Dragged onto a folder that holds a file of its name, an asset took that
+  // file's place, and its sidecar's: the other's id was gone, and everything
+  // that referred to it drew nothing.
+  it('lose nothing when one is moved where its name is taken: it takes the next one free', async () => {
+    const target = await project();
+    const file = (path: string): string => join(target.path, ASSETS_DIR, path);
+    await mkdir(file('walls'), { recursive: true });
+    await writeFile(file('walls/brick.png'), await readFile(file('textures/brick.png')).then((bytes) => Buffer.concat([bytes, Buffer.from('other')])));
+    const text = assertDefined(materialKind.library, 'the material format').write(registries, createMaterial());
+    await target.createDocument('material', 'Paint', text, createAssetId());
+    await mkdir(file('walls'), { recursive: true });
+    await writeFile(file('walls/Paint.material.json'), text, 'utf8');
+    await target.rescan();
+    const held = async () => new Map((await target.listAssets()).manifest.assets.map((asset) => [asset.path, asset]));
+    const before = await held();
+    const at = (from: Awaited<ReturnType<typeof held>>, path: string) => assertDefined(from.get(`assets/${path}`), path);
+
+    await target.moveAsset('assets/textures/brick.png', 'walls');
+    // By its whole suffix: `Paint.material-1.json` would be read as no material.
+    await target.moveAsset('assets/materials/Paint.material.json', 'walls');
+
+    const after = await held();
+    expect([...after.keys()].sort()).toEqual([
+      'assets/walls/Paint-1.material.json',
+      'assets/walls/Paint.material.json',
+      'assets/walls/brick-1.png',
+      'assets/walls/brick.png',
+    ]);
+    for (const path of ['walls/brick.png', 'walls/Paint.material.json']) expect(at(after, path)).toEqual(at(before, path));
+    expect(at(after, 'walls/brick-1.png')).toMatchObject({ id: at(before, 'textures/brick.png').id, hash: at(before, 'textures/brick.png').hash, name: 'brick-1' });
+    expect(at(after, 'walls/Paint-1.material.json')).toMatchObject({ id: at(before, 'materials/Paint.material.json').id, name: 'Paint-1' });
+    // What the window was told is what a project opened on the folder finds.
+    const found = await (await openProject(host, target.path)).listAssets();
+    expect(new Map(found.manifest.assets.map((asset) => [asset.path, asset]))).toEqual(after);
+
+    // Dropped on the folder it is in, it stays as it is.
+    await target.moveAsset('assets/walls/brick-1.png', 'walls');
+    expect(await held()).toEqual(after);
   });
 
   it('take new settings, and are drawn through the copy those ask for', async () => {

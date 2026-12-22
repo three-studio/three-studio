@@ -9,7 +9,7 @@ import {
 } from '@three-studio/core';
 import { emptyAssetChange, type AssetChange, type FolderChange } from './assetChange';
 import { resolveInside } from '../paths';
-import { AssetError, foldersTo, toPosix, uniqueFolderName } from './assetFiles';
+import { AssetError, foldersTo, toPosix, uniqueFileName, uniqueFolderName } from './assetFiles';
 import { companionsOf } from './assetScan';
 
 /*
@@ -133,7 +133,13 @@ async function pruneEmptyFolders(projectPath: string, from: string): Promise<str
   return pruned;
 }
 
-/** Moves an asset (and its sidecar) into another folder under `assets/`. */
+/**
+ * Moves an asset (and its sidecar) into another folder under `assets/`.
+ *
+ * Where a file of its name already is, it takes the next name free, as an
+ * import does: a rename replaces what it lands on without a word, and with the
+ * other file went its sidecar, so its id, and every reference to it.
+ */
 export async function moveAsset(
   registries: CoreRegistries,
   projectPath: string,
@@ -164,10 +170,14 @@ export async function moveAsset(
   const destinationDir = resolveInside(projectPath, directory);
   await mkdir(destinationDir, { recursive: true });
 
-  const destination = join(destinationDir, fileName);
   // Already there. An empty change rather than a no-op with a path attached:
-  // nothing moved, so the manifest has nothing to follow.
-  if (destination === source) return emptyAssetChange();
+  // nothing moved, so the manifest has nothing to follow. Asked before a free
+  // name is, which its own file would otherwise deny it.
+  if (destinationDir === dirname(source)) return emptyAssetChange();
+  // By its whole suffix: `Paint.material-1.json` reads as no material.
+  const suffix = fileName.slice(assetDisplayName(registries, fileName).length);
+  const landedName = await uniqueFileName(projectPath, directory, fileName, suffix);
+  const destination = join(destinationDir, landedName);
 
   const landed = posix.relative(ASSETS_DIR, directory);
   const addedFolders = new Set(foldersTo(landed));
@@ -207,6 +217,8 @@ export async function moveAsset(
   return {
     ...emptyAssetChange(),
     moved,
+    // An asset is named after its file: under another one, it is read again.
+    read: landedName === fileName ? [] : [toPosix(relative(projectPath, destination))],
     addedFolders: [...addedFolders],
     removedFolders: await pruneEmptyFolders(projectPath, dirname(source)),
   };
