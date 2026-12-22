@@ -39,9 +39,14 @@ export function frameStats(deltas: readonly number[]): FrameStats {
 }
 
 /**
- * The longest animation frame that started inside `span`, from `[start,
- * duration]` pairs as a page reads them out of its buffer: the longest
- * main-thread task a person waited through, between two moments.
+ * The longest animation frame a person waited through between two moments, from
+ * `[start, duration]` pairs as a page reads them out of its buffer: one that
+ * started inside `span`, or one under way when it opens, for what is left of it.
+ *
+ * The frame Play is pressed in begins within a millisecond of the press, before
+ * it or after. Counted only when it began after, the same code read 131 ms on
+ * one launch and 58, the next frame, on another: a median of three then called
+ * a regression what two trees did alike over twelve launches each.
  */
 export function longestInside(
   pairs: readonly number[],
@@ -53,9 +58,11 @@ export function longestInside(
   for (let at = 0; at < pairs.length; at += 2) {
     const start = pairs[at];
     const duration = pairs[at + 1];
-    if (start === undefined || duration === undefined || start < span.from || start > span.to) continue;
+    if (start === undefined || duration === undefined || start > span.to) continue;
+    const waitedMs = start < span.from ? start + duration - span.from : duration;
+    if (waitedMs <= 0) continue;
     inside += 1;
-    longestMs = Math.max(longestMs, duration);
+    longestMs = Math.max(longestMs, waitedMs);
   }
   return { longestMs, inside };
 }

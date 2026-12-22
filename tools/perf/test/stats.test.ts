@@ -39,12 +39,25 @@ describe('the longest animation frame of a window', () => {
     expect(longestInside(frames, { from: 0, to: 2000 })).toEqual({ longestMs: 300, inside: 3 });
   });
 
-  it('leaves out a frame that started before or after it', () => {
-    expect(longestInside(frames, { from: 1000, to: 2000 })).toEqual({ longestMs: 120, inside: 1 });
+  it('counts a frame under way when it opens, for what is left of it', () => {
+    // From 900 to 1200, opened on at 1000.
+    expect(longestInside(frames, { from: 1000, to: 2000 })).toEqual({ longestMs: 200, inside: 2 });
+  });
+
+  it('reads one Play alike, whether its frame began just before the press or just after', () => {
+    const pressedAt = 1000;
+    const play = (began: number): number =>
+      longestInside([began, 131, 1133, 58], { from: pressedAt, to: pressedAt + 190 }).longestMs;
+    expect(play(1000.2)).toBe(131);
+    expect(play(999.8)).toBeCloseTo(130.8);
+  });
+
+  it('leaves out a frame over before it opens, and one that starts after it closes', () => {
+    expect(longestInside(frames, { from: 1200, to: 2000 })).toEqual({ longestMs: 120, inside: 1 });
   });
 
   it('is zero when no long frame happened', () => {
-    expect(longestInside(frames, { from: 3000, to: 4000 })).toEqual({ longestMs: 0, inside: 0 });
+    expect(longestInside(frames, { from: 3100, to: 4000 })).toEqual({ longestMs: 0, inside: 0 });
   });
 
   it('refuses an odd list, which is not pairs', () => {
