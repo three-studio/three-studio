@@ -4,6 +4,7 @@ import {
   ASSETS_DIR,
   CACHE_DIR,
   assertDefined,
+  buildProfiles,
   assetKindInfo,
   createComponentForEntity,
   createGeometry,
@@ -38,7 +39,7 @@ import { createDocument } from '../../../apps/desktop/src/main/assetLibraries';
 import { applyAssetSettings, scanAssets } from '../../../apps/desktop/src/main/assetScan';
 import { writeGlb } from '../../../apps/desktop/src/main/glb';
 import { builtInRegistries } from '../registries';
-import { GEOMETRY, TEXTURES, geometryGlb, texturesGlb, type GeometryRecipe, type TexturesRecipe } from './glb';
+import { GEOMETRY, TEXTURES, baseColorPng, geometryGlb, texturesGlb, type GeometryRecipe, type TexturesRecipe } from './glb';
 import { encodePng } from './png';
 
 /*
@@ -337,7 +338,11 @@ export function assetTextures(recipe: AssetsRecipe = ASSETS): { path: string; co
   }));
 }
 
-/** Writes the `assets` recipe's project into `parent`, sidecars included, and answers its path. */
+/**
+ * Writes the `assets` recipe's project into `parent`, sidecars included, and
+ * answers its path. Its build profile ships every asset: what an export costs
+ * is then the assets', where the starter scene names none.
+ */
 export async function writeAssetsProject(parent: string, recipe: AssetsRecipe = ASSETS): Promise<string> {
   const project = await createProject(registries, 'Assets', parent);
   for (const texture of assetTextures(recipe)) {
@@ -358,7 +363,24 @@ export async function writeAssetsProject(parent: string, recipe: AssetsRecipe = 
     await utimes(file, ASSET_TIME_SECONDS, ASSET_TIME_SECONDS);
   }
   await scanAssets(registries, project.path);
+  await project.setSettings({
+    [buildProfiles.id]: buildProfiles.default.map((profile) => ({ ...profile, includeAllAssets: true })),
+  });
   return project.path;
+}
+
+/** The side of the texture the assets scenario imports: four times the default Max size. */
+const BIG_TEXTURE_SIDE = 8192;
+
+/**
+ * Writes `big.png` into `parent`, beside the project as a file to import is,
+ * and answers its path. At the default Max size its import decodes it whole,
+ * scales it to 2048² and writes that copy.
+ */
+export async function writeBigTexture(parent: string): Promise<string> {
+  const file = join(parent, 'big.png');
+  await writeFile(file, baseColorPng(BIG_TEXTURE_SIDE));
+  return file;
 }
 
 // ------------------------------------------------------------------- models

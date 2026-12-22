@@ -1,9 +1,8 @@
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { buildActiveProfile, buildProfiles, decodeScene, unwrap, entitiesWith, isRecord, type EntityId } from '@three-studio/core';
+import { decodeScene, unwrap, entitiesWith, isRecord, type EntityId } from '@three-studio/core';
 import { scanAssets } from '../../../apps/desktop/src/main/assetScan';
-import { exportBuild } from '../../../apps/desktop/src/main/build/exportBuild';
-import { openProject, projectSettings, readProject } from '@three-studio/project';
+import { openProject } from '@three-studio/project';
 import { writeGeometryProject, writeTexturesProject } from '../generate/projects';
 import { builtInRegistries } from '../registries';
 import {
@@ -32,6 +31,7 @@ import { animationFrames, waitFrames } from '../page/frames';
 import { type MetricSpec, metricsOf, type ScenarioResult } from '../report/results';
 import { longestInside } from '../report/stats';
 import { type ScenarioContext, finished, prepared } from './context';
+import { exportProject } from './export';
 import {
   MISSED_START,
   captureView,
@@ -268,11 +268,8 @@ async function prepareRecipe(context: ScenarioContext, recipe: Recipe, folder: s
   const entityId = await modelEntityOf(project);
   await measureEditor(context, recipe, project, entityId, `S1-${recipe.name}-warmup`);
   const model = (await scanAssets(builtInRegistries(), project)).assets.find((asset) => asset.kind === 'model');
-  const settings = projectSettings(builtInRegistries(), project, await readProject(project));
-  const profile = settings.get(buildProfiles).find((candidate) => candidate.id === settings.get(buildActiveProfile));
-  if (!profile) throw new Error(`the ${recipe.name} project has no active build profile`);
   const out = join(folder, 'export');
-  await exportBuild(builtInRegistries(), project, profile, out, [context.repo]);
+  await exportProject(context.repo, project, out);
   // Read where the disk is fullest: the model, its copy if it has one, the
   // export beside them, and the harness's application data. The run's own
   // folder, not the volume's free space: with the system swapping, that moved

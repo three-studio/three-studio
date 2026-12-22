@@ -583,18 +583,77 @@ export async function listAssets(): Promise<Record<string, number>> {
  * the service says it failed, since a failed move times nothing.
  */
 export async function assetAction(
-  action: { kind: 'move'; path: string; folder: string } | { kind: 'renameFolder'; folder: string; name: string } | { kind: 'refresh' },
+  action:
+    | { kind: 'move'; path: string; folder: string }
+    | { kind: 'renameFolder'; folder: string; name: string }
+    | { kind: 'remove'; path: string }
+    | { kind: 'refresh' },
 ): Promise<Record<string, number>> {
   const assets = window.__studioServices?.assets;
   if (!assets) throw new Error('no services');
   const started = performance.now();
   if (action.kind === 'move') await assets.move(action.path, action.folder);
   else if (action.kind === 'renameFolder') await assets.renameFolder(action.folder, action.name);
+  else if (action.kind === 'remove') await assets.remove(action.path);
   else await assets.refresh();
   const ms = performance.now() - started;
   const error = assets.store.getState().error;
   if (error !== null) throw new Error(`${action.kind} failed: ${error}`);
   return { ms };
+}
+
+/**
+ * One file imported as the Import dialog imports it — staged, then confirmed
+ * with the settings it opens with — timed in ms until the window lists it: the
+ * refresh that ends an import is the scan that makes the file's scaled copy.
+ *
+ * Meanwhile a call the main process answers from memory is asked every 10 ms,
+ * and `stallMs` is its longest answer: how long the main's thread was held,
+ * every window's calls waiting with it.
+ */
+export async function importTexture(
+  file: string,
+): Promise<{ ms: number; stallMs: number; id: string; path: string; importedPath: string | null }> {
+  const services = window.__studioServices;
+  if (!services) throw new Error('no services');
+  const dialog = services.import;
+  let importing = true;
+  let stallMs = 0;
+  const watch = async (): Promise<void> => {
+    while (importing) {
+      const asked = performance.now();
+      await services.host.settings.application();
+      stallMs = Math.max(stallMs, performance.now() - asked);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  };
+  const staged = new Promise<void>((resolve) => {
+    const stop = dialog.store.subscribe((state) => {
+      if (state.sessionId === null) return;
+      stop();
+      resolve();
+    });
+  });
+
+  const watching = watch();
+  try {
+    const started = performance.now();
+    const result = dialog.open([file]);
+    // Whichever comes first: files the main process refuses to stage answer
+    // with no dialog to confirm.
+    if ((await Promise.race([staged, result])) === null) throw new Error(`${file} was not staged`);
+    await dialog.confirm();
+    const ms = performance.now() - started;
+    // An import that fails keeps its dialog open, and its answer waiting.
+    const { error } = dialog.store.getState();
+    if (error !== null) throw new Error(`importing ${file} failed: ${error}`);
+    const entry = (await result)?.imported[0];
+    if (entry === undefined) throw new Error(`${file} was not imported`);
+    return { ms, stallMs, id: entry.id, path: entry.path, importedPath: entry.importedPath };
+  } finally {
+    importing = false;
+    await watching;
+  }
 }
 
 /** Resolves once the running game has published its scene API from `name`: its Director has started. */

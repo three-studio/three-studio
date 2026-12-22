@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   CACHE_DIR,
+  buildActiveProfile,
+  buildProfiles,
   componentAssets,
   componentsOf,
   findComponent,
@@ -18,7 +20,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readLibrary } from '../../../apps/desktop/src/main/assetLibraries';
 import { readAssetMeta, scanAssets } from '../../../apps/desktop/src/main/assetScan';
 import { readGlb } from '../../../apps/desktop/src/main/glb';
-import { openProject, readProject } from '@three-studio/project';
+import { openProject, projectSettings, readProject } from '@three-studio/project';
 import {
   GEOMETRY,
   TEXTURES,
@@ -38,6 +40,7 @@ import {
   largeScene,
   renderScene,
   writeAssetsProject,
+  writeBigTexture,
   writeDynamicsProject,
   writeGeometryProject,
   writeLargeProject,
@@ -170,6 +173,19 @@ describe('each recipe at a reduced size, opened by the app', () => {
     const manifest = await scanAssets(registries, path);
     expect(manifest.assets.filter((asset) => asset.kind === 'texture')).toHaveLength(30);
     expect(manifest.folders).toEqual(expect.arrayContaining(['textures/pack-00', 'textures/pack-01', 'textures/pack-02']));
+    // An export of it carries every asset, not the starter scene's none.
+    const settings = projectSettings(registries, path, await readProject(path));
+    const active = settings.get(buildProfiles).find((profile) => profile.id === settings.get(buildActiveProfile));
+    expect(active?.includeAllAssets).toBe(true);
+  });
+
+  it('the texture to import: 8192² as its header says, and past the 2 MiB below which a scan opens no file', async () => {
+    const file = await writeBigTexture(parent);
+    const png = await readFile(file);
+    expect(png.subarray(0, PNG_SIGNATURE.length)).toEqual(PNG_SIGNATURE);
+    // IHDR comes first: after its length and its type, the width, then the height.
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([8192, 8192]);
+    expect(png.length).toBeGreaterThan(2 * 1024 * 1024);
   });
 
   it(

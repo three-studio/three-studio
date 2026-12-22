@@ -1,23 +1,25 @@
-import { rm } from 'node:fs/promises';
-import { basename, join, posix } from 'node:path';
+import { readdir, rm, stat } from 'node:fs/promises';
+import { basename, dirname, join, posix } from 'node:path';
 import { ASSETS_DIR, CACHE_DIR, decodeAssetManifestJson, formatDiagnostics, isRecord, readAssetManifest } from '@three-studio/core';
 import { readLibraryTexts } from '../../../apps/desktop/src/main/assetLibraries';
 import { moveAsset, renameAssetFolder } from '../../../apps/desktop/src/main/assetMutations';
 import { scanAssets } from '../../../apps/desktop/src/main/assetScan';
-import { ASSETS, assetTextures, writeAssetsProject } from '../generate/projects';
+import { ASSETS, assetTextures, writeAssetsProject, writeBigTexture } from '../generate/projects';
 import { builtInRegistries } from '../registries';
-import { decodeNumbers, freePort, numberAt, recordAt, runInPage, stringAt } from '../launch/cdp';
+import { type CdpSession, decodeNumbers, freePort, numberAt, recordAt, runInPage, stringAt } from '../launch/cdp';
 import { launchEditor } from '../launch/electron';
-import { assetAction, assetsLoaded, listAssets } from '../page/editor';
+import { assetAction, assetsLoaded, importTexture, listAssets } from '../page/editor';
 import { type MetricSpec, metricsOf, type ScenarioResult } from '../report/results';
 import { median } from '../report/stats';
-import { type ScenarioContext, finished, prepared } from './context';
+import { type ScenarioContext, finished, prepared, scenarioFolder } from './context';
+import { exportProject } from './export';
 import { checkExit } from './readings';
 
 /*
- * S5 — Assets: 3 000 textures in 30 folders. The scan in Node, warm and
- * cold; the editor's own gestures on them, timed end to end; and what each
- * carries over IPC, counted as its JSON.
+ * S5 — Assets: 3 000 textures in 30 folders. The scan in Node, warm, cold and
+ * fresh, and the project exported whole; the editor's own gestures on them,
+ * timed end to end; what each carries over IPC, counted as its JSON; and one
+ * big texture imported.
  *
  * The bytes are taken in Node, with the very functions the IPC handlers call
  * with the project's path: `window.studio` is frozen, so the renderer cannot
@@ -45,6 +47,11 @@ const GESTURES = 20;
 const SCAN_WARMUPS = 3;
 const SCANS = 9;
 const COLD_SCANS = 5;
+/** Exports, as scans: the first ones of a process are the JIT's. */
+const EXPORT_WARMUPS = 2;
+const EXPORTS = 5;
+/** `big.png`'s imports a launch, each undone before the next. */
+const IMPORTS = 3;
 const LISTS = 9;
 /** The decoder's untimed passes, then its timed ones: the same JIT warm-up as the scan's. */
 const DECODE_WARMUPS = 3;
@@ -53,6 +60,8 @@ const DECODES = 9;
 const METRICS: ReadonlyMap<string, MetricSpec> = new Map<string, MetricSpec>([
   ['node.scanWarmMs', { kind: 'timing', unit: 'ms' }],
   ['node.scanColdMs', { kind: 'timing', unit: 'ms' }],
+  ['node.scanFreshMs', { kind: 'timing', unit: 'ms' }],
+  ['node.exportMs', { kind: 'timing', unit: 'ms' }],
   ['node.decodeListMs', { kind: 'timing', unit: 'ms' }],
   ['ipc.listMs', { kind: 'timing', unit: 'ms' }],
   ['ipc.listBytes', { kind: 'count', unit: 'B' }],
@@ -64,6 +73,9 @@ const METRICS: ReadonlyMap<string, MetricSpec> = new Map<string, MetricSpec>([
   ['renameFolder.bytes', { kind: 'count', unit: 'B' }],
   ['refresh.ms', { kind: 'timing', unit: 'ms' }],
   ['refresh.bytes', { kind: 'count', unit: 'B' }],
+  ['import.ms', { kind: 'timing', unit: 'ms' }],
+  // Shown, not judged: the longest of a few hundred answers.
+  ['import.mainStallMs', { kind: 'reported', unit: 'ms' }],
 ]);
 
 /** What a value weighs as the JSON that carries it, in UTF-8 bytes. */
@@ -114,8 +126,16 @@ export async function ipcBytes(
   };
 }
 
-/** The scan warm, and with its index removed, the medians. */
-async function scanTimings(project: string): Promise<{ warm: number; cold: number }> {
+/** Removes every index of `.studio/`: what a scan of a fresh checkout finds. */
+async function removeIndexes(project: string): Promise<void> {
+  const cache = join(project, CACHE_DIR);
+  for (const name of await readdir(cache)) {
+    if (name.endsWith('.index.json')) await rm(join(cache, name));
+  }
+}
+
+/** The scan warm, with its own index removed, and with every index removed: the medians. */
+async function scanTimings(project: string): Promise<{ warm: number; cold: number; fresh: number }> {
   // Made before the clock starts: a root makes them once, and the scan is what is timed.
   const registries = builtInRegistries();
   const timed = async (): Promise<number> => {
@@ -128,11 +148,28 @@ async function scanTimings(project: string): Promise<{ warm: number; cold: numbe
   for (let n = 0; n < SCANS; n += 1) warm.push(await timed());
   const cold: number[] = [];
   for (let n = 0; n < COLD_SCANS; n += 1) {
-    // What a fresh checkout or a deleted cache finds: every sidecar read again.
+    // Every sidecar read again, and nothing else.
     await rm(join(project, CACHE_DIR, 'assets.index.json'), { force: true });
     cold.push(await timed());
   }
-  return { warm: median(warm), cold: median(cold) };
+  const fresh: number[] = [];
+  for (let n = 0; n < COLD_SCANS; n += 1) {
+    await removeIndexes(project);
+    fresh.push(await timed());
+  }
+  return { warm: median(warm), cold: median(cold), fresh: median(fresh) };
+}
+
+/** The project exported whole — its 3 000 assets and the player —, the median. */
+async function exportTiming(context: ScenarioContext, project: string): Promise<number> {
+  const out = join(scenarioFolder(context, 'S5'), 'export');
+  const times: number[] = [];
+  for (let n = 0; n < EXPORT_WARMUPS + EXPORTS; n += 1) {
+    const started = performance.now();
+    await exportProject(context.repo, project, out);
+    if (n >= EXPORT_WARMUPS) times.push(performance.now() - started);
+  }
+  return median(times);
 }
 
 /**
@@ -163,12 +200,34 @@ export async function decodeListTiming(project: string): Promise<number> {
   return median(times);
 }
 
+interface TimedImport {
+  readonly ms: number;
+  readonly stallMs: number;
+  /** The copy the import made, as a report line says it. */
+  readonly copy: string;
+}
+
+/**
+ * `big.png` imported through the window, then removed with its copy, so the
+ * next one finds the project as this one did.
+ */
+async function timeImport(session: CdpSession, project: string, big: string): Promise<TimedImport> {
+  const imported = await runInPage(session, importTexture, big, 120_000);
+  if (!isRecord(imported)) throw new Error('an import that answered nothing');
+  const copy = imported['importedPath'];
+  if (typeof copy !== 'string') throw new Error(`${big} was imported with no scaled copy`);
+  const { size } = await stat(join(project, copy));
+  await runInPage(session, assetAction, { kind: 'remove', path: stringAt(imported, 'path') }, 60_000);
+  // Left behind by the removal, as any copy is: the cache goes whole or not at all.
+  await rm(join(project, dirname(copy)), { recursive: true, force: true });
+  return { ms: numberAt(imported, 'ms'), stallMs: numberAt(imported, 'stallMs'), copy: `${copy}, ${size} B` };
+}
+
 async function measureEditor(
   context: ScenarioContext,
-  project: string,
-  subject: Subject,
+  { project, subject, big }: Pick<Prepared, 'project' | 'subject' | 'big'>,
   label: string,
-): Promise<Record<string, number>> {
+): Promise<{ readonly metrics: Record<string, number>; readonly copy: string }> {
   const editor = await launchEditor({
     repo: context.repo,
     runDir: context.runDir,
@@ -197,14 +256,26 @@ async function measureEditor(
       renames.push(await ms({ kind: 'renameFolder', folder: renamedTo, name: basename(subject.folder) }));
       refreshes.push(await ms({ kind: 'refresh' }));
     }
+    const imports: TimedImport[] = [];
+    for (let n = 0; n < IMPORTS; n += 1) imports.push(await timeImport(editor.session, project, big));
     const exit = await editor.finish();
     checkExit(label, 'display', exit);
-    context.say(`${label}: list ${median(lists).toFixed(0)} ms, move ${median(moves).toFixed(0)} ms, refresh ${median(refreshes).toFixed(0)} ms`);
+    const importMs = median(imports.map((it) => it.ms));
+    const stallMs = Math.max(...imports.map((it) => it.stallMs));
+    context.say(
+      `${label}: list ${median(lists).toFixed(0)} ms, move ${median(moves).toFixed(0)} ms, refresh ${median(refreshes).toFixed(0)} ms, ` +
+        `import ${importMs.toFixed(0)} ms, the main held ${stallMs.toFixed(0)} ms`,
+    );
     return {
-      'ipc.listMs': median(lists),
-      'move.ms': median(moves),
-      'renameFolder.ms': median(renames),
-      'refresh.ms': median(refreshes),
+      metrics: {
+        'ipc.listMs': median(lists),
+        'move.ms': median(moves),
+        'renameFolder.ms': median(renames),
+        'refresh.ms': median(refreshes),
+        'import.ms': importMs,
+        'import.mainStallMs': stallMs,
+      },
+      copy: imports.at(-1)?.copy ?? 'none',
     };
   } catch (error) {
     editor.kill();
@@ -215,6 +286,8 @@ async function measureEditor(
 interface Prepared {
   readonly project: string;
   readonly subject: Subject;
+  /** The texture each launch imports, beside the project. */
+  readonly big: string;
   readonly bytes: { readonly list: number; readonly move: number; readonly renameFolder: number; readonly refresh: number };
 }
 
@@ -225,6 +298,7 @@ function decodePrepared(value: unknown): Prepared {
   return {
     project: stringAt(value, 'project'),
     subject: { asset: stringAt(subject, 'asset'), to: stringAt(subject, 'to'), folder: stringAt(subject, 'folder') },
+    big: stringAt(value, 'big'),
     bytes: {
       list: numberAt(bytes, 'list'),
       move: numberAt(bytes, 'move'),
@@ -240,33 +314,39 @@ export async function assetsScenario(context: ScenarioContext): Promise<Scenario
     'S5',
     async (folder) => {
       const project = await writeAssetsProject(folder);
+      const big = await writeBigTexture(folder);
       const [first] = assetTextures(ASSETS);
       if (first === undefined) throw new Error('the assets recipe has no texture');
       const subject: Subject = { asset: first.path, to: 'textures/pack-01', folder: 'textures/pack-02' };
       const bytes = await ipcBytes(project, subject);
-      await measureEditor(context, project, subject, 'S5-warmup');
-      return { project, subject, bytes };
+      await measureEditor(context, { project, subject, big }, 'S5-warmup');
+      return { project, subject, big, bytes };
     },
     decodePrepared,
   );
   try {
     const launches: Record<string, number>[] = [];
+    const notes: string[] = [];
     for (let n = 1; n <= context.launches; n += 1) {
       const scan = await scanTimings(ready.project);
       const decodeListMs = await decodeListTiming(ready.project);
-      const editor = await measureEditor(context, ready.project, ready.subject, `S5-${n}`);
+      const exportMs = await exportTiming(context, ready.project);
+      const editor = await measureEditor(context, ready, `S5-${n}`);
+      notes.push(`S5-${n}: the imported big.png's copy, ${editor.copy}`);
       launches.push({
         'node.scanWarmMs': scan.warm,
         'node.scanColdMs': scan.cold,
+        'node.scanFreshMs': scan.fresh,
+        'node.exportMs': exportMs,
         'node.decodeListMs': decodeListMs,
         'ipc.listBytes': ready.bytes.list,
         'move.bytes': ready.bytes.move,
         'renameFolder.bytes': ready.bytes.renameFolder,
         'refresh.bytes': ready.bytes.refresh,
-        ...editor,
+        ...editor.metrics,
       });
     }
-    return { metrics: metricsOf(METRICS, launches), window: null, notes: [] };
+    return { metrics: metricsOf(METRICS, launches), window: null, notes };
   } finally {
     await finished(context, 'S5');
   }
