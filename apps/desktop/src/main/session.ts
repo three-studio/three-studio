@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import type { ProjectContents } from '@three-studio/core';
 import { createProject, openProject, type Project, type ProjectHost } from '@three-studio/project';
 
 /*
@@ -29,6 +30,14 @@ export interface Session {
   create(name: string, directory: string): Promise<Project>;
   /** Lets go of the open project, and hands it over; `null` when none was open. */
   release(): Project | null;
+  /**
+   * Looks at the open project's folder again (`Project.rescan`), and answers
+   * what its windows should follow: `null` when none is open, when it was left
+   * meanwhile, and when its `project.json` no longer reads — a merge half done —,
+   * which is logged here: the windows go on with what they have, and the next
+   * call that reads the file refuses it with its faults.
+   */
+  rescan(): Promise<ProjectContents | null>;
 
   /** Whether a window, by its contents' id, holds work that is not on disk. */
   setDirty(windowId: number, dirty: boolean): void;
@@ -130,6 +139,17 @@ export function createSession(host: ProjectHost): Session {
       const held = project;
       project = null;
       return held;
+    },
+    async rescan() {
+      const held = project;
+      if (held === null) return null;
+      try {
+        const contents = await held.rescan();
+        return project === held ? contents : null;
+      } catch (cause) {
+        console.warn(`[project] ${held.path} could not be looked at again:`, cause);
+        return null;
+      }
     },
 
     setDirty: (windowId, dirty) => void unsaved.set(windowId, dirty),

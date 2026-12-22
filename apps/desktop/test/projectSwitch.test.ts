@@ -64,13 +64,15 @@ const DISCARD = 1;
 async function twoWindows() {
   const dirty = new Set<number>();
   const onProjectLeft = vi.fn();
+  const onEditorFocus = vi.fn();
   const windows = createWindows({
     session: { isDirty: (id) => dirty.has(id), forgetWindow: (id) => void dirty.delete(id) },
     onProjectLeft,
+    onEditorFocus,
   });
   await windows.openEditor('/projects/First');
   windows.openSceneWindow(fixedId('scene', 'boss'));
-  return { windows, dirty, onProjectLeft };
+  return { windows, dirty, onProjectLeft, onEditorFocus };
 }
 
 const projects = (windows: Windows) => windows.editorContents().map(({ id }) => windows.projectOf(id));
@@ -126,5 +128,21 @@ describe('another project opened over this one', () => {
     expect(second).toBeNull();
     // One project at a time: the main serves the assets of one folder.
     expect(projects(windows)).toEqual(['/projects/Second']);
+  });
+});
+
+describe('a window coming back to the front', () => {
+  it('says so when it is an editor’s, each time, and not when it is the launcher', async () => {
+    const { windows, onEditorFocus } = await twoWindows();
+    expect(onEditorFocus).not.toHaveBeenCalled();
+
+    // Closing the test before's windows opened a launcher, which is still there.
+    const editors = BrowserWindow.getAllWindows().filter((win) => win.getTitle() === '--studio-role=editor');
+    for (const win of editors) win.emit('focus');
+    editors[0]?.emit('focus');
+    expect(onEditorFocus).toHaveBeenCalledTimes(3);
+
+    windows.openLauncher().emit('focus');
+    expect(onEditorFocus).toHaveBeenCalledTimes(3);
   });
 });

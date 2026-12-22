@@ -84,6 +84,14 @@ void app.whenReady().then(async () => {
       // once the last window showing them has gone.
       void devices.stop();
     },
+    // At each focus, with no throttle: a look that finds nothing is a few tens
+    // of milliseconds for thousands of assets, during which this process goes
+    // on answering. The assets it finds changed are told on their own.
+    onEditorFocus: () => {
+      void session.rescan().then((contents) => {
+        if (contents !== null) toEditors(EVENTS.projectChanged, contents);
+      });
+    },
   });
   handleAssetProtocol(session);
   handleImportProtocol(session);

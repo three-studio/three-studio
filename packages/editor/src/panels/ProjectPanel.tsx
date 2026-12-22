@@ -130,7 +130,6 @@ export function ProjectPanel() {
               if (!name) return;
               void services.host.scripts
                 .create(name)
-                .then(() => services.scripts.build())
                 .catch((cause: unknown) => {
                   console.error('[scripts] could not create the script:', cause);
                 });

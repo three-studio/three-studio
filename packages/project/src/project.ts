@@ -109,6 +109,14 @@ export interface Project {
   setSettings(change: SettingsJson): Promise<ProjectContents>;
 
   /**
+   * Looks at the folder again, for what the Finder, git or a text editor did
+   * there: its assets' changes are told as any other, and `project.json` and
+   * the scenes are the answer. Rejects, with why, a `project.json` this build
+   * does not read. One look serves whoever asks before it has begun.
+   */
+  rescan(): Promise<ProjectContents>;
+
+  /**
    * What is in `assets/`, each file with its sidecar, written where it was
    * missing, and each library document as its file's text, which whoever asked
    * decodes with its own registries. Walked once, then held.
@@ -249,6 +257,14 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
   // same profile's.
   const exporting = new Set<string>();
 
+  /** The last look asked for, with the look at the assets it follows, which serves everyone who asks before it begins. */
+  let look: { readonly assets: Promise<unknown>; readonly contents: Promise<ProjectContents> } | null = null;
+  const contentsNow = async (): Promise<ProjectContents> => {
+    const project = await readProject(path);
+    projectSettings(registries, path, project);
+    return { project, ...(await discoverScenes(path)) };
+  };
+
   /** A change that makes or renames a folder, with the path that folder got. */
   const folderChanged = async (work: () => Promise<FolderChange>): Promise<AssetFolderChange> => {
     let folder = '';
@@ -316,6 +332,12 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
         settings: unwrap(writeSettings(registries, 'project', current.settings, change), 'Project settings'),
       }));
       return { project, ...(await discoverScenes(path)) };
+    },
+
+    rescan() {
+      const looked = assets.rescan();
+      if (look?.assets !== looked) look = { assets: looked, contents: looked.then(contentsNow) };
+      return look.contents;
     },
 
     listAssets: () => assets.snapshot(),

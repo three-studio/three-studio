@@ -1,9 +1,9 @@
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PROJECT_FILE_NAME, type AssetDelta } from '@three-studio/core';
 import { createProject, type ProjectHost } from '@three-studio/project';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createSession, type Session } from '../src/main/session';
 import { builtInRegistries } from './registries';
 
@@ -118,6 +118,41 @@ describe('what a project tells of its assets', () => {
     session.release();
     await made.createAssetFolder('walls');
     expect(told).toHaveLength(2);
+  });
+});
+
+describe('a look at the folder of the open project', () => {
+  it('answers what it holds, for the windows to follow', async () => {
+    const session = createSession(host);
+    expect(await session.rescan()).toBeNull();
+
+    const races = await session.open(await onDisk('Races'));
+    const file = join(races.path, PROJECT_FILE_NAME);
+    await writeFile(file, JSON.stringify({ ...JSON.parse(await readFile(file, 'utf8')), name: 'Rallies' }), 'utf8');
+
+    expect((await session.rescan())?.project.name).toBe('Rallies');
+  });
+
+  it('is news to nobody once its project was left', async () => {
+    const session = createSession(host);
+    await session.open(await onDisk('Races'));
+
+    const looking = session.rescan();
+    session.release();
+    expect(await looking).toBeNull();
+  });
+
+  // Half-merged by git, say: every window goes on with what it had, and the
+  // next door that reads the file refuses it with its faults.
+  it('that finds a project.json this build does not read is logged, and followed by nobody', async () => {
+    const session = createSession(host);
+    const races = await session.open(await onDisk('Races'));
+    await writeFile(join(races.path, PROJECT_FILE_NAME), '<<<<<<< HEAD', 'utf8');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    onTestFinished(() => warn.mockRestore());
+
+    expect(await session.rescan()).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 });
 

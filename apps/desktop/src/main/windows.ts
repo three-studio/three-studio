@@ -171,6 +171,11 @@ export interface WindowsOptions {
    * through.
    */
   onProjectLeft: () => void;
+  /**
+   * What has to happen when an editor window regains focus: its person may come
+   * back from another program that wrote in the project's folder.
+   */
+  onEditorFocus: () => void;
 }
 
 /**
@@ -333,7 +338,7 @@ function confirmDiscard(win: BrowserWindow, detail: string): boolean {
 const EDITOR_MINIMUM = { width: 1100, height: 680 };
 
 /** The windows, made once by the main's root, for as long as the app runs. */
-export function createWindows({ session, onProjectLeft }: WindowsOptions): Windows {
+export function createWindows({ session, onProjectLeft, onEditorFocus }: WindowsOptions): Windows {
   let launcher: BrowserWindow | null = null;
   const editors: Editor[] = [];
   /** Set from `before-quit`, so a closing window does not reopen the launcher. */
@@ -480,6 +485,8 @@ export function createWindows({ session, onProjectLeft }: WindowsOptions): Windo
       win.setBounds(placeBeside(beside, screen.getDisplayMatching(beside).workArea, EDITOR_MINIMUM));
     }
     trace(`editor opened on ${sceneId ?? 'the start scene'}`);
+
+    win.on('focus', onEditorFocus);
 
     win.on('close', (event) => {
       if (mayClose(entry)) return;
