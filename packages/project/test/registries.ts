@@ -1,16 +1,11 @@
-import {
-  ASSET_META_VERSION,
-  activateCore,
-  assertDefined,
-  createCoreRegistries,
-  type AssetKind,
-  type CoreRegistries,
-} from '@three-studio/core';
+import { ASSET_META_VERSION, activateCore, assertDefined, type AssetKind } from '@three-studio/core';
+import { activateBackend, createBackendRegistries, type BackendRegistries } from '../src/backend/registries';
 
-/** Core's registries, filled as the desktop app's main fills them, for whatever a test reads or writes. */
-export function builtInRegistries(): CoreRegistries {
-  const registries = createCoreRegistries();
+/** The backend's registries, filled as a root fills them, for whatever a test reads or writes. */
+export function builtInRegistries(): BackendRegistries {
+  const registries = createBackendRegistries();
   activateCore(registries);
+  activateBackend(registries);
   return registries;
 }
 

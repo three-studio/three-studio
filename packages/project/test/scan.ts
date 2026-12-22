@@ -1,6 +1,7 @@
-import type { AssetManifest, CoreRegistries } from '@three-studio/core';
+import type { AssetManifest } from '@three-studio/core';
 import type { ScriptBuildResult } from '@three-studio/host-api';
 import { createAssetIndex } from '../src/assets/assetIndex';
+import type { ProjectRegistries } from '../src/kinds/kindBackend';
 import { compileScripts, type ScriptBuildPurpose } from '../src/scripts/scripts';
 
 /*
@@ -9,13 +10,13 @@ import { compileScripts, type ScriptBuildPurpose } from '../src/scripts/scripts'
  */
 
 /** What is in `assets/`: a first look, its copies made, by an index made for it and let go of. */
-export async function scanAssets(registries: CoreRegistries, projectPath: string): Promise<AssetManifest> {
+export async function scanAssets(registries: ProjectRegistries, projectPath: string): Promise<AssetManifest> {
   return (await createAssetIndex({ registries, projectPath, onChanged: () => undefined }).snapshot()).manifest;
 }
 
 /** Every script of a folder compiled, from such a look. */
 export async function buildScripts(
-  registries: CoreRegistries,
+  registries: ProjectRegistries,
   projectPath: string,
   purpose: ScriptBuildPurpose = 'play',
 ): Promise<ScriptBuildResult> {

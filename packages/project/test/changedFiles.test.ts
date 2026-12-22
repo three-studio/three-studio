@@ -1,23 +1,20 @@
-import { cp, mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { cp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import {
   ASSETS_DIR,
   ASSET_META_SUFFIX,
   CACHE_DIR,
   assertDefined,
   importedAssetPath,
-  isRecord,
   textureKind,
-  type AssetDelta,
   type AssetEntry,
 } from '@three-studio/core';
 import sharp from 'sharp';
 import { describe, expect, it, vi } from 'vitest';
 import { hashFile } from '../src/assets/assetFiles';
-import { createAssetIndex, type AssetIndex } from '../src/assets/assetIndex';
 import { renameAssetFolder } from '../src/assets/assetMutations';
 import { applyAssetSettings } from '../src/assets/assetScan';
+import { assetsFolder, openAssets, sidecarOf, touch, write, writeAsset, type Opened } from './assetsFolder';
 import { builtInRegistries, sidecarText } from './registries';
 
 /*
@@ -30,67 +27,16 @@ import { builtInRegistries, sidecarText } from './registries';
 
 const registries = builtInRegistries();
 
-async function folder(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), 'studio-changed-files-'));
-  await mkdir(join(root, ASSETS_DIR), { recursive: true });
-  return root;
-}
-
-interface Opened {
-  readonly index: AssetIndex;
-  readonly told: AssetDelta[];
-  /** The asset at a path under `assets/`, as the index holds it. */
-  at(path: string): Promise<AssetEntry>;
-}
-
-/** The folder as a project opened on it reads it, and what it tells after its first look. */
-async function open(root: string): Promise<Opened> {
-  const told: AssetDelta[] = [];
-  const index = createAssetIndex({ registries, projectPath: root, onChanged: (delta) => void told.push(delta) });
-  await index.snapshot();
-  return {
-    index,
-    told,
-    at: async (path) =>
-      assertDefined((await index.snapshot()).manifest.assets.find((asset) => asset.path === `${ASSETS_DIR}/${path}`), path),
-  };
-}
-
-/** Moves a file's time on by a second: two writes of a test may fall within one tick of the clock. */
-async function touch(file: string, from?: number): Promise<void> {
-  const seconds = (from ?? (await stat(file)).mtimeMs) / 1000 + 1;
-  await utimes(file, seconds, seconds);
-}
-
-/** Writes a file under `assets/`, a second after the one it replaces. */
-async function write(root: string, path: string, bytes: string | Buffer): Promise<string> {
-  const file = join(root, ASSETS_DIR, path);
-  await mkdir(dirname(file), { recursive: true });
-  const replaced = await stat(file).catch(() => null);
-  await writeFile(file, bytes);
-  await touch(file, replaced?.mtimeMs);
-  return file;
-}
+const open = (root: string): Promise<Opened> => openAssets(registries, root);
 
 /** An image past a Max size of 256, of one colour. */
 const image = (background: string): Promise<Buffer> =>
   sharp({ create: { width: 512, height: 512, channels: 3, background } }).png().toBuffer();
 const CAPPED = { maxSize: 256 };
 
-const sidecarOf = async (file: string): Promise<Record<string, unknown>> => {
-  const read: unknown = JSON.parse(await readFile(`${file}${ASSET_META_SUFFIX}`, 'utf8'));
-  if (!isRecord(read)) throw new Error(`${file} has no sidecar`);
-  return read;
-};
-
 /** A texture of its own colour, capped, opened once so that it has its copy. */
 async function painted(root: string): Promise<{ file: string; before: AssetEntry }> {
-  const file = await write(root, 'textures/brick.png', await image('#ff0000'));
-  await writeFile(
-    `${file}${ASSET_META_SUFFIX}`,
-    JSON.stringify({ ...JSON.parse(sidecarText('tex-brick', 'texture', CAPPED)), hash: await hashFile(file) }),
-    'utf8',
-  );
+  const file = await writeAsset(root, 'textures/brick.png', await image('#ff0000'), 'tex-brick', 'texture', CAPPED);
   return { file, before: await (await open(root)).at('textures/brick.png') };
 }
 
@@ -106,7 +52,7 @@ async function expectRepainted(root: string, file: string, before: AssetEntry, a
 
 describe('a file changed on disk', () => {
   it('takes its sidecar and its copy with it, told once and loaded again, its id kept', async () => {
-    const root = await folder();
+    const root = await assetsFolder();
     const { file, before } = await painted(root);
     const { index, told, at } = await open(root);
 
@@ -122,7 +68,7 @@ describe('a file changed on disk', () => {
   });
 
   it('is seen by the next opening when the project was closed', async () => {
-    const root = await folder();
+    const root = await assetsFolder();
     const { file, before } = await painted(root);
 
     await write(root, 'textures/brick.png', await image('#0000ff'));
@@ -136,7 +82,7 @@ describe('a file changed on disk', () => {
    * beside, and the old copy drawn for good.
    */
   it('is seen when the editor wrote its sidecar since, its settings applied before anyone looked', async () => {
-    const root = await folder();
+    const root = await assetsFolder();
     const { file, before } = await painted(root);
     const { index, at } = await open(root);
 
@@ -148,7 +94,7 @@ describe('a file changed on disk', () => {
   });
 
   it('is seen when the editor moved it since, before anyone looked', async () => {
-    const root = await folder();
+    const root = await assetsFolder();
     const { before } = await painted(root);
     const { index, at } = await open(root);
 
@@ -160,7 +106,7 @@ describe('a file changed on disk', () => {
   });
 
   it('is loaded again when only its time moved, its sidecar left alone', async () => {
-    const root = await folder();
+    const root = await assetsFolder();
     const { file, before } = await painted(root);
     const { index, told } = await open(root);
     const sidecar = await stat(`${file}${ASSET_META_SUFFIX}`);
@@ -176,13 +122,13 @@ describe('a file changed on disk', () => {
   // A checkout writes every file at once, each with its sidecar: hashing them
   // would read the whole project.
   it('is not looked for in a folder never opened here, nor where a pull brought both files', async () => {
-    const root = await folder();
+    const root = await assetsFolder();
     const file = await write(root, 'textures/brick.png', 'pixels');
     await writeFile(`${file}${ASSET_META_SUFFIX}`, sidecarText('tex-brick', 'texture'), 'utf8');
     const { index, at } = await open(root);
     expect((await at('textures/brick.png')).hash).toBe('h');
 
-    const clone = await folder();
+    const clone = await assetsFolder();
     await cp(join(root, ASSETS_DIR), join(clone, ASSETS_DIR), { recursive: true });
     expect((await (await open(clone)).at('textures/brick.png')).hash).toBe('h');
 
@@ -193,7 +139,7 @@ describe('a file changed on disk', () => {
   });
 
   it('beside a sidecar this build refuses is left, the sidecar with it', async () => {
-    const root = await folder();
+    const root = await assetsFolder();
     const file = await write(root, 'textures/brick.png', 'pixels');
     const text = sidecarText('tex-brick', 'texture', { anisotropy: 'lots' });
     await writeFile(`${file}${ASSET_META_SUFFIX}`, text, 'utf8');
@@ -205,7 +151,7 @@ describe('a file changed on disk', () => {
   });
 
   it('is believed as its sidecar says it once .studio is gone: nothing else knew the file', async () => {
-    const root = await folder();
+    const root = await assetsFolder();
     const { file, before } = await painted(root);
     await rm(join(root, CACHE_DIR), { recursive: true });
     await touch(file);
@@ -236,7 +182,7 @@ describe('a texture repainted beside a model', () => {
   }
 
   it('is drawn by those that name it, and by no other', async () => {
-    const root = await folder();
+    const root = await assetsFolder();
     const { index, told, at } = await pack(root);
 
     await write(root, TEXTURE, 'repainted');
@@ -254,7 +200,7 @@ describe('a texture repainted beside a model', () => {
   });
 
   it('is drawn once, however many looks its own copy takes to be made', async () => {
-    const root = await folder();
+    const root = await assetsFolder();
     const { index, told, at } = await pack(root);
     const chair = (await at('models/pack/Chair.gltf')).id;
     await index.change(() =>
@@ -277,7 +223,7 @@ describe('a texture repainted beside a model', () => {
    * and took the file for one just repainted.
    */
   it('is drawn once when a look finds its copy made, and its asset not held yet', async () => {
-    const root = await folder();
+    const root = await assetsFolder();
     const { index, told, at } = await pack(root);
     const [texture, chair] = [(await at(TEXTURE)).id, (await at('models/pack/Chair.gltf')).id];
     await index.change(() =>
@@ -297,7 +243,7 @@ describe('a texture repainted beside a model', () => {
   });
 
   it('that appears is drawn by the model that was missing it', async () => {
-    const root = await folder();
+    const root = await assetsFolder();
     await write(root, 'models/Chair.gltf', JSON.stringify({ asset: { version: '2.0' }, images: [{ uri: 'wood.png' }] }));
     const { index, told, at } = await open(root);
 

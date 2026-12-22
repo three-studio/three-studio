@@ -2,18 +2,19 @@ import { stat } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
 import {
   createId,
+  defaultSettings,
   importerForFile,
   type AssetEntry,
   type AssetId,
   type AssetManifest,
-  type CoreRegistries,
   type ImportConflict,
   type ImportPlanItem,
   type ImportSessionState,
 } from '@three-studio/core';
+import type { ProjectRegistries } from '../kinds/kindBackend';
 import { resolveInside } from '../paths';
 import { hashFile } from '../assets/assetFiles';
-import { companionsOf, settingsFor } from '../assets/assetScan';
+import { companionsOf, settledSettings } from '../assets/assetScan';
 import { ImportPipeline, type StagedSource } from './ImportPipeline';
 import { expandSources } from './sources';
 
@@ -36,7 +37,7 @@ export class ImportSession {
 
   private constructor(
     /** What a dropped file is, and which importer reads it. */
-    private readonly registries: CoreRegistries,
+    private readonly registries: ProjectRegistries,
     private readonly projectPath: string,
     private readonly folder: string,
   ) {}
@@ -51,7 +52,7 @@ export class ImportSession {
    * @param existing What the project holds already, for that answer.
    */
   static async open(
-    registries: CoreRegistries,
+    registries: ProjectRegistries,
     projectPath: string,
     existing: AssetManifest,
     paths: readonly string[],
@@ -126,7 +127,7 @@ export class ImportSession {
 }
 
 async function stageOne(
-  registries: CoreRegistries,
+  registries: ProjectRegistries,
   sourcePath: string,
   byHash: Map<string, AssetEntry>,
   byName: Map<string, AssetEntry>,
@@ -164,7 +165,7 @@ async function stageOne(
     // Off the source rather than off the copy, which does not exist yet — the
     // two are byte-identical, and this is what puts an Ultra HDR sky's encoding
     // in front of the author before the import rather than after it.
-    settings: await settingsFor(registries, sourcePath, importer.kind),
+    settings: await settledSettings(registries, sourcePath, defaultSettings(registries, importer.kind, fileName)),
     conflict: conflictFor(hash, fileName, byHash, byName),
     companions: [...(await companionsOf(registries, sourcePath))],
     hash,

@@ -21,8 +21,8 @@ export class TextureImporter extends AssetImporter<TextureSettings> {
   override defaultSettings(fileName: string): TextureSettings {
     const extension = fileName.toLowerCase().split('.').pop();
     // As much as a name can say. `ultrahdr` is never reached from here — it
-    // needs the file, and `sniffTextureEncoding` in the main process is what
-    // upgrades this before the sidecar is written.
+    // needs the file, and the kind's backend part is what upgrades this before
+    // the sidecar is written.
     return { ...textureKind.create(), encoding: HDR_EXTENSIONS.has(extension ?? '') ? 'hdr' : 'sdr' };
   }
 }

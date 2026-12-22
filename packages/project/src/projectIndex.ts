@@ -40,6 +40,11 @@ export async function stampOf(file: string): Promise<Stamp | null> {
   }
 }
 
+/** Whether two stamps are of one version of a file; no file is no version. */
+export function sameStamp(a: Stamp | null, b: Stamp): boolean {
+  return a !== null && a.mtimeMs === b.mtimeMs && a.size === b.size;
+}
+
 /**
  * One remembered read. Short keys: there is one of these per file in the
  * project. Its value is JSON as the file held it, and as this file holds it:

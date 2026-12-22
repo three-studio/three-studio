@@ -9,12 +9,12 @@ import {
   type AssetId,
   type AssetManifest,
   type AssetSnapshot,
-  type CoreRegistries,
   type RefusedFile,
 } from '@three-studio/core';
 import { applyAssetChange, type AssetChange } from './assetChange';
 import { makeCopy, type MissingCopy } from '../copies/importedAssets';
-import type { Stamp } from '../projectIndex';
+import type { ProjectRegistries } from '../kinds/kindBackend';
+import { sameStamp, type Stamp } from '../projectIndex';
 import { differenceOf, rewritten } from './assetDelta';
 import { readLibraryTexts } from './assetLibraries';
 import {
@@ -73,7 +73,7 @@ interface Waiting {
 type Read = Extract<AssetReading, { kind: 'asset' }>;
 
 export interface AssetIndexDeps {
-  readonly registries: CoreRegistries;
+  readonly registries: ProjectRegistries;
   readonly projectPath: string;
   /** Told each delta, once and in order: the host's (`ProjectHost.onAssetsChanged`). */
   readonly onChanged: (delta: AssetDelta) => void;
@@ -201,9 +201,7 @@ export function createAssetIndex({ registries, projectPath, onChanged }: AssetIn
     const read = readFrom.get(held);
     return (
       read !== undefined &&
-      sidecar !== null &&
-      read.mtimeMs === sidecar.mtimeMs &&
-      read.size === sidecar.size &&
+      sameStamp(sidecar, read) &&
       held.modifiedAt === stamp.mtimeMs &&
       held.sizeBytes === stamp.size
     );

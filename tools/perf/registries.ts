@@ -1,14 +1,15 @@
-import { activateCore, createCoreRegistries, type CoreRegistries } from '@three-studio/core';
-import type { ProjectHost } from '@three-studio/project';
+import { activateCore } from '@three-studio/core';
+import { activateBackend, createBackendRegistries, type BackendRegistries, type ProjectHost } from '@three-studio/project';
 
 /**
- * Core's registries with the kernel's built-ins in them, as the desktop main
- * makes them: what the harness decodes, writes and exports a project through
- * when it does so itself, outside the editor it measures.
+ * The backend's registries with the kernel's built-ins in them, as the desktop
+ * main makes them: what the harness decodes, writes and exports a project
+ * through when it does so itself, outside the editor it measures.
  */
-export function builtInRegistries(): CoreRegistries {
-  const registries = createCoreRegistries();
+export function builtInRegistries(): BackendRegistries {
+  const registries = createBackendRegistries();
   activateCore(registries);
+  activateBackend(registries);
   return registries;
 }
 

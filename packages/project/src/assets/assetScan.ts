@@ -1,4 +1,4 @@
-import { link, open, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { link, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, posix } from 'node:path';
 import {
   ASSETS_DIR,
@@ -26,28 +26,28 @@ import {
   type Decoded,
   type RefusedFile,
   type SidecarRead,
-  type TextureEncoding,
 } from '@three-studio/core';
 import { emptyAssetChange, type AssetChange } from './assetChange';
 import { atomicWrite } from '../atomicWrite';
 import { importedCopy, openImageSizes, type MissingCopy } from '../copies/importedAssets';
+import type { ProjectRegistries } from '../kinds/kindBackend';
 import { isNotFound, resolveInside } from '../paths';
-import { FileIndex, stampOf, type Stamp } from '../projectIndex';
+import { FileIndex, sameStamp, stampOf, type Stamp } from '../projectIndex';
 import { AssetError, foldersTo, hashFile, toPosix } from './assetFiles';
 
 /*
  * What is in `assets/`, and what each file says about itself.
  *
- * The walk, the sidecars it reads and writes, the content sniffing that
- * answers what a name cannot, and the reader that lets `core`'s importers
- * follow a `.gltf` into its buffers without knowing Node exists. What is held
- * of it between two walks, and who may write while one runs, is the asset
- * index's (`assetIndex`).
+ * The walk, the sidecars it reads and writes, what a file's bytes say that its
+ * name cannot, asked of its kind's part, and the reader that lets `core`'s
+ * importers follow a `.gltf` into its buffers without knowing Node exists. What
+ * is held of it between two walks, and who may write while one runs, is the
+ * asset index's (`assetIndex`).
  */
 
 /** What `assets/` is read with: the host's registries, and what was read of its files before. */
 export interface AssetReader {
-  readonly registries: CoreRegistries;
+  readonly registries: ProjectRegistries;
   readonly projectPath: string;
   /**
    * Each sidecar's JSON as read, with the stamp its asset's file had (`SidecarNote`),
@@ -59,7 +59,7 @@ export interface AssetReader {
   readonly sizes: FileIndex;
 }
 
-export async function openAssetReader(registries: CoreRegistries, projectPath: string): Promise<AssetReader> {
+export async function openAssetReader(registries: ProjectRegistries, projectPath: string): Promise<AssetReader> {
   const [sidecars, sizes] = await Promise.all([
     FileIndex.open(projectPath, 'assets.index.json', `${ENGINE_VERSION}:sidecar-beside-file`),
     openImageSizes(projectPath),
@@ -240,11 +240,11 @@ async function readingOf(reader: AssetReader, file: AssetFile): Promise<AssetRea
   }
 
   let { meta } = read.value;
-  const moved = noted !== null && (noted.file.mtimeMs !== stamp.mtimeMs || noted.file.size !== stamp.size);
+  const moved = noted !== null && !sameStamp(noted.file, stamp);
   if (moved && isRecord(noted.meta) && noted.meta['hash'] === meta.hash) {
     const hash = await hashFile(full);
     if (hash !== meta.hash) {
-      meta = { ...meta, hash };
+      meta = { ...meta, hash, settings: await settledSettings(registries, full, meta.settings) };
       await writeAssetMeta(full, meta);
       sidecar = await stampOf(metaFile);
       json = { ok: true, value: meta };
@@ -252,7 +252,7 @@ async function readingOf(reader: AssetReader, file: AssetFile): Promise<AssetRea
   }
   if (json.ok && (moved || !standing)) note(json.value, stamp);
 
-  const copy = await importedCopy({ projectPath, meta, path, stamp }, sizes);
+  const copy = await importedCopy(registries, { projectPath, meta, path, stamp }, sizes);
   const entry: AssetEntry = {
     id: meta.id,
     name: assetDisplayName(registries, posix.basename(path)),
@@ -364,68 +364,17 @@ async function claimAssetMeta(registries: CoreRegistries, assetFile: string, met
 }
 
 /**
- * How many bytes of an image are read to identify it.
- *
- * JPEG puts its APP segments immediately after the start-of-image marker, so
- * everything looked for below is in the first few kilobytes of any file that
- * has it. A quarter of a megabyte is slack, not a budget.
+ * An asset's settings with what only its file's bytes say, which its kind's part
+ * answers: where a sidecar is about to be written beside them. A part that
+ * throws leaves the settings as they were, and the file is an asset all the same.
  */
-const SNIFF_BYTES = 256 * 1024;
-
-/**
- * What says a JPEG is an Ultra HDR image and not a photograph.
- *
- * The current standard writes an ISO 21496-1 box in an APP2 segment; the format
- * as Android first shipped it writes an XMP block in APP1. `UltraHDRLoader`
- * requires one or the other and refuses the file without them, so these are
- * exactly the two questions worth asking.
- */
-const ULTRAHDR_MARKERS = ['urn:iso:std:iso:ts:21496:-1', 'hdrgm:Version'];
-
-/**
- * The encoding of an image, read from its bytes rather than from its name.
- *
- * Only JPEGs need this — every other format the editor accepts is named by its
- * extension, which `defaultSettings` already reads. Returns `null` for anything
- * it has no opinion on, so the caller keeps the guess it already had.
- *
- * Done where the sidecar is written and nowhere else. Doing it per look would
- * be a quarter-megabyte read per image each time; doing it at load time would
- * be a second fetch of a file already being downloaded.
- */
-async function sniffTextureEncoding(assetFile: string): Promise<TextureEncoding | null> {
-  const lower = assetFile.toLowerCase();
-  if (!lower.endsWith('.jpg') && !lower.endsWith('.jpeg')) return null;
-
-  const head = Buffer.allocUnsafe(SNIFF_BYTES);
-  let read = 0;
-  let handle;
+export async function settledSettings(registries: ProjectRegistries, file: string, settings: AssetSettings): Promise<AssetSettings> {
   try {
-    handle = await open(assetFile, 'r');
-    ({ bytesRead: read } = await handle.read(head, 0, SNIFF_BYTES, 0));
-  } catch {
-    return null;
-  } finally {
-    await handle?.close();
+    return (await registries.assetKindBackends.get(settings.kind)?.settle?.(file, settings)) ?? settings;
+  } catch (cause) {
+    console.warn(`[assets] the "${settings.kind}" kind could not say what is in ${file}:`, cause);
+    return settings;
   }
-
-  // `latin1` because these are byte strings inside a binary file, not text: it
-  // maps every byte to one character, where `utf8` would fold invalid sequences
-  // into replacement characters and could swallow a marker.
-  const text = head.subarray(0, read).toString('latin1');
-  return ULTRAHDR_MARKERS.some((marker) => text.includes(marker)) ? 'ultrahdr' : 'sdr';
-}
-
-/**
- * The settings for a file, with anything only its bytes can answer filled in.
- *
- * `defaultSettings` is synchronous and sees a name; this is the other half.
- */
-export async function settingsFor(registries: CoreRegistries, assetFile: string, kind: AssetKind): Promise<AssetSettings> {
-  const settings = defaultSettings(registries, kind, basename(assetFile));
-  if (settings.kind !== 'texture') return settings;
-  const encoding = await sniffTextureEncoding(assetFile);
-  return encoding === null ? settings : { ...settings, encoding };
 }
 
 /**
@@ -433,9 +382,10 @@ export async function settingsFor(registries: CoreRegistries, assetFile: string,
  *
  * Claimed, because the id is newly minted and two processes would mint two.
  */
-async function adopt(registries: CoreRegistries, assetFile: string, kind: AssetKind): Promise<AssetMeta> {
-  const meta = newAssetMeta(registries, kind, createAssetId(), await hashFile(assetFile), await settingsFor(registries, assetFile, kind));
-  return claimAssetMeta(registries, assetFile, meta);
+async function adopt(registries: ProjectRegistries, assetFile: string, kind: AssetKind): Promise<AssetMeta> {
+  const hash = await hashFile(assetFile);
+  const settings = await settledSettings(registries, assetFile, defaultSettings(registries, kind, basename(assetFile)));
+  return claimAssetMeta(registries, assetFile, newAssetMeta(registries, kind, createAssetId(), hash, settings));
 }
 
 /**
