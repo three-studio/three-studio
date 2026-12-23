@@ -5,6 +5,7 @@ import { showInFileManagerLabel } from '../platform';
 import { selectWindowUnsaved } from '../services/documents';
 import type { ViewportServices } from '../viewport/viewportServices';
 import { defineCommand, type Command } from './command';
+import { ipcErrorMessage } from './ipcError';
 
 /**
  * Where the megabytes went, as a column that lines up.
@@ -119,12 +120,12 @@ export function exportProject(registries: CoreRegistries, { host, notifications,
       });
     })
     .catch((cause: unknown) => {
-      const message = cause instanceof Error ? cause.message : String(cause);
+      const message = ipcErrorMessage(cause);
       notifications.update(id, {
         kind: 'error',
         title: 'Packaging failed',
-        // The first line is the message; the rest is usually an IPC wrapper,
-        // which belongs behind the disclosure rather than in the title.
+        // The first line says what refused it; the rest, a script's errors with
+        // the line of each, belongs behind the disclosure.
         description: message.split('\n')[0],
         progress: undefined,
         details: message,

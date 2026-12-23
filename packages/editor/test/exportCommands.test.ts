@@ -77,4 +77,19 @@ describe('packaging a window with unsaved edits', () => {
       '/tmp/build',
     ]);
   });
+
+  it('says why a build was refused, not which call was: the first line, and the rest behind the disclosure', async () => {
+    const refusal = 'Scripts did not compile:\nassets/scripts/Spin.ts:3:15 — Unexpected ";"';
+    const { bridge } = testHost({
+      'build:export': () => {
+        // As Electron rethrows a handler's error in the window.
+        throw new Error(`Error invoking remote method 'build:export': AssetError: ${refusal}`);
+      },
+    });
+    const services = testServices({ registries, host: bridge });
+    exportProject(registries, services);
+
+    await vi.waitFor(() => expect(toastOf(services).kind).toBe('error'));
+    expect(toastOf(services)).toMatchObject({ title: 'Packaging failed', description: 'Scripts did not compile:', details: refusal });
+  });
 });
