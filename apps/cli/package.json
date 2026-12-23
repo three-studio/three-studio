@@ -1,0 +1,34 @@
+{
+  "name": "@three-studio/cli",
+  "version": "0.6.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Three Studio's command line: builds a project for the web as the editor does.",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "//bin": "Not `three-studio`: the Linux package installs the app under that name in /usr/bin. npx runs a package's only command, whatever it is called.",
+  "bin": {
+    "three-studio-cli": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "//build": "The player first, straight into dist/, where the bundle finds it as the app finds its own in its resources. Then everything of this repository in one file: the modules are not on npm. What stays outside is what brings a native binary or a WASM module: each finds its own by its place in node_modules, and npm installs the platform's.",
+  "scripts": {
+    "build": "vite build ../web-template --outDir ../cli/dist/web-template --emptyOutDir && esbuild src/main.ts --bundle --format=esm --platform=node --target=node22 --external:esbuild --external:meshoptimizer --external:sharp --outfile=dist/cli.js"
+  },
+  "dependencies": {
+    "esbuild": "0.28.1",
+    "meshoptimizer": "1.1.1",
+    "sharp": "0.35.6"
+  },
+  "devDependencies": {
+    "@three-studio/core": "0.6.0",
+    "@three-studio/host-api": "0.6.0",
+    "@three-studio/particles": "0.6.0",
+    "@three-studio/project": "0.6.0",
+    "vite": "7.3.6"
+  }
+}

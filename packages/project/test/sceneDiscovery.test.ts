@@ -186,6 +186,12 @@ describe('opening a project whose scenes moved without it', () => {
     await rm(join(root, SCENES_DIR, 'main.scene.json'));
     await expect(load(root)).rejects.toBeInstanceOf(ProjectError);
   });
+
+  it('names the files it could not read when none of them is a scene', async () => {
+    const root = await projectWith(['main']);
+    await writeFile(join(root, SCENES_DIR, 'main.scene.json'), '<<<<<<< HEAD');
+    await expect(load(root)).rejects.toThrow(/^This project has no scenes\.\nscenes\/main\.scene\.json\n./);
+  });
 });
 
 describe('two files claiming one id', () => {

@@ -17,10 +17,9 @@ import {
   renderingMaxPixelRatio,
   type Setting,
 } from '@three-studio/core';
-import { formatBytes } from '../import/preview/facts';
 import { showInFileManagerLabel } from '../platform';
 import type { LogLevel } from '../services/console';
-import { DEVICE_CHANNELS, callHost, type Platform } from '@three-studio/host-api';
+import { DEVICE_CHANNELS, callHost, formatBytes, type Platform } from '@three-studio/host-api';
 import type { ToastInput } from '@three-studio/ui';
 import type { ViewportServices } from '../viewport/viewportServices';
 import { canCapture, deviceLink, hasSlid, holderName, localDeviceUrl } from '../services/devices';

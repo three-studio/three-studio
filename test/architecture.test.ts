@@ -800,8 +800,8 @@ async function typeIdsOf(module: ModuleManifest): Promise<string[]> {
 /*
  * Where an app's registries are made and filled, and the only places: the
  * editor's window, which is the launcher's too; the player, which the device
- * page runs as well; and the desktop main process. Each with the layers it
- * builds, whose activations it has to call. Named once, here.
+ * page runs as well; the desktop main process; and the command line. Each with
+ * the layers it builds, whose activations it has to call. Named once, here.
  *
  * A library function that made registries of its own would hold an app context
  * no root activated and no test can hand in — the module state the registries
@@ -814,6 +814,7 @@ const ROOTS: ReadonlyMap<string, readonly ('Core' | 'Runtime' | 'Editor' | 'Back
   ['apps/desktop/src/renderer/src/main.tsx', ['Core', 'Runtime', 'Editor']],
   ['apps/web-template/src/main.ts', ['Core', 'Runtime']],
   ['apps/desktop/src/main/index.ts', ['Core', 'Backend']],
+  ['apps/cli/src/main.ts', ['Core', 'Backend']],
 ]);
 
 /** Where else registries may be made: the four files that declare them, the tools, and the tests. */

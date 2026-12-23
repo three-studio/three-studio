@@ -11,6 +11,7 @@ import {
   assetKindInfo,
   createStarterScene,
   findScene,
+  formatDiagnostics,
   safeFileName,
   scriptKind,
   serializeScene,
@@ -317,7 +318,12 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
         (wanted === null ? undefined : findScene(found.scenes, wanted)) ??
         findScene(found.scenes, project.startScene) ??
         found.scenes[0];
-      if (!entry) throw new ProjectError('This project has no scenes.');
+      if (!entry) {
+        // With each file that is none, and why: a merge left half done in the
+        // only scene is a project with no scenes, and the file is what to mend.
+        const unread = found.refusedScenes.map((file) => formatDiagnostics(file.path, file.diagnostics));
+        throw new ProjectError(['This project has no scenes.', ...unread].join('\n'));
+      }
 
       let sceneJson: string;
       try {

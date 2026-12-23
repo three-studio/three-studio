@@ -2,6 +2,7 @@ import { importPreviewUrl, type AssetSettings, type StagedFile } from '@three-st
 import { AlertTriangle, Copy, FileQuestion } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
+import { formatBytes } from '@three-studio/host-api';
 import { DialogFrame, tooltip } from '@three-studio/ui';
 import { DestinationBrowser } from './DestinationBrowser';
 import { deriveRows } from '../inspector/derivePane';
@@ -9,7 +10,6 @@ import type { ImportRow } from './plan';
 import { summarise } from './plan';
 import { assetKindContribution, GENERIC_ASSET_ICON } from '../assets/kindView';
 import { contained } from '../services/contained';
-import { formatBytes } from './preview/facts';
 import type { PreviewSurface } from './preview/PreviewSurface';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
