@@ -20,6 +20,7 @@ import {
   type AssetId,
   type AssetImportResult,
   type AssetSnapshot,
+  type BuildProfile,
   type ImportPlanItem,
   type ImportSessionState,
   type OpenProject,
@@ -37,7 +38,7 @@ import { createDocument, saveDocument } from './assets/assetLibraries';
 import { createAssetFolder, moveAsset, removeAsset, removeAssetFolder, renameAssetFolder } from './assets/assetMutations';
 import { applyAssetSettings } from './assets/assetScan';
 import { atomicWrite } from './atomicWrite';
-import { exportBuild, requireBuildProfile } from './build/exportBuild';
+import { buildProfileOf, exportBuild } from './build/exportBuild';
 import type { ProjectHost } from './host';
 import { ImportSession } from './import/ImportSession';
 import { prepareLaunch, type Launch } from './launch/launch';
@@ -174,16 +175,24 @@ export interface Project {
   /** Writes the typings the project's scripts are checked against, which the window made from the registries it runs. */
   writeScriptTypings(text: string): Promise<void>;
   /**
-   * Exports the active build profile, read from the file: a build has to be
-   * reproducible from what is on disk, not from what a dialog held.
+   * The build profile of an id, or the active one for `null`, read from the
+   * file: a build has to be reproducible from what is on disk, not from what a
+   * dialog held. Refused, naming those the project has, when none is of that id.
+   */
+  buildProfile(id: string | null): Promise<BuildProfile>;
+  /**
+   * Exports a build profile into a folder, both the caller's to choose: a folder
+   * on this computer has no place in a project that gets shared.
    *
-   * @param outputDirs Where each profile is built, by its id. The host's to
-   *   keep: a folder on this computer has no place in a project that gets shared.
-   * @param onProgress Told as the export goes. This call's, since it is the
-   *   window that asked for the export that shows it.
+   * What needs no asset is refused before `assets/` is looked at, so a wrong
+   * folder does not wait for the copies a fresh checkout lacks.
+   *
+   * @param onProgress Told as the export goes. This call's, since it is whoever
+   *   asked for the export that shows it.
    */
   exportBuild(
-    outputDirs: Readonly<Record<string, string>>,
+    profile: BuildProfile,
+    outputDir: string,
     onProgress: (progress: ExportProgress) => void,
   ): Promise<ExportResult>;
   /**
@@ -398,11 +407,9 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
     createScript: (name) => writeAssets(() => createScript(path, name)),
     writeScriptTypings: (text) => writeScriptTypings(path, text),
 
-    async exportBuild(outputDirs, onProgress) {
-      const project = await readProject(path);
-      const { profile, outputDir } = requireBuildProfile(projectSettings(registries, path, project), outputDirs);
-      return exportBuild(host, path, profile, outputDir, { exporting, assets: async () => (await assets.settled()).manifest }, onProgress);
-    },
+    buildProfile: async (id) => buildProfileOf(projectSettings(registries, path, await readProject(path)), id),
+    exportBuild: (profile, outputDir, onProgress) =>
+      exportBuild(host, path, profile, outputDir, { exporting, assets: async () => (await assets.settled()).manifest }, onProgress),
     prepareLaunch: async (received) => prepareLaunch(registries, path, (await assets.settled()).manifest.assets, received),
   };
 }

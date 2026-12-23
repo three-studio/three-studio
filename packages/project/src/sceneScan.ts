@@ -17,6 +17,7 @@ import {
   type SceneEntry,
   type SceneId,
 } from '@three-studio/core';
+import { inPathOrder } from './paths';
 import { FileIndex, stampOf } from './projectIndex';
 
 /**
@@ -93,9 +94,8 @@ export async function discoverScenes(projectPath: string): Promise<Pick<ProjectC
   // so "the first one" is a property of the project rather than of the order
   // this file system happened to hand the entries back in — or of the machine
   // reading it.
-  const byPath = (a: { path: string }, b: { path: string }) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
-  found.sort(byPath);
-  refused.sort(byPath);
+  found.sort(inPathOrder);
+  refused.sort(inPathOrder);
 
   const claimed = new Map<string, string>();
   for (const entry of found) {

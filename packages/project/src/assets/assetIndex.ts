@@ -14,6 +14,7 @@ import {
 import { applyAssetChange, type AssetChange } from './assetChange';
 import { makeCopy, type MissingCopy } from '../copies/importedAssets';
 import type { ProjectRegistries } from '../kinds/kindBackend';
+import { inPathOrder } from '../paths';
 import { sameStamp, type Stamp } from '../projectIndex';
 import { differenceOf, rewritten } from './assetDelta';
 import { readLibraryTexts } from './assetLibraries';
@@ -271,7 +272,7 @@ export function createAssetIndex({ registries, projectPath, onChanged }: AssetIn
         if (held !== undefined) after.assets.push(held);
       }
     }
-    after.refused.sort(byRefusedPath);
+    after.refused.sort(inPathOrder);
     // Only of what was held: nothing has loaded a model that has just come.
     const naming = state === null ? [] : await assetsNaming(from, changed, after.assets.filter((entry) => byId.has(entry.id)));
     await Promise.all([from.sidecars.save(), from.sizes.save()]);
@@ -374,8 +375,4 @@ function ownersOf(read: readonly Read[], held: ReadonlyMap<AssetId, AssetEntry>)
 function sameId(path: string, owner: string): RefusedFile {
   const message = `the id of ${owner} already: delete this sidecar for a copy to be an asset of its own`;
   return { path: `${path}${ASSET_META_SUFFIX}`, diagnostics: [{ code: 'field.invalid', message, path: ['id'] }] };
-}
-
-function byRefusedPath(a: { readonly path: string }, b: { readonly path: string }): number {
-  return a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
 }

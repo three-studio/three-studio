@@ -8,7 +8,7 @@ import {
 } from '@three-studio/core';
 import type { ScriptBuildResult } from '@three-studio/host-api';
 import { atomicWrite } from '../atomicWrite';
-import { resolveInside } from '../paths';
+import { inPathOrder, resolveInside } from '../paths';
 import type { Plugin } from 'esbuild';
 
 // The shape is defined once, in @three-studio/core, because it crosses the bridge:
@@ -102,6 +102,11 @@ export type ScriptBuildPurpose = 'play' | 'export';
  * already holds, so an unchanged project keeps its scripts' state and no second
  * copy of the bundle — which rests on the same input compiling to the same
  * text, as esbuild's does.
+ *
+ * Which is why they are compiled in the order of their paths, whatever order
+ * they are listed in. An open project lists a script made in its session after
+ * every other, and the next opening lists it by its name: the bundle differed
+ * between the two, and its name in the build with it.
  */
 export async function compileScripts(
   projectPath: string,
@@ -123,7 +128,11 @@ export async function compileScripts(
       // esbuild writes it relative to the working directory resolved through
       // symlinks — and a project behind one, as every temp folder on macOS is
       // (`/var` is `/private/var`), put the author's own path into the bundle.
-      stdin: { contents: generateEntry(projectPath, scripts), resolveDir: projectPath, loader: 'js' },
+      stdin: {
+        contents: generateEntry(projectPath, [...scripts].sort(inPathOrder)),
+        resolveDir: projectPath,
+        loader: 'js',
+      },
       bundle: true,
       write: false,
       format: 'esm',

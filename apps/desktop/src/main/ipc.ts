@@ -356,7 +356,13 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
   build: {
     export: async (event): Promise<ExportResult> => {
       const project = session.requireProject();
-      const result = await project.exportBuild(await readOutputFolders(appData, project.path), (progress) => {
+      const profile = await project.buildProfile(null);
+      // This computer's, by profile. None is the ordinary state of a new
+      // profile, and of a project just opened on another computer, so the
+      // message names the panel where one is chosen.
+      const outputDir = (await readOutputFolders(appData, project.path))[profile.id];
+      if (!outputDir) throw new Error(`"${profile.name}" has no output folder. Choose one in Package.`);
+      const result = await project.exportBuild(profile, outputDir, (progress) => {
         // `isDestroyed` because an export outlives a window that is closed
         // mid-run, and sending to a dead frame throws.
         if (!event.sender.isDestroyed()) sendEvent(event.sender, EVENTS.buildProgress, progress);

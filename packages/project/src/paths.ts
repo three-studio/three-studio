@@ -28,6 +28,14 @@ export function isNotFound(cause: unknown): boolean {
 }
 
 /**
+ * Sorts by path, by UTF-16 code unit: the one order that is the same on every
+ * machine, where a locale's is its host's and a folder's is its disk's.
+ */
+export function inPathOrder(a: { readonly path: string }, b: { readonly path: string }): number {
+  return a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
+}
+
+/**
  * Resolves a project-relative path and proves it stayed inside the project.
  *
  * The renderer is sandboxed, but the paths it sends come from scene and asset

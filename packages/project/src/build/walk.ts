@@ -1,5 +1,6 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { inPathOrder } from '../paths';
 
 /** One file found under a folder. */
 export interface WalkedFile {
@@ -50,5 +51,5 @@ export async function walkFiles(
   };
 
   await visit(root, '', '');
-  return found.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return found.sort(inPathOrder);
 }

@@ -75,6 +75,11 @@ const HASH_DIGITS = 12;
  * place through one of them, and every project already scanned would have gone
  * on being served the copy it had.
  *
+ * An upgrade of a library that writes those bytes — sharp, meshoptimizer — is
+ * one of those changes. A project would keep the copies its author's cache
+ * holds from the version before, and a checkout of it, whose cache is empty,
+ * would make others: the same project would build to two different games.
+ *
  * This is Unity's import version under another name, and it works the same way:
  * old copies are simply no longer asked for, and they go when the cache does.
  */

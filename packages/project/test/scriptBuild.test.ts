@@ -4,9 +4,9 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { esbuildBinaryPath } from '../src/scripts/scripts';
+import { compileScripts, esbuildBinaryPath } from '../src/scripts/scripts';
 import { builtInRegistries } from './registries';
-import { buildScripts } from './scan';
+import { buildScripts, scanAssets } from './scan';
 
 const registries = builtInRegistries();
 
@@ -123,6 +123,23 @@ describe('a build of an unchanged project', () => {
 
     expect(first.errors).toEqual([]);
     expect(second.code).toBe(first.code);
+  });
+});
+
+describe('the order scripts are compiled in', () => {
+  it('is that of their paths, by code unit, whatever order they are listed in', async () => {
+    // A project just opened lists a folder by name, and one a script was added
+    // to lists it last: the two compiled to different text, so a build made in
+    // the editor and one made from a checkout had different files.
+    const { project } = await projectWithScript(scriptLogging('', "'SPIN'"));
+    await writeFile(join(project, 'assets/scripts/bounce.ts'), scriptLogging('', "'BOUNCE'"));
+    const { assets } = await scanAssets(registries, project);
+
+    for (const purpose of ['play', 'export'] as const) {
+      const { code } = await compileScripts(project, assets, purpose);
+      expect(code.indexOf('SPIN')).toBeLessThan(code.indexOf('BOUNCE'));
+      expect((await compileScripts(project, [...assets].reverse(), purpose)).code).toBe(code);
+    }
   });
 });
 

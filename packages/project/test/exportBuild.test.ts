@@ -23,7 +23,6 @@ import {
   buildProfiles,
   colliderType,
   createDefaultLayer,
-  decodeProjectSettings,
   createEntity,
   createMaterial,
   createMeshEntity,
@@ -70,7 +69,7 @@ import { describe, expect, it } from 'vitest';
 import { createDocument } from '../src/assets/assetLibraries';
 import { buildScripts, scanAssets } from './scan';
 import { BUILD_FILES_NAME, parseBuildFileList, verifyBuild, type BuildFileList } from '../src/build/buildFiles';
-import { exportBuild, requireBuildProfile } from '../src/build/exportBuild';
+import { exportBuild } from '../src/build/exportBuild';
 import { openProject } from '../src/project';
 import { builtInRegistries, sidecarText } from './registries';
 
@@ -230,92 +229,93 @@ function profile(overrides: Partial<BuildProfile> = {}): BuildProfile {
   };
 }
 
-describe('choosing the profile an export runs', () => {
-  /*
-   * The one part of the export handler that was a decision rather than a call.
-   * It lived in `ipc.ts`, which no test imports, so both refusals had only ever
-   * been read.
-   */
-  const folders = { web: '/builds/Races' };
-  const itch = { ...profile(), id: 'itch', name: 'itch' };
-  const settingsOf = (json: SettingsJson) => unwrap(decodeProjectSettings(registries, json), 'settings');
+/** The project `makeProject` lays out, opened as an app opens it, with one more image dropped in it: a look would give it a sidecar. */
+async function openedProject(settings: SettingsJson = {}) {
+  const { projectPath, templateRoot } = await makeProject(settings);
+  await writeFile(join(projectPath, ASSETS_DIR, 'textures', 'dropped.png'), 'x', 'utf8');
+  const open = (playerRoots: readonly string[]) =>
+    openProject({ registries, playerRoots, onAssetsChanged: () => undefined }, projectPath);
+  const looked = async () => (await readdir(join(projectPath, ASSETS_DIR, 'textures'))).includes('dropped.png.meta.json');
+  return { projectPath, templateRoot, open, looked, project: await open([join(templateRoot, 'nothing-here'), templateRoot]) };
+}
 
-  it('takes the active one, which is the whole of the choice', () => {
-    const settings = settingsOf({});
-    expect(requireBuildProfile(settings, folders).profile).toBe(settings.get(buildProfiles)[0]);
-    expect(requireBuildProfile(settings, folders).outputDir).toBe('/builds/Races');
+/*
+ * What a build is comes from `project.json`, whoever asks for it: Package… saves
+ * its choice before it exports, and a command line names a profile by its id.
+ */
+describe('the profile a build is made of', () => {
+  const itch = profile({ id: 'itch', name: 'Itch page' });
+
+  it('is the active one, or the one of the id it is asked for', async () => {
+    const { project } = await openedProject({ [buildProfiles.id]: [profile(), itch], [buildActiveProfile.id]: 'itch' });
+
+    expect(await project.buildProfile(null)).toEqual(itch);
+    expect(await project.buildProfile('web')).toEqual(profile());
   });
 
-  it('follows `build.activeProfile` and nothing else, even with another profile to hand', () => {
-    // There is no argument for naming a different one, and that is the
-    // decision: the Package dialog saves the active profile before asking for
-    // the export, so a second way to choose would be its copy beating the file's.
-    const profiles = [...buildProfiles.default, itch];
-    const both = { ...folders, itch: '/builds/itch' };
+  it('is read from the file at each call', async () => {
+    const { project, projectPath } = await openedProject();
+    const file = join(projectPath, PROJECT_FILE_NAME);
+    const before = unwrap(decodeProjectFile(JSON.parse(await readFile(file, 'utf8'))), PROJECT_FILE_NAME);
+    await writeFile(file, JSON.stringify({ ...before, settings: withSetting({}, buildProfiles, [profile({ title: 'Renamed' })]) }), 'utf8');
 
-    expect(requireBuildProfile(settingsOf({ 'build.profiles': profiles }), both).outputDir).toBe('/builds/Races');
-    expect(
-      requireBuildProfile(settingsOf({ 'build.profiles': profiles, [buildActiveProfile.id]: 'itch' }), both).outputDir,
-    ).toBe('/builds/itch');
+    expect((await project.buildProfile(null)).title).toBe('Renamed');
   });
 
-  it('refuses an active profile no profile answers to, and says which', () => {
-    // Reachable from the renderer: the active profile may be any string — the
-    // id is the author's — and deleting a profile in another window leaves it
-    // pointing at nothing. Naming the id tells those apart from a bug.
-    expect(() => requireBuildProfile(settingsOf({ 'build.activeProfile': 'gone' }), folders)).toThrow('No build profile "gone"');
-  });
+  it('is refused when the project has none of that id, with those it has', async () => {
+    // Any string: the ids are the author's, and one deleted in another window
+    // leaves the active profile pointing at nothing.
+    const { project } = await openedProject({ [buildProfiles.id]: [profile(), itch], [buildActiveProfile.id]: 'gone' });
 
-  it('refuses a profile with no output folder, and says where to choose one', () => {
-    // The ordinary state of a new profile, and of a project opened on another
-    // computer, so the message names the panel rather than reporting a fault.
-    expect(() => requireBuildProfile(settingsOf({}), {})).toThrow('has no output folder. Choose one in Package.');
+    const has = 'This project has web ("Web"), itch ("Itch page").';
+    await expect(project.buildProfile(null)).rejects.toThrow(`No build profile "gone". ${has}`);
+    await expect(project.buildProfile('Web')).rejects.toThrow(`No build profile "Web". ${has}`);
   });
 });
 
 /*
- * What the host's part comes down to: the folders it keeps and somewhere to say
- * how far the export is. The rest is the open project's own.
+ * What whoever asks for a build gives is the profile, the folder and somewhere
+ * to say how far the export is. The rest is the open project's own.
  */
 describe('an export of the open project', () => {
-  it('builds the active profile into its own folder, with the player its host named', async () => {
-    const itch = { ...profile(), id: 'itch', name: 'itch' };
-    const { projectPath, templateRoot } = await makeProject({
-      [buildProfiles.id]: [profile(), itch],
-      [buildActiveProfile.id]: 'itch',
-    });
-    const project = await openProject({ registries, playerRoots: [join(templateRoot, 'nothing-here'), templateRoot], onAssetsChanged: () => undefined }, projectPath);
+  it('builds the profile it is given into the folder it is given, with the player its host named', async () => {
+    const { projectPath, project } = await openedProject();
     const outputDir = join(projectPath, '..', 'out-itch');
     const steps: string[] = [];
 
-    const result = await project.exportBuild({ web: join(projectPath, '..', 'out-web'), itch: outputDir }, ({ step }) => steps.push(step));
+    const result = await project.exportBuild(profile({ id: 'itch', title: 'On itch' }), outputDir, ({ step }) => steps.push(step));
 
     expect(result.outputDir).toBe(outputDir);
     expect((await verifyBuild(outputDir)).ok).toBe(true);
-    expect(await readdir(join(projectPath, '..'))).not.toContain('out-web');
+    expect((await buildOf(outputDir)).title).toBe('On itch');
     expect(steps.length).toBeGreaterThan(0);
   });
 
-  it('refuses a profile this computer has no folder for', async () => {
-    const { projectPath, templateRoot } = await makeProject();
-    const project = await openProject({ registries, playerRoots: [templateRoot], onAssetsChanged: () => undefined }, projectPath);
-    await expect(project.exportBuild({}, () => undefined)).rejects.toThrow('has no output folder. Choose one in Package.');
+  it('refuses what needs no asset before it looks at them: a wrong folder costs no copy', async () => {
+    const { projectPath, project, open, looked } = await openedProject();
+    const outputDir = join(projectPath, '..', 'out-refused');
+    const noPlayer = await open([join(projectPath, 'nothing-here')]);
+
+    await expect(project.exportBuild(profile({ basePath: '/a b/' }), outputDir, () => undefined)).rejects.toThrow('space');
+    await expect(noPlayer.exportBuild(profile(), outputDir, () => undefined)).rejects.toThrow('The web player has not been built');
+    await expect(project.exportBuild(profile(), projectPath, () => undefined)).rejects.toThrow('is the project itself');
+    expect(await looked()).toBe(false);
+
+    await project.exportBuild(profile(), outputDir, () => undefined);
+    expect(await looked()).toBe(true);
   });
 
   it('refuses a second export into a folder while the first is still writing, and takes it after', async () => {
-    const { projectPath, templateRoot } = await makeProject();
-    const project = await openProject({ registries, playerRoots: [templateRoot], onAssetsChanged: () => undefined }, projectPath);
-    const folders = { web: join(projectPath, '..', 'out-twice') };
+    const { projectPath, project } = await openedProject();
+    const outputDir = join(projectPath, '..', 'out-twice');
+    const exported = () => project.exportBuild(profile(), outputDir, () => undefined);
 
-    const both = await Promise.allSettled([
-      project.exportBuild(folders, () => undefined),
-      project.exportBuild(folders, () => undefined),
-    ]);
+    const both = await Promise.allSettled([exported(), exported()]);
     expect(both.filter((one) => one.status === 'fulfilled')).toHaveLength(1);
     const reasons = both.flatMap((one) => (one.status === 'rejected' ? [String(one.reason)] : []));
     expect(reasons.join()).toMatch(/already running/);
 
-    await expect(project.exportBuild(folders, () => undefined)).resolves.toMatchObject({ outputDir: folders.web });
+    await expect(exported()).resolves.toMatchObject({ outputDir });
   });
 });
 

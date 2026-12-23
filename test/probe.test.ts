@@ -740,8 +740,7 @@ describe('a module’s asset kind where projects are opened', () => {
   it('ships its documents under its kind, read by a player with its core part, passed by without it', async () => {
     const { registries, project, outputDir } = await notebook('shipped');
     const everything = { ...assertDefined(buildProfiles.default[0], 'the default profile'), includeAllAssets: true };
-    await project.setSettings({ [buildProfiles.id]: [everything] });
-    await project.exportBuild({ [everything.id]: outputDir }, () => undefined);
+    await project.exportBuild(everything, outputDir, () => undefined);
     const text = await readFile(join(outputDir, ...BUILD_LAYOUT.manifest.split('/')), 'utf8');
 
     const { libraries } = readBuild(registries, text);

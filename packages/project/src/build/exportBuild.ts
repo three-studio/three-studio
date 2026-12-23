@@ -32,7 +32,7 @@ import {
 import type { ExportProgress, ExportResult } from '@three-studio/host-api';
 import type { ProjectHost } from '../host';
 import { resolveInside } from '../paths';
-import { projectSettings, readProject } from '../projectFile';
+import { ProjectError, projectSettings, readProject } from '../projectFile';
 import { discoverScenes } from '../sceneScan';
 import { AssetError } from '../assets/assetFiles';
 import { readLibraries } from '../assets/assetLibraries';
@@ -56,36 +56,21 @@ import { writeBuild } from './writeBuild';
  */
 
 /**
- * The profile an export will run, and the folder it will write into.
+ * The profile of an id, or the active one for `null`.
  *
- * The active one, and only the active one. The caller used to be able to name
- * a different profile, and nothing has passed that argument since the Package
- * dialog started saving `active` before asking for the export — which it does
- * because a build has to be reproducible from what is on disk. An override
- * would be the dialog's copy of the choice quietly beating the file's.
- *
- * The folder is this computer's, by profile id, and the host keeps it: a path on
- * the author's disk does not belong in a project that gets shared.
- *
- * Both refusals are the ones a person can act on: an `active` no profile
- * answers to is a stale project file or a profile someone deleted in another
- * window, and a profile with no output folder is the ordinary state of a new
- * one, or of a project just opened on another computer — the message names
- * the panel where it is chosen.
+ * Refused with those the project has: an id is the author's own text, and the
+ * list is what tells a mistyped one from a profile deleted in another window,
+ * which an active profile can go on naming.
  */
-export function requireBuildProfile(
-  settings: SettingsValues,
-  outputDirs: Readonly<Record<string, string>>,
-): { profile: BuildProfile; outputDir: string } {
-  const id = settings.get(buildActiveProfile);
-  const profile = settings.get(buildProfiles).find((candidate) => candidate.id === id);
-  if (!profile) throw new Error(`No build profile "${id}".`);
-
-  const outputDir = outputDirs[id];
-  if (!outputDir) {
-    throw new Error(`"${profile.name}" has no output folder. Choose one in Package.`);
+export function buildProfileOf(settings: SettingsValues, id: string | null): BuildProfile {
+  const profiles = settings.get(buildProfiles);
+  const wanted = id ?? settings.get(buildActiveProfile);
+  const profile = profiles.find((candidate) => candidate.id === wanted);
+  if (profile === undefined) {
+    const known = profiles.map((each) => `${each.id} ("${each.name}")`).join(', ');
+    throw new ProjectError(`No build profile "${wanted}". This project has ${known}.`);
   }
-  return { profile, outputDir };
+  return profile;
 }
 
 /** What an export takes of the open project beside its folder. */

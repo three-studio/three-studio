@@ -698,7 +698,7 @@ describe('the scripts and the export of the open project', () => {
     const { invoke, answers, shown, userData } = await desk();
     const folder = join(userData, 'web');
     answers.picked = [folder];
-    await expect(invoke(CHANNELS.build.export, 1)).rejects.toThrow('has no output folder');
+    await expect(invoke(CHANNELS.build.export, 1)).rejects.toThrow('"Web" has no output folder. Choose one in Package.');
 
     await invoke(CHANNELS.build.chooseOutputDir, 1, 'web');
     expect((await invoke(CHANNELS.build.export, 1)).outputDir).toBe(folder);

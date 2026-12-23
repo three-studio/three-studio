@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import type { AssetKind, SceneId } from '@three-studio/core';
 import { AssetError, hashFile } from '../assets/assetFiles';
+import { inPathOrder } from '../paths';
 import { foldKey, isBuildPath, toBuildPath, type BuildPath } from './buildPath';
 
 /*
@@ -163,7 +164,7 @@ export class BuildPlan {
 
   /** Every planned file, by path in code-unit order, so the list is the same on every machine. */
   files(): readonly PlannedFile[] {
-    return [...this.byKey.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    return [...this.byKey.values()].sort(inPathOrder);
   }
 
   /** Whether the build holds this very path. Asked of names read off a disk, which may be none a build could hold. */
