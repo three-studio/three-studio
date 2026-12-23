@@ -9,14 +9,14 @@ import { describe, expect, it } from 'vitest';
  *
  * The kernel is published as several packages — core, host-api, project,
  * runtime, ui, the editor — that are only ever tested together, at one
- * version, from source. A consumer installs them from npm instead, each
- * resolving the others through its own `dependencies`. A package left at an
- * older version, or one that accepts a range, lets npm pair an editor with a
- * core it was never built against; a build order that builds a package before
- * one it depends on compiles it against a stale `dist/` (the build configs
- * clear the root's `paths`, so a package resolves its siblings the way a
- * consumer does). None of that shows in a test run, which reads the sources:
- * it shows on npm.
+ * version, from source; and with them the command line, which bundles some. A
+ * consumer installs them from npm instead, each resolving the others through
+ * its own `dependencies`. A package left at an older version, or one that
+ * accepts a range, lets npm pair an editor with a core it was never built
+ * against; a build order that builds a package before one it depends on
+ * compiles it against a stale `dist/` (the build configs clear the root's
+ * `paths`, so a package resolves its siblings the way a consumer does). None
+ * of that shows in a test run, which reads the sources: it shows on npm.
  *
  * So do the three tools that write a build's bytes. The editor and the command
  * line each install their own, and promise the same build: an image scaled by
@@ -80,7 +80,7 @@ function packageProblems(rootVersion: string, buildOrder: readonly string[], man
 
     const built = buildOrder.indexOf(name);
     if (built < 0) problems.push(`${path}: ${name} is not built by build:packages`);
-    for (const [dependency, range] of manifest.dependsOn) {
+    for (const [dependency, range] of [...manifest.dependsOn, ...manifest.developsWith]) {
       if (!dependency.startsWith(SCOPE)) continue;
       if (range !== rootVersion) problems.push(`${path}: depends on ${dependency} at ${range}, not ${rootVersion}`);
       if (built >= 0 && buildOrder.indexOf(dependency) > built) {
@@ -148,6 +148,11 @@ describe('the packages', () => {
     expect(packageProblems('1.2.0', order, [editor])).toEqual([
       'packages/editor/package.json: depends on @three-studio/core at ^1.2.0, not 1.2.0',
       'packages/editor/package.json: depends on @three-studio/host-api at 1.1.0, not 1.2.0',
+    ]);
+    // One it bundles is not installed beside it, and is still the one it ships.
+    const cli = manifest('editor', {}, true, { '@three-studio/core': '*', vite: '^7.0.0' });
+    expect(packageProblems('1.2.0', order, [cli])).toEqual([
+      'packages/editor/package.json: depends on @three-studio/core at *, not 1.2.0',
     ]);
   });
 

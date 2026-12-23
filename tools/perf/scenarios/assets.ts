@@ -1,5 +1,7 @@
+import { execFile } from 'node:child_process';
 import { readdir, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join, posix } from 'node:path';
+import { promisify } from 'node:util';
 import {
   ASSETS_DIR,
   CACHE_DIR,
@@ -25,7 +27,7 @@ import {
 } from '../generate/projects';
 import { builtInRegistries, projectHost } from '../registries';
 import { type CdpSession, decodeNumbers, freePort, numberAt, recordAt, runInPage, stringAt } from '../launch/cdp';
-import { type EditorInstance, launchEditor } from '../launch/electron';
+import { type EditorInstance, launchEditor, shellEnvironment } from '../launch/electron';
 import { assetAction, assetArrived, assetsLoaded, importTexture, listAssets, watchAsset } from '../page/editor';
 import { type MetricSpec, metricsOf, type ScenarioResult } from '../report/results';
 import { median } from '../report/stats';
@@ -35,9 +37,9 @@ import { checkExit } from './readings';
 
 /*
  * S5 — Assets: 3 000 textures in 30 folders. The scan in Node, warm, cold and
- * fresh, and the project exported whole; the editor's own gestures on them,
- * timed end to end; what each carries over IPC, counted as its JSON; and one
- * big texture imported.
+ * fresh, and the project exported whole, here and by the command line; the
+ * editor's own gestures on them, timed end to end; what each carries over IPC,
+ * counted as its JSON; and one big texture imported.
  *
  * The bytes are taken in Node, from the open project the IPC handlers ask:
  * `window.studio` is frozen, so the renderer cannot be shown what crossed. What
@@ -69,6 +71,9 @@ const COLD_SCANS = 5;
 /** Exports, as scans: the first ones of a process are the JIT's. */
 const EXPORT_WARMUPS = 2;
 const EXPORTS = 5;
+/** Runs of the command line, each a process of its own: the first one only fills the disk's cache. */
+const COMMAND_WARMUPS = 1;
+const COMMANDS = 5;
 /** `big.png`'s imports a launch, each undone before the next. */
 const IMPORTS = 3;
 /** Moves asked in one window and heard in a second, there and back; textures repainted and put back, each with a focus. */
@@ -84,6 +89,7 @@ const METRICS: ReadonlyMap<string, MetricSpec> = new Map<string, MetricSpec>([
   ['node.scanColdMs', { kind: 'timing', unit: 'ms' }],
   ['node.scanFreshMs', { kind: 'timing', unit: 'ms' }],
   ['node.exportMs', { kind: 'timing', unit: 'ms' }],
+  ['cli.buildMs', { kind: 'timing', unit: 'ms' }],
   ['node.decodeListMs', { kind: 'timing', unit: 'ms' }],
   ['ipc.listMs', { kind: 'timing', unit: 'ms' }],
   ['ipc.listBytes', { kind: 'count', unit: 'B' }],
@@ -242,6 +248,24 @@ async function exportTiming(context: ScenarioContext, project: string): Promise<
     const started = performance.now();
     await exportProject(context.repo, project, out);
     if (n >= EXPORT_WARMUPS) times.push(performance.now() - started);
+  }
+  return median(times);
+}
+
+const exec = promisify(execFile);
+
+/**
+ * The same export by the command line `repo` built, from its launch to its
+ * exit, the median: `node.exportMs`, and what a process of its own adds — Node
+ * and the bundle loaded, the project opened, code no run before has warmed.
+ */
+async function commandTiming(context: ScenarioContext, project: string): Promise<number> {
+  const args = [join(context.repo, 'apps/cli/dist/cli.js'), 'build', project, '--out', join(scenarioFolder(context, 'S5'), 'built')];
+  const times: number[] = [];
+  for (let n = 0; n < COMMAND_WARMUPS + COMMANDS; n += 1) {
+    const started = performance.now();
+    await exec(process.execPath, args, { env: shellEnvironment(/^PERF_/) });
+    if (n >= COMMAND_WARMUPS) times.push(performance.now() - started);
   }
   return median(times);
 }
@@ -450,6 +474,7 @@ export async function assetsScenario(context: ScenarioContext): Promise<Scenario
       const rescanMs = await rescanTiming(ready.project);
       const decodeListMs = await decodeListTiming(ready.project);
       const exportMs = await exportTiming(context, ready.project);
+      const commandMs = await commandTiming(context, ready.project);
       const editor = await measureEditor(context, ready, `S5-${n}`);
       notes.push(`S5-${n}: the imported big.png's copy, ${editor.copy}`);
       launches.push({
@@ -458,6 +483,7 @@ export async function assetsScenario(context: ScenarioContext): Promise<Scenario
         'node.scanFreshMs': scan.fresh,
         'node.rescanMs': rescanMs,
         'node.exportMs': exportMs,
+        'cli.buildMs': commandMs,
         'node.decodeListMs': decodeListMs,
         'ipc.listBytes': ready.bytes.list,
         'move.bytes': ready.bytes.move,

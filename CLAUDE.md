@@ -205,6 +205,16 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   Une copie réduite se fait hors de la file, et un asset n'est dit qu'avec sa copie. Un fichier changé hors de l'éditeur
   se reconnaît à sa date et à sa taille : son sidecar en reprend le hash, sa copie est refaite, et l'URL d'un asset porte
   ce hash, sans quoi une page redessine l'image qu'elle tient déjà.
+- **La ligne de commande construit ce que l'éditeur exporte, à l'octet près.** `apps/cli` (`@three-studio/cli`, commande
+  `three-studio-cli`) est une racine sans Electron : les parties core et backend, sur le même projet ouvert. `build`
+  exporte un profil dans un dossier, `check` lit tout un projet et compile ses scripts sans rien construire, `verify`
+  compare un build à son `files.json`. Ce qui part dans un build ne dépend ni du chemin du projet, ni de la date, ni de
+  l'ordre d'un dossier ou d'une session : ce qui s'écrit en liste est trié, ce que `apps/cli/test/sameBytes.test.ts`
+  vérifie sur un checkout sans `.studio/`. sharp, esbuild et meshoptimizer ont la même version exacte partout où un
+  workspace en dépend, ce que `test/packages.test.ts` vérifie, et une version qui change les octets d'une copie
+  incrémente `IMPORT_PIPELINE_VERSION`. Ce qu'on a demandé va sur stdout, ce qui se dit en chemin sur stderr ; le code de
+  sortie est 0, 1 quand la réponse est non, 2 quand la commande est mal écrite. Le paquet se publie à la main avec chaque
+  version : il refuse un projet d'un autre format que le sien.
 - **Une fenêtre de l'éditeur tient ses services.** La racine de l'app de bureau les fait
   (`createEditorServices(registries, host, overlays)`) avant le premier rendu ; on les lit par `useServices()` en React,
   par `ctx.services` dans une commande, par le contexte d'une extension de pane et en paramètre partout ailleurs, jamais

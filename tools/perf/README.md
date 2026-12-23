@@ -13,10 +13,10 @@ what ships, and a packaged app costs a minute and 400 MB of scratch per launch f
 npm run perf
 ```
 
-builds the production bundles (`npm run build`), then runs `tools/perf/run.ts` under its own Vitest config
-(`tools/perf/vitest.config.ts`): one worker, one scenario after another. It launches the editor some thirty
-times and Chrome a few, each in the background and without taking the focus, so the Mac stays usable — but an
-idle Mac measures better, and the run records the load average.
+builds the production bundles and the command line (`npm run build`), then runs `tools/perf/run.ts` under its
+own Vitest config (`tools/perf/vitest.config.ts`): one worker, one scenario after another. It launches the
+editor some thirty times and Chrome a few, each in the background and without taking the focus, so the Mac
+stays usable — but an idle Mac measures better, and the run records the load average.
 
 Every launch gets its own application data (`--user-data-dir` inside the run's folder), so a run never reads
 or writes `~/Library/Application Support/Three Studio`.
