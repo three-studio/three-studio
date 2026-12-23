@@ -168,6 +168,8 @@ describe('a command badly written', () => {
     // What a variable nobody set leaves: it would have been the folder the command is run in.
     ['a folder with nothing in its name', ['build', '.', '--out', ''], 'build takes --out, the folder to write the build into.'],
     ['a word too many', ['build', '.', 'dist', '--out', 'x'], '"dist" is one word too many.'],
+    ['an option of another command', ['check', '.', '--out', 'x'], '--out and --profile are for build.'],
+    ['no folder of a build', ['verify'], 'verify takes the folder of a build.'],
     ['an option there is not', ['build', '.', '--output', 'x'], "Unknown option '--output'"],
     ['an option with no value', ['build', '.', '--out'], "Option '--out <value>' argument missing"],
   ])('is said with how to write it, status 2: %s', async (_what, args, words) => {

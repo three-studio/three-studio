@@ -1,3 +1,4 @@
+import { formatDiagnostics, type RefusedFile } from '@three-studio/core';
 import type { ProjectRegistries } from '@three-studio/project';
 
 /** What the root gives a command: what a project is opened with, and where its answer and what is said on the way go. */
@@ -14,4 +15,9 @@ export interface Terminal {
 /** A fault as it is told. Its lines after the first are set back, so that a log shows where the next one begins. */
 export function told(kind: 'Error' | 'Warning', text: string): string {
   return `${kind}: ${text.replaceAll('\n', '\n  ')}`;
+}
+
+/** A file this version could not read, and why. */
+export function unread({ path, diagnostics }: RefusedFile): string {
+  return formatDiagnostics(`${path} could not be read:`, diagnostics);
 }

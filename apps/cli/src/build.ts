@@ -1,9 +1,8 @@
 import { resolve } from 'node:path';
-import { formatDiagnostics, type RefusedFile } from '@three-studio/core';
 import { buildSizeTable } from '@three-studio/host-api';
 import { openProject } from '@three-studio/project';
 import { sidecarsIn, withoutSidecar } from './sidecars';
-import { told, type Terminal } from './terminal';
+import { told, unread, type Terminal } from './terminal';
 
 /**
  * The editor's export, into a folder, of the active build profile or of the one
@@ -11,13 +10,15 @@ import { told, type Terminal } from './terminal';
  *
  * What it refuses and most of what it warns of are the export's own. The rest is
  * what a window shows as it opens a project: the files it could not read.
+ *
+ * @returns Yes: a build refused throws, in the words that say why.
  */
 export async function build(
   { registries, playerRoots, print, say }: Terminal,
   path: string,
   out: string,
   profileId: string | null,
-): Promise<void> {
+): Promise<true> {
   const warn = (text: string): void => say(told('Warning', text));
 
   const project = await openProject({ registries, playerRoots, onAssetsChanged: () => undefined }, path);
@@ -47,8 +48,5 @@ export async function build(
       buildSizeTable(registries.assetKinds, result.size),
     ].join('\n'),
   );
-}
-
-function unread({ path, diagnostics }: RefusedFile): string {
-  return formatDiagnostics(`${path} could not be read:`, diagnostics);
+  return true;
 }
