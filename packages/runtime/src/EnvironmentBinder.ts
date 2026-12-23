@@ -20,7 +20,10 @@ type EnvironmentSlot = 'background' | 'environment';
 
 /** An equirectangular image, held, and how many slots are showing it. */
 interface EnvironmentMap {
-  hold: TextureHold;
+  readonly assetId: AssetId;
+  readonly hold: TextureHold;
+  /** The asset cache has forgotten it: up until its new load has landed, and taken by no slot again. */
+  forgotten: boolean;
   /**
    * Zero while the image is loading and no slot has swapped to it yet — see
    * `equirectangular`. An entry that reaches zero, or that never gets claimed,
@@ -86,10 +89,10 @@ export class EnvironmentBinder {
     });
   }
 
-  /** Equirectangular images by asset id, shared between the two slots. */
-  private readonly maps = new Map<AssetId, EnvironmentMap>();
-  /** What each slot is showing right now, by asset id. */
-  private readonly slots = new Map<EnvironmentSlot, AssetId>();
+  /** Every equirectangular image held, shared between the two slots. */
+  private readonly maps = new Set<EnvironmentMap>();
+  /** What each slot is showing right now. */
+  private readonly slots = new Map<EnvironmentSlot, EnvironmentMap>();
   /**
    * What each slot is waiting to show.
    *
@@ -97,7 +100,7 @@ export class EnvironmentBinder {
    * during that wait has to win: the arrival checks this before swapping
    * anything, and drops what it loaded if nothing wants it any more.
    */
-  private readonly pending = new Map<EnvironmentSlot, AssetId>();
+  private readonly pending = new Map<EnvironmentSlot, EnvironmentMap>();
   /**
    * The scene the environment was last applied to.
    *
@@ -106,6 +109,8 @@ export class EnvironmentBinder {
    * be put somewhere.
    */
   private scene: Scene | null = null;
+  /** The environment last applied, for `remountNaming` to apply again. */
+  private applied: EnvironmentDef | null = null;
   /**
    * Reused rather than rebuilt, and this is not micro-optimisation.
    *
@@ -143,6 +148,7 @@ export class EnvironmentBinder {
 
   sync(scene: Scene, environment: EnvironmentDef): void {
     this.scene = scene;
+    this.applied = environment;
     this.readSky(environment);
 
     // Which image each of the two slots wants, resolved before either is
@@ -199,6 +205,24 @@ export class EnvironmentBinder {
     scene.environmentRotation.set(0, turnsEnvironment ? environment.rotation : 0, 0);
 
     scene.fog = this.fogFor(environment);
+  }
+
+  /**
+   * Loads again the images among `assetIds`, which the asset cache has
+   * forgotten — their file or their settings changed —, as a change of image
+   * does: each slot keeps the one it shows until the new one has landed.
+   *
+   * Here rather than with the components naming one: the sky is none, and
+   * nothing else would ask for it before its scene is opened again.
+   */
+  remountNaming(assetIds: ReadonlySet<AssetId>): void {
+    let named = false;
+    for (const map of this.maps) {
+      if (map.forgotten || !assetIds.has(map.assetId)) continue;
+      map.forgotten = true;
+      named = true;
+    }
+    if (named && this.scene !== null && this.applied !== null) this.sync(this.scene, this.applied);
   }
 
   /**
@@ -287,38 +311,33 @@ export class EnvironmentBinder {
    * must not flash the clear colour.
    */
   private equirectangular(slot: EnvironmentSlot, assetId: AssetId | null): Texture | null {
-    const shown = this.slots.get(slot) ?? null;
-    if (shown === assetId) {
-      this.pending.delete(slot);
-      return this.textureOf(assetId);
-    }
-
     if (assetId === null) {
       this.pending.delete(slot);
       this.releaseSlot(slot);
       return null;
     }
 
-    const map = this.maps.get(assetId) ?? this.load(assetId);
+    const shown = this.slots.get(slot);
+    const map = this.mapOf(assetId) ?? this.load(assetId);
     // An id the resolver does not know — a scene naming a deleted file. Leave
     // whatever is up rather than blanking the sky over a reference that a
     // re-import will fix.
-    if (map === null) return this.textureOf(shown);
+    if (map === null) return shown?.hold.texture ?? null;
 
-    if (!this.assets.textureReady(assetId)) {
-      this.defer(slot, assetId);
-      return this.textureOf(shown);
+    if (map !== shown && !this.assets.textureReady(assetId)) {
+      this.defer(slot, map);
+      return shown?.hold.texture ?? null;
     }
 
     this.pending.delete(slot);
-    this.claim(slot, assetId, map);
+    if (map !== shown) this.claim(slot, map);
     return map.hold.texture;
   }
 
-  /** What a slot is showing, or `null` for an empty slot. */
-  private textureOf(assetId: AssetId | null): Texture | null {
-    if (assetId === null) return null;
-    return this.maps.get(assetId)?.hold.texture ?? null;
+  /** The image an asset is drawn from, or `null` when it is still to load. */
+  private mapOf(assetId: AssetId): EnvironmentMap | null {
+    for (const map of this.maps) if (map.assetId === assetId && !map.forgotten) return map;
+    return null;
   }
 
   /**
@@ -340,41 +359,36 @@ export class EnvironmentBinder {
       ? LinearSRGBColorSpace
       : SRGBColorSpace;
 
-    const map: EnvironmentMap = { hold, users: 0 };
-    this.maps.set(assetId, map);
+    const map: EnvironmentMap = { assetId, hold, forgotten: false, users: 0 };
+    this.maps.add(map);
     return map;
   }
 
   /** Moves a slot onto an image, letting go of whatever it was showing. */
-  private claim(
-    slot: EnvironmentSlot,
-    assetId: AssetId,
-    map: EnvironmentMap,
-  ): void {
+  private claim(slot: EnvironmentSlot, map: EnvironmentMap): void {
     this.releaseSlot(slot);
     map.users += 1;
-    this.slots.set(slot, assetId);
+    this.slots.set(slot, map);
   }
 
   /** Swaps a slot onto its pending image once that image has decoded. */
-  private defer(slot: EnvironmentSlot, assetId: AssetId): void {
-    if (this.pending.get(slot) === assetId) return;
-    this.pending.set(slot, assetId);
+  private defer(slot: EnvironmentSlot, map: EnvironmentMap): void {
+    if (this.pending.get(slot) === map) return;
+    this.pending.set(slot, map);
 
-    void this.assets.whenTextureReady(assetId).then(() => {
+    void this.assets.whenTextureReady(map.assetId).then(() => {
       // Superseded while it decoded: whatever asked for this is no longer
       // asking, and the image it loaded goes back out if nothing else took it.
-      if (this.pending.get(slot) !== assetId) {
-        this.dropUnclaimed(assetId);
+      if (this.pending.get(slot) !== map) {
+        this.dropUnclaimed(map);
         return;
       }
       this.pending.delete(slot);
 
-      const map = this.maps.get(assetId);
       const scene = this.scene;
-      if (!map || scene === null) return;
+      if (scene === null) return;
 
-      this.claim(slot, assetId, map);
+      this.claim(slot, map);
       if (slot === 'background') scene.background = map.hold.texture;
       else scene.environment = map.hold.texture;
     });
@@ -387,35 +401,31 @@ export class EnvironmentBinder {
    * the frame in flight may still be sampling this sky.
    */
   private releaseSlot(slot: EnvironmentSlot): void {
-    const assetId = this.slots.get(slot);
-    if (assetId === undefined) return;
+    const map = this.slots.get(slot);
+    if (map === undefined) return;
     this.slots.delete(slot);
-
-    const map = this.maps.get(assetId);
-    if (!map) return;
     map.users -= 1;
-    if (map.users <= 0) this.dropUnclaimed(assetId);
+    this.dropUnclaimed(map);
   }
 
-  /** Frees an image no slot is showing and none is still waiting for. */
-  private dropUnclaimed(assetId: AssetId): void {
-    const map = this.maps.get(assetId);
-    if (!map || map.users > 0) return;
+  /** Frees an image no slot is showing and none is still waiting for, once. */
+  private dropUnclaimed(map: EnvironmentMap): void {
+    if (map.users > 0) return;
     for (const pending of this.pending.values()) {
-      if (pending === assetId) return;
+      if (pending === map) return;
     }
 
-    this.maps.delete(assetId);
-    this.retire(map.hold);
+    if (this.maps.delete(map)) this.retire(map.hold);
   }
 
   /** Every image both slots hold, and anything still waiting on a decode. */
   release(): void {
     this.pending.clear();
     this.slots.clear();
-    for (const map of this.maps.values()) this.retire(map.hold);
+    for (const map of this.maps) this.retire(map.hold);
     this.maps.clear();
     this.scene = null;
+    this.applied = null;
   }
 
   /** Everything held, and the sky. The binder is not usable afterwards. */

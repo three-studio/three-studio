@@ -1,4 +1,5 @@
 import {
+  assertDefined,
   createCamera,
   createEntity,
   createLightEntity,
@@ -37,6 +38,7 @@ import { sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { SceneBinder } from '../src/SceneBinder';
 import type { AssetResolver } from '../src/assets/AssetResolver';
+import { stubImages } from './assetFixtures';
 import { builtInRegistries } from './registries';
 import { CameraClaims } from '../src/world/cameras';
 import { SunService } from '../src/world/sun';
@@ -67,13 +69,14 @@ const registries = builtInRegistries();
 function binderWith(
   resolver: AssetResolver = { url: () => null },
   settings: SettingsValues = settingsWith([renderingBatching, false]),
+  assets = new AssetCache(registries, { resolver, idleBudgetBytes: 0 }),
 ): SceneBinder {
   const binder = new SceneBinder({
     time: new StudioTime(),
     cameras: new CameraClaims(),
     sun: new SunService(),
     registries,
-    assets: new AssetCache(registries, { resolver, idleBudgetBytes: 0 }),
+    assets,
     settings,
   });
   live.push(binder);
@@ -812,6 +815,16 @@ describe('what a batch has to notice', () => {
 const SKY_1 = fixedId('asset', 'sky-1');
 const SKY_2 = fixedId('asset', 'sky-2');
 
+/** A scene whose sky and whose light are one image. */
+function skyScene(assetId: AssetId) {
+  const scene = sceneWith([]);
+  scene.environment.backgroundMode = 'texture';
+  scene.environment.backgroundTexture = assetId;
+  scene.environment.environmentMode = 'texture';
+  scene.environment.environmentTexture = assetId;
+  return scene;
+}
+
 /*
  * The sky, and the one rule that makes it appear at all.
  *
@@ -827,15 +840,6 @@ const SKY_2 = fixedId('asset', 'sky-2');
  * rule below; the two caches are three's and cannot be asserted from here.
  */
 describe('an equirectangular image that is still decoding', () => {
-  function skyScene(assetId: AssetId) {
-    const scene = sceneWith([]);
-    scene.environment.backgroundMode = 'texture';
-    scene.environment.backgroundTexture = assetId;
-    scene.environment.environmentMode = 'texture';
-    scene.environment.environmentTexture = assetId;
-    return scene;
-  }
-
   it('leaves the background on its colour until the pixels have landed', () => {
     const texture = new Texture();
     vi.spyOn(AssetCache.prototype, 'holdTexture').mockReturnValue({ texture, dispose: () => {} });
@@ -882,5 +886,111 @@ describe('an equirectangular image that is still decoding', () => {
     ready.mockReturnValue(true);
     binder.syncEnvironment(target, skyScene(SKY_2));
     expect(target.background).toBe(second);
+  });
+});
+
+/*
+ * A sky is no component, so mounting again what names an asset did not reach
+ * it: replaced on disk, or given other settings, it stayed as it was until its
+ * scene was opened again, while every mesh around it changed.
+ */
+describe('a sky whose image is loaded again', () => {
+  /** A sky up from its first load, and what tells the binder that its asset was reloaded. */
+  async function underSky() {
+    const loads = stubImages({ manual: true });
+    const freed: string[] = [];
+    let version = 0;
+    const cache = new AssetCache(registries, {
+      resolver: { url: (assetId) => `studio-asset://project/${assetId}.png?v=${version}` },
+      idleBudgetBytes: 0,
+    });
+    const binder = binderWith(undefined, undefined, cache);
+    const target = new Scene();
+    binder.syncEnvironment(target, skyScene(SKY_1));
+
+    /** Lands the image asked `at`, and lets the binder hear of it. */
+    const land = async (at: number) => {
+      const load = assertDefined(loads[at], `the load ${at}`);
+      load.texture.addEventListener('dispose', () => freed.push(load.url));
+      load.land();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+    await land(0);
+    return {
+      binder,
+      target,
+      loads,
+      freed,
+      land,
+      reload: (assetId: AssetId) => {
+        version += 1;
+        cache.invalidate(assetId);
+        binder.remountNaming(new Set([assetId]));
+      },
+      /** The loads its background and its light are drawn from. */
+      shown: () =>
+        [target.background, target.environment].map((image) =>
+          loads.findIndex(({ texture }) => image instanceof Texture && image.source === texture.source),
+        ),
+      frame: () => {
+        binder.beginFrame();
+        cache.beginFrame();
+      },
+      stats: () => cache.stats,
+    };
+  }
+
+  it('keeps the one that is up until the new one has landed, then gives it back', async () => {
+    const { loads, freed, land, reload, shown, frame, stats } = await underSky();
+    expect(shown()).toEqual([0, 0]);
+
+    reload(SKY_1);
+    expect(loads).toHaveLength(2);
+    frame();
+    expect(shown()).toEqual([0, 0]);
+    expect(freed).toEqual([]);
+
+    await land(1);
+    expect(shown()).toEqual([1, 1]);
+    frame();
+    expect(freed).toEqual([loads[0]?.url]);
+    // One hold for the two of them, as at the first load.
+    expect(stats()).toMatchObject({ entries: 1, held: 1 });
+  });
+
+  it('shows the last one asked, whichever lands first', async () => {
+    const { loads, freed, land, reload, shown, frame, stats } = await underSky();
+    reload(SKY_1);
+    reload(SKY_1);
+
+    await land(2);
+    await land(1);
+    expect(shown()).toEqual([2, 2]);
+    frame();
+    expect(freed.sort()).toEqual([loads[0]?.url, loads[1]?.url]);
+    expect(stats()).toMatchObject({ entries: 1, held: 1 });
+  });
+
+  it('is left as it is by another asset’s reload', async () => {
+    const { target, loads, reload } = await underSky();
+    const { background, environment } = target;
+    reload(SKY_2);
+    expect(loads).toHaveLength(1);
+    // That very texture, not a copy of it: three prefilters a light again for each.
+    expect(target.background).toBe(background);
+    expect(target.environment).toBe(environment);
+  });
+
+  it('gives back every load, one under way included, when the binder goes', async () => {
+    const { binder, loads, freed, land, reload, frame, stats } = await underSky();
+    reload(SKY_1);
+    reload(SKY_1);
+    binder.dispose();
+
+    await land(1);
+    await land(2);
+    frame();
+    expect(freed.sort()).toEqual(loads.map(({ url }) => url));
+    expect(stats()).toEqual({ entries: 0, held: 0, idleBytes: 0 });
   });
 });

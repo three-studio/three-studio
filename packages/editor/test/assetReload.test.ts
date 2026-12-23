@@ -10,13 +10,16 @@ import {
   type AssetEntry,
   type AssetId,
   type AssetKind,
+  type SceneDoc,
 } from '@three-studio/core';
 import { World } from '@three-studio/runtime';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
+import { Texture } from 'three/webgpu';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { sceneWith } from '../../core/test/fixtures';
 import { serveModels, stubImages } from '../../runtime/test/assetFixtures';
 import { reloadedSince } from '../src/services/assets';
+import type { EditorServices } from '../src/services/services';
 import { createEditorProjection } from '../src/viewport/editorProjection';
 import { builtInRegistries } from './registries';
 import { assetsHost, testServices } from './services';
@@ -36,6 +39,7 @@ const registries = builtInRegistries();
 const CHAIR = fixedId('asset', 'chair');
 const BRICKS = fixedId('asset', 'bricks');
 const LAMP = fixedId('asset', 'lamp');
+const SKY = fixedId('asset', 'sky');
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -61,6 +65,7 @@ function entry(id: AssetId, kind: AssetKind, path: string, hash: string): AssetE
 const chair = entry(CHAIR, 'model', 'assets/chair.gltf', 'a1');
 const bricks = entry(BRICKS, 'texture', 'assets/bricks.png', 'b1');
 const lamp = entry(LAMP, 'model', 'assets/lamp.gltf', 'c1');
+const sky = entry(SKY, 'texture', 'assets/sky.png', 'd1');
 
 const urlOf = (path: string, hash: string): string => `studio-asset://project/${path}?v=${hash}`;
 
@@ -76,7 +81,46 @@ async function protocol() {
     return read(server.url('triangle.gltf'));
   });
   const loads = stubImages();
-  return { models, images: () => loads.map(({ url }) => url).filter((url) => !url.includes('triangle.png')) };
+  return {
+    models,
+    images: () => loads.map(({ url }) => url).filter((url) => !url.includes('triangle.png')),
+    /** The file an image drawn comes from. */
+    fileOf: (image: unknown) => loads.find(({ texture }) => image instanceof Texture && image.source === texture.source)?.url,
+  };
+}
+
+/** A window's two views of a scene on its one cache: the edit view's, and a game's under way. */
+async function drawnTwice(services: EditorServices, scene: SceneDoc) {
+  const { cache } = services.project;
+  services.documents.load(scene);
+  const materials = services.assets.library(materialKind).documents;
+  const projection = createEditorProjection({
+    document: services.documents.expanded().scene,
+    registries,
+    assets: cache,
+    settings: noOverrides(),
+    materials,
+    time: new StudioTime(),
+    console: services.console,
+  });
+  const world = await World.play({ registries, time: new StudioTime(), assets: cache, materials, document: scene, settings: noOverrides() });
+  onTestFinished(() => world.dispose());
+  let seen = 0;
+  return {
+    edit: projection.scene,
+    game: world.scene,
+    /** A frame of the window's: the edit view's, then the game's, as the viewport runs them. */
+    frame: async () => {
+      cache.beginFrame();
+      projection.follow(services.documents, services.assets);
+      const { reloads } = services.assets.store.getState();
+      for (const id of reloadedSince(reloads, seen)) world.reloadAsset(id);
+      seen = reloads.count;
+      world.frame(1 / 60);
+      await projection.binder.whenLoaded();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    },
+  };
 }
 
 describe('a model and a texture changed on disk', () => {
@@ -94,31 +138,7 @@ describe('a model and a texture changed on disk', () => {
       createEntity('Wall', [textured]),
       createEntity('Lamp', [{ ...modelType.create(), assetId: LAMP }]),
     ]);
-    services.documents.load(scene);
-    const materials = services.assets.library(materialKind).documents;
-    const projection = createEditorProjection({
-      document: services.documents.expanded().scene,
-      registries,
-      assets: cache,
-      settings: noOverrides(),
-      materials,
-      time: new StudioTime(),
-      console: services.console,
-    });
-    const world = await World.play({ registries, time: new StudioTime(), assets: cache, materials, document: scene, settings: noOverrides() });
-    onTestFinished(() => world.dispose());
-    let seen = 0;
-    /** A frame of the window's: the edit view's, then the game's, as the viewport runs them. */
-    const frame = async () => {
-      cache.beginFrame();
-      projection.follow(services.documents, services.assets);
-      const { reloads } = services.assets.store.getState();
-      for (const id of reloadedSince(reloads, seen)) world.reloadAsset(id);
-      seen = reloads.count;
-      world.frame(1 / 60);
-      await projection.binder.whenLoaded();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    };
+    const { frame } = await drawnTwice(services, scene);
     await frame();
     await frame();
     // One load each, which both views hold.
@@ -144,6 +164,29 @@ describe('a model and a texture changed on disk', () => {
     expect(holdTexture.mock.calls.map(([id]) => id)).toEqual([BRICKS, BRICKS]);
     // What the files were before is let go of: one entry each, freed nowhere else.
     expect(cache.stats.entries).toBe(3);
+  });
+
+  it('reach the sky and its light too, which no component names', async () => {
+    const { images, fileOf } = await protocol();
+    const host = assetsHost(() => ({ assets: [sky] }));
+    const services = testServices({ registries, host: host.bridge });
+    await services.assets.refresh();
+    const scene = sceneWith([]);
+    scene.environment = { ...scene.environment, backgroundMode: 'texture', backgroundTexture: SKY, environmentMode: 'background' };
+    const { edit, game, frame } = await drawnTwice(services, scene);
+    const drawn = () => [edit.background, edit.environment, game.background, game.environment].map(fileOf);
+    await frame();
+    const before = urlOf(sky.path, 'd1');
+    expect(drawn()).toEqual([before, before, before, before]);
+
+    host.tell({ entries: [{ ...sky, hash: 'd2', modifiedAt: 2 }], reloaded: [SKY] });
+    for (let more = 0; more < 4; more += 1) await frame();
+
+    const after = urlOf(sky.path, 'd2');
+    expect(drawn()).toEqual([after, after, after, after]);
+    // Loaded once for both views, and the file it was let go of by both.
+    expect(images()).toEqual([before, after]);
+    expect(services.project.cache.stats.entries).toBe(1);
   });
 
   it('is what the page is shown too: a tile, a preview and a field name the file by its hash', async () => {
