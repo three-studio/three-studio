@@ -1,16 +1,12 @@
 import {
   checked,
   checks,
-  decodeAssetChange,
+  decodeAssetDelta,
+  decodeAssetFolderChange,
   decodeAssetImportResult,
-  decodeAssetEntryJson,
-  decodeAssetManifestJson,
-  decodeDeviceLogs,
-  decodeDeviceScreenshot,
-  decodeDeviceServerStatus,
+  decodeAssetSnapshot,
   decodeImportPlanItem,
   decodeImportSessionState,
-  decodeLaunchSnapshotJson,
   decodeLayoutPreferences,
   decodeOpenProject,
   decodeProjectContents,
@@ -18,12 +14,10 @@ import {
   decodeProjectSummary,
   decodeSettingsJson,
   invalid,
-  isDeviceId,
   jsonObject,
   listDecoder,
   listOf,
   nullable,
-  orNull,
   RecordReader,
   recordDecoder,
   type Decoded,
@@ -35,7 +29,6 @@ import {
   decodeExportProgress,
   decodeExportResult,
   decodeSceneChange,
-  decodeScriptBuildResult,
   type Calls,
   type HostCalls,
 } from './bridge';
@@ -168,9 +161,11 @@ export function fourArguments<A, B, C, D>(
 
 // ---------------------------------------------------------------- the leaves
 
-const text = checked(checks.string);
+export const text = checked(checks.string);
 const textOrNull = checked(nullable(checks.string));
 const flag = checked(checks.boolean);
+/** The number of the delta a change to the assets led to. */
+const changeNumber = checked(checks.number);
 const sceneId = checked(checks.sceneId);
 const assetId = checked(checks.assetId);
 const texts = checked(listOf(checks.string));
@@ -178,25 +173,13 @@ const texts = checked(listOf(checks.string));
 const assetSettingsJson = jsonObject('an object of settings');
 
 /** A call that answers nothing: what `ipcMain.handle` sends back for `undefined`. */
-const nothing: Decoder<void> = (value, path) =>
+export const nothing: Decoder<void> = (value, path) =>
   value === undefined ? { ok: true, value: undefined } : { ok: false, diagnostics: [invalid(path, 'nothing', value)] };
 
 const projectCreation: Decoder<{ name: string; directory: string }> = (value, path) => {
   const input = new RecordReader(value, path);
   return input.done({ name: input.read('name', checks.string), directory: input.read('directory', checks.string) });
 };
-
-const sceneSave: Decoder<{ projectPath: string; scenePath: string; contents: string }> = (value, path) => {
-  const input = new RecordReader(value, path);
-  return input.done({
-    projectPath: input.read('projectPath', checks.string),
-    scenePath: input.read('scenePath', checks.string),
-    contents: input.read('contents', checks.string),
-  });
-};
-
-/** A device is named by the id its page made up, of the form the device protocol checks. */
-const deviceId = checked({ expected: 'a device id', is: isDeviceId, standIn: '' });
 
 // ---------------------------------------------------------------- the table
 
@@ -211,14 +194,13 @@ export const CHANNELS: Channels = {
     listRecent: { name: 'project:listRecent', args: noArguments(), reply: listDecoder(decodeProjectSummary) },
     pickDirectory: { name: 'project:pickDirectory', args: noArguments(), reply: textOrNull },
     create: { name: 'project:create', args: oneArgument(projectCreation), reply: decodeOpenProject },
-    open: { name: 'project:open', args: twoArguments(text, checked(nullable(checks.sceneId))), reply: decodeOpenProject },
+    open: { name: 'project:open', args: oneArgument(checked(nullable(checks.sceneId))), reply: decodeOpenProject },
     focusScene: { name: 'project:focusScene', args: oneArgument(sceneId), reply: flag },
     switchScene: { name: 'project:switchScene', args: oneArgument(sceneId), reply: flag },
     openSceneWindow: { name: 'project:openSceneWindow', args: oneArgument(sceneId), reply: nothing },
-    browseAndOpen: { name: 'project:browseAndOpen', args: noArguments(), reply: orNull(decodeOpenProject) },
     launch: { name: 'project:launch', args: oneArgument(text), reply: nothing },
     browseForProject: { name: 'project:browseForProject', args: noArguments(), reply: textOrNull },
-    saveScene: { name: 'project:saveScene', args: oneArgument(sceneSave), reply: nothing },
+    saveScene: { name: 'project:saveScene', args: twoArguments(text, text), reply: nothing },
     readScene: { name: 'project:readScene', args: oneArgument(text), reply: text },
     createScene: { name: 'project:createScene', args: twoArguments(text, textOrNull), reply: decodeSceneChange },
     duplicateScene: { name: 'project:duplicateScene', args: twoArguments(sceneId, text), reply: decodeSceneChange },
@@ -226,11 +208,10 @@ export const CHANNELS: Channels = {
     deleteScene: { name: 'project:deleteScene', args: oneArgument(sceneId), reply: decodeProjectContents },
     setStartScene: { name: 'project:setStartScene', args: oneArgument(sceneId), reply: decodeProjectContents },
     forget: { name: 'project:forget', args: oneArgument(text), reply: nothing },
-    close: { name: 'project:close', args: noArguments(), reply: nothing },
     setSettings: { name: 'project:setSettings', args: oneArgument(decodeSettingsJson), reply: decodeProjectFile },
   },
   assets: {
-    list: { name: 'assets:list', args: noArguments(), reply: decodeAssetManifestJson },
+    list: { name: 'assets:list', args: noArguments(), reply: decodeAssetSnapshot },
     openImport: { name: 'assets:openImport', args: twoArguments(texts, text), reply: decodeImportSessionState },
     browseAndOpenImport: { name: 'assets:browseAndOpenImport', args: oneArgument(text), reply: decodeImportSessionState },
     commitImport: {
@@ -239,25 +220,15 @@ export const CHANNELS: Channels = {
       reply: decodeAssetImportResult,
     },
     cancelImport: { name: 'assets:cancelImport', args: oneArgument(text), reply: nothing },
-    remove: { name: 'assets:remove', args: oneArgument(text), reply: decodeAssetChange },
-    move: { name: 'assets:move', args: twoArguments(text, text), reply: decodeAssetChange },
-    createFolder: { name: 'assets:createFolder', args: oneArgument(text), reply: decodeAssetChange },
-    renameFolder: { name: 'assets:renameFolder', args: twoArguments(text, text), reply: decodeAssetChange },
-    removeFolder: { name: 'assets:removeFolder', args: oneArgument(text), reply: decodeAssetChange },
-    setSettings: { name: 'assets:setSettings', args: twoArguments(text, assetSettingsJson), reply: decodeAssetEntryJson },
-    readLibraries: {
-      name: 'assets:readLibraries',
-      args: noArguments(),
-      reply: recordDecoder(checks.string, recordDecoder(checks.assetId, text)),
-    },
-    createDocument: { name: 'assets:createDocument', args: fourArguments(text, text, text, assetId), reply: assetId },
-    saveDocument: { name: 'assets:saveDocument', args: threeArguments(text, text, text), reply: nothing },
+    remove: { name: 'assets:remove', args: oneArgument(text), reply: changeNumber },
+    move: { name: 'assets:move', args: twoArguments(text, text), reply: changeNumber },
+    createFolder: { name: 'assets:createFolder', args: oneArgument(text), reply: decodeAssetFolderChange },
+    renameFolder: { name: 'assets:renameFolder', args: twoArguments(text, text), reply: decodeAssetFolderChange },
+    removeFolder: { name: 'assets:removeFolder', args: oneArgument(text), reply: changeNumber },
+    setSettings: { name: 'assets:setSettings', args: twoArguments(text, assetSettingsJson), reply: changeNumber },
+    createDocument: { name: 'assets:createDocument', args: fourArguments(text, text, text, assetId), reply: changeNumber },
+    saveDocument: { name: 'assets:saveDocument', args: threeArguments(text, text, text), reply: changeNumber },
     revealInFileManager: { name: 'assets:reveal', args: oneArgument(text), reply: nothing },
-  },
-  scripts: {
-    build: { name: 'scripts:build', args: noArguments(), reply: decodeScriptBuildResult },
-    create: { name: 'scripts:create', args: oneArgument(text), reply: text },
-    writeTypings: { name: 'scripts:writeTypings', args: oneArgument(text), reply: nothing },
   },
   build: {
     export: { name: 'build:export', args: noArguments(), reply: decodeExportResult },
@@ -273,31 +244,18 @@ export const CHANNELS: Channels = {
     application: { name: 'settings:application', args: noArguments(), reply: decodeSettingsJson },
     setApplication: { name: 'settings:setApplication', args: oneArgument(decodeSettingsJson), reply: decodeSettingsJson },
   },
-  devices: {
-    status: { name: 'devices:status', args: noArguments(), reply: decodeDeviceServerStatus },
-    start: { name: 'devices:start', args: noArguments(), reply: decodeDeviceServerStatus },
-    stop: { name: 'devices:stop', args: noArguments(), reply: decodeDeviceServerStatus },
-    launch: { name: 'devices:launch', args: oneArgument(decodeLaunchSnapshotJson), reply: orNull(decodeDeviceServerStatus) },
-    reclaimPort: { name: 'devices:reclaimPort', args: noArguments(), reply: decodeDeviceServerStatus },
-    regenerateToken: { name: 'devices:regenerateToken', args: noArguments(), reply: decodeDeviceServerStatus },
-    restart: { name: 'devices:restart', args: oneArgument(deviceId), reply: decodeDeviceServerStatus },
-    screenshot: { name: 'devices:screenshot', args: oneArgument(deviceId), reply: orNull(decodeDeviceScreenshot) },
-    revealScreenshot: { name: 'devices:revealScreenshot', args: oneArgument(text), reply: nothing },
-  },
 };
 
 /**
  * The messages that are no call and reply. All but one are the host speaking
- * first — a project that changed under another window, an export's progress,
- * the device server's status, the lines a device logged, Three Studio's
- * settings changed, a file of its own data not read —, and one is the window
- * telling and not asking.
+ * first — a project that changed under another window, its assets changed under
+ * any, an export's progress, Three Studio's settings changed, a file of its own
+ * data not read —, and one is the window telling and not asking.
  */
 export const EVENTS = {
   projectChanged: { name: 'project:changed', decode: decodeProjectContents },
+  assetsChanged: { name: 'assets:changed', decode: decodeAssetDelta },
   buildProgress: { name: 'build:progress', decode: decodeExportProgress },
-  devicesChanged: { name: 'devices:changed', decode: decodeDeviceServerStatus },
-  devicesLog: { name: 'devices:log', decode: decodeDeviceLogs },
   settingsChanged: { name: 'settings:changed', decode: decodeSettingsJson },
   appDataRefused: { name: 'appData:refused', decode: decodeAppDataNotice },
   setDirty: { name: 'project:setDirty', decode: flag },

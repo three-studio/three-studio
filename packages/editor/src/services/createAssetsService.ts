@@ -1,82 +1,84 @@
 import {
-  applyAssetChange,
+  applyAssetDelta,
   assetUrl,
   emptyManifest,
   idMapOf,
   isAssetId,
   isRecord,
-  formatDiagnostics,
   readAssetEntry,
   readAssetManifest,
-  type AssetChange,
+  readDocument,
+  sameData,
+  writeDocument,
+  type AssetDeltaJson,
   type AssetEntry,
   type AssetId,
   type AssetKind,
   type AssetManifest,
   type CoreRegistries,
+  type LibraryTexts,
   type RefusedFile,
 } from '@three-studio/core';
 import type { StudioBridge } from '@three-studio/host-api';
 import { createStore } from 'zustand';
-import { sameData } from '../state/sameData';
 import { libraryIn, NO_RELOADS, remapFolder, type AssetsService, type AssetsState, type HeldLibrary } from './assets';
 
 /**
- * Every library kind's documents read from their files' texts, by kind: each
- * file decoded by its kind's format under its key, here, with the window's
- * registries, so that a document this build refuses is one the window can
- * name with why. A kind whose documents and refusals are those `previous`
- * holds keeps that object — a refresh that changed no prefab leaves the
- * prefabs' identity, and the expansion, alone —, and the table is `previous`
+ * The libraries as a snapshot or a delta leaves them: each of `texts` read into
+ * its kind's by that kind's format, under its id, and `gone` out of them.
+ *
+ * Read here, with the window's registries, so that a document this build
+ * refuses is one the window can name with why. A kind nothing changes keeps its
+ * object — a material saved leaves the prefabs' identity, and the expansion,
+ * alone —, and so does a document written as it was; the table is `previous`
  * itself when no kind changed.
  */
-function readLibraries(
+function librariesAfter(
   registries: CoreRegistries,
-  texts: Readonly<Record<string, Readonly<Record<string, string>>>>,
-  manifest: AssetManifest,
   previous: ReadonlyMap<AssetKind, HeldLibrary>,
+  texts: LibraryTexts,
+  gone: ReadonlySet<AssetId>,
+  pathOf: (id: AssetId) => string,
 ): ReadonlyMap<AssetKind, HeldLibrary> {
-  const paths = new Map(manifest.assets.map((asset) => [asset.id, asset.path]));
-  const next = new Map<AssetKind, HeldLibrary>();
+  const changed = new Map<AssetKind, HeldLibrary>();
   for (const kind of registries.assetKinds.values()) {
     const format = kind.library;
-    if (format === undefined) continue;
-    const documents = new Map<AssetId, unknown>();
-    const refused: [AssetId, RefusedFile][] = [];
-    for (const [id, text] of idMapOf(texts[kind.id] ?? {}, isAssetId)) {
-      const decoded = format.read(registries, text, id);
-      if (decoded.ok) documents.set(id, decoded.value);
-      else refused.push([id, { path: paths.get(id) ?? id, diagnostics: decoded.diagnostics }]);
-    }
-    // By path, in an order that does not depend on which read the main
-    // process finished first.
-    refused.sort(([, a], [, b]) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    if (format === undefined || (gone.size === 0 && texts[kind.id] === undefined)) continue;
     const held = previous.get(kind.id);
-    const read = { format, documents, refused: new Map(refused) };
-    next.set(
-      kind.id,
-      held?.format === format && sameData(held.documents, read.documents) && sameData(held.refused, read.refused)
-        ? held
-        : read,
-    );
+    const documents = new Map(held?.documents);
+    const refused = new Map(held?.refused);
+    let moved = false;
+    for (const id of gone) {
+      const listed = documents.delete(id);
+      moved = refused.delete(id) || listed || moved;
+    }
+    for (const [id, text] of idMapOf(texts[kind.id] ?? {}, isAssetId)) {
+      const decoded = readDocument(registries, kind, text, id);
+      if (!decoded.ok) {
+        documents.delete(id);
+        refused.set(id, { path: pathOf(id), diagnostics: decoded.diagnostics });
+      } else if (documents.has(id) && sameData(documents.get(id), decoded.value)) {
+        continue;
+      } else {
+        documents.set(id, decoded.value);
+        refused.delete(id);
+      }
+      moved = true;
+    }
+    if (!moved) continue;
+    // By path, in an order that does not depend on which file the main process
+    // read first.
+    const byPath = [...refused].sort(([, a], [, b]) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    changed.set(kind.id, { format, documents, refused: new Map(byPath) });
   }
-  const unchanged = next.size === previous.size && [...next].every(([kind, held]) => previous.get(kind) === held);
-  return unchanged ? previous : next;
+  return changed.size === 0 ? previous : new Map([...previous, ...changed]);
 }
 
-/** `libraries` without the documents of `gone`, each kind's object kept where it held none of them. */
-function withoutAssets(
-  libraries: ReadonlyMap<AssetKind, HeldLibrary>,
-  gone: ReadonlySet<AssetId>,
-): ReadonlyMap<AssetKind, HeldLibrary> {
-  const kept = <T,>(table: ReadonlyMap<AssetId, T>) => new Map([...table].filter(([id]) => !gone.has(id)));
-  const touches = (held: HeldLibrary) => [...gone].some((id) => held.documents.has(id) || held.refused.has(id));
-  return new Map(
-    [...libraries].map(([kind, held]) => [
-      kind,
-      touches(held) ? { format: held.format, documents: kept(held.documents), refused: kept(held.refused) } : held,
-    ]),
-  );
+/** The folder browsed, or the nearest one above it left in the project: another window may have renamed or removed it. */
+function folderLeft(folders: readonly string[], browsed: string): string {
+  let folder = browsed;
+  while (folder !== '' && !folders.includes(folder)) folder = folder.slice(0, Math.max(0, folder.lastIndexOf('/')));
+  return folder;
 }
 
 /**
@@ -133,27 +135,75 @@ export function createAssetsService(registries: CoreRegistries, host: StudioBrid
     await guardValue(action);
   };
 
-  /**
-   * Moves the manifest on by one mutation, instead of asking for a new one.
-   *
-   * Every mutation used to be followed by `assets.list()`, which is a full walk
-   * of `assets/` in the main process and a manifest of every asset in the
-   * project coming back across the bridge. Measured on three thousand assets:
-   * **196 ms**, for a rename that touched one file. A change is a handful of
-   * paths, and applying it is a substitution.
-   *
-   * Nothing here decides what happened — the main process says so, because it
-   * is the only side that can. See `AssetChange`.
-   *
-   * The change is handed back so a caller can read the path an operation
-   * settled on out of the same value the manifest was updated from, rather than
-   * out of a second return that could disagree with it.
+  /*
+   * Where this window stands in what the project tells. Every change to the
+   * assets comes as a delta, whichever window made it, or none — a look at the
+   * disk, a copy just made —, and is applied here once and in order. Electron
+   * orders no event against a reply, so both ends of a call go by numbers: a
+   * delta may be heard before the snapshot it follows, and before or after the
+   * reply to the call that made it.
    */
-  const adopt = (change: AssetChange): AssetChange => {
-    const { manifest, revision } = get();
-    set({ manifest: applyAssetChange(manifest, change), revision: revision + 1 });
-    return change;
+  let current = 0;
+  /** The deltas heard before the snapshot; `null` once it is in. */
+  let early: AssetDeltaJson[] | null = [];
+  let waiting: readonly { readonly number: number; readonly arrived: () => void }[] = [];
+
+  const arriveAt = (number: number): void => {
+    current = number;
+    const arrived = waiting.filter((one) => one.number <= number);
+    waiting = waiting.filter((one) => one.number > number);
+    for (const one of arrived) one.arrived();
   };
+  const reached = (number: number): Promise<void> =>
+    number <= current ? Promise.resolve() : new Promise((arrived) => (waiting = [...waiting, { number, arrived }]));
+
+  const follow = (delta: AssetDeltaJson): void => {
+    if (delta.number <= current) return;
+    const before = get();
+    const held = indexed();
+    const entries: AssetEntry[] = [];
+    const removed = new Set(delta.removed);
+    const unread: RefusedFile[] = [];
+    for (const json of delta.entries) {
+      // Its settings crossed as JSON, read here by their kind: the preload
+      // could not, a module's kind included. The project decoded them already,
+      // so a refusal is a defect: named with the files that do not read.
+      const read = readAssetEntry(registries, json);
+      if (read.ok) entries.push(read.value);
+      else {
+        removed.add(json.id);
+        unread.push({ path: json.path, diagnostics: read.diagnostics });
+      }
+    }
+    const manifest = applyAssetDelta(before.manifest, {
+      entries,
+      removed: [...removed],
+      folders: delta.folders,
+      refused: unread.length === 0 ? delta.refused : [...(delta.refused ?? before.manifest.refused), ...unread],
+    });
+    const pathOf = (id: AssetId): string => manifest.assets.find((asset) => asset.id === id)?.path ?? id;
+    const count = before.reloads.count + 1;
+    const listed =
+      delta.folders !== null ||
+      removed.size > 0 ||
+      delta.reloaded.length > 0 ||
+      entries.some((entry) => held.get(entry.id)?.path !== entry.path);
+    set({
+      manifest,
+      libraries: librariesAfter(registries, before.libraries, delta.documents, removed, pathOf),
+      reloads:
+        delta.reloaded.length === 0
+          ? before.reloads
+          : { count, at: new Map([...before.reloads.at, ...delta.reloaded.map((id) => [id, count] as const)]) },
+      revision: listed ? before.revision + 1 : before.revision,
+      folder: delta.folders === null ? before.folder : folderLeft(delta.folders, before.folder),
+    });
+    arriveAt(delta.number);
+  };
+  host.assets.onAssetsChanged((delta) => {
+    if (early === null) follow(delta);
+    else early.push(delta);
+  });
 
   const service: AssetsService = {
     store,
@@ -166,123 +216,77 @@ export function createAssetsService(registries: CoreRegistries, host: StudioBrid
         // nothing downstream — not the cache, not a system, not a material slot
         // — learns that a source file and the file being loaded are ever
         // different.
-        return entry ? assetUrl(entry.importedPath ?? entry.path) : null;
+        return entry ? assetUrl(entry.importedPath ?? entry.path, entry.hash) : null;
       },
-      // Off the sidecar, where the import worked it out from the file's own
-      // bytes. The manifest is a cache of those sidecars, so this costs a map
-      // lookup where deriving it again would cost a read of every image in the
-      // project.
-      encoding: (assetId) => {
-        const settings = service.byId(assetId)?.settings;
-        return settings?.kind === 'texture' ? settings.encoding : null;
-      },
-      // What the author chose in the import dialog, from the same cache. This
-      // is what makes an Unreal FBX the size it was imported at rather than the
-      // size it was exported at.
+      // Off the sidecar, which the manifest is a cache of: what the author
+      // chose in the import dialog, and what the file's own bytes said then,
+      // how an image stores light. This is what makes an Unreal FBX the size it
+      // was imported at rather than the size it was exported at.
       settings: (assetId) => service.byId(assetId)?.settings ?? null,
     },
 
     refresh: () =>
       guard(async () => {
-        const [manifestJson, texts] = await Promise.all([host.assets.list(), host.assets.readLibraries()]);
+        const snapshot = await host.assets.list();
+        // What this window holds is already past it.
+        if (snapshot.number < current) return;
         // Each asset's settings crossed as JSON, read here by their kind with
         // the window's registries: the preload could not, a module's kind
         // included.
-        const manifest = readAssetManifest(registries, manifestJson);
+        const manifest = readAssetManifest(registries, snapshot.manifest);
+        const paths = new Map(manifest.assets.map((asset) => [asset.id, asset.path]));
         set({
           manifest,
-          libraries: readLibraries(registries, texts, manifest, get().libraries),
+          libraries: librariesAfter(registries, new Map(), snapshot.documents, new Set(), (id) => paths.get(id) ?? id),
           revision: get().revision + 1,
         });
+        arriveAt(snapshot.number);
+        const heard = early ?? [];
+        early = null;
+        for (const delta of heard) follow(delta);
       }),
+    reached,
 
     library: (kind) => libraryIn(get(), kind),
 
     createDocument: async (kind, name, document, assetId) => {
-      const format = kind.library;
-      if (format === undefined) throw new Error(`A ${kind.label.toLowerCase()} has no document to write.`);
-      const created = await host.assets.createDocument(kind.id, name, format.write(registries, document), assetId);
-      await service.refresh();
-      return created;
+      await reached(await host.assets.createDocument(kind.id, name, writeDocument(registries, kind, document), assetId));
+      return assetId;
     },
 
     saveDocument: async (kind, assetId, document) => {
       const entry = service.byId(assetId);
-      const format = kind.library;
-      if (!entry || format === undefined) return;
-      await host.assets.saveDocument(kind.id, entry.path, format.write(registries, document));
-      const { libraries } = get();
-      const held = libraries.get(kind.id);
-      if (held === undefined) return;
-      const refused = new Map(held.refused);
-      refused.delete(assetId);
-      set({
-        libraries: new Map(libraries).set(kind.id, {
-          format: held.format,
-          documents: new Map(held.documents).set(assetId, document),
-          refused,
-        }),
-      });
+      if (entry) await reached(await host.assets.saveDocument(kind.id, entry.path, writeDocument(registries, kind, document)));
     },
 
     setSettings: async (assetId, settings) => {
       const entry = service.byId(assetId);
-      if (!entry) return;
-      // Read back by its kind with the window's registries, as the manifest is:
-      // the entry crossed as JSON.
-      const read = readAssetEntry(registries, await host.assets.setSettings(entry.path, settings));
-      if (!read.ok) throw new Error(formatDiagnostics(`The settings applied to ${entry.path} came back unreadable:`, read.diagnostics));
-      const { manifest, reloads, revision } = get();
-      const count = reloads.count + 1;
-      set({
-        manifest: { ...manifest, assets: manifest.assets.map((asset) => (asset.id === assetId ? read.value : asset)) },
-        revision: revision + 1,
-        reloads: { count, at: new Map(reloads.at).set(assetId, count) },
-      });
+      if (entry) await reached(await host.assets.setSettings(entry.path, settings));
     },
 
-    remove: (assetPath) =>
-      guard(async () => {
-        const change = await host.assets.remove(assetPath);
-        const removed = new Set(change.removed);
-        const gone = new Set(get().manifest.assets.filter((a) => removed.has(a.path)).map((a) => a.id));
-        adopt(change);
-        if (gone.size === 0) return;
-        // Out of the libraries too, which nothing reads again until a refresh:
-        // Play went on bouncing a ball by a physics material the hierarchy
-        // called gone, and a deleted material or prefab went on being drawn,
-        // where the delete dialog says what linked it shows nothing.
-        set({ libraries: withoutAssets(get().libraries, gone) });
-      }),
-
-    move: (assetPath, targetFolder) =>
-      guard(async () => {
-        adopt(await host.assets.move(assetPath, targetFolder));
-      }),
+    remove: (assetPath) => guard(async () => reached(await host.assets.remove(assetPath))),
+    move: (assetPath, targetFolder) => guard(async () => reached(await host.assets.move(assetPath, targetFolder))),
 
     createFolder: (path) =>
       guardValue(async () => {
-        const change = adopt(await host.assets.createFolder(path));
-        // The path it settled on, which is not always the one asked for: the
-        // leaf is suffixed on collision, and navigating into what was requested
-        // would land nowhere. The deepest added folder is the one that was
-        // created.
-        return change.addedFolders.at(-1) ?? null;
+        const { number, folder } = await host.assets.createFolder(path);
+        await reached(number);
+        return folder;
       }),
 
     renameFolder: (folder, name) =>
       guardValue(async () => {
-        const change = adopt(await host.assets.renameFolder(folder, name));
-        const renamed = change.addedFolders[0] ?? null;
-        if (renamed !== null) set({ folder: remapFolder(get().folder, folder, renamed) });
-        return renamed;
+        const browsed = get().folder;
+        const renamed = await host.assets.renameFolder(folder, name);
+        await reached(renamed.number);
+        // The delta left the browser on the nearest folder that stood, as it
+        // does every window's; this one knows where the folder went.
+        const followed = remapFolder(browsed, folder, renamed.folder);
+        if (followed !== browsed) set({ folder: followed });
+        return renamed.folder;
       }),
 
-    removeFolder: (folder) =>
-      guard(async () => {
-        const change = adopt(await host.assets.removeFolder(folder));
-        if (change.removedFolders.length > 0) set({ folder: remapFolder(get().folder, folder, null) });
-      }),
+    removeFolder: (folder) => guard(async () => reached(await host.assets.removeFolder(folder))),
 
     reveal: (assetId) => {
       const entry = service.byId(assetId);

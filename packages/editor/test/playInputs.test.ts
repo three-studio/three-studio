@@ -6,6 +6,7 @@ import {
   createMeshEntity,
   createPhysicsMaterial,
   createStarterScene,
+  documentsOf,
   fixedId,
   serializeScene,
   type PrefabDoc,
@@ -90,9 +91,11 @@ describe('what Play runs, read in one place', () => {
     expect(inputs.entry.scene).toBe(services.documents.content());
     // As the project file holds them, overrides by id: what a launch carries.
     expect(inputs.settings).toEqual(settings);
-    expect(inputs.materials).toBe(services.assets.library(materialKind).documents);
-    expect(inputs.physicsMaterials).toBe(services.assets.library(physicsMaterialKind).documents);
-    expect(inputs.prefabs).toBe(services.assets.library(prefabKind).documents);
+    // Every kind the window holds, each table its own: no copy is taken.
+    expect([...inputs.libraries.keys()].sort()).toEqual(['material', 'physicsMaterial', 'prefab']);
+    expect(documentsOf(inputs.libraries, materialKind)).toBe(services.assets.library(materialKind).documents);
+    expect(documentsOf(inputs.libraries, physicsMaterialKind)).toBe(services.assets.library(physicsMaterialKind).documents);
+    expect(documentsOf(inputs.libraries, prefabKind)).toBe(services.assets.library(prefabKind).documents);
   });
 
   it('reads the scene set aside in Prefab Mode, with the prefab as edited, and saves nothing', async () => {
@@ -106,7 +109,7 @@ describe('what Play runs, read in one place', () => {
     expect(inputs.entry.id).toBe(SCENE_ID);
     expect(inputs.entry.name).toBe('Level One');
     expect(inputs.entry.scene).toBe(scene);
-    expect(inputs.prefabs.get(PREFAB_ID)?.entities.get(inside.entity.id)).toBeDefined();
+    expect(documentsOf(inputs.libraries, prefabKind).get(PREFAB_ID)?.entities.get(inside.entity.id)).toBeDefined();
     expect(saved).toEqual([]);
     expect(services.documents.store.getState().prefabs).toHaveLength(1);
   });

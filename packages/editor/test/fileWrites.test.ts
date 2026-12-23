@@ -2,10 +2,10 @@ import {
   createMaterial,
   createMeshEntity,
   defaultSettings,
-  emptyAssetChange,
-  emptyManifest,
   findComponent,
   fixedId,
+  readDocument,
+  writeDocument,
   type AssetEntry,
   type AssetId,
   type AssetKind,
@@ -23,7 +23,7 @@ import { createPrefabFromEntity } from '../src/commands/prefabCommands';
 import type { EditorServices } from '../src/services/services';
 import type { FileWrite } from '../src/state/history';
 import { builtInRegistries } from './registries';
-import { testHost, testServices } from './services';
+import { assetsHost, testServices, type TestHost } from './services';
 
 /*
  * A history entry may carry writes to files other than the document's — a
@@ -68,10 +68,9 @@ function entryOf(id: AssetId, kind: AssetKind, path: string): AssetEntry {
  */
 function fakeMain() {
   const entries = new Map<AssetId, AssetEntry>([[STONE, entryOf(STONE, 'material', 'assets/materials/Stone.material.json')]]);
-  const material = assertDefined(materialKind.library, 'the material library');
   /** Each library kind's files, by asset id, as their texts. */
   const files = {
-    material: new Map<AssetId, string>([[STONE, material.write(registries, stone)]]),
+    material: new Map<AssetId, string>([[STONE, writeDocument(registries, materialKind, stone)]]),
     prefab: new Map<AssetId, string>(),
   };
   /** Every material write, in the order it reached the main. */
@@ -79,38 +78,39 @@ function fakeMain() {
   let held: Promise<void> | null = null;
   const idAt = (path: string): AssetId | undefined => [...entries.values()].find((entry) => entry.path === path)?.id;
   const filesOf = (kind: string) => (kind === 'material' ? files.material : files.prefab);
-  const host = testHost({
-    'assets:list': () => ({ ...emptyManifest(), assets: [...entries.values()], folders: ['materials', 'prefabs'] }),
-    'assets:readLibraries': () => ({
-      material: Object.fromEntries(files.material),
-      physicsMaterial: {},
-      prefab: Object.fromEntries(files.prefab),
+  const host: TestHost = assetsHost(
+    () => ({
+      assets: [...entries.values()],
+      folders: ['materials', 'prefabs'],
+      documents: { material: Object.fromEntries(files.material), prefab: Object.fromEntries(files.prefab) },
     }),
-    'assets:createDocument': (kind: string, name: string, text: string, id: AssetId) => {
-      entries.set(id, entryOf(id, 'prefab', `assets/prefabs/${name}.prefab.json`));
-      filesOf(kind).set(id, text);
-      return id;
-    },
-    'assets:remove': (path: string) => {
-      const id = idAt(path);
-      if (id !== undefined) {
+    (tell) => ({
+      'assets:createDocument': (kind: string, name: string, text: string, id: AssetId) => {
+        const entry = entryOf(id, 'prefab', `assets/prefabs/${name}.prefab.json`);
+        entries.set(id, entry);
+        filesOf(kind).set(id, text);
+        return tell({ entries: [entry], documents: { [kind]: { [id]: text } } });
+      },
+      'assets:remove': (path: string) => {
+        const id = assertDefined(idAt(path), 'the removed file');
         entries.delete(id);
         files.prefab.delete(id);
         files.material.delete(id);
-      }
-      return { ...emptyAssetChange(), removed: [path] };
-    },
-    'assets:saveDocument': async (kind: string, path: string, text: string) => {
-      const id = assertDefined(idAt(path), 'the saved file');
-      if (kind === 'material') {
-        materialWrites.push(unwrap(material.read(registries, text, id), path));
-        const waiting = held;
-        held = null;
-        if (waiting) await waiting;
-      }
-      filesOf(kind).set(id, text);
-    },
-  });
+        return tell({ removed: [id] });
+      },
+      'assets:saveDocument': async (kind: string, path: string, text: string) => {
+        const id = assertDefined(idAt(path), 'the saved file');
+        if (kind === 'material') {
+          materialWrites.push(unwrap(readDocument(registries, materialKind, text, id), path));
+          const waiting = held;
+          held = null;
+          if (waiting) await waiting;
+        }
+        filesOf(kind).set(id, text);
+        return tell({ entries: [assertDefined(entries.get(id), 'the saved entry')], documents: { [kind]: { [id]: text } } });
+      },
+    }),
+  );
   return {
     host,
     materialWrites,

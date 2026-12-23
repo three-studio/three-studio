@@ -2,8 +2,8 @@ import { mkdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
   ASSETS_DIR,
-  CACHE_DIR,
   assertDefined,
+  buildProfiles,
   assetKindInfo,
   createComponentForEntity,
   createGeometry,
@@ -31,31 +31,30 @@ import {
   type SceneDoc,
   type SceneId,
   prefabKind,
-  serializePrefab,
+  writeDocument,
 } from '@three-studio/core';
-import { createDocument } from '../../../apps/desktop/src/main/assetLibraries';
-import { applyAssetSettings, scanAssets } from '../../../apps/desktop/src/main/assetScan';
-import { writeGlb } from '../../../apps/desktop/src/main/glb';
-import { createProject, saveScene } from '../../../apps/desktop/src/main/project';
-import { createScene, deleteScene, setStartScene } from '../../../apps/desktop/src/main/scenes';
-import { builtInRegistries } from '../registries';
-import { GEOMETRY, TEXTURES, geometryGlb, texturesGlb, type GeometryRecipe, type TexturesRecipe } from './glb';
+import { createProject, type Project } from '@three-studio/project';
+import { writeGlb } from '../../../packages/project/src/copies/glb';
+import { projectHost } from '../registries';
+import { GEOMETRY, TEXTURES, baseColorPng, geometryGlb, texturesGlb, type GeometryRecipe, type TexturesRecipe } from './glb';
 import { encodePng } from './png';
 
 /*
  * The scratch projects the harness measures, one function per recipe.
  *
  * Each builds its documents and buffers in memory, and the app's own code puts
- * them on disk: `createProject` lays the project out, `scanAssets` writes the
- * sidecars and hands out the asset ids, `createScene` and `saveScene` write the
- * scenes. A project made a year from now is then one that build can open, and
+ * them on disk: `createProject` lays the project out, its first look at
+ * `assets/` writes the sidecars and hands out the asset ids, its own doors write
+ * the scenes. A project made a year from now is then one that build can open, and
  * a format change breaks the generators' test before it breaks a run.
  *
  * Deterministic in everything measured. Only the ids are random.
  */
 
-/** What every project here is written, scanned and read through, as the desktop main's are. */
-const registries = builtInRegistries();
+/** What every project here is created with, as the desktop main gives it. */
+const host = projectHost();
+/** What it is written, scanned and read through. */
+const { registries } = host;
 
 /** Where the importers file a kind under `assets/`. */
 function directoryOf(kind: AssetKind): string {
@@ -269,28 +268,30 @@ export function largeScene(recipe: LargeRecipe = LARGE): SceneDoc {
 
 // ------------------------------------------------------------------ writers
 
-/** A new project, its folder's path, and the scene it opens on. */
-async function newProject(name: string, parent: string): Promise<{ path: string; scenePath: string; sceneId: SceneId }> {
-  const opened = await createProject(registries, name, parent);
-  return { path: opened.summary.path, scenePath: opened.scenePath, sceneId: opened.sceneId };
+/** Writes `scene` over the project's start scene, keeping that scene's id so `startScene` still names it. */
+async function saveAsStartScene(project: Project, scene: SceneDoc): Promise<void> {
+  const { sceneId, scenePath } = await project.load(null);
+  scene.id = sceneId;
+  await project.saveScene(scenePath, serializeScene(registries, scene));
 }
 
-/** Writes `scene` over the project's start scene, keeping that scene's id so `startScene` still names it. */
-async function saveAsStartScene(project: { path: string; scenePath: string; sceneId: SceneId }, scene: SceneDoc): Promise<void> {
-  scene.id = project.sceneId;
-  await saveScene(project.path, project.scenePath, serializeScene(registries, scene));
+/** Starts the project on `start`, and removes the scene `createProject` made. */
+async function startOn(project: Project, start: SceneId): Promise<void> {
+  const { sceneId: made } = await project.load(null);
+  await project.setStartScene(start);
+  await project.deleteScene(made);
 }
 
 /** Writes the `render` recipe's project into `parent`, and answers its path. */
 export async function writeRenderProject(parent: string, recipe: RenderRecipe = RENDER): Promise<string> {
-  const project = await newProject('Render', parent);
+  const project = await createProject(host, 'Render', parent);
   await saveAsStartScene(project, renderScene(recipe));
   return project.path;
 }
 
 /** Writes the `large` recipe's project into `parent`, and answers its path. */
 export async function writeLargeProject(parent: string, recipe: LargeRecipe = LARGE): Promise<string> {
-  const project = await newProject('Large', parent);
+  const project = await createProject(host, 'Large', parent);
   await saveAsStartScene(project, largeScene(recipe));
   return project.path;
 }
@@ -315,6 +316,15 @@ const ASSET_TIME_SECONDS = Date.UTC(2026, 0, 1) / 1000;
 
 const ASSET_SIDE = 16;
 
+/** The scene a second window opens on, beside the starter one: a scene is shown in one window at a time. */
+export const SECOND_SCENE = 'Second';
+
+/** One of the recipe's textures: its path in the project, and the colour it is filled with. */
+export interface AssetTexture {
+  readonly path: string;
+  readonly color: number;
+}
+
 /**
  * Every texture the recipe writes, by its path in the project.
  *
@@ -323,7 +333,7 @@ const ASSET_SIDE = 16;
  * per file, so no two files hash alike: a scan of 3 000 copies of one hash is
  * not the scan a real project performs.
  */
-export function assetTextures(recipe: AssetsRecipe = ASSETS): { path: string; color: number }[] {
+export function assetTextures(recipe: AssetsRecipe = ASSETS): AssetTexture[] {
   const digits = String(recipe.textures - 1).length;
   return Array.from({ length: recipe.textures }, (_, i) => ({
     path: [
@@ -336,28 +346,65 @@ export function assetTextures(recipe: AssetsRecipe = ASSETS): { path: string; co
   }));
 }
 
-/** Writes the `assets` recipe's project into `parent`, sidecars included, and answers its path. */
+/** Writes one of the recipe's textures into the project, as the recipe leaves it: its colour and its time. */
+export async function writeAssetTexture(project: string, texture: AssetTexture): Promise<void> {
+  const file = join(project, texture.path);
+  const png = encodePng({
+    width: ASSET_SIDE,
+    height: ASSET_SIDE,
+    fillRow: (_y, rgb) => {
+      for (let x = 0; x < ASSET_SIDE; x += 1) {
+        rgb[x * 3] = (texture.color >> 16) & 0xff;
+        rgb[x * 3 + 1] = (texture.color >> 8) & 0xff;
+        rgb[x * 3 + 2] = texture.color & 0xff;
+      }
+    },
+  });
+  await writeFile(file, png);
+  await utimes(file, ASSET_TIME_SECONDS, ASSET_TIME_SECONDS);
+}
+
+/**
+ * Paints one of the recipe's textures over, as another program would: a colour
+ * none of them has, saved a day after. `writeAssetTexture` puts it back.
+ */
+export async function repaintAssetTexture(project: string, texture: AssetTexture): Promise<void> {
+  await writeAssetTexture(project, { ...texture, color: texture.color ^ 0xff0000 });
+  const aDayAfter = ASSET_TIME_SECONDS + 86_400;
+  await utimes(join(project, texture.path), aDayAfter, aDayAfter);
+}
+
+/**
+ * Writes the `assets` recipe's project into `parent`, sidecars included, and
+ * answers its path. Its build profile ships every asset: what an export costs
+ * is then the assets', where the starter scene names none.
+ */
 export async function writeAssetsProject(parent: string, recipe: AssetsRecipe = ASSETS): Promise<string> {
-  const project = await newProject('Assets', parent);
+  const project = await createProject(host, 'Assets', parent);
   for (const texture of assetTextures(recipe)) {
-    const file = join(project.path, texture.path);
-    await mkdir(dirname(file), { recursive: true });
-    const png = encodePng({
-      width: ASSET_SIDE,
-      height: ASSET_SIDE,
-      fillRow: (_y, rgb) => {
-        for (let x = 0; x < ASSET_SIDE; x += 1) {
-          rgb[x * 3] = (texture.color >> 16) & 0xff;
-          rgb[x * 3 + 1] = (texture.color >> 8) & 0xff;
-          rgb[x * 3 + 2] = texture.color & 0xff;
-        }
-      },
-    });
-    await writeFile(file, png);
-    await utimes(file, ASSET_TIME_SECONDS, ASSET_TIME_SECONDS);
+    await mkdir(dirname(join(project.path, texture.path)), { recursive: true });
+    await writeAssetTexture(project.path, texture);
   }
-  await scanAssets(registries, project.path);
+  await project.createScene(SECOND_SCENE, serializeScene(registries, createEmptyScene()));
+  await project.listAssets();
+  await project.setSettings({
+    [buildProfiles.id]: buildProfiles.default.map((profile) => ({ ...profile, includeAllAssets: true })),
+  });
   return project.path;
+}
+
+/** The side of the texture the assets scenario imports: four times the default Max size. */
+const BIG_TEXTURE_SIDE = 8192;
+
+/**
+ * Writes `big.png` into `parent`, beside the project as a file to import is,
+ * and answers its path. At the default Max size its import decodes it whole,
+ * scales it to 2048² and writes that copy.
+ */
+export async function writeBigTexture(parent: string): Promise<string> {
+  const file = join(parent, 'big.png');
+  await writeFile(file, baseColorPng(BIG_TEXTURE_SIDE));
+  return file;
 }
 
 // ------------------------------------------------------------------- models
@@ -374,7 +421,7 @@ function assetAt(manifest: AssetManifest, path: string): AssetManifest['assets']
  * camera: over the field, or at `cameraAt` looking down -z when given.
  */
 async function saveModelScene(
-  project: { path: string; scenePath: string; sceneId: SceneId },
+  project: Project,
   manifest: AssetManifest,
   modelPath: string,
   half: { x: number; z: number },
@@ -402,41 +449,39 @@ function modelPathIn(name: string): string {
  * Loaded as written, and that takes a step of its own. The scan gives a new
  * model the importer's defaults, and above 2 MB those load it through a copy
  * whose geometry is quantised and meshopt-encoded, about a quarter of the
- * size. The brief asks for several hundred MB *loaded*: so right after the scan
+ * size. The brief asks for several hundred MB *loaded*: so right after the look
  * that creates its sidecar, compression is turned off as the Inspector would,
- * the copy is removed, and the second scan writes the marker that says the
- * source needs nothing. The one compression this costs is paid per generation.
+ * which leaves the marker that says the source needs nothing, and the copy
+ * goes. The one compression this costs is paid per generation.
  */
 export async function writeGeometryProject(parent: string, recipe: GeometryRecipe = GEOMETRY): Promise<string> {
-  const project = await newProject('Geometry', parent);
+  const project = await createProject(host, 'Geometry', parent);
   const modelPath = modelPathIn('geometry.glb');
   await writeFile(join(project.path, modelPath), writeGlb(geometryGlb(recipe)));
 
-  const settings = assetAt(await scanAssets(registries, project.path), modelPath).settings;
+  const { settings, importedPath } = assetAt((await project.listAssets()).manifest, modelPath);
   if (settings.kind !== 'model') throw new Error(`${modelPath} was not scanned as a model`);
-  await applyAssetSettings(registries, project.path, modelPath, { ...settings, compressGeometry: false });
-  await rm(join(project.path, CACHE_DIR, 'imported'), { recursive: true, force: true });
+  await project.setAssetSettings(modelPath, { ...settings, compressGeometry: false });
+  if (importedPath !== null) await rm(join(project.path, importedPath));
 
   // The grids span 50 × 2.2 m by 30 × 2.2 m.
-  await saveModelScene(project, await scanAssets(registries, project.path), modelPath, { x: 60, z: 40 });
+  await saveModelScene(project, (await project.listAssets()).manifest, modelPath, { x: 60, z: 40 });
   return project.path;
 }
 
 /**
  * Writes the `textures` recipe's project into `parent`, and answers its path.
  *
- * The default import, which is what a user gets. Its capped copy is not built
- * here: in Node the scan cannot scale an embedded image (that takes Electron's
- * `nativeImage`), so it says so once and leaves the copy to the editor's first
- * scan — the scenario's warm-up launch.
+ * The default import, which is what a user gets: the scan makes the capped copy
+ * the model is loaded through, as the editor's would.
  */
 export async function writeTexturesProject(parent: string, recipe: TexturesRecipe = TEXTURES): Promise<string> {
-  const project = await newProject('Textures', parent);
+  const project = await createProject(host, 'Textures', parent);
   const modelPath = modelPathIn('textures.glb');
   await writeFile(join(project.path, modelPath), writeGlb(texturesGlb(recipe)));
   // The quads stand in a row 20 m long, facing +z: Play's camera stands back
   // just far enough to show the whole row, so the images are drawn large.
-  await saveModelScene(project, await scanAssets(registries, project.path), modelPath, { x: 12, z: 6 }, [0, 1, 18]);
+  await saveModelScene(project, (await project.listAssets()).manifest, modelPath, { x: 12, z: 6 }, [0, 1, 18]);
   return project.path;
 }
 
@@ -570,7 +615,7 @@ function scriptOn(assetId: AssetId): ComponentDoc {
 
 /** Writes the `scripted` recipe's project into `parent`, and answers its path. */
 export async function writeScriptedProject(parent: string, recipe: ScriptedRecipe = SCRIPTED): Promise<string> {
-  const project = await newProject('Scripted', parent);
+  const project = await createProject(host, 'Scripted', parent);
   const scriptsDir = [ASSETS_DIR, directoryOf('script')].join('/');
   const sources = new Map<string, string>([
     [`${scriptsDir}/Director.ts`, DIRECTOR],
@@ -581,7 +626,7 @@ export async function writeScriptedProject(parent: string, recipe: ScriptedRecip
   for (const [path, source] of sources) await writeFile(join(project.path, path), source, 'utf8');
   const heavyModel = modelPathIn('heavy.glb');
   await writeFile(join(project.path, heavyModel), writeGlb(texturesGlb(recipe.heavyImages)));
-  const manifest = await scanAssets(registries, project.path);
+  const { manifest } = await project.listAssets();
   const script = (path: string): AssetId => assetAt(manifest, path).id;
 
   const field: RenderRecipe = { props: recipe.props, columns: 10 };
@@ -607,18 +652,17 @@ export async function writeScriptedProject(parent: string, recipe: ScriptedRecip
   cube.geometry = { ...createGeometry('box'), width: 4, height: 4, depth: 4 };
   place(loading, createEntity('Cube', [cube, scriptOn(script(`${scriptsDir}/Spinner.ts`))]));
 
-  const start = (await createScene(registries, project.path, 'A', serializeScene(registries, a))).scene.id;
-  await createScene(registries, project.path, 'B', serializeScene(registries, directed()));
-  await createScene(registries, project.path, 'Loading', serializeScene(registries, loading));
+  const start = (await project.createScene('A', serializeScene(registries, a))).scene.id;
+  await project.createScene('B', serializeScene(registries, directed()));
+  await project.createScene('Loading', serializeScene(registries, loading));
   const heavy = renderScene(recipe.heavy);
   place(heavy, createModelEntity(assetAt(manifest, heavyModel).id, 'Images'));
-  await createScene(registries, project.path, 'Heavy', serializeScene(registries, heavy));
+  await project.createScene('Heavy', serializeScene(registries, heavy));
   const persistent = createEmptyScene();
   place(persistent, createEntity('Keeper', [scriptOn(script(`${scriptsDir}/Keeper.ts`))]));
-  await createScene(registries, project.path, 'Persistent', serializeScene(registries, persistent));
-  // `A` starts the game, and the scene `createProject` made is not one of the five.
-  await setStartScene(project.path, start);
-  await deleteScene(project.path, project.sceneId);
+  await project.createScene('Persistent', serializeScene(registries, persistent));
+  // `A` starts the game, and the scene the project came with is not one of the five.
+  await startOn(project, start);
   return project.path;
 }
 
@@ -742,19 +786,19 @@ export async function writeDynamicsProject(
   parent: string,
   recipe: DynamicsRecipe = DYNAMICS,
 ): Promise<{ path: string; crate: AssetId }> {
-  const project = await newProject('Dynamics', parent);
+  const project = await createProject(host, 'Dynamics', parent);
   const spinPath = [ASSETS_DIR, directoryOf('script'), 'Spin.ts'].join('/');
   const spawnerPath = [ASSETS_DIR, directoryOf('script'), 'Spawner.ts'].join('/');
   await writeFile(join(project.path, spinPath), SPIN, 'utf8');
   await writeFile(join(project.path, spawnerPath), SPAWNER, 'utf8');
   const prefab = cratePrefab();
-  const crate = await createDocument(registries, project.path, prefabKind.id, 'Crate', serializePrefab(registries, prefab), prefab.id);
-  const manifest = await scanAssets(registries, project.path);
+  const crate = prefab.id;
+  await project.createDocument(prefabKind.id, 'Crate', writeDocument(registries, prefabKind, prefab), crate);
+  const { manifest } = await project.listAssets();
   const ids = { spin: assetAt(manifest, spinPath).id, spawner: assetAt(manifest, spawnerPath).id, crate };
   const scene = serializeScene(registries, dynamicsScene(recipe, ids));
-  const start = (await createScene(registries, project.path, 'Dynamics', scene)).scene.id;
-  // `Dynamics` starts the game, and the scene `createProject` made is not it.
-  await setStartScene(project.path, start);
-  await deleteScene(project.path, project.sceneId);
+  const start = (await project.createScene('Dynamics', scene)).scene.id;
+  // `Dynamics` starts the game, and the scene the project came with is not it.
+  await startOn(project, start);
   return { path: project.path, crate };
 }

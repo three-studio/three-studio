@@ -24,7 +24,7 @@ import type { AssetKindView } from './kindView';
 function TextureThumbnail({ asset }: { asset: AssetEntry }) {
   if (!hasImagePreview(asset)) return <Image size={22} strokeWidth={1.25} className="text-ink-muted" />;
   return (
-    <img src={assetUrl(asset.path)} alt="" className="min-h-0 flex-1 object-contain" style={{ imageRendering: 'auto' }} />
+    <img src={assetUrl(asset.path, asset.hash)} alt="" className="min-h-0 flex-1 object-contain" style={{ imageRendering: 'auto' }} />
   );
 }
 

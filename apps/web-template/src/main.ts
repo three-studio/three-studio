@@ -1,15 +1,15 @@
 import {
-  BUILD_FORMAT_VERSION,
   BUILD_LAYOUT,
-  type BuildManifest,
   activateCore,
   decodeScene,
+  documentsOf,
   encodePath,
-  idMapOf,
-  isAssetId,
-  prefabsFromJson,
-  decodeProjectSettings,
+  materialKind,
+  physicsMaterialKind,
+  prefabKind,
+  scriptKind,
   unwrap,
+  type BuildManifest,
   type CoreRegistries,
   type SceneDoc,
 } from '@three-studio/core';
@@ -20,7 +20,8 @@ import { audioOf } from '@three-studio/runtime/audio/audioOf';
 import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
 import { activateRuntime, createRuntimeRegistries } from '@three-studio/runtime/registries';
 import { announce } from './announce';
-import { buildResolver, readAssetSettings } from './resolver';
+import { readBuild } from './manifest';
+import { buildResolver } from './resolver';
 import { unlockAudioOnGesture } from './audioGesture';
 import { blockPageZoom } from './pageZoom';
 import { entrySceneName, sceneOf } from './scenes';
@@ -48,7 +49,7 @@ import {
  *                table, materials and prefabs — see `BuildManifest`
  *   scenes/…     every scene, the entry point first in `build.scenes`
  *   assets/…     what the scenes use
- *   scripts/…    the compiled behaviours, when the project has any
+ *   scripts.….mjs   the compiled behaviours, when the project has any
  *
  * Every path but the manifest's own is read **off the manifest**, relative to
  * it, so there is one way to find a file and nothing is worked out twice.
@@ -86,10 +87,16 @@ const overlay = document.querySelector<HTMLElement>('#overlay');
 const message = document.querySelector<HTMLElement>('#message');
 const startButton = document.querySelector<HTMLButtonElement>('#start');
 
-async function fetchJson<T>(url: string): Promise<T> {
+/**
+ * A file of the build, as text, under the name a refusal gives it.
+ *
+ * Named, so a missing scene reads as a missing scene: without it a static
+ * server's 404 page is handed to the parser, which reports a syntax error.
+ */
+async function fetchText(url: string, name: string): Promise<string> {
   const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url}: ${response.status} ${response.statusText}`);
-  return (await response.json()) as T;
+  if (!response.ok) throw new Error(`${name}: ${response.status} ${response.statusText}`);
+  return response.text();
 }
 
 /**
@@ -101,17 +108,13 @@ async function fetchJson<T>(url: string): Promise<T> {
  */
 async function readScene(registries: CoreRegistries, build: BuildManifest, named: string): Promise<SceneDoc> {
   const { path } = sceneOf(build, named);
-  const response = await fetch(resolve(path));
-  // Named, so a missing scene reads as a missing scene. Without it a static
-  // server's 404 page is handed to the parser, which reports a syntax error.
-  if (!response.ok) throw new Error(`${path}: ${response.status} ${response.statusText}`);
-  return unwrap(decodeScene(registries, await response.text()), path);
+  return unwrap(decodeScene(registries, await fetchText(resolve(path), path)), path);
 }
 
 /** The compiled behaviours' classes, decoded from what the bundle exports; none when it has none, or fails. */
-async function loadScripts(file: string | null): Promise<ScriptClasses> {
+async function loadScripts(file: string | undefined): Promise<ScriptClasses> {
   publishScriptApi();
-  if (!file) return NO_SCRIPTS; // The build manifest says this project has no scripts.
+  if (file === undefined) return NO_SCRIPTS; // The build manifest says this project has no scripts.
 
   try {
     // Off the manifest, not `import.meta.url`: this module lives in `player/`,
@@ -128,25 +131,19 @@ async function loadScripts(file: string | null): Promise<ScriptClasses> {
 async function boot(): Promise<void> {
   if (!canvas || !overlay || !message || !startButton) throw new Error('template markup missing');
 
-  const build = await fetchJson<BuildManifest>(MANIFEST_URL.href);
-  // Checked before the data is touched, and for equality: an export always
-  // ships the player it came with, so another format means a folder holding two
-  // versions — a player copied over an old build, or a half-copied upload.
-  // Saying so beats failing on a field that is not there.
-  if (build.formatVersion !== BUILD_FORMAT_VERSION) {
-    throw new Error(
-      `This folder holds format ${String(build.formatVersion)} data beside a player that reads format ${BUILD_FORMAT_VERSION}. Export the game again.`,
-    );
-  }
-
   // The page's composition root: what the game is built from, made and filled
-  // once, before the first scene is decoded through it. The device page runs
-  // this same page, so it is that page's root too.
+  // once, before the manifest is decoded through it. The device page runs this
+  // same page, so it is that page's root too.
   const registries = createRuntimeRegistries();
   activateCore(registries);
   particlesCore.activate(registries);
   activateRuntime(registries);
   particlesRuntime.activate(registries);
+
+  const { manifest: build, settings, assetSettings, libraries } = readBuild(
+    registries,
+    await fetchText(MANIFEST_URL.href, BUILD_LAYOUT.manifest),
+  );
 
   /*
    * The entry scene can only be asked for once the manifest has arrived, since
@@ -158,12 +155,7 @@ async function boot(): Promise<void> {
   if (entry === undefined) throw new Error('This build lists no scene to start on.');
   const scene = await readScene(registries, build, entry.id);
 
-  const scripts = await loadScripts(build.scripts);
-
-  const { materials, physicsMaterials } = build;
-  // Read by this build's registries, as `project.json` is in the editor: a
-  // value its setting refuses stops the game, named, as another format does.
-  const settings = unwrap(decodeProjectSettings(registries, build.settings), BUILD_LAYOUT.manifest);
+  const scripts = await loadScripts(build.bundles[scriptKind.id]);
 
   const { renderer, backend } = await createRenderer({ canvas, ...rendererOptionsOf(settings) });
 
@@ -175,7 +167,7 @@ async function boot(): Promise<void> {
   // The game's loaded files, for every scene it moves through; its frame is
   // begun by the loop below.
   const assets = new AssetCache(registries, {
-    resolver: buildResolver(resolve, build.assets, build.textureEncodings, readAssetSettings(registries, build.assetSettings)),
+    resolver: buildResolver(resolve, build.assets, assetSettings),
     idleBudgetBytes: PLAYER_IDLE_ASSET_BYTES,
   });
 
@@ -200,13 +192,9 @@ async function boot(): Promise<void> {
     scripts,
     assets,
     time,
-    // Records in the manifest, as a message is, and Maps here: a key read back
-    // as an id is checked as one.
-    materials: idMapOf(materials, isAssetId),
-    physicsMaterials: idMapOf(physicsMaterials, isAssetId),
-    // The manifest holds each as the JSON of a file, and a document keeps its
-    // entities in a Map: read here, once, as the editor reads a file.
-    prefabs: prefabsFromJson(registries, build.prefabs),
+    materials: documentsOf(libraries, materialKind),
+    physicsMaterials: documentsOf(libraries, physicsMaterialKind),
+    prefabs: documentsOf(libraries, prefabKind),
     settings,
     renderer,
     element: canvas,

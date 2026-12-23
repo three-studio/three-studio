@@ -2,17 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   ASSET_MANIFEST_VERSION,
   createAssetId,
-  createMaterial,
-  createPhysicsMaterial,
-  decodeAssetChange,
   decodeAssetEntryJson,
   decodeAssetImportResult,
   decodeAssetManifestJson,
   decodeAssetSettings,
   decodeImportPlanItem,
   decodeImportSessionState,
-  decodeMaterial,
-  decodePhysicsMaterial,
   defaultSettings,
   assertDefined,
   fixedId,
@@ -95,7 +90,7 @@ describe('the asset settings', () => {
 });
 
 describe('the asset payloads', () => {
-  it('reads back a manifest, a change and an import result, as themselves', () => {
+  it('reads back a manifest and an import result, as themselves', () => {
     const assets = samples.map(entry);
     const refused = [{ path: 'assets/a.png.meta.json', diagnostics: [{ code: 'field.invalid' as const, message: 'm', path: ['settings'] }] }];
     const manifest = { version: ASSET_MANIFEST_VERSION, assets, folders: ['models', 'models/props'], refused };
@@ -103,10 +98,7 @@ describe('the asset payloads', () => {
     expect(json).toEqual(manifest);
     expect(readAssetManifest(registries, json)).toEqual(manifest);
 
-    const change = { moved: [{ from: 'a', to: 'b' }], removed: ['c'], addedFolders: ['d'], removedFolders: [] };
-    expect(decodeAssetChange(crossed(change))).toEqual({ ok: true, value: change });
-
-    const result = { imported: assets.slice(0, 1), duplicates: [{ fileName: 'x.png', existingPath: 'assets/x.png' }], unsupported: ['y.zip'] };
+    const result = { number: 3, imported: assets.slice(0, 1).map((asset) => asset.id), duplicates: [{ fileName: 'x.png', existingPath: 'assets/x.png' }], unsupported: ['y.zip'] };
     expect(decodeAssetImportResult(crossed(result))).toEqual({ ok: true, value: result });
   });
 
@@ -190,15 +182,5 @@ describe('an import session', () => {
     const second = assertDefined(json.files[1], 'the staged text file');
     const files = [second, { ...first, settings: { ...first.settings, scale: 'big' } }];
     expect(faults(readImportSession(registries, { ...json, files }))).toEqual(['files.1.settings.scale: expected a finite number, found "big"']);
-  });
-});
-
-describe('the materials', () => {
-  it('read back as themselves, and refuse a value out of their schema at its path', () => {
-    expect(decodeMaterial(crossed(createMaterial('#ff0000')))).toEqual({ ok: true, value: createMaterial('#ff0000') });
-    expect(decodePhysicsMaterial(crossed(createPhysicsMaterial()))).toEqual({ ok: true, value: createPhysicsMaterial() });
-    expect(faults(decodePhysicsMaterial({ ...createPhysicsMaterial(), frictionCombine: 'sum' }, ['material']))).toEqual([
-      'material.frictionCombine: expected one of "average", "min", "multiply", "max", found "sum"',
-    ]);
   });
 });

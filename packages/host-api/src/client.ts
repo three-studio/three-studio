@@ -1,6 +1,6 @@
-import { formatDiagnostics } from '@three-studio/core';
 import type { StudioBridge, WindowIdentity } from './bridge';
 import { CHANNELS, EVENTS, type Channel, type HostEvent } from './channels';
+import { contributedName, hearing, replyOf } from './contributed';
 
 /** How a window reaches its host: Electron's `ipcRenderer` in the preload, a fake in a test. */
 export interface HostTransport {
@@ -22,25 +22,23 @@ export interface HostTransport {
  * host raised. An event refused never reaches its listener; it is logged where
  * a defect is looked for.
  *
+ * But for `contributed`, whose values cross as they are: a feature's decoders
+ * are in the window with the rest of its code, and `callHost` and `listenHost`
+ * run them there. The prefix is added here, so whatever a page names through
+ * that door, it reaches no channel of the kernel's.
+ *
  * Literal, member by member, so that `StudioBridge` checks it is total.
  */
 export function createStudioBridge(transport: HostTransport, identity: WindowIdentity): StudioBridge {
   const call =
     <A extends readonly unknown[], R>(channel: Channel<A, R>) =>
-    async (...args: A): Promise<R> => {
-      const reply = channel.reply(await transport.invoke(channel.name, args), []);
-      if (reply.ok) return reply.value;
-      throw new Error(formatDiagnostics(`${channel.name}: reply refused`, reply.diagnostics));
-    };
+    async (...args: A): Promise<R> =>
+      replyOf(channel, await transport.invoke(channel.name, args));
   const listen =
     <T>(event: HostEvent<T>) =>
     (listener: (value: T) => void): (() => void) =>
-      transport.on(event.name, (value) => {
-        const decoded = event.decode(value, []);
-        if (decoded.ok) listener(decoded.value);
-        else console.error(formatDiagnostics(`${event.name}: event refused`, decoded.diagnostics));
-      });
-  const { project, assets, scripts, build, preferences, settings, devices } = CHANNELS;
+      transport.on(event.name, hearing(event, listener));
+  const { project, assets, build, preferences, settings } = CHANNELS;
 
   return {
     platform: identity.platform,
@@ -57,7 +55,6 @@ export function createStudioBridge(transport: HostTransport, identity: WindowIde
       focusScene: call(project.focusScene),
       switchScene: call(project.switchScene),
       openSceneWindow: call(project.openSceneWindow),
-      browseAndOpen: call(project.browseAndOpen),
       launch: call(project.launch),
       browseForProject: call(project.browseForProject),
       saveScene: call(project.saveScene),
@@ -68,7 +65,6 @@ export function createStudioBridge(transport: HostTransport, identity: WindowIde
       deleteScene: call(project.deleteScene),
       setStartScene: call(project.setStartScene),
       forget: call(project.forget),
-      close: call(project.close),
       setSettings: call(project.setSettings),
       setDirty: (dirty) => transport.send(EVENTS.setDirty.name, dirty),
       onProjectChanged: listen(EVENTS.projectChanged),
@@ -85,16 +81,11 @@ export function createStudioBridge(transport: HostTransport, identity: WindowIde
       renameFolder: call(assets.renameFolder),
       removeFolder: call(assets.removeFolder),
       setSettings: call(assets.setSettings),
-      readLibraries: call(assets.readLibraries),
       createDocument: call(assets.createDocument),
       saveDocument: call(assets.saveDocument),
       revealInFileManager: call(assets.revealInFileManager),
+      onAssetsChanged: listen(EVENTS.assetsChanged),
       pathForFile: (file) => transport.pathForFile(file),
-    },
-    scripts: {
-      build: call(scripts.build),
-      create: call(scripts.create),
-      writeTypings: call(scripts.writeTypings),
     },
     build: {
       export: call(build.export),
@@ -113,18 +104,9 @@ export function createStudioBridge(transport: HostTransport, identity: WindowIde
       onChanged: listen(EVENTS.settingsChanged),
       onAppDataRefused: listen(EVENTS.appDataRefused),
     },
-    devices: {
-      status: call(devices.status),
-      start: call(devices.start),
-      stop: call(devices.stop),
-      launch: call(devices.launch),
-      reclaimPort: call(devices.reclaimPort),
-      regenerateToken: call(devices.regenerateToken),
-      restart: call(devices.restart),
-      screenshot: call(devices.screenshot),
-      revealScreenshot: call(devices.revealScreenshot),
-      onChanged: listen(EVENTS.devicesChanged),
-      onLog: listen(EVENTS.devicesLog),
+    contributed: {
+      invoke: (id, args) => transport.invoke(contributedName(id), args),
+      on: (id, listener) => transport.on(contributedName(id), listener),
     },
   };
 }

@@ -63,13 +63,21 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   un type de bibliothèque, le format de ses documents (`LibraryFormat`) ; l'`activate` de la partie core l'enregistre
   avant ses importeurs. Le sidecar d'un asset enregistre la version de son type ; ses réglages traversent le pont en
   JSON et se décodent par le schéma de leur type là où sont les registres — le main, la fenêtre, le player. Un sidecar
-  qui ne se décode pas est nommé à l'ouverture et laissé tel qu'il a été trouvé ; le fichier d'un type inconnu et son
+  qui ne se décode pas est nommé, à l'ouverture ou quand il arrive, et laissé tel qu'il a été trouvé ; le fichier d'un type inconnu et son
   sidecar restent tels qu'ils ont été trouvés. Les documents d'une bibliothèque passent par des canaux génériques et le
-  service des assets les tient par type. Appliquer de nouveaux réglages réécrit le sidecar et la copie réduite, puis le
-  cache oublie l'asset et chaque monde remonte ce qui le nomme. La partie éditeur d'un type donne sa vue
-  (`assetKindViews` : icône, vignette, aperçu, ouverture, dépôt) ; le panneau Project, le dialogue d'import et
-  l'Inspector d'un asset en dérivent. Un module ajoute un type sans toucher au noyau, ce que `test/probe.test.ts`
-  vérifie.
+  service des assets les tient par type. Ce que le projet ne sait que de son fichier est dans sa partie backend
+  (`BackendRegistries.assetKindBackends`), s'il en a besoin : ce que ses octets disent de ses réglages (`settle`, demandé
+  à l'adoption, à l'import et quand le fichier change hors de l'éditeur — l'encodage d'une image), la copie par laquelle
+  il se charge (`copy`), le fichier unique où partent ses assets (`bundle` : les scripts compilés). Elle reçoit des
+  fichiers et des réglages, jamais le projet ni l'hôte du backend, et n'écrit rien ; aucun autre fichier de
+  `packages/project` ne nomme un type d'asset, ce que `test/architecture.test.ts` vérifie. Un asset part une seule fois
+  dans un build : avec son fichier et ses compagnons, en document dans `build.json`, ou dans le fichier unique de son
+  type. `build.json` range documents et fichiers uniques par type ; le player le lit par `decodeBuildManifest`, puis avec
+  ses registres, et un refus arrête le jeu en nommant sa place. Appliquer de nouveaux réglages réécrit le sidecar et la
+  copie réduite ; eux, ou un fichier changé hors de l'éditeur, font oublier l'asset au cache de chaque fenêtre, et chaque
+  monde remonte ce qui le nomme. La partie éditeur d'un type donne sa vue (`assetKindViews` : icône, vignette, aperçu,
+  ouverture, dépôt) ; le panneau Project, le dialogue d'import et l'Inspector d'un asset en dérivent. Un module ajoute un
+  type sans toucher au noyau, ce que `test/probe.test.ts` vérifie.
 - **Un asset chargé appartient au cache du projet.** Un modèle ou une image se tient (`holdModel`,
   `holdTexture`, `preload`) et se rend ; celui qui le tient ne le libère jamais : le cache le libère
   après la dernière prise, au-delà de son budget, à la frame suivante. Ce qu'un monde en cours de jeu
@@ -135,15 +143,18 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   une définition exportée. Il n'entre dans un registre — un `Registry` de `@three-studio/core`, qui refuse
   un id déjà pris — que par l'`activate…` de sa couche, et seule la racine de composition de chaque app
   appelle les `activate…` : la fenêtre de l'éditeur (`apps/desktop/src/renderer/src/main.tsx`), le player
-  (`apps/web-template/src/main.ts`), le main Electron (`apps/desktop/src/main/index.ts`) ; les tests et
-  `tools/` construisent les leurs. Une fonction qui lit un registre le reçoit en paramètre, jamais d'un
-  module. Les classes d'un bundle de scripts appartiennent à ce bundle et passent au moteur en paramètre.
+  (`apps/web-template/src/main.ts`), le main Electron (`apps/desktop/src/main/index.ts`), la ligne de commande
+  (`apps/cli/src/main.ts`) ; les tests et `tools/` construisent les leurs. Une fonction qui lit un registre le
+  reçoit en paramètre, jamais d'un module. Les classes d'un bundle de scripts appartiennent à ce bundle et passent
+  au moteur en paramètre.
   Une racine n'accepte aucune mise à jour à chaud : en dev, une édition sous ce qu'elle active recharge la
   fenêtre. `test/architecture.test.ts` vérifie les racines.
 - **Un module est un dossier, et le noyau ne le nomme pas.** `modules/<id>/` contient un `package.json`
   (`@three-studio/<id>`, son manifeste : ses modules et ses paquets tiers y sont déclarés) et une partie
-  par couche où il a quelque chose, `src/core`, `src/runtime`, `src/editor`, chacune avec un `index.ts`
-  qui exporte son `activate` et s'importe par `@three-studio/<id>/<partie>`. Une partie n'atteint le noyau
+  par couche où il a quelque chose, `src/core`, `src/runtime`, `src/editor`, `src/backend` — ce qu'il fait
+  côté projet, dans le main —, chacune avec un `index.ts` qui exporte son `activate` et s'importe par
+  `@three-studio/<id>/<partie>` ; `src/host-api` définit ce que sa fenêtre et son backend se disent, et
+  n'active rien. Une partie n'atteint le noyau
   que par les points d'entrée de ses paquets (`@three-studio/core`, jamais un chemin profond), à sa couche
   ou en dessous ; ses propres parties plus basses et celles d'un module déclaré par leur chemin de paquet ;
   un import relatif ne sort pas de sa partie. Un type de composant s'ajoute au document depuis le module
@@ -162,7 +173,48 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   ne les voie ; `ipc.ts` enregistre par `serveChannels`, qui décode les arguments avant le handler. Un refus rejette
   l'appel avec le nom du canal et chaque faute à sa place (`[1].side: …`). Aucun paramètre optionnel ne traverse ; un
   payload se décode à côté de son type (dans core pour les siens), et un document reste du texte, décodé là où sont les
-  registres.
+  registres. Un canal du noyau est une ligne de ces tables. Celui d'une fonctionnalité ou d'un module est une
+  contribution : une valeur définie une fois — un id brandé préfixé par son propriétaire, les décodeurs de ses arguments et
+  de sa réponse — dans la partie `host-api` de son propriétaire, et servie par sa partie backend (`serveChannel`, dans
+  `BackendRegistries.channels`), que la racine du main active. Le preload la passe telle quelle sous un préfixe réservé
+  qu'il ajoute lui-même, et la fenêtre la décode (`callHost`, `listenHost` pour un événement) ; ce qu'un registre décrit
+  traverse en JSON et se lit avec les registres. Un handler reçoit l'hôte du backend (`BackendHost` : le projet ouvert, les
+  données et les réglages de l'application, `tell` vers chaque fenêtre de l'éditeur) et la fenêtre qui demande ; un service
+  du processus, comme le serveur de devices, est un accesseur à `WeakMap` sur cet hôte, fait au premier usage. Ce qu'un
+  handler écrit dans `assets/` passe par `Project.writeAssets`, et chaque fenêtre l'apprend par un delta. Un module ajoute
+  un canal sans toucher au noyau, ce que `test/probe.test.ts` vérifie.
+- **Le main tient un projet ouvert, et sa racine fait son état.** Le projet ouvert (`Project`,
+  `@three-studio/project`) est un par processus : `createProject` ou `openProject` le fait avec ce que l'hôte lui
+  donne (`ProjectHost` : ses registres, l'emplacement du player), la session le tient — ouvrir son dossier le reprend,
+  un autre dossier le remplace — et la dernière fenêtre du projet le rend. Ses méthodes sont ses portes — ses scènes,
+  sa base d'assets et ses bibliothèques, ses imports, ses scripts, son export, un lancement sur un device —, sa file
+  est la seule à écrire `project.json`, et le disque reste la vérité ; ses sessions d'import et les dossiers que ses
+  exports occupent partent avec lui, et une progression se passe à l'appel qu'elle suit. Une fenêtre ne nomme jamais
+  la racine d'un projet : le main lui ouvre celui pour lequel il l'a construite, et chaque chemin qu'elle nomme se
+  résout dedans. Le main est une coquille — fenêtres et dialogues, protocoles `studio-*`, données de l'application,
+  serveur de devices — qui lit le projet ouvert : `index.ts` fait la session et la table des fenêtres et les passe en
+  paramètre, le main ne tient aucun état de module, ce que le ratchet compte, et `ipc.ts` n'importe pas Electron : ses
+  tests tournent en Node.
+- **Un changement d'asset est dit par le projet, en delta, à chaque fenêtre.** Le projet ouvert tient l'index de ses
+  assets en mémoire : il parcourt `assets/` une fois, puis chaque changement — une de ses méthodes, un import, ce qu'un
+  nouveau parcours trouve quand une fenêtre de l'éditeur reprend le focus — passe par une seule file et donne un delta :
+  les entrées ajoutées ou changées, entières, les ids partis, les documents de bibliothèque écrits, les assets à charger
+  de nouveau. Ce qui écrit dans `assets/` passe par cette file. Un delta porte son numéro et va à chaque fenêtre, la
+  demandeuse comprise, par ce que l'hôte donne au projet (`ProjectHost.onAssetsChanged`) ; la réponse d'un appel ne porte
+  que le numéro où il a mené, que la fenêtre attend d'avoir atteint, et un manifeste entier ne passe qu'à l'ouverture.
+  Une copie réduite se fait hors de la file, et un asset n'est dit qu'avec sa copie. Un fichier changé hors de l'éditeur
+  se reconnaît à sa date et à sa taille : son sidecar en reprend le hash, sa copie est refaite, et l'URL d'un asset porte
+  ce hash, sans quoi une page redessine l'image qu'elle tient déjà.
+- **La ligne de commande construit ce que l'éditeur exporte, à l'octet près.** `apps/cli` (`@three-studio/cli`, commande
+  `three-studio-cli`) est une racine sans Electron : les parties core et backend, sur le même projet ouvert. `build`
+  exporte un profil dans un dossier, `check` lit tout un projet et compile ses scripts sans rien construire, `verify`
+  compare un build à son `files.json`. Ce qui part dans un build ne dépend ni du chemin du projet, ni de la date, ni de
+  l'ordre d'un dossier ou d'une session : ce qui s'écrit en liste est trié, ce que `apps/cli/test/sameBytes.test.ts`
+  vérifie sur un checkout sans `.studio/`. sharp, esbuild et meshoptimizer ont la même version exacte partout où un
+  workspace en dépend, ce que `test/packages.test.ts` vérifie, et une version qui change les octets d'une copie
+  incrémente `IMPORT_PIPELINE_VERSION`. Ce qu'on a demandé va sur stdout, ce qui se dit en chemin sur stderr ; le code de
+  sortie est 0, 1 quand la réponse est non, 2 quand la commande est mal écrite. Le paquet se publie à la main avec chaque
+  version : il refuse un projet d'un autre format que le sien.
 - **Une fenêtre de l'éditeur tient ses services.** La racine de l'app de bureau les fait
   (`createEditorServices(registries, host, overlays)`) avant le premier rendu ; on les lit par `useServices()` en React,
   par `ctx.services` dans une commande, par le contexte d'une extension de pane et en paramètre partout ailleurs, jamais
@@ -195,10 +247,13 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   est un composant (`Icon`), et aucune API de contribution n'expose la bibliothèque du dock. Un module ajoute chacun
   d'eux sans toucher au noyau, ce que `test/probe.test.ts` vérifie avec le module d'essai de `test/probe/`.
 - **Les paquets du noyau suivent un ordre, pas une pile.** `packages/core` n'importe rien d'autre que `.` et `node:` ;
-  `packages/host-api` — le contrat entre l'app de bureau et ses fenêtres — n'importe que core ; `packages/runtime`
-  n'importe que core, jamais host-api ni l'éditeur ; `packages/ui` — le kit — n'importe aucun paquet du dépôt ;
-  l'éditeur importe les quatre ; aucun paquet n'importe une app. `test/architecture.test.ts` vérifie cet ordre. Les paquets publiés portent la version de la racine, se nomment à
-  cette version exacte et se construisent dans l'ordre (`build:packages`), ce que `test/packages.test.ts` vérifie.
+  `packages/host-api` — le contrat entre l'app de bureau et ses fenêtres — n'importe que core ; `packages/project` —
+  le projet ouvert, en Node — n'importe que core et host-api, et un paquet tiers dans son seul dossier : sharp dans
+  `src/images/`, esbuild dans `src/scripts/`, meshoptimizer dans `src/copies/` ; Electron ne s'importe que dans
+  `apps/desktop` ; `packages/runtime` n'importe que core, jamais host-api ni l'éditeur ; `packages/ui` — le kit —
+  n'importe aucun paquet du dépôt ; l'éditeur importe core, host-api, runtime et ui ; aucun paquet n'importe une app.
+  `test/architecture.test.ts` vérifie cet ordre. Les paquets publiés portent la version de la racine, se nomment à cette
+  version exacte et se construisent dans l'ordre (`build:packages`), ce que `test/packages.test.ts` vérifie.
 - **Le kit ne connaît que ce qu'on lui donne.** `@three-studio/ui` dessine les fenêtres — dialogues, menus, popovers,
   tooltips, toasts, prompts — et n'importe que react, react-dom, lucide-react et qr, ce que
   `test/architecture.test.ts` vérifie : ce qu'une surface montre lui arrive en props, et l'éditeur branche ses stores

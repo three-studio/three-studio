@@ -1,4 +1,4 @@
-import type { GlbContents, GltfAccessor, GltfJson } from '../../../apps/desktop/src/main/glb';
+import type { GlbContents, GltfAccessor, GltfJson } from '../../../packages/project/src/copies/glb';
 import { encodePng } from './png';
 
 /*
@@ -305,6 +305,11 @@ function imageRow(role: ImageRole, side: number, seed: number): (y: number, rgb:
       }
     }
   };
+}
+
+/** A base colour of the model's own kind, as a PNG file. */
+export function baseColorPng(side: number): Buffer {
+  return encodePng({ width: side, height: side, fillRow: imageRow('baseColor', side, 0) });
 }
 
 /** The texture-heavy model, as a document and its blob. Encoding the images is most of its cost. */

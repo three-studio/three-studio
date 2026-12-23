@@ -17,10 +17,9 @@ import {
   renderingMaxPixelRatio,
   type Setting,
 } from '@three-studio/core';
-import { formatBytes } from '../import/preview/facts';
 import { showInFileManagerLabel } from '../platform';
 import type { LogLevel } from '../services/console';
-import type { Platform } from '@three-studio/host-api';
+import { DEVICE_CHANNELS, callHost, formatBytes, type Platform } from '@three-studio/host-api';
 import type { ToastInput } from '@three-studio/ui';
 import type { ViewportServices } from '../viewport/viewportServices';
 import { canCapture, deviceLink, hasSlid, holderName, localDeviceUrl } from '../services/devices';
@@ -203,7 +202,7 @@ async function sendLaunch(
   services: ViewportServices,
   snapshot: LaunchSnapshot,
 ): Promise<DeviceServerStatus | null> {
-  const status = await services.host.devices.launch(encodeLaunchSnapshot(registries, snapshot));
+  const status = await callHost(services.host, DEVICE_CHANNELS.launch, encodeLaunchSnapshot(registries, snapshot));
   if (status !== null) services.devices.launched(status, snapshot);
   return status;
 }
@@ -276,7 +275,7 @@ export async function relaunchOnDevices(
  */
 export async function restartDevice(services: ViewportServices, id: string): Promise<void> {
   try {
-    await services.host.devices.restart(id);
+    await callHost(services.host, DEVICE_CHANNELS.restart, id);
   } catch (cause) {
     showFailure(services, 'Could not restart the device', cause);
   }
@@ -303,7 +302,7 @@ export async function captureDevice(services: ViewportServices, id: string): Pro
   });
   services.devices.setCapturing(id, true);
   try {
-    const shot = await services.host.devices.screenshot(id);
+    const shot = await callHost(services.host, DEVICE_CHANNELS.screenshot, id);
     if (shot === null) {
       services.notifications.dismiss(toastId);
       return;
@@ -321,9 +320,9 @@ export async function captureDevice(services: ViewportServices, id: string): Pro
           label: showInFileManagerLabel(services.host.platform),
           primary: true,
           onClick: () => {
-            services.host.devices
-              .revealScreenshot(shot.path)
-              .catch((cause: unknown) => showFailure(services, 'Could not show the screenshot', cause));
+            callHost(services.host, DEVICE_CHANNELS.revealScreenshot, shot.path).catch((cause: unknown) =>
+              showFailure(services, 'Could not show the screenshot', cause),
+            );
           },
         },
       ],
@@ -351,7 +350,7 @@ export async function captureFrames(services: ViewportServices): Promise<void> {
 
 export async function stopServer(services: ViewportServices): Promise<void> {
   try {
-    await services.host.devices.stop();
+    await callHost(services.host, DEVICE_CHANNELS.stop);
     services.notifications.push({ kind: 'info', title: 'Device server stopped' });
     services.console.append('log', 'Device server stopped.');
   } catch (cause) {
@@ -385,7 +384,7 @@ async function writeDeviceSetting(
   value: unknown,
 ): Promise<DeviceServerStatus> {
   await services.settings.setApplication({ [setting.id]: value });
-  return services.host.devices.status();
+  return callHost(services.host, DEVICE_CHANNELS.status);
 }
 
 /**
@@ -395,7 +394,7 @@ async function writeDeviceSetting(
 export async function chooseDevicePort(services: ViewportServices): Promise<void> {
   let current: DeviceServerStatus;
   try {
-    current = statusOf(services) ?? (await services.host.devices.status());
+    current = statusOf(services) ?? (await callHost(services.host, DEVICE_CHANNELS.status));
   } catch (cause) {
     showFailure(services, 'Could not read the device server', cause);
     return;
@@ -434,7 +433,7 @@ export async function chooseDevicePort(services: ViewportServices): Promise<void
 export async function takeBackPort(services: ViewportServices, toastId?: string): Promise<void> {
   const kept = statusOf(services)?.requestedPort;
   try {
-    const status = await services.host.devices.reclaimPort();
+    const status = await callHost(services.host, DEVICE_CHANNELS.reclaimPort);
     // Declined, or the server went meanwhile: nothing moved, nothing to say.
     if (!isRunning(status) || status.port !== status.requestedPort) return;
     if (status.launch === null) {
@@ -489,7 +488,7 @@ export async function makeNewLink(services: ViewportServices): Promise<void> {
   if (!confirmed) return;
 
   try {
-    const status = await services.host.devices.regenerateToken();
+    const status = await callHost(services.host, DEVICE_CHANNELS.regenerateToken);
     if (!isRunning(status)) {
       services.notifications.push({
         kind: 'info',

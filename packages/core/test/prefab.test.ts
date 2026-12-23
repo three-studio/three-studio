@@ -16,7 +16,6 @@ import {
   rigidbodyType,
   scriptType,
   decodePrefab,
-  decodePrefabValue,
   expandPrefabs,
   findComponent,
   fixedId,
@@ -28,13 +27,14 @@ import {
   prefabJsonOf,
   prefabToScene,
   prefabVariantOf,
-  prefabsFromJson,
   sceneToPrefab,
-  serializePrefab,
   splitInstancedId,
   stableJson,
   unwrap,
   variantBaseOf,
+  prefabKind,
+  readDocument,
+  writeDocument,
   type AssetId,
   type Decoded,
   type PrefabDoc,
@@ -91,7 +91,7 @@ function instanceOf(_prefab: PrefabDoc, at: [number, number, number] = [0, 0, 0]
 const library = (prefab: PrefabDoc) => ({ get: (id: AssetId) => (id === PREFAB_1 ? prefab : undefined) });
 
 /** A prefab read from its text under the asset id its reader knows, by a reader that cannot go on without it. */
-const readPrefab = (text: string, id: AssetId = TREE): PrefabDoc => unwrap(decodePrefab(registries, text, id), 'Prefab file');
+const readPrefab = (text: string, id: AssetId = TREE): PrefabDoc => unwrap(readDocument(registries, prefabKind, text, id), 'Prefab file');
 
 /** Where each fault of a refused prefab sits, by its code and its path. */
 const where = (decoded: Decoded<unknown>): string[] =>
@@ -105,7 +105,7 @@ describe('a prefab as text', () => {
   it('is written key-sorted with the tables it holds and their versions, and read back as it was', () => {
     const prefab = { ...treePrefab(), id: TREE };
 
-    const text = serializePrefab(registries, prefab);
+    const text = writeDocument(registries, prefabKind, prefab);
 
     // Sorting it again changes nothing, and it lists the types it holds a
     // component of, each with its version, as a scene's file does.
@@ -113,7 +113,7 @@ describe('a prefab as text', () => {
     expect(JSON.parse(text).componentVersions).toEqual({ mesh: 1 });
     expect(Object.keys(JSON.parse(text).components)).toEqual(['mesh']);
     expect(readPrefab(text)).toEqual(prefab);
-    expect(serializePrefab(registries, readPrefab(text))).toBe(text);
+    expect(writeDocument(registries, prefabKind, readPrefab(text))).toBe(text);
   });
 
   it.each([[8], [10], [undefined]])('is refused at version %j, in one line and nothing converted', (version) => {
@@ -136,7 +136,7 @@ describe('a prefab as text', () => {
    * hand edit or a copied file makes disagree with the first.
    */
   it('holds no id of its own, and takes the one its reader knows it by', () => {
-    const text = serializePrefab(registries, treePrefab());
+    const text = writeDocument(registries, prefabKind, treePrefab());
 
     expect(JSON.parse(text)).not.toHaveProperty('id');
     expect(readPrefab(text, TREE).id).toBe(TREE);
@@ -146,59 +146,47 @@ describe('a prefab as text', () => {
   it('refuses a file that still names an id of its own', () => {
     const text = jsonOf({ ...prefabJsonOf(registries, treePrefab()), id: TREE });
 
-    expect(where(decodePrefab(registries, text, TREE))).toEqual(['field.unexpected id']);
+    expect(where(readDocument(registries, prefabKind, text, TREE))).toEqual(['field.unexpected id']);
   });
 
   it('is refused when its root is no entity of it, where every copy would hang under an entity named nothing', () => {
     const json = prefabJsonOf(registries, treePrefab());
 
-    expect(where(decodePrefab(registries, jsonOf({ ...json, root: '' }), TREE))).toEqual(['field.invalid root']);
-    expect(where(decodePrefab(registries, jsonOf({ ...json, root: 7 }), TREE))).toEqual(['field.invalid root']);
-    expect(where(decodePrefab(registries, jsonOf({ ...json, root: undefined }), TREE))).toEqual(['field.missing root']);
-    expect(where(decodePrefab(registries, jsonOf({ ...json, root: 'nobody' }), TREE))).toEqual(['field.invalid root']);
+    expect(where(readDocument(registries, prefabKind, jsonOf({ ...json, root: '' }), TREE))).toEqual(['field.invalid root']);
+    expect(where(readDocument(registries, prefabKind, jsonOf({ ...json, root: 7 }), TREE))).toEqual(['field.invalid root']);
+    expect(where(readDocument(registries, prefabKind, jsonOf({ ...json, root: undefined }), TREE))).toEqual(['field.missing root']);
+    expect(where(readDocument(registries, prefabKind, jsonOf({ ...json, root: 'nobody' }), TREE))).toEqual(['field.invalid root']);
   });
 
   it('refuses a type written at another version, as a scene does', () => {
     const lamp = createLightEntity('point');
-    const file = JSON.parse(serializePrefab(registries, prefabWith('Lamp', [lamp], lamp.entity.id)));
+    const file = JSON.parse(writeDocument(registries, prefabKind, prefabWith('Lamp', [lamp], lamp.entity.id)));
     file.componentVersions.light = 2;
 
-    expect(where(decodePrefab(registries, JSON.stringify(file), LAMP))).toEqual(['type.version componentVersions.light']);
+    expect(where(readDocument(registries, prefabKind, JSON.stringify(file), LAMP))).toEqual(['type.version componentVersions.light']);
   });
 
   it('keeps a type no module here defines, at its version, and writes both back byte for byte', () => {
     const trunk = createMeshEntity('cylinder');
-    const file = JSON.parse(serializePrefab(registries, prefabWith('Tree', [trunk], trunk.entity.id)));
+    const file = JSON.parse(writeDocument(registries, prefabKind, prefabWith('Tree', [trunk], trunk.entity.id)));
     file.components['plugin.sway'] = { [trunk.entity.id]: { 'sway-1': { id: 'sway-1', type: 'plugin.sway', gust: 2 } } };
     file.componentVersions['plugin.sway'] = 4;
     const text = stableJson(file);
 
-    expect(serializePrefab(registries, readPrefab(text))).toBe(text);
+    expect(writeDocument(registries, prefabKind, readPrefab(text))).toBe(text);
   });
 
   it('holds its entities in a Map once read', () => {
-    const read = readPrefab(serializePrefab(registries, treePrefab()));
+    const read = readPrefab(writeDocument(registries, prefabKind, treePrefab()));
 
     expect(read.entities).toBeInstanceOf(Map);
     expect(read.entities.size).toBe(2);
   });
 
-  it('is read out of the JSON a manifest holds, each one under its key, as the player reads them', () => {
-    const tree = { ...treePrefab(), id: TREE };
-    // As `build.json` is written, and fetched.
-    const fetched = JSON.parse(jsonOf({ [TREE]: prefabJsonOf(registries, tree) }));
-
-    const read = prefabsFromJson(registries, fetched);
-
-    expect(read.get(TREE)?.entities).toBeInstanceOf(Map);
-    expect(read.get(TREE)).toEqual(tree);
-    expect(unwrap(decodePrefabValue(registries, fetched[TREE], TREE), 'Prefab')).toEqual(tree);
-  });
-
   it('refuses a document handed over as it stands, which no file holds', () => {
     // A document is no file: its tables are Maps, and it carries what a file
     // writes elsewhere or not at all.
-    expect(decodePrefabValue(registries, treePrefab(), TREE).ok).toBe(false);
+    expect(decodePrefab(registries, treePrefab(), TREE).ok).toBe(false);
   });
 });
 

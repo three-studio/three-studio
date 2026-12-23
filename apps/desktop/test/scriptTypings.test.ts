@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { CACHE_DIR, activateCore, assertDefined } from '@three-studio/core';
 import { activateRuntime, createRuntimeRegistries, reservedScriptNames, scriptTypings } from '@three-studio/runtime';
 import { describe, expect, it } from 'vitest';
-import { writeScriptTypings } from '../src/main/scripts';
+import { writeScriptTypings } from '../../../packages/project/src/scripts/scripts';
 
 /*
  * The typings the editor writes into a project, compiled against the runtime

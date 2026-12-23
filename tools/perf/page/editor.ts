@@ -4,7 +4,7 @@
  * handles `devtools.ts` declares on `window`.
  */
 
-import type { AssetId, EntityId, SceneId } from '@three-studio/core';
+import type { AssetId, EntityId, MaterialDef, SceneId } from '@three-studio/core';
 
 /** Which of the editor's handles the window has, and whether it believes it has the focus: 1 or 0 each. */
 export function editorHandles(): Record<string, number> {
@@ -568,7 +568,7 @@ export function assetsLoaded(count: number): Promise<Record<string, number>> {
   });
 }
 
-/** One `studio.assets.list()` — the scan, over IPC — timed in ms. */
+/** One `studio.assets.list()` — every asset, and every document's text, over IPC — timed in ms. */
 export async function listAssets(): Promise<Record<string, number>> {
   const host = window.__studioServices?.host;
   if (!host) throw new Error('no services');
@@ -578,23 +578,130 @@ export async function listAssets(): Promise<Record<string, number>> {
 }
 
 /**
- * One assets action, as the Project panel calls it, timed in ms: the IPC, the
- * main process's work, and the service adopting what came back. Refused when
- * the service says it failed, since a failed move times nothing.
+ * One assets action, as the editor's own code calls it, timed in ms: the IPC,
+ * the main process's work, and the window applying the delta it led to. Refused
+ * when the service says it failed, since a failed move times nothing.
+ * `askedAt` is when it was asked, in epoch ms: what another window's hearing of
+ * it is counted from.
  */
 export async function assetAction(
-  action: { kind: 'move'; path: string; folder: string } | { kind: 'renameFolder'; folder: string; name: string } | { kind: 'refresh' },
+  action:
+    | { kind: 'move'; path: string; folder: string }
+    | { kind: 'renameFolder'; folder: string; name: string }
+    | { kind: 'remove'; path: string }
+    | { kind: 'createMaterial'; name: string; id: AssetId; material: MaterialDef },
 ): Promise<Record<string, number>> {
   const assets = window.__studioServices?.assets;
   if (!assets) throw new Error('no services');
   const started = performance.now();
   if (action.kind === 'move') await assets.move(action.path, action.folder);
   else if (action.kind === 'renameFolder') await assets.renameFolder(action.folder, action.name);
-  else await assets.refresh();
+  else if (action.kind === 'remove') await assets.remove(action.path);
+  else {
+    const kind = window.__studioRegistries?.assetKinds.get('material');
+    if (!kind) throw new Error('no material kind');
+    await assets.createDocument(kind, action.name, action.material, action.id);
+  }
   const ms = performance.now() - started;
   const error = assets.store.getState().error;
   if (error !== null) throw new Error(`${action.kind} failed: ${error}`);
-  return { ms };
+  return { ms, askedAt: performance.timeOrigin + started };
+}
+
+/**
+ * Opens a scene of the project, by name, in a window of its own, as Open Scene
+ * ▸ In New Window does.
+ */
+export async function openSceneBeside(name: string): Promise<void> {
+  const services = window.__studioServices;
+  const scene = services?.project.store.getState().scenes.find((candidate) => candidate.name === name);
+  if (!services || !scene) throw new Error(`no scene is named ${name}`);
+  await services.host.project.openSceneWindow(scene.id);
+}
+
+/**
+ * Starts watching what the window holds at an asset's path, and answers at
+ * once: the change comes from elsewhere — another window, the disk — and the
+ * driver asks for it only once this has answered, so that it cannot come first.
+ */
+export function watchAsset(path: string): void {
+  const assets = window.__studioServices?.assets;
+  if (!assets) throw new Error('no services');
+  const held = (): string | null => assets.store.getState().manifest.assets.find((asset) => asset.path === path)?.hash ?? null;
+  const before = held();
+  window.__perfArrival = new Promise((resolve, reject) => {
+    const late = setTimeout(() => {
+      stop();
+      reject(new Error(`the window never came to hold another ${path}`));
+    }, 30_000);
+    const stop = assets.store.subscribe(() => {
+      const now = held();
+      if (now === null || now === before) return;
+      clearTimeout(late);
+      stop();
+      resolve(performance.timeOrigin + performance.now());
+    });
+  });
+}
+
+/** When the window came to hold what `watchAsset` waits for, in epoch ms: a clock two windows share. */
+export async function assetArrived(): Promise<Record<string, number>> {
+  if (window.__perfArrival === undefined) throw new Error('nothing is watched');
+  return { at: await window.__perfArrival };
+}
+
+/**
+ * One file imported as the Import dialog imports it — staged, then confirmed
+ * with the settings it opens with — timed in ms until the window lists it, its
+ * scaled copy made.
+ *
+ * Meanwhile a call the main process answers from memory is asked every 10 ms,
+ * and `stallMs` is its longest answer: how long the main's thread was held,
+ * every window's calls waiting with it.
+ */
+export async function importTexture(
+  file: string,
+): Promise<{ ms: number; stallMs: number; id: string; path: string; importedPath: string | null }> {
+  const services = window.__studioServices;
+  if (!services) throw new Error('no services');
+  const dialog = services.import;
+  let importing = true;
+  let stallMs = 0;
+  const watch = async (): Promise<void> => {
+    while (importing) {
+      const asked = performance.now();
+      await services.host.settings.application();
+      stallMs = Math.max(stallMs, performance.now() - asked);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  };
+  const staged = new Promise<void>((resolve) => {
+    const stop = dialog.store.subscribe((state) => {
+      if (state.sessionId === null) return;
+      stop();
+      resolve();
+    });
+  });
+
+  const watching = watch();
+  try {
+    const started = performance.now();
+    const result = dialog.open([file]);
+    // Whichever comes first: files the main process refuses to stage answer
+    // with no dialog to confirm.
+    if ((await Promise.race([staged, result])) === null) throw new Error(`${file} was not staged`);
+    await dialog.confirm();
+    const ms = performance.now() - started;
+    // An import that fails keeps its dialog open, and its answer waiting.
+    const { error } = dialog.store.getState();
+    if (error !== null) throw new Error(`importing ${file} failed: ${error}`);
+    const entry = (await result)?.[0];
+    if (entry === undefined) throw new Error(`${file} was not imported`);
+    return { ms, stallMs, id: entry.id, path: entry.path, importedPath: entry.importedPath };
+  } finally {
+    importing = false;
+    await watching;
+  }
 }
 
 /** Resolves once the running game has published its scene API from `name`: its Director has started. */

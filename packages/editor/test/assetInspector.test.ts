@@ -25,7 +25,7 @@ import { deriveRows } from '../src/inspector/derivePane';
 import { isSeparator } from '../src/inspector/fields';
 import { selectUndoLabel } from '../src/services/documents';
 import { builtInRegistries } from './registries';
-import { seed, seedDocuments, testHost, testServices, watchSaves } from './services';
+import { assetsHost, seed, seedDocuments, testHost, testServices, watchSaves } from './services';
 
 /*
  * An asset clicked in the Project panel is shown by the Inspector, from what
@@ -149,11 +149,15 @@ describe("a texture's settings", () => {
 
   it('are applied through the assets service, the reload recorded, under one toast', async () => {
     const sharper = { ...brick, settings: sharpened(brick) };
-    const host = testHost({ 'assets:setSettings': () => sharper });
+    const host = assetsHost(
+      () => ({ assets: [brick] }),
+      (tell) => ({ 'assets:setSettings': () => tell({ entries: [sharper], reloaded: [BRICK] }) }),
+    );
     const services = testServices({ registries, host: host.bridge });
-    seed(services.assets.store, { manifest: { ...services.assets.store.getState().manifest, assets: [brick] } });
+    await services.assets.refresh();
 
-    await applyAssetSettings(services, brick, sharper.settings);
+    // Whether it was applied: what lets the pane drop its draft.
+    expect(await applyAssetSettings(services, brick, sharper.settings)).toBe(true);
 
     expect(host.invoked).toContainEqual(['assets:setSettings', [brick.path, sharper.settings]]);
     expect(services.assets.byId(BRICK)).toEqual(sharper);
@@ -172,7 +176,7 @@ describe("a texture's settings", () => {
     const services = testServices({ registries, host: host.bridge });
     seed(services.assets.store, { manifest: { ...services.assets.store.getState().manifest, assets: [brick] } });
 
-    await applyAssetSettings(services, brick, sharpened(brick));
+    expect(await applyAssetSettings(services, brick, sharpened(brick))).toBe(false);
 
     expect(services.assets.byId(BRICK)).toBe(brick);
     expect(services.assets.store.getState().reloads.count).toBe(0);

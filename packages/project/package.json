@@ -1,0 +1,54 @@
+{
+  "name": "@three-studio/project",
+  "version": "0.6.0",
+  "type": "module",
+  "license": "MIT",
+  "homepage": "https://github.com/three-studio/three-studio#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/three-studio/three-studio.git",
+    "directory": "packages/project"
+  },
+  "bugs": {
+    "url": "https://github.com/three-studio/three-studio/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "description": "A Three Studio project on disk, in Node: its scenes, its assets and their import, its scripts, and its exports.",
+  "keywords": [
+    "three-studio",
+    "gamedev",
+    "project",
+    "node"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "files": [
+    "dist"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "//build": "Two passes, because the repo's TypeScript is the native compiler: it emits declarations but has no JS API, so the usual dts bundlers are out. tsc writes the type tree, esbuild bundles the JS. Bundling is not an optimisation — the sources use extensionless relative imports (moduleResolution: bundler), which no consumer's Node could resolve if they survived into the output.",
+  "//build-tsconfig": "esbuild discovers the *root* tsconfig.json on its own, and it honours `paths` — which map @three-studio/* onto sibling source. Without pointing it at the build config, whose `paths` are empty, esbuild inlines core and host-api into the bundle instead of leaving them as the dependencies they are.",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && esbuild src/index.ts --bundle --tsconfig=tsconfig.build.json --format=esm --platform=node --target=es2023 --packages=external --outfile=dist/index.js",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@three-studio/core": "0.6.0",
+    "@three-studio/host-api": "0.6.0",
+    "esbuild": "0.28.1",
+    "meshoptimizer": "1.1.1",
+    "sharp": "0.35.6"
+  }
+}

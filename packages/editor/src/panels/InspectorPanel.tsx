@@ -55,7 +55,7 @@ export function InspectorPanel() {
     () => ({
       overlays: services.overlays,
       assets: services.assets,
-      importAssets: async () => (await services.import.browse())?.imported ?? [],
+      importAssets: async () => (await services.import.browse()) ?? [],
       reveal: (assetId: AssetId) => revealAsset.run(contextForAsset(registries, services, assetId)),
     }),
     [registries, services],

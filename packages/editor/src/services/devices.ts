@@ -6,7 +6,7 @@ import {
   type LaunchSnapshot,
   type PortHolder,
 } from '@three-studio/core';
-import type { StudioBridge } from '@three-studio/host-api';
+import { DEVICE_CHANNELS, DEVICE_EVENTS, callHost, listenHost, type StudioBridge } from '@three-studio/host-api';
 import { createStore } from 'zustand';
 import type { ConsoleService, LogLine } from './console';
 import type { ReadonlyStore } from './store';
@@ -172,7 +172,7 @@ export function createDevicesService(host: StudioBridge, log: ConsoleService): D
   const read = async (): Promise<void> => {
     const before = heard;
     try {
-      const status = await host.devices.status();
+      const status = await callHost(host, DEVICE_CHANNELS.status);
       if (heard === before) hear(status);
     } catch {
       // Nothing to show without one; the next change will say.
@@ -183,11 +183,11 @@ export function createDevicesService(host: StudioBridge, log: ConsoleService): D
     store,
 
     watch: () => {
-      const unsubscribe = host.devices.onChanged((status) => {
+      const unsubscribe = listenHost(host, DEVICE_EVENTS.changed, (status) => {
         heard += 1;
         hear(status);
       });
-      const unsubscribeLogs = host.devices.onLog((logs) => appendDeviceLogs(log, logs));
+      const unsubscribeLogs = listenHost(host, DEVICE_EVENTS.log, (logs) => appendDeviceLogs(log, logs));
       void read();
       return () => {
         unsubscribe();

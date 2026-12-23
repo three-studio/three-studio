@@ -7,8 +7,6 @@ export type {
   BuildSize,
   Call,
   Calls,
-  DeviceCalls,
-  DevicesApi,
   ExportProgress,
   ExportResult,
   HostCalls,
@@ -19,17 +17,18 @@ export type {
   ProjectApi,
   ProjectCalls,
   SceneChange,
-  ScriptApi,
   SettingsApi,
   SettingsCalls,
-  ScriptBuildResult,
-  ScriptCalls,
   StudioBridge,
   WindowIdentity,
   WindowRole,
 } from './bridge';
-export { decodeAppDataNotice, decodeExportProgress, decodeExportResult, decodeSceneChange, decodeScriptBuildResult, isPlatform } from './bridge';
+export { decodeAppDataNotice, decodeExportProgress, decodeExportResult, decodeSceneChange, isPlatform } from './bridge';
+export { buildSizeTable, formatBytes } from './buildSize';
 export type { ArgumentsDecoder, BridgeHandlers, Channel, Channels, ChannelsOf, HandlersOf, HostEvent } from './channels';
 export { CHANNELS, EVENTS, noArguments, oneArgument, threeArguments, twoArguments } from './channels';
 export { createStudioBridge, type HostTransport } from './client';
-export { hearEvent, sendEvent, serveChannels, type EventTarget, type HostHandle } from './host';
+export { callHost, contributedName, listenHost, type ContributedChannel, type ContributedEvent } from './contributed';
+export { DEVICE_CHANNELS, DEVICE_EVENTS } from './devices';
+export { handleOf, hearEvent, sendEvent, serveChannels, type EventTarget, type HostHandle } from './host';
+export { SCRIPT_CHANNELS, decodeScriptBuildResult, type ScriptBuildResult } from './scripts';

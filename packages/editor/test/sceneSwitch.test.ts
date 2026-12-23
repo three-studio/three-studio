@@ -19,7 +19,7 @@ import { addEntity, renameEntity } from '../src/commands/sceneCommands';
 import { selectSceneUnsaved, selectWindowUnsaved } from '../src/services/documents';
 import type { EditorServices } from '../src/services/services';
 import { builtInRegistries } from './registries';
-import { seed, testHost, testServices, seedDocuments } from './services';
+import { savingInto, seed, testHost, testServices, seedDocuments } from './services';
 
 /*
  * A window shows another scene in place: no reload. It brings forward the
@@ -112,9 +112,9 @@ function windowOnMain() {
       if (file === undefined) throw new Error(`There is no file at ${path}.`);
       return file;
     },
-    'project:saveScene': (input: { scenePath: string; contents: string }) => {
+    'project:saveScene': (scenePath: string, contents: string) => {
       if (main.saveFails) throw new Error('disk full');
-      main.files.set(input.scenePath, input.contents);
+      main.files.set(scenePath, contents);
     },
     'project:createScene': (name: string) => {
       const entry: SceneEntry = { id: fixedId('scene', 'new'), name, path: `scenes/${name}.scene.json`, shadowedBy: null };
@@ -127,9 +127,9 @@ function windowOnMain() {
       return sceneChange(entry);
     },
     'project:deleteScene': () => ({ project: startingOn(BOSS.id), scenes: [BOSS], refusedScenes: [] }),
-    'assets:saveDocument': undefined,
+    'assets:saveDocument': savingInto(() => services.assets),
   });
-  const services = testServices({ registries, host: host.bridge });
+  const services: EditorServices = testServices({ registries, host: host.bridge });
 
   let address = `file:///index.html?scene=${MAIN.id}`;
   vi.stubGlobal('window', {

@@ -13,7 +13,8 @@ import {
   X,
 } from 'lucide-react';
 import { createPhysicsMaterial, physicsMaterialKind, createAssetId } from '@three-studio/core';
-import { useEffect, useMemo, useState, type DragEvent } from 'react';
+import { SCRIPT_CHANNELS, callHost } from '@three-studio/host-api';
+import { useMemo, useState, type DragEvent } from 'react';
 import { useStore } from 'zustand';
 import { childFolders, filterAndSortAssets } from '../services/assets';
 import { createFolder } from '../commands/assetCommands';
@@ -58,10 +59,6 @@ export function ProjectPanel() {
   // then survives this panel being closed and reopened without a store of its
   // own, and without inventing a project preference nobody asked for.
   const [previewVolume, setPreviewVolume] = useState(() => audio.preview.volume);
-
-  useEffect(() => {
-    void store.refresh();
-  }, [store]);
 
   const assets = useMemo(
     () => filterAndSortAssets({ kinds, manifest, query, kindFilter, folder, sortKey, sortAscending }),
@@ -132,13 +129,9 @@ export function ProjectPanel() {
                   : 'A script name becomes a class name: letters, digits and underscores only.',
             }).then((name) => {
               if (!name) return;
-              void services.host.scripts
-                .create(name)
-                .then(() => store.refresh())
-                .then(() => services.scripts.build())
-                .catch((cause: unknown) => {
-                  console.error('[scripts] could not create the script:', cause);
-                });
+              void callHost(services.host, SCRIPT_CHANNELS.create, name).catch((cause: unknown) => {
+                console.error('[scripts] could not create the script:', cause);
+              });
             });
           }}
           className="flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-ink-muted hover:bg-surface-3 hover:text-ink"

@@ -15,12 +15,12 @@ import {
   noOverrides,
   createEmptyScene,
   createMeshEntity,
+  decodeBuildManifest,
   decodeScene,
   encodeLaunchSnapshot,
   fixedId,
   insertEntity,
   serializeScene,
-  type BuildManifest,
   type SettingsValues,
   type LaunchSnapshot,
   unwrap,
@@ -29,15 +29,14 @@ import {
 } from '@three-studio/core';
 import { settingsWith } from '../../../packages/core/test/fixtures';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { scanAssets } from '../src/main/assetScan';
 import { isOwnHost } from '../src/main/devices/addresses';
 import { DeviceLink } from '../src/main/devices/deviceLink';
-import { prepareLaunch, type Launch } from '../src/main/devices/launch';
 import { createDeviceHandler } from '../src/main/devices/routes';
 import { WAITING_PAGE } from '../src/main/devices/waitingPage';
-import { createProject, discoverScenes, readProject } from '../src/main/project';
+import { createProject, type Launch, type Project } from '@three-studio/project';
 import { pngOf } from './png';
-import { builtInRegistries, sidecarText } from './registries';
+import { sidecarText } from '../../../packages/project/test/registries';
+import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
 
@@ -56,7 +55,7 @@ const TEX_BRICK = fixedId('asset', 'tex-brick');
 
 let server: Server;
 let port = 0;
-let root = '';
+let project: Project;
 let templateDir = '';
 let link: DeviceLink;
 let launch: Launch;
@@ -177,7 +176,7 @@ function hello(device: string): Record<string, unknown> {
 const under = (path: string): string => `/${TOKEN}/${path}`;
 
 async function writeAsset(path: string, id: string, kind: AssetKind, contents: string): Promise<void> {
-  const file = join(root, path);
+  const file = join(project.path, path);
   await mkdir(join(file, '..'), { recursive: true });
   await writeFile(file, contents, 'utf8');
   await writeFile(
@@ -187,17 +186,22 @@ async function writeAsset(path: string, id: string, kind: AssetKind, contents: s
   );
 }
 
+/** The project's scene in the file of that name. */
+const sceneAt = async (file: string) =>
+  assertDefined((await project.load(null)).scenes.find((scene) => scene.path.endsWith(file)), file);
+
 beforeAll(async () => {
   const parent = await mkdtemp(join(tmpdir(), 'studio-routes-'));
-  root = (await createProject(registries, 'Races', parent)).summary.path;
+  project = await createProject({ registries, playerRoots: [], onAssetsChanged: () => undefined }, 'Races', parent);
   // The project's one scene, before the others below join it.
-  const [main] = (await discoverScenes(root)).scenes;
+  const opened = await project.load(null);
+  const main = assertDefined(opened.scenes[0], 'the project’s scene');
 
   await writeAsset(`${ASSETS_DIR}/textures/brick.png`, TEX_BRICK, 'texture', 'source bytes');
 
   // A glTF naming its buffer and an image one folder down, with a space in it,
   // and a file beside it that it does not name.
-  const models = join(root, ASSETS_DIR, 'models');
+  const models = join(project.path, ASSETS_DIR, 'models');
   await mkdir(join(models, 'textures'), { recursive: true });
   await writeFile(join(models, 'Tri.bin'), 'buffer bytes', 'utf8');
   await writeFile(join(models, 'textures', 'Tri Color.png'), 'image bytes', 'utf8');
@@ -217,9 +221,9 @@ beforeAll(async () => {
   await writeFile(join(models, 'mats', 'wood.png'), 'wood bytes', 'utf8');
   await writeFile(join(models, 'Crate.obj'), 'mtllib mats/Crate.mtl\nv 0 0 0\n', 'utf8');
 
-  await mkdir(join(root, ASSETS_DIR, 'scripts'), { recursive: true });
+  await mkdir(join(project.path, ASSETS_DIR, 'scripts'), { recursive: true });
   await writeFile(
-    join(root, ASSETS_DIR, 'scripts', 'Spin.ts'),
+    join(project.path, ASSETS_DIR, 'scripts', 'Spin.ts'),
     `import { Behaviour } from '@three-studio/runtime';\nexport default class Spin extends Behaviour {}\n`,
     'utf8',
   );
@@ -228,45 +232,37 @@ beforeAll(async () => {
   // not empty, and the route has to carry one in a URL a segment at a time.
   const other = createEmptyScene();
   otherSceneJson = `${serializeScene(registries, other)}\n`;
-  await writeFile(join(root, SCENES_DIR, 'Other.scene.json'), otherSceneJson, 'utf8');
-  await mkdir(join(root, SCENES_DIR, 'levels'), { recursive: true });
+  await writeFile(join(project.path, SCENES_DIR, 'Other.scene.json'), otherSceneJson, 'utf8');
+  await mkdir(join(project.path, SCENES_DIR, 'levels'), { recursive: true });
   const slashed = JSON.parse(serializeScene(registries, createEmptyScene())) as Record<string, unknown>;
   slashed['id'] = 'levels/Two';
-  await writeFile(join(root, SCENES_DIR, 'levels', 'Two.scene.json'), JSON.stringify(slashed), 'utf8');
+  await writeFile(join(project.path, SCENES_DIR, 'levels', 'Two.scene.json'), JSON.stringify(slashed), 'utf8');
 
-  const scenes = (await discoverScenes(root)).scenes;
-  entryId = main!.id;
-  slashedId = scenes.find((scene) => scene.path.endsWith('Two.scene.json'))!.id;
-  const scene = unwrap(decodeScene(registries, await readFile(join(root, main!.path), 'utf8')), 'Scene file');
+  entryId = main.id;
+  slashedId = (await sceneAt('Two.scene.json')).id;
+  const scene = unwrap(decodeScene(registries, opened.sceneJson), 'Scene file');
   const crate = createMeshEntity('box');
   crate.entity.name = 'Unsaved Crate';
   insertEntity(scene, crate);
-  const { settings } = await readProject(root);
   const snapshot: LaunchSnapshot = {
     version: LAUNCH_SNAPSHOT_VERSION,
-    entry: { id: main!.id, name: main!.name, scene },
-    materials: new Map(),
-    physicsMaterials: new Map(),
-    prefabs: new Map(),
-    settings,
+    entry: { id: main.id, name: main.name, scene },
+    libraries: new Map(),
+    settings: opened.project.settings,
   };
-  const prepared = await prepareLaunch(
-    registries,
-    root,
-    receiveLaunch(registries, encodeLaunchSnapshot(registries, snapshot)),
-  );
+  const prepared = await project.prepareLaunch(receiveLaunch(registries, encodeLaunchSnapshot(registries, snapshot)));
 
   // A scaled copy, given by hand: what a device should download in place of
   // the source, under the source's name.
   const copy = `${CACHE_DIR}/imported/tex-brick/copy.png`;
-  await mkdir(join(root, CACHE_DIR, 'imported', 'tex-brick'), { recursive: true });
-  await writeFile(join(root, copy), 'scaled bytes', 'utf8');
+  await mkdir(join(project.path, CACHE_DIR, 'imported', 'tex-brick'), { recursive: true });
+  await writeFile(join(project.path, copy), 'scaled bytes', 'utf8');
   const assets = new Map(prepared.assets);
   assets.set(TEX_BRICK, { ...assertDefined(assets.get(TEX_BRICK), 'the brick texture'), importedPath: copy });
   launch = { ...prepared, assets };
   modelId = [...assets.values()].find((asset) => asset.path.endsWith('Tri.gltf'))!.id;
   objId = [...assets.values()].find((asset) => asset.path.endsWith('Crate.obj'))!.id;
-  scriptId = (await scanAssets(registries, root)).assets.find((asset) => asset.kind === 'script')!.id;
+  scriptId = (await project.listAssets()).manifest.assets.find((asset) => asset.kind === 'script')!.id;
 
   templateDir = join(parent, 'web-template');
   await mkdir(join(templateDir, 'player'), { recursive: true });
@@ -689,7 +685,7 @@ describe('build.json', () => {
 
     const answer = await ask(under('game/build.json'));
 
-    const served = JSON.parse(answer.body.toString()) as BuildManifest;
+    const served = unwrap(decodeBuildManifest(JSON.parse(answer.body.toString())), 'build.json');
     expect(served.settings).toMatchObject({ 'rendering.forceWebGL': true, 'rendering.maxPixelRatio': 1 });
     expect(answer.headers['cache-control']).toBe('no-store');
     // What the launch keeps is the project's: unticked, the next one is too.
@@ -708,7 +704,7 @@ describe('the scenes', () => {
   });
 
   it('answers another scene with its file, byte for byte', async () => {
-    const other = (await discoverScenes(root)).scenes.find((scene) => scene.path.endsWith('Other.scene.json'))!;
+    const other = await sceneAt('Other.scene.json');
 
     const answer = await ask(under(`game/scenes/${encodeURIComponent(other.id)}.json`));
 
@@ -796,18 +792,22 @@ describe('a model’s side files', () => {
   });
 });
 
-describe('the script bundle', () => {
-  it('is the launch’s, never kept', async () => {
-    const answer = await ask(under('game/scripts.mjs'));
+describe('a kind’s bundle', () => {
+  it('is the launch’s, at the path its manifest gives, never kept', async () => {
+    const path = assertDefined(launch.manifest.bundles['script'], 'the script bundle’s path');
+    const answer = await ask(under(`game/${path}`));
 
     expect(answer.status).toBe(200);
-    expect(answer.body.toString()).toBe(launch.scripts);
+    expect(answer.body.toString()).toBe(launch.bundles.get(path));
     expect(answer.headers['content-type']).toBe('text/javascript; charset=utf-8');
     expect(answer.headers['cache-control']).toBe('no-store');
   });
 
-  it('is not there for a launch without scripts', async () => {
-    current = { ...launch, scripts: null };
+  it('is served by its path alone, and is not there for a launch without one', async () => {
+    expect((await ask(under('game/script.mjs'))).status).toBe(404);
+    expect((await ask(under('game/scripts.mjs/scripts.mjs'))).status).toBe(404);
+
+    current = { ...launch, bundles: new Map() };
 
     expect((await ask(under('game/scripts.mjs'))).status).toBe(404);
   });

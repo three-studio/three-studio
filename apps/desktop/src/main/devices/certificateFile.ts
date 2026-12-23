@@ -1,7 +1,7 @@
 import { X509Certificate, createPrivateKey } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { isRecord } from '@three-studio/core';
-import { atomicWrite } from '../atomicWrite';
+import { atomicWrite } from '@three-studio/project';
 import { certificateFingerprint, certificateNames, createCertificate } from './certificate';
 
 /*

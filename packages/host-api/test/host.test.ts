@@ -24,7 +24,6 @@ function handlers(ran: [string, readonly unknown[]][]): BridgeHandlers<string> {
       focusScene: answer('focusScene', samples.project.focusScene.reply),
       switchScene: answer('switchScene', samples.project.switchScene.reply),
       openSceneWindow: answer('openSceneWindow', undefined),
-      browseAndOpen: answer('browseAndOpen', samples.project.browseAndOpen.reply),
       launch: answer('launch', undefined),
       browseForProject: answer('browseForProject', samples.project.browseForProject.reply),
       saveScene: answer('saveScene', undefined),
@@ -35,7 +34,6 @@ function handlers(ran: [string, readonly unknown[]][]): BridgeHandlers<string> {
       deleteScene: answer('deleteScene', samples.project.deleteScene.reply),
       setStartScene: answer('setStartScene', samples.project.setStartScene.reply),
       forget: answer('forget', undefined),
-      close: answer('close', undefined),
       setSettings: answer('setSettings', samples.project.setSettings.reply),
     },
     assets: {
@@ -50,15 +48,9 @@ function handlers(ran: [string, readonly unknown[]][]): BridgeHandlers<string> {
       renameFolder: answer('renameFolder', samples.assets.renameFolder.reply),
       removeFolder: answer('removeFolder', samples.assets.removeFolder.reply),
       setSettings: answer('setSettings', samples.assets.setSettings.reply),
-      readLibraries: answer('readLibraries', samples.assets.readLibraries.reply),
       createDocument: answer('createDocument', samples.assets.createDocument.reply),
-      saveDocument: answer('saveDocument', undefined),
+      saveDocument: answer('saveDocument', samples.assets.saveDocument.reply),
       revealInFileManager: answer('revealInFileManager', undefined),
-    },
-    scripts: {
-      build: answer('build', samples.scripts.build.reply),
-      create: answer('create', samples.scripts.create.reply),
-      writeTypings: answer('writeTypings', undefined),
     },
     build: {
       export: answer('export', samples.build.export.reply),
@@ -73,17 +65,6 @@ function handlers(ran: [string, readonly unknown[]][]): BridgeHandlers<string> {
     settings: {
       application: answer('application', samples.settings.application.reply),
       setApplication: answer('setApplication', samples.settings.setApplication.reply),
-    },
-    devices: {
-      status: answer('status', samples.devices.status.reply),
-      start: answer('start', samples.devices.start.reply),
-      stop: answer('stop', samples.devices.stop.reply),
-      launch: answer('launch', samples.devices.launch.reply),
-      reclaimPort: answer('reclaimPort', samples.devices.reclaimPort.reply),
-      regenerateToken: answer('regenerateToken', samples.devices.regenerateToken.reply),
-      restart: answer('restart', samples.devices.restart.reply),
-      screenshot: answer('screenshot', samples.devices.screenshot.reply),
-      revealScreenshot: answer('revealScreenshot', undefined),
     },
   };
 }
@@ -106,8 +87,8 @@ describe('the host', () => {
   it('runs a handler with the arguments decoded, and answers what it answered', async () => {
     const ran: [string, readonly unknown[]][] = [];
     const open = served(ran).get(CHANNELS.project.open.name);
-    expect(await open?.('window', ['/projects/Samples', null])).toEqual(samples.project.open.reply);
-    expect(ran).toEqual([['open', ['/projects/Samples', null]]]);
+    expect(await open?.('window', [null])).toEqual(samples.project.open.reply);
+    expect(ran).toEqual([['open', [null]]]);
   });
 
   it('never runs a handler with arguments its channel refuses', async () => {

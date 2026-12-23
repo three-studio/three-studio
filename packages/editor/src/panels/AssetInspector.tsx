@@ -1,5 +1,5 @@
 import { formatDiagnostics, type AssetEntry, type AssetSettings, type Schema } from '@three-studio/core';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useStore } from 'zustand';
 import { assetKindContribution, GENERIC_ASSET_ICON, type AssetKindView } from '../assets/kindView';
 import type { PreviewFacts } from '../import/preview/facts';
@@ -43,7 +43,10 @@ export function AssetInspector({ asset, actions }: { asset: AssetEntry; actions:
   const services = useServices();
   const kind = registries.assetKinds.get(asset.kind);
   const view = registries.assetKindViews.get(asset.kind);
-  const [draft, setDraft] = useState<AssetSettings>(asset.settings);
+  // None until a row is edited, so that what another window applies shows in a
+  // pane left alone.
+  const [edited, setEdited] = useState<AssetSettings | null>(null);
+  const draft = edited ?? asset.settings;
   const [facts, setFacts] = useState<PreviewFacts | null>(null);
   // The model preview is one more view of the window's renderer, drawn each
   // frame: not while the Inspector's tab is behind another. Nor while the import
@@ -81,7 +84,7 @@ export function AssetInspector({ asset, actions }: { asset: AssetEntry; actions:
       </div>
       {kind !== undefined && values !== null && <DocumentValues kind={kind} schema={values} asset={asset} actions={actions} />}
       {kind !== undefined && showsSettings(kind, draft) && (
-        <Settings kind={kind} asset={asset} draft={draft} onDraft={setDraft} facts={facts} />
+        <Settings kind={kind} asset={asset} draft={draft} onDraft={setEdited} facts={facts} />
       )}
       {view?.preview !== undefined && visible && !importing && (
         <Preview asset={asset} view={view} draft={draft} onFacts={setFacts} />
@@ -165,7 +168,8 @@ function Settings({
   kind: Kind;
   asset: AssetEntry;
   draft: AssetSettings;
-  onDraft: (settings: AssetSettings) => void;
+  /** The draft as edited, or `null` for the asset's own settings again; from what it is now, for an edit made meanwhile. */
+  onDraft: Dispatch<SetStateAction<AssetSettings | null>>;
   facts: PreviewFacts | null;
 }) {
   const services = useServices();
@@ -214,7 +218,7 @@ function Settings({
           </button>
         ))}
         <span className="flex-1" />
-        <button type="button" className={BUTTON} disabled={!changed || applying} onClick={() => onDraft(asset.settings)}>
+        <button type="button" className={BUTTON} disabled={!changed || applying} onClick={() => onDraft(null)}>
           Revert
         </button>
         <button
@@ -223,7 +227,11 @@ function Settings({
           disabled={!changed || applying}
           onClick={() => {
             setApplying(true);
-            void applyAssetSettings(services, asset, draft).finally(() => setApplying(false));
+            void applyAssetSettings(services, asset, draft).then((applied) => {
+              setApplying(false);
+              // The asset's own settings now, unless a row was edited while they were applied.
+              if (applied) onDraft((now) => (now === draft ? null : now));
+            });
           }}
         >
           Apply

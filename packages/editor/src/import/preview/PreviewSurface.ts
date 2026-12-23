@@ -11,7 +11,7 @@ export type PreviewSource = { readonly url: string } | { readonly asset: AssetEn
 
 /** Where a source's file is read, for a surface that reads it as a file: an image, a sound. */
 export function previewUrl(source: PreviewSource): string {
-  return 'url' in source ? source.url : assetUrl(source.asset.path);
+  return 'url' in source ? source.url : assetUrl(source.asset.path, source.asset.hash);
 }
 
 /**

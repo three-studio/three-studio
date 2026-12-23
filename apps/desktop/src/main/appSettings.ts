@@ -9,7 +9,7 @@ import {
   type SettingsJson,
   type SettingsValues,
 } from '@three-studio/core';
-import type { AppData, AppDataFile } from './appData';
+import type { AppData, AppDataFile } from '@three-studio/project';
 
 /*
  * Three Studio's own settings, in `settings.json`: this person's, on this

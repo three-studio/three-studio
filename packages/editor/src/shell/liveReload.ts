@@ -1,6 +1,5 @@
-import { devicesLiveReload, type CoreRegistries, type LaunchSnapshot } from '@three-studio/core';
+import { devicesLiveReload, sameData, type CoreRegistries, type LaunchSnapshot } from '@three-studio/core';
 import { relaunchOnDevices } from '../commands/deviceCommands';
-import { sameData } from '../state/sameData';
 import { launchSnapshot } from '../viewport/PlaySession';
 import { liveReloadState, type DevicesState } from '../services/devices';
 import type { ViewportServices } from '../viewport/viewportServices';
@@ -36,9 +35,7 @@ export function sameLaunchInputs(a: LaunchSnapshot, b: LaunchSnapshot): boolean 
     a.entry.id === b.entry.id &&
     a.entry.name === b.entry.name &&
     sameData(a.entry.scene, b.entry.scene) &&
-    sameData(a.materials, b.materials) &&
-    sameData(a.physicsMaterials, b.physicsMaterials) &&
-    sameData(a.prefabs, b.prefabs) &&
+    sameData(a.libraries, b.libraries) &&
     sameData(a.settings, b.settings)
   );
 }

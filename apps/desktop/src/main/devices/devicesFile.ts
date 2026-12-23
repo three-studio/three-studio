@@ -4,7 +4,7 @@ import {
   isUsableDeviceToken,
   type DevicesFile,
 } from '@three-studio/core';
-import type { AppData, AppDataFile } from '../appData';
+import type { AppData, AppDataFile } from '@three-studio/project';
 
 /*
  * `devices.json`, in the app's data directory: what the main process makes for

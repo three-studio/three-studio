@@ -1,26 +1,26 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { emptyAssetChange, emptyManifest } from '@three-studio/core';
+import { emptyManifest } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { scanAssets } from '../../../apps/desktop/src/main/assetScan';
-import { writeAssetsProject } from '../generate/projects';
+import { scanAssets } from '../../../packages/project/test/scan';
+import { assetTextures, repaintAssetTexture, writeAssetsProject } from '../generate/projects';
 import { builtInRegistries } from '../registries';
-import { decodeListTiming, ipcBytes, jsonBytes } from '../scenarios/assets';
+import { decodeListTiming, ipcBytes, jsonBytes, rescanTiming } from '../scenarios/assets';
 
 const registries = builtInRegistries();
 
 /*
- * What a mutation carries over IPC, counted as its JSON: the manifest the
- * scan answers, the `AssetChange` a move or a folder rename answers. Counted
+ * What crosses IPC, counted as its JSON: the project's assets as a window
+ * opens, then the delta a move, a folder rename or a new material tells. Counted
  * in UTF-8 bytes, not characters — an asset may be named in any script.
  */
 
 describe('the bytes of what crosses IPC', () => {
-  it('counts an AssetChange as its JSON, in UTF-8', () => {
-    const change = { ...emptyAssetChange(), moved: [{ from: 'assets/a/é.png', to: 'assets/b/é.png' }] };
-    expect(jsonBytes(change)).toBe(Buffer.byteLength(JSON.stringify(change), 'utf8'));
-    expect(jsonBytes(change)).toBe(JSON.stringify(change).length + 2);
+  it('counts a value as its JSON, in UTF-8', () => {
+    const folders = ['é', 'ü'];
+    expect(jsonBytes(folders)).toBe(Buffer.byteLength(JSON.stringify(folders), 'utf8'));
+    expect(jsonBytes(folders)).toBe(JSON.stringify(folders).length + 2);
   });
 
   it('counts a manifest the same way', () => {
@@ -45,12 +45,13 @@ describe('the mutations measured in Node, with the main process’s own code', (
       to: 'textures/pack-01',
       folder: 'textures/pack-02',
     });
-    expect(bytes.list).toBe(jsonBytes(before));
+    expect(bytes.list).toBe(jsonBytes({ number: 1, manifest: before, documents: {} }));
     expect(bytes.move).toBeGreaterThan(50);
-    // A folder of ten moves ten files: its change holds ten entries where a
-    // move holds one, beside the same empty lists.
+    // A folder of ten moves ten files: its delta holds ten entries where a
+    // move's holds one.
     expect(bytes.renameFolder).toBeGreaterThan(bytes.move * 5);
-    expect(bytes.refresh).toBeGreaterThan(bytes.list);
+    // A material's is its entry and its text, and nothing of the thirty others.
+    expect(bytes.createMaterial).toBeLessThan(bytes.list / 5);
     const after = await scanAssets(registries, project);
     expect(after.assets.map((asset) => [asset.id, asset.path]).sort()).toEqual(
       before.assets.map((asset) => [asset.id, asset.path]).sort(),
@@ -65,5 +66,17 @@ describe('the mutations measured in Node, with the main process’s own code', (
     const ms = await decodeListTiming(project);
     expect(Number.isFinite(ms)).toBe(true);
     expect(ms).toBeGreaterThan(0);
+  });
+
+  it('times a look that finds nothing changed, and refuses one that finds something', async () => {
+    const folder = join(parent, 'rescan');
+    await mkdir(folder);
+    const recipe = { textures: 30, folders: 3 };
+    const project = await writeAssetsProject(folder, recipe);
+    expect(await rescanTiming(project)).toBeGreaterThan(0);
+
+    const [texture] = assetTextures(recipe);
+    if (texture === undefined) throw new Error('no texture');
+    await expect(rescanTiming(project, () => repaintAssetTexture(project, texture))).rejects.toThrow('found something changed');
   });
 });

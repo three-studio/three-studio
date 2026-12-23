@@ -111,6 +111,7 @@ and entity references.
   together. It is also the fix for a host that serves `/games/demo` without redirecting to
   `/games/demo/`, where relative URLs resolve one level too high.
 - Build profiles, progress reporting, warnings surfaced in a toast.
+- **From a terminal or a CI too**, byte for byte the same build: see [Command line](#-command-line).
 
 ---
 
@@ -153,11 +154,11 @@ project folder — the editor window opens on it, with renderer HMR live.
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | electron-vite dev server + Electron, renderer HMR |
-| `npm run build` | Production build into `apps/desktop/out` |
+| `npm run build` | Production build of the app into `apps/desktop/out`, and of the command line into `apps/cli/dist` |
 | `npm run dist` | Build + package for **this** machine into `apps/desktop/release` |
 | `npm run dist:mac` / `dist:win` / `dist:linux` | Same, targeting one platform explicitly |
 | `npm run build:web` | Builds the exported-game player into `apps/web-template/dist`, and the device client into `apps/web-template/dist-device` |
-| `npm run build:packages` | Builds the five library packages for npm into `packages/*/dist` |
+| `npm run build:packages` | Builds the six library packages and the command line for npm, each into its `dist/` |
 | `npm run typecheck` | `tsc --noEmit` across every workspace |
 | `npm test` | Vitest (includes the package-boundary assertions) |
 | `npm run test:watch` | Vitest in watch mode |
@@ -165,9 +166,10 @@ project folder — the editor window opens on it, with renderer HMR live.
 ### Packaging
 
 `npm run dist` packages for the machine it runs on. The per-platform variants exist for CI, and only
-work there: `esbuild` is a *runtime* dependency — the packaged app compiles user scripts with it —
-and npm installs only the current machine's binary, so `npm run dist:win` from a Mac produces an
-installer that launches and then cannot compile a single script, with nothing failing along the way.
+work there: `esbuild` and `sharp` are *runtime* dependencies — the packaged app compiles user scripts
+with one and scales imported images with the other — and npm installs only the current machine's
+binaries, so `npm run dist:win` from a Mac produces an installer that launches and then cannot compile
+a single script, with nothing failing along the way.
 
 Releases therefore go through GitHub Actions, one native runner per target. One manual workflow in the
 **Actions** tab — **Release** (`.github/workflows/release.yml`) — and nothing fires on a push.
@@ -220,6 +222,53 @@ Four more environment variables steer it, all read in
 
 ---
 
+## 🧰 Command line
+
+`@three-studio/cli` does without the editor what its **Package for web** does, in Node 22.12 or later: no
+window, no Electron, and the same files to the byte.
+
+```bash
+npx @three-studio/cli build . --out dist   # the active build profile, or --profile <id>
+npx @three-studio/cli check .              # reads everything, compiles the scripts, builds nothing
+npx @three-studio/cli verify dist          # is this folder still what the build wrote?
+```
+
+`check` is stricter than a build, on purpose: a build warns of an asset that is not there and ships the
+rest, a check fails. Each leaves with `0`, with `1` when the answer is no, or with `2` when the command is
+badly written; what was asked for is on stdout, everything else on stderr.
+
+In a CI, on the runner's own checkout of the project:
+
+```yaml
+- uses: actions/checkout@v7
+- uses: actions/setup-node@v7
+  with:
+    node-version: 24
+# Optional: the scaled images and the compressed models, made once.
+- uses: actions/cache@v6
+  with:
+    path: .studio
+    key: studio-${{ runner.os }}-${{ hashFiles('assets/**') }}
+- run: npx @three-studio/cli@<version> check .
+- run: npx @three-studio/cli@<version> build . --out dist
+```
+
+- **`<version>` is the editor's.** Until 1.0.0 the formats on disk change from one version to the next, and a
+  command line reads its own alone. It refuses any other by naming both. So the package is published with
+  each release, by hand: `npm publish --workspace @three-studio/cli`.
+- **Commit every `.meta.json` with its file.** It holds the asset's id and its import settings. A file
+  without one gets a new id, so whatever named it names nothing: `check` and `build` say which files those
+  are.
+- **Never cache `.studio/` under a looser key**, a `restore-keys` for one. A checkout dates every file anew,
+  so what a sidecar says of its file is taken as it is: an image committed without its sidecar would ship the
+  copy of its previous bytes.
+- **The bytes are promised for one version on one kind of machine.** An image encoder may write others on
+  another processor.
+
+From a clone, it is `npm run build --workspace @three-studio/cli`, then `node apps/cli/dist/cli.js`.
+
+---
+
 ## ⌨️ Controls
 
 | Input | Action |
@@ -244,27 +293,30 @@ packages/core        @three-studio/core — Pure data: scene schema, project sch
                      Depends on nothing — not three, not react, not node.
 packages/host-api    @three-studio/host-api — The contract between the desktop app and its windows: calls, channels, handlers.
                      Depends on core alone.
+packages/project     @three-studio/project — A project on disk, in Node: its scenes, its assets, its scripts, its exports.
+                     Depends on core and host-api, and on esbuild, sharp and meshoptimizer: no Electron.
 packages/runtime     @three-studio/runtime — The game engine: three.js + Rapier + audio + script host.
                      Never imports the editor.
 packages/ui          @three-studio/ui — The kit the windows are drawn with: dialogs, menus, tooltips, toasts, prompts,
                      the overlay stack, the tokens and the stylesheet. Imports no workspace package.
 packages/editor      @three-studio/editor — Editor UI: React shell, dock layout, viewport tooling, inspector, commands.
-apps/desktop         Electron main / preload / renderer, import sessions, packaging.
+apps/desktop         Electron main / preload / renderer, the device server, packaging.
 apps/web-template    The player an exported game ships with.
+apps/cli             @three-studio/cli — The command line: checks a project, builds it, verifies a build. Core and project, in Node.
 ```
 
-Inside the monorepo the five packages are consumed as **TypeScript source**: Vite, electron-vite and
+Inside the monorepo the six packages are consumed as **TypeScript source**: Vite, electron-vite and
 Vitest all alias `@three-studio/*` onto `packages/*/src`, mirroring the `paths` in
 `tsconfig.base.json`. Nothing here reads a build.
 
 They do have one, and it exists only for npm — `npm run build:packages` writes an ESM bundle and a
 declaration tree into each `packages/*/dist`, which is what `npm publish` ships. It runs core →
-host-api → runtime → ui → editor, in that order: the build configs clear the root `paths`, so each package resolves
-its siblings the way a consumer does.
+host-api → project → runtime → ui → editor, in that order: the build configs clear the root `paths`, so
+each package resolves its siblings the way a consumer does. The command line comes last, one bundle of the sources.
 
-`test/architecture.test.ts` keeps the order: `core` dependency-free, `host-api` on `core` alone,
-`runtime` on `core` alone, `ui` on no workspace package, the editor on the four of them, and no package on an
-app.
+`test/architecture.test.ts` keeps the order: `core` dependency-free, `host-api` on `core` alone, `project` on
+those two, `runtime` on `core` alone, `ui` on no workspace package, the editor on `core`, `host-api`, `runtime`
+and `ui`, and no package on an app.
 
 ## 🤝 Contributing
 
@@ -275,9 +327,11 @@ unknown type is kept exactly as found.
 
 ## 📄 License
 
-[MIT](LICENSE). The five library packages — [`@three-studio/core`](packages/core),
-[`@three-studio/host-api`](packages/host-api), [`@three-studio/runtime`](packages/runtime),
-[`@three-studio/ui`](packages/ui) and [`@three-studio/editor`](packages/editor) — are published under the `@three-studio` npm scope, at one version and pinned to each other, as ESM with type declarations. `three`, `react` and
+[MIT](LICENSE). The six library packages — [`@three-studio/core`](packages/core),
+[`@three-studio/host-api`](packages/host-api), [`@three-studio/project`](packages/project),
+[`@three-studio/runtime`](packages/runtime),
+[`@three-studio/ui`](packages/ui) and [`@three-studio/editor`](packages/editor) — are published under the `@three-studio` npm scope, at one version and pinned to each other, as ESM with type declarations, with the
+[command line](#-command-line) beside them. `three`, `react` and
 `react-dom` are peer dependencies, and a consumer has to alias `three` to `three/webgpu`: three's own
 addons import the bare specifier, and a second copy of three makes every `instanceof` across the
 boundary fail. Each package's README says what else it expects.

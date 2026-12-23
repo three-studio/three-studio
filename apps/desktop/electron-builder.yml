@@ -10,6 +10,13 @@ publish: null
 files:
   - out/**/*
   - package.json
+# sharp scales every imported image, and it is a native library beside a shared
+# one that finds it by a relative path: neither can be loaded from inside the
+# archive. Named rather than left to electron-builder's own detection, because
+# what it would miss shows at the first import and nowhere before.
+asarUnpack:
+  - '**/node_modules/sharp/**/*'
+  - '**/node_modules/@img/**/*'
 # The prebuilt web player, which `File > Export for Web` copies. Without it a
 # packaged build can open projects but cannot export one, and `findTemplate`
 # looks here first.

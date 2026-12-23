@@ -1,15 +1,22 @@
 import { readFileSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ASSET_META_VERSION,
+  BUILD_LAYOUT,
   activateCore,
   assertDefined,
   assetKindForFile,
+  buildProfiles,
   createAssetId,
   createEmptyScene,
   decodeAssetMeta,
   defaultSettings,
+  documentsOf,
   emptyManifest,
+  writeDocument,
   type AssetEntry,
   createEntity,
   createMeshEntity,
@@ -29,12 +36,16 @@ import {
   defineCommand,
   type EditorRegistries,
 } from '@three-studio/editor';
+import { callHost, listenHost } from '@three-studio/host-api';
+import { createProject, type BackendRegistries } from '@three-studio/project';
 import type { MenuEntry } from '@three-studio/ui';
 import { AssetCache, NULL_ASSET_RESOLVER, StudioTime, World, activateRuntime } from '@three-studio/runtime';
 import { createElement, isValidElement, type ReactNode } from 'react';
 import { Group, PerspectiveCamera, Vector3 } from 'three/webgpu';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { builtInRegistries as backendRegistries } from '../apps/desktop/test/registries';
+import { readBuild } from '../apps/web-template/src/manifest';
 import { contextFor, currentContext } from '../packages/editor/src/commands/command';
 import { addEntity } from '../packages/editor/src/commands/sceneCommands';
 import { paletteEntries } from '../packages/editor/src/shell/palette';
@@ -45,7 +56,7 @@ import { GameOverlays } from '../packages/editor/src/viewport/worldOverlays';
 import { viewState } from '../packages/editor/src/viewport/viewState';
 import { StageContext } from '../packages/editor/src/panels/stage';
 import { withoutPhysics } from '../packages/runtime/test/registries';
-import { captureConsole, testHost, testServices } from '../packages/editor/test/services';
+import { assetsHost, captureConsole, testHost, testServices } from '../packages/editor/test/services';
 import { sceneWith } from '../packages/core/test/fixtures';
 import { buildRows } from '../packages/editor/src/panels/hierarchyRows';
 import {
@@ -70,7 +81,10 @@ import {
   probeOverlay,
   probePanel,
   toggleProbeOverlay,
+  writeHello,
 } from './probe/editor';
+import { activate as activateProbeBackend } from './probe/backend';
+import { noteWritten, writeNote } from './probe/host-api';
 import { activate as activateProbeCore, probeLevel, probeMarks, probeNoteKind } from './probe/core';
 import { probeNoteView } from './probe/editor';
 import { placeAsset } from '../packages/editor/src/commands/placeEntity';
@@ -79,6 +93,7 @@ import { assetFace } from '../packages/editor/src/panels/project/face';
 import { selectSelection } from '../packages/editor/src/services/documents';
 import { seed } from '../packages/editor/test/services';
 import { specifiersIn } from './specifiers';
+import { openStudio } from './studio';
 import { Contained } from '../packages/editor/src/shell/Contained';
 import { settingRow } from '../packages/editor/src/shell/SettingsDialog';
 import { draftOf } from '../packages/editor/src/settings/draft';
@@ -102,6 +117,14 @@ function withProbe(): EditorRegistries {
   return registries;
 }
 
+/** The main's registries as its root fills them: the kernel's, then the probe's core and backend parts. */
+function mainWithProbe(): BackendRegistries {
+  const registries = backendRegistries();
+  activateProbeCore(registries);
+  activateProbeBackend(registries);
+  return registries;
+}
+
 /** The kernel's registries with one more command beside them, as a module that clashes would register it. */
 function withCommand(keys: readonly string[]): EditorRegistries {
   const registries = createEditorRegistries();
@@ -118,11 +141,17 @@ describe('the probe', () => {
   it('imports the entry points a module may use, and nothing deeper', () => {
     const source = (file: string) => readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf8');
     // three is the API's own: a tool draws with it, the engine being three's.
-    // `./core` is the probe's own core part, which a module imports as
-    // `@three-studio/<id>/core`.
-    const allowed = ['@three-studio/core', '@three-studio/editor', 'lucide-react', 'react', 'three/webgpu', './core'];
-    for (const specifier of specifiersIn(source('./probe/editor.ts'))) expect(allowed, specifier).toContain(specifier);
-    for (const specifier of specifiersIn(source('./probe/core.ts'))) expect(specifier).toBe('@three-studio/core');
+    // `./core` and `./host-api` are the probe's own parts, which a module
+    // imports as `@three-studio/<id>/core`.
+    const allowed = {
+      core: ['@three-studio/core'],
+      'host-api': ['@three-studio/core', '@three-studio/host-api'],
+      editor: ['@three-studio/core', '@three-studio/host-api', '@three-studio/editor', 'lucide-react', 'react', 'three/webgpu', './core', './host-api'],
+      backend: ['@three-studio/core', '@three-studio/project', 'node:fs/promises', 'node:path', './core', './host-api'],
+    };
+    for (const [part, entries] of Object.entries(allowed)) {
+      for (const specifier of specifiersIn(source(`./probe/${part}.ts`))) expect(entries, `${part}: ${specifier}`).toContain(specifier);
+    }
   });
 });
 
@@ -134,7 +163,7 @@ describe('a module command', () => {
 
     const kernel = builtInRegistries();
     const alone = paletteEntries(kernel, currentContext(kernel, testServices({ registries: kernel })));
-    expect(listed).toEqual([...alone.map((entry) => entry.id), 'probe.ping', 'probe.flag', 'probe.toggleOverlay', 'probe.lock']);
+    expect(listed).toEqual([...alone.map((entry) => entry.id), 'probe.ping', 'probe.flag', 'probe.toggleOverlay', 'probe.lock', 'probe.writeHello']);
   });
 
   it('runs on the key it declares, through the window’s table, counted in its own state', () => {
@@ -585,7 +614,7 @@ describe('a module’s asset kind', () => {
     kindVersion: 1,
     importedAt: 1,
     hash: 'h',
-    settings: { kind: 'probe.note', level: 3 },
+    settings: { kind: 'probe.note', level: 3, words: 0 },
   };
 
   it('is listed after the kernel’s, and claims its double extension before the material importer’s `.json`', () => {
@@ -597,7 +626,7 @@ describe('a module’s asset kind', () => {
 
   it('decodes its sidecar, which a build without its core part reads as a kind it keeps as found', () => {
     const read = decodeAssetMeta(withProbe(), sidecar);
-    expect(read.ok && read.value.known && read.value.meta.settings).toEqual({ kind: 'probe.note', level: 3 });
+    expect(read.ok && read.value.known && read.value.meta.settings).toEqual({ kind: 'probe.note', level: 3, words: 0 });
 
     const kept = decodeAssetMeta(builtInRegistries(), sidecar);
     expect(kept.ok && !kept.value.known && kept.value.kind).toBe('probe.note');
@@ -610,13 +639,13 @@ describe('a module’s asset kind', () => {
 
   it('has its library read, created and saved through the generic channels', async () => {
     const registries = withProbe();
-    const format = assertDefined(probeNoteKind.library, 'the library');
-    const host = testHost({
-      'assets:list': { ...emptyManifest(), assets: [note(registries)] },
-      'assets:readLibraries': { 'probe.note': { [NOTE]: format.write(registries, { text: 'hi' }) } },
-      'assets:createDocument': (_kind: string, _name: string, _text: string, id: string) => id,
-      'assets:saveDocument': undefined,
-    });
+    const host = assetsHost(
+      () => ({ assets: [note(registries)], documents: { 'probe.note': { [NOTE]: writeDocument(registries, probeNoteKind, { text: 'hi' }) } } }),
+      (tell) => ({
+        'assets:createDocument': (kind: string, _name: string, text: string, id: string) => tell({ documents: { [kind]: { [id]: text } } }),
+        'assets:saveDocument': (kind: string, _path: string, text: string) => tell({ documents: { [kind]: { [NOTE]: text } } }),
+      }),
+    );
     const { assets } = testServices({ registries, host: host.bridge });
 
     await assets.refresh();
@@ -624,11 +653,12 @@ describe('a module’s asset kind', () => {
 
     await assets.saveDocument(probeNoteKind, NOTE, { text: 'bye' });
     expect(assets.library(probeNoteKind).documents.get(NOTE)).toEqual({ text: 'bye' });
-    expect(host.invoked).toContainEqual(['assets:saveDocument', ['probe.note', path, format.write(registries, { text: 'bye' })]]);
+    expect(host.invoked).toContainEqual(['assets:saveDocument', ['probe.note', path, writeDocument(registries, probeNoteKind, { text: 'bye' })]]);
 
     const fresh = createAssetId();
     await assets.createDocument(probeNoteKind, 'Fresh', { text: 'new' }, fresh);
-    expect(host.invoked).toContainEqual(['assets:createDocument', ['probe.note', 'Fresh', format.write(registries, { text: 'new' }), fresh]]);
+    expect(host.invoked).toContainEqual(['assets:createDocument', ['probe.note', 'Fresh', writeDocument(registries, probeNoteKind, { text: 'new' }), fresh]]);
+    expect(assets.library(probeNoteKind).documents.get(fresh)).toEqual({ text: 'new' });
   });
 
   it('shows its icon and its level on its tile, and places an entity named after it, at a point or under a parent', () => {
@@ -676,5 +706,99 @@ describe('a module’s asset kind', () => {
     expect(picture.props.contribution).toEqual({ kind: 'asset kind', id: 'probe.note' });
     expect(renderToStaticMarkup(createElement('div', null, picture.props.fallback))).toContain('<svg');
     expect(() => renderToStaticMarkup(createElement('div', null, picture.props.children))).toThrow('the probe fails on purpose');
+  });
+});
+
+describe('a module’s asset kind where projects are opened', () => {
+  const HELLO = 'assets/probe-notes/Hello.probe-note.json';
+
+  /** A new project in a folder of its own, a player beside it to export, and one note written as the Finder would drop it. */
+  async function notebook(text: string) {
+    const registries = mainWithProbe();
+    const root = await mkdtemp(join(tmpdir(), 'studio-probe-'));
+    await mkdir(join(root, 'web-template'));
+    await writeFile(join(root, 'web-template', 'index.html'), '<!doctype html><html><head><title>Game</title></head><body></body></html>');
+    const project = await createProject({ registries, playerRoots: [root], onAssetsChanged: () => undefined }, 'Notebook', root);
+    const write = (words: string) => writeFile(join(project.path, HELLO), writeDocument(registries, probeNoteKind, { text: words }));
+    await write(text);
+    return { registries, project, write, outputDir: join(root, 'build') };
+  }
+
+  it('has what only a note’s file says asked of its part: as it is found, and again once the file changed', async () => {
+    const { project, write } = await notebook('three short words');
+    const settings = async () => (await project.listAssets()).manifest.assets.map((asset) => asset.settings);
+
+    expect(await settings()).toEqual([{ kind: 'probe.note', level: 3, words: 3 }]);
+
+    await project.setAssetSettings(HELLO, { kind: 'probe.note', level: 7, words: 3 });
+    await write('and now there are six words');
+    await project.rescan();
+    // Counted again, and what its author chose kept.
+    expect(await settings()).toEqual([{ kind: 'probe.note', level: 7, words: 6 }]);
+  });
+
+  it('ships its documents under its kind, read by a player with its core part, passed by without it', async () => {
+    const { registries, project, outputDir } = await notebook('shipped');
+    const everything = { ...assertDefined(buildProfiles.default[0], 'the default profile'), includeAllAssets: true };
+    await project.exportBuild(everything, outputDir, () => undefined);
+    const text = await readFile(join(outputDir, ...BUILD_LAYOUT.manifest.split('/')), 'utf8');
+
+    const { libraries } = readBuild(registries, text);
+    expect([...documentsOf(libraries, probeNoteKind).values()]).toEqual([{ text: 'shipped' }]);
+
+    const without = readBuild(backendRegistries(), text);
+    expect(Object.keys(without.manifest.libraries)).toEqual(['probe.note']);
+    expect([...without.libraries.keys()]).toEqual([]);
+  });
+});
+
+describe('a module’s channel', () => {
+  /** A main with the probe's parts in it, and a window's services over its own client. */
+  async function studio() {
+    const { path, told, openBridge } = await openStudio(mainWithProbe());
+    const openWindow = async () => {
+      const editor = withProbe();
+      const { bridge } = openBridge();
+      const services = testServices({ registries: editor, host: bridge });
+      const heard: number[] = [];
+      listenHost(bridge, noteWritten, (count) => heard.push(count));
+      await services.assets.refresh();
+      return { registries: editor, services, heard };
+    };
+    return { path, told, openWindow };
+  }
+
+  it('writes a note from one window, which every window lists and hears of', async () => {
+    const { path, told, openWindow } = await studio();
+    const first = await openWindow();
+    const second = await openWindow();
+    const notes = ({ services }: typeof first) =>
+      services.assets.store.getState().manifest.assets.map(({ name, kind, path: at }) => ({ name, kind, path: at }));
+
+    writeHello.run(currentContext(first.registries, first.services));
+
+    await vi.waitFor(() => expect([first.heard, second.heard]).toEqual([[1], [1]]));
+    const { number } = assertDefined(told.at(-1), 'the delta of the note');
+    const hello = { name: 'Hello', kind: 'probe.note', path: 'assets/probe-notes/Hello.probe-note.json' };
+    for (const window of [first, second]) {
+      await window.services.assets.reached(number);
+      expect(notes(window)).toEqual([hello]);
+      expect([...window.services.assets.library(probeNoteKind).documents.values()]).toEqual([{ text: 'Hello from the probe' }]);
+    }
+    expect(await readFile(join(path, hello.path), 'utf8')).toBe(writeDocument(first.registries, probeNoteKind, { text: 'Hello from the probe' }));
+
+    // The count is the process's, whichever window asked.
+    expect(await callHost(second.services.host, writeNote, 'Second', 'hi')).toBe('assets/probe-notes/Second.probe-note.json');
+    await vi.waitFor(() => expect(first.heard).toEqual([1, 2]));
+  });
+
+  it('is refused by name when an argument is not one, before its handler runs', async () => {
+    const { told, openWindow } = await studio();
+    const { services, heard } = await openWindow();
+
+    await expect(callHost(services.host, writeNote, '../../escaped', 'hi')).rejects.toThrow(
+      'probe.writeNote: arguments refused\n[0]: expected a note\'s name, found "../../escaped"',
+    );
+    expect([told, heard]).toEqual([[], []]);
   });
 });

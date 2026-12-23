@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fixedId } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { buildScripts } from '../../../apps/desktop/src/main/scripts';
+import { buildScripts } from '../../../packages/project/test/scan';
 import { writeDynamicsProject } from '../generate/projects';
 import { builtInRegistries } from '../registries';
 import { metricsOf } from '../report/results';

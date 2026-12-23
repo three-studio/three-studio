@@ -96,6 +96,16 @@ jobs:
           test "$exit_code" -eq 0
           grep -q '"verdict": "ok"' "$RUNNER_TEMP/launcher.log"
 
+      # On Linux, with the sharp and the esbuild made for it, which no build on a
+      # developer's machine runs. The launcher's project, as a checkout would
+      # give it: no window has drawn it yet.
+      - name: The command line checks that project, builds it, and verifies the build
+        run: |
+          npm run build --workspace @three-studio/cli
+          node apps/cli/dist/cli.js check "$RUNNER_TEMP/projects/Smoke"
+          node apps/cli/dist/cli.js build "$RUNNER_TEMP/projects/Smoke" --out "$RUNNER_TEMP/build"
+          node apps/cli/dist/cli.js verify "$RUNNER_TEMP/build"
+
       - name: The editor boots, and the viewport draws something
         env:
           STUDIO_SMOKE: '1'

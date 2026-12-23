@@ -29,6 +29,8 @@ declare global {
     __perfCrates?: EntityId[];
     /** The `scripted` recipe's `Keeper`, published as its scene starts: how often it started, and the frames since. */
     __perfKeeper?: { readonly starts: number; readonly frames: number; readonly startedAt: number };
+    /** What `watchAsset` waits for, which `assetArrived` answers: when the window came to hold it, in epoch ms. */
+    __perfArrival?: Promise<number>;
     /** Raised while the `dynamics` recipe's `Spawner` script is to churn its crates. */
     __perfChurn?: boolean;
   }

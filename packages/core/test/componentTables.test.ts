@@ -14,7 +14,6 @@ import {
   rigidbodyType,
   scriptType,
   deleteComponent,
-  decodePrefab,
   decodeScene,
   entitiesWith,
   expandPrefabs,
@@ -34,12 +33,14 @@ import {
   renameEntityReferences,
   sceneJsonOf,
   sceneToPrefab,
-  serializePrefab,
   serializeScene,
   setComponentsOf,
   stableJson,
   unknownComponentTypes,
   validateHierarchy,
+  prefabKind,
+  readDocument,
+  writeDocument,
   type ColliderComponent,
   type ComponentDoc,
   type ComponentId,
@@ -366,8 +367,8 @@ describe('a component of a type this build does not define', () => {
     const { scene, cubeId } = opened();
 
     const prefab = prefabFromEntities('Lamp', scene, cubeId);
-    const text = serializePrefab(registries, prefab);
-    const reread = unwrap(decodePrefab(registries, text, prefab.id), 'Prefab file');
+    const text = writeDocument(registries, prefabKind, prefab);
+    const reread = unwrap(readDocument(registries, prefabKind, text, prefab.id), 'Prefab file');
 
     expect(prefab.unknownComponents.get(FLICKER)?.components.get(cubeId)?.get(F1)).toEqual(flicker);
     expect(JSON.parse(text).components['plugin.flicker']).toEqual({ [cubeId]: { f1: flicker } });

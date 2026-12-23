@@ -1,16 +1,12 @@
 import type {
-  AssetChange,
+  AssetDeltaJson,
   AssetId,
-  AssetImportResultJson,
-  AssetEntryJson,
-  AssetManifestJson,
+  AssetFolderChange,
+  AssetImportResult,
   AssetSettingsJson,
-  DeviceLogs,
-  DeviceScreenshot,
-  DeviceServerStatus,
+  AssetSnapshotJson,
   ImportPlanItem,
   ImportSessionStateJson,
-  LaunchSnapshotJson,
   LayoutPreferences,
   OpenProject,
   ProjectContents,
@@ -97,19 +93,21 @@ export type ProjectCalls = {
    * serving assets for a project nobody has open.
    */
   launch: Call<[projectPath: string], void>;
-  /**
-   * Native picker for a project folder. Resolves `null` when dismissed.
-   *
-   * Distinct from `browseAndOpen`, which also opens what it picked: the
-   * launcher only needs the path, and hands it to `launch`.
-   */
+  /** Native picker for a project folder, which `launch` then opens. Resolves `null` when dismissed. */
   browseForProject: Call<[], string | null>;
   listRecent: Call<[], ProjectSummary[]>;
   /** Native directory picker. Resolves `null` when the user cancels. */
   pickDirectory: Call<[], string | null>;
   create: Call<[input: { name: string; directory: string }], OpenProject>;
-  /** @param sceneId A scene of the project, instead of its start scene; `null` for its start scene. */
-  open: Call<[projectPath: string, sceneId: SceneId | null], OpenProject>;
+  /**
+   * Opens this window's project: the one the main process opened the window
+   * for, which the window does not name. A window that could would have the main
+   * process read, and then write, any project on the disk, on the word of
+   * whatever runs in the page. Refused to a window opened for none.
+   *
+   * @param sceneId A scene of the project, instead of its start scene; `null` for its start scene.
+   */
+  open: Call<[sceneId: SceneId | null], OpenProject>;
   /**
    * Brings forward the window that shows this scene, other than this one.
    *
@@ -134,9 +132,11 @@ export type ProjectCalls = {
    * twice: two documents over one file means whichever saves last wins.
    */
   openSceneWindow: Call<[sceneId: SceneId], void>;
-  /** Native file picker scoped to project files, then opens it. */
-  browseAndOpen: Call<[], OpenProject | null>;
-  saveScene: Call<[input: { projectPath: string; scenePath: string; contents: string }], void>;
+  /**
+   * Writes a scene of the open project, whole or not at all. The path is the
+   * scene's place in the project; one that leaves it is refused.
+   */
+  saveScene: Call<[scenePath: string, contents: string], void>;
   /**
    * Reads a scene of the open project: for a game moving to the next one, and
    * for Revert Scene, which reads the window's own file back. Refused, in
@@ -178,8 +178,6 @@ export type ProjectCalls = {
   setStartScene: Call<[sceneId: SceneId], ProjectContents>;
   /** Drops a project from the recents list without touching the files. */
   forget: Call<[projectPath: string], void>;
-  /** Clears the main process's notion of the open project. */
-  close: Call<[], void>;
   /**
    * Writes these project settings, by id, into `project.json` and returns the
    * saved file. Each id must be a registered project setting's and each value
@@ -253,8 +251,8 @@ export interface ExportProgress {
  * What a build weighs, in bytes, and where the weight is.
  *
  * The first thing an author looks at after an export, and the one thing the
- * result could not answer: it counted scenes, assets and scripts, and never
- * counted bytes.
+ * result could not answer: it counted scenes and assets, and never counted
+ * bytes.
  *
  * Every file the export wrote falls in exactly one row, so the parts sum to
  * `total`. That is what makes a breakdown worth reading — a set of numbers that
@@ -267,20 +265,20 @@ export interface BuildSize {
    */
   total: number;
   /**
-   * The page, the engine bundle and the build's own manifest — what a build
-   * carries whatever is in it.
+   * The page, the engine bundle and the build's own manifest, the materials
+   * and the prefabs in it — what a build carries whatever is in it.
    *
    * Also where anything the rows below do not claim lands, so the parts always
    * sum to the total rather than nearly summing to it.
    */
   player: number;
   scenes: number;
-  /** The compiled behaviour bundle. */
-  scripts: number;
   /**
-   * What shipped out of `assets/`, by the kind's id — every registered kind,
-   * a module's included, so a kind added arrives here with nothing to edit.
-   * A record, the JSON form: the report reads it by each registered kind.
+   * What shipped out of `assets/` as files, by the kind's id — every registered
+   * kind, a module's included, so a kind added arrives here with nothing to
+   * edit. The compiled scripts are their kind's; a document is in the manifest,
+   * which is the player's row. A record, the JSON form: the report reads it by
+   * each registered kind.
    */
   assets: Readonly<Record<string, number>>;
 }
@@ -288,20 +286,30 @@ export interface BuildSize {
 export interface ExportResult {
   outputDir: string;
   sceneCount: number;
+  /** Every asset in the build, whichever way it ships: a file, a document of the manifest, part of its kind's bundle. */
   assetCount: number;
-  scriptCount: number;
   size: BuildSize;
   /** Non-fatal: assets a scene references that are no longer in the project. */
   warnings: string[];
 }
 
+/*
+ * A window asks for the project's assets whole once, as it opens. After that
+ * every change comes to it as a delta (`onAssetsChanged`), its own among them,
+ * and the call that made one answers only its number: Electron orders no event
+ * against a reply, so a window waits until it has applied that delta before it
+ * says its change is made.
+ */
 export type AssetCalls = {
   /**
-   * Rebuilt by scanning `assets/`; the sidecars are the source of truth. Each
-   * asset's settings cross as JSON, read by their kind in the window
-   * (`readAssetManifest`), which the preload cannot: it activates nothing.
+   * Every asset the project holds, each one's settings as JSON, and every
+   * library document — a material, a prefab, a module's —, as its file's text:
+   * read in the window by their kinds, which the preload cannot, activating
+   * nothing. All of them at once because the binder builds a mesh and expands a
+   * prefab synchronously, so a document it had to await would show a frame
+   * without it.
    */
-  list: Call<[], AssetManifestJson>;
+  list: Call<[], AssetSnapshotJson>;
   /**
    * Reads what was dropped and stages it, **without writing anything**.
    *
@@ -313,50 +321,38 @@ export type AssetCalls = {
   /** Native file picker, then the same staging. */
   browseAndOpenImport: Call<[folder: string], ImportSessionStateJson>;
   /** Copies the staged files in and writes their sidecars. Ends the session. */
-  commitImport: Call<[sessionId: string, plan: readonly ImportPlanItem[]], AssetImportResultJson>;
+  commitImport: Call<[sessionId: string, plan: readonly ImportPlanItem[]], AssetImportResult>;
   /** Drops the session. Nothing was written, so there is nothing to undo. */
   cancelImport: Call<[sessionId: string], void>;
   /** Deletes the file and its sidecar. Takes a project-relative path. */
-  remove: Call<[assetPath: string], AssetChange>;
-  /** Moves an asset and its sidecar; returns the new project-relative path. */
-  move: Call<[assetPath: string, targetFolder: string], AssetChange>;
-  /** Creates a folder under `assets/`; returns the path it actually got. */
-  createFolder: Call<[folder: string], AssetChange>;
+  remove: Call<[assetPath: string], number>;
+  /** Moves an asset and its sidecar. */
+  move: Call<[assetPath: string, targetFolder: string], number>;
+  /** Creates a folder under `assets/`; answers the path it actually got too. */
+  createFolder: Call<[folder: string], AssetFolderChange>;
   /**
-   * Renames a folder under `assets/`; returns its new path.
+   * Renames a folder under `assets/`; answers its new path too.
    *
    * Safe for references: ids live in the sidecars, which move with their files.
    */
-  renameFolder: Call<[folder: string, name: string], AssetChange>;
+  renameFolder: Call<[folder: string, name: string], AssetFolderChange>;
   /** Removes a folder under `assets/`. Rejects one that is not empty. */
-  removeFolder: Call<[folder: string], AssetChange>;
+  removeFolder: Call<[folder: string], number>;
   /**
    * An asset's new settings: decoded by its sidecar's kind, written to the
-   * sidecar, its scaled copy made for them. Answers its entry, settings as JSON;
-   * the window reloads the asset from it.
+   * sidecar, its scaled copy made for them.
    */
-  setSettings: Call<[assetPath: string, settings: AssetSettingsJson], AssetEntryJson>;
-  /**
-   * Every library kind's documents — materials, physics materials, prefabs, a
-   * module's —, each file's text, by kind id then asset id.
-   *
-   * Read in one go rather than per reference: the binder builds a mesh and
-   * expands a prefab synchronously, so a document it has to await would show
-   * a frame without it. Text because a document may hold Maps, which Electron
-   * does not promise its bridge carries, and because only the window's
-   * registries read every kind: it decodes each by its kind's format, and
-   * names the ones it refuses.
-   */
-  readLibraries: Call<[], Record<string, Record<string, string>>>;
+  setSettings: Call<[assetPath: string, settings: AssetSettingsJson], number>;
   /**
    * Writes a new document of a library kind, from its file's text, under
    * `assetId` — a prefab's own, or the one an undone creation had — with its
-   * sidecar; returns the id. Decoded by the kind's format first: a document it
-   * refuses rejects the call, naming each fault.
+   * sidecar. Decoded by the kind's format first: a document it refuses rejects
+   * the call, naming each fault. Text because a document may hold Maps, which
+   * Electron does not promise its bridge carries.
    */
-  createDocument: Call<[kind: string, name: string, text: string, assetId: AssetId], AssetId>;
+  createDocument: Call<[kind: string, name: string, text: string, assetId: AssetId], number>;
   /** Overwrites a document of a library kind, by project-relative path, with its file's text, decoded first. */
-  saveDocument: Call<[kind: string, assetPath: string, text: string], void>;
+  saveDocument: Call<[kind: string, assetPath: string, text: string], number>;
   /**
    * Opens the containing folder in the OS file browser, the file selected.
    *
@@ -369,6 +365,11 @@ export type AssetCalls = {
 
 export type AssetApi = Invocations<AssetCalls> & {
   /**
+   * Each change to the project's assets, whoever made it — this window, another
+   * one, or the disk —, numbered in their order. Returns an unsubscribe.
+   */
+  onAssetsChanged: (listener: (delta: AssetDeltaJson) => void) => () => void;
+  /**
    * Absolute path of a dropped `File`.
    *
    * `File.path` was removed from Electron's renderer; this is the supported
@@ -376,29 +377,6 @@ export type AssetApi = Invocations<AssetCalls> & {
    */
   pathForFile: (file: File) => string;
 };
-
-export interface ScriptBuildResult {
-  /** ES module source, imported by the renderer as a blob. */
-  code: string;
-  errors: string[];
-  warnings: string[];
-  scriptCount: number;
-}
-
-export type ScriptCalls = {
-  /** Compiles every script in the project into one module. */
-  build: Call<[], ScriptBuildResult>;
-  /** Creates a script file from a template and returns its asset path. */
-  create: Call<[name: string], string>;
-  /**
-   * Writes the scripts' typings into the open project, as the window generated
-   * them: from the registries it runs, which know what each module gives
-   * scripts. The main process activates core alone, and cannot.
-   */
-  writeTypings: Call<[text: string], void>;
-};
-
-export type ScriptApi = Invocations<ScriptCalls>;
 
 export type PreferenceCalls = {
   /** Window layouts, stored in the app's data directory. */
@@ -445,75 +423,6 @@ export interface AppDataNotice {
 }
 
 /**
- * The device server: a phone on the same network runs what is on screen.
- *
- * Every member but the screenshot's answers with the whole status, which is
- * small, so a window never has to piece one together. Nothing here lets the
- * renderer read a file or open a connection: it asks the main process to
- * serve, and what is served is decided there. A screenshot is written where
- * the person says, in a dialog the main process shows.
- */
-export type DeviceCalls = {
-  status: Call<[], DeviceServerStatus>;
-  /** Listens, on the kept port or the next free one above it. */
-  start: Call<[], DeviceServerStatus>;
-  /** Closes the server and every connection, and forgets the launch and every device, each told first. */
-  stop: Call<[], DeviceServerStatus>;
-  /**
-   * Serves what is on screen: the snapshot Play would run, unsaved edits
-   * included, and restarts every connected device on it. Starts the server
-   * when it is stopped, once the launch is ready, so scripts that do not
-   * compile refuse it and leave the server as it was.
-   *
-   * Resolves the status in which this launch is current, or `null` when a
-   * newer launch — from any window — or a stop dropped it while it was
-   * prepared. That is how a window knows whether the devices run its launch,
-   * which a status of the moment cannot say.
-   */
-  launch: Call<[snapshot: LaunchSnapshotJson], DeviceServerStatus | null>;
-  /**
-   * Moves a server that slid back onto the kept port. When another Three
-   * Studio holds it, the main process asks in a native dialog before quitting
-   * it: no process id crosses the bridge, so a script calling this gets the
-   * dialog, never a kill.
-   */
-  reclaimPort: Call<[], DeviceServerStatus>;
-  /**
-   * A new link: a new token, made and written in the main process. A running
-   * server answers it at once, and no longer the old one — every link a device
-   * saved stops working.
-   */
-  regenerateToken: Call<[], DeviceServerStatus>;
-  /**
-   * Restarts one device on the current launch, as Launch restarts them all —
-   * without taking a new snapshot. Refused before anything is launched, and
-   * for a device with no stream to be told on.
-   */
-  restart: Call<[device: string], DeviceServerStatus>;
-  /**
-   * Takes the next frame a device running the current launch draws, then asks
-   * the person where to save it, in a native Save dialog, and saves it there.
-   * Resolves what was written once it is, or `null` when the person cancelled
-   * the dialog. Refused for a device that is not running the game, and when
-   * no frame comes back in time.
-   */
-  screenshot: Call<[device: string], DeviceScreenshot | null>;
-  /** Shows a screenshot in the file manager: only one this session saved. */
-  revealScreenshot: Call<[path: string], void>;
-};
-
-export type DevicesApi = Invocations<DeviceCalls> & {
-  /** Every new status of the server, in order. Returns an unsubscribe. */
-  onChanged: (listener: (status: DeviceServerStatus) => void) => () => void;
-  /**
-   * Each batch of lines a device's page logged, as it arrives, with the
-   * device's name and browser. Every editor window hears every device.
-   * Returns an unsubscribe.
-   */
-  onLog: (listener: (logs: DeviceLogs) => void) => () => void;
-};
-
-/**
  * What a window is, read from what it was handed when it was made: through argv
  * and the URL, never over IPC — see `WindowRole`.
  */
@@ -551,22 +460,27 @@ export interface WindowIdentity {
 export interface StudioBridge extends WindowIdentity {
   readonly project: ProjectApi;
   readonly assets: AssetApi;
-  readonly scripts: ScriptApi;
   readonly build: BuildApi;
   readonly preferences: PreferencesApi;
   readonly settings: SettingsApi;
-  readonly devices: DevicesApi;
+  /**
+   * The channels and events features contribute, and the bridge's one door
+   * whose values nobody has decoded: `callHost` and `listenHost` go through it
+   * with a definition, which reads them, and nothing else should.
+   */
+  readonly contributed: {
+    readonly invoke: (id: string, args: readonly unknown[]) => Promise<unknown>;
+    readonly on: (id: string, listener: (value: unknown) => void) => () => void;
+  };
 }
 
 /** Every call a window may make of its host, by group: the contract the channels, the client and the handlers derive from. */
 export type HostCalls = {
   project: ProjectCalls;
   assets: AssetCalls;
-  scripts: ScriptCalls;
   build: BuildCalls;
   preferences: PreferenceCalls;
   settings: SettingsCalls;
-  devices: DeviceCalls;
 };
 
 // ------------------------------------------------------------- the bridge's own payloads
@@ -611,7 +525,6 @@ function readBuildSize(size: RecordReader): BuildSize {
     total: size.read('total', checks.number),
     player: size.read('player', checks.number),
     scenes: size.read('scenes', checks.number),
-    scripts: size.read('scripts', checks.number),
     assets: size.decode('assets', recordDecoder(checks.string, checked(checks.number))) ?? {},
   };
 }
@@ -623,19 +536,7 @@ export function decodeExportResult(value: unknown, path: DecodePath = []): Decod
     outputDir: result.read('outputDir', checks.string),
     sceneCount: result.read('sceneCount', checks.number),
     assetCount: result.read('assetCount', checks.number),
-    scriptCount: result.read('scriptCount', checks.number),
     size: readBuildSize(result.record('size')),
     warnings: result.read('warnings', listOf(checks.string)),
-  });
-}
-
-/** The scripts compiled into one module, with what the compiler said. */
-export function decodeScriptBuildResult(value: unknown, path: DecodePath = []): Decoded<ScriptBuildResult> {
-  const result = new RecordReader(value, path);
-  return result.done({
-    code: result.read('code', checks.string),
-    errors: result.read('errors', listOf(checks.string)),
-    warnings: result.read('warnings', listOf(checks.string)),
-    scriptCount: result.read('scriptCount', checks.number),
   });
 }

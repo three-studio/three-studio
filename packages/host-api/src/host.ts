@@ -38,19 +38,19 @@ function serveMember<C extends Calls, K extends keyof C, E>(
   member: K,
   register: Register<E>,
 ): void {
-  serveOne(channels[member], handlers[member], register);
+  register(channels[member].name, handleOf(channels[member], handlers[member]));
 }
 
-function serveOne<A extends readonly unknown[], R, E>(
+/** A channel closed over its handler: what runs for each call, its arguments decoded first. The kernel's and the contributed ones alike. */
+export function handleOf<A extends readonly unknown[], R, E>(
   channel: Channel<A, R>,
   handler: (event: E, ...args: A) => R | Promise<R>,
-  register: Register<E>,
-): void {
-  register(channel.name, async (event, values) => {
+): HostHandle<E> {
+  return async (event, values) => {
     const args = channel.args(values);
     if (!args.ok) throw new Error(formatDiagnostics(`${channel.name}: arguments refused`, args.diagnostics));
     return handler(event, ...args.value);
-  });
+  };
 }
 
 /** Whatever the host sends a window through: a `WebContents`. */

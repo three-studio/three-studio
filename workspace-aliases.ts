@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
  * compares the two and fails when they part company again.
  */
 
-export const WORKSPACE_PACKAGE_NAMES = ['core', 'host-api', 'runtime', 'ui', 'editor'] as const;
+export const WORKSPACE_PACKAGE_NAMES = ['core', 'host-api', 'project', 'runtime', 'ui', 'editor'] as const;
 
 /*
  * The modules, read from disk.
@@ -27,8 +27,12 @@ export const WORKSPACE_PACKAGE_NAMES = ['core', 'host-api', 'runtime', 'ui', 'ed
  * a module nobody removed from a list cannot linger in one.
  */
 
-/** A module's parts, lowest layer first. Each is imported as `@three-studio/<id>/<part>`. */
-export const MODULE_PARTS = ['core', 'runtime', 'editor'] as const;
+/**
+ * A module's parts, each imported as `@three-studio/<id>/<part>`, and none
+ * before one it may import. `host-api` is what the module's window and its
+ * backend say to each other; `backend`, what it does in the main process.
+ */
+export const MODULE_PARTS = ['core', 'host-api', 'runtime', 'editor', 'backend'] as const;
 
 const modulesDir = fileURLToPath(new URL('./modules/', import.meta.url));
 

@@ -1,8 +1,4 @@
-import type { PhysicsMaterialDef } from '../scene/physicsMaterial';
-import type { AssetId, SceneId } from '../ids';
-import { ASSETS_DIR } from '../project/schema';
-import type { SettingsJson } from '../settings/values';
-import type { MaterialDef } from '../scene/schema';
+import type { AssetId } from '../ids';
 import { isRecord } from '../conform';
 import {
   checks,
@@ -21,192 +17,8 @@ import {
 } from '../decoded';
 import type { AssetKind, AssetKindId, AssetSettings } from './kind';
 import type { AssetKindDefinition } from './kindDefinition';
-import type { TextureEncoding } from './kinds/texture';
 
 export type { AssetKind, AssetKindId, AssetKinds, AssetSettings } from './kind';
-
-/**
- * Shape of the files an exported build carries beside the player.
- *
- * Since format 7 the player and its data are written together and never need
- * to read each other across versions: an export always copies the player it
- * came with, and the device server serves the editor's own. The number is no
- * longer what lets a player read an older build — it is what lets a player say
- * plainly that the folder holds another version's data, which is what a
- * player dropped onto an old build, or a half-copied folder, comes to.
- */
-/**
- * 2 — `build.json` carries `textureEncodings`, naming the images whose file
- * name does not say how they store light. Additive: a player that does not
- * know the field decodes an Ultra HDR image as the JPEG it is, which is a sky
- * that casts no light rather than a build that fails to open.
- *
- * 3 — `build.json` carries `assetSettings`, what each asset was imported with.
- * The sidecars stay in the project, so without this a model exported at ×0.01
- * ships at its file's own scale and the build does not look like the editor.
- * Additive again, and `textureEncodings` stays: it is subsumed by this but a
- * player from before format 3 reads only that one.
- *
- * 4 — `build.json` carries the asset table, the materials and the prefabs that
- * were `assets.json`, `materials.json` and `prefabs.json` beside it. Six
- * requests before the first frame become three, and the three that go were
- * small, always needed, and always fetched.
- *
- * 5 — every scene is `scenes/<sceneId>.json`, and `scenes` lists ids rather
- * than files. The first that was not additive: a moved file has nothing to
- * fall back to and nothing left where it was.
- *
- * 6 — `build.json` carries `physics`, the project's gravity and step.
- *
- * 7 — the layout of `BUILD_LAYOUT`: the player in `player/`, the project in
- * `game/`, and every path in `build.json` relative to `build.json` itself.
- * Every file but the page and the manifests is named by its content —
- * scenes, scripts and a model's side files included — so a visitor's cache
- * can never mix two builds. `scenes` lists `{ id, name, path }`, which is
- * where `sceneNames` and `buildScenePath` went. Every field is required, and
- * the player reads this format and no other; see `BuildManifest`.
- *
- * 8 — `physics` carries the collision layers and the pairs that pass through
- * each other. An export copies the player it came with, so this only lets a
- * player of 7 dropped beside this data say so, rather than build every
- * collider on one layer.
- *
- * And `physicsMaterials` carries the physics materials a shipped scene links
- * to, by asset id: a player of 7 dropped beside this data would build every
- * linked collider with its own values.
- *
- * And `settings` carries the project's settings as `project.json` holds them —
- * overrides by id, read by the player with its registries — in place of
- * `rendering`, `physics` and `loadingScene`: a setting added later rides in it
- * with no format moving.
- */
-export const BUILD_FORMAT_VERSION = 8;
-
-/**
- * Where everything is in an exported build, said once.
- *
- * The export owns these names in the folder it writes, and nothing else there:
- * whatever an author keeps beside a build — a repository's `.git`, a README, a
- * `CNAME` — is never read, written or listed. Read by the exporter, by the
- * player (which finds the manifest here), by the device server (which serves
- * the same layout) and by the Package dialog (which says which names are the
- * build's).
- */
-export const BUILD_LAYOUT = {
-  /** The page. */
-  page: 'index.html',
-  /** Its icon, beside it. */
-  icon: 'favicon.svg',
-  /** What the export wrote, with a digest of each file, for a verifier. */
-  files: 'files.json',
-  /** The prebuilt engine, the same for every game. */
-  player: 'player',
-  /** Everything of the project's: the manifest, the scenes, the assets and the scripts. */
-  game: 'game',
-  /** The first thing the player reads. */
-  manifest: 'game/build.json',
-} as const;
-
-/** One scene a build ships. */
-export interface BuildScene {
-  id: SceneId;
-  /**
-   * What the author called it: what a script may name it by, and what
-   * `scenes.current` answers in the build as it does in Play. An alias, never
-   * an address — the first scene under a name keeps it.
-   */
-  name: string;
-  /** Where the scene is, relative to `build.json`. */
-  path: string;
-}
-
-/**
- * `build.json` — everything the player needs before the first frame except the
- * entry scene and the compiled scripts.
- *
- * Declared here rather than at either end, for the reason `ScriptBuildResult`
- * is declared in `bridge.ts`: it crosses a boundary neither side can import
- * across. The exporter writes it from the main process and the player reads it
- * in a browser, and it used to be stated three times — written from an
- * unannotated literal, read back through an interface kept by hand, and
- * restated in part a third time for the entry scene. That is exactly how the
- * script build result lost a field on one side.
- *
- * **Every field is required, and none is ever kept for an older reader.** That
- * is the opposite of the rule for everything else this editor persists, and
- * deliberately: a project file, a scene or a sidecar is read years later by a
- * newer editor, so it gains fields and never loses them. This file is only
- * ever read by the player copied beside it in the same export, so a field it
- * no longer needs is simply gone, and a player meeting another format says so
- * instead of guessing. `files.json`, which tools outside this repository read,
- * keeps the rule.
- *
- * **Every path in it is relative to `build.json` itself**, so the player has
- * one way to resolve them and the device server can serve the same layout.
- */
-export interface BuildManifest {
-  formatVersion: number;
-  title: string;
-  /**
-   * The project's settings, as `project.json` holds them: overrides by id. The
-   * loading scene is the build's — `null` when its scene does not ship — and a
-   * device's launch options are laid over it as it is served.
-   */
-  settings: SettingsJson;
-  /**
-   * Every scene in the build, entry point first; the rest ship for a script to
-   * load later. A reference is an id, never a name and never a path — the path
-   * is where the file is, and the name is what an author reads.
-   */
-  scenes: BuildScene[];
-  /** Asset id → path, so nothing in a scene is a file name. */
-  assets: Record<string, string>;
-  /**
-   * The shared materials a shipped scene links to, by asset id. Only the ones
-   * something references — an unused material asset is no more part of a build
-   * than an unused texture is.
-   */
-  materials: Record<string, MaterialDef>;
-  /**
-   * The physics materials a shipped scene's colliders link to, by asset id, and
-   * only those, as for the materials.
-   */
-  physicsMaterials: Record<string, PhysicsMaterialDef>;
-  /**
-   * The prefabs a shipped scene instances, by asset id, expanded before the
-   * world sees the scene.
-   *
-   * Each one is the JSON of its document, as a file holds it. A document keeps
-   * its entities in a Map, which a manifest cannot say, so a declaration of
-   * `PrefabDoc` here would claim a record to be one: the player reads each
-   * through `prefabsFromJson`.
-   */
-  prefabs: Readonly<Record<string, unknown>>;
-  /**
-   * Images whose file name does not say how they store light.
-   *
-   * Ultra HDR and nothing else today: it is a `.jpg`, and without this the
-   * player decodes it as an ordinary photograph — perfectly, and with every
-   * stop above white gone.
-   */
-  textureEncodings: Record<string, TextureEncoding>;
-  /**
-   * What each asset was imported with. The sidecars stay in the project, so
-   * without this a model imported at ×0.01 would ship at its file's own scale.
-   * JSON, as the bridge carries them: the player reads each by its kind with
-   * its registries.
-   */
-  assetSettings: Record<string, AssetSettingsJson>;
-  /**
-   * The compiled behaviour bundle, or `null` when the project has none.
-   *
-   * Named here rather than probed for. A static server that answers 404s with
-   * its index page — which many do — returns 200 and HTML for a file that is
-   * not there, so asking the server whether the bundle exists is not a question
-   * that can be answered reliably.
-   */
-  scripts: string | null;
-}
 
 /**
  * `assets/**\/*.meta.json`.
@@ -304,77 +116,6 @@ export interface AssetManifest {
 export const ASSET_MANIFEST_VERSION = 1;
 
 /**
- * What one mutation did to the asset tree, so the manifest can follow without
- * being rebuilt.
- *
- * The manifest used to be re-derived by a full scan after every mutation — from
- * fourteen call sites — and that cost 196 ms on a project of three thousand
- * assets: 130 ms of walking and stat-ing, plus a 1.2 MB manifest crossing the
- * process boundary. For a rename that touched one file.
- *
- * **The main process is the only side that can describe the change**, which is
- * why it says it rather than the renderer working it out. Deleting a model takes
- * the companion files named *inside* it; moving one carries them along and then
- * prunes whatever folders it emptied. A renderer that tried to predict either
- * would be a second copy of rules that live on disk.
- *
- * Asset paths are relative to the project root, folders to `assets/` — the same
- * two frames `AssetEntry.path` and `AssetEntry.folder` use, so applying a change
- * is a substitution and never a recomputation.
- */
-export interface AssetChange {
-  /** Files that moved and kept their identity: the sidecar travels with them. */
-  moved: readonly { from: string; to: string }[];
-  /** Files that are gone, companions included. */
-  removed: readonly string[];
-  addedFolders: readonly string[];
-  removedFolders: readonly string[];
-}
-
-export function emptyAssetChange(): AssetChange {
-  return { moved: [], removed: [], addedFolders: [], removedFolders: [] };
-}
-
-/**
- * The manifest as it stands after a change, without touching the disk.
- *
- * Order is preserved — the scan returns assets in walk order and the panel sorts
- * for itself, so a moved entry stays where it was rather than jumping to the end
- * of the list under the reader's cursor.
- *
- * A `from` naming an asset the manifest does not hold is ignored rather than
- * inserted: the manifest is a cache of the disk, and inventing an entry out of a
- * path would be inventing an id, a hash and a size with it.
- */
-export function applyAssetChange(manifest: AssetManifest, change: AssetChange): AssetManifest {
-  const gone = new Set(change.removed);
-  const destination = new Map(change.moved.map((move) => [move.from, move.to]));
-
-  const assets = manifest.assets
-    .filter((asset) => !gone.has(asset.path))
-    .map((asset) => {
-      const to = destination.get(asset.path);
-      if (to === undefined) return asset;
-      return { ...asset, path: to, folder: folderOf(to) };
-    });
-
-  const removedFolders = new Set(change.removedFolders);
-  const folders = [
-    ...manifest.folders.filter((folder) => !removedFolders.has(folder)),
-    ...change.addedFolders.filter((folder) => !manifest.folders.includes(folder)),
-  ].sort();
-
-  return { ...manifest, assets, folders };
-}
-
-/** The `folder` an asset at this project-relative path belongs to. */
-function folderOf(path: string): string {
-  const inside = path.startsWith(`${ASSETS_DIR}/`) ? path.slice(ASSETS_DIR.length + 1) : path;
-  const cut = inside.lastIndexOf('/');
-  return cut === -1 ? '' : inside.slice(0, cut);
-}
-
-/**
  * Outcome of an import.
  *
  * `duplicates` and `unsupported` are all but empty now that a session answers
@@ -386,7 +127,9 @@ function folderOf(path: string): string {
  * than importing nothing without a word.
  */
 export interface AssetImportResult {
-  imported: AssetEntry[];
+  /** The state the import led to: every asset it names is in it, its copy made. See `AssetDelta.number`. */
+  number: number;
+  imported: AssetId[];
   /** An identical file is already in the project. */
   duplicates: { fileName: string; existingPath: string }[];
   /** No importer claims that extension. */
@@ -451,9 +194,6 @@ export type AssetEntryJson = Omit<AssetEntry, 'kind' | 'settings'> & { kind: Ass
 /** The manifest as the bridge carries it; `readAssetManifest` reads it where the registries are. */
 export type AssetManifestJson = Omit<AssetManifest, 'assets'> & { assets: AssetEntryJson[] };
 
-/** An import's outcome as the bridge carries it. */
-export type AssetImportResultJson = Omit<AssetImportResult, 'imported'> & { imported: AssetEntryJson[] };
-
 const decodeSettingsJson = jsonObject('an object of settings');
 
 /** One asset of the manifest, its settings left for its kind. */
@@ -503,24 +243,6 @@ export function decodeAssetManifestJson(value: unknown, path: DecodePath = []): 
   });
 }
 
-function decodeMove(value: unknown, path: DecodePath): Decoded<{ from: string; to: string }> {
-  const move = new RecordReader(value, path);
-  return move.done({ from: move.read('from', checks.string), to: move.read('to', checks.string) });
-}
-
-const decodeMoves = listDecoder(decodeMove);
-
-/** What a change to the asset folder did, as the window applies it to its manifest. */
-export function decodeAssetChange(value: unknown, path: DecodePath = []): Decoded<AssetChange> {
-  const change = new RecordReader(value, path);
-  return change.done({
-    moved: change.decode('moved', decodeMoves) ?? [],
-    removed: change.read('removed', strings),
-    addedFolders: change.read('addedFolders', strings),
-    removedFolders: change.read('removedFolders', strings),
-  });
-}
-
 function decodeDuplicate(value: unknown, path: DecodePath): Decoded<{ fileName: string; existingPath: string }> {
   const duplicate = new RecordReader(value, path);
   return duplicate.done({
@@ -532,10 +254,11 @@ function decodeDuplicate(value: unknown, path: DecodePath): Decoded<{ fileName: 
 const decodeDuplicates = listDecoder(decodeDuplicate);
 
 /** What an import wrote, skipped as a duplicate, and could not read. */
-export function decodeAssetImportResult(value: unknown, path: DecodePath = []): Decoded<AssetImportResultJson> {
+export function decodeAssetImportResult(value: unknown, path: DecodePath = []): Decoded<AssetImportResult> {
   const result = new RecordReader(value, path);
   return result.done({
-    imported: result.decode('imported', decodeAssetEntries) ?? [],
+    number: result.read('number', checks.number),
+    imported: result.read('imported', listOf(checks.assetId)),
     duplicates: result.decode('duplicates', decodeDuplicates) ?? [],
     unsupported: result.read('unsupported', strings),
   });

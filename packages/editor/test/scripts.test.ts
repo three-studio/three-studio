@@ -30,7 +30,7 @@ beforeEach(() => {
   // A service of its own for each case: what was imported is the service's.
   service = createScriptsService(
     testHost({
-      'scripts:build': () => {
+      'contributed:scripts.build': () => {
         const next = answers.shift();
         if (next === undefined) throw new Error('scripts.build was not expected');
         return next;
@@ -81,5 +81,36 @@ describe('Play’s scripts', () => {
 
     expect(imports).toBe(2);
     expect(service.store.getState().errors).toEqual([]);
+  });
+
+  /*
+   * A script saved in another program, then Play pressed: the window regaining
+   * focus builds, and so does Play. Run together, the first could drop the
+   * classes the second had just imported, and the game start with none.
+   */
+  it('builds one at a time, so that what a build leaves is there when it answers', async () => {
+    const asked: string[] = [];
+    const finish: ((result: ScriptBuildResult) => void)[] = [];
+    service = createScriptsService(
+      testHost({
+        'contributed:scripts.build': () => {
+          asked.push('build');
+          return new Promise<ScriptBuildResult>((resolve) => finish.push(resolve));
+        },
+      }).bridge,
+    );
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    const [focus, play] = [service.build(), service.build()];
+    await settled();
+    expect(asked).toHaveLength(1);
+
+    finish[0]?.(build('A'));
+    expect(await focus).toBe(true);
+    await settled();
+    expect(asked).toHaveLength(2);
+    finish[1]?.(build('B'));
+    expect(await play).toBe(true);
+    expect(imports).toBe(2);
   });
 });

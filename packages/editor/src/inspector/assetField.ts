@@ -231,7 +231,7 @@ class AssetPicker {
             'width:18px;height:18px;flex:0 0 auto;border-radius:2px;background:var(--color-surface-0);' +
             'background-size:cover;background-position:center;';
           if (entry && hasImagePreview(entry)) {
-            thumb.style.backgroundImage = `url("${assetUrl(entry.path)}")`;
+            thumb.style.backgroundImage = `url("${assetUrl(entry.path, entry.hash)}")`;
           }
           row.appendChild(thumb);
         }
@@ -359,7 +359,7 @@ class AssetFieldView implements View {
     // reading as "None" would drop it on the next edit without a word.
     this.name.style.color = !empty && !entry ? '#e0704f' : '';
 
-    const url = entry && hasImagePreview(entry) ? assetUrl(entry.path) : null;
+    const url = entry && hasImagePreview(entry) ? assetUrl(entry.path, entry.hash) : null;
     this.preview.style.backgroundImage = url === null ? '' : `url("${url}")`;
     this.preview.style.cursor = url === null ? '' : 'zoom-in';
 

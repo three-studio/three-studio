@@ -10,10 +10,11 @@ import {
   createPhysicsMaterial,
   createPrefabInstance,
   createStarterScene,
-  decodePrefab,
   decodeLaunchSnapshotJson,
   decodeScene,
+  documentsOf,
   fixedId,
+  readDocument,
   type DeviceServerStatus,
   type LaunchSnapshot,
   type LaunchSnapshotJson,
@@ -24,7 +25,7 @@ import {
   materialKind,
 } from '@three-studio/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { prefabWith } from '../../core/test/fixtures';
+import { held, prefabWith } from '../../core/test/fixtures';
 import { addEntity } from '../src/commands/sceneCommands';
 import {
   LIVE_RELOAD_PAUSE_MS,
@@ -44,7 +45,7 @@ const registries = builtInRegistries();
  * server's next status would say.
  */
 const host = testHost({
-  'devices:launch': () => {
+  'contributed:devices.launch': () => {
     const status = running(`L${sent().length + 1}`);
     seed(services.devices.store, { status });
     return status;
@@ -67,16 +68,23 @@ function snapshot(): LaunchSnapshot {
   return {
     version: LAUNCH_SNAPSHOT_VERSION,
     entry: { id: fixedId('scene', 'scene-1'), name: 'Level 1', scene: createStarterScene() },
-    materials: new Map([[STONE, createMaterial('#808080')]]),
-    physicsMaterials: new Map([[ICE, createPhysicsMaterial()]]),
-    prefabs: new Map(),
+    libraries: new Map([
+      held(materialKind, new Map([[STONE, createMaterial('#808080')]])),
+      held(physicsMaterialKind, new Map([[ICE, createPhysicsMaterial()]])),
+    ]),
     settings: { 'rendering.exposure': 1.5, 'physics.gravity': [0, -3, 0] },
   };
 }
 
+/** The same launch under new objects, as a refresh of the stores leaves it: a kind's format stays its own. */
+function remade({ libraries, ...rest }: LaunchSnapshot): LaunchSnapshot {
+  const again = [...libraries].map(([kind, { format, documents }]) => [kind, { format, documents: structuredClone(documents) }] as const);
+  return { ...structuredClone(rest), libraries: new Map(again) };
+}
+
 /** The same launch, its first entity moved along x. */
 function moved(from: LaunchSnapshot, x: number): LaunchSnapshot {
-  const next = structuredClone(from);
+  const next = remade(from);
   const first = assertDefined([...next.entry.scene.entities.values()][0], 'the first entity');
   first.transform.position[0] = x;
   return next;
@@ -211,7 +219,7 @@ describe('a pause that ends and does nothing', () => {
 
   it('when the screen holds what was launched, under new objects', () => {
     const { state, env } = harness();
-    state.screen = structuredClone(state.launched);
+    state.screen = remade(state.launched);
     const live = createLiveReload(env);
 
     live.poke();
@@ -250,7 +258,7 @@ describe('one relaunch at a time', () => {
     live.poke();
     vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
 
-    state.screen = structuredClone(first);
+    state.screen = remade(first);
     state.pending.shift()!();
     await flush();
 
@@ -297,17 +305,17 @@ describe('the same launch', () => {
     };
 
     expect(sameLaunchInputs(a, a)).toBe(true);
-    expect(sameLaunchInputs(a, structuredClone(a))).toBe(true);
+    expect(sameLaunchInputs(a, remade(a))).toBe(true);
     expect(sameLaunchInputs(a, keysTurned)).toBe(true);
   });
 
   it('is not a moved entity, a new material, a changed physics material, another gravity, or the scene renamed', () => {
     const a = snapshot();
-    const withMaterial = {
-      ...a,
-      materials: new Map(a.materials).set(fixedId('asset', 'sand'), createMaterial('#c2b280')),
-    };
-    const slipperier = { ...a, physicsMaterials: new Map([[ICE, { ...createPhysicsMaterial(), friction: 0 }]]) };
+    const stones = documentsOf(a.libraries, materialKind);
+    const sandToo = held(materialKind, new Map([...stones, [fixedId('asset', 'sand'), createMaterial('#c2b280')]]));
+    const withMaterial = { ...a, libraries: new Map([...a.libraries, sandToo]) };
+    const slippery = held(physicsMaterialKind, new Map([[ICE, { ...createPhysicsMaterial(), friction: 0 }]]));
+    const slipperier = { ...a, libraries: new Map([...a.libraries, slippery]) };
     const lighter = { ...a, settings: { ...a.settings, 'physics.gravity': [0, -1.62, 0] } };
     const renamed = { ...a, entry: { ...a.entry, name: 'Level 2' } };
 
@@ -375,7 +383,7 @@ let firstCall = 0;
 const sent = (): LaunchSnapshotJson[] =>
   host.invoked
     .slice(firstCall)
-    .filter(([name]) => name === 'devices:launch')
+    .filter(([name]) => name === 'contributed:devices.launch')
     .map(([, args]) => unwrap(decodeLaunchSnapshotJson(args[0]), 'Launch'));
 const stops: (() => void)[] = [];
 let cube = fixedId('entity', 'cube');
@@ -515,6 +523,7 @@ describe('watching the window', () => {
         () => {
           seedDocuments(services.assets, materialKind, structuredClone(materials()));
           seedDocuments(services.assets, prefabKind, structuredClone(services.assets.library(prefabKind).documents));
+          seedDocuments(services.assets, physicsMaterialKind, structuredClone(services.assets.library(physicsMaterialKind).documents));
         },
       ],
       [
@@ -554,7 +563,7 @@ describe('watching the window', () => {
     expect(sent()).toHaveLength(1);
     expect(sentScene(0)).toEqual(scene);
     const prefab = unwrap(
-      decodePrefab(registries, assertDefined(sent()[0]?.prefabs[PREFAB_ID], 'the prefab sent'), PREFAB_ID),
+      readDocument(registries, prefabKind, assertDefined(sent()[0]?.libraries['prefab']?.[PREFAB_ID], 'the prefab sent'), PREFAB_ID),
       'Prefab file',
     );
     expect(prefab.entities.get(inside)).toBeDefined();

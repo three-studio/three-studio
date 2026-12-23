@@ -1,7 +1,6 @@
-import type { AssetEntry, AssetKindDefinition, AssetSettings, CoreRegistries, Schema } from '@three-studio/core';
+import { sameData, type AssetEntry, type AssetKindDefinition, type AssetSettings, type CoreRegistries, type Schema } from '@three-studio/core';
 import { ipcErrorMessage } from '../commands/ipcError';
 import type { EditorServices } from '../services/services';
-import { sameData } from '../state/sameData';
 import { editLinkedAsset } from './buildInspector';
 import { deriveRows } from './derivePane';
 import { isSeparator } from './fields';
@@ -63,19 +62,21 @@ export function settingsChanged(asset: AssetEntry, draft: AssetSettings): boolea
 /**
  * Applies a draft to an asset, under one toast: a model's re-compression takes
  * as long as its import's, and an Apply that said nothing meanwhile read as one
- * that did nothing. The edit view and a running Play load it again from the
- * reload the assets service records. Never rejects: a refusal is the toast.
+ * that did nothing. Every window's edit view and running Play load it again from
+ * the reload the project tells. Whether it was applied: a refusal is the toast,
+ * and the draft is still to be put right.
  */
 export async function applyAssetSettings(
   services: Pick<EditorServices, 'assets' | 'notifications'>,
   asset: AssetEntry,
   draft: AssetSettings,
-): Promise<void> {
+): Promise<boolean> {
   const { notifications } = services;
   const id = notifications.push({ kind: 'progress', title: `Applying settings to ${asset.name}…`, progress: null });
   try {
     await services.assets.setSettings(asset.id, draft);
     notifications.update(id, { kind: 'success', title: `Applied settings to ${asset.name}`, progress: undefined });
+    return true;
   } catch (cause) {
     notifications.update(id, {
       kind: 'error',
@@ -83,5 +84,6 @@ export async function applyAssetSettings(
       description: ipcErrorMessage(cause),
       progress: undefined,
     });
+    return false;
   }
 }

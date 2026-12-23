@@ -1,9 +1,9 @@
 import { copyFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { decodeScene, unwrap, isRecord, serializeScene, type EntityId, type SceneDoc } from '@three-studio/core';
-import { openProject } from '../../../apps/desktop/src/main/project';
+import { openProject } from '@three-studio/project';
 import { writeLargeProject } from '../generate/projects';
-import { builtInRegistries } from '../registries';
+import { builtInRegistries, projectHost } from '../registries';
 import {
   decodeNumberList,
   decodeNumbers,
@@ -290,7 +290,7 @@ async function measureUncapped(
 
 async function prepare(context: ScenarioContext, folder: string): Promise<Subject> {
   const project = await writeLargeProject(folder);
-  const opened = await openProject(builtInRegistries(), project);
+  const opened = await (await openProject(projectHost(), project)).load(null);
   const scenePath = join(project, opened.scenePath);
   const scene = unwrap(decodeScene(builtInRegistries(), await readFile(scenePath, 'utf8')), scenePath);
   const groups = groupsToSelect(scene, 100);

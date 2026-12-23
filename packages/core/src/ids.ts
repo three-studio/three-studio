@@ -101,6 +101,13 @@ export type RowButtonId = Id<'rowButton'>;
 export type SettingId = Id<'setting'>;
 /** A settings category's: the page a setting is shown on. Named and unchecked, as a menu's is. */
 export type SettingsCategoryId = Id<'settingsCategory'>;
+/**
+ * A contributed channel's or event's, between a window and the desktop app's
+ * main process: dotted and prefixed by its owner (`scripts.build`), as a
+ * command's is. No file carries one, and the main answers those it registered
+ * and no other, so there is no check.
+ */
+export type ChannelId = Id<'channel'>;
 
 /**
  * Short, collision-resistant text. Uses `crypto.getRandomValues`, available in

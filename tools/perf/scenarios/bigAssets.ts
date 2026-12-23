@@ -1,11 +1,9 @@
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { buildActiveProfile, buildProfiles, decodeScene, unwrap, entitiesWith, isRecord, type EntityId } from '@three-studio/core';
-import { scanAssets } from '../../../apps/desktop/src/main/assetScan';
-import { exportBuild } from '../../../apps/desktop/src/main/build/exportBuild';
-import { openProject, projectSettings, readProject } from '../../../apps/desktop/src/main/project';
+import { decodeScene, unwrap, entitiesWith, isRecord, type EntityId } from '@three-studio/core';
+import { openProject } from '@three-studio/project';
 import { writeGeometryProject, writeTexturesProject } from '../generate/projects';
-import { builtInRegistries } from '../registries';
+import { builtInRegistries, projectHost } from '../registries';
 import {
   type CdpSession,
   decodeNumberList,
@@ -32,6 +30,7 @@ import { animationFrames, waitFrames } from '../page/frames';
 import { type MetricSpec, metricsOf, type ScenarioResult } from '../report/results';
 import { longestInside } from '../report/stats';
 import { type ScenarioContext, finished, prepared } from './context';
+import { exportProject } from './export';
 import {
   MISSED_START,
   captureView,
@@ -116,7 +115,8 @@ export const BIG_ASSETS_METRICS: ReadonlyMap<string, MetricSpec> = new Map(
 
 /** The entity holding the model, read from the start scene with the app's own code. */
 async function modelEntityOf(projectPath: string): Promise<EntityId> {
-  const scene = unwrap(decodeScene(builtInRegistries(), (await openProject(builtInRegistries(), projectPath)).sceneJson), projectPath);
+  const { sceneJson } = await (await openProject(projectHost(), projectPath)).load(null);
+  const scene = unwrap(decodeScene(builtInRegistries(), sceneJson), projectPath);
   const [entityId] = entitiesWith(scene, 'model');
   if (entityId === undefined) throw new Error('the scene holds no model');
   return entityId;
@@ -256,22 +256,14 @@ function decodeSubject(value: unknown): RecipeSubject {
   };
 }
 
-/**
- * A model written, opened once to warm the caches, and exported. The warm-up
- * also builds `textures`' capped copy, which only the editor's own scan can
- * make (in Node it cannot scale an embedded image): the export ships what it
- * finds.
- */
+/** A model written, opened once to warm the caches, and exported. */
 async function prepareRecipe(context: ScenarioContext, recipe: Recipe, folder: string): Promise<RecipeSubject> {
   const project = await recipe.write(folder);
   const entityId = await modelEntityOf(project);
   await measureEditor(context, recipe, project, entityId, `S1-${recipe.name}-warmup`);
-  const model = (await scanAssets(builtInRegistries(), project)).assets.find((asset) => asset.kind === 'model');
-  const settings = projectSettings(builtInRegistries(), project, await readProject(project));
-  const profile = settings.get(buildProfiles).find((candidate) => candidate.id === settings.get(buildActiveProfile));
-  if (!profile) throw new Error(`the ${recipe.name} project has no active build profile`);
+  const model = (await (await openProject(projectHost(), project)).listAssets()).manifest.assets.find((asset) => asset.kind === 'model');
   const out = join(folder, 'export');
-  await exportBuild(builtInRegistries(), project, profile, out, [context.repo]);
+  await exportProject(context.repo, project, out);
   // Read where the disk is fullest: the model, its copy if it has one, the
   // export beside them, and the harness's application data. The run's own
   // folder, not the volume's free space: with the system swapping, that moved

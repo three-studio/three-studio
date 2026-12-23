@@ -36,9 +36,11 @@ export const probeMarks = defineSetting({
   field: { type: 'list', label: 'Marks', item: { type: 'string', label: 'Mark', default: '' }, default: [] },
 });
 
-/** A note's settings: one number, whose row the Inspector and the import dialog derive. */
+/** A note's settings: one number, whose row the Inspector and the import dialog derive, and one no one sets. */
 const noteSettings = {
   level: { type: 'number', label: 'Level', default: 3, min: 0, max: 10, step: 1 },
+  /** How many words its text has: only its file says, so the probe's backend part does. */
+  words: { type: 'number', label: 'Words', default: 0, shown: false },
 } as const satisfies Schema;
 
 export type ProbeNoteSettings = { readonly kind: 'probe.note' } & Infer<typeof noteSettings>;

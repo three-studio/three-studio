@@ -1,45 +1,10 @@
 import { fixedId, type CoreRegistries } from '@three-studio/core';
-import type { BuildSize } from '@three-studio/host-api';
-import { formatBytes } from '../import/preview/facts';
+import { buildSizeTable, formatBytes } from '@three-studio/host-api';
 import { showInFileManagerLabel } from '../platform';
 import { selectWindowUnsaved } from '../services/documents';
 import type { ViewportServices } from '../viewport/viewportServices';
 import { defineCommand, type Command } from './command';
-
-/**
- * Where the megabytes went, as a column that lines up.
- *
- * `Alert` renders `details` in a monospace block with whitespace preserved, so
- * padding is what makes this a table — and a table is what makes the question
- * answerable at a glance rather than by arithmetic.
- *
- * Biggest first, because the question is always which row to attack. Empty rows
- * are dropped: a build with no audio should not have to be read past a line
- * saying it has no audio. An asset row per registered kind, by its plural —
- * scripts' sources among them, which never ship: the compiled bundle is the
- * Scripts row above, and theirs is always empty.
- */
-function breakdown(kinds: CoreRegistries['assetKinds'], size: BuildSize): string {
-  type Row = [label: string, bytes: number];
-
-  const rows: Row[] = [
-    ['Player', size.player],
-    ['Scenes', size.scenes],
-    ['Scripts', size.scripts],
-  ];
-  for (const kind of kinds.values()) rows.push([kind.plural, size.assets[kind.id] ?? 0]);
-
-  const shown = rows.filter(([, bytes]) => bytes > 0).sort(([, a], [, b]) => b - a);
-  shown.push(['Total', size.total]);
-
-  const labels = Math.max(...shown.map(([label]) => label.length));
-  const width = Math.max(...shown.map(([, bytes]) => formatBytes(bytes).length));
-  const lines = shown.map(([label, bytes]) => `${label.padEnd(labels)}  ${formatBytes(bytes).padStart(width)}`);
-  // A rule above the total, so the eye stops there rather than reading it as
-  // one more category.
-  lines.splice(lines.length - 1, 0, '-'.repeat(labels + 2 + width));
-  return lines.join('\n');
-}
+import { ipcErrorMessage } from './ipcError';
 
 /**
  * Said first among the build's warnings when the window held edits that were
@@ -97,13 +62,12 @@ export function exportProject(registries: CoreRegistries, { host, notifications,
         formatBytes(result.size.total),
         `${result.sceneCount} scene${result.sceneCount === 1 ? '' : 's'}`,
         `${result.assetCount} asset${result.assetCount === 1 ? '' : 's'}`,
-        `${result.scriptCount} script${result.scriptCount === 1 ? '' : 's'}`,
       ].join(' · ');
 
-      // The breakdown and the folder, with any warnings above them: a warning
+      // The size and the folder, with any warnings above them: a warning
       // is why the disclosure opens itself, and the report is why it is worth
       // opening when there is none.
-      const report = [breakdown(registries.assetKinds, result.size), '', result.outputDir].join('\n');
+      const report = [buildSizeTable(registries.assetKinds, result.size), '', result.outputDir].join('\n');
 
       notifications.update(id, {
         kind: warnings.length > 0 ? 'warning' : 'success',
@@ -122,12 +86,12 @@ export function exportProject(registries: CoreRegistries, { host, notifications,
       });
     })
     .catch((cause: unknown) => {
-      const message = cause instanceof Error ? cause.message : String(cause);
+      const message = ipcErrorMessage(cause);
       notifications.update(id, {
         kind: 'error',
         title: 'Packaging failed',
-        // The first line is the message; the rest is usually an IPC wrapper,
-        // which belongs behind the disclosure rather than in the title.
+        // The first line says what refused it; the rest, a script's errors with
+        // the line of each, belongs behind the disclosure.
         description: message.split('\n')[0],
         progress: undefined,
         details: message,

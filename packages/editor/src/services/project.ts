@@ -68,8 +68,10 @@ export interface ProjectService {
   /**
    * Replaces the project and its scene list together.
    *
-   * What every write that can add or remove a scene hands back, and what
-   * another window's write arrives as. A settings write hands back the file
+   * What every write that can add or remove a scene hands back, what another
+   * window's write arrives as, and what the look taken as a window regains focus
+   * finds. Where nothing differs, nothing is replaced; a scene whose file was
+   * renamed outside is saved where it now is. A settings write hands back the file
    * alone: settings cannot change the list, and a call that carried it would
    * invite one that carried a stale one.
    */

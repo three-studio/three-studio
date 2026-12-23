@@ -1,5 +1,16 @@
-import { decodeScene, editorAssetCacheIdleBudget, findScene, formatDiagnostics, serializeScene, type SceneId } from '@three-studio/core';
-import type { StudioBridge } from '@three-studio/host-api';
+import {
+  decodeScene,
+  editorAssetCacheIdleBudget,
+  findScene,
+  formatDiagnostics,
+  sameData,
+  serializeScene,
+  type AssetEntry,
+  type ProjectContents,
+  type RefusedFile,
+  type SceneId,
+} from '@three-studio/core';
+import { SCRIPT_CHANNELS, callHost, type StudioBridge } from '@three-studio/host-api';
 import { AssetCache, scriptTypings, type RuntimeRegistries } from '@three-studio/runtime';
 import { createStore } from 'zustand';
 import { ipcErrorMessage } from '../commands/ipcError';
@@ -15,6 +26,9 @@ import type { ScriptsService } from './scripts';
 import type { SettingsService } from './settings';
 
 const MEBIBYTE = 1024 * 1024;
+
+/** The scene a window shows, and the file it is saved to. */
+type SceneShown = Pick<ProjectState, 'sceneId' | 'scenePath'>;
 
 /**
  * Puts a scene in the window's address, so that a reload — in development, or
@@ -62,37 +76,106 @@ export function createProjectService(
   const { getState: get, setState: set } = store;
   const idleBudgetBytes = (): number => settings.get(editorAssetCacheIdleBudget) * MEBIBYTE;
   const cache = new AssetCache(registries, { resolver: assets.resolver, idleBudgetBytes: idleBudgetBytes() });
-  // The person's budget, as Three Studio's settings are loaded and each time
-  // it changes: a lower one evicts at once. Not on every settings change —
-  // trimming is a walk of the idle entries.
-  // An asset applied with new settings is forgotten at once, before any frame
-  // takes a hold — synchronously, as the store tells — so that the edit view
-  // and Play, following the same count, load it afresh through the resolver's
-  // new settings and copy.
+  // An asset to load again — new settings, a file changed on disk — is forgotten
+  // at once, before any frame takes a hold — synchronously, as the store tells —
+  // so that the edit view and Play, following the same count, load it afresh
+  // through the resolver's new settings, copy and URL.
   let reloadsSeen = 0;
   assets.store.subscribe(({ reloads }) => {
     if (reloads.count === reloadsSeen) return;
     for (const assetId of reloadedSince(reloads, reloadsSeen)) cache.invalidate(assetId);
     reloadsSeen = reloads.count;
   });
+  // The person's budget, as Three Studio's settings are loaded and each time
+  // it changes: a lower one evicts at once. Not on every settings change —
+  // trimming is a walk of the idle entries.
   settings.store.subscribe(({ application }, previous) => {
     if (application.get(editorAssetCacheIdleBudget) !== previous.application.get(editorAssetCacheIdleBudget)) {
       cache.setIdleBudgetBytes(idleBudgetBytes());
     }
   });
 
+  /** The scripts the last build was asked for, each the entry the assets then held. */
+  let built: readonly AssetEntry[] = [];
+  /**
+   * Compiles the scripts when one came, changed, moved or went, whoever did it:
+   * the Inspector draws a script's declared properties from its compiled class,
+   * so a field declared in another program shows without a Play. An entry
+   * nothing changed is the same object, so this compares no contents.
+   */
+  const buildScripts = (): void => {
+    const listed = assets.byKind('script');
+    if (listed.length === built.length && listed.every((entry, at) => entry === built[at])) return;
+    built = listed;
+    void scripts.build();
+  };
+
+  /** The scenes the project lists as unreadable, and every file this window has named as one, as it then was. */
+  let refusedScenes: readonly RefusedFile[] = [];
+  let named: readonly RefusedFile[] = [];
+  /** Names the files that cannot be read and were not a moment ago: all of them as the project opens, then each as it comes. */
+  const nameRefusals = (): void => {
+    const { manifest, libraries } = assets.store.getState();
+    const documents = [...libraries.values()].flatMap((library) => [...library.refused.values()]);
+    const refused = [...refusedScenes, ...manifest.refused, ...documents];
+    const known = named;
+    named = refused;
+    reportRefusals(notifications, refused.filter((file) => !known.some((one) => sameData(one, file))));
+  };
+
+  /**
+   * Where the window's scene now is: renamed outside, it would be saved back
+   * under the name it had, two files with one id. The file it is shown from
+   * stays while it holds that scene, a copy beside it coming first in the list
+   * or not; a scene no longer listed keeps its path, for the next save to bring
+   * its file back.
+   */
+  const sceneIn = (scenes: ProjectContents['scenes']): SceneShown => {
+    const { sceneId, scenePath } = get();
+    const stays = sceneId === null || scenes.some((scene) => scene.id === sceneId && scene.path === scenePath);
+    return { sceneId, scenePath: stays ? scenePath : (findScene(scenes, sceneId)?.path ?? scenePath) };
+  };
+
+  /**
+   * Follows `project.json` and the scene list to what they now are. The same as
+   * what is held, they replace nothing: every focus of a window answers with
+   * them, and a list replaced draws its menus again.
+   */
+  const takeOn = ({ project, scenes, refusedScenes: refused }: ProjectContents, shown: SceneShown): void => {
+    const held = get();
+    if (!sameData(held.project, project)) settings.adoptProject(project.settings);
+    const next = { project, scenes, ...shown };
+    const { sceneId, scenePath } = held;
+    if (!sameData(next, { project: held.project, scenes: held.scenes, sceneId, scenePath })) set(next);
+    refusedScenes = refused;
+    if (following) nameRefusals();
+  };
+
+  /** Whether the project's assets have been read: until then, nothing is known to be new. */
+  let following = false;
+  /** What follows the assets from the moment the project's are read. */
+  const followAssets = (): void => {
+    following = true;
+    buildScripts();
+    nameRefusals();
+    assets.store.subscribe((now, before) => {
+      if (now.manifest === before.manifest && now.libraries === before.libraries) return;
+      buildScripts();
+      nameRefusals();
+    });
+  };
+
   const service: ProjectService = {
     store,
     cache,
 
     async open() {
-      const path = host.projectPath;
-      if (path === null || get().summary !== null) return;
+      if (host.projectPath === null || get().summary !== null) return;
       try {
         // The scene id comes from the URL, so a window reloaded after a switch
         // lands on the scene it showed rather than on the project's start
         // scene. Null falls back to that start scene, which is the first open.
-        service.adopt(await host.project.open(path, host.sceneId));
+        service.adopt(await host.project.open(host.sceneId));
       } catch (cause) {
         // Without the bridge's own words before it: a `project.json` this
         // build refuses reads as a refused scene does, the file then each fault.
@@ -114,21 +197,16 @@ export function createProjectService(
       // Chained rather than fired and forgotten: the reports ask what the
       // project holds, and asking before the manifest lands calls every asset
       // missing — and knows of no prefab it refused.
+      refusedScenes = opened.refusedScenes;
       void assets.refresh().then(() => {
-        const { manifest, libraries } = assets.store.getState();
-        reportBrokenReferences(registries, documents, manifest);
-        const refusedDocuments = [...libraries.values()].flatMap((library) => [...library.refused.values()]);
-        reportRefusals(notifications, [...opened.refusedScenes, ...manifest.refused, ...refusedDocuments]);
+        reportBrokenReferences(registries, documents, assets.store.getState().manifest);
+        followAssets();
       });
-      // Compiled on open, not only on Play: the inspector reads a script's
-      // declared properties from the compiled class, so without this a script
-      // component would show no fields until the game had been run once.
-      void scripts.build();
       // The scripts' typings, for an editor of the author's own, written from
-      // these registries: the main process activates core alone, and cannot
+      // these registries: the main process activates no runtime part, and cannot
       // know what a module gives scripts. An aid and not the project: one that
       // cannot be written leaves the project open, as it always did.
-      void host.scripts.writeTypings(scriptTypings(registries)).catch(() => undefined);
+      void callHost(host, SCRIPT_CHANNELS.writeTypings, scriptTypings(registries)).catch(() => undefined);
       settings.adoptProject(opened.project.settings);
       set({
         summary: opened.summary,
@@ -146,15 +224,13 @@ export function createProjectService(
       set({ project });
     },
 
-    adoptContents({ project, scenes }) {
-      settings.adoptProject(project.settings);
-      set({ project, scenes });
+    adoptContents(contents) {
+      takeOn(contents, sceneIn(contents.scenes));
     },
 
-    retarget({ project, scenes }, scene) {
+    retarget(contents, scene) {
       showInAddress(scene.id);
-      settings.adoptProject(project.settings);
-      set({ project, scenes, sceneId: scene.id, scenePath: scene.path });
+      takeOn(contents, { sceneId: scene.id, scenePath: scene.path });
     },
 
     async openScene(sceneId) {
@@ -208,8 +284,8 @@ export function createProjectService(
     },
 
     async save() {
-      const { summary, scenePath } = get();
-      if (!summary || scenePath === null) return;
+      const { scenePath } = get();
+      if (scenePath === null) return;
 
       // Every open document, and the person stays where they are: Save used to
       // leave Prefab Mode first, so Cmd+S in a prefab closed it behind them.
@@ -219,7 +295,7 @@ export function createProjectService(
       set({ saving: true, error: null });
       try {
         const { content, revision } = documents.store.getState().scene;
-        await host.project.saveScene({ projectPath: summary.path, scenePath, contents: serializeScene(registries, content) });
+        await host.project.saveScene(scenePath, serializeScene(registries, content));
         // Clean at what was written: an edit made while the write was awaited
         // stays unsaved.
         documents.sceneSaved(revision);

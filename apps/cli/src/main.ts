@@ -1,0 +1,31 @@
+#!/usr/bin/env node
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { activateCore } from '@three-studio/core';
+import * as particlesCore from '@three-studio/particles/core';
+import { activateBackend, createBackendRegistries } from '@three-studio/project';
+import { run } from './run';
+
+/*
+ * The command line's composition root: a project opened, read and exported as
+ * the desktop app does it, in Node, with no Electron and no window.
+ *
+ * With no window it has nobody to answer: it serves no channel, and makes none
+ * of what a channel's handler works with.
+ */
+const registries = createBackendRegistries();
+activateCore(registries);
+// The modules' core parts too: what a component of theirs holds, and which
+// assets it names, is theirs to say.
+particlesCore.activate(registries);
+activateBackend(registries);
+
+// Set, not forced: Node leaves once what was printed has been written, into a
+// pipe too, where `process.exit` would cut a report short.
+process.exitCode = await run(process.argv.slice(2), {
+  registries,
+  // The player is packed beside this file, once bundled.
+  playerRoots: [dirname(fileURLToPath(import.meta.url))],
+  print: (text) => void process.stdout.write(`${text}\n`),
+  say: (text) => void process.stderr.write(`${text}\n`),
+});

@@ -1,7 +1,16 @@
+import {
+  decodeLibraries,
+  decodeLibraryTexts,
+  encodeLibraries,
+  type Libraries,
+  type LibraryTexts,
+  type LibraryValues,
+} from '../assets/libraries';
 import { isRecord } from '../conform';
 import {
   checked,
   checks,
+  decodeJson,
   invalid,
   listDecoder,
   listOf,
@@ -14,15 +23,13 @@ import {
   versionRefusal,
   type DecodePath,
   type Decoded,
+  type Decoder,
 } from '../decoded';
-import { createId, idMapOf, isAssetId, type AssetId, type SceneId } from '../ids';
+import { createId, type SceneId } from '../ids';
 import { jsonOf } from '../json';
 import { decodeProjectSettings, decodeSettingsJson, type SettingsJson } from '../settings/values';
-import { decodeMaterial } from '../scene/material';
-import { decodePhysicsMaterial, type PhysicsMaterialDef } from '../scene/physicsMaterial';
 import type { CoreRegistries } from '../registries';
-import { decodePrefab, prefabJsonOf, type PrefabDoc } from '../scene/prefab';
-import type { MaterialDef, SceneDoc } from '../scene/schema';
+import type { SceneDoc } from '../scene/schema';
 import { decodeScene, sceneJsonOf } from '../scene/serialization';
 import {
   DEVICE_TRANSPORTS,
@@ -38,7 +45,8 @@ export type { DeviceTransport } from './protocol';
 /**
  * 2 — the settings are `settings`, the project's overrides by id, read with
  * the main process's registries, in place of `rendering`, `physics` and
- * `loadingScene`.
+ * `loadingScene`; and the documents are `libraries`, by kind, in place of
+ * `materials`, `physicsMaterials` and `prefabs`.
  */
 export const LAUNCH_SNAPSHOT_VERSION = 2;
 
@@ -61,60 +69,55 @@ export interface LaunchSnapshot {
    * the entry is always answered from here, so it needs no file on disk.
    */
   entry: { id: SceneId; name: string; scene: SceneDoc };
-  /** The asset store's, with Prefab Mode's unsaved edits composed in. */
-  materials: ReadonlyMap<AssetId, MaterialDef>;
-  /** The asset store's, by asset id: what a collider linking one is built with. */
-  physicsMaterials: ReadonlyMap<AssetId, PhysicsMaterialDef>;
-  prefabs: ReadonlyMap<AssetId, PrefabDoc>;
+  /**
+   * Every library kind's documents, a module's with the kernel's: the asset
+   * store's, the prefabs with Prefab Mode's unsaved edits composed in.
+   */
+  libraries: Libraries;
   /** The project's settings as the window holds them: overrides by id, as `project.json` does. */
   settings: SettingsJson;
 }
 
 /**
- * A launch snapshot as it crosses the bridge: the same, with its two kinds of
- * document written as text.
+ * A launch snapshot as it crosses the bridge: the same, every document written
+ * as text.
  *
- * A document holds Maps, and Electron's table of what its context bridge can
- * carry lists no Map. The window encodes a snapshot as it sends it, with
- * `jsonOf`, and the main process reads it back; Play, which never leaves the
- * window, keeps its documents as they are and encodes nothing. The libraries
- * cross as records keyed by asset id, which the main reads back into Maps.
+ * A scene and a prefab hold Maps, and Electron's table of what its context
+ * bridge can carry lists no Map. The window encodes a snapshot as it sends it,
+ * with `jsonOf`, and the main process reads it back; Play, which never leaves
+ * the window, keeps its documents as they are and encodes nothing.
  */
 export interface LaunchSnapshotJson {
   version: typeof LAUNCH_SNAPSHOT_VERSION;
   entry: { id: SceneId; name: string; sceneJson: string };
-  materials: Record<string, MaterialDef>;
-  physicsMaterials: Record<string, PhysicsMaterialDef>;
-  /** Each prefab's JSON, by asset id. */
-  prefabs: Record<string, string>;
+  libraries: LibraryTexts;
   settings: SettingsJson;
 }
 
-/** A snapshot as the main process holds it once it has read it. */
+/**
+ * A launch as the main process holds it, every part of it read by the registries
+ * once and kept as it arrived, since that is what a device is served: writing a
+ * document out again would cost more than reading it did, at every launch and
+ * every live reload.
+ */
 export interface ReceivedLaunch {
-  readonly snapshot: LaunchSnapshot;
-  /**
-   * The entry scene's text as it arrived, which is what a device is served:
-   * reading it proved it is a scene, and writing it out again, key-sorted, would
-   * cost more than reading it did, at every launch and every live reload.
-   */
-  readonly entryJson: string;
+  readonly entry: LaunchSnapshotJson['entry'];
+  /** The JSON of each document, as a build's manifest holds it. */
+  readonly libraries: LibraryValues;
+  readonly settings: SettingsJson;
 }
 
 export function encodeLaunchSnapshot(registries: CoreRegistries, snapshot: LaunchSnapshot): LaunchSnapshotJson {
-  const prefabs: Record<string, string> = {};
-  for (const [id, prefab] of snapshot.prefabs) prefabs[id] = jsonOf(prefabJsonOf(registries, prefab));
+  const { version, entry, settings } = snapshot;
+  const libraries = Object.entries(encodeLibraries(registries, snapshot.libraries)).map(([kind, documents]) => [
+    kind,
+    Object.fromEntries(Object.entries(documents).map(([id, value]) => [id, jsonOf(value)])),
+  ]);
   return {
-    version: snapshot.version,
-    entry: {
-      id: snapshot.entry.id,
-      name: snapshot.entry.name,
-      sceneJson: jsonOf(sceneJsonOf(registries, snapshot.entry.scene)),
-    },
-    materials: Object.fromEntries(snapshot.materials),
-    physicsMaterials: Object.fromEntries(snapshot.physicsMaterials),
-    prefabs,
-    settings: snapshot.settings,
+    version,
+    entry: { id: entry.id, name: entry.name, sceneJson: jsonOf(sceneJsonOf(registries, entry.scene)) },
+    libraries: Object.fromEntries(libraries),
+    settings,
   };
 }
 
@@ -133,15 +136,9 @@ const entryJsonOf = (value: unknown, path: DecodePath): Decoded<LaunchSnapshotJs
   });
 };
 
-const decodeMaterials = recordDecoder(checks.assetId, decodeMaterial);
-const decodePhysicsMaterials = recordDecoder(checks.assetId, decodePhysicsMaterial);
-const decodePrefabTexts = recordDecoder(checks.assetId, (value, path) =>
-  typeof value === 'string' ? { ok: true, value } : { ok: false, diagnostics: [invalid(path, 'a prefab as text', value)] },
-);
-
 /**
  * A launch as a window sends it, decoded where it arrives: its version first,
- * alone, then every part strict — the documents as text, each library by asset
+ * alone, then every part strict — the documents as text, by kind and by asset
  * id, the settings an object of JSON values. The documents and the settings are
  * decoded with the registries, by `receiveLaunch`.
  */
@@ -153,37 +150,30 @@ export function decodeLaunchSnapshotJson(value: unknown, path: DecodePath = []):
   return launch.done({
     version: launch.read('version', oneOf([LAUNCH_SNAPSHOT_VERSION])),
     entry: launch.decode('entry', entryJsonOf) ?? { id: checks.sceneId.standIn, name: '', sceneJson: '' },
-    materials: launch.decode('materials', decodeMaterials) ?? {},
-    physicsMaterials: launch.decode('physicsMaterials', decodePhysicsMaterials) ?? {},
-    prefabs: launch.decode('prefabs', decodePrefabTexts) ?? {},
+    libraries: launch.decode('libraries', decodeLibraryTexts) ?? {},
     settings: launch.decode('settings', decodeSettingsJson) ?? {},
   });
 }
 
+/** A document's text, read as the JSON it is: what it says is its kind's to read. */
+const decodeText: Decoder<unknown> = (value, path) =>
+  typeof value === 'string' ? decodeJson(value, path) : { ok: false, diagnostics: [invalid(path, 'a document as text', value)] };
+const decodeTexts = recordDecoder(checks.string, recordDecoder(checks.assetId, decodeText));
+
 /**
- * A decoded launch, its documents read with the registries: the entry scene and
- * each prefab as a file is read, which keeps a component of a type this build
- * does not define as found. A document its decoder refuses refuses the launch,
- * in words naming it, and so does a setting — nothing here is filled in. The
- * settings stay as they came, overrides by id, for the manifest to carry.
+ * A decoded launch, proven with the registries: the settings, the entry scene as
+ * its file is read, and each document by its kind. What any of them refuses
+ * refuses the launch, in words naming the document by its kind and its id, and
+ * nothing here is filled in; a component of a type this build does not define,
+ * and a document of a kind it does not, stay as they came.
  */
-export function receiveLaunch(registries: CoreRegistries, json: LaunchSnapshotJson): ReceivedLaunch {
-  unwrap(decodeProjectSettings(registries, json.settings), 'The launch\'s settings');
-  const prefabs = new Map<AssetId, PrefabDoc>();
-  for (const [assetId, text] of idMapOf(json.prefabs, isAssetId)) {
-    prefabs.set(assetId, unwrap(decodePrefab(registries, text, assetId), `Prefab ${assetId}`));
-  }
-  return {
-    snapshot: {
-      version: json.version,
-      entry: { id: json.entry.id, name: json.entry.name, scene: unwrap(decodeScene(registries, json.entry.sceneJson), `Scene ${json.entry.name}`) },
-      materials: idMapOf(json.materials, isAssetId),
-      physicsMaterials: idMapOf(json.physicsMaterials, isAssetId),
-      prefabs,
-      settings: json.settings,
-    },
-    entryJson: json.entry.sceneJson,
-  };
+export function receiveLaunch(registries: CoreRegistries, launch: LaunchSnapshotJson): ReceivedLaunch {
+  const { entry, settings } = launch;
+  unwrap(decodeProjectSettings(registries, settings), "The launch's settings");
+  unwrap(decodeScene(registries, entry.sceneJson), `Scene ${entry.name}`);
+  const libraries = unwrap(decodeTexts(launch.libraries, []), "The launch's documents");
+  unwrap(decodeLibraries(registries, libraries), "The launch's documents");
+  return { entry, libraries, settings };
 }
 
 /**

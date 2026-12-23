@@ -385,12 +385,15 @@ export class SceneBinder {
    * them — their settings were applied: each mounted component naming one is
    * dropped and mounted again, its system taking new holds; each pooled
    * material drawing one as a texture is built again, as a change of slot is,
-   * and its meshes read it at the next sync.
+   * and its meshes read it at the next sync; a sky or a light made of one is
+   * taken again, once it has landed.
    *
    * @returns The entities to sync: what was mounted again, and the meshes of
    *   a material built again.
    */
   remountNaming(assetIds: ReadonlySet<AssetId>): ReadonlySet<EntityId> {
+    this.environment.remountNaming(assetIds);
+
     const touched = new Set<EntityId>();
     let rebuilt = false;
     for (const [assetId, definition] of this.materials) {

@@ -1,7 +1,7 @@
 import {
   formatDiagnostics,
   readImportSession,
-  type AssetImportResult,
+  type AssetEntry,
   type AssetSettings,
   type CoreRegistries,
   type ImportSessionState,
@@ -63,9 +63,9 @@ export interface ImportService {
    *
    * Nothing reaches the project between this call and the author confirming.
    */
-  open(sourcePaths: readonly string[]): Promise<AssetImportResult | null>;
+  open(sourcePaths: readonly string[]): Promise<readonly AssetEntry[] | null>;
   /** The native picker, then the same dialog. */
-  browse(): Promise<AssetImportResult | null>;
+  browse(): Promise<readonly AssetEntry[] | null>;
 
   select(id: string): void;
   /**
@@ -102,9 +102,9 @@ const CLOSED = {
 } as const satisfies Partial<ImportState>;
 
 /**
- * The window's import service: the dialog's session, and the refresh of the
- * assets it brings in. The registries read each staged file's settings, which
- * cross as JSON.
+ * The window's import service: the dialog's session. The registries read each
+ * staged file's settings, which cross as JSON; the assets it brings in reach
+ * this window as they reach every other, by the project's deltas.
  */
 export function createImportService(
   registries: CoreRegistries,
@@ -116,14 +116,14 @@ export function createImportService(
   const store = createStore<ImportState>()(() => ({ ...CLOSED, folder: '', browsePath: '' }));
   const { getState: get, setState: set } = store;
   /** Whoever opened the dialog, waiting for what it imported. */
-  let pending: ((result: AssetImportResult | null) => void) | null = null;
+  let pending: ((imported: readonly AssetEntry[] | null) => void) | null = null;
 
   const close = (): void => {
     set(CLOSED);
     pending = null;
   };
 
-  const start = async (open: () => Promise<ImportSessionStateJson>): Promise<AssetImportResult | null> => {
+  const start = async (open: () => Promise<ImportSessionStateJson>): Promise<readonly AssetEntry[] | null> => {
     // A second request replaces the first rather than stacking dialogs, the
     // same rule the prompt and confirm dialogs follow.
     service.cancel();
@@ -229,19 +229,16 @@ export function createImportService(
 
       set({ busy: true, error: null });
       try {
-        const result = await host.assets.commitImport(sessionId, buildImportPlan(rows, folder));
-        // The manifest is a cache of what is on disk, and what is on disk just
-        // changed. Refreshed before the promise resolves, so a caller reading
-        // the new asset back finds it in the store.
-        await assets.refresh();
+        const { number, imported } = await host.assets.commitImport(sessionId, buildImportPlan(rows, folder));
+        // Before the promise resolves, so a caller reading the new asset back
+        // finds it in the store.
+        await assets.reached(number);
         close();
-        // The entries the refresh read, rather than the reply's: those crossed
-        // as JSON, and the manifest's are the same assets decoded by their kind.
-        resolve?.({ ...result, imported: result.imported.flatMap((entry) => assets.byId(entry.id) ?? []) });
-        if (result.imported.length > 0) {
+        resolve?.(imported.flatMap((id) => assets.byId(id) ?? []));
+        if (imported.length > 0) {
           notifications.push({
             kind: 'success',
-            title: `Imported ${result.imported.length} asset${result.imported.length === 1 ? '' : 's'}`,
+            title: `Imported ${imported.length} asset${imported.length === 1 ? '' : 's'}`,
           });
         }
       } catch (cause) {

@@ -28,6 +28,7 @@ export {
 } from './ids';
 export type {
   AssetId,
+  ChannelId,
   CommandId,
   ComponentId,
   EntityId,
@@ -84,14 +85,9 @@ export {
   ASSET_MANIFEST_VERSION,
   ASSET_META_SUFFIX,
   ASSET_META_VERSION,
-  BUILD_FORMAT_VERSION,
-  BUILD_LAYOUT,
-  applyAssetChange,
-  decodeAssetChange,
   decodeAssetEntryJson,
   decodeAssetImportResult,
   decodeAssetManifestJson,
-  emptyAssetChange,
   emptyManifest,
   hasImagePreview,
   isTslMaterial,
@@ -100,19 +96,35 @@ export type {
   AssetEntry,
   AssetEntryJson,
   AssetImportResult,
-  AssetImportResultJson,
   AssetKind,
   AssetKindId,
   AssetKinds,
-  AssetChange,
   AssetManifest,
   AssetManifestJson,
   AssetMeta,
   AssetSettings,
   AssetSettingsJson,
-  BuildManifest,
-  BuildScene,
 } from './assets/schema';
+/* What an exported build carries, and where: written by the exporter, read by the player. */
+export {
+  BUILD_FORMAT_VERSION,
+  BUILD_LAYOUT,
+  decodeBuildManifest,
+  type BuildManifest,
+  type BuildScene,
+} from './assets/buildManifest';
+/* What a project says of its assets, whole at a window's opening and then by difference. */
+export {
+  applyAssetDelta,
+  decodeAssetDelta,
+  decodeAssetFolderChange,
+  decodeAssetSnapshot,
+  type AssetDelta,
+  type AssetDeltaJson,
+  type AssetFolderChange,
+  type AssetSnapshot,
+  type AssetSnapshotJson,
+} from './assets/delta';
 export {
   decodeAssetMeta,
   decodeAssetSettings,
@@ -124,6 +136,20 @@ export {
 /* What an asset is: a kind defined by its settings' schema, and the kernel's eight. */
 export { defineAssetKind, type AssetKindDefinition } from './assets/kindDefinition';
 export { valueLibrary, type LibraryFormat } from './assets/library';
+/* The library kinds' documents, read, written and held by kind. */
+export {
+  decodeLibraries,
+  documentsOf,
+  encodeLibraries,
+  heldFor,
+  readDocument,
+  writeDocument,
+  type HeldDocuments,
+  type Libraries,
+  type LibraryKind,
+  type LibraryTexts,
+  type LibraryValues,
+} from './assets/libraries';
 export {
   MATERIAL_ASSET_VERSION,
   PHYSICS_MATERIAL_ASSET_VERSION,
@@ -314,11 +340,10 @@ export { createEnvironment, decodeEnvironment, environmentAssets, environmentSch
 export { createEntity, createTransform } from './scene/entity';
 /* The two shared vocabularies a component is built out of. */
 export { createGeometry, geometryField, restingOffsetY } from './scene/geometry';
-export { createMaterial, decodeMaterial, materialAssets, materialFields } from './scene/material';
+export { createMaterial, materialAssets, materialFields } from './scene/material';
 export {
   conformPhysicsMaterial,
   createPhysicsMaterial,
-  decodePhysicsMaterial,
   linkedPhysicsMaterial,
 } from './scene/physicsMaterial';
 export type { EntityTemplate } from './scene/entity';
@@ -435,6 +460,7 @@ export { jointFrame } from './components/joint/frame';
 
 export { decodeScene, sceneJsonOf, serializeScene } from './scene/serialization';
 export { deepFreeze, jsonOf, stableJson } from './json';
+export { sameData } from './sameData';
 /* How a console call's arguments read: in the editor's Console, and on a device. */
 export { formatLogArgs } from './logFormat';
 /* One rule for a name that has to become a file. */
@@ -444,7 +470,6 @@ export {
   applyPrefabOverride,
   createPrefabDoc,
   decodePrefab,
-  decodePrefabValue,
   expandPrefabs,
   instanceOwnerOf,
   instancedId,
@@ -453,10 +478,8 @@ export {
   prefabInstanceOf,
   prefabToScene,
   prefabVariantOf,
-  prefabsFromJson,
   sceneToPrefab,
   prefabJsonOf,
-  serializePrefab,
   splitInstancedId,
   variantBaseOf,
 } from './scene/prefab';

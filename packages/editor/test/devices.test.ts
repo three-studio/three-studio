@@ -68,7 +68,7 @@ interface Following {
 
 /** A window following the server, whose first reading the host answers with `reading`. */
 function follow(reading: unknown): Following {
-  const host = testHost({ 'devices:status': reading });
+  const host = testHost({ 'contributed:devices.status': reading });
   const services = testServices({ host: host.bridge });
   return { host, services, stop: services.devices.watch() };
 }
@@ -105,7 +105,7 @@ describe('following the server', () => {
     const editor = follow(readings.answer);
     await vi.waitFor(() => expect(readings.asked()).toBe(1));
 
-    editor.host.fire('devices:changed', status());
+    editor.host.fire('contributed:devices.changed', status());
     readings.reply(STOPPED);
     await settle();
 
@@ -123,8 +123,8 @@ describe('following the server', () => {
     await vi.waitFor(() => expect(stateOf(editor)).toBe('stopped'));
 
     editor.stop();
-    editor.host.fire('devices:changed', status());
-    editor.host.fire('devices:log', SHOUT);
+    editor.host.fire('contributed:devices.changed', status());
+    editor.host.fire('contributed:devices.log', SHOUT);
 
     expect(stateOf(editor)).toBe('stopped');
     expect(texts(editor)).toEqual([]);
@@ -141,7 +141,7 @@ describe('reading the server again', () => {
 
     const refreshing = editor.services.devices.refresh();
     await vi.waitFor(() => expect(readings.asked()).toBe(2));
-    editor.host.fire('devices:changed', status());
+    editor.host.fire('contributed:devices.changed', status());
     readings.reply(STOPPED);
     await refreshing;
 
@@ -149,7 +149,7 @@ describe('reading the server again', () => {
   });
 
   it('takes the reading when nothing changed meanwhile', async () => {
-    const host = testHost({ 'devices:status': status({ address: '100.101.102.103' }) });
+    const host = testHost({ 'contributed:devices.status': status({ address: '100.101.102.103' }) });
     const { devices } = testServices({ host: host.bridge });
     seed(devices.store, { status: STOPPED });
 
@@ -165,24 +165,24 @@ describe('the Console, one launch at a time', () => {
   it('keeps a device’s lines while its launch is current, and lets them go with the next, whichever window launched', () => {
     const editor = followUnread();
     const { host } = editor;
-    host.fire('devices:changed', launched('launch-1'));
+    host.fire('contributed:devices.changed', launched('launch-1'));
     editor.services.console.append('log', 'editor line');
-    host.fire('devices:log', SHOUT);
+    host.fire('contributed:devices.log', SHOUT);
 
-    host.fire('devices:changed', launched('launch-1'));
+    host.fire('contributed:devices.changed', launched('launch-1'));
     expect(texts(editor)).toEqual(['editor line', 'Shout loaded']);
 
-    host.fire('devices:changed', launched('launch-2'));
+    host.fire('contributed:devices.changed', launched('launch-2'));
     expect(texts(editor)).toEqual(['editor line']);
   });
 
   it('keeps them through a status with no launch', () => {
     const editor = followUnread();
     const { host } = editor;
-    host.fire('devices:changed', launched('launch-1'));
-    host.fire('devices:log', SHOUT);
+    host.fire('contributed:devices.changed', launched('launch-1'));
+    host.fire('contributed:devices.log', SHOUT);
 
-    host.fire('devices:changed', STOPPED);
+    host.fire('contributed:devices.changed', STOPPED);
 
     expect(texts(editor)).toEqual(['Shout loaded']);
   });
@@ -202,7 +202,7 @@ describe('a device’s lines', () => {
     const { host } = editor;
     const spies = [vi.spyOn(console, 'log'), vi.spyOn(console, 'warn'), vi.spyOn(console, 'error')];
 
-    host.fire('devices:log', {
+    host.fire('contributed:devices.log', {
       ...IPHONE,
       lines: [
         { level: 'log', text: 'Shout loaded', count: 1 },
@@ -232,8 +232,8 @@ describe('a device’s lines', () => {
     const editor = followUnread();
     const { host } = editor;
 
-    host.fire('devices:log', { ...IPHONE, lines: [], dropped: 120 });
-    host.fire('devices:log', { ...IPHONE, lines: [{ level: 'log', text: 'after', count: 1 }], dropped: 1 });
+    host.fire('contributed:devices.log', { ...IPHONE, lines: [], dropped: 120 });
+    host.fire('contributed:devices.log', { ...IPHONE, lines: [{ level: 'log', text: 'after', count: 1 }], dropped: 1 });
 
     expect(read(editor)).toEqual([
       {
@@ -265,12 +265,12 @@ describe('a reload nobody asked for, in the Console', () => {
       await vi.waitFor(() => expect(stateOf(editor)).toBe('running'));
       expect(warn).not.toHaveBeenCalled();
 
-      editor.host.fire('devices:changed', status({ devices: [device({ reloads: 2 })] }));
+      editor.host.fire('contributed:devices.changed', status({ devices: [device({ reloads: 2 })] }));
       expect(warn.mock.calls).toEqual([[SAID]]);
 
       const android = device({ id: 'phone0001', name: 'Android', browser: 'Chrome', reloads: 1 });
-      editor.host.fire('devices:changed', status({ devices: [device({ reloads: 2 }), android] }));
-      editor.host.fire('devices:changed', status({ devices: [device({ reloads: 2 }), android] }));
+      editor.host.fire('contributed:devices.changed', status({ devices: [device({ reloads: 2 }), android] }));
+      editor.host.fire('contributed:devices.changed', status({ devices: [device({ reloads: 2 }), android] }));
       expect(warn.mock.calls.map(([text]) => String(text).split(':')[0])).toEqual([
         'iPhone · Safari',
         'Android · Chrome',

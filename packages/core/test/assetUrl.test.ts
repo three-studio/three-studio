@@ -36,9 +36,18 @@ describe('encodePath', () => {
 
 describe('assetUrl', () => {
   it('names the one host, and encodes the path', () => {
-    expect(assetUrl('textures/brick wall #2.png')).toBe(
-      `${ASSET_SCHEME}://${ASSET_HOST}/textures/brick%20wall%20%232.png`,
+    expect(assetUrl('textures/brick wall #2.png', 'abcdef0123456789')).toBe(
+      `${ASSET_SCHEME}://${ASSET_HOST}/textures/brick%20wall%20%232.png?v=abcdef012345`,
     );
+  });
+
+  it('is another once the file is, and the same path to whoever serves it', () => {
+    // An `<img>` asked for a URL its page has loaded draws the image it holds,
+    // with no request and whatever cache headers the last answer had.
+    const [before, after] = [assetUrl('a?b.png', 'a'.repeat(64)), assetUrl('a?b.png', 'b'.repeat(64))];
+    expect(after).not.toBe(before);
+    expect(new URL(before).pathname).toBe(new URL(after).pathname);
+    expect(decodeURIComponent(new URL(after).pathname)).toBe('/a?b.png');
   });
 
   it('is what the main process registers and serves', () => {
@@ -67,7 +76,7 @@ describe('where a scaled copy lives', () => {
     // updated by hand when the pipeline changes what it produces. That is the
     // point: bumping it is a decision, and one that has to be visible.
     expect(importedAssetPath('asset-1', 'abcdef0123456789', '2048', '.png')).toBe(
-      '.studio/imported/asset-1/abcdef012345-2048-v5.png',
+      '.studio/imported/asset-1/abcdef012345-2048-v6.png',
     );
   });
 });

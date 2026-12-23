@@ -1,16 +1,7 @@
 import { PREFAB_FORMAT_VERSION, PREFAB_ID_SEPARATOR } from '../constants';
 import { isRecord } from '../conform';
-import { checks, decodeJson, RecordReader, unwrap, versionRefusal, type Decoded } from '../decoded';
-import {
-  createAssetId,
-  idMapOf,
-  isAssetId,
-  isEntityId,
-  type AssetId,
-  type ComponentId,
-  type EntityId,
-} from '../ids';
-import { stableJson } from '../json';
+import { checks, RecordReader, versionRefusal, type Decoded } from '../decoded';
+import { createAssetId, isEntityId, type AssetId, type ComponentId, type EntityId } from '../ids';
 import type { CoreRegistries } from '../registries';
 import {
   componentsOf,
@@ -667,7 +658,7 @@ export function applyPrefabOverride(
 }
 
 /**
- * A prefab file's text, as a document of this build, under the asset id its
+ * A prefab file's JSON, as a document of this build, under the asset id its
  * reader knows it by: its sidecar's, or its key in a library. The file holds
  * no id of its own — a second copy is what a hand edit or a copied file makes
  * disagree with the first, and the asset's is the one every instance names.
@@ -677,13 +668,7 @@ export function applyPrefabOverride(
  * would drift apart. A file of any other format is refused before anything
  * else in it is read (`PREFAB_FORMAT_VERSION`).
  */
-export function decodePrefab(registries: CoreRegistries, text: string, assetId: AssetId): Decoded<PrefabDoc> {
-  const parsed = decodeJson(text);
-  return parsed.ok ? decodePrefabValue(registries, parsed.value, assetId) : parsed;
-}
-
-/** A prefab already parsed — what a build's manifest holds, by asset id — read as `decodePrefab` reads a file. */
-export function decodePrefabValue(registries: CoreRegistries, value: unknown, assetId: AssetId): Decoded<PrefabDoc> {
+export function decodePrefab(registries: CoreRegistries, value: unknown, assetId: AssetId): Decoded<PrefabDoc> {
   if (isRecord(value) && value['version'] !== PREFAB_FORMAT_VERSION) {
     return versionRefusal(value['version'], PREFAB_FORMAT_VERSION);
   }
@@ -705,18 +690,10 @@ export function decodePrefabValue(registries: CoreRegistries, value: unknown, as
 }
 
 /**
- * A prefab file's text: key-sorted and indented as a scene's is, so that it
- * reads in a diff.
- */
-export function serializePrefab(registries: CoreRegistries, prefab: PrefabDoc): string {
-  return stableJson(prefabJsonOf(registries, prefab));
-}
-
-/**
- * A prefab as JSON holds it, for `jsonOf` to write: the bridge in and out, a
- * build's manifest, a device. The tables and their versions as a scene's file
- * writes them, for the reason `sceneJsonOf` gives, and no id: whoever receives
- * it files it under the asset id it already knows.
+ * A prefab as its file's JSON, for `jsonOf` to write or `stableJson`: its file,
+ * the bridge in and out, a build's manifest, a device. The tables and their
+ * versions as a scene's file writes them, for the reason `sceneJsonOf` gives,
+ * and no id: whoever receives it files it under the asset id it already knows.
  */
 export function prefabJsonOf(registries: CoreRegistries, prefab: PrefabDoc): Readonly<Record<string, unknown>> {
   return {
@@ -726,21 +703,4 @@ export function prefabJsonOf(registries: CoreRegistries, prefab: PrefabDoc): Rea
     ...componentsJsonOf(registries, prefab),
     root: prefab.root,
   };
-}
-
-/**
- * The prefabs a build manifest holds, read as documents, each under the id the
- * manifest files it by. The player cannot go on without one: the exporter
- * ships only prefabs it read, so a refusal here is a damaged build. A key that
- * is no id names no prefab.
- */
-export function prefabsFromJson(
-  registries: CoreRegistries,
-  prefabs: Readonly<Record<string, unknown>>,
-): Map<AssetId, PrefabDoc> {
-  const read = new Map<AssetId, PrefabDoc>();
-  for (const [id, prefab] of idMapOf(prefabs, isAssetId)) {
-    read.set(id, unwrap(decodePrefabValue(registries, prefab, id), `Prefab ${id}`));
-  }
-  return read;
 }

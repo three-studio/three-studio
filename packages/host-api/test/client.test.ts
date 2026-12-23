@@ -45,8 +45,8 @@ describe('the client', () => {
 
     expect(bridge.windowRole).toBe('editor');
     expect(bridge.platform).toBe('darwin');
-    expect(await bridge.project.open('/projects/Samples', null)).toEqual(samples.project.open.reply);
-    expect(invoked).toEqual([[CHANNELS.project.open.name, ['/projects/Samples', null]]]);
+    expect(await bridge.project.open(null)).toEqual(samples.project.open.reply);
+    expect(invoked).toEqual([[CHANNELS.project.open.name, [null]]]);
     expect(bridge.assets.pathForFile(new File([], 'file.png'))).toBe('/dropped/file.png');
   });
 
@@ -54,7 +54,7 @@ describe('the client', () => {
     const { sceneJson: _gone, ...opened } = samples.project.open.reply;
     const bridge = createStudioBridge(transport(opened).fake, identity);
 
-    await expect(bridge.project.open('/projects/Samples', null)).rejects.toThrow(
+    await expect(bridge.project.open(null)).rejects.toThrow(
       'project:open: reply refused\nsceneJson: is missing',
     );
   });
@@ -70,16 +70,16 @@ describe('the client', () => {
     const heard = vi.fn();
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
-    const stop = bridge.devices.onChanged(heard);
-    const deliver = listeners.get(EVENTS.devicesChanged.name);
-    deliver?.(samples.devices.status.reply);
-    deliver?.({ state: 'paused' });
+    const stop = bridge.build.onProgress(heard);
+    const deliver = listeners.get(EVENTS.buildProgress.name);
+    deliver?.({ fraction: 0.5, step: 'Scenes' });
+    deliver?.({ fraction: 'half' });
 
-    expect(heard.mock.calls).toEqual([[samples.devices.status.reply]]);
+    expect(heard.mock.calls).toEqual([[{ fraction: 0.5, step: 'Scenes' }]]);
     expect(error).toHaveBeenCalledTimes(1);
-    expect(String(error.mock.calls[0]?.[0])).toMatch(/^devices:changed: event refused/);
+    expect(String(error.mock.calls[0]?.[0])).toMatch(/^build:progress: event refused/);
     stop();
-    expect(listeners.has(EVENTS.devicesChanged.name)).toBe(false);
+    expect(listeners.has(EVENTS.buildProgress.name)).toBe(false);
     error.mockRestore();
   });
 

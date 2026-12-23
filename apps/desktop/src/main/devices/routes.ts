@@ -19,13 +19,16 @@ import {
   type DeviceTransport,
   type SettingsValues,
 } from '@three-studio/core';
-import { companionsOf } from '../assetScan';
-import { escapeAttribute, insertIntoHead } from '../html';
-import { resolveInside } from '../paths';
+import {
+  companionsOf,
+  escapeAttribute,
+  insertIntoHead,
+  launchAssetPath,
+  resolveInside,
+  type Launch,
+} from '@three-studio/project';
 import { plainAddress } from './addresses';
 import type { DeviceLink } from './deviceLink';
-import type { Launch } from './launch';
-import { launchAssetPath } from './launchManifest';
 import { applyLaunchOptions } from './launchOptions';
 import { readPngSize } from './screenshots';
 import { WAITING_PAGE } from './waitingPage';
@@ -38,7 +41,7 @@ import { WAITING_PAGE } from './waitingPage';
  *   game/build.json            the launch's manifest, with the launch options the renderer reads
  *   game/scenes/<id>.json      the entry from the editor's memory, any other scene from its file
  *   game/assets/<id>/<name>    an asset by id, and the files a model names beside it
- *   game/scripts.mjs           the compiled bundle
+ *   game/<bundle>              the one file a kind's assets ship as, from memory: scripts.mjs
  *   player/*, favicon.svg      the prebuilt player
  *   __studio/client.js         the device client
  *   __studio/events?device=…   a device's event stream
@@ -402,9 +405,9 @@ async function answer(
     send(request, response, 200, 'no-store', 'application/json; charset=utf-8', jsonOf(manifest));
     return;
   }
-  if (part === 'scripts.mjs' && within.length === 0) {
-    if (launch.scripts === null) return notFound();
-    send(request, response, 200, 'no-store', 'text/javascript; charset=utf-8', launch.scripts);
+  const bundle = launch.bundles.get(tail.join('/'));
+  if (bundle !== undefined) {
+    send(request, response, 200, 'no-store', contentType(tail.join('/')), bundle);
     return;
   }
   if (part === 'scenes' && within.length > 0) {

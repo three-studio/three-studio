@@ -615,13 +615,13 @@ export class AssetCache {
   /**
    * How an asset stores light.
    *
-   * From the resolver when it knows — an Ultra HDR file is a `.jpg` and only
+   * From its settings when it has some — an Ultra HDR file is a `.jpg` and only
    * its metadata says otherwise, which is settled at import — and from the
    * extension when it does not, which covers every other format.
    */
   private encodingOf(assetId: AssetId): TextureEncoding {
-    const declared = this.resolver.encoding?.(assetId) ?? null;
-    if (declared !== null) return declared;
+    const settings = this.settingsOf(assetId);
+    if (settings?.kind === 'texture') return settings.encoding;
 
     const url = this.resolver.url(assetId);
     if (url === null) return 'sdr';

@@ -123,9 +123,9 @@ const registries = builtInRegistries();
 const services = testServices({
   registries,
   host: testHost({
-    'project:saveScene': (input: { scenePath: string; contents: string }) => {
-      log.push(['saveScene', input.scenePath]);
-      written.push(input.contents);
+    'project:saveScene': (scenePath: string, contents: string) => {
+      log.push(['saveScene', scenePath]);
+      written.push(contents);
     },
     'project:createScene': record('createScene', (name: string) => {
       const scene = entryFor(fixedId('scene', 'c'), name);

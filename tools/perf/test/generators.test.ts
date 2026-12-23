@@ -1,12 +1,16 @@
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   CACHE_DIR,
+  buildActiveProfile,
+  buildProfiles,
   componentAssets,
   componentsOf,
   findComponent,
+  decodeProjectSettings,
   decodeScene,
+  documentsOf,
   fixedId,
   isAssetId,
   type ComponentDoc,
@@ -15,10 +19,11 @@ import {
   prefabKind,
 } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readLibrary } from '../../../apps/desktop/src/main/assetLibraries';
-import { readAssetMeta, scanAssets } from '../../../apps/desktop/src/main/assetScan';
-import { readGlb } from '../../../apps/desktop/src/main/glb';
-import { openProject, readProject, readSceneFile } from '../../../apps/desktop/src/main/project';
+import { readLibraries } from '../../../packages/project/src/assets/assetLibraries';
+import { readAssetMeta } from '../../../packages/project/src/assets/assetScan';
+import { readGlb } from '../../../packages/project/src/copies/glb';
+import { scanAssets } from '../../../packages/project/test/scan';
+import { openProject } from '@three-studio/project';
 import {
   GEOMETRY,
   TEXTURES,
@@ -32,12 +37,16 @@ import {
   DYNAMICS,
   LARGE,
   RENDER,
+  SECOND_SCENE,
   assetTextures,
+  repaintAssetTexture,
+  writeAssetTexture,
   ballastPaths,
   dynamicsScene,
   largeScene,
   renderScene,
   writeAssetsProject,
+  writeBigTexture,
   writeDynamicsProject,
   writeGeometryProject,
   writeLargeProject,
@@ -46,7 +55,7 @@ import {
   writeTexturesProject,
   type ScriptedRecipe,
 } from '../generate/projects';
-import { builtInRegistries } from '../registries';
+import { builtInRegistries, projectHost } from '../registries';
 
 const registries = builtInRegistries();
 
@@ -79,7 +88,8 @@ async function references(projectPath: string, scenes: readonly SceneDoc[]): Pro
 
 /** The project's start scene, as the editor reads it. */
 async function startScene(projectPath: string): Promise<SceneDoc> {
-  return unwrap(decodeScene(registries, (await openProject(builtInRegistries(), projectPath)).sceneJson), 'Scene file');
+  const { sceneJson } = await (await openProject(projectHost(), projectPath)).load(null);
+  return unwrap(decodeScene(registries, sceneJson), 'Scene file');
 }
 
 /**
@@ -164,11 +174,41 @@ describe('each recipe at a reduced size, opened by the app', () => {
   });
 
   it('assets', async () => {
-    const path = await writeAssetsProject(parent, { textures: 30, folders: 3 });
+    const recipe = { textures: 30, folders: 3 };
+    const path = await writeAssetsProject(parent, recipe);
     await startScene(path);
     const manifest = await scanAssets(registries, path);
     expect(manifest.assets.filter((asset) => asset.kind === 'texture')).toHaveLength(30);
     expect(manifest.folders).toEqual(expect.arrayContaining(['textures/pack-00', 'textures/pack-01', 'textures/pack-02']));
+    // An export of it carries every asset, not the starter scene's none.
+    const { project, scenes } = await (await openProject(projectHost(), path)).load(null);
+    // Shown in a second window: a window of its own shows a scene of its own.
+    expect(scenes.map((scene) => scene.name)).toContain(SECOND_SCENE);
+    const settings = unwrap(decodeProjectSettings(registries, project.settings), 'settings');
+    const active = settings.get(buildProfiles).find((profile) => profile.id === settings.get(buildActiveProfile));
+    expect(active?.includeAllAssets).toBe(true);
+
+    // Repainted, then put back as it was: the next launch finds the project as this one did.
+    const [, texture] = assetTextures(recipe);
+    if (texture === undefined) throw new Error('no second texture');
+    const hash = async () => (await scanAssets(registries, path)).assets.find((asset) => asset.path === texture.path)?.hash;
+    const file = join(path, texture.path);
+    const [before, written, { mtimeMs }] = [await hash(), await readFile(file), await stat(file)];
+    await repaintAssetTexture(path, texture);
+    expect(await hash()).not.toBe(before);
+    await writeAssetTexture(path, texture);
+    expect(await hash()).toBe(before);
+    expect(await readFile(file)).toEqual(written);
+    expect((await stat(file)).mtimeMs).toBe(mtimeMs);
+  });
+
+  it('the texture to import: 8192² as its header says, and megabytes to decode rather than a flat colour', async () => {
+    const file = await writeBigTexture(parent);
+    const png = await readFile(file);
+    expect(png.subarray(0, PNG_SIGNATURE.length)).toEqual(PNG_SIGNATURE);
+    // IHDR comes first: after its length and its type, the width, then the height.
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([8192, 8192]);
+    expect(png.length).toBeGreaterThan(2 * 1024 * 1024);
   });
 
   it(
@@ -235,15 +275,16 @@ describe('each recipe at a reduced size, opened by the app', () => {
       heavyImages: { primitives: 1, imageSide: 64 },
     };
     const path = await writeScriptedProject(parent, recipe);
-    const opened = await openProject(builtInRegistries(), path);
+    const project = await openProject(projectHost(), path);
+    const opened = await project.load(null);
     expect(opened.scenes.map((scene) => scene.name).sort()).toEqual(['A', 'B', 'Heavy', 'Loading', 'Persistent']);
     expect(opened.scenes.find((scene) => scene.id === opened.sceneId)?.name).toBe('A');
-    expect((await readProject(path)).settings['scenes.loading']).toBeUndefined();
-    expect((await readProject(path)).settings['scenes.persistent']).toBeUndefined();
+    expect(opened.project.settings['scenes.loading']).toBeUndefined();
+    expect(opened.project.settings['scenes.persistent']).toBeUndefined();
 
     const scenes = new Map<string, SceneDoc>();
     for (const entry of opened.scenes) {
-      scenes.set(entry.name, unwrap(decodeScene(registries, await readSceneFile(path, entry.path)), 'Scene file'));
+      scenes.set(entry.name, unwrap(decodeScene(registries, await project.readScene(entry.path)), 'Scene file'));
     }
     const counts = Object.fromEntries([...scenes].map(([name, scene]) => [name, entityCount(scene)]));
     // A: the props, a sun, a camera, the Director and one entity per ballast
@@ -261,7 +302,7 @@ describe('each recipe at a reduced size, opened by the app', () => {
 
   it('dynamics: one scene, Dynamics, its boxes resting on a solid floor, and the Crate prefab', async () => {
     const written = await writeDynamicsProject(parent, { boxes: 20, columns: 5 });
-    const opened = await openProject(builtInRegistries(), written.path);
+    const opened = await (await openProject(projectHost(), written.path)).load(null);
     expect(opened.scenes.map((scene) => scene.name)).toEqual(['Dynamics']);
 
     const scene = await startScene(written.path);
@@ -278,9 +319,9 @@ describe('each recipe at a reduced size, opened by the app', () => {
       .map((box) => box.transform.position[1]);
     expect(new Set(heights)).toEqual(new Set([0.5]));
 
-    const { documents: prefabs, refused } = await readLibrary(registries, written.path, prefabKind, await scanAssets(registries, written.path));
-    expect(refused.size).toBe(0);
-    const crate = prefabs.get(written.crate);
+    const libraries = await readLibraries(registries, written.path, (await scanAssets(registries, written.path)).assets);
+    expect(libraries.get(prefabKind.id)?.refused.size).toBe(0);
+    const crate = documentsOf(libraries, prefabKind).get(written.crate);
     if (!crate) throw new Error('the Crate prefab is not the one the project lists');
     expect(crate.name).toBe('Crate');
     expect(crate.entities.size).toBe(1);

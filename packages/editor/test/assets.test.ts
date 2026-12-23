@@ -3,10 +3,9 @@ import {
   createMeshEntity,
   createPhysicsMaterial,
   defaultSettings,
-  emptyAssetChange,
   emptyManifest,
   fixedId,
-  serializePrefab,
+  writeDocument,
   type AssetEntry,
   type AssetId,
   type AssetKind,
@@ -14,13 +13,12 @@ import {
   prefabKind,
   materialKind,
   physicsMaterialKind,
-  assertDefined,
 } from '@three-studio/core';
 import { describe, expect, it, vi } from 'vitest';
 import { prefabWith } from '../../core/test/fixtures';
 import { reloadedSince, remapFolder } from '../src/services/assets';
 import { builtInRegistries } from './registries';
-import { seed, seedDocuments, testHost, testServices } from './services';
+import { assetsHost, testHost, testServices, type HeldAssets } from './services';
 
 const registries = builtInRegistries();
 
@@ -53,8 +51,32 @@ function crate(name = 'Crate'): PrefabDoc {
 
 const crateEntry = asset(CRATE, 'prefab', 'assets/prefabs/Crate.prefab.json');
 
-/** A host that removes whatever path it is asked to, as the main process answers a delete. */
-const removing = { 'assets:remove': (path: string) => ({ ...emptyAssetChange(), removed: [path] }) };
+const stoneText = () => writeDocument(registries, materialKind, createMaterial());
+
+/** The text a prefab's file holds. */
+const crateText = (prefab: PrefabDoc) => writeDocument(registries, prefabKind, prefab);
+
+/** A project of one material and one prefab. */
+function stoneAndCrate() {
+  return {
+    assets: [asset(STONE, 'material', 'assets/materials/Stone.material.json'), crateEntry],
+    documents: { material: { [STONE]: stoneText() }, prefab: { [CRATE]: crateText(crate()) } },
+  };
+}
+
+/** A window open on a project that holds `held`, where a delete is told as the main process tells it. */
+async function windowOn(held: HeldAssets) {
+  const host = assetsHost(
+    () => held,
+    (tell) => ({
+      'assets:remove': (path: string) => tell({ removed: (held.assets ?? []).filter((entry) => entry.path === path).map(({ id }) => id) }),
+    }),
+  );
+  const services = testServices({ registries, host: host.bridge });
+  await services.assets.refresh();
+  expect(services.assets.store.getState().error).toBeNull();
+  return { ...services, host };
+}
 
 /*
  * The manifest crosses the bridge with each asset's settings as JSON, since the
@@ -67,18 +89,21 @@ describe('the manifest a window reads', () => {
     const BRICK = fixedId('asset', 'tex-brick');
     const brick = asset(BRICK, 'texture', 'assets/textures/brick.png');
     const broken = { ...asset(STONE, 'texture', 'assets/textures/stone.png'), settings: { ...brick.settings, anisotropy: 'lots' } };
-    const host = testHost({
-      'assets:list': { ...emptyManifest(), assets: [brick, broken] },
-      'assets:readLibraries': {},
-    });
-    const { assets } = testServices({ registries, host: host.bridge });
+    const { assets, host } = await windowOn({ assets: [brick, broken] });
+    const refused = () =>
+      assets.store
+        .getState()
+        .manifest.refused.map((file) => [file.path, file.diagnostics.map((fault) => fault.path.join('.'))]);
 
-    await assets.refresh();
+    expect(assets.store.getState().manifest.assets).toEqual([brick]);
+    expect(refused()).toEqual([['assets/textures/stone.png', ['settings.anisotropy']]]);
 
-    const { manifest } = assets.store.getState();
-    expect(manifest.assets).toEqual([brick]);
-    expect(manifest.refused.map((file) => [file.path, file.diagnostics.map((fault) => fault.path.join('.'))])).toEqual([
+    // As a delta tells one, too: the entry it replaced is not kept as if it still read.
+    host.tell({ entries: [{ ...broken, id: BRICK, path: brick.path }] });
+    expect(assets.store.getState().manifest.assets).toEqual([]);
+    expect(refused()).toEqual([
       ['assets/textures/stone.png', ['settings.anisotropy']],
+      ['assets/textures/brick.png', ['settings.anisotropy']],
     ]);
   });
 });
@@ -94,16 +119,20 @@ describe('settings applied to an asset', () => {
     const BRICK = fixedId('asset', 'tex-brick');
     const brick = asset(BRICK, 'texture', 'assets/textures/brick.png');
     const sharper = { ...brick, settings: { ...brick.settings, anisotropy: 8 } };
-    const host = testHost({ 'assets:setSettings': () => sharper });
+    const host = assetsHost(
+      () => ({ assets: [brick, crateEntry] }),
+      (tell) => ({ 'assets:setSettings': () => tell({ entries: [sharper], reloaded: [BRICK] }) }),
+    );
     const { assets, project } = testServices({ registries, host: host.bridge });
-    seed(assets.store, { manifest: { ...emptyManifest(), assets: [brick, crateEntry] } });
+    await assets.refresh();
+    const unmoved = assets.byId(CRATE);
     const invalidate = vi.spyOn(project.cache, 'invalidate');
 
     await assets.setSettings(BRICK, sharper.settings);
 
     expect(host.invoked).toContainEqual(['assets:setSettings', [brick.path, sharper.settings]]);
     expect(assets.byId(BRICK)).toEqual(sharper);
-    expect(assets.byId(CRATE)).toBe(crateEntry);
+    expect(assets.byId(CRATE)).toBe(unmoved);
     expect(invalidate.mock.calls).toEqual([[BRICK]]);
     const { reloads } = assets.store.getState();
     expect(reloads.count).toBe(1);
@@ -154,28 +183,20 @@ describe('remapFolder', () => {
 });
 
 /*
- * A delete is the one asset change this window makes without reading the
- * project again, so the tables read before it are this window's to keep in step:
- * Play, a launch and the Inspector read them.
+ * A delta names what left by its id alone, and each library is this window's to
+ * keep in step with it: Play, a launch and the Inspector read them.
  */
 describe('deleting an asset', () => {
   it('a deleted asset leaves the table it was read into, so nothing is built with it any more', async () => {
-    const { assets } = testServices({ registries, host: testHost(removing).bridge });
     const rubber = asset(RUBBER, 'physicsMaterial', 'assets/physics-materials/Rubber.physics-material.json');
     const ice = asset(ICE, 'physicsMaterial', 'assets/physics-materials/Ice.physics-material.json');
     const stone = asset(STONE, 'material', 'assets/materials/Stone.material.json');
-    seed(assets.store, {
-      manifest: { ...emptyManifest(), assets: [rubber, ice, stone], folders: ['materials', 'physics-materials'] },
+    const physicsText = writeDocument(registries, physicsMaterialKind, createPhysicsMaterial());
+    const { assets } = await windowOn({
+      assets: [rubber, ice, stone],
+      folders: ['materials', 'physics-materials'],
+      documents: { material: { [STONE]: stoneText() }, physicsMaterial: { [RUBBER]: physicsText, [ICE]: physicsText } },
     });
-    seedDocuments(assets, materialKind, new Map([[STONE, createMaterial()]]));
-    seedDocuments(
-      assets,
-      physicsMaterialKind,
-      new Map([
-        [RUBBER, createPhysicsMaterial()],
-        [ICE, createPhysicsMaterial()],
-      ]),
-    );
 
     await assets.remove(rubber.path);
     expect(assets.library(physicsMaterialKind).documents).toEqual(new Map([[ICE, createPhysicsMaterial()]]));
@@ -194,20 +215,19 @@ describe('deleting an asset', () => {
  */
 describe('an asset by its id', () => {
   it('follows the manifest: a removed entry answers nothing, a listed one its entry', async () => {
-    const { assets } = testServices({ registries, host: testHost(removing).bridge });
     const rubber = asset(RUBBER, 'physicsMaterial', 'assets/physics-materials/Rubber.physics-material.json');
     const ice = asset(ICE, 'physicsMaterial', 'assets/physics-materials/Ice.physics-material.json');
-    seed(assets.store, { manifest: { ...emptyManifest(), assets: [rubber, ice] } });
+    const { assets, host } = await windowOn({ assets: [rubber, ice] });
 
-    expect(assets.byId(RUBBER)).toBe(rubber);
+    expect(assets.byId(RUBBER)).toEqual(rubber);
     expect(assets.byId(STONE)).toBeUndefined();
 
     await assets.remove(rubber.path);
     expect(assets.byId(RUBBER)).toBeUndefined();
-    expect(assets.byId(ICE)).toBe(ice);
+    expect(assets.byId(ICE)).toEqual(ice);
 
-    seed(assets.store, { manifest: { ...emptyManifest(), assets: [ice, crateEntry] } });
-    expect(assets.byId(CRATE)).toBe(crateEntry);
+    host.tell({ entries: [crateEntry] });
+    expect(assets.byId(CRATE)).toEqual(crateEntry);
   });
 });
 
@@ -218,36 +238,26 @@ describe('an asset by its id', () => {
  * one already deleted.
  */
 describe('the prefab table the documents read', () => {
+  const held = () => ({ assets: [crateEntry], folders: ['prefabs'], documents: { prefab: { [CRATE]: crateText(crate()) } } });
 
-  it('is the service’s after a refresh', async () => {
-    const host = testHost({
-      'assets:list': { ...emptyManifest(), assets: [crateEntry], folders: ['prefabs'] },
-      'assets:readLibraries': { prefab: { [CRATE]: serializePrefab(registries, crate()) } },
-    });
-    const { assets, documents } = testServices({ registries, host: host.bridge });
+  it('is the service’s once the project is read', async () => {
+    const { assets, documents } = await windowOn(held());
 
-    await assets.refresh();
-
-    expect(assets.store.getState().error).toBeNull();
     expect(documents.composed().prefabs).toBe(assets.library(prefabKind).documents);
     expect(documents.composed().prefabs.get(CRATE)?.name).toBe('Crate');
   });
 
-  it('is the service’s after a prefab is saved, before any re-read', async () => {
-    const { assets, documents } = testServices({ registries, host: testHost({ 'assets:saveDocument': undefined }).bridge });
-    seed(assets.store, { manifest: { ...emptyManifest(), assets: [crateEntry] } });
-    seedDocuments(assets, prefabKind, new Map([[CRATE, crate()]]));
+  it('is the service’s after a prefab is saved, here or in another window', async () => {
+    const { assets, documents, host } = await windowOn(held());
 
-    await assets.saveDocument(prefabKind, CRATE, crate('Barrel'));
+    host.tell({ documents: { prefab: { [CRATE]: crateText(crate('Barrel')) } } });
 
     expect(documents.composed().prefabs).toBe(assets.library(prefabKind).documents);
     expect(documents.composed().prefabs.get(CRATE)?.name).toBe('Barrel');
   });
 
   it('is the service’s after a prefab is deleted', async () => {
-    const { assets, documents } = testServices({ registries, host: testHost(removing).bridge });
-    seed(assets.store, { manifest: { ...emptyManifest(), assets: [crateEntry] } });
-    seedDocuments(assets, prefabKind, new Map([[CRATE, crate()]]));
+    const { assets, documents } = await windowOn(held());
 
     await assets.remove(crateEntry.path);
 
@@ -263,50 +273,174 @@ describe('the prefab table the documents read', () => {
  * material's edit redraw its meshes and leave the prefabs' expansion alone.
  */
 describe('the libraries, by kind', () => {
-  const stoneText = () => assertDefined(materialKind.library, 'the material format').write(registries, createMaterial());
-  const project = () => {
-    // Read once: a crate made per read would hold new entity ids each time.
-    const crateText = serializePrefab(registries, crate());
-    return testHost({
-      'assets:list': { ...emptyManifest(), assets: [asset(STONE, 'material', 'assets/materials/Stone.material.json'), crateEntry] },
-      'assets:readLibraries': () => ({
-        material: { [STONE]: stoneText() },
-        prefab: { [CRATE]: crateText },
-      }),
-      'assets:saveDocument': undefined,
-    });
-  };
+  const project = () => windowOn(stoneAndCrate());
 
   it('are read by the kind’s handle, typed as its documents', async () => {
-    const { assets } = testServices({ registries, host: project().bridge });
-
-    await assets.refresh();
+    const { assets } = await project();
 
     expect(assets.library(materialKind).documents.get(STONE)?.roughness).toBe(createMaterial().roughness);
     expect(assets.library(prefabKind).documents.get(CRATE)?.name).toBe('Crate');
     expect(assets.library(physicsMaterialKind).documents.size).toBe(0);
   });
 
-  it('keep their identity through a refresh that changed none of them', async () => {
-    const { assets } = testServices({ registries, host: project().bridge });
-    await assets.refresh();
-    const before = assets.store.getState().libraries;
-
-    await assets.refresh();
-
-    expect(assets.store.getState().libraries).toBe(before);
-  });
-
   it('replace only the kind a save changed', async () => {
-    const { assets } = testServices({ registries, host: project().bridge });
-    await assets.refresh();
+    const { assets, host } = await project();
     const materials = assets.library(materialKind);
     const prefabs = assets.library(prefabKind);
 
-    await assets.saveDocument(prefabKind, CRATE, crate('Barrel'));
+    host.tell({ documents: { prefab: { [CRATE]: crateText(crate('Barrel')) } } });
 
     expect(assets.library(materialKind)).toBe(materials);
     expect(assets.library(prefabKind)).not.toBe(prefabs);
     expect(assets.library(prefabKind).documents.get(CRATE)?.name).toBe('Barrel');
+  });
+
+  it('keep their identity when a document is written as it was', async () => {
+    const { assets, host } = await project();
+    const before = assets.store.getState().libraries;
+
+    host.tell({ documents: { material: { [STONE]: stoneText() } } });
+
+    expect(assets.store.getState().libraries).toBe(before);
+  });
+
+  it('name a document this build refuses, until it is written as one it reads', async () => {
+    const { assets, host } = await project();
+    const refused = () => [...assets.library(materialKind).refused.values()].map((file) => file.path);
+
+    host.tell({ documents: { material: { [STONE]: '{"version":99}' } } });
+    expect(assets.library(materialKind).documents.has(STONE)).toBe(false);
+    expect(refused()).toEqual(['assets/materials/Stone.material.json']);
+
+    host.tell({ documents: { material: { [STONE]: stoneText() } } });
+    expect(assets.library(materialKind).documents.has(STONE)).toBe(true);
+    expect(refused()).toEqual([]);
+  });
+});
+
+/*
+ * Electron orders no event against a reply, so a delta may be heard before the
+ * snapshot it comes after, and on either side of the reply to the call that made
+ * it. Each is applied once and in its order, and a call settles only when what
+ * it changed is there to read.
+ */
+describe('the changes the project tells', () => {
+  const named = (name: string) => ({ documents: { prefab: { [CRATE]: crateText(crate(name)) } } });
+
+  it('before the snapshot is read wait for it, and the one it already holds is left', async () => {
+    let answer: () => void = () => undefined;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    const host = testHost({
+      'assets:list': async () => {
+        await answered;
+        return { number: 3, manifest: { ...emptyManifest(), assets: [crateEntry] }, documents: { prefab: { [CRATE]: crateText(crate()) } } };
+      },
+    });
+    const { assets } = testServices({ registries, host: host.bridge });
+    const change = { entries: [], removed: [], folders: null, refused: null, documents: {}, reloaded: [] };
+    const opened = assets.refresh();
+
+    // Three is in the snapshot: applied on top of it, it would take the crate
+    // away again after whatever put it back.
+    host.fire('assets:changed', { ...change, number: 3, removed: [CRATE] });
+    host.fire('assets:changed', { ...change, number: 4, ...named('Barrel') });
+    expect(assets.store.getState().manifest.assets).toEqual([]);
+
+    answer();
+    await opened;
+    expect(assets.store.getState().manifest.assets).toEqual([crateEntry]);
+    expect(assets.library(prefabKind).documents.get(CRATE)?.name).toBe('Barrel');
+  });
+
+  it('settle the call that made one whichever comes first, the reply or the delta', async () => {
+    let late: () => void = () => undefined;
+    const host = assetsHost(stoneAndCrate, (tell) => ({
+      // Told after the reply has gone: the number is the next one.
+      'assets:remove': () => {
+        late = () => void tell({ removed: [STONE] });
+        return 2;
+      },
+    }));
+    const { assets } = testServices({ registries, host: host.bridge });
+    await assets.refresh();
+    let settled = false;
+
+    const removed = assets.remove('assets/materials/Stone.material.json').then(() => (settled = true));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(settled).toBe(false);
+    expect(assets.byId(STONE)).toBeDefined();
+
+    late();
+    await removed;
+    expect(assets.byId(STONE)).toBeUndefined();
+    // And one already reached waits for nothing.
+    await assets.reached(1);
+  });
+
+  it('heard twice are applied once', async () => {
+    const { assets, host } = await windowOn(stoneAndCrate());
+    const number = host.tell({ entries: [crateEntry], reloaded: [CRATE] });
+    const { reloads } = assets.store.getState();
+
+    host.fire('assets:changed', { number, entries: [], removed: [CRATE], folders: null, refused: null, documents: {}, reloaded: [CRATE] });
+
+    expect(assets.store.getState().reloads).toBe(reloads);
+    expect(assets.byId(CRATE)).toEqual(crateEntry);
+  });
+
+  // The edit view is built again on `revision`: a material saved at each stop of
+  // a slider must not cost that, and a file that came, went or moved must.
+  it('move the revision when a file came, went, moved or loads anew, not when a document was saved', async () => {
+    const { assets, host } = await windowOn(stoneAndCrate());
+    const revised = (change: Parameters<typeof host.tell>[0]): number => {
+      const before = assets.store.getState().revision;
+      host.tell(change);
+      return assets.store.getState().revision - before;
+    };
+
+    expect(revised({ entries: [{ ...crateEntry, modifiedAt: 2, sizeBytes: 9 }], ...named('Barrel') })).toBe(0);
+    expect(revised({ entries: [{ ...crateEntry, path: 'assets/Crate.prefab.json', folder: '' }] })).toBe(1);
+    expect(revised({ entries: [asset(ICE, 'physicsMaterial', 'assets/Ice.physics-material.json')] })).toBe(1);
+    expect(revised({ removed: [ICE] })).toBe(1);
+    expect(revised({ folders: ['prefabs'] })).toBe(1);
+    expect(revised({ reloaded: [CRATE] })).toBe(1);
+  });
+});
+
+/*
+ * The folder browsed is the window's own, and another window may rename or
+ * remove it. Left naming a folder that is not there, the panel shows an empty
+ * grid no breadcrumb leads out of.
+ */
+describe('the folder a window browses', () => {
+  const held = { folders: ['models', 'models/props', 'models/props/crates'] };
+
+  it('becomes the nearest one left when another window takes it away', async () => {
+    const { assets, host } = await windowOn(held);
+    assets.setFolder('models/props/crates');
+
+    host.tell({ folders: ['models', 'models/props', 'textures'] });
+    expect(assets.store.getState().folder).toBe('models/props');
+
+    host.tell({ folders: ['meshes', 'textures'] });
+    expect(assets.store.getState().folder).toBe('');
+  });
+
+  it('follows a folder this window renames, to the name the project gave it', async () => {
+    const host = assetsHost(
+      () => held,
+      (tell) => ({
+        'assets:renameFolder': () => ({
+          number: tell({ folders: ['models', 'models/things 2', 'models/things 2/crates'] }),
+          folder: 'models/things 2',
+        }),
+      }),
+    );
+    const { assets } = testServices({ registries, host: host.bridge });
+    await assets.refresh();
+    assets.setFolder('models/props/crates');
+
+    expect(await assets.renameFolder('models/props', 'things')).toBe('models/things 2');
+    expect(assets.store.getState().folder).toBe('models/things 2/crates');
   });
 });

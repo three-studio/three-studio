@@ -5,7 +5,6 @@ import {
   createEmptyScene,
   createMeshEntity,
   defaultSettings,
-  emptyManifest,
   fixedId,
   formatDiagnostics,
   jsonOf,
@@ -24,7 +23,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prefabWith } from '../../core/test/fixtures';
 import { reportRefusals } from '../src/state/refusalReport';
 import { builtInRegistries } from './registries';
-import { testHost, testServices } from './services';
+import { assetsHost, testServices } from './services';
 import { createNotificationsService } from '../src/services/notifications';
 
 const registries = builtInRegistries();
@@ -138,13 +137,10 @@ describe('a prefab this build refuses', () => {
     const trunk = createMeshEntity('cylinder');
     const tree = jsonOf(prefabJsonOf(registries, { ...prefabWith('Tree', [trunk], trunk.entity.id), id: TREE }));
     const old = JSON.stringify({ ...JSON.parse(tree), version: PREFAB_FORMAT_VERSION - 1 });
-    const host = testHost({
-      'assets:list': {
-        ...emptyManifest(),
-        assets: [prefabAsset(TREE, 'assets/prefabs/Tree.prefab.json'), prefabAsset(OLD, 'assets/prefabs/Old.prefab.json')],
-      },
-      'assets:readLibraries': { prefab: { [TREE]: tree, [OLD]: old } },
-    });
+    const host = assetsHost(() => ({
+      assets: [prefabAsset(TREE, 'assets/prefabs/Tree.prefab.json'), prefabAsset(OLD, 'assets/prefabs/Old.prefab.json')],
+      documents: { prefab: { [TREE]: tree, [OLD]: old } },
+    }));
     const { assets } = testServices({ registries, host: host.bridge });
 
     await assets.refresh();
@@ -169,13 +165,10 @@ describe('a material file this build refuses', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const FUTURE = fixedId('asset', 'future');
     const path = 'assets/materials/Future.material.json';
-    const host = testHost({
-      'assets:list': {
-        ...emptyManifest(),
-        assets: [{ ...prefabAsset(FUTURE, path), kind: 'material', settings: defaultSettings(registries, 'material', path) }],
-      },
-      'assets:readLibraries': { material: { [FUTURE]: JSON.stringify({ version: 99, material: createMaterial() }) } },
-    });
+    const host = assetsHost(() => ({
+      assets: [{ ...prefabAsset(FUTURE, path), kind: 'material', settings: defaultSettings(registries, 'material', path) }],
+      documents: { material: { [FUTURE]: JSON.stringify({ version: 99, material: createMaterial() }) } },
+    }));
     const { project, assets, notifications } = testServices({ registries, host: host.bridge });
 
     project.adopt(opened(serializeScene(registries, createEmptyScene())));
@@ -195,10 +188,7 @@ describe('a sidecar this build refuses', () => {
 
   it('is named when the project opens, beside the other files this build refuses', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const host = testHost({
-      'assets:list': { ...emptyManifest(), refused: [SIDECAR] },
-      'assets:readLibraries': {},
-    });
+    const host = assetsHost(() => ({ refused: [SIDECAR] }));
     const { project, notifications } = testServices({ registries, host: host.bridge });
 
     project.adopt(opened(serializeScene(registries, createEmptyScene())));
