@@ -40,6 +40,7 @@ export async function commandLine() {
 
   return {
     registries,
+    playerRoots,
     project,
     /** A file of the project, by its path in it. */
     at: (path: string): string => join(project.path, ...path.split('/')),

@@ -358,8 +358,8 @@ describe('the layers keep the kernel order', () => {
     // An entry that also exported the functions behind `Project` would be a
     // second way to write a project's files: past its queue, on a path nobody
     // opened, with registries that are not the ones it was opened with. Adding a
-    // name here is deciding that the desktop app needs it and the project cannot
-    // answer for it.
+    // name here is deciding that an app needs it and the project cannot answer
+    // for it.
     expect(exportedNames('export { a, type B } from "./x"; export type { C } from "./y"; export const d = 1;')).toEqual([
       'a',
       'B',
@@ -378,6 +378,8 @@ describe('the layers keep the kernel order', () => {
         ...['AssetKindBackend', 'CopySource', 'KindBundle', 'ProjectRegistries'],
         // The app's own files, and the paths a window names.
         ...['MissingFileError', 'PathEscapeError', 'atomicWrite', 'isNotFound', 'resolveInside'],
+        // Whether a folder still holds the build an export wrote there: of a build, with no project at hand.
+        ...['BuildVerification', 'verifyBuild'],
         // What the device server serves a launch from.
         ...['Launch', 'companionsOf', 'escapeAttribute', 'findDeviceClient', 'findTemplate', 'insertIntoHead', 'launchAssetPath'],
         // Where a packaged app keeps esbuild's binary.

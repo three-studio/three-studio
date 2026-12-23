@@ -18,6 +18,9 @@ export type { AssetKindBackend, CopySource, KindBundle, ProjectRegistries } from
 export { atomicWrite } from './atomicWrite';
 export { MissingFileError, PathEscapeError, isNotFound, resolveInside } from './paths';
 
+// Whether a folder still holds the build an export wrote there.
+export { verifyBuild, type BuildVerification } from './build/buildFiles';
+
 // What the device server serves a launch from.
 export { companionsOf } from './assets/assetScan';
 export { escapeAttribute, insertIntoHead } from './build/html';
