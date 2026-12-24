@@ -1,6 +1,5 @@
 import {
   assertDefined,
-  audioSourceType,
   createCameraEntity,
   createEntity,
   createLightEntity,
@@ -21,10 +20,10 @@ import {
 } from '@three-studio/core';
 import { BatchedMesh, PerspectiveCamera, type Object3D } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
+import * as samplesCore from '../../../test/samples/core';
+import * as samplesRuntime from '../../../test/samples/runtime';
 import { sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
-import { audioOf } from '../src/audio/audioOf';
-import { audioSourcesOn } from '../src/behaviour/audio';
 import { WaterSurface } from '../src/systems/WaterSurface';
 import { collisionsOf, physicsOf } from '../src/physics/physicsOf';
 import { Behaviour } from '../src/scripting/ScriptHost';
@@ -32,7 +31,6 @@ import { StudioTime } from '../src/time/StudioTime';
 import type { LoadedScene } from '../src/world/scenes';
 import { World, type SubsystemDefinition } from '../src/world/World';
 import { serveModels, stubImages } from './assetFixtures';
-import { rig as audioRig } from './audio/rig';
 import { bundleOf, standInForTheBrowser, takeTheBrowserBack, withBody, withCollider, withScript } from './physics/rig';
 import { builtInRegistries } from './registries';
 
@@ -48,7 +46,6 @@ afterAll(takeTheBrowserBack);
 
 const STEP = 1 / 60;
 const CRATE = fixedId('asset', 'crate');
-const HUM = fixedId('asset', 'hum');
 
 /** A subsystem mounting `mounts`, logging what it is handed and when a scene starts. */
 function recording(log: string[], mounts: readonly ComponentTypeId[]): SubsystemDefinition {
@@ -94,17 +91,16 @@ function scene(name: string, templates: readonly EntityTemplate[]): SceneDoc {
 async function playing(log: string[], templates: readonly EntityTemplate[], assets?: AssetCache): Promise<World> {
   stubImages();
   const base = builtInRegistries();
+  samplesCore.activate(base);
+  samplesRuntime.activate(base);
   const subsystems = new Registry<SubsystemId, SubsystemDefinition>('subsystem');
   for (const definition of [...base.subsystems.values(), recording(log, ['light'])]) subsystems.register(definition);
-  const audio = audioRig({ [HUM]: { duration: 2 } }, { shareCache: true });
   const world = await World.play({
     time: new StudioTime(),
     registries: { ...base, subsystems },
     assets: assets ?? new AssetCache(base, { resolver: { url: () => null }, idleBudgetBytes: 0 }),
     settings: settingsWith([renderingBatching, true]),
     scripts: bundleOf(templates),
-    audioContext: audio.context,
-    audioCache: audio.cache,
   });
   onTestFinished(() => world.dispose());
   return world;
@@ -262,22 +258,19 @@ describe('scenes in one world', () => {
         override onCollisionEnter() {}
       },
     );
-    const speaker = createEntity('Speaker', [
-      { ...audioSourceType.create(), assetId: HUM, playOnStart: true, loop: true },
-    ]);
+    const beacon = createEntity('Beacon', [samplesCore.beaconType.create()]);
     const camera = createCameraEntity();
     const world = await playing(log, [faller, staying, leaving, listener], assets);
     const kept = await loaded(world, scene('Kept', [faller, staying]));
     world.setActiveScene(kept);
     world.startScene(kept);
     const hold = counted();
-    const gone = await loaded(world, scene('Gone', [leaving, crate, body, listener, speaker, camera]), [hold]);
+    const gone = await loaded(world, scene('Gone', [leaving, crate, body, listener, beacon, camera]), [hold]);
     world.startScene(gone);
     for (let frame = 0; frame < 3; frame += 1) world.frame(STEP);
     expect(assets.stats.held).toBe(1);
     expect(collisionsOf(world)?.listenedEntities()).toContain(listener.entity.id);
-    const audio = assertDefined(audioOf(world), 'the audio');
-    expect(audioSourcesOn(audio, speaker.entity.id)).toHaveLength(1);
+    expect(samplesRuntime.litIn(world)).toEqual([beacon.entity.id]);
     const cameraDrawn = assertDefined(world.binder.getObject(camera.entity.id), 'the camera drawn');
     expect(isUnder(world.cameras.active, cameraDrawn)).toBe(true);
     const height = () => assertDefined(physicsOf(world)?.body(faller.entity.id), 'the faller').position.y;
@@ -288,13 +281,13 @@ describe('scenes in one world', () => {
 
     expect(log).toEqual(['leaving unload', 'leaving destroy']);
     expect(world.scenes).toEqual([kept]);
-    for (const { entity } of [leaving, crate, body, listener, speaker, camera]) {
+    for (const { entity } of [leaving, crate, body, listener, beacon, camera]) {
       expect(world.document.entities.has(entity.id)).toBe(false);
       expect(world.binder.getObject(entity.id)).toBeUndefined();
     }
     expect(physicsOf(world)?.body(body.entity.id)).toBeNull();
     expect(collisionsOf(world)?.listenedEntities()).not.toContain(listener.entity.id);
-    expect(audioSourcesOn(audio, speaker.entity.id)).toEqual([]);
+    expect(samplesRuntime.litIn(world)).toEqual([]);
     expect(isUnder(world.cameras.active, cameraDrawn)).toBe(false);
     expect(gone.root.parent).toBeNull();
     expect(hold.disposals).toBe(1);

@@ -29,7 +29,6 @@ import {
   componentsOfType,
   meshType,
   modelType,
-  createAudioSourceEntity,
   createPrefabDoc,
   createPrefabInstance,
   scriptType,
@@ -66,6 +65,8 @@ import {
 } from '@three-studio/core';
 import type { ExportResult } from '@three-studio/host-api';
 import { describe, expect, it } from 'vitest';
+import * as samplesCore from '../../../test/samples/core';
+import * as samplesProject from '../../../test/samples/project';
 import { createDocument } from '../src/assets/assetLibraries';
 import { buildScripts, scanAssets } from './scan';
 import { BUILD_FILES_NAME, parseBuildFileList, verifyBuild, type BuildFileList } from '../src/build/buildFiles';
@@ -74,6 +75,8 @@ import { openProject } from '../src/project';
 import { builtInRegistries, sidecarText } from './registries';
 
 const registries = builtInRegistries();
+samplesCore.activate(registries);
+samplesProject.activate(registries);
 
 /*
  * The export is the one place the editor writes something a stranger runs, so
@@ -83,7 +86,7 @@ const registries = builtInRegistries();
 
 const TEX_USED = fixedId('asset', 'tex-used');
 const TEX_SKY = fixedId('asset', 'tex-sky');
-const CLIP_BEEP = fixedId('asset', 'clip-beep');
+const SIGNAL_BEEP = fixedId('asset', 'signal-beep');
 
 async function writeAsset(
   root: string,
@@ -97,7 +100,7 @@ async function writeAsset(
   await writeFile(file, 'x', 'utf8');
   await writeFile(
     `${file}.meta.json`,
-    sidecarText(id, kind, settings),
+    sidecarText(id, kind, settings, registries),
     'utf8',
   );
 }
@@ -126,15 +129,10 @@ async function makeProject(settings: SettingsJson = {}): Promise<{ projectPath: 
   await writeAsset(projectPath, `${ASSETS_DIR}/textures/used.png`, TEX_USED, 'texture');
   await writeAsset(projectPath, `${ASSETS_DIR}/textures/spare.png`, 'tex-spare', 'texture');
   await writeAsset(projectPath, `${ASSETS_DIR}/textures/sky.hdr`, TEX_SKY, 'texture');
-  // A clip, with the facts the import dialog reads off it. Nothing about audio
-  // is special in the copy loop, and this is what proves it: the exporter has
-  // one kind-specific branch and it is for scripts.
-  await writeAsset(projectPath, `${ASSETS_DIR}/audio/beep.wav`, CLIP_BEEP, 'audio', {
-    loadMode: 'decode',
-    gain: 0.5,
-    forceMono: true,
-    facts: { seconds: 1.5, channels: 1, sampleRate: 48_000 },
-  });
+  // An asset of a kind the kernel does not define, with what its file says.
+  // Nothing about it is special in the copy loop, and this is what proves it:
+  // the exporter names no kind, and a module's ships as its own do.
+  await writeAsset(projectPath, `${ASSETS_DIR}/signals/beep.signal`, SIGNAL_BEEP, 'sample.signal', { level: 0.5, lines: 12 });
 
   const scene = createStarterScene();
   const cube = createEntity('Cube', [{ ...meshType.create(), material: { ...createMaterial(), colorMap: TEX_USED } }]);
@@ -143,7 +141,7 @@ async function makeProject(settings: SettingsJson = {}): Promise<{ projectPath: 
   scene.environment.backgroundMode = 'texture';
   scene.environment.backgroundTexture = TEX_SKY;
   scene.environment.environmentTexture = TEX_SKY;
-  insertEntity(scene, createAudioSourceEntity(CLIP_BEEP, 'Beep'));
+  insertEntity(scene, createEntity('Beep', [{ ...samplesCore.beaconType.create(), signalId: SIGNAL_BEEP }]));
   await writeFile(join(projectPath, SCENES_DIR, 'main.scene.json'), serializeScene(registries, scene), 'utf8');
 
   const project: ProjectFile = {
@@ -376,13 +374,12 @@ describe('web export', () => {
     expect(build.bundles).toEqual({});
     expect((await readdir(join(outputDir, 'game'))).sort()).toEqual(['assets', 'build.json', 'scenes']);
 
-    // The clip travels like anything else. `collectSceneAssets` reaches it
-    // through `componentAssets`, which has followed `audioSource.assetId` since
-    // long before anything could play it.
-    expect(paths['clip-beep']).toMatch(/^assets\/audio\/beep\.[0-9a-f]{8}\.wav$/);
+    // The signal travels like anything else: `collectSceneAssets` reaches it
+    // through `componentAssets`, which follows the asset fields of any schema.
+    expect(paths['signal-beep']).toMatch(/^assets\/signals\/beep\.[0-9a-f]{8}\.signal$/);
 
     // Three, not four: the spare texture is not referenced. And three rather
-    // than one is the whole point — the sky counts, and so does the sound.
+    // than one is the whole point — the sky counts, and so does the signal.
     expect(result).toMatchObject({ sceneCount: 1, assetCount: 3, warnings: [] });
   });
 
@@ -607,22 +604,17 @@ describe('web export', () => {
     expect(shipped).not.toContain(basename(usedBefore));
   });
 
-  it('ships what a clip was imported with, so the build sounds like the editor', async () => {
-    // `gain` and `forceMono` are read at decode time by the runtime's clip
-    // cache. A build that shipped without them would play every sound at the
-    // wrong level, and in stereo where the panner wants mono.
+  it('ships what an asset was imported with, so the build sounds and looks like the editor', async () => {
+    // A clip's gain is read as it is decoded, an image's wrapping as it is
+    // drawn. A build that shipped without its assets' settings would play every
+    // sound at the wrong level.
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out');
 
     await exportInto(projectPath, profile(), outputDir, [templateRoot]);
 
     const build = await buildOf(outputDir);
-    expect(build.assetSettings['clip-beep']).toMatchObject({
-      kind: 'audio',
-      gain: 0.5,
-      forceMono: true,
-      facts: { seconds: 1.5 },
-    });
+    expect(build.assetSettings['signal-beep']).toEqual({ kind: 'sample.signal', level: 0.5, lines: 12 });
   });
 
   it('carries the project\'s settings as overrides by id, so the build draws and falls as the editor did', async () => {
@@ -1717,7 +1709,7 @@ describe('what the build weighs', () => {
     expect(size.player).toBeGreaterThan(0);
     expect(size.scenes).toBeGreaterThan(0);
     expect(size.assets['texture']).toBeGreaterThan(0);
-    expect(size.assets['audio']).toBeGreaterThan(0);
+    expect(size.assets['sample.signal']).toBeGreaterThan(0);
     // Nothing shipped of these, and the rows exist anyway: one per registered
     // kind, so a module's kind arrives here on its own. A script among them,
     // whose row is its bundle's; a material's stays empty, being in `build.json`.

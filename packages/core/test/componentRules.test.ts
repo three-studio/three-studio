@@ -1,6 +1,4 @@
 import {
-  audioListenerType,
-  audioSourceType,
   cameraType,
   componentFits,
   componentsFollowingDrawing,
@@ -27,6 +25,7 @@ import {
   type SceneDoc,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import { beaconType } from '../../../test/samples/core';
 import { nest, prefabWith, sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';
 
@@ -203,11 +202,11 @@ describe('a requirement any type declares', () => {
 
   it('stops where two types require each other: each brings the other once', () => {
     const using = registriesOf(
-      { ...audioSourceType, requires: [{ type: 'audioListener' }] },
-      { ...audioListenerType, requires: [{ type: 'audioSource' }] },
+      { ...beaconType, requires: [{ type: 'camera' }] },
+      { ...cameraType, requires: [{ type: 'sample.beacon' }] },
     );
 
-    expect(typesAdding('audioSource', createEntity('Radio'), undefined, using)).toEqual(['audioSource', 'audioListener']);
+    expect(typesAdding('camera', createEntity('Lighthouse'), undefined, using)).toEqual(['camera', 'sample.beacon']);
   });
 });
 

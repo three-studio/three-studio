@@ -50,7 +50,7 @@ import { settingsWith } from '../../../packages/core/test/fixtures';
  * Play bundles it, and run in a play world for two seconds. Every member of
  * the façade is used once — the handle, the transform, a component read,
  * written, added and removed, a spawn, a placement and a destroy, a message
- * and its reply, the body, the audio and the escape hatch — and what the
+ * and its reply, the body and the escape hatch — and what the
  * scripts logged is what the façade promised.
  */
 
@@ -77,7 +77,7 @@ export default class Facade extends Behaviour {
   private readonly mouse = { x: 0, y: 0 };
 
   onStart(): void {
-    this.log('start', this.entity.name, this.body.mass > 0, typeof this.audio.play, this.entity.object3D !== null);
+    this.log('start', this.entity.name, this.body.mass > 0, this.entity.object3D !== null);
   }
 
   onUpdate(): void {
@@ -213,7 +213,7 @@ describe('a version 5 script', () => {
     }
 
     expect(logged).toEqual([
-      '[Hero] start Hero true function true',
+      '[Hero] start Hero true true',
       '[Hero] rigidbody dynamic',
       '[Hero] added light',
       '[Hero] set true',

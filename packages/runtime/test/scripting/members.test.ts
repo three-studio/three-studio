@@ -14,11 +14,11 @@ import { builtInRegistries } from '../registries';
 
 /*
  * What a script is given besides what the host gives it comes from
- * contributions: physics gives `body`, `physics` and the collision hooks,
- * audio gives `audio`, and a module would give its own the same way. Each
- * installs into every script before its `onAwake`, in the order it was
- * registered, its names reserved against the script's properties, and what it
- * holds of the script given back once the script is destroyed.
+ * contributions: physics gives `body`, `physics` and the collision hooks, and
+ * a module gives its own the same way. Each installs into every script before
+ * its `onAwake`, in the order it was registered, its names reserved against the
+ * script's properties, and what it holds of the script given back once the
+ * script is destroyed.
  */
 
 beforeAll(standInForTheBrowser);
@@ -32,8 +32,8 @@ function probe(id: ScriptMembersId, log: string[]): ScriptMembersDefinition {
     members: { [name]: `    readonly ${name}: string;` },
     types: '',
     install(site: ScriptSite) {
-      const given = Reflect.has(site.script, 'body') && Reflect.has(site.script, 'audio');
-      log.push(`${name} installed on ${site.entity.name}${given ? ', after physics and audio' : ''}`);
+      const given = Reflect.has(site.script, 'body');
+      log.push(`${name} installed on ${site.entity.name}${given ? ', after physics' : ''}`);
       Object.assign(site.script, { [name]: site.entity.name });
       return { dispose: () => void log.push(`${name} given back by ${site.entity.name}`) };
     },
@@ -49,13 +49,13 @@ describe('a contribution to scripts', () => {
     class Reads extends Behaviour {
       override onAwake() {
         seen.push(`${this.entity.name}: ${String(Reflect.get(this, 'probe'))}`);
-        seen.push(`${typeof this.body.applyImpulse} ${typeof this.physics.raycast} ${typeof this.audio.play}`);
+        seen.push(`${typeof this.body.applyImpulse} ${typeof this.physics.raycast}`);
       }
     }
 
     await physicsRigOn(registries)([withScript(createEntity('Left'), Reads), withScript(createEntity('Right'), Reads)]);
 
-    expect(seen).toEqual(['Left: Left', 'function function function', 'Right: Right', 'function function function']);
+    expect(seen).toEqual(['Left: Left', 'function function', 'Right: Right', 'function function']);
   });
 
   it('installs in the order it was registered, after those the runtime registers', async () => {
@@ -67,8 +67,8 @@ describe('a contribution to scripts', () => {
     await physicsRigOn(registries)([withScript(createEntity('Holder'), class extends Behaviour {})]);
 
     expect(log).toEqual([
-      'first installed on Holder, after physics and audio',
-      'second installed on Holder, after physics and audio',
+      'first installed on Holder, after physics',
+      'second installed on Holder, after physics',
     ]);
   });
 

@@ -2,7 +2,6 @@ import {
   assertDefined,
   buildProfiles,
   createAssetId,
-  createAudioSourceEntity,
   createEntity,
   createMaterial,
   createModelEntity,
@@ -22,17 +21,22 @@ import {
 } from '@three-studio/core';
 import { writeGlb } from '@three-studio/project/copies/glb';
 import sharp from 'sharp';
+import * as samplesCore from '../../../test/samples/core';
+import * as samplesProject from '../../../test/samples/project';
 import { commandLine, write } from './commandLine';
 
 /**
  * A project with everything that reaches a build by a way of its own: an image
- * and a model that are loaded through copies, a model with files beside it, a
- * clip, a material and a prefab, scripts that share a helper, a loading scene
- * and a persistent one. An image nothing names, too, for the profile `all`.
+ * and a model that are loaded through copies, a model with files beside it, an
+ * asset of a module's kind, a material and a prefab, scripts that share a helper,
+ * a loading scene and a persistent one. An image nothing names, too, for the
+ * profile `all`.
  */
 export async function wholeProject() {
   const cli = await commandLine();
   const { project, registries, at, idOf } = cli;
+  samplesCore.activate(registries);
+  samplesProject.activate(registries);
 
   const image = sharp({ create: { width: 200, height: 100, channels: 3, background: '#a52' } });
   await write(at('assets/textures/brick.png'), await image.png().toBuffer());
@@ -43,7 +47,7 @@ export async function wholeProject() {
   await write(at('assets/models/Tri/Tri.bin'), 'a buffer');
   await write(at('assets/models/Tri/maps/albedo.png'), 'an image');
   await write(at('assets/models/Tri/maps/rough.png'), 'another image');
-  await write(at('assets/audio/beep.wav'), 'a clip');
+  await write(at('assets/signals/beep.signal'), 'a signal');
   await write(at('assets/scripts/lib/wave.ts'), 'export const wave = (time: number): number => Math.sin(time);\n');
   for (const name of ['Bob', 'Spin']) {
     const source = [
@@ -72,7 +76,8 @@ export async function wholeProject() {
   await cli.place({ ...scriptType.create(), assetId: await idOf('assets/scripts/Spin.ts') });
   const { sceneId: main } = await project.load(null);
   const yard = await added('Yard', createModelEntity(await idOf('assets/models/Heavy.glb'), 'Heavy'));
-  const loading = await added('Loading', createAudioSourceEntity(await idOf('assets/audio/beep.wav'), 'Beep'));
+  const signalId = await idOf('assets/signals/beep.signal');
+  const loading = await added('Loading', createEntity('Beep', [{ ...samplesCore.beaconType.create(), signalId }]));
   const hud = await added('Hud', createModelEntity(await idOf('assets/models/Tri/Tri.gltf'), 'Tri'));
 
   const web = { ...assertDefined(buildProfiles.default[0], 'the default profile'), scenes: [main, yard] };

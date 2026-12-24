@@ -5,6 +5,7 @@ import {
   createMeshComponent,
   createMeshEntity,
   fixedId,
+  textureKind,
   type AssetEntry,
   type AssetId,
   type EntityId,
@@ -40,10 +41,10 @@ const EVERY_VARIANT: ScriptProperties = {
   offset: { type: 'vec3', default: [1, 2, 3] },
   mode: { type: 'enum', options: ['walk', 'run'], default: 'run' },
   target: { type: 'entity', label: 'Follow' },
-  clip: { type: 'asset', kind: 'audio' },
+  image: { type: 'asset', kind: 'texture' },
 };
 
-const STEP = fixedId('asset', 'a1');
+const CRATE = fixedId('asset', 'p1');
 const BRICK = fixedId('asset', 't1');
 
 const bind = (key: string, def: FieldDef = assertDefined(EVERY_VARIANT[key], key)) =>
@@ -163,17 +164,17 @@ describe('a script property, whichever variant it is', () => {
       importedAt: 0,
       hash: '',
       importedPath: null,
-      settings: { kind: 'audio', loadMode: 'decode', gain: 1, forceMono: false, facts: null },
+      settings: textureKind.create(),
     });
-    const assets = [asset(STEP, 'Step', 'audio'), asset(BRICK, 'Brick', 'texture')];
+    const assets = [asset(CRATE, 'Crate', 'prefab'), asset(BRICK, 'Brick', 'texture')];
 
     // The project's assets are the window's, so the row's choices come from
     // the script pane, which reads them; the control itself lists none.
-    expect(control('clip').optionsProvider).toBeUndefined();
-    expect(assetChoices(assets, 'audio')).toEqual({ None: '', Step: STEP });
+    expect(control('image').optionsProvider).toBeUndefined();
+    expect(assetChoices(assets, 'texture')).toEqual({ None: '', Brick: BRICK });
     expect(assetChoices(assets, undefined)).toEqual({
       None: '',
-      Step: STEP,
+      Crate: CRATE,
       Brick: BRICK,
     });
   });

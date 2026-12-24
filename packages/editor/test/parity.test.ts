@@ -19,7 +19,6 @@ import {
 import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
 import { NULL_ASSET_RESOLVER, type AssetResolver } from '@three-studio/runtime/assets/AssetResolver';
 import { World } from '@three-studio/runtime/world/World';
-import { audioOf } from '@three-studio/runtime/audio/audioOf';
 import { inputOf } from '@three-studio/runtime/input/inputOf';
 import { physicsOf } from '@three-studio/runtime/physics/physicsOf';
 import { Mesh, type Object3D } from 'three/webgpu';
@@ -208,7 +207,7 @@ describe('the edit view and Play project a scene the same way', () => {
     world.frame(1 / 60);
 
     expect(world.mode).toBe('edit');
-    expect([audioOf(world), physicsOf(world), inputOf(world)]).toEqual([null, null, null]);
+    expect([physicsOf(world), inputOf(world)]).toEqual([null, null]);
     expect(flush).toHaveBeenCalledTimes(1);
     world.dispose();
   });

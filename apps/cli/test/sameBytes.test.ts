@@ -19,7 +19,6 @@ import { wholeProject } from './wholeProject';
 describe('a project exported by the editor, and its checkout built by the command line', () => {
   const always = [
     'files.json',
-    'game/assets/audio/beep.wav',
     'game/assets/images/brick.png',
     'game/assets/models/Heavy.glb',
     // In a folder named by the content of the four: their names are written in the model.
@@ -27,6 +26,7 @@ describe('a project exported by the editor, and its checkout built by the comman
     'game/assets/models/Tri/Tri/Tri.gltf',
     'game/assets/models/Tri/Tri/maps/albedo.png',
     'game/assets/models/Tri/Tri/maps/rough.png',
+    'game/assets/signals/beep.signal',
     'game/build.json',
     'game/scenes/hud.json',
     'game/scenes/loading.json',

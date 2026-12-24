@@ -3,7 +3,6 @@ import {
   cameraType,
   colliderType,
   componentsOf,
-  createAudioSourceEntity,
   createColliderShape,
   createEmptyScene,
   createEntity,
@@ -25,7 +24,6 @@ import {
   waterType,
   type AssetEntry,
   type AssetId,
-  type AudioSourceComponent,
   type ColliderComponent,
   type ComponentId,
   type EntityId,
@@ -39,6 +37,7 @@ import { CameraClaims } from '@three-studio/runtime/world/cameras';
 import { SunService } from '@three-studio/runtime/world/sun';
 import { SceneBinder } from '@three-studio/runtime/SceneBinder';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
 import {
   addComponentWithDependencies,
@@ -77,6 +76,7 @@ import { createNotificationsService } from '../src/services/notifications';
 import type { EditorServices } from '../src/services/services';
 
 const registries = builtInRegistries();
+samples.activate(registries);
 /** The window's services, its documents loaded afresh before each test. */
 const services = testServices({ registries });
 const { documents } = services;
@@ -96,7 +96,6 @@ const named = (changes: Changes): ReadonlySet<EntityId> => {
   if (changes.entities === '*') throw new Error('the change names everything');
   return changes.entities;
 };
-const CLIP = fixedId('asset', 'clip');
 const LID = fixedId('entity', 'lid');
 const GONE = fixedId('entity', 'gone');
 
@@ -114,46 +113,44 @@ describe('what the document refuses to take', () => {
   it('drops a number that is not one, rather than storing it', () => {
     // `NaN` costs nothing to write and everything to find. It survives into the
     // saved file as `null` — that is what `JSON.stringify` does with it — and
-    // until then every comparison against it answers `false`, so a source with
-    // `spatialBlend: NaN` is neither 2D nor 3D and nothing anywhere reports a
+    // until then every comparison against it answers `false`, so a sound whose
+    // blend was `NaN` was neither 2D nor 3D and nothing anywhere reported a
     // fault.
     //
-    // It arrived through a live control. Dragging 2D ↔ 3D to zero changes
+    // It arrived through a live control. Dragging that blend to zero changed
     // `inspectorSignature`, which rebuilds the pane *mid-drag*; Tweakpane keeps
     // its `mousemove` and `mouseup` on the document until the button comes up,
     // so the disposed slider took one more reading from an element no longer in
     // the layout — width zero — and mapped the pointer with a division of zero
     // by zero.
-    const template = createAudioSourceEntity(CLIP);
-    const component = assertDefined(template.components.find((candidate) => candidate.type === 'audioSource'), 'its source');
-    const entityId = addEntity(documents, template);
+    const component = samples.beaconType.create();
+    const entityId = addEntity(documents, createEntity('Beacon', [component]));
 
-    setComponentNestedField(documents, registries, quiet(), entityId, component.id, ['spatialBlend'], 0);
-    expect(read(entityId, component.id).spatialBlend).toBe(0);
+    setComponentNestedField(documents, registries, quiet(), entityId, component.id, ['strength'], 0);
+    expect(read(entityId, component.id).strength).toBe(0);
 
-    setComponentNestedField(documents, registries, quiet(), entityId, component.id, ['spatialBlend'], Number.NaN);
-    setComponentNestedField(documents, registries, quiet(), entityId, component.id, ['spatialBlend'], Number.POSITIVE_INFINITY);
+    setComponentNestedField(documents, registries, quiet(), entityId, component.id, ['strength'], Number.NaN);
+    setComponentNestedField(documents, registries, quiet(), entityId, component.id, ['strength'], Number.POSITIVE_INFINITY);
 
-    expect(read(entityId, component.id).spatialBlend).toBe(0);
+    expect(read(entityId, component.id).strength).toBe(0);
   });
 
   it('leaves every ordinary number alone, including zero and the negatives', () => {
     // The guard must be about *finiteness* and nothing else. A refusal that also
     // caught 0 would make half the fields in the inspector unusable.
-    const template = createAudioSourceEntity(CLIP);
-    const component = assertDefined(template.components.find((candidate) => candidate.type === 'audioSource'), 'its source');
-    const entityId = addEntity(documents, template);
+    const component = samples.beaconType.create();
+    const entityId = addEntity(documents, createEntity('Beacon', [component]));
 
     for (const value of [0, -1200, 0.001, 1]) {
-      setComponentNestedField(documents, registries, quiet(), entityId, component.id, ['detune'], value);
-      expect(read(entityId, component.id).detune).toBe(value);
+      setComponentNestedField(documents, registries, quiet(), entityId, component.id, ['heading'], value);
+      expect(read(entityId, component.id).heading).toBe(value);
     }
   });
 });
 
-function read(entityId: EntityId, componentId: string): AudioSourceComponent {
+function read(entityId: EntityId, componentId: string): samples.BeaconComponent {
   const found = componentsOf(registries, scene(), entityId).find((c) => c.id === componentId);
-  if (found?.type !== 'audioSource') throw new Error('no audio source');
+  if (found?.type !== 'sample.beacon') throw new Error('no beacon');
   return found;
 }
 

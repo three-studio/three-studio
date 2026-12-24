@@ -177,9 +177,9 @@ describe('a world in Play', () => {
 
   it('refuses a second subsystem under an id already taken', () => {
     const registries = builtInRegistries();
-    const audio: SubsystemId = fixedId('subsystem', 'audio');
+    const input: SubsystemId = fixedId('subsystem', 'input');
 
-    expect(() => registries.subsystems.register({ id: audio, create: () => ({ dispose() {} }) })).toThrow(
+    expect(() => registries.subsystems.register({ id: input, create: () => ({ dispose() {} }) })).toThrow(
       /already registered/,
     );
   });

@@ -11,10 +11,12 @@ import {
   type AssetSettings,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { assembleManifest, type ManifestContents, type ShippedAsset } from '../src/build/manifest';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+samples.activate(registries);
 
 /*
  * The assembly is what an export and a device launch have in common: two
@@ -103,7 +105,7 @@ describe('assembling build.json', () => {
     const texture = defaultSettings(registries, 'texture', 'brick.png');
     // An image whose file name does not say how it stores light: its settings do.
     const gain: AssetSettings = { ...textureKind.create(), encoding: 'ultrahdr' };
-    const beep = asset(fixedId('asset', 'beep'), 'audio', 'assets/audio/beep.wav');
+    const beep = asset(fixedId('asset', 'beep'), 'sample.signal', 'assets/signals/beep.signal');
     const shipped: ShippedAsset[] = [
       {
         entry: asset(fixedId('asset', 'brick'), 'texture', 'assets/textures/brick.png', texture),
@@ -113,7 +115,7 @@ describe('assembling build.json', () => {
         entry: asset(fixedId('asset', 'gain'), 'texture', 'assets/textures/gain.jpg', gain),
         path: 'textures/gain.2.jpg',
       },
-      { entry: beep, path: 'audio/beep.3.wav' },
+      { entry: beep, path: 'signals/beep.3.signal' },
     ];
 
     const build = assembleManifest(contents({ assets: shipped }));
@@ -121,7 +123,7 @@ describe('assembling build.json', () => {
     expect(build.assets).toEqual({
       brick: 'textures/brick.1.png',
       gain: 'textures/gain.2.jpg',
-      beep: 'audio/beep.3.wav',
+      beep: 'signals/beep.3.signal',
     });
     expect(build.assetSettings).toEqual({ brick: texture, gain, beep: beep.settings });
   });

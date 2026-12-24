@@ -118,7 +118,7 @@ describe('scenario 8’s metrics', () => {
 
 describe('scenario 8’s subject, kept between launches', () => {
   it('reads back its scenes, and refuses one that names none', () => {
-    const scene = { id: 'audio', sceneId: 'scene-1', stays: ['box', 'sun'], units: 100 };
+    const scene = { id: 'sparks', sceneId: 'scene-1', stays: ['box', 'sun'], units: 100 };
     const subject = { project: '/tmp/Modules', player: '/tmp/player', scenes: [scene] };
     expect(decodeModulesSubject(JSON.parse(JSON.stringify(subject)))).toEqual(subject);
     expect(() => decodeModulesSubject({ ...subject, scenes: [{ ...scene, sceneId: '' }] })).toThrow(/sceneId/);

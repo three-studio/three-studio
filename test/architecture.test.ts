@@ -39,16 +39,16 @@ const repoRoot = fileURLToPath(new URL('..', import.meta.url));
  * rather than the day someone remembers this file. A tool has no `src/` and
  * `test/` split — the performance harness is code throughout — so its whole
  * folder is read. It falls in the app layer: it may import everything below.
- * A module is read like a package, and each of its parts falls in its layer.
+ * A module is read like a package, and each of its parts falls in its layer; so
+ * do the samples the packages' tests share.
  */
 function scannedRoots(): string[] {
   const packages = WORKSPACE_PACKAGE_NAMES.map((name) => join(repoRoot, 'packages', name));
   const modules = MODULES.map(({ id }) => join(repoRoot, 'modules', id));
   const apps = readdirSync(join(repoRoot, 'apps')).map((name) => join(repoRoot, 'apps', name));
   const tools = readdirSync(join(repoRoot, 'tools')).map((name) => join(repoRoot, 'tools', name));
-  return [...[...packages, ...modules, ...apps].flatMap((base) => [join(base, 'src'), join(base, 'test')]), ...tools].filter(
-    (dir) => existsSync(dir) && statSync(dir).isDirectory(),
-  );
+  const code = [...packages, ...modules, ...apps].flatMap((base) => [join(base, 'src'), join(base, 'test')]);
+  return [...code, ...tools, join(repoRoot, 'test/samples')].filter((dir) => existsSync(dir) && statSync(dir).isDirectory());
 }
 
 function sourceFiles(dir: string): string[] {
@@ -203,7 +203,9 @@ function layerOf(path: string): Layer {
   // holds a module's core off the runtime exactly as it holds the kernel's.
   // Its tests, like any test, may reach everything.
   const part = /^modules\/[^/]+\/src\/([^/]+)\//.exec(path)?.[1];
-  return LAYERS.find((layer) => layer === part) ?? 'app';
+  // So does a sample, named after the package whose tests take it.
+  const sample = /^test\/samples\/([^/]+)\.ts$/.exec(path)?.[1];
+  return LAYERS.find((layer) => layer === part || layer === sample) ?? 'app';
 }
 
 /** The imports that break the kernel order, a line each. Paths are from the repository's root. */
@@ -246,6 +248,7 @@ describe('the layers keep the kernel order', () => {
         ['packages/editor/src/App.tsx', 'packages/project/src/index.ts'],
         ['modules/sparks/src/backend/index.ts', 'packages/runtime/src/index.ts'],
         ['modules/sparks/src/host-api/index.ts', 'packages/project/src/index.ts'],
+        ['packages/core/test/prefab.test.ts', 'test/samples/runtime.ts'],
       ]),
     ).toEqual([
       'host-api: packages/host-api/src/channels.ts -> runtime: packages/runtime/src/index.ts',
@@ -258,6 +261,7 @@ describe('the layers keep the kernel order', () => {
       'editor: packages/editor/src/App.tsx -> project: packages/project/src/index.ts',
       'backend: modules/sparks/src/backend/index.ts -> runtime: packages/runtime/src/index.ts',
       'host-api: modules/sparks/src/host-api/index.ts -> project: packages/project/src/index.ts',
+      'core: packages/core/test/prefab.test.ts -> runtime: test/samples/runtime.ts',
     ]);
   });
 
@@ -276,6 +280,7 @@ describe('the layers keep the kernel order', () => {
         ['modules/sparks/src/backend/index.ts', 'packages/project/src/index.ts'],
         ['modules/sparks/src/host-api/index.ts', 'packages/host-api/src/index.ts'],
         ['apps/desktop/src/main/index.ts', 'modules/sparks/src/backend/index.ts'],
+        ['packages/runtime/test/world.test.ts', 'test/samples/core.ts'],
       ]),
     ).toEqual([]);
   });

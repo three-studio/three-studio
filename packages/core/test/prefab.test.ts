@@ -4,7 +4,6 @@ import {
   assertDefined,
   componentsOf,
   componentsOfType,
-  audioListenerType,
   colliderType,
   createColliderShape,
   jointType,
@@ -41,10 +40,12 @@ import {
   type PrefabInstanceComponent,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { prefabWith, sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+samples.activate(registries);
 
 /*
  * A prefab is held by reference, so a thousand trees are a thousand lines in
@@ -317,14 +318,14 @@ describe('prefab expansion', () => {
 
     // The author adds another component, which used to slide every override of
     // every instance one place along when they were named by position.
-    putComponent(prefab, prefab.root, audioListenerType.create());
+    putComponent(prefab, prefab.root, samples.beaconType.create());
 
     const { scene } = expandPrefabs(registries, sceneWith([host]), library(prefab));
     const built = assertDefined(scene.entities.get(instancedId(host.entity.id, prefab.root)), 'the placed trunk');
 
     const parts = componentsOf(registries, scene, built.id);
     expect(parts.find((c) => c.id === body.id)).toMatchObject({ mass: 12 });
-    expect(parts.find((c) => c.type === 'audioListener')).toBeDefined();
+    expect(parts.find((c) => c.type === 'sample.beacon')).toBeDefined();
     expect(parts.find((c) => c.type === 'mesh')).not.toMatchObject({ mass: 12 });
   });
 
