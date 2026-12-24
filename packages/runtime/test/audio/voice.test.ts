@@ -1,6 +1,6 @@
-import { fixedId } from '@three-studio/core';
+import { assertDefined, fixedId } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import type { FakeGain } from './fakeContext';
+import type { FakeContext, FakeGain } from './fakeContext';
 import { flush, rig } from './rig';
 
 /*
@@ -16,8 +16,12 @@ const VOICE_GAIN = 6;
 const DRY_GAIN = 7;
 const STEP = fixedId('asset', 'step');
 
-function gain(context: { gains: FakeGain[] }, index: number): number {
-  return (context.gains[index] as FakeGain).gain.target;
+function nodeAt(context: FakeContext, index: number): FakeGain {
+  return assertDefined(context.gains.at(index), `gain node ${index}`);
+}
+
+function gain(context: FakeContext, index: number): number {
+  return nodeAt(context, index).gain.target;
 }
 
 describe('Voice', () => {
@@ -87,7 +91,7 @@ describe('Voice', () => {
     // Dry and wet carry the same signal, so they add coherently: an equal-power
     // pair would put 3 dB in the middle of the slider. These two sum to one.
     const dry = gain(context, DRY_GAIN);
-    const wet = (context.gains.at(-1) as FakeGain).gain.target;
+    const wet = gain(context, -1);
     expect(dry).toBeCloseTo(0.75);
     expect(wet).toBeCloseTo(0.25);
     expect(dry + wet).toBeCloseTo(1);
@@ -176,8 +180,8 @@ describe('Voice', () => {
     const { context, engine } = rig({ step: { duration: 10 } });
     const voice = engine.play({ assetId: STEP, volume: 0.8, fadeIn: 2 });
     await flush();
-    const gain = context.gains[VOICE_GAIN] as FakeGain;
-    expect(gain.gain.lastRamp).toEqual({ value: 0.8, time: 2 });
+    const { gain } = nodeAt(context, VOICE_GAIN);
+    expect(gain.lastRamp).toEqual({ value: 0.8, time: 2 });
 
     // What the editor's preview does on every frame so that dragging a slider
     // is audible. Handing back the value that is already set must cost nothing:
@@ -186,7 +190,7 @@ describe('Voice', () => {
     context.advance(0.016);
     voice.setVolume(0.8);
 
-    expect(gain.gain.lastRamp).toEqual({ value: 0.8, time: 2 });
+    expect(gain.lastRamp).toEqual({ value: 0.8, time: 2 });
   });
 
   it('lets an explicit volume change win over a fade that is still running', async () => {
@@ -199,7 +203,7 @@ describe('Voice', () => {
 
     // The other half of the rule above: someone who *asks* for a new volume
     // gets it, fade or no fade. Only the write that changes nothing is free.
-    expect((context.gains[VOICE_GAIN] as FakeGain).gain.lastRamp?.value).toBeCloseTo(0.2);
+    expect(nodeAt(context, VOICE_GAIN).gain.lastRamp?.value).toBeCloseTo(0.2);
   });
 
   it('does not cut a delayed sound short when the pitch has not moved', async () => {

@@ -68,7 +68,7 @@ function running(
 function gameOf(
   scenes: Readonly<Record<string, SceneDoc>>,
   extra: Partial<
-    Pick<GameOptions, 'assets' | 'audioContext' | 'registries' | 'scripts' | 'prefabs' | 'view' | 'source'>
+    Pick<GameOptions, 'assets' | 'registries' | 'scripts' | 'prefabs' | 'view' | 'source'>
   > & {
     loadingScene?: SceneId;
     persistent?: readonly SceneId[];
@@ -89,7 +89,6 @@ function gameOf(
     scripts: extra.scripts ?? new Map(),
     assets: extra.assets ?? new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
     prefabs: extra.prefabs,
-    audioContext: extra.audioContext,
     ...(extra.view === undefined ? {} : { view: extra.view }),
     settings: settingsWith(
       ...(extra.loadingScene === undefined ? [] : [[scenesLoading, extra.loadingScene] as const]),
@@ -497,7 +496,7 @@ describe('the sounds of a scene', () => {
       return decode(file);
     };
     const { assets, loads } = clipsOf({ [HUM]: { duration: 2 }, [TALK]: { duration: 60, loadMode: 'stream' } }, context);
-    const game = gameOf({}, { assets, audioContext: context });
+    const game = gameOf({}, { assets });
 
     const started = game.start('Level', scene('Level', speaker(HUM, true), speaker(TALK, false)));
     await settled();
@@ -518,10 +517,9 @@ describe('the sounds of a scene', () => {
   });
 
   it('shared with the scene a switch goes to are read once', async () => {
-    const context = new FakeContext();
-    const { assets, loads } = clipsOf({ [HUM]: { duration: 2 }, [TALK]: { duration: 2 } }, context);
+    const { assets, loads } = clipsOf({ [HUM]: { duration: 2 }, [TALK]: { duration: 2 } }, new FakeContext());
     const next = scene('Next', speaker(HUM, true), speaker(TALK, true));
-    const game = gameOf({ Next: next, Empty: scene('Empty') }, { assets, audioContext: context });
+    const game = gameOf({ Next: next, Empty: scene('Empty') }, { assets });
     await game.start('Level', scene('Level', speaker(HUM, true)));
     await game.go('Next');
     expect(loads).toEqual([HUM, TALK]);
@@ -529,6 +527,21 @@ describe('the sounds of a scene', () => {
     await game.go('Empty');
     game.update(STEP);
     expect(assets.stats.held).toBe(0);
+    game.dispose();
+  });
+
+  it('start quiet in a game its host holds before its world is made, and are heard once it goes on', async () => {
+    const { assets } = clipsOf({ [HUM]: { duration: 2 } }, new FakeContext());
+    const game = gameOf({}, { assets });
+    game.setSuspended(true);
+    await game.start('Level', scene('Level', speaker(HUM, true)));
+    await settled();
+    const audio = assertDefined(audioOf(assertDefined(game.world, 'the world')), 'its audio');
+    expect(audio.voices.map(({ state }) => state)).toEqual(['playing']);
+    expect(audio.mixer.rootGain()).toBe(0);
+
+    game.setSuspended(false);
+    expect(audio.mixer.rootGain()).toBe(1);
     game.dispose();
   });
 });
@@ -696,19 +709,16 @@ describe('an additive scene', () => {
     ]);
     const hud = running('HUD', counting(counted), scripts, speaker);
     const level = running('Level', logging('level', log), scripts);
-    const context = new FakeContext();
     const game = new Game({
       time: new StudioTime(),
       source: { read: async (name) => structuredClone(name === 'HUD' ? hud : scene('B')) },
       registries: withoutPhysics(builtInRegistries()),
       scripts,
-      assets: clipsOf({ [HUM]: { duration: 2 } }, context).assets,
-      audioContext: context,
+      assets: clipsOf({ [HUM]: { duration: 2 } }, new FakeContext()).assets,
       settings: noOverrides(),
     });
     await game.start('Level', level);
     const world = assertDefined(game.world, 'the world');
-    await assertDefined(audioOf(world), 'the audio').unlock();
 
     const loading = game.load('HUD', { additive: true });
     await framed(game, loading.ready);

@@ -2,6 +2,7 @@ import type { AudioListenerComponent, AudioSourceComponent, EntityId } from '@th
 import type { Object3D } from 'three/webgpu';
 import type { AudioEngine } from '../audio/AudioEngine';
 import { audioOf } from '../audio/audioOf';
+import { pageAudio } from '../audio/pageAudio';
 import type { PlayRequest, SpatialRequest, VoiceHandle } from '../audio/playback';
 import type { Behaviour, BehaviourDefinition, BehaviourTarget } from './Behaviour';
 
@@ -225,7 +226,7 @@ function forget(audio: AudioEngine, entityId: EntityId, behaviour: AudioSourceBe
 
 /**
  * Where an ear is and which way it faces, written in place: the triples
- * `setListener` reads, kept by whatever places an ear every frame, so that
+ * `placeEar` reads, kept by whatever places the ear every frame, so that
  * placing it makes nothing.
  */
 export class EarPose {
@@ -233,10 +234,16 @@ export class EarPose {
   private readonly forward: [number, number, number] = [0, 0, -1];
   private readonly up: [number, number, number] = [0, 1, 0];
 
-  /** Places `audio`'s ear where `object` is, facing down its −Z as a camera does. */
-  place(audio: AudioEngine, object: Object3D): void {
+  /**
+   * Places the page's ear where `object` is, facing down its −Z as a camera
+   * does. Nothing is worked out while nothing has sounded: a game with no sound
+   * pays for no ear, and the frame after the output opens places it.
+   */
+  place(object: Object3D): void {
+    const output = pageAudio();
+    if (output.opened === null) return;
     writeAudioPose(object, this.position, this.forward, this.up);
-    audio.setListener(this.position, this.forward, this.up);
+    output.placeEar(this.position, this.forward, this.up);
   }
 }
 
@@ -285,11 +292,11 @@ class AudioListenerBehaviour implements Behaviour {
 
   start(): void {
     this.audio.setMasterVolume(this.component.masterVolume);
-    this.ear.place(this.audio, this.object);
+    this.ear.place(this.object);
   }
 
   postUpdate(): void {
-    this.ear.place(this.audio, this.object);
+    this.ear.place(this.object);
   }
 }
 
@@ -305,7 +312,7 @@ export function audioSourceOn(audio: AudioEngine, target: BehaviourTarget): Beha
   return behaviour;
 }
 
-/** The ear placed by an Audio Listener on `audio`, as `audioSourceOn` makes a source. */
+/** The ear placed by an Audio Listener, and the volume of `audio`, as `audioSourceOn` makes a source. */
 export function audioListenerOn(audio: AudioEngine, target: BehaviourTarget): Behaviour | null {
   if (target.component.type !== 'audioListener') return null;
   return new AudioListenerBehaviour(target.component, target.object, audio);
@@ -315,8 +322,7 @@ export const audioSourceBehaviour: BehaviourDefinition = {
   id: 'audioSource',
   order: 10,
   create(target, world) {
-    // No audio engine at all — a host that never handed one over, or a browser
-    // with no Web Audio. The component is inert rather than broken.
+    // Nothing plays in the edit view, whose world runs no subsystem.
     const audio = audioOf(world);
     return audio === null ? null : audioSourceOn(audio, target);
   },

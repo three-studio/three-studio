@@ -43,7 +43,6 @@ import {
 } from 'three/webgpu';
 import { SceneBinder, bindScene } from '../SceneBinder';
 import type { AssetCache } from '../assets/AssetCache';
-import type { AudioContextLike } from '../audio/AudioContextLike';
 import type { InputOptions } from '../input/Input';
 import type { SceneApi } from '../sceneApi';
 import type { SystemDefinition } from '../systems/ComponentSystem';
@@ -137,6 +136,12 @@ export interface Subsystem extends Disposable, MountHooks {
    * start; before the first, no game code runs.
    */
   start?(): void;
+  /**
+   * The host holds the game — Play paused, a page nobody looks at —, or lets it
+   * go on: said when it changes. For what goes on between frames, a sound; the
+   * rest stops with them.
+   */
+  setSuspended?(suspended: boolean): void;
 }
 
 /** One phase's hooks, bound once when the world is built. */
@@ -202,16 +207,6 @@ export interface WorldOptions {
    * so that a key typed in one of its panels never reaches the game.
    */
   input?: InputOptions;
-  /**
-   * The audio context this world mixes into.
-   *
-   * Passed in rather than created, because it is shared: the editor's preview
-   * uses the same one through its own root, a browser caps how many a
-   * page may have, and each one needs its own user gesture before it makes a
-   * sound. Omitting it is a game with no audio, which is what a test wants and
-   * what a browser without Web Audio gets.
-   */
-  audioContext?: AudioContextLike | undefined;
   /**
    * The device an analytic sky is captured on.
    *
@@ -305,7 +300,7 @@ export interface LoadSceneOptions {
 export class World {
   readonly scene = new Scene();
   readonly mode: WorldMode;
-  /** What it was built with, which its subsystems read: the audio context, the asset cache. */
+  /** What it was built with, which its subsystems read: the asset cache, the element it listens on. */
   readonly options: WorldOptions;
   /**
    * What it runs, as a document; `scene` is the graph a host draws.
@@ -399,6 +394,8 @@ export class World {
   private readonly syncing = new Set<EntityId>();
   /** Inside `frame`, where a scene neither starts nor goes. */
   private inFrame = false;
+  /** Whether its host holds it: see `setSuspended`. */
+  private suspended = false;
 
   private disposed = false;
 
@@ -529,6 +526,13 @@ export class World {
       this.mounts.route(subsystem, definition.mounts ?? []);
     }
     this.schedule(definitions);
+  }
+
+  /** Holds the game, or lets it go on, as its host does with its frames: what is heard goes quiet with it. */
+  setSuspended(suspended: boolean): void {
+    if (suspended === this.suspended) return;
+    this.suspended = suspended;
+    for (const subsystem of this.subsystems) subsystem.setSuspended?.(suspended);
   }
 
   /** Its scenes, in the order they were loaded: building, ready or started. */

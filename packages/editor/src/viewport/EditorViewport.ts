@@ -671,10 +671,9 @@ export class EditorViewport {
       if (this.view.editView.host && view.input === 'editor') this.controls.update(raw);
       // The ear rides the editor camera while nothing is running, which is what
       // makes an audition of a positional source worth anything: fly toward the
-      // source and it gets louder. A no-op until something has actually been
-      // previewed, because the preview builds its engine lazily. Not while the
-      // game runs: the ear is the game's then, and two writers of one listener
-      // is a mixing bug that sounds like a bad scene.
+      // source and it gets louder. Not while the game runs: the ear is the
+      // game's then, and two writers of one listener is a mixing bug that sounds
+      // like a bad scene.
       this.services.audio.preview.setListener(...cameraPose(this.camera));
     }
 

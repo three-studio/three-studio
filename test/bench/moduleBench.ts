@@ -44,7 +44,7 @@ export interface BenchFile {
 
 /** What stands in, in Node, for what a page or a build gives a world. */
 export interface NodeHalf {
-  readonly options: Partial<Pick<WorldOptions, 'assets' | 'audioContext' | 'scripts'>>;
+  readonly options: Partial<Pick<WorldOptions, 'assets' | 'scripts'>>;
   /** Gives the page back what it was lent. */
   dispose?(): void;
 }

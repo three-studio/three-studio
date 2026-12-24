@@ -1,16 +1,9 @@
-import { audioSourceType, createEntity, fixedId, noOverrides } from '@three-studio/core';
+import { audioSourceType, createEntity, fixedId } from '@three-studio/core';
 import { Group } from 'three/webgpu';
-import { describe, expect, it, onTestFinished } from 'vitest';
-import { sceneWith } from '../../../core/test/fixtures';
-import { AssetCache } from '../../src/assets/AssetCache';
-import { NULL_ASSET_RESOLVER } from '../../src/assets/AssetResolver';
+import { describe, expect, it } from 'vitest';
 import { AudioEngine } from '../../src/audio/AudioEngine';
-import { audioSourceBehaviour, audioSourceOn } from '../../src/behaviour/audio';
-import { World } from '../../src/world/World';
-import { builtInRegistries, withoutPhysics } from '../registries';
-import { FakeContext } from './fakeContext';
+import { audioSourceOn } from '../../src/behaviour/audio';
 import { clipsOf, flush, rig } from './rig';
-import { StudioTime } from '../../src/time/StudioTime';
 
 /*
  * The eleven ways audio can go wrong, walked one at a time, under the one rule
@@ -65,33 +58,28 @@ describe('nothing here may bring anything down', () => {
     expect(said).toHaveLength(1);
   });
 
-  it('no audio context at all: the component is inert, not broken', async () => {
-    // A host that handed nothing over, or a browser with no Web Audio. The
-    // behaviour declines to build, so nothing throws once a frame.
-    const registries = builtInRegistries();
-    const world = await World.play({
-      time: new StudioTime(),
-      document: sceneWith([]),
-      registries: withoutPhysics(registries),
-      assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-      settings: noOverrides(),
-    });
-    onTestFinished(() => world.dispose());
+  it('no Web Audio at all: the source is inert, not broken', async () => {
+    const engine = new AudioEngine({ assets: clipsOf({ step: {} }, null).assets });
+    const behaviour = mount(engine, { playOnStart: true });
 
-    expect(audioSourceBehaviour.create(target(), world)).toBeNull();
+    expect(() => {
+      behaviour?.start?.();
+      behaviour?.postUpdate?.();
+      engine.update();
+    }).not.toThrow();
+    await flush();
+    expect(engine.voices).toHaveLength(0);
   });
 
-  it('a suspended context: the sound is queued, and unlock starts it', async () => {
+  it('a context the browser holds back: the sound is queued, and a gesture starts it', async () => {
     const { context, engine } = rig({ step: { duration: 5 } });
     context.state = 'suspended';
 
     const voice = engine.play({ assetId: STEP });
     await flush();
-    // Playing as far as the graph is concerned; silent until the context runs.
+    // Playing as far as the graph is concerned; silent until the context runs,
+    // which the page's output sees to (`pageAudio.test.ts`).
     expect(voice.state).toBe('playing');
-
-    await engine.unlock();
-    expect(context.state).toBe('running');
   });
 
   it('a source deleted mid-play: its voice goes with it', async () => {
@@ -142,7 +130,6 @@ describe('nothing here may bring anything down', () => {
       engine.dispose();
       engine.update();
       engine.stopAll();
-      engine.setListener([0, 0, 0], [0, 0, -1], [0, 1, 0]);
     }).not.toThrow();
     expect(engine.play({ assetId: STEP }).state).toBe('failed');
   });
@@ -215,21 +202,5 @@ describe('nothing here may bring anything down', () => {
     const { engine, warnings } = rig();
     expect(engine.play({ assetId: null }).state).toBe('failed');
     expect(warnings).toEqual([]);
-  });
-
-  it('a context that never starts: unlock reports it and carries on', async () => {
-    const context = new FakeContext();
-    context.state = 'suspended';
-    context.resume = () => Promise.reject(new Error('user gesture required'));
-    const warnings: string[] = [];
-    const engine = new AudioEngine({
-      context,
-      assets: clipsOf({}, context).assets,
-      onWarning: (message) => warnings.push(message),
-    });
-
-    await expect(engine.unlock()).resolves.toBeUndefined();
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain('could not be started');
   });
 });

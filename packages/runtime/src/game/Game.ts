@@ -103,6 +103,8 @@ export class Game implements Disposable {
    * moved after an await was replaced, and goes no further.
    */
   private switches = 0;
+  /** Whether its host holds it, kept for a world not made yet: see `setSuspended`. */
+  private suspended = false;
   private disposed = false;
 
   /**
@@ -170,6 +172,7 @@ export class Game implements Disposable {
       return;
     }
     this.made = world;
+    world.setSuspended(this.suspended);
     // Before the entry starts: the touch sticks a player controller summons
     // as it starts measure their zone, which must be in the document by then.
     this.options.view?.show(world);
@@ -295,6 +298,16 @@ export class Game implements Disposable {
   /** One frame of the world: its scenes playing, and those building behind them. */
   update(delta: number): void {
     this.made?.frame(delta);
+  }
+
+  /**
+   * Holds the game, or lets it go on: Play paused, a page nobody looks at. Said
+   * at any time, before `start` has made the world too: a level that starts
+   * then starts quiet.
+   */
+  setSuspended(suspended: boolean): void {
+    this.suspended = suspended;
+    this.made?.setSuspended(suspended);
   }
 
   /**

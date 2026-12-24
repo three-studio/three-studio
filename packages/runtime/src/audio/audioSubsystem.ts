@@ -5,8 +5,9 @@ import { AudioEngine } from './AudioEngine';
 import { provideAudio } from './audioOf';
 
 /**
- * Everything a world plays: its engine, made on the host's audio context, the
- * voices it retires once a frame, and the ear when no entity carries one.
+ * Everything a world plays: its engine, the voices it retires once a frame,
+ * and the ear when no entity carries one. Every game has one, which costs
+ * nothing until a sound has opened the page's output.
  */
 export const audioSubsystem: SubsystemDefinition = {
   id: fixedId('subsystem', 'audio'),
@@ -15,13 +16,7 @@ export const audioSubsystem: SubsystemDefinition = {
   // where its controller left it.
   order: { lateUpdate: 100 },
   mounts: ['audioListener'],
-  create(world) {
-    const { audioContext, assets } = world.options;
-    // No context, no sound: a test, or a browser with no Web Audio. Nothing to
-    // run, and `audioOf` answers `null`, which every audio behaviour declines.
-    if (audioContext === undefined) return { dispose() {} };
-    return new AudioSubsystem(world, new AudioEngine({ context: audioContext, assets, onWarning: world.warn }));
-  },
+  create: (world) => new AudioSubsystem(world),
 };
 
 class AudioSubsystem implements Subsystem {
@@ -34,13 +29,12 @@ class AudioSubsystem implements Subsystem {
    */
   private listeners = 0;
   private readonly ear = new EarPose();
+  private readonly audio: AudioEngine;
   private readonly provided: Disposable;
 
-  constructor(
-    private readonly world: World,
-    private readonly audio: AudioEngine,
-  ) {
-    this.provided = provideAudio(world, audio);
+  constructor(private readonly world: World) {
+    this.audio = new AudioEngine({ assets: world.options.assets, onWarning: world.warn });
+    this.provided = provideAudio(world, this.audio);
   }
 
   mount(): void {
@@ -52,8 +46,12 @@ class AudioSubsystem implements Subsystem {
   }
 
   lateUpdate(): void {
-    if (this.listeners === 0) this.ear.place(this.audio, this.world.cameras.active);
+    if (this.listeners === 0) this.ear.place(this.world.cameras.active);
     this.audio.update();
+  }
+
+  setSuspended(suspended: boolean): void {
+    this.audio.setSuspended(suspended);
   }
 
   diagnose(): readonly string[] {

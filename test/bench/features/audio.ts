@@ -57,9 +57,8 @@ export const audio: Feature = {
     bytesPerFrame: 64,
     files: () => [{ assetId: HUM, path: 'audio/hum.wav', contents: hum() }],
     inNode: () => {
-      const audioContext = new QuietContext();
-      const { assets, dispose } = serveClips({ [HUM]: { duration: 1 } }, audioContext);
-      return { options: { audioContext, assets }, dispose };
+      const { assets, dispose } = serveClips({ [HUM]: { duration: 1 } }, new QuietContext());
+      return { options: { assets }, dispose };
     },
   },
 };

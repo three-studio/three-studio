@@ -8,7 +8,6 @@ const GESTURES = ['gesturestart', 'gesturechange', 'gestureend'] as const;
 /*
  * Not passive, which a touch or wheel listener on the document is by default
  * in Safari and Chrome: a passive listener's `preventDefault` is ignored.
- * Objects rather than `true`, for the reason `audioGesture.ts` gives.
  */
 const ACTIVE = { passive: false } as const;
 

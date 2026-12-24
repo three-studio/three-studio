@@ -299,10 +299,11 @@ export class Voice implements VoiceHandle {
   }
 
   private build(): void {
+    const bus = this.mixer.input(this.bus, this.context);
     const gain = this.context.createGain();
     const dry = this.context.createGain();
     gain.connect(dry);
-    dry.connect(this.mixer.input(this.bus));
+    dry.connect(bus);
     this.gain = gain;
     this.dry = dry;
     // Fresh nodes hold nothing of what was written to the last ones.
@@ -357,7 +358,7 @@ export class Voice implements VoiceHandle {
       panner.panningModel = 'equalpower';
       gain.connect(panner);
       panner.connect(wet);
-      wet.connect(this.mixer.input(this.bus));
+      wet.connect(this.mixer.input(this.bus, this.context));
       this.panner = panner;
       this.wet = wet;
       setNow(wet.gain, 0, now);

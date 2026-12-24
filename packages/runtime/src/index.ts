@@ -86,7 +86,6 @@ export { AudioEngine } from './audio/AudioEngine';
 export { audioOf } from './audio/audioOf';
 export type { AudioEngineOptions } from './audio/AudioEngine';
 export type { AudioApi, AudioScriptMembers } from './audio/scriptMembers';
-export { isStopped } from './audio/AudioContextLike';
 export type {
   AudioBufferLike,
   AudioBufferSourceNodeLike,

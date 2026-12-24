@@ -37,7 +37,6 @@ export { nest } from '../../../core/test/fixtures';
 import { World } from '../../src/world/World';
 import { AssetCache } from '../../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../../src/assets/AssetResolver';
-import type { AudioContextLike } from '../../src/audio/AudioContextLike';
 import type { BodyHandle } from '../../src/physics/PhysicsApi';
 import type { RuntimeRegistries } from '../../src/registries';
 import type { ScriptClass, ScriptClasses } from '../../src/scripting/scriptBundle';
@@ -107,8 +106,6 @@ export const physicsRig: PhysicsRigMaker = physicsRigOn(registries);
 
 /** What a rig's world is handed besides its scene. */
 export interface RigOptions {
-  /** For a test of what it plays. */
-  readonly audioContext?: AudioContextLike;
   /** The project's files, for a test of what loads; none otherwise. */
   readonly assets?: AssetCache;
   /** Batching on, for a test of the batches; off otherwise, see below. */
@@ -137,7 +134,7 @@ async function runningRig(
   entities: readonly EntityTemplate[],
   settings: SettingsValues | undefined,
   physicsMaterials: ReadonlyMap<AssetId, PhysicsMaterialDef> | undefined,
-  { audioContext, assets, batching = false, spawnable = [], prefabs }: RigOptions,
+  { assets, batching = false, spawnable = [], prefabs }: RigOptions,
 ): Promise<PhysicsRig> {
   const { canvas, element } = standInCanvas();
   const world = await World.play({
@@ -155,7 +152,6 @@ async function runningRig(
     // Heard on the canvas rather than on the window, which every test file
     // shares: two rigs alive in one test cannot hear each other's keys.
     input: { keys: 'element' },
-    audioContext,
   });
   onTestFinished(() => world.dispose());
 

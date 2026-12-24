@@ -2,7 +2,8 @@ import { fixedId } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import { AudioEngine } from '../../src/audio/AudioEngine';
 import type { AudioContextLike } from '../../src/audio/AudioContextLike';
-import { FakeContext, LegacyFakeListener } from './fakeContext';
+import { pageAudio } from '../../src/audio/pageAudio';
+import { FakeContext } from './fakeContext';
 import { clipsOf, flush, rig } from './rig';
 
 /*
@@ -59,64 +60,46 @@ describe('AudioEngine', () => {
     expect(seen).toEqual(['ended']);
   });
 
-  it('places the listener through the parameter form when the browser has one', () => {
-    const { context, engine } = rig();
-    engine.setListener([1, 2, 3], [0, 0, -1], [0, 1, 0]);
-
-    const listener = context.listener as unknown as {
-      positionX: { target: number };
-      positionZ: { target: number };
-      forwardZ: { target: number };
-    };
-    expect(listener.positionX.target).toBe(1);
-    expect(listener.positionZ.target).toBe(3);
-    expect(listener.forwardZ.target).toBe(-1);
-  });
-
-  it('falls back to the deprecated setters, the fork three carries too', () => {
+  it('opens the page`s output at its first play, and not for one that cannot be', async () => {
     const context = new FakeContext();
-    const legacy = new LegacyFakeListener();
-    context.listener = legacy;
-    const engine = new AudioEngine({ context, assets: clipsOf({}, context).assets });
+    const { assets } = clipsOf({ step: { duration: 1 } }, context);
+    const engine = new AudioEngine({ assets });
+    engine.play({ assetId: null });
+    engine.play({ assetId: GONE });
+    engine.update();
+    expect(pageAudio().opened).toBeNull();
 
-    engine.setListener([4, 5, 6], [0, 0, -1], [0, 1, 0]);
-    expect(legacy.position).toEqual([4, 5, 6]);
-    expect(legacy.orientation).toEqual([0, 0, -1, 0, 1, 0]);
+    const voice = engine.play({ assetId: STEP });
+    expect(pageAudio().opened).toBe(context);
+    await flush();
+    expect(voice.state).toBe('playing');
   });
 
-  it('starts a suspended context once, and does not fight a running one', async () => {
-    const { context, engine } = rig();
-    context.state = 'suspended';
-    await engine.unlock();
-    await engine.unlock();
+  it('refuses every sound where the page has no Web Audio, and breaks nothing', () => {
+    const { assets } = clipsOf({ step: { duration: 1 } }, null);
+    const engine = new AudioEngine({ assets });
 
-    expect(context.resumed).toBe(1);
-    expect(context.state).toBe('running');
-  });
-
-  it('resumes an interrupted context too, which is what iOS leaves behind', async () => {
-    const { context, engine } = rig();
-    // Not `'suspended'`. A phone call, Siri or the ringer switch puts a context
-    // here, and code that only tests for `'suspended'` leaves the device silent
-    // for the rest of the session.
-    context.state = 'interrupted';
-    await engine.unlock();
-
-    expect(context.resumed).toBe(1);
-    expect(context.state).toBe('running');
+    expect(engine.play({ assetId: STEP }).state).toBe('failed');
+    expect(engine.voices).toHaveLength(0);
+    expect(() => {
+      engine.setMasterVolume(0.5);
+      engine.setSuspended(true);
+      engine.update();
+      engine.dispose();
+    }).not.toThrow();
   });
 
   it('goes silent when suspended without touching the shared context', () => {
     const { context, engine } = rig();
     engine.setSuspended(true);
 
-    expect(engine.mixer.gains().root).toBe(0);
+    expect(engine.mixer.rootGain()).toBe(0);
     // The context is shared with the editor's preview: suspending it would take
     // that down too.
     expect(context.state).toBe('running');
 
     engine.setSuspended(false);
-    expect(engine.mixer.gains().root).toBe(1);
+    expect(engine.mixer.rootGain()).toBe(1);
   });
 
   it('does not undo a mute the game asked for when the tab comes back', () => {
@@ -127,13 +110,22 @@ describe('AudioEngine', () => {
     engine.setMasterMute(true);
 
     engine.setSuspended(true);
-    expect(engine.mixer.gains().root).toBe(0);
+    expect(engine.mixer.rootGain()).toBe(0);
 
     engine.setSuspended(false);
-    expect(engine.mixer.gains().root).toBe(0);
+    expect(engine.mixer.rootGain()).toBe(0);
 
     engine.setMasterMute(false);
-    expect(engine.mixer.gains().root).toBe(1);
+    expect(engine.mixer.rootGain()).toBe(1);
+  });
+
+  it('stops no sound to make room for one the project does not have', async () => {
+    const { engine } = rig({ step: { duration: 10 } }, { maxVoices: 1 });
+    const heard = engine.play({ assetId: STEP, priority: 200 });
+    await flush();
+
+    engine.play({ assetId: GONE, priority: 0 });
+    expect(heard.state).toBe('playing');
   });
 
   it('stops everything it owns when it is disposed', async () => {

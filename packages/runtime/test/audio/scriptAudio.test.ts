@@ -141,15 +141,14 @@ describe('this.audio', () => {
     expect(api.bus('music')?.volume).toBe(0.25);
 
     api.setBusMute('music', true);
-    expect(engine.mixer.gains().buses.music).toBe(0);
+    expect(engine.mixer.busGain('music')).toBe(0);
 
     api.setMasterVolume(0.5);
-    expect(engine.mixer.gains().root).toBe(0.5);
+    expect(engine.mixer.rootGain()).toBe(0.5);
   });
 
-  it('does nothing at all, quietly, when the host handed over no audio', () => {
-    // A browser with no Web Audio, or a test. A script must not have to ask
-    // whether sound exists before asking for it.
+  it('does nothing at all, quietly, in a world that plays nothing', () => {
+    // A script must not have to ask whether sound exists before asking for it.
     const api = audioApiFor(null, ME);
     expect(() => {
       api.play();

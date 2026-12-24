@@ -1,7 +1,7 @@
 import { AUDIO_BUSES } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import { AudioMixer } from '../../src/audio/AudioMixer';
-import { FakeContext, type FakeGain } from './fakeContext';
+import { FakeContext } from './fakeContext';
 
 /*
  * The mixer is five gain nodes and a root, and everything worth asserting about
@@ -13,39 +13,70 @@ import { FakeContext, type FakeGain } from './fakeContext';
  * mixer, and it is what `masterVolume` acts on.
  */
 
-function mixer(): { context: FakeContext; mixer: AudioMixer; nodeGain: (index: number) => number } {
+/** A mixer, and the nodes its first voice has it make. */
+function mixer() {
   const context = new FakeContext();
-  const built = new AudioMixer(context);
+  const built = new AudioMixer();
   return {
     context,
     mixer: built,
-    nodeGain: (index) => (context.gains[index] as FakeGain).gain.target,
+    /** What a voice on `master` is handed, all of the nodes made for it. */
+    connect: () => built.input('master', context),
+    nodeGain: (index: number) => context.gains[index]?.gain.target,
   };
 }
 
 describe('AudioMixer', () => {
-  it('builds one gain per bus, all under a root that reaches the destination', () => {
-    const { context } = mixer();
+  it('builds one gain per bus, all under a root that reaches the destination, once a voice needs one', () => {
+    const { context, connect } = mixer();
+    expect(context.gains).toHaveLength(0);
+
+    connect();
+    connect();
     // The root, then one per bus.
-    expect(context.gains).toHaveLength(1 + AUDIO_BUSES.length);
-    const root = context.gains[0] as FakeGain;
-    expect(root.outputs.has(context.destination)).toBe(true);
-    for (const bus of context.gains.slice(1)) expect(bus.outputs.has(root)).toBe(true);
+    const [root, ...buses] = context.gains;
+    expect(buses).toHaveLength(AUDIO_BUSES.length);
+    expect(root?.outputs.has(context.destination)).toBe(true);
+    for (const bus of buses) expect(bus.outputs).toEqual(new Set([root]));
+  });
+
+  it('makes its nodes at the volumes it was given before', () => {
+    const { mixer: built, connect, nodeGain } = mixer();
+    built.setMasterVolume(0.5);
+    built.setVolume('music', 0.4);
+    built.setMute('sfx', true);
+    connect();
+
+    expect(nodeGain(0)).toBe(0.5); // root
+    expect(nodeGain(2)).toBe(0.4); // music, second bus after master
+    expect(nodeGain(3)).toBe(0); // sfx
+    expect(nodeGain(4)).toBe(1); // ui
+  });
+
+  it('makes them silent under a game its host already holds', () => {
+    const { mixer: built, connect, nodeGain } = mixer();
+    built.setSuspended(true);
+    connect();
+    expect(nodeGain(0)).toBe(0);
+
+    built.setSuspended(false);
+    expect(nodeGain(0)).toBe(1);
   });
 
   it('routes an unknown bus id to master rather than dropping the sound', () => {
-    const { mixer: built } = mixer();
-    expect(built.input('nowhere' as never)).toBe(built.input('master'));
+    const { mixer: built, context, connect } = mixer();
+    // What a script passes is whatever it wrote: nothing typed it.
+    expect(Reflect.apply(built.input, built, ['nowhere', context])).toBe(connect());
   });
 
   it('mutes a bus without forgetting the volume it had', () => {
     const { mixer: built } = mixer();
     built.setVolume('music', 0.4);
     built.setMute('music', true);
-    expect(built.gains().buses.music).toBe(0);
+    expect(built.busGain('music')).toBe(0);
 
     built.setMute('music', false);
-    expect(built.gains().buses.music).toBe(0.4);
+    expect(built.busGain('music')).toBe(0.4);
   });
 
   it('silences every bus that is not soloed, and only while something is', () => {
@@ -53,12 +84,12 @@ describe('AudioMixer', () => {
     built.setVolume('sfx', 0.5);
     built.setSolo('music', true);
 
-    expect(built.gains().buses.music).toBe(1);
-    expect(built.gains().buses.sfx).toBe(0);
-    expect(built.gains().buses.ui).toBe(0);
+    expect(built.busGain('music')).toBe(1);
+    expect(built.busGain('sfx')).toBe(0);
+    expect(built.busGain('ui')).toBe(0);
 
     built.setSolo('music', false);
-    expect(built.gains().buses.sfx).toBe(0.5);
+    expect(built.busGain('sfx')).toBe(0.5);
   });
 
   it('keeps the root and the master bus apart', () => {
@@ -66,13 +97,13 @@ describe('AudioMixer', () => {
     built.setMasterVolume(0.25);
     built.setVolume('master', 0.5);
 
-    const gains = built.gains();
-    expect(gains.root).toBe(0.25);
-    expect(gains.buses.master).toBe(0.5);
+    expect(built.rootGain()).toBe(0.25);
+    expect(built.busGain('master')).toBe(0.5);
   });
 
   it('writes the numbers onto the nodes, not just into its own bookkeeping', () => {
-    const { mixer: built, nodeGain } = mixer();
+    const { mixer: built, connect, nodeGain } = mixer();
+    connect();
     built.setMasterVolume(0.25);
     built.setVolume('music', 0.4);
     built.setMute('sfx', true);
@@ -87,7 +118,7 @@ describe('AudioMixer', () => {
     built.setVolume('music', 0.8);
     built.setMasterMute(true);
 
-    expect(built.gains().root).toBe(0);
-    expect(built.gains().buses.music).toBe(0.8);
+    expect(built.rootGain()).toBe(0);
+    expect(built.busGain('music')).toBe(0.8);
   });
 });

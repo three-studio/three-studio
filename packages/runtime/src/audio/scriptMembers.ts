@@ -17,9 +17,8 @@ export interface AudioScriptMembers {
   /**
    * The mix: this entity's own sounds, one-shot clips, and the buses.
    *
-   * Present even when the host handed over no audio context — every method is
-   * then a no-op — so a script never has to ask whether sound exists before
-   * asking for it.
+   * Present even where the page has no Web Audio — nothing is then heard — so a
+   * script never has to ask whether sound exists before asking for it.
    */
   readonly audio: AudioApi;
 }
@@ -55,9 +54,8 @@ export interface AudioApi {
   /**
    * A clip with no component behind it.
    *
-   * `null` when there is no audio at all — a host that handed over no context —
-   * and for an `assetId` that is not one. Every other refusal comes back as a
-   * handle in `'failed'`, so a caller that wants to know when a sound is over
+   * `null` for an `assetId` that is not one. Every other refusal comes back as
+   * a handle in `'failed'`, so a caller that wants to know when a sound is over
    * can subscribe without a null check.
    */
   playClip(assetId: string, options?: Omit<PlayRequest, 'assetId'>): VoiceHandle | null;

@@ -19,7 +19,6 @@ import {
 } from '@three-studio/core';
 import {
   Game,
-  audioOf,
   type AssetCache,
   type GameView,
   type RuntimeRegistries,
@@ -204,9 +203,6 @@ export class PlaySession {
       this.host.time.step(world.fixedStep);
       game.update(world.fixedStep);
     } else game.reconcile();
-    // Paused means paused, including the part you can hear. The root gain
-    // rather than the context, which the preview is sharing.
-    audioOf(world)?.setSuspended(playState !== 'playing');
   }
 
   /**
@@ -251,6 +247,9 @@ export class PlaySession {
         play.dropTuning();
         this.host.onPlayPressed();
         void this.beginPlay(this.session);
+      } else {
+        // Paused means paused, including the part you can hear.
+        this.game?.setSuspended(next === 'paused');
       }
     });
   }
@@ -361,12 +360,10 @@ export class PlaySession {
         // Console during Play made the player jump, and never reached the
         // field, since the game keeps Space and the arrows from the browser.
         input: { keys: 'element' },
-        // The editor's one context, shared with the preview and kept apart from
-        // it by a root gain each. `undefined` where there is no Web
-        // Audio, which makes the game silent rather than broken.
-        audioContext: this.services.audio.context() ?? undefined,
       });
       this.game = game;
+      // Paused while the scripts compiled, before there was a game to tell.
+      game.setSuspended(play.store.getState().playState === 'paused');
       // What was applied before it started, it loads as it is now.
       this.reloadsSeen = this.services.assets.store.getState().reloads.count;
 
@@ -400,10 +397,6 @@ export class PlaySession {
       const sceneIdOf = (asked: string) => playSceneId(inputs.entry, project.store.getState().scenes, asked);
       game.onSceneChanged = (asked, next) => this.run(next, sceneIdOf(asked), inputs.entry.id);
       this.run(world, sceneIdOf(inputs.entry.name), inputs.entry.id);
-      // Pressing Play is the user gesture, which is the only moment a browser
-      // will start an audio context. Missing it means a game that is silent
-      // until something else happens to be clicked, with nothing to say why.
-      void audioOf(world)?.unlock();
     } catch (cause) {
       // A start nobody waits for any more says nothing: whatever it would say is
       // about a Play the person has already stopped or pressed again.

@@ -9,7 +9,7 @@ import { addEntity, setComponentNestedField } from '../src/commands/sceneCommand
 // The runtime's fake, reused rather than copied. It is a hundred lines of
 // arithmetic standing in for Web Audio, and a second copy here would drift from
 // the first the moment either engine grew a node.
-import { FakeContext, type FakeGain, type FakeParam } from '../../runtime/test/audio/fakeContext';
+import { FakeContext, type FakeGain } from '../../runtime/test/audio/fakeContext';
 import { clipsOf } from '../../runtime/test/audio/rig';
 import { builtInRegistries } from './registries';
 import { testServices } from './services';
@@ -28,7 +28,8 @@ const registries = builtInRegistries();
  * Nothing could see that, because the file could not be loaded under node at all:
  * it reached for `AudioContext` and `requestAnimationFrame` directly.
  *
- * So both are parameters now, and the loop is driven a frame at a time below.
+ * So the context is the page's, which a test stands its own in for, the frames
+ * are a parameter, and the loop is driven a frame at a time below.
  */
 
 const CLIP = fixedId('asset', 'clip-1');
@@ -78,7 +79,6 @@ function harness() {
   const frames = new Frames(context);
   const { documents } = testServices({ registries });
   const preview = new AudioPreview({
-    context: () => context,
     assets: clipsOf({ [CLIP]: { duration: DURATION } }, context).assets,
     schedule: frames.schedule,
     cancel: frames.cancel,
@@ -98,12 +98,11 @@ describe('the editor audition', () => {
    */
   const ROOT_GAIN = 0;
 
-  it('carries a level set before the engine existed', async () => {
+  it('carries a level set before anything had played', async () => {
     const { context, preview } = harness();
     // Which is the ordinary case, not an edge: the slider lives in a toolbar
-    // that is there from the moment the window opens, and the engine is only
-    // built on the first audition. Without the replay, turning auditions down
-    // and then playing one plays it at full volume.
+    // that is there from the moment the window opens, and nothing is made to
+    // turn down before the first audition.
     preview.volume = 0.4;
     expect(context.gains).toHaveLength(0);
 
@@ -185,16 +184,15 @@ describe('the editor audition', () => {
 
   it('places the ear where the camera already was, before the first sound', async () => {
     const { context, preview } = harness();
-    // The viewport has been calling this since the window opened; the engine is
-    // only built on the first audition, so every one of those calls went nowhere.
+    // The viewport has been calling this since the window opened, and the page's
+    // output is only opened by the first audition.
     preview.setListener([10, 2, -3], [0, 0, -1], [0, 1, 0]);
 
     preview.playClip(CLIP);
     await flush();
 
-    const listener = context.listener as { positionX: FakeParam; positionY: FakeParam };
-    expect(listener.positionX.target).toBe(10);
-    expect(listener.positionY.target).toBe(2);
+    expect(context.ear.positionX.target).toBe(10);
+    expect(context.ear.positionY.target).toBe(2);
   });
 
   it('follows the document while it plays, which is what makes a slider audible', async () => {

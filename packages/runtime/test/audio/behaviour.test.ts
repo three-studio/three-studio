@@ -18,8 +18,9 @@ import {
   audioSourceOn,
   playRequestFor,
 } from '../../src/behaviour/audio';
+import { pageAudio } from '../../src/audio/pageAudio';
 import { World } from '../../src/world/World';
-import { builtInRegistries, withoutPhysics } from '../registries';
+import { builtInRegistries } from '../registries';
 import { flush, rig } from './rig';
 import { StudioTime } from '../../src/time/StudioTime';
 
@@ -92,12 +93,12 @@ describe('the audioSource behaviour', () => {
     expect(registries.behaviours.get('audioListener')).toBe(audioListenerBehaviour);
   });
 
-  it('declines to build in a world the host handed no audio', async () => {
+  it('declines to build in the edit view, whose world plays nothing', () => {
     const registries = builtInRegistries();
-    const world = await World.play({
+    const world = World.edit({
       time: new StudioTime(),
       document: sceneWith([]),
-      registries: withoutPhysics(registries),
+      registries,
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
       settings: noOverrides(),
     });
@@ -171,7 +172,8 @@ describe('the audioSource behaviour', () => {
 
 describe('the audioListener behaviour', () => {
   it('places the ear where its entity is, and takes the master volume with it', () => {
-    const { context: audioContext, engine } = rig();
+    const { context, engine } = rig();
+    pageAudio().open();
     const listener = audioListenerType.create();
     listener.masterVolume = 0.5;
 
@@ -182,8 +184,7 @@ describe('the audioListener behaviour', () => {
     });
     behaviour?.start?.();
 
-    const ear = audioContext.listener as unknown as { positionY: { target: number } };
-    expect(ear.positionY.target).toBe(3);
-    expect(engine.mixer.gains().root).toBe(0.5);
+    expect(context.ear.positionY.target).toBe(3);
+    expect(engine.mixer.rootGain()).toBe(0.5);
   });
 });

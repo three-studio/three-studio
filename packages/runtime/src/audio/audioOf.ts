@@ -12,10 +12,7 @@ import type { AudioEngine } from './AudioEngine';
  */
 const engines = new WeakMap<World, AudioEngine>();
 
-/**
- * The engine a world mixes into: `null` for a world handed no audio context — a
- * test, or a browser with no Web Audio.
- */
+/** The engine a world plays through; `null` for one that runs no subsystem, the edit view's. */
 export function audioOf(world: World): AudioEngine | null {
   return engines.get(world) ?? null;
 }

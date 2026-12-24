@@ -472,6 +472,21 @@ describe('a play session', () => {
       expect(reconcile).toHaveBeenCalledTimes(1);
       expect(host.time.elapsed - elapsed).toBeCloseTo(world.fixedStep, 9);
     });
+
+    it('holds the game while paused, a pause pressed before there was one included', async () => {
+      const held = vi.spyOn(World.prototype, 'setSuspended');
+      const compiles = compilesHeld(services.scripts);
+      watching();
+      play();
+      services.play.togglePause();
+      await compiles.finish(0, true);
+      await until(() => session?.playWorld != null, 'the world');
+      expect(held.mock.calls).toEqual([[true]]);
+
+      services.play.togglePause();
+      services.play.togglePause();
+      expect(held.mock.calls).toEqual([[true], [false], [true]]);
+    });
   });
 
   describe('the problems over the game', () => {

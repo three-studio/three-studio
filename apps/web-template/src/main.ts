@@ -16,14 +16,11 @@ import {
 import * as particlesCore from '@three-studio/particles/core';
 import * as particlesRuntime from '@three-studio/particles/runtime';
 import { Game } from '@three-studio/runtime/game/Game';
-import { audioOf } from '@three-studio/runtime/audio/audioOf';
-import { pageAudio } from '@three-studio/runtime/audio/pageAudio';
 import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
 import { activateRuntime, createRuntimeRegistries } from '@three-studio/runtime/registries';
 import { announce } from './announce';
 import { readBuild } from './manifest';
 import { buildResolver } from './resolver';
-import { unlockAudioOnGesture } from './audioGesture';
 import { blockPageZoom } from './pageZoom';
 import { entrySceneName, sceneOf } from './scenes';
 import { createRenderer, rendererOptionsOf } from '@three-studio/runtime/RendererFactory';
@@ -160,11 +157,6 @@ async function boot(): Promise<void> {
 
   const { renderer, backend } = await createRenderer({ canvas, ...rendererOptionsOf(settings) });
 
-  // Built before the game so its world can mix into it. A browser will not
-  // start it here — that takes a user gesture: the Play button below, or the
-  // first touch on a page that started without it.
-  const audioContext = pageAudio().open() ?? undefined;
-
   // The game's loaded files, for every scene it moves through; its frame is
   // begun by the loop below.
   const assets = new AssetCache(registries, {
@@ -200,8 +192,13 @@ async function boot(): Promise<void> {
     renderer,
     element: canvas,
     view: host,
-    audioContext,
   });
+
+  // A game nobody is looking at is a game nobody should be hearing, a phone put
+  // away while its level loads included.
+  const heed = (): void => game.setSuspended(document.hidden);
+  document.addEventListener('visibilitychange', heed);
+  heed();
 
   // Expanded exactly as the editor expands it, so a build shows what play mode
   // showed.
@@ -241,8 +238,6 @@ async function boot(): Promise<void> {
   });
 
   message.textContent = build.title || scene.name;
-  // The game's engine, in its one world.
-  const audio = () => (game.world === null ? null : audioOf(game.world));
 
   let started = false;
   // What the Play button does, once: a page the editor restarted calls it
@@ -252,30 +247,9 @@ async function boot(): Promise<void> {
     started = true;
     overlay.hidden = true;
     canvas.focus();
-    // The gesture the whole page exists to collect, as far as audio is
-    // concerned: a context created without one stays suspended, and a build
-    // that is silent for that reason says nothing about it anywhere.
-    void audio()?.unlock();
   };
   startButton.hidden = false;
   startButton.addEventListener('click', start);
-  // Any gesture, not only the Play button: a page started without it — a
-  // phone the editor restarted — would otherwise stay silent for good. In an
-  // export the Play tap is the first gesture, and starts the sound as before.
-  if (audioContext !== undefined) {
-    unlockAudioOnGesture(
-      window,
-      () => void audio()?.unlock(),
-      () => audioContext.state === 'running',
-    );
-  }
-
-  // A game nobody is looking at is a game nobody should be hearing. The root
-  // gain and not `context.suspend()`, so the timeline keeps running and a
-  // returning player does not find every loop restarted.
-  document.addEventListener('visibilitychange', () => {
-    audio()?.setSuspended(document.hidden);
-  });
 
   // Surfaced rather than swallowed: a build with no camera or no collider is
   // the single most likely thing to look broken for no visible reason.

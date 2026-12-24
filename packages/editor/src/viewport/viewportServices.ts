@@ -43,7 +43,7 @@ export interface ViewportServices {
   readonly import: ImportService;
   /** The project's scripts, compiled and imported. */
   readonly scripts: ScriptsService;
-  /** The audition and the window's audio context. */
+  /** The audition, and the clips' shapes. */
   readonly audio: AudioService;
   /** The device server as this window follows it, and its own launches. */
   readonly devices: DevicesService;

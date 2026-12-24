@@ -6,8 +6,8 @@ import type {
 } from '@three-studio/core';
 import {
   AudioEngine,
+  pageAudio,
   type AssetCache,
-  type AudioContextLike,
   type PlayRequest,
   type Vec3Tuple,
   type VoiceHandle,
@@ -18,15 +18,12 @@ import { findComponentById, type SceneDoc } from '@three-studio/core';
 /**
  * What the audition needs from the window it is running in.
  *
- * Every one of these is a parameter for the same reason as the context:
- * vitest runs under node, where `AudioContext` and `requestAnimationFrame` are
- * types with no values behind them. Without the seam this whole file is
- * unreachable from a test — and it is the file the frame loop lives in, which is
- * where two of audio's bugs were.
+ * The frames are a parameter because vitest runs under node, where
+ * `requestAnimationFrame` is a type with no value behind it. Without the seam
+ * this whole file is unreachable from a test — and it is the file the frame
+ * loop lives in, which is where two of audio's bugs were.
  */
 export interface AudioPreviewOptions {
-  /** `null` where the window has no Web Audio, which the audition tolerates. */
-  context: () => AudioContextLike | null;
   /** The project's files, whose clips it plays. */
   assets: AssetCache;
   /** The document a component being auditioned is read from, as it changes: the active one. */
@@ -39,34 +36,28 @@ export interface AudioPreviewOptions {
 /**
  * What the editor plays when nothing is running.
  *
- * A second `AudioEngine` on the same context as play mode, kept apart from it
- * by a root gain each. That separation is the whole requirement: stopping the
- * game must not stop an audition, and auditioning a clip must not appear in the
- * game's mix.
+ * A second `AudioEngine` on the page's output beside play mode's, kept apart
+ * from it by a root gain each. That separation is the whole requirement:
+ * stopping the game must not stop an audition, and auditioning a clip must not
+ * appear in the game's mix.
  *
  * One voice at a time, deliberately. Auditioning is a question — "what does this
  * sound like" — and two answers at once is not a better answer.
  */
 export class AudioPreview {
-  private readonly context: () => AudioContextLike | null;
-  private readonly assets: AssetCache;
   private readonly content: () => SceneDoc;
   private readonly schedule: (callback: () => void) => number;
   private readonly cancel: (handle: number) => void;
 
-  private engine: AudioEngine | null = null;
+  private readonly engine: AudioEngine;
   private voice: VoiceHandle | null = null;
   private frame: number | null = null;
   /** What is being auditioned, when it came from a component rather than a clip. */
   private source: { entityId: EntityId; componentId: ComponentId; object: Object3D | null } | null = null;
-  /** Where the ear last was, for an engine that does not exist yet. */
-  private pose: [Vec3Tuple, Vec3Tuple, Vec3Tuple] | null = null;
-  /** How loud auditions are, for an engine that does not exist yet either. */
   private level = 1;
 
   constructor(options: AudioPreviewOptions) {
-    this.context = options.context;
-    this.assets = options.assets;
+    this.engine = new AudioEngine({ assets: options.assets });
     this.content = options.content;
     this.schedule = options.schedule ?? ((callback) => requestAnimationFrame(callback));
     this.cancel = options.cancel ?? ((handle) => cancelAnimationFrame(handle));
@@ -100,7 +91,7 @@ export class AudioPreview {
   set volume(value: number) {
     if (!Number.isFinite(value)) return;
     this.level = Math.min(1, Math.max(0, value));
-    this.engine?.setMasterVolume(this.level);
+    this.engine.setMasterVolume(this.level);
   }
 
   /** The asset currently being auditioned, so a UI can light the right row. */
@@ -141,13 +132,8 @@ export class AudioPreview {
   }
 
   play(request: PlayRequest): void {
-    const engine = this.ensure();
-    if (engine === null) return;
     this.voice?.stop(0);
-    // The click that reached this method is the user gesture, and the only
-    // moment a browser will start a suspended context.
-    void engine.unlock();
-    this.voice = engine.play(request);
+    this.voice = this.engine.play(request);
     this.tick();
   }
 
@@ -156,7 +142,6 @@ export class AudioPreview {
   }
 
   resume(): void {
-    void this.engine?.unlock();
     this.voice?.resume();
     // And start the frame loop again, which `pause` let stop. Without this the
     // audition goes on being audible but is never advanced: it is never retired
@@ -170,7 +155,7 @@ export class AudioPreview {
     this.voice?.stop(0);
     this.voice = null;
     this.source = null;
-    this.engine?.update();
+    this.engine.update();
   }
 
   /**
@@ -211,30 +196,11 @@ export class AudioPreview {
 
   /** Places the ear on the editor camera, so flying around is audible. */
   setListener(position: Vec3Tuple, forward: Vec3Tuple, up: Vec3Tuple): void {
-    // Kept even with no engine yet, because that is the common case: the
-    // viewport has been calling this since the window opened and the engine is
-    // only built on the first audition. `ensure` replays it.
-    this.pose = [position, forward, up];
-    this.engine?.setListener(position, forward, up);
-  }
-
-  private ensure(): AudioEngine | null {
-    if (this.engine !== null) return this.engine;
-    const context = this.context();
-    if (context === null) return null;
-    this.engine = new AudioEngine({ context, assets: this.assets });
-    // The ear goes where the camera already is, before the first sound rather
-    // than on the frame after it. The viewport calls `setListener` every frame,
-    // but the engine did not exist for any of them: a positional source twenty
-    // metres away therefore started at full volume and dropped, which sounds
-    // exactly like a bug in the falloff.
-    if (this.pose) this.engine.setListener(...this.pose);
-    // And the level for the same reason: the slider is in a toolbar that exists
-    // from the moment the window opens, and the engine is only built on the
-    // first audition. Without this, turning auditions down and then playing one
-    // plays it at full volume.
-    this.engine.setMasterVolume(this.level);
-    return this.engine;
+    // Kept by the page's output, where nothing has sounded yet too: the common
+    // case, since the viewport has been calling this since the window opened. A
+    // source twenty metres away, placed on the frame after it started, began at
+    // full volume and dropped, which sounds like a bug in the falloff.
+    pageAudio().placeEar(position, forward, up);
   }
 
   /**
@@ -248,7 +214,7 @@ export class AudioPreview {
     if (this.frame !== null) this.cancel(this.frame);
     this.frame = null;
     this.follow();
-    this.engine?.update();
+    this.engine.update();
     if (this.voice === null) return;
     const state = this.voice.state;
     if (state !== 'playing' && state !== 'pending') return;

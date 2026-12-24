@@ -84,7 +84,7 @@ export interface BehaviourDefinition {
   readonly order: number;
   /**
    * The behaviour for one component of the type, or `null` for one that
-   * declines — an audio source with no audio engine to play through.
+   * declines — an audio source in a world that plays nothing.
    *
    * Handed every component the world finds under `id`, and nothing else, so it
    * narrows `target.component` by its `type` and owes no cast. What it uses of

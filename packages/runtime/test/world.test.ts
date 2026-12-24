@@ -31,7 +31,8 @@ import { StudioTime } from '../src/time/StudioTime';
 import { EntityChannel } from '../src/world/channel';
 import { SunService } from '../src/world/sun';
 import { World, type Phase, type Subsystem, type SubsystemDefinition } from '../src/world/World';
-import { FakeContext, FakeListener, type FakeParam } from './audio/fakeContext';
+import { FakeContext, type FakeParam } from './audio/fakeContext';
+import { pageOn } from './audio/rig';
 import {
   bundleOf,
   ground,
@@ -203,35 +204,44 @@ describe('a world in Play', () => {
 });
 
 describe('audio, the first subsystem', () => {
-  it('builds no engine for a world handed no audio context', async () => {
-    const rig = await physicsRig([]);
+  // `+ 0` reads −0 as 0: forward is an object's own −Z, negated.
+  const triple = (...params: readonly FakeParam[]) => params.map((param) => param.target + 0);
 
-    expect(audioOf(rig.world)).toBeNull();
+  /** The ear of a page whose output something has opened, and where it is. */
+  function heard() {
+    const context = new FakeContext();
+    pageOn(context).open();
+    const { ear } = context;
+    return { ear, placed: () => triple(ear.positionX, ear.positionY, ear.positionZ) };
+  }
+
+  it('opens no output for a game with no sound, whose mix a script may set all the same', async () => {
+    const context = new FakeContext();
+    const output = pageOn(context);
+    const rig = await physicsRig([createCameraEntity(), createAudioListenerEntity()]);
+    audioOf(rig.world)?.mixer.setVolume('music', 0.4);
+    rig.run(1);
+
+    expect(audioOf(rig.world)?.mixer.busGain('music')).toBe(0.4);
+    expect(output.opened).toBeNull();
+    expect(context.gains).toHaveLength(0);
   });
 
   it('places the ear on the camera the game is drawn through, when no entity carries a listener', async () => {
-    const context = new FakeContext();
+    const { ear, placed } = heard();
     const camera = createCameraEntity();
     camera.entity.transform.position = [3, 4, 5];
-    const rig = await physicsRigOn(builtInRegistries(), { audioContext: context })([camera]);
+    const rig = await physicsRig([camera]);
 
     rig.world.frame(0);
 
-    expect(audioOf(rig.world)).not.toBeNull();
-    const ear = context.listener;
-    if (!(ear instanceof FakeListener)) throw new Error('The fake context lent another listener.');
-    // `+ 0` reads −0 as 0: forward is the camera's own −Z, negated.
-    const triple = (...params: readonly FakeParam[]) => params.map((param) => param.target + 0);
-    expect(triple(ear.positionX, ear.positionY, ear.positionZ)).toEqual([3, 4, 5]);
+    expect(placed()).toEqual([3, 4, 5]);
     expect(triple(ear.forwardX, ear.forwardY, ear.forwardZ)).toEqual([0, 0, -1]);
     expect(triple(ear.upX, ear.upY, ear.upZ)).toEqual([0, 1, 0]);
   });
 
   it('says so when two entities carry a listener', async () => {
-    const rig = await physicsRigOn(builtInRegistries(), { audioContext: new FakeContext() })([
-      createAudioListenerEntity(),
-      createAudioListenerEntity(),
-    ]);
+    const rig = await physicsRig([createAudioListenerEntity(), createAudioListenerEntity()]);
 
     expect(rig.world.warnings).toContain(
       '2 entities carry an Audio Listener; only one ear is placed and the others are ignored.',
@@ -239,15 +249,12 @@ describe('audio, the first subsystem', () => {
   });
 
   it('gives the ear to a listener spawned, and back to the camera once the listener is destroyed', async () => {
-    const context = new FakeContext();
+    const { placed } = heard();
     const camera = createCameraEntity();
     camera.entity.transform.position = [3, 4, 5];
-    const rig = await physicsRigOn(builtInRegistries(), { audioContext: context })([camera]);
-    const ear = context.listener;
-    if (!(ear instanceof FakeListener)) throw new Error('The fake context lent another listener.');
-    const heardFrom = () => [ear.positionX, ear.positionY, ear.positionZ].map((param) => param.target + 0);
+    const rig = await physicsRig([camera]);
     rig.world.frame(0);
-    expect(heardFrom()).toEqual([3, 4, 5]);
+    expect(placed()).toEqual([3, 4, 5]);
 
     const listener = createAudioListenerEntity();
     listener.entity.transform.position = [-1, 2, -3];
@@ -255,12 +262,12 @@ describe('audio, the first subsystem', () => {
     // Mounted at the first frame's pass; the second is the first it runs in.
     rig.world.frame(0);
     rig.world.frame(0);
-    expect(heardFrom()).toEqual([-1, 2, -3]);
+    expect(placed()).toEqual([-1, 2, -3]);
 
     rig.world.destroy(listener.entity.id);
     rig.world.frame(0);
     rig.world.frame(0);
-    expect(heardFrom()).toEqual([3, 4, 5]);
+    expect(placed()).toEqual([3, 4, 5]);
   });
 });
 

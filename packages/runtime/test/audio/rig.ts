@@ -3,7 +3,7 @@ import { onTestFinished, vi } from 'vitest';
 import { AssetCache } from '../../src/assets/AssetCache';
 import type { AudioContextLike } from '../../src/audio/AudioContextLike';
 import { AudioEngine } from '../../src/audio/AudioEngine';
-import { providePageAudio } from '../../src/audio/pageAudio';
+import { PageAudio, providePageAudio } from '../../src/audio/pageAudio';
 import { builtInRegistries } from '../registries';
 import { clipBytes, FakeContext, QuietContext } from './fakeContext';
 
@@ -31,7 +31,7 @@ export interface Clips {
 }
 
 /** A project made of clip specs, until the test finishes: see `serveClips`. */
-export function clipsOf(clips: Record<string, ClipSpec>, context: AudioContextLike): Clips {
+export function clipsOf(clips: Record<string, ClipSpec>, context: AudioContextLike | null): Clips {
   const { dispose, ...served } = serveClips(clips, context);
   onTestFinished(dispose);
   return served;
@@ -39,15 +39,16 @@ export function clipsOf(clips: Record<string, ClipSpec>, context: AudioContextLi
 
 /**
  * A project made of clip specs, their files answered by a `fetch` of the
- * test's and decoded by `context`, the page's output until it is disposed.
+ * test's and decoded by `context`, the page's output until it is disposed:
+ * `null` for a page with no Web Audio.
  *
  * An id that is not in `clips` is a missing asset, which is the same thing the
  * real resolver says by returning `null`.
  */
-export function serveClips(clips: Record<string, ClipSpec>, context: AudioContextLike): Clips & Disposable {
+export function serveClips(clips: Record<string, ClipSpec>, context: AudioContextLike | null): Clips & Disposable {
   const loads: string[] = [];
   const said: string[] = [];
-  const page = providePageAudio({ open: () => context });
+  const page = providePageAudio(new PageAudio(() => context, new EventTarget()));
   const fetched = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
     const assetId = String(url).replace('asset://', '');
     loads.push(assetId);
@@ -80,6 +81,13 @@ export function serveClips(clips: Record<string, ClipSpec>, context: AudioContex
   };
 }
 
+/** The page's output on `context`, until the test finishes; opened by whoever sounds first, or by the test. */
+export function pageOn(context: AudioContextLike): PageAudio {
+  const output = new PageAudio(() => context, new EventTarget());
+  onTestFinished(providePageAudio(output).dispose);
+  return output;
+}
+
 export interface Rig extends Clips {
   readonly context: FakeContext;
   readonly engine: AudioEngine;
@@ -87,7 +95,7 @@ export interface Rig extends Clips {
   readonly warnings: string[];
 }
 
-/** An engine over the fake context, in a project made of clip specs. */
+/** An engine on the fake context, the page's output, in a project made of clip specs. */
 export function rig(
   clips: Record<string, ClipSpec> = { step: { duration: 1 } },
   options: {
@@ -100,7 +108,6 @@ export function rig(
   const project = clipsOf(clips, context);
   const warnings: string[] = [];
   const engine = new AudioEngine({
-    context,
     assets: project.assets,
     maxVoices: options.maxVoices,
     onWarning: (message) => warnings.push(message),

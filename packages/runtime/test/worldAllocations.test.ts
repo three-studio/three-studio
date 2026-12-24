@@ -10,7 +10,7 @@ import type { HeapProfiler } from 'node:inspector';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { audioOf } from '../src/audio/audioOf';
 import { Behaviour } from '../src/scripting/ScriptHost';
-import { rig as audioRig } from './audio/rig';
+import { flush, rig as audioRig } from './audio/rig';
 import { nodesOf, withHeap } from './heap';
 import {
   block,
@@ -153,7 +153,6 @@ describe('a running world', () => {
       withBody('box', [100 + (i % 32) * 1.5 - 23.25, 2, Math.floor(i / 32) * 1.5 - 23.25]),
     );
     const rig = await physicsRigOn(builtInRegistries(), {
-      audioContext: audio.context,
       assets: audio.assets,
       batching: true,
     })([
@@ -172,12 +171,12 @@ describe('a running world', () => {
     const step = rig.world.fixedStep;
 
     // Settled: the bodies at rest, the clip decoded and playing, every
-    // function the frame calls compiled. The ear unlocked first: the source
-    // starts as the world starts, at the end of `World.play`, and its voice
-    // plays once its clip has landed, which takes turns of the event loop the
-    // frames below do not give — unlocked after them, the voice began playing
-    // as sampling began, and its frame's code was compiled while sampled.
-    await audio.engine.unlock();
+    // function the frame calls compiled. A turn of the event loop first: the
+    // source starts as the world starts, at the end of `World.play`, and its
+    // voice plays once its clip has landed, which the frames below give no turn
+    // to do — given after them, the voice began playing as sampling began, and
+    // its frame's code was compiled while sampled.
+    await flush();
     for (let frame = 0; frame < 1000; frame += 1) rig.world.frame(step);
     // What the frames below measure: a voice playing, placed every frame.
     expect(audioOf(rig.world)?.voices.map((voice) => voice.state)).toEqual(['playing']);

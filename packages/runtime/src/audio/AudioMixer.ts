@@ -1,5 +1,5 @@
 import { AUDIO_BUSES, type AudioBus } from '@three-studio/core';
-import type { AudioContextLike, AudioNodeLike, GainNodeLike } from './AudioContextLike';
+import type { AudioContextLike, GainNodeLike } from './AudioContextLike';
 import { rampTo } from './param';
 
 /** What an author can do to a bus. */
@@ -9,60 +9,61 @@ export interface BusState {
   solo: boolean;
 }
 
+/** The mixer's nodes, and the context they were made on. */
+interface MixerNodes {
+  readonly context: AudioContextLike;
+  readonly root: GainNodeLike;
+  readonly buses: ReadonlyMap<AudioBus, GainNodeLike>;
+}
+
 /**
  * One gain node per bus, all under a root, and the root under the destination.
  *
  * Flat on purpose: `AudioBus` is a fixed enum today, and a graph the
  * author has to build buys nothing until there are effects to route through.
  * `'master'` is a bus like the others — the default for a source with no
- * opinion — and **not** the output node. The output node is `root`, which is
+ * opinion — and **not** the output node. The output node is the root, which is
  * what `masterVolume` and the mute act on, and what a second mixer on the same
  * context uses to stay independent of this one.
  *
  * The final volume of a sound is a **product**: its own volume, the asset's
  * imported gain, its bus, and the root. Nothing here adds.
+ *
+ * Its values are its own and its nodes are made from them at the first voice: a
+ * game has a mixer whether or not it ever makes a sound, and one that does not
+ * opens no output.
  */
 export class AudioMixer {
-  private readonly root: GainNodeLike;
-  private readonly buses = new Map<AudioBus, { input: GainNodeLike; state: BusState }>();
+  private nodes: MixerNodes | null = null;
+  private readonly buses: ReadonlyMap<AudioBus, BusState> = new Map(
+    AUDIO_BUSES.map((bus) => [bus, { volume: 1, mute: false, solo: false }]),
+  );
   private masterVolume = 1;
   private masterMuted = false;
   private suspended = false;
 
-  constructor(
-    private readonly context: AudioContextLike,
-    destination: AudioNodeLike = context.destination,
-  ) {
-    this.root = context.createGain();
-    this.root.connect(destination);
-
-    for (const bus of AUDIO_BUSES) {
-      const input = context.createGain();
-      input.connect(this.root);
-      this.buses.set(bus, { input, state: { volume: 1, mute: false, solo: false } });
-    }
-  }
-
-  /** Where a voice on this bus connects. Falls back to `master` for an id we do not know. */
-  input(bus: AudioBus): GainNodeLike {
-    return (this.buses.get(bus) ?? this.buses.get('master'))?.input ?? this.root;
+  /** Where a voice on this bus connects, on `context`. Falls back to `master` for an id we do not know. */
+  input(bus: AudioBus, context: AudioContextLike): GainNodeLike {
+    this.nodes ??= this.build(context);
+    const { root, buses } = this.nodes;
+    return buses.get(bus) ?? buses.get('master') ?? root;
   }
 
   state(bus: AudioBus): Readonly<BusState> | undefined {
-    return this.buses.get(bus)?.state;
+    return this.buses.get(bus);
   }
 
   setVolume(bus: AudioBus, volume: number): void {
-    const entry = this.buses.get(bus);
-    if (!entry) return;
-    entry.state.volume = Math.max(0, volume);
+    const state = this.buses.get(bus);
+    if (!state) return;
+    state.volume = Math.max(0, volume);
     this.applyBuses();
   }
 
   setMute(bus: AudioBus, mute: boolean): void {
-    const entry = this.buses.get(bus);
-    if (!entry) return;
-    entry.state.mute = mute;
+    const state = this.buses.get(bus);
+    if (!state) return;
+    state.mute = mute;
     this.applyBuses();
   }
 
@@ -73,9 +74,9 @@ export class AudioMixer {
    * find out.
    */
   setSolo(bus: AudioBus, solo: boolean): void {
-    const entry = this.buses.get(bus);
-    if (!entry) return;
-    entry.state.solo = solo;
+    const state = this.buses.get(bus);
+    if (!state) return;
+    state.solo = solo;
     this.applyBuses();
   }
 
@@ -102,51 +103,55 @@ export class AudioMixer {
     this.applyRoot();
   }
 
-  /**
-   * What every gain is worth right now, for the debugger and for tests.
-   *
-   * `root` and the `master` bus are two different numbers and the naming has to
-   * keep them apart: the first is the output of the whole mixer, the second is
-   * one of the five buses a source can be routed to.
-   */
-  gains(): { root: number; buses: Record<AudioBus, number> } {
-    const soloed = this.anySolo();
-    const buses = {} as Record<AudioBus, number>;
-    for (const [bus, entry] of this.buses) buses[bus] = this.busGain(entry.state, soloed);
-    return { root: this.rootGain(), buses };
-  }
-
-  dispose(): void {
-    for (const entry of this.buses.values()) entry.input.disconnect();
-    this.buses.clear();
-    this.root.disconnect();
-  }
-
-  private anySolo(): boolean {
-    for (const entry of this.buses.values()) if (entry.state.solo) return true;
-    return false;
-  }
-
-  private busGain(state: BusState | undefined, soloed: boolean): number {
-    if (!state) return 0;
-    if (state.mute) return 0;
-    if (soloed && !state.solo) return 0;
+  /** What a bus is worth right now: its volume, unless it is muted or another is soloed. */
+  busGain(bus: AudioBus): number {
+    const state = this.buses.get(bus);
+    if (state === undefined || state.mute || (!state.solo && this.anySolo())) return 0;
     return state.volume;
   }
 
-  private rootGain(): number {
+  /**
+   * What the output of the whole mixer is worth right now. Not the `master`
+   * bus, which is one of the five a source can be routed to.
+   */
+  rootGain(): number {
     return this.masterMuted || this.suspended ? 0 : this.masterVolume;
   }
 
-  private applyBuses(): void {
-    const now = this.context.currentTime;
-    const soloed = this.anySolo();
-    for (const entry of this.buses.values()) {
-      rampTo(entry.input.gain, this.busGain(entry.state, soloed), now);
+  dispose(): void {
+    if (this.nodes === null) return;
+    for (const input of this.nodes.buses.values()) input.disconnect();
+    this.nodes.root.disconnect();
+    this.nodes = null;
+  }
+
+  private build(context: AudioContextLike): MixerNodes {
+    const root = context.createGain();
+    root.gain.value = this.rootGain();
+    root.connect(context.destination);
+    const buses = new Map<AudioBus, GainNodeLike>();
+    for (const bus of this.buses.keys()) {
+      const input = context.createGain();
+      input.gain.value = this.busGain(bus);
+      input.connect(root);
+      buses.set(bus, input);
     }
+    return { context, root, buses };
+  }
+
+  private anySolo(): boolean {
+    for (const state of this.buses.values()) if (state.solo) return true;
+    return false;
+  }
+
+  private applyBuses(): void {
+    if (this.nodes === null) return;
+    const { context, buses } = this.nodes;
+    for (const [bus, input] of buses) rampTo(input.gain, this.busGain(bus), context.currentTime);
   }
 
   private applyRoot(): void {
-    rampTo(this.root.gain, this.rootGain(), this.context.currentTime);
+    if (this.nodes === null) return;
+    rampTo(this.nodes.root.gain, this.rootGain(), this.nodes.context.currentTime);
   }
 }

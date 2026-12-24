@@ -197,7 +197,9 @@ export class FakeContext implements AudioContextLike {
   readonly sampleRate = 48000;
   state: AudioContextStateLike = 'running';
   readonly destination = new FakeNode();
-  listener: AudioListenerLike = new FakeListener();
+  /** The ear, as this fake's own: what a test reads of where it was placed. */
+  readonly ear = new FakeListener();
+  listener: AudioListenerLike = this.ear;
   readonly gains: FakeGain[] = [];
   readonly panners: FakePanner[] = [];
   readonly sources: FakeSource[] = [];
@@ -228,20 +230,18 @@ export class FakeContext implements AudioContextLike {
   }
 
   /**
-   * Decodes the little JSON the fake loader encodes, so a test can say how long
-   * a clip is and how many channels it has without shipping a `.wav`.
+   * Decodes the four numbers `clipBytes` encodes, so a test can say how long a
+   * clip is and how many channels it has without shipping a `.wav`.
    */
   async decodeAudioData(data: ArrayBuffer): Promise<AudioBufferLike> {
     if (this.decodeFails) throw new Error('Unable to decode audio data');
-    const spec = JSON.parse(new TextDecoder().decode(data)) as {
-      channels?: number;
-      length?: number;
-      sampleRate?: number;
-      duration?: number;
-    };
-    const sampleRate = spec.sampleRate ?? this.sampleRate;
-    const length = spec.length ?? 8;
-    return new FakeBuffer(spec.channels ?? 1, length, sampleRate, spec.duration);
+    const [channels = 1, length = 8, sampleRate = NaN, duration = NaN] = new Float64Array(data);
+    return new FakeBuffer(
+      channels,
+      length,
+      Number.isNaN(sampleRate) ? this.sampleRate : sampleRate,
+      Number.isNaN(duration) ? undefined : duration,
+    );
   }
 
   async resume(): Promise<void> {
@@ -328,17 +328,17 @@ export class QuietContext extends FakeContext {
   }
 }
 
-/** Encodes a clip spec the fake context knows how to decode. */
-export function clipBytes(spec: {
+/** Encodes a clip spec the fake context knows how to decode, `NaN` for what it leaves to the context. */
+export function clipBytes({
+  channels = 1,
+  length = 8,
+  sampleRate = NaN,
+  duration = NaN,
+}: {
   channels?: number;
   length?: number;
   sampleRate?: number;
   duration?: number;
 }): ArrayBuffer {
-  const encoded = new TextEncoder().encode(JSON.stringify(spec));
-  // A fresh buffer rather than `encoded.buffer`, whose type depends on how the
-  // encoder allocated it.
-  const bytes = new Uint8Array(encoded.length);
-  bytes.set(encoded);
-  return bytes.buffer;
+  return Float64Array.of(channels, length, sampleRate, duration).buffer;
 }
