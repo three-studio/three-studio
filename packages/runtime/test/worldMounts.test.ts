@@ -12,6 +12,7 @@ import {
   modelType,
   Registry,
   renderingBatching,
+  validateHierarchy,
   type ComponentDoc,
   type ComponentTypeId,
   type EntityId,
@@ -213,6 +214,23 @@ describe('a subsystem mounting components', () => {
     world.reconcile();
 
     expect(handouts(log)).toEqual(['a unmount lamp:light drawn', 'a unmount bulb:light drawn']);
+  });
+
+  it('unmounts once a child and its parent destroyed in one frame, and their lists name neither', async () => {
+    const log: string[] = [];
+    const parent = named(createLightEntity('point'), LAMP);
+    const child = named(createLightEntity('spot'), fixedId('entity', 'bulb'));
+    const other = createEntity('Other');
+    const world = await playing([recording(A, log, ['light'])], [nest(parent, child), child, other]);
+    log.length = 0;
+
+    world.destroy(child.entity.id);
+    world.destroy(LAMP);
+    world.frame(STEP);
+
+    expect(handouts(log)).toEqual(['a unmount bulb:light drawn', 'a unmount lamp:light drawn']);
+    expect(world.document.rootOrder).toEqual([other.entity.id]);
+    expect(validateHierarchy(world.document)).toEqual([]);
   });
 
   it('hands back as it is each component naming an asset given new values, and no other', async () => {

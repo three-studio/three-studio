@@ -35,10 +35,12 @@ export function collectDescendants(scene: SceneDoc, id: EntityId): EntityId[] {
   while (stack.length > 0) {
     const next = stack.pop();
     if (next === undefined) break;
-    if (seen.has(next)) continue;
+    const entity = scene.entities.get(next);
+    // One already dropped is still named by a list nobody has swept: see `dropSubtree`.
+    if (entity === undefined || seen.has(next)) continue;
     seen.add(next);
     out.push(next);
-    for (const child of scene.entities.get(next)?.children ?? []) stack.push(child);
+    for (const child of entity.children) stack.push(child);
   }
   return out;
 }

@@ -8,12 +8,13 @@ import {
   physicsMaxSubsteps,
   createTransform,
   deleteComponent,
+  dropSubtree,
   insertEntity,
   liveScene,
   mergeScene,
   placePrefab,
   putComponent,
-  removeSubtree,
+  sweepLists,
   type AssetId,
   type ComponentDoc,
   type ComponentId,
@@ -22,6 +23,7 @@ import {
   type Disposable,
   type EntityId,
   type EntityTemplate,
+  type ListsToSweep,
   type MaterialDef,
   type PhysicsMaterialDef,
   type PrefabDoc,
@@ -384,6 +386,8 @@ export class World {
   private spareReread = new Set<ComponentDoc>();
   /** What a pass changes, as it begins: see `handBackNamers`. */
   private readonly changed: EntityId[] = [];
+  /** The lists still naming what was destroyed since the last pass, which takes it all out of them at once. */
+  private readonly toSweep: ListsToSweep = new Map();
   /** The assets whose settings were applied since the last pass: what it mounts again. */
   private readonly reloading = new Set<AssetId>();
   /** What `setAssetValues` gave each asset. */
@@ -715,7 +719,7 @@ export class World {
     if (scene.started) {
       for (const [entityId, owner] of this.topLevel) {
         if (owner !== scene) continue;
-        for (const removed of removeSubtree(this.document, entityId)) this.dirty.add(removed);
+        for (const removed of dropSubtree(this.document, entityId, this.toSweep)) this.dirty.add(removed);
       }
       this.reconcile();
     } else {
@@ -874,6 +878,7 @@ export class World {
     if (this.disposed) return;
     if (this.reloading.size > 0) this.remountReloaded();
     if (this.dirty.size === 0) return;
+    sweepLists(this.document, this.toSweep);
     const dirty = this.dirty;
     const reread = this.reread;
     this.dirty = this.spareDirty;
@@ -962,7 +967,7 @@ export class World {
    */
   destroy(entityId: EntityId): void {
     this.playing('destroy');
-    for (const removed of removeSubtree(this.document, entityId)) {
+    for (const removed of dropSubtree(this.document, entityId, this.toSweep)) {
       this.dirty.add(removed);
       this.topLevel.delete(removed);
     }

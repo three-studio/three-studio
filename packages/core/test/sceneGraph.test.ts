@@ -6,20 +6,24 @@ import {
   cycles,
   collectDescendants,
   decodeScene,
+  dropSubtree,
   fixedId,
   insertEntity,
   isAncestorOf,
   linkEntity,
   removeSubtree,
+  removeSubtrees,
   reparentEntity,
   serializeScene,
+  sweepLists,
   unlinkEntity,
   validateHierarchy,
   type EntityTemplate,
+  type ListsToSweep,
   unwrap,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import { sceneWith } from './fixtures';
+import { nest, sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
@@ -189,6 +193,70 @@ describe('removing a subtree', () => {
     const scene = sceneWith([createMeshEntity('box')]);
     expect(removeSubtree(scene, fixedId('entity', 'gone'))).toEqual([]);
     expect(removeSubtree(scene, fixedId('entity', 'someInstance/root'))).toEqual([]);
+  });
+});
+
+describe('removing many at once', () => {
+  it('takes a hundred of two hundred out of their list, the others left in their order', () => {
+    const parent = createEntity('Parent');
+    const children = Array.from({ length: 200 }, () => createEntity('Child'));
+    const scene = sceneWith([nest(parent, ...children), ...children]);
+    const going = parent.entity.children.filter((_, index) => index % 2 === 0);
+    const staying = parent.entity.children.filter((_, index) => index % 2 === 1);
+
+    expect(removeSubtrees(scene, going)).toEqual(going);
+
+    expect(scene.entities.get(parent.entity.id)?.children).toEqual(staying);
+    expect(validateHierarchy(scene)).toEqual([]);
+  });
+
+  it('says once each what went, an entity named after its parent or before it', () => {
+    for (const named of ['parent first', 'child first']) {
+      const { parent, child } = pair();
+      const other = createEntity('Other');
+      const scene = sceneWith([parent, child, other]);
+      const ids = [parent.entity.id, child.entity.id];
+      if (named === 'child first') ids.reverse();
+
+      expect(removeSubtrees(scene, ids)).toEqual(ids);
+
+      expect(scene.rootOrder).toEqual([other.entity.id]);
+      expect(validateHierarchy(scene)).toEqual([]);
+    }
+  });
+});
+
+/* A running world's: a game destroys one entity a call, and the lists are swept once, at the frame's pass. */
+describe('dropping, then sweeping the lists', () => {
+  it('passes over what was dropped and is still named', () => {
+    const { parent, child } = pair();
+    const scene = sceneWith([parent, child]);
+    const toSweep: ListsToSweep = new Map();
+
+    expect(dropSubtree(scene, child.entity.id, toSweep)).toEqual([child.entity.id]);
+
+    expect(collectDescendants(scene, parent.entity.id)).toEqual([]);
+    expect(dropSubtree(scene, parent.entity.id, toSweep)).toEqual([parent.entity.id]);
+    expect(dropSubtree(scene, parent.entity.id, toSweep)).toEqual([]);
+    sweepLists(scene, toSweep);
+    expect(scene.rootOrder).toEqual([]);
+    expect(toSweep.size).toBe(0);
+  });
+
+  it('leaves one linked again since where it was linked last', () => {
+    const [a, b, c] = [createEntity('A'), createEntity('B'), createEntity('C')];
+    const scene = sceneWith([a, b, c]);
+    const toSweep: ListsToSweep = new Map();
+
+    dropSubtree(scene, a.entity.id, toSweep);
+    dropSubtree(scene, b.entity.id, toSweep);
+    insertEntity(scene, a);
+    insertEntity(scene, b, c.entity.id);
+    sweepLists(scene, toSweep);
+
+    expect(scene.rootOrder).toEqual([c.entity.id, a.entity.id]);
+    expect(scene.entities.get(c.entity.id)?.children).toEqual([b.entity.id]);
+    expect(validateHierarchy(scene)).toEqual([]);
   });
 });
 

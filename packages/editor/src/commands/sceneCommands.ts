@@ -8,7 +8,7 @@ import {
   findComponentById,
   insertEntity,
   putComponent,
-  removeSubtree,
+  removeSubtrees,
   renameEntityReferences,
   reparentEntity as reparentInScene,
   setComponentsOf,
@@ -111,7 +111,7 @@ export function deleteSelection(documents: DocumentsService, notifications: Noti
     (scene) => {
       // Deleting a parent deletes its subtree; leaving orphans behind would
       // strand geometry the user can no longer reach.
-      for (const id of ids) removeSubtree(scene, id);
+      removeSubtrees(scene, ids);
     },
     // Only the ids named here: a descendant that went with them is dropped by
     // the store's own pruning, which knows what the recipe actually removed.

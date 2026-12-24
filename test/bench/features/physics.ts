@@ -54,5 +54,8 @@ export const physics: Feature = {
     around: () => [floor()],
     held: rapierHolds,
   },
-  faults: { atRest: 'Rapier is stepped with no body in the scene, and reads the host’s clock at each step: F38.' },
+  faults: {
+    atRest: 'Rapier is stepped with no body in the scene, and reads the host’s clock at each step: F38.',
+    removal: 'Rapier takes a body out in a time that grows with those it holds: F38.',
+  },
 };

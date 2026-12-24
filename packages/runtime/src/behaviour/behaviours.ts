@@ -1,6 +1,7 @@
 import {
   componentsOfType,
   fixedId,
+  takeOut,
   type ComponentDoc,
   type ComponentId,
   type ComponentTypeId,
@@ -68,6 +69,8 @@ class Behaviours implements Subsystem {
   private readonly made = new Map<EntityId, Map<ComponentId, Made>>();
   /** Mounted as their scene starts, by entity: made at `start`, in the order a scene was always built in. */
   private readonly waiting = new Map<EntityId, Set<ComponentId>>();
+  /** Taken down by a pass, and out of `all` when it settles, together. */
+  private readonly left: Behaviour[] = [];
   /** Mounted by a pass in a scene already started — a spawn —: made when it settles, in mount order. */
   private arrived: { readonly entityId: EntityId; readonly component: ComponentDoc }[] = [];
   /** How many have wanted to drive the camera: two is a line. */
@@ -126,12 +129,14 @@ class Behaviours implements Subsystem {
   }
 
   /**
-   * What a pass mounted, once physics has settled it, so that a controller
-   * finds its body: made in mount order, then started, before any of them
-   * updates — a spawned script's `onStart` sees everything spawned with it,
-   * the rest of its prefab.
+   * What a pass took down leaves the list, then what it mounted, once physics
+   * has settled it, so that a controller finds its body: made in mount order,
+   * then started, before any of them updates — a spawned script's `onStart`
+   * sees everything spawned with it, the rest of its prefab.
    */
   settle(): void {
+    takeOut(this.all, this.left);
+    this.left.length = 0;
     if (this.arrived.length === 0) return;
     const arrived = this.arrived;
     this.arrived = [];
@@ -146,7 +151,7 @@ class Behaviours implements Subsystem {
   /**
    * Its component left: deleted, or its entity destroyed. Taken down now,
    * while its object still hangs where it did — `onDestroy` reads it —, with
-   * its claim and its listener, and out of its type's list.
+   * its claim and its listener; `settle` takes it out of the list.
    */
   unmount(entityId: EntityId, component: ComponentDoc): void {
     const waiting = this.waiting.get(entityId);
@@ -160,8 +165,7 @@ class Behaviours implements Subsystem {
     if (ofEntity.size === 0) this.made.delete(entityId);
     made.behaviour.dispose?.();
     for (const holding of made.held) holding.dispose();
-    const at = this.all.indexOf(made.behaviour);
-    if (at >= 0) this.all.splice(at, 1);
+    this.left.push(made.behaviour);
     this.counts[made.type] = (this.counts[made.type] ?? 1) - 1;
   }
 

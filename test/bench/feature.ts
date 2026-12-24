@@ -29,4 +29,5 @@ export interface Feature {
 export interface Faults {
   readonly atRest?: string;
   readonly givenBack?: string;
+  readonly removal?: string;
 }

@@ -197,6 +197,19 @@ describe('document store', () => {
     expect(scene().entities.get(parent.entity.id)?.children).toEqual([child.entity.id]);
   });
 
+  it('deletes a hundred of two hundred in one entry, and an undo puts each back in its place', () => {
+    const parent = createEntity('Parent');
+    addEntity(documents, parent);
+    const children = Array.from({ length: 200 }, (_, i) => addEntity(documents, createEntity(`Child ${i}`), parent.entity.id));
+    const before = scene();
+
+    deleteSelection(documents, quiet(), sel(children.filter((_, index) => index % 2 === 0)));
+    expect(scene().entities.get(parent.entity.id)?.children).toEqual(children.filter((_, index) => index % 2 === 1));
+
+    documents.undo();
+    expect(scene()).toEqual(before);
+  });
+
   it('reparents and unparents', () => {
     const a = createEntity('A');
     const b = createEntity('B');

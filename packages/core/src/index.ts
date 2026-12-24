@@ -216,6 +216,7 @@ export { fieldOptions } from './fields';
 /* What the renderer sends, made safe before it reaches the disk. */
 export { conform, isRecord } from './conform';
 export { assertDefined } from './assert';
+export { takeOut } from './takeOut';
 export type { FieldDef, FieldOption } from './fields';
 /* A type's fields written once, and what reading a value from outside answers. */
 export { conditionHolds, planFields, planValue, variantDefaults, variantFactory } from './fieldSchema';
@@ -527,13 +528,17 @@ export {
  */
 export {
   cloneSubtree,
+  dropSubtree,
   insertEntity,
   linkEntity,
   removeSubtree,
+  removeSubtrees,
   reparentEntity,
+  sweepLists,
   unlinkEntity,
   validateHierarchy,
 } from './scene/graph';
+export type { ListsToSweep } from './scene/graph';
 /* A running world's scene: its own copy, which its game edits through the functions above. */
 export { liveScene, mergeScene } from './scene/live';
 

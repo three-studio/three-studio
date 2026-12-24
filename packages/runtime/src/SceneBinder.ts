@@ -3,6 +3,7 @@ import {
   componentEntities,
   componentsOf,
   isEntityId,
+  takeOut,
   type AssetId,
   type ComponentDoc,
   type ComponentId,
@@ -206,6 +207,8 @@ export class SceneBinder {
   private readonly shadowCasters = new Set<EntityId>();
   /** Entities detached by a removal, to be re-parented from the document. */
   private readonly orphaned = new Set<EntityId>();
+  /** What removals took from each parent, its list still naming it: see `detach`. */
+  private readonly thinned = new Map<Object3D, Object3D[]>();
   /**
    * Which entities hold a component naming each entity, by the entity named —
    * a water lit by a light —, and what each entity's components name: kept
@@ -466,6 +469,9 @@ export class SceneBinder {
       }
       this.syncEntity(entity, componentsOf(this.registries, scene, id));
     }
+
+    for (const [parent, gone] of this.thinned) takeOut(parent.children, gone);
+    this.thinned.clear();
 
     // Parenting is resolved after every entity exists, so an entity created
     // before its parent in the same batch still lands in the right place.
@@ -764,13 +770,12 @@ export class SceneBinder {
     this.index(id, []);
     this.batcher.invalidate();
 
-    for (const child of [...view.container.children]) {
-      if (child.parent !== view.container) continue;
+    for (const child of view.container.children) {
       const owner: unknown = child.userData[ENTITY_ID_KEY];
       // Noted, because a detached child whose own entity is not in this sync's
       // dirty set would be reattached by nothing and simply vanish.
       if (isEntityId(owner) && owner !== id) {
-        child.removeFromParent();
+        this.detach(child);
         this.orphaned.add(owner);
       }
     }
@@ -778,6 +783,19 @@ export class SceneBinder {
     // The late arrival is now the reconciler's: a model that lands after this drops on the
     // floor, because the handle it was mounted under is no longer mounted.
     this.reconciler.remove(id, this.context);
-    view.container.removeFromParent();
+    this.detach(view.container);
+  }
+
+  /**
+   * Takes a container from its parent, whose list `draw` rids at once of all
+   * that left it: three's `remove` searches and splices it for each.
+   */
+  private detach(container: Object3D): void {
+    const { parent } = container;
+    if (parent === null) return;
+    const gone = this.thinned.get(parent);
+    if (gone) gone.push(container);
+    else this.thinned.set(parent, [container]);
+    container.parent = null;
   }
 }

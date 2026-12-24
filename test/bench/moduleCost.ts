@@ -1,4 +1,4 @@
-import { setImmediate } from 'node:timers/promises';
+import { setImmediate, setTimeout } from 'node:timers/promises';
 import { noOverrides, type EntityId } from '@three-studio/core';
 import { AssetCache, NULL_ASSET_RESOLVER, StudioTime, World, type RuntimeRegistries } from '@three-studio/runtime';
 import { sceneWith } from '../../packages/core/test/fixtures';
@@ -33,26 +33,27 @@ const WARM_AT_WORK = 2000;
 
 const FRAMES = 1000;
 
+/**
+ * Bytes a frame that are nothing: a fraction boxed once, and what sampling
+ * leaves of its own. The smallest object made every frame is more.
+ */
+export const NOTHING = 16;
+
+/** Readings at most, and between two the time V8's own threads need to compile, on a machine they share. */
+const READINGS = 8;
+const COMPILING_MS = 25;
+
 /** Frames read first, and what each may allocate for more to be: see `GLANCE` in `worldAllocations.test.ts`. */
 const GLANCE = 30;
 const TOO_MUCH_TO_SAMPLE = 200_000;
 
 /** Reads what `bench` costs a world made from `registries`: at rest, at work, then given back. */
 export async function costOf(registries: RuntimeRegistries, bench: ModuleBench): Promise<ModuleCost> {
-  const world = await World.play({
-    time: new StudioTime(),
-    document: sceneWith(baseScene()),
-    registries,
-    assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-    settings: noOverrides(),
-    element: standInCanvas().element,
-    input: { keys: 'element' },
-    ...bench.inNode?.(),
-  });
+  const world = await worldOf(registries, bench);
   const held = (): number => bench.held?.(world) ?? 0;
   try {
     return await withHeap(async (heap) => {
-      const atRest = await bytesPerFrame(heap, world, WARM_AT_REST);
+      const atRest = await bytesPerFrame(heap, world, WARM_AT_REST, NOTHING);
       const heldAtRest = held();
 
       for (const template of bench.around?.() ?? []) world.spawn(template);
@@ -61,7 +62,7 @@ export async function costOf(registries: RuntimeRegistries, bench: ModuleBench):
 
       const units = spawnUnits(world, bench);
       await run(world, bench.settleFrames);
-      const atWork = await bytesPerFrame(heap, world, WARM_AT_WORK);
+      const atWork = await bytesPerFrame(heap, world, WARM_AT_WORK, bench.bytesPerFrame);
       for (const id of units) world.destroy(id);
 
       const left: number[] = [];
@@ -81,8 +82,65 @@ export async function costOf(registries: RuntimeRegistries, bench: ModuleBench):
   }
 }
 
-function spawnUnits(world: World, bench: ModuleBench): EntityId[] {
-  return Array.from({ length: bench.count.node }, (_, index) => world.spawn(bench.unit(index))).filter((id) => id !== null);
+/**
+ * How many times longer ten times as many units may take to be destroyed: 9 to
+ * 19 read for what costs each the same, some 40 and more for what walks the
+ * others at each.
+ */
+export const LINEAR = 25;
+
+/** The fewest units whose removal is timed: that of less is too short to read, or to show a walk of the others. */
+const FEW = 300;
+
+/** Times each is read at most, the least kept: a machine at work elsewhere only ever adds to one. */
+const TIMES = 3;
+
+/** How many times longer ten times as many units take to be destroyed: see `LINEAR`. */
+export async function removalGrowth(registries: RuntimeRegistries, bench: ModuleBench): Promise<number> {
+  const world = await worldOf(registries, bench);
+  /** What destroying `count` units takes of this thread, which is not charged what the machine gives to others. */
+  const timeOf = async (count: number): Promise<number> => {
+    const units = spawnUnits(world, bench, count);
+    await run(world, 1);
+    const began = process.threadCpuUsage();
+    for (const id of units) world.destroy(id);
+    // The pass alone: a frame would first step what is going.
+    world.reconcile();
+    const { user, system } = process.threadCpuUsage(began);
+    return user + system;
+  };
+  try {
+    for (const template of bench.around?.() ?? []) world.spawn(template);
+    const count = Math.max(FEW, bench.count.node);
+    let [few, many] = [Infinity, Infinity];
+    for (let time = 0; time < TIMES; time += 1) {
+      many = Math.min(many, await timeOf(count * 10));
+      few = Math.min(few, await timeOf(count));
+      // Never on the first, whose code V8 has only begun to compile.
+      if (time > 0 && many / few < LINEAR) break;
+    }
+    return many / few;
+  } finally {
+    world.dispose();
+  }
+}
+
+/** A world in Play on the base scene, running what `registries` hold. */
+function worldOf(registries: RuntimeRegistries, bench: ModuleBench): Promise<World> {
+  return World.play({
+    time: new StudioTime(),
+    document: sceneWith(baseScene()),
+    registries,
+    assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
+    settings: noOverrides(),
+    element: standInCanvas().element,
+    input: { keys: 'element' },
+    ...bench.inNode?.(),
+  });
+}
+
+function spawnUnits(world: World, bench: ModuleBench, count = bench.count.node): EntityId[] {
+  return Array.from({ length: count }, (_, index) => world.spawn(bench.unit(index))).filter((id) => id !== null);
 }
 
 /** Frames of one step each, with turns of the event loop between them: a clip decodes, a voice starts. */
@@ -94,10 +152,11 @@ async function run(world: World, frames: number): Promise<void> {
 }
 
 /**
- * What a frame allocates: the least of three readings, since code V8 has yet to
- * compile, or compiles again for being sampled, only ever adds to one.
+ * What a frame allocates: the least of what is read, until it is no more than
+ * `allowed`, since code V8 has yet to compile, or compiles again for being
+ * sampled, only ever adds to a reading.
  */
-async function bytesPerFrame(heap: Heap, world: World, warm: number): Promise<number> {
+async function bytesPerFrame(heap: Heap, world: World, warm: number, allowed: number): Promise<number> {
   const step = world.fixedStep;
   const run = (frames: number): void => {
     for (let frame = 0; frame < frames; frame += 1) world.frame(step);
@@ -111,7 +170,8 @@ async function bytesPerFrame(heap: Heap, world: World, warm: number): Promise<nu
   const glance = await read(GLANCE);
   if (glance > TOO_MUCH_TO_SAMPLE) return glance;
   let least = Infinity;
-  for (let reading = 0; reading < 3; reading += 1) {
+  for (let reading = 0; reading < READINGS && least >= allowed; reading += 1) {
+    if (reading > 0) await setTimeout(COMPILING_MS);
     run(warm);
     least = Math.min(least, await read(FRAMES));
   }

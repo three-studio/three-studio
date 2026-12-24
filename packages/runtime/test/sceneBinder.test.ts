@@ -34,7 +34,7 @@ import {
   type Object3D,
 } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { sceneWith, settingsWith } from '../../core/test/fixtures';
+import { nest, sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { SceneBinder } from '../src/SceneBinder';
 import type { AssetResolver } from '../src/assets/AssetResolver';
@@ -147,6 +147,36 @@ describe('binding a scene', () => {
     expect(binder.getObject(cube.entity.id)).toBeUndefined();
     expect(binder.root.children).toHaveLength(0);
     expect(binder.poolSizes.geometries).toBe(0);
+  });
+});
+
+describe('removing many at once', () => {
+  it('takes them out of the graph and leaves what stays in its order', () => {
+    const crates = Array.from({ length: 6 }, () => createMeshEntity('box'));
+    const staying = crates.filter((_, index) => index % 2 === 1);
+    const binder = binderWith();
+    binder.sync(sceneWith(crates));
+    const drawn = staying.map(({ entity }) => binder.getObject(entity.id));
+
+    binder.sync(sceneWith(staying));
+
+    expect(binder.root.children).toEqual(drawn);
+  });
+
+  it('hangs a child from where the document puts it when its parent goes', () => {
+    const [parent, child, sibling] = [createEntity('Parent'), createMeshEntity('box'), createMeshEntity('box')];
+    const binder = binderWith();
+    binder.sync(sceneWith([nest(parent, child, sibling), child, sibling]));
+    const [container, orphan] = [binder.getObject(parent.entity.id), binder.getObject(child.entity.id)];
+
+    // The document put the child at the root, and only what went is said to have changed.
+    child.entity.parent = null;
+    binder.sync(sceneWith([child]), new Set([parent.entity.id, sibling.entity.id]));
+
+    expect(binder.root.children).toEqual([orphan]);
+    expect(orphan?.parent).toBe(binder.root);
+    expect(container?.parent).toBeNull();
+    expect(container?.children).toEqual([]);
   });
 });
 
