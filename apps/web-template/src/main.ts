@@ -289,7 +289,6 @@ async function boot(): Promise<void> {
     world.onWarning = report;
     report(world.warnings);
   }
-  game.onSceneChanged = resize;
 
   // Last, once the page is whole: whoever hears this may start the game at
   // once. See `announce.ts` for who does.
