@@ -1,4 +1,4 @@
-import type { AssetSettings } from '@three-studio/core';
+import { formatCount, type AssetSettings } from '@three-studio/core';
 import { disposeModel, loadModelFromUrl } from '@three-studio/runtime';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
@@ -17,7 +17,7 @@ import {
 } from 'three/webgpu';
 import type { EditorViewport } from '../../viewport/EditorViewport';
 import type { EditorServices } from '../../services/services';
-import { formatCount, formatUnits, type PreviewFacts } from './facts';
+import { formatUnits, type PreviewFacts } from './facts';
 import type { PreviewSource, PreviewSurface } from './PreviewSurface';
 
 /** Slightly lighter than the panel, so a dark model still has an edge. */

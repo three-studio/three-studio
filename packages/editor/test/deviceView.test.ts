@@ -498,7 +498,7 @@ describe('a device’s numbers', () => {
       warnings: [],
     });
     expect(row!.statsTitle).toBe(
-      '58 fps · p95 21 ms\n142 draws · 85.2k tris · 31 textures · 180 MB\ndrawn at 3× · 1179×2556',
+      '58 fps · p95 21 ms\n142 draws · 85.2k tris · 31 textures · 189 MB\ndrawn at 3× · 1179×2556',
     );
   });
 

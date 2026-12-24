@@ -163,7 +163,7 @@ const drawsGeometry = false;
  * Warm, and second only to the camera: an entity that is a light and nothing
  * else is invisible without this, and there is no object behind it to click.
  */
-const marker: EntityMarker = { color: 0xffd25e, pixels: 11, priority: 2 };
+const marker: EntityMarker = { color: 0xffd25e, pixels: 11, order: 2 };
 
 const helper = (): ComponentHelper => new LightShape();
 

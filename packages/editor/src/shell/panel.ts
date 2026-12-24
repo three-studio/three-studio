@@ -3,7 +3,7 @@ import type { AddPanelOptions, SerializedDockview } from 'dockview-react';
 import { createContext, useContext, type ComponentType } from 'react';
 
 /*
- * What a panel is to the editor: a title, a component and a place to open in.
+ * What a panel is to the editor: a label, a component and a place to open in.
  *
  * Data a module writes with no dock in sight. The dock is a library of the
  * editor's, and a panel that took its props or called its API would tie every
@@ -26,7 +26,7 @@ export interface PanelPlace {
 
 export interface Panel {
   readonly id: PanelId;
-  readonly title: string;
+  readonly label: string;
   /** Takes no props: what it needs of its tab it reads with `usePanel()`. */
   readonly component: ComponentType;
   /** Where it opens on its own: from the Window menu, or brought forward by what needs it (Play, a reveal). */
@@ -59,7 +59,7 @@ export function usePanel(): PanelState {
  * saved layout names.
  */
 export function panelOptions(panel: Panel, isOpen: (id: PanelId) => boolean): AddPanelOptions {
-  const options = { id: panel.id, component: panel.id, title: panel.title };
+  const options = { id: panel.id, component: panel.id, title: panel.label };
   const sibling = panel.place.beside.find(({ panel: id }) => isOpen(id));
   if (sibling !== undefined) {
     return { ...options, position: { referencePanel: sibling.panel, direction: sibling.direction } };

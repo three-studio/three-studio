@@ -1,5 +1,5 @@
-import { fixedId, type CoreRegistries } from '@three-studio/core';
-import { buildSizeTable, formatBytes } from '@three-studio/host-api';
+import { fixedId, formatBytes, type CoreRegistries } from '@three-studio/core';
+import { buildSizeTable } from '@three-studio/host-api';
 import { showInFileManagerLabel } from '../platform';
 import { selectWindowUnsaved } from '../services/documents';
 import type { ViewportServices } from '../viewport/viewportServices';

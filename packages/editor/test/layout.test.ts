@@ -149,7 +149,7 @@ describe('a panel no part registers', () => {
     const registries = builtInRegistries();
     registries.panels.register({
       id: probe,
-      title: 'Probe',
+      label: 'Probe',
       component: () => null,
       place: { beside: [], otherwise: 'right' },
     });

@@ -34,7 +34,7 @@ import { useServices } from '../servicesContext';
  * dock's own props.
  */
 function docked(panel: Panel): FunctionComponent<IDockviewPanelProps> {
-  const { component: Body, title } = panel;
+  const { component: Body, label } = panel;
   const contribution = { kind: 'panel', id: panel.id };
   return function Docked({ api }: IDockviewPanelProps) {
     const subscribe = useCallback(
@@ -52,7 +52,7 @@ function docked(panel: Panel): FunctionComponent<IDockviewPanelProps> {
       () => (
         <Contained
           contribution={contribution}
-          fallback={<PanelPlaceholder icon={TriangleAlert} title={`${title} could not be drawn`} milestone="The Console says why." />}
+          fallback={<PanelPlaceholder icon={TriangleAlert} title={`${label} could not be drawn`} milestone="The Console says why." />}
         >
           <Body />
         </Contained>
@@ -106,7 +106,7 @@ const DOCK_THEME: DockviewTheme = {
  * spans the full window height rather than stopping above it.
  */
 function applyDefaultLayout(api: DockviewApi, registries: EditorRegistries): void {
-  const titled = (id: Panel['id']) => ({ id, component: id, title: registries.panels.get(id)?.title ?? id });
+  const titled = (id: Panel['id']) => ({ id, component: id, title: registries.panels.get(id)?.label ?? id });
 
   api.addPanel(titled(VIEWPORT_PANEL));
 

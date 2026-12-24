@@ -554,7 +554,7 @@ describe('the page’s frames', () => {
     expect(fake.drawn.at(-1)).toEqual({
       lines: [
         '60 fps · p95 16.7 ms',
-        '142 draws · 85.2k tris · 31 textures · 180 MB',
+        '142 draws · 85.2k tris · 31 textures · 189 MB',
         'drawn at 3× · 1179×2556',
       ],
       warning: null,

@@ -30,13 +30,6 @@ export interface PreviewAction {
   apply(settings: AssetSettings): AssetSettings;
 }
 
-/** `48k` rather than `48213`, which nobody reads at a glance. */
-export function formatCount(value: number): string {
-  if (value < 1000) return `${value}`;
-  if (value < 1_000_000) return `${Math.round(value / 100) / 10}k`;
-  return `${Math.round(value / 100_000) / 10}M`;
-}
-
 export function formatDuration(seconds: number): string {
   const whole = Math.round(seconds);
   return `${Math.floor(whole / 60)}:${`${whole % 60}`.padStart(2, '0')}`;

@@ -125,7 +125,7 @@ function ProbePanelBody() {
 /** A panel of the probe's own, opened from the Window menu: as a tab of the Inspector, else along the right edge. */
 export const probePanel: Panel = {
   id: fixedId('panel', 'probe.panel'),
-  title: 'Probe',
+  label: 'Probe',
   component: ProbePanelBody,
   place: { beside: [{ panel: INSPECTOR_PANEL, direction: 'within' }], otherwise: 'right' },
 };

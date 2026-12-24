@@ -1,8 +1,7 @@
-import { importPreviewUrl, type AssetSettings, type StagedFile } from '@three-studio/core';
+import { formatBytes, importPreviewUrl, type AssetSettings, type StagedFile } from '@three-studio/core';
 import { AlertTriangle, Copy, FileQuestion } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
-import { formatBytes } from '@three-studio/host-api';
 import { DialogFrame, tooltip } from '@three-studio/ui';
 import { DestinationBrowser } from './DestinationBrowser';
 import { deriveRows } from '../inspector/derivePane';

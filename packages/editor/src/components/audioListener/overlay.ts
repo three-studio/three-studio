@@ -9,7 +9,7 @@ const drawsGeometry = false;
  * the two it is. Ranked below the source only because a scene has many sources
  * and one ear.
  */
-const marker: EntityMarker = { color: 0x6ee7a8, pixels: 9, priority: 4 };
+const marker: EntityMarker = { color: 0x6ee7a8, pixels: 9, order: 4 };
 
 /** Nothing to annotate: an ear has no radius, no cone and no direction. */
 const helper = null;

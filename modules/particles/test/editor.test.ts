@@ -96,17 +96,17 @@ describe('particles among the types the editor knows', () => {
     const scene = sceneWith([emitter, lit, drawn]);
 
     expect(rules.markedTypes).toEqual(['camera', 'light', 'audioSource', 'audioListener', 'particleEmitter']);
-    expect(rules.markerStyleFor(scene, emitter.entity.id)).toEqual({ color: 0xffb86b, pixels: 9, priority: 5 });
-    expect(rules.markerStyleFor(scene, lit.entity.id)).toEqual({ color: 0xffd25e, pixels: 11, priority: 2 });
+    expect(rules.markerStyleFor(scene, emitter.entity.id)).toEqual({ color: 0xffb86b, pixels: 9, order: 5 });
+    expect(rules.markerStyleFor(scene, lit.entity.id)).toEqual({ color: 0xffd25e, pixels: 11, order: 2 });
     // On a mesh there is already something to click.
     expect(rules.markerStyleFor(scene, drawn.entity.id)).toBeUndefined();
     expect(registries.overlays.get('particleEmitter')?.helper).toBeNull();
   });
 
   it('gives its row the sparkles, ranked last of the icons that decide', () => {
-    const ranked = [...registries.icons.values()].sort((a, b) => a.priority - b.priority);
+    const ranked = [...registries.icons.values()].sort((a, b) => a.order - b.order);
 
-    expect(ranked.at(-1)).toEqual({ id: 'particleEmitter', icon: Sparkles, priority: 7 });
+    expect(ranked.at(-1)).toEqual({ id: 'particleEmitter', icon: Sparkles, order: 7 });
     expect(ranked.map(({ id }) => id)).toEqual([
       'prefabInstance',
       'light',

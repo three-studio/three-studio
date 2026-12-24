@@ -37,7 +37,7 @@ const overlay: EntityOverlay = {
    * scenery, and when one shares an entity with a light it is the light that
    * says what the entity is.
    */
-  marker: { color: 0xffb86b, pixels: 9, priority: 5 },
+  marker: { color: 0xffb86b, pixels: 9, order: 5 },
   /*
    * No annotation. The shape worth drawing is the emission volume, and it is
    * worth drawing — but the marker already says where the emitter is, and the
@@ -52,7 +52,7 @@ const overlay: EntityOverlay = {
  * nothing an author can click, so the row is the only place the tree can say
  * what it is.
  */
-const icon: HierarchyIcon = { id: 'particleEmitter', icon: Sparkles, priority: 7 };
+const icon: HierarchyIcon = { id: 'particleEmitter', icon: Sparkles, order: 7 };
 
 /** Registers what the editor shows of a particle emitter. Disposing takes it out again. */
 export function activate(registries: EditorRegistries): Disposable {

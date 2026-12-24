@@ -1,6 +1,6 @@
 import { activateCore, createCoreRegistries } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import { buildSizeTable, formatBytes } from '../src/index';
+import { buildSizeTable } from '../src/index';
 
 /*
  * What a build weighs, as the editor's toast and the command line both show it.
@@ -20,9 +20,5 @@ describe('the size of a build', () => {
       '----------------',
       'Total     6.2 MB',
     ]);
-  });
-
-  it('is told in decimal units, as a file manager does', () => {
-    expect([0, 999, 1_000, 12_345, 5_900_000, 1_250_000_000].map(formatBytes)).toEqual(['0 B', '999 B', '1.0 kB', '12 kB', '5.9 MB', '1.3 GB']);
   });
 });

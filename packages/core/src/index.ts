@@ -217,6 +217,7 @@ export { fieldOptions } from './fields';
 export { conform, isRecord } from './conform';
 export { assertDefined } from './assert';
 export { takeOut } from './takeOut';
+export { formatBytes, formatCount } from './format';
 export type { FieldDef, FieldOption } from './fields';
 /* A type's fields written once, and what reading a value from outside answers. */
 export { conditionHolds, planFields, planValue, variantDefaults, variantFactory } from './fieldSchema';
@@ -640,5 +641,5 @@ export type {
 export { describeUserAgent, deviceLabel } from './devices/userAgent';
 export type { DescribedUserAgent } from './devices/userAgent';
 /* A device's numbers in words, as its row and its own overlay both write them. */
-export { describeDeviceStats, formatCount } from './devices/stats';
+export { describeDeviceStats } from './devices/stats';
 export type { DescribedDeviceStats } from './devices/stats';

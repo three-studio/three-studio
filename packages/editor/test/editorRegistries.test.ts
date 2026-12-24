@@ -172,13 +172,13 @@ describe('the viewport\'s markers and helpers', () => {
     expect(Object.fromEntries(registries.overlays.values().map(({ id, marker }) => [id, marker]))).toEqual({
       mesh: null,
       model: null,
-      light: { color: 0xffd25e, pixels: 11, priority: 2 },
-      camera: { color: 0x5eb0ff, pixels: 11, priority: 1 },
+      light: { color: 0xffd25e, pixels: 11, order: 2 },
+      camera: { color: 0x5eb0ff, pixels: 11, order: 1 },
       rigidbody: null,
       collider: null,
       joint: null,
-      audioSource: { color: 0x6ee7a8, pixels: 9, priority: 3 },
-      audioListener: { color: 0x6ee7a8, pixels: 9, priority: 4 },
+      audioSource: { color: 0x6ee7a8, pixels: 9, order: 3 },
+      audioListener: { color: 0x6ee7a8, pixels: 9, order: 4 },
       script: null,
       prefabInstance: null,
       playerController: null,
@@ -201,7 +201,7 @@ describe('the viewport\'s markers and helpers', () => {
 
     expect(rules.markerStyleFor(scene, cube.entity.id)).toBeUndefined();
     expect(rules.markerStyleFor(scene, both.entity.id)).toBeUndefined();
-    expect(rules.markerStyleFor(scene, lamp.entity.id)).toEqual({ color: 0xffd25e, pixels: 11, priority: 2 });
+    expect(rules.markerStyleFor(scene, lamp.entity.id)).toEqual({ color: 0xffd25e, pixels: 11, order: 2 });
     expect(rules.drawsNothing(scene, lamp.entity.id)).toBe(true);
   });
 
@@ -224,7 +224,7 @@ describe('the viewport\'s markers and helpers', () => {
 
 describe('the Hierarchy\'s icons', () => {
   it('rank the six kernel types that decide a row, each with the icon it had', () => {
-    const ranked = [...registries.icons.values()].sort((a, b) => a.priority - b.priority);
+    const ranked = [...registries.icons.values()].sort((a, b) => a.order - b.order);
 
     expect(ranked.map(({ id, icon }) => [id, icon])).toEqual([
       ['prefabInstance', Boxes],

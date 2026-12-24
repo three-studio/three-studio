@@ -69,7 +69,7 @@ export function markerRules(overlays: Registry<ComponentTypeId, EntityOverlay>):
   const ranked = overlays
     .values()
     .flatMap(({ id, marker }) => (marker === null ? [] : [{ id, marker }]))
-    .sort((a, b) => a.marker.priority - b.marker.priority);
+    .sort((a, b) => a.marker.order - b.marker.order);
 
   const drawsNothing = (scene: SceneDoc, entityId: EntityId): boolean =>
     !renders.some((type) => hasComponent(scene, entityId, type));

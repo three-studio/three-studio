@@ -31,7 +31,7 @@ const drawsGeometry = false;
  * several marked components sit on one entity, which is the whole reason the
  * ranking exists.
  */
-const marker: EntityMarker = { color: 0x5eb0ff, pixels: 11, priority: 1 };
+const marker: EntityMarker = { color: 0x5eb0ff, pixels: 11, order: 1 };
 
 const helper = (): ComponentHelper => new CameraFrustum();
 

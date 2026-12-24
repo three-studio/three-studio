@@ -21,7 +21,7 @@ import { ViewportPanel } from './ViewportPanel';
 export const KERNEL_PANELS: readonly Panel[] = [
   {
     id: VIEWPORT_PANEL,
-    title: 'Viewport',
+    label: 'Viewport',
     component: ViewportPanel,
     /*
      * Above the Project panel, else right of the Hierarchy, else wherever the
@@ -39,25 +39,25 @@ export const KERNEL_PANELS: readonly Panel[] = [
   },
   {
     id: HIERARCHY_PANEL,
-    title: 'Hierarchy',
+    label: 'Hierarchy',
     component: HierarchyPanel,
     place: { beside: [{ panel: VIEWPORT_PANEL, direction: 'left' }], otherwise: 'left' },
   },
   {
     id: INSPECTOR_PANEL,
-    title: 'Inspector',
+    label: 'Inspector',
     component: InspectorPanel,
     place: { beside: [{ panel: VIEWPORT_PANEL, direction: 'right' }], otherwise: 'right' },
   },
   {
     id: PROJECT_PANEL,
-    title: 'Project',
+    label: 'Project',
     component: ProjectPanel,
     place: { beside: [{ panel: VIEWPORT_PANEL, direction: 'below' }], otherwise: 'below' },
   },
   {
     id: CONSOLE_PANEL,
-    title: 'Console',
+    label: 'Console',
     component: ConsolePanel,
     place: { beside: [{ panel: PROJECT_PANEL, direction: 'within' }], otherwise: 'below' },
   },

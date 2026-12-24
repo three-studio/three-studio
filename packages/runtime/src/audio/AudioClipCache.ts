@@ -1,4 +1,4 @@
-import type { AssetId } from '@three-studio/core';
+import { formatBytes, type AssetId } from '@three-studio/core';
 import type { AssetResolver } from '../assets/AssetResolver';
 import type { AudioBufferLike, AudioContextLike } from './AudioContextLike';
 
@@ -187,7 +187,7 @@ export class AudioClipCache {
         // because this runs once per entry.
         this.onWarning(
           `Audio asset ${assetId} is set to stream, which is not supported yet; ` +
-            `it has been decoded into memory instead (${mib(decoded)} MiB).`,
+            `it has been decoded into memory instead (${formatBytes(bytesOf(decoded))}).`,
         );
       }
       const mono =
@@ -225,11 +225,6 @@ export class AudioClipCache {
 
 function bytesOf(buffer: AudioBufferLike): number {
   return buffer.length * buffer.numberOfChannels * 4;
-}
-
-/** Rounded to a tenth, because the number is there to be recognised, not summed. */
-function mib(buffer: AudioBufferLike): string {
-  return (bytesOf(buffer) / (1024 * 1024)).toFixed(1);
 }
 
 function message(error: unknown): string {

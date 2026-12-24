@@ -210,7 +210,7 @@ const drawsGeometry = false;
  * Green, and smaller than a camera's or a light's: a scene has many sources and
  * they are scenery, not the thing being framed.
  */
-const marker: EntityMarker = { color: 0x6ee7a8, pixels: 9, priority: 3 };
+const marker: EntityMarker = { color: 0x6ee7a8, pixels: 9, order: 3 };
 
 const helper = (): ComponentHelper => new AudioShape();
 

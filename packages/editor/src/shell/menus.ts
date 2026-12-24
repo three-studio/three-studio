@@ -110,8 +110,8 @@ function rowsOf(registries: EditorRegistries, content: MenuContent, ctx: EditorC
  */
 function panelRows(ctx: EditorContext, registries: EditorRegistries): MenuEntry[] {
   const { layout } = ctx.services;
-  return registries.panels.values().map(({ id, title }) => ({
-    label: title,
+  return registries.panels.values().map(({ id, label }) => ({
+    label,
     checked: layout.isPanelOpen(id),
     onSelect: () => layout.togglePanel(id),
   }));

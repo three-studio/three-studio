@@ -171,7 +171,7 @@ describe('AudioClipCache', () => {
 
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain('set to stream');
-    expect(warnings[0]).toContain('MiB');
+    expect(warnings[0]).toMatch(/decoded into memory instead \(\d+(\.\d)? [kM]?B\)\.$/);
   });
 
   it('says nothing about an asset that asked to be decoded, which is most of them', async () => {

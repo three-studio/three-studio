@@ -1,4 +1,4 @@
-import type { AssetEntry } from '@three-studio/core';
+import { formatBytes, type AssetEntry } from '@three-studio/core';
 import { Folder, FolderOpen, Pencil, Trash2 } from 'lucide-react';
 import { deleteFolder, renameFolder, showAssetFile } from '../../commands/assetCommands';
 import { contextForAsset } from '../../commands/command';
@@ -9,7 +9,6 @@ import { setAssetDragPayload } from '../../assets/assetDrag';
 import { showInFileManagerLabel } from '../../platform';
 import type { AssetSortKey } from '../../services/assets';
 import { GENERIC_ASSET_ICON } from '../../assets/kindView';
-import { formatBytes } from './labels';
 import { tooltip } from '@three-studio/ui';
 
 /**

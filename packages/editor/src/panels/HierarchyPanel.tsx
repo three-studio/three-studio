@@ -68,7 +68,7 @@ export function HierarchyPanel() {
   // Ranked once for the window: its registries are filled before it draws and
   // never change, and this is asked for every row of a list four thousand long.
   const rankedIcons = useMemo(
-    () => [...registries.icons.values()].sort((a, b) => a.priority - b.priority),
+    () => [...registries.icons.values()].sort((a, b) => a.order - b.order),
     [registries],
   );
   // The same for what marks a row and the buttons it carries. A button whose
