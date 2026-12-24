@@ -1,5 +1,5 @@
 import type { AudioSourceComponent } from '@three-studio/audio/core';
-import { AudioEngine, EarPose, type PlayRequest, type Vec3Tuple, type VoiceHandle } from '@three-studio/audio/runtime';
+import { AudioEngine, EarPose, playRequestFor, type PlayRequest, type VoiceHandle } from '@three-studio/audio/runtime';
 import { findComponentById, type AssetId, type ComponentId, type EntityId, type SceneDoc } from '@three-studio/core';
 import type { ReadonlyStore } from '@three-studio/editor';
 import type { AssetCache } from '@three-studio/runtime';
@@ -98,7 +98,8 @@ export class Audition {
   }
 
   /**
-   * A source component as it is authored, at the place its entity sits.
+   * A source component as it is authored, at the place its entity sits: the
+   * request a game would make of it.
    *
    * Reading the world matrix rather than the document's transform, because a
    * child entity's position in the document is relative to its parent and the
@@ -118,7 +119,7 @@ export class Audition {
     object: Object3D | null,
   ): void {
     this.source = { entityId, componentId, object };
-    this.play(previewRequest(component, object));
+    this.play(playRequestFor(component, object));
   }
 
   play(request: PlayRequest): void {
@@ -183,7 +184,7 @@ export class Audition {
 
     voice.setVolume(found.mute ? 0 : found.volume);
     voice.setPitch(found.pitch, found.detune);
-    voice.setSpatial(previewRequest(found, held.object).spatial ?? null);
+    voice.setSpatial(playRequestFor(found, held.object).spatial ?? null);
   }
 
   /** Says what the voice is at, when it moved: asked at each gesture, and once a frame while a clip plays. */
@@ -215,50 +216,5 @@ export class Audition {
     this.publish();
     const state = this.voice?.state;
     if (state === 'playing' || state === 'pending') this.frame = this.schedule(this.tick);
-  };
-}
-
-function previewRequest(component: AudioSourceComponent, object: Object3D | null): PlayRequest {
-  const spatial =
-    component.spatialBlend > 0 && object !== null
-      ? {
-          blend: component.spatialBlend,
-          distanceModel: component.distanceModel,
-          refDistance: component.refDistance,
-          maxDistance: component.maxDistance,
-          rolloffFactor: component.rolloffFactor,
-          coneInnerAngle: component.coneInnerAngle,
-          coneOuterAngle: component.coneOuterAngle,
-          coneOuterGain: component.coneOuterGain,
-          ...worldPose(object),
-        }
-      : null;
-
-  return {
-    assetId: component.assetId,
-    bus: component.bus,
-    volume: component.mute ? 0 : component.volume,
-    pitch: component.pitch,
-    detune: component.detune,
-    loop: component.loop,
-    startOffset: component.startOffset,
-    delay: component.delay,
-    fadeIn: component.fadeIn,
-    priority: component.priority,
-    spatial,
-  };
-}
-
-/** −Z is forward, the same convention the runtime behaviour and the gizmo use. */
-function worldPose(object: Object3D): { position: Vec3Tuple; forward: Vec3Tuple } {
-  object.updateWorldMatrix(true, false);
-  const e = object.matrixWorld.elements;
-  const fx = -(e[8] ?? 0);
-  const fy = -(e[9] ?? 0);
-  const fz = -(e[10] ?? 1);
-  const length = Math.hypot(fx, fy, fz) || 1;
-  return {
-    position: [e[12] ?? 0, e[13] ?? 0, e[14] ?? 0],
-    forward: [fx / length, fy / length, fz / length],
   };
 }

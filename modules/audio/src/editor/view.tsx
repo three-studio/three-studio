@@ -84,8 +84,8 @@ function ClipThumbnail({ asset }: { asset: AssetEntry }) {
       <ClipWaveform assetId={asset.id} />
       <button
         type="button"
-        aria-label="Audition this clip"
-        {...tooltip('Audition this clip')}
+        aria-label="Audition Clip"
+        {...tooltip('Audition Clip')}
         // On a button and not on the tile itself: a panel that plays whatever
         // the pointer passes over is unbearable within three minutes, and a
         // panel that plays on selection makes arrow-key browsing a cacophony.

@@ -4,7 +4,7 @@ import type { AssetId } from '@three-studio/core';
 /**
  * A position or a direction, as three plain numbers.
  *
- * Not `Vector3`, and that is the point: nothing under `src/audio` imports three.
+ * Not `Vector3`, and that is the point: nothing in this folder imports three.
  * The behaviour reads `object.matrixWorld` and hands the numbers over, so the
  * engine can be loaded and tested without instantiating a renderer, and the day
  * the view layer changes the mixer does not move.

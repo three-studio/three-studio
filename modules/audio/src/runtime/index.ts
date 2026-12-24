@@ -1,7 +1,7 @@
 import { combineDisposables, type Disposable } from '@three-studio/core';
 import type { RuntimeRegistries } from '@three-studio/runtime';
 import { audioOf } from './audioOf';
-import { audioListenerBehaviour, audioSourceBehaviour, EarPose } from './behaviours';
+import { audioListenerBehaviour, audioSourceBehaviour, EarPose, playRequestFor } from './behaviours';
 import { clipLoader } from './loader';
 import { audioScriptMembers } from './scriptMembers';
 import { audioSubsystem } from './subsystem';
@@ -19,7 +19,7 @@ export function activate(registries: RuntimeRegistries): Disposable {
   ]);
 }
 
-export { audioOf, clipLoader, EarPose };
+export { audioOf, clipLoader, EarPose, playRequestFor };
 export { AudioEngine } from './engine/AudioEngine';
 export type { AudioBufferLike } from './engine/AudioContextLike';
-export type { PlayRequest, Vec3Tuple, VoiceHandle } from './engine/playback';
+export type { PlayRequest, VoiceHandle } from './engine/playback';
