@@ -81,6 +81,21 @@ describe('Registry', () => {
     expect(registry.values().map(({ id }) => id)).toEqual(['b', 'c']);
   });
 
+  it('lists by the order its entries declare, where it is told one: equal ranks as registered, one array until a change', () => {
+    const registry = new Registry<string, { readonly id: string; readonly order: number }>('widget', ({ order }) => order);
+    registry.register({ id: 'last', order: 30 });
+    registry.register({ id: 'b', order: 10 });
+    registry.register({ id: 'a', order: 10 });
+    const late = registry.register({ id: 'between', order: 20 });
+
+    const listed = registry.values();
+    expect(listed.map(({ id }) => id)).toEqual(['b', 'a', 'between', 'last']);
+    expect(registry.values()).toBe(listed);
+
+    late.dispose();
+    expect(registry.values().map(({ id }) => id)).toEqual(['b', 'a', 'last']);
+  });
+
   it('removes an entry when its registration is disposed, and a second disposal does nothing', () => {
     const registry = new Registry<string, Widget>('widget');
     registry.register(widget('b'));

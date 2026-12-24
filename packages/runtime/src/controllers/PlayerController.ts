@@ -397,6 +397,7 @@ export class PlayerController implements Behaviour {
 
 export const playerControllerBehaviour: BehaviourDefinition = {
   id: 'playerController',
+  order: 30,
   create(target, world) {
     if (target.component.type !== 'playerController') return null;
     // A player nobody can drive is no player: a world handed no element to

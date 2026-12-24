@@ -1,9 +1,13 @@
 import {
   createComponent,
+  createCoreRegistries,
+  createEntity,
   createEnvironment,
   createLight,
+  createMeshComponent,
   modelType,
   fixedId,
+  scriptType,
   waterType,
   type ComponentDoc,
   type LightComponent,
@@ -12,6 +16,8 @@ import {
   type WaterSun,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import { sceneWith } from '../../core/test/fixtures';
+import { inspectorSignature } from '../src/inspector/buildInspector';
 import { paneEntriesFor } from '../src/inspector/panes';
 import { SCENE_SCHEMA, sceneSignature } from '../src/inspector/schema';
 import { shapeOf } from '../src/inspector/signature';
@@ -20,7 +26,7 @@ import { testServices } from './services';
 
 const registries = builtInRegistries();
 const services = testServices({ registries });
-/** Every type the window knows, in the order it registered them. */
+/** Every type the window knows, in the order they declare. */
 const TYPES = registries.components.values().map((definition) => definition.id);
 
 /*
@@ -72,6 +78,18 @@ describe('every component type is measured, not defaulted', () => {
       'script:',
       'water:sky',
     ]);
+  });
+});
+
+describe('an entity’s panes', () => {
+  it('stand in the order their types declare, however late one registered', () => {
+    const late = createCoreRegistries();
+    for (const definition of [...registries.components.values()].reverse()) late.components.register(definition);
+    const crate = createEntity('Crate', [scriptType.create(), createLight('point'), createMeshComponent('box')]);
+    services.documents.load(sceneWith([crate]));
+
+    const signature = inspectorSignature({ ...registries, components: late.components }, services, crate.entity.id);
+    expect(signature.split('|')[1]?.split(',').map((pane) => pane.split(/[:/]/)[0])).toEqual(['mesh', 'light', 'script']);
   });
 });
 

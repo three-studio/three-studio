@@ -47,6 +47,7 @@ const heard = new Map<string, Heard[]>();
 const registries = builtInRegistries();
 registries.behaviours.register({
   id: 'collider',
+  order: 90,
   create: ({ entity }) => {
     const record = (entry: Heard) => heard.set(entity.id, [...(heard.get(entity.id) ?? []), entry]);
     return {

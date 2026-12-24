@@ -89,14 +89,13 @@ export function entitiesWith(host: ComponentHost, type: ComponentTypeId): Entity
 }
 
 /**
- * Everything one entity carries, in registry order and then table order.
+ * Everything one entity carries, in the types' order and then table order.
  *
  * The array a component type no longer keeps. It carried the order the author
- * added things in; this one is the order the types were registered in — the
- * kernel's, then each module's — which is stable and, unlike the old one, the
- * same for every entity holding the same types. The document cannot give it:
- * its tables stand in the order each was first filled, or the order a file
- * sorted them in.
+ * added things in; this one is the order the types declare, a module's among
+ * the kernel's, which is stable and, unlike the old one, the same for every
+ * entity holding the same types. The document cannot give it: its tables stand
+ * in the order each was first filled, or the order a file sorted them in.
  *
  * Within a single type the answer is the table's own key order: insertion order
  * during a session, and id order in any document that has been read back from a

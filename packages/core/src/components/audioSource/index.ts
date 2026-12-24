@@ -5,6 +5,7 @@ import { audioSourceSchema } from './schema';
 export const audioSourceType = defineComponent({
   id: 'audioSource',
   label: 'Audio Source',
+  order: 80,
   version: 1,
   schema: audioSourceSchema,
   runtime: true,

@@ -5,6 +5,7 @@ import { meshSchema } from './schema';
 export const meshType = defineComponent({
   id: 'mesh',
   label: 'Mesh',
+  order: 10,
   version: 1,
   schema: meshSchema,
   runtime: true,

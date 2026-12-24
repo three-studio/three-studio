@@ -257,21 +257,21 @@ describe('the order an entity lists its components in', () => {
     return { scene, id: cube.entity.id };
   }
 
-  it('follows the registry, whatever order they were added in', () => {
+  it('follows the types’ own, whatever order they were added in', () => {
     const { scene, id } = crowded();
 
     // The array carried the order the author added things in; a table by type
-    // has none, so the registry's order stands in. It is the same for every
-    // entity, which the old one was not.
+    // has none, so the order the types declare stands in. It is the same for
+    // every entity, which the old one was not.
     expect(componentsOf(registries, scene, id).map((c) => c.type)).toEqual(['mesh', 'light', 'rigidbody', 'script']);
   });
 
-  it('is the order of the registry it is handed, and of no list kept beside it', () => {
+  it('is the same whichever type registered first, so a module’s stands where it says', () => {
     const { scene, id } = crowded();
     const reversed = createCoreRegistries();
     for (const definition of [...registries.components.values()].reverse()) reversed.components.register(definition);
 
-    expect(componentsOf(reversed, scene, id).map((c) => c.type)).toEqual(['script', 'rigidbody', 'light', 'mesh']);
+    expect(componentsOf(reversed, scene, id).map((c) => c.type)).toEqual(['mesh', 'light', 'rigidbody', 'script']);
   });
 });
 

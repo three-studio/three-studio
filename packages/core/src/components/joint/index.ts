@@ -6,6 +6,7 @@ import { jointSchema } from './schema';
 export const jointType = defineComponent({
   id: 'joint',
   label: 'Joint',
+  order: 70,
   version: 1,
   schema: jointSchema,
   runtime: true,

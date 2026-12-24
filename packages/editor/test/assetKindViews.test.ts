@@ -41,7 +41,7 @@ const markup = (node: ReactNode) =>
   );
 
 describe('the kinds’ views', () => {
-  it('offer the filters in the order the kinds registered, each by its plural', () => {
+  it('offer the filters in the order the kinds declare, each by its plural', () => {
     expect(registries.assetKinds.values().map((kind) => kind.plural)).toEqual([
       'Models',
       'Textures',

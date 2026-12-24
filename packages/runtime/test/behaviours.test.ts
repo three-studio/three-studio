@@ -33,10 +33,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Kernel registries with this behaviour registered for `type`, beside the kernel's own. */
-function registriesWith(type: ComponentType, create: BehaviourDefinition['create']) {
+/** Kernel registries with this behaviour registered for `type`, beside the kernel's own and, unless told, after them. */
+function registriesWith(type: ComponentType, create: BehaviourDefinition['create'], order = 90) {
   const registries = builtInRegistries();
-  registries.behaviours.register({ id: type, create });
+  registries.behaviours.register({ id: type, order, create });
   return registries;
 }
 
@@ -75,6 +75,35 @@ describe('the behaviours, a subsystem', () => {
     // The tick ran after the probe's fixed hook, and the draw after its late one.
     expect(solved()).toBeLessThan(5);
     expect(drawn()).toBeLessThan(5);
+  });
+
+  it('are made, started and run in the order they declare: one registered after the scripts, before them', async () => {
+    const calls: string[] = [];
+    class Asking extends ScriptBehaviour {
+      override onAwake() {
+        calls.push('script awake');
+      }
+
+      override onStart() {
+        calls.push('script started');
+      }
+
+      override onUpdate() {
+        calls.push('script updated');
+      }
+    }
+    const beforeScripts = registriesWith(
+      'rigidbody',
+      () => {
+        calls.push('body made');
+        return { start: () => void calls.push('body started'), update: () => void calls.push('body updated') };
+      },
+      35,
+    );
+    const rig = await physicsRigOn(beforeScripts)([withScript(withBody('box', [0, 0, 0]), Asking)]);
+    rig.world.frame(rig.world.fixedStep);
+
+    expect(calls).toEqual(['body made', 'script awake', 'body started', 'script started', 'body updated', 'script updated']);
   });
 
   it('claim the view for a camera they drive, the first of two winning, and say there are two', async () => {

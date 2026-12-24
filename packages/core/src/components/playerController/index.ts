@@ -9,6 +9,7 @@ import { playerControllerSchema } from './schema';
 export const playerControllerType = defineComponent({
   id: 'playerController',
   label: 'Player Controller',
+  order: 120,
   version: 1,
   schema: playerControllerSchema,
   runtime: true,

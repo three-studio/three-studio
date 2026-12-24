@@ -81,6 +81,7 @@ export const materialKind = defineAssetKind({
   version: 1,
   label: 'Material',
   plural: 'Materials',
+  order: 30,
   settings: materialSettings,
   library: valueLibrary({ suffix: '.material.json', version: MATERIAL_ASSET_VERSION, values: materialFields }),
 });
@@ -90,6 +91,7 @@ export const physicsMaterialKind = defineAssetKind({
   version: 1,
   label: 'Physics material',
   plural: 'Physics materials',
+  order: 40,
   settings: {},
   library: valueLibrary({
     suffix: '.physics-material.json',
@@ -103,11 +105,26 @@ export const prefabKind = defineAssetKind({
   version: 1,
   label: 'Prefab',
   plural: 'Prefabs',
+  order: 50,
   settings: {},
   // The file holds no id: the asset's, its sidecar's, is the one it is read under.
   library: { suffix: '.prefab.json', decode: decodePrefab, encode: prefabJsonOf },
 });
 
-export const shaderKind = defineAssetKind({ id: 'shader', version: 1, label: 'Shader', plural: 'Shaders', settings: shaderSettings });
+export const shaderKind = defineAssetKind({
+  id: 'shader',
+  version: 1,
+  label: 'Shader',
+  plural: 'Shaders',
+  order: 60,
+  settings: shaderSettings,
+});
 
-export const scriptKind = defineAssetKind({ id: 'script', version: 1, label: 'Script', plural: 'Scripts', settings: {} });
+export const scriptKind = defineAssetKind({
+  id: 'script',
+  version: 1,
+  label: 'Script',
+  plural: 'Scripts',
+  order: 80,
+  settings: {},
+});

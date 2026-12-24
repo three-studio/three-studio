@@ -131,6 +131,7 @@ export const modelKind = defineAssetKind({
   version: 1,
   label: 'Model',
   plural: 'Models',
+  order: 10,
   settings: modelSettings,
 });
 

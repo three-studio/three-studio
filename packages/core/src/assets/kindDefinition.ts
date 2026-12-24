@@ -30,6 +30,8 @@ export interface AssetKindDefinition<S = AssetSettings, D = unknown, R = unknown
   readonly label: string;
   /** 'Physics materials': a filter, a line of the export's report. */
   readonly plural: string;
+  /** Where it stands among the kinds, lowest first, in tens: those filters, that report, what `check` reads. */
+  readonly order: number;
   /** Its settings' fields, beside the `kind` every settings value carries. */
   readonly settings: Schema;
   /** Its settings at their defaults: a new object each time. */
@@ -52,6 +54,7 @@ export function defineAssetKind<const K extends AssetKind, const S extends Schem
   readonly version: number;
   readonly label: string;
   readonly plural: string;
+  readonly order: number;
   readonly settings: S;
   readonly library?: LibraryFormat<D, R>;
 }): AssetKindDefinition<{ readonly kind: K } & Infer<S>, D, R> {
@@ -62,6 +65,7 @@ export function defineAssetKind<const K extends AssetKind, const S extends Schem
     version: spec.version,
     label: spec.label,
     plural: spec.plural,
+    order: spec.order,
     settings: spec.settings,
     create: () => ({ kind: spec.id, ...structuredClone(plan.defaults) }),
     decode: (value, path) => {

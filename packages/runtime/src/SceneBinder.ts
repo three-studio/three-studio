@@ -181,7 +181,7 @@ export class SceneBinder {
   /** Parent this into the editor viewport scene or the runtime scene. */
   readonly root = new Group();
 
-  /** For the order an entity's components are read in, which is the order their types were registered in. */
+  /** For the order an entity's components are read in, which is the one their types declare. */
   private readonly registries: CoreRegistries;
   private readonly reconciler: Reconciler;
   private readonly arena = new ResourceArena();

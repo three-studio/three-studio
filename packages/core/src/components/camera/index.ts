@@ -5,6 +5,7 @@ import { cameraSchema } from './schema';
 export const cameraType = defineComponent({
   id: 'camera',
   label: 'Camera',
+  order: 40,
   version: 1,
   schema: cameraSchema,
   runtime: true,

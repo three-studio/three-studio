@@ -33,10 +33,7 @@ import { EDITOR_SETTINGS } from './settings/editor';
 import { shortcutsBindings } from './settings/shortcuts';
 import type { CoreRegistries } from './registries';
 
-/**
- * The kernel's component types, in the order the Add Component menu offers
- * them: the order their modules used to be imported in to register.
- */
+/** The kernel's component types. Where each stands among the others is its own `order`. */
 const COMPONENTS: readonly ComponentDefinition[] = [
   meshType,
   modelType,

@@ -27,7 +27,7 @@ export function typesWithoutRuntime(registries: CoreRegistries): readonly Compon
 }
 
 /**
- * Types a user can attach by hand, in registration order.
+ * Types a user can attach by hand, in the types' order.
  *
  * Derived for the same reason `typesWithoutRuntime` is: a new type answers the
  * question in its own module, where the compiler insists on an answer, rather

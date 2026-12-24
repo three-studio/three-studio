@@ -58,6 +58,7 @@ export const probeNoteKind = defineAssetKind({
   version: 1,
   label: 'Probe note',
   plural: 'Probe notes',
+  order: 1000,
   settings: noteSettings,
   library: valueLibrary({ suffix: '.probe-note.json', version: 1, values: { text: { type: 'string', label: 'Text', default: '' } } }),
 });

@@ -6,6 +6,7 @@ import { rigidbodySchema } from './schema';
 export const rigidbodyType = defineComponent({
   id: 'rigidbody',
   label: 'Rigid Body',
+  order: 50,
   version: 1,
   schema: rigidbodySchema,
   runtime: true,

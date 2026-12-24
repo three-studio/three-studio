@@ -234,7 +234,7 @@ export function ProjectPanel() {
       </PanelToolbar>
 
       <div className="flex items-center gap-1 border-b border-line bg-surface-2/60 px-2 py-1">
-        {/* All, then every registered kind in the order it registered, by its plural. */}
+        {/* All, then every registered kind in the kinds' order, by its plural. */}
         {[{ id: 'all' as const, plural: 'All' }, ...kinds.values()].map((filter) => (
           <button
             key={filter.id}

@@ -156,6 +156,7 @@ class ScriptBehaviour implements RuntimeBehaviour, ScriptSite {
 
 export const scriptBehaviour: BehaviourDefinition = {
   id: 'script',
+  order: 40,
   create(target: BehaviourTarget, world: World) {
     const { component } = target;
     if (component.type !== 'script' || component.assetId === null) return null;

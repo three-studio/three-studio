@@ -75,6 +75,14 @@ export interface BehaviourTarget {
 export interface BehaviourDefinition {
   readonly id: ComponentType;
   /**
+   * When its behaviours are made, started and run among the others', lowest
+   * first, in tens: what an entity sounds (10, 20), the player, which places its
+   * camera (30), then the scripts (40), which find a source to play from
+   * `onAwake` and read that camera in `onLateUpdate`. Declared, since a module
+   * registers after the kernel.
+   */
+  readonly order: number;
+  /**
    * The behaviour for one component of the type, or `null` for one that
    * declines — an audio source with no audio engine to play through.
    *

@@ -13,6 +13,7 @@ const UNPLACED_LIGHTS: ReadonlySet<LightKind> = new Set(['ambient', 'hemisphere'
 export const lightType = defineComponent({
   id: 'light',
   label: 'Light',
+  order: 30,
   version: 1,
   schema: lightSchema,
   runtime: true,

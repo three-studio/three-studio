@@ -95,5 +95,6 @@ export const textureKind = defineAssetKind({
   version: 1,
   label: 'Texture',
   plural: 'Textures',
+  order: 20,
   settings: textureSettings,
 });

@@ -37,8 +37,8 @@ export interface CoreRegistries {
 /** The core's registries, empty. A root fills them by activating. */
 export function createCoreRegistries(): CoreRegistries {
   return {
-    components: new Registry('component type'),
-    assetKinds: new Registry('asset kind'),
+    components: new Registry('component type', ({ order }) => order),
+    assetKinds: new Registry('asset kind', ({ order }) => order),
     importers: new Registry('importer'),
     settings: new Registry('setting'),
   };

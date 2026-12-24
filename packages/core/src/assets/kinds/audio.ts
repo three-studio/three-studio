@@ -66,5 +66,6 @@ export const audioKind = defineAssetKind({
   version: 1,
   label: 'Audio',
   plural: 'Audio',
+  order: 70,
   settings: audioSettings,
 });

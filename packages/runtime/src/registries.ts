@@ -47,11 +47,8 @@ export interface RuntimeRegistries extends CoreRegistries {
 }
 
 /*
- * The kernel's own, in the order they used to register in. The systems' is the
- * order the slices were imported in. The behaviours' is the order the runtime
- * imported their modules in, and it is the order each phase runs them in: a
- * script's `onLateUpdate` runs after the player controller has placed its
- * camera for the frame, and reads it there.
+ * The kernel's own. The systems are in the order the slices were imported in;
+ * a behaviour declares its place.
  */
 const SYSTEMS: readonly SystemDefinition[] = [
   meshSystem,
@@ -100,7 +97,7 @@ export function createRuntimeRegistries(): RuntimeRegistries {
   return {
     ...createCoreRegistries(),
     systems: new Registry('system'),
-    behaviours: new Registry('behaviour'),
+    behaviours: new Registry('behaviour', ({ order }) => order),
     subsystems: new Registry('subsystem'),
     scriptMembers: new Registry('script contribution'),
   };

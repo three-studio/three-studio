@@ -76,6 +76,13 @@ export interface ComponentDefinition<C extends Component<string, object> = Compo
   /** What the type is called wherever the editor names it: a pane's heading, the Add Component menu, a message. */
   readonly label: string;
   /**
+   * Where it stands among the types, lowest first, in tens, so that one fits
+   * between two: in the Inspector, in the Add Component menu, in whatever reads
+   * an entity's components. Its own to say, a module's as the kernel's: see
+   * `Registry`.
+   */
+  readonly order: number;
+  /**
    * The version of the type's fields, for a type written as a schema: moved
    * whenever they change, so that data written with other fields is refused
    * by name rather than read as if it were this type's.
@@ -204,6 +211,8 @@ export function defineComponent<const Id extends string, const S extends Schema>
    */
   readonly id: Id & Component<Id, Infer<S>>['type'];
   readonly label: string;
+  /** See `ComponentDefinition.order`. */
+  readonly order: number;
   /** See `ComponentDefinition.version`. A type starts at 1. */
   readonly version: number;
   readonly schema: S;
@@ -222,7 +231,7 @@ export function defineComponent<const Id extends string, const S extends Schema>
   /** Left out, a component of the type stays with its entity. */
   readonly followsDrawing?: (component: Component<Id, Infer<S>>) => boolean;
 }): ComponentDefinition<Component<Id, Infer<S>>> {
-  const { id: type, label, version, schema, runtime, addable } = description;
+  const { id: type, label, order, version, schema, runtime, addable } = description;
   const plan = planFields(schema);
   // A copy of the defaults each time: a vector is an array, and two
   // components sharing one would be edited together.
@@ -231,6 +240,7 @@ export function defineComponent<const Id extends string, const S extends Schema>
   return {
     id: type,
     label,
+    order,
     version,
     schema,
     runtime,

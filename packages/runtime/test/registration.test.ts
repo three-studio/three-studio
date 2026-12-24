@@ -18,7 +18,7 @@ describe('built-in registrations', () => {
     const script = registries.behaviours.get('script');
     if (!script) throw new Error('script behaviour is not registered');
 
-    expect(() => registries.behaviours.register({ id: 'script', create: () => null })).toThrow(
+    expect(() => registries.behaviours.register({ id: 'script', order: 40, create: () => null })).toThrow(
       /already registered/,
     );
     expect(registries.behaviours.get('script')).toBe(script);

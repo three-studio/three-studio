@@ -90,6 +90,7 @@ describe('the kernel’s asset kinds', () => {
         version: 1,
         label: 'Broken',
         plural: 'Broken',
+        order: 10,
         settings: { size: { type: 'number', label: 'Size', default: 1, shownWhen: { field: 'none', equals: true } } },
       }),
     ).toThrow(/contradicts itself/);

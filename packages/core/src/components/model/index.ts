@@ -8,6 +8,7 @@ import { modelSchema } from './schema';
 export const modelType = defineComponent({
   id: 'model',
   label: 'Model',
+  order: 20,
   version: 1,
   schema: modelSchema,
   runtime: true,

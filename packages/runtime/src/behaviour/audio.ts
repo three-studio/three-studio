@@ -313,6 +313,7 @@ export function audioListenerOn(audio: AudioEngine, target: BehaviourTarget): Be
 
 export const audioSourceBehaviour: BehaviourDefinition = {
   id: 'audioSource',
+  order: 10,
   create(target, world) {
     // No audio engine at all — a host that never handed one over, or a browser
     // with no Web Audio. The component is inert rather than broken.
@@ -323,6 +324,7 @@ export const audioSourceBehaviour: BehaviourDefinition = {
 
 export const audioListenerBehaviour: BehaviourDefinition = {
   id: 'audioListener',
+  order: 20,
   create(target, world) {
     const audio = audioOf(world);
     return audio === null ? null : audioListenerOn(audio, target);

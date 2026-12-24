@@ -7,6 +7,7 @@ import { colliderSchema, createColliderShape, type ColliderComponent, type Colli
 export const colliderType = defineComponent({
   id: 'collider',
   label: 'Collider',
+  order: 60,
   version: 1,
   schema: colliderSchema,
   runtime: true,

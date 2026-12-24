@@ -5,6 +5,7 @@ import { scriptSchema } from './schema';
 export const scriptType = defineComponent({
   id: 'script',
   label: 'Script',
+  order: 100,
   version: 1,
   schema: scriptSchema,
   runtime: true,

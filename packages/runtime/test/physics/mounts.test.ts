@@ -58,6 +58,7 @@ const heardIn = new WeakMap<World, Map<string, [Hook, string][]>>();
 const registries = builtInRegistries();
 registries.behaviours.register({
   id: 'collider',
+  order: 90,
   create: ({ entity }, world) => {
     const record = (hook: Hook, other: string) => {
       const log = heardIn.get(world) ?? new Map<string, [Hook, string][]>();

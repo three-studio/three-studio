@@ -40,6 +40,7 @@ const heard = new Map<string, string[]>();
 const registries = builtInRegistries();
 registries.behaviours.register({
   id: 'collider',
+  order: 90,
   create: ({ entity }) => ({
     onCollisionEnter: ({ other }) => heard.set(entity.id, [...(heard.get(entity.id) ?? []), other]),
   }),

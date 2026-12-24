@@ -49,9 +49,9 @@ describe('core knows about every component folder it has', () => {
     expect([...activated].sort()).toEqual(typeFolders('core'));
   });
 
-  it('activates them in the order the Add Component menu offers them', () => {
-    // The menu lists what is addable in registration order, which used to be
-    // the order of the registering imports: moving a line reordered the menu.
+  it('lists them in the order the Inspector and the Add Component menu show', () => {
+    // Each type declares its place, so that a line moved in the activation, or
+    // a type moved into a module, moves nothing a person sees.
     const registries = createCoreRegistries();
     activateCore(registries);
 

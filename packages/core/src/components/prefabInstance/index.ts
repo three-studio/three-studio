@@ -8,6 +8,7 @@ import { prefabInstanceSchema } from './schema';
 export const prefabInstanceType = defineComponent({
   id: 'prefabInstance',
   label: 'Prefab',
+  order: 110,
   version: 1,
   schema: prefabInstanceSchema,
   runtime: true,

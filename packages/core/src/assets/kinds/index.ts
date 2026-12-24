@@ -22,7 +22,7 @@ export {
 export { modelFormat, modelKind, type ModelFormat, type ModelSettings } from './model';
 export { textureKind, type TextureEncoding, type TextureSettings } from './texture';
 
-/** The kernel's kinds, in the order the Project panel's filters list them. */
+/** The kernel's kinds. Where each stands among the others is its own `order`. */
 export const KERNEL_ASSET_KINDS: readonly AssetKindDefinition[] = [
   modelKind,
   textureKind,

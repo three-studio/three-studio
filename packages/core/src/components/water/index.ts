@@ -5,6 +5,7 @@ import { waterSchema } from './schema';
 export const waterType = defineComponent({
   id: 'water',
   label: 'Water',
+  order: 130,
   version: 1,
   schema: waterSchema,
   runtime: true,
