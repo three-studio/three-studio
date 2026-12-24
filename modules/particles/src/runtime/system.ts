@@ -2,6 +2,7 @@ import type { EntityId } from '@three-studio/core';
 import type { ParticleEmitterComponent } from '@three-studio/particles/core';
 import {
   ComponentSystem,
+  defineSystem,
   ENTITY_ID_KEY,
   type SystemContext,
   type SystemHandle,
@@ -223,6 +224,8 @@ export class ParticleEmitterSystem extends ComponentSystem<
     return { hold, map: hold.texture };
   }
 }
+
+export const particleEmitterSystem = defineSystem('particleEmitter', () => new ParticleEmitterSystem());
 
 /** Scratch: an emitter's colour on its way from `#rrggbb` to the shader's linear RGB. */
 const _colour = new Color();

@@ -35,11 +35,12 @@ import {
   createEditorRegistries,
   defineCommand,
   type EditorRegistries,
+  type EditorServices,
 } from '@three-studio/editor';
 import { callHost, listenHost } from '@three-studio/host-api';
 import { createProject, type BackendRegistries } from '@three-studio/project';
 import type { MenuEntry } from '@three-studio/ui';
-import { AssetCache, NULL_ASSET_RESOLVER, StudioTime, World, activateRuntime } from '@three-studio/runtime';
+import { AssetCache, Game, NO_SCRIPTS, NULL_ASSET_RESOLVER, StudioTime, World, activateRuntime } from '@three-studio/runtime';
 import { createElement, isValidElement, type ReactNode } from 'react';
 import { Group, PerspectiveCamera, Vector3 } from 'three/webgpu';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -48,6 +49,7 @@ import { builtInRegistries as backendRegistries } from '../apps/desktop/test/reg
 import { readBuild } from '../apps/web-template/src/manifest';
 import { contextFor, currentContext } from '../packages/editor/src/commands/command';
 import { addEntity } from '../packages/editor/src/commands/sceneCommands';
+import { contributedStores, watchServices } from '../packages/editor/src/services/services';
 import { paletteEntries } from '../packages/editor/src/shell/palette';
 import { PanelContext, panelOptions } from '../packages/editor/src/shell/panel';
 import { commandSnapshot, toolbarItems } from '../packages/editor/src/shell/toolbars';
@@ -67,7 +69,6 @@ import {
 } from '../packages/editor/src/panels/hierarchyContributions';
 import {
   BrushOptions,
-  FlagButton,
   PROBE_MENU,
   activate,
   brush,
@@ -75,7 +76,7 @@ import {
   lockButton,
   lockRow,
   ping,
-  probeOf,
+  probeService,
   ProbeStage,
   ProbeStatus,
   probeOverlay,
@@ -85,8 +86,9 @@ import {
 } from './probe/editor';
 import { activate as activateProbeBackend } from './probe/backend';
 import { noteWritten, writeNote } from './probe/host-api';
-import { activate as activateProbeCore, probeLevel, probeMarks, probeNoteKind } from './probe/core';
+import { activate as activateProbeCore, probeLevel, probeMarks, probeNoteKind, probeSignType, probeTapeKind } from './probe/core';
 import { probeNoteView } from './probe/editor';
+import { activate as activateProbeRuntime } from './probe/runtime';
 import { placeAsset } from '../packages/editor/src/commands/placeEntity';
 import { deriveRows } from '../packages/editor/src/inspector/derivePane';
 import { assetFace } from '../packages/editor/src/panels/project/face';
@@ -113,9 +115,13 @@ function withProbe(): EditorRegistries {
   activateEditor(registries);
   // Each part after the kernel's of its layer, as a root activates a module.
   activateProbeCore(registries);
+  activateProbeRuntime(registries);
   activate(registries);
   return registries;
 }
+
+/** What the probe's service holds in a window. */
+const probeIn = (services: EditorServices) => probeService.of(services).store.getState();
 
 /** The main's registries as its root fills them: the kernel's, then the probe's core and backend parts. */
 function mainWithProbe(): BackendRegistries {
@@ -146,7 +152,8 @@ describe('the probe', () => {
     const allowed = {
       core: ['@three-studio/core'],
       'host-api': ['@three-studio/core', '@three-studio/host-api'],
-      editor: ['@three-studio/core', '@three-studio/host-api', '@three-studio/editor', 'lucide-react', 'react', 'three/webgpu', './core', './host-api'],
+      runtime: ['@three-studio/core', '@three-studio/runtime', 'three/webgpu', './core'],
+      editor: ['@three-studio/core', '@three-studio/host-api', '@three-studio/editor', 'lucide-react', 'react', 'three/webgpu', 'zustand', './core', './host-api'],
       backend: ['@three-studio/core', '@three-studio/project', 'node:fs/promises', 'node:path', './core', './host-api'],
     };
     for (const [part, entries] of Object.entries(allowed)) {
@@ -178,9 +185,9 @@ describe('a module command', () => {
     const command = id === null ? undefined : registries.commands.get(id);
     command?.run(currentContext(registries, services));
 
-    expect(probeOf(services).pings).toBe(1);
+    expect(probeIn(services).pings).toBe(1);
     // The state is the window's: another window's probe has pinged nothing.
-    expect(probeOf(testServices({ registries })).pings).toBe(0);
+    expect(probeIn(testServices({ registries })).pings).toBe(0);
     expect(services.shortcuts.hint(ping.id)).toBe('F7');
   });
 
@@ -281,7 +288,7 @@ describe('a module’s menus', () => {
     expect(flagRow()?.checked).toBe(false);
 
     flagRow()?.onSelect?.();
-    expect(probeOf(services).flagged).toBe(true);
+    expect(probeIn(services).flagged).toBe(true);
     expect(flagRow()?.checked).toBe(true);
     const listed = paletteEntries(registries, currentContext(registries, services)).find((entry) => entry.id === flag.id);
     expect(listed?.checked).toBe(true);
@@ -289,7 +296,7 @@ describe('a module’s menus', () => {
 });
 
 describe('a module’s toolbar items', () => {
-  it('places a command’s button and a control of its own among the kernel’s, by order', () => {
+  it('places a command’s button among the kernel’s, by order, and in the Project panel’s bar', () => {
     const registries = withProbe();
     expect(toolbarItems(registries, 'edit.view').map((item) => item.id)).toEqual([
       'gizmos',
@@ -298,9 +305,9 @@ describe('a module’s toolbar items', () => {
       'animate',
       'edit.stats',
     ]);
-    const end = toolbarItems(registries, 'main.end');
-    expect(end.map((item) => item.id)).toEqual(['backend', 'layouts', 'probe.flag']);
-    expect(end.at(-1)?.show).toEqual({ component: FlagButton });
+    expect(toolbarItems(registries, 'main.end').map((item) => item.id)).toEqual(['backend', 'layouts', 'probe.flag']);
+    // Where the notes it writes are listed.
+    expect(toolbarItems(registries, 'project.view').map((item) => item.id)).toEqual(['probe.writeHello']);
   });
 
   it('shows its command’s answers on its button, which move when the command runs', () => {
@@ -310,7 +317,12 @@ describe('a module’s toolbar items', () => {
     const before = snapshot();
     expect(before).toBe(['Probe: Flag', true, false, false].join('\n'));
 
+    // As the button follows the window: the state is the probe's service's, which
+    // the kernel knows by its store alone.
+    const asked = vi.fn();
+    onTestFinished(watchServices(services, asked));
     flag.run(currentContext(registries, services));
+    expect(asked).toHaveBeenCalledTimes(1);
     expect(snapshot()).toBe(['Probe: Flag', true, false, true].join('\n'));
   });
 });
@@ -427,7 +439,7 @@ describe('a module’s viewport tool', () => {
     // A hover after the release adds nothing.
     handlers.move?.(at(40));
 
-    expect(probeOf(services).strokes).toEqual([3]);
+    expect(probeIn(services).strokes).toEqual([3]);
   });
 
   it('is picked by its key, by position, beside the kernel’s', () => {
@@ -520,7 +532,11 @@ describe('a module’s marks and buttons on the Hierarchy’s rows', () => {
     expect(registries.rowButtons.values().map(({ id }) => id)).toEqual(['visibility', 'delete', 'probe.lock']);
     expect(rowButtonResting(lockButton, row('Lamp'), context)).toBeNull();
 
+    // What the Hierarchy asks its rows again for.
+    const asked = vi.fn();
+    for (const store of contributedStores(services)) onTestFinished(store.subscribe(asked));
     lockRow.run(contextFor(registries, services, [row('Lamp').entity.id]));
+    expect(asked).toHaveBeenCalledTimes(1);
     expect(rowButtonResting(lockButton, row('Lamp'), context)).toBe(lockButton.shows?.icon);
     expect(rowButtonLabel(lockButton, row('Lamp'), context)).toBe('Unlock');
     expect(rowButtonResting(lockButton, row('Probe'), context)).toBeNull();
@@ -541,6 +557,53 @@ describe('a module’s marks and buttons on the Hierarchy’s rows', () => {
     expect(decorateRow(decorations, row('Probe'), context)).toEqual({ problems: ['Probed'] });
     expect(decorateRow(decorations, row('Lamp'), context)).toBeNull();
     expect(lines().filter((line) => line.includes('probe.faulty'))).toHaveLength(1);
+  });
+});
+
+describe('a module where a world runs', () => {
+  const TAPE = createAssetId();
+
+  it('has its files read by its own loader, held by its behaviour, and forgotten once nothing names them', async () => {
+    const registries = withProbe();
+    const assets = new AssetCache(registries, {
+      resolver: {
+        url: (id) => (id === TAPE ? 'data:,two%20words' : null),
+        settings: (id) => (id === TAPE ? probeTapeKind.create() : null),
+      },
+      idleBudgetBytes: 0,
+    });
+    const sign = createEntity('Sign', [{ ...probeSignType.create(), tape: TAPE }]);
+    const game = new Game({
+      time: new StudioTime(),
+      source: { read: () => Promise.reject(new Error('it has one scene')) },
+      registries: withoutPhysics(registries),
+      assets,
+      scripts: NO_SCRIPTS,
+      settings: noOverrides(),
+    });
+    onTestFinished(() => game.dispose());
+    const fetched = vi.spyOn(globalThis, 'fetch');
+    onTestFinished(() => fetched.mockRestore());
+
+    await game.start('Entry', sceneWith([sign]));
+    const world = assertDefined(game.world, 'the game’s world');
+    const object = assertDefined(world.binder.getObject(sign.entity.id), 'the sign');
+    await vi.waitFor(() => expect(object.userData['says']).toBe('two words'));
+    game.update(0.5);
+    expect(object.rotation.y).toBeCloseTo(0.5);
+    // The scene that names it, and the sign: one file, read once.
+    expect(assets.stats).toMatchObject({ entries: 1, held: 2 });
+    expect(fetched).toHaveBeenCalledTimes(1);
+
+    world.destroy(sign.entity.id);
+    game.update(0);
+    expect(assets.stats).toMatchObject({ entries: 1, held: 1 });
+    game.dispose();
+    expect(assets.stats).toEqual({ entries: 0, held: 0, idleBytes: 0 });
+  });
+
+  it('runs its behaviour at the order it declares, among the kernel’s it registered after', () => {
+    expect(withProbe().behaviours.values().map(({ id }) => id)).toEqual(['playerController', 'probeSign', 'script']);
   });
 });
 
@@ -619,7 +682,7 @@ describe('a module’s asset kind', () => {
 
   it('is listed after the kernel’s, and claims its double extension before the material importer’s `.json`', () => {
     const registries = withProbe();
-    expect(registries.assetKinds.values().map((kind) => kind.plural).at(-1)).toBe('Probe notes');
+    expect(registries.assetKinds.values().map((kind) => kind.plural).slice(-2)).toEqual(['Probe notes', 'Probe tapes']);
     expect(assetKindForFile(registries, 'Hello.probe-note.json')).toBe('probe.note');
     expect(assetKindForFile(builtInRegistries(), 'Hello.probe-note.json')).toBe('material');
   });

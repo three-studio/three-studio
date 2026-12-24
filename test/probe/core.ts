@@ -2,9 +2,11 @@ import {
   AssetImporter,
   combineDisposables,
   defineAssetKind,
+  defineComponent,
   defineSetting,
   fixedId,
   valueLibrary,
+  type Component,
   type CoreRegistries,
   type Disposable,
   type Infer,
@@ -13,9 +15,9 @@ import {
 
 /*
  * The probe's core part, as a module writes it — against core's entry point
- * alone —: two settings of its own, in a category of its own, and an asset kind
- * with its importer, which the kernel reads, writes and shows without naming
- * any of them. `test/probe.test.ts` checks each.
+ * alone —: two settings of its own, in a category of its own, two asset kinds
+ * with their importers and a component type, which the kernel reads, writes and
+ * shows without naming any of them. `test/probe.test.ts` checks each.
  */
 
 export const PROBE_CATEGORY = fixedId('settingsCategory', 'probe');
@@ -45,10 +47,22 @@ const noteSettings = {
 
 export type ProbeNoteSettings = { readonly kind: 'probe.note' } & Infer<typeof noteSettings>;
 
-// Its line of the asset kinds, written where the kind is defined.
+export type ProbeTapeSettings = { readonly kind: 'probe.tape' };
+
+const signSchema = {
+  tape: { type: 'asset', label: 'Tape', kind: 'probe.tape' },
+} as const satisfies Schema;
+
+export type ProbeSign = Component<'probeSign', Infer<typeof signSchema>>;
+
+// Its lines of the asset kinds and of the component types, written where each is defined.
 declare module '@three-studio/core' {
   interface AssetKinds {
     'probe.note': ProbeNoteSettings;
+    'probe.tape': ProbeTapeSettings;
+  }
+  interface ComponentTypes {
+    probeSign: ProbeSign;
   }
 }
 
@@ -72,12 +86,46 @@ export class ProbeNoteImporter extends AssetImporter<ProbeNoteSettings> {
   override readonly suffixes = ['.probe-note.json'];
 }
 
+/**
+ * A kind whose assets are files, which the probe's runtime part loads. Not the
+ * note's: a library's assets ship as documents, and a build has no file of one.
+ */
+export const probeTapeKind = defineAssetKind({
+  id: 'probe.tape',
+  version: 1,
+  label: 'Probe tape',
+  plural: 'Probe tapes',
+  order: 1010,
+  settings: {},
+});
+
+export class ProbeTapeImporter extends AssetImporter<ProbeTapeSettings> {
+  readonly id = fixedId('importer', 'probe.tape');
+  protected readonly definition = probeTapeKind;
+  readonly directory = 'probe-tapes';
+  readonly extensions = ['tape'];
+}
+
+/** A sign, which says its tape in a world. */
+export const probeSignType = defineComponent({
+  id: 'probeSign',
+  label: 'Probe Sign',
+  order: 1000,
+  version: 1,
+  schema: signSchema,
+  runtime: true,
+  addable: true,
+});
+
 export function activate(registries: CoreRegistries): Disposable {
   return combineDisposables([
     registries.settings.register(probeLevel),
     registries.settings.register(probeMarks),
-    // The kind before its importer, as the kernel's.
+    // Each kind before its importer, as the kernel's.
     registries.assetKinds.register(probeNoteKind),
     registries.importers.register(new ProbeNoteImporter()),
+    registries.assetKinds.register(probeTapeKind),
+    registries.importers.register(new ProbeTapeImporter()),
+    registries.components.register(probeSignType),
   ]);
 }

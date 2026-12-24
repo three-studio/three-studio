@@ -6,6 +6,9 @@ import { base } from './bench/features/base';
 import { everythingMeasured, registriesAlone } from './bench/measured';
 import type { ModuleBench } from './bench/moduleBench';
 import { costOf, LINEAR, NOTHING, removalGrowth, type ModuleCost } from './bench/moduleCost';
+import { bench as probe } from './probe/bench';
+import { activate as activateProbeCore } from './probe/core';
+import { activate as activateProbeRuntime } from './probe/runtime';
 
 /*
  * What each module costs a game, measured alone: the kernel, the module and
@@ -132,4 +135,16 @@ describe('alone', () => {
       });
     });
   }
+
+  // A module in all but its folder: what its measure file says is read as theirs are.
+  it('the probe costs nothing at rest, what its bench says at work, and gives all of it back', async () => {
+    const registries = registriesAlone(base.id, measured);
+    activateProbeCore(registries);
+    activateProbeRuntime(registries);
+    const cost = await costOf(registries, probe);
+    expect(cost.atRest - kernel.atRest).toBeLessThan(NOTHING);
+    expect(cost.atWork - kernel.atRest).toBeLessThanOrEqual(probe.bytesPerFrame);
+    expect(cost.held).toEqual({ atRest: 0, before: 0, after: 0 });
+    expect(cost.keptByRound).toBeLessThan(FLAT);
+  });
 });

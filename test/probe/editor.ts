@@ -1,10 +1,10 @@
 import { combineDisposables, createEntity, fixedId, type AssetEntry, type Disposable, type EntityId } from '@three-studio/core';
 import {
-  CommandButton,
   EDIT_MENU,
   HIERARCHY_ROW_MENU,
   INSPECTOR_PANEL,
   defineCommand,
+  defineWindowService,
   overlayToggle,
   placeTemplate,
   settingDrawer,
@@ -12,20 +12,22 @@ import {
   useServices,
   useStage,
   type EditorRegistries,
-  type AssetKindView,
   type EditorServices,
+  type AssetKindView,
   type HierarchyDecoration,
   type Panel,
   type RowButton,
   type ToolPointer,
   type ToolView,
   type ViewportTool,
+  type WindowService,
   type WorldOverlay,
 } from '@three-studio/editor';
 import { callHost } from '@three-studio/host-api';
-import { Flag, Lock, LockOpen, Radar, ScanEye } from 'lucide-react';
-import { createElement, useSyncExternalStore } from 'react';
+import { Flag, Lock, LockOpen, NotebookPen, Radar, ScanEye } from 'lucide-react';
+import { createElement } from 'react';
 import { Group, Mesh, MeshBasicMaterial, RingGeometry } from 'three/webgpu';
+import { createStore, useStore, type StoreApi } from 'zustand';
 // Its own core part, as a module imports `@three-studio/<id>/core`.
 import { PROBE_CATEGORY, probeMarks, probeNoteKind } from './core';
 import { writeNote } from './host-api';
@@ -37,40 +39,35 @@ import { writeNote } from './host-api';
  * one, and that no kernel file had to change for it.
  */
 
-/**
- * What the probe keeps per window: how often its gestures ran there, the state
- * its flag toggles, and who follows that state — the window's services cannot
- * see it, so a view that shows it listens here.
- */
+/** What the probe keeps per window. */
 export interface ProbeState {
-  pings: number;
-  flagged: boolean;
-  readonly listeners: Set<() => void>;
+  /** How often its gesture ran there. */
+  readonly pings: number;
+  /** What its flag toggles. */
+  readonly flagged: boolean;
   /** How many points each of the brush's finished strokes had. */
-  readonly strokes: number[];
+  readonly strokes: readonly number[];
   /** The brush's one option: whether its strokes erase. */
-  erasing: boolean;
+  readonly erasing: boolean;
   /** The entities its lock button has locked: a state of the probe's own, which the row shows at rest. */
-  readonly locked: Set<EntityId>;
+  readonly locked: ReadonlySet<EntityId>;
 }
 
-const states = new WeakMap<EditorServices, ProbeState>();
-
-/** The probe's state in a window, made on first ask: a module's accessor, keyed by the window's services. */
-export function probeOf(services: EditorServices): ProbeState {
-  const known = states.get(services);
-  if (known !== undefined) return known;
-  const made = {
-    pings: 0,
-    flagged: false,
-    listeners: new Set<() => void>(),
-    strokes: [],
-    erasing: false,
-    locked: new Set<EntityId>(),
-  };
-  states.set(services, made);
-  return made;
+/**
+ * The probe's service, made once for each window and reached by its definition.
+ * The kernel knows it by its store alone, which is what has a button, an open
+ * menu and a Hierarchy row ask the probe's code again when its state moves.
+ */
+interface ProbeService extends WindowService {
+  readonly store: StoreApi<ProbeState>;
 }
+
+export const probeService = defineWindowService<ProbeService>({
+  id: fixedId('windowService', 'probe'),
+  create: () => ({
+    store: createStore<ProbeState>(() => ({ pings: 0, flagged: false, strokes: [], erasing: false, locked: new Set() })),
+  }),
+});
 
 /** A gesture of the probe's own, prefixed by its id, on a key no kernel command claims. */
 export const ping = defineCommand({
@@ -78,9 +75,7 @@ export const ping = defineCommand({
   label: () => 'Probe: Ping',
   keys: ['F7'],
   can: () => true,
-  run: (ctx) => {
-    probeOf(ctx.services).pings += 1;
-  },
+  run: ({ services }) => probeService.of(services).store.setState(({ pings }) => ({ pings: pings + 1 })),
 });
 
 /** A gesture that toggles a state of the probe's own, which it says through `checked`. */
@@ -88,30 +83,9 @@ export const flag = defineCommand({
   id: fixedId('command', 'probe.flag'),
   label: () => 'Probe: Flag',
   can: () => true,
-  checked: (ctx) => probeOf(ctx.services).flagged,
-  run: (ctx) => {
-    const probe = probeOf(ctx.services);
-    probe.flagged = !probe.flagged;
-    for (const listener of probe.listeners) listener();
-  },
+  checked: ({ services }) => probeService.of(services).store.getState().flagged,
+  run: ({ services }) => probeService.of(services).store.setState(({ flagged }) => ({ flagged: !flagged })),
 });
-
-/**
- * The flag's button, as a module shows a command that reads the module's own
- * state: a component of its own following that state, the command's button
- * inside it, rendered again with it.
- */
-export function FlagButton() {
-  const probe = probeOf(useServices());
-  useSyncExternalStore(
-    (onChange) => {
-      probe.listeners.add(onChange);
-      return () => probe.listeners.delete(onChange);
-    },
-    () => probe.flagged,
-  );
-  return createElement(CommandButton, { command: flag.id, icon: Flag });
-}
 
 /** The probe's own menu in the bar. */
 export const PROBE_MENU = fixedId('menu', 'probe');
@@ -139,33 +113,11 @@ function BrushIcon({ size = 16, className }: { readonly size?: number; readonly 
   );
 }
 
-/** Follows the probe's own state in a window, rendering again with it. */
-function useProbe(): ProbeState {
-  const probe = probeOf(useServices());
-  useSyncExternalStore(
-    (onChange) => {
-      probe.listeners.add(onChange);
-      return () => probe.listeners.delete(onChange);
-    },
-    () => probe.erasing,
-  );
-  return probe;
-}
-
 /** The brush's options in the edit toolbar while it is the tool: a toggle of its erase mode. */
 export function BrushOptions() {
-  const probe = useProbe();
-  return createElement(
-    'button',
-    {
-      'aria-pressed': probe.erasing,
-      onClick: () => {
-        probe.erasing = !probe.erasing;
-        for (const listener of probe.listeners) listener();
-      },
-    },
-    'Erase',
-  );
+  const { store } = probeService.of(useServices());
+  const erasing = useStore(store, (s) => s.erasing);
+  return createElement('button', { 'aria-pressed': erasing, onClick: () => store.setState({ erasing: !erasing }) }, 'Erase');
 }
 
 /**
@@ -200,7 +152,10 @@ export const brush: ViewportTool = {
         if (points !== null) points += 1;
       },
       release: (_pointer, cancelled) => {
-        if (points !== null && !cancelled) probeOf(view.services).strokes.push(points);
+        if (points !== null && !cancelled) {
+          const { store } = probeService.of(view.services);
+          store.setState({ strokes: [...store.getState().strokes, points] });
+        }
         points = null;
       },
       dispose: () => {
@@ -233,7 +188,8 @@ export const toggleProbeOverlay = overlayToggle(probeOverlay, {
 
 /** A word of the probe's in the status bar, before the engine's version. */
 export function ProbeStatus() {
-  return createElement('span', null, `Probe: ${probeOf(useServices()).pings} pings`);
+  const pings = useStore(probeService.of(useServices()).store, (s) => s.pings);
+  return createElement('span', null, `Probe: ${pings} pings`);
 }
 
 /** A note over the stage, under the capture hint, while the game runs: an item reads the stage to decide. */
@@ -254,12 +210,16 @@ export const lockRow = defineCommand({
   label: () => 'Probe: Lock',
   can: () => true,
   run: (ctx) => {
-    const { locked } = probeOf(ctx.services);
+    const { store } = probeService.of(ctx.services);
+    const locked = new Set(store.getState().locked);
     for (const id of ctx.selection.ids) {
       if (!locked.delete(id)) locked.add(id);
     }
+    store.setState({ locked });
   },
 });
+
+const lockedIn = (services: EditorServices) => probeService.of(services).store.getState().locked;
 
 /**
  * A row button over the probe's own command, as a module adds a lock: shown
@@ -271,8 +231,8 @@ export const lockButton: RowButton = {
   command: lockRow.id,
   targets: 'row',
   icon: LockOpen,
-  label: (row, { services }) => (probeOf(services).locked.has(row.entity.id) ? 'Unlock' : 'Lock'),
-  shows: { when: (row, { services }) => probeOf(services).locked.has(row.entity.id), icon: Lock },
+  label: (row, { services }) => (lockedIn(services).has(row.entity.id) ? 'Unlock' : 'Lock'),
+  shows: { when: (row, { services }) => lockedIn(services).has(row.entity.id), icon: Lock },
 };
 
 /** Asks the probe's backend part, in the main process, for a note: every window lists it, told by the project. */
@@ -315,6 +275,7 @@ export const probeNoteView: AssetKindView = {
 
 export function activate(registries: EditorRegistries): Disposable {
   return combineDisposables([
+    registries.windowServices.register(probeService),
     registries.commands.register(ping),
     registries.commands.register(flag),
     // After Window, the kernel's last.
@@ -332,15 +293,15 @@ export function activate(registries: EditorRegistries): Disposable {
       order: 25,
       entries: [ping.id],
     }),
-    // A command's button between the edit view's Grid and Animate, and a
-    // component of its own after the Layout button.
+    // A command's button between the edit view's Grid and Animate, and one that
+    // says its state after the Layout button.
     registries.toolbar.register({
       id: fixedId('toolbarItem', 'probe.ping'),
       place: 'edit.view',
       order: 25,
       show: { command: ping.id, icon: Radar, hint: 'Counts its presses' },
     }),
-    registries.toolbar.register({ id: fixedId('toolbarItem', 'probe.flag'), place: 'main.end', order: 30, show: { component: FlagButton } }),
+    registries.toolbar.register({ id: fixedId('toolbarItem', 'probe.flag'), place: 'main.end', order: 30, show: { command: flag.id, icon: Flag } }),
     registries.panels.register(probePanel),
     registries.tools.register(brush),
     registries.toolbar.register({ id: fixedId('toolbarItem', 'probe.status'), place: 'status.end', order: 5, show: { component: ProbeStatus } }),
@@ -359,6 +320,13 @@ export function activate(registries: EditorRegistries): Disposable {
     registries.commands.register(lockRow),
     registries.rowButtons.register(lockButton),
     registries.commands.register(writeHello),
+    // In the Project panel's bar, where the note it writes is listed.
+    registries.toolbar.register({
+      id: fixedId('toolbarItem', 'probe.writeHello'),
+      place: 'project.view',
+      order: 10,
+      show: { command: writeHello.id, icon: NotebookPen },
+    }),
     // On a Hierarchy row, when one entity is aimed at.
     registries.menuSections.register({
       id: fixedId('menuSection', 'probe.row'),

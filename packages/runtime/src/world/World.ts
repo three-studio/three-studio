@@ -514,11 +514,9 @@ export class World {
    * may read what those before it provide.
    */
   private async makeSubsystems(): Promise<void> {
-    // Each in the order it was registered, and awaited, so one may read what
-    // those before it provide: the behaviours, registered after input,
-    // physics and audio, reach all three from the moment they are built —
-    // a controller looks its rigid body up as it is made, and one made
-    // before physics would find none and fly.
+    // The behaviours, registered after input and physics, reach both from the
+    // moment they are built — a controller looks its rigid body up as it is
+    // made, and one made before physics would find none and fly.
     const definitions = this.options.registries.subsystems.values();
     for (const definition of definitions) {
       const subsystem = await definition.create(this);

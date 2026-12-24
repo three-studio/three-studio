@@ -83,6 +83,9 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   après la dernière prise, au-delà de son budget, à la frame suivante. Ce qu'un monde en cours de jeu
   peut changer d'un asset — les matériaux d'un modèle — est sa copie ; géométrie et images sont
   partagées, en lecture seule.
+  Un type d'asset dit comment ses fichiers se chargent par un lecteur (`defineAssetLoader`, dans
+  `RuntimeRegistries.assetLoaders`), avec lequel une valeur se tient, typée (`cache.hold(lecteur, id)`) ; un type de
+  bibliothèque n'en a pas : ses assets partent en documents, et un build n'a pas leur fichier.
 - **Une scène tourne dans un monde.** La vue d'édition est un `World` qui ne simule rien ; Play, un device et
   le player font tourner un `World` en jeu. Ses phases sont fixes (`update`, `fixed`, `lateUpdate`,
   `renderPrep`) et le noyau tient le pas fixe ; ce qui simule est un sous-système enregistré
@@ -103,8 +106,8 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   parle à une autre par `send`, entendu à la frame suivante. L'`Object3D` reste accessible (`object3D`), hors contrat : la
   géométrie et les textures d'un modèle y sont partagées et en lecture seule. Ce qu'un module donne aux scripts
   (`this.body`, `this.audio`) est une contribution (`RuntimeRegistries.scriptMembers`), avec ses noms réservés et ses
-  lignes de typings ; `runtime/src/scripting/` ne nomme ni la physique ni l'audio, ce que `test/architecture.test.ts`
-  vérifie, et les typings d'un projet sont générés depuis les registres. Ce qu'un script voit change avec
+  lignes de typings ; `runtime/src/scripting/` ne nomme aucune fonctionnalité qui contribue, ce que
+  `test/architecture.test.ts` vérifie, et les typings d'un projet sont générés depuis les registres. Ce qu'un script voit change avec
   `SCRIPT_API_VERSION`.
 - **Un jeu tient un seul monde, où ses scènes se chargent.** Play, un device et le player font tourner un `Game` : un
   `World` pour toute la partie, où une scène se construit à part, cachée et montée par aucun sous-système, puis démarre
@@ -114,6 +117,8 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   démarrent avant l'entrée — dans le Play, sur un device et dans un build, qui les embarque. Une scène tient chaque asset qu'elle nomme, prefabs instanciables compris, de sa lecture à son
   déchargement. Deux scènes d'un monde n'ont jamais un id d'entité en commun : un chargement en conflit est refusé avec
   un diagnostic, et un switch l'est avant de quitter la scène active.
+  Son hôte le tient suspendu (`setSuspended`) quand Play est en pause ou que personne ne regarde la page, et chaque
+  sous-système l'apprend : ce qui continue entre deux frames, un son, s'arrête avec elles.
 - **Une frame se dessine en couches.** Chaque vue — la vue d'édition, le jeu, l'aperçu d'import, le player, le launcher —
   dessine par son `RenderHost` : la passe 3D d'une scène par une caméra, par la pile de post-traitement quand elle porte un
   effet et sinon par `renderer.render` comme avant ; puis la scène posée par-dessus ; puis les couches d'écran du monde montré
@@ -160,12 +165,24 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   un import relatif ne sort pas de sa partie. Un type de composant s'ajoute au document depuis le module
   (`declare module '@three-studio/core' { interface ComponentTypes { … } }`) et se décrit par un schéma
   (`defineComponent`), d'où viennent son type, sa fabrique, son décodeur, ses références et sa pane. Aucun
-  fichier hors du module ne l'importe ni ne nomme son id ou celui de ses types, sauf les racines de
-  composition, qui activent chaque partie de leurs couches après celle du noyau. Ajouter ou retirer un
+  fichier hors du module ne l'importe ni n'écrit comme valeur — une chaîne, une clé d'objet — son id ou celui d'un de
+  ses types, sauf les racines de composition, qui activent chaque partie de leurs couches après celle du noyau, les
+  modules partout dans le même ordre : une dépendance avant qui en dépend, puis par id. Ajouter ou retirer un
   module, c'est son dossier et ces lignes-là : `npm run typecheck` compile aussi le noyau seul
   (`tsconfig.kernel.json`), et un composant dont le module manque reste dans la scène tel qu'il a été
   trouvé. `test/architecture.test.ts` vérifie ces règles, et aucune assertion de type n'est admise dans un
   module.
+- **Un module fait tout d'une seule façon.** L'`index.ts` d'une partie tient son `activate` et ce qu'elle donne ; à
+  côté, un fichier par sorte de contribution (`schema.ts`, `kind.ts`, `loader.ts`, `pane.ts`, `menu.ts`,
+  `service.ts`…), dans un dossier par type de composant s'il y en a plusieurs. Ce qu'il enregistre s'appelle
+  `<module>.<nom>`, ou l'id du module quand il n'y en a qu'un ; `label` est le nom montré, `order` le rang, le plus
+  petit d'abord. Un ordre qui se voit se déclare : `order` d'un type de composant, d'un type d'asset, d'un behaviour.
+  Ce dont l'app tient un seul exemplaire (three, react, lucide-react, zustand) est une `peerDependency` ; une seule
+  table de `test/architecture.test.ts` dit quel dossier importe quel paquet. Une taille s'écrit par `formatBytes`, un
+  compte par `formatCount`. Un test du noyau prend ses types dans `test/samples/`.
+- **Un module se mesure seul.** `modules/<id>/test/bench.ts` donne une de ses entités, combien en font sa scène au
+  travail, et ce qu'il peut allouer par frame ; `test/moduleCosts.test.ts` en tient ce que la machine ne change pas —
+  rien au repos, un retrait linéaire, une mémoire rendue — et le scénario 8 du harnais mesure le reste.
 - **Une fenêtre parle à l'hôte par des canaux décodés aux deux bouts.** Le contrat est dans `@three-studio/host-api` :
   des tables d'appels (`HostCalls`), d'où dérivent l'API d'une fenêtre (`StudioBridge`), les canaux (`CHANNELS`, chacun
   avec le décodeur de ses arguments et celui de sa réponse) et les handlers de l'hôte (`BridgeHandlers`, total). Le
@@ -219,7 +236,10 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   (`createEditorServices(registries, host, overlays)`) avant le premier rendu ; on les lit par `useServices()` en React,
   par `ctx.services` dans une commande, par le contexte d'une extension de pane et en paramètre partout ailleurs, jamais
   par un import. Chacun tient un store privé (`ReadonlyStore`), changé par ses seules méthodes et lu par un sélecteur ;
-  aucun module de l'éditeur ne tient de store ni d'état, ce que le ratchet compte. Une fenêtre tient ses documents
+  aucun module de l'éditeur ne tient de store ni d'état, ce que le ratchet compte. Un module donne le sien par une
+  définition (`defineWindowService`, dans `EditorRegistries.windowServices`), fait une fois par fenêtre après ceux du
+  noyau et lu par `definition.of(services)` ; le noyau n'en connaît que le store, qu'il suit partout où il demande une
+  réponse au code d'un module. Une fenêtre tient ses documents
   (`services.documents`) : la scène et les prefabs ouverts dessus, chacun avec son contenu, son historique et sa
   sélection ; la vue d'édition et les panneaux montrent le plus profond. Une entrée d'historique peut porter des
   écritures d'autres fichiers, reprises avec elle mais jamais par-dessus un changement fait depuis. Changer de scène
