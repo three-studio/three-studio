@@ -1,10 +1,8 @@
 import type { AssetKindDefinition } from '../kindDefinition';
-import { audioKind } from './audio';
 import { materialKind, physicsMaterialKind, prefabKind, scriptKind, shaderKind } from './data';
 import { modelKind } from './model';
 import { textureKind } from './texture';
 
-export { audioKind, type AudioSettings, type ClipFacts } from './audio';
 export {
   MATERIAL_ASSET_VERSION,
   PHYSICS_MATERIAL_ASSET_VERSION,
@@ -30,6 +28,5 @@ export const KERNEL_ASSET_KINDS: readonly AssetKindDefinition[] = [
   physicsMaterialKind,
   prefabKind,
   shaderKind,
-  audioKind,
   scriptKind,
 ];

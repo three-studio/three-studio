@@ -1,6 +1,6 @@
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ASSET_META_SUFFIX, CACHE_DIR, activateCore, audioKind, importedAssetPath, textureKind } from '@three-studio/core';
+import { ASSET_META_SUFFIX, CACHE_DIR, activateCore, importedAssetPath, textureKind } from '@three-studio/core';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hashFile } from '../src/assets/assetFiles';
@@ -68,20 +68,6 @@ describe("what a file's bytes say", () => {
       settings: before.settings,
       importedPath: copyOf(await hashFile(file)),
     });
-  });
-
-  it('is unknown of a clip replaced: its length was the old file’s, its gain is the author’s', async () => {
-    const root = await assetsFolder();
-    const facts = { seconds: 1.5, channels: 2, sampleRate: 44_100 };
-    const file = await writeAsset(root, 'audio/step.mp3', 'a step', 'clip-step', 'audio', { gain: 0.5, facts });
-    const { index, at } = await openAssets(builtInRegistries(), root);
-    expect((await at('audio/step.mp3')).settings).toMatchObject({ gain: 0.5, facts });
-
-    await write(root, 'audio/step.mp3', 'another step');
-    await index.settled();
-
-    expect((await at('audio/step.mp3')).settings).toEqual({ ...audioKind.create(), gain: 0.5 });
-    expect(await sidecarOf(file)).toMatchObject({ hash: await hashFile(file), settings: { gain: 0.5, facts: null } });
   });
 });
 

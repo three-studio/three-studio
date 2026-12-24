@@ -1,10 +1,5 @@
 import { combineDisposables, fixedId, type Disposable } from '@three-studio/core';
 import { Axis3d, Box, ChartNoAxesColumn, Grid3x3, Timer } from 'lucide-react';
-import { menu as audioListenerMenu } from './components/audioListener/menu';
-import { overlay as audioListenerOverlay } from './components/audioListener/overlay';
-import { pane as audioSourcePane } from './components/audioSource/pane';
-import { menu as audioSourceMenu } from './components/audioSource/menu';
-import { overlay as audioSourceOverlay } from './components/audioSource/overlay';
 import { menu as cameraMenu } from './components/camera/menu';
 import { overlay as cameraOverlay } from './components/camera/overlay';
 import { pane as colliderPane } from './components/collider/pane';
@@ -28,9 +23,6 @@ import { menu as waterMenu } from './components/water/menu';
 import { overlay as waterOverlay } from './components/water/overlay';
 import { HIERARCHY_ICONS } from './components/icons';
 import { KERNEL_ASSET_KIND_VIEWS } from './assets/kindViews';
-import { audioService } from './audio/service';
-import { AuditionVolume } from './audio/toolbar';
-import { audioView } from './audio/view';
 import { ASSET_COMMANDS } from './commands/assetCommands';
 import type { Command } from './commands/command';
 import { DEVICE_COMMANDS } from './commands/deviceCommands';
@@ -78,9 +70,8 @@ import { physicsDebugOverlay } from './viewport/PhysicsDebug';
  * The kernel's editor parts, listed, and the one function that registers them.
  *
  * Each list is in the order core registers the types, which is the order an
- * entity's components are read in. Only the Add menu's shows: two types that
- * name one submenu are listed in it in this order, the audio source above the
- * listener.
+ * entity's components are read in. Only the Add menu's shows, where two types
+ * name one submenu: it lists them in this order.
  */
 
 /**
@@ -131,7 +122,6 @@ const TOOLBAR_ITEMS: readonly ToolbarItem[] = [
   // Where the edit view has it, the last of the right-hand group: the swap at
   // the press of Play and at Stop leaves it under the pointer.
   { id: fixedId('toolbarItem', 'play.stats'), place: 'play.view', order: 20, show: { command: toggleStats.id, icon: ChartNoAxesColumn } },
-  { id: fixedId('toolbarItem', 'auditionVolume'), place: 'project.view', order: 10, show: { component: AuditionVolume } },
   { id: fixedId('toolbarItem', 'selectionCount'), place: 'status.start', order: 10, show: { component: SelectionCount } },
   { id: fixedId('toolbarItem', 'engineVersion'), place: 'status.end', order: 10, show: { component: EngineVersion } },
   // Over the stage, where each has always been; each decides from the stage whether it shows.
@@ -151,7 +141,6 @@ const PANES: readonly PaneExtension[] = [
   meshPane,
   modelPane,
   colliderPane,
-  audioSourcePane,
   scriptPane,
   prefabInstancePane,
   waterPane,
@@ -162,8 +151,6 @@ const ADD_MENUS: readonly AddMenuGroup[] = [
   meshMenu,
   lightMenu,
   cameraMenu,
-  audioSourceMenu,
-  audioListenerMenu,
   waterMenu,
 ];
 
@@ -176,8 +163,6 @@ const OVERLAYS: readonly EntityOverlay[] = [
   rigidbodyOverlay,
   colliderOverlay,
   jointOverlay,
-  audioSourceOverlay,
-  audioListenerOverlay,
   scriptOverlay,
   prefabInstanceOverlay,
   playerControllerOverlay,
@@ -206,7 +191,5 @@ export function activateEditor(registries: EditorRegistries): Disposable {
     ...KERNEL_DECORATIONS.map((decoration) => registries.hierarchyDecorations.register(decoration)),
     ...KERNEL_ROW_BUTTONS.map((button) => registries.rowButtons.register(button)),
     ...KERNEL_ASSET_KIND_VIEWS.map((view) => registries.assetKindViews.register(view)),
-    registries.assetKindViews.register(audioView),
-    registries.windowServices.register(audioService),
   ]);
 }

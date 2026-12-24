@@ -10,13 +10,9 @@ import {
   type SubsystemId,
 } from '@three-studio/core';
 import type { AssetLoader } from './assets/assetLoader';
-import { audioScriptMembers } from './audio/scriptMembers';
-import { audioSubsystem } from './audio/audioSubsystem';
-import { clipLoader } from './audio/clipLoader';
 import { inputSubsystem } from './input/inputSubsystem';
 import { physicsScriptMembers } from './physics/scriptMembers';
 import { physicsSubsystem } from './physics/physicsSubsystem';
-import { audioListenerBehaviour, audioSourceBehaviour } from './behaviour/audio';
 import type { BehaviourDefinition } from './behaviour/Behaviour';
 import { batchingSubsystem } from './batchingSubsystem';
 import { behaviourSubsystem } from './behaviour/behaviours';
@@ -64,32 +60,24 @@ const SYSTEMS: readonly SystemDefinition[] = [
 ];
 
 const BEHAVIOURS: readonly BehaviourDefinition[] = [
-  audioSourceBehaviour,
-  audioListenerBehaviour,
   playerControllerBehaviour,
   scriptBehaviour,
 ];
 
-const ASSET_LOADERS: readonly AssetLoader<unknown>[] = [clipLoader];
-
-/**
- * What the kernel's features give scripts, installed into each script in this
- * order: physics' body and collision hooks, then audio's mix.
- */
-const SCRIPT_MEMBERS: readonly ScriptMembersDefinition[] = [physicsScriptMembers, audioScriptMembers];
+/** What the kernel's features give scripts: physics' body and collision hooks. */
+const SCRIPT_MEMBERS: readonly ScriptMembersDefinition[] = [physicsScriptMembers];
 
 /**
  * The kernel's subsystems, built in this order, which is also the order of two
  * at one place in a phase. The scripts before the behaviours, which make each
  * script and read what the scripts share as they do; the behaviours after the
- * four they reach, and made here, handed the registries' table of them, so
+ * three they reach, and made here, handed the registries' table of them, so
  * that the world never names it; the batching last, in the frame's last phase.
  */
 function kernelSubsystems(registries: RuntimeRegistries): readonly SubsystemDefinition[] {
   return [
     inputSubsystem,
     physicsSubsystem,
-    audioSubsystem,
     scriptsSubsystem(registries.scriptMembers),
     behaviourSubsystem(registries.behaviours),
     batchingSubsystem,
@@ -112,12 +100,12 @@ export function createRuntimeRegistries(): RuntimeRegistries {
 }
 
 /**
- * Registers the kernel's asset loaders, systems, behaviours, subsystems and
- * script members. Disposing takes them out again.
+ * Registers the kernel's systems, behaviours, subsystems and script members.
+ * Disposing takes them out again. It has no asset loader to register: models
+ * and images are the cache's own to open.
  */
 export function activateRuntime(registries: RuntimeRegistries): Disposable {
   return combineDisposables([
-    ...ASSET_LOADERS.map((loader) => registries.assetLoaders.register(loader)),
     ...SYSTEMS.map((system) => registries.systems.register(system)),
     ...BEHAVIOURS.map((behaviour) => registries.behaviours.register(behaviour)),
     ...kernelSubsystems(registries).map((subsystem) => registries.subsystems.register(subsystem)),

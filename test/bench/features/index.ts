@@ -1,5 +1,4 @@
 import type { Feature } from '../feature';
-import { audio } from './audio';
 import { base } from './base';
 import { devices } from './devices';
 import { environment } from './environment';
@@ -13,7 +12,6 @@ import { water } from './water';
 /** The kernel's features: each leaves this list, its file with it, the day it becomes a module. */
 export const FEATURES: readonly Feature[] = [
   base,
-  audio,
   physics,
   playerController,
   scripting,

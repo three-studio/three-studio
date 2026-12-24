@@ -54,7 +54,9 @@ export type { Contribution } from './services/console';
 export type { Icon } from '@three-studio/ui';
 /* How an asset kind shows in the editor. */
 export type { AssetKindView, DropTarget } from './assets/kindView';
+export { formatDuration } from './import/preview/facts';
 export type { PreviewAction, PreviewFacts } from './import/preview/facts';
+export { previewUrl } from './import/preview/PreviewSurface';
 export type { PreviewSource, PreviewSurface } from './import/preview/PreviewSurface';
 /* What a kind's view places on a drop: a template, at the point or under the parent dropped on. */
 export { placeTemplate } from './commands/placeEntity';
@@ -76,6 +78,7 @@ export {
 export { createEditorServices } from './services/createEditorServices';
 export type { EditorServices } from './services/services';
 export type { ReadonlyStore } from './services/store';
+export { reloadedSince } from './services/assets';
 export { useServices } from './servicesContext';
 /* What a module makes once for each window, beside the kernel's services. */
 export { defineWindowService } from './services/defineWindowService';
@@ -83,6 +86,10 @@ export type { WindowServiceDefinition } from './services/defineWindowService';
 export type { WindowService } from './services/windowService';
 /* What a component type's editor part registers, in the kernel or in a module. */
 export type { AddMenuEntry, AddMenuGroup, EntityMarker, EntityOverlay, HierarchyIcon } from './components/registry';
+export { extendPane } from './inspector/fields';
+export type { PaneExtension } from './inspector/fields';
+export { annotation } from './viewport/overlay/ComponentHelper';
+export type { ComponentHelper, HelperHandle } from './viewport/overlay/ComponentHelper';
 /* What a module's editor part declares a gesture with, and reads it against. */
 export { defineCommand } from './commands/command';
 export type { Command, EditorContext } from './commands/command';

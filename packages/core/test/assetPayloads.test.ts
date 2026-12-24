@@ -61,17 +61,12 @@ function entry(settings: AssetSettings): AssetEntry {
 describe('the asset settings', () => {
   it('covers every kind and every model format', () => {
     const formats = samples.flatMap((settings) => (settings.kind === 'model' ? [settings.format.kind] : []));
-    expect(new Set(samples.map((settings) => settings.kind)).size).toBe(8);
+    expect(new Set(samples.map((settings) => settings.kind)).size).toBe(7);
     expect(new Set(formats)).toEqual(new Set(['fbx', 'gltf', 'obj']));
   });
 
   it('reads back each importer\'s, as itself', () => {
     for (const settings of samples) expect(decodeAssetSettings(registries, crossed(settings))).toEqual({ ok: true, value: settings });
-  });
-
-  it('reads an audio file\'s facts when it has them', () => {
-    const audio = { kind: 'audio', loadMode: 'decode', gain: 1, forceMono: false, facts: { seconds: 2.5, channels: 2, sampleRate: 48_000 } };
-    expect(decodeAssetSettings(registries, audio)).toEqual({ ok: true, value: audio });
   });
 
   it('refuses a kind or a format it does not know in one line, and a field of another variant', () => {

@@ -1,20 +1,18 @@
-import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
+import { join } from 'node:path';
 import { CACHE_DIR, activateCore, assertDefined } from '@three-studio/core';
 import { activateRuntime, createRuntimeRegistries, reservedScriptNames, scriptTypings } from '@three-studio/runtime';
 import { describe, expect, it } from 'vitest';
 import { writeScriptTypings } from '../../../packages/project/src/scripts/scripts';
+import { importable, refusedBy } from './typingsProbe';
 
 /*
  * The typings the editor writes into a project, compiled against the runtime
  * they claim to describe.
  *
  * Generated from the registries the editor window runs — the kernel's members,
- * then each contribution's, physics' and audio's — and written by the main
+ * then each contribution's, physics' and each module's — and written by the main
  * process. They are not the runtime's own declarations: a user's project
  * cannot resolve `three` or `@three-studio/core`, so `Object3D` is published
  * as `any` and three's vectors as the fields and the methods a script writes
@@ -22,16 +20,11 @@ import { writeScriptTypings } from '../../../packages/project/src/scripts/script
  * reason the copy is acceptable is this test, which fails the moment the two
  * stop agreeing.
  *
- * TypeScript 7 has no JS API (see `packages/core/package.json`), so the check
- * is the compiler itself, run over a probe file. It costs about a quarter of a
- * second, and it is the difference between a script author reading an API and
- * reading a description of one.
+ * What a module publishes of its own is its own tests' to hold, by the same
+ * compiler (`typingsProbe.ts`).
  */
 
-const run = promisify(execFile);
-const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
-
-/** The editor window's runtime registries, as its root activates them: the typings are theirs. */
+/** The editor window's runtime registries, the kernel's half of them: the typings are theirs. */
 function runtimeRegistries() {
   const registries = createRuntimeRegistries();
   activateCore(registries);
@@ -41,16 +34,12 @@ function runtimeRegistries() {
 
 const registries = runtimeRegistries();
 
-/** A path a TypeScript import can carry, on a machine whose separator is `\`. */
-const importable = (...parts: string[]): string =>
-  JSON.stringify(join(repoRoot, ...parts).split(sep).join('/'));
-
 /**
  * What the published types must accept.
  *
  * Assignability one way only — the real thing must satisfy what was published —
  * because the narrowing is deliberate and the reverse would fail on every bit
- * of it. `StudioInput` and `StudioAudio` exist under no other name, so a probe
+ * of it. `StudioInput` and `StudioBody` exist under no other name, so a probe
  * that somehow resolved the real `@three-studio/runtime` instead of the
  * generated module fails to compile rather than passing on nothing.
  */
@@ -63,9 +52,7 @@ const PROBE = `import type {
   Euler as PublishedEuler,
   Quat as PublishedRotation,
   SceneApi as PublishedScenes,
-  AudioBus as PublishedBus,
   ScriptPropertyDef as PublishedProperty,
-  StudioAudio,
   StudioInput,
   StudioBody,
   StudioJoint,
@@ -86,7 +73,6 @@ import type { Behaviour } from ${importable('packages/runtime/src/scripting/Scri
 import type { Entity, EntityTransform, Message, PlaceOptions, ScriptWorld, SpawnOptions } from ${importable('packages/runtime/src/scripting/Entity')};
 import type { SceneApi } from ${importable('packages/runtime/src/sceneApi')};
 import type { Input } from ${importable('packages/runtime/src/input/Input')};
-import type { AudioApi } from ${importable('packages/runtime/src/audio/scriptMembers')};
 import type {
   BodyHandle,
   CharacterController,
@@ -100,7 +86,7 @@ import type {
 } from ${importable('packages/runtime/src/physics/PhysicsApi')};
 import type { ScriptPhysics } from ${importable('packages/runtime/src/physics/scriptMembers')};
 import type { FieldDef } from ${importable('packages/core/src/fields')};
-import type { AudioBus, ComponentTypes } from ${importable('packages/core/src/index')};
+import type { ComponentTypes } from ${importable('packages/core/src/index')};
 
 // The public half of a type. A class carrying a protected member is assignable
 // from nothing but a subclass, so the two \`Behaviour\`s cannot be compared
@@ -115,10 +101,7 @@ declare const transform: EntityTransform;
 declare const world: ScriptWorld;
 declare const scenes: SceneApi;
 declare const input: Input;
-declare const audio: AudioApi;
 declare const property: FieldDef;
-declare const bus: AudioBus;
-declare const publishedBus: PublishedBus;
 declare const publishedScenes: PublishedScenes;
 
 export const a: PublicPart<Published> = behaviour;
@@ -135,13 +118,7 @@ export const c: PublishedScenes = scenes;
 // the data between scenes — is what the game gives it.
 export const c1: SceneApi = publishedScenes;
 export const d: StudioInput = input;
-export const e: StudioAudio = audio;
 export const f: PublishedProperty = property;
-// Both ways, and this one alone: a closed union that gained a member nobody
-// published would leave a script unable to name a bus that exists, and one
-// that lost a member would let a script name a bus that does not.
-export const g: PublishedBus = bus;
-export const h: AudioBus = publishedBus;
 
 declare const body: BodyHandle;
 declare const physics: ScriptPhysics;
@@ -207,54 +184,9 @@ export const z1: PublishedMessage = message;
 export const z2: Message = publishedMessage;
 `;
 
-/**
- * `import.meta.env` is Vite's, declared by `vite/client` in the repo's own
- * config. The probe reaches the runtime sources, one of which reads it, and it
- * resolves no types of its own — so the one it needs is stated here.
- */
-const SHIMS = `interface ImportMeta { readonly env: Record<string, unknown> }\n`;
-
-const TSCONFIG = {
-  compilerOptions: {
-    target: 'ES2023',
-    lib: ['ES2023', 'DOM', 'DOM.Iterable'],
-    module: 'ESNext',
-    moduleResolution: 'bundler',
-    strict: true,
-    skipLibCheck: true,
-    noEmit: true,
-    // Nothing ambient beyond what is listed: a project of someone's own has no
-    // `@types/node` either.
-    types: [],
-    paths: {
-      '@three-studio/core': [join(repoRoot, 'packages/core/src/index.ts')],
-      '@three-studio/core/*': [join(repoRoot, 'packages/core/src/*')],
-    },
-  },
-  include: ['probe.ts', 'shims.d.ts', `../${CACHE_DIR}/studio-runtime.d.ts`],
-};
-
 describe('the generated script typings', () => {
   it('compiles against the runtime they describe', { timeout: 60_000 }, async () => {
-    const project = await mkdtemp(join(tmpdir(), 'studio-typings-'));
-    await writeScriptTypings(project, scriptTypings(registries));
-
-    const probe = join(project, 'probe');
-    await mkdir(probe, { recursive: true });
-    await writeFile(join(probe, 'probe.ts'), PROBE, 'utf8');
-    await writeFile(join(probe, 'shims.d.ts'), SHIMS, 'utf8');
-    await writeFile(join(probe, 'tsconfig.json'), JSON.stringify(TSCONFIG, null, 2), 'utf8');
-
-    // Through node rather than `.bin/tsc`, which is a shell script on one
-    // platform and a `.cmd` on another.
-    const compiler = join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc');
-    const compiled = await run(process.execPath, [compiler, '--noEmit', '-p', join(probe, 'tsconfig.json')]).catch(
-      (cause: { stdout?: string; stderr?: string }) => cause,
-    );
-
-    // tsc reports type errors on stdout and exits non-zero; both are shown, so
-    // a failure here reads as the divergence it is rather than as an exit code.
-    expect(`${compiled.stdout ?? ''}${compiled.stderr ?? ''}`).toBe('');
+    expect(await refusedBy(scriptTypings(registries), PROBE)).toBe('');
   });
 
   it('publishes every name the runtime reserves, and no other', async () => {
@@ -269,7 +201,7 @@ describe('the generated script typings', () => {
 
     const reserved = reservedScriptNames(registries.scriptMembers.values());
     // The class body alone: the interfaces above it are indented the same, and
-    // an `AudioVoice` with a `pause` is not a `Behaviour` with one.
+    // a `SceneLoadHandle` with a `cancel` is not a `Behaviour` with one.
     const body = dts.slice(dts.indexOf('export abstract class Behaviour {'));
     const published = new Set(
       [...body.matchAll(/^ {4}(?:(?:static|protected|readonly) )*(\w+)[?(:]/gm)].map((hit) =>
@@ -281,9 +213,7 @@ describe('the generated script typings', () => {
     // take the name, unpublished so a script cannot cancel its own timers.
     expect([...reserved].filter((name) => !published.has(name))).toEqual(['cancelTimers']);
     expect([...published].filter((name) => name !== 'properties' && !reserved.has(name))).toEqual([]);
-    // Physics' and audio's among them, which the host names nowhere.
-    expect(['body', 'physics', 'onCollisionEnter', 'onTriggerExit', 'audio'].filter((name) => !published.has(name))).toEqual(
-      [],
-    );
+    // Physics' among them, which the host names nowhere.
+    expect(['body', 'physics', 'onCollisionEnter', 'onTriggerExit'].filter((name) => !published.has(name))).toEqual([]);
   });
 });

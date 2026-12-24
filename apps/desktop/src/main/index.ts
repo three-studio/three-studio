@@ -1,4 +1,6 @@
 import { join } from 'node:path';
+import * as audioBackend from '@three-studio/audio/backend';
+import * as audioCore from '@three-studio/audio/core';
 import { activateCore } from '@three-studio/core';
 import { EVENTS, hearEvent, sendEvent, serveChannels, type HostEvent, type HostHandle } from '@three-studio/host-api';
 import * as particlesCore from '@three-studio/particles/core';
@@ -61,8 +63,10 @@ void app.whenReady().then(async () => {
   activateCore(registries);
   // The modules' core parts too: the main process decodes scenes, and reads
   // which assets each component names for an export.
+  audioCore.activate(registries);
   particlesCore.activate(registries);
   activateBackend(registries);
+  audioBackend.activate(registries);
   // The devices' channels are the app's own: their server lives here.
   activateDevices(registries);
 

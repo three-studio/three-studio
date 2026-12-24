@@ -19,8 +19,6 @@
  * Everything here must stay JSON-serialisable and structurally cloneable.
  */
 
-import type { AudioListenerComponent } from '../components/audioListener/schema';
-import type { AudioSourceComponent } from '../components/audioSource/schema';
 import type { CameraComponent } from '../components/camera/schema';
 import type { ColliderComponent } from '../components/collider/schema';
 import type { JointComponent } from '../components/joint/schema';
@@ -50,13 +48,6 @@ export type { ComponentBase, Hex, Transform, Vec2, Vec3 } from './primitives';
  * re-listing them.
  */
 
-export type { AudioListenerComponent } from '../components/audioListener/schema';
-export type {
-  AudioBus,
-  AudioSourceComponent,
-  DistanceModel,
-} from '../components/audioSource/schema';
-export { AUDIO_BUSES } from '../components/audioSource/schema';
 export type { CameraComponent, CameraProjection } from '../components/camera/schema';
 export type {
   ColliderComponent,
@@ -113,8 +104,6 @@ export interface ComponentTypes {
   rigidbody: RigidBodyComponent;
   collider: ColliderComponent;
   joint: JointComponent;
-  audioSource: AudioSourceComponent;
-  audioListener: AudioListenerComponent;
   script: ScriptComponent;
   prefabInstance: PrefabInstanceComponent;
   playerController: PlayerControllerComponent;

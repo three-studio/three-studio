@@ -154,7 +154,6 @@ export {
 export {
   MATERIAL_ASSET_VERSION,
   PHYSICS_MATERIAL_ASSET_VERSION,
-  audioKind,
   materialKind,
   modelFormat,
   modelKind,
@@ -163,8 +162,6 @@ export {
   scriptKind,
   shaderKind,
   textureKind,
-  type AudioSettings,
-  type ClipFacts,
   type MaterialSettings,
   type ModelFormat,
   type ModelSettings,
@@ -269,9 +266,6 @@ export type {
 } from './project/schema';
 
 export type {
-  AudioBus,
-  AudioListenerComponent,
-  AudioSourceComponent,
   CameraComponent,
   ColliderComponent,
   ComponentDoc,
@@ -315,8 +309,6 @@ export type {
 /* Water's sun: which one, and where the sky's is. */
 export { skySunDirection } from './scene/water';
 
-export { AUDIO_BUSES } from './scene/schema';
-
 export type {
   BackgroundMode,
   BodyType,
@@ -324,7 +316,6 @@ export type {
   ColliderShapeKind,
   ColliderShapeOf,
   CombineRule,
-  DistanceModel,
   EnvironmentMode,
   FogMode,
   JointKind,
@@ -355,13 +346,11 @@ export type { EntityTemplate } from './scene/entity';
  * then each slice's own factories, from the slice that owns them, for what
  * knows more than a type's defaults.
  */
-export { audioListenerType } from './components/audioListener';
 export { cameraType } from './components/camera';
 export { colliderType } from './components/collider';
 export { jointType } from './components/joint';
 export { lightType } from './components/light';
 export { meshType } from './components/mesh';
-export { audioSourceType } from './components/audioSource';
 export { modelType } from './components/model';
 export { playerControllerType } from './components/playerController';
 export { prefabInstanceType } from './components/prefabInstance';
@@ -369,8 +358,6 @@ export { scriptType } from './components/script';
 export { rigidbodyType } from './components/rigidbody';
 export { waterType } from './components/water';
 export { waterSchema } from './components/water/schema';
-export { createAudioListenerEntity } from './components/audioListener/defaults';
-export { createAudioSourceEntity } from './components/audioSource/defaults';
 export { createCamera, createCameraEntity } from './components/camera/defaults';
 export { createLight, createLightEntity } from './components/light/defaults';
 export { createMeshComponent, createMeshEntity } from './components/mesh/defaults';

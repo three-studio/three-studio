@@ -203,7 +203,6 @@ function generatingColliders(): AssetSettings {
 }
 
 const CRATE = fixedId('asset', 'crate');
-const CHIME = fixedId('asset', 'chime');
 const CHAIR = fixedId('asset', 'chair');
 const RUINS = fixedId('asset', 'ruins');
 const BRICK = fixedId('asset', 'brick');
@@ -231,7 +230,6 @@ describe('a drop of an asset', () => {
         refused: [],
         assets: [
           entry(CRATE, 'prefab', 'Crate'),
-          entry(CHIME, 'audio', 'Chime'),
           entry(CHAIR, 'model', 'Chair'),
           { ...entry(RUINS, 'model', 'Ruins'), settings: generatingColliders() },
           entry(BRICK, 'texture', 'Brick'),
@@ -262,14 +260,10 @@ describe('a drop of an asset', () => {
     expect(selection()).toEqual([id]);
   });
 
-  it('places a sound as an audio source, and a model as a model', () => {
-    drop(CHIME, { point: [0, 1, 0] });
-    const sound = placed();
+  it('places a model as a model, where it was let go', () => {
     drop(CHAIR, { point: [4, 0, 0] });
     const model = placed();
 
-    expect(findComponent(services.documents.content(), sound, 'audioSource')?.assetId).toBe(CHIME);
-    expect(assertDefined(services.documents.content().entities.get(sound), 'the sound').transform.position).toEqual([0, 1, 0]);
     expect(findComponent(services.documents.content(), model, 'model')?.assetId).toBe(CHAIR);
     expect(assertDefined(services.documents.content().entities.get(model), 'the model').transform.position).toEqual([4, 0, 0]);
   });
@@ -316,19 +310,19 @@ describe('a drop of an asset', () => {
     const crate = placed();
     drop(CHAIR, { parent });
     const chair = placed();
-    drop(CHIME, { parent: null });
-    const chime = placed();
+    drop(CHAIR, { parent: null });
+    const loose = placed();
 
     const content = services.documents.content();
     expect(assertDefined(content.entities.get(parent), 'the shelf').children).toEqual([crate, chair]);
     for (const id of [crate, chair]) {
       expect(assertDefined(content.entities.get(id), 'a child').transform.position).toEqual([0, 0, 0]);
     }
-    expect(content.rootOrder).toEqual([parent, chime]);
-    expect(assertDefined(content.entities.get(chime), 'the sound').transform.position).toEqual([0, 0, 0]);
+    expect(content.rootOrder).toEqual([parent, loose]);
+    expect(assertDefined(content.entities.get(loose), 'the one at the root').transform.position).toEqual([0, 0, 0]);
 
     services.documents.undo();
-    expect(services.documents.content().entities.get(chime)).toBeUndefined();
+    expect(services.documents.content().entities.get(loose)).toBeUndefined();
     expect(selection()).toEqual([chair]);
   });
 
@@ -344,7 +338,7 @@ describe('a drop of an asset', () => {
 
   it('is promised only by a drag of a kind whose view places it', () => {
     const views = registries.assetKindViews;
-    for (const kind of ['prefab', 'model', 'audio'] as const) expect(acceptsAssetDrag(views, [assetKindMime(kind)])).toBe(true);
+    for (const kind of ['prefab', 'model'] as const) expect(acceptsAssetDrag(views, [assetKindMime(kind)])).toBe(true);
     for (const kind of ['texture', 'material', 'physicsMaterial', 'shader', 'script'] as const) {
       expect(acceptsAssetDrag(views, [assetKindMime(kind)])).toBe(false);
     }

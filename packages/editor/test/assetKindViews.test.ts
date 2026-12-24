@@ -1,4 +1,4 @@
-import { createAssetId, defaultSettings, type AssetEntry, type AssetKind, type AssetSettings } from '@three-studio/core';
+import { createAssetId, defaultSettings, type AssetEntry, type AssetKind } from '@three-studio/core';
 import { createElement, isValidElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -19,7 +19,7 @@ import { captureConsole, testServices } from './services';
 const registries = builtInRegistries();
 const services = testServices({ registries });
 
-function asset(kind: AssetKind, path: string, settings: AssetSettings = defaultSettings(registries, kind, path)): AssetEntry {
+function asset(kind: AssetKind, path: string): AssetEntry {
   return {
     id: createAssetId(),
     name: path.slice(path.lastIndexOf('/') + 1, path.indexOf('.')),
@@ -30,7 +30,7 @@ function asset(kind: AssetKind, path: string, settings: AssetSettings = defaultS
     modifiedAt: 1,
     importedAt: 1,
     hash: 'h',
-    settings,
+    settings: defaultSettings(registries, kind, path),
     importedPath: null,
   };
 }
@@ -49,7 +49,6 @@ describe('the kinds’ views', () => {
       'Physics materials',
       'Prefabs',
       'Shaders',
-      'Audio',
       'Scripts',
     ]);
     // Every kernel kind has its view.
@@ -70,13 +69,11 @@ describe('the kinds’ views', () => {
     );
   });
 
-  it('say a clip’s length, channels and rate under its name, once its sidecar knows them', () => {
-    const fresh = asset('audio', 'assets/audio/Step.wav');
-    expect(assetFace(registries.assetKindViews, services.console, fresh).detail).toBeNull();
+  it('say the line of the view that gives one, and nothing for one that gives none', () => {
+    const views = createEditorRegistries().assetKindViews;
+    views.register({ id: 'shader', icon: () => null, detail: ({ name }) => `${name}, 3 lines` });
 
-    const settings = fresh.settings.kind === 'audio' ? { ...fresh.settings, facts: { seconds: 63.4, channels: 1, sampleRate: 44_100 } } : fresh.settings;
-    const known = asset('audio', 'assets/audio/Step.wav', settings);
-    expect(assetFace(registries.assetKindViews, services.console, known).detail).toBe('1:03 · mono · 44 kHz');
+    expect(assetFace(views, services.console, asset('shader', 'assets/shaders/Glow.wgsl')).detail).toBe('Glow, 3 lines');
     expect(assetFace(registries.assetKindViews, services.console, asset('model', 'assets/models/Tree.glb')).detail).toBeNull();
   });
 

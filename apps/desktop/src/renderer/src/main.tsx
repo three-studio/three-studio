@@ -1,3 +1,6 @@
+import * as audioCore from '@three-studio/audio/core';
+import * as audioEditor from '@three-studio/audio/editor';
+import * as audioRuntime from '@three-studio/audio/runtime';
 import { activateCore } from '@three-studio/core';
 import {
   Root,
@@ -43,10 +46,13 @@ if (!container) throw new Error('#root is missing from index.html');
 function editorRegistries(): EditorRegistries {
   const registries = createEditorRegistries();
   activateCore(registries);
+  audioCore.activate(registries);
   particlesCore.activate(registries);
   activateRuntime(registries);
+  audioRuntime.activate(registries);
   particlesRuntime.activate(registries);
   activateEditor(registries);
+  audioEditor.activate(registries);
   particlesEditor.activate(registries);
   return registries;
 }

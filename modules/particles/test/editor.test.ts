@@ -81,13 +81,13 @@ describe('particles among the types the editor knows', () => {
   it('is the last submenu of Add: Effects, holding Particles', () => {
     const groups = addMenuGroups(registries.addMenu);
 
-    expect(groups.map((group) => group.label)).toEqual(['Mesh', 'Light', 'Camera', 'Audio', 'Environment', 'Effects']);
+    expect(groups.map((group) => group.label)).toEqual(['Mesh', 'Light', 'Camera', 'Environment', 'Effects']);
     expect(groups.at(-1)?.entries.map((entry) => entry?.label)).toEqual(['Particles']);
     const [placed] = assertDefined(groups.at(-1)?.entries[0], 'the Particles entry').create().components;
     expect(placed).toMatchObject({ type: 'particleEmitter', count: 200 });
   });
 
-  it('is marked after the camera, the light and the two audio types, and yields to any of them', () => {
+  it('is marked after the camera and the light, and yields to either', () => {
     const rules = markerRules(registries.overlays);
     const emitter = createEntity('Embers', [particleEmitterType.create()]);
     const lit = createEntity('Torch', [particleEmitterType.create(), createLight('point')]);
@@ -95,7 +95,7 @@ describe('particles among the types the editor knows', () => {
     drawn.components.push(particleEmitterType.create());
     const scene = sceneWith([emitter, lit, drawn]);
 
-    expect(rules.markedTypes).toEqual(['camera', 'light', 'audioSource', 'audioListener', 'particleEmitter']);
+    expect(rules.markedTypes).toEqual(['camera', 'light', 'particleEmitter']);
     expect(rules.markerStyleFor(scene, emitter.entity.id)).toEqual({ color: 0xffb86b, pixels: 9, order: 5 });
     expect(rules.markerStyleFor(scene, lit.entity.id)).toEqual({ color: 0xffd25e, pixels: 11, order: 2 });
     // On a mesh there is already something to click.
@@ -111,8 +111,6 @@ describe('particles among the types the editor knows', () => {
       'prefabInstance',
       'light',
       'camera',
-      'audioSource',
-      'audioListener',
       'water',
       'particleEmitter',
     ]);

@@ -22,10 +22,11 @@ import type { Behaviour, BehaviourDefinition } from './Behaviour';
  * registered: the player controllers, the audio sources, the scripts.
  *
  * Handed the behaviours' registry when the runtime is activated, so that the
- * world never names it. Registered after input, physics, audio and the
- * scripts, which every behaviour may reach from the moment it is built; and at
- * 0 in each phase it claims, so a body ticks after the fixed hooks that command
- * it, and is drawn before the late hooks that place a camera on it.
+ * world never names it. Registered after input, physics and the scripts, which
+ * every behaviour may reach from the moment it is built, as it may a module's
+ * subsystem, made after this one but before any scene starts; and at 0 in each
+ * phase it claims, so a body ticks after the fixed hooks that command it, and is
+ * drawn before the late hooks that place a camera on it.
  */
 export function behaviourSubsystem(registry: Registry<ComponentTypeId, BehaviourDefinition>): SubsystemDefinition {
   return {

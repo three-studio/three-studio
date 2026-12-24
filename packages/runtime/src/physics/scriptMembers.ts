@@ -86,8 +86,8 @@ const ZERO: Readonly<Vec3Like> = Object.freeze({ x: 0, y: 0, z: 0 });
 const IDENTITY: Readonly<QuatLike> = Object.freeze({ x: 0, y: 0, z: 0, w: 1 });
 
 /**
- * Built per script, as `audioApiFor` is, for the entity it runs on. With no
- * physics, it finds nothing and says nothing.
+ * Built per script, for the entity it runs on. With no physics, it finds
+ * nothing and says nothing.
  */
 export function scriptPhysicsFor(
   physics: PhysicsApi | null,

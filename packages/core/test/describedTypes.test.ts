@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AUDIO_BUSES,
   assertDefined,
-  audioListenerType,
-  audioSourceType,
   cameraType,
   colliderType,
   componentAssets,
@@ -68,7 +65,6 @@ const registries = builtInRegistries();
 /** What every new component of these types held before its type was a schema, but its id. */
 const BEFORE = {
   camera: { type: 'camera', projection: 'perspective', fov: 60, near: 0.1, far: 2000, frustumSize: 10, isMain: false },
-  audioListener: { type: 'audioListener', masterVolume: 1 },
   playerController: {
     type: 'playerController',
     mode: 'fps',
@@ -115,7 +111,6 @@ const SHADOW = { bias: 0, normalBias: 0, radius: 1, blurSamples: 8, near: 0.5, f
 describe('a new component of a type described by its fields', () => {
   it.each([
     ['camera', cameraType.create()],
-    ['audioListener', audioListenerType.create()],
     ['playerController', playerControllerType.create()],
     ['rigidbody', rigidbodyType.create()],
   ] satisfies [keyof typeof BEFORE, ComponentDoc][])('%s starts as its factory made it', (type, made) => {
@@ -152,9 +147,7 @@ describe('a new component of a type described by its fields', () => {
   });
 
   it('is at version 1, each type', () => {
-    expect([cameraType, audioListenerType, playerControllerType, rigidbodyType, lightType].map((type) => type.version)).toEqual([
-      1, 1, 1, 1, 1,
-    ]);
+    expect([cameraType, playerControllerType, rigidbodyType, lightType].map((type) => type.version)).toEqual([1, 1, 1, 1]);
   });
 
   it('is a fresh value each time: no two share a vector or an object', () => {
@@ -166,11 +159,10 @@ describe('a new component of a type described by its fields', () => {
   });
 });
 
-/** A scene holding one component of each of the five, every field away from its default. */
+/** A scene holding one component of each of the four, every field away from its default. */
 function heldScene(): { json: string; held: ComponentDoc[]; entityId: EntityId } {
   const held: ComponentDoc[] = [
     { ...createCamera('orthographic'), fov: 45, frustumSize: 7, isMain: true },
-    { ...audioListenerType.create(), masterVolume: 0.25 },
     { ...playerControllerType.create(), mode: 'tps', maxSlope: 0.5, touchControls: 'never', cameraDistance: 9 },
     {
       ...rigidbodyType.create(),
@@ -191,7 +183,7 @@ function heldScene(): { json: string; held: ComponentDoc[]; entityId: EntityId }
 }
 
 describe('a component of a type described by its fields, through a file', () => {
-  it('comes back equal, each of the five', () => {
+  it('comes back equal, each of the four', () => {
     const { json, held, entityId } = heldScene();
     const scene = unwrap(decodeScene(registries, json), 'Scene file');
 
@@ -203,7 +195,6 @@ describe('a component of a type described by its fields, through a file', () => 
 
   it.each([
     ['camera', 'projection', 'fisheye', 'one of "perspective", "orthographic"'],
-    ['audioListener', 'masterVolume', 'loud', 'a finite number'],
     ['playerController', 'touchControls', 'sometimes', 'one of "auto", "always", "never"'],
     ['rigidbody', 'lockPosition', [true, false, true], 'an object'],
     ['light', 'mapId', '', 'an asset id or null'],
@@ -236,11 +227,11 @@ describe('a component of a type described by its fields, through a file', () => 
 });
 
 describe('the assets a component of these types names', () => {
-  it('is a light\'s cookie, and none for the four others', () => {
+  it('is a light\'s cookie, and none for the three others', () => {
     const cookie = fixedId('asset', 'cookie');
     const { held } = heldScene();
 
-    expect(held.map((component) => componentAssets(registries, component))).toEqual([[], [], [], [], [cookie]]);
+    expect(held.map((component) => componentAssets(registries, component))).toEqual([[], [], [], [cookie]]);
     expect(componentAssets(registries, createLight('point'))).toEqual([null]);
   });
 
@@ -608,7 +599,7 @@ function jointKind(kind: string): JointKind {
   return assertDefined(known, `the motion ${kind}`);
 }
 
-// ------------------------------------------- model, audio source, script, prefab
+// --------------------------------------------------------- model, script, prefab
 
 describe('a model', () => {
   it('starts drawing no file, the whole of it, with the file\'s own materials', () => {
@@ -632,48 +623,6 @@ describe('a model', () => {
 
     expect(componentAssets(registries, { ...modelType.create(), assetId: chair, materialId: oak })).toEqual([chair, oak]);
     expect(componentAssets(registries, modelType.create())).toEqual([null, null]);
-  });
-});
-
-describe('an audio source', () => {
-  it('starts as it did, fully positional and on the effects bus, with no clip', () => {
-    expect(audioSourceType.create()).toEqual({
-      id: expect.any(String),
-      type: 'audioSource',
-      assetId: null,
-      volume: 1,
-      pitch: 1,
-      detune: 0,
-      mute: false,
-      loop: false,
-      playOnStart: false,
-      startOffset: 0,
-      delay: 0,
-      fadeIn: 0,
-      fadeOut: 0,
-      priority: 128,
-      bus: 'sfx',
-      spatialBlend: 1,
-      distanceModel: 'inverse',
-      refDistance: 1,
-      maxDistance: 50,
-      rolloffFactor: 1,
-      coneInnerAngle: 360,
-      coneOuterAngle: 360,
-      coneOuterGain: 0,
-    });
-    expect(AUDIO_BUSES).toEqual(['master', 'music', 'sfx', 'ui', 'ambience']);
-  });
-
-  it('refuses a bus this build does not know, naming where', () => {
-    const template = createEntity('Speaker', [audioSourceType.create()]);
-    const file = JSON.parse(serializeScene(registries, sceneWith([template])));
-    const [id] = Object.keys(file.components.audioSource[template.entity.id]);
-    file.components.audioSource[template.entity.id][id ?? ''].bus = 'voice';
-
-    expect(() => unwrap(decodeScene(registries, JSON.stringify(file)), 'Scene file')).toThrow(
-      `components.audioSource.${template.entity.id}.${id}.bus: expected one of "master", "music", "sfx", "ui", "ambience"`,
-    );
   });
 });
 
@@ -742,8 +691,8 @@ describe('a prefab instance', () => {
 });
 
 describe('the references of every type', () => {
-  it('read `null` as none in each of the four slots that held `\'\'`', () => {
-    for (const component of [modelType.create(), audioSourceType.create(), scriptType.create(), prefabInstanceType.create()]) {
+  it('read `null` as none in each of the three slots that held `\'\'`', () => {
+    for (const component of [modelType.create(), scriptType.create(), prefabInstanceType.create()]) {
       expect(componentAssets(registries, component)[0]).toBeNull();
     }
   });

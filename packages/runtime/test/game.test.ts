@@ -1,13 +1,11 @@
 import {
   assertDefined,
-  audioSourceType,
   createCameraEntity,
   createEntity,
   createLightEntity,
   createSceneId,
   fixedId,
   modelType,
-  noOverrides,
   Registry,
   scenesLoading,
   scenesPersistent,
@@ -21,7 +19,6 @@ import { Box3, BoxGeometry, Group, Mesh, Vector3, type Object3D } from 'three/we
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { prefabWith, sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
-import { audioOf } from '../src/audio/audioOf';
 import { NULL_ASSET_RESOLVER } from '../src/assets/AssetResolver';
 import { Game, type GameOptions } from '../src/game/Game';
 import type { SceneApi } from '../src/sceneApi';
@@ -32,8 +29,6 @@ import type { SystemDefinition } from '../src/systems/ComponentSystem';
 import { StudioTime } from '../src/time/StudioTime';
 import type { World, WorldRegistries } from '../src/world/World';
 import { serveModels, stubImages, type ModelServer } from './assetFixtures';
-import { FakeContext } from './audio/fakeContext';
-import { clipsOf } from './audio/rig';
 import { bundleOf, standInForTheBrowser, takeTheBrowserBack, withScript } from './physics/rig';
 import { builtInRegistries, withoutPhysics } from './registries';
 
@@ -478,74 +473,6 @@ describe('what a scene can instantiate', () => {
   });
 });
 
-describe('the sounds of a scene', () => {
-  const HUM = fixedId('asset', 'hum');
-  const TALK = fixedId('asset', 'talk');
-  const speaker = (assetId: AssetId, playOnStart: boolean) =>
-    createEntity('Speaker', [{ ...audioSourceType.create(), assetId, playOnStart, loop: true, spatialBlend: 0 }]);
-
-  it('are decoded before the game shows it, so one that plays on start is heard from the first frame', async () => {
-    const context = new FakeContext();
-    const decode = context.decodeAudioData.bind(context);
-    let decoded = (): void => {};
-    const waiting = new Promise<void>((resolve) => {
-      decoded = resolve;
-    });
-    context.decodeAudioData = async (file) => {
-      await waiting;
-      return decode(file);
-    };
-    const { assets, loads } = clipsOf({ [HUM]: { duration: 2 }, [TALK]: { duration: 60, loadMode: 'stream' } }, context);
-    const game = gameOf({}, { assets });
-
-    const started = game.start('Level', scene('Level', speaker(HUM, true), speaker(TALK, false)));
-    await settled();
-    expect(loads).toEqual([HUM]);
-    expect(game.current).toBeNull();
-
-    decoded();
-    await started;
-    // Its one microtask over, as the first frame comes.
-    await settled();
-    game.update(STEP);
-    const world = assertDefined(game.world, 'the world');
-    expect(audioOf(world)?.voices.map(({ state }) => state)).toEqual(['playing']);
-    // Set to stream, and so read by its first play, which no scene waits for.
-    expect(loads).toEqual([HUM]);
-    game.dispose();
-    expect(assets.stats.held).toBe(0);
-  });
-
-  it('shared with the scene a switch goes to are read once', async () => {
-    const { assets, loads } = clipsOf({ [HUM]: { duration: 2 }, [TALK]: { duration: 2 } }, new FakeContext());
-    const next = scene('Next', speaker(HUM, true), speaker(TALK, true));
-    const game = gameOf({ Next: next, Empty: scene('Empty') }, { assets });
-    await game.start('Level', scene('Level', speaker(HUM, true)));
-    await game.go('Next');
-    expect(loads).toEqual([HUM, TALK]);
-
-    await game.go('Empty');
-    game.update(STEP);
-    expect(assets.stats.held).toBe(0);
-    game.dispose();
-  });
-
-  it('start quiet in a game its host holds before its world is made, and are heard once it goes on', async () => {
-    const { assets } = clipsOf({ [HUM]: { duration: 2 } }, new FakeContext());
-    const game = gameOf({}, { assets });
-    game.setSuspended(true);
-    await game.start('Level', scene('Level', speaker(HUM, true)));
-    await settled();
-    const audio = assertDefined(audioOf(assertDefined(game.world, 'the world')), 'its audio');
-    expect(audio.voices.map(({ state }) => state)).toEqual(['playing']);
-    expect(audio.mixer.rootGain()).toBe(0);
-
-    game.setSuspended(false);
-    expect(audio.mixer.rootGain()).toBe(1);
-    game.dispose();
-  });
-});
-
 /*
  * A switch with the loading scene up builds the next scene over frames, behind
  * it, while it keeps playing: the spinner turns while the next level builds.
@@ -685,7 +612,6 @@ describe('a switch behind the loading scene', () => {
  * scene alone.
  */
 describe('an additive scene', () => {
-  const HUM = fixedId('asset', 'hum');
 
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -700,23 +626,13 @@ describe('an additive scene', () => {
     };
   }
 
-  it('builds while the level plays, starts beside it, and outlives a switch, its script and its sound going on', async () => {
+  it('builds while the level plays, starts beside it, and outlives a switch, its script going on', async () => {
     const log: string[] = [];
     const counted = { updates: 0 };
     const scripts = new Map<AssetId, unknown>();
-    const speaker = createEntity('Speaker', [
-      { ...audioSourceType.create(), assetId: HUM, playOnStart: true, loop: true, spatialBlend: 0 },
-    ]);
-    const hud = running('HUD', counting(counted), scripts, speaker);
+    const hud = running('HUD', counting(counted), scripts);
     const level = running('Level', logging('level', log), scripts);
-    const game = new Game({
-      time: new StudioTime(),
-      source: { read: async (name) => structuredClone(name === 'HUD' ? hud : scene('B')) },
-      registries: withoutPhysics(builtInRegistries()),
-      scripts,
-      assets: clipsOf({ [HUM]: { duration: 2 } }, new FakeContext()).assets,
-      settings: noOverrides(),
-    });
+    const game = gameOf({ HUD: hud, B: scene('B') }, { scripts });
     await game.start('Level', level);
     const world = assertDefined(game.world, 'the world');
 
@@ -735,7 +651,6 @@ describe('an additive scene', () => {
     await framesUntil(game, () => counted.updates > 2);
     expect(world.activeScene?.name).toBe('Level');
     expect(game.current).toBe('Level');
-    expect(audioOf(world)?.voices.map(({ state }) => state)).toEqual(['playing']);
 
     await game.go('B');
     const before = counted.updates;
@@ -745,7 +660,6 @@ describe('an additive scene', () => {
     expect(world.scenes.map(({ name }) => name)).toEqual(['HUD', 'B']);
     expect(world.activeScene?.name).toBe('B');
     expect(log).toContain('level destroy');
-    expect(audioOf(world)?.voices.map(({ state }) => state)).toEqual(['playing']);
     game.dispose();
   });
 

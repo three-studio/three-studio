@@ -11,7 +11,7 @@ interface Provided {
 }
 
 /*
- * Each world's physics, keyed by the world, as `audioOf` is and for the same
+ * Each world's physics, keyed by the world, as `inputOf` is and for the same
  * reasons.
  */
 const provided = new WeakMap<World, Provided>();

@@ -63,8 +63,6 @@ describe('core knows about every component folder it has', () => {
       'rigidbody',
       'collider',
       'joint',
-      'audioSource',
-      'audioListener',
       'script',
       'prefabInstance',
       'playerController',

@@ -34,7 +34,6 @@ describe('the importer registry', () => {
     expect(importerForFile(registries, 'tree.gltf')?.id).toBe('model.gltf');
     expect(importerForFile(registries, 'tree.obj')?.id).toBe('model.obj');
     expect(importerForFile(registries, 'brick.PNG')?.id).toBe('texture');
-    expect(importerForFile(registries, 'step.wav')?.id).toBe('audio');
   });
 
   it('resolves the extensions that overlap by order rather than by luck', () => {
@@ -84,7 +83,6 @@ describe('the importer registry', () => {
       'script',
       'model',
       'texture',
-      'audio',
       'shader',
     ]);
   });
@@ -140,7 +138,6 @@ describe('per-format defaults', () => {
   it('labels a format by its importer, else by its kind', () => {
     expect(importerForFile(registries, 'tree.fbx')?.label).toBe('FBX');
     expect(importerForFile(registries, 'Bounce.physics-material.json')?.label).toBe('Physics material');
-    expect(importerForFile(registries, 'kick.wav')?.label).toBe('Audio');
   });
 
   it('falls back to the first importer of the kind when there is no file name', () => {

@@ -1,12 +1,9 @@
 import {
-  createAudioListenerEntity,
-  createAudioSourceEntity,
   createCameraEntity,
   createEntity,
   createGeometry,
   createLightEntity,
   createMeshEntity,
-  fixedId,
   isPlaceable,
   restingOffsetY,
   type GeometryKind,
@@ -62,35 +59,6 @@ describe('what holds a primitive off its support', () => {
     // branch gave them none by accident, this one by rule.
     expect(createMeshEntity('plane').entity.transform.position).toEqual([0, 0, 0]);
     expect(createMeshEntity('plane').entity.transform.rotation[0]).toBeCloseTo(-Math.PI / 2, 5);
-  });
-});
-
-describe('an entity made of a sound', () => {
-  it('carries the clip it was made from, and wears its name', () => {
-    const clip = fixedId('asset', 'clip-7');
-    const template = createAudioSourceEntity(clip, 'footstep');
-    expect(template.entity.name).toBe('footstep');
-    expect(template.components[0]).toMatchObject({ type: 'audioSource', assetId: clip });
-  });
-
-  it('is a plain Audio Source when nothing was dropped on it', () => {
-    const template = createAudioSourceEntity();
-    expect(template.entity.name).toBe('Audio Source');
-    expect(template.components[0]).toMatchObject({ assetId: null });
-  });
-
-  it('places like anything else, because a sound is somewhere', () => {
-    // The falloff is the whole point of a positional source; an entity that
-    // ignored where it was dropped would put every clip at the origin.
-    expect(isPlaceable(registries, createAudioSourceEntity())).toBe(true);
-    expect(isPlaceable(registries, createAudioListenerEntity())).toBe(true);
-  });
-
-  it('gives the ear its own entity, for a scene that wants it off the camera', () => {
-    expect(createAudioListenerEntity().components[0]).toMatchObject({
-      type: 'audioListener',
-      masterVolume: 1,
-    });
   });
 });
 

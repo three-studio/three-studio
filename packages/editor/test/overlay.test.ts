@@ -1,7 +1,6 @@
 import {
   colliderGeometry,
   colliderType,
-  createAudioSourceEntity,
   createCameraEntity,
   createColliderShape,
   createEntity,
@@ -10,14 +9,11 @@ import {
   createMeshComponent,
   createMeshEntity,
   findComponent,
-  fixedId,
   jointFrame,
   jointType,
-  noOverrides,
   putComponent,
   Registry,
   rigidbodyType,
-  type AudioSourceComponent,
   type BuiltShape,
   type ColliderShape,
   type ComponentDoc,
@@ -30,10 +26,6 @@ import {
   type SceneDoc,
   type Vec3,
 } from '@three-studio/core';
-import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
-import { NULL_ASSET_RESOLVER } from '@three-studio/runtime/assets/AssetResolver';
-import { CameraClaims } from '@three-studio/runtime/world/cameras';
-import { SunService } from '@three-studio/runtime/world/sun';
 import { worldPose } from '@three-studio/runtime/physics/PhysicsWorld';
 import { SceneBinder } from '@three-studio/runtime/SceneBinder';
 import { RectAreaLightHelper } from 'three/addons/helpers/RectAreaLightHelper.js';
@@ -47,7 +39,6 @@ import {
   Matrix4,
   Mesh,
   Object3D,
-  PerspectiveCamera,
   Quaternion,
   Raycaster,
   SpotLightHelper,
@@ -60,9 +51,9 @@ import { ViewportOverlay } from '../src/viewport/overlay/ViewportOverlay';
 import { createConsoleService, type ConsoleService } from '../src/services/console';
 import type { EntityOverlay } from '../src/components/registry';
 import type { ComponentHelper } from '../src/viewport/overlay/ComponentHelper';
-import { captureConsole } from './services';
+import { CAMERA_HEIGHT, annotations, mountOverlay } from './overlayRig';
 import { builtInRegistries } from './registries';
-import { StudioTime } from '@three-studio/runtime/time/StudioTime';
+import { captureConsole } from './services';
 
 const registries = builtInRegistries();
 
@@ -78,44 +69,9 @@ const registries = builtInRegistries();
  * binder has already replaced.
  */
 
-const CAMERA_HEIGHT = 800;
-
-/** The overlay, its binder and a camera, all synced to one scene; the registered overlays unless a test hands its own. */
-function mount(
-  scene: SceneDoc,
-  overlays: Registry<ComponentTypeId, EntityOverlay> = registries.overlays,
-  console: ConsoleService = createConsoleService(),
-): {
-  overlay: ViewportOverlay;
-  binder: SceneBinder;
-  camera: PerspectiveCamera;
-  /** Re-runs a frame: the binder, then the overlay, as the viewport does. */
-  frame: (next?: SceneDoc, selection?: readonly EntityId[]) => void;
-} {
-  const binder = new SceneBinder({
-    time: new StudioTime(),
-    cameras: new CameraClaims(),
-    sun: new SunService(),
-    registries,
-    assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-    // The viewport's own settings, so these read the binder the editor builds.
-    settings: noOverrides(),
-  });
-  const overlay = new ViewportOverlay(binder, overlays, console);
-  const camera = new PerspectiveCamera(60, 1.5, 0.1, 1000);
-  camera.position.set(0, 0, 10);
-
-  let current = scene;
-  const frame = (next?: SceneDoc, selection: readonly EntityId[] = []): void => {
-    current = next ?? current;
-    binder.sync(current);
-    overlay.sync(current, undefined);
-    overlay.update(current, selection, camera, CAMERA_HEIGHT, true);
-  };
-
-  frame();
-  return { overlay, binder, camera, frame };
-}
+/** The kernel's overlays on this scene, or a test's own. */
+const mount = (scene: SceneDoc, overlays?: Registry<ComponentTypeId, EntityOverlay>, console?: ConsoleService) =>
+  mountOverlay(registries, scene, overlays, console);
 
 const markerIds = (overlay: ViewportOverlay): string[] =>
   overlay.markers.children.map((child) => SceneBinder.resolveEntityId(child) ?? '?');
@@ -300,9 +256,6 @@ describe('the marker as the selection mark', () => {
     expect(first.material).toBe(second.material);
   });
 });
-
-const annotations = (overlay: ViewportOverlay): readonly Object3D[] =>
-  overlay.annotations.children;
 
 describe('helpers on the selection', () => {
   it('shows a camera its frustum, and only while it is selected', () => {
@@ -519,143 +472,6 @@ describe('helpers on the selection', () => {
     expect(hits).toHaveLength(0);
   });
 });
-
-describe('what a positional sound covers', () => {
-  const audio = (edit: (component: AudioSourceComponent) => void = () => {}): EntityTemplate => {
-    const template = createAudioSourceEntity(fixedId('asset', 'clip'));
-    const component = template.components[0] as AudioSourceComponent;
-    edit(component);
-    return template;
-  };
-
-  it('draws nothing for a flat sound, whose marker already says everything', () => {
-    // The same answer an ambient light gets, and for the same reason: a 2D
-    // source has neither a distance nor a direction to show.
-    const source = audio((component) => {
-      component.spatialBlend = 0;
-    });
-    const scene = sceneWith([source]);
-    const { overlay, frame } = mount(scene);
-
-    frame(scene, [source.entity.id]);
-    expect(annotations(overlay)).toHaveLength(0);
-  });
-
-  it('anchors on the entity container, since the component builds no object', () => {
-    // The whole reason `SceneBinder.containerFor` exists. Before it,
-    // `objectsFor` answered empty for an audio source and the gizmo could never
-    // mount at all.
-    const source = audio();
-    const scene = sceneWith([source]);
-    const { overlay, frame } = mount(scene);
-
-    frame(scene, [source.entity.id]);
-    expect(annotations(overlay)).toHaveLength(1);
-  });
-
-  it('goes away when the source is dialled back to 2D while it is selected', () => {
-    // `mount` already refuses a flat source, but that only settles the sound
-    // that was *already* flat when it was selected. Dragging 2D ↔ 3D down to
-    // zero changes nothing the helper table keys on — the anchor is the entity
-    // container, whose identity never moves — so the gizmo is only ever asked to
-    // update, and it has to answer this itself.
-    const source = audio();
-    const scene = sceneWith([source]);
-    const { overlay, frame } = mount(scene);
-
-    frame(scene, [source.entity.id]);
-    expect(annotations(overlay)[0]?.visible).toBe(true);
-
-    (source.components[0] as AudioSourceComponent).spatialBlend = 0;
-    frame(sceneWith([source]), [source.entity.id]);
-    expect(annotations(overlay)[0]?.visible).toBe(false);
-  });
-
-  it('sizes the two spheres from the document, not from an audio graph', () => {
-    const source = audio((component) => {
-      component.refDistance = 3;
-      component.maxDistance = 25;
-    });
-    const scene = sceneWith([source]);
-    const { overlay, frame } = mount(scene);
-
-    frame(scene, [source.entity.id]);
-    const radii = spheresOf(annotations(overlay)[0]);
-    expect(radii).toEqual([3, 25]);
-  });
-
-  it('ignores the entity`s scale, because Web Audio distances are world units', () => {
-    // An entity scaled by ten does not make its sound carry ten times further.
-    // A gizmo that grew with the scale would be a confident lie.
-    const source = audio((component) => {
-      component.refDistance = 2;
-      component.maxDistance = 10;
-    });
-    source.entity.transform.scale = [10, 10, 10];
-    const scene = sceneWith([source]);
-    const { overlay, frame } = mount(scene);
-
-    frame(scene, [source.entity.id]);
-    expect(spheresOf(annotations(overlay)[0])).toEqual([2, 10]);
-  });
-
-  it('draws a cone only once the source has stopped being omnidirectional', () => {
-    const source = audio();
-    const scene = sceneWith([source]);
-    const { overlay, frame } = mount(scene);
-
-    frame(scene, [source.entity.id]);
-    expect(conesOf(annotations(overlay)[0])).toEqual([false, false]);
-
-    const held = findComponent(scene, source.entity.id, 'audioSource');
-    if (held) {
-      held.coneInnerAngle = 40;
-      held.coneOuterAngle = 90;
-    }
-    frame(scene, [source.entity.id]);
-    expect(conesOf(annotations(overlay)[0])).toEqual([true, true]);
-  });
-
-  it('opens the cone down −Z, the direction the runtime reads off the same matrix', () => {
-    // A screenshot cannot settle this — a cone drawn down +Z looks much the same
-    // from a perspective camera — and getting it wrong would put every
-    // directional sound's audible lobe behind the object it belongs to.
-    const source = audio((component) => {
-      component.refDistance = 2;
-      component.maxDistance = 6;
-      component.coneInnerAngle = 90;
-    });
-    const scene = sceneWith([source]);
-    const { overlay, frame } = mount(scene);
-
-    frame(scene, [source.entity.id]);
-    const cone = (annotations(overlay)[0]?.children ?? []).find(
-      (child): child is LineSegments => child instanceof LineSegments && child.visible,
-    );
-    const points = cone?.geometry.getAttribute('position');
-    expect(points).toBeDefined();
-
-    // The mouth sits a whole reach away, on the negative side.
-    const reach = Math.min(2 * 3, 6);
-    expect(points?.getZ(0)).toBeCloseTo(-reach, 5);
-    // …and at a 90° cone the mouth's radius equals its reach.
-    expect(Math.hypot(points?.getX(0) ?? 0, points?.getY(0) ?? 0)).toBeCloseTo(reach, 5);
-  });
-});
-
-/** The uniform scale of each sphere the gizmo drew, near first. */
-function spheresOf(root: Object3D | undefined): number[] {
-  return (root?.children ?? [])
-    .filter((child): child is Mesh => child instanceof Mesh)
-    .map((mesh) => mesh.scale.x);
-}
-
-/** Whether each cone outline is being drawn, inner first. */
-function conesOf(root: Object3D | undefined): boolean[] {
-  return (root?.children ?? [])
-    .filter((child): child is LineSegments => child instanceof LineSegments)
-    .map((lines) => lines.visible);
-}
 
 /** An entity carrying one collider of this shape. */
 function colliderEntity(shape: ColliderShape, components: ComponentDoc[] = []): EntityTemplate {

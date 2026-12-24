@@ -3,7 +3,6 @@ import {
   colliderShapeField,
   createJointMotion,
   jointMotionField,
-  audioSourceType,
   colliderType,
   createColliderShape,
   createComponent,
@@ -22,8 +21,6 @@ import { declaredControl } from '../src/inspector/declaredFields';
 import {
   SCENE_SCHEMA,
   sceneFieldPath,
-  isAction,
-  isSeparator,
   type BoundSpec,
   type FieldSpec,
 } from '../src/inspector/schema';
@@ -44,51 +41,6 @@ const TYPES = registries.components.values().map((definition) => definition.id);
  * the control shows, and a converter that is wrong shows a field that reads
  * correctly and writes nonsense.
  */
-
-function fields(): FieldSpec[] {
-  return paneEntriesFor(registries, services, audioSourceType.create()).entries.filter(
-    (entry): entry is FieldSpec => !isSeparator(entry) && !isAction(entry) && 'path' in entry,
-  );
-}
-
-function field(label: string): FieldSpec {
-  const found = fields().find((spec) => spec.label === label);
-  if (!found) throw new Error(`no field labelled ${label}`);
-  return found;
-}
-
-describe('the Audio Source pane', () => {
-  it('offers the blend as a switch and as a dial, both onto the one field', () => {
-    const onBlend = fields().filter((spec) => spec.path[0] === 'spatialBlend');
-    expect(onBlend.map((spec) => spec.label)).toEqual(['Spatialize', '2D  ↔  3D']);
-  });
-
-  it('shows Spatialize ticked for anything that is not fully flat', () => {
-    const { toModel } = field('Spatialize');
-    expect(toModel?.(0)).toBe(false);
-    expect(toModel?.(0.6)).toBe(true);
-    expect(toModel?.(1)).toBe(true);
-  });
-
-  it('writes the two ends of the dial, and nothing in between', () => {
-    const { fromModel } = field('Spatialize');
-    expect(fromModel?.(true)).toBe(1);
-    expect(fromModel?.(false)).toBe(0);
-  });
-
-  it('starts a new source spatialized, which is what the switch will show', () => {
-    // The default is `1`, and the switch has to agree with it or a source added
-    // from the Add menu reads as flat in a pane that is about to prove it is not.
-    const { toModel } = field('Spatialize');
-    expect(toModel?.(audioSourceType.create().spatialBlend)).toBe(true);
-  });
-
-  it('leaves the dial always reachable, so a blend can be dialled back up', () => {
-    // The falloff rows are conditional; this one must not be, or unticking the
-    // switch would take away the only control that can undo it by degrees.
-    expect(field('2D  ↔  3D').visibleWhen).toBeUndefined();
-  });
-});
 
 /*
  * A collider's rows change with its shape's kind, and a joint's with its kind,

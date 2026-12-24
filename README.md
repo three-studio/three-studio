@@ -295,11 +295,13 @@ packages/host-api    @three-studio/host-api — The contract between the desktop
                      Depends on core alone.
 packages/project     @three-studio/project — A project on disk, in Node: its scenes, its assets, its scripts, its exports.
                      Depends on core and host-api, and on esbuild, sharp and meshoptimizer: no Electron.
-packages/runtime     @three-studio/runtime — The game engine: three.js + Rapier + audio + script host.
+packages/runtime     @three-studio/runtime — The game engine: three.js + Rapier + script host.
                      Never imports the editor.
 packages/ui          @three-studio/ui — The kit the windows are drawn with: dialogs, menus, tooltips, toasts, prompts,
                      the overlay stack, the tokens and the stylesheet. Imports no workspace package.
 packages/editor      @three-studio/editor — Editor UI: React shell, dock layout, viewport tooling, inspector, commands.
+modules/audio        Sound, a module: clips, sources and the ear, the mix a game plays, the editor's audition.
+modules/particles    Particle emitters, a module. Each is a folder with a part per layer, activated by the apps' roots alone.
 apps/desktop         Electron main / preload / renderer, the device server, packaging.
 apps/web-template    The player an exported game ships with.
 apps/cli             @three-studio/cli — The command line: checks a project, builds it, verifies a build. Core and project, in Node.

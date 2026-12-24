@@ -89,7 +89,7 @@ export interface BehaviourDefinition {
    * Handed every component the world finds under `id`, and nothing else, so it
    * narrows `target.component` by its `type` and owes no cast. What it uses of
    * its world it reaches through that world: the document, `warn`, and each
-   * subsystem's accessor — `physicsOf`, `inputOf`, `audioOf` —, all built
+   * subsystem's accessor — `physicsOf`, `inputOf`, a module's own —, all built
    * before any behaviour is.
    */
   create(target: BehaviourTarget, world: World): Behaviour | null;

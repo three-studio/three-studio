@@ -1,17 +1,15 @@
 import {
   assertDefined,
-  audioKind,
   fixedId,
   modelFormat,
   modelKind,
   textureKind,
-  type AudioSettings,
   type ModelSettings,
   type StagedFile,
   type TextureSettings,
 } from '@three-studio/core';
 import { describe, expect, it, vi } from 'vitest';
-import { clipFacts } from '../src/import/preview/AudioPreview';
+import type { PreviewFacts } from '../src/import/preview/facts';
 import { modelFacts } from '../src/import/preview/ModelPreview';
 import {
   applySettingsToKin,
@@ -80,20 +78,21 @@ const unsupported = (id: string): StagedFile => ({
   companions: [],
 });
 
-const ids = (rows: readonly ImportRow[]): string[] => rows.map((row) => row.file.id);
-
-const clip = (id: string, seconds: number): StagedFile => ({
+/** A file of the samples' kind, which says how many lines it has. */
+const signal = (id: string, level: number, lines: number): StagedFile => ({
   id,
-  fileName: `${id}.wav`,
-  sourcePath: `/tmp/${id}.wav`,
+  fileName: `${id}.signal`,
+  sourcePath: `/tmp/${id}.signal`,
   sizeBytes: 10,
-  importerId: fixedId('importer', 'audio'),
-  kind: 'audio',
-  formatLabel: 'Audio',
-  settings: { ...audioKind.create(), facts: { seconds, channels: 2, sampleRate: 48_000 } },
+  importerId: fixedId('importer', 'sample.signal'),
+  kind: 'sample.signal',
+  formatLabel: 'Signal',
+  settings: { ...samples.signalKind.create(), level, lines },
   conflict: null,
   companions: [],
 });
+
+const ids = (rows: readonly ImportRow[]): string[] => rows.map((row) => row.file.id);
 
 describe('what starts ticked', () => {
   it('takes everything an importer claims', () => {
@@ -192,28 +191,9 @@ describe('apply to all', () => {
     expect(applied[0]?.settings).toMatchObject({ encoding: 'ultrahdr' });
   });
 
-  it("leaves a clip's own length, channels and rate behind", () => {
-    // Read when the preview decoded *that* file. Copied onto forty others they
-    // would put a confident, wrong duration on every tile in the Project panel,
-    // and nothing downstream could tell it was invented.
-    const rows = createRows([clip('intro', 93.4), clip('stinger', 1.2)]);
-    const intro: AudioSettings = { ...audioKind.create(), gain: 0.5, facts: { seconds: 93.4, channels: 2, sampleRate: 48_000 } };
-    const applied = applySettingsToKin(kinds, updateRowSettings(rows, 'intro', intro), 'intro');
-
-    expect(applied[1]?.settings).toMatchObject({ gain: 0.5, facts: { seconds: 1.2 } });
-    expect(applied[0]?.settings).toMatchObject({ facts: { seconds: 93.4 } });
-  });
-
   it('asks a kind’s fields which only a file says, and names no kind', () => {
     const own = builtInRegistries();
     samples.activate(own);
-    const signal = (id: string, level: number, lines: number): StagedFile => ({
-      ...clip(id, 1),
-      fileName: `${id}.signal`,
-      importerId: fixedId('importer', 'sample.signal'),
-      kind: 'sample.signal',
-      settings: { ...samples.signalKind.create(), level, lines },
-    });
 
     const applied = applySettingsToKin(own.assetKinds, createRows([signal('long', 3, 900), signal('short', 1, 4)]), 'long');
 
@@ -279,40 +259,38 @@ describe('what the preview read', () => {
     expect(fit?.apply(png)).toBe(png);
   });
 
-  it('settles a clip’s length, channels and rate into its row once the preview has read them', async () => {
+  /** A window whose Import dialog holds one staged signal, and what a preview of it read: three lines. */
+  async function previewing() {
     const registries = builtInRegistries();
-    const staged = { ...clip('step', 0), settings: audioKind.create() };
+    samples.activate(registries);
+    const files = [signal('step', 1, 0)];
     const services = testServices({
       registries,
-      host: testHost({ 'assets:openImport': { sessionId: 'session', files: [staged], folder: '' } }).bridge,
+      host: testHost({ 'assets:openImport': { sessionId: 'session', files, folder: '' } }).bridge,
     });
-    void services.import.open(['/tmp/step.wav']);
+    void services.import.open(['/tmp/step.signal']);
     await vi.waitFor(() => expect(services.import.store.getState().sessionId).toBe('session'));
-
-    const facts = clipFacts({ seconds: 3.2, channels: 1, sampleRate: 44_100 });
+    const facts: PreviewFacts = {
+      describe: () => ['3 lines'],
+      settle: (settings) => (settings.kind === 'sample.signal' ? { ...settings, lines: 3 } : settings),
+    };
     services.import.setFacts(facts);
+    return { service: services.import, facts };
+  }
 
-    const { rows, facts: held } = services.import.store.getState();
+  it('settles what only the file says into its row once the preview has read it', async () => {
+    const { service, facts } = await previewing();
+
+    const { rows, facts: held } = service.store.getState();
     expect(held).toBe(facts);
-    expect(facts.describe(audioKind.create())).toEqual(['0:03 · mono · 44 kHz']);
-    expect(rows[0]?.settings).toMatchObject({ kind: 'audio', facts: { seconds: 3.2, channels: 1, sampleRate: 44_100 } });
+    expect(rows[0]?.settings).toEqual({ kind: 'sample.signal', level: 1, lines: 3 });
   });
 
   it('keeps what the preview read when the row already selected is clicked again', async () => {
-    const registries = builtInRegistries();
-    const staged = { ...clip('step', 0), settings: audioKind.create() };
-    const services = testServices({
-      registries,
-      host: testHost({ 'assets:openImport': { sessionId: 'session', files: [staged], folder: '' } }).bridge,
-    });
-    void services.import.open(['/tmp/step.wav']);
-    await vi.waitFor(() => expect(services.import.store.getState().sessionId).toBe('session'));
-    const facts = clipFacts({ seconds: 3.2, channels: 1, sampleRate: 44_100 });
-    services.import.setFacts(facts);
+    const { service, facts } = await previewing();
 
-    const { selectedId } = services.import.store.getState();
-    services.import.select(assertDefined(selectedId, 'the row opened selected'));
+    service.select(assertDefined(service.store.getState().selectedId, 'the row opened selected'));
 
-    expect(services.import.store.getState().facts).toBe(facts);
+    expect(service.store.getState().facts).toBe(facts);
   });
 });

@@ -1,16 +1,7 @@
-import {
-  audioSourceType,
-  createCameraEntity,
-  createEntity,
-  createLightEntity,
-  createMeshEntity,
-  fixedId,
-} from '@three-studio/core';
+import { createCameraEntity, createLightEntity, createMeshEntity } from '@three-studio/core';
 import type { HeapProfiler } from 'node:inspector';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { audioOf } from '../src/audio/audioOf';
 import { Behaviour } from '../src/scripting/ScriptHost';
-import { flush, rig as audioRig } from './audio/rig';
 import { nodesOf, withHeap } from './heap';
 import {
   block,
@@ -101,9 +92,6 @@ function allocations(head: HeapProfiler.SamplingHeapProfileNode): [where: string
 
 describe('a running world', () => {
   it('allocates no more per frame than its budgets, ours and Rapier’s', { timeout: 30_000 }, async () => {
-    const hum = fixedId('asset', 'hum');
-    const audio = audioRig({ hum: { duration: 2 } }, { quiet: true });
-
     class Busy extends Behaviour {
       override onUpdate() {}
       override onFixedUpdate() {}
@@ -137,9 +125,6 @@ describe('a running world', () => {
     facade.entity.transform.position = [-6, 0.5, 0];
     const crates = [0, 1, 2].map((i) => withBody('box', [i * 2 - 2, 0.5, -3]));
     const scripted = withScript(withBody('sphere', [3, 0.5, 0]), Busy);
-    const speaker = createEntity('Speaker', [
-      { ...audioSourceType.create(), assetId: hum, playOnStart: true, loop: true, spatialBlend: 1 },
-    ]);
     const boxes = [0, 1, 2, 3, 4].map((i) => {
       const box = createMeshEntity('box');
       box.entity.transform.position = [i * 2 - 4, 0.5, 4];
@@ -152,16 +137,12 @@ describe('a running world', () => {
     const dropped = Array.from({ length: 1000 }, (_, i) =>
       withBody('box', [100 + (i % 32) * 1.5 - 23.25, 2, Math.floor(i / 32) * 1.5 - 23.25]),
     );
-    const rig = await physicsRigOn(builtInRegistries(), {
-      assets: audio.assets,
-      batching: true,
-    })([
+    const rig = await physicsRigOn(builtInRegistries(), { batching: true })([
       ground(),
       ...crates,
       scripted,
       facade,
       player([0, 1, 0]),
-      speaker,
       createCameraEntity(),
       createLightEntity('directional'),
       ...boxes,
@@ -170,16 +151,8 @@ describe('a running world', () => {
     ]);
     const step = rig.world.fixedStep;
 
-    // Settled: the bodies at rest, the clip decoded and playing, every
-    // function the frame calls compiled. A turn of the event loop first: the
-    // source starts as the world starts, at the end of `World.play`, and its
-    // voice plays once its clip has landed, which the frames below give no turn
-    // to do — given after them, the voice began playing as sampling began, and
-    // its frame's code was compiled while sampled.
-    await flush();
+    // Settled: the bodies at rest, every function the frame calls compiled.
     for (let frame = 0; frame < 1000; frame += 1) rig.world.frame(step);
-    // What the frames below measure: a voice playing, placed every frame.
-    expect(audioOf(rig.world)?.voices.map((voice) => voice.state)).toEqual(['playing']);
 
     await withHeap(async (heap) => {
       /** Each part's bytes a frame over `frames` sampled frames, and every site's. */

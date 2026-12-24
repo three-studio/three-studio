@@ -11,7 +11,7 @@ import {
   type Schema,
   unwrap,
 } from '@three-studio/core';
-import { Boxes, Camera, Lightbulb, Volume2, Waves } from 'lucide-react';
+import { Boxes, Camera, Lightbulb, Waves } from 'lucide-react';
 import { describe, expect, it } from 'vitest';
 import { sceneWith } from '../../core/test/fixtures';
 import { activateEditor } from '../src/activate';
@@ -39,7 +39,6 @@ describe('activating the editor', () => {
       'mesh',
       'model',
       'collider',
-      'audioSource',
       'script',
       'prefabInstance',
       'water',
@@ -91,12 +90,12 @@ describe('activating the editor', () => {
 
     expect(own.commands.values()).toHaveLength(64);
     expect(own.menuBar.values()).toHaveLength(5);
-    expect(own.toolbar.values()).toHaveLength(21);
+    expect(own.toolbar.values()).toHaveLength(20);
     expect(own.panels.values()).toHaveLength(5);
     expect(own.tools.values()).toHaveLength(4);
     expect(own.worldOverlays.values()).toHaveLength(1);
-    expect(own.panes.values()).toHaveLength(7);
-    expect(own.windowServices.values()).toHaveLength(1);
+    expect(own.panes.values()).toHaveLength(6);
+    expect(own.windowServices.values()).toEqual([]);
     expect(() => activateEditor(own)).toThrow('The command "undo" is already registered.');
 
     activation.dispose();
@@ -115,8 +114,6 @@ describe('a type\'s name', () => {
       rigidbody: 'Rigid Body',
       collider: 'Collider',
       joint: 'Joint',
-      audioSource: 'Audio Source',
-      audioListener: 'Audio Listener',
       script: 'Script',
       prefabInstance: 'Prefab',
       playerController: 'Player Controller',
@@ -142,8 +139,6 @@ describe('the Add menu', () => {
       },
       { label: 'Light', entries: ['Directional', 'Point', 'Spot', 'Area', 'Projector', 'Ambient', 'Hemisphere'] },
       { label: 'Camera', entries: ['Perspective', 'Orthographic'] },
-      // Two types under one heading, the source above the listener.
-      { label: 'Audio', entries: ['Audio Source', 'Audio Listener'] },
       { label: 'Environment', entries: ['Water'] },
     ]);
   });
@@ -152,8 +147,8 @@ describe('the Add menu', () => {
 describe('the viewport\'s markers and helpers', () => {
   const rules = markerRules(registries.overlays);
 
-  it('rank the marked types as they were: camera, light, then the two audio types', () => {
-    expect(rules.markedTypes).toEqual(['camera', 'light', 'audioSource', 'audioListener']);
+  it('rank the marked types as they were: the camera, then the light', () => {
+    expect(rules.markedTypes).toEqual(['camera', 'light']);
   });
 
   it('give each type the marker it had', () => {
@@ -165,8 +160,6 @@ describe('the viewport\'s markers and helpers', () => {
       rigidbody: null,
       collider: null,
       joint: null,
-      audioSource: { color: 0x6ee7a8, pixels: 9, order: 3 },
-      audioListener: { color: 0x6ee7a8, pixels: 9, order: 4 },
       script: null,
       prefabInstance: null,
       playerController: null,
@@ -193,7 +186,7 @@ describe('the viewport\'s markers and helpers', () => {
     expect(rules.drawsNothing(scene, lamp.entity.id)).toBe(true);
   });
 
-  it('give a helper to the five types that annotate, made anew for whoever mounts it', () => {
+  it('give a helper to the four types that annotate, made anew for whoever mounts it', () => {
     const made = registries.overlays
       .values()
       .flatMap(({ id, helper }) => (helper === null ? [] : [[id, helper().constructor.name]]));
@@ -203,7 +196,6 @@ describe('the viewport\'s markers and helpers', () => {
       ['camera', 'CameraFrustum'],
       ['collider', 'ColliderOutline'],
       ['joint', 'JointShape'],
-      ['audioSource', 'AudioShape'],
     ]);
     const light = assertDefined(registries.overlays.get('light')?.helper, 'the light\'s helper');
     expect(light()).not.toBe(light());
@@ -211,15 +203,13 @@ describe('the viewport\'s markers and helpers', () => {
 });
 
 describe('the Hierarchy\'s icons', () => {
-  it('rank the six kernel types that decide a row, each with the icon it had', () => {
+  it('rank the four kernel types that decide a row, each with the icon it had', () => {
     const ranked = [...registries.icons.values()].sort((a, b) => a.order - b.order);
 
     expect(ranked.map(({ id, icon }) => [id, icon])).toEqual([
       ['prefabInstance', Boxes],
       ['light', Lightbulb],
       ['camera', Camera],
-      ['audioSource', Volume2],
-      ['audioListener', Volume2],
       ['water', Waves],
     ]);
   });

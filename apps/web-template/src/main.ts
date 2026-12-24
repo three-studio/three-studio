@@ -1,3 +1,5 @@
+import * as audioCore from '@three-studio/audio/core';
+import * as audioRuntime from '@three-studio/audio/runtime';
 import {
   BUILD_LAYOUT,
   activateCore,
@@ -134,8 +136,10 @@ async function boot(): Promise<void> {
   // same page, so it is that page's root too.
   const registries = createRuntimeRegistries();
   activateCore(registries);
+  audioCore.activate(registries);
   particlesCore.activate(registries);
   activateRuntime(registries);
+  audioRuntime.activate(registries);
   particlesRuntime.activate(registries);
 
   const { manifest: build, settings, assetSettings, libraries } = readBuild(

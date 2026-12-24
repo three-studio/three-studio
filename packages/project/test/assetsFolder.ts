@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { ASSETS_DIR, ASSET_META_SUFFIX, assertDefined, isRecord, type AssetDelta, type AssetEntry, type AssetKind } from '@three-studio/core';
 import { hashFile } from '../src/assets/assetFiles';
 import { createAssetIndex, type AssetIndex } from '../src/assets/assetIndex';
+import type { BackendRegistries } from '../src/backend/registries';
 import type { ProjectRegistries } from '../src/kinds/kindBackend';
 import { sidecarText } from './registries';
 
@@ -54,7 +55,7 @@ export async function write(root: string, path: string, bytes: string | Buffer):
   return file;
 }
 
-/** Writes a file and its sidecar, which says that file's hash. */
+/** Writes a file and its sidecar, which says that file's hash; `using` for a kind the kernel's registries do not hold. */
 export async function writeAsset(
   root: string,
   path: string,
@@ -62,9 +63,10 @@ export async function writeAsset(
   id: string,
   kind: AssetKind,
   settings?: Readonly<Record<string, unknown>>,
+  using?: BackendRegistries,
 ): Promise<string> {
   const file = await write(root, path, bytes);
-  const meta = { ...JSON.parse(sidecarText(id, kind, settings)), hash: await hashFile(file) };
+  const meta = { ...JSON.parse(sidecarText(id, kind, settings, using)), hash: await hashFile(file) };
   await writeFile(`${file}${ASSET_META_SUFFIX}`, JSON.stringify(meta), 'utf8');
   return file;
 }

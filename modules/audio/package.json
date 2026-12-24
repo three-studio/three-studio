@@ -1,0 +1,15 @@
+{
+  "name": "@three-studio/audio",
+  "version": "0.6.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Sound for Three Studio: clips, the sources and the ear of a scene, the mix a game plays, and the editor's audition.",
+  "//peerDependencies": "What its parts import beside the kernel: three in the runtime and editor parts, react, zustand and the icon set in the editor part. Peers, so the module runs on the one copy of each the app loads.",
+  "peerDependencies": {
+    "lucide-react": "^1.28.0",
+    "react": "^19.0.0",
+    "three": "^0.185.0",
+    "zustand": "^5.0.0"
+  }
+}

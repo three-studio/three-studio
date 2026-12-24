@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as audioBackend from '@three-studio/audio/backend';
+import * as audioCore from '@three-studio/audio/core';
 import { activateCore } from '@three-studio/core';
 import * as particlesCore from '@three-studio/particles/core';
 import { activateBackend, createBackendRegistries } from '@three-studio/project';
@@ -17,8 +19,10 @@ const registries = createBackendRegistries();
 activateCore(registries);
 // The modules' core parts too: what a component of theirs holds, and which
 // assets it names, is theirs to say.
+audioCore.activate(registries);
 particlesCore.activate(registries);
 activateBackend(registries);
+audioBackend.activate(registries);
 
 // Set, not forced: Node leaves once what was printed has been written, into a
 // pipe too, where `process.exit` would cut a report short.

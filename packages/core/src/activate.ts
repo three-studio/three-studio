@@ -1,6 +1,5 @@
 import type { AssetImporter } from './assets/import/AssetImporter';
 import { KERNEL_ASSET_KINDS } from './assets/kinds';
-import { AudioImporter } from './assets/import/importers/AudioImporter';
 import {
   MaterialImporter,
   PhysicsMaterialImporter,
@@ -12,8 +11,6 @@ import { FbxImporter } from './assets/import/importers/FbxImporter';
 import { GltfImporter } from './assets/import/importers/GltfImporter';
 import { ObjImporter } from './assets/import/importers/ObjImporter';
 import { TextureImporter } from './assets/import/importers/TextureImporter';
-import { audioListenerType } from './components/audioListener';
-import { audioSourceType } from './components/audioSource';
 import { cameraType } from './components/camera';
 import { colliderType } from './components/collider';
 import { jointType } from './components/joint';
@@ -42,8 +39,6 @@ const COMPONENTS: readonly ComponentDefinition[] = [
   rigidbodyType,
   colliderType,
   jointType,
-  audioSourceType,
-  audioListenerType,
   scriptType,
   prefabInstanceType,
   playerControllerType,
@@ -72,7 +67,6 @@ const IMPORTERS: readonly AssetImporter[] = [
   new FbxImporter(),
   new ObjImporter(),
   new TextureImporter(),
-  new AudioImporter(),
   new ShaderImporter(),
 ];
 

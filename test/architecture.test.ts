@@ -1233,7 +1233,7 @@ describe('the project, which knows no asset kind', () => {
     const kernelKinds = new Set<string>(registries.assetKinds.values().map(({ id }) => id));
     const sources = files.map((file) => [show(file), readFileSync(file, 'utf8')] as const);
 
-    expect(kernelKinds.size).toBe(8);
+    expect(kernelKinds.size).toBe(7);
     expect(kindNameProblems(kernelKinds, sources)).toEqual([]);
   });
 });
@@ -1241,19 +1241,19 @@ describe('the project, which knows no asset kind', () => {
 // ------------------------------------------------------------------ scripting
 
 /*
- * What a script is given by physics and audio — `this.body`, the collision
- * hooks, `this.audio` — is each one's contribution, registered by it and
- * installed by the script host, which names neither. The host used to: the
- * script API grew a member each time a feature did, and its reserved names and
- * its published typings were written out twice more, in the host and in the
- * main process, where they fell behind. And a host that named a feature would
- * need an edit the day that feature moves into a module of its own.
+ * What a script is given by physics — `this.body`, the collision hooks — is its
+ * contribution, as a module's is, registered by it and installed by the script
+ * host, which names no feature. The host used to: the script API grew a member
+ * each time a feature did, and its reserved names and its published typings
+ * were written out twice more, in the host and in the main process, where they
+ * fell behind. And a host that named a feature would need an edit the day that
+ * feature moves into a module of its own.
  */
 
-/** The features scripting may not name: those that give scripts their members. */
-const CONTRIBUTORS = /^packages\/runtime\/src\/(physics|audio)\//;
+/** The feature scripting may not name: the one of the kernel's that gives scripts members. */
+const CONTRIBUTORS = /^packages\/runtime\/src\/physics\//;
 
-/** The scripting files that import physics or audio, a line each. */
+/** The scripting files that import physics, a line each. */
 function scriptingImportProblems(sources: readonly (readonly [path: string, source: string])[]): string[] {
   const problems: string[] = [];
   for (const [path, source] of sources) {
@@ -1269,19 +1269,19 @@ function scriptingImportProblems(sources: readonly (readonly [path: string, sour
 }
 
 describe('scripting', () => {
-  it('reports a file of the script host that imports physics or audio', () => {
+  it('reports a file of the script host that imports physics', () => {
     const found = (source: string) => scriptingImportProblems([['packages/runtime/src/scripting/Probe.ts', source]]);
 
     expect(found("import type { Collision } from '../physics/PhysicsApi';")).toEqual([
       'packages/runtime/src/scripting/Probe.ts: imports ../physics/PhysicsApi, and scripting names no feature that gives scripts their members',
     ]);
-    expect(found("import { audioOf } from '@three-studio/runtime/audio/audioOf';")).toEqual([
-      'packages/runtime/src/scripting/Probe.ts: imports @three-studio/runtime/audio/audioOf, and scripting names no feature that gives scripts their members',
+    expect(found("import { physicsOf } from '@three-studio/runtime/physics/physicsOf';")).toEqual([
+      'packages/runtime/src/scripting/Probe.ts: imports @three-studio/runtime/physics/physicsOf, and scripting names no feature that gives scripts their members',
     ]);
     expect(found("import { inputOf } from '../input/inputOf';")).toEqual([]);
   });
 
-  it('finds none in the tree: physics and audio give scripts their members by contribution', () => {
+  it('finds none in the tree: physics gives scripts their members by contribution', () => {
     expect(scriptingImportProblems(files.map((file) => [show(file), readFileSync(file, 'utf8')]))).toEqual([]);
   });
 });

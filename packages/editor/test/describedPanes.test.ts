@@ -1,8 +1,6 @@
 import {
   createEmptyScene,
   assertDefined,
-  audioListenerType,
-  audioSourceType,
   colliderType,
   createCamera,
   createColliderShape,
@@ -104,14 +102,6 @@ describe('the camera\'s pane', () => {
   it('shows the field of view for a perspective, the size for an orthographic', () => {
     expect(shown(createCamera('perspective'))).toEqual(['Projection', 'Field of view', 'Near', 'Far', 'Main camera']);
     expect(shown(createCamera('orthographic'))).toEqual(['Projection', 'Size', 'Near', 'Far', 'Main camera']);
-  });
-});
-
-describe('the audio listener\'s pane', () => {
-  it('is what was written by hand', () => {
-    expect(rows(audioListenerType.create())).toEqual([
-      { path: ['masterVolume'], label: 'Master volume', type: 'number', min: 0, max: 1, step: 0.01 },
-    ]);
   });
 });
 
@@ -253,9 +243,9 @@ describe('the light\'s pane', () => {
   });
 });
 
-describe('the five types\' panes', () => {
+describe('the four types\' panes', () => {
   it('are derived: no pane is registered for them, the rigid body\'s tuning being its fields\'', () => {
-    const types = ['camera', 'audioListener', 'playerController', 'light', 'rigidbody'] as const;
+    const types = ['camera', 'playerController', 'light', 'rigidbody'] as const;
     expect(types.map((type) => registries.panes.get(type))).toEqual(types.map(() => undefined));
   });
 });
@@ -702,103 +692,6 @@ describe('the model\'s pane', () => {
   it('offers Unpack on the entity that draws the whole file alone', () => {
     expect(shown(chair())).toEqual(['Cast shadows', 'Receive shadows', '—', 'Material', '—', 'Unpack Model']);
     expect(shown(chair('0/1'))).toEqual(['Cast shadows', 'Receive shadows', '—', 'Material', '—']);
-  });
-});
-
-describe('the audio source\'s pane', () => {
-  const POSITIONAL = ['Falloff', 'Full volume within', 'Max distance', 'Rolloff', 'Cone inner', 'Cone outer', 'Outside cone'];
-  const ALWAYS = [
-    'Clip',
-    '▶  Play',
-    '▌▌  Pause',
-    '■  Stop',
-    '—',
-    'Volume',
-    'Pitch',
-    'Detune',
-    'Mute',
-    'Loop',
-    'Play on start',
-    '—',
-    'Start offset',
-    'Delay',
-    'Fade in',
-    'Fade out',
-    'Priority',
-    '—',
-    'Bus',
-    '—',
-    'Spatialize',
-    '2D  ↔  3D',
-  ];
-
-  it('is what was written by hand, its blend a switch and a dial onto the one field', () => {
-    expect(rows(audioSourceType.create())).toEqual([
-      { params: { view: 'asset', assetKind: 'audio' }, path: ['assetId'], label: 'Clip' },
-      { kind: 'action', label: 'Preview', title: '▶  Play' },
-      { kind: 'action', title: '▌▌  Pause' },
-      { kind: 'action', title: '■  Stop' },
-      { kind: 'separator' },
-      { path: ['volume'], label: 'Volume', type: 'number', min: 0, max: 2, step: 0.01 },
-      { path: ['pitch'], label: 'Pitch', type: 'number', min: 0.1, max: 4, step: 0.01 },
-      { path: ['detune'], label: 'Detune', type: 'number', min: -1200, max: 1200, step: 1 },
-      { path: ['mute'], label: 'Mute' },
-      { path: ['loop'], label: 'Loop' },
-      { path: ['playOnStart'], label: 'Play on start' },
-      { kind: 'separator' },
-      { path: ['startOffset'], label: 'Start offset', type: 'number', min: 0, step: 0.01 },
-      { path: ['delay'], label: 'Delay', type: 'number', min: 0, step: 0.01 },
-      { path: ['fadeIn'], label: 'Fade in', type: 'number', min: 0, max: 30, step: 0.01 },
-      { path: ['fadeOut'], label: 'Fade out', type: 'number', min: 0, max: 30, step: 0.01 },
-      { path: ['priority'], label: 'Priority', type: 'number', min: 0, max: 256, step: 1 },
-      { kind: 'separator' },
-      {
-        path: ['bus'],
-        label: 'Bus',
-        type: 'enum',
-        options: [
-          { value: 'master', label: 'Master' },
-          { value: 'music', label: 'Music' },
-          { value: 'sfx', label: 'SFX' },
-          { value: 'ui', label: 'UI' },
-          { value: 'ambience', label: 'Ambience' },
-        ],
-      },
-      { kind: 'separator' },
-      { path: ['spatialBlend'], label: 'Spatialize' },
-      { path: ['spatialBlend'], label: '2D  ↔  3D', type: 'number', min: 0, max: 1, step: 0.01 },
-      {
-        path: ['distanceModel'],
-        label: 'Falloff',
-        type: 'enum',
-        options: [
-          { value: 'inverse', label: 'Inverse' },
-          { value: 'linear', label: 'Linear' },
-          { value: 'exponential', label: 'Exponential' },
-        ],
-      },
-      { path: ['refDistance'], label: 'Full volume within', type: 'number', min: 0.1, max: 100, step: 0.1 },
-      { path: ['maxDistance'], label: 'Max distance', type: 'number', min: 1, max: 2000, step: 1 },
-      { path: ['rolloffFactor'], label: 'Rolloff', type: 'number', min: 0, max: 10, step: 0.1 },
-      { path: ['coneInnerAngle'], label: 'Cone inner', type: 'number', min: 0, max: 360, step: 1 },
-      { path: ['coneOuterAngle'], label: 'Cone outer', type: 'number', min: 0, max: 360, step: 1 },
-      { path: ['coneOuterGain'], label: 'Outside cone', type: 'number', min: 0, max: 1, step: 0.01 },
-    ]);
-  });
-
-  it('shows the falloff for a source that is any part positional', () => {
-    expect(shown(audioSourceType.create())).toEqual([...ALWAYS, ...POSITIONAL]);
-    expect(shown({ ...audioSourceType.create(), spatialBlend: 0 })).toEqual(ALWAYS);
-    expect(shown({ ...audioSourceType.create(), spatialBlend: 0.3 })).toEqual([...ALWAYS, ...POSITIONAL]);
-  });
-
-  it('writes the switch as the two ends of the dial', () => {
-    const spatialize = paneEntriesFor(registries, services, audioSourceType.create()).entries.find(
-      (entry): entry is FieldSpec => 'path' in entry && entry.label === 'Spatialize',
-    );
-
-    expect([0, 0.3, 1].map((blend) => spatialize?.toModel?.(blend))).toEqual([false, true, true]);
-    expect([false, true].map((on) => spatialize?.fromModel?.(on))).toEqual([0, 1]);
   });
 });
 

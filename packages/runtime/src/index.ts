@@ -6,10 +6,10 @@
  * this barrel: the package exports one entry point, so anything a consumer is meant
  * to reach has to be named here.
  *
- * Re-exports are explicit rather than `export *` on purpose. Three names collide
+ * Re-exports are explicit rather than `export *` on purpose. Two names collide
  * across modules — `Behaviour` (the script base class in `scripting/ScriptApi`, the
- * component-behaviour interface in `behaviour/Behaviour`), `isVisibleInHierarchy`
- * and `isStopped` — and a star re-export would silently drop one side of each.
+ * component-behaviour interface in `behaviour/Behaviour`) and `isVisibleInHierarchy` —
+ * and a star re-export would silently drop one side of each.
  */
 
 import { ENGINE_VERSION } from '@three-studio/core';
@@ -44,7 +44,8 @@ export type { Sun, SunSource } from './world/sun';
 /* What a game is built from, made and filled by each app's composition root. */
 export { activateRuntime, createRuntimeRegistries } from './registries';
 export type { RuntimeRegistries } from './registries';
-export type { BehaviourDefinition } from './behaviour/Behaviour';
+/* What a component type's behaviour is written with. A script's own `Behaviour` keeps the name. */
+export type { Behaviour as ComponentBehaviour, BehaviourDefinition, BehaviourTarget } from './behaviour/Behaviour';
 /* What a component type's system is written with, in the kernel or in a module. */
 export { ComponentSystem, defineSystem } from './systems/ComponentSystem';
 export type { SystemContext, SystemDefinition, SystemHandle } from './systems/ComponentSystem';
@@ -80,36 +81,6 @@ export type { LoadedModel } from './assets/loadModel';
 export { applyModelSettings, applyTextureSettings } from './assets/importSettings';
 export { describeNodes, resolveNode } from './assets/modelNodes';
 export type { ModelNodeDesc, ModelShape } from './assets/modelNodes';
-
-/* Audio. The `*Like` types exist so the mixer can be driven by a fake context in tests. */
-export { AudioEngine } from './audio/AudioEngine';
-export { audioOf } from './audio/audioOf';
-export { EarPose } from './behaviour/audio';
-export type { AudioEngineOptions } from './audio/AudioEngine';
-export type { AudioApi, AudioScriptMembers } from './audio/scriptMembers';
-export type {
-  AudioBufferLike,
-  AudioBufferSourceNodeLike,
-  AudioContextLike,
-  AudioContextStateLike,
-  AudioListenerLike,
-  AudioNodeLike,
-  AudioParamLike,
-  GainNodeLike,
-  PannerNodeLike,
-} from './audio/AudioContextLike';
-export { clipLoader } from './audio/clipLoader';
-export { pageAudio, providePageAudio } from './audio/pageAudio';
-export type { PageAudio } from './audio/pageAudio';
-export { failedVoice } from './audio/playback';
-export type {
-  PlayRequest,
-  SpatialRequest,
-  Vec3Tuple,
-  VoiceEvent,
-  VoiceHandle,
-  VoiceState,
-} from './audio/playback';
 
 /* Physics. Our types only: nothing of Rapier's is on this barrel. */
 export { PhysicsWorld, applyWorldTransform, jointPose, worldPose } from './physics/PhysicsWorld';
