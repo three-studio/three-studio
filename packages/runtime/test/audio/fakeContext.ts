@@ -263,6 +263,71 @@ export class FakeContext implements AudioContextLike {
   }
 }
 
+/** A parameter that keeps its value and records nothing. */
+class QuietParam implements AudioParamLike {
+  value = 0;
+
+  setValueAtTime(value: number): AudioParamLike {
+    this.value = value;
+    return this;
+  }
+
+  linearRampToValueAtTime(value: number): AudioParamLike {
+    this.value = value;
+    return this;
+  }
+
+  cancelScheduledValues(): AudioParamLike {
+    return this;
+  }
+}
+
+function quietListener(): AudioListenerLike {
+  return {
+    positionX: new QuietParam(),
+    positionY: new QuietParam(),
+    positionZ: new QuietParam(),
+    forwardX: new QuietParam(),
+    forwardY: new QuietParam(),
+    forwardZ: new QuietParam(),
+    upX: new QuietParam(),
+    upY: new QuietParam(),
+    upZ: new QuietParam(),
+  };
+}
+
+/** The node, each parameter of it one that records nothing. */
+function quietly<Node extends object>(node: Node): Node {
+  for (const [name, param] of Object.entries(node)) {
+    if (!(param instanceof FakeParam)) continue;
+    const quiet = new QuietParam();
+    quiet.value = param.value;
+    Reflect.set(node, name, quiet);
+  }
+  return node;
+}
+
+/**
+ * A context that records neither the nodes it makes nor the calls on their
+ * parameters: for a test of what a frame allocates, or of what a scene leaves
+ * behind, where the fake's own records would be read as the engine's.
+ */
+export class QuietContext extends FakeContext {
+  override listener = quietListener();
+
+  override createGain(): GainNodeLike {
+    return quietly(new FakeGain());
+  }
+
+  override createPanner(): PannerNodeLike {
+    return quietly(new FakePanner());
+  }
+
+  override createBufferSource(): AudioBufferSourceNodeLike {
+    return quietly(new FakeSource());
+  }
+}
+
 /** Encodes a clip spec the fake context knows how to decode. */
 export function clipBytes(spec: {
   channels?: number;

@@ -235,9 +235,24 @@ export function standInCanvas(): { readonly canvas: EventTarget; readonly elemen
  */
 export function standInForTheBrowser(): void {
   Object.assign(globalThis, {
-    window: Object.assign(new EventTarget(), { performance }),
-    document: new EventTarget(),
+    window: Object.assign(new BrowserTarget(), { performance }),
+    document: new BrowserTarget(),
   });
+}
+
+/**
+ * An event target that lets a listener go as a browser's does. Node's reads
+ * `capture` in an object alone when it removes one: removed with `true`, as the
+ * touch sticks' are, a listener stayed, and the player it held with it.
+ */
+class BrowserTarget extends EventTarget {
+  override removeEventListener(
+    type: string,
+    listener: EventListenerOrEventListenerObject | null,
+    options?: boolean | EventListenerOptions,
+  ): void {
+    super.removeEventListener(type, listener, typeof options === 'boolean' ? { capture: options } : options);
+  }
 }
 
 /** Taken back down: a global left behind is one this file wrote for another file to find. */

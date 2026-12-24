@@ -2,7 +2,7 @@ import type { AssetSettings } from '@three-studio/core';
 import type { AssetResolver } from '../../src/assets/AssetResolver';
 import { AudioClipCache } from '../../src/audio/AudioClipCache';
 import { AudioEngine } from '../../src/audio/AudioEngine';
-import { clipBytes, FakeContext } from './fakeContext';
+import { clipBytes, FakeContext, QuietContext } from './fakeContext';
 
 export interface ClipSpec {
   channels?: number;
@@ -43,9 +43,11 @@ export function rig(
      * gave their clips back.
      */
     shareCache?: boolean;
+    /** A context that records nothing: see `QuietContext`. */
+    quiet?: boolean;
   } = {},
 ): Rig {
-  const context = new FakeContext();
+  const context = options.quiet ? new QuietContext() : new FakeContext();
   const warnings: string[] = [];
   const loads: string[] = [];
 

@@ -7,12 +7,11 @@ import {
   fixedId,
 } from '@three-studio/core';
 import type { HeapProfiler } from 'node:inspector';
-import { Session } from 'node:inspector/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { AudioListenerLike, AudioParamLike } from '../src/audio/AudioContextLike';
 import { audioOf } from '../src/audio/audioOf';
 import { Behaviour } from '../src/scripting/ScriptHost';
 import { rig as audioRig } from './audio/rig';
+import { nodesOf, withHeap } from './heap';
 import {
   block,
   ground,
@@ -81,12 +80,6 @@ function partOf(where: string): Part {
   return where.includes('/src/physics/') ? 'physics' : 'ours';
 }
 
-/** Every node of a heap profile's tree, its root first. */
-function* nodesOf(node: HeapProfiler.SamplingHeapProfileNode): Generator<HeapProfiler.SamplingHeapProfileNode> {
-  yield node;
-  for (const child of node.children) yield* nodesOf(child);
-}
-
 /** The file of a package's or a module's source a script is, `RAPIER` for Rapier's build, or null for anything else. */
 function fileOf(url: string): string | null {
   if (url.includes('/@dimforge/rapier3d-compat/')) return RAPIER;
@@ -106,47 +99,10 @@ function allocations(head: HeapProfiler.SamplingHeapProfileNode): [where: string
   return [...bytes].sort((a, b) => b[1] - a[1]);
 }
 
-/** A parameter that keeps its value and records nothing. */
-class QuietParam implements AudioParamLike {
-  value = 0;
-
-  setValueAtTime(value: number): AudioParamLike {
-    this.value = value;
-    return this;
-  }
-
-  linearRampToValueAtTime(value: number): AudioParamLike {
-    this.value = value;
-    return this;
-  }
-
-  cancelScheduledValues(): AudioParamLike {
-    return this;
-  }
-}
-
-function quietListener(): AudioListenerLike {
-  return {
-    positionX: new QuietParam(),
-    positionY: new QuietParam(),
-    positionZ: new QuietParam(),
-    forwardX: new QuietParam(),
-    forwardY: new QuietParam(),
-    forwardZ: new QuietParam(),
-    upX: new QuietParam(),
-    upY: new QuietParam(),
-    upZ: new QuietParam(),
-  };
-}
-
 describe('a running world', () => {
   it('allocates no more per frame than its budgets, ours and Rapier’s', { timeout: 30_000 }, async () => {
     const hum = fixedId('asset', 'hum');
-    const audio = audioRig({ hum: { duration: 2 } }, { shareCache: true });
-    // An ear whose parameters keep a value and nothing else: the fake's own
-    // record of every call is the fake's allocation, which V8 would charge to
-    // the runtime's functions it is inlined into.
-    audio.context.listener = quietListener();
+    const audio = audioRig({ hum: { duration: 2 } }, { shareCache: true, quiet: true });
 
     class Busy extends Behaviour {
       override onUpdate() {}
@@ -226,20 +182,13 @@ describe('a running world', () => {
     // What the frames below measure: a voice playing, placed every frame.
     expect(audioOf(rig.world)?.voices.map((voice) => voice.state)).toEqual(['playing']);
 
-    const session = new Session();
-    session.connect();
-    try {
-      await session.post('HeapProfiler.enable');
+    await withHeap(async (heap) => {
       /** Each part's bytes a frame over `frames` sampled frames, and every site's. */
       const sample = async (frames: number) => {
-        await session.post('HeapProfiler.startSampling', {
-          samplingInterval: 64,
-          includeObjectsCollectedByMajorGC: true,
-          includeObjectsCollectedByMinorGC: true,
+        const head = await heap.sample(() => {
+          for (let frame = 0; frame < frames; frame += 1) rig.world.frame(step);
         });
-        for (let frame = 0; frame < frames; frame += 1) rig.world.frame(step);
-        const { profile } = await session.post('HeapProfiler.stopSampling');
-        const sites = allocations(profile.head);
+        const sites = allocations(head);
         const perFrame = (part: Part) =>
           sites.reduce((sum, [where, bytes]) => (partOf(where) === part ? sum + bytes : sum), 0) / frames;
         const report = sites.map(([where, bytes]) => `${(bytes / frames).toFixed(1)} B/frame  ${where}`).join('\n');
@@ -258,9 +207,6 @@ describe('a running world', () => {
       expect(sampled.ours, sampled.report).toBeLessThanOrEqual(BUDGET);
       expect(sampled.physics, sampled.report).toBeLessThanOrEqual(PHYSICS_BUDGET);
       expect(sampled.rapier, sampled.report).toBeLessThanOrEqual(RAPIER_BUDGET);
-    } finally {
-      await session.post('HeapProfiler.disable');
-      session.disconnect();
-    }
+    });
   });
 });

@@ -922,6 +922,7 @@ export class PhysicsWorld implements PhysicsApi {
     readonly rapierBodies: number;
     readonly rapierColliders: number;
     readonly rapierJoints: number;
+    readonly rapierControllers: number;
   } {
     let joints = 0;
     for (const held of this.joints.values()) joints += held.length;
@@ -933,6 +934,7 @@ export class PhysicsWorld implements PhysicsApi {
       rapierBodies: this.world.bodies.len(),
       rapierColliders: this.world.colliders.len(),
       rapierJoints: this.world.impulseJoints.len(),
+      rapierControllers: this.world.characterControllers.size,
     };
   }
 

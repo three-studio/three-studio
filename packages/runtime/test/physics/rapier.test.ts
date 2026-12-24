@@ -49,6 +49,7 @@ describe('Rapier, stepped through its pipeline', () => {
       rapierBodies: before.rapierBodies + 1,
       rapierColliders: before.rapierColliders + 1,
       rapierJoints: 1,
+      rapierControllers: 0,
     });
   });
 
