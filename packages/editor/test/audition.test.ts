@@ -1,19 +1,18 @@
-import {
-  createAudioSourceEntity,
-  fixedId,
-  type AudioSourceComponent,
-} from '@three-studio/core';
+import { assertDefined, createAudioSourceEntity, fixedId, type AudioSourceComponent } from '@three-studio/core';
+import { Object3D } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
-import { AudioPreview } from '../src/audio/preview';
+import { Audition } from '../src/audio/audition';
+import { pageAudio } from '@three-studio/runtime';
 import { addEntity, setComponentNestedField } from '../src/commands/sceneCommands';
 // The runtime's fake, reused rather than copied. It is a hundred lines of
 // arithmetic standing in for Web Audio, and a second copy here would drift from
 // the first the moment either engine grew a node.
-import { FakeContext, type FakeGain } from '../../runtime/test/audio/fakeContext';
+import { FakeContext } from '../../runtime/test/audio/fakeContext';
 import { clipsOf } from '../../runtime/test/audio/rig';
 import { builtInRegistries } from './registries';
 import { testServices } from './services';
 import { createNotificationsService } from '../src/services/notifications';
+import type { DocumentsService } from '../src/services/documents';
 
 const registries = builtInRegistries();
 
@@ -21,7 +20,7 @@ const registries = builtInRegistries();
  * The editor's audition, driven by hand.
  *
  * This file exists because of two bugs that had nothing in common except where
- * they lived. `preview.ts` owns a frame loop, and a frame loop is exactly the
+ * they lived. `audition.ts` owns a frame loop, and a frame loop is exactly the
  * kind of thing that keeps working until it silently does not: after a pause and
  * a resume it stopped being scheduled, so the sound went on being audible while
  * never being advanced — never retired, its clip held for the life of the window.
@@ -74,17 +73,28 @@ class Frames {
   }
 }
 
-function harness() {
+function harness(ear: Object3D | null = null) {
   const context = new FakeContext();
   const frames = new Frames(context);
   const { documents } = testServices({ registries });
-  const preview = new AudioPreview({
+  const audition = new Audition({
     assets: clipsOf({ [CLIP]: { duration: DURATION } }, context).assets,
     schedule: frames.schedule,
     cancel: frames.cancel,
     content: () => documents.content(),
+    ear: () => ear,
   });
-  return { context, frames, preview, documents };
+  const voiceGain = () => assertDefined(context.gains[VOICE_GAIN], 'the voice’s own gain');
+  return { context, frames, audition, documents, voiceGain, heard: () => audition.store.getState() };
+}
+
+/** A source of the clip in the document, with these fields over its defaults. */
+function addSource(documents: DocumentsService, fields: Partial<AudioSourceComponent>) {
+  const template = createAudioSourceEntity(CLIP);
+  const [component] = template.components;
+  if (component?.type !== 'audioSource') throw new Error('an audio source’s entity holds its source first');
+  Object.assign(component, fields);
+  return { entityId: addEntity(documents, template), component };
 }
 
 /** Lets the decode land. `play` answers before the clip has arrived, by design. */
@@ -99,30 +109,30 @@ describe('the editor audition', () => {
   const ROOT_GAIN = 0;
 
   it('carries a level set before anything had played', async () => {
-    const { context, preview } = harness();
+    const { context, audition } = harness();
     // Which is the ordinary case, not an edge: the slider lives in a toolbar
     // that is there from the moment the window opens, and nothing is made to
     // turn down before the first audition.
-    preview.volume = 0.4;
+    audition.setVolume(0.4);
     expect(context.gains).toHaveLength(0);
 
-    preview.playClip(CLIP);
+    audition.playClip(CLIP);
     await flush();
 
     expect(context.gains[ROOT_GAIN]?.gain.target).toBeCloseTo(0.4);
   });
 
   it('applies a level set mid-audition without restarting the voice', async () => {
-    const { context, frames, preview } = harness();
-    preview.playClip(CLIP);
+    const { context, frames, audition, heard } = harness();
+    audition.playClip(CLIP);
     await flush();
     frames.run(2);
 
     const sources = context.sources.length;
-    preview.volume = 0.25;
+    audition.setVolume(0.25);
 
     expect(context.gains[ROOT_GAIN]?.gain.target).toBeCloseTo(0.25);
-    expect(preview.playing).toBe(true);
+    expect(heard().state).toBe('playing');
     expect(context.sources).toHaveLength(sources);
   });
 
@@ -133,77 +143,104 @@ describe('the editor audition', () => {
    * so expensive to find. Refused at the boundary, as that one was.
    */
   it('refuses a level that is not a number', async () => {
-    const { context, preview } = harness();
-    preview.playClip(CLIP);
+    const { context, audition, heard } = harness();
+    audition.playClip(CLIP);
     await flush();
 
-    preview.volume = Number.NaN;
+    audition.setVolume(Number.NaN);
 
-    expect(preview.volume).toBe(1);
+    expect(heard().volume).toBe(1);
     expect(context.gains[ROOT_GAIN]?.gain.target).toBe(1);
   });
 
   it('goes on advancing after a pause and a resume', async () => {
-    const { frames, preview } = harness();
-    preview.playClip(CLIP);
+    const { frames, audition, heard } = harness();
+    audition.playClip(CLIP);
     await flush();
 
     frames.run(2);
-    expect(preview.playing).toBe(true);
+    expect(heard().state).toBe('playing');
 
-    preview.pause();
+    audition.pause();
     frames.run(1);
-    expect(preview.paused).toBe(true);
+    expect(heard().state).toBe('paused');
     // The loop is allowed to stop while paused — there is nothing to advance.
     expect(frames.scheduled).toBe(false);
 
-    preview.resume();
+    audition.resume();
     // And it has to start again, which it did not: the audition stayed audible
     // and was never ticked, so it was never retired and never let go of its clip.
     expect(frames.scheduled).toBe(true);
 
     frames.run(1);
-    expect(preview.playing).toBe(true);
+    expect(heard().state).toBe('playing');
   });
 
   it('retires the audition when the clip runs out, so the panel stops showing it', async () => {
-    const { frames, preview } = harness();
-    preview.playClip(CLIP);
+    const { frames, audition, heard } = harness();
+    audition.playClip(CLIP);
     await flush();
 
     frames.run(2);
-    expect(preview.assetId).toBe(CLIP);
+    expect(heard().assetId).toBe(CLIP);
 
     // Four seconds of clip at sixty frames a second, and a little over.
     frames.run(DURATION * 60 + 5);
-    expect(preview.playing).toBe(false);
-    // What the Project panel reads to decide whether its button says play or
-    // stop. Left saying `CLIP` for ever, the row can never be started again.
-    expect(preview.assetId).toBeNull();
+    expect(heard().state).toBe('stopped');
+    // What a tile's button reads to start the clip or stop it. Left saying
+    // `CLIP` for ever, it could never be started again.
+    expect(heard().assetId).toBeNull();
   });
 
-  it('places the ear where the camera already was, before the first sound', async () => {
-    const { context, preview } = harness();
-    // The viewport has been calling this since the window opened, and the page's
-    // output is only opened by the first audition.
-    preview.setListener([10, 2, -3], [0, 0, -1], [0, 1, 0]);
+  it('is heard from the edit camera, from its first frame and as it flies', async () => {
+    const camera = new Object3D();
+    camera.position.set(10, 2, -3);
+    const { context, frames, audition } = harness(camera);
 
-    preview.playClip(CLIP);
-    await flush();
-
+    audition.playClip(CLIP);
+    // Before the clip is even read: a source far off that began at full volume
+    // and dropped would sound like a bug in the falloff.
     expect(context.ear.positionX.target).toBe(10);
     expect(context.ear.positionY.target).toBe(2);
+    await flush();
+
+    camera.position.x = 4;
+    frames.run(1);
+    expect(context.ear.positionX.target).toBe(4);
+  });
+
+  it('leaves the ear where the running game put it', async () => {
+    const { context, frames, audition } = harness(null);
+    pageAudio().placeEar([7, 0, 0], [0, 0, -1], [0, 1, 0]);
+
+    audition.playClip(CLIP);
+    await flush();
+    frames.run(2);
+
+    expect(context.ear.positionX.target).toBe(7);
+  });
+
+  it('says what it plays as it changes, and nothing in between', async () => {
+    const { frames, audition } = harness();
+    const said: string[] = [];
+    audition.store.subscribe(({ state, assetId }) => void said.push(`${state} ${assetId}`));
+
+    audition.playClip(CLIP);
+    await flush();
+    frames.run(30);
+    audition.pause();
+    audition.resume();
+    frames.run(30);
+    audition.stop();
+
+    expect(said).toEqual([`playing ${CLIP}`, `paused ${CLIP}`, `playing ${CLIP}`, 'stopped null']);
   });
 
   it('follows the document while it plays, which is what makes a slider audible', async () => {
-    const { context, frames, preview, documents } = harness();
-    const template = createAudioSourceEntity(CLIP);
-    const component = template.components[0] as AudioSourceComponent;
-    component.volume = 1;
-    component.spatialBlend = 0;
-    const entityId = addEntity(documents, template);
+    const { frames, audition, documents, voiceGain } = harness();
+    const { entityId, component } = addSource(documents, { volume: 1, spatialBlend: 0 });
 
-    preview.playSource(entityId, component.id, component, null);
+    audition.playSource(entityId, component.id, component, null);
     await flush();
     frames.run(1);
 
@@ -213,7 +250,7 @@ describe('the editor audition', () => {
     // The voice's own gain, which the mixer's six come before — the same index
     // convention `runtime/test/audio/voice.test.ts` names and for the same
     // reason: it is brittle, so it is written once rather than in each test.
-    expect((context.gains[VOICE_GAIN] as FakeGain).gain.target).toBeCloseTo(0.25);
+    expect(voiceGain().gain.target).toBeCloseTo(0.25);
   });
 
   it('keeps a long fade-in through the frames that follow the document', async () => {
@@ -223,18 +260,13 @@ describe('the editor audition', () => {
     // audible while it is dragged, and restating a value used to cancel whatever
     // was scheduled on the gain — which is the fade. Sixty frames later the ramp
     // must still be the one `launch` wrote.
-    const { context, frames, preview, documents } = harness();
-    const template = createAudioSourceEntity(CLIP);
-    const component = template.components[0] as AudioSourceComponent;
-    component.spatialBlend = 0;
-    component.fadeIn = 2;
-    component.volume = 1;
-    const entityId = addEntity(documents, template);
+    const { frames, audition, documents, voiceGain } = harness();
+    const { entityId, component } = addSource(documents, { spatialBlend: 0, fadeIn: 2, volume: 1 });
 
-    preview.playSource(entityId, component.id, component, null);
+    audition.playSource(entityId, component.id, component, null);
     await flush();
 
-    const gain = (context.gains[VOICE_GAIN] as FakeGain).gain;
+    const { gain } = voiceGain();
     expect(gain.lastRamp).toEqual({ value: 1, time: 2 });
 
     frames.run(60);
@@ -242,17 +274,17 @@ describe('the editor audition', () => {
   });
 
   it('hands the clip back when the audition is stopped', async () => {
-    const { context, frames, preview } = harness();
-    preview.playClip(CLIP);
+    const { frames, audition, voiceGain, heard } = harness();
+    audition.playClip(CLIP);
     await flush();
     frames.run(1);
 
-    preview.stop();
-    expect(preview.playing).toBe(false);
-    expect(preview.assetId).toBeNull();
+    audition.stop();
+    expect(heard().state).toBe('stopped');
+    expect(heard().assetId).toBeNull();
     // Taken apart rather than merely silenced. The disconnect and the release of
     // the decoded clip are the same step, so a graph still wired together is a
     // buffer nothing will ever collect.
-    expect((context.gains[VOICE_GAIN] as FakeGain).disconnected).toBeGreaterThan(0);
+    expect(voiceGain().disconnected).toBeGreaterThan(0);
   });
 });

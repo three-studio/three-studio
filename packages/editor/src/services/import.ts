@@ -219,7 +219,7 @@ export function createImportService(
       })),
 
     editSettings: (id, settings) => set((state) => ({ rows: updateRowSettings(state.rows, id, settings) })),
-    applyToAll: (id) => set((state) => ({ rows: applySettingsToKin(state.rows, id) })),
+    applyToAll: (id) => set((state) => ({ rows: applySettingsToKin(registries.assetKinds, state.rows, id) })),
     reset: (id) => set((state) => ({ rows: resetRow(state.rows, id) })),
 
     confirm: async () => {

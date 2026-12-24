@@ -48,9 +48,9 @@ export function installDevtools(registries: EditorRegistries, services: EditorSe
   // would send (`play.running()`, or what `launchSnapshot` reads) — nothing else can say whether a
   // launch from Prefab Mode or during Play carries the unsaved edits it should,
   // short of a phone. The import dialog's `open`, the one path assets take into
-  // a project, so the headless check can start one; and the audition
-  // (`audio.preview`), the only way to ask "is the editor making a noise, and
-  // about which asset". And the dock (`layout.dock()`): dockview owns the
+  // a project, so the headless check can start one; and what the modules
+  // registered (`contributed`), whose audition's store is the only way to ask
+  // "is the editor making a noise, and about which asset". And the dock (`layout.dock()`): dockview owns the
   // arrangement imperatively and publishes nothing to React, so this is the
   // only way to inspect it or to open a panel from a check.
   window.__studioServices = services;

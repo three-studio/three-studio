@@ -5,9 +5,9 @@ import { Contained } from './Contained';
 import { toolbarItems } from './toolbars';
 
 /**
- * The items of one place, side by side, inside whatever box its bar draws. The
- * main toolbar's and the play bar's command buttons take no focus: a press on
- * them leaves the keyboard with the game.
+ * The items of one place, side by side, inside whatever box its bar draws. A
+ * command's button takes no focus, so that a press leaves the keyboard with the
+ * game, but in the edit view's header and the Project panel's bar.
  *
  * A control of an item's own is contained: one that throws leaves its place
  * empty and the bar drawn. A command's button needs none, its answers being
@@ -15,7 +15,7 @@ import { toolbarItems } from './toolbars';
  */
 export function ToolbarGroup({ place }: { place: ToolbarPlace }) {
   const registries = useRegistries();
-  const takesNoFocus = !place.startsWith('edit.');
+  const takesNoFocus = !/^(edit|project)\./.test(place);
   return (
     <>
       {toolbarItems(registries, place).map(({ id, show }) =>

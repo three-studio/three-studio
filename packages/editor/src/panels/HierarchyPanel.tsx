@@ -43,7 +43,7 @@ import {
   selectStructureRevision,
 } from '../services/documents';
 import { useRegistries } from '../registriesContext';
-import { useServices, useServicesWhile } from '../servicesContext';
+import { useContributedStores, useServices, useServicesWhile } from '../servicesContext';
 import { STOP_TO_EDIT, useSceneLocked } from '../state/sceneLock';
 import { ContextMenu, tooltip, type Icon } from '@three-studio/ui';
 import { PanelToolbar } from './PanelShell';
@@ -91,9 +91,11 @@ export function HierarchyPanel() {
   // Followed, not read: what the decorations are asked again at. A component
   // edit can break or mend a row — choosing a joint's Connected Body again
   // clears its mark at once —, and so can what the project holds, which no
-  // document change says: deleting an asset breaks the rows that name it.
+  // document change says: deleting an asset breaks the rows that name it. So can
+  // a module's own state, which its decorations and buttons read.
   useStore(documents.store, selectComponentRevision);
   useStore(services.assets.store, (s) => s.revision);
+  useContributedStores();
   // Subscribed to, not just read: editing a prefab asset changes what this tree
   // shows without changing a single entity in the document. The project's
   // table, which is what the document's instances expand from.

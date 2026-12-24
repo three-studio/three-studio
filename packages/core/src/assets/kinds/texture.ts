@@ -78,6 +78,7 @@ export const textureSettings = {
       { value: 'ultrahdr', label: 'Ultra HDR' },
     ],
     shown: false,
+    fromFile: true,
   },
 } as const satisfies Schema;
 

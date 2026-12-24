@@ -1,7 +1,6 @@
 import type { StudioBridge } from '@three-studio/host-api';
 import type { OverlayStack } from '@three-studio/ui';
 import type { AssetsService } from '../services/assets';
-import type { AudioService } from '../services/audio';
 import type { ConsoleService } from '../services/console';
 import type { DevicesService } from '../services/devices';
 import type { DialogsService } from '../services/dialogs';
@@ -43,8 +42,6 @@ export interface ViewportServices {
   readonly import: ImportService;
   /** The project's scripts, compiled and imported. */
   readonly scripts: ScriptsService;
-  /** The audition, and the clips' shapes. */
-  readonly audio: AudioService;
   /** The device server as this window follows it, and its own launches. */
   readonly devices: DevicesService;
   /** The dock and its arrangements: the one in use, the ones saved under a name. */

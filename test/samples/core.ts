@@ -28,7 +28,7 @@ import {
 const signalSettings = {
   level: { type: 'number', label: 'Level', default: 1, min: 0, max: 4, step: 0.1 },
   /** How many lines its file has, which `project.ts` reads; no one sets it. */
-  lines: { type: 'number', label: 'Lines', default: 0, shown: false },
+  lines: { type: 'number', label: 'Lines', default: 0, shown: false, fromFile: true },
 } as const satisfies Schema;
 
 type SignalSettings = { readonly kind: 'sample.signal' } & Infer<typeof signalSettings>;

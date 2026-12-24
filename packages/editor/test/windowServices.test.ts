@@ -1,0 +1,135 @@
+import { createEntity, expandPrefabs, fixedId } from '@three-studio/core';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { createStore } from 'zustand';
+import { currentContext, defineCommand } from '../src/commands/command';
+import { decorateRow, type HierarchyDecoration } from '../src/panels/hierarchyContributions';
+import { buildRows } from '../src/panels/hierarchyRows';
+import { defineWindowService } from '../src/services/defineWindowService';
+import { contributedStores, watchServices, type EditorServices } from '../src/services/services';
+import type { ReadonlyStore } from '../src/services/store';
+import { buildMenu } from '../src/shell/menus';
+import { sceneWith } from '../../core/test/fixtures';
+import { builtInRegistries } from './registries';
+import { testServices } from './services';
+
+/*
+ * What a module gives the window beside the kernel's services: made once per
+ * window, after them, reached by its own definition, and followed wherever the
+ * window asks the module's code for an answer.
+ */
+
+interface Lamp {
+  readonly store: ReadonlyStore<{ readonly lit: boolean }>;
+  light(): void;
+}
+
+/** A module's service, a menu row that says its state, and a decoration that marks every row while it is lit. */
+function lampIn(registries = builtInRegistries()) {
+  const lamp = defineWindowService<Lamp>({
+    id: fixedId('windowService', 'lamp'),
+    create() {
+      const store = createStore<{ readonly lit: boolean }>(() => ({ lit: false }));
+      return { store, light: () => store.setState({ lit: true }) };
+    },
+  });
+  registries.windowServices.register(lamp);
+
+  const command = defineCommand({
+    id: fixedId('command', 'lamp.say'),
+    label: ({ services }) => (lamp.of(services).store.getState().lit ? 'Lit' : 'Out'),
+    can: () => true,
+    run: () => {},
+  });
+  registries.commands.register(command);
+  const menu = fixedId('menu', 'lamp');
+  registries.menuSections.register({ id: fixedId('menuSection', 'lamp'), menu, order: 10, entries: [command.id] });
+
+  const decoration: HierarchyDecoration = {
+    id: fixedId('hierarchyDecoration', 'lamp'),
+    decorate: (_, { services }) => (lamp.of(services).store.getState().lit ? { problems: ['lit'] } : null),
+  };
+  return { registries, lamp, menu, decoration };
+}
+
+describe('a service a module gives the window', () => {
+  it('is made once for each window, after every service of the kernel’s', () => {
+    const registries = builtInRegistries();
+    const seen: EditorServices[] = [];
+    const counter = defineWindowService({
+      id: fixedId('windowService', 'counter'),
+      create(services) {
+        // The last the kernel makes, and one it hands to all the others.
+        expect(services.viewport.current()).toBeNull();
+        expect(services.documents.content().entities.size).toBe(0);
+        seen.push(services);
+        return { store: createStore(() => seen.length) };
+      },
+    });
+    registries.windowServices.register(counter);
+
+    const first = testServices({ registries });
+    const second = testServices({ registries });
+
+    expect(seen).toEqual([first, second]);
+    expect(counter.of(first).store.getState()).toBe(1);
+    expect(counter.of(second).store.getState()).toBe(2);
+    expect(first.contributed).toContain(counter.of(first));
+    expect(first.contributed).not.toContain(counter.of(second));
+  });
+
+  it('costs its module and nothing else when it throws, which is said once', () => {
+    const { registries, lamp } = lampIn();
+    const broken = defineWindowService({
+      id: fixedId('windowService', 'broken'),
+      create() {
+        throw new Error('no lamp oil');
+      },
+    });
+    registries.windowServices.register(broken);
+
+    // Devtools hears it too, muted here: the window's root has not captured the
+    // page's console yet when the services are made.
+    const devtools = vi.spyOn(console, 'error').mockImplementation(() => {});
+    onTestFinished(() => devtools.mockRestore());
+    const services = testServices({ registries });
+
+    const said = services.console.store.getState().entries.map(({ text }) => text);
+    expect(said).toEqual([expect.stringMatching(/^The window service broken threw.*no lamp oil/s)]);
+    expect(() => broken.of(services)).toThrow('broken');
+    expect(lamp.of(services).store.getState().lit).toBe(false);
+  });
+
+  it('is followed by an open menu, until it closes', () => {
+    const { registries, lamp, menu } = lampIn();
+    const services = testServices({ registries });
+    const rows = () => buildMenu(registries, menu, currentContext(registries, services)).map((entry) => entry?.label);
+    const asked = vi.fn();
+    const close = watchServices(services, asked);
+    expect(rows()).toEqual(['Out']);
+
+    lamp.of(services).light();
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(rows()).toEqual(['Lit']);
+
+    close();
+    lamp.of(services).light();
+    expect(asked).toHaveBeenCalledTimes(1);
+  });
+
+  it('is followed by the Hierarchy, whose rows ask their decorations again', () => {
+    const { registries, lamp, decoration } = lampIn();
+    const services = testServices({ registries });
+    const expanded = expandPrefabs(registries, sceneWith([createEntity('Door')]), new Map());
+    const [row] = buildRows(expanded, new Set(), '');
+    if (row === undefined) throw new Error('the scene has one row');
+    const marks = () => decorateRow([decoration], row, { scene: expanded.scene, registries, services });
+
+    const asked = vi.fn();
+    for (const store of contributedStores(services)) store.subscribe(asked);
+    expect(marks()).toBeNull();
+
+    lamp.of(services).light();
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(marks()?.problems).toEqual(['lit']);
+  });
+});

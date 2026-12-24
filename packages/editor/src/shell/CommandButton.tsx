@@ -25,10 +25,8 @@ interface CommandButtonProps {
  * it cannot act — saying Stop to edit while it only waits for Stop — and lit
  * while it is on. Nothing drawn for a command the registry lacks.
  *
- * It follows every store of the window, and renders again only when one of its
- * answers changes (`commandSnapshot`). A module command reading state of the
- * module's own is not followed: the module shows it in a component of its own
- * that follows that state, with this button inside it.
+ * It follows every store of the window, the modules' services' included, and
+ * renders again only when one of its answers changes (`commandSnapshot`).
  */
 export function CommandButton({ command: id, icon, hint, takesNoFocus = false, active, activeClassName }: CommandButtonProps) {
   const registries = useRegistries();

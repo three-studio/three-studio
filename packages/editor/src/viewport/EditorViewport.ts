@@ -669,12 +669,6 @@ export class EditorViewport {
       // yet, for as long as the start takes, and the camera must not move under
       // a scene Stop brings back as it was left.
       if (this.view.editView.host && view.input === 'editor') this.controls.update(raw);
-      // The ear rides the editor camera while nothing is running, which is what
-      // makes an audition of a positional source worth anything: fly toward the
-      // source and it gets louder. Not while the game runs: the ear is the
-      // game's then, and two writers of one listener is a mixing bug that sounds
-      // like a bad scene.
-      this.services.audio.preview.setListener(...cameraPose(this.camera));
     }
 
     // The document and the selection are pulled into the edit view only while
@@ -792,26 +786,4 @@ export class EditorViewport {
     }
   }
 
-}
-
-/**
- * The camera as three numbers each, for the audio listener.
- *
- * −Z forward and +Y up, read off the world matrix — the same convention the
- * runtime behaviour and the gizmo use, so all three agree by construction.
- */
-function cameraPose(
-  camera: PerspectiveCamera,
-): [[number, number, number], [number, number, number], [number, number, number]] {
-  camera.updateWorldMatrix(true, false);
-  const e = camera.matrixWorld.elements;
-  const unit = (x: number, y: number, z: number): [number, number, number] => {
-    const length = Math.hypot(x, y, z) || 1;
-    return [x / length, y / length, z / length];
-  };
-  return [
-    [e[12] ?? 0, e[13] ?? 0, e[14] ?? 0],
-    unit(-(e[8] ?? 0), -(e[9] ?? 0), -(e[10] ?? 1)),
-    unit(e[4] ?? 0, e[5] ?? 1, e[6] ?? 0),
-  ];
 }

@@ -72,8 +72,8 @@ export class AudioShape implements ComponentHelper<'audioSource'> {
 class AudioRange extends Group {
   private readonly near: Mesh<SphereGeometry, MeshBasicMaterial>;
   private readonly far: Mesh<SphereGeometry, MeshBasicMaterial>;
-  private readonly innerCone: LineSegments<BufferGeometry, LineBasicMaterial>;
-  private readonly outerCone: LineSegments<BufferGeometry, LineBasicMaterial>;
+  private readonly innerCone = new Cone(NEAR_COLOUR);
+  private readonly outerCone = new Cone(FAR_COLOUR);
 
   private readonly worldPosition = new Vector3();
   private readonly worldRotation = new Quaternion();
@@ -88,8 +88,6 @@ class AudioRange extends Group {
 
     this.near = sphere(NEAR_COLOUR);
     this.far = sphere(FAR_COLOUR);
-    this.innerCone = cone(NEAR_COLOUR);
-    this.outerCone = cone(FAR_COLOUR);
     this.add(this.near, this.far, this.innerCone, this.outerCone);
   }
 
@@ -116,8 +114,8 @@ class AudioRange extends Group {
     // `360` means omnidirectional, which is what every new source starts as, so
     // the common case draws no cone at all rather than a cone that means nothing.
     const reach = Math.min(component.refDistance * CONE_REACH, component.maxDistance);
-    writeCone(this.innerCone, component.coneInnerAngle, reach);
-    writeCone(this.outerCone, component.coneOuterAngle, reach);
+    this.innerCone.open(component.coneInnerAngle, reach);
+    this.outerCone.open(component.coneOuterAngle, reach);
   }
 
   dispose(): void {
@@ -135,72 +133,55 @@ function sphere(colour: number): Mesh<SphereGeometry, MeshBasicMaterial> {
   );
 }
 
-function cone(colour: number): LineSegments<BufferGeometry, LineBasicMaterial> {
-  const geometry = new BufferGeometry();
+/** One of the source's cones, a circle and four spokes: its points rewritten where they stand as its angle is dragged. */
+class Cone extends LineSegments<BufferGeometry, LineBasicMaterial> {
   // A ring of segments plus four spokes back to the apex, as pairs of points.
-  const pairs = CONE_SEGMENTS + 4;
-  geometry.setAttribute('position', new BufferAttribute(new Float32Array(pairs * 6), 3));
-  const lines = new LineSegments(
-    geometry,
-    new LineBasicMaterial({ color: colour, fog: false, toneMapped: false }),
-  );
-  lines.visible = false;
-  // three computes a bounding sphere once, lazily, and `writeCone` rewrites the
-  // vertices in place afterwards — so the sphere it kept is the one it derived
-  // from an array of zeros: a point at the entity's origin, radius nothing. The
-  // cone would then be culled by anything that does not contain that one point,
-  // which is a gizmo that blinks out at grazing angles for no visible reason.
-  lines.frustumCulled = false;
-  return lines;
-}
+  private readonly points = new BufferAttribute(new Float32Array((CONE_SEGMENTS + 4) * 6), 3);
 
-/**
- * Rewrites a cone's points in place.
- *
- * In place because the angles are dragged, and rebuilding a geometry per frame
- * of a drag allocates one buffer per frame for a shape whose vertex count never
- * changes.
- */
-function writeCone(
-  lines: LineSegments<BufferGeometry, LineBasicMaterial>,
-  angle: number,
-  reach: number,
-): void {
-  // Omnidirectional. Nothing to draw, and drawing a full-width cone would say
-  // there is a direction when there is not.
-  if (angle >= 360 || reach <= 0) {
-    lines.visible = false;
-    return;
+  constructor(colour: number) {
+    super(new BufferGeometry(), new LineBasicMaterial({ color: colour, fog: false, toneMapped: false }));
+    this.geometry.setAttribute('position', this.points);
+    this.visible = false;
+    // three computes a bounding sphere once, lazily, and `open` rewrites the
+    // vertices in place afterwards — so the sphere it kept is the one it derived
+    // from an array of zeros: a point at the entity's origin, radius nothing. The
+    // cone would then be culled by anything that does not contain that one point,
+    // which is a gizmo that blinks out at grazing angles for no visible reason.
+    this.frustumCulled = false;
   }
-  lines.visible = true;
 
-  const half = (Math.min(angle, 359) / 2) * (Math.PI / 180);
-  const radius = Math.tan(half) * reach;
-  const attribute = lines.geometry.getAttribute('position') as BufferAttribute;
-  const points = attribute.array as Float32Array;
-  // The cone opens along −Z, the direction everything else in this editor calls
-  // forward: the runtime behaviour reads it the same way off the same matrix.
-  const z = -reach;
+  /**
+   * Opens it at `angle`, `reach` long.
+   *
+   * In place because the angles are dragged, and rebuilding a geometry per frame
+   * of a drag allocates one buffer per frame for a shape whose vertex count never
+   * changes.
+   */
+  open(angle: number, reach: number): void {
+    // Omnidirectional. Nothing to draw, and drawing a full-width cone would say
+    // there is a direction when there is not.
+    this.visible = angle < 360 && reach > 0;
+    if (!this.visible) return;
 
-  let i = 0;
-  const write = (x: number, y: number, zz: number): void => {
-    points[i++] = x;
-    points[i++] = y;
-    points[i++] = zz;
-  };
-
-  for (let step = 0; step < CONE_SEGMENTS; step++) {
-    const a = (step / CONE_SEGMENTS) * Math.PI * 2;
-    const b = ((step + 1) / CONE_SEGMENTS) * Math.PI * 2;
-    write(Math.cos(a) * radius, Math.sin(a) * radius, z);
-    write(Math.cos(b) * radius, Math.sin(b) * radius, z);
+    const half = (Math.min(angle, 359) / 2) * (Math.PI / 180);
+    const radius = Math.tan(half) * reach;
+    // The cone opens along −Z, the direction everything else in this editor calls
+    // forward: the runtime behaviour reads it the same way off the same matrix.
+    const onRing = (index: number, turn: number): void => {
+      const at = turn * Math.PI * 2;
+      this.points.setXYZ(index, Math.cos(at) * radius, Math.sin(at) * radius, -reach);
+    };
+    for (let step = 0; step < CONE_SEGMENTS; step++) {
+      onRing(step * 2, step / CONE_SEGMENTS);
+      onRing(step * 2 + 1, (step + 1) / CONE_SEGMENTS);
+    }
+    for (let spoke = 0; spoke < 4; spoke++) {
+      const index = (CONE_SEGMENTS + spoke) * 2;
+      this.points.setXYZ(index, 0, 0, 0);
+      onRing(index + 1, spoke / 4);
+    }
+    this.points.needsUpdate = true;
   }
-  for (let spoke = 0; spoke < 4; spoke++) {
-    const a = (spoke / 4) * Math.PI * 2;
-    write(0, 0, 0);
-    write(Math.cos(a) * radius, Math.sin(a) * radius, z);
-  }
-  attribute.needsUpdate = true;
 }
 
 /** A source draws nothing; what it plays is heard, not seen. */

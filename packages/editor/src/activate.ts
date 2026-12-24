@@ -28,6 +28,9 @@ import { menu as waterMenu } from './components/water/menu';
 import { overlay as waterOverlay } from './components/water/overlay';
 import { HIERARCHY_ICONS } from './components/icons';
 import { KERNEL_ASSET_KIND_VIEWS } from './assets/kindViews';
+import { audioService } from './audio/service';
+import { AuditionVolume } from './audio/toolbar';
+import { audioView } from './audio/view';
 import { ASSET_COMMANDS } from './commands/assetCommands';
 import type { Command } from './commands/command';
 import { DEVICE_COMMANDS } from './commands/deviceCommands';
@@ -128,6 +131,7 @@ const TOOLBAR_ITEMS: readonly ToolbarItem[] = [
   // Where the edit view has it, the last of the right-hand group: the swap at
   // the press of Play and at Stop leaves it under the pointer.
   { id: fixedId('toolbarItem', 'play.stats'), place: 'play.view', order: 20, show: { command: toggleStats.id, icon: ChartNoAxesColumn } },
+  { id: fixedId('toolbarItem', 'auditionVolume'), place: 'project.view', order: 10, show: { component: AuditionVolume } },
   { id: fixedId('toolbarItem', 'selectionCount'), place: 'status.start', order: 10, show: { component: SelectionCount } },
   { id: fixedId('toolbarItem', 'engineVersion'), place: 'status.end', order: 10, show: { component: EngineVersion } },
   // Over the stage, where each has always been; each decides from the stage whether it shows.
@@ -202,5 +206,7 @@ export function activateEditor(registries: EditorRegistries): Disposable {
     ...KERNEL_DECORATIONS.map((decoration) => registries.hierarchyDecorations.register(decoration)),
     ...KERNEL_ROW_BUTTONS.map((button) => registries.rowButtons.register(button)),
     ...KERNEL_ASSET_KIND_VIEWS.map((view) => registries.assetKindViews.register(view)),
+    registries.assetKindViews.register(audioView),
+    registries.windowServices.register(audioService),
   ]);
 }

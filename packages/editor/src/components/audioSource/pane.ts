@@ -1,3 +1,4 @@
+import { audioService } from '../../audio/service';
 import { extendPane } from '../../inspector/fields';
 
 /**
@@ -18,18 +19,19 @@ export const pane = extendPane('audioSource', {
         run: ({ services, entityId, componentId, component }) => {
           if (component.type !== 'audioSource') return;
           const container = services.viewport.current()?.binder.containerFor(entityId) ?? null;
-          services.audio.preview.playSource(entityId, componentId, component, container);
+          audioService.of(services).audition.playSource(entityId, componentId, component, container);
         },
       },
       {
         kind: 'action',
         title: '▌▌  Pause',
         run: ({ services }) => {
-          if (services.audio.preview.paused) services.audio.preview.resume();
-          else services.audio.preview.pause();
+          const { audition, store } = audioService.of(services);
+          if (store.getState().state === 'paused') audition.resume();
+          else audition.pause();
         },
       },
-      { kind: 'action', title: '■  Stop', run: ({ services }) => services.audio.preview.stop() },
+      { kind: 'action', title: '■  Stop', run: ({ services }) => audioService.of(services).audition.stop() },
     ],
   },
   drawers: {

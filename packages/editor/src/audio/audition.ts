@@ -1,19 +1,22 @@
-import type {
-  AssetId,
-  AudioSourceComponent,
-  ComponentId,
-  EntityId,
+import {
+  findComponentById,
+  type AssetId,
+  type AudioSourceComponent,
+  type ComponentId,
+  type EntityId,
+  type SceneDoc,
 } from '@three-studio/core';
 import {
   AudioEngine,
-  pageAudio,
+  EarPose,
   type AssetCache,
   type PlayRequest,
   type Vec3Tuple,
   type VoiceHandle,
 } from '@three-studio/runtime';
 import type { Object3D } from 'three/webgpu';
-import { findComponentById, type SceneDoc } from '@three-studio/core';
+import { createStore } from 'zustand';
+import type { ReadonlyStore } from '../services/store';
 
 /**
  * What the audition needs from the window it is running in.
@@ -23,14 +26,25 @@ import { findComponentById, type SceneDoc } from '@three-studio/core';
  * this whole file is unreachable from a test — and it is the file the frame
  * loop lives in, which is where two of audio's bugs were.
  */
-export interface AudioPreviewOptions {
+export interface AuditionOptions {
   /** The project's files, whose clips it plays. */
   assets: AssetCache;
   /** The document a component being auditioned is read from, as it changes: the active one. */
   content: () => SceneDoc;
+  /** What it is heard from: the edit camera; `null` while a game runs, which places the ear itself, and with no view open. */
+  ear: () => Object3D | null;
   /** Asks for the next frame, and answers with something `cancel` understands. */
   schedule?: (callback: () => void) => number;
   cancel?: (handle: number) => void;
+}
+
+/** What is auditioned, for what shows it: a slider, a tile's button, an open menu. */
+export interface AuditionState {
+  /** The clip heard, or held by a pause; `null` for none. */
+  readonly assetId: AssetId | null;
+  readonly state: 'stopped' | 'playing' | 'paused';
+  /** From 0 to 1. The editor's own: neither Play nor a build hears of it. */
+  readonly volume: number;
 }
 
 /**
@@ -44,8 +58,13 @@ export interface AudioPreviewOptions {
  * One voice at a time, deliberately. Auditioning is a question — "what does this
  * sound like" — and two answers at once is not a better answer.
  */
-export class AudioPreview {
+export class Audition {
+  private readonly state = createStore<AuditionState>(() => ({ assetId: null, state: 'stopped', volume: 1 }));
+  /** Moved by the gestures below, and by a clip that starts or runs out. */
+  readonly store: ReadonlyStore<AuditionState> = this.state;
+
   private readonly content: () => SceneDoc;
+  private readonly ear: () => Object3D | null;
   private readonly schedule: (callback: () => void) => number;
   private readonly cancel: (handle: number) => void;
 
@@ -54,21 +73,14 @@ export class AudioPreview {
   private frame: number | null = null;
   /** What is being auditioned, when it came from a component rather than a clip. */
   private source: { entityId: EntityId; componentId: ComponentId; object: Object3D | null } | null = null;
-  private level = 1;
+  private readonly pose = new EarPose();
 
-  constructor(options: AudioPreviewOptions) {
+  constructor(options: AuditionOptions) {
     this.engine = new AudioEngine({ assets: options.assets });
     this.content = options.content;
+    this.ear = options.ear;
     this.schedule = options.schedule ?? ((callback) => requestAnimationFrame(callback));
     this.cancel = options.cancel ?? ((handle) => cancelAnimationFrame(handle));
-  }
-
-  get playing(): boolean {
-    return this.voice?.state === 'playing';
-  }
-
-  get paused(): boolean {
-    return this.voice?.state === 'paused';
   }
 
   /**
@@ -84,21 +96,11 @@ export class AudioPreview {
    * against it answers `false`. The same argument `setComponentNestedField`
    * makes about the document, applied to a value that never reaches the file.
    */
-  get volume(): number {
-    return this.level;
-  }
-
-  set volume(value: number) {
+  setVolume(value: number): void {
     if (!Number.isFinite(value)) return;
-    this.level = Math.min(1, Math.max(0, value));
-    this.engine.setMasterVolume(this.level);
-  }
-
-  /** The asset currently being auditioned, so a UI can light the right row. */
-  get assetId(): AssetId | null {
-    const state = this.voice?.state;
-    // `null` is the voice of a source with no clip, which is never playing.
-    return state === 'playing' || state === 'paused' ? (this.voice?.assetId ?? null) : null;
+    const volume = Math.min(1, Math.max(0, value));
+    this.engine.setMasterVolume(volume);
+    this.state.setState({ volume });
   }
 
   /** A clip on its own, flat, at full volume — the Project panel's audition. */
@@ -139,6 +141,7 @@ export class AudioPreview {
 
   pause(): void {
     this.voice?.pause();
+    this.publish();
   }
 
   resume(): void {
@@ -146,8 +149,8 @@ export class AudioPreview {
     // And start the frame loop again, which `pause` let stop. Without this the
     // audition goes on being audible but is never advanced: it is never retired
     // when the clip ends, so its reference on the decoded buffer is held for the
-    // life of the window, `playing` stays true and the Project panel's audition
-    // button stays inverted for ever, and the sliders stop being followed.
+    // life of the window, the store says `playing` for ever, and the sliders
+    // stop being followed.
     this.tick();
   }
 
@@ -156,15 +159,16 @@ export class AudioPreview {
     this.voice = null;
     this.source = null;
     this.engine.update();
+    this.publish();
   }
 
   /**
    * A clip applied with new settings, or whose file changed: stopped if it is
-   * the one playing, whose sound is the old one's. The next audition reads it
+   * the one auditioned, whose sound is the old one's. The next audition reads it
    * afresh, the project's cache having forgotten it.
    */
   forget(assetId: AssetId): void {
-    if (this.assetId === assetId) this.stop();
+    if (this.voice?.assetId === assetId) this.stop();
   }
 
   /**
@@ -194,13 +198,13 @@ export class AudioPreview {
     voice.setSpatial(previewRequest(found, held.object).spatial ?? null);
   }
 
-  /** Places the ear on the editor camera, so flying around is audible. */
-  setListener(position: Vec3Tuple, forward: Vec3Tuple, up: Vec3Tuple): void {
-    // Kept by the page's output, where nothing has sounded yet too: the common
-    // case, since the viewport has been calling this since the window opened. A
-    // source twenty metres away, placed on the frame after it started, began at
-    // full volume and dropped, which sounds like a bug in the falloff.
-    pageAudio().placeEar(position, forward, up);
+  /** Says what the voice is at, when it moved: asked at each gesture, and once a frame while a clip plays. */
+  private publish(): void {
+    const heard = this.voice?.state;
+    const state = heard === 'playing' || heard === 'paused' ? heard : 'stopped';
+    const assetId = state === 'stopped' ? null : (this.voice?.assetId ?? null);
+    const said = this.state.getState();
+    if (said.state !== state || said.assetId !== assetId) this.state.setState({ state, assetId });
   }
 
   /**
@@ -210,15 +214,19 @@ export class AudioPreview {
    * whether or not a viewport exists — the Project panel can be open with no
    * scene bound — and a loop that stops on its own costs nothing when idle.
    */
-  private tick = (): void => {
+  private readonly tick = (): void => {
     if (this.frame !== null) this.cancel(this.frame);
     this.frame = null;
     this.follow();
+    // The ear rides the edit camera, which is what makes the audition of a
+    // source in space worth anything: fly toward it and it gets louder. From
+    // the first frame, or a source far off would start at full volume and drop.
+    const ear = this.ear();
+    if (ear !== null) this.pose.place(ear);
     this.engine.update();
-    if (this.voice === null) return;
-    const state = this.voice.state;
-    if (state !== 'playing' && state !== 'pending') return;
-    this.frame = this.schedule(this.tick);
+    this.publish();
+    const state = this.voice?.state;
+    if (state === 'playing' || state === 'pending') this.frame = this.schedule(this.tick);
   };
 }
 

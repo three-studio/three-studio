@@ -92,6 +92,12 @@ export type HierarchyDecorationId = Id<'hierarchyDecoration'>;
 /** A Hierarchy row button's: the eye, the trash, a module's lock. Unchecked, as a decoration's is. */
 export type RowButtonId = Id<'rowButton'>;
 /**
+ * A window service's: what a module makes once for each editor window, beside
+ * the kernel's services. Reached by its definition, never by this, and no file
+ * or message carries one, so there is no check.
+ */
+export type WindowServiceId = Id<'windowService'>;
+/**
  * A setting's: its owner's namespace and its name, dotted (`rendering.shadows`,
  * a module's `particles.budget`). What `project.json` and `settings.json` key
  * their overrides by, so there is a check (`isSettingId`). A setting whose

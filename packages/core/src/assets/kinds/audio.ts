@@ -50,7 +50,7 @@ export const audioSettings = {
    * parser per format for three numbers of display. One field, all three or
    * none: a clip is never half read.
    */
-  facts: { type: 'custom', label: 'Facts', default: null, decode: orNull(decodeClipFacts) },
+  facts: { type: 'custom', label: 'Facts', default: null, decode: orNull(decodeClipFacts), fromFile: true },
 } as const satisfies Schema;
 
 export type AudioSettings = { readonly kind: 'audio' } & Infer<typeof audioSettings>;

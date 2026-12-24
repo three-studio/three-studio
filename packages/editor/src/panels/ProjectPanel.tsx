@@ -9,7 +9,6 @@ import {
   Plus,
   Search,
   Upload,
-  Volume2,
   X,
 } from 'lucide-react';
 import { createPhysicsMaterial, physicsMaterialKind, createAssetId } from '@three-studio/core';
@@ -24,6 +23,7 @@ import { AssetList } from './project/AssetList';
 import { Breadcrumbs } from './project/Breadcrumbs';
 import { SORT_LABELS } from './project/labels';
 import { useRegistries } from '../registriesContext';
+import { ToolbarGroup } from '../shell/ToolbarGroup';
 import { AssetTile, FolderTile } from './project/tiles';
 import { tooltip } from '@three-studio/ui';
 
@@ -40,7 +40,7 @@ const VIEW_LABELS = { grid: 'Grid view', list: 'List view' } as const;
 export function ProjectPanel() {
   const services = useServices();
   const kinds = useRegistries().assetKinds;
-  const { assets: store, audio } = services;
+  const { assets: store } = services;
   const manifest = useStore(store.store, (s) => s.manifest);
   const query = useStore(store.store, (s) => s.query);
   const kindFilter = useStore(store.store, (s) => s.kindFilter);
@@ -55,10 +55,6 @@ export function ProjectPanel() {
   const loading = useStore(store.store, (s) => s.loading);
 
   const [dropping, setDropping] = useState(false);
-  // Seeded from the audition itself, which is the source of truth: the value
-  // then survives this panel being closed and reopened without a store of its
-  // own, and without inventing a project preference nobody asked for.
-  const [previewVolume, setPreviewVolume] = useState(() => audio.preview.volume);
 
   const assets = useMemo(
     () => filterAndSortAssets({ kinds, manifest, query, kindFilter, folder, sortKey, sortAscending }),
@@ -189,31 +185,7 @@ export function ProjectPanel() {
           {SORT_LABELS[sortKey]}
         </button>
 
-        {/*
-          The editor's own audition level, not the project's. It lives
-          here because this is where auditioning is done, and one preview engine
-          means it governs the Inspector's ▶ Play just as much as this panel's
-          tiles.
-        */}
-        <div className="flex shrink-0 items-center gap-1" {...tooltip('Audition volume')}>
-          <Volume2 size={12} className="text-ink-muted" />
-          <input
-            type="range"
-            aria-label="Audition volume"
-            min={0}
-            max={1}
-            step={0.01}
-            value={previewVolume}
-            onChange={(event) => {
-              audio.preview.volume = Number(event.target.value);
-              // Read back rather than kept as typed: the audition clamps and
-              // refuses what is not finite, and a slider that disagrees with the
-              // thing it drives is worse than no slider.
-              setPreviewVolume(audio.preview.volume);
-            }}
-            className="h-5 w-12 accent-accent"
-          />
-        </div>
+        <ToolbarGroup place="project.view" />
 
         <div className="flex shrink-0 items-center">
           {(['grid', 'list'] as const).map((mode) => (

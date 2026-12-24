@@ -39,6 +39,7 @@ export type {
   MenuSectionId,
   PanelId,
   RowButtonId,
+  WindowServiceId,
   SceneId,
   ScriptMembersId,
   SettingId,

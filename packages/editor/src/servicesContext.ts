@@ -1,6 +1,6 @@
 import { assertDefined } from '@three-studio/core';
 import { createContext, useContext, useEffect, useReducer } from 'react';
-import { watchServices, type EditorServices } from './services/services';
+import { contributedStores, watchServices, type EditorServices } from './services/services';
 
 /**
  * The window's services, as its root made them: one object for the window's
@@ -26,4 +26,16 @@ export function useServicesWhile(watching: boolean): void {
   const services = useServices();
   const [, rerender] = useReducer((count: number) => count + 1, 0);
   useEffect(() => (watching ? watchServices(services, rerender) : undefined), [services, watching]);
+}
+
+/** Renders the caller again when a module's service changes: for a view that asks modules' code about what it draws. */
+export function useContributedStores(): void {
+  const services = useServices();
+  const [, rerender] = useReducer((count: number) => count + 1, 0);
+  useEffect(() => {
+    const stops = contributedStores(services).map((store) => store.subscribe(rerender));
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }, [services]);
 }

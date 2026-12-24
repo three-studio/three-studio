@@ -1,4 +1,4 @@
-import type { AssetSettings, ImportPlanItem, StagedFile } from '@three-studio/core';
+import type { AssetKindDefinition, AssetSettings, CoreRegistries, ImportPlanItem, StagedFile } from '@three-studio/core';
 
 /** One line of the dialog: a staged file, and what the author has decided. */
 export interface ImportRow {
@@ -42,30 +42,28 @@ export function buildImportPlan(rows: readonly ImportRow[], folder: string): Imp
  * even have the same fields. Matching on the importer rather than on the asset
  * kind is what keeps an OBJ's settings off an FBX.
  */
-export function applySettingsToKin(rows: readonly ImportRow[], sourceId: string): ImportRow[] {
+export function applySettingsToKin(
+  kinds: CoreRegistries['assetKinds'],
+  rows: readonly ImportRow[],
+  sourceId: string,
+): ImportRow[] {
   const source = rows.find((row) => row.file.id === sourceId);
   const settings = source?.settings;
   if (!source || settings == null) return [...rows];
+  const kind = kinds.get(settings.kind);
+  if (kind === undefined) return [...rows];
 
   return rows.map((row) => {
     if (row.file.id === sourceId || row.file.importerId !== source.file.importerId || row.settings === null) return row;
-    return { ...row, settings: withOwnFacts(settings, row.settings) };
+    return { ...row, settings: withOwnFacts(kind, settings, row.settings) };
   });
 }
 
-/**
- * `source`'s settings, keeping what `target`'s file owns outright, which no
- * "apply to all" may overwrite.
- */
-function withOwnFacts(source: AssetSettings, target: AssetSettings): AssetSettings {
-  // A texture's encoding was sniffed per file, and copying one file's onto
-  // another would tell an ordinary JPEG it is an Ultra HDR image.
-  if (source.kind === 'texture' && target.kind === 'texture') return { ...source, encoding: target.encoding };
-  // A clip's length, channel count and rate are facts about *that* file, read
-  // when the preview decoded it. Copying one clip's onto forty others would put
-  // a confident, wrong duration on every one of them in the Project panel.
-  if (source.kind === 'audio' && target.kind === 'audio') return { ...source, facts: target.facts };
-  return source;
+/** `source`'s settings, but what only `target`'s file says (`fromFile`), which no "apply to all" may overwrite. */
+function withOwnFacts(kind: AssetKindDefinition, source: AssetSettings, target: AssetSettings): AssetSettings {
+  const own = Object.entries(target).filter(([name]) => kind.settings[name]?.fromFile === true);
+  const applied = kind.decode({ ...source, ...Object.fromEntries(own) }, []);
+  return applied.ok ? applied.value : target;
 }
 
 /** Back to what the session staged, which is the only defaults that saw the file. */

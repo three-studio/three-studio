@@ -25,6 +25,9 @@ import {
 import { deriveRows } from '../src/inspector/derivePane';
 import { builtInRegistries } from './registries';
 import { testHost, testServices } from './services';
+import * as samples from '../../../test/samples/core';
+
+const kinds = builtInRegistries().assetKinds;
 
 /*
  * What the dialog sends to the main process, and what it does not. Pure on
@@ -170,7 +173,7 @@ describe('apply to all', () => {
   it('reaches every file of the same format and no others', () => {
     const rows = updateRowSettings(createRows([model('a'), model('b'), texture('c')]), 'a', fbx({ scale: 0.01 }));
 
-    const applied = applySettingsToKin(rows, 'a');
+    const applied = applySettingsToKin(kinds, rows, 'a');
     expect(applied[1]?.settings).toMatchObject({ scale: 0.01 });
     // A texture has none of a model's fields; copying across would be nonsense.
     expect(applied[2]?.settings).toMatchObject({ kind: 'texture' });
@@ -183,7 +186,7 @@ describe('apply to all', () => {
     // loader would then refuse it.
     const rows = createRows([texture('sky', 'ultrahdr'), texture('brick', 'sdr')]);
     const sky: TextureSettings = { ...textureKind.create(), encoding: 'ultrahdr', colorSpace: 'linear' };
-    const applied = applySettingsToKin(updateRowSettings(rows, 'sky', sky), 'sky');
+    const applied = applySettingsToKin(kinds, updateRowSettings(rows, 'sky', sky), 'sky');
 
     expect(applied[1]?.settings).toMatchObject({ colorSpace: 'linear', encoding: 'sdr' });
     expect(applied[0]?.settings).toMatchObject({ encoding: 'ultrahdr' });
@@ -195,15 +198,34 @@ describe('apply to all', () => {
     // and nothing downstream could tell it was invented.
     const rows = createRows([clip('intro', 93.4), clip('stinger', 1.2)]);
     const intro: AudioSettings = { ...audioKind.create(), gain: 0.5, facts: { seconds: 93.4, channels: 2, sampleRate: 48_000 } };
-    const applied = applySettingsToKin(updateRowSettings(rows, 'intro', intro), 'intro');
+    const applied = applySettingsToKin(kinds, updateRowSettings(rows, 'intro', intro), 'intro');
 
     expect(applied[1]?.settings).toMatchObject({ gain: 0.5, facts: { seconds: 1.2 } });
     expect(applied[0]?.settings).toMatchObject({ facts: { seconds: 93.4 } });
   });
 
+  it('asks a kind’s fields which only a file says, and names no kind', () => {
+    const own = builtInRegistries();
+    samples.activate(own);
+    const signal = (id: string, level: number, lines: number): StagedFile => ({
+      ...clip(id, 1),
+      fileName: `${id}.signal`,
+      importerId: fixedId('importer', 'sample.signal'),
+      kind: 'sample.signal',
+      settings: { ...samples.signalKind.create(), level, lines },
+    });
+
+    const applied = applySettingsToKin(own.assetKinds, createRows([signal('long', 3, 900), signal('short', 1, 4)]), 'long');
+
+    expect(applied.map((row) => row.settings)).toEqual([
+      { kind: 'sample.signal', level: 3, lines: 900 },
+      { kind: 'sample.signal', level: 3, lines: 4 },
+    ]);
+  });
+
   it('does nothing when the row has nothing to give', () => {
     const rows = createRows([unsupported('notes'), model('a')]);
-    expect(applySettingsToKin(rows, 'notes')).toEqual(rows);
+    expect(applySettingsToKin(kinds, rows, 'notes')).toEqual(rows);
   });
 });
 

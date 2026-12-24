@@ -84,6 +84,7 @@ export type { ModelNodeDesc, ModelShape } from './assets/modelNodes';
 /* Audio. The `*Like` types exist so the mixer can be driven by a fake context in tests. */
 export { AudioEngine } from './audio/AudioEngine';
 export { audioOf } from './audio/audioOf';
+export { EarPose } from './behaviour/audio';
 export type { AudioEngineOptions } from './audio/AudioEngine';
 export type { AudioApi, AudioScriptMembers } from './audio/scriptMembers';
 export type {

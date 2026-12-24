@@ -82,6 +82,14 @@ interface FieldFacts {
    * row that stayed enabled and changed nothing on screen would read as a bug.
    */
   readonly tunable?: true;
+  /**
+   * An asset kind's setting that only its file says, and no one chooses: how an
+   * image stores light, how long a clip lasts. *Apply to All* copies a file's
+   * settings onto the others of its format and leaves this one as each has it:
+   * copied, a JPEG would be told it is an Ultra HDR image, and forty clips would
+   * show the length of one.
+   */
+  readonly fromFile?: true;
 }
 
 /** What a numeric row offers. A stored value is not held to them. */
