@@ -994,3 +994,18 @@ export function churnCrates(args: {
     requestAnimationFrame(tick);
   });
 }
+
+/**
+ * Destroys every entity of the running world but these, then runs the world's
+ * pass, in one task: how long, in ms.
+ */
+export function destroyAllBut(kept: readonly EntityId[]): Record<string, number> {
+  const world = window.__studioServices?.viewport.current()?.playWorld;
+  if (!world) throw new Error('no running world');
+  const stays = new Set(kept);
+  const units = [...world.document.entities.keys()].filter((id) => !stays.has(id));
+  const started = performance.now();
+  for (const unit of units) world.destroy(unit);
+  world.reconcile();
+  return { ms: performance.now() - started, units: units.length };
+}

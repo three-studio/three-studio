@@ -15,7 +15,7 @@ npm run perf
 
 builds the production bundles and the command line (`npm run build`), then runs `tools/perf/run.ts` under its
 own Vitest config (`tools/perf/vitest.config.ts`): one worker, one scenario after another. It launches the
-editor some thirty times and Chrome a few, each in the background and without taking the focus, so the Mac
+editor some sixty times and Chrome a few, each in the background and without taking the focus, so the Mac
 stays usable — but an idle Mac measures better, and the run records the load average.
 
 Every launch gets its own application data (`--user-data-dir` inside the run's folder), so a run never reads
@@ -63,6 +63,7 @@ layout from `createProject`, sidecars and asset ids from its first look at `asse
 | `textures` | one GLB, 66 MB: 8 quads, each material with a base colour, a normal and a metallic-roughness PNG of 4096²; the default import caps them at 2 048 | 8 s |
 | `scripted` | scenes `A` and `B` (100 props and a `Director` each), `Loading` (a spinning cube), `Heavy` (the `render` field); 50 ballast scripts of 200 lines on entities of `A`; no loading scene set | 0.3 s |
 | `dynamics` | the scene `Dynamics`: 1 000 boxes on a 40 × 25 grid, resting on a solid floor, each a mesh, a dynamic Rigid Body, a box Collider and the script `Spin`; a sun, a main camera; and the prefab `Crate`, a box that falls, which scenario 4 instantiates through the running world | 0.2 s |
+| `modules` | a scene per feature that puts something in one, kernel's or module's: the base scene — a box, a sun, a camera — and what its bench says (`test/bench/features/`, `modules/<id>/test/bench.ts`), with the files the benches name | 0.4 s |
 
 Times on an M1 Pro. Two recipes depend on the import pipeline, and say so:
 
@@ -72,6 +73,21 @@ Times on an M1 Pro. Two recipes depend on the import pipeline, and say so:
   the editor, Play and the export read the source. A change to those rules fails the generators' test first.
 - **`textures` keeps the default import**, which is what a user gets: the generator's scan caps its images at
   2 048, and the editor, Play and the export load that copy.
+
+## One module at a time
+
+Scenario 8 reads what each feature costs alone, those still in the kernel and the modules, which it finds on disk as
+`test/moduleCosts.test.ts` does. That test holds what no machine changes — garbage, memory given back — and this one the rest,
+as `modules.<id>.*`:
+
+- **Its weight**, in the player and in the editor's window: the characters its sources wrote in the bundles, as their source maps
+  say. The player that ships has no map, so the scenario builds it again with some. `base` is the kernel: what no feature owns,
+  three's own build aside.
+- **Its scene**, against `base`'s, in a launch of its own: the first Play of a window, a frame in the edit view and in Play, what is
+  held, and what destroying its entities gives back. A frame is a mean over two seconds, script time included, which the page's own
+  counters give: a light scene's frame takes under a millisecond, and the page's timer steps by a tenth of one.
+
+A feature with nothing to put in a scene is weighed alone.
 
 ## Options
 

@@ -22,6 +22,7 @@ import { assetsScenario } from './scenarios/assets';
 import { bigAssetsScenario } from './scenarios/bigAssets';
 import type { Scenario, ScenarioContext } from './scenarios/context';
 import { dynamicsScenario } from './scenarios/dynamics';
+import { modulesScenario } from './scenarios/modules';
 import { playAndScenesScenario } from './scenarios/playAndScenes';
 import { playerScenario } from './scenarios/player';
 import { renderScenario } from './scenarios/render';
@@ -59,6 +60,7 @@ const SCENARIOS: readonly { readonly id: string; readonly title: string; readonl
   { id: 'S5', title: 'assets', run: assetsScenario },
   { id: 'S6', title: 'Play and scenes', run: playAndScenesScenario },
   { id: 'S7', title: 'player', run: playerScenario },
+  { id: 'S8', title: 'modules', run: modulesScenario },
 ];
 
 /** `PERF_LAUNCHES`: measured launches per scenario, three unless it says otherwise. */

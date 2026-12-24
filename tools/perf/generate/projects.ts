@@ -410,7 +410,7 @@ export async function writeBigTexture(parent: string): Promise<string> {
 // ------------------------------------------------------------------- models
 
 /** The model's entry in a manifest, found by its path. */
-function assetAt(manifest: AssetManifest, path: string): AssetManifest['assets'][number] {
+export function assetAt(manifest: AssetManifest, path: string): AssetManifest['assets'][number] {
   const entry = manifest.assets.find((asset) => asset.path === path);
   if (!entry) throw new Error(`the scan did not list ${path}`);
   return entry;

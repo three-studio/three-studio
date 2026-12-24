@@ -56,9 +56,13 @@ export function baseScene(): EntityTemplate[] {
 /** Units to a row of the grid. */
 const COLUMNS = 60;
 
-/** The unit in its place on a grid of `spacing` metres, whose rows go away from the camera. */
+/**
+ * The unit in its place on a grid of `spacing` metres, the first one before the
+ * camera: a row fills to both sides, then the next one goes behind.
+ */
 export function onGrid(unit: EntityTemplate, index: number, spacing: number, height = 0): EntityTemplate {
-  const row = Math.floor(index / COLUMNS);
-  unit.entity.transform.position = [((index % COLUMNS) - (COLUMNS - 1) / 2) * spacing, height, -row * spacing];
+  const column = index % COLUMNS;
+  const x = Math.ceil(column / 2) * (column % 2 === 0 ? 1 : -1);
+  unit.entity.transform.position = [x * spacing, height, -Math.floor(index / COLUMNS) * spacing];
   return unit;
 }
