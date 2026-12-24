@@ -1,5 +1,6 @@
 import { audioSourceType, createEntity, fixedId } from '@three-studio/core';
-import { rig } from '../../../packages/runtime/test/audio/rig';
+import { QuietContext } from '../../../packages/runtime/test/audio/fakeContext';
+import { serveClips } from '../../../packages/runtime/test/audio/rig';
 import type { Feature } from '../feature';
 import { onGrid } from '../moduleBench';
 
@@ -56,8 +57,9 @@ export const audio: Feature = {
     bytesPerFrame: 64,
     files: () => [{ assetId: HUM, path: 'audio/hum.wav', contents: hum() }],
     inNode: () => {
-      const { context, cache } = rig({ [HUM]: { duration: 1 } }, { shareCache: true, quiet: true });
-      return { audioContext: context, audioCache: cache };
+      const audioContext = new QuietContext();
+      const { assets, dispose } = serveClips({ [HUM]: { duration: 1 } }, audioContext);
+      return { options: { audioContext, assets }, dispose };
     },
   },
 };

@@ -43,7 +43,6 @@ import {
 } from 'three/webgpu';
 import { SceneBinder, bindScene } from '../SceneBinder';
 import type { AssetCache } from '../assets/AssetCache';
-import type { AudioClipCache } from '../audio/AudioClipCache';
 import type { AudioContextLike } from '../audio/AudioContextLike';
 import type { InputOptions } from '../input/Input';
 import type { SceneApi } from '../sceneApi';
@@ -167,9 +166,8 @@ export interface WorldOptions {
   /**
    * The project's loaded files, shared with every other world of the window:
    * Play draws the models the edit view already holds, with no second parse
-   * and no second copy, and the audio engine reaches the files through its
-   * resolver. The world holds what it draws and frees nothing; whoever made
-   * the cache begins its frame.
+   * and no second copy. The world holds what it draws and plays, and frees
+   * nothing; whoever made the cache begins its frame.
    */
   assets: AssetCache;
   /**
@@ -214,14 +212,6 @@ export interface WorldOptions {
    * what a browser without Web Audio gets.
    */
   audioContext?: AudioContextLike | undefined;
-  /**
-   * A decoded-clip cache this world shares rather than owns.
-   *
-   * A `Game` owns it, and holds each scene's sounds in it from the scene's read
-   * to its unload, so a sound the last level used is still in hand when the
-   * next one asks for it.
-   */
-  audioCache?: AudioClipCache | undefined;
   /**
    * The device an analytic sky is captured on.
    *

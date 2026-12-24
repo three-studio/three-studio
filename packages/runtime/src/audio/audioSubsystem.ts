@@ -16,17 +16,11 @@ export const audioSubsystem: SubsystemDefinition = {
   order: { lateUpdate: 100 },
   mounts: ['audioListener'],
   create(world) {
-    const { audioContext, audioCache, assets } = world.options;
+    const { audioContext, assets } = world.options;
     // No context, no sound: a test, or a browser with no Web Audio. Nothing to
     // run, and `audioOf` answers `null`, which every audio behaviour declines.
     if (audioContext === undefined) return { dispose() {} };
-    const audio = new AudioEngine({
-      context: audioContext,
-      resolver: assets.resolver,
-      cache: audioCache,
-      onWarning: world.warn,
-    });
-    return new AudioSubsystem(world, audio);
+    return new AudioSubsystem(world, new AudioEngine({ context: audioContext, assets, onWarning: world.warn }));
   },
 };
 

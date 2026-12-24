@@ -6,7 +6,7 @@ import type {
 } from '@three-studio/core';
 import {
   AudioEngine,
-  type AssetResolver,
+  type AssetCache,
   type AudioContextLike,
   type PlayRequest,
   type Vec3Tuple,
@@ -27,7 +27,8 @@ import { findComponentById, type SceneDoc } from '@three-studio/core';
 export interface AudioPreviewOptions {
   /** `null` where the window has no Web Audio, which the audition tolerates. */
   context: () => AudioContextLike | null;
-  resolver: AssetResolver;
+  /** The project's files, whose clips it plays. */
+  assets: AssetCache;
   /** The document a component being auditioned is read from, as it changes: the active one. */
   content: () => SceneDoc;
   /** Asks for the next frame, and answers with something `cancel` understands. */
@@ -48,7 +49,7 @@ export interface AudioPreviewOptions {
  */
 export class AudioPreview {
   private readonly context: () => AudioContextLike | null;
-  private readonly resolver: AssetResolver;
+  private readonly assets: AssetCache;
   private readonly content: () => SceneDoc;
   private readonly schedule: (callback: () => void) => number;
   private readonly cancel: (handle: number) => void;
@@ -65,7 +66,7 @@ export class AudioPreview {
 
   constructor(options: AudioPreviewOptions) {
     this.context = options.context;
-    this.resolver = options.resolver;
+    this.assets = options.assets;
     this.content = options.content;
     this.schedule = options.schedule ?? ((callback) => requestAnimationFrame(callback));
     this.cancel = options.cancel ?? ((handle) => cancelAnimationFrame(handle));
@@ -173,13 +174,12 @@ export class AudioPreview {
   }
 
   /**
-   * Forgets a clip applied with new settings — its gain or its mono are baked
-   * into what was decoded —: stopped if it is the one playing, and decoded
-   * afresh the next time it is.
+   * A clip applied with new settings, or whose file changed: stopped if it is
+   * the one playing, whose sound is the old one's. The next audition reads it
+   * afresh, the project's cache having forgotten it.
    */
   forget(assetId: AssetId): void {
     if (this.assetId === assetId) this.stop();
-    this.engine?.invalidate(assetId);
   }
 
   /**
@@ -222,7 +222,7 @@ export class AudioPreview {
     if (this.engine !== null) return this.engine;
     const context = this.context();
     if (context === null) return null;
-    this.engine = new AudioEngine({ context, resolver: this.resolver });
+    this.engine = new AudioEngine({ context, assets: this.assets });
     // The ear goes where the camera already is, before the first sound rather
     // than on the frame after it. The viewport calls `setListener` every frame,
     // but the engine did not exist for any of them: a positional source twenty

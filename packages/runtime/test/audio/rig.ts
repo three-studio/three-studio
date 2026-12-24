@@ -1,9 +1,13 @@
-import type { AssetSettings } from '@three-studio/core';
-import type { AssetResolver } from '../../src/assets/AssetResolver';
-import { AudioClipCache } from '../../src/audio/AudioClipCache';
+import type { Disposable } from '@three-studio/core';
+import { onTestFinished, vi } from 'vitest';
+import { AssetCache } from '../../src/assets/AssetCache';
+import type { AudioContextLike } from '../../src/audio/AudioContextLike';
 import { AudioEngine } from '../../src/audio/AudioEngine';
+import { providePageAudio } from '../../src/audio/pageAudio';
+import { builtInRegistries } from '../registries';
 import { clipBytes, FakeContext, QuietContext } from './fakeContext';
 
+/** A clip of the test's project, its sidecar's settings beside what its file would hold. */
 export interface ClipSpec {
   channels?: number;
   length?: number;
@@ -12,89 +16,96 @@ export interface ClipSpec {
   /** The imported gain, as `AssetResolver.settings()` would report it. */
   gain?: number;
   forceMono?: boolean;
+  loadMode?: 'decode' | 'stream';
+  /** Whether a read of its file fails, for now. */
+  unreadable?: boolean;
 }
 
-export interface Rig {
-  context: FakeContext;
-  engine: AudioEngine;
-  warnings: string[];
-  /** How many times the bytes of a clip were actually read. */
-  loads: string[];
-  /** The clips, whether this engine made the cache or was handed one. */
-  cache: AudioClipCache;
+export interface Clips {
+  /** The project's files, as a world and an engine are handed them. */
+  readonly assets: AssetCache;
+  /** Each file read, in order: the id of its clip. */
+  readonly loads: string[];
+  /** What the page's console was told. */
+  readonly said: string[];
+}
+
+/** A project made of clip specs, until the test finishes: see `serveClips`. */
+export function clipsOf(clips: Record<string, ClipSpec>, context: AudioContextLike): Clips {
+  const { dispose, ...served } = serveClips(clips, context);
+  onTestFinished(dispose);
+  return served;
 }
 
 /**
- * An engine over the fake context, with a project made of clip specs.
+ * A project made of clip specs, their files answered by a `fetch` of the
+ * test's and decoded by `context`, the page's output until it is disposed.
  *
  * An id that is not in `clips` is a missing asset, which is the same thing the
  * real resolver says by returning `null`.
  */
+export function serveClips(clips: Record<string, ClipSpec>, context: AudioContextLike): Clips & Disposable {
+  const loads: string[] = [];
+  const said: string[] = [];
+  const page = providePageAudio({ open: () => context });
+  const fetched = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+    const assetId = String(url).replace('asset://', '');
+    loads.push(assetId);
+    const spec = clips[assetId];
+    if (spec === undefined || spec.unreadable === true) return new Response(null, { status: 404 });
+    return new Response(clipBytes(spec));
+  });
+  const warned = vi.spyOn(console, 'warn').mockImplementation((...line) => void said.push(line.map(String).join(' ')));
+  const assets = new AssetCache(builtInRegistries(), {
+    resolver: {
+      url: (assetId) => (assetId in clips ? `asset://${assetId}` : null),
+      settings: (assetId) => {
+        const spec = clips[assetId];
+        if (!spec) return null;
+        const { loadMode = 'decode', gain = 1, forceMono = false } = spec;
+        return { kind: 'audio', loadMode, gain, forceMono, facts: null };
+      },
+    },
+    idleBudgetBytes: 0,
+  });
+  return {
+    assets,
+    loads,
+    said,
+    dispose: () => {
+      page.dispose();
+      fetched.mockRestore();
+      warned.mockRestore();
+    },
+  };
+}
+
+export interface Rig extends Clips {
+  readonly context: FakeContext;
+  readonly engine: AudioEngine;
+  /** What the engine tells its host: a world's warnings. */
+  readonly warnings: string[];
+}
+
+/** An engine over the fake context, in a project made of clip specs. */
 export function rig(
   clips: Record<string, ClipSpec> = { step: { duration: 1 } },
   options: {
     maxVoices?: number;
-    budgetBytes?: number;
-    /**
-     * Hands the engine a cache it does not own, as a `Game` does.
-     *
-     * The difference matters for anything about teardown: an engine that made
-     * its own cache clears it on dispose, which hides whether the voices ever
-     * gave their clips back.
-     */
-    shareCache?: boolean;
     /** A context that records nothing: see `QuietContext`. */
     quiet?: boolean;
   } = {},
 ): Rig {
   const context = options.quiet ? new QuietContext() : new FakeContext();
+  const project = clipsOf(clips, context);
   const warnings: string[] = [];
-  const loads: string[] = [];
-
-  const resolver: AssetResolver = {
-    url: (assetId) => (assetId in clips ? `asset://${assetId}` : null),
-    settings: (assetId) => {
-      const spec = clips[assetId];
-      if (!spec) return null;
-      return {
-        kind: 'audio',
-        loadMode: 'decode',
-        gain: spec.gain ?? 1,
-        forceMono: spec.forceMono ?? false,
-        facts: null,
-      } satisfies AssetSettings;
-    },
-  };
-
-  const load = async (url: string): Promise<ArrayBuffer> => {
-    const assetId = url.replace('asset://', '');
-    loads.push(assetId);
-    const spec = clips[assetId];
-    if (!spec) throw new Error(`no clip ${assetId}`);
-    return clipBytes(spec);
-  };
-
-  const shared = options.shareCache
-    ? new AudioClipCache(context, resolver, {
-        load,
-        budgetBytes: options.budgetBytes,
-        onWarning: (message) => warnings.push(message),
-      })
-    : undefined;
-
   const engine = new AudioEngine({
     context,
-    resolver,
+    assets: project.assets,
     maxVoices: options.maxVoices,
-    budgetBytes: options.budgetBytes,
     onWarning: (message) => warnings.push(message),
-    load,
-    // Only when the caller asked, so the default rig keeps the shape an engine
-    // has on its own: it made the cache, so it may clear it.
-    cache: shared,
   });
-
-  return { context, engine, warnings, loads, cache: shared ?? engineCache(engine) };
+  return { ...project, context, engine, warnings };
 }
 
 /**
@@ -106,15 +117,4 @@ export function rig(
  */
 export function flush(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
-}
-
-/**
- * The cache an engine built for itself.
- *
- * Reached through the private field on purpose: exposing it on `AudioEngine`
- * would be production surface that exists for one assertion, and the cache an
- * engine owns is exactly the thing the outside is not meant to hold.
- */
-function engineCache(engine: AudioEngine): AudioClipCache {
-  return (engine as unknown as { cache: AudioClipCache }).cache;
 }

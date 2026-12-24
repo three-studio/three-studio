@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { AudioEngine } from '../../src/audio/AudioEngine';
 import type { AudioContextLike } from '../../src/audio/AudioContextLike';
 import { FakeContext, LegacyFakeListener } from './fakeContext';
-import { flush, rig } from './rig';
+import { clipsOf, flush, rig } from './rig';
 
 /*
  * The engine, and the ceiling underneath it.
@@ -77,7 +77,7 @@ describe('AudioEngine', () => {
     const context = new FakeContext();
     const legacy = new LegacyFakeListener();
     context.listener = legacy;
-    const engine = new AudioEngine({ context, resolver: { url: () => null } });
+    const engine = new AudioEngine({ context, assets: clipsOf({}, context).assets });
 
     engine.setListener([4, 5, 6], [0, 0, -1], [0, 1, 0]);
     expect(legacy.position).toEqual([4, 5, 6]);

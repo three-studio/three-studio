@@ -3,19 +3,14 @@ import {
   fixedId,
   type AudioSourceComponent,
 } from '@three-studio/core';
-import type { AssetResolver } from '@three-studio/runtime/assets/AssetResolver';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { AudioPreview } from '../src/audio/preview';
 import { addEntity, setComponentNestedField } from '../src/commands/sceneCommands';
 // The runtime's fake, reused rather than copied. It is a hundred lines of
 // arithmetic standing in for Web Audio, and a second copy here would drift from
 // the first the moment either engine grew a node.
-import {
-  clipBytes,
-  FakeContext,
-  type FakeGain,
-  type FakeParam,
-} from '../../runtime/test/audio/fakeContext';
+import { FakeContext, type FakeGain, type FakeParam } from '../../runtime/test/audio/fakeContext';
+import { clipsOf } from '../../runtime/test/audio/rig';
 import { builtInRegistries } from './registries';
 import { testServices } from './services';
 import { createNotificationsService } from '../src/services/notifications';
@@ -45,12 +40,6 @@ const DURATION = 4;
  * named here — the same convention `runtime/test/audio/voice.test.ts` uses.
  */
 const VOICE_GAIN = 6;
-
-const resolver: AssetResolver = {
-  url: (assetId) => (assetId === CLIP ? `asset://${assetId}` : null),
-  settings: (assetId) =>
-    assetId === CLIP ? { kind: 'audio', loadMode: 'decode', gain: 1, forceMono: false, facts: null } : null,
-};
 
 /** Drives the loop by hand, and moves the clock with it. */
 class Frames {
@@ -90,7 +79,7 @@ function harness() {
   const { documents } = testServices({ registries });
   const preview = new AudioPreview({
     context: () => context,
-    resolver,
+    assets: clipsOf({ [CLIP]: { duration: DURATION } }, context).assets,
     schedule: frames.schedule,
     cancel: frames.cancel,
     content: () => documents.content(),
@@ -100,22 +89,6 @@ function harness() {
 
 /** Lets the decode land. `play` answers before the clip has arrived, by design. */
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-
-const originalFetch = globalThis.fetch;
-
-beforeEach(() => {
-  // The audition fetches through the resolver's URL like anything else. There is
-  // no server here, so the bytes come from the same little JSON the runtime's
-  // fake context knows how to decode.
-  globalThis.fetch = (async () => ({
-    ok: true,
-    arrayBuffer: async () => clipBytes({ duration: DURATION }),
-  })) as unknown as typeof fetch;
-});
-
-afterEach(() => {
-  globalThis.fetch = originalFetch;
-});
 
 describe('the editor audition', () => {
   /*

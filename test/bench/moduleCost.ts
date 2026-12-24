@@ -48,11 +48,10 @@ const GLANCE = 30;
 const TOO_MUCH_TO_SAMPLE = 200_000;
 
 /** Reads what `bench` costs a world made from `registries`: at rest, at work, then given back. */
-export async function costOf(registries: RuntimeRegistries, bench: ModuleBench): Promise<ModuleCost> {
-  const world = await worldOf(registries, bench);
-  const held = (): number => bench.held?.(world) ?? 0;
-  try {
-    return await withHeap(async (heap) => {
+export function costOf(registries: RuntimeRegistries, bench: ModuleBench): Promise<ModuleCost> {
+  return inWorld(registries, bench, (world) => {
+    const held = (): number => bench.held?.(world) ?? 0;
+    return withHeap(async (heap) => {
       const atRest = await bytesPerFrame(heap, world, WARM_AT_REST, NOTHING);
       const heldAtRest = held();
 
@@ -77,9 +76,7 @@ export async function costOf(registries: RuntimeRegistries, bench: ModuleBench):
       }
       return { atRest, atWork, keptByRound: keptByMost(left), held: { atRest: heldAtRest, before, after: held() } };
     });
-  } finally {
-    world.dispose();
-  }
+  });
 }
 
 /**
@@ -96,20 +93,19 @@ const FEW = 300;
 const TIMES = 3;
 
 /** How many times longer ten times as many units take to be destroyed: see `LINEAR`. */
-export async function removalGrowth(registries: RuntimeRegistries, bench: ModuleBench): Promise<number> {
-  const world = await worldOf(registries, bench);
-  /** What destroying `count` units takes of this thread, which is not charged what the machine gives to others. */
-  const timeOf = async (count: number): Promise<number> => {
-    const units = spawnUnits(world, bench, count);
-    await run(world, 1);
-    const began = process.threadCpuUsage();
-    for (const id of units) world.destroy(id);
-    // The pass alone: a frame would first step what is going.
-    world.reconcile();
-    const { user, system } = process.threadCpuUsage(began);
-    return user + system;
-  };
-  try {
+export function removalGrowth(registries: RuntimeRegistries, bench: ModuleBench): Promise<number> {
+  return inWorld(registries, bench, async (world) => {
+    /** What destroying `count` units takes of this thread, which is not charged what the machine gives to others. */
+    const timeOf = async (count: number): Promise<number> => {
+      const units = spawnUnits(world, bench, count);
+      await run(world, 1);
+      const began = process.threadCpuUsage();
+      for (const id of units) world.destroy(id);
+      // The pass alone: a frame would first step what is going.
+      world.reconcile();
+      const { user, system } = process.threadCpuUsage(began);
+      return user + system;
+    };
     for (const template of bench.around?.() ?? []) world.spawn(template);
     const count = Math.max(FEW, bench.count.node);
     let [few, many] = [Infinity, Infinity];
@@ -120,23 +116,33 @@ export async function removalGrowth(registries: RuntimeRegistries, bench: Module
       if (time > 0 && many / few < LINEAR) break;
     }
     return many / few;
-  } finally {
-    world.dispose();
-  }
+  });
 }
 
-/** A world in Play on the base scene, running what `registries` hold. */
-function worldOf(registries: RuntimeRegistries, bench: ModuleBench): Promise<World> {
-  return World.play({
-    time: new StudioTime(),
-    document: sceneWith(baseScene()),
-    registries,
-    assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-    settings: noOverrides(),
-    element: standInCanvas().element,
-    input: { keys: 'element' },
-    ...bench.inNode?.(),
-  });
+/** What `measure` reads of a world in Play on the base scene, running what `registries` hold, then taken down. */
+async function inWorld<T>(
+  registries: RuntimeRegistries,
+  bench: ModuleBench,
+  measure: (world: World) => Promise<T>,
+): Promise<T> {
+  const half = bench.inNode?.();
+  let world: World | null = null;
+  try {
+    world = await World.play({
+      time: new StudioTime(),
+      document: sceneWith(baseScene()),
+      registries,
+      assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
+      settings: noOverrides(),
+      element: standInCanvas().element,
+      input: { keys: 'element' },
+      ...half?.options,
+    });
+    return await measure(world);
+  } finally {
+    world?.dispose();
+    half?.dispose?.();
+  }
 }
 
 function spawnUnits(world: World, bench: ModuleBench, count = bench.count.node): EntityId[] {

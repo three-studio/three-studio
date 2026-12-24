@@ -1,5 +1,5 @@
 import type { AssetId } from '@three-studio/core';
-import type { AssetResolver, AudioContextLike, ClipLoader } from '@three-studio/runtime';
+import { clipLoader, type AssetCache } from '@three-studio/runtime';
 import { peaksOf } from './waveform';
 
 /**
@@ -12,45 +12,28 @@ import { peaksOf } from './waveform';
  */
 const RESOLUTION = 512;
 
-export interface ClipPeaksOptions {
-  /** `null` where the window has no Web Audio, which the caller must tolerate. */
-  context: () => AudioContextLike | null;
-  resolver: AssetResolver;
-  load?: ClipLoader;
-}
-
 /**
  * A clip's shape, measured once and kept, so the Project panel can draw it.
  *
  * The decode is the whole cost here and it is not small — it is the number
- * `AudioClipCache` puts in its warning when an asset asks to stream. So the
- * buffer is measured and dropped on the same turn, and what stays is
+ * `clipLoader` puts in its warning when an asset asks to stream. The clip is
+ * held for the measure alone, then given back to the project's cache, which
+ * keeps what fits its budget for an audition or a Play; what stays here is
  * `RESOLUTION` floats. The map therefore grows with the number of *audio assets
  * the panel has shown*, at two kilobytes each, and never with their length: a
  * thousand sounds is two megabytes, which is a size worth not thinking about.
- *
- * Context, resolver and loader are parameters for one reason: under
- * node `AudioContext` is a type with no value behind it, and a module that
- * reaches for one directly cannot be tested at all.
  */
 export class ClipPeaks {
   /**
    * Doubles as the in-flight record and as the cache.
    *
    * One entry per asset means the six tiles that scroll into view together
-   * decode once between them rather than six times, and it means the answer is
+   * measure once between them rather than six times, and it means the answer is
    * already there when the same folder is opened again.
    */
   private readonly entries = new Map<AssetId, Promise<Float32Array | null>>();
-  private readonly context: () => AudioContextLike | null;
-  private readonly resolver: AssetResolver;
-  private readonly load: ClipLoader;
 
-  constructor(options: ClipPeaksOptions) {
-    this.context = options.context;
-    this.resolver = options.resolver;
-    this.load = options.load ?? (async (url) => (await fetch(url)).arrayBuffer());
-  }
+  constructor(private readonly assets: AssetCache) {}
 
   /** `null` for a clip that cannot be read or cannot be decoded, and the caller draws its icon. */
   peaks(assetId: AssetId): Promise<Float32Array | null> {
@@ -67,34 +50,16 @@ export class ClipPeaks {
   }
 
   private async measure(assetId: AssetId): Promise<Float32Array | null> {
-    const context = this.context();
-    const url = this.resolver.url(assetId);
-    if (context === null || url === null) {
+    const { value, dispose } = this.assets.hold(clipLoader, assetId);
+    try {
+      const clip = await value;
+      if (clip !== null) return peaksOf(clip, RESOLUTION);
+      // Not remembered here: whether the file is worth reading again is the
+      // cache's to know, and the next look asks it.
       this.entries.delete(assetId);
       return null;
-    }
-
-    let bytes: ArrayBuffer;
-    try {
-      bytes = await this.load(url);
-    } catch {
-      // Dropped rather than remembered, the same call `AudioClipCache` makes on
-      // the same failure: a `studio-asset://` read can fail because the file was
-      // still being written, and the next look should try again rather than
-      // inherit a verdict from a race.
-      this.entries.delete(assetId);
-      return null;
-    }
-
-    try {
-      const buffer = await context.decodeAudioData(bytes);
-      // Measured and dropped on the same turn. Nothing here ever holds a buffer.
-      return peaksOf(buffer, RESOLUTION);
-    } catch {
-      // Kept, unlike the read failure above: this browser cannot decode this
-      // format and will not learn to before the page reloads, so the tile keeps
-      // its icon without going back to the file on every scroll.
-      return null;
+    } finally {
+      dispose();
     }
   }
 }

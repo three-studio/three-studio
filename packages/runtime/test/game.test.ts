@@ -32,7 +32,8 @@ import type { SystemDefinition } from '../src/systems/ComponentSystem';
 import { StudioTime } from '../src/time/StudioTime';
 import type { World, WorldRegistries } from '../src/world/World';
 import { serveModels, stubImages, type ModelServer } from './assetFixtures';
-import { clipBytes, FakeContext } from './audio/fakeContext';
+import { FakeContext } from './audio/fakeContext';
+import { clipsOf } from './audio/rig';
 import { bundleOf, standInForTheBrowser, takeTheBrowserBack, withScript } from './physics/rig';
 import { builtInRegistries, withoutPhysics } from './registries';
 
@@ -66,7 +67,9 @@ function running(
 
 function gameOf(
   scenes: Readonly<Record<string, SceneDoc>>,
-  extra: Partial<Pick<GameOptions, 'assets' | 'registries' | 'scripts' | 'prefabs' | 'view' | 'source'>> & {
+  extra: Partial<
+    Pick<GameOptions, 'assets' | 'audioContext' | 'registries' | 'scripts' | 'prefabs' | 'view' | 'source'>
+  > & {
     loadingScene?: SceneId;
     persistent?: readonly SceneId[];
   } = {},
@@ -86,6 +89,7 @@ function gameOf(
     scripts: extra.scripts ?? new Map(),
     assets: extra.assets ?? new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
     prefabs: extra.prefabs,
+    audioContext: extra.audioContext,
     ...(extra.view === undefined ? {} : { view: extra.view }),
     settings: settingsWith(
       ...(extra.loadingScene === undefined ? [] : [[scenesLoading, extra.loadingScene] as const]),
@@ -93,6 +97,9 @@ function gameOf(
     ),
   });
 }
+
+/** A turn of the event loop: what has landed is heard. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** The game's frames, as a player's loop runs them, until `condition` holds. */
 async function framesUntil(game: Game, condition: () => boolean): Promise<void> {
@@ -425,7 +432,6 @@ describe('what a scene can instantiate', () => {
   class Spawner extends Behaviour {}
 
   /** Turns of the event loop, for a model a frame asked for to land. */
-  const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -468,6 +474,60 @@ describe('what a scene can instantiate', () => {
 
     await game.go('Empty');
 
+    expect(assets.stats.held).toBe(0);
+    game.dispose();
+  });
+});
+
+describe('the sounds of a scene', () => {
+  const HUM = fixedId('asset', 'hum');
+  const TALK = fixedId('asset', 'talk');
+  const speaker = (assetId: AssetId, playOnStart: boolean) =>
+    createEntity('Speaker', [{ ...audioSourceType.create(), assetId, playOnStart, loop: true, spatialBlend: 0 }]);
+
+  it('are decoded before the game shows it, so one that plays on start is heard from the first frame', async () => {
+    const context = new FakeContext();
+    const decode = context.decodeAudioData.bind(context);
+    let decoded = (): void => {};
+    const waiting = new Promise<void>((resolve) => {
+      decoded = resolve;
+    });
+    context.decodeAudioData = async (file) => {
+      await waiting;
+      return decode(file);
+    };
+    const { assets, loads } = clipsOf({ [HUM]: { duration: 2 }, [TALK]: { duration: 60, loadMode: 'stream' } }, context);
+    const game = gameOf({}, { assets, audioContext: context });
+
+    const started = game.start('Level', scene('Level', speaker(HUM, true), speaker(TALK, false)));
+    await settled();
+    expect(loads).toEqual([HUM]);
+    expect(game.current).toBeNull();
+
+    decoded();
+    await started;
+    // Its one microtask over, as the first frame comes.
+    await settled();
+    game.update(STEP);
+    const world = assertDefined(game.world, 'the world');
+    expect(audioOf(world)?.voices.map(({ state }) => state)).toEqual(['playing']);
+    // Set to stream, and so read by its first play, which no scene waits for.
+    expect(loads).toEqual([HUM]);
+    game.dispose();
+    expect(assets.stats.held).toBe(0);
+  });
+
+  it('shared with the scene a switch goes to are read once', async () => {
+    const context = new FakeContext();
+    const { assets, loads } = clipsOf({ [HUM]: { duration: 2 }, [TALK]: { duration: 2 } }, context);
+    const next = scene('Next', speaker(HUM, true), speaker(TALK, true));
+    const game = gameOf({ Next: next, Empty: scene('Empty') }, { assets, audioContext: context });
+    await game.start('Level', scene('Level', speaker(HUM, true)));
+    await game.go('Next');
+    expect(loads).toEqual([HUM, TALK]);
+
+    await game.go('Empty');
+    game.update(STEP);
     expect(assets.stats.held).toBe(0);
     game.dispose();
   });
@@ -627,18 +687,6 @@ describe('an additive scene', () => {
     };
   }
 
-  /** A cache whose resolver knows the hum, a sound; its clip served by the stubbed `fetch`. */
-  function soundCache(): AssetCache {
-    vi.stubGlobal('fetch', async () => new Response(clipBytes({ duration: 2 })));
-    return new AssetCache(builtInRegistries(), {
-      resolver: {
-        url: (id) => (id === HUM ? `asset://${id}` : null),
-        settings: (id) => (id === HUM ? { kind: 'audio', loadMode: 'decode', gain: 1, forceMono: false, facts: null } : null),
-      },
-      idleBudgetBytes: 0,
-    });
-  }
-
   it('builds while the level plays, starts beside it, and outlives a switch, its script and its sound going on', async () => {
     const log: string[] = [];
     const counted = { updates: 0 };
@@ -654,7 +702,7 @@ describe('an additive scene', () => {
       source: { read: async (name) => structuredClone(name === 'HUD' ? hud : scene('B')) },
       registries: withoutPhysics(builtInRegistries()),
       scripts,
-      assets: soundCache(),
+      assets: clipsOf({ [HUM]: { duration: 2 } }, context).assets,
       audioContext: context,
       settings: noOverrides(),
     });

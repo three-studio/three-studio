@@ -72,7 +72,9 @@ export { StudioTime } from './time/StudioTime';
 export { NULL_ASSET_RESOLVER } from './assets/AssetResolver';
 export type { AssetResolver } from './assets/AssetResolver';
 export { AssetCache } from './assets/AssetCache';
-export type { ModelHold, PreloadHold, TextureHold } from './assets/AssetCache';
+export type { AssetHold, LoaderRegistries, ModelHold, PreloadHold, TextureHold } from './assets/AssetCache';
+export { defineAssetLoader } from './assets/assetLoader';
+export type { AssetLoader, AssetLoaderDefinition, AssetSource } from './assets/assetLoader';
 export { disposeModel, extensionOf, loadModelFromUrl } from './assets/loadModel';
 export type { LoadedModel } from './assets/loadModel';
 export { applyModelSettings, applyTextureSettings } from './assets/importSettings';
@@ -96,7 +98,9 @@ export type {
   GainNodeLike,
   PannerNodeLike,
 } from './audio/AudioContextLike';
-export type { ClipLoader } from './audio/AudioClipCache';
+export { clipLoader } from './audio/clipLoader';
+export { pageAudio, providePageAudio } from './audio/pageAudio';
+export type { PageAudio } from './audio/pageAudio';
 export { failedVoice } from './audio/playback';
 export type {
   PlayRequest,

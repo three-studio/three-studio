@@ -42,6 +42,6 @@ export const scripting: Feature = {
     settleFrames: 1,
     bytesPerFrame: 64,
     files: () => [{ assetId: TURNING, path: 'scripts/Turning.ts', contents: SOURCE }],
-    inNode: () => ({ scripts: new Map([[TURNING, Turning]]) }),
+    inNode: () => ({ options: { scripts: new Map([[TURNING, Turning]]) } }),
   },
 };

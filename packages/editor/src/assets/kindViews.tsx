@@ -33,7 +33,7 @@ function TextureThumbnail({ asset }: { asset: AssetEntry }) {
  *
  * On screen, and not merely mounted: the grid is not virtualised, so opening a
  * folder of two hundred sounds mounts two hundred tiles in one go, and decoding
- * is the expensive half of this — the very cost `AudioClipCache` keeps a byte
+ * is the expensive half of this — the very cost `clipLoader` keeps a byte
  * budget for. An `IntersectionObserver` reduces that to the handful somebody is
  * looking at, and `ClipPeaks` keeps the answer so scrolling back is free.
  *

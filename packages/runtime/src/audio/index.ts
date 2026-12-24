@@ -1,6 +1,7 @@
-export { AudioClipCache, type ClipLoader } from './AudioClipCache';
 export { AudioEngine, type AudioEngineOptions } from './AudioEngine';
 export { AudioMixer, type BusState } from './AudioMixer';
+export { clipLoader } from './clipLoader';
+export { pageAudio, providePageAudio, type PageAudio } from './pageAudio';
 export { DEFAULT_MAX_VOICES, VoicePool } from './VoicePool';
 export { Voice } from './Voice';
 export { isStopped } from './AudioContextLike';

@@ -37,7 +37,6 @@ export { nest } from '../../../core/test/fixtures';
 import { World } from '../../src/world/World';
 import { AssetCache } from '../../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../../src/assets/AssetResolver';
-import type { AudioClipCache } from '../../src/audio/AudioClipCache';
 import type { AudioContextLike } from '../../src/audio/AudioContextLike';
 import type { BodyHandle } from '../../src/physics/PhysicsApi';
 import type { RuntimeRegistries } from '../../src/registries';
@@ -110,8 +109,8 @@ export const physicsRig: PhysicsRigMaker = physicsRigOn(registries);
 export interface RigOptions {
   /** For a test of what it plays. */
   readonly audioContext?: AudioContextLike;
-  /** The clips it plays, decoded by a loader of the test's. */
-  readonly audioCache?: AudioClipCache;
+  /** The project's files, for a test of what loads; none otherwise. */
+  readonly assets?: AssetCache;
   /** Batching on, for a test of the batches; off otherwise, see below. */
   readonly batching?: boolean;
   /**
@@ -138,7 +137,7 @@ async function runningRig(
   entities: readonly EntityTemplate[],
   settings: SettingsValues | undefined,
   physicsMaterials: ReadonlyMap<AssetId, PhysicsMaterialDef> | undefined,
-  { audioContext, audioCache, batching = false, spawnable = [], prefabs }: RigOptions,
+  { audioContext, assets, batching = false, spawnable = [], prefabs }: RigOptions,
 ): Promise<PhysicsRig> {
   const { canvas, element } = standInCanvas();
   const world = await World.play({
@@ -147,7 +146,7 @@ async function runningRig(
     registries,
     scripts: bundleOf([...entities, ...spawnable]),
     prefabs,
-    assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
+    assets: assets ?? new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
     // Batching off unless asked: a batched mesh is drawn by the batch, and the
     // object a test reads would be one the screen never shows.
     settings: unwrap((settings ?? noOverrides()).set(renderingBatching, batching), 'the rig'),
@@ -157,7 +156,6 @@ async function runningRig(
     // shares: two rigs alive in one test cannot hear each other's keys.
     input: { keys: 'element' },
     audioContext,
-    audioCache,
   });
   onTestFinished(() => world.dispose());
 

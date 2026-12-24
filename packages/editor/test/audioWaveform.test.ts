@@ -1,5 +1,4 @@
 import { fixedId } from '@three-studio/core';
-import type { AssetResolver } from '@three-studio/runtime/assets/AssetResolver';
 import type { AudioBufferLike } from '@three-studio/runtime/audio/AudioContextLike';
 import { describe, expect, it } from 'vitest';
 import { ClipPeaks } from '../src/audio/peaks';
@@ -7,7 +6,8 @@ import { peaksOf } from '../src/audio/waveform';
 // The runtime's fake, reused rather than copied, for the reason
 // `audioPreview.test.ts` gives: a second hundred-line stand-in for Web Audio
 // would drift from the first the moment either grew a node.
-import { clipBytes, FakeContext } from '../../runtime/test/audio/fakeContext';
+import { FakeContext } from '../../runtime/test/audio/fakeContext';
+import { clipsOf, type ClipSpec } from '../../runtime/test/audio/rig';
 
 const CLIP = fixedId('asset', 'clip-1');
 
@@ -57,24 +57,9 @@ describe('peaksOf', () => {
 });
 
 describe('ClipPeaks', () => {
-  const resolver: AssetResolver = {
-    url: (assetId) => (assetId === CLIP ? `asset://${assetId}` : null),
-    settings: () => null,
-  };
-
-  function rig(options: { context?: FakeContext; fails?: boolean } = {}) {
-    const context = options.context ?? new FakeContext();
-    const reads: string[] = [];
-    const peaks = new ClipPeaks({
-      context: () => context,
-      resolver,
-      load: async (url) => {
-        reads.push(url);
-        if (options.fails) throw new Error('EBUSY');
-        return clipBytes({ length: 64 });
-      },
-    });
-    return { context, peaks, reads };
+  function rig(clip: ClipSpec = { length: 64 }, context = new FakeContext()) {
+    const { assets, loads } = clipsOf({ [CLIP]: clip }, context);
+    return { peaks: new ClipPeaks(assets), assets, reads: loads };
   }
 
   it('reads a clip once however many tiles ask at the same moment', async () => {
@@ -104,15 +89,14 @@ describe('ClipPeaks', () => {
 
   /*
    * The verdict of a refused decode is final and the verdict of a failed read is
-   * not, which is the distinction `AudioClipCache` draws for the same two
-   * failures: this browser will not learn the format before the page reloads,
-   * while a `studio-asset://` read can fail because the file was still being
-   * written.
+   * not, which is the distinction `clipLoader` draws: this browser will not learn
+   * the format before the page reloads, while a `studio-asset://` read can fail
+   * because the file was still being written.
    */
   it('remembers a refused decode rather than re-reading the file', async () => {
     const context = new FakeContext();
     context.decodeFails = true;
-    const { peaks, reads } = rig({ context });
+    const { peaks, reads } = rig({}, context);
 
     expect(await peaks.peaks(CLIP)).toBeNull();
     expect(await peaks.peaks(CLIP)).toBeNull();
@@ -120,7 +104,7 @@ describe('ClipPeaks', () => {
   });
 
   it('retries a read that failed', async () => {
-    const { peaks, reads } = rig({ fails: true });
+    const { peaks, reads } = rig({ unreadable: true });
 
     expect(await peaks.peaks(CLIP)).toBeNull();
     expect(await peaks.peaks(CLIP)).toBeNull();
@@ -128,8 +112,9 @@ describe('ClipPeaks', () => {
   });
 
   it('holds peaks and not the buffer they came from', async () => {
-    const { peaks } = rig();
+    const { peaks, assets } = rig();
     const measured = await peaks.peaks(CLIP);
+    expect(assets.stats.held).toBe(0);
     expect(measured).toBeInstanceOf(Float32Array);
     // 512 floats whatever the clip's length, which is what makes a folder of
     // them affordable.

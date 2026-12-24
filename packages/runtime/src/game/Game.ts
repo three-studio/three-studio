@@ -12,7 +12,6 @@ import {
 } from '@three-studio/core';
 import type { Object3D } from 'three/webgpu';
 import type { PreloadHold } from '../assets/AssetCache';
-import { AudioClipCache } from '../audio/AudioClipCache';
 import type { SceneApi, SceneLoadHandle, SceneLoadOptions } from '../sceneApi';
 import type { LoadedScene } from '../world/scenes';
 import { World, type WorldOptions } from '../world/World';
@@ -67,7 +66,7 @@ export interface GameView {
 }
 
 /** Everything a game's scenes need, other than the documents themselves. */
-export interface GameOptions extends Omit<WorldOptions, 'document' | 'audioCache'> {
+export interface GameOptions extends Omit<WorldOptions, 'document'> {
   readonly source: SceneSource;
   /** Shown the world as soon as it is made, so a layer the entry adds as it starts is in the document already. */
   readonly view?: GameView;
@@ -107,12 +106,6 @@ export class Game implements Disposable {
   private disposed = false;
 
   /**
-   * Decoded clips, kept across scenes: a footstep the last level used is still
-   * decoded when the next one asks for it. It has a byte budget and evicts what
-   * nothing holds, so it cannot grow into every sound of every level visited.
-   */
-  private readonly clips: AudioClipCache | null;
-  /**
    * Shown while a switch's target builds, by id (`scenes.loading`); `null`
    * switches straight over. Put up in place of the scene left, and the target
    * builds behind it. That is the original Unity arrangement — the one from
@@ -130,8 +123,6 @@ export class Game implements Disposable {
     // place of the scene left, it would be loaded twice. The list wins, and
     // switches go straight to their scene; `start` says so.
     this.loadingScene = loading !== null && this.persistent.includes(loading) ? null : loading;
-    this.clips =
-      options.audioContext === undefined ? null : new AudioClipCache(options.audioContext, options.assets.resolver);
   }
 
   /** The game's one world, from `start` until `dispose`. */
@@ -163,7 +154,7 @@ export class Game implements Disposable {
     const reads = Promise.all(this.persistent.filter((id) => id !== scene.id).map((id) => this.readPersistent(id)));
     let world: World;
     try {
-      world = await World.play({ ...this.options, audioCache: this.clips ?? undefined });
+      world = await World.play(this.options);
     } catch (cause) {
       release(holds);
       void reads.then(releaseReads);
@@ -307,13 +298,11 @@ export class Game implements Disposable {
   }
 
   /**
-   * An asset's settings applied, the asset cache having forgotten it: its
-   * decoded clip forgotten too — a sound's gain or mono is baked into it —,
-   * then each loaded scene's components naming it mounted again at the next
-   * pass (`World.reloadAsset`). Voices already playing finish with the old one.
+   * An asset's settings applied, the asset cache having forgotten it: each
+   * loaded scene's components naming it are mounted again at the next pass
+   * (`World.reloadAsset`). Voices already playing finish with the old sound.
    */
   reloadAsset(assetId: AssetId): void {
-    this.clips?.invalidate(assetId);
     this.made?.reloadAsset(assetId);
   }
 
@@ -337,7 +326,6 @@ export class Game implements Disposable {
     this.made = null;
     this.asked = null;
     this.arriving = null;
-    this.clips?.clear();
   }
 
   /**
@@ -624,29 +612,8 @@ export class Game implements Disposable {
     const prefabs = this.options.prefabs ?? NO_PREFABS;
     const materials = this.options.materials ?? NO_MATERIALS;
     return collectSceneAssets(this.options.registries, scene, materials, prefabs, new Set(prefabs.keys())).map((id) =>
-      this.preload(id),
+      this.options.assets.preload(id),
     );
-  }
-
-  /** One asset held: a sound in the clip cache, anything else in the project's. */
-  private preload(assetId: AssetId): PreloadHold {
-    // A sound goes to the clip cache and nowhere near the asset one, which
-    // would silently do nothing with it: `AssetCache.preload` switches on the
-    // extension and holds nothing for one it does not load.
-    if (this.clips !== null && this.options.assets.resolver.settings?.(assetId)?.kind === 'audio') {
-      const held = this.clips.acquire(assetId);
-      let holding = true;
-      return {
-        // A clip that failed arrives as `null`: settled, which is all a bar counts.
-        ready: held.clip.then(() => undefined),
-        dispose: () => {
-          if (!holding) return;
-          holding = false;
-          held.release();
-        },
-      };
-    }
-    return this.options.assets.preload(assetId);
   }
 }
 

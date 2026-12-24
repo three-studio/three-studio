@@ -9,7 +9,7 @@ import { audioSourceBehaviour, audioSourceOn } from '../../src/behaviour/audio';
 import { World } from '../../src/world/World';
 import { builtInRegistries, withoutPhysics } from '../registries';
 import { FakeContext } from './fakeContext';
-import { flush, rig } from './rig';
+import { clipsOf, flush, rig } from './rig';
 import { StudioTime } from '../../src/time/StudioTime';
 
 /*
@@ -45,9 +45,6 @@ describe('nothing here may bring anything down', () => {
     const { engine, warnings } = rig();
     const voice = engine.play({ assetId: GONE });
     await flush();
-    // A voice was built before anyone knew the file was missing, so it is
-    // retired on the next tick like any other finished one.
-    engine.update();
 
     expect(voice.state).toBe('failed');
     expect(engine.voices).toHaveLength(0);
@@ -55,7 +52,7 @@ describe('nothing here may bring anything down', () => {
   });
 
   it('a file the browser cannot decode: one warning, and it is not retried', async () => {
-    const { context, engine, warnings } = rig({ weird: {} });
+    const { context, engine, said } = rig({ weird: {} });
     context.decodeFails = true;
 
     engine.play({ assetId: WEIRD });
@@ -65,7 +62,7 @@ describe('nothing here may bring anything down', () => {
 
     // Poisoned after the first attempt. The browser will not learn this format
     // before the page reloads, and a warning per play would bury everything.
-    expect(warnings).toHaveLength(1);
+    expect(said).toHaveLength(1);
   });
 
   it('no audio context at all: the component is inert, not broken', async () => {
@@ -110,11 +107,11 @@ describe('nothing here may bring anything down', () => {
   });
 
   it('an asset replaced mid-play: the voice finishes on what it holds', async () => {
-    const { engine, loads } = rig({ step: { duration: 60 } });
+    const { assets, engine, loads } = rig({ step: { duration: 60 } });
     const voice = engine.play({ assetId: STEP });
     await flush();
 
-    engine.invalidate(STEP);
+    assets.invalidate(STEP);
     // A gap would be worse than an old sound: the voice keeps the buffer it
     // already has, and only the *next* play reads the file again.
     expect(voice.state).toBe('playing');
@@ -179,23 +176,18 @@ describe('nothing here may bring anything down', () => {
   it('a voice still fading when the engine goes hands its clip back', async () => {
     // The scene is left, sources stop with the fade-out they were authored with,
     // and the engine is disposed before the fade is over. The cache is the
-    // game's — a `Game` shares one across scenes — so a reference left behind
-    // here is never collected: `evict` only ever drops what nothing holds.
-    const { engine, cache } = rig(
-      { step: { duration: 30 } },
-      { budgetBytes: 0, shareCache: true },
-    );
+    // window's, which outlives every game, so a hold left behind here is never
+    // given back: only what nothing holds is ever evicted.
+    const { assets, engine } = rig({ step: { duration: 30 } });
 
     engine.play({ assetId: STEP });
     await flush();
-    expect(cache.size).toBe(1);
+    expect(assets.stats.held).toBe(1);
 
     engine.stopAll(4);
     engine.dispose();
 
-    // Budget zero, so anything nothing holds goes at once. Still here means the
-    // reference never came back.
-    expect(cache.size).toBe(0);
+    expect(assets.stats.held).toBe(0);
   });
 
   it('a handle outlives its sound: every method is a no-op', async () => {
@@ -232,7 +224,7 @@ describe('nothing here may bring anything down', () => {
     const warnings: string[] = [];
     const engine = new AudioEngine({
       context,
-      resolver: { url: () => null },
+      assets: clipsOf({}, context).assets,
       onWarning: (message) => warnings.push(message),
     });
 

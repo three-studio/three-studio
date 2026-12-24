@@ -17,6 +17,7 @@ import * as particlesCore from '@three-studio/particles/core';
 import * as particlesRuntime from '@three-studio/particles/runtime';
 import { Game } from '@three-studio/runtime/game/Game';
 import { audioOf } from '@three-studio/runtime/audio/audioOf';
+import { pageAudio } from '@three-studio/runtime/audio/pageAudio';
 import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
 import { activateRuntime, createRuntimeRegistries } from '@three-studio/runtime/registries';
 import { announce } from './announce';
@@ -162,7 +163,7 @@ async function boot(): Promise<void> {
   // Built before the game so its world can mix into it. A browser will not
   // start it here — that takes a user gesture: the Play button below, or the
   // first touch on a page that started without it.
-  const audioContext = typeof AudioContext === 'undefined' ? undefined : new AudioContext();
+  const audioContext = pageAudio().open() ?? undefined;
 
   // The game's loaded files, for every scene it moves through; its frame is
   // begun by the loop below.

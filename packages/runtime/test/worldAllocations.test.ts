@@ -102,7 +102,7 @@ function allocations(head: HeapProfiler.SamplingHeapProfileNode): [where: string
 describe('a running world', () => {
   it('allocates no more per frame than its budgets, ours and Rapier’s', { timeout: 30_000 }, async () => {
     const hum = fixedId('asset', 'hum');
-    const audio = audioRig({ hum: { duration: 2 } }, { shareCache: true, quiet: true });
+    const audio = audioRig({ hum: { duration: 2 } }, { quiet: true });
 
     class Busy extends Behaviour {
       override onUpdate() {}
@@ -154,7 +154,7 @@ describe('a running world', () => {
     );
     const rig = await physicsRigOn(builtInRegistries(), {
       audioContext: audio.context,
-      audioCache: audio.cache,
+      assets: audio.assets,
       batching: true,
     })([
       ground(),

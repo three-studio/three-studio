@@ -28,7 +28,7 @@ export interface ModuleBench {
   around?(): readonly EntityTemplate[];
   /** What its entities name, written under `assets/` for the app: a clip, a script. */
   files?(): readonly BenchFile[];
-  /** What Node lacks: an audio output, the classes a project compiles. */
+  /** What Node lacks: an audio output, files a page would fetch, the classes a project compiles. */
   inNode?(): NodeHalf;
   /** What its library still holds outside JS for a world: bodies, colliders, controllers. */
   held?(world: World): number;
@@ -42,8 +42,12 @@ export interface BenchFile {
   readonly contents: string | Uint8Array;
 }
 
-/** What a world is handed in Node, in place of what a page or a build gives it. */
-export type NodeHalf = Pick<WorldOptions, 'audioContext' | 'audioCache' | 'scripts'>;
+/** What stands in, in Node, for what a page or a build gives a world. */
+export interface NodeHalf {
+  readonly options: Partial<Pick<WorldOptions, 'assets' | 'audioContext' | 'scripts'>>;
+  /** Gives the page back what it was lent. */
+  dispose?(): void;
+}
 
 /** The scene every module is measured on, its camera over the grid the units stand on. */
 export function baseScene(): EntityTemplate[] {

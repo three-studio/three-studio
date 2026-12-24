@@ -1,5 +1,5 @@
 import type { AssetId, AudioBus } from '@three-studio/core';
-import type { AudioClipCache } from './AudioClipCache';
+import type { AssetCache } from '../assets/AssetCache';
 import type {
   AudioBufferLike,
   AudioBufferSourceNodeLike,
@@ -8,6 +8,7 @@ import type {
   PannerNodeLike,
 } from './AudioContextLike';
 import type { AudioMixer } from './AudioMixer';
+import { clipLoader } from './clipLoader';
 import { rampTo, setNow } from './param';
 import type { PlayRequest, SpatialRequest, VoiceEvent, VoiceHandle, VoiceState } from './playback';
 
@@ -87,7 +88,7 @@ export class Voice implements VoiceHandle {
     id: number,
     private readonly context: AudioContextLike,
     private readonly mixer: AudioMixer,
-    cache: AudioClipCache,
+    assets: AssetCache,
     /** A request that names a clip: the engine answers an empty slot before it gets here. */
     request: PlayRequest & { readonly assetId: AssetId },
     /** The asset's imported gain, folded in here rather than baked into samples. */
@@ -106,9 +107,10 @@ export class Voice implements VoiceHandle {
     this.priorityValue = request.priority ?? 128;
     this.spatial = request.spatial ?? null;
 
-    const held = cache.acquire(this.assetId);
-    this.releaseClip = held.release;
-    void held.clip.then((buffer) => this.arrive(buffer));
+    // Taken at once: a clip still being decoded is held by the voice waiting for it.
+    const { value, dispose } = assets.hold(clipLoader, this.assetId);
+    this.releaseClip = dispose;
+    void value.then((buffer) => this.arrive(buffer));
   }
 
   get state(): VoiceState {

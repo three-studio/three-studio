@@ -1,6 +1,5 @@
 import type { AssetId } from '@three-studio/core';
-import type { AssetResolver } from '../assets/AssetResolver';
-import { AudioClipCache, type ClipLoader } from './AudioClipCache';
+import type { AssetCache } from '../assets/AssetCache';
 import { isStopped, type AudioContextLike, type AudioNodeLike } from './AudioContextLike';
 import { AudioMixer } from './AudioMixer';
 import { rampTo } from './param';
@@ -18,27 +17,20 @@ export interface AudioEngineOptions {
    * needs its own user gesture to start.
    */
   context: AudioContextLike;
-  resolver: AssetResolver;
+  /**
+   * The project's files, its clips among them, shared with everything else that
+   * plays them: a sound the last scene used is still decoded when the next one
+   * asks for it, and an audition's when the game does.
+   */
+  assets: AssetCache;
   /** Where this engine's root connects. Defaults to the context's destination. */
   destination?: AudioNodeLike;
   maxVoices?: number | undefined;
-  budgetBytes?: number | undefined;
-  load?: ClipLoader;
-  /**
-   * A clip cache to share rather than build.
-   *
-   * A `Game` owns it and hands it to its world, which is what lets a decoded
-   * clip survive a scene change: the next level almost always
-   * plays some of the same sounds, and decoding them again is the wrong
-   * economy. An engine that was handed a cache does not clear it on dispose —
-   * it does not own it.
-   */
-  cache?: AudioClipCache | undefined;
   onWarning?: (message: string) => void;
 }
 
 /**
- * Everything audible for one listener: the mixer, the clips, the voices.
+ * Everything audible for one listener: the mixer and the voices.
  *
  * Owns things with a lifetime, so it is a class — the rule `ComponentSystem`
  * states and a behaviour's factory is the exception to. One instance per root
@@ -49,10 +41,7 @@ export class AudioEngine {
   readonly mixer: AudioMixer;
 
   private readonly context: AudioContextLike;
-  private readonly resolver: AssetResolver;
-  private readonly cache: AudioClipCache;
-  /** Whether `dispose` may clear the cache, which turns on who made it. */
-  private readonly ownsCache: boolean;
+  private readonly assets: AssetCache;
   private readonly pool: VoicePool;
   private readonly onWarning: (message: string) => void;
   private nextId = 1;
@@ -63,17 +52,9 @@ export class AudioEngine {
 
   constructor(options: AudioEngineOptions) {
     this.context = options.context;
-    this.resolver = options.resolver;
+    this.assets = options.assets;
     this.onWarning = options.onWarning ?? (() => {});
     this.mixer = new AudioMixer(this.context, options.destination ?? this.context.destination);
-    this.ownsCache = options.cache === undefined;
-    this.cache =
-      options.cache ??
-      new AudioClipCache(this.context, this.resolver, {
-        load: options.load,
-        budgetBytes: options.budgetBytes,
-        onWarning: this.onWarning,
-      });
     this.pool = new VoicePool(options.maxVoices ?? DEFAULT_MAX_VOICES);
   }
 
@@ -104,32 +85,21 @@ export class AudioEngine {
     // all, which is the whole reason the pool answers a question instead of
     // being handed a voice to reject.
     if (!this.pool.admit(request.priority ?? 128)) return failedVoice(id, assetId);
+    if (!this.assets.knows(assetId)) {
+      this.onWarning(`No audio asset ${assetId} in this project; the sound will not play.`);
+      return failedVoice(id, assetId);
+    }
 
     const voice = new Voice(
       id,
       this.context,
       this.mixer,
-      this.cache,
+      this.assets,
       { ...request, assetId },
       this.assetGain(assetId),
     );
     this.pool.add(voice);
     return voice;
-  }
-
-  /** Decodes a clip ahead of the first play, and keeps it. */
-  async preload(assetId: AssetId | null): Promise<void> {
-    if (this.disposed || assetId === null) return;
-    const held = this.cache.acquire(assetId);
-    await held.clip;
-    // The reference is given straight back: preloading means "have it ready",
-    // not "hold it forever". The buffer stays until the budget wants the room.
-    held.release();
-  }
-
-  /** Forgets a decoded clip, for a file replaced under an id that did not change. */
-  invalidate(assetId: AssetId): void {
-    this.cache.invalidate(assetId);
   }
 
   stopAll(fadeOut = 0): void {
@@ -247,23 +217,15 @@ export class AudioEngine {
     return this.pool.live;
   }
 
-  get clipBytes(): number {
-    return this.cache.bytes;
-  }
-
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     this.pool.stopAll(0);
-    // Only a cache this engine made. A shared one belongs to the host, and
-    // clearing it here would throw away every clip the next scene is about to
-    // ask for — which is exactly the case sharing it was for.
-    if (this.ownsCache) this.cache.clear();
     this.mixer.dispose();
   }
 
   private assetGain(assetId: AssetId): number {
-    const settings = this.resolver.settings?.(assetId);
+    const settings = this.assets.resolver.settings?.(assetId);
     return settings?.kind === 'audio' ? settings.gain : 1;
   }
 }

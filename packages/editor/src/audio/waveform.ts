@@ -12,9 +12,9 @@ const BAR_WIDTH = 3;
  *
  * Separate from the drawing because one of the two callers cannot afford to keep
  * what it measured. A decoded buffer costs roughly ten times its file on the
- * heap — the number `AudioClipCache` warns about when an asset asks to stream —
+ * heap — the number `clipLoader` warns about when an asset asks to stream —
  * and a folder of tiles would hold one each. A few hundred floats survive
- * instead, and the buffer is dropped on the line after this returns.
+ * instead, and the buffer is given back on the line after this returns.
  */
 export function peaksOf(buffer: AudioBufferLike, bars: number): Float32Array {
   const samples = buffer.getChannelData(0);
