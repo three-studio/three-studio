@@ -103,6 +103,12 @@ describe('scenario 8’s metrics', () => {
     expect(names('physics')).toEqual([...weights, ...frame, 'givenBack.ms', 'givenBack.heapBytes', 'givenBack.gpuBytes']);
   });
 
+  it('judge the time a removal takes when it is long enough to be read', () => {
+    const metrics = moduleMetrics(measured);
+    expect(metrics.get('modules.physics.givenBack.ms')?.kind).toBe('timing');
+    expect(metrics.get('modules.water.givenBack.ms')?.kind).toBe('reported');
+  });
+
   it('read the script time the page’s own counters say', () => {
     const reply = { metrics: [{ name: 'Timestamp', value: 12.5 }, { name: 'ScriptDuration', value: 1.25 }] };
     expect(scriptSecondsOf(reply)).toBe(1.25);

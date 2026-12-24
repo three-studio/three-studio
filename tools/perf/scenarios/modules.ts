@@ -55,11 +55,16 @@ const FRAME: readonly [string, MetricSpec][] = [
   ['gpuBytes', { kind: 'memory', unit: 'B' }],
   ['allocBytesPerFrame', { kind: 'reported', unit: 'B' }],
 ];
-const GIVEN_BACK: readonly [string, MetricSpec][] = [
-  ['givenBack.ms', { kind: 'timing', unit: 'ms' }],
-  ['givenBack.heapBytes', { kind: 'memory', unit: 'B' }],
-  ['givenBack.gpuBytes', { kind: 'memory', unit: 'B' }],
-];
+
+/** What destroying `units` reads. A hundred go in a millisecond, where one step of the page's timer is past the budget. */
+function givenBack(units: number): readonly [string, MetricSpec][] {
+  if (units === 0) return [];
+  return [
+    ['givenBack.ms', { kind: units < 1000 ? 'reported' : 'timing', unit: 'ms' }],
+    ['givenBack.heapBytes', { kind: 'memory', unit: 'B' }],
+    ['givenBack.gpuBytes', { kind: 'memory', unit: 'B' }],
+  ];
+}
 
 /** Every metric, `modules.<id>.*`: what a feature is read for depends on what it puts in a scene. */
 export function moduleMetrics(measured: readonly Measured[]): ReadonlyMap<string, MetricSpec> {
@@ -68,7 +73,7 @@ export function moduleMetrics(measured: readonly Measured[]): ReadonlyMap<string
       [
         ...WEIGHTS,
         ...(bench ?? environment ? FRAME : []),
-        ...(bench && bench.count.app > 0 ? GIVEN_BACK : []),
+        ...givenBack(bench?.count.app ?? 0),
       ].map(([name, spec]): [string, MetricSpec] => [`modules.${id}.${name}`, spec]),
     ),
   );
