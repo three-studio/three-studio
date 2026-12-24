@@ -41,6 +41,19 @@ describe('on disk', () => {
       );
     });
 
+    it('names a package the same from either tree of an A/B, the other’s `node_modules` being a link to this one’s', async () => {
+      const tree = join(folder, 'tree');
+      const out = join(tree, 'out');
+      await mkdir(out, { recursive: true });
+      await writeFile(join(out, 'main.js'), 'abc');
+      await writeFile(
+        join(out, 'main.js.map'),
+        JSON.stringify({ version: 3, sources: ['../../node_modules/player/index.js'], names: [], mappings: 'AAAA' }),
+      );
+
+      expect(await weighScripts(tree, out)).toEqual(new Map([['node_modules/player/index.js', 3]]));
+    });
+
     it('goes to the feature that owns the source, and to the kernel when none does, three’s own aside', () => {
       const features = [
         { id: 'base', sources: [] },

@@ -37,6 +37,12 @@ const exec = promisify(execFile);
 
 /** How long a frame is read for: a mean, since the page's timer steps by 0.1 ms and a light scene's frame takes five. */
 const READING_MS = 2000;
+/**
+ * How long a view draws before its frame is read. Its first quarter of a second takes two thirds of what follows, and the
+ * longer the page was held up just before, the more of the reading is that quick: a Play that started 140 ms sooner passed
+ * for frames 5 % slower.
+ */
+const SETTLING_MS = 500;
 const ALLOCATION_FRAMES = 300;
 /** Between a destruction and what is held after it: three lets go what a frame no longer draws. */
 const GIVING_BACK_FRAMES = 60;
@@ -128,8 +134,9 @@ export function scriptSecondsOf(reply: Record<string, unknown>): number {
   return numberAt(found, 'value');
 }
 
-/** A frame and its script, in ms, the mean of `READING_MS` of them. */
+/** A frame and its script, in ms, the mean of `READING_MS` of them once the view has settled. */
 async function meanFrame(session: CdpSession): Promise<{ frameMs: number; scriptMs: number }> {
+  await runInPage(session, countFrames, SETTLING_MS);
   const scriptSeconds = async (): Promise<number> => scriptSecondsOf(await session.send('Performance.getMetrics'));
   const before = await scriptSeconds();
   const { ms = Number.NaN, frames = Number.NaN } = decodeNumbers(await runInPage(session, countFrames, READING_MS));

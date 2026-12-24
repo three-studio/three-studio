@@ -85,7 +85,8 @@ as `modules.<id>.*`:
   three's own build aside.
 - **Its scene**, against `base`'s, in a launch of its own: the first Play of a window, a frame in the edit view and in Play, what is
   held, and what destroying its entities gives back. A frame is a mean over two seconds, script time included, which the page's own
-  counters give: a light scene's frame takes under a millisecond, and the page's timer steps by a tenth of one.
+  counters give: a light scene's frame takes under a millisecond, and the page's timer steps by a tenth of one. It is read half a
+  second after the view first drew: what comes before is quicker, by how much depending on how long the start took.
 
 A feature with nothing to put in a scene is weighed alone.
 

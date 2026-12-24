@@ -9,6 +9,16 @@ import { decodeSourceMap } from './allocations';
  * compared with, which a feature of the kernel could not be.
  */
 
+/**
+ * A source's path from `repo`, and a package's from the `node_modules` that holds it: the other tree of an A/B links to
+ * this one's, so that its packages are found outside it, where no feature would know them for its own.
+ */
+function pathFrom(repo: string, source: string): string {
+  const path = relative(repo, source);
+  const packages = path.indexOf('node_modules/');
+  return packages === -1 ? path : path.slice(packages);
+}
+
 /** The characters each source wrote in a folder's scripts, by its path from `repo`: `''` for what none did. */
 export async function weighScripts(repo: string, folder: string): Promise<Map<string, number>> {
   const weights = new Map<string, number>();
@@ -25,7 +35,7 @@ export async function weighScripts(repo: string, folder: string): Promise<Map<st
       }
     }
     for (const [source, length] of written) {
-      const path = source === '' ? '' : relative(repo, resolve(folder, source));
+      const path = source === '' ? '' : pathFrom(repo, resolve(folder, source));
       weights.set(path, (weights.get(path) ?? 0) + length);
     }
   }
