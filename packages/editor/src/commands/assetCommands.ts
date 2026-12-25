@@ -2,13 +2,10 @@ import {
   type AssetEntry,
   type AssetUsage,
   type CoreRegistries,
-  createAssetId,
-  createPhysicsMaterial,
   findAssetUsage,
   fixedId,
   FORBIDDEN_FILE_NAME_CHARS,
   isUsed,
-  physicsMaterialKind,
   type SceneDoc,
   totalUses,
 } from '@three-studio/core';
@@ -340,32 +337,9 @@ export const newScript = defineCommand({
   },
 });
 
-export const newPhysicsMaterial = defineCommand({
-  id: fixedId('command', 'newPhysicsMaterial'),
-  label: () => 'New Physics Material',
-  can: () => true,
-  run: async (ctx) => {
-    const { assets, dialogs } = ctx.services;
-    const folder = openFolder(ctx);
-    const name = await dialogs.askForText({
-      title: 'New Physics Material',
-      label: 'Name',
-      defaultValue: 'Physics Material',
-      confirmLabel: 'Create',
-    });
-    if (!name) return;
-    try {
-      assets.reveal(await assets.createDocument(physicsMaterialKind, name, createPhysicsMaterial(), createAssetId(), folder));
-    } catch (cause) {
-      console.error('[assets] could not create the physics material:', cause);
-    }
-  },
-});
-
 export const ASSET_COMMANDS: readonly Command[] = [
   revealAsset,
   deleteAsset,
   newFolder,
   newScript,
-  newPhysicsMaterial,
 ];

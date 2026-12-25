@@ -20,13 +20,10 @@
  */
 
 import type { CameraComponent } from '../components/camera/schema';
-import type { ColliderComponent } from '../components/collider/schema';
-import type { JointComponent } from '../components/joint/schema';
 import type { LightComponent } from '../components/light/schema';
 import type { MeshComponent } from '../components/mesh/schema';
 import type { ModelComponent } from '../components/model/schema';
 import type { PrefabInstanceComponent } from '../components/prefabInstance/schema';
-import type { RigidBodyComponent } from '../components/rigidbody/schema';
 import type { ScriptComponent } from '../components/script/schema';
 import type { WaterComponent } from '../components/water/schema';
 import type { ComponentId, EntityId, Id, SceneId } from '../ids';
@@ -38,7 +35,6 @@ import type { Transform } from './primitives';
 export type { BackgroundMode, EnvironmentDef, EnvironmentMode, FogMode, SkySettings } from './environment';
 export type { GeometryDef, GeometryKind } from './geometry';
 export type { MaterialDef, MaterialSide, TextureWrap } from './material';
-export type { CombineRule, PhysicsMaterialDef } from './physicsMaterial';
 export type { ComponentBase, Hex, Transform, Vec2, Vec3 } from './primitives';
 
 /*
@@ -48,21 +44,6 @@ export type { ComponentBase, Hex, Transform, Vec2, Vec3 } from './primitives';
  */
 
 export type { CameraComponent, CameraProjection } from '../components/camera/schema';
-export type {
-  ColliderComponent,
-  ColliderShape,
-  ColliderShapeKind,
-  ColliderShapeOf,
-  MeshBuild,
-} from '../components/collider/schema';
-export type {
-  JointComponent,
-  JointKind,
-  JointLimits,
-  JointMotion,
-  JointMotionOf,
-  JointMotor,
-} from '../components/joint/schema';
 export type { LightComponent, LightKind, ShadowSettings } from '../components/light/schema';
 export type { MeshComponent } from '../components/mesh/schema';
 export type { ModelComponent } from '../components/model/schema';
@@ -70,7 +51,6 @@ export type {
   PrefabInstanceComponent,
   PrefabOverride,
 } from '../components/prefabInstance/schema';
-export type { BodyType, RigidBodyComponent } from '../components/rigidbody/schema';
 export type { ScriptComponent, ScriptPropValue } from '../components/script/schema';
 export type { WaterComponent, WaterSun } from '../components/water/schema';
 
@@ -95,9 +75,6 @@ export interface ComponentTypes {
   model: ModelComponent;
   light: LightComponent;
   camera: CameraComponent;
-  rigidbody: RigidBodyComponent;
-  collider: ColliderComponent;
-  joint: JointComponent;
   script: ScriptComponent;
   prefabInstance: PrefabInstanceComponent;
   water: WaterComponent;

@@ -145,10 +145,9 @@ describe('a sidecar', () => {
 });
 
 describe('the kernel’s library kinds', () => {
-  it('are three, and the material ones hold values a component’s object may be filled by', () => {
+  it('are two, and the material’s holds values a component’s object may be filled by', () => {
     expect(registries.assetKinds.values().flatMap(({ id, library }) => (library === undefined ? [] : [[id, library.suffix]]))).toEqual([
       ['material', '.material.json'],
-      ['physicsMaterial', '.physics-material.json'],
       ['prefab', '.prefab.json'],
     ]);
     expect(materialKind.library?.values).toBeDefined();

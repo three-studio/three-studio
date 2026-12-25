@@ -2,7 +2,6 @@ import type { AssetImporter } from './assets/import/AssetImporter';
 import { KERNEL_ASSET_KINDS } from './assets/kinds';
 import {
   MaterialImporter,
-  PhysicsMaterialImporter,
   PrefabImporter,
   ScriptImporter,
   ShaderImporter,
@@ -12,14 +11,11 @@ import { GltfImporter } from './assets/import/importers/GltfImporter';
 import { ObjImporter } from './assets/import/importers/ObjImporter';
 import { TextureImporter } from './assets/import/importers/TextureImporter';
 import { cameraType } from './components/camera';
-import { colliderType } from './components/collider';
-import { jointType } from './components/joint';
 import { lightType } from './components/light';
 import { meshType } from './components/mesh';
 import { modelType } from './components/model';
 import { prefabInstanceType } from './components/prefabInstance';
 import type { ComponentDefinition } from './components/registry';
-import { rigidbodyType } from './components/rigidbody';
 import { scriptType } from './components/script';
 import { waterType } from './components/water';
 import { combineDisposables, type Disposable } from './disposable';
@@ -35,9 +31,6 @@ const COMPONENTS: readonly ComponentDefinition[] = [
   modelType,
   lightType,
   cameraType,
-  rigidbodyType,
-  colliderType,
-  jointType,
   scriptType,
   prefabInstanceType,
   waterType,
@@ -51,14 +44,12 @@ const COMPONENTS: readonly ComponentDefinition[] = [
  * an ordering rather than as a set:
  *
  *   * `.prefab.json` before `.material.*`, or a prefab would be a material.
- *   * `.physics-material.json` before `.material.*` too, for the same reason.
  *   * `.material.ts` before `.ts`, or a TSL material would be a script.
  *   * a bare `.json` falls through to the material importer, which is where it
  *     landed before this list existed and where it must keep landing.
  */
 const IMPORTERS: readonly AssetImporter[] = [
   new PrefabImporter(),
-  new PhysicsMaterialImporter(),
   new MaterialImporter(),
   new ScriptImporter(),
   new GltfImporter(),

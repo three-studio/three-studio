@@ -1,18 +1,15 @@
 import type { AssetKindDefinition } from '../kindDefinition';
-import { materialKind, physicsMaterialKind, prefabKind, scriptKind, shaderKind } from './data';
+import { materialKind, prefabKind, scriptKind, shaderKind } from './data';
 import { modelKind } from './model';
 import { textureKind } from './texture';
 
 export {
   MATERIAL_ASSET_VERSION,
-  PHYSICS_MATERIAL_ASSET_VERSION,
   materialKind,
-  physicsMaterialKind,
   prefabKind,
   scriptKind,
   shaderKind,
   type MaterialSettings,
-  type PhysicsMaterialSettings,
   type PrefabSettings,
   type ScriptSettings,
   type ShaderSettings,
@@ -25,7 +22,6 @@ export const KERNEL_ASSET_KINDS: readonly AssetKindDefinition[] = [
   modelKind,
   textureKind,
   materialKind,
-  physicsMaterialKind,
   prefabKind,
   shaderKind,
   scriptKind,

@@ -25,7 +25,7 @@ import { newAssetMeta, readAssetMeta, writeAssetMeta } from './assetScan';
 
 /*
  * The documents of every library kind — the kinds the editor writes as well as
- * reads: materials, physics materials and prefabs, and a module's.
+ * reads: materials and prefabs, and a module's.
  *
  * Each kind's format says how a document is filed (`LibraryFormat`); this file
  * reads, creates and saves any of them by it, and names none. A document is

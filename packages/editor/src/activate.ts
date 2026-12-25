@@ -1,10 +1,7 @@
 import { combineDisposables, fixedId, type Disposable } from '@three-studio/core';
-import { Atom, Axis3d, Box, ChartNoAxesColumn, FilePlus2, FolderPlus, Grid3x3, Timer } from 'lucide-react';
+import { Axis3d, ChartNoAxesColumn, FilePlus2, FolderPlus, Grid3x3, Timer } from 'lucide-react';
 import { menu as cameraMenu } from './components/camera/menu';
 import { overlay as cameraOverlay } from './components/camera/overlay';
-import { pane as colliderPane } from './components/collider/pane';
-import { overlay as colliderOverlay } from './components/collider/overlay';
-import { overlay as jointOverlay } from './components/joint/overlay';
 import { menu as lightMenu } from './components/light/menu';
 import { overlay as lightOverlay } from './components/light/overlay';
 import { pane as meshPane } from './components/mesh/pane';
@@ -14,7 +11,6 @@ import { pane as modelPane } from './components/model/pane';
 import { overlay as modelOverlay } from './components/model/overlay';
 import { pane as prefabInstancePane } from './components/prefabInstance/pane';
 import { overlay as prefabInstanceOverlay } from './components/prefabInstance/overlay';
-import { overlay as rigidbodyOverlay } from './components/rigidbody/overlay';
 import { pane as scriptPane } from './components/script/pane';
 import { overlay as scriptOverlay } from './components/script/overlay';
 import { pane as waterPane } from './components/water/pane';
@@ -22,7 +18,7 @@ import { menu as waterMenu } from './components/water/menu';
 import { overlay as waterOverlay } from './components/water/overlay';
 import { HIERARCHY_ICONS } from './components/icons';
 import { KERNEL_ASSET_KIND_VIEWS } from './assets/kindViews';
-import { ASSET_COMMANDS, newFolder, newPhysicsMaterial, newScript } from './commands/assetCommands';
+import { ASSET_COMMANDS, newFolder, newScript } from './commands/assetCommands';
 import type { Command } from './commands/command';
 import { DEVICE_COMMANDS } from './commands/deviceCommands';
 import { EDIT_COMMANDS } from './commands/editCommands';
@@ -32,14 +28,7 @@ import { PLAY_COMMANDS } from './commands/playCommands';
 import { PREFAB_COMMANDS } from './commands/prefabCommands';
 import { PROJECT_COMMANDS } from './commands/projectCommands';
 import { SCENE_FILE_COMMANDS } from './commands/sceneFileCommands';
-import {
-  VIEW_COMMANDS,
-  toggleAnimated,
-  toggleGizmos,
-  toggleGrid,
-  togglePhysicsDebug,
-  toggleStats,
-} from './commands/viewCommands';
+import { VIEW_COMMANDS, toggleAnimated, toggleGizmos, toggleGrid, toggleStats } from './commands/viewCommands';
 import type { AddMenuGroup, EntityOverlay } from './components/registry';
 import type { PaneExtension } from './inspector/fields';
 import { ToolGroup } from './panels/EditToolbar';
@@ -63,7 +52,6 @@ import { KERNEL_SETTINGS_CATEGORIES } from './settings/categories';
 import { EngineVersion, SelectionCount } from './shell/StatusBar';
 import { Transport } from './shell/Transport';
 import { TRANSFORM_TOOLS } from './tools/transformTools';
-import { physicsDebugOverlay } from './viewport/PhysicsDebug';
 
 /*
  * The kernel's editor parts, listed, and the one function that registers them.
@@ -107,23 +95,11 @@ const TOOLBAR_ITEMS: readonly ToolbarItem[] = [
   { id: fixedId('toolbarItem', 'animate'), place: 'edit.view', order: 30, show: { command: toggleAnimated.id, icon: Timer } },
   { id: fixedId('toolbarItem', 'edit.stats'), place: 'edit.view', order: 40, show: { command: toggleStats.id, icon: ChartNoAxesColumn } },
   { id: fixedId('toolbarItem', 'running'), place: 'play.status', order: 10, show: { component: RunningGame } },
-  {
-    id: fixedId('toolbarItem', 'physics'),
-    place: 'play.view',
-    order: 10,
-    // The Collider's icon, on the solver's view of the colliders.
-    show: {
-      command: togglePhysicsDebug.id,
-      icon: Box,
-      hint: 'Colliders, bodies and joints over the game, as the physics solver holds them',
-    },
-  },
   // Where the edit view has it, the last of the right-hand group: the swap at
   // the press of Play and at Stop leaves it under the pointer.
   { id: fixedId('toolbarItem', 'play.stats'), place: 'play.view', order: 20, show: { command: toggleStats.id, icon: ChartNoAxesColumn } },
   { id: fixedId('toolbarItem', 'newFolder'), place: 'project.create', order: 10, show: { command: newFolder.id, icon: FolderPlus } },
   { id: fixedId('toolbarItem', 'newScript'), place: 'project.create', order: 20, show: { command: newScript.id, icon: FilePlus2 } },
-  { id: fixedId('toolbarItem', 'newPhysicsMaterial'), place: 'project.create', order: 30, show: { command: newPhysicsMaterial.id, icon: Atom } },
   { id: fixedId('toolbarItem', 'selectionCount'), place: 'status.start', order: 10, show: { component: SelectionCount } },
   { id: fixedId('toolbarItem', 'engineVersion'), place: 'status.end', order: 10, show: { component: EngineVersion } },
   // Over the stage, where each has always been; each decides from the stage whether it shows.
@@ -142,13 +118,12 @@ const TOOLBAR_ITEMS: readonly ToolbarItem[] = [
 const PANES: readonly PaneExtension[] = [
   meshPane,
   modelPane,
-  colliderPane,
   scriptPane,
   prefabInstancePane,
   waterPane,
 ];
 
-/** What "Add" creates. A type that is only ever attached to an entity — a collider, a script — offers nothing. */
+/** What "Add" creates. A type that is only ever attached to an entity, as a script is, offers nothing. */
 const ADD_MENUS: readonly AddMenuGroup[] = [
   meshMenu,
   lightMenu,
@@ -162,9 +137,6 @@ const OVERLAYS: readonly EntityOverlay[] = [
   modelOverlay,
   lightOverlay,
   cameraOverlay,
-  rigidbodyOverlay,
-  colliderOverlay,
-  jointOverlay,
   scriptOverlay,
   prefabInstanceOverlay,
   waterOverlay,
@@ -172,8 +144,9 @@ const OVERLAYS: readonly EntityOverlay[] = [
 
 /**
  * Registers the kernel's commands, menus, toolbar items, panels, viewport
- * tools, panes, Add menu groups, viewport overlays, world overlays, the Hierarchy's icons, decorations and row
- * buttons, and the asset kinds' views. Disposing takes them out again.
+ * tools, panes, Add menu groups, viewport overlays, the Hierarchy's icons,
+ * decorations and row buttons, and the asset kinds' views. Disposing takes them
+ * out again. It lays nothing over the running game: a module does.
  */
 export function activateEditor(registries: EditorRegistries): Disposable {
   return combineDisposables([
@@ -187,7 +160,6 @@ export function activateEditor(registries: EditorRegistries): Disposable {
     ...PANES.map((pane) => registries.panes.register(pane)),
     ...ADD_MENUS.map((group) => registries.addMenu.register(group)),
     ...OVERLAYS.map((overlay) => registries.overlays.register(overlay)),
-    registries.worldOverlays.register(physicsDebugOverlay),
     ...HIERARCHY_ICONS.map((icon) => registries.icons.register(icon)),
     ...KERNEL_DECORATIONS.map((decoration) => registries.hierarchyDecorations.register(decoration)),
     ...KERNEL_ROW_BUTTONS.map((button) => registries.rowButtons.register(button)),

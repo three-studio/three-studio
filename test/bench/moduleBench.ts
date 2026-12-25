@@ -32,8 +32,6 @@ export interface ModuleBench {
   inNode?(): NodeHalf;
   /** What its library still holds outside JS for a world: bodies, colliders, controllers. */
   held?(world: World): number;
-  /** The kernel's features it runs on, until each is a module its `package.json` names. */
-  readonly needs?: readonly string[];
   readonly faults?: Faults;
 }
 

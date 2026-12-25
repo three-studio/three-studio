@@ -47,10 +47,7 @@ async function moduleOnDisk(id: string): Promise<Measured> {
     id,
     registers: [],
     sources: [`${folder}/src`, ...own.map((name) => `node_modules/${name}`)],
-    needs: [
-      ...MODULES.map((module) => module.id).filter((need) => declared.includes(`@three-studio/${need}`)),
-      ...(isBench(bench) ? (bench.needs ?? []) : []),
-    ],
+    needs: MODULES.map((module) => module.id).filter((need) => declared.includes(`@three-studio/${need}`)),
     ...(isBench(bench) && { bench }),
     parts,
   };

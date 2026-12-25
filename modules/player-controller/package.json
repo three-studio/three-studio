@@ -40,6 +40,7 @@
     "prepack": "node ../../tools/packages/build.ts"
   },
   "dependencies": {
+    "@three-studio/physics": "0.6.0",
     "nipplejs": "1.0.4"
   },
   "//peerDependencies": "What its parts import, the kernel's packages included, and nothing else: an app holds one copy of each, and brings it. All but core are optional, since one part alone needs each: a game takes the core and runtime parts, and installs neither React nor the editor.",

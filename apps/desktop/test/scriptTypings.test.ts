@@ -65,7 +65,6 @@ import type { Entity, EntityTransform, Message, PlaceOptions, ScriptWorld, Spawn
 import type { SceneApi } from ${importable('packages/runtime/src/sceneApi')};
 import type { Input } from ${importable('packages/runtime/src/input/Input')};
 import type { QuatLike, Vec3Like } from ${importable('packages/runtime/src/vectors')};
-import type {} from ${importable('packages/runtime/src/physics/scriptMembers')};
 import type { FieldDef } from ${importable('packages/core/src/fields')};
 import type { ComponentTypes } from ${importable('packages/core/src/index')};
 

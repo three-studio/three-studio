@@ -308,7 +308,7 @@ export function activate(registries: EditorRegistries): Disposable {
     registries.toolbar.register({ id: fixedId('toolbarItem', 'probe.stage'), place: 'stage.bottom', order: 20, show: { component: ProbeStage } }),
     registries.worldOverlays.register(probeOverlay),
     registries.commands.register(toggleProbeOverlay),
-    // On the play bar's right, after the kernel's Physics and Stats.
+    // On the play bar's right, after the kernel's Stats.
     registries.toolbar.register({
       id: fixedId('toolbarItem', 'probe.overlay'),
       place: 'play.view',
@@ -335,7 +335,7 @@ export function activate(registries: EditorRegistries): Disposable {
       when: (ctx) => ctx.selection.isSingle,
       entries: [flag.id],
     }),
-    // A page of its own, after the kernel's Physics.
+    // A page of its own, after the kernel's Rendering.
     registries.settingsCategories.register({
       id: PROBE_CATEGORY,
       label: 'Probe',

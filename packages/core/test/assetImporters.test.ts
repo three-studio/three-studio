@@ -81,7 +81,6 @@ describe('the importer registry', () => {
   it('lists the kinds in the order their first importer is registered', () => {
     expect([...assetKindInfo(registries).keys()]).toEqual([
       'prefab',
-      'physicsMaterial',
       'material',
       'script',
       'model',

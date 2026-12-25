@@ -82,9 +82,6 @@ export { applyModelSettings, applyTextureSettings } from './assets/importSetting
 export { describeNodes, resolveNode } from './assets/modelNodes';
 export type { ModelNodeDesc, ModelShape } from './assets/modelNodes';
 
-/* Physics. Our types only: nothing of Rapier's is on this barrel. */
-export * from './physics/index';
-
 /*
  * Scripting: the base class user scripts extend, and what a compiled bundle's
  * classes are once the host has decoded them — handed to the world that runs
@@ -95,6 +92,8 @@ export { Behaviour } from './scripting/ScriptApi';
 export type { ScriptMembers, ScriptProperties, ScriptPropertyDef } from './scripting/ScriptApi';
 export type { Entity, EntityTransform, Message, PlaceOptions, ScriptWorld, SpawnOptions } from './scripting/Entity';
 export { handleOf } from './scripting/ScriptWorld';
+/* A point and a rotation, as scripts and whatever simulates speak of them. */
+export type { QuatLike, Vec3Like } from './vectors';
 export type { ScriptMembersDefinition, ScriptSite } from './scripting/members';
 export { reservedScriptNames, scriptTypings } from './scripting/typings';
 export { NO_SCRIPTS, publishScriptApi, scriptClassesOf } from './scripting/scriptBundle';

@@ -101,7 +101,7 @@ export interface SubsystemDefinition {
    * Its rank, lowest first: the order the world's subsystems are built, handed
    * components, settled, started and asked in, and taken down in reverse.
    * Declared, because a module registers after the kernel: left to registration,
-   * the behaviours would be made before physics the day it becomes a module, and
+   * the behaviours would be made before physics, which a module simulates, and
    * find no body to command. In tens, so that one can come between two.
    */
   readonly order: number;

@@ -1,9 +1,8 @@
 import { checked, checks, nullable } from '../decoded';
 import { fixedId } from '../ids';
-import { PHYSICS_CATEGORY, PROJECT_CATEGORY, RENDERING_CATEGORY } from '../settings/categories';
+import { PROJECT_CATEGORY, RENDERING_CATEGORY } from '../settings/categories';
 import { defineSetting, type Setting } from '../settings/setting';
 import type { FieldValue, SchemaField } from '../fieldSchema';
-import { collisionLayerField, createDefaultLayer, layerNamesProblem, layerTableProblem } from './layers';
 import { basePathProblem } from './schema';
 
 /*
@@ -180,30 +179,6 @@ export const renderingBatching = defineSetting({
   field: { type: 'boolean', label: 'Batching', default: true },
 });
 
-export const physicsGravity = defineSetting({
-  id: fixedId('setting', 'physics.gravity'),
-  scope: 'project',
-  category: PHYSICS_CATEGORY,
-  section: 'Simulation',
-  hint: 'Metres per second squared.',
-  field: { type: 'vec3', label: 'Gravity', default: [0, -9.81, 0] },
-});
-
-/**
- * Collision layers, in the order the matrix shows them: Default first, sixteen
- * at most. A collider names one by id, and two colliders meet when their
- * layers touch (`layersTouch`).
- */
-export const physicsLayers = defineSetting({
-  id: fixedId('setting', 'physics.layers'),
-  scope: 'project',
-  category: PHYSICS_CATEGORY,
-  section: 'Collision',
-  hint: 'Every Collider starts on Default. Removing a layer puts its Colliders on Default.',
-  field: { type: 'list', label: 'Layers', item: collisionLayerField, default: [createDefaultLayer()] },
-  problem: (layers) => layerTableProblem(layers) ?? layerNamesProblem(layers),
-});
-
 /** Seconds per fixed step, from *Fixed rate*: what the world's clock and everything that simulates step by. */
 export function fixedStepOf(rate: (typeof simulationFixedRate)['default']): number {
   return 1 / Number(rate);
@@ -304,8 +279,6 @@ export const PROJECT_SETTINGS: readonly Setting<unknown>[] = [
   renderingShadowMapSize,
   renderingExposure,
   renderingBatching,
-  physicsGravity,
-  physicsLayers,
   buildProfiles,
   buildActiveProfile,
 ];

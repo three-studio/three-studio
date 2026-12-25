@@ -13,6 +13,8 @@ import {
 } from '@three-studio/core';
 import * as particlesCore from '@three-studio/particles/core';
 import * as particlesRuntime from '@three-studio/particles/runtime';
+import * as physicsCore from '@three-studio/physics/core';
+import * as physicsRuntime from '@three-studio/physics/runtime';
 import * as playerControllerCore from '@three-studio/player-controller/core';
 import * as playerControllerRuntime from '@three-studio/player-controller/runtime';
 import { Game } from '@three-studio/runtime/game/Game';
@@ -136,10 +138,12 @@ async function boot(): Promise<void> {
   activateCore(registries);
   audioCore.activate(registries);
   particlesCore.activate(registries);
+  physicsCore.activate(registries);
   playerControllerCore.activate(registries);
   activateRuntime(registries);
   audioRuntime.activate(registries);
   particlesRuntime.activate(registries);
+  physicsRuntime.activate(registries);
   playerControllerRuntime.activate(registries);
 
   const { manifest: build, settings, assetSettings, libraries } = readBuild(

@@ -38,7 +38,6 @@ describe('activating the editor', () => {
     expect(registries.panes.values().map((pane) => pane.id)).toEqual([
       'mesh',
       'model',
-      'collider',
       'script',
       'prefabInstance',
       'water',
@@ -54,8 +53,8 @@ describe('activating the editor', () => {
   /*
    * The 48 gestures the editor had as a closed table, now registered, family by
    * family, in the order the palette lists them, then the nine rows of the menus
-   * and the six toggles of the view's bars that became commands, and the Project
-   * panel's three New buttons. The registry refuses an id
+   * and the five toggles of the view's bars that became commands, and the Project
+   * panel's two New buttons. The registry refuses an id
    * taken twice — `delete` and `deleteAsset` are one keystroke apart — so a
    * family that lost a command, or two that claimed one, shows here.
    */
@@ -68,7 +67,7 @@ describe('activating the editor', () => {
       'newScene', 'saveSceneAs', 'revertScene', 'duplicateScene', 'renameScene', 'openScene', 'openSceneInNewWindow',
       'setStartScene', 'sceneSettings', 'revealScene', 'deleteScene',
       // asset
-      'revealAsset', 'deleteAsset', 'newFolder', 'newScript', 'newPhysicsMaterial',
+      'revealAsset', 'deleteAsset', 'newFolder', 'newScript',
       // prefab
       'createPrefab', 'createPrefabVariant', 'selectPrefabInstances', 'applyPrefabOverrides', 'revertPrefabOverrides',
       'unpackPrefab', 'revertEntityOverride', 'revealPrefab', 'selectInstanceOwner',
@@ -81,7 +80,7 @@ describe('activating the editor', () => {
       'newDeviceLink', 'toggleLiveReload', 'toggleDeviceStats', 'captureDevices', 'toggleForceWebGL',
       // project, view: rows of the menus until they became commands
       'openProject', 'closeProject', 'packageProject', 'projectSettings', 'studioSettings', 'resetLayout', 'saveLayout',
-      'toggleSnap', 'toggleGizmos', 'toggleGrid', 'toggleAnimated', 'toggleStats', 'togglePhysicsDebug',
+      'toggleSnap', 'toggleGizmos', 'toggleGrid', 'toggleAnimated', 'toggleStats',
     ]);
   });
 
@@ -89,13 +88,13 @@ describe('activating the editor', () => {
     const own = createEditorRegistries();
     const activation = activateEditor(own);
 
-    expect(own.commands.values()).toHaveLength(67);
+    expect(own.commands.values()).toHaveLength(65);
     expect(own.menuBar.values()).toHaveLength(5);
-    expect(own.toolbar.values()).toHaveLength(23);
+    expect(own.toolbar.values()).toHaveLength(21);
     expect(own.panels.values()).toHaveLength(5);
     expect(own.tools.values()).toHaveLength(4);
-    expect(own.worldOverlays.values()).toHaveLength(1);
-    expect(own.panes.values()).toHaveLength(6);
+    expect(own.worldOverlays.values()).toEqual([]);
+    expect(own.panes.values()).toHaveLength(5);
     expect(own.windowServices.values()).toEqual([]);
     expect(() => activateEditor(own)).toThrow('The command "undo" is already registered.');
 
@@ -112,9 +111,6 @@ describe('a type\'s name', () => {
       water: 'Water',
       light: 'Light',
       camera: 'Camera',
-      rigidbody: 'Rigid Body',
-      collider: 'Collider',
-      joint: 'Joint',
       script: 'Script',
       prefabInstance: 'Prefab',
     });
@@ -157,9 +153,6 @@ describe('the viewport\'s markers and helpers', () => {
       model: null,
       light: { color: 0xffd25e, pixels: 11, order: 2 },
       camera: { color: 0x5eb0ff, pixels: 11, order: 1 },
-      rigidbody: null,
-      collider: null,
-      joint: null,
       script: null,
       prefabInstance: null,
       water: null,
@@ -185,7 +178,7 @@ describe('the viewport\'s markers and helpers', () => {
     expect(rules.drawsNothing(scene, lamp.entity.id)).toBe(true);
   });
 
-  it('give a helper to the four types that annotate, made anew for whoever mounts it', () => {
+  it('give a helper to the two types that annotate, made anew for whoever mounts it', () => {
     const made = registries.overlays
       .values()
       .flatMap(({ id, helper }) => (helper === null ? [] : [[id, helper().constructor.name]]));
@@ -193,8 +186,6 @@ describe('the viewport\'s markers and helpers', () => {
     expect(made).toEqual([
       ['light', 'LightShape'],
       ['camera', 'CameraFrustum'],
-      ['collider', 'ColliderOutline'],
-      ['joint', 'JointShape'],
     ]);
     const light = assertDefined(registries.overlays.get('light')?.helper, 'the light\'s helper');
     expect(light()).not.toBe(light());

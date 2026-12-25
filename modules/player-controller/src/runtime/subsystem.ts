@@ -1,14 +1,7 @@
-import {
-  entitiesWith,
-  findComponent,
-  findComponents,
-  fixedId,
-  hasComponent,
-  layersTouch,
-  physicsBodies,
-  physicsLayers,
-} from '@three-studio/core';
-import { physicsOf, type SubsystemDefinition, type World } from '@three-studio/runtime';
+import { entitiesWith, findComponent, findComponents, fixedId, hasComponent } from '@three-studio/core';
+import { layersTouch, physicsBodies, physicsLayers } from '@three-studio/physics/core';
+import { physicsOf } from '@three-studio/physics/runtime';
+import type { SubsystemDefinition, World } from '@three-studio/runtime';
 
 /**
  * What a player's author should be told, and nothing else: each player is a

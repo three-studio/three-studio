@@ -1,4 +1,5 @@
-import { createDefaultLayer, noOverrides, physicsLayers, type CollisionLayer, type EntityTemplate } from '@three-studio/core';
+import { fixedId, noOverrides, type EntityTemplate } from '@three-studio/core';
+import { createDefaultLayer, physicsLayers, type CollisionLayer } from '@three-studio/physics/core';
 import { AssetCache, NULL_ASSET_RESOLVER, StudioTime, World } from '@three-studio/runtime';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { sceneWith, settingsWith } from '../../../packages/core/test/fixtures';
@@ -10,8 +11,8 @@ import {
   physicsRigOn,
   standInForTheBrowser,
   takeTheBrowserBack,
-} from '../../../packages/runtime/test/physics/rig';
-import { withoutPhysics } from '../../../packages/runtime/test/registries';
+} from '../../physics/test/rig';
+import { subsystemsOf } from '../../../packages/runtime/test/registries';
 import { gameRegistries } from './registries';
 import { physicsRig, player } from './rig';
 
@@ -82,8 +83,10 @@ describe('the player’s set-up', () => {
   });
 
   it('says nothing of a scene with no player, nor of a player in a world with no physics', async () => {
+    const registries = gameRegistries();
+    const kept = registries.subsystems.values().filter(({ id }) => id !== fixedId('subsystem', 'physics'));
     const empty = await physicsRig([]);
-    const flying = await physicsRigOn(withoutPhysics(gameRegistries()))([onLayer(player([0, 1, 0]), 'player')]);
+    const flying = await physicsRigOn({ ...registries, subsystems: subsystemsOf(kept) })([onLayer(player([0, 1, 0]), 'player')]);
 
     expect(said(empty.world)).toEqual([]);
     expect(said(flying.world)).toEqual([]);
@@ -94,7 +97,7 @@ describe('the player’s set-up', () => {
     const world = await World.play({
       time: new StudioTime(),
       document: sceneWith([player([0, 1, 0])]),
-      registries: withoutPhysics(registries),
+      registries,
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
       settings: noOverrides(),
     });

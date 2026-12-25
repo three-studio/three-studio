@@ -1,12 +1,8 @@
-import { originAboveFeet, type ColliderComponent, type EntityId } from '@three-studio/core';
+import type { EntityId } from '@three-studio/core';
+import { originAboveFeet, type ColliderComponent } from '@three-studio/physics/core';
+import { applyWorldTransform, type CharacterController, type PhysicsApi } from '@three-studio/physics/runtime';
 import type { PlayerControllerComponent, TouchControlsMode } from '@three-studio/player-controller/core';
-import {
-  applyWorldTransform,
-  type CharacterController,
-  type ComponentBehaviour as Behaviour,
-  type Input,
-  type PhysicsApi,
-} from '@three-studio/runtime';
+import type { ComponentBehaviour as Behaviour, Input } from '@three-studio/runtime';
 import { Euler, MathUtils, PerspectiveCamera, Quaternion, Vector3, type Object3D } from 'three/webgpu';
 import { LOOK_AXIS, MOVE_AXIS, type TouchHold } from './touch';
 

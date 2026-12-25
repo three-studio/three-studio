@@ -4,8 +4,8 @@ import type { Entity } from './Entity';
 import type { Behaviour } from './ScriptApi';
 
 /**
- * What a feature gives every script, the kernel's as a module's: physics' body
- * and collision hooks, audio's mix.
+ * What a feature gives every script: physics' body and collision hooks, audio's
+ * mix.
  *
  * Registered in the runtime's `scriptMembers` by whoever contributes, and
  * installed by the script host into each script before its `onAwake`, in

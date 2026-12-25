@@ -1,14 +1,7 @@
-import {
-  colliderType,
-  createColliderShape,
-  createEntity,
-  rigidbodyType,
-  type BodyType,
-  type EntityTemplate,
-  type Vec3,
-} from '@three-studio/core';
+import { createEntity, type EntityTemplate, type Vec3 } from '@three-studio/core';
+import { colliderType, createColliderShape, rigidbodyType, type BodyType } from '@three-studio/physics/core';
 import { playerControllerType, type PlayerControllerComponent } from '@three-studio/player-controller/core';
-import { physicsRigOn } from '../../../packages/runtime/test/physics/rig';
+import { physicsRigOn } from '../../physics/test/rig';
 import { gameRegistries } from './registries';
 
 /** Physics' rig, its world running a game with the player in it. */

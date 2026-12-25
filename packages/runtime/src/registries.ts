@@ -11,8 +11,6 @@ import {
 } from '@three-studio/core';
 import type { AssetLoader } from './assets/assetLoader';
 import { inputSubsystem } from './input/inputSubsystem';
-import { physicsScriptMembers } from './physics/scriptMembers';
-import { physicsSubsystem } from './physics/physicsSubsystem';
 import type { BehaviourDefinition } from './behaviour/Behaviour';
 import { batchingSubsystem } from './batchingSubsystem';
 import { behaviourSubsystem } from './behaviour/behaviours';
@@ -60,9 +58,6 @@ const SYSTEMS: readonly SystemDefinition[] = [
 
 const BEHAVIOURS: readonly BehaviourDefinition[] = [scriptBehaviour];
 
-/** What the kernel's features give scripts: physics' body and collision hooks. */
-const SCRIPT_MEMBERS: readonly ScriptMembersDefinition[] = [physicsScriptMembers];
-
 /**
  * The kernel's subsystems, each at the rank it declares. The scripts' and the
  * behaviours' are made here, handed the registries' tables of what they run,
@@ -71,7 +66,6 @@ const SCRIPT_MEMBERS: readonly ScriptMembersDefinition[] = [physicsScriptMembers
 function kernelSubsystems(registries: RuntimeRegistries): readonly SubsystemDefinition[] {
   return [
     inputSubsystem,
-    physicsSubsystem,
     scriptsSubsystem(registries.scriptMembers),
     behaviourSubsystem(registries.behaviours),
     batchingSubsystem,
@@ -94,15 +88,14 @@ export function createRuntimeRegistries(): RuntimeRegistries {
 }
 
 /**
- * Registers the kernel's systems, behaviours, subsystems and script members.
- * Disposing takes them out again. It has no asset loader to register: models
- * and images are the cache's own to open.
+ * Registers the kernel's systems, behaviours and subsystems. Disposing takes
+ * them out again. It has no asset loader to register, models and images being
+ * the cache's own to open, and nothing to give scripts beyond the façade.
  */
 export function activateRuntime(registries: RuntimeRegistries): Disposable {
   return combineDisposables([
     ...SYSTEMS.map((system) => registries.systems.register(system)),
     ...BEHAVIOURS.map((behaviour) => registries.behaviours.register(behaviour)),
     ...kernelSubsystems(registries).map((subsystem) => registries.subsystems.register(subsystem)),
-    ...SCRIPT_MEMBERS.map((members) => registries.scriptMembers.register(members)),
   ]);
 }

@@ -5,6 +5,7 @@ import {
   assertDefined,
   buildProfiles,
   assetKindInfo,
+  createComponent,
   createComponentForEntity,
   createGeometry,
   createCameraEntity,
@@ -14,7 +15,6 @@ import {
   createMeshComponent,
   createModelEntity,
   prefabFromEntities,
-  rigidbodyType,
   scriptType,
   createWaterEntity,
   insertEntity,
@@ -740,7 +740,7 @@ const SPAWNER = [
 function fallingBox(color: string): ComponentDoc[] {
   const mesh = createMeshComponent('box');
   mesh.material.color = color;
-  return [mesh, rigidbodyType.create(), createComponentForEntity(registries, 'collider', [mesh])];
+  return [mesh, createComponent(registries, 'rigidbody'), createComponentForEntity(registries, 'collider', [mesh])];
 }
 
 /**

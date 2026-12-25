@@ -1,6 +1,5 @@
 import type { Infer, Schema } from '../../fieldSchema';
 import { materialFields } from '../../scene/material';
-import { physicsMaterialFields } from '../../scene/physicsMaterial';
 import { decodePrefab, prefabJsonOf } from '../../scene/prefab';
 import { defineAssetKind } from '../kindDefinition';
 import { valueLibrary } from '../library';
@@ -21,9 +20,6 @@ import { eachComponent } from '../references';
  * would drop.
  */
 export const MATERIAL_ASSET_VERSION = 1;
-
-/** A physics material's file, `{ version, material }`, as a material's is. */
-export const PHYSICS_MATERIAL_ASSET_VERSION = 1;
 
 export const materialSettings = {
   /**
@@ -63,14 +59,12 @@ export const shaderSettings = {
 
 export type MaterialSettings = { readonly kind: 'material' } & Infer<typeof materialSettings>;
 export type ShaderSettings = { readonly kind: 'shader' } & Infer<typeof shaderSettings>;
-export type PhysicsMaterialSettings = { readonly kind: 'physicsMaterial' };
 export type PrefabSettings = { readonly kind: 'prefab' };
 export type ScriptSettings = { readonly kind: 'script' };
 
 declare module '../kind' {
   interface AssetKinds {
     material: MaterialSettings;
-    physicsMaterial: PhysicsMaterialSettings;
     prefab: PrefabSettings;
     shader: ShaderSettings;
     script: ScriptSettings;
@@ -85,20 +79,6 @@ export const materialKind = defineAssetKind({
   order: 30,
   settings: materialSettings,
   library: valueLibrary({ suffix: '.material.json', version: MATERIAL_ASSET_VERSION, values: materialFields }),
-});
-
-export const physicsMaterialKind = defineAssetKind({
-  id: 'physicsMaterial',
-  version: 1,
-  label: 'Physics material',
-  plural: 'Physics materials',
-  order: 40,
-  settings: {},
-  library: valueLibrary({
-    suffix: '.physics-material.json',
-    version: PHYSICS_MATERIAL_ASSET_VERSION,
-    values: physicsMaterialFields,
-  }),
 });
 
 export const prefabKind = defineAssetKind({

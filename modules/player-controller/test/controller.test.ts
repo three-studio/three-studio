@@ -1,22 +1,18 @@
+import { createEntity, fixedId, renderingBatching, type SceneDoc, type Vec3 } from '@three-studio/core';
 import {
   colliderType,
   createColliderShape,
-  createEntity,
-  fixedId,
   physicsLayers,
-  renderingBatching,
   rigidbodyType,
   type ColliderComponent,
-  type SceneDoc,
-  type Vec3,
-} from '@three-studio/core';
+} from '@three-studio/physics/core';
+import { PhysicsWorld } from '@three-studio/physics/runtime';
 import { playerControllerType } from '@three-studio/player-controller/core';
 import {
   AssetCache,
   CameraClaims,
   Input,
   NULL_ASSET_RESOLVER,
-  PhysicsWorld,
   SceneBinder,
   StudioTime,
   SunService,

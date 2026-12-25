@@ -46,7 +46,6 @@ describe('the kinds’ views', () => {
       'Models',
       'Textures',
       'Materials',
-      'Physics materials',
       'Prefabs',
       'Shaders',
       'Scripts',

@@ -71,16 +71,6 @@ export {
   resolveScene,
   sceneName,
 } from './project/schema';
-export {
-  DEFAULT_LAYER_ID,
-  MAX_COLLISION_LAYERS,
-  createDefaultLayer,
-  layerNamesProblem,
-  layersTouch,
-  setLayersTouch,
-} from './project/layers';
-export type { CollisionLayer } from './project/layers';
-export { collisionLayerField } from './project/layers';
 
 export {
   ASSET_MANIFEST_VERSION,
@@ -134,7 +124,7 @@ export {
   readImportSession,
   type SidecarRead,
 } from './assets/sidecar';
-/* What an asset is: a kind defined by its settings' schema, and the kernel's eight. */
+/* What an asset is: a kind defined by its settings' schema, and the kernel's six. */
 export { defineAssetKind, type AssetKindDefinition } from './assets/kindDefinition';
 export { valueLibrary, type LibraryFormat } from './assets/library';
 /* The library kinds' documents, read, written and held by kind. */
@@ -153,11 +143,9 @@ export {
 } from './assets/libraries';
 export {
   MATERIAL_ASSET_VERSION,
-  PHYSICS_MATERIAL_ASSET_VERSION,
   materialKind,
   modelFormat,
   modelKind,
-  physicsMaterialKind,
   prefabKind,
   scriptKind,
   shaderKind,
@@ -165,7 +153,6 @@ export {
   type MaterialSettings,
   type ModelFormat,
   type ModelSettings,
-  type PhysicsMaterialSettings,
   type PrefabSettings,
   type ScriptSettings,
   type ShaderSettings,
@@ -268,7 +255,6 @@ export type {
 
 export type {
   CameraComponent,
-  ColliderComponent,
   ComponentDoc,
   ComponentOfType,
   ComponentTable,
@@ -281,17 +267,14 @@ export type {
   GeometryDef,
   GeometryKind,
   Hex,
-  JointComponent,
   LightComponent,
   LightKind,
   MaterialDef,
   MaterialSide,
   MeshComponent,
-  PhysicsMaterialDef,
   PrefabInstanceComponent,
   PrefabOverride,
   ModelComponent,
-  RigidBodyComponent,
   SceneDoc,
   ScriptComponent,
   ScriptPropValue,
@@ -311,19 +294,8 @@ export { skySunDirection } from './scene/water';
 
 export type {
   BackgroundMode,
-  BodyType,
-  ColliderShape,
-  ColliderShapeKind,
-  ColliderShapeOf,
-  CombineRule,
   EnvironmentMode,
   FogMode,
-  JointKind,
-  JointLimits,
-  JointMotion,
-  JointMotionOf,
-  JointMotor,
-  MeshBuild,
 } from './scene/schema';
 
 export { createEmptyScene, createStarterScene } from './scene/defaults';
@@ -333,11 +305,6 @@ export { createEntity, createTransform } from './scene/entity';
 /* The two shared vocabularies a component is built out of. */
 export { createGeometry, geometryField, restingOffsetY } from './scene/geometry';
 export { createMaterial, materialFields } from './scene/material';
-export {
-  conformPhysicsMaterial,
-  createPhysicsMaterial,
-  linkedPhysicsMaterial,
-} from './scene/physicsMaterial';
 export type { EntityTemplate } from './scene/entity';
 /*
  * Each type described by its fields, whose `create()` is its blank component;
@@ -345,14 +312,11 @@ export type { EntityTemplate } from './scene/entity';
  * knows more than a type's defaults.
  */
 export { cameraType } from './components/camera';
-export { colliderType } from './components/collider';
-export { jointType } from './components/joint';
 export { lightType } from './components/light';
 export { meshType } from './components/mesh';
 export { modelType } from './components/model';
 export { prefabInstanceType } from './components/prefabInstance';
 export { scriptType } from './components/script';
-export { rigidbodyType } from './components/rigidbody';
 export { waterType } from './components/water';
 export { waterSchema } from './components/water/schema';
 export { createCamera, createCameraEntity } from './components/camera/defaults';
@@ -405,7 +369,6 @@ export type { SettingsJson, SettingsValues } from './settings/values';
 export {
   DEVICES_CATEGORY,
   EDITOR_CATEGORY,
-  PHYSICS_CATEGORY,
   PROJECT_CATEGORY,
   RENDERING_CATEGORY,
   SHORTCUTS_CATEGORY,
@@ -415,8 +378,6 @@ export {
   buildActiveProfile,
   buildProfiles,
   fixedStepOf,
-  physicsGravity,
-  physicsLayers,
   renderingAntialias,
   renderingBatching,
   renderingExposure,
@@ -432,19 +393,6 @@ export {
 export type { BuildProfile, BuildTargetId } from './project/settings';
 export { editorAssetCacheIdleBudget, editorSnapMove, editorSnapRotate, editorSnapScale } from './settings/editor';
 export { shortcutsBindings } from './settings/shortcuts';
-
-export { colliderShapeField, createColliderShape } from './components/collider/schema';
-/*
- * A collider as physics builds it, and how far it hangs below the entity's
- * origin. Exported because the runtime's physics and its player controller
- * build from the same rules, and two of them would put a camera and a capsule
- * in different places.
- */
-export { colliderGeometry, fitColliderShape, originAboveFeet } from './components/collider/geometry';
-export type { BuiltShape, ColliderGeometry } from './components/collider/geometry';
-export { createJointMotion, jointMotionField } from './components/joint/schema';
-/* Where a joint holds on its entity: physics builds it there, and the gizmo draws it there. */
-export { jointFrame } from './components/joint/frame';
 
 export { decodeScene, sceneJsonOf, serializeScene } from './scene/serialization';
 export { deepFreeze, jsonOf, stableJson } from './json';
@@ -494,9 +442,6 @@ export type {
 export { capabilitiesOf } from './scene/capabilities';
 export type { EntityCapability } from './scene/capabilities';
 
-/* Which body each collider rides: the build, the warnings and the editor ask here. */
-export { bodyOf, collidersOfBody, jointEnds, physicsBodies } from './scene/bodies';
-export type { JointEnds } from './scene/bodies';
 /* What the types on one entity allow each other, as each declares it. */
 export { componentFits, componentsFollowingDrawing, componentsToAdd } from './scene/componentRules';
 

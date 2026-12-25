@@ -57,7 +57,6 @@ import { builtInRegistries } from '../packages/editor/test/registries';
 import { GameOverlays } from '../packages/editor/src/viewport/worldOverlays';
 import { viewState } from '../packages/editor/src/viewport/viewState';
 import { StageContext } from '../packages/editor/src/panels/stage';
-import { withoutPhysics } from '../packages/runtime/test/registries';
 import { assetsHost, captureConsole, testHost, testServices } from '../packages/editor/test/services';
 import { sceneWith } from '../packages/core/test/fixtures';
 import { buildRows } from '../packages/editor/src/panels/hierarchyRows';
@@ -307,7 +306,7 @@ describe('a module’s toolbar items', () => {
     ]);
     expect(toolbarItems(registries, 'main.end').map((item) => item.id)).toEqual(['backend', 'layouts', 'probe.flag']);
     // Beside what else makes an asset, and in the palette as each is.
-    const makes = ['newFolder', 'newScript', 'newPhysicsMaterial', 'probe.writeHello'];
+    const makes = ['newFolder', 'newScript', 'probe.writeHello'];
     expect(toolbarItems(registries, 'project.create').map((item) => item.id)).toEqual(makes);
     const listed = paletteEntries(registries, currentContext(registries, testServices({ registries }))).map((entry) => entry.id);
     expect(listed).toEqual(expect.arrayContaining(makes));
@@ -462,12 +461,12 @@ describe('a module’s viewport tool', () => {
 });
 
 describe('a module’s overlay over the game', () => {
-  /** A world running the window's registries without physics: what the probe's overlay is drawn over. */
+  /** A world running the window's registries: what the probe's overlay is drawn over. */
   async function running(registries: EditorRegistries): Promise<World> {
     const world = await World.play({
       time: new StudioTime(),
       document: createEmptyScene(),
-      registries: withoutPhysics(registries),
+      registries,
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
       settings: noOverrides(),
     });
@@ -493,12 +492,8 @@ describe('a module’s overlay over the game', () => {
     expect(drawn?.children.filter((root) => root.visible).map((root) => root.name)).toEqual(['Probe overlay']);
   });
 
-  it('puts its toggle on the play bar, after the kernel’s Physics and Stats', () => {
-    expect(toolbarItems(withProbe(), 'play.view').map((item) => item.id)).toEqual([
-      'physics',
-      'play.stats',
-      'probe.overlay',
-    ]);
+  it('puts its toggle on the play bar, after the kernel’s Stats', () => {
+    expect(toolbarItems(withProbe(), 'play.view').map((item) => item.id)).toEqual(['play.stats', 'probe.overlay']);
   });
 });
 
@@ -579,7 +574,7 @@ describe('a module where a world runs', () => {
     const game = new Game({
       time: new StudioTime(),
       source: { read: () => Promise.reject(new Error('it has one scene')) },
-      registries: withoutPhysics(registries),
+      registries,
       assets,
       scripts: NO_SCRIPTS,
       settings: noOverrides(),
@@ -631,9 +626,9 @@ describe('a module’s settings', () => {
     expect(JSON.stringify(written.ok ? written.value : null)).toBe(JSON.stringify({ 'probe.level': 7, 'probe.marks': ['a', 'b'] }));
   });
 
-  it('get a page after the kernel’s Physics: the level a derived row, the marks the probe’s drawer, contained', () => {
+  it('get a page after the kernel’s Rendering: the level a derived row, the marks the probe’s drawer, contained', () => {
     const pages = settingsPages(withProbe());
-    expect(pages.map((page) => page.label)).toEqual(['Project', 'Rendering', 'Physics', 'Probe', 'Editor', 'Devices', 'Shortcuts']);
+    expect(pages.map((page) => page.label)).toEqual(['Project', 'Rendering', 'Probe', 'Editor', 'Devices', 'Shortcuts']);
 
     const probe = pages.find((page) => page.label === 'Probe');
     const draft = draftOf({ project: noOverrides(), application: noOverrides() });

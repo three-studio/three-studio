@@ -1,12 +1,10 @@
 import { isTslMaterial } from '../../schema';
 import {
   materialKind,
-  physicsMaterialKind,
   prefabKind,
   scriptKind,
   shaderKind,
   type MaterialSettings,
-  type PhysicsMaterialSettings,
   type PrefabSettings,
   type ScriptSettings,
   type ShaderSettings,
@@ -38,15 +36,6 @@ export class PrefabImporter extends AssetImporter<PrefabSettings> {
   readonly directory = 'prefabs';
   readonly extensions = [];
   override readonly suffixes = ['.prefab.json'];
-}
-
-/** Registered before materials too, which take every `.json` left over (see `PrefabImporter`). */
-export class PhysicsMaterialImporter extends AssetImporter<PhysicsMaterialSettings> {
-  readonly id = fixedId('importer', 'physicsMaterial');
-  protected readonly definition = physicsMaterialKind;
-  readonly directory = 'physics-materials';
-  readonly extensions = [];
-  override readonly suffixes = ['.physics-material.json'];
 }
 
 export class MaterialImporter extends AssetImporter<MaterialSettings> {

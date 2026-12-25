@@ -63,8 +63,8 @@ export interface AssetsState {
    */
   readonly revision: number;
   /**
-   * Every library kind's documents, by kind: a material's values, a physics
-   * material's, a prefab, a module's.
+   * Every library kind's documents, by kind: a material's values, a prefab,
+   * a module's.
    *
    * Held here rather than fetched on demand because the binder builds a mesh
    * and expands a prefab synchronously. Read through `library` by the kind's

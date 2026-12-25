@@ -20,7 +20,7 @@ export type ScriptProperties = Record<string, ScriptPropertyDef>;
  * physics' `body`, `physics` and collision hooks, audio's `audio`.
  *
  * Empty here, and augmented by each feature in a file of its own
- * (`declare module '…/scripting/ScriptApi'`), so `this.body` is typed
+ * (`declare module '@three-studio/runtime'`), so `this.body` is typed
  * wherever physics is compiled while this folder names no feature. What a
  * feature gives is its contribution (`ScriptMembersDefinition`), which installs
  * the members, reserves their names and publishes their typings.

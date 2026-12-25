@@ -48,7 +48,7 @@ import { STOP_TO_EDIT } from '../src/state/sceneLock';
 import { keepTunedValues, launchSnapshot, readPlayInputs } from '../src/viewport/PlaySession';
 import { sampledRegistries } from './registries';
 import { testServices, seedDocuments, watchSaves } from './services';
-import { deleteAsset, newFolder, newPhysicsMaterial, newScript, revealAsset } from '../src/commands/assetCommands';
+import { deleteAsset, newFolder, newScript, revealAsset } from '../src/commands/assetCommands';
 import {
   captureDevices,
   copyDeviceLink,
@@ -90,7 +90,6 @@ import {
   toggleAnimated,
   toggleGizmos,
   toggleGrid,
-  togglePhysicsDebug,
   toggleSnap,
   toggleStats,
 } from '../src/commands/viewCommands';
@@ -522,7 +521,6 @@ describe('the play service', () => {
       deleteAsset,
       newFolder,
       newScript,
-      newPhysicsMaterial,
       runExport,
       playCommand,
       playFullScreen,
@@ -554,8 +552,7 @@ describe('the play service', () => {
       toggleGrid,
       toggleAnimated,
       toggleStats,
-      togglePhysicsDebug,
-    ];
+        ];
 
     // With something tuned to keep, for Keep Tuned Values to act on.
     beforeEach(() =>
@@ -565,7 +562,7 @@ describe('the play service', () => {
     it('are fifteen, and every other command is listed as one that does not', () => {
       const ids = writers().map(([command]) => command.id);
       expect(ids).toHaveLength(15);
-      expect(OTHERS).toHaveLength(52);
+      expect(OTHERS).toHaveLength(50);
       const all = registries.commands.values().map((command) => command.id);
       expect([...ids, ...OTHERS.map((command) => command.id)].sort()).toEqual(all.sort());
     });

@@ -397,7 +397,7 @@ const LIBRARIES: ReadonlyMap<string, readonly string[]> = new Map([
   // Its types reach what a saved layout is, which the layout service reads.
   ['dockview-react', ['packages/editor/src/shell/**', 'packages/editor/src/services/layout.ts']],
   ['qr', ['packages/ui/src/**']],
-  ['@dimforge/rapier3d-compat', ['packages/runtime/src/physics/**']],
+  ['@dimforge/rapier3d-compat', ['modules/physics/src/runtime/**']],
   ['nipplejs', ['modules/player-controller/src/runtime/**']],
   // Each brings a native binary or a WASM module, for one thing the project does.
   ['sharp', ['packages/project/src/images/**']],
@@ -477,12 +477,12 @@ describe('the outside libraries', () => {
   it('holds Rapier and Electron to their folders in tests and tools too', () => {
     expect(
       libraryProblems([
-        ['packages/runtime/test/physics/x.test.ts', '@dimforge/rapier3d-compat'],
+        ['modules/physics/test/x.test.ts', '@dimforge/rapier3d-compat'],
         ['tools/x.ts', 'electron/main'],
         ['apps/desktop/test/windows.test.ts', 'electron'],
       ]),
     ).toEqual([
-      'packages/runtime/test/physics/x.test.ts -> @dimforge/rapier3d-compat: @dimforge/rapier3d-compat is for packages/runtime/src/physics/**',
+      'modules/physics/test/x.test.ts -> @dimforge/rapier3d-compat: @dimforge/rapier3d-compat is for modules/physics/src/runtime/**',
       'tools/x.ts -> electron/main: electron is for apps/desktop/**',
     ]);
   });
@@ -597,8 +597,8 @@ describe('import cycles', () => {
  *    part;
  *  - nothing outside the modules imports one, but the roots;
  *  - no file outside a module names it, or a component type or an asset kind it
- *    defines, but the roots: a kernel that named one would need an edit the day
- *    the module goes;
+ *    defines, but the roots and the performance harness: a kernel that named one
+ *    would need an edit the day the module goes;
  *  - and a part that runs in a game comes with what weighs it, `test/bench.ts`,
  *    since what each module costs is measured alone.
  *
@@ -662,6 +662,13 @@ function moduleImportProblems(
 }
 
 /**
+ * The performance harness generates scenes of what the app ships, and so names a
+ * body and its collider, by their ids, to the registries it is handed. It is no
+ * exception to the imports: it activates the modules it finds on disk.
+ */
+const HARNESS = 'tools/perf/';
+
+/**
  * The files that name what belongs to a module, a line each: its id, or that of
  * a component type or an asset kind it defines, held as a value.
  */
@@ -672,7 +679,7 @@ function moduleNameProblems(
 ): string[] {
   const problems: string[] = [];
   for (const [path, source] of sources) {
-    if (path.startsWith('modules/') || roots.has(path)) continue;
+    if (path.startsWith('modules/') || path.startsWith(HARNESS) || roots.has(path)) continue;
     const named = [...valuesIn(path, source)].filter((value) => names.has(value));
     for (const name of named.sort()) problems.push(`${path}: names ${name}, which belongs to a module`);
   }
@@ -698,7 +705,7 @@ function benchProblems(modules: readonly Module[], paths: ReadonlySet<string>): 
  *
  * What counts is what holds a name as a value — a string, an object's key —
  * and not an identifier: a variable called `model` names no type, nor does the
- * shorthand that passes it on, and a comment may say "collider".
+ * shorthand that passes it on, and a comment may say "light".
  */
 
 /** The files besides the Inspector's own folder that read the types' rules, and name none. */
@@ -1078,6 +1085,7 @@ describe('the modules', () => {
     ).toEqual([]);
     expect(named('modules/sparks/src/core/index.ts', "const id = 'sparkEmitter';")).toEqual([]);
     expect(named('apps/player/src/main.ts', "activated('sparks');")).toEqual([]);
+    expect(named('tools/perf/generate/projects.ts', "create(registries, 'sparkEmitter');")).toEqual([]);
   });
 
   it('reports a module that runs in a game and says nothing of what it weighs', () => {
@@ -1103,26 +1111,26 @@ describe('the modules', () => {
 });
 
 describe('the frameworks that read the types', () => {
-  const names: ReadonlySet<string> = new Set(['model', 'collider', 'prefabInstance']);
+  const names: ReadonlySet<string> = new Set(['model', 'light', 'prefabInstance']);
   const named = (path: string, source: string): string[] => typeNameProblems(names, [[path, source]]);
 
   it('reports a type named as a value — a string, an object\'s key — where the types\' rules are read', () => {
-    expect(named('packages/editor/src/commands/sceneCommands.ts', "if (component.type === 'collider') fit();")).toEqual([
-      'packages/editor/src/commands/sceneCommands.ts: names the component type collider, whose rules are its own',
+    expect(named('packages/editor/src/commands/sceneCommands.ts', "if (component.type === 'light') fit();")).toEqual([
+      'packages/editor/src/commands/sceneCommands.ts: names the component type light, whose rules are its own',
     ]);
-    expect(named('packages/editor/src/inspector/rows.ts', 'const SPECIAL = { collider: true };')).toEqual([
-      'packages/editor/src/inspector/rows.ts: names the component type collider, whose rules are its own',
+    expect(named('packages/editor/src/inspector/rows.ts', 'const SPECIAL = { light: true };')).toEqual([
+      'packages/editor/src/inspector/rows.ts: names the component type light, whose rules are its own',
     ]);
   });
 
   it('reads no identifier, shorthand or comment, lets the kernel\'s prefab instance be named, and leaves a type\'s own part alone', () => {
-    expect(named('packages/editor/src/state/tuning.ts', "const model = load(); // a collider's rows\nshow({ model });\nfind('prefabInstance');")).toEqual([]);
-    expect(named('packages/editor/src/components/collider/pane.ts', "extendPane('collider', {});")).toEqual([]);
+    expect(named('packages/editor/src/state/tuning.ts', "const model = load(); // a light's rows\nshow({ model });\nfind('prefabInstance');")).toEqual([]);
+    expect(named('packages/editor/src/components/light/pane.ts', "extendPane('light', {});")).toEqual([]);
   });
 
   it('reports a type named in the world\'s files, whose loop runs what is registered and names none of it', () => {
-    expect(named('packages/runtime/src/world/World.ts', "if (entitiesWith(document, 'collider').length === 0) warn();")).toEqual([
-      'packages/runtime/src/world/World.ts: names the component type collider, whose rules are its own',
+    expect(named('packages/runtime/src/world/World.ts', "if (entitiesWith(document, 'light').length === 0) warn();")).toEqual([
+      'packages/runtime/src/world/World.ts: names the component type light, whose rules are its own',
     ]);
   });
 
@@ -1133,8 +1141,8 @@ describe('the frameworks that read the types', () => {
   });
 
   it('lets Unpack Model name the model it unpacks, and no other type', () => {
-    expect(named('packages/core/src/scene/modelUnpack.ts', "findComponent(scene, id, 'model'); keep('collider');")).toEqual([
-      'packages/core/src/scene/modelUnpack.ts: names the component type collider, whose rules are its own',
+    expect(named('packages/core/src/scene/modelUnpack.ts', "findComponent(scene, id, 'model'); keep('light');")).toEqual([
+      'packages/core/src/scene/modelUnpack.ts: names the component type light, whose rules are its own',
     ]);
   });
 
@@ -1176,56 +1184,8 @@ describe('the project, which knows no asset kind', () => {
     const kernelKinds = new Set<string>(registries.assetKinds.values().map(({ id }) => id));
     const sources = files.map((file) => [show(file), readFileSync(file, 'utf8')] as const);
 
-    expect(kernelKinds.size).toBe(7);
+    expect(kernelKinds.size).toBe(6);
     expect(kindNameProblems(kernelKinds, sources)).toEqual([]);
-  });
-});
-
-// ------------------------------------------------------------------ scripting
-
-/*
- * What a script is given by physics — `this.body`, the collision hooks — is its
- * contribution, as a module's is, registered by it and installed by the script
- * host, which names no feature. The host used to: the script API grew a member
- * each time a feature did, and its reserved names and its published typings
- * were written out twice more, in the host and in the main process, where they
- * fell behind. And a host that named a feature would need an edit the day that
- * feature moves into a module of its own.
- */
-
-/** The feature scripting may not name: the one of the kernel's that gives scripts members. */
-const CONTRIBUTORS = /^packages\/runtime\/src\/physics\//;
-
-/** The scripting files that import physics, a line each. */
-function scriptingImportProblems(sources: readonly (readonly [path: string, source: string])[]): string[] {
-  const problems: string[] = [];
-  for (const [path, source] of sources) {
-    if (!path.startsWith('packages/runtime/src/scripting/')) continue;
-    for (const spec of specifiersIn(source)) {
-      const hit = resolveSpecifier(join(repoRoot, path), spec);
-      if (hit.kind === 'file' && CONTRIBUTORS.test(show(hit.path))) {
-        problems.push(`${path}: imports ${spec}, and scripting names no feature that gives scripts their members`);
-      }
-    }
-  }
-  return problems;
-}
-
-describe('scripting', () => {
-  it('reports a file of the script host that imports physics', () => {
-    const found = (source: string) => scriptingImportProblems([['packages/runtime/src/scripting/Probe.ts', source]]);
-
-    expect(found("import type { Collision } from '../physics/PhysicsApi';")).toEqual([
-      'packages/runtime/src/scripting/Probe.ts: imports ../physics/PhysicsApi, and scripting names no feature that gives scripts their members',
-    ]);
-    expect(found("import { physicsOf } from '@three-studio/runtime/physics/physicsOf';")).toEqual([
-      'packages/runtime/src/scripting/Probe.ts: imports @three-studio/runtime/physics/physicsOf, and scripting names no feature that gives scripts their members',
-    ]);
-    expect(found("import { inputOf } from '../input/inputOf';")).toEqual([]);
-  });
-
-  it('finds none in the tree: physics gives scripts their members by contribution', () => {
-    expect(scriptingImportProblems(files.map((file) => [show(file), readFileSync(file, 'utf8')]))).toEqual([]);
   });
 });
 

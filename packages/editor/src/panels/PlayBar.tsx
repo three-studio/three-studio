@@ -8,7 +8,8 @@ import { ViewHeader } from './PanelShell';
 
 /**
  * The Viewport's header from the press of Play to Stop, in place of the edit
- * tools: what the game is doing, which scene it runs, Physics and Stats.
+ * tools: what the game is doing, which scene it runs, the overlays a module
+ * lays over it, and Stats.
  *
  * No word for the game's state: the glyph follows it, and the stage already
  * says the rest — its pill says Starting…, its badge Paused.
@@ -21,11 +22,8 @@ import { ViewHeader } from './PanelShell';
  *
  * Nothing in it takes the focus: the game hears keys only while its canvas
  * holds it, and a press on the bar must leave the keyboard with the game. The
- * glyph and the name are not controls, and Physics and Stats leave the focus
- * where they found it.
- *
- * Physics draws Rapier's debug view over the game, the Collider's icon on it.
- * Full screen, where the bar is not, keeps it as it was left.
+ * glyph and the name are not controls, and a toggle leaves the focus where it
+ * found it.
  */
 export function PlayBar() {
   return (

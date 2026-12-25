@@ -17,7 +17,8 @@ export type {
   ToolbarItem,
   ToolbarPlace,
 } from './registries';
-/* What a part's settings page and drawers are written with. */
+/* What a part's settings page and drawers are written with, the look of an input included. */
+export { INPUT } from './settings/DerivedRow';
 export { settingDrawer } from './settings/drawer';
 export type { DrawerProps, SettingDrawer } from './settings/drawer';
 export { CommandButton } from './shell/CommandButton';
@@ -88,6 +89,8 @@ export type { WindowService } from './services/windowService';
 export type { AddMenuEntry, AddMenuGroup, EntityMarker, EntityOverlay, HierarchyIcon } from './components/registry';
 export { extendPane } from './inspector/fields';
 export type { PaneExtension } from './inspector/fields';
+/* What a pane's action writes a component with: one undo step, on the document the window shows. */
+export { setComponentNestedField } from './commands/sceneCommands';
 export { annotation } from './viewport/overlay/ComponentHelper';
 export type { ComponentHelper, HelperHandle } from './viewport/overlay/ComponentHelper';
 /* What a module's editor part declares a gesture with, and reads it against. */

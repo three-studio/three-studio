@@ -108,10 +108,9 @@ export interface ViewportState extends ViewportStats {
    */
   readonly showStats: boolean;
   /**
-   * The world overlays laid over the running game — Rapier's debug view, a
-   * module's. None at start, as Unity's Game view starts with its gizmos off:
-   * lines cover the game being played. Kept from one Play to the next while
-   * the window is open.
+   * The world overlays laid over the running game — physics' debug view. None
+   * at start, as Unity's Game view starts with its gizmos off: lines cover the
+   * game being played. Kept from one Play to the next while the window is open.
    */
   readonly overlays: ReadonlySet<WorldOverlayId>;
 }

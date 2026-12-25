@@ -23,7 +23,7 @@ import {
 } from '@three-studio/runtime';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sceneWith } from '../../../packages/core/test/fixtures';
-import { subsystemsOf, withoutPhysics } from '../../../packages/runtime/test/registries';
+import { subsystemsOf } from '../../../packages/runtime/test/registries';
 import {
   bundleOf,
   standInForTheBrowser,
@@ -47,7 +47,7 @@ const STEP = 1 / 60;
 const HUM = fixedId('asset', 'hum');
 const TALK = fixedId('asset', 'talk');
 
-const worldRig = worldRigOn(withoutPhysics(gameRegistries()));
+const worldRig = worldRigOn(gameRegistries());
 
 /** A scene of these templates, under a name and an id of its own: two scenes of one world never share an id. */
 function scene(name: string, ...templates: readonly EntityTemplate[]): SceneDoc {
@@ -69,7 +69,7 @@ function gameOf(
   return new Game({
     time: new StudioTime(),
     source: { read: async (name) => structuredClone(assertDefined(scenes[name], `the scene ${name}`)) },
-    registries: withoutPhysics(registries),
+    registries,
     scripts,
     assets,
     settings: noOverrides(),

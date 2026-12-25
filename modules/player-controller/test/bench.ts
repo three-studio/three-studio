@@ -1,7 +1,8 @@
-import { colliderType, createColliderShape, createEntity, rigidbodyType } from '@three-studio/core';
+import { createEntity } from '@three-studio/core';
+import { colliderType, createColliderShape, rigidbodyType } from '@three-studio/physics/core';
 import { playerControllerType } from '@three-studio/player-controller/core';
-import { floor, physics, rapierHolds } from '../../../test/bench/features/physics';
 import { onGrid, type ModuleBench } from '../../../test/bench/moduleBench';
+import { floor, rapierHolds } from '../../physics/test/bench';
 
 /** One player standing on a floor: a game has one. */
 export const bench: ModuleBench = {
@@ -21,7 +22,6 @@ export const bench: ModuleBench = {
   bytesPerFrame: 3584,
   around: () => [floor()],
   held: rapierHolds,
-  needs: [physics.id],
   faults: {
     atRest: 'Physics’ own: F38.',
     givenBack: 'A destroyed player leaves its character controller in Rapier: F38.',

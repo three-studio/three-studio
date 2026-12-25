@@ -298,13 +298,15 @@ packages/host-api    @three-studio/host-api — The contract between the desktop
                      Depends on core alone.
 packages/project     @three-studio/project — A project on disk, in Node: its scenes, its assets, its scripts, its exports.
                      Depends on core and host-api, and on esbuild, sharp and meshoptimizer: no Electron.
-packages/runtime     @three-studio/runtime — The game engine: three.js + Rapier + script host.
+packages/runtime     @three-studio/runtime — The game engine: three.js + script host.
                      Never imports the editor.
 packages/ui          @three-studio/ui — The kit the windows are drawn with: dialogs, menus, tooltips, toasts, prompts,
                      the overlay stack, the tokens and the stylesheet. Imports no workspace package.
 packages/editor      @three-studio/editor — Editor UI: React shell, dock layout, viewport tooling, inspector, commands.
 modules/audio        @three-studio/audio — Sound, a module: clips, sources and the ear, the mix a game plays, the editor's audition.
 modules/particles    @three-studio/particles — Particle emitters, a module.
+modules/physics      @three-studio/physics — Physics, a module on Rapier: bodies, colliders, joints, characters, and what a script
+                     asks of them.
 modules/player-controller
                      @three-studio/player-controller — The character a person plays, a module: its walk, its camera, its
                      on-screen sticks. Each module is a package with an entry per layer, activated by the apps' roots alone.
@@ -340,7 +342,8 @@ Three Studio is published under the `@three-studio` npm scope, as ESM with type 
 - the kernel — [`core`](packages/core), [`host-api`](packages/host-api), [`project`](packages/project),
   [`runtime`](packages/runtime), [`ui`](packages/ui) and [`editor`](packages/editor);
 - the modules, one package each — [`audio`](modules/audio), [`particles`](modules/particles),
-  [`player-controller`](modules/player-controller) —, which an app takes one by one, a line for each layer it builds;
+  [`physics`](modules/physics), [`player-controller`](modules/player-controller) —, which an app takes one by one, a line
+  for each layer it builds;
 - the [command line](#-command-line), [`cli`](apps/cli).
 
 **One number for all of them, always the same.** They are published together and pinned to each other: install

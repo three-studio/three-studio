@@ -5,21 +5,26 @@ or free flight, by keyboard and mouse, or by on-screen sticks from the first tou
 and the steps its settings allow, and carries the game's camera.
 
 ```bash
-npm install @three-studio/player-controller @three-studio/core @three-studio/runtime three
+npm install @three-studio/player-controller @three-studio/physics @three-studio/core @three-studio/runtime three
 ```
 
-An app takes a part per layer it builds, each after the kernel's own. A game takes two:
+An app takes a part per layer it builds, each after the kernel's own and after physics', which it walks through. A game takes
+two:
 
 ```ts
 import { activateCore } from '@three-studio/core';
+import * as physicsCore from '@three-studio/physics/core';
+import * as physicsRuntime from '@three-studio/physics/runtime';
 import * as playerControllerCore from '@three-studio/player-controller/core';
 import * as playerControllerRuntime from '@three-studio/player-controller/runtime';
 import { activateRuntime, createRuntimeRegistries } from '@three-studio/runtime';
 
 const registries = createRuntimeRegistries();
 activateCore(registries);
+physicsCore.activate(registries);
 playerControllerCore.activate(registries);
 activateRuntime(registries);
+physicsRuntime.activate(registries);
 playerControllerRuntime.activate(registries);
 ```
 

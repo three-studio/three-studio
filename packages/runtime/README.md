@@ -4,10 +4,9 @@ The game runtime of [Three Studio](https://github.com/three-studio/three-studio)
 editor built on Three.js, React and Electron.
 
 It takes a scene document from [`@three-studio/core`](https://www.npmjs.com/package/@three-studio/core)
-and runs it: three.js (WebGPU with a WebGL fallback) for rendering, Rapier for physics, and a script host
-for user behaviours. It is what an exported web build ships, and what the editor plays a scene with. It
-never imports the editor. What else a game does — its sound, for one — comes from modules, each a package
-of its own.
+and runs it: three.js (WebGPU with a WebGL fallback) for rendering, and a script host for user behaviours.
+It is what an exported web build ships, and what the editor plays a scene with. It never imports the editor.
+What else a game does — its physics, its sound — comes from modules, each a package of its own.
 
 ```bash
 npm install @three-studio/runtime @three-studio/core three
@@ -58,7 +57,7 @@ no size of its own shows a corner of the game, as large as the screen's pixel ra
 </html>
 ```
 
-The world owns the scene graph, the physics and the behaviours, and none of the rest: the
+The world owns the scene graph, what simulates in it and the behaviours, and none of the rest: the
 renderer, the loaded files, the clock and the loop are the page's. That is what lets the editor play a scene
 in its own viewport with the code an exported build runs.
 
@@ -200,7 +199,6 @@ Three Studio runs three 0.185.1 with a patch, which this package ships. Without 
 | **World** | fixed-step loop, the phases of a frame, subsystems and component systems, mesh batching |
 | **Scenes** | `Game` (one world per game; load, loading scene, activate, cancel), `SceneBinder` (document → three objects) |
 | **Rendering** | `createRenderer` — WebGPU, falling back to WebGL —, `RenderHost` — the world, its post-processing, the layers over it |
-| **Physics** | `PhysicsWorld` — Rapier rigid bodies, colliders, joints, characters and queries |
 | **Scripting** | `Behaviour` and the lifecycle hooks (`onAwake` / `onStart` / `onUpdate` / `onFixedUpdate` / `onLateUpdate` / `onDestroy`), declared editable properties, entities reached through handles (`this.entity`, `this.world.entity(id)`, `find(type)` under one) and moved through the transform the world draws, and what each feature gives scripts by contribution (`scriptMembers`) |
 | **Assets** | model loading for glTF / GLB / FBX / OBJ, import settings applied the same way the editor applies them, one cache for the files a game holds |
 

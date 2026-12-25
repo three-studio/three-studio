@@ -1,5 +1,6 @@
 import { findComponent } from '@three-studio/core';
-import { inputOf, physicsOf, type BehaviourDefinition } from '@three-studio/runtime';
+import { physicsOf } from '@three-studio/physics/runtime';
+import { inputOf, type BehaviourDefinition } from '@three-studio/runtime';
 import { PlayerController } from './PlayerController';
 import { holdTouchControls } from './touch';
 

@@ -1,5 +1,6 @@
-import { createDefaultLayer, physicsLayers, rigidbodyType, type CollisionLayer } from '@three-studio/core';
-import { Behaviour, physicsOf } from '@three-studio/runtime';
+import { createDefaultLayer, physicsLayers, rigidbodyType, type CollisionLayer } from '@three-studio/physics/core';
+import { physicsOf } from '@three-studio/physics/runtime';
+import { Behaviour } from '@three-studio/runtime';
 import { Vector3 } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { settingsWith } from '../../../packages/core/test/fixtures';
@@ -19,7 +20,7 @@ import {
   takeTheBrowserBack,
   withBody,
   withScript,
-} from '../../../packages/runtime/test/physics/rig';
+} from '../../physics/test/rig';
 import { gameRegistries } from './registries';
 import { player } from './rig';
 

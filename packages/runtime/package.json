@@ -15,13 +15,11 @@
   "publishConfig": {
     "access": "public"
   },
-  "description": "Game runtime: three.js rendering, Rapier physics, script host. Must never import @three-studio/editor.",
+  "description": "Game runtime: three.js rendering, scenes and frames, script host. Must never import @three-studio/editor.",
   "keywords": [
     "three-studio",
     "threejs",
     "webgpu",
-    "rapier",
-    "physics",
     "game-engine"
   ],
   "engines": {
@@ -44,7 +42,6 @@
     "prepack": "node ../../tools/packages/build.ts"
   },
   "dependencies": {
-    "@dimforge/rapier3d-compat": "0.21.0",
     "@three-studio/core": "0.6.0"
   },
   "//peerDependencies": "three is a peer and not a dependency: the whole package is built around `three/webgpu`, and a second copy of three in a consumer's tree makes every `instanceof` across the boundary fail.",

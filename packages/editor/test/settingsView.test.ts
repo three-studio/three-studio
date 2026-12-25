@@ -77,7 +77,6 @@ describe('the pages', () => {
     expect(settingsPages(registries).map((page) => `${page.scope} ${page.label}`)).toEqual([
       'project Project',
       'project Rendering',
-      'project Physics',
       'application Editor',
       'application Devices',
       'application Shortcuts',
@@ -136,7 +135,6 @@ describe('the pages', () => {
     expect(settingsPages(own).map((page) => page.label)).toEqual([
       'Project',
       'Rendering',
-      'Physics',
       'absent',
       'Editor',
       'Devices',
