@@ -1,6 +1,6 @@
 import { createDefaultLayer, physicsLayers, type CollisionLayer } from '@three-studio/physics/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { collisionGroups, layerBits } from '../src/runtime/layers';
+import { collisionGroups, layerBits } from '../src/runtime/rapier/layers';
 import {
   ground,
   onLayer,

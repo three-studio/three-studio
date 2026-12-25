@@ -17,7 +17,7 @@ import {
   type CollisionLayer,
 } from '@three-studio/physics/core';
 import type { SceneBinder } from '@three-studio/runtime';
-import { ownMeshes } from './meshShape';
+import { ownMeshes } from './meshes';
 
 /** What physics' diagnostics read: the scene it was built from, and how. */
 export interface PhysicsSetup {

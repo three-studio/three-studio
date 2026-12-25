@@ -24,7 +24,8 @@ import {
 import { physicsSetupProblems } from './diagnostics';
 import type { Touch } from './PhysicsApi';
 import { providePhysics } from './physicsOf';
-import { PhysicsWorld, type ColliderOwner, type PhysicsEvent } from './PhysicsWorld';
+import { PhysicsWorld } from './PhysicsWorld';
+import type { ColliderOwner, PhysicsEvent } from './types';
 
 /**
  * Rapier's world, stepped by the world's clock: handed each Rigid Body,

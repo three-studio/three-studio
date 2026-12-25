@@ -18,10 +18,10 @@ export function activate(registries: RuntimeRegistries): Disposable {
 }
 
 export { PhysicsWorld, applyWorldTransform, jointPose, worldPose } from './PhysicsWorld';
-export type { DebugLines } from './PhysicsWorld';
+export type { DebugLines } from './types';
 export { collisionsOf, physicsDebugLines, physicsOf } from './physicsOf';
 export type { PhysicsScriptMembers, ScriptPhysics } from './scriptMembers';
-export { collectVertices, ownMeshes } from './meshShape';
+export { collectVertices, ownMeshes } from './meshes';
 export type {
   BodyHandle,
   CharacterController,

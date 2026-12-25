@@ -1,7 +1,8 @@
 import type { Disposable } from '@three-studio/core';
 import type { EntityChannel, World } from '@three-studio/runtime';
 import type { PhysicsApi, Touch } from './PhysicsApi';
-import type { DebugLines, PhysicsWorld } from './PhysicsWorld';
+import type { PhysicsWorld } from './PhysicsWorld';
+import type { DebugLines } from './types';
 
 /** What physics provides a world: its solver, and the channel it publishes collisions on. */
 interface Provided {

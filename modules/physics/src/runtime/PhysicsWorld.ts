@@ -20,10 +20,8 @@ import {
   jointEnds,
   linkedPhysicsMaterial,
   type BodyType,
-  type BuiltShape,
   type ColliderComponent,
   type ColliderShape,
-  type CombineRule,
   type JointComponent,
   type PhysicsMaterialDef,
   type CollisionLayer,
@@ -34,8 +32,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { Euler, Matrix4, Quaternion, Vector3, type Mesh, type Object3D } from 'three/webgpu';
 import { Character } from './Character';
 import { Joint, holdingPose, type JointBodies, type JointPose, type Placed } from './joints';
-import { collisionGroups, layerBits } from './layers';
-import { describeMesh, ownMeshes } from './meshShape';
+import { collectVertices, ownMeshes } from './meshes';
 import type {
   BodyHandle,
   CharacterController,
@@ -46,6 +43,10 @@ import type {
   QueryOptions,
   RaycastHit,
 } from './PhysicsApi';
+import { SolverCollider, type ColliderBuild } from './rapier/collider';
+import { collisionGroups, layerBits } from './rapier/layers';
+import { describePrimitive } from './rapier/shapes';
+import type { DebugLines, PhysicsEvent } from './types';
 import { isFiniteVec, unitQuat, unitVec } from './values';
 
 /**
@@ -135,7 +136,9 @@ class Body implements BodyHandle {
    * has none.
    */
   get collider(): RAPIER.Collider | null {
-    for (const built of this.colliders) if (built.owner.entity.id === this.entityId) return built.collider;
+    for (const { collider } of this.colliders) {
+      if (collider.owner.entity.id === this.entityId) return SolverCollider.rapierOf(collider);
+    }
     return null;
   }
 
@@ -442,9 +445,6 @@ const _worldScale = new Vector3();
 const _parentInverse = new Matrix4();
 const _carrierPosition = new Vector3();
 const _carrierQuaternion = new Quaternion();
-const _colliderEuler = new Euler();
-const _colliderRotation = new Quaternion();
-const _colliderPosition = new Vector3();
 
 /** A pose on a body, in its frame. */
 interface Frame {
@@ -455,48 +455,9 @@ interface Frame {
 /** A primitive's: no meshes behind it. */
 const NO_MESHES: readonly Mesh[] = [];
 
-/** Whose a collider is, which an event or a query names it by. */
-export interface ColliderOwner {
-  /** The entity it was built from: its record, kept so that one destroyed since is still named. */
-  readonly entity: EntityDoc;
-  /** That entity's container, whose own meshes a mesh collider is built from. */
-  readonly object: Object3D;
-  /** The entity whose body it rides: the same one on its own body. */
-  readonly body: EntityId;
-}
-
-/**
- * Two colliders that started or stopped touching in a tick, by entity, named
- * after the hook that hears it: Rapier's handles stay in this module. A
- * trigger is a pair with a sensor in it, an overlap with no contact to
- * describe.
- */
-export type PhysicsEvent = { readonly a: ColliderOwner; readonly b: ColliderOwner } & (
-  | {
-      readonly kind: 'collisionEnter';
-      /** Seen from `a`: `b` is pushed the other way. */
-      readonly contact: Omit<Collision, 'other'>;
-    }
-  | { readonly kind: 'collisionExit' | 'triggerEnter' | 'triggerExit' }
-);
-
-/**
- * What Rapier's debug view draws: line segments, two points of three floats
- * each in `vertices`, and an RGBA colour of four floats per point in `colors` —
- * Rapier's own, which tell fixed, dynamic and kinematic bodies apart and dim a
- * sleeping one.
- */
-export interface DebugLines {
-  readonly vertices: Float32Array;
-  readonly colors: Float32Array;
-}
-
-/**
- * A collider the world built: whom an event names for it, and what it was
- * built from, which a patch builds it from again.
- */
+/** A collider the world built, and what it was built from, which a patch builds it from again. */
 interface Built {
-  readonly owner: ColliderOwner;
+  readonly collider: SolverCollider;
   /** Its Collider as last applied, when built and by each patch since. */
   component: ColliderComponent;
   /**
@@ -508,7 +469,6 @@ interface Built {
   readonly scale: Vector3;
   /** Its entity's place on the body. */
   readonly frame: Frame;
-  readonly collider: RAPIER.Collider;
 }
 
 /** What a physics world is built from, and reads as it mounts what it is handed. */
@@ -696,7 +656,7 @@ export class PhysicsWorld implements PhysicsApi {
         break;
       case 'collider': {
         const built = this.carried.get(entityId)?.find((each) => each.component.id === next.id);
-        const body = built && this.bodies.get(built.owner.body);
+        const body = built && this.bodies.get(built.collider.owner.body);
         if (!built || !body) return;
         this.tuneCollider(built, next, body, false);
         this.weighAgain(body);
@@ -1007,7 +967,7 @@ export class PhysicsWorld implements PhysicsApi {
     if (!hit || !met) return null;
     const { x, y, z } = hit.normal;
     return {
-      entity: this.handleOf(met.owner.entity, met.owner.object),
+      entity: this.handleOf(met.collider.owner.entity, met.collider.owner.object),
       point: ray.pointAt(hit.timeOfImpact),
       normal: { x, y, z },
       distance: hit.timeOfImpact,
@@ -1081,50 +1041,23 @@ export class PhysicsWorld implements PhysicsApi {
   }
 
   /**
-   * A built collider given a Collider's values, its handle kept: the table of
-   * owners stands, a character sweeps its tuned shape on its tuned layer, and
-   * the queries find it as tuned from the next tick.
+   * A built collider given a Collider's values, its handle kept.
    *
    * A mesh's shape is built again only when its build, its body's type
    * (`reshape`) or its entity's meshes moved: it is built from their vertices,
-   * which a friction slider must not pay at every step of a drag. Rapier
-   * builds any other shape in no time.
+   * which a friction slider must not pay at every step of a drag.
    */
   private tuneCollider(built: Built, component: ColliderComponent, body: Body, reshape: boolean): void {
-    const { collider } = built;
+    const { object } = built.collider.owner;
     const was = built.component.shape;
-    const meshes = component.shape.kind === 'mesh' ? ownMeshes(built.owner.object) : NO_MESHES;
+    const meshes = component.shape.kind === 'mesh' ? ownMeshes(object) : NO_MESHES;
     const keeps =
       !reshape &&
       component.shape.kind === 'mesh' &&
       was.kind === 'mesh' &&
       component.shape.build === was.build &&
       sameMeshes(meshes, built.meshes);
-    const desc = describeCollider(
-      component,
-      built.owner.object,
-      built.scale,
-      body.rigidbody?.bodyType ?? 'fixed',
-      built.frame,
-      this.materialOf(component),
-      this.groupsOf(component.layer),
-      keeps ? collider.shape : undefined,
-    );
-    if (desc.shape !== collider.shape) collider.setShape(desc.shape);
-    // The offset whether it moved or not. Rapier keeps a contact's friction and
-    // bounce from when it was made: a box resting on a slope held at friction
-    // 0 until its collider's offset was set again, which remade its contacts
-    // with the new values, and reported no event.
-    collider.setTranslationWrtParent(desc.translation);
-    collider.setRotationWrtParent(desc.rotation);
-    collider.setFriction(desc.friction);
-    collider.setRestitution(desc.restitution);
-    collider.setFrictionCombineRule(desc.frictionCombineRule);
-    collider.setRestitutionCombineRule(desc.restitutionCombineRule);
-    collider.setSensor(desc.isSensor);
-    collider.setCollisionGroups(desc.collisionGroups);
-    collider.setActiveEvents(desc.activeEvents);
-    collider.setActiveCollisionTypes(desc.activeCollisionTypes);
+    built.collider.tune(this.describe(component, object, built.scale, built.frame, body), keeps);
     built.component = component;
     built.meshes = meshes;
   }
@@ -1136,7 +1069,9 @@ export class PhysicsWorld implements PhysicsApi {
    * next step and never moved. `wakeUp()` did.
    */
   private weighAgain(body: Body): void {
-    if (body.rigidbody) weigh(body.rapier, body.colliders.map(({ collider }) => collider), body.rigidbody.mass);
+    if (body.rigidbody) {
+      weigh(body.rapier, body.colliders.map(({ collider }) => SolverCollider.rapierOf(collider)), body.rigidbody.mass);
+    }
     if (body.rapier.isDynamic()) body.rapier.wakeUp();
   }
 
@@ -1206,11 +1141,11 @@ export class PhysicsWorld implements PhysicsApi {
     const bodyId = components.length === 0 ? null : (bodyOf(this.scene, carrierId) ?? carrierId);
     const kept: Built[] = [];
     for (const built of this.carried.get(carrierId) ?? []) {
-      if (built.owner.body === bodyId && components.some((component) => component.id === built.component.id)) {
+      if (built.collider.owner.body === bodyId && components.some((component) => component.id === built.component.id)) {
         kept.push(built);
         continue;
       }
-      const left = this.bodies.get(built.owner.body);
+      const left = this.bodies.get(built.collider.owner.body);
       this.unbuild(built);
       if (left) reweigh.add(left);
     }
@@ -1247,35 +1182,63 @@ export class PhysicsWorld implements PhysicsApi {
       frame.quaternion.multiply(_carrierQuaternion);
     }
 
-    const material = this.materialOf(component);
-    const groups = this.groupsOf(component.layer);
-    const bodyType = body.rigidbody?.bodyType ?? 'fixed';
-    const collider = this.world.createCollider(
-      describeCollider(component, carrier, scale, bodyType, frame, material, groups),
+    const collider = new SolverCollider(
+      this.world,
       body.rapier,
+      { entity, object: carrier, body: body.entityId },
+      this.describe(component, carrier, scale, frame, body),
+      this.groupsOf,
     );
     const meshes = component.shape.kind === 'mesh' ? ownMeshes(carrier) : NO_MESHES;
-    const owner = { entity, object: carrier, body: body.entityId };
-    const built: Built = { owner, component, meshes, scale, frame, collider };
-    this.owners.set(collider.handle, built);
+    const built: Built = { collider, component, meshes, scale, frame };
+    this.owners.set(SolverCollider.rapierOf(collider).handle, built);
     body.colliders.push(built);
     return built;
   }
 
+  /**
+   * A collider as the solver takes it, which the build makes and a tune reads:
+   * built at its entity's world scale by the rules core's `colliderGeometry`
+   * writes down for the type of the body it rides; set off and turned on that
+   * body by its own centre and rotation, carried through its entity's frame on
+   * it; with its material's values and its layer.
+   */
+  private describe(
+    collider: ColliderComponent,
+    object: Object3D,
+    scale: Vector3,
+    frame: Frame,
+    body: Body,
+  ): ColliderBuild {
+    const bodyType: BodyType = body.rigidbody?.bodyType ?? 'fixed';
+    const { shape, position, rotation } = colliderGeometry(collider.shape, [scale.x, scale.y, scale.z], bodyType);
+    return {
+      shape,
+      position: new Vector3(...position).applyQuaternion(frame.quaternion).add(frame.position),
+      // three's Euler XYZ, which is the order `colliderGeometry` turns its axes in.
+      rotation: new Quaternion().setFromEuler(new Euler(...rotation)).premultiply(frame.quaternion),
+      material: this.materialOf(collider),
+      layer: collider.layer,
+      isSensor: collider.isSensor,
+      vertices: () => (shape.kind === 'mesh' ? collectVertices(object, shape.scale) : null),
+    };
+  }
+
   /** A collider given back, its owner kept until the next tick's events have named it. */
   private unbuild(built: Built): void {
-    const body = this.bodies.get(built.owner.body);
+    const body = this.bodies.get(built.collider.owner.body);
     const at = body?.colliders.indexOf(built) ?? -1;
     if (at >= 0) body?.colliders.splice(at, 1);
-    this.leaving.push(built.collider.handle);
-    this.world.removeCollider(built.collider, true);
+    const collider = SolverCollider.rapierOf(built.collider);
+    this.leaving.push(collider.handle);
+    this.world.removeCollider(collider, true);
   }
 
   /** A body of another kind now: its colliders given back, their carriers into `carriers`, and the body taken away. */
   private takeDown(body: Body, carriers: Set<EntityId>): void {
     for (const built of [...body.colliders]) {
-      carriers.add(built.owner.entity.id);
-      this.carried.delete(built.owner.entity.id);
+      carriers.add(built.collider.owner.entity.id);
+      this.carried.delete(built.collider.owner.entity.id);
       this.unbuild(built);
     }
     this.removeBody(body);
@@ -1360,7 +1323,7 @@ export class PhysicsWorld implements PhysicsApi {
       const b = this.owners.get(second);
       // Every collider the world builds is in the table.
       if (!a || !b) continue;
-      const sides = { a: a.owner, b: b.owner };
+      const sides = { a: a.collider.owner, b: b.collider.owner };
       const pair = first < second ? `${first} ${second}` : `${second} ${first}`;
       if (started ? a.component.isSensor || b.component.isSensor : this.triggers.has(pair)) {
         if (started) this.triggers.add(pair);
@@ -1369,7 +1332,7 @@ export class PhysicsWorld implements PhysicsApi {
       } else if (!started) {
         heard.push({ ...sides, kind: 'collisionExit' });
       } else {
-        heard.push({ ...sides, kind: 'collisionEnter', contact: this.contactOf(a.collider, b.collider) });
+        heard.push({ ...sides, kind: 'collisionEnter', contact: this.contactOf(SolverCollider.rapierOf(a.collider), SolverCollider.rapierOf(b.collider)) });
       }
     }
   }
@@ -1449,7 +1412,7 @@ export class PhysicsWorld implements PhysicsApi {
       undefined,
       excluded,
       (collider) => {
-        const entity = this.owners.get(collider.handle)?.owner.entity;
+        const entity = this.owners.get(collider.handle)?.collider.owner.entity;
         return (
           entity !== undefined &&
           this.scene.entities.get(entity.id) === entity &&
@@ -1497,7 +1460,7 @@ export class PhysicsWorld implements PhysicsApi {
     // frame: a wall's face 4.5 m ahead read (0, 1, −4.5), where it stands.
     const { witness1: point, normal1: normal } = hit;
     return {
-      entity: this.handleOf(met.owner.entity, met.owner.object),
+      entity: this.handleOf(met.collider.owner.entity, met.collider.owner.object),
       point: { x: point.x, y: point.y, z: point.z },
       normal: { x: normal.x, y: normal.y, z: normal.z },
       distance: hit.time_of_impact,
@@ -1522,7 +1485,7 @@ export class PhysicsWorld implements PhysicsApi {
       held,
       (collider) => {
         const met = this.owners.get(collider.handle);
-        if (met) found.add(this.handleOf(met.owner.entity, met.owner.object));
+        if (met) found.add(this.handleOf(met.collider.owner.entity, met.collider.owner.object));
         return true;
       },
       ...this.scope(options, () => false),
@@ -1550,27 +1513,6 @@ function sameMeshes(a: readonly Mesh[], b: readonly Mesh[]): boolean {
   for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
   return true;
 }
-
-/** Each rule as Rapier names it. */
-const COMBINE_RULES: Record<CombineRule, RAPIER.CoefficientCombineRule> = {
-  average: RAPIER.CoefficientCombineRule.Average,
-  min: RAPIER.CoefficientCombineRule.Min,
-  multiply: RAPIER.CoefficientCombineRule.Multiply,
-  max: RAPIER.CoefficientCombineRule.Max,
-};
-
-/**
- * The pairs a sensor is checked in: Rapier's default ones, which need a
- * dynamic body on one side, and a kinematic body meeting a fixed or another
- * kinematic one. With the default alone a fixed sensor never saw the player,
- * whose body is kinematic, walk through it. So a trigger sees whatever moves —
- * the player, a script's character, a moving platform —, as in Unity's matrix,
- * and two fixed colliders still never meet.
- */
-const SENSOR_PAIRS =
-  RAPIER.ActiveCollisionTypes.DEFAULT |
-  RAPIER.ActiveCollisionTypes.KINEMATIC_FIXED |
-  RAPIER.ActiveCollisionTypes.KINEMATIC_KINEMATIC;
 
 /**
  * A body given its Rigid Body's mass, shared out among its colliders.
@@ -1637,81 +1579,6 @@ function describeBody(rigidbody: RigidBodyComponent | null): RAPIER.RigidBodyDes
 }
 
 /**
- * A collider as Rapier takes it, on one desc that the build creates and a tune
- * reads: built at its entity's world scale by the rules core's
- * `colliderGeometry` writes down for the type of the body it rides; set off
- * and turned on that body by its own centre and rotation, carried through its
- * entity's frame on it; with its material's values, its layer's groups and
- * the events it reports.
- *
- * Around `shape` when one is given: the shape a built collider has, which a
- * tune keeps where it would only build the same one again.
- */
-function describeCollider(
-  collider: ColliderComponent,
-  object: Object3D,
-  scale: Vector3,
-  bodyType: BodyType,
-  frame: Frame,
-  material: PhysicsMaterialDef,
-  groups: number,
-  shape?: RAPIER.Shape,
-): RAPIER.ColliderDesc {
-  const { x: sx, y: sy, z: sz } = scale;
-  const { shape: built, position, rotation } = colliderGeometry(collider.shape, [sx, sy, sz], bodyType);
-  _colliderPosition.set(...position).applyQuaternion(frame.quaternion).add(frame.position);
-  // three's Euler XYZ, which is the order `colliderGeometry` turns its axes in.
-  _colliderRotation.setFromEuler(_colliderEuler.set(...rotation)).premultiply(frame.quaternion);
-  return (
-    (shape ? new RAPIER.ColliderDesc(shape) : describeShape(built, object))
-      .setTranslation(_colliderPosition.x, _colliderPosition.y, _colliderPosition.z)
-      .setRotation(_colliderRotation)
-      .setFriction(material.friction)
-      .setRestitution(material.restitution)
-      .setFrictionCombineRule(COMBINE_RULES[material.frictionCombine])
-      .setRestitutionCombineRule(COMBINE_RULES[material.restitutionCombine])
-      .setSensor(collider.isSensor)
-      // Every collider, not the sensors alone: one matrix decides what
-      // touches, what a sensor sees and what a character sweeps, its
-      // collider's groups being its sweep's filter. Rapier tests the groups
-      // beside a sensor's active types, not instead of them: a fixed sensor
-      // with the kinematic pairs below saw nothing on a layer its own ignores.
-      .setCollisionGroups(groups)
-      // Every collider asks. Rapier reports a pair when either side does, so
-      // what a pair reports never depends on which side asked; and only when
-      // it changes, so a scene at rest reports nothing.
-      .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS)
-      .setActiveCollisionTypes(collider.isSensor ? SENSOR_PAIRS : RAPIER.ActiveCollisionTypes.DEFAULT)
-  );
-}
-
-function describeShape(shape: BuiltShape, object: Object3D): RAPIER.ColliderDesc {
-  return shape.kind === 'mesh' ? describeMesh(object, shape) : primitiveDesc(shape);
-}
-
-/** A shape with no mesh behind it, as Rapier builds it: a collider's, and a query's. */
-function primitiveDesc(shape: Exclude<BuiltShape, { kind: 'mesh' }>): RAPIER.ColliderDesc {
-  switch (shape.kind) {
-    case 'box':
-      return shape.rounding > 0
-        ? RAPIER.ColliderDesc.roundCuboid(...shape.halfExtents, shape.rounding)
-        : RAPIER.ColliderDesc.cuboid(...shape.halfExtents);
-    case 'sphere':
-      return RAPIER.ColliderDesc.ball(shape.radius);
-    case 'capsule':
-      return RAPIER.ColliderDesc.capsule(shape.halfHeight, shape.radius);
-    case 'cylinder':
-      return shape.rounding > 0
-        ? RAPIER.ColliderDesc.roundCylinder(shape.halfHeight, shape.radius, shape.rounding)
-        : RAPIER.ColliderDesc.cylinder(shape.halfHeight, shape.radius);
-    case 'cone':
-      return shape.rounding > 0
-        ? RAPIER.ColliderDesc.roundCone(shape.halfHeight, shape.radius, shape.rounding)
-        : RAPIER.ColliderDesc.cone(shape.halfHeight, shape.radius);
-  }
-}
-
-/**
  * A query's shape, measured as a Collider is: through `colliderGeometry`, at
  * scale 1, so a box reads its full size and a capsule its height from end to
  * end, as the Collider pane shows them — and a capsule shorter than it is wide
@@ -1720,7 +1587,7 @@ function primitiveDesc(shape: Exclude<BuiltShape, { kind: 'mesh' }>): RAPIER.Col
  */
 function queryShape(shape: ColliderShape): RAPIER.Shape | null {
   const { shape: built } = colliderGeometry(shape, [1, 1, 1], undefined);
-  return built.kind === 'mesh' ? null : primitiveDesc(built).shape;
+  return built.kind === 'mesh' ? null : describePrimitive(built).shape;
 }
 
 /**
