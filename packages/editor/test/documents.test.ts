@@ -17,6 +17,7 @@ import {
   instancedId,
   jointType,
   noOverrides,
+  prefabInstanceOf,
   putComponent,
   rigidbodyType,
   scriptType,
@@ -53,7 +54,7 @@ import {
   setEntityVisible,
   setTransform,
 } from '../src/commands/sceneCommands';
-import { unpackPrefabInstance } from '../src/commands/prefabCommands';
+import { createPrefabFromEntity, unpackPrefabInstance } from '../src/commands/prefabCommands';
 import { fitColliderToMesh } from '../src/components/collider/fit';
 import {
   activeDocument,
@@ -1134,6 +1135,68 @@ describe('references to the entities copied with them', () => {
     expect(unpackedFrame).toBeDefined();
     expect(unpackedFrame).not.toBe(instancedId(host, frame.entity.id));
     expect(findComponent(scene(), copyOf('Door'), 'joint')?.connectedEntity).toBe(unpackedFrame);
+  });
+});
+
+/*
+ * An entity a prefab is made of is called something else from then on, and one
+ * unpacked too: `crate` is drawn as `crate/crate`, and the instance left under
+ * the id it had carries none of its components.
+ */
+describe('what the scene names in a prefab', () => {
+  /** Create Prefab under the entity's name, its file the library's alone. */
+  async function makePrefab(id: EntityId): Promise<void> {
+    vi.spyOn(services.dialogs, 'askForText').mockResolvedValue(assertDefined(scene().entities.get(id), 'the entity').name);
+    vi.spyOn(services.assets, 'createDocument').mockImplementation(async (kind, _name, document, assetId) => {
+      seedDocuments(services.assets, kind, new Map(services.assets.library(kind).documents).set(assetId, document));
+      return assetId;
+    });
+    await createPrefabFromEntity(registries, { ...services, notifications: quiet() }, id);
+  }
+
+  it('is what it was once the prefab is made, or unpacked, one inside the other', async () => {
+    const [GUARD, AIM] = [fixedId('asset', 'guard'), fixedId('asset', 'aim')];
+    const brain = { ...scriptType.create(), assetId: AIM };
+    const guard = createEntity('Guard', [brain]);
+    seedDocuments(services.assets, prefabKind, new Map([[GUARD, { ...prefabWith('Guard', [guard], guard.entity.id), id: GUARD }]]));
+    const crate = addEntity(documents, createEntity('Crate', [rigidbodyType.create()]));
+    const lamp = addEntity(documents, createEntity('Lamp', [createLight('point')]), crate);
+    const rope = addEntity(documents, createEntity('Rope', [rigidbodyType.create(), { ...jointType.create(), connectedEntity: crate }]));
+    const pond = addEntity(documents, createEntity('Pond', [{ ...waterType.create(), sun: { kind: 'light', entity: lamp } }]));
+    const aiming = { [guard.entity.id]: { components: { [brain.id]: { props: { target: lamp } } } } };
+    const post = addEntity(documents, createEntity('Post', [{ ...createPrefabInstance(GUARD), overrides: aiming }]));
+    const bystander = addEntity(documents, createEntity('Bystander', [{ ...jointType.create(), connectedEntity: rope }]));
+    const before = scene();
+
+    /** What each names, as it is drawn: its name, and what it carries. */
+    const named = (): unknown => {
+      const { scene: drawn } = documents.expanded();
+      const sun = findComponent(drawn, pond, 'water')?.sun;
+      const ids = {
+        rope: findComponent(drawn, rope, 'joint')?.connectedEntity,
+        pond: sun?.kind === 'light' ? sun.entity : undefined,
+        guard: findComponent(drawn, instancedId(post, guard.entity.id), 'script')?.props['target'],
+      };
+      return Object.entries(ids).map(([by, id]) => {
+        const entity = [...drawn.entities.values()].find((candidate) => candidate.id === id);
+        return [by, entity?.name, entity && componentsOf(registries, drawn, entity.id).map(({ type }) => type)];
+      });
+    };
+    const asMade = [['rope', 'Crate', ['rigidbody']], ['pond', 'Lamp', ['light']], ['guard', 'Lamp', ['light']]];
+    expect(named()).toEqual(asMade);
+
+    const unpack = (id: EntityId): void => unpackPrefabInstance(registries, { ...services, notifications: quiet() }, id);
+    const placementOf = (name: string): EntityId =>
+      assertDefined([...scene().entities.values()].find((it) => it.name === name && prefabInstanceOf(scene(), it.id))?.id, name);
+    for (const gesture of [() => makePrefab(lamp), () => makePrefab(crate), () => unpack(crate), () => unpack(placementOf('Lamp'))]) {
+      await gesture();
+      expect(named()).toEqual(asMade);
+    }
+
+    // What names none of them is left the very component it was: nothing drawn from it is made again.
+    expect(findComponent(scene(), bystander, 'joint')).toBe(findComponent(before, bystander, 'joint'));
+    for (let step = 0; step < 4; step += 1) documents.undo();
+    expect(scene()).toEqual(before);
   });
 });
 

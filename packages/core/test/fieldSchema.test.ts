@@ -542,7 +542,7 @@ describe('the references of nested data', () => {
     expect(lampPlan.candidates(lampPlan.defaults)).toEqual([]);
   });
 
-  it('are renamed where they name an entity — its fields, and the candidates equal to an id — in a value of their own', () => {
+  it('are renamed where they name an entity — its fields, and the candidates equal to an id — in a value of their own, or the value itself where none is', () => {
     const given = {
       ...lampPlan.defaults,
       follow: target,
@@ -554,7 +554,7 @@ describe('the references of nested data', () => {
 
     expect(renamed).toEqual({ ...given, follow: copy, props: { aim: copy, label: 'hello', count: 2 } });
     expect(given.follow).toBe(target);
-    expect(lampPlan.renameEntities(given, () => undefined)).toEqual(given);
+    expect(lampPlan.renameEntities(given, () => undefined)).toBe(given);
   });
 });
 

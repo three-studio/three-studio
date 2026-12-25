@@ -93,7 +93,8 @@ export function assetChoices(assets: readonly AssetEntry[], kind: string | undef
 }
 
 /**
- * The scene's entities as a picker offers them: an id by its label.
+ * The scene's entities, or those `among` them, as a picker offers them: an id
+ * by its label.
  *
  * A name no other entity shares is its label. A shared one is labelled with
  * its ancestors' names, `Cart (1) / Chassis`, and a path still shared gains its
@@ -101,8 +102,11 @@ export function assetChoices(assets: readonly AssetEntry[], kind: string | undef
  * last entity of each name was the only one listed, so a second cart's chassis
  * could not be picked — and Duplicate keeps a copy's children's names.
  */
-export function entityChoices(scene: SceneDoc): Record<string, string> {
-  const entities = [...scene.entities.values()];
+export function entityChoices(
+  scene: SceneDoc,
+  among: Iterable<EntityDoc> = scene.entities.values(),
+): Record<string, string> {
+  const entities = [...among];
   const sharing = new Map<string, number>();
   for (const { name } of entities) sharing.set(name, (sharing.get(name) ?? 0) + 1);
 

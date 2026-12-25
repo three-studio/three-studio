@@ -99,7 +99,7 @@ export class InspectorBinding {
     target: InspectorTarget,
     actions: AssetFieldActions,
   ) {
-    this.binder = new PaneBinder(container, [assetFieldBundle(actions)], () => services.documents.content());
+    this.binder = new PaneBinder(container, [assetFieldBundle(actions)], () => services.documents.expanded().scene);
 
     if (target.kind === 'scene') {
       this.buildScene();

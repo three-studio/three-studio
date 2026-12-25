@@ -270,8 +270,8 @@ export interface FieldPlan<S extends Schema> {
    * The value with each entity it names replaced by `rename`'s answer, where
    * there is one: its entity fields, and the candidate strings equal to an id.
    * What a copy needs, for the references inside the copied set to name the
-   * copies. A value of its own, decoded again; the value itself when the
-   * schema can name no entity.
+   * copies. A value of its own, decoded again; the value itself where none of
+   * them is renamed.
    */
   renameEntities(value: Infer<S>, rename: (id: EntityId) => EntityId | undefined): Infer<S>;
   /** A union field's variant at its defaults, under its `kind`: what choosing it in the selector writes. A new value each time. */
@@ -911,8 +911,16 @@ export function planFields<const S extends Schema>(schema: S): FieldPlan<S> {
       collectCandidates(root, value, out);
       return out;
     },
-    renameEntities: (value, rename) =>
-      root.holds.entity || root.holds.candidates ? rebuilt(renamed(root, value, rename), 'A renamed value') : value,
+    renameEntities: (value, rename) => {
+      if (!root.holds.entity && !root.holds.candidates) return value;
+      let any = false;
+      const out = renamed(root, value, (id) => {
+        const to = rename(id);
+        any ||= to !== undefined;
+        return to;
+      });
+      return any ? rebuilt(out, 'A renamed value') : value;
+    },
     createVariant: (field, variant) => {
       const union = Object.hasOwn(fields, field) ? fields[field] : undefined;
       const kind: string = variant;

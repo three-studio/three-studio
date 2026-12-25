@@ -202,7 +202,7 @@ describe('an entry’s file writes', () => {
     const cube = cubeIn(services);
     vi.spyOn(services.dialogs, 'askForText').mockResolvedValue('Crate');
 
-    await createPrefabFromEntity(services, cube);
+    await createPrefabFromEntity(registries, services, cube);
     const assetId = findComponent(services.documents.content(), cube, 'prefabInstance')?.assetId;
     expect(assetId).toBeDefined();
     expect([...main.prefabs.keys()]).toEqual([assetId]);
@@ -226,7 +226,7 @@ describe('an entry’s file writes', () => {
     const services = await windowOn(main);
     const cube = cubeIn(services);
     vi.spyOn(services.dialogs, 'askForText').mockResolvedValue('Crate');
-    await createPrefabFromEntity(services, cube);
+    await createPrefabFromEntity(registries, services, cube);
     const prefab = [...services.assets.library(prefabKind).documents.values()][0];
     if (prefab === undefined) throw new Error('no prefab was created');
 

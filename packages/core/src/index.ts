@@ -251,6 +251,7 @@ export {
   unknownComponentTypes,
   findAssetUsage,
   brokenReferencesOf,
+  eachComponent,
   findBrokenReferences,
   findPrefabInstances,
   isUsed,

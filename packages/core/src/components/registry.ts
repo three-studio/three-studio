@@ -142,7 +142,7 @@ export interface ComponentDefinition<C extends Component<string, object> = Compo
   /**
    * The component with each entity it names replaced by `rename`'s answer,
    * where there is one: what a copy needs, for the references inside the copied
-   * set to name the copies. The component itself when its type names none.
+   * set to name the copies. The component itself where none is renamed.
    */
   renameEntities(component: C, rename: (id: EntityId) => EntityId | undefined): C;
   /**

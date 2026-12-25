@@ -4,6 +4,7 @@ import {
   colliderType,
   createCamera,
   createColliderShape,
+  createEntity,
   createJointMotion,
   createLight,
   createLightEntity,
@@ -26,7 +27,7 @@ import {
 } from '@three-studio/core';
 import { Behaviour, NO_SCRIPTS, type ScriptProperties } from '@three-studio/runtime';
 import { afterEach, describe, expect, it } from 'vitest';
-import { sceneWith } from '../../core/test/fixtures';
+import { nest, sceneWith } from '../../core/test/fixtures';
 import { isSeparator, type FieldSpec } from '../src/inspector/fields';
 import { paneEntriesFor } from '../src/inspector/panes';
 import { SCENE_SCHEMA } from '../src/inspector/schema';
@@ -467,6 +468,19 @@ describe('the water\'s pane', () => {
     expect(sun.fromModel?.(lamp.entity.id)).toEqual({ kind: 'light', entity: lamp.entity.id });
     // A sun of its own starts from its defaults, whatever it was before.
     expect(sun.fromModel?.('custom')).toEqual({ kind: 'custom', direction: [0.70707, 0.70707, 0], color: '#ffffff' });
+  });
+
+  it('tells apart two lights of one name, as two instances of a prefab hold them', () => {
+    const [porch, yard] = [createEntity('Porch'), createEntity('Yard')];
+    const [first, second] = [createEntity('Lamp', [createLight('point')]), createEntity('Lamp', [createLight('point')])];
+    const scene = sceneWith([nest(porch, first), nest(yard, second), first, second]);
+
+    expect(row(waterType.create(), 'sun').optionsProvider?.(scene)).toEqual({
+      'Sky (scene sun)': 'sky',
+      'Porch / Lamp': first.entity.id,
+      'Yard / Lamp': second.entity.id,
+      Custom: 'custom',
+    });
   });
 
   it('shows its direction in degrees, and stores it in radians', () => {

@@ -86,8 +86,10 @@ export class PaneBinder {
    *   it. The asset slot is one, and it needs an import dialog and a dock —
    *   neither of which a binder should know how to reach. An import settings
    *   pane passes none: an importer declares no asset slot.
-   * @param scene The document a row's choices are read from — the entities an
-   *   entity row lists —, at the moment the row is built.
+   * @param scene The scene a row's choices are read from — the entities an
+   *   entity row lists —, at the moment the row is built. As it is drawn: a value
+   *   its row does not list shows as the first choice, so a rope tied to a crate
+   *   a prefab instance holds would read as tied to nothing.
    */
   constructor(
     container: HTMLElement,

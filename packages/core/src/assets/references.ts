@@ -110,7 +110,7 @@ export function findAssetUsage(
  * and a prefab — which is what these two functions have to guarantee, since one
  * says an asset ships and the other says nothing references it.
  */
-function* eachComponent(host: ComponentHost): Generator<[EntityId, ComponentDoc]> {
+export function* eachComponent(host: ComponentHost): Generator<[EntityId, ComponentDoc]> {
   for (const table of host.components.values()) {
     for (const [entityId, held] of table) {
       for (const component of held.values()) yield [entityId, component];

@@ -1,4 +1,5 @@
 import { entitiesWith, isRecord, variantDefaults, waterSchema } from '@three-studio/core';
+import { entityChoices } from '../../inspector/declaredFields';
 import { extendPane } from '../../inspector/fields';
 
 /** What the sky and a sun of the surface's own are offered as, beside the lights by name. */
@@ -28,7 +29,7 @@ export const pane = extendPane('water', {
                   .filter((entity) => entity !== undefined);
                 return {
                   'Sky (scene sun)': SKY,
-                  ...Object.fromEntries(lights.map((entity) => [entity.name, entity.id])),
+                  ...entityChoices(scene, lights),
                   Custom: CUSTOM,
                 };
               },

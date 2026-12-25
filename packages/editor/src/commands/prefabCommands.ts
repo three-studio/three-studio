@@ -9,6 +9,7 @@ import {
   createPrefabInstance,
   deleteComponent,
   dropComponentsOf,
+  eachComponent,
   type EntityDoc,
   type EntityId,
   expandPrefabs,
@@ -26,6 +27,7 @@ import {
   type PrefabInstanceComponent,
   prefabInstanceOf,
   prefabVariantOf,
+  putComponent,
   renamedId,
   renameEntityReferences,
   sameData,
@@ -42,6 +44,24 @@ import { defineCommand, type Command, type EditorContext } from './command';
 import { foldIntoPrefab, mergeOverrides } from './prefabOverrides';
 
 /**
+ * Has what `scene` names follow its entities to what they are called from now
+ * on. What names none of them is not written: it stays the very component it
+ * was, and nothing drawn from it is made again.
+ */
+function followRenamed(
+  registries: CoreRegistries,
+  scene: SceneDoc,
+  draft: SceneDoc,
+  renamed: ReadonlyMap<EntityId, EntityId>,
+): void {
+  for (const [entityId, component] of eachComponent(scene)) {
+    const definition = registries.components.get(component.type);
+    const followed = definition?.renameEntities(component, (id) => renamedId(renamed, id)) ?? component;
+    if (followed !== component) putComponent(draft, entityId, followed);
+  }
+}
+
+/**
  * Turns a selected entity and its children into a prefab asset, and replaces
  * it in the scene with an instance of that asset.
  *
@@ -50,7 +70,11 @@ import { foldIntoPrefab, mergeOverrides } from './prefabOverrides';
  * it. Leaving the original as loose entities would mean editing the prefab did
  * nothing to the thing you made it from, which nobody expects.
  */
-export async function createPrefabFromEntity(services: ViewportServices, entityId: EntityId): Promise<void> {
+export async function createPrefabFromEntity(
+  registries: CoreRegistries,
+  services: ViewportServices,
+  entityId: EntityId,
+): Promise<void> {
   const { assets, dialogs, notifications, documents } = services;
   const scene = documents.content();
   const entity = scene.entities.get(entityId);
@@ -70,6 +94,11 @@ export async function createPrefabFromEntity(services: ViewportServices, entityI
     // The prefab as this window read its file back, which is what an undo
     // finds there unless something changed it since.
     const created = assets.library(prefabKind).documents.get(assetId) ?? prefab;
+    // What each of its entities is called once the instance draws it, the one it
+    // is made of included: the instance takes that one's id and none of what it
+    // carried, so a rope tied to a crate would be left holding no body.
+    const renamed = new Map([...prefab.entities.keys()].map((id) => [id, instancedId(entityId, id)]));
+    const content = documents.content();
 
     documents.mutate(
       'Create prefab',
@@ -77,6 +106,7 @@ export async function createPrefabFromEntity(services: ViewportServices, entityI
         const target = draft.entities.get(entityId);
         if (!target) return;
 
+        followRenamed(registries, content, draft, renamed);
         // The sub-tree lives in the asset now; the scene keeps one entity that
         // points at it, and the transform that says where it stands.
         for (const id of collectDescendants(draft, entityId)) {
@@ -427,17 +457,20 @@ export function unpackPrefabInstance(
     const target = draft.entities.get(entityId);
     if (!target) return;
 
-    // The instance component goes; everything else the author put on the host
-    // stays, which is what "unpack" means.
-    for (const instance of findComponents(draft, entityId, 'prefabInstance')) {
-      deleteComponent(draft, entityId, instance.id);
-    }
-
     // Fresh ids. An expanded id names the instance it came from, and these
     // entities no longer belong to one — keeping it would leave every reader of
     // `instanceOwnerOf` pointing at an instance that does not exist any more.
     const renamed = new Map(produced.map((entity) => [entity.id, createEntityId()]));
     const rename = (id: EntityId) => renamed.get(id) ?? id;
+    // Before the instance goes: it may name its own contents, and written after
+    // it would be back.
+    followRenamed(registries, scene, draft, renamed);
+
+    // The instance component goes; everything else the author put on the host
+    // stays, which is what "unpack" means.
+    for (const instance of findComponents(draft, entityId, 'prefabInstance')) {
+      deleteComponent(draft, entityId, instance.id);
+    }
 
     for (const entity of produced) {
       const copy: EntityDoc = structuredClone(entity);
@@ -446,8 +479,8 @@ export function unpackPrefabInstance(
       copy.children = copy.children.map(rename);
       draft.entities.set(copy.id, copy);
       // Read from the expansion, not from the draft: these entities only exist
-      // in the expanded scene, and their components with them. The walk that
-      // renames them copies them too.
+      // in the expanded scene, and their components with them, made for this
+      // gesture alone.
       //
       // What they name among themselves follows them: a door's hinge named
       // `host/frame`, an id gone with the instance. Inside a prefab one of them
@@ -521,7 +554,7 @@ export const createPrefab = defineCommand({
   can: (ctx) => only(ctx) !== undefined,
   run: async (ctx) => {
     const entityId = only(ctx);
-    if (entityId !== undefined) await createPrefabFromEntity(ctx.services, entityId);
+    if (entityId !== undefined) await createPrefabFromEntity(ctx.registries, ctx.services, entityId);
   },
 });
 
