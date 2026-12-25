@@ -1,4 +1,4 @@
-import { cp, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -65,6 +65,13 @@ describe('the packages, installed outside the repository', () => {
       // A fault in the declarations of someone else's library is theirs.
       const faults = said.split(/\n(?=\S)/).filter((fault) => /(^|: )error TS/.test(fault) && !/^node_modules\/(?!@three-studio\/)/.test(fault));
       expect(faults).toEqual([]);
+    });
+
+    it('read nothing that Vite alone defines: it fills that in for the pages below, and another bundler leaves them to throw', async () => {
+      const ours = join(outside, 'node_modules/@three-studio');
+      const scripts = (await readdir(ours, { recursive: true })).filter((path) => /\bdist\b.*\.m?js$/.test(path));
+      const texts = await Promise.all(scripts.map((path) => readFile(join(ours, path), 'utf8')));
+      expect(scripts.filter((_path, index) => /\bimport\.meta\.(env|hot|glob)\b/.test(texts[index] ?? ''))).toEqual([]);
     });
 
     it('build in Node what the command line builds, from a scene that holds every component type', async () => {
