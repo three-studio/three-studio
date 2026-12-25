@@ -470,6 +470,7 @@ export {
   prefabInstanceOf,
   prefabToScene,
   prefabVariantOf,
+  renamedId,
   sceneToPrefab,
   prefabJsonOf,
   splitInstancedId,

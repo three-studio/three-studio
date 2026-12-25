@@ -267,6 +267,22 @@ export function splitInstancedId(
 }
 
 /**
+ * What `id` is called once the entities of `renamed` have their new ids: the one
+ * it was given itself, or its path from the nearest instance that was given one,
+ * `host/turret` following `host`. `undefined` where nothing on the way was.
+ */
+export function renamedId(renamed: ReadonlyMap<EntityId, EntityId>, id: EntityId): EntityId | undefined {
+  for (let end = id.length; end > 0; end = id.lastIndexOf(PREFAB_ID_SEPARATOR, end - 1)) {
+    const above = id.slice(0, end);
+    const to = isEntityId(above) ? renamed.get(above) : undefined;
+    if (to === undefined) continue;
+    const path = `${to}${id.slice(end)}`;
+    return isEntityId(path) ? path : undefined;
+  }
+  return undefined;
+}
+
+/**
  * The instance component an entity carries, if it is a prefab placement.
  *
  * Nine call sites had written this `find` out by hand, each with its own type

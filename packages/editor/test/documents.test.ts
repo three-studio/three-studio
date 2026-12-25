@@ -39,7 +39,7 @@ import { SunService } from '@three-studio/runtime/world/sun';
 import { SceneBinder } from '@three-studio/runtime/SceneBinder';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as samples from '../../../test/samples/core';
-import { prefabWith, sceneWith } from '../../core/test/fixtures';
+import { nest, prefabWith, sceneWith } from '../../core/test/fixtures';
 import {
   addComponentWithDependencies,
   addEntity,
@@ -1051,6 +1051,56 @@ describe('references to the entities copied with them', () => {
     const copiedBrain = assertDefined(copiedTurret.children[0], 'the copied brain');
     expect(copiedBrain).not.toBe(brain);
     expect(findComponent(scene(), copiedBrain, 'script')?.props['target']).toBe(copy);
+  });
+
+  it('what names the inside of an instance follows the copy of that instance', () => {
+    const TANK = fixedId('asset', 'tank');
+    const turret = createEntity('Turret');
+    const script = { ...scriptType.create(), assetId: fixedId('asset', 'aim'), props: { target: turret.entity.id, speed: 3 } };
+    const brain = createEntity('Brain', [script]);
+    nest(turret, brain);
+    seedDocuments(services.assets, prefabKind, new Map([[TANK, { ...prefabWith('Tank', [turret, brain], turret.entity.id), id: TANK }]]));
+    const turretOf = (instance: EntityId): EntityId => instancedId(instance, turret.entity.id);
+    const brainOf = (instance: EntityId) =>
+      findComponent(documents.expanded().scene, instancedId(instance, brain.entity.id), 'script')?.props;
+    const jointed = (id: EntityId) => findComponent(scene(), id, 'joint')?.connectedEntity;
+    const tank = addEntity(documents, createEntity('Tank', [createPrefabInstance(TANK)]));
+    const gunner = addEntity(documents, createEntity('Gunner', [{ ...jointType.create(), connectedEntity: turretOf(tank) }]));
+    // Faster on this one: its script is stored whole, the turret it aims with it.
+    setComponentNestedField(documents, registries, services.notifications, instancedId(tank, brain.entity.id), script.id, ['props', 'speed'], 9);
+
+    duplicateSelection(documents, registries, sel([tank, gunner]));
+
+    const copy = copyOf('Tank (1)');
+    expect(brainOf(copy)).toEqual({ target: turretOf(copy), speed: 9 });
+    expect(jointed(copyOf('Gunner (1)'))).toBe(turretOf(copy));
+    // The originals keep theirs.
+    expect(brainOf(tank)).toEqual({ target: turretOf(tank), speed: 9 });
+    expect(jointed(gunner)).toBe(turretOf(tank));
+
+    // Alone, it holds on to the tank it was on.
+    documents.undo();
+    duplicateSelection(documents, registries, sel([gunner]));
+    expect(jointed(copyOf('Gunner (1)'))).toBe(turretOf(tank));
+  });
+
+  it('a child selected with its parent is copied once, with it, and what names it names that copy', () => {
+    const { frame, door } = doorway();
+    const handle = addEntity(documents, createEntity('Handle', [{ ...jointType.create(), connectedEntity: door }]), door);
+    const before = scene();
+
+    // Whichever was picked first.
+    for (const picked of [[door, handle, frame], [frame, handle, door]]) {
+      duplicateSelection(documents, registries, sel(picked));
+
+      const copy = copyOf('Door (1)');
+      const [copiedHandle] = assertDefined(scene().entities.get(copy), 'the copied door').children;
+      expect(scene().entities.size).toBe(2 * before.entities.size);
+      expect(scene().entities.get(door)?.children).toEqual([handle]);
+      expect(findComponent(scene(), assertDefined(copiedHandle, 'its handle'), 'joint')?.connectedEntity).toBe(copy);
+      documents.undo();
+      expect(scene()).toEqual(before);
+    }
   });
 
   it("a water surface's light follows the copy too", () => {

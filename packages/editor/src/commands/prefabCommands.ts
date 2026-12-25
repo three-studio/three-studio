@@ -26,6 +26,7 @@ import {
   type PrefabInstanceComponent,
   prefabInstanceOf,
   prefabVariantOf,
+  renamedId,
   renameEntityReferences,
   sameData,
   type SceneDoc,
@@ -437,21 +438,6 @@ export function unpackPrefabInstance(
     // `instanceOwnerOf` pointing at an instance that does not exist any more.
     const renamed = new Map(produced.map((entity) => [entity.id, createEntityId()]));
     const rename = (id: EntityId) => renamed.get(id) ?? id;
-    // What the unpacked entities name among themselves follows them: a door's
-    // hinge named `host/frame`, an id gone with the instance. Inside a prefab
-    // one of them places, `host/inner/leaf` follows its host's new id, where it
-    // will expand.
-    const follow = (id: EntityId): EntityId | undefined => {
-      const exact = renamed.get(id);
-      if (exact !== undefined) return exact;
-      for (const [from, to] of renamed) {
-        if (!id.startsWith(`${from}${PREFAB_ID_SEPARATOR}`)) continue;
-        // What follows `from/`: the path inside the instance, itself an id.
-        const inside = id.slice(from.length + PREFAB_ID_SEPARATOR.length);
-        return isEntityId(inside) ? instancedId(to, inside) : undefined;
-      }
-      return undefined;
-    };
 
     for (const entity of produced) {
       const copy: EntityDoc = structuredClone(entity);
@@ -462,10 +448,14 @@ export function unpackPrefabInstance(
       // Read from the expansion, not from the draft: these entities only exist
       // in the expanded scene, and their components with them. The walk that
       // renames them copies them too.
+      //
+      // What they name among themselves follows them: a door's hinge named
+      // `host/frame`, an id gone with the instance. Inside a prefab one of them
+      // places, `host/inner/leaf` follows its host's new id, where it will expand.
       setComponentsOf(
         draft,
         copy.id,
-        renameEntityReferences(registries, componentsOf(registries, expanded, entity.id), follow),
+        renameEntityReferences(registries, componentsOf(registries, expanded, entity.id), (id) => renamedId(renamed, id)),
       );
 
       // Appended, never assigned: whatever the author parented under the

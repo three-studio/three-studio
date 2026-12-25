@@ -27,6 +27,7 @@ import {
   prefabJsonOf,
   prefabToScene,
   prefabVariantOf,
+  renamedId,
   sceneToPrefab,
   splitInstancedId,
   stableJson,
@@ -711,6 +712,23 @@ describe('reading an expanded id', () => {
     expect(splitInstancedId(fixedId('entity', 'host//leaf'))).toBeNull();
     expect(splitInstancedId(fixedId('entity', 'host/inner/'))).toBeNull();
     expect(instanceOwnerOf(fixedId('entity', '/x'))).toBeNull();
+  });
+
+  it('follows what was renamed: the entity itself, else the nearest instance it is reached through', () => {
+    const [host, inner, leaf] = [fixedId('entity', 'host'), fixedId('entity', 'host/inner'), fixedId('entity', 'leaf')];
+    const [copy, freed] = [fixedId('entity', 'copy'), fixedId('entity', 'freed')];
+    const renamed = new Map([
+      [host, copy],
+      [inner, freed],
+    ]);
+
+    expect(renamedId(renamed, host)).toBe(copy);
+    expect(renamedId(renamed, instancedId(host, leaf))).toBe(instancedId(copy, leaf));
+    expect(renamedId(renamed, inner)).toBe(freed);
+    expect(renamedId(renamed, instancedId(inner, leaf))).toBe(instancedId(freed, leaf));
+    for (const other of [leaf, instancedId(leaf, host), fixedId('entity', 'hosts/leaf'), fixedId('entity', '/host')]) {
+      expect(renamedId(renamed, other)).toBeUndefined();
+    }
   });
 });
 

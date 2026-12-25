@@ -1,7 +1,7 @@
 import {
   capabilitiesOf,
   createEmptyScene,
-  isAncestorOf,
+  entityWorldMatrixPath,
   splitInstancedId,
   type EntityCapability,
   type EntityDoc,
@@ -99,8 +99,9 @@ export class Selection {
    * subset — which is why it lives here now. Unity calls it `SelectionMode.TopLevel`.
    */
   roots(): readonly EntityId[] {
+    // One walk up for each: asked of every pair, it took 3 s for 10,000 selected.
     return this.ids.filter(
-      (id) => !this.ids.some((other) => other !== id && isAncestorOf(this.scene, other, id)),
+      (id) => !entityWorldMatrixPath(this.scene, id).some((above) => above !== id && this.members.has(above)),
     );
   }
 

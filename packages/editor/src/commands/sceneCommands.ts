@@ -9,6 +9,7 @@ import {
   insertEntity,
   putComponent,
   removeSubtrees,
+  renamedId,
   renameEntityReferences,
   reparentEntity as reparentInScene,
   setComponentsOf,
@@ -623,8 +624,10 @@ export function setSceneName(documents: DocumentsService, name: string): void {
 
 export function duplicateSelection(documents: DocumentsService, registries: CoreRegistries, selection: Selection): void {
   // Same reason as `deleteSelection`: a copy of something a prefab produced has
-  // nowhere in the document to live.
-  const ids = selection.documentOnly();
+  // nowhere in the document to live. And only the tops: a child selected with its
+  // parent is copied with it, and once more beside the original it would be the
+  // one the copies name.
+  const ids = selection.roots().filter((id) => splitInstancedId(id) === null);
   if (ids.length === 0) return;
   const created: EntityId[] = [];
   // The names in use, read once from the document itself. Every root used to
@@ -655,7 +658,7 @@ export function duplicateSelection(documents: DocumentsService, registries: Core
       // What was not copied keeps the original, as Unity's Duplicate does.
       for (const copyId of renamed.values()) {
         const components = renameEntityReferences(registries, componentsOf(registries, scene, copyId), (id) =>
-          renamed.get(id),
+          renamedId(renamed, id),
         );
         setComponentsOf(scene, copyId, components);
       }
