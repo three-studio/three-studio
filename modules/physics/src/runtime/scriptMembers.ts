@@ -228,6 +228,9 @@ const TYPES = `  /**
    * Forces, impulses and velocities move a Dynamic body only: a Kinematic body is moved by
    * its transform, a Fixed one stays put, and a character's by its controller. A vector or
    * a rotation holding a NaN or an infinity is ignored, with the rest of the call.
+   *
+   * Kept once its body is gone, its entity destroyed, it reads as nothing: at the origin,
+   * still, disabled. A write then does nothing.
    */
   export interface StudioBody {
     /** Where the solver holds it, as of the last physics tick. */

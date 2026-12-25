@@ -178,6 +178,10 @@ export type Touch =
  * of the call with it: Rapier keeps whatever it is handed, and one bad
  * division in a script would otherwise leave the body nowhere for good. A
  * rotation is made unit length.
+ *
+ * Kept once its body is gone — its entity destroyed, its Rigid Body deleted,
+ * Play stopped —, it reads as nothing: at the origin, unturned, still, weighing
+ * nothing, disabled. What is written to it then does nothing.
  */
 export interface BodyHandle {
   /** Where the solver holds the body, in world space, as of the last step. */
@@ -237,7 +241,7 @@ export interface BodyHandle {
   teleport(position: Readonly<Vec3Like>, rotation?: Readonly<QuatLike>): void;
 }
 
-/** A joint, as of the last step. */
+/** A joint, as of the last step. Kept once the joint is gone, it reads 0, and what is written to it does nothing. */
 export interface JointHandle {
   /**
    * How far it has moved since it was built: a hinge's angle in radians,
@@ -264,7 +268,8 @@ export interface CharacterController {
    * Call it from `fixedUpdate`, once per tick: the result is the body's target
    * for the next step, and a second call before that step replaces the first.
    * A translation that is not a number moves nothing, and a rotation with no
-   * direction keeps the body's turn.
+   * direction keeps the body's turn. Nor does it move, or stand on anything,
+   * while its body has no Collider of its own, or once that body is gone.
    *
    * @param into Where the part allowed is written, for a caller moving it every
    *   tick that keeps one; a new object when left out.

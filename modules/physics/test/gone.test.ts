@@ -1,13 +1,16 @@
 import type { EntityTemplate } from '@three-studio/core';
-import { physicsOf, type BodyHandle } from '@three-studio/physics/runtime';
+import { createJointMotion } from '@three-studio/physics/core';
+import { physicsOf, type BodyHandle, type CharacterController, type JointHandle } from '@three-studio/physics/runtime';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  CHARACTER,
   componentOf,
   ground,
   physicsRig,
   standInForTheBrowser,
   takeTheBrowserBack,
   withBody,
+  withJoint,
   type PhysicsRig,
 } from './rig';
 
@@ -114,5 +117,103 @@ describe('a body’s handle, once its body is gone', () => {
     rig.world.dispose();
 
     expectNothing(body);
+  });
+});
+
+/** A handle read, written and read again: as a joint that has no motor answers, at 0. */
+function expectNoJoint(joint: JointHandle): void {
+  const readsAsNothing = (): void => {
+    expect(joint.position).toBe(0);
+    expect(joint.motorEnabled).toBe(false);
+    expect(joint.motorSpeed).toBe(0);
+    expect(joint.motorMaxForce).toBe(0);
+  };
+  readsAsNothing();
+  joint.motorEnabled = true;
+  joint.motorSpeed = 4;
+  joint.motorMaxForce = 20;
+  readsAsNothing();
+}
+
+describe('a joint’s handle, once its joint is gone', () => {
+  /** A ball that its motor turns about x, against the world. */
+  const wheel = (): EntityTemplate => {
+    const made = createJointMotion('hinge');
+    return withJoint(withBody('sphere', [0, 2, 0]), {
+      motion: { ...made, axis: [1, 0, 0], motor: { enabled: true, speed: 4, maxForce: 20 } },
+    });
+  };
+  const turning = async (): Promise<{ rig: PhysicsRig; joint: JointHandle; ends: readonly EntityTemplate[] }> => {
+    const [floor, turned, ball] = [ground(), wheel(), withBody('sphere', [5, 40, 0])];
+    const rig = await physicsRig([floor, turned, ball]);
+    rig.run(0.2);
+    const joint = physicsOf(rig.world)?.joint(turned.entity.id);
+    if (!joint) throw new Error('The wheel was given no joint.');
+    expect(joint.position).toBeGreaterThan(0.1);
+    return { rig, joint, ends: [floor, turned, ball] };
+  };
+
+  it('reads as nothing after its entity is destroyed, and the game goes on', async () => {
+    const { rig, joint, ends } = await turning();
+    const [floor, turned, ball] = ends;
+    if (!floor || !turned || !ball) throw new Error('Three were made.');
+    const said = [...rig.world.warnings];
+
+    rig.world.destroy(turned.entity.id);
+    rig.run(0.1);
+
+    expectNoJoint(joint);
+    expectTheRestGoesOn(rig, ball, floor, said);
+  });
+
+  it('reads as nothing after Stop', async () => {
+    const { rig, joint } = await turning();
+    rig.world.dispose();
+    expectNoJoint(joint);
+  });
+});
+
+describe('a character, once its body is gone', () => {
+  const DOWN = { x: 0.01, y: -1 / 60, z: 0 };
+  const LEVEL = { x: 0, y: 0, z: 0, w: 1 };
+
+  const standing = async (): Promise<{
+    readonly rig: PhysicsRig;
+    readonly character: CharacterController;
+    readonly floor: EntityTemplate;
+    readonly walker: EntityTemplate;
+    readonly ball: EntityTemplate;
+  }> => {
+    const [floor, walker, ball] = [ground(), withBody('capsule', [0, 1.02, 0]), withBody('sphere', [5, 40, 0])];
+    const rig = await physicsRig([floor, walker, ball]);
+    const character = physicsOf(rig.world)?.createCharacterController(walker.entity.id, CHARACTER);
+    if (!character) throw new Error('The capsule was given no character.');
+    for (let tick = 0; tick < 10; tick += 1) {
+      character.move(DOWN, LEVEL);
+      rig.run(1 / 60);
+    }
+    expect(character.grounded).toBe(true);
+    return { rig, character, floor, walker, ball };
+  };
+  const expectNoMove = (character: CharacterController): void => {
+    expect(character.move(DOWN, LEVEL)).toEqual(NOWHERE);
+    expect(character.grounded).toBe(false);
+  };
+
+  it('moves nothing after its entity is destroyed, and the game goes on', async () => {
+    const { rig, character, floor, walker, ball } = await standing();
+    const said = [...rig.world.warnings];
+
+    rig.world.destroy(walker.entity.id);
+    rig.run(0.1);
+
+    expectNoMove(character);
+    expectTheRestGoesOn(rig, ball, floor, said);
+  });
+
+  it('moves nothing after Stop', async () => {
+    const { rig, character } = await standing();
+    rig.world.dispose();
+    expectNoMove(character);
   });
 });

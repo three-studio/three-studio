@@ -32,8 +32,7 @@ import type { Entity, QuatLike, SceneBinder, Vec3Like } from '@three-studio/runt
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Euler, Quaternion, Vector3, type Mesh, type Object3D } from 'three/webgpu';
 import { Body, type Built, type Frame } from './body';
-import { Character } from './Character';
-import { Joint, type JointBodies, type Placed } from './joints';
+import { Joint } from './joint';
 import { collectVertices, ownMeshes } from './meshes';
 import type {
   BodyHandle,
@@ -47,7 +46,9 @@ import type {
 } from './PhysicsApi';
 import { worldPose } from './pose';
 import { SolverBody } from './rapier/body';
+import { SolverCharacter } from './rapier/character';
 import { SolverCollider, type ColliderBuild } from './rapier/collider';
+import type { SolverEnds } from './rapier/joint';
 import { collisionGroups, layerBits } from './rapier/layers';
 import { describePrimitive } from './rapier/shapes';
 import { RapierWorld } from './rapier/world';
@@ -167,6 +168,8 @@ export class PhysicsWorld implements PhysicsApi {
   private readonly onCollisionEvent = (first: number, second: number, started: boolean): void => {
     this.drained.push({ first, second, started });
   };
+  /** The characters behaviours were given, each by the body it moves, which it goes with. */
+  private readonly characters = new Map<Body, SolverCharacter>();
   /** What a joint with no Connected Body is held to; made by the first one. */
   private grounding: SolverBody | null = null;
   /**
@@ -518,21 +521,11 @@ export class PhysicsWorld implements PhysicsApi {
     const body = isEntityId(entityId) ? this.bodies.get(entityId) : undefined;
     // One driver to a body: a second controller would set its target on every
     // tick too, and whichever moved it last would win, silently.
-    const collider = body?.collider;
-    const rapier = body && SolverBody.rapierOf(body);
-    if (!body || !collider || !rapier || body.isCharacter) return null;
+    if (!body?.collider || body.isCharacter) return null;
     body.becomeCharacter();
-    // Kinematic whatever its component says, so the character is its only
-    // driver. Add Component makes kinematic only the body it brings itself, and
-    // a Rigid Body added before the Player Controller stayed Dynamic: the solver
-    // drove it, the character's targets moved nothing, and the player stood still.
-    rapier.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
-    return new Character(
-      this.world.createCharacterController(settings.offset),
-      rapier,
-      SolverCollider.rapierOf(collider),
-      settings,
-    );
+    const character = new SolverCharacter(this.solver, body, settings);
+    this.characters.set(body, character);
+    return character;
   }
 
   raycast(
@@ -665,12 +658,12 @@ export class PhysicsWorld implements PhysicsApi {
    * warnings read; `null` when it holds nothing — an end not made yet, or gone,
    * until a pass gives it one.
    */
-  private endsOf(entityId: EntityId, joint: JointComponent): JointBodies | null {
+  private endsOf(entityId: EntityId, joint: JointComponent): SolverEnds | null {
     const ends = jointEnds(this.scene, entityId, joint);
     if (!ends.holds) return null;
     const own = this.bodies.get(ends.own);
     const other = ends.other === null ? this.ground() : this.bodies.get(ends.other);
-    return own && other ? { other: placed(other), own: placed(own) } : null;
+    return own && other ? { other, own } : null;
   }
 
   /**
@@ -833,8 +826,10 @@ export class PhysicsWorld implements PhysicsApi {
     // Its joints let go first: Rapier takes a body's joints with it, and one
     // taken so would be removed a second time when it is built again.
     for (const held of this.joints.values()) {
-      for (const joint of held) if (rapier && joint.holdsBody(rapier)) joint.remake(joint.component, null);
+      for (const joint of held) if (joint.holdsBody(body)) joint.remake(joint.component, null);
     }
+    this.characters.get(body)?.free();
+    this.characters.delete(body);
     SolverBody.letGo(body);
     if (rapier) this.world.removeRigidBody(rapier);
     this.bodies.delete(body.entityId);
@@ -856,7 +851,7 @@ export class PhysicsWorld implements PhysicsApi {
       quaternion: _worldQuaternion.clone(),
       scale: _worldScale.clone(),
     };
-    const joint = new Joint(this.world, component, placed, this.endsOf(entityId, component));
+    const joint = new Joint(this.solver, component, placed, this.endsOf(entityId, component));
     const held = this.joints.get(entityId);
     if (held) held.push(joint);
     else this.joints.set(entityId, [joint]);
@@ -876,6 +871,7 @@ export class PhysicsWorld implements PhysicsApi {
     this.order.length = 0;
     this.carried.clear();
     this.joints.clear();
+    this.characters.clear();
     this.owners.clear();
     this.triggers.clear();
     this.touched.clear();
@@ -1094,11 +1090,6 @@ function sameMeshes(a: readonly Mesh[], b: readonly Mesh[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
   return true;
-}
-
-/** A body as a joint holds it. */
-function placed(body: SolverBody): Placed {
-  return { rapier: assertDefined(SolverBody.rapierOf(body), 'a body a joint holds'), built: body.built };
 }
 
 /**

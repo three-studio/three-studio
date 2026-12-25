@@ -24,7 +24,6 @@ export const bench: ModuleBench = {
   held: rapierHolds,
   faults: {
     atRest: 'Physics’ own: F38.',
-    givenBack: 'A destroyed player leaves its character controller in Rapier: F38.',
     removal: 'Physics’ own, of its body: F38.',
   },
 };

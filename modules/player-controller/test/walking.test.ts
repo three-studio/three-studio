@@ -1,3 +1,4 @@
+import { createComponentId } from '@three-studio/core';
 import { createDefaultLayer, physicsLayers, rigidbodyType, type CollisionLayer } from '@three-studio/physics/core';
 import { physicsOf } from '@three-studio/physics/runtime';
 import { Behaviour } from '@three-studio/runtime';
@@ -196,6 +197,32 @@ describe('a player walking', () => {
     expect(position.y).toBeCloseTo(0.5, 1);
     expect(Math.abs(position.x)).toBeLessThan(1e-3);
     expect(Math.abs(position.z)).toBeLessThan(1e-3);
+  });
+
+  it('stands while it has no Collider, the rest going on, and walks once given another', async () => {
+    // Its character asked the solver to sweep a Collider taken out: it threw at
+    // the second frame, and every frame after that did too.
+    const walker = player([0, 1, 0]);
+    const ball = withBody('sphere', [5, 40, 0]);
+    const rig = await physicsRig([ground(), ball, walker]);
+    rig.run(0.5);
+    const collider = componentOf(walker, 'collider');
+
+    rig.press('KeyW');
+    rig.world.deleteComponent(walker.entity.id, collider.id);
+    rig.run(1 / 60);
+    const from = rig.solved(walker.entity.id).position;
+    const { y } = rig.solved(ball.entity.id).position;
+    rig.run(0.5);
+    expect(rig.solved(walker.entity.id).position.distanceTo(from)).toBeLessThan(1e-3);
+    expect(rig.solved(ball.entity.id).position.y).toBeLessThan(y - 1);
+
+    rig.world.putComponent(walker.entity.id, { ...collider, id: createComponentId() });
+    rig.run(1);
+    const { position } = rig.solved(walker.entity.id);
+    expect(from.z - position.z).toBeGreaterThan(4);
+    // On the floor, which it met as from a fall: within its skin.
+    expect(Math.abs(position.y - from.y)).toBeLessThan(CHARACTER.offset);
   });
 
   it('is one to a body: asked again, the world gives none, and the player walks on', async () => {
