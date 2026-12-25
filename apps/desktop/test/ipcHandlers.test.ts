@@ -223,9 +223,10 @@ describe('what a window sends is refused before anything is written', () => {
         'Brick',
         fileOf({ ...createMaterial(), side: 'sideways', trap: 1 }),
         createAssetId(),
+        '',
       ),
     ).rejects.toThrow(/Material could not be written:\nmaterial\.side: expected one of/);
-    await expect(invoke(CHANNELS.assets.createDocument, 1, 'texture', 'Brick', '{}', createAssetId())).rejects.toThrow(
+    await expect(invoke(CHANNELS.assets.createDocument, 1, 'texture', 'Brick', '{}', createAssetId(), '')).rejects.toThrow(
       '"texture" is no asset kind with a library',
     );
 
@@ -235,7 +236,7 @@ describe('what a window sends is refused before anything is written', () => {
   it('refuses it again on the way back, which is a second call site, and leaves the file', async () => {
     const { invoke } = await desk();
     const id = createAssetId();
-    await invoke(CHANNELS.assets.createDocument, 1, 'material', 'Brick', fileOf(createMaterial('#00ff00')), id);
+    await invoke(CHANNELS.assets.createDocument, 1, 'material', 'Brick', fileOf(createMaterial('#00ff00')), id, '');
     const { manifest } = await invoke(CHANNELS.assets.list, 1);
     const entry = assertDefined(
       manifest.assets.find((asset) => asset.id === id),
@@ -258,12 +259,12 @@ describe('what a window sends is refused before anything is written', () => {
     const ice = (material: unknown) => fileOf(material, PHYSICS_MATERIAL_ASSET_VERSION);
 
     await expect(
-      invoke(CHANNELS.assets.createDocument, 1, 'physicsMaterial', 'Ice', ice({ friction: 'slippery', restitutionCombine: 'sum' }), createAssetId()),
+      invoke(CHANNELS.assets.createDocument, 1, 'physicsMaterial', 'Ice', ice({ friction: 'slippery', restitutionCombine: 'sum' }), createAssetId(), ''),
     ).rejects.toThrow('material.friction: expected a finite number');
     await expect(stat(file)).rejects.toThrow();
 
     const id = createAssetId();
-    await invoke(CHANNELS.assets.createDocument, 1, 'physicsMaterial', 'Ice', ice(createPhysicsMaterial()), id);
+    await invoke(CHANNELS.assets.createDocument, 1, 'physicsMaterial', 'Ice', ice(createPhysicsMaterial()), id, '');
     expect(await stored()).toEqual({ version: PHYSICS_MATERIAL_ASSET_VERSION, material: createPhysicsMaterial() });
     expect(JSON.parse(await readFile(`${file}.meta.json`, 'utf8'))).toMatchObject({ id, kind: 'physicsMaterial' });
 
@@ -276,7 +277,7 @@ describe('what a window sends is refused before anything is written', () => {
       material: { ...createPhysicsMaterial(), friction: 0.05 },
     });
 
-    await invoke(CHANNELS.assets.createDocument, 1, 'material', 'Brick', fileOf(createMaterial()), createAssetId());
+    await invoke(CHANNELS.assets.createDocument, 1, 'material', 'Brick', fileOf(createMaterial()), createAssetId(), '');
     await expect(
       invoke(CHANNELS.assets.saveDocument, 1, 'physicsMaterial', 'assets/materials/Brick.material.json', ice(createPhysicsMaterial())),
     ).rejects.toThrow('is not a physics material asset');
@@ -346,7 +347,7 @@ describe('what a window sends is refused before anything is written', () => {
     const sent = jsonOf(prefabJsonOf(registries, prefab));
     const file = join(root, 'assets', 'prefabs', 'Crate.prefab.json');
 
-    await invoke(CHANNELS.assets.createDocument, 1, 'prefab', 'Crate', sent, prefab.id);
+    await invoke(CHANNELS.assets.createDocument, 1, 'prefab', 'Crate', sent, prefab.id, '');
 
     // The file is the codec's, key-sorted for a diff, whatever order it arrived in.
     const created = await readFile(file, 'utf8');
@@ -375,11 +376,11 @@ describe('what a window sends is refused before anything is written', () => {
     const crate = createMeshEntity('box');
     const prefab = createPrefabDoc('Crate', [crate.entity], crate.entity.id);
 
-    await expect(invoke(CHANNELS.assets.createDocument, 1, 'prefab', 'Crate', '{ not json', prefab.id)).rejects.toThrow(
+    await expect(invoke(CHANNELS.assets.createDocument, 1, 'prefab', 'Crate', '{ not json', prefab.id, '')).rejects.toThrow(
       'is not JSON',
     );
     await expect(
-      invoke(CHANNELS.assets.createDocument, 1, 'prefab', 'Crate', jsonOf(prefabJsonOf(registries, prefab)), ''),
+      invoke(CHANNELS.assets.createDocument, 1, 'prefab', 'Crate', jsonOf(prefabJsonOf(registries, prefab)), '', ''),
     ).rejects.toThrow('asset id');
     await expect(readFile(join(root, 'assets', 'prefabs', 'Crate.prefab.json'), 'utf8')).rejects.toThrow();
   });
@@ -413,7 +414,7 @@ describe('what a window sends is refused before anything is written', () => {
     const crate = createMeshEntity('box');
     const prefab = createPrefabDoc('Crate', [crate.entity], crate.entity.id);
 
-    await invoke(CHANNELS.assets.createDocument, 1, 'prefab', 'Crate', jsonOf(prefabJsonOf(registries, prefab)), prefab.id);
+    await invoke(CHANNELS.assets.createDocument, 1, 'prefab', 'Crate', jsonOf(prefabJsonOf(registries, prefab)), prefab.id, '');
 
     const file = join(root, 'assets', 'prefabs', 'Crate.prefab.json');
     expect(JSON.parse(await readFile(file, 'utf8'))).not.toHaveProperty('id');
@@ -426,7 +427,7 @@ describe('what a window sends is refused before anything is written', () => {
     const prefab = createPrefabDoc('Crate', [crate.entity], crate.entity.id);
     const given = createAssetId();
 
-    await invoke(CHANNELS.assets.createDocument, 1, 'prefab', 'Crate', jsonOf(prefabJsonOf(registries, prefab)), given);
+    await invoke(CHANNELS.assets.createDocument, 1, 'prefab', 'Crate', jsonOf(prefabJsonOf(registries, prefab)), given, '');
 
     const file = join(root, 'assets', 'prefabs', 'Crate.prefab.json');
     expect(JSON.parse(await readFile(`${file}.meta.json`, 'utf8')).id).toBe(given);
@@ -444,7 +445,7 @@ describe('what a window sends is refused before anything is written', () => {
     const barrel = createMeshEntity('cylinder');
     const barrels = createPrefabDoc('Barrel', [barrel.entity], barrel.entity.id);
     for (const prefab of [crates, barrels]) {
-      await invoke(CHANNELS.assets.createDocument, 1, 'prefab', prefab.name, jsonOf(prefabJsonOf(registries, prefab)), prefab.id);
+      await invoke(CHANNELS.assets.createDocument, 1, 'prefab', prefab.name, jsonOf(prefabJsonOf(registries, prefab)), prefab.id, '');
     }
     // A file edited by hand, or written by a build before this one, with an id of its own.
     const file = join(root, 'assets', 'prefabs', 'Crate.prefab.json');
@@ -686,7 +687,7 @@ describe('the scripts and the export of the open project', () => {
   it('makes a script, and compiles it as Play runs it', async () => {
     const { root, invoke } = await desk();
 
-    const path = await invoke(SCRIPT_CHANNELS.create, 1, 'Spinner');
+    const path = await invoke(SCRIPT_CHANNELS.create, 1, 'Spinner', '');
     expect(await readFile(join(root, path), 'utf8')).toContain('class Spinner');
 
     const built = await invoke(SCRIPT_CHANNELS.build, 1);

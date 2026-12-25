@@ -1,12 +1,14 @@
 import {
   ASSET_MANIFEST_VERSION,
   assertDefined,
+  componentsOf,
   createCameraEntity,
   createEmptyScene,
   createEntity,
   createLightEntity,
   createMeshEntity,
   defaultSettings,
+  emptyManifest,
   findComponent,
   fixedId,
   instancedId,
@@ -18,10 +20,12 @@ import {
   type EntityTemplate,
   prefabKind,
 } from '@three-studio/core';
+import { Radio } from 'lucide-react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { selectSelection } from '../src/services/documents';
 import { close, prefabWith } from '../../core/test/fixtures';
-import { acceptsAssetDrag, addEntityInView, placeAsset, placedAt } from '../src/commands/placeEntity';
+import { acceptsAssetDrag, addEntityInView, placeAsset, placeTemplate, placedAt } from '../src/commands/placeEntity';
 import { assetKindMime } from '../src/assets/assetDrag';
 import type { DropTarget } from '../src/assets/kindView';
 import { addEntity } from '../src/commands/sceneCommands';
@@ -286,6 +290,38 @@ describe('a drop of an asset', () => {
 
     expect(findComponent(services.documents.content(), chair, 'model')?.assetId).toBe(CHAIR);
     expect(findComponent(services.documents.content(), chair, 'collider')).toBeUndefined();
+  });
+
+  it('places with an asset whatever type says it comes with it, shaped from what it joins, undone with it', () => {
+    const own = builtInRegistries();
+    samples.activate(own);
+    // As a module's view places its kind.
+    own.assetKindViews.register({
+      id: 'sample.signal',
+      icon: Radio,
+      place: (asset, at, ctx) =>
+        void placeTemplate(ctx, asset, createEntity(asset.name, [{ ...samples.beaconType.create(), signalId: asset.id, strength: 0.25 }]), at),
+    });
+    const window = testServices({ registries: own });
+    const [QUIET, LOUD] = [fixedId('asset', 'quiet'), fixedId('asset', 'loud')];
+    const signal = (id: AssetId, level: number): AssetEntry => {
+      const settings = defaultSettings(own, 'sample.signal');
+      if (settings.kind !== 'sample.signal') throw new Error('not a signal’s settings');
+      return { ...entry(BRICK, 'texture', id), id, kind: 'sample.signal', settings: { ...settings, level } };
+    };
+    seed(window.assets.store, { manifest: { ...emptyManifest(), assets: [signal(QUIET, 1), signal(LOUD, 2)] } });
+    const placedBy = (asset: AssetId) => {
+      placeAsset(own.assetKindViews, currentContext(own, window), asset, { parent: null });
+      const id = assertDefined(selectSelection(window.documents.store.getState())[0], 'the entity the drop selected');
+      return componentsOf(own, window.documents.content(), id);
+    };
+
+    expect(placedBy(QUIET)).toMatchObject([{ type: 'sample.beacon' }]);
+    expect(placedBy(LOUD)).toMatchObject([{ type: 'sample.beacon' }, { type: 'sample.relay', tuning: { gain: 0.25 } }]);
+
+    // One step takes both back: the entity, and what came with it.
+    window.documents.undo();
+    expect(window.documents.content().rootOrder).toHaveLength(1);
   });
 
   it('places nothing for an asset that is not placed, and says nothing', () => {

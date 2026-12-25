@@ -68,6 +68,7 @@ describe('the kernel’s places', () => {
     ['edit.view', ['Gizmos', 'Grid', 'Animate in viewport', 'Stats']],
     ['play.status', ['RunningGame']],
     ['play.view', ['Physics', 'Stats']],
+    ['project.create', ['New Folder', 'New Script', 'New Physics Material']],
     ['project.view', []],
     ['status.start', ['SelectionCount']],
     ['status.end', ['EngineVersion']],
@@ -83,7 +84,7 @@ describe('the kernel’s places', () => {
 
   it('says what Physics shows, beside its label', () => {
     const [physics] = toolbarItems(registries, 'play.view');
-    expect(physics?.show).toMatchObject({ icon: Box, hint: expect.stringContaining("Rapier's debug view") });
+    expect(physics?.show).toMatchObject({ icon: Box, hint: expect.stringContaining('as the physics solver holds them') });
   });
 });
 

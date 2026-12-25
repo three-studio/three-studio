@@ -1,9 +1,6 @@
 import {
   ArrowDownAZ,
   ArrowUpAZ,
-  Atom,
-  FilePlus2,
-  FolderPlus,
   LayoutGrid,
   List,
   Plus,
@@ -11,12 +8,9 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { createPhysicsMaterial, physicsMaterialKind, createAssetId } from '@three-studio/core';
-import { SCRIPT_CHANNELS, callHost } from '@three-studio/host-api';
 import { useMemo, useState, type DragEvent } from 'react';
 import { useStore } from 'zustand';
 import { childFolders, filterAndSortAssets } from '../services/assets';
-import { createFolder } from '../commands/assetCommands';
 import { PanelToolbar } from './PanelShell';
 import { useServices } from '../servicesContext';
 import { AssetList } from './project/AssetList';
@@ -99,66 +93,9 @@ export function ProjectPanel() {
           Import
         </button>
 
-        <button
-          type="button"
-          aria-label="New folder"
-          {...tooltip('New folder')}
-          onClick={() => void createFolder(services, folder)}
-          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-ink-muted hover:bg-surface-3 hover:text-ink"
-        >
-          <FolderPlus size={12} />
-        </button>
-
-        <button
-          type="button"
-          aria-label="New script"
-          {...tooltip('New script')}
-          onClick={() => {
-            void services.dialogs.askForText({
-              title: 'New Script',
-              label: 'Class name',
-              defaultValue: 'NewScript',
-              confirmLabel: 'Create',
-              validate: (value) =>
-                /^[A-Za-z_][A-Za-z0-9_]*$/.test(value.trim())
-                  ? null
-                  : 'A script name becomes a class name: letters, digits and underscores only.',
-            }).then((name) => {
-              if (!name) return;
-              void callHost(services.host, SCRIPT_CHANNELS.create, name).catch((cause: unknown) => {
-                console.error('[scripts] could not create the script:', cause);
-              });
-            });
-          }}
-          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-ink-muted hover:bg-surface-3 hover:text-ink"
-        >
-          <FilePlus2 size={12} />
-        </button>
-
-        <button
-          type="button"
-          aria-label="New physics material"
-          {...tooltip('New physics material')}
-          onClick={() => {
-            // Writes no scene, so it is no command, and Play does not refuse it.
-            void services.dialogs.askForText({
-              title: 'New Physics Material',
-              label: 'Name',
-              defaultValue: 'Physics Material',
-              confirmLabel: 'Create',
-            })
-              .then(async (name) => {
-                if (!name) return;
-                store.reveal(await store.createDocument(physicsMaterialKind, name, createPhysicsMaterial(), createAssetId()));
-              })
-              .catch((cause: unknown) => {
-                console.error('[assets] could not create the physics material:', cause);
-              });
-          }}
-          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-ink-muted hover:bg-surface-3 hover:text-ink"
-        >
-          <Atom size={12} />
-        </button>
+        <div className="flex shrink-0 items-center">
+          <ToolbarGroup place="project.create" />
+        </div>
 
         <div className="mx-1 flex min-w-24 flex-1 items-center gap-1 rounded-sm bg-surface-1 px-1.5">
           <Search size={11} className="shrink-0 text-ink-dim" />

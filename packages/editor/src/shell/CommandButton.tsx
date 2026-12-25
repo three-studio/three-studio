@@ -15,6 +15,8 @@ interface CommandButtonProps {
   hint?: string | undefined;
   /** For a bar whose presses must leave the keyboard where it was: the game's. */
   takesNoFocus?: boolean;
+  /** For a panel's own bar: see `ToolButton`. */
+  small?: boolean;
   /** Lit whatever the command's state, for a slot whose state is its bar's: Stop, where Play was. */
   active?: boolean;
   activeClassName?: string;
@@ -28,7 +30,7 @@ interface CommandButtonProps {
  * It follows every store of the window, the modules' services' included, and
  * renders again only when one of its answers changes (`commandSnapshot`).
  */
-export function CommandButton({ command: id, icon, hint, takesNoFocus = false, active, activeClassName }: CommandButtonProps) {
+export function CommandButton({ command: id, icon, hint, takesNoFocus = false, small = false, active, activeClassName }: CommandButtonProps) {
   const registries = useRegistries();
   const services = useServices();
   const command = registries.commands.get(id);
@@ -50,6 +52,7 @@ export function CommandButton({ command: id, icon, hint, takesNoFocus = false, a
       {...(activeClassName === undefined ? {} : { activeClassName })}
       disabled={!command.can(context)}
       takesNoFocus={takesNoFocus}
+      small={small}
       // A click reads its own context, as a gesture is read at the moment it is made.
       onClick={() => command.run(currentContext(registries, services))}
     />

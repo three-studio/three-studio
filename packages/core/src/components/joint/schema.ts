@@ -42,7 +42,7 @@ function moving(angles: boolean, defaults: { readonly min: number; readonly max:
         /* Newton-metres for a hinge, newtons for a slider. */
         maxForce: {
           type: 'number',
-          label: angles ? 'Max Torque' : 'Max Force',
+          label: angles ? 'Max torque' : 'Max force',
           default: 1000,
           min: 0,
           step: 10,
@@ -97,11 +97,11 @@ export const jointSchema = {
    * entity moves with — its own Rigid Body, the nearest one up the tree, or its
    * own fixed body if it is level geometry. None holds it to the world.
    */
-  connectedEntity: { type: 'entity', label: 'Connected Body', tunable: true, emptyLabel: 'World' },
+  connectedEntity: { type: 'entity', label: 'Connected body', tunable: true, emptyLabel: 'World' },
   /* Where it holds, in this entity's frame and units: a door's hinge on its edge. */
   anchor: { type: 'vec3', label: 'Anchor', tunable: true, default: [0, 0, 0], step: 0.01 },
   /* Whether its two bodies collide with each other. Off, a door can sit against its frame and two links overlap. */
-  enableCollision: { type: 'boolean', label: 'Enable Collision', tunable: true, default: false },
+  enableCollision: { type: 'boolean', label: 'Enable collision', tunable: true, default: false },
 } as const satisfies Schema;
 
 export type JointComponent = Component<'joint', Infer<typeof jointSchema>>;

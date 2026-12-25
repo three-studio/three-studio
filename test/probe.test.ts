@@ -306,8 +306,11 @@ describe('a module’s toolbar items', () => {
       'edit.stats',
     ]);
     expect(toolbarItems(registries, 'main.end').map((item) => item.id)).toEqual(['backend', 'layouts', 'probe.flag']);
-    // Where the notes it writes are listed.
-    expect(toolbarItems(registries, 'project.view').map((item) => item.id)).toEqual(['probe.writeHello']);
+    // Beside what else makes an asset, and in the palette as each is.
+    const makes = ['newFolder', 'newScript', 'newPhysicsMaterial', 'probe.writeHello'];
+    expect(toolbarItems(registries, 'project.create').map((item) => item.id)).toEqual(makes);
+    const listed = paletteEntries(registries, currentContext(registries, testServices({ registries }))).map((entry) => entry.id);
+    expect(listed).toEqual(expect.arrayContaining(makes));
   });
 
   it('shows its command’s answers on its button, which move when the command runs', () => {
@@ -720,7 +723,7 @@ describe('a module’s asset kind', () => {
 
     const fresh = createAssetId();
     await assets.createDocument(probeNoteKind, 'Fresh', { text: 'new' }, fresh);
-    expect(host.invoked).toContainEqual(['assets:createDocument', ['probe.note', 'Fresh', writeDocument(registries, probeNoteKind, { text: 'new' }), fresh]]);
+    expect(host.invoked).toContainEqual(['assets:createDocument', ['probe.note', 'Fresh', writeDocument(registries, probeNoteKind, { text: 'new' }), fresh, '']]);
     expect(assets.library(probeNoteKind).documents.get(fresh)).toEqual({ text: 'new' });
   });
 
@@ -838,11 +841,13 @@ describe('a module’s channel', () => {
     const notes = ({ services }: typeof first) =>
       services.assets.store.getState().manifest.assets.map(({ name, kind, path: at }) => ({ name, kind, path: at }));
 
+    // Written in the folder its window has open.
+    first.services.assets.setFolder('props');
     writeHello.run(currentContext(first.registries, first.services));
 
     await vi.waitFor(() => expect([first.heard, second.heard]).toEqual([[1], [1]]));
     const { number } = assertDefined(told.at(-1), 'the delta of the note');
-    const hello = { name: 'Hello', kind: 'probe.note', path: 'assets/probe-notes/Hello.probe-note.json' };
+    const hello = { name: 'Hello', kind: 'probe.note', path: 'assets/props/Hello.probe-note.json' };
     for (const window of [first, second]) {
       await window.services.assets.reached(number);
       expect(notes(window)).toEqual([hello]);
@@ -851,7 +856,7 @@ describe('a module’s channel', () => {
     expect(await readFile(join(path, hello.path), 'utf8')).toBe(writeDocument(first.registries, probeNoteKind, { text: 'Hello from the probe' }));
 
     // The count is the process's, whichever window asked.
-    expect(await callHost(second.services.host, writeNote, 'Second', 'hi')).toBe('assets/probe-notes/Second.probe-note.json');
+    expect(await callHost(second.services.host, writeNote, 'Second', 'hi', '')).toBe('assets/probe-notes/Second.probe-note.json');
     await vi.waitFor(() => expect(first.heard).toEqual([1, 2]));
   });
 
@@ -859,7 +864,7 @@ describe('a module’s channel', () => {
     const { told, openWindow } = await studio();
     const { services, heard } = await openWindow();
 
-    await expect(callHost(services.host, writeNote, '../../escaped', 'hi')).rejects.toThrow(
+    await expect(callHost(services.host, writeNote, '../../escaped', 'hi', '')).rejects.toThrow(
       'probe.writeNote: arguments refused\n[0]: expected a note\'s name, found "../../escaped"',
     );
     expect([told, heard]).toEqual([[], []]);

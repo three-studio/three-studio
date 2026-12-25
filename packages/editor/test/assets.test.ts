@@ -15,11 +15,12 @@ import {
   materialKind,
   physicsMaterialKind,
 } from '@three-studio/core';
+import { SCRIPT_CHANNELS, contributedName } from '@three-studio/host-api';
 import { describe, expect, it, vi } from 'vitest';
 import * as samples from '../../../test/samples/core';
 import { prefabWith } from '../../core/test/fixtures';
-import { deleteAsset } from '../src/commands/assetCommands';
-import { contextForAsset } from '../src/commands/command';
+import { deleteAsset, newFolder, newPhysicsMaterial, newScript } from '../src/commands/assetCommands';
+import { contextForAsset, currentContext, type Command } from '../src/commands/command';
 import { reloadedSince, remapFolder } from '../src/services/assets';
 import { builtInRegistries } from './registries';
 import { assetsHost, testHost, testServices, type HeldAssets } from './services';
@@ -258,6 +259,46 @@ describe('deleting an asset', () => {
     expect(asked?.message).toContain('2 things in this project use it.');
     expect(asked?.details).toEqual(['Prefab · Crate', 'Tuning · Slow']);
     services.dialogs.cancel();
+  });
+});
+
+/*
+ * The Project panel's New buttons: commands, so the palette makes the same thing
+ * in the same place — the folder the panel has open, where an import lands too.
+ */
+describe('what the Project panel makes', () => {
+  /** What `command` asked of the host once its prompt was answered `name`, with `folder` open. */
+  async function asked(command: Command, folder: string, name: string): Promise<readonly unknown[]> {
+    const host = assetsHost(
+      () => ({ folders: ['props'] }),
+      (tell) => ({
+        'assets:createFolder': (path: string) => ({ number: tell({ folders: ['props', path] }), folder: path }),
+        'assets:createDocument': () => tell({}),
+        [contributedName(SCRIPT_CHANNELS.create.name)]: () => 'assets/props/Spinner.ts',
+      }),
+    );
+    const services = testServices({ registries, host: host.bridge });
+    await services.assets.refresh();
+    services.assets.setFolder(folder);
+    command.run(currentContext(registries, services));
+    services.dialogs.submit(name);
+    return vi.waitFor(() => {
+      expect(host.invoked).toHaveLength(2);
+      return host.invoked[1]?.[1] ?? [];
+    });
+  }
+
+  it('is made in the folder it has open', async () => {
+    expect(await asked(newFolder, 'props', 'Crates')).toEqual(['props/Crates']);
+    expect(await asked(newScript, 'props', 'Spinner')).toEqual(['Spinner', 'props']);
+    const [kind, name, , , folder] = await asked(newPhysicsMaterial, 'props', 'Ice');
+    expect([kind, name, folder]).toEqual(['physicsMaterial', 'Ice', 'props']);
+  });
+
+  it('is left to its kind’s own folder at the top, as an import’s Automatic is', async () => {
+    expect(await asked(newFolder, '', 'Crates')).toEqual(['Crates']);
+    expect(await asked(newScript, '', 'Spinner')).toEqual(['Spinner', '']);
+    expect((await asked(newPhysicsMaterial, '', 'Ice')).at(-1)).toBe('');
   });
 });
 

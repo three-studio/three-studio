@@ -1,5 +1,5 @@
 import { RecordReader, checks, fixedId, listOf, type DecodePath, type Decoded } from '@three-studio/core';
-import { noArguments, nothing, oneArgument, text } from './channels';
+import { noArguments, nothing, oneArgument, text, twoArguments } from './channels';
 import type { ContributedChannel } from './contributed';
 
 export interface ScriptBuildResult {
@@ -25,8 +25,11 @@ export function decodeScriptBuildResult(value: unknown, path: DecodePath = []): 
 export const SCRIPT_CHANNELS = {
   /** Compiles every script in the project into one module. */
   build: { name: fixedId('channel', 'scripts.build'), args: noArguments(), reply: decodeScriptBuildResult },
-  /** Creates a script file from a template, of that class name, and returns its asset path. */
-  create: { name: fixedId('channel', 'scripts.create'), args: oneArgument(text), reply: text },
+  /**
+   * Creates a script file from a template, of that class name, in that folder —
+   * `''` being Automatic, `scripts/` —, and returns its asset path.
+   */
+  create: { name: fixedId('channel', 'scripts.create'), args: twoArguments(text, text), reply: text },
   /**
    * Writes the scripts' typings into the open project, as the window generated
    * them: from the registries it runs, which know what each module gives

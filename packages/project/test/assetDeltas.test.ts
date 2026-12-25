@@ -127,7 +127,10 @@ describe('what each call on a project tells', () => {
     expect(deltas.pop()).toMatchObject({ ...nothing, number: 2, entries: [{ id: result.imported[0], path: 'assets/textures/sky.png' }] });
 
     const path = await project.createScript('Player');
+    expect(path).toBe('assets/scripts/Player.ts');
     expect(deltas.pop()).toMatchObject({ number: 3, entries: [{ kind: 'script', path }], reloaded: [] });
+    expect(await project.createScript('Player', 'hero')).toBe('assets/hero/Player.ts');
+    expect(deltas.pop()).toMatchObject({ number: 4, entries: [{ kind: 'script', path: 'assets/hero/Player.ts' }] });
     expect(deltas).toEqual([]);
   });
 

@@ -128,5 +128,5 @@ export const audioView: AssetKindView = {
   thumbnail: ClipThumbnail,
   detail: audioDetail,
   preview: async () => new (await import('./importPreview')).AudioPreview(),
-  place: (asset, at, ctx) => placeTemplate(ctx.services.documents, createAudioSourceEntity(asset.id, asset.name), at),
+  place: (asset, at, ctx) => placeTemplate(ctx, asset, createAudioSourceEntity(asset.id, asset.name), at),
 };

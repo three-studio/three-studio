@@ -24,7 +24,7 @@ export function createBackendRegistries(): BackendRegistries {
 /** The kernel's own: the scripts' channels, each the open project's to answer. */
 const CHANNELS: readonly ServedChannel[] = [
   serveChannel(SCRIPT_CHANNELS.build, ({ host }) => host.project().buildScripts()),
-  serveChannel(SCRIPT_CHANNELS.create, ({ host }, name) => host.project().createScript(name)),
+  serveChannel(SCRIPT_CHANNELS.create, ({ host }, name, folder) => host.project().createScript(name, folder)),
   // Text, checked by its channel, and written to one file of the open project:
   // what the window generated, or whatever a script made up.
   serveChannel(SCRIPT_CHANNELS.writeTypings, ({ host }, text) => host.project().writeScriptTypings(text)),

@@ -53,7 +53,7 @@ import { STOP_TO_EDIT } from '../src/state/sceneLock';
 import { keepTunedValues, launchSnapshot, readPlayInputs } from '../src/viewport/PlaySession';
 import { builtInRegistries } from './registries';
 import { testServices, seedDocuments, watchSaves } from './services';
-import { deleteAsset, revealAsset } from '../src/commands/assetCommands';
+import { deleteAsset, newFolder, newPhysicsMaterial, newScript, revealAsset } from '../src/commands/assetCommands';
 import {
   captureDevices,
   copyDeviceLink,
@@ -528,6 +528,9 @@ describe('the play service', () => {
       deleteScene,
       revealAsset,
       deleteAsset,
+      newFolder,
+      newScript,
+      newPhysicsMaterial,
       runExport,
       playCommand,
       playFullScreen,
@@ -570,7 +573,7 @@ describe('the play service', () => {
     it('are fifteen, and every other command is listed as one that does not', () => {
       const ids = writers().map(([command]) => command.id);
       expect(ids).toHaveLength(15);
-      expect(OTHERS).toHaveLength(49);
+      expect(OTHERS).toHaveLength(52);
       const all = registries.commands.values().map((command) => command.id);
       expect([...ids, ...OTHERS.map((command) => command.id)].sort()).toEqual(all.sort());
     });

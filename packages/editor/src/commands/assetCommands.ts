@@ -2,13 +2,17 @@ import {
   type AssetEntry,
   type AssetUsage,
   type CoreRegistries,
+  createAssetId,
+  createPhysicsMaterial,
   findAssetUsage,
   fixedId,
   FORBIDDEN_FILE_NAME_CHARS,
   isUsed,
+  physicsMaterialKind,
   type SceneDoc,
   totalUses,
 } from '@three-studio/core';
+import { SCRIPT_CHANNELS, callHost } from '@three-studio/host-api';
 import { defineCommand, type Command, type EditorContext } from './command';
 import { ipcErrorMessage } from './ipcError';
 import type { AssetsService } from '../services/assets';
@@ -62,10 +66,8 @@ async function removeAsset(registries: CoreRegistries, services: ViewportService
  * has an edge, and this is where it is: **a gesture whose result a caller reads
  * is a function call, not a command**. A command is something a person asked
  * for, dispatched by a menu, a key or a palette — none of which is in a position
- * to do anything with a return value.
- *
- * The command palette would plausibly want "New Folder" one day, and that is
- * the day to reopen this.
+ * to do anything with a return value. Creating a folder is both: `newFolder`
+ * below is the command, which calls the function and drops its answer.
  */
 
 /** Everything under a folder, itself included. */
@@ -231,18 +233,16 @@ function describe(registries: CoreRegistries, assets: AssetsService, scene: Scen
 }
 
 /*
- * The two asset gestures that are commands, declared beside the gestures
- * themselves rather than in a file of their own: this module is 219 lines and
- * the commands are forty, where `sceneFiles.ts` was big enough that its
- * commands earned a module.
+ * The asset gestures that are commands, declared beside the gestures themselves:
+ * the two an asset is the target of, then the three that make something in the
+ * folder the Project panel has open.
  *
- * **Neither removes a divergence, and that is worth saying plainly.** The Edit
- * and scene-file families each found callers guarding in their own words and
- * getting it wrong; here the three call sites already went through one function
- * and asked nothing. What a command buys is that a gesture with an id, a label
- * and a verdict is one the command palette can list and a script can name — and
- * the target-carrying context these two need is the same one the remaining
- * families will use.
+ * **The first two remove no divergence, and that is worth saying plainly.** The
+ * Edit and scene-file families each found callers guarding in their own words
+ * and getting it wrong; here the three call sites already went through one
+ * function and asked nothing. What a command buys is that a gesture with an id,
+ * a label and a verdict is one the command palette can list and a script can
+ * name.
  *
  * **`revealAsset` brings a panel forward, and that is not what Play once did.**
  * Play reached into the dock *as a side effect* of starting the game. Here,
@@ -293,7 +293,79 @@ export const deleteAsset = defineCommand({
   },
 });
 
+/**
+ * The folder the Project panel has open: where the commands below make what they
+ * make, as an import lands there. `''`, the top, is Automatic for a file: its
+ * kind's own folder.
+ */
+function openFolder(ctx: EditorContext): string {
+  return ctx.services.assets.store.getState().folder;
+}
+
+/*
+ * None writes the scene, so Play refuses none of them.
+ */
+
+export const newFolder = defineCommand({
+  id: fixedId('command', 'newFolder'),
+  label: () => 'New Folder',
+  can: () => true,
+  run: async (ctx) => {
+    await createFolder(ctx.services, openFolder(ctx));
+  },
+});
+
+export const newScript = defineCommand({
+  id: fixedId('command', 'newScript'),
+  label: () => 'New Script',
+  can: () => true,
+  run: async (ctx) => {
+    const folder = openFolder(ctx);
+    const name = await ctx.services.dialogs.askForText({
+      title: 'New Script',
+      label: 'Class name',
+      defaultValue: 'NewScript',
+      confirmLabel: 'Create',
+      validate: (value) =>
+        /^[A-Za-z_][A-Za-z0-9_]*$/.test(value.trim())
+          ? null
+          : 'A script name becomes a class name: letters, digits and underscores only.',
+    });
+    if (!name) return;
+    try {
+      await callHost(ctx.services.host, SCRIPT_CHANNELS.create, name, folder);
+    } catch (cause) {
+      console.error('[scripts] could not create the script:', cause);
+    }
+  },
+});
+
+export const newPhysicsMaterial = defineCommand({
+  id: fixedId('command', 'newPhysicsMaterial'),
+  label: () => 'New Physics Material',
+  can: () => true,
+  run: async (ctx) => {
+    const { assets, dialogs } = ctx.services;
+    const folder = openFolder(ctx);
+    const name = await dialogs.askForText({
+      title: 'New Physics Material',
+      label: 'Name',
+      defaultValue: 'Physics Material',
+      confirmLabel: 'Create',
+    });
+    if (!name) return;
+    try {
+      assets.reveal(await assets.createDocument(physicsMaterialKind, name, createPhysicsMaterial(), createAssetId(), folder));
+    } catch (cause) {
+      console.error('[assets] could not create the physics material:', cause);
+    }
+  },
+});
+
 export const ASSET_COMMANDS: readonly Command[] = [
   revealAsset,
   deleteAsset,
+  newFolder,
+  newScript,
+  newPhysicsMaterial,
 ];

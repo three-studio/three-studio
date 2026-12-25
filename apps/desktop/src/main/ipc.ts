@@ -327,12 +327,12 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
       return session.requireProject().setAssetSettings(assetPath, settings);
     },
 
-    createDocument: (_event, kind: string, name: string, text: string, assetId: AssetId): Promise<number> => {
+    createDocument: (_event, kind: string, name: string, text: string, assetId: AssetId, folder: string): Promise<number> => {
       // Decoded as a file, with the registries: a prefab may have been read off
       // the disk written by a build that knew a component type this one does
       // not, and reading it as a file is what keeps such a type as found
       // instead of inventing a shape for it.
-      return session.requireProject().createDocument(kind, name, text, assetId);
+      return session.requireProject().createDocument(kind, name, text, assetId, folder);
     },
 
     saveDocument: (_event, kind: string, assetPath: string, text: string): Promise<number> => {

@@ -53,9 +53,9 @@ export function activate(registries: BackendRegistries): Disposable {
   return combineDisposables([
     registries.assetKindBackends.register(noteBackend(registries)),
     registries.channels.register(
-      serveChannel(writeNote, async ({ host }, name, text) => {
+      serveChannel(writeNote, async ({ host }, name, text, folder) => {
         const project = host.project();
-        const path = `assets/probe-notes/${name}.probe-note.json`;
+        const path = `assets/${folder === '' ? 'probe-notes' : folder}/${name}.probe-note.json`;
         const file = resolveInside(project.path, path);
         const contents = writeDocument(host.registries, probeNoteKind, { text });
         // In its turn among whatever writes there: every window hears of the note.

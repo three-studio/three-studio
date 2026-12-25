@@ -54,7 +54,8 @@ describe('activating the editor', () => {
   /*
    * The 48 gestures the editor had as a closed table, now registered, family by
    * family, in the order the palette lists them, then the nine rows of the menus
-   * and the six toggles of the view's bars that became commands. The registry refuses an id
+   * and the six toggles of the view's bars that became commands, and the Project
+   * panel's three New buttons. The registry refuses an id
    * taken twice — `delete` and `deleteAsset` are one keystroke apart — so a
    * family that lost a command, or two that claimed one, shows here.
    */
@@ -67,7 +68,7 @@ describe('activating the editor', () => {
       'newScene', 'saveSceneAs', 'revertScene', 'duplicateScene', 'renameScene', 'openScene', 'openSceneInNewWindow',
       'setStartScene', 'sceneSettings', 'revealScene', 'deleteScene',
       // asset
-      'revealAsset', 'deleteAsset',
+      'revealAsset', 'deleteAsset', 'newFolder', 'newScript', 'newPhysicsMaterial',
       // prefab
       'createPrefab', 'createPrefabVariant', 'selectPrefabInstances', 'applyPrefabOverrides', 'revertPrefabOverrides',
       'unpackPrefab', 'revertEntityOverride', 'revealPrefab', 'selectInstanceOwner',
@@ -88,9 +89,9 @@ describe('activating the editor', () => {
     const own = createEditorRegistries();
     const activation = activateEditor(own);
 
-    expect(own.commands.values()).toHaveLength(64);
+    expect(own.commands.values()).toHaveLength(67);
     expect(own.menuBar.values()).toHaveLength(5);
-    expect(own.toolbar.values()).toHaveLength(20);
+    expect(own.toolbar.values()).toHaveLength(23);
     expect(own.panels.values()).toHaveLength(5);
     expect(own.tools.values()).toHaveLength(4);
     expect(own.worldOverlays.values()).toHaveLength(1);

@@ -611,9 +611,9 @@ describe('the collider\'s pane', () => {
 describe('the joint\'s pane', () => {
   /** The rows every joint shows after its kind's: D44 put a kind's rows right under Type. */
   const AROUND = [
-    { path: ['connectedEntity'], label: 'Connected Body', type: 'entity' },
+    { path: ['connectedEntity'], label: 'Connected body', type: 'entity' },
     { path: ['anchor'], label: 'Anchor', type: 'vec3', step: 0.01 },
-    { path: ['enableCollision'], label: 'Enable Collision' },
+    { path: ['enableCollision'], label: 'Enable collision' },
   ];
   const TYPE = {
     path: ['motion'],
@@ -634,8 +634,8 @@ describe('the joint\'s pane', () => {
 
   it.each([
     ['fixed', []],
-    ['hinge', MOVING(null, 1, 'Max Torque')],
-    ['slider', MOVING(null, 0.1, 'Max Force')],
+    ['hinge', MOVING(null, 1, 'Max torque')],
+    ['slider', MOVING(null, 0.1, 'Max force')],
     [
       'spring',
       [
@@ -654,7 +654,7 @@ describe('the joint\'s pane', () => {
       return { ...jointType.create(), motion: { ...motion, limits: { ...motion.limits, enabled: true }, motor: { ...motion.motor, enabled: true } } };
     };
 
-    expect(shown(joint('hinge'))).toEqual(['Type', 'Axis', 'Limits', 'Motor', 'Connected Body', 'Anchor', 'Enable Collision']);
+    expect(shown(joint('hinge'))).toEqual(['Type', 'Axis', 'Limits', 'Motor', 'Connected body', 'Anchor', 'Enable collision']);
     expect(shown(on('hinge'))).toEqual([
       'Type',
       'Axis',
@@ -663,12 +663,12 @@ describe('the joint\'s pane', () => {
       'Max',
       'Motor',
       'Speed',
-      'Max Torque',
-      'Connected Body',
+      'Max torque',
+      'Connected body',
       'Anchor',
-      'Enable Collision',
+      'Enable collision',
     ]);
-    expect(shown(on('slider'))).toContain('Max Force');
+    expect(shown(on('slider'))).toContain('Max force');
   });
 
   it('writes another kind whole, at its defaults; shows a hinge\'s angles in degrees; joins the World by default', () => {

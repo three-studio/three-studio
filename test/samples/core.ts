@@ -7,6 +7,7 @@ import {
   valueLibrary,
   type AssetId,
   type Component,
+  type ComponentDoc,
   type CoreRegistries,
   type Disposable,
   type Infer,
@@ -101,7 +102,17 @@ export const relayType = defineComponent({
   schema: relaySchema,
   runtime: true,
   addable: true,
+  createFor: createRelayFor,
+  // A signal louder than its default asks for one.
+  comesWith: (settings) => settings.kind === 'sample.signal' && settings.level > 1,
 });
+
+/** A relay as loud as the beacon beside it. */
+function createRelayFor(siblings: readonly ComponentDoc[]): RelayComponent {
+  const relay = relayType.create();
+  const beacon = siblings.find((sibling) => sibling.type === 'sample.beacon');
+  return beacon?.type === 'sample.beacon' ? { ...relay, tuning: { ...relay.tuning, gain: beacon.strength } } : relay;
+}
 
 /** A kind each of whose assets is one file, loaded as it is: no copy, no companion, no document. */
 export const signalKind = defineAssetKind({

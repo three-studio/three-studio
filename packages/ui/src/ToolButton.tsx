@@ -22,6 +22,8 @@ interface ToolButtonProps {
    * Tab still reaches the button, and Enter and Space still press it.
    */
   takesNoFocus?: boolean;
+  /** For a panel's own bar, a line high: the size of the controls beside it there. */
+  small?: boolean;
   onClick?: () => void;
 }
 
@@ -34,6 +36,7 @@ export function ToolButton({
   disabled = false,
   activeClassName = 'bg-accent-dim text-ink',
   takesNoFocus = false,
+  small = false,
   onClick,
 }: ToolButtonProps) {
   return (
@@ -45,11 +48,11 @@ export function ToolButton({
       disabled={disabled}
       onPointerDown={takesNoFocus ? (event) => event.preventDefault() : undefined}
       onClick={onClick}
-      className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors ${
+      className={`flex ${small ? 'h-5 w-5' : 'h-7 w-7'} shrink-0 items-center justify-center rounded-sm transition-colors ${
         active ? activeClassName : 'text-ink-muted enabled:hover:bg-surface-3 enabled:hover:text-ink'
       } disabled:text-ink-dim disabled:hover:bg-transparent`}
     >
-      <Icon size={15} strokeWidth={1.75} />
+      <Icon size={small ? 12 : 15} strokeWidth={1.75} />
     </button>
   );
 }

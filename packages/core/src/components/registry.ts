@@ -1,4 +1,5 @@
 import { isRecord } from '../conform';
+import type { AssetSettings } from '../assets/kind';
 import { invalid, shown, type DecodePath, type Decoded, type Diagnostic } from '../decoded';
 import { planFields, type Infer, type LinkedObject, type Schema } from '../fieldSchema';
 import { createComponentId, isComponentId, type AssetId, type EntityId } from '../ids';
@@ -119,6 +120,13 @@ export interface ComponentDefinition<C extends Component<string, object> = Compo
    * type it moves.
    */
   followsDrawing(component: C): boolean;
+  /**
+   * Whether one of these comes with an asset of these settings when it is
+   * placed in the scene, shaped from what the asset places: a model whose
+   * settings say *Generate colliders* brings its Collider. Asked of every type,
+   * so that what places an asset names none.
+   */
+  comesWith(settings: AssetSettings): boolean;
   /** The type's fields: what its type, its decoder, its references and its pane are derived from. */
   readonly schema: Schema;
   /** The objects an asset fills, as the schema declares them (`linkedBy`): what the Inspector shows and edits as the asset. */
@@ -235,6 +243,8 @@ export function defineComponent<const Id extends string, const S extends Schema>
   readonly multiple?: boolean;
   /** Left out, a component of the type stays with its entity. */
   readonly followsDrawing?: (component: Component<Id, Infer<S>>) => boolean;
+  /** Left out, it comes with no asset. */
+  readonly comesWith?: (settings: AssetSettings) => boolean;
 }): ComponentDefinition<Component<Id, Infer<S>>> {
   const { id: type, label, order, version, schema, runtime, addable } = description;
   const plan = planFields(schema);
@@ -272,6 +282,7 @@ export function defineComponent<const Id extends string, const S extends Schema>
     excludes: description.excludes ?? [],
     multiple: description.multiple ?? false,
     followsDrawing: description.followsDrawing ?? (() => false),
+    comesWith: description.comesWith ?? (() => false),
     decode,
     assets: (component) => plan.assets(component),
     entities: (component) => plan.entities(component),

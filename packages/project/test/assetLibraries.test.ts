@@ -106,6 +106,17 @@ describe('a document a window writes', () => {
     expect(JSON.parse(await readFile(`${file}${ASSET_META_SUFFIX}`, 'utf8'))).toMatchObject({ id, hash: await hashFile(file) });
   });
 
+  it('is created in the folder it is asked for, made if there is none', async () => {
+    const root = await project();
+    const ice = writeDocument(registries, physicsMaterialKind, createPhysicsMaterial());
+
+    const created = await createDocument(registries, root, 'physicsMaterial', 'Ice', ice, createAssetId(), 'props/rink');
+
+    expect(created).toMatchObject({ addedFolders: ['props', 'props/rink'], read: ['assets/props/rink/Ice.physics-material.json'] });
+    expect(await readFile(join(root, ASSETS_DIR, 'props/rink/Ice.physics-material.json'), 'utf8')).toBe(ice);
+    await expect(createDocument(registries, root, 'physicsMaterial', 'Ice', ice, createAssetId(), '../..')).rejects.toThrow();
+  });
+
   it('is refused, each fault named, when its format refuses it, and nothing is written', async () => {
     const root = await project();
     const id = createAssetId();

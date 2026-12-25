@@ -1,5 +1,5 @@
 import { combineDisposables, fixedId, type Disposable } from '@three-studio/core';
-import { Axis3d, Box, ChartNoAxesColumn, Grid3x3, Timer } from 'lucide-react';
+import { Atom, Axis3d, Box, ChartNoAxesColumn, FilePlus2, FolderPlus, Grid3x3, Timer } from 'lucide-react';
 import { menu as cameraMenu } from './components/camera/menu';
 import { overlay as cameraOverlay } from './components/camera/overlay';
 import { pane as colliderPane } from './components/collider/pane';
@@ -23,7 +23,7 @@ import { menu as waterMenu } from './components/water/menu';
 import { overlay as waterOverlay } from './components/water/overlay';
 import { HIERARCHY_ICONS } from './components/icons';
 import { KERNEL_ASSET_KIND_VIEWS } from './assets/kindViews';
-import { ASSET_COMMANDS } from './commands/assetCommands';
+import { ASSET_COMMANDS, newFolder, newPhysicsMaterial, newScript } from './commands/assetCommands';
 import type { Command } from './commands/command';
 import { DEVICE_COMMANDS } from './commands/deviceCommands';
 import { EDIT_COMMANDS } from './commands/editCommands';
@@ -112,16 +112,19 @@ const TOOLBAR_ITEMS: readonly ToolbarItem[] = [
     id: fixedId('toolbarItem', 'physics'),
     place: 'play.view',
     order: 10,
-    // The Collider's icon, on Rapier's view of the colliders.
+    // The Collider's icon, on the solver's view of the colliders.
     show: {
       command: togglePhysicsDebug.id,
       icon: Box,
-      hint: "Rapier's debug view: colliders, bodies and joints, as the solver holds them",
+      hint: 'Colliders, bodies and joints over the game, as the physics solver holds them',
     },
   },
   // Where the edit view has it, the last of the right-hand group: the swap at
   // the press of Play and at Stop leaves it under the pointer.
   { id: fixedId('toolbarItem', 'play.stats'), place: 'play.view', order: 20, show: { command: toggleStats.id, icon: ChartNoAxesColumn } },
+  { id: fixedId('toolbarItem', 'newFolder'), place: 'project.create', order: 10, show: { command: newFolder.id, icon: FolderPlus } },
+  { id: fixedId('toolbarItem', 'newScript'), place: 'project.create', order: 20, show: { command: newScript.id, icon: FilePlus2 } },
+  { id: fixedId('toolbarItem', 'newPhysicsMaterial'), place: 'project.create', order: 30, show: { command: newPhysicsMaterial.id, icon: Atom } },
   { id: fixedId('toolbarItem', 'selectionCount'), place: 'status.start', order: 10, show: { component: SelectionCount } },
   { id: fixedId('toolbarItem', 'engineVersion'), place: 'status.end', order: 10, show: { component: EngineVersion } },
   // Over the stage, where each has always been; each decides from the stage whether it shows.

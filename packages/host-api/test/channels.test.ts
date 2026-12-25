@@ -108,7 +108,7 @@ describe('an argument out of its rule', () => {
   it('is refused at its index and its path', () => {
     expect(faults(CHANNELS.project.readScene.args([42]))).toEqual(['[0]: expected a string, found 42']);
     expect(faults(CHANNELS.project.open.args([3]))).toEqual(['[0]: expected a scene id or null, found 3']);
-    expect(faults(CHANNELS.assets.createDocument.args(['prefab', 'Crate', '{}', '']))).toEqual(['[3]: expected an asset id, found ""']);
+    expect(faults(CHANNELS.assets.createDocument.args(['prefab', 'Crate', '{}', '', '']))).toEqual(['[3]: expected an asset id, found ""']);
     expect(faults(DEVICE_CHANNELS.restart.args(['../x']))).toEqual(['[0]: expected a device id, found "../x"']);
   });
 });

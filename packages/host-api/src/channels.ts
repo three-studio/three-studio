@@ -88,7 +88,7 @@ export interface HostEvent<T> {
 /*
  * Each tuple built as a literal, so that none is asserted; an argument's fault
  * is at its index, written `[1]` so that a refusal reads as the call it
- * refuses. The longest call takes four.
+ * refuses. The longest call takes five.
  */
 
 const at = (index: number): readonly [string] => [`[${index}]`];
@@ -141,20 +141,22 @@ export function threeArguments<A, B, C>(a: Decoder<A>, b: Decoder<B>, c: Decoder
   };
 }
 
-export function fourArguments<A, B, C, D>(
+export function fiveArguments<A, B, C, D, E>(
   a: Decoder<A>,
   b: Decoder<B>,
   c: Decoder<C>,
   d: Decoder<D>,
-): ArgumentsDecoder<[A, B, C, D]> {
+  e: Decoder<E>,
+): ArgumentsDecoder<[A, B, C, D, E]> {
   return (values) => {
     const first = a(values[0], at(0));
     const second = b(values[1], at(1));
     const third = c(values[2], at(2));
     const fourth = d(values[3], at(3));
-    const faults = [...arityFaults(values, 4), ...faultsOf(first, second, third, fourth)];
-    return faults.length === 0 && first.ok && second.ok && third.ok && fourth.ok
-      ? { ok: true, value: [first.value, second.value, third.value, fourth.value] }
+    const fifth = e(values[4], at(4));
+    const faults = [...arityFaults(values, 5), ...faultsOf(first, second, third, fourth, fifth)];
+    return faults.length === 0 && first.ok && second.ok && third.ok && fourth.ok && fifth.ok
+      ? { ok: true, value: [first.value, second.value, third.value, fourth.value, fifth.value] }
       : { ok: false, diagnostics: faults };
   };
 }
@@ -226,7 +228,7 @@ export const CHANNELS: Channels = {
     renameFolder: { name: 'assets:renameFolder', args: twoArguments(text, text), reply: decodeAssetFolderChange },
     removeFolder: { name: 'assets:removeFolder', args: oneArgument(text), reply: changeNumber },
     setSettings: { name: 'assets:setSettings', args: twoArguments(text, assetSettingsJson), reply: changeNumber },
-    createDocument: { name: 'assets:createDocument', args: fourArguments(text, text, text, assetId), reply: changeNumber },
+    createDocument: { name: 'assets:createDocument', args: fiveArguments(text, text, text, assetId, text), reply: changeNumber },
     saveDocument: { name: 'assets:saveDocument', args: threeArguments(text, text, text), reply: changeNumber },
     revealInFileManager: { name: 'assets:reveal', args: oneArgument(text), reply: nothing },
   },

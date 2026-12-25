@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import {
+  ASSETS_DIR,
   CACHE_DIR,
   SCRIPT_API_VERSION,
   isRecord,
@@ -259,15 +260,16 @@ export default class __NAME__ extends Behaviour {
 }
 `;
 
-export async function createScript(projectPath: string, name: string): Promise<string> {
+/** Writes a new script in `folder`, `''` being Automatic as an import's is, and answers its asset path. */
+export async function createScript(projectPath: string, name: string, folder = ''): Promise<string> {
   // Stricter than `safeFileName`, and for a different reason: the name is also
   // the class name in the template below, so it has to be a TypeScript
   // identifier and not merely something a file system will keep.
   const safeName = name.replace(/[^A-Za-z0-9_]/g, '') || 'NewScript';
-  const relative = `assets/scripts/${safeName}.ts`;
+  const relative = posix.join(ASSETS_DIR, folder === '' ? 'scripts' : folder, `${safeName}.ts`);
   const target = resolveInside(projectPath, relative);
 
-  await mkdir(join(projectPath, 'assets', 'scripts'), { recursive: true });
+  await mkdir(dirname(target), { recursive: true });
   // `wx` fails rather than overwriting: a script is the user's own code.
   await writeFile(target, TEMPLATE.replaceAll('__NAME__', safeName), { encoding: 'utf8', flag: 'wx' });
   return relative;

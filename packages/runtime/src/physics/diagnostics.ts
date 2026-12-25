@@ -164,13 +164,13 @@ function jointProblem(scene: SceneDoc, entityId: EntityId, joint: JointComponent
   if (!ends.holds) {
     switch (ends.why) {
       case 'gone':
-        return `"${name}" has a Joint whose Connected Body is not in this scene, so it holds nothing. Choose its Connected Body again, or World to hold it to the world.`;
+        return `"${name}" has a Joint whose Connected body is not in this scene, so it holds nothing. Choose its Connected body again, or World to hold it to the world.`;
       case 'noBody':
         return `"${name}" has a Joint but moves with no body, so it holds nothing. Add a Rigid Body to it or to an entity above it.`;
       case 'otherNoBody':
         return `"${name}"'s Joint is connected to "${other}", which moves with no body, so it holds nothing. Give "${other}" a Rigid Body or a Collider, or choose World to hold "${name}" to the world.`;
       case 'same':
-        return `"${name}"'s Joint is connected to "${other}", which moves with the same body, so it holds nothing. Choose another Connected Body.`;
+        return `"${name}"'s Joint is connected to "${other}", which moves with the same body, so it holds nothing. Choose another Connected body.`;
     }
   }
   // The world is not Dynamic, and two Fixed bodies joined are harmless to build.

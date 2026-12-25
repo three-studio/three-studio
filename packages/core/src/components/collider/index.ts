@@ -20,6 +20,10 @@ export const colliderType = defineComponent({
   // has passed the drawing to the pieces the host has none, so a copy goes to
   // each piece that draws, and the model collides as it did.
   followsDrawing: (collider) => collider.shape.kind === 'mesh',
+  // What *Generate colliders* asks for: the Collider Add Component gives a
+  // model, a mesh built from its triangles. A model is one entity until it is
+  // unpacked, every node of it its own, so one collider covers it all.
+  comesWith: (settings) => settings.kind === 'model' && settings.generateColliders,
 });
 
 /**

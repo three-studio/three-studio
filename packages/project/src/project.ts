@@ -136,7 +136,8 @@ export interface Project {
   createAssetFolder(folder: string): Promise<AssetFolderChange>;
   renameAssetFolder(folder: string, name: string): Promise<AssetFolderChange>;
   removeAssetFolder(folder: string): Promise<number>;
-  createDocument(kind: string, name: string, text: string, assetId: AssetId): Promise<number>;
+  /** In `folder`, or, left out or `''`, in the kind's own. */
+  createDocument(kind: string, name: string, text: string, assetId: AssetId, folder?: string): Promise<number>;
   saveDocument(kind: string, assetPath: string, text: string): Promise<number>;
   /**
    * Runs `work`, which writes in `assets/` what no member above does, in the
@@ -172,7 +173,8 @@ export interface Project {
 
   /** Every script of the project compiled into one module, as Play runs it. */
   buildScripts(): Promise<ScriptBuildResult>;
-  createScript(name: string): Promise<string>;
+  /** In `folder`, or, left out or `''`, in `scripts/`. Answers its asset path. */
+  createScript(name: string, folder?: string): Promise<string>;
   /** Writes the typings the project's scripts are checked against, which the window made from the registries it runs. */
   writeScriptTypings(text: string): Promise<void>;
   /**
@@ -380,8 +382,8 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
     createAssetFolder: (folder) => folderChanged(() => createAssetFolder(path, folder)),
     renameAssetFolder: (folder, name) => folderChanged(() => renameAssetFolder(path, folder, name)),
     removeAssetFolder: (folder) => assets.change(() => removeAssetFolder(path, folder)),
-    createDocument: (kind, name, text, assetId) =>
-      assets.change(() => createDocument(registries, path, kind, name, text, assetId)),
+    createDocument: (kind, name, text, assetId, folder) =>
+      assets.change(() => createDocument(registries, path, kind, name, text, assetId, folder)),
     saveDocument: (kind, assetPath, text) => assets.change(() => saveDocument(registries, path, kind, assetPath, text)),
     writeAssets,
 
@@ -410,7 +412,7 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
       const { manifest } = await assets.rescan();
       return compileScripts(path, manifest.assets.filter(({ kind }) => kind === scriptKind.id), 'play');
     },
-    createScript: (name) => writeAssets(() => createScript(path, name)),
+    createScript: (name, folder) => writeAssets(() => createScript(path, name, folder)),
     writeScriptTypings: (text) => writeScriptTypings(path, text),
 
     buildProfile: async (id) => buildProfileOf(projectSettings(registries, path, await readProject(path)), id),

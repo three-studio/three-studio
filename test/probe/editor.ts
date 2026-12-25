@@ -242,7 +242,7 @@ export const writeHello = defineCommand({
   can: () => true,
   run: async ({ services }) => {
     try {
-      await callHost(services.host, writeNote, 'Hello', 'Hello from the probe');
+      await callHost(services.host, writeNote, 'Hello', 'Hello from the probe', services.assets.store.getState().folder);
     } catch (cause) {
       services.console.append('error', `Probe: ${String(cause)}`);
     }
@@ -269,7 +269,7 @@ export const probeNoteView: AssetKindView = {
   icon: NoteIcon,
   detail: (asset: AssetEntry) => (asset.settings.kind === 'probe.note' ? `Level ${asset.settings.level}` : null),
   place: (asset, at, ctx) => {
-    placeTemplate(ctx.services.documents, createEntity(asset.name), at);
+    placeTemplate(ctx, asset, createEntity(asset.name), at);
   },
 };
 
@@ -320,11 +320,11 @@ export function activate(registries: EditorRegistries): Disposable {
     registries.commands.register(lockRow),
     registries.rowButtons.register(lockButton),
     registries.commands.register(writeHello),
-    // In the Project panel's bar, where the note it writes is listed.
+    // In the Project panel's bar, after what the kernel makes in the open folder.
     registries.toolbar.register({
       id: fixedId('toolbarItem', 'probe.writeHello'),
-      place: 'project.view',
-      order: 10,
+      place: 'project.create',
+      order: 40,
       show: { command: writeHello.id, icon: NotebookPen },
     }),
     // On a Hierarchy row, when one entity is aimed at.

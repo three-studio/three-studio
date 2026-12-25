@@ -1,5 +1,5 @@
 import { checked, checks, fixedId } from '@three-studio/core';
-import { twoArguments, type ContributedChannel, type ContributedEvent } from '@three-studio/host-api';
+import { threeArguments, type ContributedChannel, type ContributedEvent } from '@three-studio/host-api';
 
 /*
  * The probe's `host-api` part, as a module writes it: what its window and its
@@ -16,12 +16,12 @@ const noteName = checked({
 
 const text = checked(checks.string);
 
-/** Writes a note into the project, by its name and its text; answers the path of the asset. */
+/** Writes a note into the project, by its name and its text, in a folder of its assets, `''` being its kind's own; answers its path. */
 export const writeNote = {
   name: fixedId('channel', 'probe.writeNote'),
-  args: twoArguments(noteName, text),
+  args: threeArguments(noteName, text, text),
   reply: text,
-} satisfies ContributedChannel<readonly [name: string, text: string], string>;
+} satisfies ContributedChannel<readonly [name: string, text: string, folder: string], string>;
 
 /** A note was written, by any window: how many this run of the app wrote. */
 export const noteWritten = {

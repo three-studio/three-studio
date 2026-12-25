@@ -249,8 +249,8 @@ export function createAssetsService(registries: CoreRegistries, host: StudioBrid
 
     library: (kind) => libraryIn(get(), kind),
 
-    createDocument: async (kind, name, document, assetId) => {
-      await reached(await host.assets.createDocument(kind.id, name, writeDocument(registries, kind, document), assetId));
+    createDocument: async (kind, name, document, assetId, folder = '') => {
+      await reached(await host.assets.createDocument(kind.id, name, writeDocument(registries, kind, document), assetId, folder));
       return assetId;
     },
 

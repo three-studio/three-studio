@@ -135,7 +135,7 @@ export const samples: { readonly [G in keyof HostCalls]: SamplesOf<HostCalls[G]>
     renameFolder: { args: ['textures', 'images'], reply: { number: 6, folder: 'images' } },
     removeFolder: { args: ['textures'], reply: 7 },
     setSettings: { args: ['assets/a.png', asset.settings], reply: 8 },
-    createDocument: { args: ['prefab', 'Crate', '{}', ASSET], reply: 9 },
+    createDocument: { args: ['prefab', 'Crate', '{}', ASSET, 'props'], reply: 9 },
     saveDocument: { args: ['material', 'assets/materials/Brick.material.json', '{}'], reply: 10 },
     revealInFileManager: { args: ['assets/a.png'], reply: nothing },
   },
@@ -175,7 +175,7 @@ export type Visit = <A extends readonly unknown[], R>(channel: Channel<A, R>, sa
 /** One call of each contributed channel. Written out, since no table of the kernel's types them: a test holds that none is left out. */
 export function eachContributed(visit: Visit): void {
   visit(SCRIPT_CHANNELS.build, { args: [], reply: { code: 'export {}', errors: [], warnings: ['w'], scriptCount: 1 } });
-  visit(SCRIPT_CHANNELS.create, { args: ['Player'], reply: 'assets/scripts/Player.ts' });
+  visit(SCRIPT_CHANNELS.create, { args: ['Player', ''], reply: 'assets/scripts/Player.ts' });
   visit(SCRIPT_CHANNELS.writeTypings, { args: ['declare module "x" {}'], reply: nothing });
   visit(DEVICE_CHANNELS.status, { args: [], reply: status });
   visit(DEVICE_CHANNELS.start, { args: [], reply: { ...status, state: 'running' } });

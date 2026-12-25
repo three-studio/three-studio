@@ -146,9 +146,9 @@ export interface AssetsService {
   /**
    * Writes a new document of `kind` under `assetId` — a prefab's own, a fresh
    * one for anything else, or, for the redo of a creation, the one it had —;
-   * returns the id.
+   * returns the id. In `folder`, or, left out, in its kind's own.
    */
-  createDocument<D>(kind: LibraryKind<D>, name: string, document: D, assetId: AssetId): Promise<AssetId>;
+  createDocument<D>(kind: LibraryKind<D>, name: string, document: D, assetId: AssetId, folder?: string): Promise<AssetId>;
   /** Writes a document back, its file as its kind's format writes it; nothing, for one gone from the project. */
   saveDocument<D>(kind: LibraryKind<D>, assetId: AssetId, document: D): Promise<void>;
   /**

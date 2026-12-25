@@ -88,7 +88,8 @@ export interface MenuSection {
  * go. The main toolbar's centre (the transport, dead centre), off the centre's
  * right edge (which keeps the centre centred) and its end; the edit view's
  * header, its tools and its right; the play bar's left and right; the Project
- * panel's bar, before its grid and list buttons; the status bar's start and end;
+ * panel's bar, after Import — what makes an asset, in the open folder — and
+ * before its grid and list buttons; the status bar's start and end;
  * and over the Viewport's stage — a bar across its top, its corners, its centre
  * and its foot —, where each item reads `useStage()` to decide whether it shows.
  */
@@ -100,6 +101,7 @@ export type ToolbarPlace =
   | 'edit.view'
   | 'play.status'
   | 'play.view'
+  | 'project.create'
   | 'project.view'
   | 'status.start'
   | 'status.end'

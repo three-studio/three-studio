@@ -346,11 +346,12 @@ export type AssetCalls = {
   /**
    * Writes a new document of a library kind, from its file's text, under
    * `assetId` — a prefab's own, or the one an undone creation had — with its
-   * sidecar. Decoded by the kind's format first: a document it refuses rejects
-   * the call, naming each fault. Text because a document may hold Maps, which
-   * Electron does not promise its bridge carries.
+   * sidecar, in `folder`, `''` being Automatic as an import's is: the kind's own.
+   * Decoded by the kind's format first: a document it refuses rejects the call,
+   * naming each fault. Text because a document may hold Maps, which Electron
+   * does not promise its bridge carries.
    */
-  createDocument: Call<[kind: string, name: string, text: string, assetId: AssetId], number>;
+  createDocument: Call<[kind: string, name: string, text: string, assetId: AssetId, folder: string], number>;
   /** Overwrites a document of a library kind, by project-relative path, with its file's text, decoded first. */
   saveDocument: Call<[kind: string, assetPath: string, text: string], number>;
   /**

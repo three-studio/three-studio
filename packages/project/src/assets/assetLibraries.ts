@@ -143,6 +143,8 @@ function fileText(registries: CoreRegistries, kind: LibraryKind<unknown>, text: 
  * Writes a new document of `kind` and its sidecar under `assetId`, the window's:
  * a prefab's own, which its document is read under, or the
  * one an undone creation had, which what the undo put back already names.
+ *
+ * In `folder`, `''` being Automatic as an import's is: the kind's own.
  */
 export async function createDocument(
   registries: CoreRegistries,
@@ -151,12 +153,14 @@ export async function createDocument(
   name: string,
   text: string,
   assetId: AssetId,
+  folder = '',
 ): Promise<AssetChange> {
   const { kind, suffix } = libraryOf(registries, kindId);
   const content = fileText(registries, kind, text, assetId);
   const info = assetKindInfo(registries).get(kind.id);
   if (info === undefined) throw new AssetError(`No importer files a ${kind.label.toLowerCase()}.`);
-  const directory = posix.join(ASSETS_DIR, info.directory);
+  const landed = folder === '' ? info.directory : folder;
+  const directory = posix.join(ASSETS_DIR, landed);
   await mkdir(resolveInside(projectPath, directory), { recursive: true });
 
   const safe = safeFileName(name) || kind.label;
@@ -169,7 +173,7 @@ export async function createDocument(
   // here rather than left to the next scan to invent.
   const meta = newAssetMeta(registries, kind.id, assetId, await hashFile(file), defaultSettings(registries, kind.id, fileName));
   await writeAssetMeta(file, meta);
-  return { ...emptyAssetChange(), addedFolders: foldersTo(info.directory), read: [path] };
+  return { ...emptyAssetChange(), addedFolders: foldersTo(landed), read: [path] };
 }
 
 /**
