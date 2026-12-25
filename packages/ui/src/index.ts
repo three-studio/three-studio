@@ -10,6 +10,7 @@ export { DialogFrame, Field } from './DialogFrame';
 export { ErrorBoundary } from './ErrorBoundary';
 export type { Icon } from './icon';
 export { Floating, floatElement, useAnchorRect, type FloatingLayer } from './Floating';
+export { focusAndSelect } from './focusAndSelect';
 export { ContextMenu, DropdownMenu, MenuTrigger, type MenuEntry, type MenuItem } from './Menu';
 export { Modal, type ModalSection } from './Modal';
 export {

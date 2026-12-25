@@ -45,7 +45,7 @@ import {
 import { useRegistries } from '../registriesContext';
 import { useContributedStores, useServices, useServicesWhile } from '../servicesContext';
 import { STOP_TO_EDIT, useSceneLocked } from '../state/sceneLock';
-import { ContextMenu, tooltip, type Icon } from '@three-studio/ui';
+import { ContextMenu, focusAndSelect, tooltip, type Icon } from '@three-studio/ui';
 import { PanelToolbar } from './PanelShell';
 import { libraryIn } from '../services/assets';
 
@@ -357,10 +357,7 @@ export function HierarchyPanel() {
 
               {renaming === entity.id ? (
                 <input
-                  // `preventScroll` rather than `autoFocus`: focusing an
-                  // element scrolls every ancestor to reveal it, which is the
-                  // same mechanism that moved the shell out of view.
-                  ref={(element) => element?.focus({ preventScroll: true })}
+                  ref={focusAndSelect}
                   defaultValue={entity.name}
                   onBlur={(event) => {
                     renameEntity(documents, registries, entity.id, event.target.value);

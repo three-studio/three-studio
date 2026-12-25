@@ -1,6 +1,6 @@
 import { ENGINE_NAME, ENGINE_VERSION, type ProjectSummary } from '@three-studio/core';
 import type { StudioBridge } from '@three-studio/host-api';
-import { Toasts, tooltip, TooltipHost, type Toast } from '@three-studio/ui';
+import { focusAndSelect, Toasts, tooltip, TooltipHost, type Toast } from '@three-studio/ui';
 import { FolderOpen, Plus, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LauncherScene } from './LauncherScene';
@@ -271,7 +271,7 @@ function CreateProjectForm({
       <label className="flex flex-col gap-1">
         <span className="text-2xs text-ink-muted">Project name</span>
         <input
-          autoFocus
+          ref={focusAndSelect}
           value={name}
           onChange={(event) => setName(event.target.value)}
           className="rounded-sm bg-surface-3 px-2 py-1.5 text-ink outline-none focus:ring-1 focus:ring-accent"
