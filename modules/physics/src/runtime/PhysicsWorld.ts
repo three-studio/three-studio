@@ -65,6 +65,13 @@ const _carrierQuaternion = new Quaternion();
 /** A primitive's: no meshes behind it. */
 const NO_MESHES: readonly Mesh[] = [];
 
+/** A carrier's colliders as the document has them now, and the entity whose body they ride. */
+interface Ride {
+  readonly carrierId: EntityId;
+  readonly bodyId: EntityId;
+  readonly components: readonly ColliderComponent[];
+}
+
 /** What a physics world is built from, and reads as it mounts what it is handed. */
 export interface PhysicsSource {
   /** The document its components are in: a running world's own, read as they are mounted. */
@@ -112,7 +119,9 @@ export class PhysicsWorld implements PhysicsApi {
    * parent's motion off its own body. By depth, a body made later filed after
    * those as deep as it is.
    */
-  private readonly order: Body[] = [];
+  private order: Body[] = [];
+  /** A body was made shallower than the last of `order`, for `settle` to sort it once. */
+  private unordered = false;
   /** Each carrier's colliders, by the entity they were built from, in its table's order. */
   private readonly carried = new Map<EntityId, Built[]>();
   /** The entities a pass gave or took a Rigid Body or a Collider, for `settle` to bring their bodies in line. */
@@ -249,6 +258,11 @@ export class PhysicsWorld implements PhysicsApi {
    * keeps its handle, its pose and its velocities while colliders join or leave
    * it: a falling player picking up something with a collider keeps its fall.
    *
+   * What leaves is found whole, and given back at once: before anything is
+   * built in its place, and once more for the bodies nothing needs any longer.
+   * One at a time, each body walked every joint, the drawing order and the
+   * solver's own colliders: ten thousand took most of a second.
+   *
    * Each body whose colliders changed is weighed again and woken; the joints a
    * pass mounted are built, and every joint finds its ends again if a body came
    * or went.
@@ -256,8 +270,7 @@ export class PhysicsWorld implements PhysicsApi {
   settle(): void {
     if (this.touched.size === 0 && this.arrivedJoints.length === 0) return;
     const carriers = new Set<EntityId>();
-    const reweigh = new Set<Body>();
-
+    const gone = new Set<Body>();
     for (const entityId of this.touched) {
       carriers.add(entityId);
       const body = this.bodies.get(entityId);
@@ -272,11 +285,19 @@ export class PhysicsWorld implements PhysicsApi {
       for (const below of collectDescendants(this.scene, entityId)) {
         if (this.carried.has(below) || hasComponent(this.scene, below, 'collider')) carriers.add(below);
       }
-      if (body) this.takeDown(body, carriers);
+      if (!body) continue;
+      gone.add(body);
+      for (const { collider } of body.colliders) carriers.add(collider.owner.entity.id);
     }
 
-    for (const carrierId of carriers) this.carry(carrierId, reweigh);
+    const rides = Array.from(carriers, (carrierId) => this.rideOf(carrierId));
+    const reweigh = new Set<Body>();
+    const left = new Set<Built>();
+    for (const ride of rides) this.unload(ride, gone, left, reweigh);
+    for (const body of reweigh) body.colliders = body.colliders.filter((built) => !left.has(built));
+    this.takeOut(left, gone);
 
+    for (const ride of rides) this.load(ride, reweigh);
     // A Rigid Body with no collider anywhere still makes its body, weighed by
     // its mass alone.
     for (const entityId of this.touched) {
@@ -285,10 +306,14 @@ export class PhysicsWorld implements PhysicsApi {
       if (body) reweigh.add(body);
     }
 
+    const unneeded = new Set<Body>();
     for (const body of reweigh) {
       if (this.needed(body)) this.weighAgain(body);
-      else this.removeBody(body);
+      else unneeded.add(body);
     }
+    this.takeOut([], unneeded);
+    if (this.unordered) this.order.sort((a, b) => a.depth - b.depth);
+    this.unordered = false;
 
     for (const { entityId, component } of this.arrivedJoints) this.makeJoint(entityId, component);
     this.arrivedJoints = [];
@@ -556,43 +581,57 @@ export class PhysicsWorld implements PhysicsApi {
     const depth = entityWorldMatrixPath(this.scene, entityId).length;
     const body = new Body(this.solver, rigidbody, at, entityId, object, depth);
     this.bodies.set(entityId, body);
-    let after = this.order.length;
-    while (after > 0 && (this.order[after - 1]?.depth ?? 0) > body.depth) after -= 1;
-    this.order.splice(after, 0, body);
+    if ((this.order.at(-1)?.depth ?? 0) > body.depth) this.unordered = true;
+    this.order.push(body);
     this.bodiesMoved = true;
     return body;
   }
 
-  /**
-   * A carrier's colliders on the body it rides now: those that left, or ride
-   * another body now, given back; those that came built. The bodies they left
-   * and joined go into `reweigh`.
-   */
-  private carry(carrierId: EntityId, reweigh: Set<Body>): void {
+  /** What a carrier's colliders are built from now, none once it is gone, and the entity whose body they ride. */
+  private rideOf(carrierId: EntityId): Ride {
     const components = this.scene.entities.has(carrierId) ? findComponents(this.scene, carrierId, 'collider') : [];
-    const bodyId = components.length === 0 ? null : (bodyOf(this.scene, carrierId) ?? carrierId);
+    const bodyId = components.length === 0 ? carrierId : (bodyOf(this.scene, carrierId) ?? carrierId);
+    return { carrierId, bodyId, components };
+  }
+
+  /**
+   * A carrier's colliders that leave, into `left`: their Collider is gone, or
+   * the body they ride is, or their carrier rides another now. The bodies that
+   * stay without them go into `reweigh`.
+   */
+  private unload(
+    { carrierId, bodyId, components }: Ride,
+    gone: ReadonlySet<Body>,
+    left: Set<Built>,
+    reweigh: Set<Body>,
+  ): void {
     const kept: Built[] = [];
     for (const built of this.carried.get(carrierId) ?? []) {
-      if (built.collider.owner.body === bodyId && components.some((component) => component.id === built.component.id)) {
+      const body = this.bodies.get(built.collider.owner.body);
+      const stays = body !== undefined && !gone.has(body);
+      if (stays && body.entityId === bodyId && components.some(({ id }) => id === built.component.id)) {
         kept.push(built);
         continue;
       }
-      const left = this.bodies.get(built.collider.owner.body);
-      this.unbuild(built);
-      if (left) reweigh.add(left);
-    }
-
-    const body = bodyId === null ? null : this.bodyFor(bodyId);
-    if (body) {
-      for (const component of components) {
-        if (kept.some((built) => built.component.id === component.id)) continue;
-        const built = this.buildCollider(carrierId, component, body);
-        if (built) kept.push(built);
-      }
-      reweigh.add(body);
+      left.add(built);
+      if (stays) reweigh.add(body);
     }
     if (kept.length > 0) this.carried.set(carrierId, kept);
     else this.carried.delete(carrierId);
+  }
+
+  /** A carrier's colliders that came, built on the body it rides now, which goes into `reweigh`. */
+  private load({ carrierId, bodyId, components }: Ride, reweigh: Set<Body>): void {
+    const body = components.length === 0 ? null : this.bodyFor(bodyId);
+    if (!body) return;
+    const carried = this.carried.get(carrierId) ?? [];
+    for (const component of components) {
+      if (carried.some((built) => built.component.id === component.id)) continue;
+      const built = this.buildCollider(carrierId, component, body);
+      if (built) carried.push(built);
+    }
+    if (carried.length > 0) this.carried.set(carrierId, carried);
+    reweigh.add(body);
   }
 
   /**
@@ -653,24 +692,6 @@ export class PhysicsWorld implements PhysicsApi {
     };
   }
 
-  /** A collider given back, whose owner the next tick's events still name. */
-  private unbuild(built: Built): void {
-    const body = this.bodies.get(built.collider.owner.body);
-    const at = body?.colliders.indexOf(built) ?? -1;
-    if (at >= 0) body?.colliders.splice(at, 1);
-    this.solver.remove([built.collider], []);
-  }
-
-  /** A body of another kind now: its colliders given back, their carriers into `carriers`, and the body taken away. */
-  private takeDown(body: Body, carriers: Set<EntityId>): void {
-    for (const built of [...body.colliders]) {
-      carriers.add(built.collider.owner.entity.id);
-      this.carried.delete(built.collider.owner.entity.id);
-      this.unbuild(built);
-    }
-    this.removeBody(body);
-  }
-
   /** Whether its entity still needs it: one with a Rigid Body, or one carrying colliders. */
   private needed(body: Body): boolean {
     return (
@@ -679,16 +700,18 @@ export class PhysicsWorld implements PhysicsApi {
     );
   }
 
-  private removeBody(body: Body): void {
-    // Its joints let go first, as the solver asks.
-    for (const held of this.joints.values()) {
-      for (const joint of held) if (joint.holdsBody(body)) joint.remake(joint.component, null);
+  /** These given back to the solver, whose next step still names whose the colliders were. */
+  private takeOut(colliders: Iterable<Built>, bodies: ReadonlySet<Body>): void {
+    if (bodies.size > 0) {
+      // Their joints let go first, as the solver asks.
+      for (const held of this.joints.values()) {
+        for (const joint of held) if (joint.holdsOneOf(bodies)) joint.remake(joint.component, null);
+      }
+      for (const { entityId } of bodies) this.bodies.delete(entityId);
+      this.order = this.order.filter((body) => !bodies.has(body));
+      this.bodiesMoved = true;
     }
-    this.solver.remove([], [body]);
-    this.bodies.delete(body.entityId);
-    const at = this.order.indexOf(body);
-    if (at >= 0) this.order.splice(at, 1);
-    this.bodiesMoved = true;
+    this.solver.remove(Array.from(colliders, ({ collider }) => collider), [...bodies]);
   }
 
   /**

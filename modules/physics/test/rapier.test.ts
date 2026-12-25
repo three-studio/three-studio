@@ -18,8 +18,10 @@ import {
  * pipeline itself rather than through `World.step`, which after each step walks
  * every handle to map into Rapier's JS tables what WebAssembly made and unmap
  * what it removed. So whatever the world makes must be in those tables as it is
- * made, and out of them as it is removed: an upgrade that changes either fails
- * here first. Read through `physicsStats`, whose Rapier counts are those
+ * made, and out of them as it is removed. Nor does it take a body out through
+ * `World.removeRigidBody`, which walks every collider after each: it takes them
+ * from Rapier's raw set, and sweeps its table once for them all. An upgrade that
+ * changes any of these fails here first. Read through `physicsStats`, whose Rapier counts are those
  * tables' sizes; Rapier itself stays out of tests (`architecture.test.ts`).
  */
 
@@ -83,5 +85,41 @@ describe('Rapier, stepped through its pipeline', () => {
       rapierColliders: before.rapierColliders - 2,
       rapierJoints: before.rapierJoints - 1,
     });
+  });
+
+  it('takes many bodies out at once, whose places in its tables the next ones take in the same pass', async () => {
+    const crates = (first: number, height: number) =>
+      Array.from({ length: 20 }, (_, i) => withBody('box', [first + i * 4, height, 0], { gravityScale: 0 }));
+    const [going, staying] = [crates(0, 1), crates(2, 1)];
+    // Side by side in the tables, so that a slot freed is between two still held.
+    const rig = await physicsRig(going.flatMap((crate, i) => [crate, ...staying.slice(i, i + 1)]));
+    rig.run(rig.world.fixedStep);
+    const before = assertDefined(physicsStats(rig.world), 'the world’s physics');
+    const handlesOf = (list: readonly EntityTemplate[]) => list.map((crate) => rig.body(crate.entity.id));
+    const [gone, kept] = [handlesOf(going), handlesOf(staying)];
+
+    const coming = crates(0, 20);
+    for (const crate of going) rig.world.destroy(crate.entity.id);
+    for (const crate of coming) rig.world.spawn(crate);
+    rig.world.reconcile();
+
+    expect(physicsStats(rig.world)).toMatchObject({
+      rapierBodies: before.rapierBodies,
+      rapierColliders: before.rapierColliders,
+    });
+    // A handle reaches its own body, or none, and never the one now in its place.
+    for (const body of gone) expect(body.position.y).toBe(0);
+    kept.forEach((body, i) => expect([body.position.x, body.position.y]).toEqual([2 + i * 4, 1]));
+    rig.run(rig.world.fixedStep);
+    const physics = assertDefined(physicsOf(rig.world), 'the world’s physics');
+    coming.forEach((crate, i) => {
+      expect(rig.solved(crate.entity.id).position.y).toBe(20);
+      const hit = physics.raycast({ x: i * 4, y: 30, z: 0 }, { x: 0, y: -1, z: 0 }, 50);
+      expect(hit?.entity.id).toBe(crate.entity.id);
+    });
+
+    for (const crate of [...staying, ...coming]) rig.world.destroy(crate.entity.id);
+    rig.world.reconcile();
+    expect(physicsStats(rig.world)).toMatchObject({ rapierBodies: 0, rapierColliders: 0 });
   });
 });

@@ -74,7 +74,7 @@ export class Body extends SolverBody implements BodyHandle {
    * leave it as their carriers' components come and go, the body keeping its
    * handle, its pose and its velocities.
    */
-  readonly colliders: Built[] = [];
+  colliders: Built[] = [];
 
   /** Made at `at`, its object's world pose. */
   constructor(

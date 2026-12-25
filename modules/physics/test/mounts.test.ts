@@ -17,6 +17,7 @@ import { physicsStats } from '../src/runtime/physicsOf';
 import { gameRegistries } from './registries';
 import {
   block,
+  componentOf,
   earOnEachCollider,
   ground,
   nest,
@@ -266,6 +267,62 @@ describe('what a running game spawns, puts, deletes and destroys', () => {
     // The arm falls; the hand, on a body nothing moves, stays where it is.
     expect(rig.solved(arm.entity.id).position.y).toBeLessThan(2);
     expect(rig.drawn(hand.entity.id).position.distanceTo(rig.solved(hand.entity.id).position)).toBeLessThan(1e-6);
+  });
+
+  it('a parent and its child, each given another Rigid Body in one pass, are drawn parent first on their new ones', async () => {
+    const weightless = () => ({ ...rigidbodyType.create(), gravityScale: 0, interpolate: false });
+    const arm = withBody('box', [0, 5, 0], { interpolate: false });
+    const lid = withCollider('box', [0, 2, 0]);
+    const hand = withBody('box', [2, 0, 0], { gravityScale: 0, interpolate: false });
+    const rig = await physicsRig([nest(arm, lid, hand), lid, hand]);
+    rig.run(0.1);
+    const old = [arm, hand].map((each) => rig.body(each.entity.id));
+
+    // The child first, so that the parent's new body is made after it.
+    const [falling, still] = [{ ...rigidbodyType.create(), interpolate: false }, weightless()];
+    rig.world.deleteComponent(hand.entity.id, componentOf(hand, 'rigidbody').id);
+    rig.world.putComponent(hand.entity.id, still);
+    rig.world.deleteComponent(arm.entity.id, componentOf(arm, 'rigidbody').id);
+    rig.world.putComponent(arm.entity.id, falling);
+    rig.world.reconcile();
+
+    expect(physicsStats(rig.world)).toMatchObject({ bodies: 2, rapierBodies: 2, rapierColliders: 3 });
+    for (const body of old) expect(body.enabled).toBe(false);
+    const { y } = rig.solved(arm.entity.id).position;
+    rig.run(1);
+    expect(rig.solved(arm.entity.id).position.y).toBeLessThan(y - 4);
+    // The lid rides the arm's new body; the hand, on one nothing moves, stays where it is.
+    expect(physicsOf(rig.world)?.body(lid.entity.id)).toBeNull();
+    expect(rig.drawn(hand.entity.id).position.distanceTo(rig.solved(hand.entity.id).position)).toBeLessThan(1e-6);
+  });
+
+  it('a joint whose two bodies go together goes with them, and others hold on', async () => {
+    const hanging = (x: number) => {
+      const hook = block([x, 3, 0], [0.2, 0.2, 0.2]);
+      const box = withJoint(withBody('box', [x, 2, 0], { interpolate: false }), {
+        anchor: [0, 1, 0],
+        connectedEntity: hook.entity.id,
+        motion: { ...createJointMotion('hinge'), axis: [0, 0, 1] },
+      });
+      return { hook, box };
+    };
+    const [going, staying] = [hanging(0), hanging(4)];
+    const rig = await physicsRig([going.hook, going.box, staying.hook, staying.box]);
+    const physics = assertDefined(physicsOf(rig.world), 'the world’s physics');
+    rig.run(0.1);
+
+    rig.world.destroy(going.hook.entity.id);
+    rig.world.destroy(going.box.entity.id);
+    const again = hanging(0);
+    rig.world.spawn(again.hook);
+    rig.world.spawn(again.box);
+    rig.run(1);
+
+    expect(physicsStats(rig.world)).toMatchObject({ bodies: 4, joints: 2, rapierBodies: 4, rapierJoints: 2 });
+    for (const { box } of [staying, again]) {
+      expect(physics.joint(box.entity.id)).not.toBeNull();
+      expect(Math.abs(rig.solved(box.entity.id).position.y - 2)).toBeLessThan(0.01);
+    }
   });
 
   it('a hundred boxes spawned then destroyed leave the world holding what it held', async () => {

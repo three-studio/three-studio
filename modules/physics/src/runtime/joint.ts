@@ -31,9 +31,9 @@ export class Joint implements JointHandle {
     return this.holding !== null;
   }
 
-  /** Whether `body` is one of the two it holds. */
-  holdsBody(body: SolverBody): boolean {
-    return this.holding !== null && (this.holding.ends.other === body || this.holding.ends.own === body);
+  /** Whether one of the two it holds is among `bodies`. */
+  holdsOneOf(bodies: ReadonlySet<SolverBody>): boolean {
+    return this.holding !== null && (bodies.has(this.holding.ends.other) || bodies.has(this.holding.ends.own));
   }
 
   /**

@@ -24,6 +24,5 @@ export const bench: ModuleBench = {
   held: rapierHolds,
   faults: {
     atRest: 'Physics’ own: F38.',
-    removal: 'Physics’ own, of its body: F38.',
   },
 };
