@@ -1,4 +1,4 @@
-import { createEntity, physicsFixedRate } from '@three-studio/core';
+import { createEntity, simulationFixedRate } from '@three-studio/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Behaviour } from '../../src/scripting/ScriptHost';
 import { physicsRig, standInForTheBrowser, takeTheBrowserBack, withScript } from './rig';
@@ -28,7 +28,7 @@ beforeEach(() => {
 
 describe('Step', () => {
   it("advances one tick of the project's step, whatever the last frame left over", async () => {
-    const { world } = await physicsRig([withScript(createEntity('Ticker', []), Ticker)], settingsWith([physicsFixedRate, '50']));
+    const { world } = await physicsRig([withScript(createEntity('Ticker', []), Ticker)], settingsWith([simulationFixedRate, '50']));
     expect(world.fixedStep).toBe(1 / 50);
 
     // Where the old 1/60 ran none.

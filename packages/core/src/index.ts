@@ -419,10 +419,8 @@ export {
   buildActiveProfile,
   buildProfiles,
   fixedStepOf,
-  physicsFixedRate,
   physicsGravity,
   physicsLayers,
-  physicsMaxSubsteps,
   renderingAntialias,
   renderingBatching,
   renderingExposure,
@@ -432,6 +430,8 @@ export {
   renderingShadows,
   scenesLoading,
   scenesPersistent,
+  simulationFixedRate,
+  simulationMaxSubsteps,
 } from './project/settings';
 export type { BuildProfile, BuildTargetId } from './project/settings';
 export { editorAssetCacheIdleBudget, editorSnapMove, editorSnapRotate, editorSnapScale } from './settings/editor';

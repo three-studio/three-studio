@@ -9,6 +9,8 @@ import {
   readSettings,
   renderingShadows,
   scenesPersistent,
+  simulationFixedRate,
+  simulationMaxSubsteps,
   withSetting,
   type Setting,
 } from '../src/index';
@@ -87,6 +89,15 @@ describe('the settings a file holds', () => {
     activateCore(core);
     const { refused } = readSettings(core, 'project', { 'physics.layers': [{ id: 'water', name: 'Water', ignores: [] }] }, []);
     expect(refused).toMatchObject([{ path: ['physics.layers'], message: 'expected "default" first, found "water"' }]);
+  });
+
+  it('reads the fixed step under the ids projects saved it by, though it is the kernel’s', () => {
+    const core = createCoreRegistries();
+    activateCore(core);
+    const saved = { 'physics.fixedRate': '120', 'physics.maxSubsteps': 8 };
+    const { values, refused } = readSettings(core, 'project', saved, ['settings']);
+    expect(refused).toEqual([]);
+    expect([values.get(simulationFixedRate), values.get(simulationMaxSubsteps)]).toEqual(['120', 8]);
   });
 
   it('reads the persistent scenes as scene ids, in order, refusing an item that is none at its index', () => {

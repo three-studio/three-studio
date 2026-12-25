@@ -88,7 +88,14 @@ describe('the pages', () => {
   it('list a category’s settings in registration order, under their sections, those not shown left out', () => {
     const pages = settingsPages(registries);
     // `build.profiles` and `build.activeProfile` are Package…'s: no row here.
-    expect(rowsOf(pageOf(pages, 'Project'))).toEqual(['§ Scenes', 'scenes.loading (drawer)', 'scenes.persistent (drawer)']);
+    expect(rowsOf(pageOf(pages, 'Project'))).toEqual([
+      '§ Scenes',
+      'scenes.loading (drawer)',
+      'scenes.persistent (drawer)',
+      '§ Simulation',
+      'physics.fixedRate',
+      'physics.maxSubsteps',
+    ]);
     expect(rowsOf(pageOf(pages, 'Rendering'))).toEqual([
       'rendering.forceWebGL',
       'rendering.antialias',
@@ -101,8 +108,6 @@ describe('the pages', () => {
     expect(rowsOf(pageOf(pages, 'Physics'))).toEqual([
       '§ Simulation',
       'physics.gravity',
-      'physics.fixedRate',
-      'physics.maxSubsteps',
       '§ Collision',
       'physics.layers (drawer)',
     ]);

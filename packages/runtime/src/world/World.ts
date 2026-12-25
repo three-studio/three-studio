@@ -4,8 +4,6 @@ import {
   componentEntities,
   createEmptyScene,
   fixedStepOf,
-  physicsFixedRate,
-  physicsMaxSubsteps,
   createTransform,
   deleteComponent,
   documentsOf,
@@ -18,6 +16,8 @@ import {
   placePrefab,
   prefabKind,
   putComponent,
+  simulationFixedRate,
+  simulationMaxSubsteps,
   sweepLists,
   unknownComponentTypes,
   type AssetId,
@@ -443,8 +443,8 @@ export class World {
       this.binder = new SceneBinder(binderOptions);
       this.scene.add(this.binder.root);
     }
-    this.fixedStep = fixedStepOf(options.settings.get(physicsFixedRate));
-    this.maxSubsteps = options.settings.get(physicsMaxSubsteps);
+    this.fixedStep = fixedStepOf(options.settings.get(simulationFixedRate));
+    this.maxSubsteps = options.settings.get(simulationMaxSubsteps);
   }
 
   /**

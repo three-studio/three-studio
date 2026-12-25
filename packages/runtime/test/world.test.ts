@@ -5,8 +5,8 @@ import {
   createWaterEntity,
   fixedId,
   noOverrides,
-  physicsMaxSubsteps,
   renderingBatching,
+  simulationMaxSubsteps,
   skySunDirection,
   type Disposable,
   type EntityId,
@@ -336,7 +336,7 @@ describe('the fixed step', () => {
 
   it('runs no more ticks in a frame than the project’s substeps, and drops the rest', async () => {
     const log: string[] = [];
-    const rig = await physicsRigOn(registriesWith(logging(fixedId('subsystem', 'ticker'), log, ['fixed'])))([], settingsWith([physicsMaxSubsteps, 3]));
+    const rig = await physicsRigOn(registriesWith(logging(fixedId('subsystem', 'ticker'), log, ['fixed'])))([], settingsWith([simulationMaxSubsteps, 3]));
     log.length = 0;
 
     rig.world.frame(rig.world.fixedStep * 10);

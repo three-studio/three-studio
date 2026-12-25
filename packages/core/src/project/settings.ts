@@ -10,7 +10,7 @@ import { basePathProblem } from './schema';
  * The project's settings the runtime reads: what a build, a device and Play
  * all answer the same way, read from `project.json` by everyone who opens it.
  *
- * A number offered as a fixed set — the shadow map's size, the physics rate —
+ * A number offered as a fixed set — the shadow map's size, the fixed rate —
  * is an enum of strings its reader converts: the schema has no number field
  * that offers only some values.
  */
@@ -54,6 +54,47 @@ export const scenesPersistent = defineSetting({
   section: 'Scenes',
   hint: 'Loaded beside every scene, in this order, and started before the first one. A switch keeps them.',
   field: { type: 'list', label: 'Persistent scenes', item: sceneIdField, default: [] },
+});
+
+/**
+ * Fixed steps per second, for everything that runs on them: a script's
+ * `onFixedUpdate` and whatever simulates. Faster is more stable and more
+ * expensive.
+ *
+ * The world's own, though its id says physics: a game without physics steps
+ * too. The id is what each project saved, and stays.
+ */
+export const simulationFixedRate = defineSetting({
+  id: fixedId('setting', 'physics.fixedRate'),
+  scope: 'project',
+  category: PROJECT_CATEGORY,
+  section: 'Simulation',
+  hint: "Fixed steps per second, whatever the display does: what simulates and a script's onFixedUpdate run at this rate.",
+  field: {
+    type: 'enum',
+    label: 'Fixed rate',
+    default: '60',
+    options: [
+      { value: '30', label: '30 Hz' },
+      { value: '50', label: '50 Hz' },
+      { value: '60', label: '60 Hz' },
+      { value: '120', label: '120 Hz' },
+    ],
+  },
+});
+
+/**
+ * Ceiling on steps per frame. Without one, a frame that took a second asks for
+ * sixty steps, which takes longer than a second, and the simulation never
+ * catches up.
+ */
+export const simulationMaxSubsteps = defineSetting({
+  id: fixedId('setting', 'physics.maxSubsteps'),
+  scope: 'project',
+  category: PROJECT_CATEGORY,
+  section: 'Simulation',
+  hint: 'Ceiling per frame. Without one, a slow frame asks for more steps than fit in the next.',
+  field: { type: 'number', label: 'Max substeps', default: 5, min: 1, max: 20, step: 1 },
 });
 
 /**
@@ -149,43 +190,6 @@ export const physicsGravity = defineSetting({
 });
 
 /**
- * Physics steps per second. Faster is more stable and more expensive, and it
- * is not the frame rate — the solver runs at this rate whatever the display does.
- */
-export const physicsFixedRate = defineSetting({
-  id: fixedId('setting', 'physics.fixedRate'),
-  scope: 'project',
-  category: PHYSICS_CATEGORY,
-  section: 'Simulation',
-  hint: 'Solver steps per second. Not the frame rate — the solver runs at this rate whatever the display does.',
-  field: {
-    type: 'enum',
-    label: 'Fixed rate',
-    default: '60',
-    options: [
-      { value: '30', label: '30 Hz' },
-      { value: '50', label: '50 Hz' },
-      { value: '60', label: '60 Hz' },
-      { value: '120', label: '120 Hz' },
-    ],
-  },
-});
-
-/**
- * Ceiling on steps per frame. Without one, a frame that took a second asks for
- * sixty steps, which takes longer than a second, and the simulation never
- * catches up.
- */
-export const physicsMaxSubsteps = defineSetting({
-  id: fixedId('setting', 'physics.maxSubsteps'),
-  scope: 'project',
-  category: PHYSICS_CATEGORY,
-  section: 'Simulation',
-  hint: 'Ceiling per frame. Without one, a slow frame asks for more steps than fit in the next.',
-  field: { type: 'number', label: 'Max substeps', default: 5, min: 1, max: 20, step: 1 },
-});
-
-/**
  * Collision layers, in the order the matrix shows them: Default first, sixteen
  * at most. A collider names one by id, and two colliders meet when their
  * layers touch (`layersTouch`).
@@ -200,8 +204,8 @@ export const physicsLayers = defineSetting({
   problem: (layers) => layerTableProblem(layers) ?? layerNamesProblem(layers),
 });
 
-/** Seconds per physics step, from `physics.fixedRate`: what the world's clock and Rapier step by. */
-export function fixedStepOf(rate: (typeof physicsFixedRate)['default']): number {
+/** Seconds per fixed step, from *Fixed rate*: what the world's clock and everything that simulates step by. */
+export function fixedStepOf(rate: (typeof simulationFixedRate)['default']): number {
   return 1 / Number(rate);
 }
 
@@ -291,6 +295,8 @@ export const buildActiveProfile = defineSetting({
 export const PROJECT_SETTINGS: readonly Setting<unknown>[] = [
   scenesLoading,
   scenesPersistent,
+  simulationFixedRate,
+  simulationMaxSubsteps,
   renderingForceWebGL,
   renderingAntialias,
   renderingMaxPixelRatio,
@@ -299,8 +305,6 @@ export const PROJECT_SETTINGS: readonly Setting<unknown>[] = [
   renderingExposure,
   renderingBatching,
   physicsGravity,
-  physicsFixedRate,
-  physicsMaxSubsteps,
   physicsLayers,
   buildProfiles,
   buildActiveProfile,
