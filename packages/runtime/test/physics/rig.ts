@@ -141,7 +141,7 @@ const HOOKS = {
 /** What a touch is named by: the hook a script hears it through. */
 export type Hook = (typeof HOOKS)[Touch['kind']];
 
-/** One thing an entity's Colliders heard: whom from, and the contact of a collision that begins. */
+/** One thing an entity's Colliders heard: whom from, by id, and the contact of a collision that begins. */
 export interface Heard {
   readonly hook: Hook;
   readonly other: string;
@@ -165,8 +165,8 @@ export function earOnEachCollider(
         const hook = HOOKS[touch.kind];
         if (touch.kind === 'collisionEnter') {
           const { collision } = touch;
-          record(entity.id, { hook, other: collision.other, collision }, world);
-        } else record(entity.id, { hook, other: touch.other }, world);
+          record(entity.id, { hook, other: collision.other.id, collision }, world);
+        } else record(entity.id, { hook, other: touch.other.id }, world);
       });
       return { dispose: () => listening?.dispose() };
     },

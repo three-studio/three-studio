@@ -62,7 +62,7 @@ describe('Rapier, stepped through its pipeline', () => {
     rig.run(rig.world.fixedStep);
 
     const hit = physicsOf(rig.world)?.raycast({ x: 4, y: 10, z: 0 }, { x: 0, y: -1, z: 0 }, 20);
-    expect(hit?.entity).toBe(step.entity.id);
+    expect(hit?.entity.id).toBe(step.entity.id);
   });
 
   it('takes a body, a collider and a joint out of its tables as they are removed, before any step', async () => {

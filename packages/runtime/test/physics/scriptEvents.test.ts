@@ -1,4 +1,4 @@
-import { createEntity, noOverrides, type EntityTemplate } from '@three-studio/core';
+import { assertDefined, createEntity, noOverrides, type EntityTemplate } from '@three-studio/core';
 import { Vector3 } from 'three/webgpu';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { sceneWith } from '../../../core/test/fixtures';
@@ -6,9 +6,13 @@ import { World } from '../../src/world/World';
 import { AssetCache } from '../../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../../src/assets/AssetResolver';
 import type { BodyHandle, Collision } from '../../src/physics/PhysicsApi';
+import { collisionsOf } from '../../src/physics/physicsOf';
+import type { Entity } from '../../src/scripting/Entity';
 import { Behaviour } from '../../src/scripting/ScriptHost';
+import { worldScriptsOf } from '../../src/scripting/ScriptWorld';
 import { builtInRegistries, withoutPhysics } from '../registries';
 import {
+  block,
   bundleOf,
   ground,
   nest,
@@ -34,7 +38,7 @@ afterAll(takeTheBrowserBack);
 interface Logged {
   readonly entity: string;
   readonly hook: string;
-  readonly other: string;
+  readonly other: Entity;
   /** The body the other moves with, as the script reads it. */
   readonly body: BodyHandle | null;
 }
@@ -52,26 +56,26 @@ class Log extends Behaviour {
     this.record('onCollisionEnter', collision.other);
   }
 
-  override onCollisionExit(other: string) {
+  override onCollisionExit(other: Entity) {
     this.record('onCollisionExit', other);
   }
 
-  override onTriggerEnter(other: string) {
+  override onTriggerEnter(other: Entity) {
     this.record('onTriggerEnter', other);
   }
 
-  override onTriggerExit(other: string) {
+  override onTriggerExit(other: Entity) {
     this.record('onTriggerExit', other);
   }
 
-  private record(hook: string, other: string) {
+  private record(hook: string, other: Entity) {
     logged.push({ entity: this.entity.id, hook, other, body: this.physics.body(other) });
   }
 }
 
 /** Each hook the template's `Log` heard, and whom from. */
 function heardBy(template: EntityTemplate): [string, string][] {
-  return logged.filter(({ entity }) => entity === template.entity.id).map(({ hook, other }) => [hook, other]);
+  return logged.filter(({ entity }) => entity === template.entity.id).map(({ hook, other }) => [hook, other.id]);
 }
 
 describe('a script hearing its colliders', () => {
@@ -95,7 +99,7 @@ describe('a script hearing its colliders', () => {
     for (let frame = 0; frame < 60 && !Landing.heard; frame++) rig.run(1 / 60);
     const heard = Landing.heard;
     if (!heard) throw new Error('The ball never heard itself land.');
-    expect(heard.other).toBe(floor.entity.id);
+    expect(heard.other.id).toBe(floor.entity.id);
     const { x, y, z } = heard.normal;
     expect(new Vector3(x, y, z).distanceTo(new Vector3(0, 1, 0))).toBeLessThan(1e-6);
     expect(heard.impulse).toBeGreaterThan(10);
@@ -140,6 +144,74 @@ describe('a script hearing its colliders', () => {
       ['onTriggerEnter', walker.entity.id],
       ['onTriggerExit', walker.entity.id],
     ]);
+  });
+
+  it('is given the other side as the entity the world gives by its id, in each hook, and its body by either', async () => {
+    const seen = new Map<string, boolean>();
+    class Bounces extends Behaviour {
+      override onCollisionEnter({ other }: Collision) {
+        this.met('onCollisionEnter', other);
+        this.body.applyImpulse({ x: 0, y: 12, z: 0 });
+      }
+      override onCollisionExit(other: Entity) {
+        this.met('onCollisionExit', other);
+      }
+      override onTriggerEnter(other: Entity) {
+        this.met('onTriggerEnter', other);
+      }
+      override onTriggerExit(other: Entity) {
+        this.met('onTriggerExit', other);
+      }
+      private met(hook: string, other: Entity) {
+        const body = this.physics.body(other);
+        seen.set(`${hook} ${other.name}`, other === this.world.entity(other.id) && body !== null && body === this.physics.body(other.id));
+      }
+    }
+    const ball = withScript(withBody('sphere', [0, 4, 0], { interpolate: false }), Bounces);
+    const rig = await physicsRig([ground(), sensor([0, 2, 0], [2, 0.5, 2]), ball]);
+
+    rig.run(2);
+
+    expect([...seen].sort()).toEqual([
+      ['onCollisionEnter Ground', true],
+      ['onCollisionExit Ground', true],
+      ['onTriggerEnter Sensor', true],
+      ['onTriggerExit Sensor', true],
+    ]);
+  });
+
+  it('is still told whom it met by one that destroys itself as they touch, gone by then, and hears it leave', async () => {
+    class Bullet extends Behaviour {
+      override onCollisionEnter() {
+        this.entity.destroy();
+      }
+    }
+    const target = withScript(block([0, 1, -5], [2, 2, 1]), Log);
+    const bullet = withScript(withBody('sphere', [0, 1, 0], { gravityScale: 0, interpolate: false }), Bullet);
+    const rig = await physicsRig([target, bullet]);
+    rig.body(bullet.entity.id).linearVelocity = { x: 0, y: 0, z: -10 };
+
+    rig.run(1);
+
+    expect(heardBy(target)).toEqual([
+      ['onCollisionEnter', bullet.entity.id],
+      ['onCollisionExit', bullet.entity.id],
+    ]);
+    const [entered, left] = logged;
+    // The one handle both times, which the script that kept it can still log.
+    expect(left?.other).toBe(entered?.other);
+    expect([left?.other.name, left?.other.alive, left?.body]).toEqual(['Sphere', false, null]);
+  });
+
+  it('is what a touch is told to: a side nobody listens on is made nothing', async () => {
+    const rig = await physicsRig([ground(), withBody('sphere', [0, 1, 0]), withBody('box', [3, 1, 0])]);
+    const handle = vi.spyOn(assertDefined(worldScriptsOf(rig.world), 'the scripts'), 'handle');
+    const publish = vi.spyOn(assertDefined(collisionsOf(rig.world), 'the channel'), 'publish');
+
+    rig.run(1);
+
+    expect(handle).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
   });
 
   it('a hook that throws disables its script and says so', async () => {

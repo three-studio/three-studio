@@ -382,7 +382,7 @@ describe('Play’s world, built at once', () => {
     onTestFinished(() => world.dispose());
 
     const hit = physicsOf(world)?.raycast({ x: 1.5, y: 5, z: 1.5 }, { x: 0, y: -1, z: 0 }, 10);
-    expect(hit?.entity).toBe(slab.entity.id);
+    expect(hit?.entity.id).toBe(slab.entity.id);
     expect(Math.abs((hit?.point.y ?? 0) - 0.5)).toBeLessThan(1e-4);
   });
 });

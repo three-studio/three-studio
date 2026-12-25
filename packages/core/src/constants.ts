@@ -80,8 +80,17 @@ export const ENGINE_VERSION = '0.6.0';
  * (`setComponent`, `addComponent`, `removeComponent`), each decoded as a file
  * is and drawn from the end of the frame; the published `ComponentTypes`
  * types them from each type's schema.
+ *
+ * 6 — what a script touches, sees or finds is the entity itself: a collision's
+ * `other`, what `onCollisionExit`, `onTriggerEnter` and `onTriggerExit` are
+ * handed, a hit's `entity` and each entry of an overlap are its handle, where
+ * each was its id. A script that compares one to an id is never equal to it,
+ * and nothing can tell it so as it runs; one that hands it to
+ * `this.world.entity`, which finds by id, is answered `null` and told.
+ * `this.physics.body`, `joint` and `createCharacterController` take the entity
+ * or its id.
  */
-export const SCRIPT_API_VERSION = 5;
+export const SCRIPT_API_VERSION = 6;
 
 /**
  * Scene document format version.

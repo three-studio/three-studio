@@ -1,4 +1,5 @@
 import {
+  assertDefined,
   createEntity,
   createTransform,
   fixedId,
@@ -63,6 +64,13 @@ export class WorldScripts implements HandleHost {
   }
 
   entity(id: string): Entity | null {
+    // The type says text, and a script is not typechecked where it runs: a
+    // `null` alone would not tell it that it holds the entity already.
+    if (typeof id !== 'string') {
+      this.world.warn(
+        'entity: it finds an entity by its id, and was handed something that is no text. What gives a script an entity gives the entity itself, not its id.',
+      );
+    }
     if (!isEntityId(id)) return null;
     const record = this.world.document.entities.get(id);
     const object = this.world.binder.getObject(id);
@@ -194,6 +202,19 @@ const worlds = new WeakMap<World, WorldScripts>();
 /** What a world's scripts share: `null` in a world whose registries leave the scripts subsystem out. */
 export function worldScriptsOf(world: World): WorldScripts | null {
   return worlds.get(world) ?? null;
+}
+
+/**
+ * The entity with this record and this container, as every script holds it:
+ * how a feature gives one to whoever it tells. From what the feature kept of
+ * the entity rather than by its id, so that one destroyed since is given all
+ * the same, with its id, its name and `alive === false`.
+ *
+ * Throws in a world whose registries leave the scripts subsystem out, which
+ * only a test builds: the runtime's activation registers it.
+ */
+export function handleOf(world: World, record: EntityDoc, object: Object3D): Entity {
+  return assertDefined(worldScriptsOf(world), "the scripts of the entity's world").handle(record, object);
 }
 
 /**

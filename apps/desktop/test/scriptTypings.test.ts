@@ -148,9 +148,10 @@ export const q: CharacterSettings = publishedSettings;
 declare const collision: Collision;
 declare const publishedCollision: PublishedCollision;
 
-// Both ways: what the runtime hands a hook is what the script reads.
+// What the runtime hands a hook is what the script reads; the other way but for
+// the entity, which is one way, as \`Entity\` is.
 export const r: PublishedCollision = collision;
-export const s: Collision = publishedCollision;
+export const s: Omit<Collision, 'other'> = publishedCollision;
 
 declare const hit: RaycastHit;
 declare const filter: QueryFilter;
@@ -188,7 +189,36 @@ export const z1: PublishedMessage = message;
 export const z2: Message = publishedMessage;
 `;
 
+/** A script written for the entity a hook and a query give, and one written when they gave its id. */
+const TOUCHES = `import { Behaviour, type Collision, type Entity } from '@three-studio/runtime';
+
+export default class Door extends Behaviour {
+  key = '';
+
+  override onCollisionEnter({ other }: Collision) {
+    if (other.id === this.key) other.destroy();
+    this.physics.body(other)?.applyImpulse({ x: 0, y: 1, z: 0 });
+  }
+
+  override onTriggerExit(other: Entity) {
+    if (!other.alive) this.log(other.name);
+    const hit = this.physics.raycast({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 1 }, 50);
+    if (hit?.entity.name === 'Door') hit.entity.send('open');
+    for (const found of this.physics.overlapSphere({ x: 0, y: 1, z: 0 }, 2)) found.send('wake');
+  }
+}
+`;
+const TOUCHES_BY_ID = TOUCHES.replace('other.id === this.key', 'other === this.key').replace('(other: Entity)', '(other: string)');
+
 describe('the generated script typings', () => {
+  it('give a script the entity it touches and finds, and mark the line that took its id', { timeout: 60_000 }, async () => {
+    const [now, before] = await Promise.all([TOUCHES, TOUCHES_BY_ID].map((script) => refusedBy(scriptTypings(registries), script)));
+
+    expect(now).toBe('');
+    expect(before).toMatch(/probe\.ts\(7,9\): error TS2367/);
+    expect(before).toMatch(/probe\.ts\(11,12\): error TS2416: Property 'onTriggerExit'/);
+  });
+
   it('compiles against the runtime they describe', { timeout: 60_000 }, async () => {
     expect(await refusedBy(scriptTypings(registries), PROBE)).toBe('');
   });

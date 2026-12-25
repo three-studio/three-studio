@@ -11,6 +11,7 @@ import {
   type PhysicsMaterialDef,
   type CollisionLayer,
 } from '@three-studio/core';
+import { handleOf } from '../scripting/ScriptWorld';
 import { EntityChannel } from '../world/channel';
 import type { Subsystem, SubsystemDefinition, World } from '../world/World';
 import { physicsSetupProblems } from './diagnostics';
@@ -46,6 +47,7 @@ export const physicsSubsystem: SubsystemDefinition = {
       objects: world.binder,
       materials,
       assetValues: (assetId) => world.assetValues(assetId),
+      handleOf: (record, object) => handleOf(world, record, object),
     });
     return new PhysicsSubsystem(world, physics, layers, materials);
   },
@@ -73,8 +75,8 @@ class PhysicsSubsystem implements Subsystem {
     for (let i = 0; i < events.length; i += 1) {
       const event = events[i];
       if (event === undefined) continue;
-      this.tell(event, event.a, event.b.entity, 1);
-      this.tell(event, event.b, event.a.entity, -1);
+      this.tell(event, event.a, event.b, 1);
+      this.tell(event, event.b, event.a, -1);
     }
   }
 
@@ -121,14 +123,21 @@ class PhysicsSubsystem implements Subsystem {
   /**
    * One side of an event, told to its collider's entity, then to its body's
    * when that is another: a cart hears its wheels, and a wheel listened on
-   * for itself hears itself. `other` is the other side's collider's entity,
-   * and `sign` turns the contact's normal, which pushes `a`, into the one that
+   * for itself hears itself. `met` is whose the other side's collider is, and
+   * `sign` turns the contact's normal, which pushes `a`, into the one that
    * pushes this side.
+   *
+   * A side nobody listens on is made nothing: most of what touches in a level
+   * is scenery.
    *
    * Unguarded: whoever listens guards what it runs, as a script's behaviour
    * guards its hooks.
    */
-  private tell(event: PhysicsEvent, side: ColliderOwner, other: EntityId, sign: 1 | -1): void {
+  private tell(event: PhysicsEvent, side: ColliderOwner, met: ColliderOwner, sign: 1 | -1): void {
+    const { id } = side.entity;
+    const riding = side.body !== id;
+    if (!this.collisions.isListened(id) && !(riding && this.collisions.isListened(side.body))) return;
+    const other = handleOf(this.world, met.entity, met.object);
     const touch: Touch =
       event.kind === 'collisionEnter'
         ? {
@@ -141,8 +150,8 @@ class PhysicsSubsystem implements Subsystem {
             },
           }
         : { kind: event.kind, other };
-    this.collisions.publish(side.entity, touch);
-    if (side.body !== side.entity) this.collisions.publish(side.body, touch);
+    this.collisions.publish(id, touch);
+    if (riding) this.collisions.publish(side.body, touch);
   }
 }
 

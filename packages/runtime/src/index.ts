@@ -112,6 +112,7 @@ export type {
 export { Behaviour } from './scripting/ScriptApi';
 export type { ScriptMembers, ScriptProperties, ScriptPropertyDef } from './scripting/ScriptApi';
 export type { Entity, EntityTransform, Message, PlaceOptions, ScriptWorld, SpawnOptions } from './scripting/Entity';
+export { handleOf } from './scripting/ScriptWorld';
 export type { ScriptMembersDefinition, ScriptSite } from './scripting/members';
 export { reservedScriptNames, scriptTypings } from './scripting/typings';
 export { NO_SCRIPTS, publishScriptApi, scriptClassesOf } from './scripting/scriptBundle';

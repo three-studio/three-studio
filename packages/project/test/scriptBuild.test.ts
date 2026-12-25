@@ -103,11 +103,11 @@ describe('what a bundle exports', () => {
     expect(scriptCount).toBe(2);
   });
 
-  it('checks for version 5 of the script API, the first with entity handles', async () => {
+  it('checks for version 6 of the script API, the first whose collisions and queries give the entity', async () => {
     const { project } = await projectWithScript(scriptLogging('', "'VERSIONED'"));
     const { code } = await buildScripts(registries, project);
 
-    expect(code).toContain('api.version !== 5');
+    expect(code).toContain('api.version !== 6');
   });
 });
 

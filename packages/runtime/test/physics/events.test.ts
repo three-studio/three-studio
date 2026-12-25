@@ -78,13 +78,13 @@ describe('collision and trigger events', () => {
     // Stopped from its speed, and held up against its weight through the tick.
     const impulse = 2 * landing + (2 * 9.81) / 60;
     const onBall = collisionOf(ball);
-    expect(onBall.other).toBe(floor.entity.id);
+    expect(onBall.other.id).toBe(floor.entity.id);
     expect(at(onBall.point).length()).toBeLessThan(1e-3);
     expect(at(onBall.normal).distanceTo(new Vector3(0, 1, 0))).toBeLessThan(1e-6);
     expect(Math.abs(onBall.impulse - impulse)).toBeLessThan(1e-2);
 
     const onFloor = collisionOf(floor);
-    expect(onFloor.other).toBe(ball.entity.id);
+    expect(onFloor.other.id).toBe(ball.entity.id);
     expect(at(onFloor.point).distanceTo(at(onBall.point))).toBeLessThan(1e-9);
     expect(at(onFloor.normal).distanceTo(new Vector3(0, -1, 0))).toBeLessThan(1e-6);
     expect(onFloor.impulse).toBe(onBall.impulse);

@@ -46,7 +46,7 @@ import { builtInRegistries } from './registries';
 import { held, settingsWith } from '../../../packages/core/test/fixtures';
 
 /*
- * A version 5 script, end to end: written against the typings the editor
+ * A script on the façade, end to end: written against the typings the editor
  * writes into a project, compiled by `tsc --strict` with no error, bundled as
  * Play bundles it, and run in a play world for two seconds. Every member of
  * the façade is used once — the handle, the transform, a component read,
@@ -146,7 +146,7 @@ function sceneOf(templates: readonly EntityTemplate[]): SceneDoc {
   return scene;
 }
 
-describe('a version 5 script', () => {
+describe('a script on the façade', () => {
   it('compiles against its typings, bundles, and runs as the façade promises', { timeout: 60_000 }, async () => {
     const registries = runtimeRegistries();
     const project = await mkdtemp(join(tmpdir(), 'studio-facade-'));

@@ -140,7 +140,7 @@ describe('what a running game spawns, puts, deletes and destroys', () => {
     const landings: string[] = [];
     class Lands extends Behaviour {
       override onCollisionEnter({ other }: Collision) {
-        landings.push(other);
+        landings.push(other.id);
       }
     }
     const floor = ground();
@@ -177,7 +177,7 @@ describe('what a running game spawns, puts, deletes and destroys', () => {
     const { x } = rig.solved(ball.entity.id).position;
     expect(x).toBeGreaterThan(2.5);
     const hit = physicsOf(rig.world)?.raycast({ x, y: 20, z: 0 }, DOWN, 30);
-    expect(hit?.entity).toBe(lid.entity.id);
+    expect(hit?.entity.id).toBe(lid.entity.id);
     expect(Math.abs((hit?.point.y ?? 0) - 7.5)).toBeLessThan(1e-3);
   });
 
@@ -336,7 +336,7 @@ describe('a model landing after its collider was mounted', () => {
     world.frame(STEP);
 
     const hit = physics.raycast({ x: 1.5, y: 5, z: 1.5 }, DOWN, 10);
-    expect(hit?.entity).toBe(slab.entity.id);
+    expect(hit?.entity.id).toBe(slab.entity.id);
     expect(Math.abs((hit?.point.y ?? 0) - 0.5)).toBeLessThan(1e-4);
   });
 });

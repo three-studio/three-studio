@@ -13,6 +13,8 @@ import { Quaternion, Vector3 } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PhysicsApi, RaycastHit, Vec3Like } from '../../src/physics/PhysicsApi';
 import { physicsOf } from '../../src/physics/physicsOf';
+import type { Entity } from '../../src/scripting/Entity';
+import { worldScriptsOf } from '../../src/scripting/ScriptWorld';
 import {
   block,
   ground,
@@ -83,12 +85,15 @@ function expectHit(
   expected: { entity: EntityTemplate; distance: number; point?: Vec3Like; normal?: Vec3Like },
   tolerance = 1e-6,
 ): void {
-  expect(hit?.entity).toBe(expected.entity.entity.id);
+  expect(hit?.entity.id).toBe(expected.entity.entity.id);
   if (!hit) return;
   expect(Math.abs(hit.distance - expected.distance)).toBeLessThan(tolerance);
   if (expected.point) expect(apart(hit.point, expected.point)).toBeLessThan(tolerance);
   if (expected.normal) expect(apart(hit.normal, expected.normal)).toBeLessThan(tolerance);
 }
+
+/** What an overlap found, by id. */
+const idsOf = (found: readonly Entity[]) => found.map(({ id }) => id);
 
 describe('a ray', () => {
   it('finds the nearest collider in its way: which entity, where, which way it faces, how far', async () => {
@@ -174,7 +179,7 @@ describe('a ray', () => {
         for (let i = 0; i < 400; i++) {
           const eye = { x: offset, y: 1.6, z: -(2 + i * 0.0157) };
           const hit = physics.raycast(eye, { x: -offset, y: aim - eye.y, z: -eye.z }, 50);
-          if (hit?.entity !== target.entity.id) missed++;
+          if (hit?.entity.id !== target.entity.id) missed++;
         }
       }
     }
@@ -252,7 +257,7 @@ describe('an overlap', () => {
 
     const found = physics.overlapSphere({ x: 0, y: 3, z: 0 }, 2);
 
-    expect([...found].sort()).toEqual([a.entity.id, twin.entity.id].sort());
+    expect(idsOf(found).sort()).toEqual([a.entity.id, twin.entity.id].sort());
   });
 
   it('of a box reads its full size, and turns as it is told', async () => {
@@ -263,8 +268,8 @@ describe('an overlap', () => {
     const size = { x: 4, y: 0.2, z: 0.2 };
 
     // Read as half extents, it would reach `farEast` too.
-    expect(physics.overlapBox({ x: 0, y: 3, z: 0 }, size)).toEqual([east.entity.id]);
-    expect(physics.overlapBox({ x: 0, y: 3, z: 0 }, size, quarter(0, 1, 0))).toEqual([north.entity.id]);
+    expect(idsOf(physics.overlapBox({ x: 0, y: 3, z: 0 }, size))).toEqual([east.entity.id]);
+    expect(idsOf(physics.overlapBox({ x: 0, y: 3, z: 0 }, size, quarter(0, 1, 0)))).toEqual([north.entity.id]);
   });
 });
 
@@ -275,7 +280,7 @@ describe('a query of a shape', () => {
     const { physics } = await running([box, wheel, wall]);
     const between = { x: 0, y: 1, z: -2.5 };
 
-    expect([...physics.overlapSphere(between, 0.9)].sort()).toEqual([box.entity.id, wheel.entity.id].sort());
+    expect(idsOf(physics.overlapSphere(between, 0.9)).sort()).toEqual([box.entity.id, wheel.entity.id].sort());
     expect(physics.overlapSphere(between, 0.9, { exclude: box.entity.id })).toEqual([]);
     const hit = physics.sphereCast({ x: 0, y: 1, z: 0 }, 0.25, ahead, 20, { exclude: box.entity.id });
     expectHit(hit, { entity: wall, distance: 4.25 }, CAST);
@@ -291,6 +296,44 @@ describe('a query of a shape', () => {
     expect(physics.capsuleCast(from, 0.25, 2, nowhere, ahead, 20)).toBeNull();
     expect(physics.overlapSphere({ x: 0, y: 1, z: -5 }, Number.NaN)).toEqual([]);
     expect(physics.overlapBox({ x: 0, y: 1, z: -5 }, { x: 1, y: 1, z: 1 }, nowhere)).toEqual([]);
+  });
+});
+
+describe('the entity a query names', () => {
+  it('is the one the world gives a script by its id, whichever query found it', async () => {
+    const wall = near();
+    const { rig, physics } = await running([wall]);
+    const from = { x: 0, y: 1, z: 0 };
+    const size = { x: 0.5, y: 0.5, z: 0.5 };
+    const inside = { x: 0, y: 1, z: -5 };
+
+    const found = [
+      physics.raycast(from, ahead, 20)?.entity,
+      physics.sphereCast(from, 0.25, ahead, 20)?.entity,
+      physics.boxCast(from, size, identity, ahead, 20)?.entity,
+      physics.capsuleCast(from, 0.25, 1, identity, ahead, 20)?.entity,
+      ...physics.overlapSphere(inside, 0.5),
+      ...physics.overlapBox(inside, size),
+    ];
+
+    const handle = worldScriptsOf(rig.world)?.entity(wall.entity.id);
+    expect(handle?.name).toBe('Block');
+    expect(found).toHaveLength(6);
+    for (const entity of found) expect(entity).toBe(handle);
+  });
+
+  it('is never one destroyed since the last pass, which still holds its colliders: the query goes on past it', async () => {
+    const front = near();
+    const back = far();
+    const { rig, physics } = await running([front, back]);
+    const from = { x: 0, y: 1, z: 0 };
+    expectHit(physics.raycast(from, ahead, 20), { entity: front, distance: 4.5 });
+
+    rig.world.destroy(front.entity.id);
+
+    expectHit(physics.raycast(from, ahead, 20), { entity: back, distance: 9.5 });
+    expectHit(physics.sphereCast(from, 0.25, ahead, 20), { entity: back, distance: 9.25 }, CAST);
+    expect(physics.overlapSphere({ x: 0, y: 1, z: -5 }, 0.9)).toEqual([]);
   });
 });
 
@@ -314,7 +357,7 @@ describe('what a query sees', () => {
     expectHit(physics.raycast(from, ahead, 20, { layers: ['lonely'] }), { entity: lonely, distance: 2.5 });
     expect(physics.raycast(from, ahead, 20, { layers: [] })).toBeNull();
     expect(physics.raycast(from, ahead, 20, { layers: ['gone'] })).toBeNull();
-    expect(physics.overlapSphere({ x: 0, y: 1, z: -4 }, 1.4, { layers: ['a'] })).toEqual([onA.entity.id]);
+    expect(idsOf(physics.overlapSphere({ x: 0, y: 1, z: -4 }, 1.4, { layers: ['a'] }))).toEqual([onA.entity.id]);
   });
 
   it('is sensors too, when it asks', async () => {
@@ -326,7 +369,7 @@ describe('what a query sees', () => {
     expectHit(physics.raycast({ x: 0, y: 1, z: 0 }, ahead, 20), { entity: wall, distance: 4.5 });
     expectHit(physics.raycast({ x: 0, y: 1, z: 0 }, ahead, 20, { sensors: true }), { entity: zone, distance: 2 });
     expect(physics.overlapSphere(inside, 0.5)).toEqual([]);
-    expect(physics.overlapSphere(inside, 0.5, { sensors: true })).toEqual([zone.entity.id]);
+    expect(idsOf(physics.overlapSphere(inside, 0.5, { sensors: true }))).toEqual([zone.entity.id]);
   });
 
   it("is named from the project's table, Default first, which cannot be changed", async () => {

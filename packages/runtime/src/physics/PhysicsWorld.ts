@@ -18,6 +18,7 @@ import {
   type ColliderShape,
   type CombineRule,
   type ComponentDoc,
+  type EntityDoc,
   type EntityId,
   type JointComponent,
   type PhysicsMaterialDef,
@@ -29,6 +30,7 @@ import {
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Euler, Matrix4, Quaternion, Vector3, type Mesh, type Object3D } from 'three/webgpu';
 import type { SceneBinder } from '../SceneBinder';
+import type { Entity } from '../scripting/Entity';
 import { Character } from './Character';
 import { Joint, holdingPose, type JointBodies, type JointPose, type Placed } from './joints';
 import { collisionGroups, layerBits } from './layers';
@@ -134,7 +136,7 @@ class Body implements BodyHandle {
    * has none.
    */
   get collider(): RAPIER.Collider | null {
-    for (const built of this.colliders) if (built.owner.entity === this.entityId) return built.collider;
+    for (const built of this.colliders) if (built.owner.entity.id === this.entityId) return built.collider;
     return null;
   }
 
@@ -454,9 +456,13 @@ interface Frame {
 /** A primitive's: no meshes behind it. */
 const NO_MESHES: readonly Mesh[] = [];
 
-/** The entity a collider was built from, and the entity whose body it rides: the same one on its own body. */
+/** Whose a collider is, which an event or a query names it by. */
 export interface ColliderOwner {
-  readonly entity: EntityId;
+  /** The entity it was built from: its record, kept so that one destroyed since is still named. */
+  readonly entity: EntityDoc;
+  /** That entity's container, whose own meshes a mesh collider is built from. */
+  readonly object: Object3D;
+  /** The entity whose body it rides: the same one on its own body. */
   readonly body: EntityId;
 }
 
@@ -494,8 +500,6 @@ interface Built {
   readonly owner: ColliderOwner;
   /** Its Collider as last applied, when built and by each patch since. */
   component: ColliderComponent;
-  /** Its entity's object, whose own meshes a mesh collider is built from. */
-  readonly carrier: Object3D;
   /**
    * The meshes its shape was built from, a mesh collider's: its entity's own
    * then, which a model landing since replaces.
@@ -518,6 +522,8 @@ export interface PhysicsSource {
   readonly materials?: ReadonlyMap<AssetId, PhysicsMaterialDef>;
   /** The values an asset is played with in place of its file's, when given some (`World.setAssetValues`). */
   readonly assetValues?: (assetId: AssetId) => object | undefined;
+  /** The entity with this record and this container, as a query names it (`handleOf`). */
+  readonly handleOf: (record: EntityDoc, object: Object3D) => Entity;
 }
 
 /** What a query sees, as the arguments every Rapier query ends with. */
@@ -619,6 +625,7 @@ export class PhysicsWorld implements PhysicsApi {
   /** The document mounted from, whose tree says which body a collider rides and which bodies a joint holds. */
   private readonly scene: SceneDoc;
   private readonly objects: Pick<SceneBinder, 'getObject'>;
+  private readonly handleOf: PhysicsSource['handleOf'];
   /** Moves with each tick and each patch: the debug view read at a version holds until it moves. */
   private version = 0;
   private debug: { readonly version: number; readonly lines: DebugLines } | null = null;
@@ -643,6 +650,7 @@ export class PhysicsWorld implements PhysicsApi {
     this.objects = source.objects;
     this.materials = source.materials ?? new Map();
     this.assetValues = source.assetValues ?? (() => undefined);
+    this.handleOf = source.handleOf;
   }
 
   /**
@@ -1000,7 +1008,7 @@ export class PhysicsWorld implements PhysicsApi {
     if (!hit || !met) return null;
     const { x, y, z } = hit.normal;
     return {
-      entity: met.owner.entity,
+      entity: this.handleOf(met.owner.entity, met.owner.object),
       point: ray.pointAt(hit.timeOfImpact),
       normal: { x, y, z },
       distance: hit.timeOfImpact,
@@ -1045,7 +1053,7 @@ export class PhysicsWorld implements PhysicsApi {
     return this.cast(capsule, origin, rotation, direction, maxDistance, options);
   }
 
-  overlapSphere(center: Readonly<Vec3Like>, radius: number, options?: QueryOptions): readonly string[] {
+  overlapSphere(center: Readonly<Vec3Like>, radius: number, options?: QueryOptions): readonly Entity[] {
     if (!Number.isFinite(radius)) return [];
     return this.overlap({ ...createColliderShape('sphere'), radius }, center, IDENTITY, options);
   }
@@ -1055,7 +1063,7 @@ export class PhysicsWorld implements PhysicsApi {
     size: Readonly<Vec3Like>,
     rotation: Readonly<QuatLike> = IDENTITY,
     options?: QueryOptions,
-  ): readonly string[] {
+  ): readonly Entity[] {
     if (!isFiniteVec(size)) return [];
     const box: ColliderShape = { ...createColliderShape('box'), size: [size.x, size.y, size.z] };
     return this.overlap(box, center, rotation, options);
@@ -1086,7 +1094,7 @@ export class PhysicsWorld implements PhysicsApi {
   private tuneCollider(built: Built, component: ColliderComponent, body: Body, reshape: boolean): void {
     const { collider } = built;
     const was = built.component.shape;
-    const meshes = component.shape.kind === 'mesh' ? ownMeshes(built.carrier) : NO_MESHES;
+    const meshes = component.shape.kind === 'mesh' ? ownMeshes(built.owner.object) : NO_MESHES;
     const keeps =
       !reshape &&
       component.shape.kind === 'mesh' &&
@@ -1095,7 +1103,7 @@ export class PhysicsWorld implements PhysicsApi {
       sameMeshes(meshes, built.meshes);
     const desc = describeCollider(
       component,
-      built.carrier,
+      built.owner.object,
       built.scale,
       body.rigidbody?.bodyType ?? 'fixed',
       built.frame,
@@ -1227,8 +1235,9 @@ export class PhysicsWorld implements PhysicsApi {
    * own body, q_B⁻¹ · q_C at q_B⁻¹ · (p_C − p_B) on another's.
    */
   private buildCollider(carrierId: EntityId, component: ColliderComponent, body: Body): Built | null {
+    const entity = this.scene.entities.get(carrierId);
     const carrier = this.objects.getObject(carrierId);
-    if (!carrier) return null;
+    if (!entity || !carrier) return null;
     worldPose(body.object, _worldPosition, _worldQuaternion, _worldScale);
     const frame: Frame = { position: new Vector3(), quaternion: new Quaternion() };
     const scale = _worldScale.clone();
@@ -1247,8 +1256,8 @@ export class PhysicsWorld implements PhysicsApi {
       body.rapier,
     );
     const meshes = component.shape.kind === 'mesh' ? ownMeshes(carrier) : NO_MESHES;
-    const owner = { entity: carrierId, body: body.entityId };
-    const built: Built = { owner, component, carrier, meshes, scale, frame, collider };
+    const owner = { entity, object: carrier, body: body.entityId };
+    const built: Built = { owner, component, meshes, scale, frame, collider };
     this.owners.set(collider.handle, built);
     body.colliders.push(built);
     return built;
@@ -1266,8 +1275,8 @@ export class PhysicsWorld implements PhysicsApi {
   /** A body of another kind now: its colliders given back, their carriers into `carriers`, and the body taken away. */
   private takeDown(body: Body, carriers: Set<EntityId>): void {
     for (const built of [...body.colliders]) {
-      carriers.add(built.owner.entity);
-      this.carried.delete(built.owner.entity);
+      carriers.add(built.owner.entity.id);
+      this.carried.delete(built.owner.entity.id);
       this.unbuild(built);
     }
     this.removeBody(body);
@@ -1415,7 +1424,9 @@ export class PhysicsWorld implements PhysicsApi {
    * zone; never the body it is told to leave out, nor what it starts in.
    *
    * Only colliders the world built, so that a hit can name its entity: one
-   * missing from the table is passed over, and the next one found.
+   * missing from the table is passed over, and the next one found. Nor one
+   * whose entity was destroyed since the last pass, which takes its colliders:
+   * it is gone for whoever asks, here as from `this.world.entity`.
    *
    * A ray or a cast passes out of what it starts in, as Unity's and Godot's
    * do: it reports what it runs into, where an overlap says what is there.
@@ -1438,10 +1449,15 @@ export class PhysicsWorld implements PhysicsApi {
       undefined,
       undefined,
       excluded,
-      (collider) =>
-        this.owners.has(collider.handle) &&
-        (bits === undefined || ((collider.collisionGroups() >>> 16) & bits) !== 0) &&
-        !startsIn(collider),
+      (collider) => {
+        const entity = this.owners.get(collider.handle)?.owner.entity;
+        return (
+          entity !== undefined &&
+          this.scene.entities.get(entity.id) === entity &&
+          (bits === undefined || ((collider.collisionGroups() >>> 16) & bits) !== 0) &&
+          !startsIn(collider)
+        );
+      },
     ];
   }
 
@@ -1482,7 +1498,7 @@ export class PhysicsWorld implements PhysicsApi {
     // frame: a wall's face 4.5 m ahead read (0, 1, −4.5), where it stands.
     const { witness1: point, normal1: normal } = hit;
     return {
-      entity: met.owner.entity,
+      entity: this.handleOf(met.owner.entity, met.owner.object),
       point: { x: point.x, y: point.y, z: point.z },
       normal: { x: normal.x, y: normal.y, z: normal.z },
       distance: hit.time_of_impact,
@@ -1495,19 +1511,19 @@ export class PhysicsWorld implements PhysicsApi {
     center: Readonly<Vec3Like>,
     rotation: Readonly<QuatLike>,
     options: QueryOptions | undefined,
-  ): readonly string[] {
+  ): readonly Entity[] {
     const turn = unitQuat(rotation);
     const held = queryShape(shape);
     if (!turn || !held || !isFiniteVec(center)) return [];
     // An entity's two colliders in it are one entity.
-    const found = new Set<EntityId>();
+    const found = new Set<Entity>();
     this.world.intersectionsWithShape(
       center,
       turn,
       held,
       (collider) => {
         const met = this.owners.get(collider.handle);
-        if (met) found.add(met.owner.entity);
+        if (met) found.add(this.handleOf(met.owner.entity, met.owner.object));
         return true;
       },
       ...this.scope(options, () => false),

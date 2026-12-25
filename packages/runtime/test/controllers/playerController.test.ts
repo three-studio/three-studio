@@ -178,7 +178,13 @@ async function rigWith(gravity: Vec3, startY: number): Promise<Rig> {
 
   const physics = await PhysicsWorld.create(
     { gravity, layers: physicsLayers.default, fixedStep: STEP },
-    { scene, objects: binder },
+    {
+      scene,
+      objects: binder,
+      handleOf: () => {
+        throw new Error('A player asks for no entity.');
+      },
+    },
   );
   // Handed every component, as a world's first pass hands it those it mounts.
   for (const template of [ground, player]) {

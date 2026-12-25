@@ -52,6 +52,20 @@ describe('an entity’s handle', () => {
     expect([held.alive, held.parent, held.name]).toEqual([false, null, 'Crate']);
   });
 
+  it('is none for anything but text, an entity itself above all, and that is said, once', async () => {
+    const crate = createEntity('Crate');
+    const { world } = await physicsRig([crate]);
+    const scripts = assertDefined(worldScriptsOf(world), "the world's scripts");
+    const ask = (value: unknown): unknown => Reflect.apply(scripts.entity, scripts, [value]);
+    const before = world.warnings.length;
+
+    expect([ask(handle(world, crate.entity.id)), ask(undefined), ask(7)]).toEqual([null, null, null]);
+
+    const said = world.warnings.slice(before);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatch(/^entity: it finds an entity by its id/);
+  });
+
   it('is what a script is given as its entity, before `onAwake`: its name, its parent, its container', async () => {
     const seen: unknown[] = [];
     let object: Object3D | null = null;

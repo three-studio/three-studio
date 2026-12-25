@@ -14,6 +14,7 @@ import {
   standInForTheBrowser,
   takeTheBrowserBack,
   withBody,
+  withJoint,
   withScript,
 } from './rig';
 
@@ -74,6 +75,26 @@ class KickOther extends Behaviour {
     KickOther.gravity = this.physics.gravity.y;
     this.physics.body(KickOther.target)?.applyImpulse({ x: 6, y: 0, z: 0 });
     KickOther.nobody = this.physics.body('nobody');
+  }
+}
+
+/** Asks by the entity itself, and by what is neither an entity nor an id. */
+class AskByEntity extends Behaviour {
+  static answers: unknown[] = [];
+
+  override onStart() {
+    const { physics, entity } = this;
+    const character = physics.createCharacterController(entity, SETTINGS);
+    AskByEntity.answers = [
+      physics.body(entity) === this.body,
+      physics.joint(entity) !== null && physics.joint(entity) === physics.joint(entity.id),
+      character !== null,
+      // One driver to a body, whichever way it is named.
+      physics.createCharacterController(entity.id, SETTINGS),
+      Reflect.apply(physics.body, physics, [undefined]),
+      Reflect.apply(physics.joint, physics, [null]),
+      Reflect.apply(physics.createCharacterController, physics, [{}, SETTINGS]),
+    ];
   }
 }
 
@@ -172,6 +193,14 @@ describe('a script moving bodies', () => {
     expect(KickOther.nobody).toBeNull();
     // It never touched `this.body`, so nothing is said about the body it lacks.
     expect(rig.world.warnings.filter((line) => line.includes('Kicker'))).toEqual([]);
+  });
+
+  it('names an entity by itself as by its id, and nothing by anything else', async () => {
+    const holder = withScript(withJoint(withBody('capsule', [0, 1, 0])), AskByEntity);
+
+    await physicsRig([holder]);
+
+    expect(AskByEntity.answers).toEqual([true, true, true, null, null, null, null]);
   });
 
   it('is answered null for an id that is none, by every way a script has of naming an entity', async () => {

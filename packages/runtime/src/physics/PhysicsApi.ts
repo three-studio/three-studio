@@ -1,15 +1,16 @@
 /*
  * Physics as a behaviour sees it.
  *
- * Types only, importing none but the runtime's vectors: a behaviour, a
- * plugin's included, names physics through this file without reaching Rapier
- * or the world that holds it. Only `physics/` knows the engine underneath, so
+ * Types only, importing none but the runtime's vectors and the entity a
+ * collision or a query names: a behaviour, a plugin's included, names physics
+ * through this file without reaching Rapier or the world that holds it. Only `physics/` knows the engine underneath, so
  * changing engines one day rewrites that folder and nothing else.
  *
  * Plain values cross it, and what comes out is a copy: writing
  * `body.position.x = 3` would move nothing, so the types refuse it.
  */
 
+import type { Entity } from '../scripting/Entity';
 import type { QuatLike, Vec3Like } from '../vectors';
 
 export type { QuatLike, Vec3Like };
@@ -48,8 +49,9 @@ export interface PhysicsApi {
    *
    * A query sees the world as the last physics tick left it, from the moment
    * the world is built: a body moved since — by a script, a teleport, its
-   * controller — is found where it was. A ray or a cast passes out of whatever
-   * it starts inside or touching. A shape is measured as a Collider is. A
+   * controller — is found where it was, and an entity destroyed since is
+   * passed through. A ray or a cast passes out of whatever it starts inside or
+   * touching. A shape is measured as a Collider is. A
    * point, a measure or a distance that is not a number, a direction of zero
    * or a rotation of zero finds nothing.
    */
@@ -90,14 +92,14 @@ export interface PhysicsApi {
     options?: QueryOptions,
   ): RaycastHit | null;
   /** The entities whose Colliders are in the ball or touch it, each once, in no particular order. */
-  overlapSphere(center: Readonly<Vec3Like>, radius: number, options?: QueryOptions): readonly string[];
+  overlapSphere(center: Readonly<Vec3Like>, radius: number, options?: QueryOptions): readonly Entity[];
   /** The same, for a box of full `size`, turned by `rotation` when one is given. */
   overlapBox(
     center: Readonly<Vec3Like>,
     size: Readonly<Vec3Like>,
     rotation?: Readonly<QuatLike>,
     options?: QueryOptions,
-  ): readonly string[];
+  ): readonly Entity[];
 }
 
 /** What a query sees. Left out, it sees every layer and no sensor. */
@@ -126,9 +128,9 @@ export interface RaycastHit {
   /**
    * The entity whose Collider it met. A script's `this.physics.body(entity)`
    * is the body it moves with; a behaviour's `physics.body` is exact, so a
-   * behaviour reads `bodyOf(scene, entity) ?? entity` first.
+   * behaviour reads `bodyOf(scene, entity.id) ?? entity.id` first.
    */
-  readonly entity: string;
+  readonly entity: Entity;
   /** Where, on that Collider's surface. */
   readonly point: Readonly<Vec3Like>;
   /** Unit, out of that surface. */
@@ -144,12 +146,12 @@ export interface RaycastHit {
  */
 export interface Collision {
   /**
-   * The entity whose Collider touched this side's. A script's
-   * `this.physics.body(other)` is the body it moves with; a behaviour's
-   * `physics.body` is exact, so a behaviour reads `bodyOf(scene, other) ?? other`
-   * first.
+   * The entity whose Collider touched this side's, not `alive` when a hook
+   * destroyed it since. A script's `this.physics.body(other)` is the body it
+   * moves with; a behaviour's `physics.body` is exact, so a behaviour reads
+   * `bodyOf(scene, other.id) ?? other.id` first.
    */
-  readonly other: string;
+  readonly other: Entity;
   /** Where they touch: the middle of their contact points. A box landing flat touches at its face's centre. */
   readonly point: Readonly<Vec3Like>;
   /** Unit: the way this side was pushed, away from the other. A ball landing on the ground hears up; the ground, down. */
@@ -169,7 +171,7 @@ export interface Collision {
  */
 export type Touch =
   | { readonly kind: 'collisionEnter'; readonly collision: Collision }
-  | { readonly kind: 'collisionExit' | 'triggerEnter' | 'triggerExit'; readonly other: string };
+  | { readonly kind: 'collisionExit' | 'triggerEnter' | 'triggerExit'; readonly other: Entity };
 
 /**
  * A body in the world, in world space: metres, seconds, kilograms, radians.

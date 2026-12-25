@@ -1,4 +1,5 @@
 import { bodyOf, fixedId, isEntityId, type EntityDoc, type EntityId, type SceneDoc } from '@three-studio/core';
+import type { Entity } from '../scripting/Entity';
 import type { ScriptMembersDefinition, ScriptSite } from '../scripting/members';
 import type { Behaviour } from '../scripting/ScriptApi';
 import type {
@@ -6,6 +7,7 @@ import type {
   CharacterController,
   CharacterSettings,
   Collision,
+  JointHandle,
   PhysicsApi,
   QuatLike,
   QueryOptions,
@@ -37,8 +39,8 @@ export interface PhysicsScriptMembers {
   /**
    * The physics world: gravity, any entity's body, the scene's joints,
    * character controllers, the project's collision layers, and rays, casts and
-   * overlaps that leave out this entity's own body. Its ids name bodies as
-   * `body` does, and a joint by the entity that carries it.
+   * overlaps that leave out this entity's own body. An entity, or its id, names
+   * a body as `body` does, and a joint by the entity that carries it.
    */
   readonly physics: ScriptPhysics;
   /**
@@ -48,12 +50,12 @@ export interface PhysicsScriptMembers {
    * other moves with.
    */
   onCollisionEnter?(collision: Collision): void;
-  /** They stopped touching. */
-  onCollisionExit?(other: string): void;
+  /** They stopped touching. `other` may be destroyed, and still say its name. */
+  onCollisionExit?(other: Entity): void;
   /** A sensor of this entity was entered, or this entity entered one. A sensor sees whatever moves. */
-  onTriggerEnter?(other: string): void;
-  /** It left. */
-  onTriggerExit?(other: string): void;
+  onTriggerEnter?(other: Entity): void;
+  /** It left, or was destroyed. */
+  onTriggerExit?(other: Entity): void;
 }
 
 declare module '../scripting/ScriptApi' {
@@ -63,23 +65,24 @@ declare module '../scripting/ScriptApi' {
 /**
  * `this.physics`: a behaviour's `PhysicsApi`, with one rule of its own.
  *
- * A script names entities, and an id here names the body that entity moves
- * with — its own Rigid Body, or the nearest one up the tree — so a script on a
- * wheel reaches its car. A behaviour asks for the body on an entity exactly,
+ * A script names an entity, by its handle or its id, and means the body that
+ * entity moves with — its own Rigid Body, or the nearest one up the tree — so a
+ * script on a wheel reaches its car. A behaviour asks for the body on an entity exactly,
  * and can walk the tree with `bodyOf` itself; a script cannot import it.
  *
  * Its queries leave out the body its entity moves with, whatever `exclude`
  * says: a turret's ray never stops at its tank.
  *
- * `joint` reads an id exactly, as the behaviour's does: the entity carrying
+ * `joint` reads the entity exactly, as the behaviour's does: the one carrying
  * the Joint, as the Inspector shows it, which on a door's hinge is not the
  * body it moves with.
  */
 export interface ScriptPhysics extends PhysicsApi {
-  /** The body `entityId` moves with, or `null` when it moves with none. */
-  body(entityId: string): BodyHandle | null;
-  /** A character controller on the body `entityId` moves with, or `null` as `PhysicsApi`'s says. */
-  createCharacterController(entityId: string, settings: CharacterSettings): CharacterController | null;
+  /** The body `entity` moves with, or `null` when it moves with none. */
+  body(entity: Entity | string): BodyHandle | null;
+  joint(entity: Entity | string): JointHandle | null;
+  /** A character controller on the body `entity` moves with, or `null` as `PhysicsApi`'s says. */
+  createCharacterController(entity: Entity | string, settings: CharacterSettings): CharacterController | null;
 }
 
 const ZERO: Readonly<Vec3Like> = Object.freeze({ x: 0, y: 0, z: 0 });
@@ -98,6 +101,12 @@ export function scriptPhysicsFor(
   // An entity with colliders and no Rigid Body on or above it is level
   // geometry, a fixed body of its own: `bodyOf` names none, and its own id does.
   const bodyEntity = (entityId: EntityId): EntityId => bodyOf(scene, entityId) ?? entityId;
+  // A script's values are not typechecked where they come from: neither a
+  // handle nor an id names no entity, and is answered as one with nothing is.
+  const idOf = (entity: Entity | string): EntityId | null => {
+    const id = typeof entity === 'string' ? entity : entity?.id;
+    return isEntityId(id) ? id : null;
+  };
   // Read once, as `this.body` is. An entity with no body leaves nothing out.
   const own = bodyEntity(caller.id);
   const layerIds = new Set(physics?.layers.map(({ id }) => id));
@@ -117,12 +126,18 @@ export function scriptPhysicsFor(
   return {
     gravity: physics?.gravity ?? ZERO,
     layers: physics?.layers ?? [],
-    // The ids a script passes are text: one that is no id names no entity, and
-    // is answered as an entity with nothing is.
-    body: (entityId) => (isEntityId(entityId) ? physics?.body(bodyEntity(entityId)) ?? null : null),
-    joint: (entityId) => (isEntityId(entityId) ? physics?.joint(entityId) ?? null : null),
-    createCharacterController: (entityId, settings) =>
-      isEntityId(entityId) ? physics?.createCharacterController(bodyEntity(entityId), settings) ?? null : null,
+    body: (entity) => {
+      const id = idOf(entity);
+      return id === null ? null : (physics?.body(bodyEntity(id)) ?? null);
+    },
+    joint: (entity) => {
+      const id = idOf(entity);
+      return id === null ? null : (physics?.joint(id) ?? null);
+    },
+    createCharacterController: (entity, settings) => {
+      const id = idOf(entity);
+      return id === null ? null : (physics?.createCharacterController(bodyEntity(id), settings) ?? null);
+    },
     // With no physics, nothing is asked, and so nothing is said.
     raycast: (origin, direction, maxDistance, options) =>
       physics?.raycast(origin, direction, maxDistance, scoped(options)) ?? null,
@@ -203,12 +218,12 @@ const MEMBERS: Record<keyof PhysicsScriptMembers, string> = {
      * into a wall hears nothing.
      */
     onCollisionEnter?(collision: Collision): void;`,
-  onCollisionExit: `    /** They stopped touching. \`other\` is the entity whose Collider it was. */
-    onCollisionExit?(other: string): void;`,
+  onCollisionExit: `    /** They stopped touching. \`other\` is the entity whose Collider it was, not \`alive\` if it was destroyed. */
+    onCollisionExit?(other: Entity): void;`,
   onTriggerEnter: `    /** A sensor of this entity was entered, or this entity entered one. A sensor sees whatever moves. */
-    onTriggerEnter?(other: string): void;`,
-  onTriggerExit: `    /** It left. */
-    onTriggerExit?(other: string): void;`,
+    onTriggerEnter?(other: Entity): void;`,
+  onTriggerExit: `    /** It left, or was destroyed: \`other.alive\` tells. */
+    onTriggerExit?(other: Entity): void;`,
 };
 
 /** The types physics' lines name, as a script sees them: `Vec3Like` and `QuatLike` are the kernel's. */
@@ -278,21 +293,21 @@ const TYPES = `  /**
     readonly grounded: boolean;
   }
 
-  /** The physics world. An entity's id names the body it moves with: its own Rigid Body, or the nearest one above it. */
+  /** The physics world. An entity, or its id, names the body it moves with: its own Rigid Body, or the nearest one above it. */
   export interface StudioPhysics {
     /** The project's gravity, in m/s². */
     readonly gravity: Readonly<Vec3Like>;
     /** \`null\` when the entity moves with no body. */
-    body(entityId: string): StudioBody | null;
+    body(entity: Entity | string): StudioBody | null;
     /** The Joint on that entity, exactly the one that carries it, or null when it carries none or holds nothing. */
-    joint(entityId: string): StudioJoint | null;
+    joint(entity: Entity | string): StudioJoint | null;
     /** Takes the body: from then on only \`move\` moves it. \`null\` with no body, no Collider on the body's own entity, or a controller already there — a Player Controller's included. Once, in onStart. */
-    createCharacterController(entityId: string, settings: CharacterSettings): CharacterController | null;
+    createCharacterController(entity: Entity | string, settings: CharacterSettings): CharacterController | null;
     /** The project's collision layers, Default first. A query names a layer by its id: find it here by its name. */
     readonly layers: readonly { readonly id: string; readonly name: string }[];
     /**
      * The nearest Collider along a ray, within maxDistance metres, or null. Leaves out this entity's own body, and
-     * passes out of anything it starts inside. Sees the world as the last physics tick left it.
+     * passes out of anything it starts inside. Sees the world as the last physics tick left it, less what was destroyed.
      */
     raycast(origin: Readonly<Vec3Like>, direction: Readonly<Vec3Like>, maxDistance: number, filter?: QueryFilter): RaycastHit | null;
     /** A ball swept from origin, its centre. As raycast. */
@@ -302,15 +317,15 @@ const TYPES = `  /**
     /** A capsule, its height from end to end along its own y, turned by rotation, swept from its centre. As raycast. */
     capsuleCast(origin: Readonly<Vec3Like>, radius: number, height: number, rotation: Readonly<QuatLike>, direction: Readonly<Vec3Like>, maxDistance: number, filter?: QueryFilter): RaycastHit | null;
     /** The entities whose Colliders are in the ball or touch it, each once, but this entity's own body. */
-    overlapSphere(center: Readonly<Vec3Like>, radius: number, filter?: QueryFilter): readonly string[];
+    overlapSphere(center: Readonly<Vec3Like>, radius: number, filter?: QueryFilter): readonly Entity[];
     /** The same, for a box of full size, turned by rotation when one is given. */
-    overlapBox(center: Readonly<Vec3Like>, size: Readonly<Vec3Like>, rotation?: Readonly<QuatLike>, filter?: QueryFilter): readonly string[];
+    overlapBox(center: Readonly<Vec3Like>, size: Readonly<Vec3Like>, rotation?: Readonly<QuatLike>, filter?: QueryFilter): readonly Entity[];
   }
 
   /** A collision that has just begun, as one side hears it. */
   export interface Collision {
-    /** The entity whose Collider touched this one. this.physics.body(other) is the body it moves with. */
-    readonly other: string;
+    /** The entity whose Collider touched this one: read its name, send to it, destroy it. this.physics.body(other) is the body it moves with. */
+    readonly other: Entity;
     /** Where they touch, in world space: the middle of their contact points. */
     readonly point: Readonly<Vec3Like>;
     /** Unit, in world space: the way this side was pushed, away from the other. */
@@ -330,7 +345,7 @@ const TYPES = `  /**
   /** What a ray or a cast met first, in world space. */
   export interface RaycastHit {
     /** The entity whose Collider it met. this.physics.body(entity) is the body it moves with. */
-    readonly entity: string;
+    readonly entity: Entity;
     /** Where, on that Collider's surface. */
     readonly point: Readonly<Vec3Like>;
     /** Unit, out of that surface. */

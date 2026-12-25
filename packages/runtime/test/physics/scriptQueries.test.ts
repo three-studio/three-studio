@@ -2,6 +2,7 @@ import { createDefaultLayer, createEntity, physicsLayers, type CollisionLayer } 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { sceneWith, settingsWith } from '../../../core/test/fixtures';
 import type { RaycastHit } from '../../src/physics/PhysicsApi';
+import type { Entity } from '../../src/scripting/Entity';
 import { Behaviour } from '../../src/scripting/ScriptHost';
 import { scriptPhysicsFor } from '../../src/physics/scriptMembers';
 import {
@@ -36,7 +37,7 @@ const layers: CollisionLayer[] = [createDefaultLayer(), { id: 'p1', name: 'Picku
 
 describe("a script's queries", () => {
   it('leave out the body its entity moves with, every collider of it, from onStart', async () => {
-    const seen: { ray?: RaycastHit | null; overlap?: readonly string[] } = {};
+    const seen: { ray?: RaycastHit | null; overlap?: readonly Entity[] } = {};
     class Aim extends Behaviour {
       override onStart() {
         seen.ray = this.physics.raycast({ x: 0, y: 1, z: -2 }, { x: 0, y: 0, z: -1 }, 20);
@@ -52,7 +53,7 @@ describe("a script's queries", () => {
     await physicsRig([cart, wheel, gun, wall]);
 
     // Not the wheel, 0.5 m on.
-    expect(seen.ray?.entity).toBe(wall.entity.id);
+    expect(seen.ray?.entity.id).toBe(wall.entity.id);
     expect(seen.ray?.distance).toBeCloseTo(2.5, 6);
     expect(seen.overlap).toEqual([]);
   });
@@ -63,15 +64,16 @@ describe("a script's queries", () => {
         const pickups = this.physics.layers.find((layer) => layer.name === 'Pickups')?.id;
         found.push(pickups);
         if (!pickups) return;
-        found.push(this.physics.overlapSphere({ x: 0, y: 1, z: 0 }, 4, { layers: [pickups], sensors: true }));
-        found.push(this.physics.overlapSphere({ x: 0, y: 1, z: 0 }, 4, { layers: [pickups] }));
+        const names = (entities: readonly Entity[]) => entities.map(({ name }) => name);
+        found.push(names(this.physics.overlapSphere({ x: 0, y: 1, z: 0 }, 4, { layers: [pickups], sensors: true })));
+        found.push(names(this.physics.overlapSphere({ x: 0, y: 1, z: 0 }, 4, { layers: [pickups] })));
       }
     }
     const pickup = onLayer(sensor([3, 1, 0], [1, 1, 1]), 'p1');
     const crate = block([-3, 1, 0], [1, 1, 1]);
     await physicsRig([pickup, crate, withScript(createEntity('Magnet'), Magnet)], settingsWith([physicsLayers, layers]));
 
-    expect(found).toEqual(['p1', [pickup.entity.id], []]);
+    expect(found).toEqual(['p1', ['Sensor'], []]);
   });
 
   it('that ask for a layer by its name are told so, once', async () => {

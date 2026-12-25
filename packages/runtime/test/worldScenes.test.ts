@@ -170,7 +170,7 @@ describe('scenes in one world', () => {
       class extends Behaviour {
         override onStart() {
           const hit = physicsOf(world)?.raycast({ x: 50, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 10);
-          log.push(`hit ${hit?.entity === floor.entity.id ? 'floor' : 'nothing'}`);
+          log.push(`hit ${hit?.entity.id === floor.entity.id ? 'floor' : 'nothing'}`);
         }
       },
     );
