@@ -29,6 +29,7 @@ import {
   type EntityId,
   type EntityTemplate,
   type PrefabDoc,
+  type PrefabInstanceComponent,
   prefabKind,
 } from '@three-studio/core';
 import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
@@ -96,6 +97,9 @@ const named = (changes: Changes): ReadonlySet<EntityId> => {
   if (changes.entities === '*') throw new Error('the change names everything');
   return changes.entities;
 };
+/** The scene's entity of that name: a gesture that copies gives ids of its own making. */
+const copyOf = (name: string): EntityId =>
+  assertDefined([...scene().entities.values()].find((entity) => entity.name === name)?.id, `the entity called "${name}"`);
 const LID = fixedId('entity', 'lid');
 const GONE = fixedId('entity', 'gone');
 
@@ -1014,12 +1018,6 @@ describe('references to the entities copied with them', () => {
     return { frame, door };
   }
 
-  const copyOf = (name: string): EntityId =>
-    assertDefined(
-      [...scene().entities.values()].find((entity) => entity.name === name)?.id,
-      `the entity called "${name}"`,
-    );
-
   it('duplicating a joint with its Connected Body names the copy; duplicating it alone keeps the original', () => {
     const { frame, door } = doorway();
 
@@ -1086,6 +1084,128 @@ describe('references to the entities copied with them', () => {
     expect(unpackedFrame).toBeDefined();
     expect(unpackedFrame).not.toBe(instancedId(host, frame.entity.id));
     expect(findComponent(scene(), copyOf('Door'), 'joint')?.connectedEntity).toBe(unpackedFrame);
+  });
+});
+
+/*
+ * Unpacking ends the instance and nothing else: what it showed is what the
+ * scene holds from then on. What no expansion shows — a component whose module
+ * is not here, what the scene says of a prefab further in — is lost for good
+ * the day it is left out, since the instance that led to it is gone.
+ */
+describe('unpacking a prefab', () => {
+  const LAMP = fixedId('asset', 'lamp');
+  const FLICKER = fixedId('componentType', 'plugin.flicker');
+  const F1 = fixedId('component', 'f1');
+  /** As its module's file holds it. Nothing here knows any of its fields. */
+  const flicker = { id: 'f1', type: 'plugin.flicker', rate: 3, curve: { keys: [0, 1] } };
+
+  const unpack = (id: EntityId, notifications = quiet()): void => unpackPrefabInstance(registries, { ...services, notifications }, id);
+  const place = (instance: PrefabInstanceComponent): EntityId => addEntity(documents, createEntity('Placed', [instance]));
+
+  /** A project whose one prefab, a lamp, holds a component this editor lacks the module of. */
+  function flickeringLamp(): EntityId {
+    const lamp = createEntity('Lamp');
+    const prefab: PrefabDoc = { ...prefabWith('Lamp', [lamp], lamp.entity.id), id: LAMP };
+    prefab.unknownComponents.set(FLICKER, { version: 3, components: new Map([[lamp.entity.id, new Map([[F1, flicker]])]]) });
+    seedDocuments(services.assets, prefabKind, new Map([[LAMP, prefab]]));
+    return lamp.entity.id;
+  }
+
+  it('keeps a component whose module is not here as found, at the version its file recorded', () => {
+    flickeringLamp();
+    const hosts = [place(createPrefabInstance(LAMP)), place(createPrefabInstance(LAMP))];
+
+    for (const host of hosts) unpack(host);
+
+    const lamps = hosts.map((host) => assertDefined(scene().entities.get(host)?.children[0], 'the lamp unpacked'));
+    expect(scene().unknownComponents).toEqual(
+      new Map([[FLICKER, { version: 3, components: new Map(lamps.map((lamp) => [lamp, new Map([[F1, flicker]])])) }]]),
+    );
+
+    documents.undo();
+    documents.undo();
+    expect(scene().unknownComponents.size).toBe(0);
+  });
+
+  it('leaves the instance as it is, and says why, where only the module could bring such a component along', () => {
+    const lamp = flickeringLamp();
+    const changed = place({ ...createPrefabInstance(LAMP), overrides: { [lamp]: { components: { [F1]: { rate: 9 } } } } });
+    const said = (host: EntityId): string | undefined => {
+      const before = scene();
+      const notifications = quiet();
+      unpack(host, notifications);
+      expect(scene()).toBe(before);
+      const [toast] = notifications.store.getState().toasts;
+      return toast?.kind === 'warning' ? toast.description : undefined;
+    };
+
+    // Folding what the instance changes into the component takes its type.
+    expect(said(changed)).toContain('plugin.flicker');
+
+    // And a scene's file records one version per type: the lamp's would be written at the scene's.
+    const plain = place(createPrefabInstance(LAMP));
+    documents.mutate('A flicker of another version', (draft) => {
+      draft.unknownComponents.set(FLICKER, { version: 2, components: new Map([[changed, new Map([[F1, flicker]])]]) });
+    });
+    expect(said(plain)).toContain('plugin.flicker');
+
+    // Gone with its entity, it leaves the scene free to take the lamp's, at the lamp's version.
+    deleteSelection(documents, quiet(), sel([changed]));
+    unpack(plain);
+    expect(scene().unknownComponents.get(FLICKER)?.version).toBe(3);
+  });
+
+  it('keeps what the scene says of a prefab further in, over what its own placement says', () => {
+    const [ROOM, STREET] = [fixedId('asset', 'room'), fixedId('asset', 'street')];
+    const beacon = samples.beaconType.create();
+    const lamp = createEntity('Lamp', [beacon]);
+    /** An entity, holding under it one that places a prefab. */
+    const placing = (name: string, instance: PrefabInstanceComponent): { doc: PrefabDoc; placement: EntityId } => {
+      const [root, placement] = [createEntity(name), createEntity(`Placement in the ${name}`, [instance])];
+      root.entity.children = [placement.entity.id];
+      placement.entity.parent = root.entity.id;
+      return { doc: prefabWith(name, [root, placement], root.entity.id), placement: placement.entity.id };
+    };
+    const room = placing('Room', {
+      ...createPrefabInstance(LAMP),
+      overrides: { [lamp.entity.id]: { name: 'Lamp of the room', transform: { position: [1, 0, 0] }, components: { [beacon.id]: { strength: 0.5 } } } },
+    });
+    const street = placing('Street', createPrefabInstance(ROOM));
+    seedDocuments(
+      services.assets,
+      prefabKind,
+      new Map([
+        [LAMP, { ...prefabWith('Lamp', [lamp], lamp.entity.id), id: LAMP }],
+        [ROOM, { ...room.doc, id: ROOM }],
+        [STREET, { ...street.doc, id: STREET }],
+      ]),
+    );
+    const inTheScene = instancedId(street.placement, instancedId(room.placement, lamp.entity.id));
+    const host = place({
+      ...createPrefabInstance(STREET),
+      overrides: { [inTheScene]: { visible: false, transform: { scale: [2, 2, 2] }, components: { [beacon.id]: { heading: 90 } } } },
+    });
+    /** The lamp as it is drawn, wherever it hangs. */
+    const drawn = (): unknown => {
+      const { scene: expanded } = documents.expanded();
+      const [found, ...others] = [...expanded.entities.values()].filter((entity) => entity.name === 'Lamp of the room');
+      expect(others).toEqual([]);
+      const { id, visible, transform } = assertDefined(found, 'the lamp of the room');
+      return { visible, transform, components: componentsOf(registries, expanded, id) };
+    };
+    const before = drawn();
+    expect(before).toEqual({
+      visible: false,
+      transform: { position: [1, 0, 0], rotation: [0, 0, 0], scale: [2, 2, 2] },
+      components: [{ ...beacon, strength: 0.5, heading: 90 }],
+    });
+
+    unpack(host);
+    expect(drawn()).toEqual(before);
+    // The room is the scene's own instance now, and unpacks as one.
+    unpack(copyOf('Placement in the Street'));
+    expect(drawn()).toEqual(before);
   });
 });
 

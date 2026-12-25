@@ -1,5 +1,7 @@
 import {
   componentsOf,
+  idMapOf,
+  isComponentId,
   prefabInstanceOf,
   splitInstancedId,
   type ComponentDoc,
@@ -85,4 +87,21 @@ export function overrideComponentPath(
   const components = override.components ?? {};
   components[componentId] = { ...components[componentId], [head]: stored };
   override.components = components;
+}
+
+/**
+ * Two overrides of one entity as one, `over` having the last word on each
+ * field: what the expansion shows of an entity that its own placement and one
+ * further out both change, the further one applied last.
+ */
+export function mergeOverrides(under: PrefabOverride | undefined, over: PrefabOverride): PrefabOverride {
+  const merged: PrefabOverride = { ...under, ...over };
+  if (under?.transform && over.transform) merged.transform = { ...under.transform, ...over.transform };
+  if (under?.components && over.components) {
+    merged.components = { ...under.components };
+    for (const [id, fields] of idMapOf(over.components, isComponentId)) {
+      merged.components[id] = { ...under.components[id], ...fields };
+    }
+  }
+  return merged;
 }

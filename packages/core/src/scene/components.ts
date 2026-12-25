@@ -272,23 +272,51 @@ export function copyComponentsOf(
   toEntityId: EntityId,
   clone: <T>(value: T) => T,
 ): void {
-  for (const table of host.components.values()) copyEntry(table, fromEntityId, toEntityId, clone);
+  for (const table of host.components.values()) copyEntry(table, fromEntityId, table, toEntityId, clone);
   for (const { components } of host.unknownComponents?.values() ?? []) {
-    copyEntry(components, fromEntityId, toEntityId, clone);
+    copyEntry(components, fromEntityId, components, toEntityId, clone);
+  }
+}
+
+/**
+ * Copies what an entity of one document carries of the types this build does
+ * not define onto an entity of another, as found: one that names an entity
+ * still names it by the id it has in the first.
+ *
+ * A document records one version per type, so `into` must hold none of a type
+ * at another version than `from` does. The caller asks first: it is the one
+ * that can refuse its gesture and say why.
+ */
+export function copyUnknownComponentsOf(
+  from: Required<ComponentHost>,
+  fromEntityId: EntityId,
+  into: Required<ComponentHost>,
+  toEntityId: EntityId,
+): void {
+  for (const [type, { version, components }] of from.unknownComponents) {
+    if (!components.has(fromEntityId)) continue;
+    let table = into.unknownComponents.get(type);
+    // An emptied table stays, at the version of what it no longer holds.
+    if (table === undefined || table.components.size === 0) {
+      table = { version, components: new Map() };
+      into.unknownComponents.set(type, table);
+    }
+    copyEntry(components, fromEntityId, table.components, toEntityId, structuredClone);
   }
 }
 
 function copyEntry<Held>(
-  table: Map<EntityId, Map<ComponentId, Held>>,
+  from: ReadonlyMap<EntityId, ReadonlyMap<ComponentId, Held>>,
   fromEntityId: EntityId,
+  into: Map<EntityId, Map<ComponentId, Held>>,
   toEntityId: EntityId,
   clone: <T>(value: T) => T,
 ): void {
-  const held = table.get(fromEntityId);
+  const held = from.get(fromEntityId);
   if (held === undefined) return;
   const copy = new Map<ComponentId, Held>();
   for (const [id, component] of held) copy.set(id, clone(component));
-  table.set(toEntityId, copy);
+  into.set(toEntityId, copy);
 }
 
 /**

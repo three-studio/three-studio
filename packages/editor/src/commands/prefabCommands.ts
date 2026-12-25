@@ -4,6 +4,7 @@ import {
   type AssetId,
   collectDescendants,
   componentsOf,
+  copyUnknownComponentsOf,
   type CoreRegistries,
   createEntity,
   createEntityId,
@@ -22,10 +23,13 @@ import {
   instanceOwnerOf,
   isEntityId,
   PREFAB_ID_SEPARATOR,
+  type PrefabDoc,
   prefabFromEntities,
+  type PrefabInstanceComponent,
   prefabInstanceOf,
   prefabVariantOf,
   renameEntityReferences,
+  type SceneDoc,
   setComponentsOf,
   splitInstancedId,
   prefabKind,
@@ -35,6 +39,7 @@ import type { NotificationsService } from '../services/notifications';
 import type { ViewportServices } from '../viewport/viewportServices';
 import { revealAsset } from './assetCommands';
 import { defineCommand, type Command, type EditorContext } from './command';
+import { mergeOverrides } from './prefabOverrides';
 
 /**
  * Turns a selected entity and its children into a prefab asset, and replaces
@@ -358,11 +363,31 @@ export function overridesOf(documents: DocumentsService, entityId: EntityId): Re
 }
 
 /**
+ * The types this editor lacks the module of whose components, held by `prefab`,
+ * only that module could bring into the scene: the instance changes one, and
+ * folding the change in takes its type; or the scene holds some of another
+ * version, where its file records one per type. The others go as found.
+ */
+function typesNeedingTheirModule(scene: SceneDoc, prefab: PrefabDoc, { overrides }: PrefabInstanceComponent): string[] {
+  return [...prefab.unknownComponents]
+    .filter(([type, { version, components }]) => {
+      const here = scene.unknownComponents.get(type);
+      const atAnotherVersion = here !== undefined && here.components.size > 0 && here.version !== version;
+      return [...components].some(([localId, held]) => {
+        const changed = overrides[localId]?.components ?? {};
+        return atAnotherVersion || [...held.keys()].some((id) => Object.hasOwn(changed, id));
+      });
+    })
+    .map(([type]) => type);
+}
+
+/**
  * Replaces an instance with ordinary entities, as Unity's "Unpack Prefab" does.
  *
  * One-way on purpose. The contents stop following the asset, which is the point
  * — the alternative, a link that is sometimes live, is the thing nobody can
- * reason about later.
+ * reason about later. So nothing may be lost on the way: the instance that led
+ * to it is gone, and what cannot be kept refuses the gesture instead.
  */
 export function unpackPrefabInstance(
   registries: CoreRegistries,
@@ -385,6 +410,16 @@ export function unpackPrefabInstance(
     return;
   }
 
+  const needed = typesNeedingTheirModule(scene, prefab, component);
+  if (needed.length > 0) {
+    notifications.push({
+      kind: 'warning',
+      title: `Could not unpack "${prefab.name}"`,
+      description: `Bringing its ${needed.join(', ')} components into the scene takes their module, which is not installed.`,
+    });
+    return;
+  }
+
   // Expanded with the same function the runtime uses, on a scene holding only
   // this instance. Rebuilding the walk here would be a second implementation
   // of the thing that decides what an instance looks like.
@@ -396,6 +431,15 @@ export function unpackPrefabInstance(
   const owned = [...expanded.entities.values()].filter(
     (entity) => instanceOwnerOf(entity.id) === entityId,
   );
+
+  // What this instance says of a prefab further in goes on the placement it is
+  // reached through, which stays an instance and expands from what it holds.
+  for (const [path, override] of idMapOf(component.overrides, isEntityId)) {
+    const inside = splitInstancedId(path);
+    const placement = inside === null ? undefined : prefabInstanceOf(expanded, instancedId(entityId, inside.owner));
+    if (inside === null || placement === undefined) continue;
+    placement.overrides[inside.local] = mergeOverrides(placement.overrides[inside.local], override);
+  }
 
   // One level, as Unity's "Unpack Prefab" does — a prefab this one places stays
   // an instance. Its contents are still in `owned`, and re-expand from the
@@ -454,6 +498,11 @@ export function unpackPrefabInstance(
       // Appended, never assigned: whatever the author parented under the
       // instance is already in `children` and is not ours to drop.
       if (entity.parent === entityId) target.children.push(copy.id);
+    }
+    // From the prefab: an expansion is what is drawn, and carries no component
+    // of a type nobody here defines.
+    for (const localId of prefab.entities.keys()) {
+      copyUnknownComponentsOf(prefab, localId, draft, rename(instancedId(entityId, localId)));
     }
   });
 

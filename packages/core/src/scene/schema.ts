@@ -196,7 +196,8 @@ export type ComponentTable = Map<EntityId, Map<ComponentId, ComponentDoc>>;
  * and here it is `unknown`.
  *
  * It follows its entity all the same, which is all that can be done with it
- * honestly: deleted with it, copied with it, lifted into a prefab with it.
+ * honestly: deleted with it, copied with it, lifted into a prefab with it and
+ * unpacked from one.
  */
 export type UnknownComponentTables = Map<Id<'componentType'>, UnknownComponentTable>;
 

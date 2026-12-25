@@ -370,6 +370,7 @@ export {
   componentsOf,
   componentsOfType,
   copyComponentsOf,
+  copyUnknownComponentsOf,
   deleteComponent,
   dropComponentsOf,
   entitiesWith,
