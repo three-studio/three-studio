@@ -52,6 +52,11 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   fait refuser le fichier, un type inconnu garde la sienne telle qu'elle a été trouvée. Changer les
   champs d'un type du noyau incrémente sa version et `PROJECT_FORMAT_VERSION` ; un module n'incrémente
   que la version de son type.
+- **Une instance n'enregistre que ce qui lui est propre.** Ce qu'elle change de son prefab se garde champ par champ, à son
+  chemin (`material.color`, `props.target`) : un objet se traverse, une union ou une liste est une seule valeur, et un champ
+  `custom` dont chaque nom est une valeur le dit (`byName`). Elle suit son prefab pour le reste. Le fichier d'un prefab ne
+  nomme aucune entité de la scène où il a été fait : *Create Prefab* et *Apply Overrides* laissent sur l'instance ce qui en
+  nomme une, et le disent.
 - **Un réglage s'enregistre.** Une définition (`defineSetting`) : un id pointé préfixé par son propriétaire, une
   portée (projet ou application), un champ du schéma et son défaut, une catégorie et une section ; l'`activate` de la
   partie core l'enregistre, et il se lit par sa poignée, jamais par le texte de son id. Project Settings et Three

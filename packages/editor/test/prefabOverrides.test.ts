@@ -15,6 +15,7 @@ import {
   prefabVariantOf,
   putComponent,
   scriptType,
+  writeDocument,
   type AssetEntry,
   type AssetId,
   type ComponentId,
@@ -236,6 +237,85 @@ describe("applying an instance's overrides", () => {
     expect(inFile()).toEqual(speaking({ props: { target: inVariant(turret), speed: 20 } }));
   });
 
+  it('leaves on the instance what names the scene around it, and says so: the rest reaches the others', async () => {
+    const { prefab, turret, brain, script } = tank();
+    const { documents, place, set, said, stored, apply, undo, toasts, drawn } = windowOn(prefab);
+    const player = addEntity(documents, createEntity('Player'));
+    const [one, other] = [place(TANK), place(TANK)];
+    set(instancedId(one, brain), script, ['props', 'speed'], 9);
+    set(instancedId(one, brain), script, ['props', 'target'], player);
+    const changed = drawn(one);
+
+    await apply(one);
+
+    expect(drawn(one)).toEqual(changed);
+    expect(said(one)).toEqual({ [brain]: { components: { [script]: { 'props.target': player } } } });
+    expect(findComponent(documents.expanded().scene, instancedId(other, brain), 'script')?.props).toEqual({
+      target: instancedId(other, turret),
+      speed: 9,
+    });
+    expect(writeDocument(registries, prefabKind, stored(TANK))).not.toContain(player);
+    const stays = 'What names this scene stays on this instance.';
+    expect(toasts()).toEqual([['success', 'Applied to "Tank"', `1 override, now on 2 instances. ${stays}`]]);
+
+    // There is nothing else to send: neither the scene nor the file is written.
+    const [before, file] = [documents.content(), stored(TANK)];
+    await apply(one);
+    expect(documents.content()).toBe(before);
+    expect(stored(TANK)).toBe(file);
+    expect(toasts().at(-1)).toEqual(['info', 'Nothing to apply to "Tank"', stays]);
+
+    await undo();
+    expect(stored(TANK)).toEqual(prefab);
+    expect(drawn(one)).toEqual(changed);
+  });
+
+  it('leaves there what names the scene in a prefab its own places, the rest going to that placement', async () => {
+    const { prefab, brain, script } = tank();
+    const variant: PrefabDoc = { ...prefabVariantOf('Fast Tank', TANK), id: FAST };
+    const inVariant = instancedId(variant.root, brain);
+    const { documents, place, set, said, stored, apply, drawn } = windowOn(prefab, variant);
+    const player = addEntity(documents, createEntity('Player'));
+    const one = place(FAST);
+    set(instancedId(one, inVariant), script, ['props', 'speed'], 9);
+    set(instancedId(one, inVariant), script, ['props', 'target'], player);
+    const changed = drawn(one);
+
+    await apply(one);
+
+    expect(drawn(one)).toEqual(changed);
+    expect(said(one)).toEqual({ [inVariant]: { components: { [script]: { 'props.target': player } } } });
+    expect(prefabInstanceOf(stored(FAST), variant.root)?.overrides).toEqual({ [brain]: { components: { [script]: { 'props.speed': 9 } } } });
+  });
+
+  it('leaves whole a field held whole that names the scene, with what was changed of it since, and in the words of the scene', async () => {
+    const { prefab, turret, brain, script } = tank();
+    const { documents, place, said, stored, apply, drawn } = windowOn(prefab);
+    const player = addEntity(documents, createEntity('Player'));
+    const [one, other] = [place(TANK), place(TANK)];
+    const saying = (instance: EntityId, fields: Record<string, unknown>): void =>
+      documents.mutate('As an older editor recorded it', (draft) => {
+        assertDefined(prefabInstanceOf(draft, instance), 'the instance').overrides = { [brain]: { components: { [script]: fields } } };
+      });
+
+    // Sent without the whole, the speed would show here as it was before.
+    const whole = { props: { target: player, cover: instancedId(one, turret), speed: 9 }, 'props.speed': 12 };
+    saying(one, whole);
+    let changed = drawn(one);
+    await apply(one);
+    expect(drawn(one)).toEqual(changed);
+    expect(said(one)).toEqual({ [brain]: { components: { [script]: whole } } });
+    expect(stored(TANK)).toBe(prefab);
+
+    // This one names its own turret: the field changed since names the scene, and it alone stays.
+    saying(other, { props: { target: instancedId(other, turret), speed: 9 }, 'props.target': player });
+    changed = drawn(other);
+    await apply(other);
+    expect(drawn(other)).toEqual(changed);
+    expect(said(other)).toEqual({ [brain]: { components: { [script]: { 'props.target': player } } } });
+    expect(findComponent(stored(TANK), brain, 'script')?.props).toEqual({ target: turret, speed: 9 });
+  });
+
   it('leaves where its root stands to the instance that moved it', async () => {
     const { prefab, turret } = tank();
     const { documents, place, said, stored, apply, toasts, drawn } = windowOn(prefab);
@@ -265,7 +345,7 @@ describe("applying an instance's overrides", () => {
   });
 
   it('leaves on the instance, as it was said, what the prefab cannot take, and says which', async () => {
-    const { prefab, turret, beacon } = tank();
+    const { prefab, turret, beacon, brain, script } = tank();
     const FLICKER = fixedId('componentType', 'plugin.flicker');
     const F1 = fixedId('component', 'f1');
     prefab.unknownComponents.set(FLICKER, {
@@ -279,20 +359,24 @@ describe("applying an instance's overrides", () => {
       [F1]: { rate: 9, lamp: instancedId(one, turret) },
       [beacon]: { strength: 'bright' },
     };
+    // And one that names the scene beside one that no longer fits.
+    const aiming: PrefabOverride = { components: { [script]: { 'props.target': one, assetId: 3 } } };
     documents.mutate('What a file may hold', (draft) => {
-      assertDefined(prefabInstanceOf(draft, one), 'the instance').overrides = { [turret]: { name: 'Lit', components } };
+      assertDefined(prefabInstanceOf(draft, one), 'the instance').overrides = { [brain]: aiming, [turret]: { name: 'Lit', components } };
     });
     const changed = drawn(one);
 
     await apply(one);
 
     expect(drawn(one)).toEqual(changed);
-    expect(said(one)).toEqual({ [turret]: { components } });
+    expect(said(one)).toEqual({ [turret]: { components }, [brain]: aiming });
     const file = stored(TANK);
     expect(file.entities.get(turret)?.name).toBe('Lit');
     expect(file.unknownComponents).toEqual(prefab.unknownComponents);
     expect(findComponent(file, turret, 'sample.beacon')).toEqual(findComponent(prefab, turret, 'sample.beacon'));
-    const left = 'What it changes of plugin.flicker (module not installed), Beacon (no longer fits) stays on this instance.';
+    const left =
+      'What it changes of Script (no longer fits), plugin.flicker (module not installed), Beacon (no longer fits) stays on this instance. ' +
+      'What names this scene stays on this instance.';
     expect(toasts()).toEqual([['warning', 'Applied to "Tank"', `1 override, now on 1 instance. ${left}`]]);
 
     const before = documents.content();

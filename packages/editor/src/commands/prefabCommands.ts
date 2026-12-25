@@ -273,7 +273,8 @@ export async function applyInstanceOverrides(
     return;
   }
 
-  const { after, applied, kept, refused } = foldIntoPrefab(registries, prefab, entityId, component);
+  const { scene: drawn } = documents.expanded();
+  const { after, applied, kept, namesScene, refused } = foldIntoPrefab(registries, drawn, prefab, entityId, component);
   if (!sameData(kept, component.overrides)) {
     documents.mutate(
       'Apply prefab overrides',
@@ -298,11 +299,13 @@ export async function applyInstanceOverrides(
     return known ? `${known.label} (no longer fits)` : `${type} (module not installed)`;
   });
   const left = types.length === 0 ? null : `What it changes of ${types.join(', ')} stays on this instance.`;
+  const named = namesScene ? 'What names this scene stays on this instance.' : null;
   notifications.push({
     kind: left ? 'warning' : sent ? 'success' : 'info',
     title: sent ? `Applied to "${prefab.name}"` : `Nothing to apply to "${prefab.name}"`,
     description:
-      [sent, left].filter((line) => line !== null).join(' ') || 'The prefab already says the same, except where this instance stands.',
+      [sent, left, named].filter((line) => line !== null).join(' ') ||
+      'The prefab already says the same, except where this instance stands.',
   });
 }
 

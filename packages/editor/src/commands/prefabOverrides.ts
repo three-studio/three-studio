@@ -108,8 +108,9 @@ function nameless(registries: CoreRegistries, component: ComponentDoc, ofScene: 
 
 /**
  * What an instance says of `id`, an entity it draws, in two: `own`, what names
- * the scene around it, and the `rest`. A field held whole goes with what it
- * holds.
+ * the scene around it, and the `rest`. A field held whole that names it stays
+ * whole, with what is said of its parts: apart from them, it would show again
+ * what they changed.
  */
 function apart(
   registries: CoreRegistries,
@@ -123,11 +124,17 @@ function apart(
   const rest: Record<ComponentId, Record<string, unknown>> = {};
   for (const [componentId, said] of idMapOf(components ?? {}, isComponentId)) {
     const component = findComponentById(drawn, id, componentId);
-    const naming: PrefabOverride = {};
-    if (component) recordChanges(registries, naming, nameless(registries, component, ofScene), component);
-    const fields = Object.keys(naming.components?.[componentId] ?? {});
+    const definition = component && registries.components.get(component.type);
+    const naming = new Set<string>();
+    if (component && definition) {
+      for (const [path, value] of Object.entries(said)) {
+        const laid = definition.withChanges(component, { [path]: value });
+        const fields = Object.keys(definition.changes(nameless(registries, laid, ofScene), laid));
+        if (fields.some((field) => field === path || wholeOf(field) === path)) naming.add(path);
+      }
+    }
     for (const [path, value] of Object.entries(said)) {
-      const side = fields.some((field) => field === path || wholeOf(field) === path) ? own : rest;
+      const side = naming.has(path) || naming.has(wholeOf(path)) ? own : rest;
       side[componentId] = { ...side[componentId], [path]: value };
     }
   }
@@ -170,23 +177,41 @@ export function keptOnInstance(registries: CoreRegistries, drawn: SceneDoc, pref
 /**
  * `prefab` with what one of its instances changes folded in, as the expansion
  * folds it. The instance is drawn the same after, saying `kept` alone: what is
- * its own, and what the prefab cannot take, `refused` naming the types of those
- * components. `applied` counts the entities that changed the prefab.
+ * its own — `namesScene` where some of it names the scene around it — and what
+ * the prefab cannot take, `refused` naming the types of those components.
+ * `applied` counts the entities that changed the prefab.
  */
 export function foldIntoPrefab(
   registries: CoreRegistries,
+  drawn: SceneDoc,
   prefab: PrefabDoc,
   instanceId: EntityId,
   instance: PrefabInstanceComponent,
-): { after: PrefabDoc; applied: number; kept: Record<EntityId, PrefabOverride>; refused: ReadonlySet<ComponentTypeId> } {
+): {
+  after: PrefabDoc;
+  applied: number;
+  kept: Record<EntityId, PrefabOverride>;
+  namesScene: boolean;
+  refused: ReadonlySet<ComponentTypeId>;
+} {
   const after = structuredClone(prefab);
   const kept: Record<EntityId, PrefabOverride> = {};
   const refused = new Set<ComponentTypeId>();
   let applied = 0;
+
+  const ofScene: OfScene = (id) => drawn.entities.has(id) && instanceOwnerOf(id) !== instanceId;
+  const sent: Record<EntityId, PrefabOverride> = {};
+  for (const [localId, override] of idMapOf(instance.overrides, isEntityId)) {
+    const { own, rest } = apart(registries, drawn, instancedId(instanceId, localId), override, ofScene);
+    if (own.components) kept[localId] = own;
+    if (Object.keys(rest).length > 0) sent[localId] = rest;
+  }
+  const namesScene = Object.keys(kept).length > 0;
+
   // In the prefab's own words: what this instance calls `host/turret` is
   // `turret` in the file, where each instance finds its own. Written as it was,
   // every tank's script aimed this one's turret, and in another scene none.
-  const { overrides } = prefabInstanceType.renameEntities(instance, (id) => {
+  const { overrides } = prefabInstanceType.renameEntities({ ...instance, overrides: sent }, (id) => {
     const inside = splitInstancedId(id);
     return inside?.owner === instanceId ? inside.local : undefined;
   });
@@ -215,7 +240,7 @@ export function foldIntoPrefab(
     const folded = applyPrefabOverride(registries, entity, held, override);
     setComponentsOf(after, localId, folded);
 
-    const left: PrefabOverride = {};
+    const left: PrefabOverride = { ...kept[localId] };
     // Where the root sits is the placement, not the shape: applying it would
     // move every instance of the prefab to wherever this one happens to stand.
     // Unity draws the line in the same place, and on the same side of scale —
@@ -231,17 +256,17 @@ export function foldIntoPrefab(
     // type, which is handed back as it was, and what is said of a component
     // whose module is absent, which nobody here can read. One the prefab lost
     // is neither, and what is said of it goes.
-    for (const [id, said] of idMapOf(instance.overrides[localId]?.components ?? {}, isComponentId)) {
+    for (const [id, said] of idMapOf(sent[localId]?.components ?? {}, isComponentId)) {
       const type =
         held.find((component) => component.id === id && folded.includes(component))?.type ??
         [...prefab.unknownComponents].find(([, { components }]) => components.get(localId)?.has(id))?.[0];
       if (type === undefined) continue;
-      left.components = { ...left.components, [id]: said };
+      left.components = { ...left.components, [id]: { ...left.components?.[id], ...said } };
       refused.add(type);
     }
     if (Object.keys(left).length > 0) kept[localId] = left;
     if (!sameData(entity, before) || !sameData(folded, held)) applied += 1;
   }
 
-  return { after, applied, kept, refused };
+  return { after, applied, kept, namesScene, refused };
 }
