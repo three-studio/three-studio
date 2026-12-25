@@ -8,12 +8,10 @@ import {
 } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  block,
   colliderOf,
   ground,
   nest,
   physicsRig,
-  player,
   standInForTheBrowser,
   takeTheBrowserBack,
   withBody,
@@ -136,21 +134,6 @@ describe('a compound body', () => {
     const rig = await physicsRig([body, ...parts]);
 
     expect(physicsOf(rig.world)?.body(body.entity.id)?.mass).toBeCloseTo(12, 4);
-  });
-
-  it('lets a player walk with a collider riding its body', async () => {
-    const walker = player([0, 1, 0]);
-    // 0.1 m in front of the capsule.
-    const held = block([0, 0, -0.6], [0.4, 0.4, 0.4]);
-    nest(walker, held);
-    const rig = await physicsRig([ground(), walker, held]);
-
-    rig.run(0.5);
-    const start = rig.solved(walker.entity.id).position.z;
-    rig.press('KeyW');
-    rig.run(1);
-
-    expect(start - rig.solved(walker.entity.id).position.z).toBeGreaterThan(4);
   });
 
   it('builds a Triangles mesh on a child of a dynamic body as its hull, and names the body', async () => {

@@ -1,4 +1,4 @@
-import { ZERO, type Vec2 } from '../input/VirtualControls';
+import { AT_REST, type AxisValue } from '@three-studio/runtime';
 import { isSprintForce, stickToMove } from './touchMath';
 
 /**
@@ -59,9 +59,9 @@ export interface TouchControlsOptions {
    */
   place: (root: HTMLElement) => void;
   /** The move stick, as a vector whose **length is the throttle**. */
-  onMove: (move: Readonly<Vec2>) => void;
+  onMove: (move: AxisValue) => void;
   /** The look stick's deflection, −1..1 per axis. A rate, not a displacement. */
-  onLook: (look: Readonly<Vec2>) => void;
+  onLook: (look: AxisValue) => void;
   /** Presses and releases the virtual `Space`. */
   onJump: (down: boolean) => void;
   /** Presses and releases the virtual `ShiftLeft`. */
@@ -162,7 +162,7 @@ export class TouchControls {
       options.onSprint(isSprintForce(event.data.force));
     });
     moveStick.on('end', () => {
-      options.onMove(ZERO);
+      options.onMove(AT_REST);
       options.onSprint(false);
     });
 
@@ -171,7 +171,7 @@ export class TouchControls {
       // turn the camera for as long as it stayed there.
       options.onLook(stickToMove(event.data.vector));
     });
-    lookStick.on('end', () => options.onLook(ZERO));
+    lookStick.on('end', () => options.onLook(AT_REST));
 
     // `pointerdown` rather than `click`: a jump has to start when the thumb
     // lands, not when it lifts. `preventDefault` is what stops the browser

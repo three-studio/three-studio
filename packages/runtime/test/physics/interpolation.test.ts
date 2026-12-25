@@ -1,9 +1,7 @@
 import { assertDefined, type EntityId } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  ground,
   physicsRig,
-  player,
   standInForTheBrowser,
   takeTheBrowserBack,
   withBody,
@@ -66,24 +64,6 @@ describe('a body drawn between ticks', () => {
 
     const height = (id: EntityId) => rig.solved(id).position.y;
     expect(Math.abs(height(smooth.entity.id) - height(stepped.entity.id))).toBeLessThan(1e-9);
-  });
-
-  it("moves the player's camera on every frame at 120 Hz", async () => {
-    const walker = player([0, 1, 0]);
-    const rig = await physicsRig([ground(), walker]);
-
-    rig.run(0.5);
-    rig.press('KeyW');
-    // Up to speed first: a body at rest is drawn at rest, between ticks or not.
-    rig.run(0.25);
-
-    let was = rig.world.cameras.active.position.clone();
-    for (let frame = 0; frame < 30; frame++) {
-      rig.run(1 / 120, 120);
-      const now = rig.world.cameras.active.position.clone();
-      expect(now.distanceTo(was)).toBeGreaterThan(0);
-      was = now;
-    }
   });
 
   it('Step still moves a smooth body by one tick', async () => {

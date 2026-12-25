@@ -65,7 +65,6 @@ describe('core knows about every component folder it has', () => {
       'joint',
       'script',
       'prefabInstance',
-      'playerController',
       'water',
     ]);
   });

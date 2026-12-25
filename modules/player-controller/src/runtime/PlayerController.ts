@@ -1,17 +1,14 @@
+import { originAboveFeet, type ColliderComponent, type EntityId } from '@three-studio/core';
+import type { PlayerControllerComponent, TouchControlsMode } from '@three-studio/player-controller/core';
 import {
-  findComponent,
-  originAboveFeet,
-  type ColliderComponent,
-  type EntityId,
-  type PlayerControllerComponent,
-  type TouchControlsMode,
-} from '@three-studio/core';
+  applyWorldTransform,
+  type CharacterController,
+  type ComponentBehaviour as Behaviour,
+  type Input,
+  type PhysicsApi,
+} from '@three-studio/runtime';
 import { Euler, MathUtils, PerspectiveCamera, Quaternion, Vector3, type Object3D } from 'three/webgpu';
-import type { Behaviour, BehaviourDefinition } from '../behaviour/Behaviour';
-import type { Input } from '../input/Input';
-import { inputOf } from '../input/inputOf';
-import { applyWorldTransform, physicsOf, type CharacterController, type PhysicsApi } from '../physics/index';
-import { LOOK_AXIS, MOVE_AXIS, holdTouchControls, type TouchHold } from './touch';
+import { LOOK_AXIS, MOVE_AXIS, type TouchHold } from './touch';
 
 const FORWARD = ['KeyW', 'ArrowUp'];
 const BACK = ['KeyS', 'ArrowDown'];
@@ -392,27 +389,3 @@ export class PlayerController implements Behaviour {
     this.camera.quaternion.setFromEuler(_euler.set(this.pitch, this.yaw, 0));
   }
 }
-
-export const playerControllerBehaviour: BehaviourDefinition = {
-  id: 'playerController',
-  order: 30,
-  create(target, world) {
-    if (target.component.type !== 'playerController') return null;
-    // A player nobody can drive is no player: a world handed no element to
-    // listen on is a test's, and one that presses nothing.
-    const input = inputOf(world);
-    if (input === null) return null;
-    return new PlayerController(
-      target.component,
-      target.object,
-      input,
-      physicsOf(world),
-      target.entity.id,
-      // The entity's first collider, the one its character sweeps — so an
-      // entity carrying two cannot have the camera measuring from one and the
-      // character sweeping the other.
-      findComponent(world.document, target.entity.id, 'collider'),
-      (mode) => holdTouchControls(world, mode),
-    );
-  },
-};

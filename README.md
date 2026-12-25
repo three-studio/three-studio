@@ -304,8 +304,10 @@ packages/ui          @three-studio/ui — The kit the windows are drawn with: di
                      the overlay stack, the tokens and the stylesheet. Imports no workspace package.
 packages/editor      @three-studio/editor — Editor UI: React shell, dock layout, viewport tooling, inspector, commands.
 modules/audio        @three-studio/audio — Sound, a module: clips, sources and the ear, the mix a game plays, the editor's audition.
-modules/particles    @three-studio/particles — Particle emitters, a module. Each is a package with an entry per layer,
-                     activated by the apps' roots alone.
+modules/particles    @three-studio/particles — Particle emitters, a module.
+modules/player-controller
+                     @three-studio/player-controller — The character a person plays, a module: its walk, its camera, its
+                     on-screen sticks. Each module is a package with an entry per layer, activated by the apps' roots alone.
 apps/desktop         Electron main / preload / renderer, the device server, packaging.
 apps/web-template    The player an exported game ships with.
 apps/cli             @three-studio/cli — The command line: checks a project, builds it, verifies a build. Core and project, in Node.
@@ -337,8 +339,8 @@ Three Studio is published under the `@three-studio` npm scope, as ESM with type 
 
 - the kernel — [`core`](packages/core), [`host-api`](packages/host-api), [`project`](packages/project),
   [`runtime`](packages/runtime), [`ui`](packages/ui) and [`editor`](packages/editor);
-- the modules, one package each — [`audio`](modules/audio), [`particles`](modules/particles) —, which an app
-  takes one by one, a line for each layer it builds;
+- the modules, one package each — [`audio`](modules/audio), [`particles`](modules/particles),
+  [`player-controller`](modules/player-controller) —, which an app takes one by one, a line for each layer it builds;
 - the [command line](#-command-line), [`cli`](apps/cli).
 
 **One number for all of them, always the same.** They are published together and pinned to each other: install

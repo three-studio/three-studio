@@ -1,13 +1,19 @@
 import { createDefaultLayer, noOverrides, physicsLayers, type CollisionLayer, type EntityTemplate } from '@three-studio/core';
+import { AssetCache, NULL_ASSET_RESOLVER, StudioTime, World } from '@three-studio/runtime';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
-import { sceneWith, settingsWith } from '../../../core/test/fixtures';
-import { AssetCache } from '../../src/assets/AssetCache';
-import { NULL_ASSET_RESOLVER } from '../../src/assets/AssetResolver';
-import { StudioTime } from '../../src/time/StudioTime';
-import { World } from '../../src/world/World';
-import { block, ground, nest, onLayer, physicsRig, physicsRigOn, player, standInForTheBrowser, takeTheBrowserBack } from '../physics/rig';
-import { gameRegistries } from '../physics/registries';
-import { withoutPhysics } from '../registries';
+import { sceneWith, settingsWith } from '../../../packages/core/test/fixtures';
+import {
+  block,
+  ground,
+  nest,
+  onLayer,
+  physicsRigOn,
+  standInForTheBrowser,
+  takeTheBrowserBack,
+} from '../../../packages/runtime/test/physics/rig';
+import { withoutPhysics } from '../../../packages/runtime/test/registries';
+import { gameRegistries } from './registries';
+import { physicsRig, player } from './rig';
 
 /*
  * What a player's author is told of a set-up that leaves it flying, or falling
@@ -95,6 +101,6 @@ describe('the player’s set-up', () => {
     onTestFinished(() => world.dispose());
 
     // No player was built to claim the view.
-    expect(world.warnings).toContain('No camera and no player controller; using a default view.');
+    expect(world.warnings).toContain('No camera; using a default view.');
   });
 });

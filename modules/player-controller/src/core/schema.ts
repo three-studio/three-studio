@@ -1,5 +1,4 @@
-import type { Infer, Schema } from '../../fieldSchema';
-import type { Component } from '../../scene/primitives';
+import type { Component, Infer, Schema } from '@three-studio/core';
 
 /** A character the player drives, as its fields. The order is the pane's. */
 export const playerControllerSchema = {
@@ -100,5 +99,4 @@ export const playerControllerSchema = {
 } as const satisfies Schema;
 
 export type PlayerControllerComponent = Component<'playerController', Infer<typeof playerControllerSchema>>;
-export type PlayerControllerMode = PlayerControllerComponent['mode'];
 export type TouchControlsMode = PlayerControllerComponent['touchControls'];

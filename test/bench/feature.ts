@@ -18,16 +18,4 @@ export interface Feature {
   readonly bench?: ModuleBench;
   /** What it makes of a scene's environment, while that is the only place it is set. */
   readonly environment?: Partial<SceneDoc['environment']>;
-  readonly faults?: Faults;
-}
-
-/**
- * What is wrong with a feature as it stands, under the check that sees it, with
- * the feature that puts it right. The test expects the check to fail while the
- * fault is written here, and says so the day it no longer does.
- */
-export interface Faults {
-  readonly atRest?: string;
-  readonly givenBack?: string;
-  readonly removal?: string;
 }

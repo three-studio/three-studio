@@ -17,7 +17,6 @@ import { jointType } from './components/joint';
 import { lightType } from './components/light';
 import { meshType } from './components/mesh';
 import { modelType } from './components/model';
-import { playerControllerType } from './components/playerController';
 import { prefabInstanceType } from './components/prefabInstance';
 import type { ComponentDefinition } from './components/registry';
 import { rigidbodyType } from './components/rigidbody';
@@ -41,7 +40,6 @@ const COMPONENTS: readonly ComponentDefinition[] = [
   jointType,
   scriptType,
   prefabInstanceType,
-  playerControllerType,
   waterType,
 ];
 

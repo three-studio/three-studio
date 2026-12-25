@@ -8,8 +8,7 @@ import {
   physicsBodies,
   physicsLayers,
 } from '@three-studio/core';
-import { physicsOf } from '../physics/index';
-import type { SubsystemDefinition, World } from '../world/World';
+import { physicsOf, type SubsystemDefinition, type World } from '@three-studio/runtime';
 
 /**
  * What a player's author should be told, and nothing else: each player is a

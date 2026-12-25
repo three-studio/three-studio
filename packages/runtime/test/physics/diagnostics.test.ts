@@ -79,8 +79,7 @@ describe('the physics set-up, with layers', () => {
     });
     onTestFinished(() => world.dispose());
 
-    // The word: the world says it has no player controller, which holds "layer" too.
-    expect(world.warnings.filter((line) => /\blayer\b/.test(line))).toEqual([]);
+    expect(world.warnings.filter((line) => line.includes('layer'))).toEqual([]);
   });
 });
 

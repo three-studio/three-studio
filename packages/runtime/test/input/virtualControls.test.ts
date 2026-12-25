@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { VirtualControls, ZERO } from '../../src/input/VirtualControls';
+import { VirtualControls, AT_REST } from '../../src/input/VirtualControls';
 
 describe('VirtualControls', () => {
-  it('reads an axis as set, and ZERO when nothing set it', () => {
+  it('reads an axis as set, and AT_REST when nothing set it', () => {
     const controls = new VirtualControls();
-    expect(controls.axis('move')).toBe(ZERO);
+    expect(controls.axis('move')).toBe(AT_REST);
     controls.setAxis('move', { x: 0.5, y: -1 });
     expect(controls.axis('move')).toEqual({ x: 0.5, y: -1 });
-    expect(controls.axis('look')).toBe(ZERO);
+    expect(controls.axis('look')).toBe(AT_REST);
   });
 
   it('presses and releases virtual keys', () => {
@@ -23,7 +23,7 @@ describe('VirtualControls', () => {
     controls.setAxis('move', { x: 1, y: 0 });
     controls.setKey('ShiftLeft', true);
     controls.clear();
-    expect(controls.axis('move')).toBe(ZERO);
+    expect(controls.axis('move')).toBe(AT_REST);
     expect(controls.isDown('ShiftLeft')).toBe(false);
   });
 });

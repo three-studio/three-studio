@@ -13,6 +13,8 @@ import {
 } from '@three-studio/core';
 import * as particlesCore from '@three-studio/particles/core';
 import * as particlesRuntime from '@three-studio/particles/runtime';
+import * as playerControllerCore from '@three-studio/player-controller/core';
+import * as playerControllerRuntime from '@three-studio/player-controller/runtime';
 import { Game } from '@three-studio/runtime/game/Game';
 import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
 import { activateRuntime, createRuntimeRegistries } from '@three-studio/runtime/registries';
@@ -134,9 +136,11 @@ async function boot(): Promise<void> {
   activateCore(registries);
   audioCore.activate(registries);
   particlesCore.activate(registries);
+  playerControllerCore.activate(registries);
   activateRuntime(registries);
   audioRuntime.activate(registries);
   particlesRuntime.activate(registries);
+  playerControllerRuntime.activate(registries);
 
   const { manifest: build, settings, assetSettings, libraries } = readBuild(
     registries,

@@ -345,7 +345,7 @@ describe('scenes in one world', () => {
     const level = await loaded(world, scene('Level', []));
     world.setActiveScene(level);
     world.startScene(level);
-    expect(world.warnings).toContain('No camera and no player controller; using a default view.');
+    expect(world.warnings).toContain('No camera; using a default view.');
   });
 
   it('names each component type nothing here knows, once however many hold it, and forgets it with its scene', async () => {

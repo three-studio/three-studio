@@ -2,11 +2,12 @@ import { createEntity, physicsGravity } from '@three-studio/core';
 import { Vector3 } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sceneWith, settingsWith } from '../../../core/test/fixtures';
-import type { BodyHandle, CharacterController, CharacterSettings } from '../../src/physics/PhysicsApi';
+import type { BodyHandle, CharacterController } from '../../src/physics/PhysicsApi';
 import { Behaviour } from '../../src/scripting/ScriptHost';
 import { noBody, scriptPhysicsFor } from '../../src/physics/scriptMembers';
 import { physicsOf } from '../../src/physics/physicsOf';
 import {
+  CHARACTER,
   block,
   ground,
   nest,
@@ -25,15 +26,6 @@ import {
 
 beforeAll(standInForTheBrowser);
 afterAll(takeTheBrowserBack);
-
-/** The Player Controller's. */
-const SETTINGS: CharacterSettings = {
-  offset: 0.02,
-  maxSlope: (50 * Math.PI) / 180,
-  stepHeight: 0.4,
-  stepWidth: 0.2,
-  snapToGround: 0.4,
-};
 
 const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
 
@@ -84,16 +76,16 @@ class AskByEntity extends Behaviour {
 
   override onStart() {
     const { physics, entity } = this;
-    const character = physics.createCharacterController(entity, SETTINGS);
+    const character = physics.createCharacterController(entity, CHARACTER);
     AskByEntity.answers = [
       physics.body(entity) === this.body,
       physics.joint(entity) !== null && physics.joint(entity) === physics.joint(entity.id),
       character !== null,
       // One driver to a body, whichever way it is named.
-      physics.createCharacterController(entity.id, SETTINGS),
+      physics.createCharacterController(entity.id, CHARACTER),
       Reflect.apply(physics.body, physics, [undefined]),
       Reflect.apply(physics.joint, physics, [null]),
-      Reflect.apply(physics.createCharacterController, physics, [{}, SETTINGS]),
+      Reflect.apply(physics.createCharacterController, physics, [{}, CHARACTER]),
     ];
   }
 }
@@ -108,7 +100,7 @@ class AskForNothing extends Behaviour {
   override onStart() {
     AskForNothing.body = this.physics.body('');
     AskForNothing.joint = this.physics.joint('');
-    AskForNothing.character = this.physics.createCharacterController('', SETTINGS);
+    AskForNothing.character = this.physics.createCharacterController('', CHARACTER);
     AskForNothing.entity = this.world.entity('');
   }
 }
@@ -121,13 +113,13 @@ class AskForNothing extends Behaviour {
  * at the face of a step its step height cleared.
  */
 class Walker extends Behaviour {
-  static stepHeight = SETTINGS.stepHeight;
+  static stepHeight = CHARACTER.stepHeight;
   static character: CharacterController | null = null;
   private fall = 0;
 
   override onStart() {
     Walker.character = this.physics.createCharacterController(this.entity.id, {
-      ...SETTINGS,
+      ...CHARACTER,
       stepHeight: Walker.stepHeight,
     });
   }
@@ -249,7 +241,7 @@ describe('a script with no physics', () => {
 
     expect(physics.gravity).toEqual({ x: 0, y: 0, z: 0 });
     expect(physics.body('anything')).toBeNull();
-    expect(physics.createCharacterController('anything', SETTINGS)).toBeNull();
+    expect(physics.createCharacterController('anything', CHARACTER)).toBeNull();
 
     const push = { x: 1, y: 0, z: 0 };
     body.linearVelocity = push;

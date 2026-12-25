@@ -8,8 +8,8 @@ import { createEditorRegistries, type EditorRegistries } from '../src/registries
 
 /**
  * The editor window's registries with the kernel's built-ins in them, as its
- * composition root makes them, whose worlds run neither physics nor the player:
- * what they do is their own tests' to hold, on `physics/windowRegistries.ts`.
+ * composition root makes them, whose worlds run no physics: what it does is its
+ * own tests' to hold, on `physics/windowRegistries.ts`.
  *
  * A test file holds one at its top and hands it to whatever it builds. A test
  * that registers something of its own makes registries of its own, so what it

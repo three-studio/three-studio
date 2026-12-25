@@ -5,6 +5,7 @@ import * as audioBackend from '@three-studio/audio/backend';
 import * as audioCore from '@three-studio/audio/core';
 import { activateCore } from '@three-studio/core';
 import * as particlesCore from '@three-studio/particles/core';
+import * as playerControllerCore from '@three-studio/player-controller/core';
 import { activateBackend, createBackendRegistries } from '@three-studio/project';
 import { run } from './run';
 
@@ -21,6 +22,7 @@ activateCore(registries);
 // assets it names, is theirs to say.
 audioCore.activate(registries);
 particlesCore.activate(registries);
+playerControllerCore.activate(registries);
 activateBackend(registries);
 audioBackend.activate(registries);
 

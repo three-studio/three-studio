@@ -6,10 +6,8 @@ import {
   createMeshEntity,
   jointType,
   physicsMaterialKind,
-  playerControllerType,
   rigidbodyType,
   type AssetId,
-  type BodyType,
   type ColliderComponent,
   type ComponentOfType,
   type ComponentType,
@@ -18,18 +16,20 @@ import {
   type GeometryKind,
   type JointComponent,
   type PhysicsMaterialDef,
-  type PlayerControllerComponent,
   type RigidBodyComponent,
   type SettingsValues,
   type Vec3,
 } from '@three-studio/core';
 import { Quaternion, Vector3 } from 'three/webgpu';
 import { held } from '../../../core/test/fixtures';
-import type { BodyHandle, Collision, Touch } from '../../src/physics/PhysicsApi';
+import type { BodyHandle, CharacterSettings, Collision, Touch } from '../../src/physics/PhysicsApi';
 import { collisionsOf, physicsOf } from '../../src/physics/physicsOf';
 import type { RuntimeRegistries } from '../../src/registries';
+import type { Entity } from '../../src/scripting/Entity';
+import { Behaviour } from '../../src/scripting/ScriptHost';
+import type { ScriptClass } from '../../src/scripting/scriptBundle';
 import type { World } from '../../src/world/World';
-import { worldRigOn, type Pose, type WorldRig, type WorldRigOptions } from '../worldRig';
+import { withScript, worldRigOn, type Pose, type WorldRig, type WorldRigOptions } from '../worldRig';
 import { gameRegistries } from './registries';
 
 export { nest } from '../../../core/test/fixtures';
@@ -38,8 +38,8 @@ export { bundleOf, standInForTheBrowser, takeTheBrowserBack, withScript } from '
 const registries = gameRegistries();
 
 /*
- * The kernel's world rig with real Rapier in it, and the bodies, colliders,
- * joints and players physics' tests put there.
+ * The kernel's world rig with real Rapier in it, and the bodies, colliders and
+ * joints physics' tests put there.
  *
  * The world rather than a binder and a physics world beside it: Play, a device
  * and an exported build all run this `World`, so a test that drove physics on its
@@ -163,6 +163,45 @@ export function earOnEachCollider(registries: RuntimeRegistries): Ears {
   };
 }
 
+/** A hook a `recording` heard. */
+interface Logged {
+  readonly entity: string;
+  readonly hook: string;
+  readonly other: Entity;
+  /** The body the other moves with, as the script reads it. */
+  readonly body: BodyHandle | null;
+}
+
+/** A script that records each hook it hears, and the body the other moves with; what it recorded, in order. */
+export function recording() {
+  const logged: Logged[] = [];
+  class Log extends Behaviour {
+    override onCollisionEnter(collision: Collision) {
+      this.record('onCollisionEnter', collision.other);
+    }
+
+    override onCollisionExit(other: Entity) {
+      this.record('onCollisionExit', other);
+    }
+
+    override onTriggerEnter(other: Entity) {
+      this.record('onTriggerEnter', other);
+    }
+
+    override onTriggerExit(other: Entity) {
+      this.record('onTriggerExit', other);
+    }
+
+    private record(hook: string, other: Entity) {
+      logged.push({ entity: this.entity.id, hook, other, body: this.physics.body(other) });
+    }
+  }
+  /** Each hook the template's `Log` heard, and whom from. */
+  const heardBy = (template: EntityTemplate) =>
+    logged.filter(({ entity }) => entity === template.entity.id).map(({ hook, other }) => [hook, other.id]);
+  return { Log, logged, heardBy };
+}
+
 /** A collider-only 40 × 1 × 40 box, its top face through the origin, tilted about z. */
 export function ground(tiltDegrees = 0): EntityTemplate {
   const tilt = (tiltDegrees * Math.PI) / 180;
@@ -204,29 +243,6 @@ export function withCollider(kind: GeometryKind, position: Vec3): EntityTemplate
 }
 
 /**
- * What Add Component ▸ Player Controller builds on an empty entity: the
- * controller, a 1.70 m capsule and a kinematic body. It faces −z.
- */
-export function player(
-  position: Vec3,
-  {
-    controller,
-    bodyType = 'kinematicPosition',
-  }: { controller?: Partial<PlayerControllerComponent>; bodyType?: BodyType } = {},
-): EntityTemplate {
-  const template = createEntity('Player', [
-    { ...playerControllerType.create(), ...controller },
-    {
-      ...colliderType.create(),
-      shape: { ...createColliderShape('capsule'), radius: 0.3, height: 1.7 },
-    },
-    { ...rigidbodyType.create(), bodyType },
-  ]);
-  template.entity.transform.position = position;
-  return template;
-}
-
-/**
  * The template, holding a Joint: a hinge to the world unless `joint` says
  * otherwise. A test names the other side by its template's entity id.
  */
@@ -243,6 +259,32 @@ export function block(position: Vec3, size: Vec3): EntityTemplate {
   template.entity.transform.position = position;
   return template;
 }
+
+/** Still for half a second, while what rides it settles, then 2 m/s along x. */
+export class Slide extends Behaviour {
+  private ticks = 0;
+
+  override onFixedUpdate(step: number) {
+    this.ticks += 1;
+    if (this.ticks > 30) this.transform.position.x += 2 * step;
+  }
+}
+
+/** An 8 × 0.5 × 8 kinematic platform, its top through the origin, slid by its script. */
+export function platform(script: ScriptClass = Slide): EntityTemplate {
+  const template = block([0, -0.25, 0], [8, 0.5, 8]);
+  template.components.push({ ...rigidbodyType.create(), bodyType: 'kinematicPosition' });
+  return withScript(template, script);
+}
+
+/** How a character meets the world: the Player Controller's. */
+export const CHARACTER: CharacterSettings = {
+  offset: 0.02,
+  maxSlope: (50 * Math.PI) / 180,
+  stepHeight: 0.4,
+  stepWidth: 0.2,
+  snapToGround: 0.4,
+};
 
 /** `block`'s sibling that touches nothing: a box of this full size, its Collider *Is sensor*. */
 export function sensor(position: Vec3, size: Vec3): EntityTemplate {

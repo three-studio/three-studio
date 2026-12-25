@@ -100,8 +100,8 @@ export { reservedScriptNames, scriptTypings } from './scripting/typings';
 export { NO_SCRIPTS, publishScriptApi, scriptClassesOf } from './scripting/scriptBundle';
 export type { ScriptClass, ScriptClasses } from './scripting/scriptBundle';
 
-/* Input and the built-in character controller. */
+/* Input: the keyboard, the mouse, and the axes and keys whatever else drives a game sets on it. */
 export { Input, type InputOptions } from './input/Input';
 export { inputOf } from './input/inputOf';
 export { PressedKeys, type KeyEventLike } from './input/PressedKeys';
-export { PlayerController } from './controllers/PlayerController';
+export { AT_REST, type AxisValue } from './input/VirtualControls';

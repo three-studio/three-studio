@@ -1,0 +1,34 @@
+# @three-studio/player-controller
+
+A character the player drives, for [Three Studio](https://github.com/three-studio/three-studio): first person, third person
+or free flight, by keyboard and mouse, or by on-screen sticks from the first touch. It walks through physics, up the slopes
+and the steps its settings allow, and carries the game's camera.
+
+```bash
+npm install @three-studio/player-controller @three-studio/core @three-studio/runtime three
+```
+
+An app takes a part per layer it builds, each after the kernel's own. A game takes two:
+
+```ts
+import { activateCore } from '@three-studio/core';
+import * as playerControllerCore from '@three-studio/player-controller/core';
+import * as playerControllerRuntime from '@three-studio/player-controller/runtime';
+import { activateRuntime, createRuntimeRegistries } from '@three-studio/runtime';
+
+const registries = createRuntimeRegistries();
+activateCore(registries);
+playerControllerCore.activate(registries);
+activateRuntime(registries);
+playerControllerRuntime.activate(registries);
+```
+
+| Entry | For | Beside `@three-studio/core` |
+| --- | --- | --- |
+| `/core` | whatever reads a project | |
+| `/runtime` | a game | `@three-studio/runtime`, `three` |
+| `/editor` | the editor's window | `@three-studio/editor` |
+
+## License
+
+[MIT](LICENSE)

@@ -291,7 +291,6 @@ export type {
   PrefabInstanceComponent,
   PrefabOverride,
   ModelComponent,
-  PlayerControllerComponent,
   RigidBodyComponent,
   SceneDoc,
   ScriptComponent,
@@ -325,8 +324,6 @@ export type {
   JointMotionOf,
   JointMotor,
   MeshBuild,
-  PlayerControllerMode,
-  TouchControlsMode,
 } from './scene/schema';
 
 export { createEmptyScene, createStarterScene } from './scene/defaults';
@@ -353,7 +350,6 @@ export { jointType } from './components/joint';
 export { lightType } from './components/light';
 export { meshType } from './components/mesh';
 export { modelType } from './components/model';
-export { playerControllerType } from './components/playerController';
 export { prefabInstanceType } from './components/prefabInstance';
 export { scriptType } from './components/script';
 export { rigidbodyType } from './components/rigidbody';

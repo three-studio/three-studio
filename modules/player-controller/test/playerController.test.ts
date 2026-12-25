@@ -7,21 +7,21 @@ import {
   decodeScene,
   findComponent,
   fixedId,
-  playerControllerType,
   serializeScene,
+  unknownComponentTypes,
   unwrap,
-  type PlayerControllerComponent,
 } from '@three-studio/core';
+import { playerControllerType, type PlayerControllerComponent } from '@three-studio/player-controller/core';
 import { describe, expect, it } from 'vitest';
-import { adding, one, sceneWith } from './fixtures';
-import { builtInRegistries } from './registries';
+import { adding, one, sceneWith } from '../../../packages/core/test/fixtures';
+import { gameRegistries, kernelRegistries } from './registries';
 
 /*
  * What a player controller is, and what it brings with it: a body it moves, and
  * a collider to stand in.
  */
 
-const registries = builtInRegistries();
+const registries = gameRegistries();
 
 describe('a player controller', () => {
   it('starts as its factory made it, at version 1', () => {
@@ -84,5 +84,22 @@ describe('the companions a player controller brings', () => {
     expect(one(adding(registries, 'playerController', model), 'collider')).toMatchObject({
       shape: { kind: 'mesh', build: 'triangles' },
     });
+  });
+});
+
+/*
+ * The module is a folder and a line in each root. Taking both away costs a
+ * project nothing: the player is still in its scene, on a body and a collider
+ * the build knows, and the next save writes it back.
+ */
+describe('a scene with a player, in a build without the module', () => {
+  it('opens with it as a component of a type it does not define, and is written back unchanged', () => {
+    const hero = createEntity('Hero', [{ ...playerControllerType.create(), mode: 'tps' }]);
+    const text = serializeScene(registries, sceneWith([createMeshEntity('box'), hero]));
+    const kernel = kernelRegistries();
+    const scene = unwrap(decodeScene(kernel, text), 'Scene file');
+
+    expect([...unknownComponentTypes(scene)]).toEqual(['playerController']);
+    expect(serializeScene(kernel, scene)).toBe(text);
   });
 });

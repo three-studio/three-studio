@@ -4,6 +4,7 @@ import * as audioCore from '@three-studio/audio/core';
 import { activateCore } from '@three-studio/core';
 import { EVENTS, hearEvent, sendEvent, serveChannels, type HostEvent, type HostHandle } from '@three-studio/host-api';
 import * as particlesCore from '@three-studio/particles/core';
+import * as playerControllerCore from '@three-studio/player-controller/core';
 import { activateBackend, createBackendRegistries, esbuildBinaryPath } from '@three-studio/project';
 import { BrowserWindow, app, session as webSession, ipcMain, type IpcMainEvent } from 'electron';
 import { createAppData } from './appData';
@@ -65,6 +66,7 @@ void app.whenReady().then(async () => {
   // which assets each component names for an export.
   audioCore.activate(registries);
   particlesCore.activate(registries);
+  playerControllerCore.activate(registries);
   activateBackend(registries);
   audioBackend.activate(registries);
   // The devices' channels are the app's own: their server lives here.

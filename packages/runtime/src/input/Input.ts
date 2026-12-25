@@ -1,5 +1,5 @@
 import { PressedKeys } from './PressedKeys';
-import { VirtualControls, type Vec2 } from './VirtualControls';
+import { VirtualControls, type AxisValue } from './VirtualControls';
 
 /**
  * The browser's own rate limit on pointer lock, which is not an error.
@@ -97,11 +97,11 @@ export class Input {
    * it, which is what lets a reader add it to the keyboard's answer without
    * asking whether touch exists.
    */
-  axis(name: string): Readonly<Vec2> {
+  axis(name: string): AxisValue {
     return this.virtual.axis(name);
   }
 
-  setAxis(name: string, value: Readonly<Vec2>): void {
+  setAxis(name: string, value: AxisValue): void {
     this.virtual.setAxis(name, value);
   }
 

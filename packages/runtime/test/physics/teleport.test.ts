@@ -4,9 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Behaviour } from '../../src/scripting/ScriptHost';
 import {
   block,
-  ground,
   physicsRig,
-  player,
   standInForTheBrowser,
   takeTheBrowserBack,
   withBody,
@@ -83,23 +81,6 @@ describe('a teleported body', () => {
     expect(body.rotation).toEqual(turned);
     expect(body.angularVelocity).toEqual(spin);
     expect(Math.abs(spin.y - 3)).toBeLessThan(1e-4);
-  });
-
-  it('puts the player there, walking', async () => {
-    const walker = player([0, 1, 0]);
-    const rig = await physicsRig([ground(), walker]);
-    const id = walker.entity.id;
-    rig.run(0.5);
-    const settled = rig.solved(id).position;
-    rig.press('KeyW');
-    rig.run(0.2);
-
-    rig.body(id).teleport({ x: 5, y: settled.y, z: settled.z });
-    rig.run(1 / 60);
-
-    const { position } = rig.solved(id);
-    expect(Math.abs(position.x - 5)).toBeLessThan(1e-3);
-    expect(Math.abs(position.y - settled.y)).toBeLessThan(0.05);
   });
 
   it('ignores a place that is not a number, and a rotation with no direction', async () => {

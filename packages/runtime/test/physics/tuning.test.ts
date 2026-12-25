@@ -36,7 +36,6 @@ import {
   earOnEachCollider,
   ground,
   physicsRigOn,
-  player,
   standInForTheBrowser,
   takeTheBrowserBack,
   withBody,
@@ -204,19 +203,6 @@ describe('a body tuned while running', () => {
 
     // The hull's top is at 0.3; through the triangles it reached the ground, at 0.1.
     expect(rig.solved(ball.entity.id).position.y).toBeGreaterThan(0.3);
-  });
-
-  it('a character’s body is driven by its controller, whatever its tuned type', async () => {
-    const walker = player([0, 1, 0]);
-    const rig = await physicsRig([ground(), walker]);
-    rig.run(0.5);
-
-    tune(rig, walker.entity.id, { ...componentOf(walker, 'rigidbody'), bodyType: 'dynamic' });
-    const from = rig.drawn(walker.entity.id).position;
-    rig.press('KeyW');
-    rig.run(1);
-
-    expect(from.z - rig.drawn(walker.entity.id).position.z).toBeGreaterThan(4);
   });
 
   it('a lock tuned on while a ball falls stops it there', async () => {

@@ -3,13 +3,13 @@ import {
   createEntity,
   createMeshEntity,
   findComponent,
-  playerControllerType,
 } from '@three-studio/core';
+import { playerControllerType } from '@three-studio/player-controller/core';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { addComponentWithDependencies, addEntity } from '../src/commands/sceneCommands';
-import { panesIn } from './panes';
-import { windowRegistries } from './physics/windowRegistries';
-import { testServices } from './services';
+import { addComponentWithDependencies, addEntity } from '../../../packages/editor/src/commands/sceneCommands';
+import { panesIn } from '../../../packages/editor/test/panes';
+import { testServices } from '../../../packages/editor/test/services';
+import { windowRegistries } from './windowRegistries';
 
 const registries = windowRegistries();
 /** The window's services, its documents loaded afresh before each test. */
@@ -19,6 +19,20 @@ const scene = () => documents.content();
 const { rows, shown, row } = panesIn(registries, services);
 
 beforeEach(() => documents.load(createEmptyScene()));
+
+describe('a player controller among the types the editor knows', () => {
+  it('stands where it did, after the prefab and before the water, under its name, and draws nothing', () => {
+    const types = registries.components.values().map(({ id, label }) => [id, label]);
+    const at = types.findIndex(([id]) => id === 'playerController');
+
+    expect(types.slice(at - 1, at + 2)).toEqual([
+      ['prefabInstance', 'Prefab'],
+      ['playerController', 'Player Controller'],
+      ['water', 'Water'],
+    ]);
+    expect(registries.overlays.get('playerController')).toMatchObject({ drawsGeometry: false, marker: null, helper: null });
+  });
+});
 
 describe('the player controller\'s pane', () => {
   it('is what was written by hand', () => {

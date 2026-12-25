@@ -25,7 +25,6 @@ import type { JointComponent } from '../components/joint/schema';
 import type { LightComponent } from '../components/light/schema';
 import type { MeshComponent } from '../components/mesh/schema';
 import type { ModelComponent } from '../components/model/schema';
-import type { PlayerControllerComponent } from '../components/playerController/schema';
 import type { PrefabInstanceComponent } from '../components/prefabInstance/schema';
 import type { RigidBodyComponent } from '../components/rigidbody/schema';
 import type { ScriptComponent } from '../components/script/schema';
@@ -68,11 +67,6 @@ export type { LightComponent, LightKind, ShadowSettings } from '../components/li
 export type { MeshComponent } from '../components/mesh/schema';
 export type { ModelComponent } from '../components/model/schema';
 export type {
-  PlayerControllerComponent,
-  PlayerControllerMode,
-  TouchControlsMode,
-} from '../components/playerController/schema';
-export type {
   PrefabInstanceComponent,
   PrefabOverride,
 } from '../components/prefabInstance/schema';
@@ -106,7 +100,6 @@ export interface ComponentTypes {
   joint: JointComponent;
   script: ScriptComponent;
   prefabInstance: PrefabInstanceComponent;
-  playerController: PlayerControllerComponent;
   water: WaterComponent;
 }
 

@@ -1,6 +1,6 @@
-import type { TouchControlsMode } from '@three-studio/core';
+import type { TouchControlsMode } from '@three-studio/player-controller/core';
 import { describe, expect, it } from 'vitest';
-import { isSprintForce, shouldShowTouch, stickToMove } from '../../src/controllers/touchMath';
+import { isSprintForce, shouldShowTouch, stickToMove } from '../src/runtime/touchMath';
 
 /*
  * The decisions behind the on-screen sticks, which is all of them that can be

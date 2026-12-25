@@ -262,7 +262,7 @@ describe('a game', () => {
 
     expect(game.world).toBe(world);
     expect(world.warnings).not.toContain('A problem of A.');
-    expect(world.warnings).toContain('No camera and no player controller; using a default view.');
+    expect(world.warnings).toContain('No camera; using a default view.');
     await game.go('A');
     expect(game.world).toBe(world);
     expect(world.scenes.map(({ name }) => name)).toEqual(['A']);

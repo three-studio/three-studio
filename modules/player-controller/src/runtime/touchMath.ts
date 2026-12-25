@@ -1,5 +1,5 @@
-import type { TouchControlsMode } from '@three-studio/core';
-import { ZERO, type Vec2 } from '../input/VirtualControls';
+import type { TouchControlsMode } from '@three-studio/player-controller/core';
+import { AT_REST, type AxisValue } from '@three-studio/runtime';
 
 /*
  * The decisions the on-screen sticks rest on, with no DOM in them.
@@ -70,9 +70,9 @@ export function shouldShowTouch(mode: TouchControlsMode, sawTouch: boolean, sawM
  * clipped, so speed climbs from nothing at the edge of the zone instead of
  * jumping to twelve per cent.
  */
-export function stickToMove(vector: Vec2): Vec2 {
+export function stickToMove(vector: AxisValue): AxisValue {
   const magnitude = Math.hypot(vector.x, vector.y);
-  if (magnitude <= DEAD_ZONE) return ZERO;
+  if (magnitude <= DEAD_ZONE) return AT_REST;
 
   // Clamped at 1: a library that let the thumb past the ring would otherwise
   // hand the character a speed its own settings never allowed.

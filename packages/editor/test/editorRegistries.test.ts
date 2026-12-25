@@ -117,7 +117,6 @@ describe('a type\'s name', () => {
       joint: 'Joint',
       script: 'Script',
       prefabInstance: 'Prefab',
-      playerController: 'Player Controller',
     });
   });
 });
@@ -163,7 +162,6 @@ describe('the viewport\'s markers and helpers', () => {
       joint: null,
       script: null,
       prefabInstance: null,
-      playerController: null,
       water: null,
     });
   });

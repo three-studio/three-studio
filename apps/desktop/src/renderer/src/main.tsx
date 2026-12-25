@@ -13,6 +13,9 @@ import type { StudioBridge } from '@three-studio/host-api';
 import * as particlesCore from '@three-studio/particles/core';
 import * as particlesEditor from '@three-studio/particles/editor';
 import * as particlesRuntime from '@three-studio/particles/runtime';
+import * as playerControllerCore from '@three-studio/player-controller/core';
+import * as playerControllerEditor from '@three-studio/player-controller/editor';
+import * as playerControllerRuntime from '@three-studio/player-controller/runtime';
 import { activateRuntime } from '@three-studio/runtime';
 import { OverlayProvider, createOverlayStack } from '@three-studio/ui';
 import '@fontsource-variable/inter';
@@ -48,12 +51,15 @@ function editorRegistries(): EditorRegistries {
   activateCore(registries);
   audioCore.activate(registries);
   particlesCore.activate(registries);
+  playerControllerCore.activate(registries);
   activateRuntime(registries);
   audioRuntime.activate(registries);
   particlesRuntime.activate(registries);
+  playerControllerRuntime.activate(registries);
   activateEditor(registries);
   audioEditor.activate(registries);
   particlesEditor.activate(registries);
+  playerControllerEditor.activate(registries);
   return registries;
 }
 

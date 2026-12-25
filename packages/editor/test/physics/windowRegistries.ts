@@ -3,7 +3,7 @@ import { activateRuntime } from '@three-studio/runtime';
 import { activateEditor } from '../../src/activate';
 import { createEditorRegistries, type EditorRegistries } from '../../src/registries';
 
-/** A window's registries with physics and the player in them, activated as its root does. */
+/** A window's registries with physics in them, activated as its root does. */
 export function windowRegistries(): EditorRegistries {
   const registries = createEditorRegistries();
   activateCore(registries);

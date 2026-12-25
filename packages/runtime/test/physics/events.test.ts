@@ -13,7 +13,6 @@ import {
   nest,
   onLayer,
   physicsRigOn,
-  player,
   sensor,
   standInForTheBrowser,
   takeTheBrowserBack,
@@ -188,57 +187,6 @@ describe('collision and trigger events', () => {
       ['onTriggerExit', zone.entity.id],
       ['onTriggerEnter', zone.entity.id],
     ]);
-  });
-
-  it('the player walking through a trigger is heard by it, and hears it, once in and once out', async () => {
-    const floor = ground();
-    const zone = sensor([0, 1, -3], [2, 2, 2]);
-    const walker = player([0, 1, 0]);
-    const rig = await physicsRig([floor, zone, walker]);
-
-    rig.run(0.5);
-    rig.press('KeyW');
-    rig.run(1.5);
-
-    expect(said(rig, zone)).toEqual([
-      ['onTriggerEnter', walker.entity.id],
-      ['onTriggerExit', walker.entity.id],
-    ]);
-    expect(said(rig, walker)).toEqual([
-      ['onTriggerEnter', zone.entity.id],
-      ['onTriggerExit', zone.entity.id],
-    ]);
-    // A standing character touches nothing: its controller keeps a gap.
-    expect(said(rig, floor)).toEqual([]);
-  });
-
-  it('a ball rolling into a standing player is heard by both', async () => {
-    const walker = player([0, 1, 0]);
-    const ball = withBody('sphere', [0, 0.5, -3], { interpolate: false });
-    const rig = await physicsRig([ground(), walker, ball]);
-
-    rig.run(0.5);
-    rig.body(ball.entity.id).linearVelocity = { x: 0, y: 0, z: 4 };
-    rig.run(1.5);
-
-    expect(said(rig, walker)).toContainEqual(['onCollisionEnter', ball.entity.id]);
-    expect(said(rig, ball)).toContainEqual(['onCollisionEnter', walker.entity.id]);
-  });
-
-  it('a ball the player walks into is heard by neither', async () => {
-    // The character's controller keeps a gap and pushes by impulses: the two
-    // never touch.
-    const ball = withBody('sphere', [0, 0.5, -2], { interpolate: false });
-    const walker = player([0, 1, 0]);
-    const rig = await physicsRig([ground(), ball, walker]);
-
-    rig.run(0.5);
-    rig.press('KeyW');
-    rig.run(1.5);
-
-    expect(rig.solved(ball.entity.id).position.z).toBeLessThan(-3);
-    expect(said(rig, walker)).toEqual([]);
-    expect(said(rig, ball).filter(([, other]) => other === walker.entity.id)).toEqual([]);
   });
 
   it('a sensor hears only what its layer touches', async () => {

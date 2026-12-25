@@ -1,8 +1,11 @@
-import type { ComponentDoc } from '../../scene/schema';
-import { colliderType } from '../collider';
-import { createColliderShape, type ColliderComponent } from '../collider/schema';
-import { defineComponent } from '../registry';
-import { rigidbodyType } from '../rigidbody';
+import {
+  colliderType,
+  createColliderShape,
+  defineComponent,
+  rigidbodyType,
+  type ColliderComponent,
+  type ComponentDoc,
+} from '@three-studio/core';
 import { playerControllerSchema } from './schema';
 
 /** A character the player drives: see `playerControllerSchema`. */

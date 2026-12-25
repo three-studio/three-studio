@@ -21,8 +21,6 @@ import { lightSystem } from './components/light';
 import { meshSystem } from './components/mesh';
 import { modelSystem } from './components/model';
 import { waterSystem } from './components/water';
-import { playerControllerBehaviour } from './controllers/PlayerController';
-import { playerSubsystem } from './controllers/playerSubsystem';
 import type { ScriptMembersDefinition } from './scripting/members';
 import { scriptBehaviour } from './scripting/ScriptHost';
 import { scriptsSubsystem } from './scripting/ScriptWorld';
@@ -60,10 +58,7 @@ const SYSTEMS: readonly SystemDefinition[] = [
   waterSystem,
 ];
 
-const BEHAVIOURS: readonly BehaviourDefinition[] = [
-  playerControllerBehaviour,
-  scriptBehaviour,
-];
+const BEHAVIOURS: readonly BehaviourDefinition[] = [scriptBehaviour];
 
 /** What the kernel's features give scripts: physics' body and collision hooks. */
 const SCRIPT_MEMBERS: readonly ScriptMembersDefinition[] = [physicsScriptMembers];
@@ -77,7 +72,6 @@ function kernelSubsystems(registries: RuntimeRegistries): readonly SubsystemDefi
   return [
     inputSubsystem,
     physicsSubsystem,
-    playerSubsystem,
     scriptsSubsystem(registries.scriptMembers),
     behaviourSubsystem(registries.behaviours),
     batchingSubsystem,

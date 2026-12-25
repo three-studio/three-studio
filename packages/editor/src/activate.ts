@@ -12,7 +12,6 @@ import { menu as meshMenu } from './components/mesh/menu';
 import { overlay as meshOverlay } from './components/mesh/overlay';
 import { pane as modelPane } from './components/model/pane';
 import { overlay as modelOverlay } from './components/model/overlay';
-import { overlay as playerControllerOverlay } from './components/playerController/overlay';
 import { pane as prefabInstancePane } from './components/prefabInstance/pane';
 import { overlay as prefabInstanceOverlay } from './components/prefabInstance/overlay';
 import { overlay as rigidbodyOverlay } from './components/rigidbody/overlay';
@@ -168,7 +167,6 @@ const OVERLAYS: readonly EntityOverlay[] = [
   jointOverlay,
   scriptOverlay,
   prefabInstanceOverlay,
-  playerControllerOverlay,
   waterOverlay,
 ];
 

@@ -3,7 +3,6 @@ import { base } from './base';
 import { devices } from './devices';
 import { environment } from './environment';
 import { physics } from './physics';
-import { playerController } from './player-controller';
 import { projectBuild } from './project-build';
 import { render3d } from './render3d';
 import { scripting } from './scripting';
@@ -13,7 +12,6 @@ import { water } from './water';
 export const FEATURES: readonly Feature[] = [
   base,
   physics,
-  playerController,
   scripting,
   render3d,
   environment,

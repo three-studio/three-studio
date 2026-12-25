@@ -88,7 +88,7 @@ export class CameraClaims {
 
   /** What is wrong with the view, said once a scene has started. */
   diagnose(): readonly string[] {
-    return this.counted ? [] : ['No camera and no player controller; using a default view.'];
+    return this.counted ? [] : ['No camera; using a default view.'];
   }
 
   private choose(): void {

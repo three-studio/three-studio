@@ -1,7 +1,6 @@
-import type { Disposable, TouchControlsMode } from '@three-studio/core';
-import { inputOf } from '../input/inputOf';
-import { ZERO } from '../input/VirtualControls';
-import type { World } from '../world/World';
+import type { Disposable } from '@three-studio/core';
+import type { TouchControlsMode } from '@three-studio/player-controller/core';
+import { AT_REST, inputOf, type World } from '@three-studio/runtime';
 import { TouchControls } from './TouchControls';
 import { shouldShowTouch } from './touchMath';
 
@@ -135,8 +134,8 @@ class TouchSet {
     this.layer?.dispose();
     this.layer = null;
     const input = inputOf(this.world);
-    input?.setAxis(MOVE_AXIS, ZERO);
-    input?.setAxis(LOOK_AXIS, ZERO);
+    input?.setAxis(MOVE_AXIS, AT_REST);
+    input?.setAxis(LOOK_AXIS, AT_REST);
     input?.setVirtualKey(TOUCH_JUMP, false);
     input?.setVirtualKey(TOUCH_SPRINT, false);
   }

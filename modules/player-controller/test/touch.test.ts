@@ -1,12 +1,9 @@
 import { noOverrides } from '@three-studio/core';
+import { AssetCache, NULL_ASSET_RESOLVER, StudioTime, World } from '@three-studio/runtime';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
-import { AssetCache } from '../../src/assets/AssetCache';
-import { NULL_ASSET_RESOLVER } from '../../src/assets/AssetResolver';
-import { holdTouchControls, touchHolds } from '../../src/controllers/touch';
-import { StudioTime } from '../../src/time/StudioTime';
-import { World } from '../../src/world/World';
-import { builtInRegistries } from '../registries';
-import { standInForTheBrowser, takeTheBrowserBack } from '../worldRig';
+import { builtInRegistries } from '../../../packages/runtime/test/registries';
+import { standInForTheBrowser, takeTheBrowserBack } from '../../../packages/runtime/test/worldRig';
+import { holdTouchControls, touchHolds } from '../src/runtime/touch';
 
 /*
  * One set of sticks per world, however many player controllers hold it. In

@@ -456,7 +456,7 @@ describe('camera claims', () => {
 
   it('say there is no camera only when nothing claims the view', () => {
     const claims = new CameraClaims();
-    expect(claims.diagnose()).toEqual(['No camera and no player controller; using a default view.']);
+    expect(claims.diagnose()).toEqual(['No camera; using a default view.']);
 
     claims.claim(new PerspectiveCamera(), CAMERA_PRIORITY.authored);
     expect(claims.diagnose()).toEqual([]);

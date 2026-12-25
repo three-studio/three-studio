@@ -606,7 +606,7 @@ describe('a module where a world runs', () => {
   });
 
   it('runs its behaviour at the order it declares, among the kernel’s it registered after', () => {
-    expect(withProbe().behaviours.values().map(({ id }) => id)).toEqual(['playerController', 'probeSign', 'script']);
+    expect(withProbe().behaviours.values().map(({ id }) => id)).toEqual(['probeSign', 'script']);
   });
 });
 

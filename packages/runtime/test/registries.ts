@@ -1,15 +1,14 @@
 import { activateCore } from '@three-studio/core';
 import * as samplesCore from '../../../test/samples/core';
 import * as samplesRuntime from '../../../test/samples/runtime';
-import { playerSubsystem } from '../src/controllers/playerSubsystem';
 import { physicsSubsystem } from '../src/physics/physicsSubsystem';
 import { activateRuntime, createRuntimeRegistries, type RuntimeRegistries } from '../src/registries';
 import type { SubsystemDefinition } from '../src/world/World';
 
 /**
  * The runtime's registries with the kernel's built-ins in them, as a root
- * makes them, and neither physics nor the player: what they do is their own
- * tests' to hold, on `physics/registries.ts`.
+ * makes them, less physics: what it does is its own tests' to hold, on
+ * `physics/registries.ts`.
  *
  * A test file holds one at its top and hands it to whatever it builds. A test
  * that registers something of its own makes registries of its own, so what it
@@ -19,8 +18,7 @@ export function builtInRegistries(): RuntimeRegistries {
   const registries = createRuntimeRegistries();
   activateCore(registries);
   activateRuntime(registries);
-  const { subsystems } = withoutPhysics(registries);
-  return { ...registries, subsystems: subsystemsOf(subsystems.values().filter((each) => each !== playerSubsystem)) };
+  return withoutPhysics(registries);
 }
 
 /** The same with the samples in them: a beacon, a relay, and what runs both. */

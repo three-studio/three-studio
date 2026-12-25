@@ -398,7 +398,7 @@ const LIBRARIES: ReadonlyMap<string, readonly string[]> = new Map([
   ['dockview-react', ['packages/editor/src/shell/**', 'packages/editor/src/services/layout.ts']],
   ['qr', ['packages/ui/src/**']],
   ['@dimforge/rapier3d-compat', ['packages/runtime/src/physics/**']],
-  ['nipplejs', ['packages/runtime/src/controllers/**']],
+  ['nipplejs', ['modules/player-controller/src/runtime/**']],
   // Each brings a native binary or a WASM module, for one thing the project does.
   ['sharp', ['packages/project/src/images/**']],
   ['esbuild', ['packages/project/src/scripts/**']],
@@ -453,7 +453,7 @@ describe('the outside libraries', () => {
       'packages/project/src/import/x.ts -> meshoptimizer/encoder: meshoptimizer is for packages/project/src/copies/**',
       'packages/editor/src/panels/x.tsx -> dockview-react: dockview-react is for packages/editor/src/shell/**, packages/editor/src/services/layout.ts',
       'packages/editor/src/services/scene.ts -> dockview-react: dockview-react is for packages/editor/src/shell/**, packages/editor/src/services/layout.ts',
-      'packages/runtime/src/input/x.ts -> nipplejs: nipplejs is for packages/runtime/src/controllers/**',
+      'packages/runtime/src/input/x.ts -> nipplejs: nipplejs is for modules/player-controller/src/runtime/**',
       `modules/sparks/src/core/index.ts -> three/webgpu: three is for ${LIBRARIES.get('three')?.join(', ')}`,
       `packages/ui/src/Menu.tsx -> node:path: node: is for ${LIBRARIES.get('node:')?.join(', ')}`,
     ]);
@@ -1226,46 +1226,6 @@ describe('scripting', () => {
 
   it('finds none in the tree: physics gives scripts their members by contribution', () => {
     expect(scriptingImportProblems(files.map((file) => [show(file), readFileSync(file, 'utf8')]))).toEqual([]);
-  });
-});
-
-// ---------------------------------------------------------------------- input
-
-/*
- * `Input` hears the keyboard and the mouse, and keeps virtual axes and keys
- * for whatever sets them. The touch sticks used to live in it — nipplejs, the
- * summoning, the player controller's mode —, so the kernel's input carried one
- * controller's overlay. They are a screen layer of the player controllers now,
- * on their way to the `player-controller` module, and input names none of it.
- */
-
-/** The input files that import the controllers, a line each. */
-function inputImportProblems(sources: readonly (readonly [path: string, source: string])[]): string[] {
-  const problems: string[] = [];
-  for (const [path, source] of sources) {
-    if (!path.startsWith('packages/runtime/src/input/')) continue;
-    for (const spec of specifiersIn(source)) {
-      const hit = resolveSpecifier(join(repoRoot, path), spec);
-      if (hit.kind === 'file' && show(hit.path).startsWith('packages/runtime/src/controllers/')) {
-        problems.push(`${path}: imports ${spec}, and input holds no player controller's controls`);
-      }
-    }
-  }
-  return problems;
-}
-
-describe('input', () => {
-  it('reports an input file that imports the controllers', () => {
-    const found = (source: string) => inputImportProblems([['packages/runtime/src/input/Probe.ts', source]]);
-
-    expect(found("import { holdTouchControls } from '../controllers/touch';")).toEqual([
-      "packages/runtime/src/input/Probe.ts: imports ../controllers/touch, and input holds no player controller's controls",
-    ]);
-    expect(found("import { PressedKeys } from './PressedKeys';")).toEqual([]);
-  });
-
-  it('finds none in the tree: the sticks are a screen layer of the player controllers', () => {
-    expect(inputImportProblems(files.map((file) => [show(file), readFileSync(file, 'utf8')]))).toEqual([]);
   });
 });
 

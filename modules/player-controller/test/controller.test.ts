@@ -4,28 +4,30 @@ import {
   createEntity,
   fixedId,
   physicsLayers,
-  playerControllerType,
   renderingBatching,
   rigidbodyType,
   type ColliderComponent,
   type SceneDoc,
   type Vec3,
 } from '@three-studio/core';
+import { playerControllerType } from '@three-studio/player-controller/core';
+import {
+  AssetCache,
+  CameraClaims,
+  Input,
+  NULL_ASSET_RESOLVER,
+  PhysicsWorld,
+  SceneBinder,
+  StudioTime,
+  SunService,
+} from '@three-studio/runtime';
 import { Euler, Object3D } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
-import { sceneWith, settingsWith } from '../../../core/test/fixtures';
-import { AssetCache } from '../../src/assets/AssetCache';
-import { NULL_ASSET_RESOLVER } from '../../src/assets/AssetResolver';
-import { PlayerController } from '../../src/controllers/PlayerController';
-import { LOOK_AXIS, MOVE_AXIS, type TouchHold } from '../../src/controllers/touch';
-import { PhysicsWorld } from '../../src/physics/PhysicsWorld';
-import { SceneBinder } from '../../src/SceneBinder';
-import { Input } from '../../src/input/Input';
-import { gameRegistries } from '../physics/registries';
-import { keyEvent, standInCanvas, standInForTheBrowser, takeTheBrowserBack } from '../worldRig';
-import { CameraClaims } from '../../src/world/cameras';
-import { SunService } from '../../src/world/sun';
-import { StudioTime } from '../../src/time/StudioTime';
+import { sceneWith, settingsWith } from '../../../packages/core/test/fixtures';
+import { keyEvent, standInCanvas, standInForTheBrowser, takeTheBrowserBack } from '../../../packages/runtime/test/worldRig';
+import { PlayerController } from '../src/runtime/PlayerController';
+import { LOOK_AXIS, MOVE_AXIS, type TouchHold } from '../src/runtime/touch';
+import { gameRegistries } from './registries';
 
 /*
  * The controller had no tests at all, and the two defects below were both

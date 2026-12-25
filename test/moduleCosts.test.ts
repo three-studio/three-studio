@@ -102,8 +102,9 @@ describe('alone', () => {
     kernel = await costOf(registriesAlone(base.id, measured), base.bench);
   });
 
-  for (const { id, bench, faults } of measured) {
+  for (const { id, bench } of measured) {
     if (bench === undefined) continue;
+    const { faults } = bench;
     /** The check, expected to fail while the bench writes the fault that fails it. */
     const check = (name: string, fault: string | undefined, holds: () => void | Promise<void>): void => {
       if (fault === undefined) it(name, holds);
