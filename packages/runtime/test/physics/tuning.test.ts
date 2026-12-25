@@ -31,6 +31,7 @@ import {
   block,
   colliderOf,
   componentOf,
+  earOnEachCollider,
   ground,
   physicsRigOn,
   player,
@@ -40,6 +41,7 @@ import {
   withCollider,
   withJoint,
   withScript,
+  type Hook,
   type PhysicsRig,
 } from './rig';
 import { StudioTime } from '../../src/time/StudioTime';
@@ -55,28 +57,14 @@ import { StudioTime } from '../../src/time/StudioTime';
 beforeAll(standInForTheBrowser);
 afterAll(takeTheBrowserBack);
 
-type Hook = 'onCollisionEnter' | 'onCollisionExit' | 'onTriggerEnter' | 'onTriggerExit';
-
 /** What each entity's collider heard, in order, by entity id. */
 const heard = new Map<string, [Hook, string][]>();
 
-// An Ear on every Collider, as `events.test.ts` has, in registries of this
-// file's own.
+// An Ear on every Collider, in registries of this file's own.
 const registries = builtInRegistries();
-registries.behaviours.register({
-  id: 'collider',
-  order: 90,
-  create: ({ entity }) => {
-    const record = (hook: Hook, other: string) =>
-      heard.set(entity.id, [...(heard.get(entity.id) ?? []), [hook, other]]);
-    return {
-      onCollisionEnter: ({ other }) => record('onCollisionEnter', other),
-      onCollisionExit: (other) => record('onCollisionExit', other),
-      onTriggerEnter: (other) => record('onTriggerEnter', other),
-      onTriggerExit: (other) => record('onTriggerExit', other),
-    };
-  },
-});
+earOnEachCollider(registries, (entityId, { hook, other }) =>
+  heard.set(entityId, [...(heard.get(entityId) ?? []), [hook, other]]),
+);
 const physicsRig = physicsRigOn(registries);
 
 beforeEach(() => heard.clear());

@@ -14,6 +14,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { builtInRegistries } from '../registries';
 import {
   block,
+  earOnEachCollider,
   nest,
   physicsRigOn,
   standInForTheBrowser,
@@ -35,15 +36,10 @@ afterAll(takeTheBrowserBack);
 /** Whom each entity's collider heard start touching, by entity id. */
 const heard = new Map<string, string[]>();
 
-// An Ear on every Collider, as `events.test.ts` has: a plugin hears collisions
-// by being a behaviour on the entity. In registries of this file's own.
+// An Ear on every Collider, in registries of this file's own.
 const registries = builtInRegistries();
-registries.behaviours.register({
-  id: 'collider',
-  order: 90,
-  create: ({ entity }) => ({
-    onCollisionEnter: ({ other }) => heard.set(entity.id, [...(heard.get(entity.id) ?? []), other]),
-  }),
+earOnEachCollider(registries, (entityId, { hook, other }) => {
+  if (hook === 'onCollisionEnter') heard.set(entityId, [...(heard.get(entityId) ?? []), other]);
 });
 const physicsRig = physicsRigOn(registries);
 

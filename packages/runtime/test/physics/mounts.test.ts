@@ -22,6 +22,7 @@ import { World } from '../../src/world/World';
 import { builtInRegistries } from '../registries';
 import {
   block,
+  earOnEachCollider,
   ground,
   nest,
   physicsRigOn,
@@ -32,6 +33,7 @@ import {
   withCollider,
   withJoint,
   withScript,
+  type Hook,
 } from './rig';
 
 /*
@@ -48,29 +50,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-type Hook = 'onCollisionEnter' | 'onCollisionExit' | 'onTriggerEnter' | 'onTriggerExit';
-
 /** What each entity's Ear heard in a world, in order, by entity id. */
 const heardIn = new WeakMap<World, Map<string, [Hook, string][]>>();
 
-// An Ear on every Collider, as `events.test.ts` has, in registries of this
-// file's own.
+// An Ear on every Collider, in registries of this file's own.
 const registries = builtInRegistries();
-registries.behaviours.register({
-  id: 'collider',
-  order: 90,
-  create: ({ entity }, world) => {
-    const record = (hook: Hook, other: string) => {
-      const log = heardIn.get(world) ?? new Map<string, [Hook, string][]>();
-      heardIn.set(world, log.set(entity.id, [...(log.get(entity.id) ?? []), [hook, other]]));
-    };
-    return {
-      onCollisionEnter: ({ other }) => record('onCollisionEnter', other),
-      onCollisionExit: (other) => record('onCollisionExit', other),
-      onTriggerEnter: (other) => record('onTriggerEnter', other),
-      onTriggerExit: (other) => record('onTriggerExit', other),
-    };
-  },
+earOnEachCollider(registries, (entityId, { hook, other }, world) => {
+  const log = heardIn.get(world) ?? new Map<string, [Hook, string][]>();
+  heardIn.set(world, log.set(entityId, [...(log.get(entityId) ?? []), [hook, other]]));
 });
 const physicsRig = physicsRigOn(registries);
 

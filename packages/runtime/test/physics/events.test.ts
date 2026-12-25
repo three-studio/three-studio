@@ -8,6 +8,7 @@ import { builtInRegistries } from '../registries';
 import {
   block,
   colliderOf,
+  earOnEachCollider,
   ground,
   nest,
   onLayer,
@@ -19,45 +20,26 @@ import {
   withBody,
   withCollider,
   withScript,
+  type Heard,
+  type Hook,
 } from './rig';
 import { settingsWith } from '../../../core/test/fixtures';
 
 /*
- * What a collider starts or stops touching is heard after the tick by the
- * behaviours of its entity, and of the entity whose body it rides. Here by an
- * Ear on every Collider: a plugin hears collisions by being a behaviour on the
- * entity, and so does this file.
+ * What a collider starts or stops touching is heard after the tick by whoever
+ * listens on its entity, and on the entity whose body it rides. Here by an Ear
+ * on every Collider, on physics' channel, as a module's behaviour listens.
  */
 
 beforeAll(standInForTheBrowser);
 afterAll(takeTheBrowserBack);
-
-type Hook = 'onCollisionEnter' | 'onCollisionExit' | 'onTriggerEnter' | 'onTriggerExit';
-
-interface Heard {
-  readonly hook: Hook;
-  readonly other: string;
-  readonly collision?: Collision;
-}
 
 /** What each entity's Ear heard, in order, by entity id. */
 const heard = new Map<string, Heard[]>();
 
 // Registries of this file's own, so the Ear reaches no other file's worlds.
 const registries = builtInRegistries();
-registries.behaviours.register({
-  id: 'collider',
-  order: 90,
-  create: ({ entity }) => {
-    const record = (entry: Heard) => heard.set(entity.id, [...(heard.get(entity.id) ?? []), entry]);
-    return {
-      onCollisionEnter: (collision) => record({ hook: 'onCollisionEnter', other: collision.other, collision }),
-      onCollisionExit: (other) => record({ hook: 'onCollisionExit', other }),
-      onTriggerEnter: (other) => record({ hook: 'onTriggerEnter', other }),
-      onTriggerExit: (other) => record({ hook: 'onTriggerExit', other }),
-    };
-  },
-});
+earOnEachCollider(registries, (entityId, entry) => heard.set(entityId, [...(heard.get(entityId) ?? []), entry]));
 const physicsRig = physicsRigOn(registries);
 
 beforeEach(() => heard.clear());

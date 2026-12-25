@@ -39,10 +39,10 @@ export { nest } from '../../../core/test/fixtures';
 import { World } from '../../src/world/World';
 import { AssetCache } from '../../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../../src/assets/AssetResolver';
-import type { BodyHandle } from '../../src/physics/PhysicsApi';
+import type { BodyHandle, Collision, Touch } from '../../src/physics/PhysicsApi';
 import type { RuntimeRegistries } from '../../src/registries';
 import type { ScriptClass, ScriptClasses } from '../../src/scripting/scriptBundle';
-import { physicsOf } from '../../src/physics/physicsOf';
+import { collisionsOf, physicsOf } from '../../src/physics/physicsOf';
 import { builtInRegistries } from '../registries';
 import { StudioTime } from '../../src/time/StudioTime';
 
@@ -129,6 +129,48 @@ export interface RigOptions {
 export function physicsRigOn(registries: RuntimeRegistries, options: RigOptions = {}): PhysicsRigMaker {
   return (entities, settings, physicsMaterials) =>
     runningRig(registries, entities, settings, physicsMaterials, options);
+}
+
+const HOOKS = {
+  collisionEnter: 'onCollisionEnter',
+  collisionExit: 'onCollisionExit',
+  triggerEnter: 'onTriggerEnter',
+  triggerExit: 'onTriggerExit',
+} as const satisfies Record<Touch['kind'], string>;
+
+/** What a touch is named by: the hook a script hears it through. */
+export type Hook = (typeof HOOKS)[Touch['kind']];
+
+/** One thing an entity's Colliders heard: whom from, and the contact of a collision that begins. */
+export interface Heard {
+  readonly hook: Hook;
+  readonly other: string;
+  readonly collision?: Collision;
+}
+
+/**
+ * An Ear on every Collider of these registries' worlds, telling `record` what
+ * its entity hears. It listens on physics' channel from its making to its
+ * going, which is how a module's behaviour hears collisions.
+ */
+export function earOnEachCollider(
+  registries: RuntimeRegistries,
+  record: (entityId: EntityId, heard: Heard, world: World) => void,
+): void {
+  registries.behaviours.register({
+    id: 'collider',
+    order: 90,
+    create: ({ entity }, world) => {
+      const listening = collisionsOf(world)?.listen(entity.id, (touch) => {
+        const hook = HOOKS[touch.kind];
+        if (touch.kind === 'collisionEnter') {
+          const { collision } = touch;
+          record(entity.id, { hook, other: collision.other, collision }, world);
+        } else record(entity.id, { hook, other: touch.other }, world);
+      });
+      return { dispose: () => listening?.dispose() };
+    },
+  });
 }
 
 async function runningRig(
