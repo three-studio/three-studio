@@ -1,7 +1,7 @@
 import { activateCore } from '@three-studio/core';
 import { physicsSubsystem } from '../src/physics/physicsSubsystem';
 import { activateRuntime, createRuntimeRegistries, type RuntimeRegistries } from '../src/registries';
-import type { SubsystemDefinition, WorldRegistries } from '../src/world/World';
+import type { SubsystemDefinition } from '../src/world/World';
 
 /**
  * The runtime's registries with the kernel's built-ins in them, as a root
@@ -22,7 +22,7 @@ export function builtInRegistries(): RuntimeRegistries {
  * The same registries with physics left out: a world built from them runs no
  * physics, as a test not about it wants — Rapier is the one slow thing to load.
  */
-export function withoutPhysics(registries: WorldRegistries): WorldRegistries {
+export function withoutPhysics(registries: RuntimeRegistries): RuntimeRegistries {
   const kept = registries.subsystems.values().filter((subsystem) => subsystem !== physicsSubsystem);
   return { ...registries, subsystems: subsystemsOf(kept) };
 }

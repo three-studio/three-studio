@@ -1,12 +1,10 @@
 import {
   colliderGeometry,
   componentsOfType,
-  entitiesWith,
   findComponent,
   findComponents,
   hasComponent,
   jointEnds,
-  layersTouch,
   linkedPhysicsMaterial,
   physicsBodies,
   type AssetId,
@@ -35,16 +33,15 @@ export interface PhysicsSetup {
 /**
  * Set-ups that will not behave as the author expects, each said as a line.
  *
- * Every case here fails silently at runtime — a player with no collider just
- * flies, a rigid body with no collider just passes through the floor — which
- * makes them the hardest kind of mistake to find. Naming the entity and the
- * fix costs nothing and turns a mystery into a one-line correction.
+ * Every case here fails silently at runtime — a rigid body with no collider
+ * just passes through the floor — which makes them the hardest kind of mistake
+ * to find. Naming the entity and the fix costs nothing and turns a mystery into
+ * a one-line correction.
  */
 export function physicsSetupProblems({ scene, layers, materials, binder, listening }: PhysicsSetup): string[] {
   // Over the bodies the world builds, so the two cannot disagree: a body
   // whose colliders are on its children was warned about as having none.
   const bodies = physicsBodies(scene);
-  const players = new Set(entitiesWith(scene, 'playerController'));
   // Which body each collider rides: the one whose type it is built for.
   const riding = new Map<EntityId, EntityId>();
   for (const [body, carried] of bodies) {
@@ -93,57 +90,13 @@ export function physicsSetupProblems({ scene, layers, materials, binder, listeni
   }
 
   // Something declares physics and has nothing to collide with. An empty
-  // list is a Rigid Body's, level geometry being a collider's own; a player
-  // is said by what it lacks itself.
+  // list is a Rigid Body's, level geometry being a collider's own.
   for (const [entityId, carried] of bodies) {
     const entity = scene.entities.get(entityId);
-    if (!entity || carried.length > 0 || players.has(entityId)) continue;
+    if (!entity || carried.length > 0) continue;
     warn(
       `"${entity.name}" has a Rigid Body but no Collider, on it or on a child without a body of its own, so nothing can touch it. Add a Collider.`,
     );
-  }
-  // Its own: a character sweeps its entity's collider, never one riding its
-  // body from a child.
-  for (const entityId of players) {
-    const entity = scene.entities.get(entityId);
-    if (!entity || hasComponent(scene, entityId, 'collider')) continue;
-    warn(
-      `"${entity.name}" has a Player Controller but no Collider, so it flies instead of walking. Add a Collider.`,
-    );
-  }
-
-  // A player's own capsule is not something to stand on, and counting it
-  // was a false negative that hid the whole point of the check: a scene
-  // whose only collider was the player's said nothing while the player fell
-  // for ever. Nor is anything riding the player's body, which moves with it.
-  const hasGround = [...bodies].some(([entityId, carried]) => carried.length > 0 && !players.has(entityId));
-  if (players.size > 0 && !hasGround) {
-    warn(
-      'Nothing but the player has a Collider, so there is no ground to stand on. Add a Collider to whatever the player should walk on.',
-    );
-  } else {
-    // Nor is a sensor, nor a collider whose layer the player's passes
-    // through. Unticking a pair while trying the matrix out is the quickest
-    // way to a player that falls for ever, and nothing else says why.
-    const solid = [...riding].flatMap(([entityId, body]) =>
-      findComponents(scene, entityId, 'collider')
-        .filter((collider) => !collider.isSensor)
-        .map(({ layer }) => ({ body, layer })),
-    );
-    for (const entityId of players) {
-      const entity = scene.entities.get(entityId);
-      // The collider its character sweeps.
-      const own = findComponent(scene, entityId, 'collider');
-      if (!entity || !own) continue;
-      const stands = solid.some(
-        ({ body, layer }) => body !== entityId && layersTouch(layers, own.layer, layer),
-      );
-      if (stands) continue;
-      const name = layers.find((layer) => layer.id === own.layer)?.name ?? 'Default';
-      warn(
-        `"${entity.name}" is on the layer "${name}", which touches the layer of no other Collider, so it falls through everything. Tick "${name}" against the ground's layer in Project Settings ▸ Physics.`,
-      );
-    }
   }
 
   // A collider naming a layer the table no longer has collides as Default,

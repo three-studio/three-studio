@@ -127,7 +127,7 @@ describe('a world in Play', () => {
         inOrder([
           ...registries.subsystems.values(),
           logging(fixedId('subsystem', 'first'), log, said, { order: 5 }),
-          logging(fixedId('subsystem', 'between'), log, said, { order: 25, phases: { fixed: 1 } }),
+          logging(fixedId('subsystem', 'between'), log, said, { order: 35, phases: { fixed: 1 } }),
           logging(fixedId('subsystem', 'last'), log, said),
         ]),
       );
@@ -150,7 +150,7 @@ describe('a world in Play', () => {
     expect(backward).toEqual(forward);
     expect(forward.log).toContain('body there');
     expect(forward.ids).toEqual([
-      'first', 'input', 'physics', 'between', 'scripts', 'behaviours', 'batching', 'last',
+      'first', 'input', 'physics', 'player-controller', 'between', 'scripts', 'behaviours', 'batching', 'last',
     ]);
   });
 

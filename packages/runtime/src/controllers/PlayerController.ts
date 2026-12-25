@@ -10,9 +10,7 @@ import { Euler, MathUtils, PerspectiveCamera, Quaternion, Vector3, type Object3D
 import type { Behaviour, BehaviourDefinition } from '../behaviour/Behaviour';
 import type { Input } from '../input/Input';
 import { inputOf } from '../input/inputOf';
-import { physicsOf } from '../physics/physicsOf';
-import type { CharacterController, PhysicsApi } from '../physics/PhysicsApi';
-import { applyWorldTransform } from '../physics/PhysicsWorld';
+import { applyWorldTransform, physicsOf, type CharacterController, type PhysicsApi } from '../physics/index';
 import { LOOK_AXIS, MOVE_AXIS, holdTouchControls, type TouchHold } from './touch';
 
 const FORWARD = ['KeyW', 'ArrowUp'];

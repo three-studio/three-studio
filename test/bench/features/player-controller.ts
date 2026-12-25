@@ -12,7 +12,7 @@ import { floor, physics, rapierHolds } from './physics';
 /** One player standing on a floor: a game has one. */
 export const playerController: Feature = {
   id: 'player-controller',
-  registers: ['playerController'],
+  registers: ['playerController', 'player-controller'],
   sources: [
     'node_modules/nipplejs',
     'packages/core/src/components/playerController',

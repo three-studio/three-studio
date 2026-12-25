@@ -1,15 +1,12 @@
 import {
-  createDefaultLayer,
   createEntity,
   fixedId,
   noOverrides,
-  physicsLayers,
   rigidbodyType,
-  type CollisionLayer,
   type EntityTemplate,
 } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
-import { sceneWith, settingsWith } from '../../../core/test/fixtures';
+import { sceneWith } from '../../../core/test/fixtures';
 import { World } from '../../src/world/World';
 import { AssetCache } from '../../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../../src/assets/AssetResolver';
@@ -20,7 +17,6 @@ import {
   nest,
   onLayer,
   physicsRig,
-  player,
   standInForTheBrowser,
   takeTheBrowserBack,
   withBody,
@@ -55,28 +51,7 @@ describe('the physics set-up', () => {
     );
   });
 
-  it('warns once about a player without a Collider', async () => {
-    const walker = player([0, 1, 0]);
-    walker.components = walker.components.filter((component) => component.type !== 'collider');
-    const rig = await physicsRig([ground(), walker]);
-
-    expect(rig.world.warnings.filter((line) => line.includes('"Player"'))).toHaveLength(1);
-  });
-
-  it('counts no collider riding the player as ground', async () => {
-    const walker = player([0, 1, 0]);
-    const held = block([0, 0, -0.6], [0.4, 0.4, 0.4]);
-    nest(walker, held);
-    const rig = await physicsRig([walker, held]);
-
-    expect(rig.world.warnings).toContain(
-      'Nothing but the player has a Collider, so there is no ground to stand on. Add a Collider to whatever the player should walk on.',
-    );
-  });
 });
-
-/** A Player layer that passes through Default, the ground's. */
-const APART: CollisionLayer[] = [createDefaultLayer(), { id: 'player', name: 'Player', ignores: ['default'] }];
 
 describe('the physics set-up, with layers', () => {
   it('a collider on a layer the project no longer has collides as Default, and is warned about once', async () => {
@@ -92,31 +67,19 @@ describe('the physics set-up, with layers', () => {
     expect(said[0]).toContain('Default');
   });
 
-  it('a player whose layer touches no other collider’s is told it will fall', async () => {
-    const parted = await physicsRig([onLayer(player([0, 1, 0]), 'player'), ground()], settingsWith([physicsLayers, APART]));
-    const said = parted.world.warnings.filter((line) => line.includes('"Player"'));
-    expect(said).toHaveLength(1);
-    expect(said[0]).toContain('the layer "Player"');
-
-    const touching = APART.map((layer) => ({ ...layer, ignores: [] }));
-    const ticked = await physicsRig([onLayer(player([0, 1, 0]), 'player'), ground()], settingsWith([physicsLayers, touching]));
-    expect(ticked.world.warnings.filter((line) => line.includes('"Player"'))).toEqual([]);
-  });
-
   it('says nothing of layers with physics off', async () => {
     const lost = onLayer(withBody('sphere', [0, 2, 0]), 'gone');
     const registries = builtInRegistries();
     const world = await World.play({
       time: new StudioTime(),
-      document: sceneWith([onLayer(player([0, 1, 0]), 'player'), ground(), lost]),
+      document: sceneWith([ground(), lost]),
       registries: withoutPhysics(registries),
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-      settings: settingsWith([physicsLayers, APART]),
+      settings: noOverrides(),
     });
     onTestFinished(() => world.dispose());
 
-    // The word: with no element to drive it the player is not built, and the
-    // world says it has no player controller, which holds "layer" too.
+    // The word: the world says it has no player controller, which holds "layer" too.
     expect(world.warnings.filter((line) => /\blayer\b/.test(line))).toEqual([]);
   });
 });

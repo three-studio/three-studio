@@ -83,25 +83,7 @@ export { describeNodes, resolveNode } from './assets/modelNodes';
 export type { ModelNodeDesc, ModelShape } from './assets/modelNodes';
 
 /* Physics. Our types only: nothing of Rapier's is on this barrel. */
-export { PhysicsWorld, applyWorldTransform, jointPose, worldPose } from './physics/PhysicsWorld';
-export type { DebugLines } from './physics/PhysicsWorld';
-export { collisionsOf, physicsDebugLines, physicsOf } from './physics/physicsOf';
-export type { PhysicsScriptMembers, ScriptPhysics } from './physics/scriptMembers';
-export { collectVertices, ownMeshes } from './physics/meshShape';
-export type {
-  BodyHandle,
-  CharacterController,
-  CharacterSettings,
-  Collision,
-  JointHandle,
-  PhysicsApi,
-  QuatLike,
-  QueryFilter,
-  QueryOptions,
-  RaycastHit,
-  Touch,
-  Vec3Like,
-} from './physics/PhysicsApi';
+export * from './physics/index';
 
 /*
  * Scripting: the base class user scripts extend, and what a compiled bundle's
