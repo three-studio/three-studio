@@ -1,15 +1,21 @@
 import {
   applyPrefabOverride,
   componentsOf,
+  eachComponent,
+  findComponentById,
   idMapOf,
+  instancedId,
+  instanceOwnerOf,
   isComponentId,
   isEntityId,
   prefabInstanceOf,
   prefabInstanceType,
+  putComponent,
   sameData,
   setComponentsOf,
   splitInstancedId,
   type ComponentDoc,
+  type ComponentId,
   type ComponentTypeId,
   type CoreRegistries,
   type EntityId,
@@ -90,6 +96,75 @@ export function mergeOverrides(under: PrefabOverride | undefined, over: PrefabOv
     }
   }
   return merged;
+}
+
+/** Whether an id is an entity of the scene around a prefab, or around an instance of one: what no prefab's file can name. */
+type OfScene = (id: EntityId) => boolean;
+
+/** All that a prefab's file can hold of a component: it without the entities of the scene it names, or itself where it names none. */
+function nameless(registries: CoreRegistries, component: ComponentDoc, ofScene: OfScene): ComponentDoc {
+  return registries.components.get(component.type)?.renameEntities(component, (id) => (ofScene(id) ? null : undefined)) ?? component;
+}
+
+/**
+ * What an instance says of `id`, an entity it draws, in two: `own`, what names
+ * the scene around it, and the `rest`. A field held whole goes with what it
+ * holds.
+ */
+function apart(
+  registries: CoreRegistries,
+  drawn: SceneDoc,
+  id: EntityId,
+  override: PrefabOverride,
+  ofScene: OfScene,
+): { own: PrefabOverride; rest: PrefabOverride } {
+  const { components, ...others } = override;
+  const own: Record<ComponentId, Record<string, unknown>> = {};
+  const rest: Record<ComponentId, Record<string, unknown>> = {};
+  for (const [componentId, said] of idMapOf(components ?? {}, isComponentId)) {
+    const component = findComponentById(drawn, id, componentId);
+    const naming: PrefabOverride = {};
+    if (component) recordChanges(registries, naming, nameless(registries, component, ofScene), component);
+    const fields = Object.keys(naming.components?.[componentId] ?? {});
+    for (const [path, value] of Object.entries(said)) {
+      const side = fields.some((field) => field === path || wholeOf(field) === path) ? own : rest;
+      side[componentId] = { ...side[componentId], [path]: value };
+    }
+  }
+  return {
+    own: Object.keys(own).length === 0 ? {} : { components: own },
+    rest: Object.keys(rest).length === 0 ? others : { ...others, components: rest },
+  };
+}
+
+/**
+ * Takes what names the scene around it out of a prefab's file, before it is
+ * written, and answers what the instance left there says instead, to be drawn as
+ * it was. An id is one scene's: kept in the file, it had every enemy aim the
+ * player of the scene the first one was made in.
+ */
+export function keptOnInstance(registries: CoreRegistries, drawn: SceneDoc, prefab: PrefabDoc): Record<EntityId, PrefabOverride> {
+  const kept: Record<EntityId, PrefabOverride> = {};
+  const ofScene: OfScene = (id) => drawn.entities.has(id) && !prefab.entities.has(instanceOwnerOf(id) ?? id);
+  for (const [entityId, component] of eachComponent(prefab)) {
+    if (component.type === 'prefabInstance') {
+      // What a prefab it places is told, as a squad tells its enemies.
+      for (const [localId, override] of idMapOf(component.overrides, isEntityId)) {
+        const id = instancedId(entityId, localId);
+        const { own, rest } = apart(registries, drawn, id, override, ofScene);
+        if (!own.components) continue;
+        kept[id] = own;
+        if (Object.keys(rest).length > 0) component.overrides[localId] = rest;
+        else delete component.overrides[localId];
+      }
+      continue;
+    }
+    const bare = nameless(registries, component, ofScene);
+    if (bare === component) continue;
+    putComponent(prefab, entityId, bare);
+    recordChanges(registries, (kept[entityId] ??= {}), bare, component);
+  }
+  return kept;
 }
 
 /**

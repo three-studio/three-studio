@@ -277,10 +277,11 @@ export interface FieldPlan<S extends Schema> {
    * The value with each entity it names replaced by `rename`'s answer, where
    * there is one: its entity fields, and the candidate strings equal to an id.
    * What a copy needs, for the references inside the copied set to name the
-   * copies. A value of its own, decoded again; the value itself where none of
+   * copies. `null` takes the entity out: a field names none, and what is held by
+   * name goes. A value of its own, decoded again; the value itself where none of
    * them is renamed.
    */
-  renameEntities(value: Infer<S>, rename: (id: EntityId) => EntityId | undefined): Infer<S>;
+  renameEntities(value: Infer<S>, rename: Rename): Infer<S>;
   /**
    * What `after` changes of `before`, by the path of each field,
    * `material.roughness`: what an instance of a prefab records. Through objects
@@ -820,7 +821,8 @@ function collectCandidates(node: Planned, value: unknown, out: string[]): void {
   }
 }
 
-type Rename = (id: EntityId) => EntityId | undefined;
+/** What an entity is called from now on: `undefined` for one that keeps its id, `null` for one that is to be named no more. */
+type Rename = (id: EntityId) => EntityId | null | undefined;
 
 /** Every string in a value that is an id `rename` answers for, replaced by its answer, at any depth. */
 function renamedStrings(value: unknown, rename: Rename): unknown {
@@ -840,16 +842,25 @@ function renamedStrings(value: unknown, rename: Rename): unknown {
  */
 function renamed(node: Planned, value: unknown, rename: Rename): unknown {
   switch (node.form) {
-    case 'leaf':
-      return node.reference === 'entity' && isEntityId(value) ? (rename(value) ?? value) : value;
+    case 'leaf': {
+      const to = node.reference === 'entity' && isEntityId(value) ? rename(value) : undefined;
+      return to === undefined ? value : to;
+    }
     case 'object':
       return renamedObject(node, value, rename, null);
     case 'union': {
       const variant = activeVariant(node, value);
       return variant === undefined || !isRecord(value) ? value : renamedObject(variant, value, rename, value['kind']);
     }
-    case 'custom':
-      return node.candidates ? renamedStrings(value, rename) : value;
+    case 'custom': {
+      if (!node.candidates) return value;
+      if (!node.byName || !isRecord(value)) return renamedStrings(value, rename);
+      const out: Record<string, unknown> = {};
+      for (const [name, held] of Object.entries(value)) {
+        if (!isEntityId(held) || rename(held) !== null) out[name] = renamedStrings(held, rename);
+      }
+      return out;
+    }
     case 'list':
       return Array.isArray(value) ? value.map((item) => renamed(node.item, item, rename)) : value;
   }

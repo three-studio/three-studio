@@ -19,10 +19,13 @@ import {
   noOverrides,
   prefabInstanceOf,
   putComponent,
+  readDocument,
   rigidbodyType,
   scriptType,
   serializeScene,
+  unwrap,
   waterType,
+  writeDocument,
   type AssetEntry,
   type AssetId,
   type ColliderComponent,
@@ -54,7 +57,7 @@ import {
   setEntityVisible,
   setTransform,
 } from '../src/commands/sceneCommands';
-import { createPrefabFromEntity, unpackPrefabInstance } from '../src/commands/prefabCommands';
+import { createPrefabFromEntity, instantiatePrefab, unpackPrefabInstance } from '../src/commands/prefabCommands';
 import { fitColliderToMesh } from '../src/components/collider/fit';
 import {
   activeDocument,
@@ -1140,22 +1143,23 @@ describe('references to the entities copied with them', () => {
   });
 });
 
+/** Create Prefab under the entity's name, its file the library's alone, and read back from its text. */
+async function makePrefab(id: EntityId, notifications = quiet()): Promise<void> {
+  vi.spyOn(services.dialogs, 'askForText').mockResolvedValue(assertDefined(scene().entities.get(id), 'the entity').name);
+  vi.spyOn(services.assets, 'createDocument').mockImplementation(async (kind, name, document, assetId) => {
+    const read = unwrap(readDocument(registries, kind, writeDocument(registries, kind, document), assetId), name);
+    seedDocuments(services.assets, kind, new Map(services.assets.library(kind).documents).set(assetId, read));
+    return assetId;
+  });
+  await createPrefabFromEntity(registries, { ...services, notifications }, id);
+}
+
 /*
  * An entity a prefab is made of is called something else from then on, and one
  * unpacked too: `crate` is drawn as `crate/crate`, and the instance left under
  * the id it had carries none of its components.
  */
 describe('what the scene names in a prefab', () => {
-  /** Create Prefab under the entity's name, its file the library's alone. */
-  async function makePrefab(id: EntityId): Promise<void> {
-    vi.spyOn(services.dialogs, 'askForText').mockResolvedValue(assertDefined(scene().entities.get(id), 'the entity').name);
-    vi.spyOn(services.assets, 'createDocument').mockImplementation(async (kind, _name, document, assetId) => {
-      seedDocuments(services.assets, kind, new Map(services.assets.library(kind).documents).set(assetId, document));
-      return assetId;
-    });
-    await createPrefabFromEntity(registries, { ...services, notifications: quiet() }, id);
-  }
-
   it('is what it was once the prefab is made, or unpacked, one inside the other', async () => {
     const [GUARD, AIM] = [fixedId('asset', 'guard'), fixedId('asset', 'aim')];
     const brain = { ...scriptType.create(), assetId: AIM };
@@ -1199,6 +1203,121 @@ describe('what the scene names in a prefab', () => {
     expect(findComponent(scene(), bystander, 'joint')).toBe(findComponent(before, bystander, 'joint'));
     for (let step = 0; step < 4; step += 1) documents.undo();
     expect(scene()).toEqual(before);
+  });
+});
+
+/*
+ * An id is one scene's. In a prefab's file, it had every enemy placed since aim
+ * the player of the scene the first was made in: an entity left empty once that
+ * player was a prefab too, and none at all in another scene.
+ */
+describe('what a prefab is made of names in its scene', () => {
+  const AIM = fixedId('asset', 'aim');
+  const GUARD = fixedId('asset', 'guard');
+  const added = (name: string, components: EntityTemplate['components'] = [], parent: EntityId | null = null): EntityId =>
+    addEntity(documents, createEntity(name, components), parent);
+  const fileOf = (instance: EntityId): PrefabDoc => {
+    const placed = assertDefined(prefabInstanceOf(scene(), instance)?.assetId, 'the prefab placed');
+    return assertDefined(services.assets.library(prefabKind).documents.get(placed), 'its file');
+  };
+
+  it('stays on the instance left there: its file names none of it, a new instance starts without it, and a copy keeps it', async () => {
+    const player = added('Player');
+    const crate = added('Crate', [rigidbodyType.create()]);
+    const lamp = added('Lamp', [createLight('directional')]);
+    const enemy = added('Enemy');
+    const muzzle = added('Muzzle', [], enemy);
+    const script = { ...scriptType.create(), assetId: AIM, props: { target: player, from: muzzle, speed: 3, cry: 'Halt!' } };
+    const rope = { ...jointType.create(), connectedEntity: crate };
+    const pond = { ...waterType.create(), sun: { kind: 'light' as const, entity: lamp } };
+    const brain = added('Brain', [script], enemy);
+    const tether = added('Rope', [rope], enemy);
+    const pool = added('Pond', [pond], enemy);
+    const before = scene();
+    /** What each names, as it is drawn, and whether its script still finds the muzzle beside it. */
+    const naming = (instance: EntityId | null): unknown => {
+      const { scene: drawn } = documents.expanded();
+      const at = (id: EntityId): EntityId => (instance === null ? id : instancedId(instance, id));
+      const props = findComponent(drawn, at(brain), 'script')?.props;
+      return {
+        script: { ...props, from: props?.['from'] === at(muzzle) },
+        rope: findComponent(drawn, at(tether), 'joint')?.connectedEntity,
+        pond: findComponent(drawn, at(pool), 'water')?.sun,
+      };
+    };
+    const asMade = naming(null);
+    expect(asMade).toEqual({ script: { target: player, from: true, speed: 3, cry: 'Halt!' }, rope: crate, pond: { kind: 'light', entity: lamp } });
+
+    const notifications = quiet();
+    await makePrefab(enemy, notifications);
+
+    expect(naming(enemy)).toEqual(asMade);
+    const text = writeDocument(registries, prefabKind, fileOf(enemy));
+    expect([player, crate, lamp].filter((id) => text.includes(id))).toEqual([]);
+    expect(prefabInstanceOf(scene(), enemy)?.overrides).toEqual({
+      [brain]: { components: { [script.id]: { 'props.target': player } } },
+      [tether]: { components: { [rope.id]: { connectedEntity: crate } } },
+      [pool]: { components: { [pond.id]: { sun: { kind: 'light', entity: lamp } } } },
+    });
+    expect(notifications.store.getState().toasts.map(({ description }) => description)).toEqual([
+      'What it names of this scene stays on this instance: a new one starts without it.',
+    ]);
+
+    // Another one, wherever it is placed; and a copy of the first, which is all it was.
+    instantiatePrefab(services, fileOf(enemy).id);
+    expect(naming(assertDefined(selection().at(-1), 'the second enemy'))).toEqual({
+      script: { from: true, speed: 3, cry: 'Halt!' },
+      rope: null,
+      pond: { kind: 'light', entity: null },
+    });
+    duplicateSelection(documents, registries, sel([enemy]));
+    expect(naming(copyOf('Enemy (1)'))).toEqual(asMade);
+
+    const after = scene();
+    for (let step = 0; step < 3; step += 1) documents.undo();
+    expect(scene()).toEqual(before);
+    for (let step = 0; step < 3; step += 1) documents.redo();
+    expect(scene()).toEqual(after);
+  });
+
+  it('stays there for the prefabs it is made of too, what else it says of them going with its file', async () => {
+    const brain = { ...scriptType.create(), assetId: AIM, props: { speed: 3 } };
+    const guard = createEntity('Guard', [brain]);
+    seedDocuments(services.assets, prefabKind, new Map([[GUARD, { ...prefabWith('Guard', [guard], guard.entity.id), id: GUARD }]]));
+    const player = added('Player');
+    const squad = added('Squad');
+    const posts = ['Left', 'Right'].map((name) => added(name, [createPrefabInstance(GUARD)], squad));
+    const guardOf = (post: EntityId): EntityId => instancedId(post, guard.entity.id);
+    const set = (post: EntityId, name: string, value: unknown): void =>
+      setComponentNestedField(documents, registries, quiet(), guardOf(post), brain.id, ['props', name], value);
+    for (const post of posts) {
+      set(post, 'target', player);
+      set(post, 'speed', 9);
+      renameEntity(documents, registries, guardOf(post), 'Sentry');
+    }
+
+    await makePrefab(squad);
+
+    const file = fileOf(squad);
+    expect(writeDocument(registries, prefabKind, file)).not.toContain(player);
+    for (const post of posts) {
+      expect(prefabInstanceOf(file, post)?.overrides).toEqual({
+        [guard.entity.id]: { name: 'Sentry', components: { [brain.id]: { 'props.speed': 9 } } },
+      });
+      const drawn = instancedId(squad, guardOf(post));
+      expect(findComponent(documents.expanded().scene, drawn, 'script')?.props).toEqual({ target: player, speed: 9 });
+    }
+    expect(prefabInstanceOf(scene(), squad)?.overrides).toEqual(
+      Object.fromEntries(posts.map((post) => [guardOf(post), { components: { [brain.id]: { 'props.target': player } } }])),
+    );
+  });
+
+  it('is said only where there is some', async () => {
+    const notifications = quiet();
+    await makePrefab(added('Crate', [rigidbodyType.create()]), notifications);
+
+    expect(notifications.store.getState().toasts.map(({ description }) => description)).toEqual(['Crate']);
+    expect(prefabInstanceOf(scene(), copyOf('Crate'))?.overrides).toEqual({});
   });
 });
 

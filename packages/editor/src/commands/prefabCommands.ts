@@ -41,7 +41,7 @@ import type { NotificationsService } from '../services/notifications';
 import type { ViewportServices } from '../viewport/viewportServices';
 import { revealAsset } from './assetCommands';
 import { defineCommand, type Command, type EditorContext } from './command';
-import { foldIntoPrefab, mergeOverrides } from './prefabOverrides';
+import { foldIntoPrefab, keptOnInstance, mergeOverrides } from './prefabOverrides';
 
 /**
  * Has what `scene` names follow its entities to what they are called from now
@@ -90,6 +90,7 @@ export async function createPrefabFromEntity(
 
   try {
     const prefab = prefabFromEntities(name, scene, entityId);
+    const overrides = keptOnInstance(registries, documents.expanded().scene, prefab);
     const assetId = await assets.createDocument(prefabKind, name, prefab, prefab.id);
     // The prefab as this window read its file back, which is what an undo
     // finds there unless something changed it since.
@@ -117,7 +118,7 @@ export async function createPrefabFromEntity(
         // Dropped first, and not only replaced: what the entity carried of a
         // type this build does not define went into the prefab with the rest.
         dropComponentsOf(draft, entityId);
-        setComponentsOf(draft, entityId, [createPrefabInstance(assetId)]);
+        setComponentsOf(draft, entityId, [{ ...createPrefabInstance(assetId), overrides }]);
       },
       {
         // Undoing the creation has to take the file back too, or the project
@@ -129,7 +130,14 @@ export async function createPrefabFromEntity(
       },
     );
 
-    notifications.push({ kind: 'success', title: `Prefab "${name}" created`, description: entity.name });
+    notifications.push({
+      kind: 'success',
+      title: `Prefab "${name}" created`,
+      description:
+        Object.keys(overrides).length === 0
+          ? entity.name
+          : 'What it names of this scene stays on this instance: a new one starts without it.',
+    });
   } catch (cause) {
     notifications.push({
       kind: 'error',

@@ -562,6 +562,23 @@ describe('the references of nested data', () => {
     expect(given.follow).toBe(target);
     expect(lampPlan.renameEntities(given, () => undefined)).toBe(given);
   });
+
+  it('are taken out where the answer is `null`: a field names none, and what is held by name goes', () => {
+    const byName = planFields({ ...lamp, props: { ...lamp.props, byName: true } });
+    const given = {
+      ...byName.defaults,
+      follow: target,
+      body: { kind: 'tether', to: target },
+      props: { aim: target, cover: other, label: 'hello', count: 2 },
+    } satisfies Infer<typeof lamp>;
+
+    expect(byName.renameEntities(given, (id) => (id === target ? null : undefined))).toEqual({
+      ...given,
+      follow: null,
+      body: { kind: 'tether', to: null },
+      props: { cover: other, label: 'hello', count: 2 },
+    });
+  });
 });
 
 describe('the types of nested data', () => {
@@ -1005,6 +1022,12 @@ describe('what an edit changes', () => {
         const since = made(edit(definition.schema, before));
         const drawn = definition.withChanges(since, changes);
         expect(Object.keys(changes)).toEqual(expect.arrayContaining(Object.keys(definition.changes(since, drawn))));
+
+        // Each entity it names taken out, and said apart: together they are the component.
+        const nameless = definition.renameEntities(after, () => null);
+        expect(definition.entities(nameless).filter((id) => id !== null)).toEqual([]);
+        expect(definition.candidates(nameless)).not.toContain(target);
+        expect(definition.withChanges(nameless, definition.changes(nameless, after))).toEqual(after);
       }
     }
   });

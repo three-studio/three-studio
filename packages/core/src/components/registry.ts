@@ -142,9 +142,10 @@ export interface ComponentDefinition<C extends Component<string, object> = Compo
   /**
    * The component with each entity it names replaced by `rename`'s answer,
    * where there is one: what a copy needs, for the references inside the copied
-   * set to name the copies. The component itself where none is renamed.
+   * set to name the copies. `null` takes the entity out of what names it. The
+   * component itself where none is renamed.
    */
-  renameEntities(component: C, rename: (id: EntityId) => EntityId | undefined): C;
+  renameEntities(component: C, rename: (id: EntityId) => EntityId | null | undefined): C;
   /** What `after` changes of `before`, by the path of each field: what an instance of a prefab records of an edit. */
   changes(before: C, after: C): Readonly<Record<string, unknown>>;
   /** The component with these fields in place of its own, or itself where they no longer fit the type. */
