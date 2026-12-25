@@ -172,6 +172,13 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   (`tsconfig.kernel.json`), et un composant dont le module manque reste dans la scène tel qu'il a été
   trouvé. `test/architecture.test.ts` vérifie ces règles, et aucune assertion de type n'est admise dans un
   module.
+- **Un module est un paquet.** Son `package.json` déclare tout ce que ses parties importent et rien d'autre, paquets
+  du noyau compris, avec une entrée par partie ; ce que l'app apporte et que toutes ses parties ne demandent pas est une
+  `peerDependency` optionnelle. `npm run build:packages` construit chaque paquet depuis son manifeste.
+  `npm run check:packages` les installe dans un projet hors du dépôt, où ni les alias ni Vite ne les aident : il compile
+  leurs déclarations et les exemples de leurs README, construit un jeu aux octets de la ligne de commande, et dessine une
+  entité de chaque type de composant sans nommer un module. Tous les paquets portent un seul numéro, toujours le même
+  (`npm run version:packages`) ; jusqu'à la 1.0.0, un correctif ne casse rien.
 - **Un module fait tout d'une seule façon.** L'`index.ts` d'une partie tient son `activate` et ce qu'elle donne ; à
   côté, un fichier par sorte de contribution (`schema.ts`, `kind.ts`, `loader.ts`, `pane.ts`, `menu.ts`,
   `service.ts`…), dans un dossier par type de composant s'il y en a plusieurs. Ce qu'il enregistre s'appelle
@@ -273,7 +280,8 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   `apps/desktop` ; `packages/runtime` n'importe que core, jamais host-api ni l'éditeur ; `packages/ui` — le kit —
   n'importe aucun paquet du dépôt ; l'éditeur importe core, host-api, runtime et ui ; aucun paquet n'importe une app.
   `test/architecture.test.ts` vérifie cet ordre. Les paquets publiés portent la version de la racine, se nomment à cette
-  version exacte et se construisent dans l'ordre (`build:packages`), ce que `test/packages.test.ts` vérifie.
+  version exacte et se construisent dans l'ordre que disent leurs manifestes (`build:packages`), ce que
+  `test/packages.test.ts` vérifie.
 - **Le kit ne connaît que ce qu'on lui donne.** `@three-studio/ui` dessine les fenêtres — dialogues, menus, popovers,
   tooltips, toasts, prompts — et n'importe que react, react-dom, lucide-react et qr, ce que
   `test/architecture.test.ts` vérifie : ce qu'une surface montre lui arrive en props, et l'éditeur branche ses stores
