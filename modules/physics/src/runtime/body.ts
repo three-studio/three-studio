@@ -3,7 +3,7 @@ import type { ColliderComponent, RigidBodyComponent } from '@three-studio/physic
 import type { QuatLike, Vec3Like } from '@three-studio/runtime';
 import { Quaternion, Vector3, type Mesh, type Object3D } from 'three/webgpu';
 import type { BodyHandle } from './PhysicsApi';
-import { applyWorldTransform, worldPose } from './pose';
+import { applyWorldTransform, worldPose, type ParentPose } from './pose';
 import { SolverBody, type Solver, type SolverCollider } from './rapier';
 import { isFiniteVec, unitQuat } from './values';
 
@@ -56,18 +56,19 @@ export class Body extends SolverBody implements BodyHandle {
    * The object's local pose as the world last left it. Anything else there is
    * someone else's write.
    */
-  private readonly written = { position: new Vector3(), quaternion: new Quaternion() };
+  private readonly written: Frame = { position: new Vector3(), quaternion: new Quaternion() };
+  /** The body's world pose when the last tick began, where drawing between ticks starts. */
+  private readonly previous: Frame = { position: new Vector3(), quaternion: new Quaternion() };
   /**
-   * The body's world pose when the last tick began, where drawing between ticks
-   * starts; where it sleeps, while it rests.
+   * The body's world pose as the last tick left it, or as it was put since. Kept
+   * while the solver or a character moves it: no other body is drawn.
    */
-  private readonly previous = { position: new Vector3(), quaternion: new Quaternion() };
+  private readonly current: Frame = { position: new Vector3(), quaternion: new Quaternion() };
   /**
-   * Asleep, and drawn where it sleeps: nothing of it is read from the solver
-   * until it wakes. Each read of a pose crosses into it, and a body read its
-   * pose four times a frame: 180 KB a frame for a thousand boxes at rest.
+   * `asleep` once a tick left it so, `drawn` once its object is where it sleeps:
+   * from then on nothing of it is read or worked out until it wakes.
    */
-  private resting = false;
+  private rest: 'awake' | 'asleep' | 'drawn' = 'awake';
   private driver: Driver;
   /**
    * The colliders riding it, as the table of owners holds them: they join and
@@ -98,8 +99,8 @@ export class Body extends SolverBody implements BodyHandle {
     super(solver, rigidbody, at.position, at.quaternion);
     // A collider with no rigid body is level geometry: static, and free.
     this.driver = DRIVER_OF[rigidbody?.bodyType ?? 'fixed'];
-    this.rememberWritten();
-    this.rememberPrevious();
+    this.beginHere();
+    copyFrame(this.written, this.object);
   }
 
   /**
@@ -118,9 +119,14 @@ export class Body extends SolverBody implements BodyHandle {
     return this.driver === 'controller';
   }
 
-  /** A character controller's from now on: the world writes it to its entity, as it writes every other body. */
+  /**
+   * A character controller's from now on: the world writes it to its entity, as
+   * it writes every other body. Where its entity was moved in the same frame, it
+   * is put there first.
+   */
   becomeCharacter(): void {
     this.driver = 'controller';
+    this.beginHere();
   }
 
   /**
@@ -140,7 +146,7 @@ export class Body extends SolverBody implements BodyHandle {
     if (driver === this.driver) {
       this.rigidbody = rigidbody;
       // Not sweeping in from where it was last drawn at its tick.
-      if (this.smooth && !wasSmooth) this.rememberPrevious();
+      if (this.smooth && !wasSmooth) copyFrame(this.previous, this.current);
       return;
     }
     // Drawn once where it is, as the world stops drawing it. Its object was up
@@ -149,8 +155,8 @@ export class Body extends SolverBody implements BodyHandle {
     if (this.driver === 'solver') this.draw(1);
     this.driver = driver;
     this.rigidbody = rigidbody;
-    this.rememberPrevious();
-    this.rememberWritten();
+    this.beginHere();
+    copyFrame(this.written, this.object);
   }
 
   /**
@@ -167,14 +173,33 @@ export class Body extends SolverBody implements BodyHandle {
    */
   beforeTick(): void {
     if (this.driver === 'none' || !this.enabled) return;
-    if (this.driver !== 'transform') {
-      if (this.moved()) this.jumpToObject();
-      // A resting body's `previous` is where it sleeps already.
-      if (this.smooth && !this.resting) this.rememberPrevious();
-      return;
-    }
-    worldPose(this.object, _worldPosition, _worldQuaternion, _worldScale);
-    this.aim(_worldPosition, _worldQuaternion);
+    if (this.driver === 'transform') {
+      worldPose(this.object, _worldPosition, _worldQuaternion, _worldScale);
+      this.aim(_worldPosition, _worldQuaternion);
+    } else if (this.moved()) this.jumpToObject();
+    else if (this.rest === 'awake') copyFrame(this.previous, this.current);
+  }
+
+  /**
+   * After each tick: the forces added for it dropped, and where it left the body
+   * read, once for all that is drawn until the next.
+   *
+   * A read crosses into the solver, whose bindings make a typed array of it.
+   * Read again as each tick began, a thousand boxes falling made 65 KB a frame
+   * where they make 33; read at every frame, a thousand asleep made 180, and
+   * make none.
+   */
+  afterTick(): void {
+    this.dropForces();
+    if (this.driver !== 'solver' && this.driver !== 'controller') return;
+    // A character's body is read whatever the solver says of its sleep: its
+    // controller moves it.
+    const asleep = this.driver === 'solver' && this.asleep;
+    if (asleep && this.rest !== 'awake') return;
+    this.readPose(this.current.position, this.current.quaternion);
+    // Drawn where it sleeps from this frame on: no tick will bring it closer.
+    if (asleep) copyFrame(this.previous, this.current);
+    this.rest = asleep ? 'asleep' : 'awake';
   }
 
   /**
@@ -190,42 +215,29 @@ export class Body extends SolverBody implements BodyHandle {
    * put it. Drawn at its body, the body nothing had moved was written over the
    * script's move every frame, and a moving platform never left its place. Nor
    * a disabled body's, since whoever disabled it places its entity.
+   *
+   * `under` as `applyWorldTransform` takes it, by whoever draws many.
    */
-  draw(alpha: number): void {
+  draw(alpha: number, under?: ParentPose): void {
     if ((this.driver !== 'solver' && this.driver !== 'controller') || !this.enabled) return;
     // A frame with no tick still takes a write made in `onUpdate` or `onLateUpdate`.
     if (this.moved()) this.jumpToObject();
-    // A character's body is read whatever the solver says of its sleep: its
-    // controller moves it.
-    const asleep = this.driver === 'solver' && this.asleep;
-    if (asleep && this.resting) {
-      // At the root its object is where the world left it; under another
-      // entity it is placed again, that entity having perhaps moved.
-      if (this.depth > 1) {
-        applyWorldTransform(this.object, this.previous.position, this.previous.quaternion);
-        this.rememberWritten();
-      }
-      return;
-    }
+    // At the root its object is where the world left it; under another entity it
+    // is placed again, that entity having perhaps moved.
+    if (this.rest === 'drawn' && this.depth === 1) return;
 
-    this.readPose(_worldPosition, _worldQuaternion);
-    if (this.smooth) {
-      // Into scratches of their own. `slerpQuaternions(a, b, t)` copies `a` into
-      // its target before it reads `b`, so `_worldQuaternion` as both would draw
+    if (this.smooth && this.rest === 'awake') {
+      // Into a scratch of its own. `slerpQuaternions(a, b, t)` copies `a` into
+      // its target before it reads `b`, so one that is both would draw
       // `previous`: the aliasing that once drew every turning body unrotated.
-      _drawnPosition.lerpVectors(this.previous.position, _worldPosition, alpha);
-      _drawnQuaternion.slerpQuaternions(this.previous.quaternion, _worldQuaternion, alpha);
-      applyWorldTransform(this.object, _drawnPosition, _drawnQuaternion);
+      _drawnPosition.lerpVectors(this.previous.position, this.current.position, alpha);
+      _drawnQuaternion.slerpQuaternions(this.previous.quaternion, this.current.quaternion, alpha);
+      applyWorldTransform(this.object, _drawnPosition, _drawnQuaternion, under);
     } else {
-      applyWorldTransform(this.object, _worldPosition, _worldQuaternion);
+      applyWorldTransform(this.object, this.current.position, this.current.quaternion, under);
     }
-    this.rememberWritten();
-    // Fallen asleep: from the next frame on, drawn where it sleeps.
-    this.resting = asleep;
-    if (asleep) {
-      this.previous.position.copy(_worldPosition);
-      this.previous.quaternion.copy(_worldQuaternion);
-    }
+    copyFrame(this.written, this.object);
+    if (this.rest === 'asleep') this.rest = 'drawn';
   }
 
   /**
@@ -258,20 +270,18 @@ export class Body extends SolverBody implements BodyHandle {
    * move its controller made this tick, so the respawn wins over the step.
    */
   private jumpToObject(): void {
-    worldPose(this.object, _worldPosition, _worldQuaternion, _worldScale);
-    this.put(_worldPosition, _worldQuaternion);
+    worldPose(this.object, this.current.position, this.current.quaternion, _worldScale);
+    this.put(this.current.position, this.current.quaternion);
     // From there, rather than drawn sweeping from where it was.
-    this.rememberPrevious();
-    this.rememberWritten();
+    copyFrame(this.previous, this.current);
+    copyFrame(this.written, this.object);
   }
 
-  private rememberWritten(): void {
-    this.written.position.copy(this.object.position);
-    this.written.quaternion.copy(this.object.quaternion);
-  }
-
-  private rememberPrevious(): void {
-    this.readPose(this.previous.position, this.previous.quaternion);
+  /** Drawn from where the body stands now: it is new, or another moves it from here on. */
+  private beginHere(): void {
+    this.readPose(this.current.position, this.current.quaternion);
+    copyFrame(this.previous, this.current);
+    this.rest = 'awake';
   }
 
   /**
@@ -279,9 +289,9 @@ export class Body extends SolverBody implements BodyHandle {
    *
    * The object too. A kinematic body follows it at the next tick, and left
    * where it was it pulled the body back, flinging what rested on it at the
-   * speed of the pull. Its `previous` and `written` take the pose as well, so
-   * the body is not drawn sweeping in from where it was, and the move does not
-   * read as a script's write.
+   * speed of the pull. Its `previous`, `current` and `written` take the pose as
+   * well, so the body is not drawn sweeping in from where it was, and the move
+   * does not read as a script's write.
    *
    * Nothing at all once the body is gone: its entity may still stand, on a body
    * of another kind.
@@ -290,14 +300,19 @@ export class Body extends SolverBody implements BodyHandle {
     const turn = rotation ? unitQuat(rotation) : undefined;
     if (this.gone || turn === null || !isFiniteVec(position)) return;
 
-    _worldPosition.set(position.x, position.y, position.z);
-    if (turn) _worldQuaternion.set(turn.x, turn.y, turn.z, turn.w);
-    this.put(_worldPosition, turn && _worldQuaternion);
-    this.previous.position.copy(_worldPosition);
-    if (turn) this.previous.quaternion.copy(_worldQuaternion);
-    applyWorldTransform(this.object, _worldPosition, turn && _worldQuaternion);
-    this.rememberWritten();
+    this.current.position.set(position.x, position.y, position.z);
+    if (turn) this.current.quaternion.set(turn.x, turn.y, turn.z, turn.w);
+    this.put(this.current.position, turn && this.current.quaternion);
+    this.previous.position.copy(this.current.position);
+    if (turn) this.previous.quaternion.copy(this.current.quaternion);
+    applyWorldTransform(this.object, this.current.position, turn && this.current.quaternion);
+    copyFrame(this.written, this.object);
   }
+}
+
+function copyFrame(to: Frame, from: Frame): void {
+  to.position.copy(from.position);
+  to.quaternion.copy(from.quaternion);
 }
 
 const _worldPosition = new Vector3();

@@ -27,7 +27,4 @@ export const bench: ModuleBench = {
   bytesPerFrame: 1024,
   around: () => [floor()],
   held: rapierHolds,
-  faults: {
-    atRest: 'Rapier is stepped with no body in the scene, and reads the host’s clock at each step: F38.',
-  },
 };

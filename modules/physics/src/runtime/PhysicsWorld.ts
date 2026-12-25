@@ -28,7 +28,7 @@ import {
   type RigidBodyComponent,
 } from '@three-studio/physics/core';
 import type { Entity, QuatLike, SceneBinder, Vec3Like } from '@three-studio/runtime';
-import { Euler, Quaternion, Vector3, type Mesh, type Object3D } from 'three/webgpu';
+import { Euler, Matrix4, Quaternion, Vector3, type Mesh, type Object3D } from 'three/webgpu';
 import { Body, type Built, type Frame } from './body';
 import { Joint } from './joint';
 import { collectVertices, ownMeshes } from './meshes';
@@ -41,7 +41,7 @@ import type {
   QueryOptions,
   RaycastHit,
 } from './PhysicsApi';
-import { worldPose } from './pose';
+import { worldPose, type ParentPose } from './pose';
 import {
   Solver,
   SolverBody,
@@ -122,6 +122,8 @@ export class PhysicsWorld implements PhysicsApi {
   private order: Body[] = [];
   /** A body was made shallower than the last of `order`, for `settle` to sort it once. */
   private unordered = false;
+  /** The parent of the last body drawn, for its siblings after it. */
+  private readonly under: ParentPose = { of: null, inverse: new Matrix4(), unturn: new Quaternion() };
   /** Each carrier's colliders, by the entity they were built from, in its table's order. */
   private readonly carried = new Map<EntityId, Built[]>();
   /** The entities a pass gave or took a Rigid Body or a Collider, for `settle` to bring their bodies in line. */
@@ -362,9 +364,11 @@ export class PhysicsWorld implements PhysicsApi {
       if (event !== undefined) this.heard.push(event);
     }
     this.atBuild.length = 0;
+    // Its last body gone and heard leaving, a world has nothing to step.
+    if (this.bodies.size === 0 && !this.solver.owesExits) return this.heard;
     this.solver.step(this.heard);
     this.version += 1;
-    for (let i = 0; i < this.order.length; i += 1) this.order[i]?.dropForces();
+    for (let i = 0; i < this.order.length; i += 1) this.order[i]?.afterTick();
     return this.heard;
   }
 
@@ -382,7 +386,11 @@ export class PhysicsWorld implements PhysicsApi {
    *   them.
    */
   writeBack(alpha: number): void {
-    for (let i = 0; i < this.order.length; i += 1) this.order[i]?.draw(alpha);
+    // Read again each frame, and once for a run of siblings: drawn first, a
+    // parent is moved by nothing while its children are. Worked out for each, a
+    // thousand falling cost 0.12 ms more a frame, of 0.76.
+    this.under.of = null;
+    for (let i = 0; i < this.order.length; i += 1) this.order[i]?.draw(alpha, this.under);
   }
 
   /**

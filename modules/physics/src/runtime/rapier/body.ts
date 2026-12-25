@@ -145,7 +145,7 @@ export class SolverBody implements Omit<BodyHandle, 'teleport'> {
    * grew by one more push each tick, and 10 N added once was still pushing a
    * second later. Torques too: a force at a point adds one.
    */
-  dropForces(): void {
+  protected dropForces(): void {
     if (!this.#pushed) return;
     this.#body?.resetForces(false);
     this.#body?.resetTorques(false);
@@ -205,8 +205,7 @@ export class SolverBody implements Omit<BodyHandle, 'teleport'> {
 
   /**
    * Its pose, into the caller's own, where Rapier makes a new object of each for
-   * every other read. It still makes a typed array each time, in its bindings: a
-   * thousand boxes, read four times a frame, made 180 KB.
+   * every other read. It still makes a typed array each time, in its bindings.
    */
   protected readPose(position: Vector3, quaternion: Quaternion): void {
     this.#body?.translation(position);

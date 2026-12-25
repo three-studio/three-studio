@@ -14,6 +14,7 @@ import { BoxGeometry, Group, Mesh, type Object3D } from 'three/webgpu';
 import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { sceneWith, settingsWith } from '../../../packages/core/test/fixtures';
 import { physicsStats } from '../src/runtime/physicsOf';
+import { Solver } from '../src/runtime/rapier';
 import { gameRegistries } from './registries';
 import {
   block,
@@ -22,6 +23,7 @@ import {
   ground,
   nest,
   physicsRigOn,
+  recording,
   sensor,
   standInForTheBrowser,
   takeTheBrowserBack,
@@ -341,6 +343,35 @@ describe('what a running game spawns, puts, deletes and destroys', () => {
     rig.run(0.1);
 
     expect(physicsStats(rig.world)).toEqual(before);
+  });
+});
+
+describe('a world whose last body leaves', () => {
+  it('hears it leave, and steps no more until another comes', async () => {
+    const { Log, heardBy } = recording();
+    const zone = withScript(sensor([0, 0, 0], [4, 4, 4]), Log);
+    const ball = withScript(withBody('sphere', [0, 0, 0], { gravityScale: 0 }), Log);
+    const rig = await physicsRig([zone, ball]);
+    rig.run(0.1);
+
+    // The entities stay, and their scripts with them.
+    for (const { entity, components } of [zone, ball]) {
+      for (const { id, type } of components) {
+        if (type === 'collider' || type === 'rigidbody') rig.world.deleteComponent(entity.id, id);
+      }
+    }
+    rig.world.reconcile();
+    const step = vi.spyOn(Solver.prototype, 'step');
+    rig.run(1);
+
+    expect(heardBy(zone)).toEqual([['onTriggerEnter', ball.entity.id], ['onTriggerExit', ball.entity.id]]);
+    expect(heardBy(ball)).toEqual([['onTriggerEnter', zone.entity.id], ['onTriggerExit', zone.entity.id]]);
+    expect(step).toHaveBeenCalledTimes(1);
+
+    const late = withBody('box', [0, 5, 0]);
+    rig.world.spawn(late);
+    rig.run(0.5);
+    expect(rig.solved(late.entity.id).position.y).toBeLessThan(4);
   });
 });
 

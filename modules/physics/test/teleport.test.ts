@@ -101,6 +101,30 @@ describe('a teleported body', () => {
     expect(rig.drawn(id).quaternion.toArray()).toEqual(drawn.quaternion.toArray());
   });
 
+  it('is drawn from where a script put it between two ticks of one frame', async () => {
+    let ticks = 0;
+    class Jumps extends Behaviour {
+      override onFixedUpdate() {
+        ticks += 1;
+        if (ticks !== 2) return;
+        if (this.entity.name === 'Told') this.body.teleport({ x: 5, y: 0, z: 0 });
+        else this.transform.position.x = 5;
+      }
+    }
+    for (const name of ['Told', 'Written']) {
+      ticks = 0;
+      const ball = withScript(withBody('sphere', [0, 0, 0], { gravityScale: 0 }), Jumps);
+      ball.entity.name = name;
+      const rig = await physicsRig([ball]);
+
+      rig.world.frame(rig.world.fixedStep * 2.5);
+
+      expect(ticks).toBe(2);
+      expect(Math.abs(rig.drawn(ball.entity.id).position.x - 5)).toBeLessThan(1e-6);
+      expect(Math.abs(rig.solved(ball.entity.id).position.x - 5)).toBeLessThan(1e-6);
+    }
+  });
+
   it('is there when a script writes its entity’s transform, keeping its speed', async () => {
     class Moves extends Behaviour {
       override onUpdate() {

@@ -22,7 +22,4 @@ export const bench: ModuleBench = {
   bytesPerFrame: 3584,
   around: () => [floor()],
   held: rapierHolds,
-  faults: {
-    atRest: 'Physics’ own: F38.',
-  },
 };

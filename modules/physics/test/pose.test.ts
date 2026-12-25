@@ -59,6 +59,41 @@ describe('a body is drawn as the solver holds it', () => {
 });
 
 /*
+ * A parent's pose is worked out once for the run of siblings drawn after it:
+ * each must still be placed under its own, where that one stands this frame.
+ */
+describe('siblings under entities that move', () => {
+  it('are each drawn at its body, listed one parent after the other or not', async () => {
+    class Turns extends Behaviour {
+      override onUpdate(delta: number) {
+        this.transform.position.x += delta;
+        this.transform.rotation.y += delta;
+      }
+    }
+    const weightless = { gravityScale: 0, interpolate: false, linearDamping: 0, angularDamping: 0 };
+    const turning = withScript(createEntity('Turning', []), Turns);
+    const falling = withBody('box', [20, 0, 0], { interpolate: false });
+    const arms = [turning, falling];
+    const hands = [0, 1, 2, 3, 4, 5].map((i) => withBody('box', [2 * i, 3, 0], weightless));
+    // Under one and the other by turns, then two under the same.
+    arms.forEach((arm, a) => nest(arm, ...hands.filter((_, i) => (i < 4 ? i % 2 : i - 4) === a)));
+    const rig = await physicsRig([...arms, ...hands]);
+    for (const { entity } of hands) rig.body(entity.id).angularVelocity = { x: 0, y: 0, z: 1 };
+
+    for (let frame = 0; frame < 30; frame += 1) {
+      rig.run(1 / 60);
+      for (const { entity } of hands) {
+        const [drawn, solved] = [rig.drawn(entity.id), rig.solved(entity.id)];
+        expect(drawn.position.distanceTo(solved.position)).toBeLessThan(1e-5);
+        expect(drawn.quaternion.angleTo(solved.quaternion)).toBeLessThan(1e-3);
+      }
+    }
+    expect(rig.drawn(turning.entity.id).position.x).toBeGreaterThan(0.4);
+    expect(rig.drawn(falling.entity.id).position.y).toBeLessThan(-1);
+  });
+});
+
+/*
  * A body asleep is not read from the solver again until it wakes, and is drawn
  * where it fell asleep: what is drawn must not tell the two apart.
  */

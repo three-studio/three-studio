@@ -1,10 +1,12 @@
 import { assertDefined, type EntityId } from '@three-studio/core';
+import { Behaviour } from '@three-studio/runtime';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   physicsRig,
   standInForTheBrowser,
   takeTheBrowserBack,
   withBody,
+  withScript,
 } from './rig';
 
 /*
@@ -51,6 +53,26 @@ describe('a body drawn between ticks', () => {
       else expect(steppedNow).toBeLessThan(steppedWas);
       steppedWas = steppedNow;
     }
+  });
+
+  it('drawn at 24 Hz, two ticks to a frame or three, is between the last two of them', async () => {
+    /** Where it was as its last tick began. */
+    let began = 0;
+    class Falls extends Behaviour {
+      override onFixedUpdate() {
+        began = this.body.position.y;
+      }
+    }
+    const ball = withScript(withBody('sphere', [0, 10, 0]), Falls);
+    const rig = await physicsRig([ball]);
+
+    for (let frame = 0; frame < 20; frame += 1) {
+      rig.run(1 / 24, 24);
+      const ended = rig.solved(ball.entity.id).position.y;
+      const drawn = rig.drawn(ball.entity.id).position.y;
+      expect(Math.abs(drawn - (began + (ended - began) * rig.world.fixedAlpha))).toBeLessThan(1e-5);
+    }
+    expect(began).toBeLessThan(9);
   });
 
   it("never reads the world's own drawing as a script's write", async () => {

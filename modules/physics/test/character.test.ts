@@ -1,3 +1,4 @@
+import { assertDefined } from '@three-studio/core';
 import { Quaternion, Vector3 } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { physicsOf } from '@three-studio/physics/runtime';
@@ -45,5 +46,23 @@ describe('a character', () => {
     const { position, quaternion } = rig.solved(id);
     expect(quaternion.angleTo(settled.quaternion)).toBeLessThan(1e-6);
     expect(Math.abs(position.x - settled.position.x - 0.01)).toBeLessThan(1e-4);
+  });
+
+  it('takes a body its entity was moving where that entity stands, and is drawn from there', async () => {
+    const lift = withBody('capsule', [0, 5, 0], { bodyType: 'kinematicPosition' });
+    const rig = await physicsRig([lift]);
+    const id = lift.entity.id;
+    const object = assertDefined(rig.world.binder.getObject(id), 'the lift’s object');
+    object.position.x = 3;
+    rig.run(0.1);
+
+    // Moved once more in the frame it is taken.
+    object.position.x = 4;
+    expect(physicsOf(rig.world)?.createCharacterController(id, CHARACTER)).not.toBeNull();
+    for (let frame = 0; frame < 5; frame += 1) {
+      rig.run(1 / 120, 120);
+      expect(Math.abs(rig.drawn(id).position.x - 4)).toBeLessThan(1e-6);
+    }
+    expect(Math.abs(rig.solved(id).position.x - 4)).toBeLessThan(1e-6);
   });
 });

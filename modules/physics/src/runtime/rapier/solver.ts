@@ -134,6 +134,11 @@ export class Solver extends RapierWorld {
     if (bodies.length > 0) world.bodies.unmapRemovedBodies();
   }
 
+  /** Whether colliders left whose last exits the next step is to tell. */
+  get owesExits(): boolean {
+    return this.#leaving.length > 0;
+  }
+
   /** One tick, and what started or stopped touching in it, onto the end of `heard`. */
   step(heard: PhysicsEvent[]): void {
     this.#run();
