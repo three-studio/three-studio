@@ -1,5 +1,4 @@
 import { planFields, type Infer, type Schema } from '../fieldSchema';
-import type { AssetId } from '../ids';
 
 /*
  * The material vocabulary. Shared for the same reason geometry is: a mesh
@@ -142,19 +141,9 @@ export type MaterialDef = Infer<typeof materialFields>;
 export type MaterialSide = MaterialDef['side'];
 export type TextureWrap = MaterialDef['wrap'];
 
-/** The material's fields, planned once: its defaults, and the assets one names. */
 const materialPlan = planFields(materialFields);
 
 /** A material at its defaults, in `color`. */
 export function createMaterial(color = '#b7b7b7'): MaterialDef {
   return { ...structuredClone(materialPlan.defaults), color };
-}
-
-/**
- * Every texture slot of a material, as asset ids, in the fields' order: what a
- * mesh's own material names, and what a material asset does — so the exporter
- * ships each map, and a slot added later is named by existing.
- */
-export function materialAssets(material: MaterialDef): readonly (AssetId | null)[] {
-  return materialPlan.assets(material);
 }

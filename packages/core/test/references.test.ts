@@ -19,13 +19,16 @@ import {
   isUsed,
   totalUses,
   type AssetId,
+  materialKind,
+  prefabKind,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import { prefabWith } from './fixtures';
-import { sceneWith } from './fixtures';
+import * as samples from '../../../test/samples/core';
+import { held, prefabWith, sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+samples.activate(registries);
 
 /*
  * Deleting an asset is the one operation no undo takes back, so what uses it
@@ -56,15 +59,22 @@ describe('who uses an asset', () => {
       TEXTURE,
       sceneWith([mesh]),
       new Map([
-        [mat1, { ...createMaterial(), aoMap: TEXTURE }],
-        [mat2, createMaterial()],
+        held(
+          materialKind,
+          new Map([
+            [mat1, { ...createMaterial(), aoMap: TEXTURE }],
+            [mat2, createMaterial()],
+          ]),
+        ),
+        held(prefabKind, new Map([[PREFAB, prefab]])),
       ]),
-      new Map([[PREFAB, prefab]]),
     );
 
     expect(usage.entities).toEqual([mesh.entity.id]);
-    expect(usage.materials).toEqual([mat1]);
-    expect(usage.prefabs).toEqual([PREFAB]);
+    expect(usage.documents).toEqual([
+      { kind: 'material', assetId: mat1 },
+      { kind: 'prefab', assetId: PREFAB },
+    ]);
     expect(totalUses(usage)).toBe(3);
   });
 
@@ -77,9 +87,9 @@ describe('who uses an asset', () => {
     ]);
     const scene = sceneWith([model, scripted]);
 
-    expect(findAssetUsage(registries, modelId, scene, new Map(), new Map()).entities).toEqual([model.entity.id]);
-    expect(findAssetUsage(registries, scriptId, scene, new Map(), new Map()).entities).toEqual([scripted.entity.id]);
-    expect(isUsed(findAssetUsage(registries, fixedId('asset', 'audio-1'), scene, new Map(), new Map()))).toBe(false);
+    expect(findAssetUsage(registries, modelId, scene, new Map()).entities).toEqual([model.entity.id]);
+    expect(findAssetUsage(registries, scriptId, scene, new Map()).entities).toEqual([scripted.entity.id]);
+    expect(isUsed(findAssetUsage(registries, fixedId('asset', 'audio-1'), scene, new Map()))).toBe(false);
   });
 
   it('a physics material is used by the colliders that link it, ships with their scene, and is a broken reference once gone', () => {
@@ -87,11 +97,27 @@ describe('who uses an asset', () => {
     const puck = createEntity('Puck', [{ ...colliderType.create(), materialId: ice }]);
     const scene = sceneWith([puck]);
 
-    expect(findAssetUsage(registries, ice, scene, new Map(), new Map()).entities).toEqual([puck.entity.id]);
-    expect(collectSceneAssets(registries, scene, new Map(), new Map())).toContain(ice);
+    expect(findAssetUsage(registries, ice, scene, new Map()).entities).toEqual([puck.entity.id]);
+    expect(collectSceneAssets(registries, scene, new Map())).toContain(ice);
     expect(findBrokenReferences(registries, scene, new Set())).toEqual([
       { entityId: puck.entity.id, assetId: ice },
     ]);
+  });
+
+  it('finds the document of a kind the kernel does not define that names it', () => {
+    const slow = fixedId('asset', 'slow');
+    const plain = fixedId('asset', 'plain');
+    const signal = fixedId('asset', 'signal');
+    const tunings = new Map([
+      [slow, samples.tuningOf(signal)],
+      [plain, samples.tuningOf(null)],
+    ]);
+    const libraries = new Map([held(samples.tuningKind, tunings)]);
+
+    const usage = findAssetUsage(registries, signal, sceneWith([createMeshEntity('box')]), libraries);
+
+    expect(usage).toEqual({ entities: [], documents: [{ kind: 'sample.tuning', assetId: slow }], environment: false });
+    expect(totalUses(usage)).toBe(1);
   });
 
   it('finds the scene environment, which is not an entity and holds no component', () => {
@@ -99,7 +125,7 @@ describe('who uses an asset', () => {
     scene.environment.backgroundMode = 'texture';
     scene.environment.backgroundTexture = SKY;
 
-    const usage = findAssetUsage(registries, SKY, scene, new Map(), new Map());
+    const usage = findAssetUsage(registries, SKY, scene, new Map());
 
     // Before this the answer was "nothing in the open scene uses it", and the
     // delete went ahead on a file the whole level was lit by.
@@ -116,7 +142,7 @@ describe('who uses an asset', () => {
 
     // There is one environment, so it is one use however many of its slots name
     // the file — "2 things use it" would be counting slots, not things.
-    expect(totalUses(findAssetUsage(registries, SKY, scene, new Map(), new Map()))).toBe(1);
+    expect(totalUses(findAssetUsage(registries, SKY, scene, new Map()))).toBe(1);
   });
 
   it('says nothing uses an asset nothing names', () => {
@@ -124,7 +150,6 @@ describe('who uses an asset', () => {
       registries,
       fixedId('asset', 'tex-spare'),
       sceneWith([createMeshEntity('box')]),
-      new Map(),
       new Map(),
     );
     expect(isUsed(usage)).toBe(false);
@@ -136,7 +161,7 @@ describe('who uses an asset', () => {
     // report the whole scene.
     const scene = sceneWith([createEntity('Blank', [modelType.create()]), createMeshEntity('box')]);
 
-    expect(isUsed(findAssetUsage(registries, TEXTURE, scene, new Map(), new Map()))).toBe(false);
+    expect(isUsed(findAssetUsage(registries, TEXTURE, scene, new Map()))).toBe(false);
   });
 });
 

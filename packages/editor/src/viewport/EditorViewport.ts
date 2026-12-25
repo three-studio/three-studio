@@ -5,7 +5,6 @@ import {
   capabilitiesOf,
   type EntityId,
   type SettingsValues,
-  materialKind,
 } from '@three-studio/core';
 import {
   StudioTime,
@@ -206,9 +205,9 @@ export class EditorViewport {
       settings,
       // The one thing the binder cannot do without a device; see `EnvironmentBinder`.
       renderer: view.renderer,
-      // Shared materials are pushed in rather than pulled: the binder builds a
-      // mesh synchronously, so it cannot await one.
-      materials: services.assets.library(materialKind).documents,
+      // The documents are pushed in rather than pulled: the binder builds a
+      // mesh synchronously, so it cannot await its material.
+      libraries: services.assets.store.getState().libraries,
       time: this.time,
       console: services.console,
     });

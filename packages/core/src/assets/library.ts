@@ -2,6 +2,7 @@ import { isRecord } from '../conform';
 import { checks, RecordReader, versionRefusal, type Decoded } from '../decoded';
 import { planFields, type Infer, type Schema } from '../fieldSchema';
 import type { AssetId } from '../ids';
+import type { ComponentDoc } from '../scene/schema';
 
 /*
  * The documents of a library kind — a material, a physics material, a prefab:
@@ -36,6 +37,10 @@ export interface LibraryFormat<D, R = unknown> {
   encode(registries: R, document: D): unknown;
   /** Set when a document is a schema's value, which a component's object may be filled by (`linkedBy`). */
   readonly values?: Schema;
+  /** The assets a document names, one per asset field. Left out, it names none of its own. */
+  assets?(document: D): readonly (AssetId | null)[];
+  /** The components a document holds, whose own assets are followed: a prefab's. */
+  components?(document: D): Iterable<ComponentDoc>;
 }
 
 /**
@@ -62,5 +67,6 @@ export function valueLibrary<const S extends Schema>(spec: {
       return values === undefined ? file.refused() : file.done(values);
     },
     encode: (_registries, document) => ({ version: spec.version, material: document }),
+    assets: plan.assets,
   };
 }

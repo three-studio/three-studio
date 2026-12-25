@@ -4,6 +4,8 @@ import {
   defineAssetKind,
   defineComponent,
   fixedId,
+  valueLibrary,
+  type AssetId,
   type Component,
   type CoreRegistries,
   type Disposable,
@@ -12,9 +14,10 @@ import {
 } from '@three-studio/core';
 
 /*
- * What a test of the kernel holds when all it needs is something to hold: a
- * component type and an asset kind, written as a module writes its own, with a
- * little of each thing the kernel reads of one. A kernel test that borrowed a
+ * What a test of the kernel holds when all it needs is something to hold: two
+ * component types, a kind whose assets are files and one whose assets are
+ * documents, written as a module writes its own, with a little of each thing the
+ * kernel reads of one. A kernel test that borrowed a
  * feature's types would have to follow them out of the kernel, and would fail
  * the day that feature changes its mind about its own fields.
  *
@@ -52,12 +55,31 @@ const beaconSchema = {
 
 export type BeaconComponent = Component<'sample.beacon', Infer<typeof beaconSchema>>;
 
+export type TuningSettings = { readonly kind: 'sample.tuning' };
+
+/** A tuning's values: what an object of a relay is, its own or its asset's, and a file no scene names itself. */
+const tuningValues = {
+  gain: { type: 'number', label: 'Gain', default: 1, min: 0, max: 4, step: 0.1 },
+  signalId: { type: 'asset', label: 'Signal', kind: 'sample.signal' },
+} as const satisfies Schema;
+
+/** A relay's fields: an entity, and an object an asset fills in place of its own. */
+const relaySchema = {
+  targetId: { type: 'entity', label: 'Target' },
+  tuningId: { type: 'asset', label: 'Shared tuning', kind: 'sample.tuning' },
+  tuning: { type: 'object', label: 'Tuning', linkedBy: 'tuningId', fields: tuningValues },
+} as const satisfies Schema;
+
+export type RelayComponent = Component<'sample.relay', Infer<typeof relaySchema>>;
+
 declare module '@three-studio/core' {
   interface ComponentTypes {
     'sample.beacon': BeaconComponent;
+    'sample.relay': RelayComponent;
   }
   interface AssetKinds {
     'sample.signal': SignalSettings;
+    'sample.tuning': TuningSettings;
   }
 }
 
@@ -67,6 +89,16 @@ export const beaconType = defineComponent({
   order: 900,
   version: 1,
   schema: beaconSchema,
+  runtime: true,
+  addable: true,
+});
+
+export const relayType = defineComponent({
+  id: 'sample.relay',
+  label: 'Relay',
+  order: 910,
+  version: 1,
+  schema: relaySchema,
   runtime: true,
   addable: true,
 });
@@ -88,10 +120,35 @@ class SignalImporter extends AssetImporter<SignalSettings> {
   readonly extensions = ['signal'];
 }
 
+/** A library kind: each asset a document, whose own signal is followed from whatever links the document. */
+export const tuningKind = defineAssetKind({
+  id: 'sample.tuning',
+  version: 1,
+  label: 'Tuning',
+  plural: 'Tunings',
+  order: 910,
+  settings: {},
+  library: valueLibrary({ suffix: '.tuning.json', version: 1, values: tuningValues }),
+});
+
+class TuningImporter extends AssetImporter<TuningSettings> {
+  readonly id = fixedId('importer', 'sample.tuning');
+  protected readonly definition = tuningKind;
+  readonly directory = 'tunings';
+  readonly extensions = [];
+  override readonly suffixes = ['.tuning.json'];
+}
+
+/** A tuning's values, as a document that names this signal. */
+export const tuningOf = (signalId: AssetId | null): RelayComponent['tuning'] => ({ ...relayType.create().tuning, signalId });
+
 export function activate(registries: CoreRegistries): Disposable {
   return combineDisposables([
     registries.components.register(beaconType),
+    registries.components.register(relayType),
     registries.assetKinds.register(signalKind),
     registries.importers.register(new SignalImporter()),
+    registries.assetKinds.register(tuningKind),
+    registries.importers.register(new TuningImporter()),
   ]);
 }

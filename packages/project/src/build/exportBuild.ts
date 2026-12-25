@@ -12,7 +12,6 @@ import {
   encodeLibraries,
   formatDiagnostics,
   jsonOf,
-  materialKind,
   normalizeBasePath,
   prefabKind,
   scenesLoading,
@@ -265,8 +264,6 @@ async function planExport(
   report(0.15, 'Scanning assets');
   const manifest = await assetsNow();
   const libraries = await readLibraries(registries, projectPath, manifest.assets);
-  const materials = documentsOf(libraries, materialKind);
-  const prefabs = documentsOf(libraries, prefabKind);
   const byId = new Map(manifest.assets.map((asset) => [asset.id, asset]));
 
   report(0.2, 'Reading the player');
@@ -294,9 +291,7 @@ async function planExport(
   const referenced = [
     ...(profile.includeAllAssets
       ? knownAssets
-      : union(
-          scenes.map(({ scene }) => collectSceneAssets(registries, scene, materials, prefabs, knownAssets)),
-        )),
+      : union(scenes.map(({ scene }) => collectSceneAssets(registries, scene, libraries, knownAssets)))),
   ].sort();
 
   // Each the one way its kind ships: a file here, a document in the manifest, or

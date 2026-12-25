@@ -1,7 +1,6 @@
 import {
   LAUNCH_SNAPSHOT_VERSION,
   decodeScene,
-  documentsOf,
   findComponentById,
   formatLogArgs,
   resolveScene,
@@ -13,8 +12,6 @@ import {
   type Libraries,
   type SceneEntry,
   type SceneId,
-  materialKind,
-  physicsMaterialKind,
   prefabKind,
 } from '@three-studio/core';
 import {
@@ -339,14 +336,11 @@ export class PlaySession {
         // its own (the clock, shadows, batching, physics, the loading scene),
         // while the renderer it draws on keeps what the edit view was made with.
         settings,
-        // Without this a mesh linked to a material asset would play with its
-        // embedded material — the scene would look different the moment you
-        // pressed Play, for no reason the author could see.
-        materials: documentsOf(inputs.libraries, materialKind),
-        // And without this a collider linked to a physics material would play
-        // with its own values, for the same unseen reason.
-        physicsMaterials: documentsOf(inputs.libraries, physicsMaterialKind),
-        prefabs: documentsOf(inputs.libraries, prefabKind),
+        // Every kind's documents. Without them, what links one would play with
+        // its own values: a mesh in its embedded material, a collider with its
+        // own grip — the scene would change the moment you pressed Play, for no
+        // reason the author could see.
+        libraries: inputs.libraries,
         // Play mode draws on this same renderer, so the running scene captures
         // its sky on the device the editor already holds.
         renderer: this.host.renderer,

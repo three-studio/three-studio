@@ -22,7 +22,7 @@ describe('check', () => {
     for (const checkout of checkouts) await cp(project.path, checkout, { recursive: true, filter: (path) => !path.endsWith(CACHE_DIR) });
     const [checked = '', unchecked = ''] = checkouts;
 
-    expect(await run('check', checked)).toEqual({ status: 0, printed: ['4 scenes, 12 assets, 3 scripts: no error.'], said: [] });
+    expect(await run('check', checked)).toEqual({ status: 0, printed: ['4 scenes, 14 assets, 3 scripts: no error.'], said: [] });
     expect(await contentsOf(join(checked, CACHE_DIR, 'imported'))).toEqual({});
 
     for (const checkout of checkouts) expect((await run('build', checkout, '--out', join(checkout, '..', `${checkout}-out`))).status).toBe(0);
@@ -60,6 +60,14 @@ describe('check', () => {
       async ({ at }) => {
         await rm(at('assets/textures/brick.png'));
         await rm(at('assets/textures/brick.png.meta.json'));
+      },
+      [/^Error: scenes\/main\.scene\.json names the asset \S+, which is not in the project\.$/],
+    ],
+    [
+      'the asset a document of a module’s kind names, that is not there',
+      async ({ at }) => {
+        await rm(at('assets/signals/drone.signal'));
+        await rm(at('assets/signals/drone.signal.meta.json'));
       },
       [/^Error: scenes\/main\.scene\.json names the asset \S+, which is not in the project\.$/],
     ],
@@ -126,7 +134,7 @@ describe('check', () => {
       printed: [
         'Warning: scenes/Yard.scene.json uses sparks.emitter, which this version does not know: nothing of it is checked.',
         'Warning: assets/textures/spare.png had no sidecar and was given a new id: commit its .meta.json.',
-        '4 scenes, 12 assets, 3 scripts: no error, 2 warnings.',
+        '4 scenes, 14 assets, 3 scripts: no error, 2 warnings.',
       ],
       said: [],
     });

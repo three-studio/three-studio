@@ -1,5 +1,6 @@
 import {
   type AssetEntry,
+  type AssetUsage,
   type CoreRegistries,
   findAssetUsage,
   fixedId,
@@ -7,8 +8,6 @@ import {
   isUsed,
   type SceneDoc,
   totalUses,
-  materialKind,
-  prefabKind,
 } from '@three-studio/core';
 import { defineCommand, type Command, type EditorContext } from './command';
 import { ipcErrorMessage } from './ipcError';
@@ -29,15 +28,9 @@ import type { ViewportServices } from '../viewport/viewportServices';
 async function removeAsset(registries: CoreRegistries, services: ViewportServices, asset: AssetEntry): Promise<void> {
   const { assets, dialogs, notifications, documents } = services;
   const scene = documents.content();
-  const usage = findAssetUsage(
-    registries,
-    asset.id,
-    scene,
-    assets.library(materialKind).documents,
-    assets.library(prefabKind).documents,
-  );
+  const usage = findAssetUsage(registries, asset.id, scene, assets.store.getState().libraries);
 
-  const details = describe(assets, scene, usage);
+  const details = describe(registries, assets, scene, usage);
   const confirmed = await dialogs.askToConfirm({
     title: `Delete "${asset.name}"?`,
     message: isUsed(usage)
@@ -218,31 +211,20 @@ export async function showAssetFile(services: ViewportServices, path: string): P
   }
 }
 
-/** One readable line per user, capped: a wall of ids helps nobody decide. */
-function describe(assets: AssetsService, scene: SceneDoc, usage: ReturnType<typeof findAssetUsage>): string[] {
-  const prefabs = assets.library(prefabKind).documents;
-  const lines: string[] = [];
-
-  for (const id of usage.entities.slice(0, 12)) {
-    lines.push(`Object · ${scene.entities.get(id)?.name ?? id}`);
-  }
-  for (const id of usage.materials.slice(0, 6)) {
-    lines.push(`Material · ${assets.byId(id)?.name ?? id}`);
-  }
-  for (const id of usage.prefabs.slice(0, 6)) {
-    lines.push(`Prefab · ${prefabs.get(id)?.name ?? id}`);
+/** One readable line per user, capped for the objects and for each kind of document: a wall of ids helps nobody decide. */
+function describe(registries: CoreRegistries, assets: AssetsService, scene: SceneDoc, usage: AssetUsage): string[] {
+  const lines = usage.entities.slice(0, 12).map((id) => `Object · ${scene.entities.get(id)?.name ?? id}`);
+  for (const { id: kind, label } of registries.assetKinds.values()) {
+    const ofKind = usage.documents.filter((document) => document.kind === kind);
+    lines.push(...ofKind.slice(0, 6).map(({ assetId }) => `${label} · ${assets.byId(assetId)?.name ?? assetId}`));
   }
   // Never truncated, because there is only ever one of it — and because it is
   // the use nothing in the viewport points at: an entity that loses a texture
   // looks wrong, a scene that loses its sky looks like a different scene.
   if (usage.environment) lines.push(`Environment · ${scene.name}`);
 
-  const shown =
-    Math.min(usage.entities.length, 12) +
-    Math.min(usage.materials.length, 6) +
-    Math.min(usage.prefabs.length, 6) +
-    (usage.environment ? 1 : 0);
-  const hidden = totalUses(usage) - shown;
+  // A line each, so what the lines do not say is what was left out.
+  const hidden = totalUses(usage) - lines.length;
   if (hidden > 0) lines.push(`…and ${hidden} more`);
 
   return lines;

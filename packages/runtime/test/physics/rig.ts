@@ -7,7 +7,9 @@ import {
   createMeshEntity,
   jointType,
   noOverrides,
+  physicsMaterialKind,
   playerControllerType,
+  prefabKind,
   renderingBatching,
   rigidbodyType,
   scriptType,
@@ -31,7 +33,7 @@ import {
 } from '@three-studio/core';
 import { Quaternion, Vector3 } from 'three/webgpu';
 import { onTestFinished } from 'vitest';
-import { sceneWith } from '../../../core/test/fixtures';
+import { held, sceneWith } from '../../../core/test/fixtures';
 
 export { nest } from '../../../core/test/fixtures';
 import { World } from '../../src/world/World';
@@ -133,8 +135,8 @@ async function runningRig(
   registries: RuntimeRegistries,
   entities: readonly EntityTemplate[],
   settings: SettingsValues | undefined,
-  physicsMaterials: ReadonlyMap<AssetId, PhysicsMaterialDef> | undefined,
-  { assets, batching = false, spawnable = [], prefabs }: RigOptions,
+  physicsMaterials: ReadonlyMap<AssetId, PhysicsMaterialDef> = new Map(),
+  { assets, batching = false, spawnable = [], prefabs = new Map() }: RigOptions,
 ): Promise<PhysicsRig> {
   const { canvas, element } = standInCanvas();
   const world = await World.play({
@@ -142,12 +144,11 @@ async function runningRig(
     document: sceneWith(entities),
     registries,
     scripts: bundleOf([...entities, ...spawnable]),
-    prefabs,
+    libraries: new Map([held(prefabKind, prefabs), held(physicsMaterialKind, physicsMaterials)]),
     assets: assets ?? new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
     // Batching off unless asked: a batched mesh is drawn by the batch, and the
     // object a test reads would be one the screen never shows.
     settings: unwrap((settings ?? noOverrides()).set(renderingBatching, batching), 'the rig'),
-    physicsMaterials,
     element,
     // Heard on the canvas rather than on the window, which every test file
     // shares: two rigs alive in one test cannot hear each other's keys.

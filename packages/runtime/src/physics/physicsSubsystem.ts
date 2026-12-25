@@ -1,7 +1,9 @@
 import {
+  documentsOf,
   fixedId,
   physicsGravity,
   physicsLayers,
+  physicsMaterialKind,
   type AssetId,
   type ComponentDoc,
   type Disposable,
@@ -33,7 +35,7 @@ export const physicsSubsystem: SubsystemDefinition = {
   async create(world) {
     const { settings } = world.options;
     const layers = settings.get(physicsLayers);
-    const materials = world.options.physicsMaterials ?? new Map<AssetId, PhysicsMaterialDef>();
+    const materials = documentsOf(world.libraries, physicsMaterialKind);
     // Rapier alone: nothing is built at creation. A collider derived from a
     // model is built again when the model lands, and a scene starts only once
     // every model it draws has (`LoadedScene.ready`): built from the empty group

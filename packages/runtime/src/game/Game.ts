@@ -1,11 +1,13 @@
 import {
   collectSceneAssets,
+  documentsOf,
   expandPrefabs,
+  prefabKind,
   scenesLoading,
   scenesPersistent,
   type AssetId,
   type Disposable,
-  type MaterialDef,
+  type Libraries,
   type PrefabDoc,
   type SceneDoc,
   type SceneId,
@@ -77,12 +79,6 @@ export interface SceneLoad extends SceneLoadHandle {
   readonly cancelled: boolean;
 }
 
-/** The library of a game handed no prefabs. */
-const NO_PREFABS: ReadonlyMap<AssetId, PrefabDoc> = new Map();
-
-/** The material table of a game handed none. */
-const NO_MATERIALS: ReadonlyMap<AssetId, MaterialDef> = new Map();
-
 export class Game implements Disposable {
   /** Fired each time the active scene changes, the loading scene included, for a host to follow. */
   onSceneChanged: ((asked: string, world: World) => void) | null = null;
@@ -117,8 +113,14 @@ export class Game implements Disposable {
   private readonly loadingScene: SceneId | null;
   /** Loaded beside the entry at the start, each once, in the project's order, and kept as additive scenes. */
   private readonly persistent: readonly SceneId[];
+  /** The project's documents, which its world is handed too; empty when the game was handed none. */
+  private readonly libraries: Libraries;
+  /** Those a scene is expanded with, and what its scripts may instantiate. */
+  private readonly prefabs: ReadonlyMap<AssetId, PrefabDoc>;
 
   constructor(private readonly options: GameOptions) {
+    this.libraries = options.libraries ?? new Map();
+    this.prefabs = documentsOf(this.libraries, prefabKind);
     this.persistent = [...new Set(options.settings.get(scenesPersistent))];
     const loading = options.settings.get(scenesLoading);
     // A persistent scene is up already, beside every level: put up again in
@@ -611,7 +613,7 @@ export class Game implements Disposable {
 
   /** Expanded here, once, for every caller: an instance's contents only exist after this. */
   private expand(scene: SceneDoc): SceneDoc {
-    return expandPrefabs(this.options.registries, scene, { get: (id) => this.options.prefabs?.get(id) }).scene;
+    return expandPrefabs(this.options.registries, scene, this.prefabs).scene;
   }
 
   /**
@@ -622,11 +624,8 @@ export class Game implements Disposable {
    * loaded again for the next — a spawner's every crate a fetch.
    */
   private hold(scene: SceneDoc): PreloadHold[] {
-    const prefabs = this.options.prefabs ?? NO_PREFABS;
-    const materials = this.options.materials ?? NO_MATERIALS;
-    return collectSceneAssets(this.options.registries, scene, materials, prefabs, new Set(prefabs.keys())).map((id) =>
-      this.options.assets.preload(id),
-    );
+    const { registries, assets } = this.options;
+    return collectSceneAssets(registries, scene, this.libraries, new Set(this.prefabs.keys())).map((id) => assets.preload(id));
   }
 }
 

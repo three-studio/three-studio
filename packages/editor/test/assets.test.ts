@@ -1,4 +1,5 @@
 import {
+  createEntity,
   createMaterial,
   createMeshEntity,
   createPhysicsMaterial,
@@ -15,12 +16,16 @@ import {
   physicsMaterialKind,
 } from '@three-studio/core';
 import { describe, expect, it, vi } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { prefabWith } from '../../core/test/fixtures';
+import { deleteAsset } from '../src/commands/assetCommands';
+import { contextForAsset } from '../src/commands/command';
 import { reloadedSince, remapFolder } from '../src/services/assets';
 import { builtInRegistries } from './registries';
 import { assetsHost, testHost, testServices, type HeldAssets } from './services';
 
 const registries = builtInRegistries();
+samples.activate(registries);
 
 const RUBBER = fixedId('asset', 'pm-rubber');
 const ICE = fixedId('asset', 'pm-ice');
@@ -228,6 +233,31 @@ describe('an asset by its id', () => {
 
     host.tell({ entries: [crateEntry] });
     expect(assets.byId(CRATE)).toEqual(crateEntry);
+  });
+});
+
+describe('deleting an asset', () => {
+  it('names each document that uses it by its kind’s label, a module’s as the kernel’s', async () => {
+    const [SIGNAL, SLOW] = [fixedId('asset', 'signal'), fixedId('asset', 'slow')];
+    const relay = createEntity('Relay', [{ ...samples.relayType.create(), tuningId: SLOW, tuning: samples.tuningOf(SIGNAL) }]);
+    const services = await windowOn({
+      assets: [
+        asset(SIGNAL, 'sample.signal', 'assets/signals/a.signal'),
+        asset(SLOW, 'sample.tuning', 'assets/tunings/Slow.tuning.json'),
+        crateEntry,
+      ],
+      documents: {
+        'sample.tuning': { [SLOW]: writeDocument(registries, samples.tuningKind, samples.tuningOf(SIGNAL)) },
+        prefab: { [CRATE]: crateText({ ...prefabWith('Crate', [relay], relay.entity.id), id: CRATE }) },
+      },
+    });
+
+    deleteAsset.run(contextForAsset(registries, { ...services, host: services.host.bridge }, SIGNAL));
+
+    const asked = services.dialogs.store.getState().confirm;
+    expect(asked?.message).toContain('2 things in this project use it.');
+    expect(asked?.details).toEqual(['Prefab · Crate', 'Tuning · Slow']);
+    services.dialogs.cancel();
   });
 });
 

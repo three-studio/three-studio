@@ -335,7 +335,7 @@ export { createEnvironment, decodeEnvironment, environmentAssets, environmentSch
 export { createEntity, createTransform } from './scene/entity';
 /* The two shared vocabularies a component is built out of. */
 export { createGeometry, geometryField, restingOffsetY } from './scene/geometry';
-export { createMaterial, materialAssets, materialFields } from './scene/material';
+export { createMaterial, materialFields } from './scene/material';
 export {
   conformPhysicsMaterial,
   createPhysicsMaterial,

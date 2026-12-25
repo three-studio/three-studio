@@ -24,6 +24,7 @@ import {
   type AssetId,
   type EntityTemplate,
   type SceneDoc,
+  prefabKind,
 } from '@three-studio/core';
 import { writeScriptTsconfig } from '../../../packages/project/src/scriptConfig';
 import {
@@ -42,7 +43,7 @@ import { standInCanvas, standInForTheBrowser, takeTheBrowserBack } from '../../.
 import { writeScriptTypings } from '../../../packages/project/src/scripts/scripts';
 import { buildScripts } from '../../../packages/project/test/scan';
 import { builtInRegistries } from './registries';
-import { settingsWith } from '../../../packages/core/test/fixtures';
+import { held, settingsWith } from '../../../packages/core/test/fixtures';
 
 /*
  * A version 5 script, end to end: written against the typings the editor
@@ -200,7 +201,7 @@ describe('a version 5 script', () => {
       document: sceneOf([ground, door, hero]),
       registries,
       scripts: classes,
-      prefabs: new Map([[CRATE, prefab]]),
+      libraries: new Map([held(prefabKind, new Map([[CRATE, prefab]]))]),
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
       settings: settingsWith([renderingBatching, false]),
       element: standInCanvas().element,

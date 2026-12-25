@@ -7,7 +7,6 @@ import {
   decodeScene,
   documentsOf,
   findScene,
-  materialKind,
   prefabKind,
   readDocument,
   scenesLoading,
@@ -131,8 +130,8 @@ async function readScenes(
       continue;
     }
     const scene = decoded.value;
-    // The export's own walk, through the materials and the prefabs a scene names.
-    for (const id of collectSceneAssets(registries, scene, documentsOf(libraries, materialKind), documentsOf(libraries, prefabKind))) {
+    // The export's own walk, through the documents a scene names.
+    for (const id of collectSceneAssets(registries, scene, libraries)) {
       if (!known.has(id)) errors.push(`${path} names the asset ${id}, which is not in the project.`);
     }
     warnings.push(...unknownIn(path, scene));

@@ -4,6 +4,7 @@ import { physicsMaterialFields } from '../../scene/physicsMaterial';
 import { decodePrefab, prefabJsonOf } from '../../scene/prefab';
 import { defineAssetKind } from '../kindDefinition';
 import { valueLibrary } from '../library';
+import { eachComponent } from '../references';
 
 /*
  * The kinds the editor writes itself, plus the two source kinds.
@@ -108,7 +109,14 @@ export const prefabKind = defineAssetKind({
   order: 50,
   settings: {},
   // The file holds no id: the asset's, its sidecar's, is the one it is read under.
-  library: { suffix: '.prefab.json', decode: decodePrefab, encode: prefabJsonOf },
+  library: {
+    suffix: '.prefab.json',
+    decode: decodePrefab,
+    encode: prefabJsonOf,
+    *components(prefab) {
+      for (const [, component] of eachComponent(prefab)) yield component;
+    },
+  },
 });
 
 export const shaderKind = defineAssetKind({

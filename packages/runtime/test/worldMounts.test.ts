@@ -17,10 +17,11 @@ import {
   type EntityId,
   type EntityTemplate,
   type SubsystemId,
+  prefabKind,
 } from '@three-studio/core';
 import { BatchedMesh, Group, type Object3D } from 'three/webgpu';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { nest, prefabWith, sceneWith, settingsWith } from '../../core/test/fixtures';
+import { held, nest, prefabWith, sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER, type AssetResolver } from '../src/assets/AssetResolver';
 import { StudioTime } from '../src/time/StudioTime';
@@ -125,7 +126,7 @@ function optionsFor(
 async function playing(
   definitions: readonly SubsystemDefinition[],
   templates: readonly EntityTemplate[],
-  extra: Pick<WorldOptions, 'prefabs'> = {},
+  extra: Pick<WorldOptions, 'libraries'> = {},
   resolver?: AssetResolver,
 ): Promise<World> {
   const world = await World.play({ ...optionsFor(definitions, templates, resolver), ...extra });
@@ -302,7 +303,7 @@ describe('a running world’s structural calls', () => {
     const middle = createMeshEntity('box');
     const top = createMeshEntity('sphere');
     const prefab = { ...prefabWith('Tower', [nest(base, nest(middle, top)), middle, top], base.entity.id), id: tower };
-    const world = await playing([], [], { prefabs: new Map([[tower, prefab]]) });
+    const world = await playing([], [], { libraries: new Map([held(prefabKind, new Map([[tower, prefab]]))]) });
 
     const root = assertDefined(
       world.instantiate(tower, { transform: { position: [0, 2, 0], rotation: [0, 0, 0], scale: [1, 1, 1] } }),
@@ -336,7 +337,7 @@ describe('a running world’s structural calls', () => {
     const world = await World.play({
       ...options,
       settings: settingsWith([renderingBatching, true]),
-      prefabs: new Map([[crate, { ...prefabWith('Crate', [box], box.entity.id), id: crate }]]),
+      libraries: new Map([held(prefabKind, new Map([[crate, { ...prefabWith('Crate', [box], box.entity.id), id: crate }]]))]),
     });
     onTestFinished(() => world.dispose());
     const batches = () =>

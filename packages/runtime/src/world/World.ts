@@ -8,12 +8,15 @@ import {
   physicsMaxSubsteps,
   createTransform,
   deleteComponent,
+  documentsOf,
   dropSubtree,
   insertEntity,
   liveScene,
+  materialKind,
   mergeScene,
   placedPrefabs,
   placePrefab,
+  prefabKind,
   putComponent,
   sweepLists,
   unknownComponentTypes,
@@ -25,9 +28,8 @@ import {
   type Disposable,
   type EntityId,
   type EntityTemplate,
+  type Libraries,
   type ListsToSweep,
-  type MaterialDef,
-  type PhysicsMaterialDef,
   type PrefabDoc,
   type SettingsValues,
   type Registry,
@@ -186,25 +188,15 @@ export interface WorldOptions {
    */
   assets: AssetCache;
   /**
-   * Shared materials by asset id.
+   * The project's documents, by kind: its materials, the prefabs `instantiate`
+   * places, a module's own. Read through `World.libraries`.
    *
-   * Passed in rather than fetched, and before the first sync: a mesh is built
+   * Handed over rather than fetched, and before the first sync: a mesh is built
    * synchronously, so a material that arrived later would have to rebuild it.
-   * Omitting this makes every linked material fall back to the embedded one —
-   * which is exactly what play mode was doing before it was passed.
+   * Left out, a game instantiates nothing, and whatever links a document plays
+   * with its own values — which is what Play did before it was handed any.
    */
-  materials?: ReadonlyMap<AssetId, MaterialDef> | undefined;
-  /**
-   * The project's prefabs by asset id: what `instantiate` places. Omitted, a
-   * game instantiates nothing.
-   */
-  prefabs?: ReadonlyMap<AssetId, PrefabDoc> | undefined;
-  /**
-   * The project's physics materials by asset id, read when the world is built.
-   * Omitted, every collider that links one plays with its own values, and the
-   * world says so.
-   */
-  physicsMaterials?: ReadonlyMap<AssetId, PhysicsMaterialDef> | undefined;
+  libraries?: Libraries | undefined;
   /**
    * Receives input and takes pointer lock; normally the render canvas. Omitted,
    * the world has no `Input` — a test that presses nothing — and a player
@@ -312,6 +304,8 @@ export class World {
   readonly mode: WorldMode;
   /** What it was built with, which its subsystems read: the asset cache, the element it listens on. */
   readonly options: WorldOptions;
+  /** The project's documents by kind, read by a kind's handle (`documentsOf`); empty when it was handed none. */
+  readonly libraries: Libraries;
   /**
    * What it runs, as a document; `scene` is the graph a host draws.
    *
@@ -414,7 +408,8 @@ export class World {
     this.options = options;
     this.document = document;
     this.time = options.time;
-    this.prefabs = options.prefabs ?? NO_PREFABS;
+    this.libraries = options.libraries ?? new Map();
+    this.prefabs = documentsOf(this.libraries, prefabKind);
     // The renderer is handed over rather than owned: this world still neither
     // draws nor holds a frame loop. Capturing an analytic sky into a cubemap is
     // the one thing the binder cannot do as a transform over data, and it needs
@@ -423,7 +418,7 @@ export class World {
       registries: options.registries,
       assets: options.assets,
       settings: options.settings,
-      materials: options.materials,
+      materials: documentsOf(this.libraries, materialKind),
       renderer: options.renderer,
       cameras: this.cameras,
       sun: this.sun,
@@ -491,8 +486,8 @@ export class World {
     let preloads =
       document === undefined
         ? []
-        : collectSceneAssets(options.registries, document, options.materials ?? NO_MATERIALS, world.prefabs).map(
-            (assetId) => options.assets.preload(assetId),
+        : collectSceneAssets(options.registries, document, world.libraries).map((assetId) =>
+            options.assets.preload(assetId),
           );
     const givePreloadsBack = (): void => {
       for (const hold of preloads) hold.dispose();
@@ -1113,12 +1108,6 @@ export class World {
 export function isPerspective(camera: Camera): camera is PerspectiveCamera {
   return camera instanceof PerspectiveCamera;
 }
-
-/** The library of a world handed no prefabs. */
-const NO_PREFABS: ReadonlyMap<AssetId, PrefabDoc> = new Map();
-
-/** The material table of a world handed none. */
-const NO_MATERIALS: ReadonlyMap<AssetId, MaterialDef> = new Map();
 
 /**
  * The document's entities, each after its parent: the roots in their order,

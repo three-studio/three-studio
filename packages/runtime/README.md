@@ -71,10 +71,6 @@ import {
   decodeLibraries,
   decodeProjectSettings,
   decodeScene,
-  documentsOf,
-  materialKind,
-  physicsMaterialKind,
-  prefabKind,
   scriptKind,
   unwrap,
   type AssetId,
@@ -151,9 +147,7 @@ const game = new Game({
   renderer,
   view,
   element: canvas,
-  materials: documentsOf(libraries, materialKind),
-  physicsMaterials: documentsOf(libraries, physicsMaterialKind),
-  prefabs: documentsOf(libraries, prefabKind),
+  libraries,
 });
 
 // One world for the whole game: its first scene starts in it, and a script's `this.scenes.go` loads the next one there.

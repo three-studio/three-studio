@@ -4,7 +4,6 @@ import {
   createMeshComponent,
   defaultSettings,
   fixedId,
-  materialKind,
   modelType,
   noOverrides,
   type AssetEntry,
@@ -93,17 +92,17 @@ async function protocol() {
 async function drawnTwice(services: EditorServices, scene: SceneDoc) {
   const { cache } = services.project;
   services.documents.load(scene);
-  const materials = services.assets.library(materialKind).documents;
+  const { libraries } = services.assets.store.getState();
   const projection = createEditorProjection({
     document: services.documents.expanded().scene,
     registries,
     assets: cache,
     settings: noOverrides(),
-    materials,
+    libraries,
     time: new StudioTime(),
     console: services.console,
   });
-  const world = await World.play({ registries, time: new StudioTime(), assets: cache, materials, document: scene, settings: noOverrides() });
+  const world = await World.play({ registries, time: new StudioTime(), assets: cache, libraries, document: scene, settings: noOverrides() });
   onTestFinished(() => world.dispose());
   let seen = 0;
   return {

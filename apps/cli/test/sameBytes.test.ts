@@ -27,6 +27,7 @@ describe('a project exported by the editor, and its checkout built by the comman
     'game/assets/models/Tri/Tri/maps/albedo.png',
     'game/assets/models/Tri/Tri/maps/rough.png',
     'game/assets/signals/beep.signal',
+    'game/assets/signals/drone.signal',
     'game/build.json',
     'game/scenes/hud.json',
     'game/scenes/loading.json',

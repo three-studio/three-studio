@@ -8,13 +8,14 @@ import {
   modelType,
   renderingBatching,
   renderingShadowMapSize,
-  type AssetId,
   type LightComponent,
-  type MaterialDef,
   type MeshComponent,
   type SceneDoc,
   type Setting,
   type SettingsValues,
+  materialKind,
+  type AssetKind,
+  type HeldDocuments,
 } from '@three-studio/core';
 import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
 import { NULL_ASSET_RESOLVER, type AssetResolver } from '@three-studio/runtime/assets/AssetResolver';
@@ -23,7 +24,7 @@ import { inputOf } from '@three-studio/runtime/input/inputOf';
 import { physicsOf } from '@three-studio/runtime/physics/physicsOf';
 import { Mesh, type Object3D } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { sceneWith, settingsWith } from '../../core/test/fixtures';
+import { held, sceneWith, settingsWith } from '../../core/test/fixtures';
 import { createConsoleService } from '../src/services/console';
 import { serveModels, stubImages } from '../../runtime/test/assetFixtures';
 import { withoutPhysics } from '../../runtime/test/registries';
@@ -69,7 +70,7 @@ afterEach(() => {
 /** Asset id of the shared material the fifth cube is linked to. */
 const BRASS = fixedId('asset', 'material-brass');
 
-const materials: ReadonlyMap<AssetId, MaterialDef> = new Map([[BRASS, createMaterial('#b58a3c')]]);
+const libraries: ReadonlyMap<AssetKind, HeldDocuments> = new Map([held(materialKind, new Map([[BRASS, createMaterial('#b58a3c')]]))]);
 
 /** One window's registries, as both modes are handed them. */
 const registries = builtInRegistries();
@@ -129,7 +130,7 @@ async function projected(scene: SceneDoc, settings: SettingsValues, assets: Asse
     registries,
     assets,
     settings,
-    materials,
+    libraries,
     time: new StudioTime(),
     console: createConsoleService(),
   });
@@ -156,7 +157,7 @@ function game(scene: SceneDoc, settings: SettingsValues, assets: AssetCache): Pr
     registries: withoutPhysics(registries),
     assets,
     settings,
-    materials,
+    libraries,
   });
 }
 

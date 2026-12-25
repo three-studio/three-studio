@@ -28,8 +28,9 @@ import { commandLine, write } from './commandLine';
 /**
  * A project with everything that reaches a build by a way of its own: an image
  * and a model that are loaded through copies, a model with files beside it, an
- * asset of a module's kind, a material and a prefab, scripts that share a helper,
- * a loading scene and a persistent one. An image nothing names, too, for the
+ * asset of a module's kind, a document of another's that names a second, a
+ * material and a prefab, scripts that share a helper, a loading scene and a
+ * persistent one. An image nothing names, too, for the
  * profile `all`.
  */
 export async function wholeProject() {
@@ -48,6 +49,7 @@ export async function wholeProject() {
   await write(at('assets/models/Tri/maps/albedo.png'), 'an image');
   await write(at('assets/models/Tri/maps/rough.png'), 'another image');
   await write(at('assets/signals/beep.signal'), 'a signal');
+  await write(at('assets/signals/drone.signal'), 'another signal');
   await write(at('assets/scripts/lib/wave.ts'), 'export const wave = (time: number): number => Math.sin(time);\n');
   for (const name of ['Bob', 'Spin']) {
     const source = [
@@ -70,10 +72,15 @@ export async function wholeProject() {
   const prefab = prefabFromEntities('Crate', sceneOf(crate), crate.entity.id);
   await project.createDocument(prefabKind.id, 'Crate', writeDocument(registries, prefabKind, prefab), prefab.id);
 
+  const tuningId = createAssetId();
+  const slow = samplesCore.tuningOf(await idOf('assets/signals/drone.signal'));
+  await project.createDocument(samplesCore.tuningKind.id, 'Slow', writeDocument(registries, samplesCore.tuningKind, slow), tuningId);
+
   const added = async (name: string, entity: EntityTemplate) =>
     (await project.createScene(name, serializeScene(registries, sceneOf(entity)))).scene.id;
   await cli.place(createPrefabInstance(prefab.id));
   await cli.place({ ...scriptType.create(), assetId: await idOf('assets/scripts/Spin.ts') });
+  await cli.place({ ...samplesCore.relayType.create(), tuningId });
   const { sceneId: main } = await project.load(null);
   const yard = await added('Yard', createModelEntity(await idOf('assets/models/Heavy.glb'), 'Heavy'));
   const signalId = await idOf('assets/signals/beep.signal');

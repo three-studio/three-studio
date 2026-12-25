@@ -97,10 +97,9 @@ describe('a scene holding an emitter, in a build without the module', () => {
     const kernel = kernelRegistries();
     const scene = unwrap(decodeScene(kernel, text), 'Scene file');
 
-    expect(collectSceneAssets(kernel, scene, new Map(), new Map(), new Set([SPRITE]))).not.toContain(SPRITE);
+    expect(collectSceneAssets(kernel, scene, new Map(), new Set([SPRITE]))).not.toContain(SPRITE);
     const installed = registriesWithParticles();
-    expect(collectSceneAssets(installed, unwrap(decodeScene(installed, text), 'Scene file'), new Map(), new Map(), new Set([SPRITE]))).toContain(
-      SPRITE,
-    );
+    const read = unwrap(decodeScene(installed, text), 'Scene file');
+    expect(collectSceneAssets(installed, read, new Map(), new Set([SPRITE]))).toContain(SPRITE);
   });
 });

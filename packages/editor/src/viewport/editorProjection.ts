@@ -1,5 +1,6 @@
 import {
   componentsOfType,
+  documentsOf,
   materialKind,
   prefabKind,
   type AssetId,
@@ -148,7 +149,7 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
   /** This consumer's own place in the documents' revision log. */
   let seen = 0;
   /** The libraries as the last call read them; the prefabs unread, so the first call makes a full pass. */
-  let materials = options.materials;
+  let materials = documentsOf(world.libraries, materialKind);
   let prefabs: ReadonlyMap<AssetId, PrefabDoc> | null = null;
   /** What the last expansion produced; see `expandDirty`. */
   let sources: ExpandedScene['sources'] = new Map();

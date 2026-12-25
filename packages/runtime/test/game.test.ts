@@ -6,8 +6,10 @@ import {
   createLightEntity,
   createPrefabInstance,
   createSceneId,
+  documentsOf,
   fixedId,
   modelType,
+  prefabKind,
   Registry,
   scenesLoading,
   scenesPersistent,
@@ -20,8 +22,10 @@ import {
 } from '@three-studio/core';
 import { Box3, BoxGeometry, Group, Mesh, Vector3, type Object3D } from 'three/webgpu';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { prefabWith, sceneWith, settingsWith } from '../../core/test/fixtures';
+import * as samples from '../../../test/samples/core';
+import { held, prefabWith, sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
+import { defineAssetLoader } from '../src/assets/assetLoader';
 import { NULL_ASSET_RESOLVER } from '../src/assets/AssetResolver';
 import { Game, type GameOptions } from '../src/game/Game';
 import type { SceneApi } from '../src/sceneApi';
@@ -66,7 +70,7 @@ function running(
 function gameOf(
   scenes: Readonly<Record<string, SceneDoc>>,
   extra: Partial<
-    Pick<GameOptions, 'assets' | 'registries' | 'scripts' | 'prefabs' | 'view' | 'source'>
+    Pick<GameOptions, 'assets' | 'registries' | 'scripts' | 'libraries' | 'view' | 'source'>
   > & {
     loadingScene?: SceneId;
     persistent?: readonly SceneId[];
@@ -86,7 +90,7 @@ function gameOf(
     registries: extra.registries ?? withoutPhysics(registries),
     scripts: extra.scripts ?? new Map(),
     assets: extra.assets ?? new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-    prefabs: extra.prefabs,
+    libraries: extra.libraries,
     ...(extra.view === undefined ? {} : { view: extra.view }),
     settings: settingsWith(
       ...(extra.loadingScene === undefined ? [] : [[scenesLoading, extra.loadingScene] as const]),
@@ -427,7 +431,7 @@ it('names the component types nothing here knows that a scene holds only in the 
   const torch = prefabOf(fixedId('componentType', 'sparkEmitter'));
   const wall = prefabOf(fixedId('componentType', 'trailEmitter'), createPrefabInstance(torch.id));
   const placed = () => createEntity('Wall', [createPrefabInstance(wall.id)]);
-  const game = gameOf({}, { prefabs: new Map([torch, wall].map((prefab) => [prefab.id, prefab])) });
+  const game = gameOf({}, { libraries: new Map([held(prefabKind, new Map([torch, wall].map((prefab) => [prefab.id, prefab])))]) });
   await game.start('Level', scene('Level', placed(), placed()));
 
   expect(game.world?.warnings.filter((warning) => warning.includes('nothing here knows'))).toEqual([
@@ -435,6 +439,42 @@ it('names the component types nothing here knows that a scene holds only in the 
     '"sparkEmitter" is a component type nothing here knows: what holds one goes without it.',
   ]);
   game.dispose();
+});
+
+describe('what a document of a module’s kind names', () => {
+  it('is held by the scene that links the document, from before it starts to its unload', async () => {
+    const [TUNING, SIGNAL] = [fixedId('asset', 'tuning'), fixedId('asset', 'signal')];
+    const registries = builtInRegistries();
+    samples.activate(registries);
+    const read: AssetId[] = [];
+    registries.assetLoaders.register(
+      defineAssetLoader<string>({
+        id: 'sample.signal',
+        load: async ({ assetId }) => {
+          read.push(assetId);
+          return 'a signal';
+        },
+        bytes: (text) => text.length,
+      }),
+    );
+    const assets = new AssetCache(registries, {
+      resolver: { url: (id) => `asset://${id}`, settings: (id) => (id === SIGNAL ? samples.signalKind.create() : null) },
+      idleBudgetBytes: 0,
+    });
+    const relay = createEntity('Relay', [{ ...samples.relayType.create(), tuningId: TUNING }]);
+    const libraries = new Map([held(samples.tuningKind, new Map([[TUNING, samples.tuningOf(SIGNAL)]]))]);
+    const game = gameOf({ Empty: scene('Empty') }, { assets, libraries, registries: withoutPhysics(registries) });
+
+    await game.start('Level', scene('Level', relay));
+
+    expect(read).toEqual([SIGNAL]);
+    expect(assets.stats.held).toBe(1);
+    expect(documentsOf(assertDefined(game.world, 'the world').libraries, samples.tuningKind).get(TUNING)?.signalId).toBe(SIGNAL);
+
+    await game.go('Empty');
+    expect(assets.stats.held).toBe(0);
+    game.dispose();
+  });
 });
 
 /*
@@ -470,7 +510,12 @@ describe('what a scene can instantiate', () => {
     const spawner = withScript(createEntity('Spawner'), Spawner, { crate: CRATE });
     const game = gameOf(
       { Empty: scene('Empty') },
-      { assets, scripts: bundleOf([spawner]), prefabs: new Map([[CRATE, prefab]]), registries: withoutPhysics(registries) },
+      {
+        assets,
+        scripts: bundleOf([spawner]),
+        libraries: new Map([held(prefabKind, new Map([[CRATE, prefab]]))]),
+        registries: withoutPhysics(registries),
+      },
     );
     await game.start('Level', scene('Level', spawner));
 

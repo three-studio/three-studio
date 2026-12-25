@@ -6,9 +6,10 @@ import {
   type CombineRule,
   type EntityTemplate,
   type PhysicsMaterialDef,
+  physicsMaterialKind,
 } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
-import { sceneWith } from '../../../core/test/fixtures';
+import { held, sceneWith } from '../../../core/test/fixtures';
 import { World } from '../../src/world/World';
 import { AssetCache } from '../../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../../src/assets/AssetResolver';
@@ -124,7 +125,7 @@ describe('a collider linked to a physics material', () => {
       registries: withoutPhysics(registries),
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
       settings: noOverrides(),
-      physicsMaterials: LIBRARY,
+      libraries: new Map([held(physicsMaterialKind, LIBRARY)]),
     });
     onTestFinished(() => off.dispose());
     expect(off.warnings.filter((line) => line.includes('physics material'))).toEqual([]);

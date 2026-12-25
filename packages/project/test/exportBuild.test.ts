@@ -565,6 +565,28 @@ describe('web export', () => {
     expect(await readdir(join(outputDir, 'game', 'assets'))).not.toContain('physics-materials');
   });
 
+  it('carries a document of a module’s kind a shipped scene links to, and the file that document names', async () => {
+    const { projectPath, templateRoot } = await makeProject();
+    const [TUNING, SPARE, DRONE] = [fixedId('asset', 'tuning'), fixedId('asset', 'spare-tuning'), fixedId('asset', 'signal-drone')];
+    await writeAsset(projectPath, `${ASSETS_DIR}/signals/drone.signal`, DRONE, 'sample.signal', { level: 1, lines: 1 });
+    for (const [name, id] of [['Slow', TUNING], ['Spare', SPARE]] as const) {
+      const text = writeDocument(registries, samplesCore.tuningKind, samplesCore.tuningOf(DRONE));
+      await createDocument(registries, projectPath, samplesCore.tuningKind.id, name, text, id);
+    }
+    const scenePath = join(projectPath, SCENES_DIR, 'main.scene.json');
+    const scene = unwrap(decodeScene(registries, await readFile(scenePath, 'utf8')), 'Scene file');
+    insertEntity(scene, createEntity('Relay', [{ ...samplesCore.relayType.create(), tuningId: TUNING }]));
+    await writeFile(scenePath, serializeScene(registries, scene), 'utf8');
+    const outputDir = join(projectPath, '..', 'out-tuning');
+
+    const result = await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+
+    expect(result.warnings).toEqual([]);
+    const build = await buildOf(outputDir);
+    expect(Object.keys(build.libraries['sample.tuning'] ?? {})).toEqual([TUNING]);
+    expect(build.assets[DRONE]).toMatch(/drone/);
+  });
+
   it('renames an asset whose bytes changed, so a re-export is not served stale', async () => {
     /*
      * The bug this closes was silent and only ever hit people who had already

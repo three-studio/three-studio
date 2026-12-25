@@ -98,7 +98,7 @@ async function editViewOf(scene: SceneDoc): Promise<{
     registries,
     assets: cache,
     settings: noOverrides(),
-    materials: services.assets.library(materialKind).documents,
+    libraries: services.assets.store.getState().libraries,
     time: new StudioTime(),
     console: services.console,
   });

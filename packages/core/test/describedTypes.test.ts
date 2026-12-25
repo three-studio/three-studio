@@ -29,7 +29,7 @@ import {
   jointType,
   lightType,
   modelType,
-  materialAssets,
+  materialKind,
   meshType,
   playerControllerType,
   prefabInstanceType,
@@ -331,7 +331,8 @@ describe('a mesh', () => {
     };
 
     expect(componentAssets(registries, mesh)).toEqual([shared, color, null, null, null, null, null, ao, null, height]);
-    expect(materialAssets(mesh.material)).toEqual(componentAssets(registries, mesh).slice(1));
+    // And a material asset names the same, in the same order.
+    expect(materialKind.library?.assets?.(mesh.material)).toEqual(componentAssets(registries, mesh).slice(1));
   });
 
   it('comes back from a file equal, its primitive and its material whole', () => {
