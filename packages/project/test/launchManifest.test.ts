@@ -73,7 +73,7 @@ function received(): ReceivedLaunch {
       material: { stone: { version: 1, material: { color: '#808080' } } },
       'probe.note': { n1: { level: 2 } },
     },
-    settings: { 'rendering.exposure': 1.5, 'physics.gravity': [0, -3, 0], 'scenes.loading': fixedId('scene', 'loading') },
+    settings: { 'rendering.exposure': 1.5, 'weather.wind': [0, -3, 0], 'scenes.loading': fixedId('scene', 'loading') },
   };
 }
 

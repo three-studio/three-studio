@@ -1,5 +1,6 @@
 import {
   assertDefined,
+  componentsToAdd,
   createEmptyScene,
   createPrefabDoc,
   fixedId,
@@ -8,6 +9,9 @@ import {
   unwrap,
   type AssetId,
   type AssetKind,
+  type ComponentDoc,
+  type ComponentTypeId,
+  type CoreRegistries,
   type Setting,
   type SettingsValues,
   type EntityId,
@@ -94,6 +98,26 @@ export function nest(parent: EntityTemplate, ...children: readonly EntityTemplat
     parent.entity.children.push(child.entity.id);
   }
   return parent;
+}
+
+/** What adding `type` to `template` puts on it, the scene being `scene`, in the order it is put; `null` when refused. */
+export function adding(
+  registries: CoreRegistries,
+  type: ComponentTypeId,
+  template: EntityTemplate,
+  scene: SceneDoc = sceneWith([template]),
+): readonly ComponentDoc[] | null {
+  return componentsToAdd(registries, { scene, entityId: template.entity.id, type, held: template.components });
+}
+
+/** The types of what `adding` answers. */
+export function typesAdding(...args: Parameters<typeof adding>): readonly ComponentTypeId[] | null {
+  return adding(...args)?.map((component) => component.type) ?? null;
+}
+
+/** The one component of `type` among `components`. */
+export function one(components: readonly ComponentDoc[] | null, type: ComponentTypeId): ComponentDoc | undefined {
+  return components?.find((component) => component.type === type);
 }
 
 /**

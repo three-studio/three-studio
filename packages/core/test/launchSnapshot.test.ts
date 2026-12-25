@@ -2,9 +2,7 @@ import {
   LAUNCH_SNAPSHOT_VERSION,
   MATERIAL_ASSET_VERSION,
   PREFAB_FORMAT_VERSION,
-  createDefaultLayer,
   createMaterial,
-  createPhysicsMaterial,
   createEntity,
   createPrefabDoc,
   createStarterScene,
@@ -15,7 +13,6 @@ import {
   receiveLaunch,
   fixedId,
   materialKind,
-  physicsMaterialKind,
   prefabKind,
   serializeScene,
   type Decoded,
@@ -24,10 +21,12 @@ import {
   unwrap,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { held } from './fixtures';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+samples.activate(registries);
 
 /*
  * The snapshot a device launch sends, checked where it arrives in the main
@@ -41,7 +40,7 @@ const registries = builtInRegistries();
  */
 
 const STONE = fixedId('asset', 'stone');
-const ICE = fixedId('asset', 'ice');
+const SLOW = fixedId('asset', 'slow');
 const CRATE = fixedId('asset', 'crate');
 
 /** A crate whose one entity is its root, under ids that are the same at every call. */
@@ -57,14 +56,14 @@ function snapshot(): LaunchSnapshot {
     entry: { id: fixedId('scene', 'scene-1'), name: 'Level', scene: createStarterScene() },
     libraries: new Map([
       held(materialKind, new Map([[STONE, createMaterial('#777777')]])),
-      held(physicsMaterialKind, new Map([[ICE, { ...createPhysicsMaterial(), friction: 0, frictionCombine: 'min' }]])),
+      held(samples.tuningKind, new Map([[SLOW, { ...samples.tuningOf(null), gain: 0 }]])),
       // Under the id it is filed by, as a prefab read from a library always is.
       held(prefabKind, new Map([[CRATE, crate()]])),
     ]),
     settings: {
       'rendering.exposure': 1.5,
-      'physics.gravity': [0, -3, 0],
-      'physics.layers': [createDefaultLayer(), { id: 'player', name: 'Player', ignores: ['default'] }],
+      'weather.wind': [0, -3, 0],
+      'weather.fronts': [{ id: 'cold', name: 'Cold', ignores: ['warm'] }],
       'scenes.loading': fixedId('scene', 'loading'),
     },
   };
@@ -88,7 +87,7 @@ describe('a launch snapshot, as it is sent', () => {
     );
     expect(wire.libraries).toEqual({
       material: { [STONE]: JSON.stringify({ version: MATERIAL_ASSET_VERSION, material: createMaterial('#777777') }) },
-      physicsMaterial: { [ICE]: expect.any(String) },
+      'sample.tuning': { [SLOW]: expect.any(String) },
       prefab: { [CRATE]: expect.any(String) },
     });
     expect(wire.settings).toEqual(original.settings);
@@ -143,8 +142,8 @@ describe('a launch snapshot, decoded where it arrives and received with its docu
   });
 
   it('refuses a setting its registered setting refuses, naming it, and carries one it does not register as it came', () => {
-    expect(() => received({ ...sent(), settings: { 'physics.gravity': [0, 1] } })).toThrow(
-      "The launch's settings\nsettings.physics.gravity: expected three finite numbers",
+    expect(() => received({ ...sent(), settings: { 'rendering.exposure': 'bright' } })).toThrow(
+      "The launch's settings\nsettings.rendering.exposure: expected a finite number, found \"bright\"",
     );
     const settings = { ...sent().settings, 'modules.weather.wind': 3 };
     expect(received({ ...sent(), settings }).settings).toEqual(settings);

@@ -98,7 +98,7 @@ describe('the project payloads', () => {
 
 describe('a settings change', () => {
   it('reads an object of JSON values, nested or not, as it is', () => {
-    const change = { 'scenes.loading': start, 'physics.gravity': [0, -3, 0], 'probe.marks': [{ a: null, b: 'x' }] };
+    const change = { 'scenes.loading': start, 'weather.wind': [0, -3, 0], 'probe.marks': [{ a: null, b: 'x' }] };
     expect(decodeSettingsJson(crossed(change), [])).toEqual({ ok: true, value: change });
     expect(decodeSettingsJson({}, [])).toEqual({ ok: true, value: {} });
   });

@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   SCENE_FORMAT_VERSION,
   Registry,
+  cameraType,
   combineDisposables,
   componentAssets,
-  conformPhysicsMaterial,
   createComponent,
   createComponentForEntity,
   createCoreRegistries,
@@ -13,8 +13,6 @@ import {
   createLight,
   createMeshComponent,
   createMeshEntity,
-  createPhysicsMaterial,
-  rigidbodyType,
   decodeScene,
   fixedId,
   lightType,
@@ -26,9 +24,11 @@ import {
   unwrap,
 } from '../src/index';
 import { componentsOf, setComponentsOf } from '../src/scene/components';
+import * as samples from '../../../test/samples/core';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+samples.activate(registries);
 
 /*
  * The one registry every table of definitions is: component types, systems,
@@ -165,8 +165,8 @@ describe('component registry', () => {
   });
 
   /*
-   * The chain this replaced ended in `playerControllerType.create()`, so a component
-   * from a plugin or a hand-edited file came back as a player controller with the
+   * The chain this replaced ended in one type's `create()`, so a component from
+   * a plugin or a hand-edited file came back as a player controller with the
    * original's fields glued on — and the migration then wrote that to disk.
    */
   it('refuses a type it has never heard of', () => {
@@ -200,13 +200,6 @@ describe('a stored component', () => {
     expect(decoded.ok ? [] : decoded.diagnostics.map(({ code, path }) => `${code} ${path.join('.')}`)).toEqual([
       'field.missing intensity',
     ]);
-  });
-
-  it('reads a material naming a rule this build does not know as Average', () => {
-    for (const rule of ['sum', 'constructor']) {
-      const stored = { friction: 0.3, frictionCombine: rule, restitutionCombine: rule };
-      expect(conformPhysicsMaterial(stored)).toEqual({ ...createPhysicsMaterial(), friction: 0.3 });
-    }
   });
 
   /*
@@ -267,7 +260,7 @@ describe('assets', () => {
   });
 
   it('names nothing for a type that points at no asset', () => {
-    expect(componentAssets(registries, rigidbodyType.create())).toEqual([]);
+    expect(componentAssets(registries, cameraType.create())).toEqual([]);
   });
 
   it('names nothing for an unknown type rather than guessing', () => {
@@ -277,10 +270,10 @@ describe('assets', () => {
 });
 
 describe('createComponentForEntity', () => {
-  it('shapes a collider from the mesh it joins', () => {
-    const entity = createMeshEntity('sphere');
-    const collider = createComponentForEntity(registries, 'collider', entity.components);
-    expect(collider).toMatchObject({ shape: { kind: 'sphere', radius: 0.5 } });
+  it('shapes a relay from the beacon it joins', () => {
+    const entity = createEntity('Tower', [{ ...samples.beaconType.create(), strength: 0.25 }]);
+    const relay = createComponentForEntity(registries, 'sample.relay', entity.components);
+    expect(relay).toMatchObject({ type: 'sample.relay', tuning: { gain: 0.25 } });
   });
 
   it('is the plain factory for every other type', () => {

@@ -1,6 +1,4 @@
 import {
-  colliderType,
-  createColliderShape,
   entitiesFromNodes,
   fixedId,
   scriptType,
@@ -8,6 +6,7 @@ import {
   type Transform,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 
 /*
  * Turning one imported file into one entity per node.
@@ -152,10 +151,10 @@ describe('entitiesFromNodes', () => {
   });
 
   it('hands what follows the drawing to every piece that draws, each under an id of its own', () => {
-    // A mesh Collider, and a component of another type: the copy is the same for any.
-    const collider = { ...colliderType.create(), shape: createColliderShape('mesh') };
+    // Two of different types: the copy is the same for any.
+    const relay = { ...samples.relayType.create(), reach: samples.reachOf('drawing') };
     const script = scriptType.create();
-    const unpacked = entitiesFromNodes(chairNodes(), CHAIR, 'Chair', [collider, script]);
+    const unpacked = entitiesFromNodes(chairNodes(), CHAIR, 'Chair', [relay, script]);
 
     const followingOf = (name: string) =>
       unpacked
@@ -163,12 +162,12 @@ describe('entitiesFromNodes', () => {
         ?.template.components.filter((component) => component.type !== 'model') ?? [];
     const copies = [...followingOf('Seat'), ...followingOf('Leg')];
     expect(copies).toEqual([
-      { ...collider, id: expect.any(String) },
+      { ...relay, id: expect.any(String) },
       { ...script, id: expect.any(String) },
-      { ...collider, id: expect.any(String) },
+      { ...relay, id: expect.any(String) },
       { ...script, id: expect.any(String) },
     ]);
-    expect(new Set([collider.id, script.id, ...copies.map((copy) => copy.id)]).size).toBe(6);
+    expect(new Set([relay.id, script.id, ...copies.map((copy) => copy.id)]).size).toBe(6);
     // A group draws nothing to build one from.
     expect(followingOf('Chair')).toEqual([]);
   });

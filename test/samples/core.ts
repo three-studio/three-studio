@@ -3,22 +3,27 @@ import {
   combineDisposables,
   defineAssetKind,
   defineComponent,
+  entitiesWith,
   fixedId,
+  isAncestorOf,
   valueLibrary,
+  variantFactory,
   type AssetId,
   type Component,
   type ComponentDoc,
   type CoreRegistries,
   type Disposable,
+  type EntityId,
   type Infer,
+  type SceneDoc,
   type Schema,
 } from '@three-studio/core';
 
 /*
  * What a test of the kernel holds when all it needs is something to hold: two
- * component types, a kind whose assets are files and one whose assets are
- * documents, written as a module writes its own, with a little of each thing the
- * kernel reads of one. A kernel test that borrowed a
+ * component types, one of them with a rule of every sort a type may declare, a
+ * kind whose assets are files and one whose assets are documents, written as a
+ * module writes its own, with a little of each thing the kernel reads of one. A kernel test that borrowed a
  * feature's types would have to follow them out of the kernel, and would fail
  * the day that feature changes its mind about its own fields.
  *
@@ -64,14 +69,38 @@ const tuningValues = {
   signalId: { type: 'asset', label: 'Signal', kind: 'sample.signal' },
 } as const satisfies Schema;
 
-/** A relay's fields: an entity, and an object an asset fills in place of its own. */
+/** How far a relay carries: a union, each variant with measures of its own. */
+const reach = {
+  type: 'union',
+  label: 'Reach',
+  default: 'sphere',
+  variants: {
+    sphere: { label: 'Sphere', fields: { radius: { type: 'number', label: 'Radius', default: 1, min: 0, step: 0.1 } } },
+    beam: {
+      label: 'Beam',
+      fields: {
+        length: { type: 'number', label: 'Length', default: 10, min: 0, step: 0.5 },
+        aim: { type: 'vec3', label: 'Aim', default: [0, 0, 1], step: 0.1 },
+      },
+    },
+    /** As far as what its entity draws. */
+    drawing: { label: 'Drawing', fields: { margin: { type: 'number', label: 'Margin', default: 0, min: 0, step: 0.1 } } },
+  },
+} as const;
+
+/** A relay's fields: an entity, a union, and an object an asset fills in place of its own, the last two tuning the game. */
 const relaySchema = {
   targetId: { type: 'entity', label: 'Target' },
-  tuningId: { type: 'asset', label: 'Shared tuning', kind: 'sample.tuning' },
-  tuning: { type: 'object', label: 'Tuning', linkedBy: 'tuningId', fields: tuningValues },
+  reach: { ...reach, tunable: true },
+  tuningId: { type: 'asset', label: 'Shared tuning', kind: 'sample.tuning', tunable: true },
+  tuning: { type: 'object', label: 'Tuning', linkedBy: 'tuningId', fields: tuningValues, tunable: true },
 } as const satisfies Schema;
 
 export type RelayComponent = Component<'sample.relay', Infer<typeof relaySchema>>;
+export type Reach = RelayComponent['reach'];
+
+/** A reach of this kind, at its defaults. */
+export const reachOf = variantFactory(reach);
 
 declare module '@three-studio/core' {
   interface ComponentTypes {
@@ -102,10 +131,21 @@ export const relayType = defineComponent({
   schema: relaySchema,
   runtime: true,
   addable: true,
+  // An entity may repeat its beacon several ways.
+  multiple: true,
+  // It repeats a beacon: its own entity's, or one under it, and then it brings none.
+  requires: [{ type: 'sample.beacon', metElsewhere: beaconUnder }],
   createFor: createRelayFor,
+  // One that reaches as far as its entity draws is nothing without the drawing.
+  followsDrawing: (relay) => relay.reach.kind === 'drawing',
   // A signal louder than its default asks for one.
   comesWith: (settings) => settings.kind === 'sample.signal' && settings.level > 1,
 });
+
+/** Whether an entity under this one holds a beacon. */
+function beaconUnder(scene: SceneDoc, entityId: EntityId): boolean {
+  return entitiesWith(scene, 'sample.beacon').some((beacon) => isAncestorOf(scene, entityId, beacon));
+}
 
 /** A relay as loud as the beacon beside it. */
 function createRelayFor(siblings: readonly ComponentDoc[]): RelayComponent {

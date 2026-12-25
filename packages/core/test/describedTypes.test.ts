@@ -2,22 +2,17 @@ import { describe, expect, it } from 'vitest';
 import {
   assertDefined,
   cameraType,
-  colliderType,
   componentAssets,
   componentCandidates,
   componentEntities,
   createCamera,
-  createComponentForEntity,
-  createColliderShape,
   createEntity,
   createGeometry,
-  createJointMotion,
   createLight,
   createLightEntity,
   createMaterial,
   createMeshComponent,
   createModelEntity,
-  createPhysicsMaterial,
   createPrefabInstance,
   decodeScene,
   expandPrefabs,
@@ -26,74 +21,41 @@ import {
   fixedId,
   insertEntity,
   instancedId,
-  jointType,
   lightType,
   modelType,
   materialKind,
   meshType,
-  playerControllerType,
   prefabInstanceType,
   renameEntityReferences,
-  rigidbodyType,
   scriptType,
   serializeScene,
   waterType,
-  type ColliderShapeKind,
   type ComponentDoc,
   type ComponentType,
   type EntityId,
   type GeometryKind,
-  type JointKind,
   type LightKind,
   type ScriptPropValue,
   type WaterSun,
   unwrap,
 } from '../src/index';
+import * as samples from '../../../test/samples/core';
 import { prefabWith, sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+samples.activate(registries);
 
 /*
  * The kernel's types described by their fields: each one's blank component,
  * decoder and references now come from its schema, and nothing about the data
- * moved but what the format meant to move — a rigid body's locks are named
- * axes. Each factory's values as they were written out by hand before, so that
- * a new component starts exactly where it did.
+ * moved but what the format meant to move. Each factory's values as they were
+ * written out by hand before, so that a new component starts exactly where it
+ * did. What a feature's types start as is its own tests' to hold.
  */
 
-/** What every new component of these types held before its type was a schema, but its id. */
-const BEFORE = {
-  camera: { type: 'camera', projection: 'perspective', fov: 60, near: 0.1, far: 2000, frustumSize: 10, isMain: false },
-  playerController: {
-    type: 'playerController',
-    mode: 'fps',
-    moveSpeed: 6,
-    sprintMultiplier: 1.8,
-    jumpHeight: 1.2,
-    maxSlope: (50 * Math.PI) / 180,
-    stepHeight: 0.4,
-    mouseSensitivity: 0.0022,
-    eyeHeight: 1.6,
-    cameraDistance: 5,
-    fov: 70,
-    touchControls: 'auto',
-    touchLookSpeed: 2.5,
-  },
-  rigidbody: {
-    type: 'rigidbody',
-    bodyType: 'dynamic',
-    mass: 1,
-    linearDamping: 0,
-    angularDamping: 0.05,
-    gravityScale: 1,
-    ccd: false,
-    interpolate: true,
-    // Named axes where they were a tuple: the format's one change for this type.
-    lockPosition: { x: false, y: false, z: false },
-    lockRotation: { x: false, y: false, z: false },
-  },
-} as const;
+/** What every new camera held before its type was a schema, but its id. */
+const CAMERA = { type: 'camera', projection: 'perspective', fov: 60, near: 0.1, far: 2000, frustumSize: 10, isMain: false } as const;
 
 /** A light of each kind, as `createLight` made it: the kind decides its intensity and whether it casts. */
 const LIGHTS: readonly [LightKind, number, boolean][] = [
@@ -109,16 +71,12 @@ const LIGHTS: readonly [LightKind, number, boolean][] = [
 const SHADOW = { bias: 0, normalBias: 0, radius: 1, blurSamples: 8, near: 0.5, far: 500, orthoSize: 5, focus: 1 };
 
 describe('a new component of a type described by its fields', () => {
-  it.each([
-    ['camera', cameraType.create()],
-    ['playerController', playerControllerType.create()],
-    ['rigidbody', rigidbodyType.create()],
-  ] satisfies [keyof typeof BEFORE, ComponentDoc][])('%s starts as its factory made it', (type, made) => {
-    expect(made).toEqual({ id: expect.any(String), ...BEFORE[type] });
+  it('is a camera as its factory made it', () => {
+    expect(cameraType.create()).toEqual({ id: expect.any(String), ...CAMERA });
   });
 
   it('is a camera of the projection asked for', () => {
-    expect(createCamera('orthographic')).toEqual({ id: expect.any(String), ...BEFORE.camera, projection: 'orthographic' });
+    expect(createCamera('orthographic')).toEqual({ id: expect.any(String), ...CAMERA, projection: 'orthographic' });
   });
 
   it.each(LIGHTS)('is a %s light at its own intensity, casting where it can', (kind, intensity, castShadow) => {
@@ -147,30 +105,18 @@ describe('a new component of a type described by its fields', () => {
   });
 
   it('is at version 1, each type', () => {
-    expect([cameraType, playerControllerType, rigidbodyType, lightType].map((type) => type.version)).toEqual([1, 1, 1, 1]);
+    expect([cameraType, lightType].map((type) => type.version)).toEqual([1, 1]);
   });
 
-  it('is a fresh value each time: no two share a vector or an object', () => {
-    const one = rigidbodyType.create();
-    const two = rigidbodyType.create();
-
-    expect(one.lockPosition).not.toBe(two.lockPosition);
+  it('is a fresh value each time: no two share an object', () => {
     expect(createLight('spot').shadow).not.toBe(createLight('spot').shadow);
   });
 });
 
-/** A scene holding one component of each of the four, every field away from its default. */
+/** A scene holding a camera and a light, every field away from its default. */
 function heldScene(): { json: string; held: ComponentDoc[]; entityId: EntityId } {
   const held: ComponentDoc[] = [
     { ...createCamera('orthographic'), fov: 45, frustumSize: 7, isMain: true },
-    { ...playerControllerType.create(), mode: 'tps', maxSlope: 0.5, touchControls: 'never', cameraDistance: 9 },
-    {
-      ...rigidbodyType.create(),
-      bodyType: 'kinematicPosition',
-      mass: 3,
-      lockPosition: { x: true, y: false, z: true },
-      lockRotation: { x: false, y: true, z: false },
-    },
     {
       ...createLight('projector'),
       mapId: fixedId('asset', 'cookie'),
@@ -183,7 +129,7 @@ function heldScene(): { json: string; held: ComponentDoc[]; entityId: EntityId }
 }
 
 describe('a component of a type described by its fields, through a file', () => {
-  it('comes back equal, each of the four', () => {
+  it('comes back equal, each of the two', () => {
     const { json, held, entityId } = heldScene();
     const scene = unwrap(decodeScene(registries, json), 'Scene file');
 
@@ -195,8 +141,6 @@ describe('a component of a type described by its fields, through a file', () => 
 
   it.each([
     ['camera', 'projection', 'fisheye', 'one of "perspective", "orthographic"'],
-    ['playerController', 'touchControls', 'sometimes', 'one of "auto", "always", "never"'],
-    ['rigidbody', 'lockPosition', [true, false, true], 'an object'],
     ['light', 'mapId', '', 'an asset id or null'],
   ] satisfies [ComponentType, string, unknown, string][])(
     'refuses its scene when a %s\'s %s is malformed, naming where',
@@ -212,26 +156,23 @@ describe('a component of a type described by its fields, through a file', () => 
     },
   );
 
-  it('refuses a nested field where it sits: a light\'s shadow, a body\'s lock', () => {
+  it('refuses a nested field where it sits: a light\'s shadow', () => {
     const { json, entityId } = heldScene();
     const file = JSON.parse(json);
     const [lightId] = Object.keys(file.components.light[entityId]);
-    const [bodyId] = Object.keys(file.components.rigidbody[entityId]);
     file.components.light[entityId][lightId ?? ''].shadow.bias = 'sharp';
-    delete file.components.rigidbody[entityId][bodyId ?? ''].lockRotation.y;
 
     const refusal = (): unknown => unwrap(decodeScene(registries, JSON.stringify(file)), 'Scene file');
     expect(refusal).toThrow(`components.light.${entityId}.${lightId}.shadow.bias: expected a finite number, found "sharp"`);
-    expect(refusal).toThrow(`components.rigidbody.${entityId}.${bodyId}.lockRotation.y: is missing`);
   });
 });
 
 describe('the assets a component of these types names', () => {
-  it('is a light\'s cookie, and none for the three others', () => {
+  it('is a light\'s cookie, and none for a camera', () => {
     const cookie = fixedId('asset', 'cookie');
     const { held } = heldScene();
 
-    expect(held.map((component) => componentAssets(registries, component))).toEqual([[], [], [], [cookie]]);
+    expect(held.map((component) => componentAssets(registries, component))).toEqual([[], [cookie]]);
     expect(componentAssets(registries, createLight('point'))).toEqual([null]);
   });
 
@@ -453,153 +394,6 @@ function isKind(kind: string): GeometryKind {
   return assertDefined(known, `the primitive ${kind}`);
 }
 
-// ------------------------------------------------------------ collider and joint
-
-/** Each shape as `createColliderShape` made it, but its kind. */
-const SHAPES = {
-  box: { size: [1, 1, 1], rounding: 0, center: [0, 0, 0], rotation: [0, 0, 0] },
-  sphere: { radius: 0.5, center: [0, 0, 0] },
-  capsule: { radius: 0.5, height: 2, center: [0, 0, 0], rotation: [0, 0, 0] },
-  cylinder: { radius: 0.5, height: 1, rounding: 0, center: [0, 0, 0], rotation: [0, 0, 0] },
-  cone: { radius: 0.5, height: 1, rounding: 0, center: [0, 0, 0], rotation: [0, 0, 0] },
-  mesh: { build: 'triangles' },
-} as const satisfies Record<ColliderShapeKind, object>;
-
-/** Each motion as `createJointMotion` made it, but its kind. */
-const MOTIONS = {
-  fixed: {},
-  hinge: {
-    axis: [0, 1, 0],
-    limits: { enabled: false, min: -Math.PI / 2, max: Math.PI / 2 },
-    motor: { enabled: false, speed: Math.PI / 2, maxForce: 1000 },
-  },
-  slider: { axis: [0, 1, 0], limits: { enabled: false, min: -1, max: 1 }, motor: { enabled: false, speed: 1, maxForce: 1000 } },
-  spring: { stiffness: 100, damping: 5 },
-} as const satisfies Record<JointKind, object>;
-
-describe('a collider', () => {
-  it('starts as a 1 m box of the default material, on the default layer', () => {
-    expect(colliderType.create()).toEqual({
-      id: expect.any(String),
-      type: 'collider',
-      shape: { kind: 'box', ...SHAPES.box },
-      isSensor: false,
-      layer: 'default',
-      materialId: null,
-      material: { friction: 0.7, frictionCombine: 'average', restitution: 0, restitutionCombine: 'average' },
-    });
-    expect(createPhysicsMaterial()).toEqual({ friction: 0.7, frictionCombine: 'average', restitution: 0, restitutionCombine: 'average' });
-  });
-
-  it.each(Object.entries(SHAPES))('has a %s shape at the measures it had', (kind, measures) => {
-    const shape: unknown = { kind, ...measures };
-
-    expect(createColliderShape(shapeKind(kind))).toEqual(shape);
-  });
-
-  it('comes back from a file equal, its shape and its material whole, and names its physics material', () => {
-    const ice = fixedId('asset', 'ice');
-    const collider = {
-      ...colliderType.create(),
-      shape: { ...createColliderShape('capsule'), rotation: [0.5, 0, 0] },
-      materialId: ice,
-      layer: 'ghost',
-      isSensor: true,
-    } satisfies ComponentDoc;
-    const template = createEntity('Pill', [collider]);
-    const json = serializeScene(registries, sceneWith([template]));
-
-    expect(findComponent(unwrap(decodeScene(registries, json), 'Scene file'), template.entity.id, 'collider')).toEqual(collider);
-    expect(componentAssets(registries, collider)).toEqual([ice]);
-  });
-
-  it('refuses a shape this build does not know, a build it does not, and a rule it does not, naming where', () => {
-    const template = createEntity('Box', [colliderType.create()]);
-    const file = JSON.parse(serializeScene(registries, sceneWith([template])));
-    const [id] = Object.keys(file.components.collider[template.entity.id]);
-    const where = `components.collider.${template.entity.id}.${id}`;
-    const stored = file.components.collider[template.entity.id][id ?? ''];
-    stored.shape = { kind: 'torus' };
-    stored.material.frictionCombine = 'sum';
-
-    const refusal = (): unknown => unwrap(decodeScene(registries, JSON.stringify(file)), 'Scene file');
-    expect(refusal).toThrow(`${where}.shape.kind: expected one of "box", "sphere", "capsule", "cylinder", "cone", "mesh"`);
-    expect(refusal).toThrow(`${where}.material.frictionCombine: expected one of "average", "min", "multiply", "max"`);
-
-    stored.shape = { kind: 'mesh', build: 'voxels' };
-    expect(refusal).toThrow(`${where}.shape.build: expected one of "triangles", "hull", "parts"`);
-  });
-
-  it('is guessed from the primitive it joins, as it was', () => {
-    const guess = (siblings: ComponentDoc[]): unknown => {
-      const made = createComponentForEntity(registries, 'collider', siblings);
-      return made.type === 'collider' ? made.shape : null;
-    };
-    const frustum = { ...createMeshComponent('cylinder'), geometry: { ...createGeometry('cylinder'), radiusTop: 0.2 } };
-
-    expect(guess([createMeshComponent('capsule')])).toEqual({ ...createColliderShape('capsule'), radius: 0.5, height: 2 });
-    expect(guess([frustum])).toEqual({ kind: 'mesh', build: 'hull' });
-    expect(guess([])).toEqual(createColliderShape('box'));
-  });
-});
-
-describe('a joint', () => {
-  it('starts as a hinge held to the world, at its entity\'s middle', () => {
-    expect(jointType.create()).toEqual({
-      id: expect.any(String),
-      type: 'joint',
-      motion: { kind: 'hinge', ...MOTIONS.hinge },
-      connectedEntity: null,
-      anchor: [0, 0, 0],
-      enableCollision: false,
-    });
-  });
-
-  it.each(Object.entries(MOTIONS))('has a %s motion at the settings it had', (kind, settings) => {
-    const motion: unknown = { kind, ...settings };
-
-    expect(createJointMotion(jointKind(kind))).toEqual(motion);
-  });
-
-  it('comes back from a file equal, and names the body it is connected to', () => {
-    const frame = createEntity('Frame');
-    const joint = { ...jointType.create(), motion: createJointMotion('slider'), connectedEntity: frame.entity.id } satisfies ComponentDoc;
-    const door = createEntity('Door', [joint]);
-    const json = serializeScene(registries, sceneWith([frame, door]));
-
-    expect(findComponent(unwrap(decodeScene(registries, json), 'Scene file'), door.entity.id, 'joint')).toEqual(joint);
-    expect(componentEntities(registries, joint)).toEqual([frame.entity.id]);
-  });
-
-  it('refuses a motion this build does not know, and a malformed limit, naming where', () => {
-    const template = createEntity('Door', [jointType.create()]);
-    const file = JSON.parse(serializeScene(registries, sceneWith([template])));
-    const [id] = Object.keys(file.components.joint[template.entity.id]);
-    const where = `components.joint.${template.entity.id}.${id}`;
-    const stored = file.components.joint[template.entity.id][id ?? ''];
-    stored.motion.limits.min = 'low';
-
-    const refusal = (): unknown => unwrap(decodeScene(registries, JSON.stringify(file)), 'Scene file');
-    expect(refusal).toThrow(`${where}.motion.limits.min: expected a finite number, found "low"`);
-    stored.motion = { kind: 'ball' };
-    expect(refusal).toThrow(`${where}.motion.kind: expected one of "fixed", "hinge", "slider", "spring"`);
-  });
-
-  it('is at version 1, as the collider is', () => {
-    expect([colliderType.version, jointType.version]).toEqual([1, 1]);
-  });
-});
-
-function shapeKind(kind: string): ColliderShapeKind {
-  const known = Object.keys(SHAPES).find((key): key is ColliderShapeKind => key === kind);
-  return assertDefined(known, `the shape ${kind}`);
-}
-
-function jointKind(kind: string): JointKind {
-  const known = Object.keys(MOTIONS).find((key): key is JointKind => key === kind);
-  return assertDefined(known, `the motion ${kind}`);
-}
-
 // --------------------------------------------------------- model, script, prefab
 
 describe('a model', () => {
@@ -698,7 +492,7 @@ describe('the references of every type', () => {
     }
   });
 
-  it('are renamed in a copy: a joint\'s body, a script\'s entity property and a water\'s light', () => {
+  it('are renamed in a copy: a relay\'s target, a script\'s entity property and a water\'s light', () => {
     const [frame, lamp, copyOfFrame, copyOfLamp] = [
       fixedId('entity', 'frame'),
       fixedId('entity', 'lamp'),
@@ -707,7 +501,7 @@ describe('the references of every type', () => {
     ];
     const rename = (id: EntityId): EntityId | undefined => (id === frame ? copyOfFrame : id === lamp ? copyOfLamp : undefined);
     const components: ComponentDoc[] = [
-      { ...jointType.create(), connectedEntity: frame },
+      { ...samples.relayType.create(), targetId: frame },
       { ...scriptType.create(), props: { target: lamp, label: 'hello', speed: 2 } },
       { ...waterType.create(), sun: { kind: 'light', entity: lamp } },
       { ...createLight('point') },
@@ -715,7 +509,7 @@ describe('the references of every type', () => {
 
     const renamed = renameEntityReferences(registries, components, rename);
 
-    expect(renamed[0]).toEqual({ ...components[0], connectedEntity: copyOfFrame });
+    expect(renamed[0]).toEqual({ ...components[0], targetId: copyOfFrame });
     expect(renamed[1]).toEqual({ ...components[1], props: { target: copyOfLamp, label: 'hello', speed: 2 } });
     expect(renamed[2]).toEqual({ ...components[2], sun: { kind: 'light', entity: copyOfLamp } });
     expect(renamed[3]).toBe(components[3]);

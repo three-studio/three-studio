@@ -66,13 +66,13 @@ describe('assembling build.json', () => {
     const a = { entry: asset(fixedId('asset', 'tex-a'), 'texture', 'assets/textures/a.png'), path: 'textures/a.1.png' };
     const b = { entry: asset(fixedId('asset', 'tex-b'), 'texture', 'assets/textures/b.png'), path: 'textures/b.2.png' };
     const stone = { version: 1, material: { color: '#a' } };
-    const ice = { version: 1, material: { friction: 0 } };
+    const slow = { version: 1, material: { gain: 0 } };
 
     // Each kind and each document in one order, and in the other: a record keeps the order it was filled in.
     const one = assembleManifest(
       contents({
         assets: [a, b],
-        libraries: { material: { 'mat-a': stone, 'mat-b': stone }, physicsMaterial: { 'pm-a': ice, 'pm-b': ice } },
+        libraries: { material: { 'mat-a': stone, 'mat-b': stone }, 'sample.tuning': { 'tn-a': slow, 'tn-b': slow } },
         bundles: new Map([
           ['prefab', 'prefabs.1.bin'],
           ['script', 'scripts.2.mjs'],
@@ -82,7 +82,7 @@ describe('assembling build.json', () => {
     const other = assembleManifest(
       contents({
         assets: [b, a],
-        libraries: { physicsMaterial: { 'pm-b': ice, 'pm-a': ice }, material: { 'mat-b': stone, 'mat-a': stone } },
+        libraries: { 'sample.tuning': { 'tn-b': slow, 'tn-a': slow }, material: { 'mat-b': stone, 'mat-a': stone } },
         bundles: new Map([
           ['script', 'scripts.2.mjs'],
           ['prefab', 'prefabs.1.bin'],
@@ -90,8 +90,8 @@ describe('assembling build.json', () => {
       }),
     );
     expect(JSON.stringify(other)).toBe(JSON.stringify(one));
-    expect(Object.keys(one.libraries)).toEqual(['material', 'physicsMaterial']);
-    expect(Object.keys(one.libraries['physicsMaterial'] ?? {})).toEqual(['pm-a', 'pm-b']);
+    expect(Object.keys(one.libraries)).toEqual(['material', 'sample.tuning']);
+    expect(Object.keys(one.libraries['sample.tuning'] ?? {})).toEqual(['tn-a', 'tn-b']);
   });
 
   it('leaves out a kind with nothing to ship, and is read back whole by the player’s decoder', () => {

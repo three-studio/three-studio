@@ -15,6 +15,7 @@ import { fixedId } from '../src/ids';
 import type { StagedFile } from '../src/assets/import';
 import { activateCore } from '../src/activate';
 import { createCoreRegistries } from '../src/registries';
+import * as samples from '../../../test/samples/core';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
@@ -52,14 +53,16 @@ describe('the importer registry', () => {
     expect(assetKindForFile(registries, 'legacy.json')).toBe('material');
   });
 
-  it('a physics material is a kind of its own, and every other .json is still a material', () => {
-    expect(assetKindForFile(registries, 'Ice.physics-material.json')).toBe('physicsMaterial');
-    expect(assetKindForFile(registries, 'Stone.material.json')).toBe('material');
-    expect(assetKindForFile(registries, 'legacy.json')).toBe('material');
+  it('takes a module’s kind by the suffix it says, and every other .json is still a material', () => {
+    const own = builtInRegistries();
+    samples.activate(own);
+    expect(assetKindForFile(own, 'Slow.tuning.json')).toBe('sample.tuning');
+    expect(assetKindForFile(own, 'Stone.material.json')).toBe('material');
+    expect(assetKindForFile(own, 'legacy.json')).toBe('material');
 
-    expect(assetDisplayName(registries, 'Ice.physics-material.json')).toBe('Ice');
-    expect(kindInfo('physicsMaterial').directory).toBe('physics-materials');
-    expect(defaultSettings(registries, 'physicsMaterial')).toEqual({ kind: 'physicsMaterial' });
+    expect(assetDisplayName(own, 'Slow.tuning.json')).toBe('Slow');
+    expect(assetKindInfo(own).get('sample.tuning')?.directory).toBe('tunings');
+    expect(defaultSettings(own, 'sample.tuning')).toEqual({ kind: 'sample.tuning' });
   });
 
   it('takes nothing it has no importer for, sidecars included', () => {
@@ -137,7 +140,7 @@ describe('per-format defaults', () => {
 
   it('labels a format by its importer, else by its kind', () => {
     expect(importerForFile(registries, 'tree.fbx')?.label).toBe('FBX');
-    expect(importerForFile(registries, 'Bounce.physics-material.json')?.label).toBe('Physics material');
+    expect(importerForFile(registries, 'Stone.material.json')?.label).toBe('Material');
   });
 
   it('falls back to the first importer of the kind when there is no file name', () => {

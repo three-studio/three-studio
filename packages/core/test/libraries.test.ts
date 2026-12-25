@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   MATERIAL_ASSET_VERSION,
-  PHYSICS_MATERIAL_ASSET_VERSION,
   assertDefined,
   createAssetId,
   createMaterial,
   createMeshEntity,
-  createPhysicsMaterial,
   createPrefabDoc,
   decodeLibraries,
   documentsOf,
@@ -14,7 +12,6 @@ import {
   fixedId,
   jsonOf,
   materialKind,
-  physicsMaterialKind,
   prefabJsonOf,
   prefabKind,
   readDocument,
@@ -26,6 +23,7 @@ import {
   type Decoded,
   type Libraries,
 } from '../src';
+import * as samples from '../../../test/samples/core';
 import { builtInRegistries } from './registries';
 
 /*
@@ -36,8 +34,9 @@ import { builtInRegistries } from './registries';
  */
 
 const registries = builtInRegistries();
+samples.activate(registries);
 const STONE = fixedId('asset', 'stone');
-const ICE = fixedId('asset', 'ice');
+const SLOW = fixedId('asset', 'slow');
 const CRATE = fixedId('asset', 'crate');
 
 const box = createMeshEntity('box');
@@ -53,10 +52,10 @@ describe('a document’s file', () => {
     expect(text).toBe(stableJson({ version: MATERIAL_ASSET_VERSION, material }));
     expect(readDocument(registries, materialKind, text, STONE)).toEqual({ ok: true, value: material });
 
-    const ice = { ...createPhysicsMaterial(), friction: 0.02 };
-    const iceText = writeDocument(registries, physicsMaterialKind, ice);
-    expect(iceText).toBe(stableJson({ version: PHYSICS_MATERIAL_ASSET_VERSION, material: ice }));
-    expect(readDocument(registries, physicsMaterialKind, iceText, ICE)).toEqual({ ok: true, value: ice });
+    const slow = { ...samples.tuningOf(null), gain: 0.02 };
+    const slowText = writeDocument(registries, samples.tuningKind, slow);
+    expect(slowText).toBe(stableJson({ version: 1, material: slow }));
+    expect(readDocument(registries, samples.tuningKind, slowText, SLOW)).toEqual({ ok: true, value: slow });
   });
 
   it('is a prefab’s with no id of its own, read under the one it is given', () => {
@@ -67,13 +66,13 @@ describe('a document’s file', () => {
   });
 
   it('is refused at another version in one line, and at the path of a field missing or unknown', () => {
-    const read = (text: string) => faults(readDocument(registries, physicsMaterialKind, text, createAssetId()));
-    const ice = createPhysicsMaterial();
-    expect(read(JSON.stringify({ version: 7, material: { friction: 'none' } }))).toEqual([
+    const read = (text: string) => faults(readDocument(registries, samples.tuningKind, text, createAssetId()));
+    const slow = samples.tuningOf(null);
+    expect(read(JSON.stringify({ version: 7, material: { gain: 'none' } }))).toEqual([
       'version: written in format 7; this build reads format 1 and does not convert it',
     ]);
-    expect(read(JSON.stringify({ version: 1, material: { ...ice, friction: undefined, size: 3 } }))).toEqual([
-      'material.friction: is missing',
+    expect(read(JSON.stringify({ version: 1, material: { ...slow, gain: undefined, size: 3 } }))).toEqual([
+      'material.gain: is missing',
       'material.size: is no field this build reads',
     ]);
     expect(read(JSON.stringify({ version: 1 }))).toEqual(['material: is missing']);
@@ -94,9 +93,9 @@ describe('documents held by kind', () => {
     expect(documentsOf(libraries, materialKind).get(STONE)?.color).toBe('#c08040');
     expect(documentsOf(libraries, prefabKind)).toEqual(new Map([[CRATE, crate]]));
     expect(documentsOf(libraries, prefabKind).get(CRATE)?.entities).toBeInstanceOf(Map);
-    expect(documentsOf(libraries, physicsMaterialKind).size).toBe(0);
+    expect(documentsOf(libraries, samples.tuningKind).size).toBe(0);
     // Written again, as a build is: the values that were read, and no kind that holds nothing.
-    const empty: Libraries = new Map([...libraries, ['physicsMaterial', { format: assertDefined(physicsMaterialKind.library, 'its format'), documents: new Map() }]]);
+    const empty: Libraries = new Map([...libraries, ['sample.tuning', { format: assertDefined(samples.tuningKind.library, 'its format'), documents: new Map() }]]);
     expect(JSON.parse(jsonOf(encodeLibraries(registries, empty)))).toEqual(values());
   });
 
@@ -112,13 +111,13 @@ describe('documents held by kind', () => {
     const read = decodeLibraries(
       registries,
       {
-        material: { ...material, [ICE]: { version: MATERIAL_ASSET_VERSION, material: { ...createMaterial(), roughness: 'rough' } } },
+        material: { ...material, [SLOW]: { version: MATERIAL_ASSET_VERSION, material: { ...createMaterial(), roughness: 'rough' } } },
         prefab: { [CRATE]: { ...prefab[CRATE], version: 1 } },
       },
       ['libraries'],
     );
     expect(faults(read)).toEqual([
-      expect.stringMatching(/^libraries\.material\.ice\.material\.roughness: expected a finite number, found "rough"$/),
+      expect.stringMatching(/^libraries\.material\.slow\.material\.roughness: expected a finite number, found "rough"$/),
       expect.stringMatching(/^libraries\.prefab\.crate\.version: written in format 1/),
     ]);
 

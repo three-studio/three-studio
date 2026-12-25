@@ -12,7 +12,6 @@ import {
   fixedId,
   insertEntity,
   instancedId,
-  jointType,
   liveScene,
   mergeScene,
   placePrefab,
@@ -25,10 +24,12 @@ import {
   type Transform,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { prefabWith, sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+samples.activate(registries);
 
 /*
  * A running world edits its scene: a game spawns, destroys and instantiates
@@ -52,11 +53,11 @@ function treePrefab(): PrefabDoc {
   return { ...prefabWith('Tree', [trunk, leaves], trunk.entity.id), id: TREE };
 }
 
-/** A floor with a door hinged on it and a tree planted on it: a reference to rename, and a prefab inside a prefab. */
+/** A floor with a door that names it and a tree planted on it: a reference to rename, and a prefab inside a prefab. */
 function roomPrefab(): { prefab: PrefabDoc; floor: EntityId; door: EntityId; planted: EntityId } {
   const floor = createMeshEntity('plane');
   floor.entity.name = 'Floor';
-  const door = createEntity('Door', [{ ...jointType.create(), connectedEntity: floor.entity.id }]);
+  const door = createEntity('Door', [{ ...samples.relayType.create(), targetId: floor.entity.id }]);
   const planted = createEntity('Planted tree', [createPrefabInstance(TREE)]);
   for (const child of [door, planted]) child.entity.parent = floor.entity.id;
   floor.entity.children = [door.entity.id, planted.entity.id];
@@ -121,7 +122,7 @@ describe("a running world's scene", () => {
     const live = liveScene(scene);
     const spawned = createMeshEntity('cylinder');
     expect(insertEntity(live, spawned, parent.entity.id)).toBe(true);
-    putComponent(live, child.entity.id, { ...jointType.create(), connectedEntity: parent.entity.id });
+    putComponent(live, child.entity.id, { ...samples.relayType.create(), targetId: parent.entity.id });
     expect(deleteComponent(live, parent.entity.id, mesh.id)).toBe(true);
     expect(removeSubtree(live, child.entity.id)).toEqual([child.entity.id]);
 
@@ -248,7 +249,7 @@ describe('placing a prefab into a running scene', () => {
 
     expect(live.entities).toEqual(expected.entities);
     expect(live.components).toEqual(expected.components);
-    expect(findComponent(live, instancedId(root, room.door), 'joint')?.connectedEntity).toBe(
+    expect(findComponent(live, instancedId(root, room.door), 'sample.relay')?.targetId).toBe(
       instancedId(root, room.floor),
     );
     expect(live.entities.has(instancedId(instancedId(root, room.planted), tree.root))).toBe(true);

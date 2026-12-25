@@ -8,22 +8,22 @@ import {
   createAssetId,
   createMaterial,
   createMeshEntity,
-  createPhysicsMaterial,
   createPrefabDoc,
   documentsOf,
   fixedId,
   materialKind,
-  physicsMaterialKind,
   prefabKind,
   writeDocument,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { createDocument, readLibraries, readLibraryTexts, saveDocument } from '../src/assets/assetLibraries';
 import { hashFile } from '../src/assets/assetFiles';
 import { builtInRegistries, sidecarText } from './registries';
 import { scanAssets } from './scan';
 
 const registries = builtInRegistries();
+samples.activate(registries);
 
 /*
  * Every library kind's documents, read, created and saved through its kind's
@@ -36,9 +36,8 @@ async function project(): Promise<string> {
   return mkdtemp(join(tmpdir(), 'studio-libraries-'));
 }
 
-
 /** Puts a document's file and its sidecar, by hand: a file this build did not write. */
-async function put(root: string, path: string, id: string, kind: 'material' | 'physicsMaterial', text: string): Promise<void> {
+async function put(root: string, path: string, id: string, kind: 'material' | 'sample.tuning', text: string): Promise<void> {
   const file = join(root, ASSETS_DIR, path);
   await mkdir(join(file, '..'), { recursive: true });
   await writeFile(file, text, 'utf8');
@@ -76,7 +75,9 @@ describe('a document read in this process', () => {
     const libraries = await readLibraries(registries, root, (await scanAssets(registries, root)).assets);
 
     // Every library kind, one with no file of its own among them.
-    expect([...libraries.keys()].sort()).toEqual(['material', 'physicsMaterial', 'prefab']);
+    expect([...libraries.keys()].sort()).toEqual(
+      registries.assetKinds.values().flatMap(({ id, library }) => (library === undefined ? [] : [id])).sort(),
+    );
     const documents = documentsOf(libraries, materialKind);
     expect([...documents.keys()]).toEqual([STONE]);
     expect(documents.get(STONE)?.color).toBe(createMaterial().color);
@@ -93,28 +94,28 @@ describe('a document a window writes', () => {
   it('is created under the window’s id with its sidecar, then saved in place, its hash in step', async () => {
     const root = await project();
     const id = createAssetId();
-    const file = join(root, ASSETS_DIR, 'physics-materials', 'Ice.physics-material.json');
+    const file = join(root, ASSETS_DIR, 'tunings', 'Slow.tuning.json');
 
-    const created = await createDocument(registries, root, 'physicsMaterial', 'Ice', writeDocument(registries, physicsMaterialKind, createPhysicsMaterial()), id);
-    expect(created).toMatchObject({ addedFolders: ['physics-materials'], read: ['assets/physics-materials/Ice.physics-material.json'] });
-    expect(JSON.parse(await readFile(`${file}${ASSET_META_SUFFIX}`, 'utf8'))).toMatchObject({ id, kind: 'physicsMaterial' });
+    const created = await createDocument(registries, root, 'sample.tuning', 'Slow', writeDocument(registries, samples.tuningKind, samples.tuningOf(null)), id);
+    expect(created).toMatchObject({ addedFolders: ['tunings'], read: ['assets/tunings/Slow.tuning.json'] });
+    expect(JSON.parse(await readFile(`${file}${ASSET_META_SUFFIX}`, 'utf8'))).toMatchObject({ id, kind: 'sample.tuning' });
 
-    const icy = { ...createPhysicsMaterial(), friction: 0.05 };
-    await saveDocument(registries, root, 'physicsMaterial', 'assets/physics-materials/Ice.physics-material.json', writeDocument(registries, physicsMaterialKind, icy));
+    const slower = { ...samples.tuningOf(null), gain: 0.05 };
+    await saveDocument(registries, root, 'sample.tuning', 'assets/tunings/Slow.tuning.json', writeDocument(registries, samples.tuningKind, slower));
 
-    expect(await readFile(file, 'utf8')).toBe(writeDocument(registries, physicsMaterialKind, icy));
+    expect(await readFile(file, 'utf8')).toBe(writeDocument(registries, samples.tuningKind, slower));
     expect(JSON.parse(await readFile(`${file}${ASSET_META_SUFFIX}`, 'utf8'))).toMatchObject({ id, hash: await hashFile(file) });
   });
 
   it('is created in the folder it is asked for, made if there is none', async () => {
     const root = await project();
-    const ice = writeDocument(registries, physicsMaterialKind, createPhysicsMaterial());
+    const slow = writeDocument(registries, samples.tuningKind, samples.tuningOf(null));
 
-    const created = await createDocument(registries, root, 'physicsMaterial', 'Ice', ice, createAssetId(), 'props/rink');
+    const created = await createDocument(registries, root, 'sample.tuning', 'Slow', slow, createAssetId(), 'props/masts');
 
-    expect(created).toMatchObject({ addedFolders: ['props', 'props/rink'], read: ['assets/props/rink/Ice.physics-material.json'] });
-    expect(await readFile(join(root, ASSETS_DIR, 'props/rink/Ice.physics-material.json'), 'utf8')).toBe(ice);
-    await expect(createDocument(registries, root, 'physicsMaterial', 'Ice', ice, createAssetId(), '../..')).rejects.toThrow();
+    expect(created).toMatchObject({ addedFolders: ['props', 'props/masts'], read: ['assets/props/masts/Slow.tuning.json'] });
+    expect(await readFile(join(root, ASSETS_DIR, 'props/masts/Slow.tuning.json'), 'utf8')).toBe(slow);
+    await expect(createDocument(registries, root, 'sample.tuning', 'Slow', slow, createAssetId(), '../..')).rejects.toThrow();
   });
 
   it('is refused, each fault named, when its format refuses it, and nothing is written', async () => {

@@ -825,7 +825,7 @@ describe('a tunable field', () => {
 });
 
 describe('an object an asset fills', () => {
-  /** A material its material asset fills, and inside a trim a paint its physics material fills. */
+  /** A material its material asset fills, and inside a trim a paint its tuning fills. */
   const linked = {
     materialId: { type: 'asset', label: 'Material asset', kind: 'material' },
     material: {
@@ -838,7 +838,7 @@ describe('an object an asset fills', () => {
       type: 'object',
       label: 'Trim',
       fields: {
-        paintId: { type: 'asset', label: 'Paint asset', kind: 'physicsMaterial' },
+        paintId: { type: 'asset', label: 'Paint asset', kind: 'sample.tuning' },
         paint: {
           type: 'object',
           label: 'Paint',
@@ -852,7 +852,7 @@ describe('an object an asset fills', () => {
   it('is planned: where it sits, where the asset that fills it sits, that asset\'s kind and the object\'s label', () => {
     expect(planFields(linked).links).toEqual([
       { object: ['material'], by: ['materialId'], kind: 'material', label: 'Material' },
-      { object: ['trim', 'paint'], by: ['trim', 'paintId'], kind: 'physicsMaterial', label: 'Paint' },
+      { object: ['trim', 'paint'], by: ['trim', 'paintId'], kind: 'sample.tuning', label: 'Paint' },
     ]);
     expect(plan.links).toEqual([]);
     expect(lampPlan.links).toEqual([]);
@@ -872,7 +872,7 @@ describe('an object an asset fills', () => {
     } as const satisfies Schema;
 
     expect(planFields(finish).links).toEqual([
-      { object: ['finish', 'paint'], by: ['finish', 'paintId'], kind: 'physicsMaterial', label: 'Paint' },
+      { object: ['finish', 'paint'], by: ['finish', 'paintId'], kind: 'sample.tuning', label: 'Paint' },
     ]);
   });
 

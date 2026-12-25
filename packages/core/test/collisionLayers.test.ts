@@ -1,12 +1,19 @@
 import {
   createDefaultLayer,
-  physicsLayers,
+  decodeProjectSettings,
   layerNamesProblem,
   layersTouch,
+  physicsLayers,
+  readSettings,
   setLayersTouch,
+  withSetting,
+  MAX_COLLISION_LAYERS,
   type CollisionLayer,
 } from '../src/index';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import { builtInRegistries } from './registries';
+
+const registries = builtInRegistries();
 
 /*
  * The matrix is stored as what passes through: each layer lists the layers it
@@ -106,3 +113,41 @@ describe('a table that can be saved', () => {
   });
 });
 
+describe("a project's layers", () => {
+  const read = (json: Record<string, unknown>) => decodeProjectSettings(registries, json);
+
+  it('are refused in words when Default is not first', () => {
+    const { refused } = readSettings(registries, 'project', { 'physics.layers': [{ id: 'water', name: 'Water', ignores: [] }] }, []);
+    expect(refused).toMatchObject([{ path: ['physics.layers'], message: 'expected "default" first, found "water"' }]);
+  });
+
+  it('are a list of layers, Default alone where nothing is said', () => {
+    expectTypeOf(physicsLayers.default).toEqualTypeOf<{ id: string; name: string; ignores: string[] }[]>();
+    expect(withSetting({}, physicsLayers, [{ id: 'default', name: 'Default', ignores: [] }])).toEqual({});
+  });
+
+  it('reads the layers as the editor writes them', () => {
+    const table = [createDefaultLayer(), { id: 'ghost', name: 'Ghost', ignores: ['default'] }];
+    const decoded = read({ 'physics.layers': table });
+
+    expect(decoded.ok && decoded.value.get(physicsLayers)).toEqual(table);
+  });
+
+  it.each([
+    ['without Default first', [{ id: 'ghost', name: 'Ghost', ignores: [] }, createDefaultLayer()]],
+    [
+      `of ${MAX_COLLISION_LAYERS + 1}`,
+      [createDefaultLayer(), ...Array.from({ length: MAX_COLLISION_LAYERS }, (_, index) => ({ id: `l${index}`, name: `L${index}`, ignores: [] }))],
+    ],
+    ['with a repeated id', [createDefaultLayer(), { id: 'ghost', name: 'Ghost', ignores: [] }, { id: 'ghost', name: 'Ghost 2', ignores: [] }]],
+    ['with an empty id', [createDefaultLayer(), { id: '', name: 'Nobody', ignores: [] }]],
+    ['ignoring a layer it lacks', [{ ...createDefaultLayer(), ignores: ['ghost'] }]],
+    ['with two layers of one name', [createDefaultLayer(), { id: 'a', name: 'Ghost', ignores: [] }, { id: 'b', name: 'Ghost', ignores: [] }]],
+    ['empty', []],
+  ])('refuses a table of layers %s, as one fault of the table', (_what, table) => {
+    expect(read({ 'physics.layers': table })).toEqual({
+      ok: false,
+      diagnostics: [{ code: 'field.invalid', message: expect.any(String), path: ['settings', 'physics.layers'] }],
+    });
+  });
+});

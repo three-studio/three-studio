@@ -1,9 +1,7 @@
 import {
   createEntity,
-  jointType,
   createPrefabInstance,
   createMaterial,
-  colliderType,
   modelType,
   scriptType,
   createMeshEntity,
@@ -92,15 +90,15 @@ describe('who uses an asset', () => {
     expect(isUsed(findAssetUsage(registries, fixedId('asset', 'audio-1'), scene, new Map()))).toBe(false);
   });
 
-  it('a physics material is used by the colliders that link it, ships with their scene, and is a broken reference once gone', () => {
-    const ice = fixedId('asset', 'ice');
-    const puck = createEntity('Puck', [{ ...colliderType.create(), materialId: ice }]);
-    const scene = sceneWith([puck]);
+  it('a document that fills an object is used by what links it, ships with their scene, and is a broken reference once gone', () => {
+    const slow = fixedId('asset', 'slow');
+    const relay = createEntity('Relay', [{ ...samples.relayType.create(), tuningId: slow }]);
+    const scene = sceneWith([relay]);
 
-    expect(findAssetUsage(registries, ice, scene, new Map()).entities).toEqual([puck.entity.id]);
-    expect(collectSceneAssets(registries, scene, new Map())).toContain(ice);
+    expect(findAssetUsage(registries, slow, scene, new Map()).entities).toEqual([relay.entity.id]);
+    expect(collectSceneAssets(registries, scene, new Map())).toContain(slow);
     expect(findBrokenReferences(registries, scene, new Set())).toEqual([
-      { entityId: puck.entity.id, assetId: ice },
+      { entityId: relay.entity.id, assetId: slow },
     ]);
   });
 
@@ -212,28 +210,28 @@ describe('what one entity names that is gone', () => {
     expect(brokenReferencesOf(registries, scene, plain.entity.id, holds([]))).toBe(first);
   });
 
-  it('names the type of a joint naming an entity the scene does not have', () => {
+  it('names the type of a component naming an entity the scene does not have', () => {
     const frame = createEntity('Frame');
-    const door = createEntity('Door', [{ ...jointType.create(), connectedEntity: fixedId('entity', 'gone') }]);
-    const free = createEntity('Free', [jointType.create()]);
-    const held = createEntity('Held', [{ ...jointType.create(), connectedEntity: frame.entity.id }]);
+    const door = createEntity('Door', [{ ...samples.relayType.create(), targetId: fixedId('entity', 'gone') }]);
+    const free = createEntity('Free', [samples.relayType.create()]);
+    const held = createEntity('Held', [{ ...samples.relayType.create(), targetId: frame.entity.id }]);
     const scene = sceneWith([frame, door, free, held]);
     const of = (id: typeof door.entity.id) => brokenReferencesOf(registries, scene, id, holds([])).entitiesNamedBy;
 
-    expect(of(door.entity.id)).toEqual(['joint']);
+    expect(of(door.entity.id)).toEqual(['sample.relay']);
     expect(of(free.entity.id)).toEqual([]);
     expect(of(held.entity.id)).toEqual([]);
   });
 
   it('reaches what a prefab places, through the expanded scene', () => {
-    const door = createEntity('Door', [{ ...jointType.create(), connectedEntity: fixedId('entity', 'gone') }]);
+    const door = createEntity('Door', [{ ...samples.relayType.create(), targetId: fixedId('entity', 'gone') }]);
     const prefab = prefabWith('Door', [door], door.entity.id);
     const host = createEntity('Doorway', [createPrefabInstance(PREFAB)]);
 
     const { scene } = expandPrefabs(registries, sceneWith([host]), new Map([[PREFAB, prefab]]));
 
     const placed = instancedId(host.entity.id, door.entity.id);
-    expect(brokenReferencesOf(registries, scene, placed, holds([PREFAB])).entitiesNamedBy).toEqual(['joint']);
+    expect(brokenReferencesOf(registries, scene, placed, holds([PREFAB])).entitiesNamedBy).toEqual(['sample.relay']);
     expect(brokenReferencesOf(registries, scene, host.entity.id, holds([PREFAB]))).toEqual({ assets: [], entitiesNamedBy: [] });
   });
 });

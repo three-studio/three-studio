@@ -1,7 +1,6 @@
 import {
   assertDefined,
   componentsOfType,
-  colliderType,
   createCameraEntity,
   createComponent,
   createEmptyScene,
@@ -11,7 +10,6 @@ import {
   createMeshComponent,
   createMeshEntity,
   createPrefabInstance,
-  rigidbodyType,
   decodeScene,
   fixedId,
   insertEntity,
@@ -24,10 +22,12 @@ import {
   type SceneDoc,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+samples.activate(registries);
 /** Every type this build knows, in the order it registered them. */
 const TYPES = registries.components.values().map((definition) => definition.id);
 
@@ -70,8 +70,8 @@ function bothWays(): [SceneDoc, SceneDoc] {
   const meshOnBeta = createMeshComponent('box');
   // Two of one type on one entity: the only object key order in this format
   // that anything ever read back.
-  const hullOne = colliderType.create();
-  const hullTwo = colliderType.create();
+  const relayOne = samples.relayType.create();
+  const relayTwo = samples.relayType.create();
 
   const rootOrder = [alpha.id, beta.id];
 
@@ -80,14 +80,14 @@ function bothWays(): [SceneDoc, SceneDoc] {
   first.entities.set(beta.id, beta);
   putComponent(first, alpha.id, meshOnAlpha);
   putComponent(first, beta.id, meshOnBeta);
-  putComponent(first, alpha.id, hullOne);
-  putComponent(first, alpha.id, hullTwo);
+  putComponent(first, alpha.id, relayOne);
+  putComponent(first, alpha.id, relayTwo);
 
   const second: SceneDoc = { ...createEmptyScene(), id: fixedId('scene', 'scene'), rootOrder };
   second.entities.set(beta.id, beta);
   second.entities.set(alpha.id, alpha);
-  putComponent(second, alpha.id, hullTwo);
-  putComponent(second, alpha.id, hullOne);
+  putComponent(second, alpha.id, relayTwo);
+  putComponent(second, alpha.id, relayOne);
   putComponent(second, beta.id, meshOnBeta);
   putComponent(second, alpha.id, meshOnAlpha);
 
@@ -196,8 +196,8 @@ describe('a scene through a file', () => {
    * written as a file.
    */
   function written(): { json: string; unknownOn: string } {
-    const parent = createEntity('Parent', [createMeshComponent('box'), colliderType.create()]);
-    const child = createEntity('Child', [rigidbodyType.create()]);
+    const parent = createEntity('Parent', [createMeshComponent('box'), samples.relayType.create()]);
+    const child = createEntity('Child', [samples.beaconType.create()]);
     const crate = createEntity('Crate', [createPrefabInstance(fixedId('asset', 'prefab-1'))]);
     const everything = createEntity(
       'Everything',

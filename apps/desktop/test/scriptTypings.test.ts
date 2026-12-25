@@ -12,15 +12,14 @@ import { importable, refusedBy } from './typingsProbe';
  * they claim to describe.
  *
  * Generated from the registries the editor window runs — the kernel's members,
- * then each contribution's, physics' and each module's — and written by the main
- * process. They are not the runtime's own declarations: a user's project
- * cannot resolve `three` or `@three-studio/core`, so `Object3D` is published
- * as `any` and three's vectors as the fields and the methods a script writes
- * them with. That makes them a second statement of the same API — and the only
- * reason the copy is acceptable is this test, which fails the moment the two
- * stop agreeing.
+ * then each contribution's — and written by the main process. They are not the
+ * runtime's own declarations: a user's project cannot resolve `three` or
+ * `@three-studio/core`, so `Object3D` is published as `any` and three's vectors
+ * as the fields and the methods a script writes them with. That makes them a
+ * second statement of the same API — and the only reason the copy is acceptable
+ * is this test, which fails the moment the two stop agreeing.
  *
- * What a module publishes of its own is its own tests' to hold, by the same
+ * What a feature publishes of its own is its own tests' to hold, by the same
  * compiler (`typingsProbe.ts`).
  */
 
@@ -39,9 +38,9 @@ const registries = runtimeRegistries();
  *
  * Assignability one way only — the real thing must satisfy what was published —
  * because the narrowing is deliberate and the reverse would fail on every bit
- * of it. `StudioInput` and `StudioBody` exist under no other name, so a probe
- * that somehow resolved the real `@three-studio/runtime` instead of the
- * generated module fails to compile rather than passing on nothing.
+ * of it. `StudioInput` exists under no other name, so a probe that somehow
+ * resolved the real `@three-studio/runtime` instead of the generated module
+ * fails to compile rather than passing on nothing.
  */
 const PROBE = `import type {
   Behaviour as Published,
@@ -54,16 +53,8 @@ const PROBE = `import type {
   SceneApi as PublishedScenes,
   ScriptPropertyDef as PublishedProperty,
   StudioInput,
-  StudioBody,
-  StudioJoint,
-  StudioPhysics,
   Vec3Like as PublishedVec,
   QuatLike as PublishedQuat,
-  CharacterController as PublishedCharacter,
-  CharacterSettings as PublishedSettings,
-  Collision as PublishedCollision,
-  QueryFilter as PublishedFilter,
-  RaycastHit as PublishedHit,
   ComponentTypes as PublishedComponents,
   PlaceOptions as PublishedPlace,
   SpawnOptions as PublishedSpawn,
@@ -73,18 +64,8 @@ import type { Behaviour } from ${importable('packages/runtime/src/scripting/Scri
 import type { Entity, EntityTransform, Message, PlaceOptions, ScriptWorld, SpawnOptions } from ${importable('packages/runtime/src/scripting/Entity')};
 import type { SceneApi } from ${importable('packages/runtime/src/sceneApi')};
 import type { Input } from ${importable('packages/runtime/src/input/Input')};
-import type {
-  BodyHandle,
-  CharacterController,
-  CharacterSettings,
-  Collision,
-  JointHandle,
-  QuatLike,
-  QueryFilter,
-  RaycastHit,
-  Vec3Like,
-} from ${importable('packages/runtime/src/physics/PhysicsApi')};
-import type { ScriptPhysics } from ${importable('packages/runtime/src/physics/scriptMembers')};
+import type { QuatLike, Vec3Like } from ${importable('packages/runtime/src/vectors')};
+import type {} from ${importable('packages/runtime/src/physics/scriptMembers')};
 import type { FieldDef } from ${importable('packages/core/src/fields')};
 import type { ComponentTypes } from ${importable('packages/core/src/index')};
 
@@ -124,47 +105,16 @@ export const c1: SceneApi = publishedScenes;
 export const d: StudioInput = input;
 export const f: PublishedProperty = property;
 
-declare const body: BodyHandle;
-declare const physics: ScriptPhysics;
-declare const character: CharacterController;
 declare const vec: Vec3Like;
 declare const publishedVec: PublishedVec;
 declare const quat: QuatLike;
 declare const publishedQuat: PublishedQuat;
-declare const settings: CharacterSettings;
-declare const publishedSettings: PublishedSettings;
 
-export const i: StudioBody = body;
-export const j: StudioPhysics = physics;
-export const k: PublishedCharacter = character;
 // Both ways: what a script builds is what the runtime reads, field for field.
 export const l: PublishedVec = vec;
 export const m: Vec3Like = publishedVec;
 export const n: PublishedQuat = quat;
 export const o: QuatLike = publishedQuat;
-export const p: PublishedSettings = settings;
-export const q: CharacterSettings = publishedSettings;
-
-declare const collision: Collision;
-declare const publishedCollision: PublishedCollision;
-
-// What the runtime hands a hook is what the script reads; the other way but for
-// the entity, which is one way, as \`Entity\` is.
-export const r: PublishedCollision = collision;
-export const s: Omit<Collision, 'other'> = publishedCollision;
-
-declare const hit: RaycastHit;
-declare const filter: QueryFilter;
-declare const publishedFilter: PublishedFilter;
-
-export const t: PublishedHit = hit;
-
-declare const joint: JointHandle;
-
-export const w: StudioJoint = joint;
-// Both ways: the filter a script builds is the one the runtime reads.
-export const u: PublishedFilter = filter;
-export const v: QueryFilter = publishedFilter;
 
 declare const components: ComponentTypes;
 
@@ -189,36 +139,7 @@ export const z1: PublishedMessage = message;
 export const z2: Message = publishedMessage;
 `;
 
-/** A script written for the entity a hook and a query give, and one written when they gave its id. */
-const TOUCHES = `import { Behaviour, type Collision, type Entity } from '@three-studio/runtime';
-
-export default class Door extends Behaviour {
-  key = '';
-
-  override onCollisionEnter({ other }: Collision) {
-    if (other.id === this.key) other.destroy();
-    this.physics.body(other)?.applyImpulse({ x: 0, y: 1, z: 0 });
-  }
-
-  override onTriggerExit(other: Entity) {
-    if (!other.alive) this.log(other.name);
-    const hit = this.physics.raycast({ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 1 }, 50);
-    if (hit?.entity.name === 'Door') hit.entity.send('open');
-    for (const found of this.physics.overlapSphere({ x: 0, y: 1, z: 0 }, 2)) found.send('wake');
-  }
-}
-`;
-const TOUCHES_BY_ID = TOUCHES.replace('other.id === this.key', 'other === this.key').replace('(other: Entity)', '(other: string)');
-
 describe('the generated script typings', () => {
-  it('give a script the entity it touches and finds, and mark the line that took its id', { timeout: 60_000 }, async () => {
-    const [now, before] = await Promise.all([TOUCHES, TOUCHES_BY_ID].map((script) => refusedBy(scriptTypings(registries), script)));
-
-    expect(now).toBe('');
-    expect(before).toMatch(/probe\.ts\(7,9\): error TS2367/);
-    expect(before).toMatch(/probe\.ts\(11,12\): error TS2416: Property 'onTriggerExit'/);
-  });
-
   it('compiles against the runtime they describe', { timeout: 60_000 }, async () => {
     expect(await refusedBy(scriptTypings(registries), PROBE)).toBe('');
   });
@@ -247,7 +168,5 @@ describe('the generated script typings', () => {
     // take the name, unpublished so a script cannot cancel its own timers.
     expect([...reserved].filter((name) => !published.has(name))).toEqual(['cancelTimers']);
     expect([...published].filter((name) => name !== 'properties' && !reserved.has(name))).toEqual([]);
-    // Physics' among them, which the host names nowhere.
-    expect(['body', 'physics', 'onCollisionEnter', 'onTriggerExit'].filter((name) => !published.has(name))).toEqual([]);
   });
 });

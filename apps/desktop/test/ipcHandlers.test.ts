@@ -5,14 +5,13 @@ import {
   ASSET_META_SUFFIX,
   ASSETS_DIR,
   CACHE_DIR,
-  PHYSICS_MATERIAL_ASSET_VERSION,
   PROJECT_FILE_NAME,
   assertDefined,
+  buildProfiles,
   createAssetId,
   createEmptyScene,
   createMaterial,
   createMeshEntity,
-  createPhysicsMaterial,
   createPrefabDoc,
   fixedId,
   decodeScene,
@@ -34,6 +33,7 @@ import {
 import { CHANNELS, EVENTS, SCRIPT_CHANNELS, contributedName, serveChannels, type HostHandle } from '@three-studio/host-api';
 import { createProject } from '@three-studio/project';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { createAppData } from '../src/main/appData';
 import { createAppSettings } from '../src/main/appSettings';
 import { createBackendHost, serveContributed } from '../src/main/backend';
@@ -45,6 +45,7 @@ import { builtInRegistries } from './registries';
 import { playerTemplates } from './templates';
 
 const registries = builtInRegistries();
+samples.activate(registries);
 
 /*
  * The handler table, driven.
@@ -251,36 +252,36 @@ describe('what a window sends is refused before anything is written', () => {
     expect(unwrap(readDocument(registries, materialKind, text, id), 'Material file').color).toBe('#00ff00');
   });
 
-  it('writes a physics material only as one, and refuses what is not', async () => {
+  it('writes a document of a module’s kind only as one, and refuses what is not', async () => {
     const { root, invoke } = await desk();
-    const path = 'assets/physics-materials/Ice.physics-material.json';
+    const path = 'assets/tunings/Slow.tuning.json';
     const file = join(root, ...path.split('/'));
     const stored = async (): Promise<unknown> => JSON.parse(await readFile(file, 'utf8'));
-    const ice = (material: unknown) => fileOf(material, PHYSICS_MATERIAL_ASSET_VERSION);
+    const tuning = (values: unknown) => fileOf(values, 1);
 
     await expect(
-      invoke(CHANNELS.assets.createDocument, 1, 'physicsMaterial', 'Ice', ice({ friction: 'slippery', restitutionCombine: 'sum' }), createAssetId(), ''),
-    ).rejects.toThrow('material.friction: expected a finite number');
+      invoke(CHANNELS.assets.createDocument, 1, 'sample.tuning', 'Slow', tuning({ gain: 'loud', signalId: 3 }), createAssetId(), ''),
+    ).rejects.toThrow('material.gain: expected a finite number');
     await expect(stat(file)).rejects.toThrow();
 
     const id = createAssetId();
-    await invoke(CHANNELS.assets.createDocument, 1, 'physicsMaterial', 'Ice', ice(createPhysicsMaterial()), id, '');
-    expect(await stored()).toEqual({ version: PHYSICS_MATERIAL_ASSET_VERSION, material: createPhysicsMaterial() });
-    expect(JSON.parse(await readFile(`${file}.meta.json`, 'utf8'))).toMatchObject({ id, kind: 'physicsMaterial' });
+    await invoke(CHANNELS.assets.createDocument, 1, 'sample.tuning', 'Slow', tuning(samples.tuningOf(null)), id, '');
+    expect(await stored()).toEqual({ version: 1, material: samples.tuningOf(null) });
+    expect(JSON.parse(await readFile(`${file}.meta.json`, 'utf8'))).toMatchObject({ id, kind: 'sample.tuning' });
 
     await expect(
-      invoke(CHANNELS.assets.saveDocument, 1, 'physicsMaterial', path, ice({ ...createPhysicsMaterial(), friction: 0.05, trap: 1 })),
+      invoke(CHANNELS.assets.saveDocument, 1, 'sample.tuning', path, tuning({ ...samples.tuningOf(null), gain: 0.05, trap: 1 })),
     ).rejects.toThrow('material.trap: is no field this build reads');
-    await invoke(CHANNELS.assets.saveDocument, 1, 'physicsMaterial', path, ice({ ...createPhysicsMaterial(), friction: 0.05 }));
+    await invoke(CHANNELS.assets.saveDocument, 1, 'sample.tuning', path, tuning({ ...samples.tuningOf(null), gain: 0.05 }));
     expect(await stored()).toEqual({
-      version: PHYSICS_MATERIAL_ASSET_VERSION,
-      material: { ...createPhysicsMaterial(), friction: 0.05 },
+      version: 1,
+      material: { ...samples.tuningOf(null), gain: 0.05 },
     });
 
     await invoke(CHANNELS.assets.createDocument, 1, 'material', 'Brick', fileOf(createMaterial()), createAssetId(), '');
     await expect(
-      invoke(CHANNELS.assets.saveDocument, 1, 'physicsMaterial', 'assets/materials/Brick.material.json', ice(createPhysicsMaterial())),
-    ).rejects.toThrow('is not a physics material asset');
+      invoke(CHANNELS.assets.saveDocument, 1, 'sample.tuning', 'assets/materials/Brick.material.json', tuning(samples.tuningOf(null))),
+    ).rejects.toThrow('is not a tuning asset');
   });
 
   it('writes the settings named, a default as no key, and keeps every other key as found', async () => {
@@ -325,8 +326,8 @@ describe('what a window sends is refused before anything is written', () => {
       'Project settings\nevil: is no project setting this build registers',
     );
     await expect(
-      invoke(CHANNELS.project.setSettings, 1, { 'physics.layers': [{ id: 'default', name: 'Default', ignores: [] }, { id: 'x', name: 3, ignores: [] }] }),
-    ).rejects.toThrow('physics.layers.1.name: expected a string, found 3');
+      invoke(CHANNELS.project.setSettings, 1, { 'build.profiles': [...buildProfiles.default, { ...buildProfiles.default[0], id: 'itch', name: 3 }] }),
+    ).rejects.toThrow('build.profiles.1.name: expected a string, found 3');
     // `Object.entries` walks a string one character at a time: unchecked, this
     // once wrote four profiles into `project.json` under the ids `0`…`3`.
     await expect(invoke(CHANNELS.project.setSettings, 1, { 'build.profiles': 'oops' })).rejects.toThrow(

@@ -1,13 +1,27 @@
 import {
-  jointType,
+  assertDefined,
+  colliderType,
+  componentEntities,
+  createEntity,
   createJointMotion,
+  createMeshEntity,
+  decodeScene,
+  findComponent,
   fixedId,
   jointFrame,
+  jointType,
+  rigidbodyType,
+  serializeScene,
   unwrap,
+  type ComponentDoc,
   type JointComponent,
+  type JointKind,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import { close } from './fixtures';
+import { adding, close, nest, one, sceneWith, typesAdding } from './fixtures';
+import { builtInRegistries } from './registries';
+
+const registries = builtInRegistries();
 
 /*
  * A joint holds the entity it names, and the frame its two bodies are held in.
@@ -45,3 +59,89 @@ describe('jointFrame', () => {
     }
   });
 });
+
+/** Each motion as `createJointMotion` made it, but its kind. */
+const MOTIONS = {
+  fixed: {},
+  hinge: {
+    axis: [0, 1, 0],
+    limits: { enabled: false, min: -Math.PI / 2, max: Math.PI / 2 },
+    motor: { enabled: false, speed: Math.PI / 2, maxForce: 1000 },
+  },
+  slider: { axis: [0, 1, 0], limits: { enabled: false, min: -1, max: 1 }, motor: { enabled: false, speed: 1, maxForce: 1000 } },
+  spring: { stiffness: 100, damping: 5 },
+} as const satisfies Record<JointKind, object>;
+
+describe('a joint', () => {
+  it('starts as a hinge held to the world, at its entity\'s middle', () => {
+    expect(jointType.create()).toEqual({
+      id: expect.any(String),
+      type: 'joint',
+      motion: { kind: 'hinge', ...MOTIONS.hinge },
+      connectedEntity: null,
+      anchor: [0, 0, 0],
+      enableCollision: false,
+    });
+  });
+
+  it.each(Object.entries(MOTIONS))('has a %s motion at the settings it had', (kind, settings) => {
+    const motion: unknown = { kind, ...settings };
+
+    expect(createJointMotion(jointKind(kind))).toEqual(motion);
+  });
+
+  it('comes back from a file equal, and names the body it is connected to', () => {
+    const frame = createEntity('Frame');
+    const joint = { ...jointType.create(), motion: createJointMotion('slider'), connectedEntity: frame.entity.id } satisfies ComponentDoc;
+    const door = createEntity('Door', [joint]);
+    const json = serializeScene(registries, sceneWith([frame, door]));
+
+    expect(findComponent(unwrap(decodeScene(registries, json), 'Scene file'), door.entity.id, 'joint')).toEqual(joint);
+    expect(componentEntities(registries, joint)).toEqual([frame.entity.id]);
+  });
+
+  it('refuses a motion this build does not know, and a malformed limit, naming where', () => {
+    const template = createEntity('Door', [jointType.create()]);
+    const file = JSON.parse(serializeScene(registries, sceneWith([template])));
+    const [id] = Object.keys(file.components.joint[template.entity.id]);
+    const where = `components.joint.${template.entity.id}.${id}`;
+    const stored = file.components.joint[template.entity.id][id ?? ''];
+    stored.motion.limits.min = 'low';
+
+    const refusal = (): unknown => unwrap(decodeScene(registries, JSON.stringify(file)), 'Scene file');
+    expect(refusal).toThrow(`${where}.motion.limits.min: expected a finite number, found "low"`);
+    stored.motion = { kind: 'ball' };
+    expect(refusal).toThrow(`${where}.motion.kind: expected one of "fixed", "hinge", "slider", "spring"`);
+  });
+
+  it('is at version 1', () => {
+    expect(jointType.version).toBe(1);
+  });
+});
+
+describe('the companions a joint brings', () => {
+  it('brings a dynamic Rigid Body to a Cube, and that body its Collider', () => {
+    const components = adding(registries, 'joint', createMeshEntity('box'));
+
+    expect(components?.map((component) => component.type)).toEqual(['joint', 'rigidbody', 'collider']);
+    expect(one(components, 'rigidbody')).toMatchObject({ bodyType: 'dynamic' });
+    expect(one(components, 'collider')).toMatchObject({ shape: { kind: 'box' } });
+  });
+
+  it('brings none to a child of a body, which moves with it', () => {
+    const hinge = createEntity('Hinge');
+    const door = nest(createEntity('Door', [rigidbodyType.create(), colliderType.create()]), hinge);
+
+    expect(typesAdding(registries, 'joint', hinge, sceneWith([door, hinge]))).toEqual(['joint']);
+  });
+
+  it('brings none beside a Rigid Body, and asks nothing of the body it finds', () => {
+    // The body has no collider: one is brought with a body, never to one.
+    expect(typesAdding(registries, 'joint', createEntity('Cart', [rigidbodyType.create()]))).toEqual(['joint']);
+  });
+});
+
+function jointKind(kind: string): JointKind {
+  const known = Object.keys(MOTIONS).find((key): key is JointKind => key === kind);
+  return assertDefined(known, `the motion ${kind}`);
+}

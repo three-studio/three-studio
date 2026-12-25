@@ -1,22 +1,51 @@
 import {
-  geometryField,
+  assertDefined,
+  assetDisplayName,
+  assetKindForFile,
+  assetKindInfo,
   colliderGeometry,
   colliderType,
+  collectSceneAssets,
+  componentAssets,
+  componentsFollowingDrawing,
+  conformPhysicsMaterial,
   createColliderShape,
+  createComponentForEntity,
+  createEntity,
+  createGeometry,
+  createMeshComponent,
   createMeshEntity,
   createModelEntity,
   createPhysicsMaterial,
+  decodeScene,
+  defaultSettings,
+  findComponent,
   fitColliderShape,
   fixedId,
+  geometryField,
+  importerForFile,
   linkedPhysicsMaterial,
   originAboveFeet,
+  physicsMaterialKind,
+  readDocument,
+  serializeScene,
+  stableJson,
+  unwrap,
+  writeDocument,
+  PHYSICS_MATERIAL_ASSET_VERSION,
   type BodyType,
   type ColliderShape,
+  type ColliderShapeKind,
+  type ComponentDoc,
   type GeometryKind,
   type MeshBuild,
   type Vec3,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import { sceneWith } from './fixtures';
+import { builtInRegistries } from './registries';
+
+const registries = builtInRegistries();
 
 /*
  * How far a collider hangs below the entity's origin.
@@ -346,7 +375,7 @@ describe('a collider made for its entity', () => {
 
   const tapered = (radiusTop: number, radiusBottom: number): ColliderShape => {
     const template = createMeshEntity('cylinder');
-    const mesh = template.components[0]!;
+    const mesh = assertDefined(template.components[0], 'the mesh it draws');
     if (mesh.type !== 'mesh' || mesh.geometry.kind !== 'cylinder') throw new Error('not a cylinder');
     mesh.geometry = { ...mesh.geometry, radiusTop, radiusBottom };
     return colliderType.createFor(template.components).shape;
@@ -402,3 +431,125 @@ describe('a collider’s physics material', () => {
     }
   });
 });
+
+/** Each shape as `createColliderShape` made it, but its kind. */
+const SHAPES = {
+  box: { size: [1, 1, 1], rounding: 0, center: [0, 0, 0], rotation: [0, 0, 0] },
+  sphere: { radius: 0.5, center: [0, 0, 0] },
+  capsule: { radius: 0.5, height: 2, center: [0, 0, 0], rotation: [0, 0, 0] },
+  cylinder: { radius: 0.5, height: 1, rounding: 0, center: [0, 0, 0], rotation: [0, 0, 0] },
+  cone: { radius: 0.5, height: 1, rounding: 0, center: [0, 0, 0], rotation: [0, 0, 0] },
+  mesh: { build: 'triangles' },
+} as const satisfies Record<ColliderShapeKind, object>;
+
+describe('a collider', () => {
+  it('starts as a 1 m box of the default material, on the default layer', () => {
+    expect(colliderType.create()).toEqual({
+      id: expect.any(String),
+      type: 'collider',
+      shape: { kind: 'box', ...SHAPES.box },
+      isSensor: false,
+      layer: 'default',
+      materialId: null,
+      material: { friction: 0.7, frictionCombine: 'average', restitution: 0, restitutionCombine: 'average' },
+    });
+    expect(colliderType.version).toBe(1);
+    expect(createPhysicsMaterial()).toEqual({ friction: 0.7, frictionCombine: 'average', restitution: 0, restitutionCombine: 'average' });
+  });
+
+  it.each(Object.entries(SHAPES))('has a %s shape at the measures it had', (kind, measures) => {
+    const shape: unknown = { kind, ...measures };
+
+    expect(createColliderShape(shapeKind(kind))).toEqual(shape);
+  });
+
+  it('comes back from a file equal, its shape and its material whole, and names its physics material', () => {
+    const ice = fixedId('asset', 'ice');
+    const collider = {
+      ...colliderType.create(),
+      shape: { ...createColliderShape('capsule'), rotation: [0.5, 0, 0] },
+      materialId: ice,
+      layer: 'ghost',
+      isSensor: true,
+    } satisfies ComponentDoc;
+    const template = createEntity('Pill', [collider]);
+    const json = serializeScene(registries, sceneWith([template]));
+
+    expect(findComponent(unwrap(decodeScene(registries, json), 'Scene file'), template.entity.id, 'collider')).toEqual(collider);
+    expect(componentAssets(registries, collider)).toEqual([ice]);
+  });
+
+  it('refuses a shape this build does not know, a build it does not, and a rule it does not, naming where', () => {
+    const template = createEntity('Box', [colliderType.create()]);
+    const file = JSON.parse(serializeScene(registries, sceneWith([template])));
+    const [id] = Object.keys(file.components.collider[template.entity.id]);
+    const where = `components.collider.${template.entity.id}.${id}`;
+    const stored = file.components.collider[template.entity.id][id ?? ''];
+    stored.shape = { kind: 'torus' };
+    stored.material.frictionCombine = 'sum';
+
+    const refusal = (): unknown => unwrap(decodeScene(registries, JSON.stringify(file)), 'Scene file');
+    expect(refusal).toThrow(`${where}.shape.kind: expected one of "box", "sphere", "capsule", "cylinder", "cone", "mesh"`);
+    expect(refusal).toThrow(`${where}.material.frictionCombine: expected one of "average", "min", "multiply", "max"`);
+
+    stored.shape = { kind: 'mesh', build: 'voxels' };
+    expect(refusal).toThrow(`${where}.shape.build: expected one of "triangles", "hull", "parts"`);
+  });
+
+  it('is guessed from the primitive it joins, as it was', () => {
+    const guess = (siblings: ComponentDoc[]): unknown => {
+      const made = createComponentForEntity(registries, 'collider', siblings);
+      return made.type === 'collider' ? made.shape : null;
+    };
+    const frustum = { ...createMeshComponent('cylinder'), geometry: { ...createGeometry('cylinder'), radiusTop: 0.2 } };
+
+    expect(guess([createMeshComponent('capsule')])).toEqual({ ...createColliderShape('capsule'), radius: 0.5, height: 2 });
+    expect(guess([frustum])).toEqual({ kind: 'mesh', build: 'hull' });
+    expect(guess([])).toEqual(createColliderShape('box'));
+  });
+});
+
+it('a mesh Collider follows the drawing it is built from, and a box one stays with its entity', () => {
+  const box = colliderType.create();
+  const mesh = { ...colliderType.create(), shape: createColliderShape('mesh') };
+
+  expect(componentsFollowingDrawing(registries, [box, mesh])).toEqual([mesh]);
+});
+
+describe('a physics material', () => {
+  const ICE = fixedId('asset', 'ice');
+  const ice = { ...createPhysicsMaterial(), friction: 0.02 };
+
+  it('is a kind of its own, by its suffix, in a folder of its own', () => {
+    expect(assetKindForFile(registries, 'Ice.physics-material.json')).toBe('physicsMaterial');
+    expect(importerForFile(registries, 'Ice.physics-material.json')?.label).toBe('Physics material');
+    expect(assetDisplayName(registries, 'Ice.physics-material.json')).toBe('Ice');
+    expect(assetKindInfo(registries).get('physicsMaterial')?.directory).toBe('physics-materials');
+    expect(defaultSettings(registries, 'physicsMaterial')).toEqual({ kind: 'physicsMaterial' });
+  });
+
+  it('is its kind’s version and its values in a file, and reads back as it was', () => {
+    const text = writeDocument(registries, physicsMaterialKind, ice);
+
+    expect(text).toBe(stableJson({ version: PHYSICS_MATERIAL_ASSET_VERSION, material: ice }));
+    expect(readDocument(registries, physicsMaterialKind, text, ICE)).toEqual({ ok: true, value: ice });
+  });
+
+  it('ships with a scene whose collider links it', () => {
+    const scene = sceneWith([createEntity('Puck', [{ ...colliderType.create(), materialId: ICE }])]);
+
+    expect(collectSceneAssets(registries, scene, new Map())).toContain(ICE);
+  });
+
+  it('naming a rule this build does not know is read as Average', () => {
+    for (const rule of ['sum', 'constructor']) {
+      const stored = { friction: 0.3, frictionCombine: rule, restitutionCombine: rule };
+      expect(conformPhysicsMaterial(stored)).toEqual({ ...createPhysicsMaterial(), friction: 0.3 });
+    }
+  });
+});
+
+function shapeKind(kind: string): ColliderShapeKind {
+  const known = Object.keys(SHAPES).find((key): key is ColliderShapeKind => key === kind);
+  return assertDefined(known, `the shape ${kind}`);
+}

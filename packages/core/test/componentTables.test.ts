@@ -3,15 +3,12 @@ import {
   cloneSubtree,
   componentsOf,
   componentsOfType,
-  colliderType,
-  createColliderShape,
   createCoreRegistries,
   createEmptyScene,
   createEntity,
   createLight,
   createMeshEntity,
   createPrefabInstance,
-  rigidbodyType,
   scriptType,
   deleteComponent,
   decodeScene,
@@ -41,7 +38,6 @@ import {
   prefabKind,
   readDocument,
   writeDocument,
-  type ColliderComponent,
   type ComponentDoc,
   type ComponentId,
   type ComponentTypeId,
@@ -52,10 +48,12 @@ import {
   unwrap,
 } from '@three-studio/core';
 import { describe, expect, expectTypeOf, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+samples.activate(registries);
 
 /*
  * Components live in `scene.components`, by type then by entity then by their
@@ -128,7 +126,7 @@ describe('the tables themselves', () => {
     // `type` it was filed under, so no caller has to claim what it found.
     expectTypeOf(findComponent(scene, cube.entity.id, 'mesh')).toEqualTypeOf<MeshComponent | undefined>();
     expectTypeOf(findComponent(scene, cube.entity.id, 'light')).toEqualTypeOf<LightComponent | undefined>();
-    expectTypeOf(findComponents(scene, cube.entity.id, 'collider')).toEqualTypeOf<ColliderComponent[]>();
+    expectTypeOf(findComponents(scene, cube.entity.id, 'sample.relay')).toEqualTypeOf<samples.RelayComponent[]>();
     expect(findComponent(scene, cube.entity.id, 'mesh')?.geometry.kind).toBe('box');
   });
 
@@ -148,12 +146,12 @@ describe('listing the components of one type on an entity', () => {
   it('answers every one of them, in the order they were added', () => {
     const cube = createMeshEntity('box');
     const scene = sceneWith([cube]);
-    const first = colliderType.create();
-    const second = colliderType.create();
+    const first = samples.relayType.create();
+    const second = samples.relayType.create();
     putComponent(scene, cube.entity.id, first);
     putComponent(scene, cube.entity.id, second);
 
-    expect(findComponents(scene, cube.entity.id, 'collider')).toEqual([first, second]);
+    expect(findComponents(scene, cube.entity.id, 'sample.relay')).toEqual([first, second]);
   });
 
   it('answers none for a type the entity does not carry, and for an entity that is not there', () => {
@@ -167,15 +165,15 @@ describe('listing the components of one type on an entity', () => {
   it('answers a copy of the list, so a caller may delete while it walks', () => {
     const cube = createMeshEntity('box');
     const scene = sceneWith([cube]);
-    putComponent(scene, cube.entity.id, colliderType.create());
-    putComponent(scene, cube.entity.id, colliderType.create());
+    putComponent(scene, cube.entity.id, samples.relayType.create());
+    putComponent(scene, cube.entity.id, samples.relayType.create());
 
-    for (const collider of findComponents(scene, cube.entity.id, 'collider')) {
-      deleteComponent(scene, cube.entity.id, collider.id);
+    for (const relay of findComponents(scene, cube.entity.id, 'sample.relay')) {
+      deleteComponent(scene, cube.entity.id, relay.id);
     }
 
-    expect(findComponents(scene, cube.entity.id, 'collider')).toEqual([]);
-    expect(componentsOfType(scene, 'collider').has(cube.entity.id)).toBe(false);
+    expect(findComponents(scene, cube.entity.id, 'sample.relay')).toEqual([]);
+    expect(componentsOfType(scene, 'sample.relay').has(cube.entity.id)).toBe(false);
   });
 });
 
@@ -208,8 +206,8 @@ describe('two components of one type on one entity', () => {
   it('keeps the second one intact when the first is removed', () => {
     const cube = createMeshEntity('box');
     const scene = sceneWith([cube]);
-    const first = colliderType.create();
-    const second = { ...colliderType.create(), shape: createColliderShape('sphere') };
+    const first = samples.relayType.create();
+    const second = { ...samples.relayType.create(), reach: samples.reachOf('beam') };
     putComponent(scene, cube.entity.id, first);
     putComponent(scene, cube.entity.id, second);
 
@@ -218,10 +216,10 @@ describe('two components of one type on one entity', () => {
     // This is why the third level is the id and not a slot: a slot is a
     // position, and removing the first would slide the second onto it — the
     // override defect reduced to a narrower case but intact.
-    const left = componentsOf(registries, scene, cube.entity.id).filter((c) => c.type === 'collider');
+    const left = componentsOf(registries, scene, cube.entity.id).filter((c) => c.type === 'sample.relay');
     expect(left).toHaveLength(1);
-    expect(left[0]!.id).toBe(second.id);
-    expect((left[0] as ColliderComponent).shape.kind).toBe('sphere');
+    expect(left[0]?.id).toBe(second.id);
+    expect(left[0]?.reach.kind).toBe('beam');
     expect(findComponentById(scene, cube.entity.id, second.id)).toBe(second);
   });
 
@@ -253,7 +251,7 @@ describe('the order an entity lists its components in', () => {
     const scene = sceneWith([cube]);
     putComponent(scene, cube.entity.id, scriptType.create());
     putComponent(scene, cube.entity.id, createLight('point'));
-    putComponent(scene, cube.entity.id, rigidbodyType.create());
+    putComponent(scene, cube.entity.id, samples.beaconType.create());
     return { scene, id: cube.entity.id };
   }
 
@@ -263,7 +261,7 @@ describe('the order an entity lists its components in', () => {
     // The array carried the order the author added things in; a table by type
     // has none, so the order the types declare stands in. It is the same for
     // every entity, which the old one was not.
-    expect(componentsOf(registries, scene, id).map((c) => c.type)).toEqual(['mesh', 'light', 'rigidbody', 'script']);
+    expect(componentsOf(registries, scene, id).map((c) => c.type)).toEqual(['mesh', 'light', 'script', 'sample.beacon']);
   });
 
   it('is the same whichever type registered first, so a module’s stands where it says', () => {
@@ -271,7 +269,7 @@ describe('the order an entity lists its components in', () => {
     const reversed = createCoreRegistries();
     for (const definition of [...registries.components.values()].reverse()) reversed.components.register(definition);
 
-    expect(componentsOf(reversed, scene, id).map((c) => c.type)).toEqual(['mesh', 'light', 'rigidbody', 'script']);
+    expect(componentsOf(reversed, scene, id).map((c) => c.type)).toEqual(['mesh', 'light', 'script', 'sample.beacon']);
   });
 });
 

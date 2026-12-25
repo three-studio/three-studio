@@ -11,17 +11,18 @@ import {
   jsonOf,
   materialKind,
   modelKind,
-  physicsMaterialKind,
   prefabJsonOf,
   prefabKind,
   renderingExposure,
   textureKind,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { readBuild } from '../src/manifest';
 
 const registries = createCoreRegistries();
 activateCore(registries);
+samples.activate(registries);
 
 /*
  * What the player says of a folder that is not what its exporter wrote — half
@@ -74,7 +75,7 @@ describe('build.json, as its player reads it', () => {
     expect(build.assetSettings.get(tree)).toEqual({ ...modelKind.create(), scale: 0.01 });
     expect(documentsOf(build.libraries, materialKind).get(stone)?.color).toBe('#c08040');
     expect(documentsOf(build.libraries, prefabKind).get(crate)).toEqual(prefab);
-    expect(documentsOf(build.libraries, physicsMaterialKind).size).toBe(0);
+    expect(documentsOf(build.libraries, samples.tuningKind).size).toBe(0);
   });
 
   it('passes by the documents of a kind this player does not hold: their module is not here to draw them', () => {

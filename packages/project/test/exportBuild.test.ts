@@ -21,8 +21,6 @@ import {
   assertDefined,
   buildActiveProfile,
   buildProfiles,
-  colliderType,
-  createDefaultLayer,
   createEntity,
   createMaterial,
   createMeshEntity,
@@ -43,7 +41,6 @@ import {
   decodeLibraries,
   decodeProjectFile,
   documentsOf,
-  physicsMaterialKind,
   type BuildManifest,
   type BuildProfile,
   type ComponentDoc,
@@ -60,8 +57,6 @@ import {
   writeDocument,
   type PrefabDoc,
   type AssetId,
-  createPhysicsMaterial,
-  PHYSICS_MATERIAL_ASSET_VERSION,
 } from '@three-studio/core';
 import type { ExportResult } from '@three-studio/host-api';
 import { describe, expect, it } from 'vitest';
@@ -527,45 +522,7 @@ describe('web export', () => {
     expect(result.warnings).toEqual(['Prefab assets/prefabs/Crate.prefab.json could not be read and is not in this build.']);
   });
 
-  it('carries the physics materials a shipped scene’s colliders link to, and no other', async () => {
-    const { projectPath, templateRoot } = await makeProject();
-    const folder = join(projectPath, ASSETS_DIR, 'physics-materials');
-    await mkdir(folder, { recursive: true });
-    for (const [name, id] of [
-      ['Ice', 'pm-ice'],
-      ['Unused', 'pm-unused'],
-    ] as const) {
-      const file = join(folder, `${name}.physics-material.json`);
-      const material = { ...createPhysicsMaterial(), friction: 0.05 };
-      await writeFile(file, JSON.stringify({ version: PHYSICS_MATERIAL_ASSET_VERSION, material }), 'utf8');
-      await writeFile(
-        `${file}.meta.json`,
-        sidecarText(id, 'physicsMaterial'),
-        'utf8',
-      );
-    }
-    const scenePath = join(projectPath, SCENES_DIR, 'main.scene.json');
-    const scene = unwrap(decodeScene(registries, await readFile(scenePath, 'utf8')), 'Scene file');
-    insertEntity(
-      scene,
-      createEntity('Cube', [{ ...colliderType.create(), materialId: fixedId('asset', 'pm-ice') }]),
-    );
-    await writeFile(scenePath, serializeScene(registries, scene), 'utf8');
-
-    const outputDir = join(projectPath, '..', 'out-physics-materials');
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
-
-    const build = await buildOf(outputDir);
-    expect(Object.keys(build.libraries['physicsMaterial'] ?? {})).toEqual(['pm-ice']);
-    const read = unwrap(decodeLibraries(registries, build.libraries), 'build.json');
-    expect(documentsOf(read, physicsMaterialKind).get(fixedId('asset', 'pm-ice'))).toEqual({
-      ...createPhysicsMaterial(),
-      friction: 0.05,
-    });
-    expect(await readdir(join(outputDir, 'game', 'assets'))).not.toContain('physics-materials');
-  });
-
-  it('carries a document of a module’s kind a shipped scene links to, and the file that document names', async () => {
+  it('carries a document of a module’s kind a shipped scene links to, no other, and the file that document names', async () => {
     const { projectPath, templateRoot } = await makeProject();
     const [TUNING, SPARE, DRONE] = [fixedId('asset', 'tuning'), fixedId('asset', 'spare-tuning'), fixedId('asset', 'signal-drone')];
     await writeAsset(projectPath, `${ASSETS_DIR}/signals/drone.signal`, DRONE, 'sample.signal', { level: 1, lines: 1 });
@@ -584,6 +541,9 @@ describe('web export', () => {
     expect(result.warnings).toEqual([]);
     const build = await buildOf(outputDir);
     expect(Object.keys(build.libraries['sample.tuning'] ?? {})).toEqual([TUNING]);
+    const read = unwrap(decodeLibraries(registries, build.libraries), 'build.json');
+    expect(documentsOf(read, samplesCore.tuningKind).get(TUNING)).toEqual(samplesCore.tuningOf(DRONE));
+    expect(await readdir(join(outputDir, 'game', 'assets'))).not.toContain('tunings');
     expect(build.assets[DRONE]).toMatch(/drone/);
   });
 
@@ -639,22 +599,21 @@ describe('web export', () => {
     expect(build.assetSettings['signal-beep']).toEqual({ kind: 'sample.signal', level: 0.5, lines: 12 });
   });
 
-  it('carries the project\'s settings as overrides by id, so the build draws and falls as the editor did', async () => {
+  it('carries the project\'s settings as overrides by id, so the build draws and steps as the editor did', async () => {
     /*
      * Only `forceWebGL` used to travel, then whole sections. Dropped, the loss
      * was silent because `createRenderer`'s defaults agreed with the factory's:
      * a project asking for 4096 shadow maps got 4096 in the viewport and 2048
-     * in the build, and a project tuned for low gravity played it in the
-     * editor and lost it in the thing people download. A setting this build
-     * does not register rides along, for a player that does.
+     * in the build, and a project stepped at 120 played so in the editor and
+     * lost it in the thing people download. A setting this build does not
+     * register rides along, for a player that does.
      */
     const settings = {
       'rendering.shadowMapSize': '4096',
       'rendering.antialias': false,
-      'physics.gravity': [0, -3, 0],
       'physics.fixedRate': '120',
-      'physics.layers': [createDefaultLayer(), { id: 'ghost', name: 'Ghost', ignores: ['default'] }],
       'weather.wind': { speed: 3 },
+      'weather.fronts': [{ id: 'cold', name: 'Cold', ignores: ['warm'] }],
     };
     const { projectPath, templateRoot } = await makeProject(settings);
     const outputDir = join(projectPath, '..', 'out-settings');
