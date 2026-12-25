@@ -87,13 +87,18 @@ export class WorldScripts implements HandleHost {
    * in send order; one whose entity is gone is dropped. At the start of the
    * frame, before any `onUpdate`: a spawn made last frame has started, so it
    * hears what was sent to it in its spawn frame — which Unity's immediate
-   * `SendMessage` would have lost.
+   * `SendMessage` would have lost. What an `onStart` created gets its scripts at
+   * this frame's pass: what it was sent waits for the next, ahead of what a
+   * handler sends now.
    */
   deliver(): void {
     if (this.queued.length === 0) return;
     const batch = this.queued;
     this.queued = this.delivering;
     this.delivering = batch;
+    for (const envelope of batch) {
+      if (!this.messages.isListened(envelope.to) && this.world.awaitsPass(envelope.to)) this.queued.push(envelope);
+    }
     for (const envelope of batch) {
       if (this.world.document.entities.has(envelope.to)) this.messages.publish(envelope.to, envelope);
     }

@@ -978,6 +978,11 @@ export class World {
     }
   }
 
+  /** Whether the next pass has something to do for this entity: one just created has no script before it. */
+  awaitsPass(entityId: EntityId): boolean {
+    return this.dirty.has(entityId);
+  }
+
   /** Files a top-level entity a game placed under the active scene: hung from its root, gone with it. */
   private joinActive(entityId: EntityId): void {
     if (this.active !== null) this.topLevel.set(entityId, this.active);

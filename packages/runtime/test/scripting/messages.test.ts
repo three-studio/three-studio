@@ -4,11 +4,12 @@ import {
   createEntity,
   findComponent,
   fixedId,
+  instancedId,
   type EntityTemplate,
 } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { prefabWith } from '../../../core/test/fixtures';
-import type { Message } from '../../src/scripting/Entity';
+import type { Entity, Message } from '../../src/scripting/Entity';
 import { Behaviour } from '../../src/scripting/ScriptHost';
 import { worldScriptsOf, type WorldScripts } from '../../src/scripting/ScriptWorld';
 import type { World } from '../../src/world/World';
@@ -19,7 +20,7 @@ import { builtInRegistries } from '../registries';
  * An entity is sent a message by its handle and hears it at the start of the
  * next frame, before any `onUpdate`: in send order, by each of its scripts that
  * defines `onMessage`, in the order they were made. No handler runs inside
- * another, and a spawn hears what was sent to it in its spawn frame, once its
+ * another, and an entity just created hears what was sent to it, once its
  * scripts have started.
  */
 
@@ -139,6 +140,59 @@ describe('a message', () => {
     world.frame(world.fixedStep);
 
     expect(log).toEqual(['crate start', 'crate heard hello', 'crate update']);
+  });
+
+  it('sent to what an `onStart` has just created waits for its scripts, and is heard in send order', async () => {
+    const log: string[] = [];
+    const crate = named('Crate', listener(log, 'crate'));
+    const CRATE = fixedId('asset', 'crate-prefab');
+    const prefab = { ...prefabWith('Crate', [crate], crate.entity.id), id: CRATE };
+    // Before the first frame, whose messages are delivered ahead of the pass
+    // that makes the crate's scripts.
+    class Spawner extends Behaviour {
+      private crate: Entity | null = null;
+
+      override onStart() {
+        const placed = assertDefined(this.world.instantiate(CRATE), 'the placement');
+        this.crate = this.world.entity(instancedId(placed.id, crate.entity.id));
+        this.entity.send('relay');
+        this.crate?.send('first');
+      }
+
+      override onMessage() {
+        this.crate?.send('second');
+      }
+    }
+    const { world } = await physicsRigOn(builtInRegistries(), { prefabs: new Map([[CRATE, prefab]]), spawnable: [crate] })([
+      named('Spawner', Spawner),
+    ]);
+
+    world.frame(world.fixedStep);
+    world.frame(world.fixedStep);
+
+    expect(log).toEqual(['crate start', 'crate heard first', 'crate heard second', 'crate update']);
+  });
+
+  it('sent to what has no script is dropped, and not kept for one it is given later', async () => {
+    const log: string[] = [];
+    const lamp = named('Lamp', listener(log, 'lamp'));
+    const spawned: Entity[] = [];
+    class Spawner extends Behaviour {
+      override onStart() {
+        const bare = assertDefined(this.world.spawn({ name: 'Bare' }), 'the spawn');
+        spawned.push(bare);
+        bare.send('lost');
+      }
+    }
+    const { world } = await physicsRigOn(builtInRegistries(), { spawnable: [lamp] })([named('Spawner', Spawner)]);
+    world.frame(world.fixedStep);
+    world.frame(world.fixedStep);
+
+    for (const bare of spawned) world.putComponent(bare.id, assertDefined(lamp.components[0], 'the script'));
+    world.frame(world.fixedStep);
+    world.frame(world.fixedStep);
+
+    expect(log).toEqual(['lamp start', 'lamp update']);
   });
 
   it('that throws disables only the script that threw, said once, and a destroyed script stops listening', async () => {

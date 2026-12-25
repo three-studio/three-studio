@@ -279,8 +279,9 @@ export class Entity {
   /**
    * Tells its scripts `name`, with `payload` as it is: heard by each defining
    * `onMessage` at the start of the next frame, before any `onUpdate`, and not
-   * inside the sender's hook. Dropped once it is destroyed, and when it is
-   * destroyed before the message is heard.
+   * inside the sender's hook; once they have started, where the entity was just
+   * created. Dropped once it is destroyed, and when it is destroyed before the
+   * message is heard.
    */
   send(name: string, payload?: unknown): void {
     if (this.alive) this.scripts.post({ to: this.id, name, payload });

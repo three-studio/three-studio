@@ -165,8 +165,9 @@ const KERNEL_TYPES = `  export type ScriptPropertyDef =
     destroy(): void;
     /**
      * Tells its scripts \`name\`: each defining \`onMessage\` hears it at the start of the next
-     * frame. Dropped if it is destroyed first. A message has no sender: a reply's entity goes
-     * in the payload, which is passed as it is.
+     * frame, or once it has started, on an entity just created. Dropped if it is destroyed
+     * first. A message has no sender: a reply's entity goes in the payload, which is passed as
+     * it is.
      */
     send(name: string, payload?: unknown): void;
   }
