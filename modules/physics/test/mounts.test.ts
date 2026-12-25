@@ -485,4 +485,82 @@ describe('a mesh Collider of a model', () => {
     expect(holds).toEqual(['slab 1', 'post', 'slab 3']);
     expect(Math.abs(top() - 1.5)).toBeLessThan(1e-4);
   });
+
+  /** A world with a slab of this model's meshes, whose loads land when the test says so. */
+  const slabOf = async (meshes: () => readonly Mesh[], ...others: readonly EntityTemplate[]) => {
+    let land = (): void => {};
+    vi.spyOn(AssetCache.prototype, 'holdModel').mockImplementation(() => ({
+      object: new Promise<Object3D>((resolve) => {
+        land = () => resolve(new Group().add(...meshes()));
+      }),
+      dispose: () => {},
+    }));
+    const slab = createEntity('Slab', [
+      { ...modelType.create(), assetId: fixedId('asset', 'slab') },
+      { ...colliderType.create(), shape: { kind: 'mesh', build: 'triangles' } },
+    ]);
+    const playing = World.play({ ...onItsOwn('file:///slab.glb'), document: sceneWith([slab, ...others]) });
+    await vi.waitFor(() => expect(AssetCache.prototype.holdModel).toHaveBeenCalled());
+    land();
+    const world = await playing;
+    onTestFinished(() => world.dispose());
+    /** The model asked for again, and nothing drawn until it lands. */
+    const reload = () => {
+      world.reloadAsset(fixedId('asset', 'slab'));
+      world.frame(STEP);
+    };
+    const landed = async () => {
+      land();
+      await world.binder.whenLoaded();
+      world.frame(STEP);
+      world.frame(STEP);
+    };
+    return { world, slab, reload, landed };
+  };
+
+  it('holds up what rests on it while the model loads again, then is what it has become', async () => {
+    // Built from the nothing it drew meanwhile, it was a box 2 cm across, and
+    // the ball on it fell 27 cm in the quarter of a second a model took.
+    const height = { current: 1 };
+    const ball = withBody('sphere', [1.5, 1, 1.5], { interpolate: false });
+    const { world, reload, landed } = await slabOf(() => [new Mesh(new BoxGeometry(4, height.current, 4))], ball);
+    const at = () => physicsOf(world)?.body(ball.entity.id)?.position.y ?? 0;
+    for (let frame = 0; frame < 30; frame += 1) world.frame(STEP);
+    const rested = at();
+    expect(Math.abs(rested - 1)).toBeLessThan(0.01);
+
+    height.current = 0.5;
+    reload();
+    for (let frame = 0; frame < 30; frame += 1) world.frame(STEP);
+    expect(Math.abs(at() - rested)).toBeLessThan(1e-3);
+
+    await landed();
+    for (let frame = 0; frame < 60; frame += 1) world.frame(STEP);
+    expect(Math.abs(at() - 0.75)).toBeLessThan(0.01);
+  });
+
+  it('built another way while its model loads, is so once it lands', async () => {
+    // Two posts, whose hull fills the gap between them and whose triangles do not.
+    const posts = [-2, 2].map((x) => {
+      const post = new Mesh(new BoxGeometry(1, 1, 1));
+      post.position.x = x;
+      return post;
+    });
+    const { world, slab, reload, landed } = await slabOf(() => posts);
+    const between = () => physicsOf(world)?.raycast({ x: 0, y: 5, z: 0 }, DOWN, 10) ?? null;
+    const on = () => physicsOf(world)?.raycast({ x: 2, y: 5, z: 0 }, DOWN, 10) ?? null;
+    expect(on()).not.toBeNull();
+
+    reload();
+    world.putComponent(slab.entity.id, { ...componentOf(slab, 'collider'), shape: { kind: 'mesh', build: 'hull' } });
+    world.frame(STEP);
+    world.frame(STEP);
+    // The posts still stand, as they were built.
+    expect(on()).not.toBeNull();
+    expect(between()).toBeNull();
+
+    // The very meshes it was built from.
+    await landed();
+    expect(between()?.entity.id).toBe(slab.entity.id);
+  });
 });

@@ -1,5 +1,5 @@
 import type { EntityId } from '@three-studio/core';
-import type { ColliderComponent, RigidBodyComponent } from '@three-studio/physics/core';
+import type { BuiltShape, ColliderComponent, RigidBodyComponent } from '@three-studio/physics/core';
 import type { QuatLike, Vec3Like } from '@three-studio/runtime';
 import { Quaternion, Vector3, type Mesh, type Object3D } from 'three/webgpu';
 import type { BodyHandle } from './PhysicsApi';
@@ -36,8 +36,10 @@ export interface Built {
   readonly collider: SolverCollider;
   /** Its Collider as last applied, when built and by each patch since. */
   component: ColliderComponent;
+  /** The shape it has, as it was last built on its body. */
+  shape: BuiltShape;
   /**
-   * The meshes its shape was built from, a mesh collider's: its entity's own
+   * The meshes that shape was built from, a mesh collider's: its entity's own
    * then, which a model landing since replaces.
    */
   meshes: readonly Mesh[];

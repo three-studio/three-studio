@@ -201,9 +201,11 @@ export class PhysicsWorld implements PhysicsApi {
    * Handed back as it is (`previous === next`) — a model landed on its entity,
    * a physics material it links plays other values, an entity it names
    * changed —, it is read again the same way: a mesh Collider builds its shape
-   * again when its entity's meshes are not those it was built from.
+   * again when its entity's meshes are not those it was built from. A Joint only
+   * finds its ends again: built again, its motor went back to its file's values
+   * whenever anything changed on its Connected Body's entity.
    */
-  patch(entityId: EntityId, _previous: ComponentDoc, next: ComponentDoc): void {
+  patch(entityId: EntityId, previous: ComponentDoc, next: ComponentDoc): void {
     switch (next.type) {
       case 'rigidbody':
         this.tuneBody(entityId, next);
@@ -212,16 +214,17 @@ export class PhysicsWorld implements PhysicsApi {
         const built = this.carried.get(entityId)?.find((each) => each.component.id === next.id);
         const body = built && this.bodies.get(built.collider.owner.body);
         if (!built || !body) return;
-        this.tuneCollider(built, next, body, false);
+        this.tuneCollider(built, next, body);
         this.weighAgain(body);
         break;
       }
-      case 'joint':
-        this.joints
-          .get(entityId)
-          ?.find((joint) => joint.component.id === next.id)
-          ?.remake(next, this.endsOf(entityId, next));
+      case 'joint': {
+        const joint = this.joints.get(entityId)?.find((each) => each.component.id === next.id);
+        const ends = this.endsOf(entityId, next);
+        if (previous === next) joint?.reEnd(ends);
+        else joint?.remake(next, ends);
         break;
+      }
       default:
         return;
     }
@@ -517,29 +520,35 @@ export class PhysicsWorld implements PhysicsApi {
     body.tune(rigidbody);
     // Each collider is built for its body's type: Triangles on a Dynamic body
     // are their hull.
-    if (moved) for (const built of body.colliders) this.tuneCollider(built, built.component, body, true);
+    if (moved) for (const built of body.colliders) this.tuneCollider(built, built.component, body);
     this.weighAgain(body);
   }
 
   /**
    * A built collider given a Collider's values, its handle kept.
    *
-   * A mesh's shape is built again only when its build, its body's type
-   * (`reshape`) or its entity's meshes moved: it is built from their vertices,
-   * which a friction slider must not pay at every step of a drag.
+   * A mesh's shape is built again only when the way it is built on its body, or
+   * its entity's meshes, moved: it is built from their vertices, which a
+   * friction slider must not pay at every step of a drag.
+   *
+   * Nor while its entity draws nothing, its model being loaded again: it stands
+   * as it was last built until there is something to build it from. A floor was
+   * a box 2 cm across meanwhile, and what rested on it fell. So a script that
+   * takes a model away takes its Collider too to clear the way, as in Unity.
    */
-  private tuneCollider(built: Built, component: ColliderComponent, body: Body, reshape: boolean): void {
+  private tuneCollider(built: Built, component: ColliderComponent, body: Body): void {
     const { object } = built.collider.owner;
-    const was = built.component.shape;
-    const meshes = component.shape.kind === 'mesh' ? ownMeshes(object) : NO_MESHES;
+    const build = this.describe(component, object, built.scale, built.frame, body);
+    const { shape } = build;
+    const meshes = shape.kind === 'mesh' ? ownMeshes(object) : NO_MESHES;
     const keeps =
-      !reshape &&
-      component.shape.kind === 'mesh' &&
-      was.kind === 'mesh' &&
-      component.shape.build === was.build &&
-      sameMeshes(meshes, built.meshes);
-    built.collider.tune(this.describe(component, object, built.scale, built.frame, body), keeps);
+      shape.kind === 'mesh' &&
+      built.shape.kind === 'mesh' &&
+      (meshes.length === 0 || (shape.build === built.shape.build && sameMeshes(meshes, built.meshes)));
+    built.collider.tune(build, keeps);
     built.component = component;
+    if (keeps) return;
+    built.shape = shape;
     built.meshes = meshes;
   }
 
@@ -661,13 +670,11 @@ export class PhysicsWorld implements PhysicsApi {
       frame.quaternion.multiply(_carrierQuaternion);
     }
 
-    const collider = this.solver.createCollider(
-      body,
-      { entity, object: carrier, body: body.entityId },
-      this.describe(component, carrier, scale, frame, body),
-    );
-    const meshes = component.shape.kind === 'mesh' ? ownMeshes(carrier) : NO_MESHES;
-    const built: Built = { collider, component, meshes, scale, frame };
+    const build = this.describe(component, carrier, scale, frame, body);
+    const collider = this.solver.createCollider(body, { entity, object: carrier, body: body.entityId }, build);
+    const { shape } = build;
+    const meshes = shape.kind === 'mesh' ? ownMeshes(carrier) : NO_MESHES;
+    const built: Built = { collider, component, shape, meshes, scale, frame };
     body.colliders.push(built);
     return built;
   }
