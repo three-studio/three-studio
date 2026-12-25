@@ -1,0 +1,7 @@
+{
+  // What a browser runs, over the tsconfig.json that `tsc --init` writes. Node's types are not among these: one of our
+  // declarations that names one would not compile for whoever has none.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": true, "allowImportingTsExtensions": true, "skipLibCheck": false, "types": ["vite/client"] },
+  "files": ["modules/runtime.ts", "modules/editor.ts"]
+}

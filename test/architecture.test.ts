@@ -350,11 +350,14 @@ describe('the layers keep the kernel order', () => {
   it('resolves every import it claims to have read', () => {
     // The graph is only worth its assertions if it is complete. A specifier that
     // looks internal and resolves to nothing is either a broken import or a hole
-    // in the resolver above, and both are worth failing over.
+    // in the resolver above, and both are worth failing over. All but the
+    // lists of the modules' parts that the project outside loops over, which
+    // `tools/packages/outside.ts` writes beside its roots, where they run.
+    const written = (path: string, spec: string): boolean => path.startsWith('tools/packages/outside/') && /^\.\/modules\/\w+\.ts$/.test(spec);
     const offenders: string[] = [];
     for (const file of files) {
       for (const spec of specifiers(file)) {
-        if (resolveSpecifier(file, spec).kind === 'unresolved') {
+        if (resolveSpecifier(file, spec).kind === 'unresolved' && !written(show(file), spec)) {
           offenders.push(`${show(file)} -> ${spec}`);
         }
       }

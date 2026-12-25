@@ -21,5 +21,6 @@
     "*.config.ts",
     "workspace-aliases.ts"
   ],
-  "exclude": ["node_modules", "**/out", "**/dist", "**/release"]
+  // tools/packages/outside is compiled where it runs: outside the repository, against the packages installed there.
+  "exclude": ["node_modules", "**/out", "**/dist", "**/release", "tools/packages/outside"]
 }
