@@ -201,15 +201,16 @@ export function worldScriptsOf(world: World): WorldScripts | null {
  * registered when the world is made — after every activation, so a module's
  * are there beside the kernel's, which made this definition.
  *
- * Registered before the behaviours, which make the scripts and read this as
- * each is made; and so taken down after them, a script's `onDestroy` running
- * while what it shares is still its world's.
+ * Ranked before the behaviours, which make the scripts and read this as each
+ * is made; and so taken down after them, a script's `onDestroy` running while
+ * what it shares is still its world's.
  */
 export function scriptsSubsystem(registry: Registry<ScriptMembersId, ScriptMembersDefinition>): SubsystemDefinition {
   return {
     id: fixedId('subsystem', 'scripts'),
+    order: 40,
     // Messages are delivered before the behaviours' updates, at 0.
-    order: { update: -1 },
+    phases: { update: -1 },
     create(world) {
       const scripts = new WorldScripts(world, registry.values());
       worlds.set(world, scripts);

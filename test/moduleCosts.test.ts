@@ -42,7 +42,7 @@ describe('the measure', () => {
   /** A module made of this subsystem alone, which is handed every mesh. */
   const registriesWith = (create: SubsystemDefinition['create']): RuntimeRegistries => {
     const registries = registriesAlone(base.id, measured);
-    registries.subsystems.register({ id: fixedId('subsystem', 'test.made-up'), mounts: ['mesh'], create });
+    registries.subsystems.register({ id: fixedId('subsystem', 'test.made-up'), order: 100, mounts: ['mesh'], create });
     return registries;
   };
   const costOfSubsystem = (create: SubsystemDefinition['create'], held?: () => number): Promise<ModuleCost> =>

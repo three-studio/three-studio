@@ -96,20 +96,28 @@ export type WorldRegistries = CoreRegistries & {
 export interface SubsystemDefinition {
   readonly id: SubsystemId;
   /**
-   * Its place in each phase it claims, lowest first; 0 for a phase it says
-   * nothing of, and two at one place run in the order they were registered.
-   * Per phase, because one subsystem can need to go after a second in one
-   * phase and before it in another.
+   * Its rank, lowest first: the order the world's subsystems are built, handed
+   * components, settled, started and asked in, and taken down in reverse.
+   * Declared, because a module registers after the kernel: left to registration,
+   * the behaviours would be made before physics the day it becomes a module, and
+   * find no body to command. In tens, so that one can come between two.
    */
-  readonly order?: { readonly [P in Phase]?: number };
+  readonly order: number;
+  /**
+   * Its place in each phase it claims, lowest first; 0 for a phase it says
+   * nothing of, and two at one place run by rank. Per phase, because one
+   * subsystem can need to go after a second in one phase and before it in
+   * another.
+   */
+  readonly phases?: { readonly [P in Phase]?: number };
   /**
    * The component types whose components it is handed one by one (see
    * `MountHooks`). Read once, when a world is made.
    */
   readonly mounts?: readonly ComponentTypeId[];
   /**
-   * Builds it for one world in Play, after every subsystem registered before
-   * it — each awaited — so it may read what those provide. Before any scene is
+   * Builds it for one world in Play, after every subsystem of a lower rank —
+   * each awaited — so it may read what those provide. Before any scene is
    * loaded: what it does to the page — a listener, a sound — waits for `start`.
    */
   create(world: World): Subsystem | Promise<Subsystem>;
@@ -351,7 +359,7 @@ export class World {
    */
   onWarning: ((warnings: readonly string[]) => void) | null = null;
 
-  /** In the order they were built, which is the order they were registered in. */
+  /** In the order they were built, which is their rank's. */
   private readonly subsystems: Subsystem[] = [];
   /**
    * Each phase's hooks in the order they run, bound once when the world is
@@ -511,12 +519,9 @@ export class World {
     return world;
   }
 
-  /**
-   * Its subsystems, each in the order it was registered, and awaited, so one
-   * may read what those before it provide.
-   */
+  /** Its subsystems, by rank, each awaited, so one may read what those before it provide. */
   private async makeSubsystems(): Promise<void> {
-    // The behaviours, registered after input and physics, reach both from the
+    // The behaviours, ranked after input and physics, reach both from the
     // moment they are built — a controller looks its rigid body up as it is
     // made, and one made before physics would find none and fly.
     const definitions = this.options.registries.subsystems.values();
@@ -666,8 +671,8 @@ export class World {
   /**
    * Starts a ready scene: its records and components move into the document,
    * its root is shown, and one pass mounts it — the drawing side finds every
-   * object as it built it —; then each subsystem's `start`, in registration
-   * order: physics' step of no time, its behaviours made, every `onAwake`, then
+   * object as it built it —; then each subsystem's `start`, by rank:
+   * physics' step of no time, its behaviours made, every `onAwake`, then
    * every `onStart`; then, while a scene is active, what is wrong with the world
    * said. Between frames.
    *
@@ -764,17 +769,17 @@ export class World {
 
   /**
    * Files the hooks of the subsystems, built from `definitions` in that order,
-   * in their phases' arrays by their order keys. Once, when the world is built,
+   * in their phases' arrays by their keys there. Once, when the world is built,
    * so that a frame only walks the arrays.
    */
   private schedule(definitions: readonly SubsystemDefinition[]): void {
     for (const phase of PHASES) {
       const claimed = this.subsystems.flatMap((subsystem, index) => {
         const hook = subsystem[phase];
-        const key = definitions[index]?.order?.[phase] ?? 0;
+        const key = definitions[index]?.phases?.[phase] ?? 0;
         return hook === undefined ? [] : [{ key, hook: hook.bind(subsystem) }];
       });
-      // A stable sort: two at one key keep the order they were registered in.
+      // A stable sort: two at one key keep their rank's order.
       claimed.sort((a, b) => a.key - b.key);
       this.hooks[phase].push(...claimed.map(({ hook }) => hook));
     }

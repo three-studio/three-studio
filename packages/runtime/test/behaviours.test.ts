@@ -57,7 +57,8 @@ describe('the behaviours, a subsystem', () => {
       (world ?? fail()).binder.getObject(ball.entity.id)?.getWorldPosition(new Vector3()).y ?? NaN;
     const probe: SubsystemDefinition = {
       id: fixedId('subsystem', 'probe'),
-      order: { fixed: 99, lateUpdate: -101 },
+      order: 100,
+      phases: { fixed: 99, lateUpdate: -101 },
       create: () => ({
         fixed: () => void log.push(`before tick ${solved()}`),
         lateUpdate: () => void log.push(`before draw ${drawn()}`),

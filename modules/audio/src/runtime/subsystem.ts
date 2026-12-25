@@ -11,10 +11,13 @@ import { AudioEngine } from './engine/AudioEngine';
  */
 export const audioSubsystem: SubsystemDefinition = {
   id: fixedId('subsystem', 'audio'),
+  // Before the scripts and the behaviours, which play through it: taken down
+  // after them, it still answers a script's last `onDestroy`.
+  order: 30,
   // After the behaviours' late hooks: a listener riding the player is placed
   // where the player ended the frame, and the camera the ear falls back to is
   // where its controller left it.
-  order: { lateUpdate: 100 },
+  phases: { lateUpdate: 100 },
   mounts: ['audioListener'],
   create: (world) => new AudioSubsystem(world),
 };

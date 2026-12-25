@@ -5,12 +5,10 @@ import {
   createWaterEntity,
   findComponent,
   fixedId,
-  Registry,
   renderingBatching,
   skySunDirection,
   type EntityTemplate,
   type SceneDoc,
-  type SubsystemId,
   type Vec3,
 } from '@three-studio/core';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -22,7 +20,7 @@ import type { SceneBinder } from '../src/SceneBinder';
 import { WaterSurface } from '../src/systems/WaterSurface';
 import { StudioTime } from '../src/time/StudioTime';
 import { World, type EditWorldOptions, type SubsystemDefinition } from '../src/world/World';
-import { builtInRegistries } from './registries';
+import { builtInRegistries, subsystemsOf } from './registries';
 
 /*
  * A component naming an entity — a water lit by a light — is read again when
@@ -65,12 +63,10 @@ function edited(lamp: EntityTemplate, rotation: Vec3, color: string): EntityTemp
 
 function options(document: SceneDoc, definitions: readonly SubsystemDefinition[] = []): EditWorldOptions {
   const registries = builtInRegistries();
-  const subsystems = new Registry<SubsystemId, SubsystemDefinition>('subsystem');
-  for (const definition of definitions) subsystems.register(definition);
   return {
     time: new StudioTime(),
     document,
-    registries: { ...registries, subsystems },
+    registries: { ...registries, subsystems: subsystemsOf(definitions) },
     assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
     settings: settingsWith([renderingBatching, false]),
   };
@@ -126,6 +122,7 @@ describe('a water lit by a light, in a running world', () => {
     const handed: string[] = [];
     const counting: SubsystemDefinition = {
       id: fixedId('subsystem', 'counting'),
+      order: 100,
       mounts: ['water', 'mesh'],
       create: () => ({
         patch: (entityId, previous, next) =>

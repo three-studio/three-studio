@@ -1,4 +1,4 @@
-import { Registry, activateCore, type SubsystemId } from '@three-studio/core';
+import { activateCore } from '@three-studio/core';
 import { physicsSubsystem } from '../src/physics/physicsSubsystem';
 import { activateRuntime, createRuntimeRegistries, type RuntimeRegistries } from '../src/registries';
 import type { SubsystemDefinition, WorldRegistries } from '../src/world/World';
@@ -23,9 +23,13 @@ export function builtInRegistries(): RuntimeRegistries {
  * physics, as a test not about it wants — Rapier is the one slow thing to load.
  */
 export function withoutPhysics(registries: WorldRegistries): WorldRegistries {
-  const subsystems = new Registry<SubsystemId, SubsystemDefinition>('subsystem');
-  for (const subsystem of registries.subsystems.values()) {
-    if (subsystem !== physicsSubsystem) subsystems.register(subsystem);
-  }
-  return { ...registries, subsystems };
+  const kept = registries.subsystems.values().filter((subsystem) => subsystem !== physicsSubsystem);
+  return { ...registries, subsystems: subsystemsOf(kept) };
+}
+
+/** These subsystems alone, in the registry a root makes them: by the rank each declares. */
+export function subsystemsOf(definitions: readonly SubsystemDefinition[]): RuntimeRegistries['subsystems'] {
+  const { subsystems } = createRuntimeRegistries();
+  for (const definition of definitions) subsystems.register(definition);
+  return subsystems;
 }

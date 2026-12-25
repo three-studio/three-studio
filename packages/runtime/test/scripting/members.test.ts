@@ -1,16 +1,13 @@
 import {
-  Registry,
   createEntity,
   fixedId,
   type ScriptMembersId,
-  type SubsystemId,
 } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ScriptMembersDefinition, ScriptSite } from '../../src/scripting/members';
 import { Behaviour } from '../../src/scripting/ScriptHost';
-import type { SubsystemDefinition } from '../../src/world/World';
 import { physicsRigOn, standInForTheBrowser, takeTheBrowserBack, withScript } from '../physics/rig';
-import { builtInRegistries } from '../registries';
+import { builtInRegistries, subsystemsOf } from '../registries';
 
 /*
  * What a script is given besides what the host gives it comes from
@@ -127,10 +124,8 @@ describe('a contribution to scripts', () => {
 describe('a world with no scripts subsystem', () => {
   it('runs no script, and says so', async () => {
     const registries = builtInRegistries();
-    const subsystems = new Registry<SubsystemId, SubsystemDefinition>('subsystem');
-    for (const subsystem of registries.subsystems.values()) {
-      if (subsystem.id !== fixedId('subsystem', 'scripts')) subsystems.register(subsystem);
-    }
+    const scripts = fixedId('subsystem', 'scripts');
+    const subsystems = subsystemsOf(registries.subsystems.values().filter(({ id }) => id !== scripts));
     const woke: string[] = [];
     class Wakes extends Behaviour {
       override onAwake() {

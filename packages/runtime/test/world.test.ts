@@ -43,34 +43,36 @@ import {
   withCollider,
   withScript,
 } from './physics/rig';
-import { builtInRegistries, withoutPhysics } from './registries';
+import { builtInRegistries, subsystemsOf, withoutPhysics } from './registries';
 
 /*
- * A world in Play runs its registered subsystems: each built once, in the order
- * it was registered, its hooks run in the world's fixed phases by their order
- * keys, what it finds wrong said among the world's warnings, and each taken
- * down last first.
+ * A world in Play runs its registered subsystems: each built once, by the rank
+ * it declares, its hooks run in the world's fixed phases by their order keys,
+ * what it finds wrong said among the world's warnings, and each taken down last
+ * first.
  */
 
 beforeAll(standInForTheBrowser);
 afterAll(takeTheBrowserBack);
 
-/** A subsystem that writes what it is asked to do into `log`, under its id. */
+/** A subsystem that writes what it is asked to do into `log`, under its id; ranked after the kernel's unless told. */
 function logging(
   id: SubsystemId,
   log: string[],
-  hooks: readonly (Phase | 'diagnose')[],
-  order?: SubsystemDefinition['order'],
+  hooks: readonly (Phase | 'start' | 'settle' | 'diagnose')[],
+  { order = 100, phases }: Partial<Pick<SubsystemDefinition, 'order' | 'phases'>> = {},
 ): SubsystemDefinition {
   const name: string = id;
   return {
     id,
-    ...(order === undefined ? {} : { order }),
+    order,
+    ...(phases === undefined ? {} : { phases }),
     create() {
       log.push(`${name} created`);
       const subsystem: Subsystem = { dispose: () => void log.push(`${name} disposed`) };
       for (const hook of hooks) {
         if (hook === 'diagnose') subsystem.diagnose = () => [`${name} finds the scene wanting.`];
+        else if (hook === 'start' || hook === 'settle') subsystem[hook] = () => void log.push(`${name} ${hook}`);
         else subsystem[hook] = (value: number) => void log.push(`${name}.${hook}(${value})`);
       }
       return subsystem;
@@ -86,11 +88,12 @@ function registriesWith(...definitions: readonly SubsystemDefinition[]) {
 }
 
 describe('a world in Play', () => {
-  it('builds each subsystem after those registered before it, which it may read', async () => {
+  it('builds each subsystem after those of a lower rank, which it may read', async () => {
     const log: string[] = [];
     const tallies = new WeakMap<object, number>();
     const counting: SubsystemDefinition = {
       id: fixedId('subsystem', 'counting'),
+      order: 100,
       create(world) {
         tallies.set(world, 3);
         return { dispose() {} };
@@ -98,6 +101,7 @@ describe('a world in Play', () => {
     };
     const reading: SubsystemDefinition = {
       id: fixedId('subsystem', 'reading'),
+      order: 110,
       // Awaited before the next one is built: a subsystem may need a module's
       // loading, as physics needs Rapier.
       async create(world) {
@@ -107,18 +111,61 @@ describe('a world in Play', () => {
       },
     };
 
-    await physicsRigOn(registriesWith(counting, reading, logging(fixedId('subsystem', 'last'), log, [])))([]);
+    await physicsRigOn(registriesWith(logging(fixedId('subsystem', 'last'), log, [], { order: 120 }), reading, counting))([]);
 
     expect(log).toEqual(['read 3', 'last created']);
   });
 
-  it('runs each phase by its order keys, a tie in registration order', async () => {
+  it('is the same world whatever order its subsystems registered in', async () => {
+    // A module registers after the kernel, and before another by its name: the
+    // behaviours, made before physics, would find no body to command.
+    const lived = async (inOrder: (all: readonly SubsystemDefinition[]) => readonly SubsystemDefinition[]) => {
+      const log: string[] = [];
+      const said = ['update', 'fixed', 'lateUpdate', 'start', 'settle', 'diagnose'] as const;
+      const registries = builtInRegistries();
+      const subsystems = subsystemsOf(
+        inOrder([
+          ...registries.subsystems.values(),
+          logging(fixedId('subsystem', 'first'), log, said, { order: 5 }),
+          logging(fixedId('subsystem', 'between'), log, said, { order: 25, phases: { fixed: 1 } }),
+          logging(fixedId('subsystem', 'last'), log, said),
+        ]),
+      );
+      const ball = withBody('sphere', [0, 5, 0]);
+      class Watches extends Behaviour {
+        override onAwake() {
+          log.push(`body ${this.body === null ? 'missing' : 'there'}`);
+        }
+      }
+      const rig = await physicsRigOn({ ...registries, subsystems })([withScript(ball, Watches)]);
+      rig.world.frame(rig.world.fixedStep);
+      const { warnings } = rig.world;
+      rig.world.dispose();
+      return { ids: subsystems.values().map(({ id }) => id), log, warnings: [...warnings] };
+    };
+
+    const forward = await lived((all) => all);
+    const backward = await lived((all) => all.toReversed());
+
+    expect(backward).toEqual(forward);
+    expect(forward.log).toContain('body there');
+    expect(forward.ids).toEqual([
+      'first', 'input', 'physics', 'between', 'scripts', 'behaviours', 'batching', 'last',
+    ]);
+  });
+
+  it('runs each phase by its keys, a tie by rank', async () => {
     const log: string[] = [];
     const rig = await physicsRigOn(
       registriesWith(
-        logging(fixedId('subsystem', 'a'), log, ['update', 'lateUpdate', 'renderPrep'], { update: 10, lateUpdate: -1 }),
-        logging(fixedId('subsystem', 'b'), log, ['update', 'renderPrep', 'lateUpdate'], { update: -5 }),
-        logging(fixedId('subsystem', 'c'), log, ['update', 'lateUpdate']),
+        logging(fixedId('subsystem', 'c'), log, ['update', 'lateUpdate'], { order: 120 }),
+        logging(fixedId('subsystem', 'b'), log, ['update', 'renderPrep', 'lateUpdate'], {
+          order: 110,
+          phases: { update: -5 },
+        }),
+        logging(fixedId('subsystem', 'a'), log, ['update', 'lateUpdate', 'renderPrep'], {
+          phases: { update: 10, lateUpdate: -1 },
+        }),
       ),
     )([]);
     log.length = 0;
@@ -176,7 +223,7 @@ describe('a world in Play', () => {
     const registries = builtInRegistries();
     const input: SubsystemId = fixedId('subsystem', 'input');
 
-    expect(() => registries.subsystems.register({ id: input, create: () => ({ dispose() {} }) })).toThrow(
+    expect(() => registries.subsystems.register({ id: input, order: 10, create: () => ({ dispose() {} }) })).toThrow(
       /already registered/,
     );
   });
@@ -185,6 +232,7 @@ describe('a world in Play', () => {
     const log: string[] = [];
     const broken: SubsystemDefinition = {
       id: fixedId('subsystem', 'broken'),
+      order: 100,
       create() {
         throw new Error('No device for this one.');
       },

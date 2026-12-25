@@ -10,7 +10,6 @@ import {
   fixedId,
   modelType,
   noOverrides,
-  Registry,
   renderingBatching,
   skySunDirection,
   type ComponentTypeId,
@@ -18,7 +17,6 @@ import {
   type EntityTemplate,
   type Id,
   type SceneDoc,
-  type SubsystemId,
 } from '@three-studio/core';
 import { BatchedMesh, PerspectiveCamera, type Object3D } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
@@ -34,7 +32,7 @@ import type { LoadedScene } from '../src/world/scenes';
 import { World, type SubsystemDefinition } from '../src/world/World';
 import { serveModels, stubImages } from './assetFixtures';
 import { bundleOf, standInForTheBrowser, takeTheBrowserBack, withBody, withCollider, withScript } from './physics/rig';
-import { builtInRegistries } from './registries';
+import { builtInRegistries, subsystemsOf } from './registries';
 
 /*
  * One world, several scenes: each built apart from the world's document,
@@ -53,6 +51,7 @@ const CRATE = fixedId('asset', 'crate');
 function recording(log: string[], mounts: readonly ComponentTypeId[]): SubsystemDefinition {
   return {
     id: fixedId('subsystem', 'recording'),
+    order: 100,
     mounts,
     create: () => ({
       mount: (_entityId, component) => void log.push(`mount ${component.type}`),
@@ -95,8 +94,7 @@ async function playing(log: string[], templates: readonly EntityTemplate[], asse
   const base = builtInRegistries();
   samplesCore.activate(base);
   samplesRuntime.activate(base);
-  const subsystems = new Registry<SubsystemId, SubsystemDefinition>('subsystem');
-  for (const definition of [...base.subsystems.values(), recording(log, ['light'])]) subsystems.register(definition);
+  const subsystems = subsystemsOf([...base.subsystems.values(), recording(log, ['light'])]);
   const world = await World.play({
     time: new StudioTime(),
     registries: { ...base, subsystems },

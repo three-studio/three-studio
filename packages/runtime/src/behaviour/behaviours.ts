@@ -22,15 +22,16 @@ import type { Behaviour, BehaviourDefinition } from './Behaviour';
  * registered: the player controllers, the audio sources, the scripts.
  *
  * Handed the behaviours' registry when the runtime is activated, so that the
- * world never names it. Registered after input, physics and the scripts, which
- * every behaviour may reach from the moment it is built, as it may a module's
- * subsystem, made after this one but before any scene starts; and at 0 in each
- * phase it claims, so a body ticks after the fixed hooks that command it, and is
- * drawn before the late hooks that place a camera on it.
+ * world never names it. Ranked after what a behaviour reaches from the moment it
+ * is built to the moment it goes — the input, the bodies, the mix, what the
+ * scripts share —, which is so taken down after it; and at 0 in each phase it
+ * claims, so a body ticks after the fixed hooks that command it, and is drawn
+ * before the late hooks that place a camera on it.
  */
 export function behaviourSubsystem(registry: Registry<ComponentTypeId, BehaviourDefinition>): SubsystemDefinition {
   return {
     id: fixedId('subsystem', 'behaviours'),
+    order: 50,
     // Read when a world is made, after every activation: a module's
     // behaviours register after the kernel's, which made this definition.
     get mounts() {

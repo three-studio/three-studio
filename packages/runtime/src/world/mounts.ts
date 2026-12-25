@@ -46,9 +46,9 @@ interface Departure {
  * pairing carries objects, batches and late arrivals, and this one none of it.
  */
 export class SubsystemMounts {
-  /** By type, the subsystems handed its components, in the order they were registered. */
+  /** By type, the subsystems handed its components, by rank. */
   private readonly routes = new Map<ComponentTypeId, MountHooks[]>();
-  /** Every subsystem, in the order they were registered. */
+  /** Every subsystem, by rank. */
   private readonly subsystems: MountHooks[] = [];
   /** What each entity's components were when last handed out, by component id: the subsystems' view of it. */
   private readonly handed = new Map<EntityId, Map<ComponentId, ComponentDoc>>();
@@ -72,12 +72,12 @@ export class SubsystemMounts {
    * Brings every subsystem and the drawing side in line with `document` for
    * the entities in `dirty`, `reread`'s components handed back as they are.
    *
-   * In an order each step relies on: every unmount, the last registered
-   * subsystem first, so that a behaviour's `onDestroy` still finds its body,
+   * In an order each step relies on: every unmount, the subsystem of the
+   * highest rank first, so that a behaviour's `onDestroy` still finds its body,
    * and while the drawing side still holds the entity's objects; then the
-   * drawing side; then every mount and patch, the first registered first, so
+   * drawing side; then every mount and patch, the lowest rank first, so
    * that a body is built from objects already placed and a behaviour after the
-   * body it reads; then each subsystem's `settle`, in registration order.
+   * body it reads; then each subsystem's `settle`, by rank.
    */
   pass(
     document: SceneDoc,

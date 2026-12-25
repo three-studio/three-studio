@@ -49,7 +49,7 @@ export interface RuntimeRegistries extends CoreRegistries {
 
 /*
  * The kernel's own. The systems are in the order the slices were imported in;
- * a behaviour declares its place.
+ * a behaviour and a subsystem declare their place.
  */
 const SYSTEMS: readonly SystemDefinition[] = [
   meshSystem,
@@ -68,11 +68,9 @@ const BEHAVIOURS: readonly BehaviourDefinition[] = [
 const SCRIPT_MEMBERS: readonly ScriptMembersDefinition[] = [physicsScriptMembers];
 
 /**
- * The kernel's subsystems, built in this order, which is also the order of two
- * at one place in a phase. The scripts before the behaviours, which make each
- * script and read what the scripts share as they do; the behaviours after the
- * three they reach, and made here, handed the registries' table of them, so
- * that the world never names it; the batching last, in the frame's last phase.
+ * The kernel's subsystems, each at the rank it declares. The scripts' and the
+ * behaviours' are made here, handed the registries' tables of what they run,
+ * so that the world names neither.
  */
 function kernelSubsystems(registries: RuntimeRegistries): readonly SubsystemDefinition[] {
   return [
@@ -94,7 +92,7 @@ export function createRuntimeRegistries(): RuntimeRegistries {
     assetLoaders: new Registry('asset loader'),
     systems: new Registry('system'),
     behaviours: new Registry('behaviour', ({ order }) => order),
-    subsystems: new Registry('subsystem'),
+    subsystems: new Registry('subsystem', ({ order }) => order),
     scriptMembers: new Registry('script contribution'),
   };
 }

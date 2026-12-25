@@ -11,7 +11,16 @@ import {
   type EntityTemplate,
   type SceneDoc,
 } from '@three-studio/core';
-import { Behaviour, Game, StudioTime, type AssetCache, type ScriptClasses, type World } from '@three-studio/runtime';
+import {
+  Behaviour,
+  Game,
+  StudioTime,
+  type AssetCache,
+  type RuntimeRegistries,
+  type ScriptClasses,
+  type SubsystemDefinition,
+  type World,
+} from '@three-studio/runtime';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sceneWith } from '../../../packages/core/test/fixtures';
 import {
@@ -21,7 +30,7 @@ import {
   takeTheBrowserBack,
   withScript,
 } from '../../../packages/runtime/test/physics/rig';
-import { withoutPhysics } from '../../../packages/runtime/test/registries';
+import { subsystemsOf, withoutPhysics } from '../../../packages/runtime/test/registries';
 import { FakeContext, type FakeParam } from './fakeContext';
 import { gameRegistries } from './registries';
 import { clipsOf, flush, pageOn } from './rig';
@@ -51,12 +60,16 @@ const speaker = (assetId: AssetId, playOnStart: boolean): EntityTemplate =>
 /** A game over these scenes. Rapier is not what this is about, and it is the one slow thing to load. */
 function gameOf(
   scenes: Readonly<Record<string, SceneDoc>>,
-  { assets, scripts = new Map() }: { assets: AssetCache; scripts?: ScriptClasses },
+  { assets, scripts = new Map(), registries = gameRegistries() }: {
+    assets: AssetCache;
+    scripts?: ScriptClasses;
+    registries?: RuntimeRegistries;
+  },
 ): Game {
   return new Game({
     time: new StudioTime(),
     source: { read: async (name) => structuredClone(assertDefined(scenes[name], `the scene ${name}`)) },
-    registries: withoutPhysics(gameRegistries()),
+    registries: withoutPhysics(registries),
     scripts,
     assets,
     settings: noOverrides(),
@@ -229,17 +242,22 @@ describe('the sounds of a scene', () => {
 });
 
 /*
- * A module registers after the kernel, so a world makes audio's subsystem after
- * the behaviours' and takes it down before them. A behaviour is made as its
- * scene starts, when every subsystem is there; what is left to hold is the end
- * of the world, where the scripts and the sources still go through a mix that
- * is gone.
+ * A module registers after the kernel, or before it: audio's rank decides, and
+ * puts its mix before the scripts and the behaviours that play through it. It is
+ * there for the first hook of the first of them, and for the last one at the end
+ * of the world, whose sound goes with the mix a moment later.
  */
-describe('audio, made after the behaviours that play through it', () => {
-  it('is there for the first of them, stops with its scene, and is spoken to in vain by the last', async () => {
-    const registries = gameRegistries();
+describe('audio, which the scripts and the behaviours play through', () => {
+  type InOrder = (all: readonly SubsystemDefinition[]) => readonly SubsystemDefinition[];
+
+  it.each<[string, InOrder]>([
+    ['after the kernel', (all) => all],
+    ['before it', (all) => all.toReversed()],
+  ])('is there for the first of them and for the last, registered %s', async (_when, inOrder) => {
+    const base = gameRegistries();
+    const registries = { ...base, subsystems: subsystemsOf(inOrder(base.subsystems.values())) };
     const order = registries.subsystems.values().map(({ id }): string => id);
-    expect(order.indexOf('audio')).toBeGreaterThan(order.indexOf('behaviours'));
+    expect(order.indexOf('audio')).toBeLessThan(order.indexOf('scripts'));
 
     const said: string[] = [];
     class Radio extends Behaviour {
@@ -255,7 +273,7 @@ describe('audio, made after the behaviours that play through it', () => {
     const radio = (): EntityTemplate => withScript(speaker(HUM, false), Radio);
     const [first, second] = [radio(), radio()];
     const { assets, said: warned } = clipsOf({ [HUM]: { duration: 2 } }, new FakeContext());
-    const game = gameOf({ Next: scene('Next', second) }, { assets, scripts: bundleOf([first, second]) });
+    const game = gameOf({ Next: scene('Next', second) }, { assets, scripts: bundleOf([first, second]), registries });
 
     await game.start('Level', scene('Level', first));
     await flush();
@@ -272,7 +290,7 @@ describe('audio, made after the behaviours that play through it', () => {
     await flush();
     expect(audio.voices).toEqual([]);
     expect(assets.stats.held).toBe(0);
-    expect(said).toEqual(['awake: pending', 'destroyed: pending', 'awake: pending', 'destroyed: failed']);
+    expect(said).toEqual(['awake: pending', 'destroyed: pending', 'awake: pending', 'destroyed: pending']);
     expect(warned).toEqual([]);
   });
 });

@@ -24,10 +24,11 @@ import { PhysicsWorld, type ColliderOwner, type PhysicsEvent } from './PhysicsWo
  */
 export const physicsSubsystem: SubsystemDefinition = {
   id: fixedId('subsystem', 'physics'),
+  order: 20,
   // A tick after the behaviours' fixed hooks, which command the bodies for it;
   // the bodies drawn before their late hooks, which place a camera on a body
   // where it ended the frame.
-  order: { fixed: 100, lateUpdate: -100 },
+  phases: { fixed: 100, lateUpdate: -100 },
   mounts: ['rigidbody', 'collider', 'joint'],
   async create(world) {
     const { settings } = world.options;

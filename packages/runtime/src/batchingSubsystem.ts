@@ -11,6 +11,7 @@ import type { SubsystemDefinition } from './world/World';
  */
 export const batchingSubsystem: SubsystemDefinition = {
   id: fixedId('subsystem', 'batching'),
+  order: 60,
   create: (world) => ({
     renderPrep: () => world.binder.updateBatches(),
     dispose() {},

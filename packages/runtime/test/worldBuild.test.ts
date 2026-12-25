@@ -8,12 +8,10 @@ import {
   createSceneId,
   fixedId,
   modelType,
-  Registry,
   renderingBatching,
   scriptType,
   type ComponentTypeId,
   type EntityTemplate,
-  type SubsystemId,
 } from '@three-studio/core';
 import { BatchedMesh, BoxGeometry, Group, Mesh, type Object3D } from 'three/webgpu';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -27,7 +25,7 @@ import type { LoadedScene } from '../src/world/scenes';
 import { World, type SubsystemDefinition, type WorldOptions } from '../src/world/World';
 import { serveModels, stubImages } from './assetFixtures';
 import { bundleOf, withBody, withScript } from './physics/rig';
-import { builtInRegistries } from './registries';
+import { builtInRegistries, subsystemsOf } from './registries';
 
 /*
  * A scene built into a running world over frames: its entities synced one at
@@ -47,6 +45,7 @@ const CRATE = fixedId('asset', 'crate');
 function recording(log: string[], mounts: readonly ComponentTypeId[]): SubsystemDefinition {
   return {
     id: fixedId('subsystem', 'recording'),
+    order: 100,
     mounts,
     create: () => ({
       mount: (entityId, component) => void log.push(`mount ${entityId}:${component.type}`),
@@ -65,8 +64,7 @@ function optionsFor(
   resolver: AssetResolver = NULL_ASSET_RESOLVER,
 ): WorldOptions {
   const registries = builtInRegistries();
-  const subsystems = new Registry<SubsystemId, SubsystemDefinition>('subsystem');
-  for (const definition of [...registries.subsystems.values(), ...definitions]) subsystems.register(definition);
+  const subsystems = subsystemsOf([...registries.subsystems.values(), ...definitions]);
   return {
     time: new StudioTime(),
     registries: { ...registries, subsystems },
@@ -335,6 +333,7 @@ describe('Play’s world, built at once', () => {
     });
     const slow: SubsystemDefinition = {
       id: fixedId('subsystem', 'slow'),
+      order: 100,
       create: async () => {
         entered();
         await released;

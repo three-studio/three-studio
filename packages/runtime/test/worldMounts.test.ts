@@ -10,7 +10,6 @@ import {
   findComponent,
   fixedId,
   modelType,
-  Registry,
   renderingBatching,
   validateHierarchy,
   type ComponentDoc,
@@ -33,7 +32,7 @@ import {
   type SubsystemDefinition,
   type WorldOptions,
 } from '../src/world/World';
-import { builtInRegistries } from './registries';
+import { builtInRegistries, subsystemsOf } from './registries';
 
 /*
  * A running world keeps its scene as a document of its own, which its game
@@ -82,6 +81,8 @@ function recording(
   const name: string = id;
   return {
     id,
+    // One rank for all: they are built in the order they are listed.
+    order: 100,
     mounts,
     create(world) {
       const drawn = (entityId: EntityId) => (world.binder.getObject(entityId) === undefined ? 'undrawn' : 'drawn');
@@ -110,12 +111,10 @@ function optionsFor(
   resolver: AssetResolver = NULL_ASSET_RESOLVER,
 ): EditWorldOptions {
   const registries = builtInRegistries();
-  const subsystems = new Registry<SubsystemId, SubsystemDefinition>('subsystem');
-  for (const definition of definitions) subsystems.register(definition);
   return {
     time: new StudioTime(),
     document: sceneWith(templates),
-    registries: { ...registries, subsystems },
+    registries: { ...registries, subsystems: subsystemsOf(definitions) },
     assets: new AssetCache(registries, { resolver, idleBudgetBytes: 0 }),
     // Off, so that a mesh's object is the one a test reads.
     settings: settingsWith([renderingBatching, false]),
