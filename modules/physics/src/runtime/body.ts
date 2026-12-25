@@ -4,9 +4,7 @@ import type { QuatLike, Vec3Like } from '@three-studio/runtime';
 import { Quaternion, Vector3, type Mesh, type Object3D } from 'three/webgpu';
 import type { BodyHandle } from './PhysicsApi';
 import { applyWorldTransform, worldPose } from './pose';
-import { SolverBody } from './rapier/body';
-import type { SolverCollider } from './rapier/collider';
-import type { RapierWorld } from './rapier/world';
+import { SolverBody, type Solver, type SolverCollider } from './rapier';
 import { isFiniteVec, unitQuat } from './values';
 
 /**
@@ -80,7 +78,7 @@ export class Body extends SolverBody implements BodyHandle {
 
   /** Made at `at`, its object's world pose. */
   constructor(
-    world: RapierWorld,
+    solver: Solver,
     /**
      * Its Rigid Body as last applied, when made and by each patch since; `null`
      * on level geometry, a collider with no Rigid Body above it.
@@ -97,7 +95,7 @@ export class Body extends SolverBody implements BodyHandle {
     /** How deep its entity is, 1 at the root: bodies are drawn shallowest first. */
     readonly depth: number,
   ) {
-    super(world, rigidbody, at.position, at.quaternion);
+    super(solver, rigidbody, at.position, at.quaternion);
     // A collider with no rigid body is level geometry: static, and free.
     this.driver = DRIVER_OF[rigidbody?.bodyType ?? 'fixed'];
     this.rememberWritten();

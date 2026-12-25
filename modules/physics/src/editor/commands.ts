@@ -3,7 +3,7 @@ import { defineCommand, overlayToggle } from '@three-studio/editor';
 import { createPhysicsMaterial, physicsMaterialKind } from '@three-studio/physics/core';
 import { physicsDebugOverlay } from './PhysicsDebug';
 
-/** Rapier's debug view over the running game. */
+/** The solver's debug view over the running game. */
 export const toggleDebug = overlayToggle(physicsDebugOverlay, {
   id: fixedId('command', 'physics.toggleDebug'),
   label: 'Physics',

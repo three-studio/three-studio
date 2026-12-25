@@ -9,7 +9,7 @@ import type { ColliderShape, MeshBuild } from './schema';
  * everything else that has to agree with what is built — what is drawn of a
  * collider, where a character's feet are — so the two cannot disagree.
  *
- * Rapier has no scaled shape: a box scaled 2× is a box twice the size, and the
+ * The solver has no scaled shape: a box scaled 2× is a box twice the size, and the
  * scale has to be folded into the measures. Each of a shape's own axes takes
  * the entity's scale along it; a round section, which cannot be an ellipse,
  * takes the larger of its two stretches, and a sphere the largest of three, so
@@ -18,13 +18,13 @@ import type { ColliderShape, MeshBuild } from './schema';
  * capsule scaled 1.5 × 1 × 1.5 half a metre off the floor its mesh stood on.
  *
  * A shape turned on a non-uniformly scaled entity is drawn sheared, which no
- * Rapier shape is. Exact when the turn keeps to the entity's axes or the scale
+ * shape of the solver's is. Exact when the turn keeps to the entity's axes or the scale
  * is uniform; otherwise the stretch along each of the shape's own axes is the
  * best fit there is.
  */
 
 /**
- * A shape as physics builds it, in Rapier's own arguments: metres, at the
+ * A shape as physics builds it, in the solver's own arguments: metres, at the
  * entity's scale, half measures. A rounded shape is the core it rounds and the
  * `rounding` it adds all round, so its outside is where the shape is drawn. A
  * mesh's `build` is the one its body allows.

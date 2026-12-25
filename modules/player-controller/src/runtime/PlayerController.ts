@@ -15,7 +15,7 @@ const JUMP = ['Space'];
 const HALF_PI = Math.PI / 2;
 /**
  * What the character falls at when there is no physics world to ask — fly mode,
- * and a test that builds one without Rapier.
+ * and a test that builds one without physics.
  *
  * It was the only gravity this file had, written as `const GRAVITY = 9.81`
  * while every other body in the scene read the project's gravity. Changing
@@ -36,9 +36,9 @@ const GROUNDED_STICK = -1;
  * character is a tool the world lends, configured by whoever creates it.
  */
 /**
- * The gap the character keeps around its capsule. Rapier's controller asks for
- * one: zero leaves its sweeps in numerical trouble, and much more than this
- * shows the player floating.
+ * The gap the character keeps around its capsule. The solver asks for one: zero
+ * leaves its sweeps in numerical trouble, and much more than this shows the
+ * player floating.
  */
 const SKIN = 0.02;
 /** The free floor a step needs on top, so a ledge too narrow to stand on stays a wall. */
@@ -131,10 +131,10 @@ export class PlayerController implements Behaviour {
     physics: PhysicsApi | null,
     entityId: EntityId,
     /**
-     * The entity's collider as the *document* describes it, not as Rapier built
-     * it. The same component `PhysicsWorld` shapes the body from, and the same
-     * one the scene migration measured, so all three agree on where the ground
-     * is; asking Rapier instead would mean a shape-by-shape unpicking that a
+     * The entity's collider as the *document* describes it, not as the solver
+     * built it. The same component `PhysicsWorld` shapes the body from, and the
+     * same one the scene migration measured, so all three agree on where the
+     * ground is; asking the solver instead would mean a shape-by-shape unpicking that a
      * triangle mesh has no answer to anyway.
      */
     colliderDoc: ColliderComponent | undefined,

@@ -7,8 +7,7 @@ import { conform, planFields, type AssetId, type Infer, type Schema } from '@thr
 
 /**
  * How two touching colliders' values make one. When the two name different
- * rules, the later one here wins — Rapier's order, and Unity's. Average is
- * Rapier's default and Unity's.
+ * rules, the later one here wins, and Average is the default: both as in Unity.
  */
 const combine = (label: string) =>
   ({

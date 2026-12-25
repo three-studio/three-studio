@@ -5,10 +5,9 @@ import type { World } from '@three-studio/runtime';
 import { BufferAttribute, BufferGeometry, LineBasicMaterial, LineSegments } from 'three/webgpu';
 
 /**
- * Rapier's debug view, as the editor lays it over the running game: every
- * collider as the solver holds it, each body's axes and each joint, in
- * Rapier's own colours, which tell fixed, dynamic and kinematic bodies apart
- * and dim a sleeping one.
+ * The solver's debug view, as the editor lays it over the running game: every
+ * collider as it holds it, each body's axes and each joint, in its own colours,
+ * which tell fixed, dynamic and kinematic bodies apart and dim a sleeping one.
  *
  * A world overlay's drawing: laid onto the game's image, never in the running
  * world's scene, which carries nothing of the editor's, so that what Play draws
@@ -18,7 +17,7 @@ export class PhysicsDebug implements OverlayDrawing {
   readonly root = new LineSegments(
     new BufferGeometry(),
     new LineBasicMaterial({
-      // Rapier's RGBA as it is: three's vertex colour is a `vec4`.
+      // The solver's RGBA as it is: three's vertex colour is a `vec4`.
       vertexColors: true,
       fog: false,
       toneMapped: false,
@@ -86,7 +85,7 @@ export class PhysicsDebug implements OverlayDrawing {
   }
 }
 
-/** Rapier's debug view, over the game; the play bar's Physics toggles it. */
+/** The solver's debug view, over the game; the play bar's Physics toggles it. */
 export const physicsDebugOverlay: WorldOverlay = {
   id: fixedId('worldOverlay', 'physics'),
   create: () => new PhysicsDebug(),

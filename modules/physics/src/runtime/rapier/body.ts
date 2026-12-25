@@ -29,7 +29,12 @@ export class SolverBody implements Omit<BodyHandle, 'teleport'> {
    */
   readonly built: { readonly position: Vector3; readonly quaternion: Quaternion };
 
-  /** Of its Rigid Body's kind, at this world pose; fixed with none, which is level geometry. */
+  /**
+   * Of its Rigid Body's kind, at this world pose; fixed with none, which is level
+   * geometry. The rotation is a unit: Rapier normalises nothing it is given, and
+   * one 0.933 long stretched every offset it turned by its square, a ball held
+   * at 2.82 m instead of 3.
+   */
   constructor(
     world: RapierWorld,
     rigidbody: RigidBodyComponent | null,
@@ -198,7 +203,11 @@ export class SolverBody implements Omit<BodyHandle, 'teleport'> {
     return this.#body?.isSleeping() ?? true;
   }
 
-  /** Its pose, into the caller's own, where Rapier makes a new object of each for every other read. */
+  /**
+   * Its pose, into the caller's own, where Rapier makes a new object of each for
+   * every other read. It still makes a typed array each time, in its bindings: a
+   * thousand boxes, read four times a frame, made 180 KB.
+   */
   protected readPose(position: Vector3, quaternion: Quaternion): void {
     this.#body?.translation(position);
     this.#body?.rotation(quaternion);
@@ -210,7 +219,11 @@ export class SolverBody implements Omit<BodyHandle, 'teleport'> {
     if (rotation) this.#body?.setRotation(rotation, true);
   }
 
-  /** A kinematic body's target for the next step, whose travel there gives it its speed. */
+  /**
+   * A kinematic body's target for the next step, whose travel there gives it its
+   * speed. `setNextKinematic*` is no impulse: a second one before the step
+   * replaces the first.
+   */
   protected aim(position: Readonly<Vec3Like>, rotation: Readonly<QuatLike>): void {
     this.#body?.setNextKinematicTranslation(position);
     this.#body?.setNextKinematicRotation(rotation);

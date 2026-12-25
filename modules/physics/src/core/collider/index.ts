@@ -88,7 +88,7 @@ function shapeOfGeometry(geometry: GeometryDef): ColliderShape {
       // a slab thinner than the character controller's snap-to-ground distance
       // gets snapped straight through. The triangle mesh is the honest shape,
       // and its one hazard — catching on the diagonal where the two coplanar
-      // triangles meet — is handled by Rapier's FIX_INTERNAL_EDGES.
+      // triangles meet — is dealt with where the solver's shapes are built.
       return createColliderShape('mesh');
     case 'torus':
     case 'torusKnot':

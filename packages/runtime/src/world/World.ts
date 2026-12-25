@@ -479,7 +479,7 @@ export class World {
     const world = new World(options, 'play', liveScene(createEmptyScene('World')));
     const { document } = options;
     // The scene's files are asked for before the subsystems are made, which
-    // the build that draws them waits for: Rapier's start is slow to make, and
+    // the build that draws them waits for: a solver's start is slow to make, and
     // a scene's models and images used to be loading through it, begun by the
     // binder as the world was made. Asked for after, a model waited for both.
     // Given back once it is built, when what draws them holds them.
@@ -1086,7 +1086,7 @@ export class World {
   }
 
   dispose(): void {
-    // Once: Rapier answers a world freed twice by throwing.
+    // Once: a solver answers a world freed twice by throwing.
     if (this.disposed) return;
     this.disposed = true;
     for (const scene of this.loaded) {

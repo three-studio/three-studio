@@ -34,7 +34,7 @@ import { World, type WorldOptions } from '../world/World';
  * cannot put a Press Start between them.
  *
  * One world rather than one per scene: its subsystems — physics, audio, input,
- * the scripts' façade — outlive every scene, so a switch makes no Rapier world
+ * the scripts' façade — outlive every scene, so a switch makes none of them
  * and a scene being built is mounted by nothing until it starts. One scene is
  * active, and a switch replaces it; any number are additive, loaded beside it
  * and left by a switch until they are unloaded: what must outlive a switch —
@@ -149,8 +149,8 @@ export class Game implements Disposable {
    */
   async start(asked: string, scene: SceneDoc): Promise<void> {
     if (this.disposed || this.made !== null) return;
-    // Asked for before the world is made, which Rapier's start makes slow: a
-    // scene's models used to load through it, and asked for after, a model
+    // Asked for before the world is made, which the solver's start makes slow:
+    // a scene's models used to load through it, and asked for after, a model
     // waited for both. The persistent scenes are read and held from here too.
     const holds = this.hold(scene);
     // The entry listed is loaded once, as the active scene: a scene is loaded

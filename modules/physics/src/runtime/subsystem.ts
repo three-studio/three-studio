@@ -28,7 +28,7 @@ import { PhysicsWorld } from './PhysicsWorld';
 import type { ColliderOwner, PhysicsEvent } from './types';
 
 /**
- * Rapier's world, stepped by the world's clock: handed each Rigid Body,
+ * A solver's world, stepped by the world's clock: handed each Rigid Body,
  * Collider and Joint as the world's document holds them, ticked once per fixed
  * step, drawn onto the entities once per frame, and heard through its
  * collision channel.
@@ -45,7 +45,7 @@ export const physicsSubsystem: SubsystemDefinition = {
     const { settings } = world.options;
     const layers = settings.get(physicsLayers);
     const materials = documentsOf(world.libraries, physicsMaterialKind);
-    // Rapier alone: nothing is built at creation. A collider derived from a
+    // The solver alone: nothing is built at creation. A collider derived from a
     // model is built again when the model lands, and a scene starts only once
     // every model it draws has (`LoadedScene.ready`): built from the empty group
     // a glTF hangs from before it arrives, an imported level was a box the

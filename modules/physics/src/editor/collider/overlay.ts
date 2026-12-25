@@ -138,7 +138,7 @@ function meshLines(positions: Float32Array, indices: Uint32Array, build: MeshBui
 /**
  * Whether three hulled the points. It hulls no flat soup — a plane, a disc —
  * and hands back a sliver of four of its points, which drew a disc's hull as a
- * triangle; its triangles are drawn instead. Rapier hulls it flat.
+ * triangle; its triangles are drawn instead. The solver hulls it flat.
  */
 function solid(hull: BufferGeometry): boolean {
   const corners = hull.getAttribute('position');

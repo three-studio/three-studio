@@ -3,7 +3,7 @@ import type { BuiltShape } from '@three-studio/physics/core';
 
 /*
  * The lines a collider is drawn with, worked out from the shape physics builds:
- * the core `colliderGeometry` hands Rapier and the rounding it adds all round.
+ * the core `colliderGeometry` hands the solver and the rounding it adds all round.
  * Arithmetic over those numbers and nothing else, so no line can stand where
  * physics builds nothing.
  */

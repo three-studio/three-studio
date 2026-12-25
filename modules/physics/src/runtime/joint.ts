@@ -1,9 +1,7 @@
 import type { JointComponent } from '@three-studio/physics/core';
 import type { JointHandle } from './PhysicsApi';
 import { holdingPose, type EntityPose } from './pose';
-import type { SolverBody } from './rapier/body';
-import { SolverJoint, type SolverEnds } from './rapier/joint';
-import type { RapierWorld } from './rapier/world';
+import type { Solver, SolverBody, SolverEnds, SolverJoint } from './rapier';
 
 /**
  * A Joint the world made, and the handle behaviours and scripts reach it by. It
@@ -15,7 +13,7 @@ export class Joint implements JointHandle {
   private holding: SolverJoint | null = null;
 
   constructor(
-    private readonly world: RapierWorld,
+    private readonly solver: Solver,
     /** Its Joint as last applied, when made and by each patch since. */
     public component: JointComponent,
     /**
@@ -62,7 +60,7 @@ export class Joint implements JointHandle {
   remake(component: JointComponent, ends: SolverEnds | null): void {
     this.holding?.remove();
     this.component = component;
-    this.holding = ends && new SolverJoint(this.world, component, ends, holdingPose(this.placed, component));
+    this.holding = ends && this.solver.createJoint(component, ends, holdingPose(this.placed, component));
   }
 
   get position(): number {

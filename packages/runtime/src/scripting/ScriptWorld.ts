@@ -149,7 +149,7 @@ export class WorldScripts implements HandleHost {
    * Where a spawn or a placement goes, read from a script's options, which are
    * not typechecked where they come from: the parent a live handle of this
    * world, each vector three finite numbers. `null`, with the script told, at
-   * the first that does not read: a NaN in a document is a body Rapier cannot
+   * the first that does not read: a NaN in a document is a body no solver can
    * place, and a parent of another world an entity drawn under nothing.
    */
   private placement(call: string, options: unknown): { parent: EntityId | null; transform: Transform } | null {

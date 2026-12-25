@@ -372,6 +372,8 @@ describe('the layers keep the kernel order', () => {
 const RENDERER = 'apps/desktop/src/renderer/**';
 const PLAYER = 'apps/web-template/src/**';
 const EDITOR_PARTS = 'modules/*/src/editor/**';
+/** The one folder that knows the physics engine: see *The solver's folder*. */
+const SOLVER = 'modules/physics/src/runtime/rapier/';
 
 /**
  * Every outside library, and the sources that import it.
@@ -397,7 +399,7 @@ const LIBRARIES: ReadonlyMap<string, readonly string[]> = new Map([
   // Its types reach what a saved layout is, which the layout service reads.
   ['dockview-react', ['packages/editor/src/shell/**', 'packages/editor/src/services/layout.ts']],
   ['qr', ['packages/ui/src/**']],
-  ['@dimforge/rapier3d-compat', ['modules/physics/src/runtime/**']],
+  ['@dimforge/rapier3d-compat', [`${SOLVER}**`]],
   ['nipplejs', ['modules/player-controller/src/runtime/**']],
   // Each brings a native binary or a WASM module, for one thing the project does.
   ['sharp', ['packages/project/src/images/**']],
@@ -482,7 +484,7 @@ describe('the outside libraries', () => {
         ['apps/desktop/test/windows.test.ts', 'electron'],
       ]),
     ).toEqual([
-      'modules/physics/test/x.test.ts -> @dimforge/rapier3d-compat: @dimforge/rapier3d-compat is for modules/physics/src/runtime/**',
+      `modules/physics/test/x.test.ts -> @dimforge/rapier3d-compat: @dimforge/rapier3d-compat is for ${SOLVER}**`,
       'tools/x.ts -> electron/main: electron is for apps/desktop/**',
     ]);
   });
@@ -492,6 +494,66 @@ describe('the outside libraries', () => {
 
     const used = new Set(imported.flatMap(([file, spec]) => (file.includes('/src/') ? [libraryOf(spec)] : [])));
     expect([...LIBRARIES.keys()].filter((library) => !used.has(library))).toEqual([]);
+  });
+});
+
+// ------------------------------------------------------- the solver's folder
+
+/*
+ * One folder imports the physics engine, and takes and gives plain values: the
+ * day another engine does better, that folder is rewritten and nothing else is
+ * read again. Which holds only while the rest knows nothing of the engine, and
+ * a comment is where that knowledge comes back first: twenty of them, in four
+ * packages, explained our own code by what Rapier does. So a source outside
+ * says "the solver", and what is true of one engine is written in its folder.
+ */
+
+/**
+ * The sources outside the folder that reach past its `index.ts`, or name the
+ * engine, a line each. The folder's path in an import is no mention: that is
+ * how its index is reached.
+ */
+function solverProblems(sources: readonly (readonly [path: string, source: string])[]): string[] {
+  return sources.flatMap(([path, source]) => {
+    if (!path.includes('/src/') || path.startsWith(SOLVER)) return [];
+    const inside = specifiersIn(source).filter((spec) => /(^|\/)rapier(\/|$)/.test(spec));
+    const past = inside.filter((spec) => !/(^|\/)rapier$/.test(spec)).map((spec) => `${path} -> ${spec}: only ${SOLVER}index.ts is imported`);
+    const said = inside.reduce((text, spec) => text.replaceAll(`'${spec}'`, "''"), source);
+    const named = said.split('\n').flatMap((line, i) => (/rapier/i.test(line) ? [`${path}:${i + 1}: names the engine`] : []));
+    return [...past, ...named];
+  });
+}
+
+describe("the solver's folder", () => {
+  const found = (path: string, source: string) => solverProblems([[path, source]]);
+
+  it('reports a source that reaches past its index', () => {
+    expect(found('modules/physics/src/runtime/body.ts', "import { SolverBody } from './rapier/body';")).toEqual([
+      `modules/physics/src/runtime/body.ts -> ./rapier/body: only ${SOLVER}index.ts is imported`,
+    ]);
+    expect(found('modules/physics/src/editor/outline.ts', "import type { Solver } from '../runtime/rapier/solver';")).toEqual([
+      `modules/physics/src/editor/outline.ts -> ../runtime/rapier/solver: only ${SOLVER}index.ts is imported`,
+    ]);
+  });
+
+  it('reports a source that names the engine: in a comment, in a name, in what it says', () => {
+    expect(found('packages/runtime/src/world/World.ts', 'const a = 1;\n// Once: Rapier answers a world freed twice by throwing.')).toEqual([
+      'packages/runtime/src/world/World.ts:2: names the engine',
+    ]);
+    expect(found('modules/physics/src/runtime/body.ts', 'const { rapierOf } = body;\nwarn("RAPIER");')).toEqual([
+      'modules/physics/src/runtime/body.ts:1: names the engine',
+      'modules/physics/src/runtime/body.ts:2: names the engine',
+    ]);
+  });
+
+  it('lets its own files be, a test, and whoever imports its index', () => {
+    expect(found(`${SOLVER}body.ts`, "import RAPIER from '@dimforge/rapier3d-compat';")).toEqual([]);
+    expect(found('modules/physics/test/layers.test.ts', "// Rapier's\nimport { layerBits } from '../src/runtime/rapier/layers';")).toEqual([]);
+    expect(found('modules/physics/src/runtime/body.ts', "import { SolverBody } from './rapier';")).toEqual([]);
+  });
+
+  it('finds none in the tree', () => {
+    expect(solverProblems(files.map((file) => [show(file), readFileSync(file, 'utf8')]))).toEqual([]);
   });
 });
 

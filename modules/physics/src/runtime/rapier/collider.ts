@@ -27,6 +27,7 @@ export interface ColliderBuild {
 export class SolverCollider {
   readonly #collider: RAPIER.Collider;
   readonly #groupsOf: (layerId: string) => number;
+  #isSensor: boolean;
 
   constructor(
     world: RAPIER.World,
@@ -37,12 +38,18 @@ export class SolverCollider {
     groupsOf: (layerId: string) => number,
   ) {
     this.#groupsOf = groupsOf;
+    this.#isSensor = build.isSensor;
     this.#collider = world.createCollider(describeCollider(build, groupsOf(build.layer)), body);
   }
 
   /** Rapier's own, for this folder's classes alone. */
   static rapierOf(collider: SolverCollider): RAPIER.Collider {
     return collider.#collider;
+  }
+
+  /** Whether it is a zone and not matter, as it was last built or tuned. */
+  get isSensor(): boolean {
+    return this.#isSensor;
   }
 
   /**
@@ -70,13 +77,17 @@ export class SolverCollider {
     collider.setFrictionCombineRule(desc.frictionCombineRule);
     collider.setRestitutionCombineRule(desc.restitutionCombineRule);
     collider.setSensor(desc.isSensor);
+    this.#isSensor = desc.isSensor;
     collider.setCollisionGroups(desc.collisionGroups);
     collider.setActiveEvents(desc.activeEvents);
     collider.setActiveCollisionTypes(desc.activeCollisionTypes);
   }
 }
 
-/** Each rule as Rapier names it. */
+/**
+ * Each rule as Rapier names it. When two colliders name different ones, Rapier
+ * takes the later one here, which is the order the document's are written in.
+ */
 const COMBINE_RULES: Record<CombineRule, RAPIER.CoefficientCombineRule> = {
   average: RAPIER.CoefficientCombineRule.Average,
   min: RAPIER.CoefficientCombineRule.Min,

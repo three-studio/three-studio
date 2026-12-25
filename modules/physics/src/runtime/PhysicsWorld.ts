@@ -1,5 +1,4 @@
 import {
-  assertDefined,
   collectDescendants,
   entityWorldMatrixPath,
   findComponent,
@@ -29,7 +28,6 @@ import {
   type RigidBodyComponent,
 } from '@three-studio/physics/core';
 import type { Entity, QuatLike, SceneBinder, Vec3Like } from '@three-studio/runtime';
-import RAPIER from '@dimforge/rapier3d-compat';
 import { Euler, Quaternion, Vector3, type Mesh, type Object3D } from 'three/webgpu';
 import { Body, type Built, type Frame } from './body';
 import { Joint } from './joint';
@@ -38,20 +36,23 @@ import type {
   BodyHandle,
   CharacterController,
   CharacterSettings,
-  Collision,
   JointHandle,
   PhysicsApi,
   QueryOptions,
   RaycastHit,
 } from './PhysicsApi';
 import { worldPose } from './pose';
-import { SolverBody } from './rapier/body';
-import { SolverCharacter } from './rapier/character';
-import { SolverCollider, type ColliderBuild } from './rapier/collider';
-import type { SolverEnds } from './rapier/joint';
-import { collisionGroups, layerBits } from './rapier/layers';
-import { describePrimitive } from './rapier/shapes';
-import { RapierWorld } from './rapier/world';
+import {
+  Solver,
+  SolverBody,
+  startSolver,
+  type ColliderBuild,
+  type PrimitiveShape,
+  type QueryHit,
+  type QueryScope,
+  type SolverEnds,
+  type SolverStats,
+} from './rapier';
 import type { DebugLines, PhysicsEvent } from './types';
 import { IDENTITY, ZERO, isFiniteVec, unitQuat, unitVec } from './values';
 
@@ -78,15 +79,6 @@ export interface PhysicsSource {
   readonly handleOf: (record: EntityDoc, object: Object3D) => Entity;
 }
 
-/** What a query sees, as the arguments every Rapier query ends with. */
-type Scope = [
-  flags: RAPIER.QueryFilterFlags | undefined,
-  groups: undefined,
-  excludeCollider: undefined,
-  excludeBody: RAPIER.RigidBody | undefined,
-  predicate: (collider: RAPIER.Collider) => boolean,
-];
-
 /** What the project says of a physics world: its gravity, its collision layers, and the step the world's clock ticks it by. */
 export interface PhysicsWorldSettings {
   readonly gravity: Readonly<Vec3>;
@@ -96,7 +88,7 @@ export interface PhysicsWorldSettings {
 }
 
 /**
- * Owns the Rapier world and keeps it in step with the scene document.
+ * Keeps a solver in step with the scene document.
  *
  * Bodies are built from the *bound* three.js objects rather than from the
  * document's local transforms, so entity nesting is handled for free: the
@@ -106,13 +98,12 @@ export interface PhysicsWorldSettings {
  * Rigid Body, Collider and Joint as its world's document holds them, `settle`
  * once a pass has handed them; `start`, `tick`, `writeBack`, `dispose` — is the
  * physics subsystem's alone. `PhysicsApi` is what behaviours are handed, and
- * nothing of Rapier's crosses it.
+ * nothing of the solver's crosses it.
  */
 export class PhysicsWorld implements PhysicsApi {
   readonly gravity: Readonly<Vec3Like>;
   readonly layers: readonly Readonly<{ id: string; name: string }>[];
-  private readonly solver: RapierWorld;
-  private readonly world: RAPIER.World;
+  private readonly solver: Solver;
   private readonly bodies = new Map<EntityId, Body>();
   /**
    * The bodies in the order they are drawn, parents first: `writeBack` writes
@@ -124,33 +115,12 @@ export class PhysicsWorld implements PhysicsApi {
   private readonly order: Body[] = [];
   /** Each carrier's colliders, by the entity they were built from, in its table's order. */
   private readonly carried = new Map<EntityId, Built[]>();
-  /**
-   * Colliders taken out since the last tick, kept in `owners` until its events
-   * are read: Rapier reports a removed collider's pairs as stopped at the next
-   * step, and the other side hears it leave, as Godot's `body_exited` is heard
-   * for a freed body.
-   */
-  private readonly leaving: number[] = [];
   /** The entities a pass gave or took a Rigid Body or a Collider, for `settle` to bring their bodies in line. */
   private readonly touched = new Set<EntityId>();
   /** Joints a pass mounted, built at its `settle`, once their bodies are. */
   private arrivedJoints: { readonly entityId: EntityId; readonly component: JointComponent }[] = [];
   /** A body was made or taken away since the joints last found their ends. */
   private bodiesMoved = false;
-  /** Drained before each step, so the events of a world nobody listens to cannot pile up. */
-  private readonly events = new RAPIER.EventQueue(true);
-  /**
-   * Each collider's entity and body, by Rapier's handle: an event names two
-   * handles, and no handle leaves this module. Whatever builds a collider
-   * registers it here, or nothing it touches is ever heard.
-   */
-  private readonly owners = new Map<number, Built>();
-  /**
-   * The pairs a sensor overlaps, by their two handles: heard leaving as they
-   * were heard entering. A collider tuned to a sensor or back ends its pairs
-   * under its new kind, and a contact's end then read as a trigger's.
-   */
-  private readonly triggers = new Set<string>();
   /** The project's physics materials by asset id. */
   private readonly materials: ReadonlyMap<AssetId, PhysicsMaterialDef>;
   /** The values an asset is played with in place of its file's, read as a collider linking it is built. */
@@ -162,14 +132,6 @@ export class PhysicsWorld implements PhysicsApi {
    * world's life, so a tick that hears nothing makes nothing.
    */
   private readonly heard: PhysicsEvent[] = [];
-  /** Rapier's queue, read whole into this before any pair is asked where it touches. */
-  private readonly drained: { readonly first: number; readonly second: number; readonly started: boolean }[] = [];
-  /** Rapier's callback for each event in its queue, made once rather than per tick. */
-  private readonly onCollisionEvent = (first: number, second: number, started: boolean): void => {
-    this.drained.push({ first, second, started });
-  };
-  /** The characters behaviours were given, each by the body it moves, which it goes with. */
-  private readonly characters = new Map<Body, SolverCharacter>();
   /** What a joint with no Connected Body is held to; made by the first one. */
   private grounding: SolverBody | null = null;
   /**
@@ -185,22 +147,12 @@ export class PhysicsWorld implements PhysicsApi {
   private version = 0;
   private debug: { readonly version: number; readonly lines: DebugLines } | null = null;
 
-  private readonly fixedStep: number;
-  /** Each layer's collision groups, by its id: project data, as gravity and the step are. */
-  private readonly groupsOf: (layerId: string) => number;
-  /** The bits of the layers a query asks for, by their ids. */
-  private readonly bitsOf: (layerIds: readonly string[]) => number;
-
   private constructor(settings: PhysicsWorldSettings, source: PhysicsSource) {
-    this.fixedStep = settings.fixedStep;
-    this.groupsOf = collisionGroups(settings.layers);
-    this.bitsOf = layerBits(settings.layers);
     const [x, y, z] = settings.gravity;
     this.gravity = Object.freeze({ x, y, z });
     // Without what each ignores, which is the matrix's business.
     this.layers = Object.freeze(settings.layers.map(({ id, name }) => Object.freeze({ id, name })));
-    this.solver = new RapierWorld(this.gravity, this.fixedStep);
-    this.world = RapierWorld.rapierOf(this.solver);
+    this.solver = new Solver({ gravity: this.gravity, layers: settings.layers, fixedStep: settings.fixedStep });
     this.scene = source.scene;
     this.objects = source.objects;
     this.materials = source.materials ?? new Map();
@@ -209,15 +161,12 @@ export class PhysicsWorld implements PhysicsApi {
   }
 
   /**
-   * Rapier is WebAssembly and must be initialised before any API is touched.
-   * The `-compat` build inlines the module, so there is no extra file to serve.
-   *
    * The settings are required, and the world has no defaults of its own: they
    * were a second copy of the project's defaults, and the copy the editor's
    * Step read, so it advanced 1/60 whatever step the project had chosen.
    */
   static async create(settings: PhysicsWorldSettings, source: PhysicsSource): Promise<PhysicsWorld> {
-    await RAPIER.init();
+    await startSolver();
     return new PhysicsWorld(settings, source);
   }
 
@@ -233,10 +182,9 @@ export class PhysicsWorld implements PhysicsApi {
   }
 
   /**
-   * One changed in place, and taken at once as if built with its new values:
-   * through the functions that built it — `describeBody`, `describeCollider`,
-   * a Joint's own —, its handles, contacts and velocities kept, so that no
-   * second way from the document to Rapier can fall out of step with the
+   * One changed in place, and taken at once as if built with its new values: by
+   * the way it was built, its handles, contacts and velocities kept, so that no
+   * second way from the document to the solver can fall out of step with the
    * first. A tune in Play is one of these.
    *
    * Handed back as it is (`previous === next`) — a model landed on its entity,
@@ -355,27 +303,14 @@ export class PhysicsWorld implements PhysicsApi {
   }
 
   /**
-   * Once the scene is built: a step of no time, so that a query sees the scene
-   * from the start. Rapier files colliders for its queries as it steps, and a
-   * world not yet stepped answered none: a script placing itself on the ground
-   * in `onStart`, or asking at its first tick, met nothing. It moves nothing —
-   * a ball resting on the ground kept its place and no speed, two boxes built
-   * into each other stayed where they were — and reports as started what
-   * touches already, which no tick reports again: the first tick hands that
-   * out, after every `onStart`, when it was heard before. A body made later is
-   * seen by queries from the next tick.
-   *
-   * A nanosecond rather than none: after a step of exactly no time, Rapier 0.21
-   * panics (`unreachable`) at the next step once a body has been disabled — a
-   * player built flying, or a script's `enabled = false` in `onStart` —, which
-   * brought the whole world down. Gravity moves a body 5e-18 m in it.
+   * Once the scene is built, so that queries see it before any tick: a script
+   * placing itself on the ground in `onStart`, or asking at its first tick, met
+   * nothing. Nothing moves, and what touches already, which no tick reports
+   * again, the first tick hands out, after every `onStart`, when it was heard
+   * before. A body made later is seen by queries from the next tick.
    */
   start(): void {
-    this.world.timestep = 1e-9;
-    this.step();
-    this.world.timestep = this.fixedStep;
-    this.drainInto(this.atBuild);
-    this.forgetLeaving();
+    this.solver.refresh(this.atBuild);
   }
 
   /**
@@ -384,9 +319,9 @@ export class PhysicsWorld implements PhysicsApi {
    * boxes settle differently on a 60 Hz and a 144 Hz display, and jump heights
    * frame-rate dependent.
    *
-   * Run after whatever commands a kinematic body in the tick: `setNextKinematic*`
-   * is a target, not an impulse, so a command given at display rate would
-   * overwrite itself between ticks and lose most of the motion.
+   * Run after whatever commands a kinematic body in the tick: it is given a
+   * target, not an impulse, so a command given at display rate would overwrite
+   * itself between ticks and lose most of the motion.
    *
    * Returns what started or stopped touching in it — the first tick also what
    * touched when the world was built —, once the tick's forces are dropped: a
@@ -396,17 +331,15 @@ export class PhysicsWorld implements PhysicsApi {
   tick(): readonly PhysicsEvent[] {
     // After the behaviours, so a body follows where they put its entity this tick.
     for (let i = 0; i < this.order.length; i += 1) this.order[i]?.beforeTick();
-    this.step();
-    this.version += 1;
-    for (let i = 0; i < this.order.length; i += 1) this.order[i]?.dropForces();
     this.heard.length = 0;
     for (let i = 0; i < this.atBuild.length; i += 1) {
       const event = this.atBuild[i];
       if (event !== undefined) this.heard.push(event);
     }
     this.atBuild.length = 0;
-    this.drainInto(this.heard);
-    this.forgetLeaving();
+    this.solver.step(this.heard);
+    this.version += 1;
+    for (let i = 0; i < this.order.length; i += 1) this.order[i]?.dropForces();
     return this.heard;
   }
 
@@ -428,76 +361,25 @@ export class PhysicsWorld implements PhysicsApi {
   }
 
   /**
-   * A step of Rapier's pipeline, handed what `World.step` hands it, without
-   * what `World.step` does next: walk every handle through a callback from
-   * WebAssembly, and each of its JS tables, to map what WebAssembly made and
-   * unmap what it removed — 600 KB a step for a thousand bodies, asleep or not.
-   * Nothing is made or removed in there: what the world makes or removes is in
-   * or out of those tables at once, which `rapier.test.ts` holds Rapier to.
-   */
-  private step(): void {
-    const world = this.world;
-    world.physicsPipeline.step(
-      world.gravity,
-      world.integrationParameters,
-      world.islands,
-      world.broadPhase,
-      world.narrowPhase,
-      world.bodies,
-      world.colliders,
-      world.softBodies,
-      world.impulseJoints,
-      world.multibodyJoints,
-      world.ccdSolver,
-      this.events,
-    );
-  }
-
-  /**
-   * Rapier's debug view as of the last tick: every collider as the solver holds
-   * it, each body's axes, each joint.
-   *
-   * Read once per tick, and handed again until the next. Rapier hands two new
-   * arrays per read, 840 KB in 0.7 ms for a thousand boxes, so a view drawn at
-   * the display's rate, or over a paused game, reads them once.
-   *
-   * A body held out of the world — a flying player's, any disabled one — was
-   * drawn where it was left. Its colliders read disabled, and leaving them out
-   * takes its axes with them.
+   * The solver's debug view as of the last tick: read once per tick, and handed
+   * again until the next, so a view drawn at the display's rate, or over a
+   * paused game, reads it once.
    */
   debugLines(): DebugLines {
     if (this.debug === null || this.debug.version !== this.version) {
-      const { vertices, colors } = this.world.debugRender(undefined, (collider) => collider.isEnabled());
-      this.debug = { version: this.version, lines: { vertices, colors } };
+      this.debug = { version: this.version, lines: this.solver.debugLines() };
     }
     return this.debug.lines;
   }
 
   /**
-   * What the world holds, its own tables and Rapier's: what a spawn adds and its
-   * destroy gives back, for a test, a checkpoint or a probe to see balance.
+   * What the world holds, its own tables and the solver's: what a spawn adds and
+   * its destroy gives back, for a test, a checkpoint or a probe to see balance.
    */
-  get stats(): {
-    readonly bodies: number;
-    readonly colliders: number;
-    readonly joints: number;
-    readonly rapierBodies: number;
-    readonly rapierColliders: number;
-    readonly rapierJoints: number;
-    readonly rapierControllers: number;
-  } {
+  get stats(): SolverStats & { readonly bodies: number; readonly joints: number } {
     let joints = 0;
     for (const held of this.joints.values()) joints += held.length;
-    return {
-      bodies: this.bodies.size,
-      colliders: this.owners.size,
-      joints,
-      // The sizes of Rapier's JS tables, each set's `len()` being its map's.
-      rapierBodies: this.world.bodies.len(),
-      rapierColliders: this.world.colliders.len(),
-      rapierJoints: this.world.impulseJoints.len(),
-      rapierControllers: this.world.characterControllers.size,
-    };
+    return { bodies: this.bodies.size, joints, ...this.solver.stats };
   }
 
   /**
@@ -523,9 +405,7 @@ export class PhysicsWorld implements PhysicsApi {
     // tick too, and whichever moved it last would win, silently.
     if (!body?.collider || body.isCharacter) return null;
     body.becomeCharacter();
-    const character = new SolverCharacter(this.solver, body, settings);
-    this.characters.set(body, character);
-    return character;
+    return this.solver.createCharacter(body, settings);
   }
 
   raycast(
@@ -534,29 +414,12 @@ export class PhysicsWorld implements PhysicsApi {
     maxDistance: number,
     options?: QueryOptions,
   ): RaycastHit | null {
-    // Unit, so that a distance in or out is in metres: Rapier counts it in
-    // lengths of the direction, and read 2.25 for a face 4.5 m along (0, 0, −2).
+    // Unit, so that a distance in or out is in metres.
     const unit = unitVec(direction);
     // A NaN fails every comparison, so `>= 0` refuses it too.
     if (!unit || !isFiniteVec(origin) || !(maxDistance >= 0)) return null;
-    const ray = new RAPIER.Ray(origin, unit);
-    // Solid or hollow tells only what a ray does inside a collider, and one
-    // holding the origin is left out.
-    const hit = this.world.castRayAndGetNormal(
-      ray,
-      maxDistance,
-      true,
-      ...this.scope(options, (collider) => collider.containsPoint(origin)),
-    );
-    const met = hit && this.owners.get(hit.collider.handle);
-    if (!hit || !met) return null;
-    const { x, y, z } = hit.normal;
-    return {
-      entity: this.handleOf(met.collider.owner.entity, met.collider.owner.object),
-      point: ray.pointAt(hit.timeOfImpact),
-      normal: { x, y, z },
-      distance: hit.timeOfImpact,
-    };
+    const hit = this.solver.castRay(origin, unit, maxDistance, this.scope(options));
+    return hit && this.met(hit);
   }
 
   sphereCast(
@@ -751,16 +614,13 @@ export class PhysicsWorld implements PhysicsApi {
       frame.quaternion.multiply(_carrierQuaternion);
     }
 
-    const collider = new SolverCollider(
-      this.world,
-      assertDefined(SolverBody.rapierOf(body), 'the body a collider is built on'),
+    const collider = this.solver.createCollider(
+      body,
       { entity, object: carrier, body: body.entityId },
       this.describe(component, carrier, scale, frame, body),
-      this.groupsOf,
     );
     const meshes = component.shape.kind === 'mesh' ? ownMeshes(carrier) : NO_MESHES;
     const built: Built = { collider, component, meshes, scale, frame };
-    this.owners.set(SolverCollider.rapierOf(collider).handle, built);
     body.colliders.push(built);
     return built;
   }
@@ -793,14 +653,12 @@ export class PhysicsWorld implements PhysicsApi {
     };
   }
 
-  /** A collider given back, its owner kept until the next tick's events have named it. */
+  /** A collider given back, whose owner the next tick's events still name. */
   private unbuild(built: Built): void {
     const body = this.bodies.get(built.collider.owner.body);
     const at = body?.colliders.indexOf(built) ?? -1;
     if (at >= 0) body?.colliders.splice(at, 1);
-    const collider = SolverCollider.rapierOf(built.collider);
-    this.leaving.push(collider.handle);
-    this.world.removeCollider(collider, true);
+    this.solver.remove([built.collider], []);
   }
 
   /** A body of another kind now: its colliders given back, their carriers into `carriers`, and the body taken away. */
@@ -822,16 +680,11 @@ export class PhysicsWorld implements PhysicsApi {
   }
 
   private removeBody(body: Body): void {
-    const rapier = SolverBody.rapierOf(body);
-    // Its joints let go first: Rapier takes a body's joints with it, and one
-    // taken so would be removed a second time when it is built again.
+    // Its joints let go first, as the solver asks.
     for (const held of this.joints.values()) {
       for (const joint of held) if (joint.holdsBody(body)) joint.remake(joint.component, null);
     }
-    this.characters.get(body)?.free();
-    this.characters.delete(body);
-    SolverBody.letGo(body);
-    if (rapier) this.world.removeRigidBody(rapier);
+    this.solver.remove([], [body]);
     this.bodies.delete(body.entityId);
     const at = this.order.indexOf(body);
     if (at >= 0) this.order.splice(at, 1);
@@ -857,158 +710,41 @@ export class PhysicsWorld implements PhysicsApi {
     else this.joints.set(entityId, [joint]);
   }
 
-  /** What the colliders taken out since the last read of events were, now that their events are read. */
-  private forgetLeaving(): void {
-    for (let i = 0; i < this.leaving.length; i += 1) {
-      const handle = this.leaving[i];
-      if (handle !== undefined) this.owners.delete(handle);
-    }
-    this.leaving.length = 0;
-  }
-
   dispose(): void {
     this.bodies.clear();
     this.order.length = 0;
     this.carried.clear();
     this.joints.clear();
-    this.characters.clear();
-    this.owners.clear();
-    this.triggers.clear();
     this.touched.clear();
-    // Rapier says a queue must be freed by hand, and `world.free()` leaves it.
-    this.events.free();
-    this.world.bodies.forEach(({ userData }) => {
-      if (userData instanceof SolverBody) SolverBody.letGo(userData);
-    });
-    this.world.free();
-  }
-
-  /**
-   * The tick's events, by entity, onto the end of `heard`.
-   *
-   * Rapier's queue is read whole before the world is asked where any pair
-   * touches, so nothing calls into Rapier from inside its own loop.
-   */
-  private drainInto(heard: PhysicsEvent[]): void {
-    this.drained.length = 0;
-    this.events.drainCollisionEvents(this.onCollisionEvent);
-    for (let i = 0; i < this.drained.length; i += 1) {
-      const event = this.drained[i];
-      if (event === undefined) continue;
-      const { first, second, started } = event;
-      const a = this.owners.get(first);
-      const b = this.owners.get(second);
-      // Every collider the world builds is in the table.
-      if (!a || !b) continue;
-      const sides = { a: a.collider.owner, b: b.collider.owner };
-      const pair = first < second ? `${first} ${second}` : `${second} ${first}`;
-      if (started ? a.component.isSensor || b.component.isSensor : this.triggers.has(pair)) {
-        if (started) this.triggers.add(pair);
-        else this.triggers.delete(pair);
-        heard.push({ ...sides, kind: started ? 'triggerEnter' : 'triggerExit' });
-      } else if (!started) {
-        heard.push({ ...sides, kind: 'collisionExit' });
-      } else {
-        heard.push({ ...sides, kind: 'collisionEnter', contact: this.contactOf(SolverCollider.rapierOf(a.collider), SolverCollider.rapierOf(b.collider)) });
-      }
-    }
-  }
-
-  /**
-   * Where two colliders that have just begun touching touch, seen from `first`.
-   *
-   * Rapier starts a collision when the pair gains a solver contact, so there is
-   * one to read: a ball landing touches at one point, under it; a box landing
-   * flat at four, whose middle is its face's centre. A manifold's normal points
-   * out of its first collider, which is `second` when Rapier holds the pair the
-   * other way round (`flipped`), and `first` is pushed along the one out of
-   * `second`. The impulse is what held them apart through the tick: a 2 kg
-   * ball landing at 5.4 m/s read 11.12 N·s, its m·v and its weight over the
-   * tick.
-   */
-  private contactOf(first: RAPIER.Collider, second: RAPIER.Collider): Omit<Collision, 'other'> {
-    const points: Vec3Like[] = [];
-    const normals: Vec3Like[] = [];
-    let impulse = 0;
-    this.world.contactPair(first, second, (manifold, flipped) => {
-      for (let i = 0; i < manifold.numContacts(); i++) impulse += manifold.contactImpulse(i);
-      const touching = manifold.numSolverContacts();
-      for (let i = 0; i < touching; i++) {
-        const point = manifold.solverContactPoint(i);
-        if (point) points.push(point);
-      }
-      if (touching === 0) return;
-      const n = manifold.normal();
-      normals.push(flipped ? n : { x: -n.x, y: -n.y, z: -n.z });
-    });
-    // Never taken, a collision starting with a solver contact; here so that no
-    // NaN can leave this module.
-    if (points.length === 0) points.push(first.translation(), second.translation());
-    const sum = points.reduce(
-      (total, p) => ({ x: total.x + p.x, y: total.y + p.y, z: total.z + p.z }),
-      { x: 0, y: 0, z: 0 },
-    );
-    const count = points.length;
-    return {
-      point: { x: sum.x / count, y: sum.y / count, z: sum.z / count },
-      normal: normals[0] ?? { x: 0, y: 1, z: 0 },
-      impulse,
-    };
+    this.solver.dispose();
   }
 
   /**
    * What a query sees: the colliders on the layers it asks for, by each
    * collider's own layer, as Unity's and Godot's do, whatever the matrix says;
    * sensors only when it asks, so that a ray of sight passes through a trigger
-   * zone; never the body it is told to leave out, nor what it starts in.
+   * zone; never the body it is told to leave out.
    *
-   * Only colliders the world built, so that a hit can name its entity: one
-   * missing from the table is passed over, and the next one found. Nor one
-   * whose entity was destroyed since the last pass, which takes its colliders:
-   * it is gone for whoever asks, here as from `this.world.entity`.
-   *
-   * A ray or a cast passes out of what it starts in, as Unity's and Godot's
-   * do: it reports what it runs into, where an overlap says what is there.
-   * Rapier's ray met the box it started inside at 0, facing nowhere, and a ray
-   * along the ground's top face the ground, at 0; with what holds the origin
-   * left out, each went on to the wall ahead.
-   *
-   * Rapier leaves out every collider of the body it is handed, so a compound
-   * caller is left out whole.
+   * Nor a collider whose entity was destroyed since the last pass, which takes
+   * its colliders: it is gone for whoever asks, here as from
+   * `this.world.entity`.
    */
-  private scope(options: QueryOptions | undefined, startsIn: (collider: RAPIER.Collider) => boolean): Scope {
+  private scope(options: QueryOptions | undefined): QueryScope {
     const exclude = options?.exclude;
-    const without = exclude !== undefined && isEntityId(exclude) ? this.bodies.get(exclude) : undefined;
-    const excluded = (without && SolverBody.rapierOf(without)) ?? undefined;
-    const bits = options?.layers === undefined ? undefined : this.bitsOf(options.layers);
-    return [
-      options?.sensors ? undefined : RAPIER.QueryFilterFlags.EXCLUDE_SENSORS,
-      // No groups. Rapier tests a query's both ways, as between two colliders,
-      // and hid a collider whose layer touches nothing from every query
-      // whatever it asked for; so the predicate reads the collider's own bit.
-      undefined,
-      undefined,
-      excluded,
-      (collider) => {
-        const entity = this.owners.get(collider.handle)?.collider.owner.entity;
-        return (
-          entity !== undefined &&
-          this.scene.entities.get(entity.id) === entity &&
-          (bits === undefined || ((collider.collisionGroups() >>> 16) & bits) !== 0) &&
-          !startsIn(collider)
-        );
-      },
-    ];
+    return {
+      exclude: (exclude !== undefined && isEntityId(exclude) && this.bodies.get(exclude)) || null,
+      sensors: options?.sensors ?? false,
+      layers: options?.layers,
+      sees: ({ entity }) => this.scene.entities.get(entity.id) === entity,
+    };
   }
 
-  /**
-   * The nearest collider a shape meets, swept from `origin` along `direction`.
-   *
-   * Passing out of what it starts touching: a ball resting on the ground, cast
-   * along it, met the ground 4 mm on, its normal 45° off, and went on to the
-   * wall once the ground was left out. With that left out it penetrates
-   * nothing where it starts, so stopping at a penetration changes nothing.
-   */
+  /** What a query met, as whoever asked is handed it: by its entity. */
+  private met({ owner, ...hit }: QueryHit): RaycastHit {
+    return { entity: this.handleOf(owner.entity, owner.object), ...hit };
+  }
+
+  /** The nearest collider a shape meets, swept from `origin` along `direction`. */
   private cast(
     shape: ColliderShape,
     origin: Readonly<Vec3Like>,
@@ -1022,30 +758,11 @@ export class PhysicsWorld implements PhysicsApi {
     const unit = unitVec(direction);
     const swept = queryShape(shape);
     if (!turn || !unit || !swept || !isFiniteVec(origin) || !(maxDistance >= 0)) return null;
-    const hit = this.world.castShape(
-      origin,
-      turn,
-      unit,
-      swept,
-      0,
-      maxDistance,
-      true,
-      ...this.scope(options, (collider) => collider.intersectsShape(swept, origin, turn)),
-    );
-    const met = hit && this.owners.get(hit.collider.handle);
-    if (!hit || !met) return null;
-    // On the collider met, in world space, though Rapier's doc says its own
-    // frame: a wall's face 4.5 m ahead read (0, 1, −4.5), where it stands.
-    const { witness1: point, normal1: normal } = hit;
-    return {
-      entity: this.handleOf(met.collider.owner.entity, met.collider.owner.object),
-      point: { x: point.x, y: point.y, z: point.z },
-      normal: { x: normal.x, y: normal.y, z: normal.z },
-      distance: hit.time_of_impact,
-    };
+    const hit = this.solver.castShape(swept, origin, turn, unit, maxDistance, this.scope(options));
+    return hit && this.met(hit);
   }
 
-  /** The entities whose colliders a shape holds or touches, each once. What it starts in is what it asks about. */
+  /** The entities whose colliders a shape holds or touches, each once. */
   private overlap(
     shape: ColliderShape,
     center: Readonly<Vec3Like>,
@@ -1056,19 +773,8 @@ export class PhysicsWorld implements PhysicsApi {
     const held = queryShape(shape);
     if (!turn || !held || !isFiniteVec(center)) return [];
     // An entity's two colliders in it are one entity.
-    const found = new Set<Entity>();
-    this.world.intersectionsWithShape(
-      center,
-      turn,
-      held,
-      (collider) => {
-        const met = this.owners.get(collider.handle);
-        if (met) found.add(this.handleOf(met.collider.owner.entity, met.collider.owner.object));
-        return true;
-      },
-      ...this.scope(options, () => false),
-    );
-    return [...found];
+    const owners = this.solver.overlap(held, center, turn, this.scope(options));
+    return [...new Set(owners.map(({ entity, object }) => this.handleOf(entity, object)))];
   }
 
   /**
@@ -1099,7 +805,7 @@ function sameMeshes(a: readonly Mesh[], b: readonly Mesh[]): boolean {
  * is the sphere a collider would be. `null` for a mesh, which a query has none
  * of.
  */
-function queryShape(shape: ColliderShape): RAPIER.Shape | null {
+function queryShape(shape: ColliderShape): PrimitiveShape | null {
   const { shape: built } = colliderGeometry(shape, [1, 1, 1], undefined);
-  return built.kind === 'mesh' ? null : describePrimitive(built).shape;
+  return built.kind === 'mesh' ? null : built;
 }

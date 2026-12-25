@@ -3,8 +3,8 @@
  *
  * Types only, importing none but the runtime's vectors and the entity a
  * collision or a query names: a behaviour, another module's included, names
- * physics through this file without reaching Rapier or the world that holds it.
- * Only this part of the module knows the engine underneath, so changing engines
+ * physics through this file without reaching the solver or the world that holds
+ * it. One folder of this part knows the engine underneath, so changing engines
  * one day rewrites it and nothing else.
  *
  * Plain values cross it, and what comes out is a copy: writing
@@ -175,7 +175,7 @@ export type Touch =
  * A body in the world, in world space: metres, seconds, kilograms, radians.
  *
  * A vector or a rotation holding a NaN or an infinity is ignored, and the rest
- * of the call with it: Rapier keeps whatever it is handed, and one bad
+ * of the call with it: the solver keeps whatever it is handed, and one bad
  * division in a script would otherwise leave the body nowhere for good. A
  * rotation is made unit length.
  *

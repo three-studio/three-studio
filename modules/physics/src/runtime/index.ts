@@ -4,9 +4,9 @@ import { physicsScriptMembers } from './scriptMembers';
 import { physicsSubsystem } from './subsystem';
 
 /*
- * Physics, the runtime part: Rapier's world in each world that plays, and
+ * Physics, the runtime part: a solver in each world that plays, and
  * `this.body`, `this.physics` and the collision hooks for scripts. What it
- * gives the rest of a game is below, in our own types: nothing of Rapier's.
+ * gives the rest of a game is below, in our own types: nothing of the solver's.
  */
 
 /** Registers physics' subsystem and script members. Disposing takes them out again. */

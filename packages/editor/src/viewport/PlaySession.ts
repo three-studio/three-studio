@@ -499,8 +499,8 @@ export class PlaySession {
     // the world alone left the rest alive, along with the `Input` listening on
     // a canvas that is about to go away. And the game alone: the world is the
     // game's, and disposing it again freed its physics world a second time,
-    // which Rapier answers by throwing — out of a teardown with the renderer
-    // and the rest of the viewport still to go.
+    // which the solver answers by throwing — out of a teardown with the
+    // renderer and the rest of the viewport still to go.
     this.game?.dispose();
     this.game = null;
     this.world = null;

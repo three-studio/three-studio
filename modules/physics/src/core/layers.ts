@@ -10,7 +10,7 @@ import type { FieldValue, SchemaField } from '@three-studio/core';
 /** The layer every collider starts on, and the one a collider naming a removed layer collides as. */
 export const DEFAULT_LAYER_ID = 'default';
 
-/** Rapier's ceiling: its collision groups are sixteen bits of membership and sixteen of filter. */
+/** The solver's ceiling: its collision groups are sixteen bits of membership and sixteen of filter. */
 export const MAX_COLLISION_LAYERS = 16;
 
 /**

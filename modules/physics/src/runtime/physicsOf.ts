@@ -25,7 +25,7 @@ export function physicsOf(world: World): PhysicsApi | null {
 }
 
 /**
- * Rapier's debug view as of the last tick, for a host to draw over the game;
+ * The solver's debug view as of the last tick, for a host to draw over the game;
  * `null` with no physics. Not on `PhysicsApi`, which every behaviour and script
  * is handed: what the solver holds is the host's to show.
  */
@@ -34,7 +34,7 @@ export function physicsDebugLines(world: World): DebugLines | null {
 }
 
 /**
- * What a world's physics holds, its own tables and Rapier's, for a test or a
+ * What a world's physics holds, its own tables and the solver's, for a test or a
  * probe to see a spawn and its destroy balance; `null` with no physics. The
  * host's, as the debug view is.
  */
