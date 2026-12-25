@@ -441,6 +441,29 @@ describe('camera claims', () => {
     expect(claims.active).toBe(fallback);
   });
 
+  it('are walked when the view is asked for, once for all that came or went since', () => {
+    const claims = new CameraClaims();
+    let walked = 0;
+    // Whether a scene above hides it is asked of each claim as they are walked.
+    const cameras = Array.from({ length: 10 }, () =>
+      Object.defineProperty(new PerspectiveCamera(), 'parent', {
+        get: () => {
+          walked += 1;
+          return null;
+        },
+      }),
+    );
+
+    const held = cameras.map((camera) => claims.claim(camera, CAMERA_PRIORITY.driven));
+    expect(claims.active).toBe(cameras[0]);
+    expect(claims.active).toBe(cameras[0]);
+    expect(walked).toBe(10);
+
+    for (const claim of held.slice(0, 6)) claim.dispose();
+    expect(claims.active).toBe(cameras[6]);
+    expect(walked).toBe(14);
+  });
+
   it('fit a perspective camera by its aspect and an orthographic one by its width, then each that claims later', () => {
     const claims = new CameraClaims();
     const perspective = new PerspectiveCamera(60, 1);

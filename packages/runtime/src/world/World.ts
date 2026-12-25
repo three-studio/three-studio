@@ -637,9 +637,6 @@ export class World {
         if (performance.now() >= until) break;
       }
     }
-    // A camera claims as it mounts, before its container hangs under the
-    // scene's hidden root: chosen again, now that it does.
-    this.cameras.refresh();
     if (scene.built === order.length) void this.whenBuilt(scene);
   }
 
