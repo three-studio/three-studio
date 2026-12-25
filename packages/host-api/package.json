@@ -38,16 +38,10 @@
     },
     "./package.json": "./package.json"
   },
-  "//build": "Two passes, because the repo's TypeScript is the native compiler: it emits declarations but has no JS API, so the usual dts bundlers are out. tsc writes the type tree, esbuild bundles the JS. Bundling is not an optimisation — the sources use extensionless relative imports (moduleResolution: bundler), which no consumer's Node could resolve if they survived into the output.",
-  "//build-tsconfig": "esbuild discovers the *root* tsconfig.json on its own, and it honours `paths` — which map @three-studio/* onto sibling source. Without pointing it at the build config, whose `paths` are empty, esbuild inlines core and runtime into every bundle instead of leaving them as the dependencies they are.",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && esbuild src/index.ts --bundle --tsconfig=tsconfig.build.json --format=esm --platform=browser --target=es2023 --packages=external --outfile=dist/index.js",
-    "prepack": "npm run build"
+    "prepack": "node ../../tools/packages/build.ts"
   },
   "dependencies": {
     "@three-studio/core": "0.6.0"
-  },
-  "devDependencies": {
-    "esbuild": "0.28.1"
   }
 }

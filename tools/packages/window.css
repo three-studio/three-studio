@@ -1,0 +1,14 @@
+/*
+ * The stylesheet the editor is published with: its own, and a `@source` for the
+ * modules' editor parts.
+ *
+ * It is compiled, or whoever installs the editor would need Tailwind, our
+ * sources and our tokens to get anything out of it. So it holds the classes it
+ * finds and no other: a module's panel, installed beside it, would be drawn
+ * without its style. A sheet per module would not do: loaded after the editor's,
+ * its `.p-2` would win over the editor's own `.px-3`. The editor's sources name
+ * no module, so this is written here, as the desktop window's sheet does on its
+ * side for its own build.
+ */
+@import '../../packages/editor/src/styles.css';
+@source '../../modules/*/src/editor/**/*.{ts,tsx}';

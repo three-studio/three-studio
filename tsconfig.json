@@ -1,7 +1,9 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "types": ["node", "vite/client"]
+    "types": ["node", "vite/client"],
+    // Node runs tools/packages/*.ts as they are, and reads a path as it is written.
+    "allowImportingTsExtensions": true
   },
   "include": [
     "packages/*/src/**/*.ts",

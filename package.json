@@ -25,8 +25,8 @@
     "dev": "npm run build:web && npm run dev --workspace @three-studio/desktop",
     "build": "npm run build:web && npm run build --workspace @three-studio/desktop && npm run build --workspace @three-studio/cli",
     "build:web": "npm run build --workspace @three-studio/web-template",
-    "//build:packages": "Publish order, not preference: the build configs clear the root `paths`, so host-api, project, runtime and editor resolve `@three-studio/core` the way a consumer does — through node_modules, to a dist that has to exist already. The command line is last, and in no need of them: its bundle holds the sources.",
-    "build:packages": "npm run build --workspace @three-studio/core && npm run build --workspace @three-studio/host-api && npm run build --workspace @three-studio/project && npm run build --workspace @three-studio/runtime && npm run build --workspace @three-studio/ui && npm run build --workspace @three-studio/editor && npm run build --workspace @three-studio/cli",
+    "//build:packages": "Every package npm ships, each into its own dist/, in the order of what their manifests declare: tools/packages/build.ts, one build for them all.",
+    "build:packages": "node tools/packages/build.ts",
     "dist": "npm run build:web && npm run dist --workspace @three-studio/desktop",
     "//dist": "There is deliberately no dist:all. esbuild and sharp are runtime dependencies — the packaged app compiles user scripts with one and scales imported images with the other — and npm installs only the host platform's binaries, so packaging --win from a Mac yields an installer that launches and then cannot compile a single script. Nothing in the build fails. Cross-platform packaging goes through .github/workflows/release.yml, one native runner per target.",
     "dist:mac": "npm run build:web && npm run dist:mac --workspace @three-studio/desktop",
@@ -44,7 +44,9 @@
   "devDependencies": {
     "@babel/parser": "7.29.8",
     "@babel/types": "7.29.8",
+    "@tailwindcss/cli": "4.3.3",
     "@types/node": "^24.13.3",
+    "esbuild": "0.28.1",
     "patch-package": "^8.0.1",
     "typescript": "7.0.2",
     "vitest": "4.1.10"
