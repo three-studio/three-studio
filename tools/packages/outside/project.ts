@@ -1,22 +1,29 @@
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   activateCore,
+  componentsOf,
   componentsToAdd,
   createEntity,
   decodeScene,
+  emptyLayoutPreferences,
   insertEntity,
   serializeScene,
   setComponentsOf,
   unwrap,
   type ComponentDoc,
+  type ComponentTypeId,
+  type EntityId,
 } from '@three-studio/core';
+import { CHANNELS } from '@three-studio/host-api';
 import { activateBackend, createBackendRegistries, createProject } from '@three-studio/project';
 import { parts as backendParts } from './modules/backend.ts';
 import { parts as coreParts } from './modules/core.ts';
 
 /*
  * A project made and built in Node by the packages alone: `node project.ts`,
- * with a folder, leaves it there as `Outside`, and its build as `built`.
+ * with a folder, leaves it there as `Outside`, its build as `built`, and what
+ * a host answers the editor's window that opens on it as `answers.json`.
  *
  * Its scene holds one entity of each component type registered, with what the
  * type asks for beside it. No type is named here, nor any module: one that is
@@ -58,17 +65,41 @@ const filled = (component: ComponentDoc): ComponentDoc => {
   return unwrap(definition.decode({ ...component, ...held }, []), definition.id);
 };
 
+/** Puts a component of this type on an entity, with what the type requires. */
+const add = (entityId: EntityId, type: ComponentTypeId): void => {
+  const held = componentsOf(registries, scene, entityId);
+  const added = componentsToAdd(registries, { scene, entityId, type, held });
+  if (added === null) throw new Error(`An entity cannot hold "${type}" with what it requires.`);
+  setComponentsOf(scene, entityId, [...held, ...added.map(filled)]);
+};
+
+// A project starts with a ground that is only drawn, and a player falls through it: the game is then the picture of an
+// empty sky, with no fault to report. It gets what makes it solid: the type others require and that requires nothing.
+const ground = [...scene.entities.values()].find(({ name }) => name === 'Ground');
+if (ground === undefined) throw new Error('A project no longer starts with a ground.');
+const required: ReadonlySet<string> = new Set(types.flatMap(({ requires }) => requires.map(({ type }) => type)));
+for (const { id, requires } of types) if (required.has(id) && requires.length === 0) add(ground.id, id);
+
+// In a ring, each facing the middle and the golden angle from the one before it: whatever the game is seen from, a
+// camera or a player, has those that come right after it in view, not at its sides.
 for (const [index, { id, label }] of types.entries()) {
   const template = createEntity(label);
-  // Five to a row on the ground of the scene a project starts with, before its camera.
-  template.entity.transform.position = [(index % 5) * 2.5 - 5, 1, -2.5 * Math.floor(index / 5)];
+  const angle = index * Math.PI * (3 - Math.sqrt(5));
+  template.entity.transform.position = [6 * Math.sin(angle), 1, 6 * Math.cos(angle)];
+  template.entity.transform.rotation = [0, angle, 0];
   insertEntity(scene, template);
-  const components = componentsToAdd(registries, { scene, entityId: template.entity.id, type: id, held: [] });
-  if (components === null) throw new Error(`An entity cannot hold "${id}" with what it requires.`);
-  setComponentsOf(scene, template.entity.id, components.map(filled));
+  add(template.entity.id, id);
 }
 await project.saveScene(scenePath, serializeScene(registries, scene));
 
 const { warnings } = await project.exportBuild(await project.buildProfile(null), join(work, 'built'), () => undefined);
 if (warnings.length > 0) throw new Error(warnings.join('\n'));
+
+const answers = {
+  [CHANNELS.project.open.name]: await project.load(null),
+  [CHANNELS.assets.list.name]: await project.listAssets(),
+  [CHANNELS.settings.application.name]: {},
+  [CHANNELS.preferences.loadLayouts.name]: emptyLayoutPreferences(),
+};
+await writeFile(join(work, 'answers.json'), JSON.stringify(answers));
 console.log(`${types.length} component types: ${types.map(({ id }) => id).join(', ')}`);

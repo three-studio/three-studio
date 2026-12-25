@@ -60,6 +60,9 @@ export async function installOutside(folder: string): Promise<void> {
     await mkdir(shown, { recursive: true });
     for (const [name, code] of examplesIn(await readFile(join(repo, it.folder, 'README.md'), 'utf8'))) await writeFile(join(shown, name), code);
   }
+  // The pages drawn are theirs, beside registries that hold every module.
+  for (const file of ['index.html', 'main.ts']) await cp(join(folder, 'readme/runtime', file), join(folder, 'game', file));
+  await cp(join(folder, 'readme/editor/main.tsx'), join(folder, 'window/main.tsx'));
 
   const brought = packages.flatMap(({ needs }) => [...needs].flatMap(([name, { kind }]) => (kind === 'dependency' || ours.has(name) ? [] : [name])));
   const dependencies: Record<string, string> = {};

@@ -17,8 +17,8 @@ With TypeScript, `@types/three` too.
 
 ## Use
 
-The editor's **Package for web** ships a player of its own. This is the same game in a page of yours, which
-has a `<canvas>` and the export's `game` folder beside it.
+The editor's **Package for web** ships a player of its own. This is the same game in a page of yours, with
+the export's `game` folder beside it.
 
 What the game is built from comes first: the component types, what draws each and what each does. Nothing
 registers by being imported.
@@ -36,7 +36,29 @@ activateRuntime(registries);
 
 A component whose type is in none of them is left out of the game, and a warning names the type.
 
-Then the page. The world owns the scene graph, the physics and the behaviours, and none of the rest: the
+Then the page. It lays the canvas out, and the runtime only gives it a picture of that size: a canvas with
+no size of its own shows a corner of the game, as large as the screen's pixel ratio makes it.
+
+```html
+<!-- index.html -->
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>My game</title>
+    <style>
+      html, body { margin: 0; height: 100%; }
+      canvas { display: block; width: 100%; height: 100%; }
+    </style>
+  </head>
+  <body>
+    <canvas></canvas>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
+```
+
+The world owns the scene graph, the physics and the behaviours, and none of the rest: the
 renderer, the loaded files, the clock and the loop are the page's. That is what lets the editor play a scene
 in its own viewport with the code an exported build runs.
 

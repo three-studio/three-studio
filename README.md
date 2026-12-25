@@ -159,7 +159,7 @@ project folder — the editor window opens on it, with renderer HMR live.
 | `npm run dist:mac` / `dist:win` / `dist:linux` | Same, targeting one platform explicitly |
 | `npm run build:web` | Builds the exported-game player into `apps/web-template/dist`, and the device client into `apps/web-template/dist-device` |
 | `npm run build:packages` | Builds every package for npm — the libraries, the modules, the command line —, each into its `dist/` |
-| `npm run check:packages` | Builds them, installs them in a project outside the repository, compiles their declarations and the examples of their READMEs there, and builds a game with them |
+| `npm run check:packages` | Builds them, installs them in a project outside the repository, compiles their declarations and the examples of their READMEs there, and builds a game with them. On a Mac, draws that game and the editor's window in Chrome too; `PICTURES=<folder>` keeps what each looked like |
 | `npm run typecheck` | `tsc --noEmit` across every workspace |
 | `npm test` | Vitest (includes the package-boundary assertions) |
 | `npm run test:watch` | Vitest in watch mode |

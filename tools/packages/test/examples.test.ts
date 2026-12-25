@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { examplesIn } from '../examples.ts';
 
 describe('the examples of a README', () => {
-  it('are its ts and tsx blocks, each under the file its first line names, else numbered', () => {
+  it('are its ts, tsx and html blocks, each under the file its first line names, else numbered', () => {
     const readme = [
       '# Sparks',
       '```bash',
@@ -22,6 +22,10 @@ describe('the examples of a README', () => {
       '```ts',
       'export {};',
       '```',
+      '```html',
+      '<!-- index.html -->',
+      '<!doctype html>',
+      '```',
       '',
     ].join('\n');
 
@@ -29,6 +33,7 @@ describe('the examples of a README', () => {
       ['registries.ts', "// registries.ts\nimport { sparks } from 'sparks';\n\nexport const registries = sparks();\n"],
       ['example-2.tsx', "import './sparks.css';\n// main.tsx is not named here: this is its second line.\n"],
       ['example-3.ts', 'export {};\n'],
+      ['index.html', '<!-- index.html -->\n<!doctype html>\n'],
     ]);
   });
 
