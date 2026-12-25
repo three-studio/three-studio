@@ -1,4 +1,5 @@
 import {
+  assertDefined,
   collectDescendants,
   entityWorldMatrixPath,
   findComponent,
@@ -29,9 +30,10 @@ import {
 } from '@three-studio/physics/core';
 import type { Entity, QuatLike, SceneBinder, Vec3Like } from '@three-studio/runtime';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { Euler, Matrix4, Quaternion, Vector3, type Mesh, type Object3D } from 'three/webgpu';
+import { Euler, Quaternion, Vector3, type Mesh, type Object3D } from 'three/webgpu';
+import { Body, type Built, type Frame } from './body';
 import { Character } from './Character';
-import { Joint, holdingPose, type JointBodies, type JointPose, type Placed } from './joints';
+import { Joint, type JointBodies, type Placed } from './joints';
 import { collectVertices, ownMeshes } from './meshes';
 import type {
   BodyHandle,
@@ -43,433 +45,23 @@ import type {
   QueryOptions,
   RaycastHit,
 } from './PhysicsApi';
+import { worldPose } from './pose';
+import { SolverBody } from './rapier/body';
 import { SolverCollider, type ColliderBuild } from './rapier/collider';
 import { collisionGroups, layerBits } from './rapier/layers';
 import { describePrimitive } from './rapier/shapes';
+import { RapierWorld } from './rapier/world';
 import type { DebugLines, PhysicsEvent } from './types';
-import { isFiniteVec, unitQuat, unitVec } from './values';
-
-/**
- * What moves a body: the solver, its entity's transform, a character controller
- * that took it, or nothing at all.
- *
- * Exactly one per body, set when the world is built and changed only when a
- * character controller takes the body. Two at once — a behaviour writing an
- * entity while the world copied its body back over it — is what once left fly
- * mode unable to move at all.
- */
-type Driver = 'solver' | 'transform' | 'controller' | 'none';
-
-/** Who drives a body of each type, until a character controller takes it. */
-const DRIVER_OF: Record<RigidBodyComponent['bodyType'], Driver> = {
-  dynamic: 'solver',
-  kinematicPosition: 'transform',
-  fixed: 'none',
-};
-
-/**
- * A body as the world keeps it: Rapier's, its entity's object, its driver,
- * what it was made from, and the colliders riding it.
- */
-class Body implements BodyHandle {
-  /**
-   * The object's local pose as the world last left it. Anything else there is
-   * someone else's write.
-   */
-  private readonly written = { position: new Vector3(), quaternion: new Quaternion() };
-  /**
-   * The body's world pose when the last tick began, where drawing between ticks
-   * starts; where it sleeps, while it rests.
-   */
-  private readonly previous = { position: new Vector3(), quaternion: new Quaternion() };
-  /** A force or a torque was added since the last tick, for `afterTick` to drop. */
-  private pushed = false;
-  /**
-   * Asleep, and drawn where it sleeps: nothing of it is read from Rapier until
-   * it wakes. Each read of a pose makes a typed array in Rapier's bindings,
-   * whatever it is read into, and a body read its pose four times a frame:
-   * 180 KB a frame for a thousand boxes at rest.
-   */
-  private resting = false;
-  /**
-   * Its world pose when it was made: what a joint's frames on it are measured
-   * from, when the joint is built and each time it is built again.
-   */
-  readonly built: { readonly position: Vector3; readonly quaternion: Quaternion };
-  /**
-   * The colliders riding it, as the table of owners holds them: they join and
-   * leave it as their carriers' components come and go, the body keeping its
-   * handle, its pose and its velocities.
-   */
-  readonly colliders: Built[] = [];
-
-  constructor(
-    readonly rapier: RAPIER.RigidBody,
-    /** The entity it sits on, whose Rigid Body it is, or whose colliders are level geometry. */
-    readonly entityId: EntityId,
-    /**
-     * The entity's container. The binder makes it once and keeps it while the
-     * entity is in the document, which the body is not without.
-     */
-    readonly object: Object3D,
-    public driver: Driver,
-    /**
-     * Its Rigid Body as last applied, when made and by each patch since; `null`
-     * on level geometry, a collider with no Rigid Body above it.
-     */
-    public rigidbody: RigidBodyComponent | null,
-    /** How deep its entity is, 1 at the root: bodies are drawn shallowest first. */
-    readonly depth: number,
-  ) {
-    this.built = {
-      position: new Vector3().copy(rapier.translation()),
-      quaternion: new Quaternion().copy(rapier.rotation()),
-    };
-    this.rememberWritten();
-    this.rememberPrevious();
-  }
-
-  /**
-   * The one a character sweeps: the first collider of the body's own entity,
-   * which `findComponent` returns and `PlayerController` measures its feet
-   * from. `null` when the entity's colliders are all on its children, or it
-   * has none.
-   */
-  get collider(): RAPIER.Collider | null {
-    for (const { collider } of this.colliders) {
-      if (collider.owner.entity.id === this.entityId) return SolverCollider.rapierOf(collider);
-    }
-    return null;
-  }
-
-  /**
-   * Its Rigid Body's values at once, from the desc the world would build it
-   * with: its type, its dampings, its gravity scale, its continuous detection
-   * and the axes it leaves free.
-   *
-   * The type sets its driver as the build does, but a character's stays its
-   * controller's, and kinematic: its controller drives it, whatever its type
-   * says. A new driver starts as if just built there: drawn between ticks from
-   * where the body is, and its object's pose taken as the world's own write,
-   * so the change reads as no script's.
-   */
-  tune(rigidbody: RigidBodyComponent, desc: RAPIER.RigidBodyDesc): void {
-    const driver = this.driver === 'controller' ? 'controller' : DRIVER_OF[rigidbody.bodyType];
-    const wasSmooth = this.smooth;
-    if (driver !== 'controller' && this.rapier.bodyType() !== desc.status) this.rapier.setBodyType(desc.status, true);
-    this.rapier.setLinearDamping(desc.linearDamping);
-    this.rapier.setAngularDamping(desc.angularDamping);
-    this.rapier.setGravityScale(desc.gravityScale, true);
-    this.rapier.enableCcd(desc.ccdEnabled);
-    this.rapier.setEnabledTranslations(
-      desc.translationsEnabledX,
-      desc.translationsEnabledY,
-      desc.translationsEnabledZ,
-      true,
-    );
-    this.rapier.setEnabledRotations(desc.rotationsEnabledX, desc.rotationsEnabledY, desc.rotationsEnabledZ, true);
-    // Held still along what it locks, as a body built locked is. Rapier only
-    // stops the solver changing a locked axis's speed: a ball locked in its
-    // fall went on falling at the speed it had, 4.9 m in the next second.
-    if (this.rapier.isDynamic()) {
-      const v = this.rapier.linvel();
-      const w = this.rapier.angvel();
-      this.rapier.setLinvel(
-        {
-          x: desc.translationsEnabledX ? v.x : 0,
-          y: desc.translationsEnabledY ? v.y : 0,
-          z: desc.translationsEnabledZ ? v.z : 0,
-        },
-        true,
-      );
-      this.rapier.setAngvel(
-        { x: desc.rotationsEnabledX ? w.x : 0, y: desc.rotationsEnabledY ? w.y : 0, z: desc.rotationsEnabledZ ? w.z : 0 },
-        true,
-      );
-    }
-
-    if (driver === this.driver) {
-      this.rigidbody = rigidbody;
-      // Not sweeping in from where it was last drawn at its tick.
-      if (this.smooth && !wasSmooth) this.rememberPrevious();
-      return;
-    }
-    // Drawn once where it is, as the world stops drawing it. Its object was up
-    // to a tick behind it, and a kinematic body following its object would be
-    // pulled back that far, flinging what rests on it.
-    if (this.driver === 'solver') this.draw(1);
-    this.driver = driver;
-    this.rigidbody = rigidbody;
-    this.rememberPrevious();
-    this.rememberWritten();
-  }
-
-  /**
-   * Before each tick, once the behaviours' `fixedUpdate` has run.
-   *
-   * A kinematic body takes its object's world pose as its next target, so a
-   * script or an animation moves it by moving its entity, and contacts carry
-   * what rests on it. An object that stays still holds its body still.
-   *
-   * A body the solver or a character moves is put where its object is, if
-   * someone wrote the object since the world did.
-   *
-   * A disabled body is left alone: whoever disabled it places its entity.
-   */
-  beforeTick(): void {
-    if (this.driver === 'none' || !this.enabled) return;
-    if (this.driver !== 'transform') {
-      if (this.moved()) this.jumpToObject();
-      // A resting body's `previous` is where it sleeps already.
-      if (this.smooth && !this.resting) this.rememberPrevious();
-      return;
-    }
-    worldPose(this.object, _worldPosition, _worldQuaternion, _worldScale);
-    this.rapier.setNextKinematicTranslation(_worldPosition);
-    this.rapier.setNextKinematicRotation(_worldQuaternion);
-  }
-
-  /**
-   * After each tick: the forces and torques added for it, dropped.
-   *
-   * Rapier keeps a force until it is reset, where Unity's and Godot's last one
-   * tick. A force added in every `fixedUpdate`, as every engine's docs teach,
-   * grew by one more push each tick, and 10 N added once was still pushing a
-   * second later. Torques too: a force at a point adds one.
-   */
-  afterTick(): void {
-    if (!this.pushed) return;
-    this.rapier.resetForces(false);
-    this.rapier.resetTorques(false);
-    this.pushed = false;
-  }
-
-  /**
-   * After the frame's ticks: the pose of a body the solver or a character
-   * moves, onto its object.
-   *
-   * `alpha` is how far the clock has run into the next tick. A smooth body is
-   * drawn that far from where its last tick began towards where it ended, so it
-   * moves on every frame whatever the display's rate, up to a tick behind its
-   * body.
-   *
-   * Not a kinematic body's: it follows its entity, which is where its script
-   * put it. Drawn at its body, the body nothing had moved was written over the
-   * script's move every frame, and a moving platform never left its place. Nor
-   * a disabled body's, since whoever disabled it places its entity.
-   */
-  draw(alpha: number): void {
-    if ((this.driver !== 'solver' && this.driver !== 'controller') || !this.enabled) return;
-    // A frame with no tick still takes a write made in `onUpdate` or `onLateUpdate`.
-    if (this.moved()) this.jumpToObject();
-    // A character's body is read whatever Rapier says of its sleep: its
-    // controller moves it.
-    const asleep = this.driver === 'solver' && this.rapier.isSleeping();
-    if (asleep && this.resting) {
-      // At the root its object is where the world left it; under another
-      // entity it is placed again, that entity having perhaps moved.
-      if (this.depth > 1) {
-        applyWorldTransform(this.object, this.previous.position, this.previous.quaternion);
-        this.rememberWritten();
-      }
-      return;
-    }
-
-    // Into the scratches, where Rapier made a new object of each, every frame.
-    this.rapier.translation(_worldPosition);
-    this.rapier.rotation(_worldQuaternion);
-    if (this.smooth) {
-      // Into scratches of their own. `slerpQuaternions(a, b, t)` copies `a` into
-      // its target before it reads `b`, so `_worldQuaternion` as both would draw
-      // `previous`: the aliasing that once drew every turning body unrotated.
-      _drawnPosition.lerpVectors(this.previous.position, _worldPosition, alpha);
-      _drawnQuaternion.slerpQuaternions(this.previous.quaternion, _worldQuaternion, alpha);
-      applyWorldTransform(this.object, _drawnPosition, _drawnQuaternion);
-    } else {
-      applyWorldTransform(this.object, _worldPosition, _worldQuaternion);
-    }
-    this.rememberWritten();
-    // Fallen asleep: from the next frame on, drawn where it sleeps.
-    this.resting = asleep;
-    if (asleep) {
-      this.previous.position.copy(_worldPosition);
-      this.previous.quaternion.copy(_worldQuaternion);
-    }
-  }
-
-  /**
-   * Drawn between its last two ticks. The player's camera rides a character's
-   * body, which always is.
-   */
-  private get smooth(): boolean {
-    return this.driver === 'controller' || (this.rigidbody?.interpolate ?? false);
-  }
-
-  /**
-   * Whether someone wrote the object since the world did.
-   *
-   * Exact, on purpose. The world keeps what it put there, so the same numbers
-   * stay until someone writes, and its own write never reads as a script's; a
-   * tolerance would let a small write through as none. A write through
-   * `rotation` reaches `quaternion`, which three keeps in step. `scale` is not
-   * compared: a collider keeps the size it was built with.
-   */
-  private moved(): boolean {
-    return (
-      !this.object.position.equals(this.written.position) ||
-      !this.object.quaternion.equals(this.written.quaternion)
-    );
-  }
-
-  /**
-   * The body put at its object's pose, rotation included, its velocities kept:
-   * a respawn keeps the fall it had. On a character's body it also replaces the
-   * move its controller made this tick, so the respawn wins over the step.
-   */
-  private jumpToObject(): void {
-    worldPose(this.object, _worldPosition, _worldQuaternion, _worldScale);
-    this.rapier.setTranslation(_worldPosition, true);
-    this.rapier.setRotation(_worldQuaternion, true);
-    // From there, rather than drawn sweeping from where it was.
-    this.rememberPrevious();
-    this.rememberWritten();
-  }
-
-  private rememberWritten(): void {
-    this.written.position.copy(this.object.position);
-    this.written.quaternion.copy(this.object.quaternion);
-  }
-
-  private rememberPrevious(): void {
-    this.rapier.translation(this.previous.position);
-    this.rapier.rotation(this.previous.quaternion);
-  }
-
-  // Rapier hands back a fresh object on every read, which is the copy the API
-  // promises.
-  get position(): Readonly<Vec3Like> {
-    return this.rapier.translation();
-  }
-
-  get rotation(): Readonly<QuatLike> {
-    return this.rapier.rotation();
-  }
-
-  get enabled(): boolean {
-    return this.rapier.isEnabled();
-  }
-
-  /** Rapier disables the body's colliders with it, which is what holds it out of the world. */
-  set enabled(enabled: boolean) {
-    this.rapier.setEnabled(enabled);
-  }
-
-  get mass(): number {
-    return this.rapier.mass();
-  }
-
-  get linearVelocity(): Readonly<Vec3Like> {
-    return this.rapier.linvel();
-  }
-
-  set linearVelocity(velocity: Readonly<Vec3Like>) {
-    if (isFiniteVec(velocity)) this.rapier.setLinvel(velocity, true);
-  }
-
-  get angularVelocity(): Readonly<Vec3Like> {
-    return this.rapier.angvel();
-  }
-
-  set angularVelocity(velocity: Readonly<Vec3Like>) {
-    if (isFiniteVec(velocity)) this.rapier.setAngvel(velocity, true);
-  }
-
-  addForce(force: Readonly<Vec3Like>, at?: Readonly<Vec3Like>): void {
-    if (!isFiniteVec(force) || (at && !isFiniteVec(at))) return;
-    if (at) this.rapier.addForceAtPoint(force, at, true);
-    else this.rapier.addForce(force, true);
-    this.pushed = true;
-  }
-
-  applyImpulse(impulse: Readonly<Vec3Like>, at?: Readonly<Vec3Like>): void {
-    if (!isFiniteVec(impulse) || (at && !isFiniteVec(at))) return;
-    if (at) this.rapier.applyImpulseAtPoint(impulse, at, true);
-    else this.rapier.applyImpulse(impulse, true);
-  }
-
-  addTorque(torque: Readonly<Vec3Like>): void {
-    if (!isFiniteVec(torque)) return;
-    this.rapier.addTorque(torque, true);
-    this.pushed = true;
-  }
-
-  applyTorqueImpulse(impulse: Readonly<Vec3Like>): void {
-    if (isFiniteVec(impulse)) this.rapier.applyTorqueImpulse(impulse, true);
-  }
-
-  /**
-   * The body and its object put there together, whatever drives the body.
-   *
-   * The object too. A kinematic body follows it at the next tick, and left
-   * where it was it pulled the body back, flinging what rested on it at the
-   * speed of the pull. Its `previous` and `written` take the pose as well, so
-   * the body is not drawn sweeping in from where it was, and the move does not
-   * read as a script's write.
-   */
-  teleport(position: Readonly<Vec3Like>, rotation?: Readonly<QuatLike>): void {
-    const turn = rotation ? unitQuat(rotation) : undefined;
-    if (turn === null || !isFiniteVec(position)) return;
-
-    _worldPosition.set(position.x, position.y, position.z);
-    this.rapier.setTranslation(_worldPosition, true);
-    this.previous.position.copy(_worldPosition);
-    if (turn) {
-      _worldQuaternion.set(turn.x, turn.y, turn.z, turn.w);
-      this.rapier.setRotation(_worldQuaternion, true);
-      this.previous.quaternion.copy(_worldQuaternion);
-    }
-    applyWorldTransform(this.object, _worldPosition, turn ? _worldQuaternion : undefined);
-    this.rememberWritten();
-  }
-}
-
-/** No turn: a sphere's, and a box overlap's when it is given none. */
-const IDENTITY: Readonly<QuatLike> = Object.freeze({ x: 0, y: 0, z: 0, w: 1 });
+import { IDENTITY, ZERO, isFiniteVec, unitQuat, unitVec } from './values';
 
 const _worldPosition = new Vector3();
 const _worldQuaternion = new Quaternion();
-const _drawnPosition = new Vector3();
-const _drawnQuaternion = new Quaternion();
-const _parentQuaternion = new Quaternion();
 const _worldScale = new Vector3();
-const _parentInverse = new Matrix4();
 const _carrierPosition = new Vector3();
 const _carrierQuaternion = new Quaternion();
 
-/** A pose on a body, in its frame. */
-interface Frame {
-  readonly position: Vector3;
-  readonly quaternion: Quaternion;
-}
-
 /** A primitive's: no meshes behind it. */
 const NO_MESHES: readonly Mesh[] = [];
-
-/** A collider the world built, and what it was built from, which a patch builds it from again. */
-interface Built {
-  readonly collider: SolverCollider;
-  /** Its Collider as last applied, when built and by each patch since. */
-  component: ColliderComponent;
-  /**
-   * The meshes its shape was built from, a mesh collider's: its entity's own
-   * then, which a model landing since replaces.
-   */
-  meshes: readonly Mesh[];
-  /** Its entity's world scale, fixed when it was built, as the place below is. */
-  readonly scale: Vector3;
-  /** Its entity's place on the body. */
-  readonly frame: Frame;
-}
 
 /** What a physics world is built from, and reads as it mounts what it is handed. */
 export interface PhysicsSource {
@@ -518,6 +110,7 @@ export interface PhysicsWorldSettings {
 export class PhysicsWorld implements PhysicsApi {
   readonly gravity: Readonly<Vec3Like>;
   readonly layers: readonly Readonly<{ id: string; name: string }>[];
+  private readonly solver: RapierWorld;
   private readonly world: RAPIER.World;
   private readonly bodies = new Map<EntityId, Body>();
   /**
@@ -575,7 +168,7 @@ export class PhysicsWorld implements PhysicsApi {
     this.drained.push({ first, second, started });
   };
   /** What a joint with no Connected Body is held to; made by the first one. */
-  private grounding: Placed | null = null;
+  private grounding: SolverBody | null = null;
   /**
    * Each entity's Joints, holding or not, in table order: the Inspector adds
    * one, a hand-edited file may hold two.
@@ -595,7 +188,7 @@ export class PhysicsWorld implements PhysicsApi {
   /** The bits of the layers a query asks for, by their ids. */
   private readonly bitsOf: (layerIds: readonly string[]) => number;
 
-  private constructor(world: RAPIER.World, settings: PhysicsWorldSettings, source: PhysicsSource) {
+  private constructor(settings: PhysicsWorldSettings, source: PhysicsSource) {
     this.fixedStep = settings.fixedStep;
     this.groupsOf = collisionGroups(settings.layers);
     this.bitsOf = layerBits(settings.layers);
@@ -603,8 +196,8 @@ export class PhysicsWorld implements PhysicsApi {
     this.gravity = Object.freeze({ x, y, z });
     // Without what each ignores, which is the matrix's business.
     this.layers = Object.freeze(settings.layers.map(({ id, name }) => Object.freeze({ id, name })));
-    this.world = world;
-    this.world.timestep = this.fixedStep;
+    this.solver = new RapierWorld(this.gravity, this.fixedStep);
+    this.world = RapierWorld.rapierOf(this.solver);
     this.scene = source.scene;
     this.objects = source.objects;
     this.materials = source.materials ?? new Map();
@@ -622,8 +215,7 @@ export class PhysicsWorld implements PhysicsApi {
    */
   static async create(settings: PhysicsWorldSettings, source: PhysicsSource): Promise<PhysicsWorld> {
     await RAPIER.init();
-    const [x, y, z] = settings.gravity;
-    return new PhysicsWorld(new RAPIER.World({ x, y, z }), settings, source);
+    return new PhysicsWorld(settings, source);
   }
 
   /**
@@ -803,7 +395,7 @@ export class PhysicsWorld implements PhysicsApi {
     for (let i = 0; i < this.order.length; i += 1) this.order[i]?.beforeTick();
     this.step();
     this.version += 1;
-    for (let i = 0; i < this.order.length; i += 1) this.order[i]?.afterTick();
+    for (let i = 0; i < this.order.length; i += 1) this.order[i]?.dropForces();
     this.heard.length = 0;
     for (let i = 0; i < this.atBuild.length; i += 1) {
       const event = this.atBuild[i];
@@ -926,19 +518,19 @@ export class PhysicsWorld implements PhysicsApi {
     const body = isEntityId(entityId) ? this.bodies.get(entityId) : undefined;
     // One driver to a body: a second controller would set its target on every
     // tick too, and whichever moved it last would win, silently.
-    if (!body?.collider || body.driver === 'controller') return null;
-    // The world writes this body to its entity from now on, as it writes every
-    // other, so the character is placed in the same parents-first pass.
-    body.driver = 'controller';
+    const collider = body?.collider;
+    const rapier = body && SolverBody.rapierOf(body);
+    if (!body || !collider || !rapier || body.isCharacter) return null;
+    body.becomeCharacter();
     // Kinematic whatever its component says, so the character is its only
     // driver. Add Component makes kinematic only the body it brings itself, and
     // a Rigid Body added before the Player Controller stayed Dynamic: the solver
     // drove it, the character's targets moved nothing, and the player stood still.
-    body.rapier.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+    rapier.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
     return new Character(
       this.world.createCharacterController(settings.offset),
-      body.rapier,
-      body.collider,
+      rapier,
+      SolverCollider.rapierOf(collider),
       settings,
     );
   }
@@ -1033,7 +625,7 @@ export class PhysicsWorld implements PhysicsApi {
     const body = this.bodies.get(entityId);
     if (!body?.rigidbody || body.rigidbody.id !== rigidbody.id) return;
     const moved = rigidbody.bodyType !== body.rigidbody.bodyType;
-    body.tune(rigidbody, describeBody(rigidbody));
+    body.tune(rigidbody);
     // Each collider is built for its body's type: Triangles on a Dynamic body
     // are their hull.
     if (moved) for (const built of body.colliders) this.tuneCollider(built, built.component, body, true);
@@ -1062,17 +654,10 @@ export class PhysicsWorld implements PhysicsApi {
     built.meshes = meshes;
   }
 
-  /**
-   * A body weighed again — a sensor weighs nothing, and a shape changes each
-   * collider's share — and woken. A setter's own wake did not keep a sleeping
-   * ball awake: its gravity reversed, it read awake, fell asleep again at the
-   * next step and never moved. `wakeUp()` did.
-   */
+  /** A body weighed again — a sensor weighs nothing, and a shape changes each collider's share — and woken. */
   private weighAgain(body: Body): void {
-    if (body.rigidbody) {
-      weigh(body.rapier, body.colliders.map(({ collider }) => SolverCollider.rapierOf(collider)), body.rigidbody.mass);
-    }
-    if (body.rapier.isDynamic()) body.rapier.wakeUp();
+    if (body.rigidbody) body.weigh(body.colliders.map(({ collider }) => collider), body.rigidbody.mass);
+    body.wake();
   }
 
   /**
@@ -1085,7 +670,7 @@ export class PhysicsWorld implements PhysicsApi {
     if (!ends.holds) return null;
     const own = this.bodies.get(ends.own);
     const other = ends.other === null ? this.ground() : this.bodies.get(ends.other);
-    return own && other ? { other, own } : null;
+    return own && other ? { other: placed(other), own: placed(own) } : null;
   }
 
   /**
@@ -1093,11 +678,8 @@ export class PhysicsWorld implements PhysicsApi {
    * origin, with no collider. No entity owns it, so `body()` never answers
    * with it.
    */
-  private ground(): Placed {
-    this.grounding ??= {
-      rapier: this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed()),
-      built: { position: new Vector3(), quaternion: new Quaternion() },
-    };
+  private ground(): SolverBody {
+    this.grounding ??= new SolverBody(this.solver, null, ZERO, IDENTITY);
     return this.grounding;
   }
 
@@ -1114,19 +696,13 @@ export class PhysicsWorld implements PhysicsApi {
 
     const rigidbody = findComponent(this.scene, entityId, 'rigidbody') ?? null;
     worldPose(object, _worldPosition, _worldQuaternion, _worldScale);
-    const rapier = this.world.createRigidBody(
-      describeBody(rigidbody)
-        .setTranslation(_worldPosition.x, _worldPosition.y, _worldPosition.z)
-        .setRotation({ x: _worldQuaternion.x, y: _worldQuaternion.y, z: _worldQuaternion.z, w: _worldQuaternion.w }),
-    );
-    // A collider with no rigid body is level geometry: static, and free.
-    const driver = DRIVER_OF[rigidbody?.bodyType ?? 'fixed'];
+    const at = { position: _worldPosition, quaternion: _worldQuaternion };
     const depth = entityWorldMatrixPath(this.scene, entityId).length;
-    const body = new Body(rapier, entityId, object, driver, rigidbody, depth);
+    const body = new Body(this.solver, rigidbody, at, entityId, object, depth);
     this.bodies.set(entityId, body);
-    let at = this.order.length;
-    while (at > 0 && (this.order[at - 1]?.depth ?? 0) > body.depth) at -= 1;
-    this.order.splice(at, 0, body);
+    let after = this.order.length;
+    while (after > 0 && (this.order[after - 1]?.depth ?? 0) > body.depth) after -= 1;
+    this.order.splice(after, 0, body);
     this.bodiesMoved = true;
     return body;
   }
@@ -1184,7 +760,7 @@ export class PhysicsWorld implements PhysicsApi {
 
     const collider = new SolverCollider(
       this.world,
-      body.rapier,
+      assertDefined(SolverBody.rapierOf(body), 'the body a collider is built on'),
       { entity, object: carrier, body: body.entityId },
       this.describe(component, carrier, scale, frame, body),
       this.groupsOf,
@@ -1253,12 +829,14 @@ export class PhysicsWorld implements PhysicsApi {
   }
 
   private removeBody(body: Body): void {
+    const rapier = SolverBody.rapierOf(body);
     // Its joints let go first: Rapier takes a body's joints with it, and one
     // taken so would be removed a second time when it is built again.
     for (const held of this.joints.values()) {
-      for (const joint of held) if (joint.holdsBody(body.rapier)) joint.remake(joint.component, null);
+      for (const joint of held) if (rapier && joint.holdsBody(rapier)) joint.remake(joint.component, null);
     }
-    this.world.removeRigidBody(body.rapier);
+    SolverBody.letGo(body);
+    if (rapier) this.world.removeRigidBody(rapier);
     this.bodies.delete(body.entityId);
     const at = this.order.indexOf(body);
     if (at >= 0) this.order.splice(at, 1);
@@ -1303,6 +881,9 @@ export class PhysicsWorld implements PhysicsApi {
     this.touched.clear();
     // Rapier says a queue must be freed by hand, and `world.free()` leaves it.
     this.events.free();
+    this.world.bodies.forEach(({ userData }) => {
+      if (userData instanceof SolverBody) SolverBody.letGo(userData);
+    });
     this.world.free();
   }
 
@@ -1401,7 +982,8 @@ export class PhysicsWorld implements PhysicsApi {
    */
   private scope(options: QueryOptions | undefined, startsIn: (collider: RAPIER.Collider) => boolean): Scope {
     const exclude = options?.exclude;
-    const excluded = exclude !== undefined && isEntityId(exclude) ? this.bodies.get(exclude)?.rapier : undefined;
+    const without = exclude !== undefined && isEntityId(exclude) ? this.bodies.get(exclude) : undefined;
+    const excluded = (without && SolverBody.rapierOf(without)) ?? undefined;
     const bits = options?.layers === undefined ? undefined : this.bitsOf(options.layers);
     return [
       options?.sensors ? undefined : RAPIER.QueryFilterFlags.EXCLUDE_SENSORS,
@@ -1514,68 +1096,9 @@ function sameMeshes(a: readonly Mesh[], b: readonly Mesh[]): boolean {
   return true;
 }
 
-/**
- * A body given its Rigid Body's mass, shared out among its colliders.
- *
- * At one density over the solid ones, so its centre of mass is their volumes'
- * centroid and its inertia a uniform solid's, as Unity computes them. A sensor
- * weighs nothing: it is a zone, not matter, and one reaching out to a side,
- * weighed as Rapier weighs it, tipped its body over. PhysX leaves trigger shapes
- * out of a body's mass too.
- *
- * With no solid volume to share it — no collider, sensors alone, a flat hull —
- * the body takes the mass whole: Rapier lets a dynamic body nothing weighs
- * ignore gravity, and a Rigid Body with no collider hung where it was built.
- * Only then, because Rapier spreads a body's own mass over every shape on it,
- * sensors included.
- *
- * A rounded shape weighs by its core, as Rapier measures its volume; the total
- * stays exact.
- */
-function weigh(body: RAPIER.RigidBody, colliders: readonly RAPIER.Collider[], mass: number): void {
-  const solid = colliders.filter((collider) => !collider.isSensor());
-  const volume = solid.reduce((sum, collider) => sum + collider.volume(), 0);
-  const shared = volume > 0;
-  for (const collider of colliders) {
-    collider.setDensity(shared && !collider.isSensor() ? mass / volume : 0);
-  }
-  // Set either way: a body weighed again once tuned, whose sensors had carried
-  // its mass whole, would carry it on top of its colliders' share.
-  body.setAdditionalMass(shared ? 0 : mass, true);
-  // A density set on a built collider reaches its body at the next step, and
-  // `mass` read before it gave the old one.
-  body.recomputeMassPropertiesFromColliders();
-}
-
-/** Each body type as Rapier names it. */
-const BODY_TYPES: Record<RigidBodyComponent['bodyType'], RAPIER.RigidBodyType> = {
-  dynamic: RAPIER.RigidBodyType.Dynamic,
-  kinematicPosition: RAPIER.RigidBodyType.KinematicPositionBased,
-  fixed: RAPIER.RigidBodyType.Fixed,
-};
-
-/**
- * A body as its Rigid Body describes it, on one desc that the build places and
- * a tune reads: its type, its dampings, its gravity scale, its continuous
- * detection and the axes it leaves free. Level geometry, with no Rigid Body,
- * is fixed.
- */
-function describeBody(rigidbody: RigidBodyComponent | null): RAPIER.RigidBodyDesc {
-  if (!rigidbody) return RAPIER.RigidBodyDesc.fixed();
-  const desc = new RAPIER.RigidBodyDesc(BODY_TYPES[rigidbody.bodyType])
-    .setLinearDamping(rigidbody.linearDamping)
-    .setAngularDamping(rigidbody.angularDamping)
-    .setGravityScale(rigidbody.gravityScale)
-    .setCcdEnabled(rigidbody.ccd);
-  // The solver's alone, as the Inspector shows them: a kinematic body never
-  // takes a lock hidden since it stopped being dynamic. Rapier names the axes
-  // left free, where the document names those locked.
-  if (rigidbody.bodyType === 'dynamic') {
-    const { lockPosition: position, lockRotation: rotation } = rigidbody;
-    desc.enabledTranslations(!position.x, !position.y, !position.z);
-    desc.enabledRotations(!rotation.x, !rotation.y, !rotation.z);
-  }
-  return desc;
+/** A body as a joint holds it. */
+function placed(body: SolverBody): Placed {
+  return { rapier: assertDefined(SolverBody.rapierOf(body), 'a body a joint holds'), built: body.built };
 }
 
 /**
@@ -1588,76 +1111,4 @@ function describeBody(rigidbody: RigidBodyComponent | null): RAPIER.RigidBodyDes
 function queryShape(shape: ColliderShape): RAPIER.Shape | null {
   const { shape: built } = colliderGeometry(shape, [1, 1, 1], undefined);
   return built.kind === 'mesh' ? null : describePrimitive(built).shape;
-}
-
-/**
- * Where a joint on this object holds, in the world: its entity's pose as
- * physics reads it, composed with the joint's anchor and axis on it, the
- * pose's X along the axis.
- *
- * On the barrel for the editor's joint gizmo, drawn where this builds it, as
- * `worldPose` is for the collider outline.
- */
-export function jointPose(object: Object3D, joint: JointComponent): JointPose {
-  worldPose(object, _worldPosition, _worldQuaternion, _worldScale);
-  return holdingPose({ position: _worldPosition, quaternion: _worldQuaternion, scale: _worldScale }, joint);
-}
-
-/**
- * An entity's world pose as physics reads it: its world matrix decomposed, the
- * rotation made unit length.
- *
- * Under a parent scaled unevenly, with the entity turned inside it, the world
- * matrix is sheared, and three hands back a rotation 0.933 long. Rapier
- * normalises nothing it is given, and stretched every offset that rotation
- * turned by its square: a box centred 2 m above such an entity held a ball at
- * 2.82 instead of 3. No shape can follow a shear; the collider is the one of
- * the decomposed pose, whose scale is the length of each axis of the world
- * matrix, Unity's lossy scale.
- *
- * On the barrel for the editor's collider outline, which must be drawn at the
- * pose the collider is built at: worked out a second way, the two parted under
- * exactly this shear.
- */
-export function worldPose(
-  object: Object3D,
-  position: Vector3,
-  quaternion: Quaternion,
-  scale: Vector3,
-): void {
-  object.updateWorldMatrix(true, false);
-  object.matrixWorld.decompose(position, quaternion, scale);
-  quaternion.normalize();
-}
-
-/**
- * Places an object at a world transform while preserving its parenting.
- *
- * Physics reports world space, but the scene graph stores local transforms, so
- * writing the result straight onto `position` would double-apply any ancestor's
- * transform. Without a rotation the object is moved, and keeps its own.
- */
-export function applyWorldTransform(
-  object: Object3D,
-  worldPosition: Vector3,
-  worldQuaternion?: Quaternion,
-): void {
-  const parent = object.parent;
-  if (!parent) {
-    object.position.copy(worldPosition);
-    if (worldQuaternion) object.quaternion.copy(worldQuaternion);
-    return;
-  }
-
-  parent.updateWorldMatrix(true, false);
-  _parentInverse.copy(parent.matrixWorld).invert();
-
-  object.position.copy(worldPosition).applyMatrix4(_parentInverse);
-  if (!worldQuaternion) return;
-  // A scratch no caller can be holding. This read the parent's rotation into
-  // `_worldQuaternion`, which `draw` passes in as `worldQuaternion`: the
-  // body's rotation was overwritten before it was used, every body the solver
-  // turned was drawn at the identity, and a rolling ball was drawn sliding.
-  parent.getWorldQuaternion(_parentQuaternion);
-  object.quaternion.copy(_parentQuaternion).invert().multiply(worldQuaternion);
 }

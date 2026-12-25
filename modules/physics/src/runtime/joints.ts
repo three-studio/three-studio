@@ -1,6 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import {
-  jointFrame,
   type JointComponent,
   type JointLimits,
   type JointMotion,
@@ -8,19 +7,7 @@ import {
 } from '@three-studio/physics/core';
 import { Quaternion, Vector3 } from 'three/webgpu';
 import type { JointHandle } from './PhysicsApi';
-
-/** A world pose: where a joint holds, its X along the axis it frees. */
-export interface JointPose {
-  readonly position: Vector3;
-  readonly quaternion: Quaternion;
-}
-
-/** An entity's world pose and scale, as physics reads them. */
-export interface EntityPose {
-  readonly position: Vector3;
-  readonly quaternion: Quaternion;
-  readonly scale: Vector3;
-}
+import { holdingPose, type EntityPose, type JointPose } from './pose';
 
 /** A body, and the world pose it was built at: what a joint's frames on it are measured from. */
 export interface Placed {
@@ -185,21 +172,6 @@ export class Joint implements JointHandle {
     drive(free.joint, free.motor);
   }
 }
-
-/**
- * Where a joint on an entity at this world pose and scale holds: the entity's
- * pose composed with the joint's anchor and axis on it, the pose's X along the
- * axis.
- */
-export function holdingPose(entity: EntityPose, joint: JointComponent): JointPose {
-  const { anchor, axis } = jointFrame(joint, [entity.scale.x, entity.scale.y, entity.scale.z]);
-  return {
-    position: new Vector3(...anchor).applyQuaternion(entity.quaternion).add(entity.position),
-    quaternion: new Quaternion().setFromUnitVectors(UNIT_X, new Vector3(...axis)).premultiply(entity.quaternion),
-  };
-}
-
-const UNIT_X = new Vector3(1, 0, 0);
 
 /** A point of a body's frame, in the world, from where the body is: its pose read into scratches. */
 function inWorld(point: Vector3, body: RAPIER.RigidBody, target: Vector3): Vector3 {

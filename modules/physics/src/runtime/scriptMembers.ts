@@ -1,6 +1,6 @@
 import { fixedId, isEntityId, type EntityDoc, type EntityId, type SceneDoc } from '@three-studio/core';
 import { bodyOf } from '@three-studio/physics/core';
-import type { Behaviour, Entity, QuatLike, ScriptMembersDefinition, ScriptSite, Vec3Like } from '@three-studio/runtime';
+import type { Behaviour, Entity, ScriptMembersDefinition, ScriptSite, Vec3Like } from '@three-studio/runtime';
 import type {
   BodyHandle,
   CharacterController,
@@ -12,6 +12,7 @@ import type {
   Touch,
 } from './PhysicsApi';
 import { collisionsOf, physicsOf } from './physicsOf';
+import { IDENTITY, ZERO } from './values';
 
 /*
  * What physics gives every script: `this.body`, `this.physics`, and four hooks
@@ -81,9 +82,6 @@ export interface ScriptPhysics extends PhysicsApi {
   /** A character controller on the body `entity` moves with, or `null` as `PhysicsApi`'s says. */
   createCharacterController(entity: Entity | string, settings: CharacterSettings): CharacterController | null;
 }
-
-const ZERO: Readonly<Vec3Like> = Object.freeze({ x: 0, y: 0, z: 0 });
-const IDENTITY: Readonly<QuatLike> = Object.freeze({ x: 0, y: 0, z: 0, w: 1 });
 
 /**
  * Built per script, for the entity it runs on. With no physics, it finds

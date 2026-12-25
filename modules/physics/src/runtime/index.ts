@@ -17,7 +17,8 @@ export function activate(registries: RuntimeRegistries): Disposable {
   ]);
 }
 
-export { PhysicsWorld, applyWorldTransform, jointPose, worldPose } from './PhysicsWorld';
+export { PhysicsWorld } from './PhysicsWorld';
+export { applyWorldTransform, jointPose, worldPose } from './pose';
 export type { DebugLines } from './types';
 export { collisionsOf, physicsDebugLines, physicsOf } from './physicsOf';
 export type { PhysicsScriptMembers, ScriptPhysics } from './scriptMembers';
