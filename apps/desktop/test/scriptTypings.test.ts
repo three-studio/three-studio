@@ -97,6 +97,7 @@ type PublicPart<T> = { [K in keyof T]: T[K] };
 
 declare const behaviour: Behaviour;
 declare const entity: Entity;
+declare const publishedEntity: PublishedEntity;
 declare const transform: EntityTransform;
 declare const world: ScriptWorld;
 declare const scenes: SceneApi;
@@ -106,6 +107,9 @@ declare const publishedScenes: PublishedScenes;
 
 export const a: PublicPart<Published> = behaviour;
 export const b: PublishedEntity = entity;
+// Published at all, which the line above cannot see: by a type of the build, and
+// what it gives is an entity the script goes on with.
+export const b0: PublishedEntity | null = publishedEntity.find('script');
 export const b1: PublishedTransform = transform;
 export const b2: PublishedWorld = world;
 // three's own, which the transform hands out: what is published of them is a

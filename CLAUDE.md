@@ -108,8 +108,9 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
 - **Un script passe par la façade.** Il tient une entité par un handle (`this.entity`, `this.world.entity(id)`, un par
   entité et par monde), la déplace par `this.transform` — les vecteurs du dessin, jamais le document —, lit un composant
   en lecture seule et en écrit un entier, décodé (`setComponent`) ; il crée et détruit par `this.world` et l'entité, et
-  parle à une autre par `send`, entendu à la frame suivante. L'`Object3D` reste accessible (`object3D`), hors contrat : la
-  géométrie et les textures d'un modèle y sont partagées et en lecture seule. Ce qu'un module donne aux scripts
+  parle à une autre par `send`, entendu à la frame suivante. Ce que rend `instantiate` ne fait que placer le prefab :
+  `find(type)` y donne l'entité qui porte un composant de ce type. L'`Object3D` reste accessible (`object3D`), hors
+  contrat : la géométrie et les textures d'un modèle y sont partagées et en lecture seule. Ce qu'un module donne aux scripts
   (`this.body`, `this.audio`) est une contribution (`RuntimeRegistries.scriptMembers`), avec ses noms réservés et ses
   lignes de typings ; `runtime/src/scripting/` ne nomme aucune fonctionnalité qui contribue, ce que
   `test/architecture.test.ts` vérifie, et les typings d'un projet sont générés depuis les registres. Ce qu'un script voit change avec

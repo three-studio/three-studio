@@ -146,6 +146,8 @@ const KERNEL_TYPES = `  export type ScriptPropertyDef =
      */
     readonly object3D: any;
 
+    /** The first entity holding a component of \`type\`, itself or one under it, in the Hierarchy's order. Null when none does. */
+    find(type: keyof ComponentTypes): Entity | null;
     /** Its first component of \`type\`, frozen: a change is a copy handed to \`setComponent\`. Null when it holds none. */
     getComponent<K extends keyof ComponentTypes>(type: K): ComponentTypes[K] | null;
     /**
@@ -204,7 +206,8 @@ const KERNEL_TYPES = `  export type ScriptPropertyDef =
     spawn(options?: SpawnOptions): Entity | null;
     /**
      * A placement of a prefab, by its asset id — one given to this script as a property — drawn
-     * from the call as a spawn is. Null, with a warning, for a prefab this game was not given.
+     * from the call as a spawn is. It only places the prefab: \`find('script')\` on it gives the
+     * entity the prefab's script is on. Null, with a warning, for a prefab this game was not given.
      */
     instantiate(prefab: string, options?: PlaceOptions): Entity | null;
   }`;

@@ -13,6 +13,7 @@ import {
   type ComponentType,
   type EntityDoc,
   type EntityId,
+  type SceneDoc,
 } from '@three-studio/core';
 import { Quaternion, Vector3, type Euler, type Object3D } from 'three/webgpu';
 import type { QuatLike, Vec3Like } from '../vectors';
@@ -62,6 +63,17 @@ export interface Envelope extends Message {
 /** What a handle reaches its world's scripts through: the handles, and the queue its messages wait in. */
 export interface HandleHost extends ScriptWorld {
   post(envelope: Envelope): void;
+}
+
+/** The first entity holding a component of `type`, in the Hierarchy's order: `id`, or one under it. */
+function firstHolding(document: SceneDoc, id: EntityId, type: ComponentType): EntityId | null {
+  if (findComponent(document, id, type) !== undefined) return id;
+  // One already dropped is still named by a list nobody has swept: see `dropSubtree`.
+  for (const child of document.entities.get(id)?.children ?? []) {
+    const found = firstHolding(document, child, type);
+    if (found !== null) return found;
+  }
+  return null;
 }
 
 /*
@@ -179,6 +191,17 @@ export class Entity {
   get parent(): Entity | null {
     const parent = this.alive ? this.record.parent : null;
     return parent === null ? null : this.scripts.entity(parent);
+  }
+
+  /**
+   * The first entity holding a component of `type`, in the Hierarchy's order:
+   * itself, or one under it. What `instantiate` answers only places a prefab,
+   * whose script is one entity further in, two for a variant. `null` when none
+   * holds one, and once it is destroyed.
+   */
+  find(type: ComponentType): Entity | null {
+    const found = this.alive ? firstHolding(this.world.document, this.id, type) : null;
+    return found === null ? null : this.scripts.entity(found);
   }
 
   /**

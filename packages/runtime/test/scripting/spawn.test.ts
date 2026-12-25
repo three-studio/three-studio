@@ -1,8 +1,8 @@
-import { assertDefined, collectDescendants, createEntity, fixedId, type EntityId } from '@three-studio/core';
+import { assertDefined, collectDescendants, createEntity, fixedId, prefabVariantOf, type EntityId } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { prefabWith } from '../../../core/test/fixtures';
 import { physicsOf } from '../../src/physics/physicsOf';
-import type { Entity } from '../../src/scripting/Entity';
+import type { Entity, Message } from '../../src/scripting/Entity';
 import { Behaviour } from '../../src/scripting/ScriptHost';
 import { worldScriptsOf, type WorldScripts } from '../../src/scripting/ScriptWorld';
 import type { World } from '../../src/world/World';
@@ -101,6 +101,49 @@ describe('a script’s instantiate', () => {
     world.frame(world.fixedStep);
 
     expect(log).toEqual(['awake', 'start', 'update']);
+  });
+
+  it('places what holds the script further in, one entity for a prefab and two for its variant, where `find` reaches it', async () => {
+    const log: string[] = [];
+    class Aims extends Behaviour {
+      static override properties = { target: { type: 'entity' } } as const;
+      target = '';
+
+      override onStart() {
+        log.push(`starts on ${this.world.entity(this.target)?.name ?? 'nothing'}`);
+      }
+
+      override onMessage({ payload }: Message) {
+        log.push(`is sent to ${this.world.entity(String(payload))?.name ?? 'nothing'}`);
+      }
+    }
+    const enemy = withScript(createEntity('Enemy'), Aims);
+    const [ENEMY, FAST] = [fixedId('asset', 'enemy'), fixedId('asset', 'fast-enemy')];
+    const prefabs = new Map([
+      [ENEMY, { ...prefabWith('Enemy', [enemy], enemy.entity.id), id: ENEMY }],
+      [FAST, { ...prefabVariantOf('Fast Enemy', ENEMY), id: FAST }],
+    ]);
+    const holders: (string | undefined)[] = [];
+    class Player extends Behaviour {
+      override onStart() {
+        for (const prefab of prefabs.keys()) {
+          const placed = this.world.instantiate(prefab)?.find('script');
+          holders.push(placed?.name);
+          const script = placed?.getComponent('script');
+          if (script) placed?.setComponent({ ...script, props: { ...script.props, target: this.entity.id } });
+          placed?.send('aim', this.entity.id);
+        }
+      }
+    }
+    const { world } = await physicsRigOn(builtInRegistries(), { prefabs, spawnable: [enemy] })([
+      withScript(createEntity('Player'), Player),
+    ]);
+
+    world.frame(world.fixedStep);
+    expect(holders).toEqual(['Enemy', 'Enemy']);
+    expect(log).toEqual(['starts on Player', 'starts on Player']);
+    world.frame(world.fixedStep);
+    expect(log.slice(2)).toEqual(['is sent to Player', 'is sent to Player']);
   });
 });
 

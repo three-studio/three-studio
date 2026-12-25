@@ -207,7 +207,7 @@ Three Studio runs three 0.185.1 with a patch, which this package ships. Without 
 | **Scenes** | `Game` (one world per game; load, loading scene, activate, cancel), `SceneBinder` (document → three objects) |
 | **Rendering** | `createRenderer` — WebGPU, falling back to WebGL —, `RenderHost` — the world, its post-processing, the layers over it |
 | **Physics** | `PhysicsWorld` — Rapier rigid bodies, colliders, joints and queries — and a character-style `PlayerController` |
-| **Scripting** | `Behaviour` and the lifecycle hooks (`onAwake` / `onStart` / `onUpdate` / `onFixedUpdate` / `onLateUpdate` / `onDestroy`), declared editable properties, entities reached through handles (`this.entity`, `this.world.entity(id)`) and moved through the transform the world draws, and what each feature gives scripts by contribution (`scriptMembers`) |
+| **Scripting** | `Behaviour` and the lifecycle hooks (`onAwake` / `onStart` / `onUpdate` / `onFixedUpdate` / `onLateUpdate` / `onDestroy`), declared editable properties, entities reached through handles (`this.entity`, `this.world.entity(id)`, `find(type)` under one) and moved through the transform the world draws, and what each feature gives scripts by contribution (`scriptMembers`) |
 | **Assets** | model loading for glTF / GLB / FBX / OBJ, import settings applied the same way the editor applies them, one cache for the files a game holds |
 
 ## Status

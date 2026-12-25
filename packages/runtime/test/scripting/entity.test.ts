@@ -1,4 +1,4 @@
-import { assertDefined, createEntity, type EntityId } from '@three-studio/core';
+import { assertDefined, createEntity, createLight, type EntityId } from '@three-studio/core';
 import { Quaternion, Vector3, type Object3D } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Entity } from '../../src/scripting/Entity';
@@ -75,6 +75,24 @@ describe('an entity’s handle', () => {
     expect(seen).toEqual([true, true, 'Child', 'Holder', true, true, true, 'Top', null, true]);
     expect(object).toBe(world.binder.getObject(top.entity.id));
     expect(handle(world, child.entity.id).parent).toBe(handle(world, holder.entity.id));
+  });
+
+  it('finds the first entity holding a type, itself or under it, in the Hierarchy’s order', async () => {
+    const [near, far] = [createEntity('Near', [createLight('point')]), createEntity('Far', [createLight('spot')])];
+    const arm = nest(createEntity('Arm'), near);
+    const post = nest(createEntity('Post'), arm, far);
+    const { world } = await physicsRig([post, arm, near, far, createEntity('Beside', [createLight('point')])]);
+    const [root, last] = [handle(world, post.entity.id), handle(world, far.entity.id)];
+
+    expect(root.find('light')).toBe(handle(world, near.entity.id));
+    expect(last.find('light')).toBe(last);
+    expect(root.find('camera')).toBeNull();
+
+    // From the call: the list that held it still names it, until the frame's pass.
+    world.destroy(near.entity.id);
+    expect(root.find('light')).toBe(last);
+    world.destroy(post.entity.id);
+    expect([root.find('light'), last.find('light')]).toEqual([null, null]);
   });
 
   it('refuses a script property named `world`, the world a script is given', async () => {
