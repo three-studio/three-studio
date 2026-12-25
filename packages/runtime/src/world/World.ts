@@ -12,9 +12,11 @@ import {
   insertEntity,
   liveScene,
   mergeScene,
+  placedPrefabs,
   placePrefab,
   putComponent,
   sweepLists,
+  unknownComponentTypes,
   type AssetId,
   type ComponentDoc,
   type ComponentId,
@@ -779,11 +781,22 @@ export class World {
   }
 
   /**
-   * Says what is wrong with the world once a scene has started: what the
-   * drawing side found — two main cameras, no light —, then each subsystem in
-   * the order it was built, then the view, which nothing may have claimed.
+   * Says what is wrong with the world once a scene has started: the types
+   * nothing here defines, then what the drawing side found — two main cameras,
+   * no light —, then each subsystem in the order it was built, then the view,
+   * which nothing may have claimed.
+   *
+   * An app takes its modules one by one, and a scene made with one it did not
+   * take reads whole: its component is kept as found and nothing mounts it.
+   * Unsaid, a game whose root forgot a line is a game with no sound and no
+   * reason why. Its prefabs are asked too: their expansion leaves those out.
    */
   private diagnose(): void {
+    for (const host of [this.document, ...placedPrefabs(this.document, this.prefabs)]) {
+      for (const type of unknownComponentTypes(host)) {
+        this.warn(`"${type}" is a component type nothing here knows: what holds one goes without it.`);
+      }
+    }
     for (const problem of this.binder.diagnose()) this.warn(problem);
     for (const subsystem of this.subsystems) {
       for (const problem of subsystem.diagnose?.() ?? []) this.warn(problem);

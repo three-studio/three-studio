@@ -1,8 +1,10 @@
 import {
   assertDefined,
   createCameraEntity,
+  createComponentId,
   createEntity,
   createLightEntity,
+  createPrefabInstance,
   createSceneId,
   fixedId,
   modelType,
@@ -12,6 +14,7 @@ import {
   type AssetId,
   type ComponentTypeId,
   type EntityTemplate,
+  type Id,
   type SceneDoc,
   type SceneId,
 } from '@three-studio/core';
@@ -410,6 +413,28 @@ describe('a switch between scenes', () => {
     expect(assets.stats).toEqual({ entries: 1, held: 2, idleBytes: 0 });
     game.dispose();
   });
+});
+
+it('names the component types nothing here knows that a scene holds only in the prefabs it places', async () => {
+  /** A prefab of one entity that holds, of a type no module of this app defines, a component; and what else it carries. */
+  const prefabOf = (type: Id<'componentType'>, ...components: EntityTemplate['components'][number][]) => {
+    const root = createEntity('Root', components);
+    const prefab = prefabWith('Prefab', [root], root.entity.id);
+    const held = new Map([[root.entity.id, new Map([[createComponentId(), { type }]])]]);
+    prefab.unknownComponents.set(type, { version: 1, components: held });
+    return prefab;
+  };
+  const torch = prefabOf(fixedId('componentType', 'sparkEmitter'));
+  const wall = prefabOf(fixedId('componentType', 'trailEmitter'), createPrefabInstance(torch.id));
+  const placed = () => createEntity('Wall', [createPrefabInstance(wall.id)]);
+  const game = gameOf({}, { prefabs: new Map([torch, wall].map((prefab) => [prefab.id, prefab])) });
+  await game.start('Level', scene('Level', placed(), placed()));
+
+  expect(game.world?.warnings.filter((warning) => warning.includes('nothing here knows'))).toEqual([
+    '"trailEmitter" is a component type nothing here knows: what holds one goes without it.',
+    '"sparkEmitter" is a component type nothing here knows: what holds one goes without it.',
+  ]);
+  game.dispose();
 });
 
 /*

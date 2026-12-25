@@ -483,6 +483,18 @@ function chainOf(
   return chain;
 }
 
+/**
+ * Each prefab `scene` places, and each one those place, once however many
+ * instances name it. What an expansion does not say of them: it carries none
+ * of the components whose type nothing here defines.
+ */
+export function placedPrefabs(scene: SceneDoc, prefabs: PrefabLibrary): PrefabDoc[] {
+  const seen = new Set<AssetId>();
+  return findInstances(scene)
+    .flatMap(({ component }) => chainOf(component.assetId, prefabs, seen))
+    .filter((prefab) => prefab !== undefined);
+}
+
 function sameChain(
   a: readonly (PrefabDoc | undefined)[],
   b: readonly (PrefabDoc | undefined)[],

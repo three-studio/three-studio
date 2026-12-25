@@ -1,6 +1,7 @@
 import {
   assertDefined,
   createCameraEntity,
+  createComponentId,
   createEntity,
   createLightEntity,
   createMeshEntity,
@@ -15,6 +16,7 @@ import {
   type ComponentTypeId,
   type Disposable,
   type EntityTemplate,
+  type Id,
   type SceneDoc,
   type SubsystemId,
 } from '@three-studio/core';
@@ -355,6 +357,36 @@ describe('scenes in one world', () => {
     world.setActiveScene(level);
     world.startScene(level);
     expect(world.warnings).toContain('No camera and no player controller; using a default view.');
+  });
+
+  it('names each component type nothing here knows, once however many hold it, and forgets it with its scene', async () => {
+    /** Boxes, each holding components of these types that no module of this app defines. */
+    const held = (...types: readonly Id<'componentType'>[]): SceneDoc => {
+      const document = scene('Sparks', [createMeshEntity('box'), createMeshEntity('box')]);
+      for (const type of types) {
+        const components = new Map([...document.entities.keys()].map((id) => [id, new Map([[createComponentId(), { type }]])] as const));
+        document.unknownComponents.set(type, { version: 3, components });
+      }
+      return document;
+    };
+    const said = (world: World): string[] => world.warnings.filter((warning) => warning.includes('nothing here knows'));
+    const world = await playing([], []);
+    const first = await loaded(world, held(fixedId('componentType', 'trailEmitter'), fixedId('componentType', 'sparkEmitter')));
+    world.setActiveScene(first);
+    world.startScene(first);
+
+    expect(said(world)).toEqual([
+      '"sparkEmitter" is a component type nothing here knows: what holds one goes without it.',
+      '"trailEmitter" is a component type nothing here knows: what holds one goes without it.',
+    ]);
+
+    // The next scene holds none: nothing the first one left says otherwise.
+    const next = await loaded(world, held());
+    world.unloadScene(first);
+    world.clearWarnings();
+    world.setActiveScene(next);
+    world.startScene(next);
+    expect(said(world)).toEqual([]);
   });
 
   it('refuses to start or unload a scene inside a frame', async () => {

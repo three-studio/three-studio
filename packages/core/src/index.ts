@@ -463,6 +463,7 @@ export {
   expandPrefabs,
   instanceOwnerOf,
   instancedId,
+  placedPrefabs,
   placePrefab,
   prefabFromEntities,
   prefabInstanceOf,
