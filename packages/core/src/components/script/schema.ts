@@ -47,7 +47,7 @@ export const scriptSchema = {
    * entity. Without it, the texture a script was handed shipped in no build
    * that did not ship the whole project.
    */
-  props: { type: 'custom', label: 'Properties', default: {}, decode: decodeProps, candidates: true },
+  props: { type: 'custom', label: 'Properties', default: {}, decode: decodeProps, candidates: true, byName: true },
 } as const satisfies Schema;
 
 export type ScriptComponent = Component<'script', Infer<typeof scriptSchema>>;

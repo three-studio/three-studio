@@ -10,7 +10,6 @@ import {
   setComponentsOf,
   splitInstancedId,
   type ComponentDoc,
-  type ComponentId,
   type ComponentTypeId,
   type CoreRegistries,
   type EntityId,
@@ -55,47 +54,23 @@ export function editInstance(
 
   const override: PrefabOverride = component.overrides[parts.local] ?? {};
   apply(override, componentsOf(registries, expanded, id));
-  component.overrides[parts.local] = override;
+  // An edit that changes nothing says nothing.
+  if (Object.keys(override).length > 0) component.overrides[parts.local] = override;
 }
 
 /**
- * Writes one property of a component, at any depth, into an override.
- *
- * `applyOverride` merges at the top level of a component, so a change to
- * `material.color` has to store the whole material. That is the shape it reads,
- * and storing the leaf alone would quietly drop every sibling property.
+ * Records in an override what an edit changed of a component, field by field:
+ * `material.roughness` alone. The instance follows its prefab for the others,
+ * which the whole material kept there would have frozen as they were that day.
  */
-export function overrideComponentPath(
-  override: PrefabOverride,
-  current: readonly ComponentDoc[],
-  componentId: ComponentId,
-  path: readonly string[],
-  value: unknown,
-): void {
-  const component = current.find((candidate) => candidate.id === componentId);
-  const head = path[0];
-  const last = path.at(-1);
-  if (!component || head === undefined || last === undefined) return;
-
-  let stored: unknown = value;
-  if (path.length > 1) {
-    // Walked by key, an array's index included: a component's fields are
-    // records and tuples alike.
-    const root: unknown = structuredClone(Reflect.get(component, head));
-    let target: unknown = root;
-    for (const key of path.slice(1, -1)) {
-      if (typeof target !== 'object' || target === null) return;
-      target = Reflect.get(target, key);
-    }
-    if (typeof target !== 'object' || target === null) return;
-    Reflect.set(target, last, value);
-    stored = root;
-  }
-
-  const components = override.components ?? {};
-  components[componentId] = { ...components[componentId], [head]: stored };
-  override.components = components;
+export function recordChanges(registries: CoreRegistries, override: PrefabOverride, drawn: ComponentDoc, edited: ComponentDoc): void {
+  const changes = registries.components.get(drawn.type)?.changes(drawn, edited) ?? {};
+  if (Object.keys(changes).length === 0) return;
+  override.components = { ...override.components, [drawn.id]: { ...override.components?.[drawn.id], ...changes } };
 }
+
+/** The field a path starts in, `material` for `material.color`: what an override held whole before it went by path. */
+const wholeOf = (path: string): string => path.split('.', 1).join();
 
 /**
  * Two overrides of one entity as one, `over` having the last word on each
@@ -108,7 +83,10 @@ export function mergeOverrides(under: PrefabOverride | undefined, over: PrefabOv
   if (under?.components && over.components) {
     merged.components = { ...under.components };
     for (const [id, fields] of idMapOf(over.components, isComponentId)) {
-      merged.components[id] = { ...under.components[id], ...fields };
+      // A field `over` holds whole answers for each part of it. Kept, a part
+      // would be laid over it again: a file sorts its keys, `props` first.
+      const others = Object.entries(under.components[id] ?? {}).filter(([path]) => !Object.hasOwn(fields, wholeOf(path)));
+      merged.components[id] = { ...Object.fromEntries(others), ...fields };
     }
   }
   return merged;

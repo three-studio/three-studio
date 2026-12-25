@@ -26,7 +26,7 @@ import type { Matrix4 } from 'three/webgpu';
 import { selectSelection, type DocumentsService } from '../services/documents';
 import { Selection } from '../state/selection';
 import type { NotificationsService } from '../services/notifications';
-import { editInstance, overrideComponentPath } from './prefabOverrides';
+import { editInstance, recordChanges } from './prefabOverrides';
 import {
   localTransformAfterDelta,
   localTransformUnder,
@@ -521,7 +521,11 @@ export function writeComponentPath(
   const component = findComponentById(scene, entityId, componentId);
   if (!component) {
     editInstance(registries, expanded, scene, entityId, (override, current) => {
-      overrideComponentPath(override, current, componentId, path, value);
+      const drawn = current.find((held) => held.id === componentId);
+      if (drawn === undefined) return;
+      const edited = structuredClone(drawn);
+      writePath(edited, path, value);
+      recordChanges(registries, override, drawn, edited);
     });
     return;
   }

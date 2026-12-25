@@ -12,7 +12,11 @@ export interface PrefabOverride {
   name?: string;
   visible?: boolean;
   transform?: Partial<Transform>;
-  /** By component id inside the prefab entity, then by property name. */
+  /**
+   * By component id inside the prefab entity, then by the path of each field
+   * changed, `material.color`: the instance follows its prefab for the others.
+   * A field's name alone holds all of it, as every override did before.
+   */
   components?: Record<ComponentId, Record<string, unknown>>;
 }
 

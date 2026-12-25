@@ -688,11 +688,7 @@ export function applyPrefabOverride(
     // fits — a name where a collider's shape lives, a field the type has lost
     // — is not applied, and stays in the document as written, where an author
     // can see it and fix it; applied, the runtime would build nothing from it.
-    // The id is never overridable: it is what this very lookup keys on.
-    const definition = registries.components.get(component.type);
-    if (definition === undefined) return component;
-    const decoded = definition.decode({ ...component, ...properties, id: component.id }, []);
-    return decoded.ok ? decoded.value : component;
+    return registries.components.get(component.type)?.withChanges(component, properties) ?? component;
   });
 }
 

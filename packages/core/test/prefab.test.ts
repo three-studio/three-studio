@@ -308,6 +308,27 @@ describe('prefab expansion', () => {
     expect(built).toEqual({ ...collider, shape: sphere });
   });
 
+  it('changes a field by its path and follows the prefab around it, where one held whole, as they were before, follows nothing', () => {
+    const prefab = treePrefab();
+    const trunk = assertDefined(findComponent(prefab, prefab.root, 'mesh'), "the trunk's mesh");
+    const placed = (said: Record<string, unknown>) => {
+      const host = createEntity('Tree', [
+        { ...createPrefabInstance(PREFAB_1), overrides: { [prefab.root]: { components: { [trunk.id]: said } } } },
+      ]);
+      const { scene } = expandPrefabs(registries, sceneWith([host]), library(prefab));
+      return findComponent(scene, instancedId(host.entity.id, prefab.root), 'mesh');
+    };
+    const whole = { ...trunk.material, color: '#ff0000' };
+    // The prefab's author polishes it, after both were recorded.
+    const polished = { ...trunk.material, roughness: 0.1 };
+    putComponent(prefab, prefab.root, { ...trunk, material: polished });
+
+    expect(placed({ 'material.color': '#ff0000' })).toEqual({ ...trunk, material: { ...polished, color: '#ff0000' } });
+    expect(placed({ material: whole })).toEqual({ ...trunk, material: whole });
+    // Edited since, it is still whole, and the edit over it.
+    expect(placed({ material: whole, 'material.metalness': 1 })).toEqual({ ...trunk, material: { ...whole, metalness: 1 } });
+  });
+
   it('follows the component it names when the prefab is reordered', () => {
     const prefab = treePrefab();
     putComponent(prefab, prefab.root, rigidbodyType.create());

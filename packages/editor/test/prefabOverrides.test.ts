@@ -9,9 +9,11 @@ import {
   fixedId,
   instancedId,
   instanceOwnerOf,
+  meshType,
   prefabInstanceOf,
   prefabKind,
   prefabVariantOf,
+  putComponent,
   scriptType,
   type AssetEntry,
   type AssetId,
@@ -70,6 +72,8 @@ function windowOn(...prefabs: readonly PrefabDoc[]) {
   const written = (): Promise<unknown> => new Promise((resolve) => setTimeout(resolve, 0));
   return {
     documents,
+    /** A prefab's file, changed since: in Prefab Mode, say. */
+    rewrite: (prefab: PrefabDoc): void => seedDocuments(assets, prefabKind, new Map(assets.library(prefabKind).documents).set(prefab.id, prefab)),
     place: (prefab: AssetId): EntityId => addEntity(documents, createEntity('Placed', [createPrefabInstance(prefab)])),
     set: (id: EntityId, component: ComponentId, path: readonly string[], value: unknown): void =>
       setComponentNestedField(documents, registries, notifications, id, component, path, value),
@@ -111,6 +115,43 @@ function tank() {
   return { prefab, turret: turret.entity.id, beacon: beacon.id, brain: brain.entity.id, script: script.id };
 }
 
+/*
+ * An instance follows its prefab but for what was changed on it. Held whole, the
+ * object a changed field is in kept every other field as it was that day: one
+ * colour froze a material of twenty-six.
+ */
+describe('what an instance records of an edit', () => {
+  it('is the field changed and no other: what its prefab says of the rest since still reaches it', () => {
+    const { prefab, turret, brain, script } = tank();
+    const paint = meshType.create();
+    putComponent(prefab, turret, paint);
+    const { documents, place, set, said, rewrite } = windowOn(prefab);
+    const one = place(TANK);
+    const [turretOfOne, brainOfOne] = [instancedId(one, turret), instancedId(one, brain)];
+
+    // The colour it has: nothing is said, and no entry left empty.
+    set(turretOfOne, paint.id, ['material', 'color'], paint.material.color);
+    expect(said(one)).toEqual({});
+
+    set(turretOfOne, paint.id, ['material', 'color'], '#ff0000');
+    set(brainOfOne, script, ['props', 'target'], one);
+    expect(said(one)).toEqual({
+      [turret]: { components: { [paint.id]: { 'material.color': '#ff0000' } } },
+      [brain]: { components: { [script]: { 'props.target': one } } },
+    });
+
+    const since = structuredClone(prefab);
+    putComponent(since, turret, { ...paint, material: { ...paint.material, roughness: 0.1 } });
+    const aiming = assertDefined(findComponent(prefab, brain, 'script'), 'the script');
+    putComponent(since, brain, { ...aiming, props: { ...aiming.props, speed: 9 } });
+    rewrite(since);
+
+    const { scene } = documents.expanded();
+    expect(findComponent(scene, turretOfOne, 'mesh')?.material).toEqual({ ...paint.material, roughness: 0.1, color: '#ff0000' });
+    expect(findComponent(scene, brainOfOne, 'script')?.props).toEqual({ target: one, speed: 9 });
+  });
+});
+
 describe("applying an instance's overrides", () => {
   it('shows on every instance what one changed, each script aiming its own turret', async () => {
     const { prefab, turret, beacon, brain, script } = tank();
@@ -118,6 +159,7 @@ describe("applying an instance's overrides", () => {
     const [one, other] = [place(TANK), place(TANK)];
     set(instancedId(one, turret), beacon, ['strength'], 0.5);
     set(instancedId(one, brain), script, ['props', 'speed'], 9);
+    set(instancedId(one, brain), script, ['props', 'cover'], instancedId(one, turret));
     const changed = drawn(one);
 
     await apply(one);
@@ -125,8 +167,8 @@ describe("applying an instance's overrides", () => {
     expect([drawn(one), drawn(other)]).toEqual([changed, changed]);
     expect(said(one)).toEqual({});
     // By its id in the file: the id it has under this instance would have every
-    // tank, in every scene, aim this one's turret.
-    expect(findComponent(stored(TANK), brain, 'script')?.props).toEqual({ target: turret, speed: 9 });
+    // tank, in every scene, take cover behind this one's turret.
+    expect(findComponent(stored(TANK), brain, 'script')?.props).toEqual({ target: turret, speed: 9, cover: turret });
     expect(toasts()).toEqual([['success', 'Applied to "Tank"', '2 overrides, now on 2 instances.']]);
 
     // One step, the file with it.
@@ -142,12 +184,14 @@ describe("applying an instance's overrides", () => {
     const inVariant = (id: EntityId): EntityId => instancedId(variant.root, id);
     assertDefined(prefabInstanceOf(variant, variant.root), 'its base').overrides = {
       [turret]: { name: 'Fast turret', transform: { scale: [2, 2, 2] }, components: { [beacon]: { strength: 0.5 } } },
-      [brain]: { components: { [script]: { props: { target: inVariant(turret), speed: 9 } } } },
+      // The name of a property may hold a dot.
+      [brain]: { components: { [script]: { 'props.cover.at': inVariant(turret), 'props.speed': 9 } } },
     };
     const { place, set, said, stored, apply, drawn } = windowOn(prefab, variant);
     const [one, other] = [place(FAST), place(FAST)];
     set(instancedId(one, inVariant(turret)), beacon, ['heading'], 90);
     set(instancedId(one, inVariant(brain)), script, ['props', 'speed'], 12);
+    set(instancedId(one, inVariant(brain)), script, ['props', 'cover'], instancedId(one, inVariant(turret)));
     const changed = drawn(one);
 
     await apply(one);
@@ -156,9 +200,40 @@ describe("applying an instance's overrides", () => {
     expect(said(one)).toEqual({});
     expect(prefabInstanceOf(stored(FAST), variant.root)?.overrides).toEqual({
       [turret]: { name: 'Fast turret', transform: { scale: [2, 2, 2] }, components: { [beacon]: { strength: 0.5, heading: 90 } } },
-      [brain]: { components: { [script]: { props: { target: inVariant(turret), speed: 12 } } } },
+      [brain]: { components: { [script]: { 'props.cover': inVariant(turret), 'props.cover.at': inVariant(turret), 'props.speed': 12 } } },
     });
     expect(stored(TANK)).toBe(prefab);
+  });
+
+  it('reads back as it was applied where one of the two holds a field whole, as every override did before', async () => {
+    const { prefab, turret, brain, script } = tank();
+    const variant: PrefabDoc = { ...prefabVariantOf('Fast Tank', TANK), id: FAST };
+    const inVariant = (id: EntityId): EntityId => instancedId(variant.root, id);
+    const speaking = (said: Record<string, unknown>) => ({ components: { [script]: said } });
+    const base = assertDefined(prefabInstanceOf(variant, variant.root), 'its base');
+    base.overrides = { [brain]: speaking({ props: { target: inVariant(turret), speed: 9 } }) };
+    const { documents, place, set, stored, apply, drawn } = windowOn(prefab, variant);
+    const [byField, whole] = [place(FAST), place(FAST)];
+    const inFile = () => prefabInstanceOf(stored(FAST), variant.root)?.overrides[brain];
+
+    // A field over the whole of what holds it.
+    set(instancedId(byField, inVariant(brain)), script, ['props', 'speed'], 12);
+    let changed = drawn(byField);
+    await apply(byField);
+    expect(drawn(byField)).toEqual(changed);
+    expect(inFile()).toEqual(speaking({ props: { target: inVariant(turret), speed: 9 }, 'props.speed': 12 }));
+
+    // The whole over a field. A file sorts its keys: left there, the field would be laid over it.
+    documents.mutate('What an older editor recorded', (draft) => {
+      const target = instancedId(whole, inVariant(turret));
+      assertDefined(prefabInstanceOf(draft, whole), 'the instance').overrides = {
+        [inVariant(brain)]: speaking({ props: { target, speed: 20 } }),
+      };
+    });
+    changed = drawn(whole);
+    await apply(whole);
+    expect(drawn(whole)).toEqual(changed);
+    expect(inFile()).toEqual(speaking({ props: { target: inVariant(turret), speed: 20 } }));
   });
 
   it('leaves where its root stands to the instance that moved it', async () => {

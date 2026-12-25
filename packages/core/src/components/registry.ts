@@ -145,6 +145,10 @@ export interface ComponentDefinition<C extends Component<string, object> = Compo
    * set to name the copies. The component itself where none is renamed.
    */
   renameEntities(component: C, rename: (id: EntityId) => EntityId | undefined): C;
+  /** What `after` changes of `before`, by the path of each field: what an instance of a prefab records of an edit. */
+  changes(before: C, after: C): Readonly<Record<string, unknown>>;
+  /** The component with these fields in place of its own, or itself where they no longer fit the type. */
+  withChanges(component: C, changes: Readonly<Record<string, unknown>>): C;
   /**
    * Whether anything builds this type at runtime.
    *
@@ -236,6 +240,21 @@ export function defineComponent<const Id extends string, const S extends Schema>
   // A copy of the defaults each time: a vector is an array, and two
   // components sharing one would be edited together.
   const create = (): Component<Id, Infer<S>> => ({ ...structuredClone(plan.defaults), id: createComponentId(), type });
+  const decode = (value: unknown, path: DecodePath): Decoded<Component<Id, Infer<S>>> => {
+    if (!isRecord(value)) return { ok: false, diagnostics: [invalid(path, 'a component', value)] };
+    // What every component carries is checked here, and the rest is the
+    // schema's: `id` and `type` are no fields of it.
+    const { id, type: storedType, ...fields } = value;
+    const decoded = plan.decode(fields, path);
+    if (isComponentId(id) && storedType === type && decoded.ok) {
+      return { ok: true, value: { ...decoded.value, id, type } };
+    }
+    const diagnostics: Diagnostic[] = [];
+    if (!isComponentId(id)) diagnostics.push(invalid([...path, 'id'], 'a component id', id));
+    if (storedType !== type) diagnostics.push(invalid([...path, 'type'], shown(type), storedType));
+    if (!decoded.ok) diagnostics.push(...decoded.diagnostics);
+    return { ok: false, diagnostics };
+  };
 
   return {
     id: type,
@@ -252,27 +271,19 @@ export function defineComponent<const Id extends string, const S extends Schema>
     excludes: description.excludes ?? [],
     multiple: description.multiple ?? false,
     followsDrawing: description.followsDrawing ?? (() => false),
-    decode: (value, path) => {
-      if (!isRecord(value)) return { ok: false, diagnostics: [invalid(path, 'a component', value)] };
-      // What every component carries is checked here, and the rest is the
-      // schema's: `id` and `type` are no fields of it.
-      const { id, type: storedType, ...fields } = value;
-      const decoded = plan.decode(fields, path);
-      if (isComponentId(id) && storedType === type && decoded.ok) {
-        return { ok: true, value: { ...decoded.value, id, type } };
-      }
-      const diagnostics: Diagnostic[] = [];
-      if (!isComponentId(id)) diagnostics.push(invalid([...path, 'id'], 'a component id', id));
-      if (storedType !== type) diagnostics.push(invalid([...path, 'type'], shown(type), storedType));
-      if (!decoded.ok) diagnostics.push(...decoded.diagnostics);
-      return { ok: false, diagnostics };
-    },
+    decode,
     assets: (component) => plan.assets(component),
     entities: (component) => plan.entities(component),
     candidates: (component) => plan.candidates(component),
     renameEntities: (component, rename) => {
       const renamed = plan.renameEntities(component, rename);
       return renamed === component ? component : { ...renamed, id: component.id, type };
+    },
+    changes: (before, after) => plan.changes(before, after),
+    withChanges: (component, changes) => {
+      // The id is never one of them: it is what an override is looked up by.
+      const decoded = decode({ ...plan.withChanges(component, changes), id: component.id }, []);
+      return decoded.ok ? decoded.value : component;
     },
     placeable: description.placeable ?? (() => true),
   };

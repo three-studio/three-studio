@@ -1,11 +1,15 @@
 import { setFlagsFromString } from 'node:v8';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
+  assertDefined,
   conditionHolds,
   fixedId,
   isRecord,
   planFields,
+  stableJson,
+  unwrap,
   type AssetId,
+  type ComponentDoc,
   type DecodePath,
   type Decoded,
   type Diagnostic,
@@ -19,6 +23,8 @@ import {
   type Vec2,
   type Vec3,
 } from '../src/index';
+import * as samples from '../../../test/samples/core';
+import { builtInRegistries } from './registries';
 
 /*
  * The schema kernel: a type's fields written once, and what is derived from
@@ -879,5 +885,127 @@ describe('an object an asset fills', () => {
     ],
   ] satisfies [string, Schema, string][])('is refused when its `linkedBy` %s', (_what, bad, message) => {
     expect(() => planFields(bad)).toThrow(message);
+  });
+});
+
+/*
+ * What an instance of a prefab records of an edit, and lays back each time it is
+ * drawn. A field missed, and the instance is not what its author made of it; a
+ * field too many, and what the prefab says of that one no longer reaches it.
+ */
+describe('what an edit changes', () => {
+  const edited = {
+    ...lamp,
+    marks: { type: 'list', label: 'Marks', item: { type: 'number', label: 'Mark', default: 0 }, default: [1, 2] },
+    tuned: { type: 'custom', label: 'Tuned', default: { speed: 3 }, decode: decodeProps, byName: true },
+  } as const satisfies Schema;
+  const editedPlan = planFields(edited);
+
+  it('is said by the path of each field: through objects and what is held by name, the rest one value each', () => {
+    const before = editedPlan.defaults;
+    const after = {
+      ...before,
+      tiling: [1, 2],
+      shadow: { ...before.shadow, bias: 0.5 },
+      body: { kind: 'box', size: [1, 2, 1] },
+      props: { speed: 3 },
+      marks: [1, 3],
+      // A name is whatever a script called it, a dot included.
+      tuned: { speed: 3, 'aim.at': target },
+    } satisfies Infer<typeof edited>;
+    const changes = editedPlan.changes(before, after);
+
+    expect(changes).toEqual({
+      tiling: [1, 2],
+      'shadow.bias': 0.5,
+      body: { kind: 'box', size: [1, 2, 1] },
+      props: { speed: 3 },
+      marks: [1, 3],
+      'tuned.aim.at': target,
+    });
+    expect(editedPlan.withChanges(before, changes)).toEqual(after);
+    expect(editedPlan.changes(before, structuredClone(before))).toEqual({});
+  });
+
+  /** Drawn from a seed: a failure is the same one at each run. */
+  function drawing(seed: number) {
+    let state = seed;
+    const draw = (below: number): number => {
+      state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return Math.floor((state / 2_147_483_648) * below);
+    };
+    const pick = <T>(from: readonly T[]): T => assertDefined(from[draw(from.length)], 'a choice');
+    const fieldsOf = (fields: Schema): Record<string, unknown> =>
+      Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, valueOf(field)]));
+    /** What a script says of one of its properties: a name may hold a dot. */
+    const named = (): Record<string, unknown> => ({ [pick(['aim', 'aim.at', 'speed'])]: pick([draw(99), target, [1, draw(9)]]) });
+    const valueOf = (field: SchemaField): unknown => {
+      switch (field.type) {
+        case 'number':
+          return draw(1000) / 8;
+        case 'boolean':
+          return draw(2) === 0;
+        case 'string':
+          return `text ${draw(100)}`;
+        case 'color':
+          return `#${draw(0x1000000).toString(16).padStart(6, '0')}`;
+        case 'vec2':
+          return [draw(9), draw(9)];
+        case 'vec3':
+          return [draw(9), draw(9), draw(9)];
+        case 'enum':
+          return pick(field.options).value;
+        case 'asset':
+        case 'entity':
+          return draw(3) === 0 ? null : pick([target, other]);
+        case 'object':
+          return fieldsOf(field.fields);
+        case 'union': {
+          const [kind, { fields }] = pick(Object.entries(field.variants));
+          return { kind, ...fieldsOf(fields) };
+        }
+        case 'list':
+          return Array.from({ length: draw(3) }, () => valueOf(field.item));
+        case 'custom':
+          // The two the kernel's types hold: a script's properties, and what an instance says of its entities.
+          return field.byName ? named() : { [target]: { name: `${draw(99)}` } };
+      }
+    };
+    /** `value` with a field in three drawn again, an object's one by one. A name is added or written over, never taken out. */
+    const edit = (fields: Schema, value: object): Record<string, unknown> =>
+      Object.fromEntries(
+        Object.entries(fields).map(([key, field]) => {
+          const held: unknown = Reflect.get(value, key);
+          if (field.type === 'object' && isRecord(held)) return [key, edit(field.fields, held)];
+          if (draw(3) > 0) return [key, held];
+          return [key, field.type === 'custom' && field.byName && isRecord(held) ? { ...held, ...named() } : valueOf(field)];
+        }),
+      );
+    return { fieldsOf, edit };
+  }
+
+  it('makes the same component again whatever its type, read back from a file too, and touches no other field of what its prefab became', () => {
+    const registries = builtInRegistries();
+    samples.activate(registries);
+    const { fieldsOf, edit } = drawing(20_261_225);
+
+    for (const definition of registries.components.values()) {
+      const made = (values: Record<string, unknown>): ComponentDoc =>
+        unwrap(definition.decode({ ...values, id: 'c1', type: definition.id }, []), definition.id);
+      for (let round = 0; round < 50; round += 1) {
+        const before = made(fieldsOf(definition.schema));
+        const after = made(edit(definition.schema, before));
+        const changes = definition.changes(before, after);
+        const read: unknown = JSON.parse(stableJson(changes));
+
+        expect(definition.withChanges(before, changes)).toEqual(after);
+        // A file sorts its keys.
+        expect(isRecord(read) && definition.withChanges(before, read)).toEqual(after);
+
+        const since = made(edit(definition.schema, before));
+        const drawn = definition.withChanges(since, changes);
+        expect(Object.keys(changes)).toEqual(expect.arrayContaining(Object.keys(definition.changes(since, drawn))));
+      }
+    }
   });
 });

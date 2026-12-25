@@ -15,6 +15,7 @@ import {
   type Diagnostic,
 } from './decoded';
 import { isAssetId, isEntityId, type AssetId, type EntityId } from './ids';
+import { sameData } from './sameData';
 import type { Hex, Vec2, Vec3 } from './scene/primitives';
 
 /*
@@ -169,6 +170,12 @@ export type SchemaField = FieldFacts &
         readonly default: unknown;
         decode(value: unknown, path: DecodePath): Decoded<unknown>;
         readonly candidates?: true;
+        /**
+         * A record whose every key is a value of its own, as a script's
+         * properties are: an instance changes one, and follows its prefab for
+         * the others.
+         */
+        readonly byName?: true;
       }
     /**
      * A JSON array of `item`'s values, decoded item by item, each fault at its
@@ -274,6 +281,16 @@ export interface FieldPlan<S extends Schema> {
    * them is renamed.
    */
   renameEntities(value: Infer<S>, rename: (id: EntityId) => EntityId | undefined): Infer<S>;
+  /**
+   * What `after` changes of `before`, by the path of each field,
+   * `material.roughness`: what an instance of a prefab records. Through objects
+   * and values held by name, down to what stands alone. A union is one value,
+   * its `kind` and its fields together: half of a sphere is nothing to lay
+   * over a box. A name gone from `after` is not said, no gesture taking one out.
+   */
+  changes(before: Infer<S>, after: Infer<S>): Readonly<Record<string, unknown>>;
+  /** `value` with each of these fields in place of its own: what `decode` then judges, for a type may have lost one since. */
+  withChanges(value: Infer<S>, changes: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>>;
   /** A union field's variant at its defaults, under its `kind`: what choosing it in the selector writes. A new value each time. */
   createVariant<K extends keyof S & string>(field: K, variant: VariantName<S[K]>): Infer<S>[K];
   /** The objects an asset fills, in the schema's order, through objects and every variant. */
@@ -347,6 +364,7 @@ interface PlannedCustom {
   readonly form: 'custom';
   decode(value: unknown, path: DecodePath): Decoded<unknown>;
   readonly candidates: boolean;
+  readonly byName: boolean;
 }
 
 interface PlannedList {
@@ -426,7 +444,7 @@ function planField(field: SchemaField): Planned {
       return { form: 'union', variants, kinds: oneOf([...variants.keys()]), holds: holdsOf([...variants.values()]) };
     }
     case 'custom':
-      return { form: 'custom', decode: field.decode, candidates: field.candidates === true };
+      return { form: 'custom', decode: field.decode, candidates: field.candidates === true, byName: field.byName === true };
     case 'list': {
       const item = planField(field.item);
       return { form: 'list', item, holds: holdsOf([item]) };
@@ -844,6 +862,31 @@ function renamedObject(node: PlannedObject, value: unknown, rename: Rename, kind
   return out;
 }
 
+/** `changes`, for what sits at `path`: the root of a value, at none, or one of its fields. */
+function collectChanges(node: Planned, before: unknown, after: unknown, path: string, out: Record<string, unknown>): void {
+  if (sameData(before, after)) return;
+  const at = (key: string): string => (path === '' ? key : `${path}.${key}`);
+  if (node.form === 'object' && isRecord(before) && isRecord(after)) {
+    for (const { key, node: field } of node.entries) collectChanges(field, before[key], after[key], at(key), out);
+  } else if (node.form === 'custom' && node.byName && isRecord(before) && isRecord(after)) {
+    for (const [key, held] of Object.entries(after)) if (!sameData(before[key], held)) out[at(key)] = held;
+  } else {
+    out[path] = after;
+  }
+}
+
+/**
+ * A copy of `value` with `held` at `path`, and of each object on the way. Under
+ * a record held by name, what is left of the path is the name: it may hold a dot.
+ */
+function laid(node: Planned | undefined, value: unknown, path: string, held: unknown): Readonly<Record<string, unknown>> {
+  const fields = isRecord(value) ? value : {};
+  const end = path.indexOf('.');
+  if (node?.form !== 'object' || end < 0) return { ...fields, [path]: held };
+  const key = path.slice(0, end);
+  return { ...fields, [key]: laid(node.byKey.get(key)?.node, fields[key], path.slice(end + 1), held) };
+}
+
 /**
  * Everything derived from a schema, computed once, when its type is defined.
  *
@@ -920,6 +963,16 @@ export function planFields<const S extends Schema>(schema: S): FieldPlan<S> {
         return to;
       });
       return any ? rebuilt(out, 'A renamed value') : value;
+    },
+    changes: (before, after) => {
+      const out: Record<string, unknown> = {};
+      collectChanges(root, before, after, '', out);
+      return out;
+    },
+    withChanges: (value, changes) => {
+      let out: Readonly<Record<string, unknown>> = value;
+      for (const [path, held] of Object.entries(changes)) out = laid(root, out, path, held);
+      return out;
     },
     createVariant: (field, variant) => {
       const union = Object.hasOwn(fields, field) ? fields[field] : undefined;

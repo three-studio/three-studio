@@ -1067,16 +1067,18 @@ describe('references to the entities copied with them', () => {
     const jointed = (id: EntityId) => findComponent(scene(), id, 'joint')?.connectedEntity;
     const tank = addEntity(documents, createEntity('Tank', [createPrefabInstance(TANK)]));
     const gunner = addEntity(documents, createEntity('Gunner', [{ ...jointType.create(), connectedEntity: turretOf(tank) }]));
-    // Faster on this one: its script is stored whole, the turret it aims with it.
-    setComponentNestedField(documents, registries, services.notifications, instancedId(tank, brain.entity.id), script.id, ['props', 'speed'], 9);
+    // This one takes cover too: an override, naming the inside of the instance that holds it.
+    setComponentNestedField(
+      documents, registries, services.notifications, instancedId(tank, brain.entity.id), script.id, ['props', 'cover'], turretOf(tank),
+    );
 
     duplicateSelection(documents, registries, sel([tank, gunner]));
 
     const copy = copyOf('Tank (1)');
-    expect(brainOf(copy)).toEqual({ target: turretOf(copy), speed: 9 });
+    expect(brainOf(copy)).toEqual({ target: turretOf(copy), cover: turretOf(copy), speed: 3 });
     expect(jointed(copyOf('Gunner (1)'))).toBe(turretOf(copy));
     // The originals keep theirs.
-    expect(brainOf(tank)).toEqual({ target: turretOf(tank), speed: 9 });
+    expect(brainOf(tank)).toEqual({ target: turretOf(tank), cover: turretOf(tank), speed: 3 });
     expect(jointed(gunner)).toBe(turretOf(tank));
 
     // Alone, it holds on to the tank it was on.
