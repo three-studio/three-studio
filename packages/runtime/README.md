@@ -4,106 +4,189 @@ The game runtime of [Three Studio](https://github.com/three-studio/three-studio)
 editor built on Three.js, React and Electron.
 
 It takes a scene document from [`@three-studio/core`](https://www.npmjs.com/package/@three-studio/core)
-and runs it: three.js (WebGPU with a WebGL fallback) for rendering, Rapier for physics, a script host
-for user behaviours, and a hand-built Web Audio graph. It is what an exported web build ships, and
-what the editor plays a scene with. It never imports the editor.
+and runs it: three.js (WebGPU with a WebGL fallback) for rendering, Rapier for physics, and a script host
+for user behaviours. It is what an exported web build ships, and what the editor plays a scene with. It
+never imports the editor. What else a game does — its sound, for one — comes from modules, each a package
+of its own.
 
 ```bash
-npm install @three-studio/runtime three
+npm install @three-studio/runtime @three-studio/core three
 ```
 
-## Two things to set up first
-
-**1. Alias `three` to `three/webgpu`.** Our own modules import `three/webgpu` explicitly, but three's
-addons (`GLTFLoader`, `FBXLoader`, `OrbitControls`, …) import the bare `three` specifier. Without the
-alias your bundle carries two copies of three and every `instanceof` across the boundary fails —
-silently, at runtime.
-
-```ts
-// vite.config.ts
-export default defineConfig({
-  resolve: {
-    // Anchored, so `three/addons/*` still resolves normally.
-    alias: [{ find: /^three$/, replacement: 'three/webgpu' }],
-  },
-});
-```
-
-**2. Patch three's FBXLoader if you import FBX.** three 0.185.1 reads `LayerElementNormal[0].Normals`
-without checking it is there, while guarding `Colors` and `UV` in the same function. An FBX that
-declares a normal layer and leaves it empty — which is what an Unreal `UCX_` collision hull is —
-throws, and the throw loses the whole file rather than the one empty layer: the mesh next to it never
-arrives either. Still unfixed on three's dev branch. The repository carries the one-line guard as
-`patches/three+0.185.1.patch`, applied with
-[patch-package](https://www.npmjs.com/package/patch-package).
+With TypeScript, `@types/three` too.
 
 ## Use
 
-The world owns the scene graph, physics and behaviours — but neither the renderer nor the frame
-loop. The host calls `update(delta)` and draws `world.scene` itself, which is what lets the editor
-play a scene inside its own viewport while an exported build runs the same code from a bare loop.
+The editor's **Package for web** ships a player of its own. This is the same game in a page of yours, which
+has a `<canvas>` and the export's `game` folder beside it.
+
+What the game is built from comes first: the component types, what draws each and what each does. Nothing
+registers by being imported.
 
 ```ts
-import { activateCore, decodeScene, unwrap } from '@three-studio/core';
-import {
-  Game,
-  activateRuntime,
-  createRenderer,
-  createRuntimeRegistries,
-} from '@three-studio/runtime';
+// registries.ts
+import { activateCore } from '@three-studio/core';
+import { activateRuntime, createRuntimeRegistries } from '@three-studio/runtime';
 
-const canvas = document.querySelector('canvas')!;
-const { renderer } = await createRenderer({ canvas });
-
-// What a game is built from — the component types, the system that draws each
-// one, and the behaviour of each type that acts — made and filled once, by the
-// page, the core's layer first.
-const registries = createRuntimeRegistries();
+// A module's part goes after the kernel's part of its layer: its README has the lines.
+export const registries = createRuntimeRegistries();
 activateCore(registries);
 activateRuntime(registries);
+```
+
+A component whose type is in none of them is left out of the game, and a warning names the type.
+
+Then the page. The world owns the scene graph, the physics and the behaviours, and none of the rest: the
+renderer, the loaded files, the clock and the loop are the page's. That is what lets the editor play a scene
+in its own viewport with the code an exported build runs.
+
+```ts
+// main.ts
+import {
+  decodeAssetSettings,
+  decodeBuildManifest,
+  decodeJson,
+  decodeLibraries,
+  decodeProjectSettings,
+  decodeScene,
+  documentsOf,
+  materialKind,
+  physicsMaterialKind,
+  prefabKind,
+  scriptKind,
+  unwrap,
+  type AssetId,
+} from '@three-studio/core';
+import {
+  AssetCache,
+  Game,
+  NO_SCRIPTS,
+  RenderHost,
+  StudioTime,
+  createRenderer,
+  publishScriptApi,
+  rendererOptionsOf,
+  resizeRenderer,
+  scriptClassesOf,
+} from '@three-studio/runtime';
+import { registries } from './registries.js';
+
+const at = (path: string): string => new URL(`game/${path}`, document.baseURI).href;
+const read = async (path: string): Promise<string> => (await fetch(at(path))).text();
+
+// `build.json` says where every other file is. `unwrap` throws, naming the file and each fault, for what does not read.
+const MANIFEST = 'build.json';
+const build = unwrap(decodeBuildManifest(unwrap(decodeJson(await read(MANIFEST)), MANIFEST)), MANIFEST);
+const settings = unwrap(decodeProjectSettings(registries, build.settings), MANIFEST);
+const libraries = unwrap(decodeLibraries(registries, build.libraries, ['libraries']), MANIFEST);
+
+// The compiled scripts take the runtime from the page that runs them: published first, then they are loaded.
+publishScriptApi();
+const compiled = build.bundles[scriptKind.id];
+const scripts = compiled === undefined ? NO_SCRIPTS : scriptClassesOf(await import(/* @vite-ignore */ at(compiled)));
+
+// A scene names its assets by id, never by path: where a file lives is the page's to say, and what it was imported with.
+const resolver = {
+  url: (id: AssetId) => {
+    const path = build.assets[id];
+    return path === undefined ? null : at(path);
+  },
+  settings: (id: AssetId) => {
+    const json = build.assetSettings[id];
+    return json === undefined ? null : unwrap(decodeAssetSettings(registries, json, ['assetSettings', id]), MANIFEST);
+  },
+};
+const assets = new AssetCache(registries, { resolver, idleBudgetBytes: 0 });
 
 const source = {
-  read: async (name: string) => unwrap(decodeScene(registries, await (await fetch(`${name}.json`)).text()), name),
+  // By its id, or by the name a script gives it.
+  read: async (named: string) => {
+    const scene = build.scenes.find(({ id, name }) => id === named || name === named);
+    if (scene === undefined) throw new Error(`This build has no scene "${named}".`);
+    return unwrap(decodeScene(registries, await read(scene.path)), scene.path);
+  },
 };
+
+const canvas = document.querySelector('canvas');
+const [entry] = build.scenes;
+if (canvas === null || entry === undefined) throw new Error('No canvas in this page, or no scene in this build.');
+const { renderer } = await createRenderer({ canvas, ...rendererOptionsOf(settings) });
+// It draws the world, its post-processing, then what the game lays over its canvas, in the canvas's parent.
+const view = new RenderHost({ renderer });
+view.setStage(canvas.parentElement);
+
+// Installed, it is three's own: a material's `time` stops with the game.
+const time = new StudioTime();
+time.install();
+
 const game = new Game({
   registries,
-  element: canvas,
-  renderer,
   source,
-  // Maps an asset id to a URL. Scenes reference ids, never paths, so this is
-  // where a build decides where its files actually live.
-  resolver: { url: (assetId) => `assets/${assetId}` },
+  settings,
+  scripts,
+  assets,
+  time,
+  renderer,
+  view,
+  element: canvas,
+  materials: documentsOf(libraries, materialKind),
+  physicsMaterials: documentsOf(libraries, physicsMaterialKind),
+  prefabs: documentsOf(libraries, prefabKind),
 });
 
-// One world for the whole game: the first scene starts in it, and every
-// `game.go` after loads the next into it.
-await game.start('level-1', await source.read('level-1'));
+// One world for the whole game: its first scene starts in it, and a script's `this.scenes.go` loads the next one there.
+await game.start(entry.name, await source.read(entry.id));
+if (game.world !== null) {
+  // What is wrong with a scene is said, not thrown: no camera, no light, a type nothing here knows.
+  game.world.onWarning = (warnings) => console.warn(warnings.join('\n'));
+  if (game.world.warnings.length > 0) console.warn(game.world.warnings.join('\n'));
+}
+
+const resize = (): void => {
+  resizeRenderer(renderer, innerWidth, innerHeight);
+  game.world?.cameras.setAspect(innerWidth / innerHeight);
+};
+addEventListener('resize', resize);
+resize();
+// Nobody hears, nor simulates, a page nobody is looking at.
+document.addEventListener('visibilitychange', () => game.setSuspended(document.hidden));
 
 let last = performance.now();
 renderer.setAnimationLoop(() => {
   const now = performance.now();
-  // Clamped: a backgrounded tab resumes with a delta of several seconds, which
-  // would teleport every body through the floor on the first step.
-  const delta = Math.min((now - last) / 1000, 0.1);
+  // Clamped: a tab brought back returns with a delta of several seconds, which would put every body through the floor.
+  time.advance(Math.min((now - last) / 1000, 0.1));
   last = now;
-
-  game.update(delta);
-  const world = game.world;
-  if (world) void renderer.render(world.scene, world.cameras.active);
+  assets.beginFrame();
+  game.update(time.delta);
+  if (game.world !== null) view.draw(game.world.scene, game.world.cameras.active);
 });
+```
+
+## The patch of three
+
+Three Studio runs three 0.185.1 with a patch, which this package ships. Without it, everything works but:
+
+- an FBX that declares a normal layer and leaves it empty, as an Unreal `UCX_` collision hull does, does not
+  load, and takes the rest of its file with it;
+- the memory of a light that is removed is not given back.
+
+[patch-package](https://www.npmjs.com/package/patch-package) applies it, after each install:
+
+```json
+"postinstall": "patch-package --patch-dir node_modules/@three-studio/runtime/dist/patches"
 ```
 
 ## What's in it
 
 | | |
 | --- | --- |
-| **World** | fixed-step loop, system layer, resource arena, mesh batching |
+| **World** | fixed-step loop, the phases of a frame, subsystems and component systems, mesh batching |
 | **Scenes** | `Game` (one world per game; load, loading scene, activate, cancel), `SceneBinder` (document → three objects) |
-| **Rendering** | `createRenderer` — WebGPU, falling back to WebGL |
-| **Physics** | `PhysicsWorld` — Rapier rigid bodies, colliders, and a character-style `PlayerController` |
-| **Scripting** | `Behaviour` and the lifecycle hooks (`onAwake` / `onStart` / `onUpdate` / `onFixedUpdate` / `onLateUpdate` / `onDestroy`), declared editable properties, entities reached through handles (`this.entity`, `this.world.entity(id)`) and moved through the transform the world draws, what each feature gives scripts by contribution (`scriptMembers`), `scriptClassesOf` — a compiled bundle's classes, decoded and handed to the world that runs them (`scripts`) |
-| **Audio** | 32-voice mixer with priority stealing, a continuous 2D↔3D `spatialBlend`, buses |
-| **Assets** | model loading for glTF / GLB / FBX / OBJ, import settings applied the same way the editor applies them |
+| **Rendering** | `createRenderer` — WebGPU, falling back to WebGL —, `RenderHost` — the world, its post-processing, the layers over it |
+| **Physics** | `PhysicsWorld` — Rapier rigid bodies, colliders, joints and queries — and a character-style `PlayerController` |
+| **Scripting** | `Behaviour` and the lifecycle hooks (`onAwake` / `onStart` / `onUpdate` / `onFixedUpdate` / `onLateUpdate` / `onDestroy`), declared editable properties, entities reached through handles (`this.entity`, `this.world.entity(id)`) and moved through the transform the world draws, and what each feature gives scripts by contribution (`scriptMembers`) |
+| **Assets** | model loading for glTF / GLB / FBX / OBJ, import settings applied the same way the editor applies them, one cache for the files a game holds |
 
 ## Status
 

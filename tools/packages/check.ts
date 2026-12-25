@@ -16,6 +16,8 @@ import { installOutside, run } from './outside.ts';
  * declared. Nothing here can borrow any of that.
  */
 
+const repo = fileURLToPath(new URL('../..', import.meta.url));
+
 describe.concurrent('the packages, installed outside the repository', () => {
   /** The project outside: installed, with nothing compiled yet. */
   let outside = '';
@@ -28,10 +30,12 @@ describe.concurrent('the packages, installed outside the repository', () => {
     const folder = await mkdtemp(join(tmpdir(), 'outside-'));
     outside = join(folder, 'app');
     work = join(folder, 'work');
-    await run('node', ['tools/packages/build.ts'], fileURLToPath(new URL('../..', import.meta.url)));
+    await run('node', ['tools/packages/build.ts'], repo);
     await installOutside(outside);
     // Its own options and none of ours: strict, Node's resolution.
     await bin('tsc', '--init');
+    // As the runtime's README has it done: the patch it ships is the one of the three it asks for.
+    await run('node', [join(repo, 'node_modules/patch-package/index.js'), '--error-on-fail', '--patch-dir', 'node_modules/@three-studio/runtime/dist/patches'], outside);
   });
 
   it.each([

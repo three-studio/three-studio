@@ -1,14 +1,15 @@
 import { execFile } from 'node:child_process';
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isRecord } from '../../packages/core/src/conform.ts';
+import { examplesIn } from './examples.ts';
 import { packagesInOrder } from './manifests.ts';
 
 const repo = fileURLToPath(new URL('../..', import.meta.url));
 
-/** What a project needs that no package of ours asks of it: a compiler, a bundler, and the types of what has none. */
-const TOOLS: readonly string[] = ['typescript', 'vite', '@types/node', '@types/react', '@types/react-dom', '@types/three'];
+/** What a project needs that no package of ours can ask of it: a compiler, a bundler, the types of what has none, and the editor's font. */
+const ITS_OWN: readonly string[] = ['typescript', 'vite', '@types/node', '@types/react', '@types/react-dom', '@types/three', '@fontsource-variable/inter'];
 
 /** The layers whose parts a root activates. */
 const LAYERS: readonly string[] = ['core', 'runtime', 'editor', 'backend'];
@@ -53,10 +54,17 @@ export async function installOutside(folder: string): Promise<void> {
     await writeFile(join(folder, 'modules', `${layer}.ts`), `${lines.join('\n')}\n`);
   }
 
+  // What each README shows, compiled as whoever copied it would.
+  for (const it of packages) {
+    const shown = join(folder, 'readme', basename(it.folder));
+    await mkdir(shown, { recursive: true });
+    for (const [name, code] of examplesIn(await readFile(join(repo, it.folder, 'README.md'), 'utf8'))) await writeFile(join(shown, name), code);
+  }
+
   const brought = packages.flatMap(({ needs }) => [...needs].flatMap(([name, { kind }]) => (kind === 'dependency' || ours.has(name) ? [] : [name])));
   const dependencies: Record<string, string> = {};
   for (const { name, version } of packages) dependencies[name] = `file:packed/${name.slice(1).replace('/', '-')}-${version}.tgz`;
-  for (const name of new Set([...brought, ...TOOLS])) dependencies[name] = await versionHere(name);
+  for (const name of new Set([...brought, ...ITS_OWN])) dependencies[name] = await versionHere(name);
   await writeFile(join(folder, 'package.json'), JSON.stringify({ name: 'outside', private: true, type: 'module', dependencies }, null, 2));
   await writeFile(join(folder, '.npmrc'), '@three-studio:registry=http://127.0.0.1:9/\nfetch-retries=0\n');
   await run('npm', ['install', '--prefer-offline', '--no-audit', '--no-fund'], folder);

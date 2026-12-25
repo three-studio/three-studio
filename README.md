@@ -159,6 +159,7 @@ project folder — the editor window opens on it, with renderer HMR live.
 | `npm run dist:mac` / `dist:win` / `dist:linux` | Same, targeting one platform explicitly |
 | `npm run build:web` | Builds the exported-game player into `apps/web-template/dist`, and the device client into `apps/web-template/dist-device` |
 | `npm run build:packages` | Builds every package for npm — the libraries, the modules, the command line —, each into its `dist/` |
+| `npm run check:packages` | Builds them, installs them in a project outside the repository, compiles their declarations and the examples of their READMEs there, and builds a game with them |
 | `npm run typecheck` | `tsc --noEmit` across every workspace |
 | `npm test` | Vitest (includes the package-boundary assertions) |
 | `npm run test:watch` | Vitest in watch mode |
@@ -300,21 +301,22 @@ packages/runtime     @three-studio/runtime — The game engine: three.js + Rapie
 packages/ui          @three-studio/ui — The kit the windows are drawn with: dialogs, menus, tooltips, toasts, prompts,
                      the overlay stack, the tokens and the stylesheet. Imports no workspace package.
 packages/editor      @three-studio/editor — Editor UI: React shell, dock layout, viewport tooling, inspector, commands.
-modules/audio        Sound, a module: clips, sources and the ear, the mix a game plays, the editor's audition.
-modules/particles    Particle emitters, a module. Each is a folder with a part per layer, activated by the apps' roots alone.
+modules/audio        @three-studio/audio — Sound, a module: clips, sources and the ear, the mix a game plays, the editor's audition.
+modules/particles    @three-studio/particles — Particle emitters, a module. Each is a package with an entry per layer,
+                     activated by the apps' roots alone.
 apps/desktop         Electron main / preload / renderer, the device server, packaging.
 apps/web-template    The player an exported game ships with.
 apps/cli             @three-studio/cli — The command line: checks a project, builds it, verifies a build. Core and project, in Node.
 ```
 
-Inside the monorepo the six packages are consumed as **TypeScript source**: Vite, electron-vite and
-Vitest all alias `@three-studio/*` onto `packages/*/src`, mirroring the `paths` in
-`tsconfig.base.json`. Nothing here reads a build.
+Inside the monorepo the packages are consumed as **TypeScript source**: Vite, electron-vite and
+Vitest all alias `@three-studio/*` onto their `src`, mirroring the `paths` in `tsconfig.base.json`.
+Nothing here reads a build.
 
-They do have one, and it exists only for npm — `npm run build:packages` writes an ESM bundle and a
-declaration tree into each `packages/*/dist`, which is what `npm publish` ships. It runs core →
-host-api → project → runtime → ui → editor, in that order: the build configs clear the root `paths`, so
-each package resolves its siblings the way a consumer does. The command line comes last, one bundle of the sources.
+They do have one, and it exists only for npm: `npm run build:packages` writes the bundles and the
+declarations of each package into its `dist`, which is what npm ships. It reads them all from the manifests:
+what each is imported by, and the order, each after what it needs. There a package finds its siblings the way
+whoever installs it does, and `npm run check:packages` goes further, in a project outside the repository.
 
 `test/architecture.test.ts` keeps the order: `core` dependency-free, `host-api` on `core` alone, `project` on
 those two, `runtime` on `core` alone, `ui` on no workspace package, the editor on `core`, `host-api`, `runtime`
@@ -327,16 +329,26 @@ would have caught the bug you fixed. Formats on disk are versioned: until 1.0.0 
 takes the next version, a file of another version is refused rather than converted, and data of an
 unknown type is kept exactly as found.
 
+## 📦 Packages
+
+Three Studio is published under the `@three-studio` npm scope, as ESM with type declarations:
+
+- the kernel — [`core`](packages/core), [`host-api`](packages/host-api), [`project`](packages/project),
+  [`runtime`](packages/runtime), [`ui`](packages/ui) and [`editor`](packages/editor);
+- the modules, one package each — [`audio`](modules/audio), [`particles`](modules/particles) —, which an app
+  takes one by one, a line for each layer it builds;
+- the [command line](#-command-line), [`cli`](apps/cli).
+
+**One number for all of them, always the same.** They are published together and pinned to each other: install
+them at one version, and move them together. Until 1.0.0, `0.7.0` may change anything, the formats on disk
+first, and `0.7.1` breaks nothing of `0.7.0`.
+
+What an app holds a single copy of — `three`, `react` — is a peer dependency. Each package's README says what
+it expects.
+
 ## 📄 License
 
-[MIT](LICENSE). The six library packages — [`@three-studio/core`](packages/core),
-[`@three-studio/host-api`](packages/host-api), [`@three-studio/project`](packages/project),
-[`@three-studio/runtime`](packages/runtime),
-[`@three-studio/ui`](packages/ui) and [`@three-studio/editor`](packages/editor) — are published under the `@three-studio` npm scope, at one version and pinned to each other, as ESM with type declarations, with the
-[command line](#-command-line) beside them. `three`, `react` and
-`react-dom` are peer dependencies, and a consumer has to alias `three` to `three/webgpu`: three's own
-addons import the bare specifier, and a second copy of three makes every `instanceof` across the
-boundary fail. Each package's README says what else it expects.
+[MIT](LICENSE).
 
 ---
 

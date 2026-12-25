@@ -3,59 +3,79 @@
 The editor UI of [Three Studio](https://github.com/three-studio/three-studio) — a desktop 3D game
 editor built on Three.js, React and Electron.
 
-A React shell rather than a component library: dockable panels (Viewport, Game, Hierarchy, Inspector,
-Project, Console), transform gizmos and GPU picking in the viewport, an Inspector generated from each
-component's declared schema, a command registry driving the menu bar, the toolbar and the shortcuts,
+A React shell rather than a component library: dockable panels (Viewport, Hierarchy, Inspector, Project,
+Console), transform gizmos and GPU picking in the viewport, an Inspector generated from each component's
+declared schema, a command registry driving the menu bar, the toolbars, the palette and the shortcuts,
 and the import dialog with its live previews.
 
 ```bash
-npm install @three-studio/editor @three-studio/core @three-studio/host-api @three-studio/runtime @three-studio/ui react react-dom three
+npm install @three-studio/editor @three-studio/core @three-studio/host-api @three-studio/runtime @three-studio/ui react react-dom three @fontsource-variable/inter
 ```
+
+With TypeScript, `@types/react`, `@types/react-dom` and `@types/three` too.
 
 ## Read this first
 
-This package is the shell of a specific application, not a general-purpose editor widget. It expects
-a **platform bridge** on the host — the object `@three-studio/host-api` types as `StudioBridge`, which
-reads and writes projects, imports assets, compiles scripts and exports builds. Electron supplies it
-in Three Studio. Mounting `Root` without one gets you the launcher and nothing behind it.
+This package is the window of a specific application, not a general-purpose editor widget. It asks a **host**
+for everything outside of it: the project, its files and their assets, the compiled scripts, the exports, the
+person's settings. That is the object `@three-studio/host-api` types as `StudioBridge`. In Three Studio the
+Electron preload builds it (`createStudioBridge`); anywhere else it is yours to write, and nothing opens
+without one.
 
-It also needs the same `three` → `three/webgpu` bundler alias that
-[`@three-studio/runtime`](https://www.npmjs.com/package/@three-studio/runtime) needs — see that
-package's README for why.
+It draws with three as [`@three-studio/runtime`](https://www.npmjs.com/package/@three-studio/runtime) does,
+whose README has the patch of three it runs with.
 
 ## Use
 
-```tsx
+```ts
+// registries.ts
 import { activateCore } from '@three-studio/core';
-import { Root, activateEditor, createEditorRegistries, createEditorServices } from '@three-studio/editor';
+import { activateEditor, createEditorRegistries } from '@three-studio/editor';
 import { activateRuntime } from '@three-studio/runtime';
-import { OverlayProvider, createOverlayStack } from '@three-studio/ui';
-import '@three-studio/editor/styles.css';
-import '@fontsource-variable/inter'; // the chrome asks for Inter Variable
-import { createRoot } from 'react-dom/client';
 
-// The window's registries, filled layer by layer, its overlay stack, and the
-// services made from them and the host's client (`window.studio`, which
-// Three Studio's preload builds).
-const registries = createEditorRegistries();
+// Layer by layer; a module's part goes after the kernel's part of its own: its README has the lines.
+export const registries = createEditorRegistries();
 activateCore(registries);
 activateRuntime(registries);
 activateEditor(registries);
+```
+
+```tsx
+// main.tsx
+import { Root, createEditorServices } from '@three-studio/editor';
+import '@three-studio/editor/styles.css';
+import type { StudioBridge } from '@three-studio/host-api';
+import { OverlayProvider, createOverlayStack } from '@three-studio/ui';
+import '@fontsource-variable/inter'; // The stylesheet asks for Inter Variable, and ships none.
+import { createRoot } from 'react-dom/client';
+import { registries } from './registries.js';
+
+declare global {
+  interface Window {
+    readonly studio: StudioBridge;
+  }
+}
+
+const container = document.getElementById('root');
+if (container === null) throw new Error('No #root in this page.');
+
 const overlays = createOverlayStack();
 const services = createEditorServices(registries, window.studio, overlays);
+// Before the first render, so that nothing is drawn with a default the person changed.
+await services.settings.load();
 
-// Deliberately no <StrictMode>: the viewport owns imperative GPU resources
-// (renderer, device, physics world) and the double mount leaks a second one.
-createRoot(document.getElementById('root')!).render(
+// Deliberately no <StrictMode>: the viewport owns imperative GPU resources (renderer, device, physics world), and the
+// double mount leaks a second one.
+createRoot(container).render(
   <OverlayProvider stack={overlays}>
     <Root registries={registries} services={services} />
   </OverlayProvider>,
 );
 ```
 
-`styles.css` ships compiled — the Tailwind build, the kit's design tokens and dockview's stylesheet in
-one file. If you write your own markup against the editor's utility classes, run Tailwind over your
-sources on your side; this stylesheet only carries what the editor itself uses.
+`styles.css` ships compiled: the Tailwind build, the kit's design tokens, dockview's stylesheet and the
+classes of Three Studio's own modules, in one file. For markup of your own, run Tailwind over your sources
+on your side.
 
 ## Status
 

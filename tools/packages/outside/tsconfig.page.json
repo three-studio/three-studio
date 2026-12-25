@@ -3,5 +3,5 @@
   // declarations that names one would not compile for whoever has none.
   "extends": "./tsconfig.json",
   "compilerOptions": { "noEmit": true, "allowImportingTsExtensions": true, "skipLibCheck": false, "types": ["vite/client"] },
-  "files": ["modules/runtime.ts", "modules/editor.ts"]
+  "include": ["modules/runtime.ts", "modules/editor.ts", "readme"]
 }

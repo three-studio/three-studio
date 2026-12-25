@@ -45,9 +45,9 @@ const restored = unwrap(decoded, 'main.scene.json');
 | | |
 | --- | --- |
 | **Scene** | `SceneDoc`, the entity hierarchy, the component tables (`componentsOf`, `putComponent`, …), the graph edits (`insertEntity`, `reparentEntity`, `removeSubtree`) |
-| **Components** | `mesh` · `model` · `camera` · `light` · `collider` · `rigidbody` · `script` · `audioSource` · `audioListener` · `playerController` · `prefabInstance`, each with a declared schema |
+| **Components** | `mesh` · `model` · `water` · `camera` · `light` · `collider` · `rigidbody` · `joint` · `script` · `playerController` · `prefabInstance`, each with a declared schema; a module defines its own (`defineComponent`) |
 | **Prefabs** | `prefabFromEntities`, `expandPrefabs`, `applyPrefabOverride`, variants |
-| **Project** | `ProjectFile`, scene registry, build profiles, physics and rendering settings |
+| **Project** | `ProjectFile`, build profiles, the settings and their registry, the manifest of a build |
 | **Assets** | the manifest, `.meta.json` sidecars, the importer registry and its per-format settings |
 | **Serialization** | versioned read/write for scenes, prefabs and projects |
 
