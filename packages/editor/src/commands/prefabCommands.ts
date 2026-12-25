@@ -41,16 +41,18 @@ import type { NotificationsService } from '../services/notifications';
 import type { ViewportServices } from '../viewport/viewportServices';
 import { revealAsset } from './assetCommands';
 import { defineCommand, type Command, type EditorContext } from './command';
-import { foldIntoPrefab, keptOnInstance, mergeOverrides } from './prefabOverrides';
+import { foldIntoPrefab, keptOnInstance, mergeOverrides, recordRenamed } from './prefabOverrides';
 
 /**
- * Has what `scene` names follow its entities to what they are called from now
- * on. What names none of them is not written: it stays the very component it
- * was, and nothing drawn from it is made again.
+ * Has what `scene` names, and what is `drawn` from its prefabs, follow its
+ * entities to what they are called from now on. What names none of them is not
+ * written: it stays the very component it was, and nothing drawn from it is
+ * made again.
  */
 function followRenamed(
   registries: CoreRegistries,
   scene: SceneDoc,
+  drawn: SceneDoc,
   draft: SceneDoc,
   renamed: ReadonlyMap<EntityId, EntityId>,
 ): void {
@@ -59,6 +61,8 @@ function followRenamed(
     const followed = definition?.renameEntities(component, (id) => renamedId(renamed, id)) ?? component;
     if (followed !== component) putComponent(draft, entityId, followed);
   }
+  // Over the instances just written, which say it already where it was theirs.
+  recordRenamed(registries, drawn, draft, renamed);
 }
 
 /**
@@ -90,7 +94,11 @@ export async function createPrefabFromEntity(
 
   try {
     const prefab = prefabFromEntities(name, scene, entityId);
-    const overrides = keptOnInstance(registries, documents.expanded().scene, prefab);
+    const { scene: before } = documents.expanded();
+    // An instance it takes in may draw from its own prefab's file what names an
+    // entity taken in with it. Said here, each instance of this one names its own.
+    recordRenamed(registries, before, prefab, new Map([...prefab.entities.keys()].map((id) => [id, id])));
+    const overrides = keptOnInstance(registries, before, prefab);
     const assetId = await assets.createDocument(prefabKind, name, prefab, prefab.id);
     // The prefab as this window read its file back, which is what an undo
     // finds there unless something changed it since.
@@ -100,6 +108,7 @@ export async function createPrefabFromEntity(
     // carried, so a rope tied to a crate would be left holding no body.
     const renamed = new Map([...prefab.entities.keys()].map((id) => [id, instancedId(entityId, id)]));
     const content = documents.content();
+    const { scene: drawn } = documents.expanded();
 
     documents.mutate(
       'Create prefab',
@@ -107,7 +116,7 @@ export async function createPrefabFromEntity(
         const target = draft.entities.get(entityId);
         if (!target) return;
 
-        followRenamed(registries, content, draft, renamed);
+        followRenamed(registries, content, drawn, draft, renamed);
         // The sub-tree lives in the asset now; the scene keeps one entity that
         // points at it, and the transform that says where it stands.
         for (const id of collectDescendants(draft, entityId)) {
@@ -463,6 +472,7 @@ export function unpackPrefabInstance(
     .filter((entity) => prefabInstanceOf(expanded, entity.id) !== undefined)
     .map((entity) => `${entity.id}${PREFAB_ID_SEPARATOR}`);
   const produced = owned.filter((entity) => !nestedHosts.some((h) => entity.id.startsWith(h)));
+  const { scene: drawn } = documents.expanded();
 
   documents.mutate('Unpack prefab', (draft) => {
     const target = draft.entities.get(entityId);
@@ -475,7 +485,7 @@ export function unpackPrefabInstance(
     const rename = (id: EntityId) => renamed.get(id) ?? id;
     // Before the instance goes: it may name its own contents, and written after
     // it would be back.
-    followRenamed(registries, scene, draft, renamed);
+    followRenamed(registries, scene, drawn, draft, renamed);
 
     // The instance component goes; everything else the author put on the host
     // stays, which is what "unpack" means.

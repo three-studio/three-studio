@@ -1,6 +1,7 @@
 import {
   applyPrefabOverride,
   componentsOf,
+  componentsOfType,
   eachComponent,
   findComponentById,
   idMapOf,
@@ -11,6 +12,8 @@ import {
   prefabInstanceOf,
   prefabInstanceType,
   putComponent,
+  renamedId,
+  renameEntityReferences,
   sameData,
   setComponentsOf,
   splitInstancedId,
@@ -38,7 +41,7 @@ import {
 export function editInstance(
   registries: CoreRegistries,
   expanded: SceneDoc,
-  scene: SceneDoc,
+  scene: SceneDoc | PrefabDoc,
   id: EntityId,
   apply: (override: PrefabOverride, current: readonly ComponentDoc[]) => void,
 ): void {
@@ -101,9 +104,32 @@ export function mergeOverrides(under: PrefabOverride | undefined, over: PrefabOv
 /** Whether an id is an entity of the scene around a prefab, or around an instance of one: what no prefab's file can name. */
 type OfScene = (id: EntityId) => boolean;
 
-/** All that a prefab's file can hold of a component: it without the entities of the scene it names, or itself where it names none. */
-function nameless(registries: CoreRegistries, component: ComponentDoc, ofScene: OfScene): ComponentDoc {
-  return registries.components.get(component.type)?.renameEntities(component, (id) => (ofScene(id) ? null : undefined)) ?? component;
+/** A component without the entities `named` tells, or itself where it names none of them. */
+function nameless(registries: CoreRegistries, component: ComponentDoc, named: (id: EntityId) => boolean): ComponentDoc {
+  return registries.components.get(component.type)?.renameEntities(component, (id) => (named(id) ? null : undefined)) ?? component;
+}
+
+/**
+ * Records on each instance `holder` places what its prefab's own file names of
+ * the entities `renamed`, by what they are called from now on. A file written
+ * since `keptOnInstance` names nothing of a scene. One written before may, and
+ * is every other scene's too: the instance's override is what can follow.
+ */
+export function recordRenamed(
+  registries: CoreRegistries,
+  drawn: SceneDoc,
+  holder: SceneDoc | PrefabDoc,
+  renamed: ReadonlyMap<EntityId, EntityId>,
+): void {
+  if (componentsOfType(holder, 'prefabInstance').size === 0) return;
+  for (const [entityId, component] of eachComponent(drawn)) {
+    // What a prefab tells one it places shows on the entities that one draws.
+    if (instanceOwnerOf(entityId) === null || component.type === 'prefabInstance') continue;
+    const bare = nameless(registries, component, (id) => renamedId(renamed, id) !== undefined);
+    if (bare === component) continue;
+    const [followed = component] = renameEntityReferences(registries, [component], (id) => renamedId(renamed, id));
+    editInstance(registries, drawn, holder, entityId, (override) => recordChanges(registries, override, bare, followed));
+  }
 }
 
 /**

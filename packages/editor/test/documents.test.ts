@@ -34,6 +34,7 @@ import {
   type EntityTemplate,
   type PrefabDoc,
   type PrefabInstanceComponent,
+  type PrefabOverride,
   prefabKind,
 } from '@three-studio/core';
 import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
@@ -1203,6 +1204,95 @@ describe('what the scene names in a prefab', () => {
     expect(findComponent(scene(), bystander, 'joint')).toBe(findComponent(before, bystander, 'joint'));
     for (let step = 0; step < 4; step += 1) documents.undo();
     expect(scene()).toEqual(before);
+  });
+
+  /*
+   * A file made before Create Prefab took them out holds ids of the scene it was
+   * made in, and only what is drawn shows that its instances name them.
+   */
+  describe('from a prefab made before, whose own file names it', () => {
+    const [GUARD, SQUAD] = [fixedId('asset', 'guard'), fixedId('asset', 'squad')];
+    const player = createEntity('Player', [rigidbodyType.create()]);
+    const rope = { ...jointType.create(), connectedEntity: player.entity.id };
+    const brain = { ...scriptType.create(), assetId: fixedId('asset', 'aim'), props: { target: player.entity.id, speed: 3 } };
+    const guard = createEntity('Guard', [rope, brain]);
+    /** An instance's overrides, for its guard at `at`. */
+    const saying = (at: EntityId, joint: Record<string, unknown>, script: Record<string, unknown>): Record<EntityId, PrefabOverride> => ({
+      [at]: { components: { [rope.id]: joint, [brain.id]: script } },
+    });
+    const post = createEntity('Post', [
+      { ...createPrefabInstance(GUARD), overrides: { [guard.entity.id]: { components: { [brain.id]: { 'props.cover': player.entity.id } } } } },
+    ]);
+    const squad = nest(createEntity('Squad'), post);
+
+    const place = (instance: PrefabInstanceComponent, parent: EntityId | null = null): EntityId =>
+      addEntity(documents, createEntity('Placed', [instance]), parent);
+    const overridesOf = (instance: EntityId): unknown => prefabInstanceOf(scene(), instance)?.overrides;
+    /** What the guard drawn at `id` names. */
+    const aims = (id: EntityId): unknown => {
+      const { scene: drawn } = documents.expanded();
+      return { rope: findComponent(drawn, id, 'joint')?.connectedEntity, ...findComponent(drawn, id, 'script')?.props };
+    };
+
+    beforeEach(() => {
+      seedDocuments(
+        services.assets,
+        prefabKind,
+        new Map([
+          [GUARD, { ...prefabWith('Guard', [guard], guard.entity.id), id: GUARD }],
+          [SQUAD, { ...prefabWith('Squad', [squad, post], squad.entity.id), id: SQUAD }],
+        ]),
+      );
+      addEntity(documents, structuredClone(player));
+    });
+
+    it('is what it was for each of its instances, which says so itself, field by field', async () => {
+      const rock = addEntity(documents, createEntity('Rock', [rigidbodyType.create()]));
+      const alone = place(createPrefabInstance(GUARD));
+      const told = place({ ...createPrefabInstance(GUARD), overrides: saying(guard.entity.id, {}, { 'props.cover': player.entity.id }) });
+      const others = place(createPrefabInstance(SQUAD));
+      const elsewhere = place({
+        ...createPrefabInstance(GUARD),
+        overrides: saying(guard.entity.id, { connectedEntity: rock }, { 'props.target': rock }),
+      });
+      const before = scene();
+      const [inSquad, id] = [instancedId(post.entity.id, guard.entity.id), player.entity.id];
+
+      const followed = (to: EntityId): void => {
+        expect(aims(instancedId(alone, guard.entity.id))).toEqual({ rope: to, target: to, speed: 3 });
+        expect(overridesOf(alone)).toEqual(saying(guard.entity.id, { connectedEntity: to }, { 'props.target': to }));
+        const all = saying(guard.entity.id, { connectedEntity: to }, { 'props.target': to, 'props.cover': to });
+        expect(aims(instancedId(told, guard.entity.id))).toEqual({ rope: to, target: to, cover: to, speed: 3 });
+        expect(overridesOf(told)).toEqual(all);
+        expect(aims(instancedId(others, inSquad))).toEqual({ rope: to, target: to, cover: to, speed: 3 });
+        expect(overridesOf(others)).toEqual({ [inSquad]: all[guard.entity.id] });
+      };
+      await makePrefab(id);
+      followed(instancedId(id, id));
+      unpackPrefabInstance(registries, { ...services, notifications: quiet() }, id);
+      followed(assertDefined(scene().entities.get(id)?.children[0], 'the player unpacked'));
+
+      // It names the player no more, whatever its file says: nothing drawn from it is made again.
+      expect(prefabInstanceOf(scene(), elsewhere)).toBe(prefabInstanceOf(before, elsewhere));
+      documents.undo();
+      documents.undo();
+      expect(scene()).toEqual(before);
+    });
+
+    it('goes into one prefab with its instance, and each made of that one then names its own', async () => {
+      const yard = addEntity(documents, createEntity('Yard'));
+      reparentEntity(documents, quiet(), player.entity.id, yard);
+      const inYard = instancedId(place(createPrefabInstance(GUARD), yard), guard.entity.id);
+
+      await makePrefab(yard);
+      instantiatePrefab(services, assertDefined(prefabInstanceOf(scene(), yard)?.assetId, 'the prefab of the yard'));
+
+      for (const instance of [yard, assertDefined(selection().at(-1), 'the second yard')]) {
+        const own = instancedId(instance, player.entity.id);
+        expect(aims(instancedId(instance, inYard))).toEqual({ rope: own, target: own, speed: 3 });
+        expect(overridesOf(instance)).toEqual({});
+      }
+    });
   });
 });
 
