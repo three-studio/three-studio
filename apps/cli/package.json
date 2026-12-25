@@ -32,7 +32,7 @@
   "files": [
     "dist"
   ],
-  "//build": "The player first, straight into dist/, where the bundle finds it as the app finds its own in its resources. Then everything of this repository in one file: the modules are not on npm. What stays outside is what brings a native binary or a WASM module: each finds its own by its place in node_modules, and npm installs the platform's.",
+  "//build": "The player first, straight into dist/, where the bundle finds it as the app finds its own in its resources. Then everything of this repository in one file, the kernel and the modules: whoever runs it installs one version, and nothing it could be paired with. What stays outside is what brings a native binary or a WASM module: each finds its own by its place in node_modules, and npm installs the platform's.",
   "scripts": {
     "build": "vite build ../web-template --outDir ../cli/dist/web-template --emptyOutDir && esbuild src/main.ts --bundle --format=esm --platform=node --target=node22 --external:esbuild --external:meshoptimizer --external:sharp --outfile=dist/cli.js",
     "prepack": "node ../../tools/packages/build.ts"

@@ -13,15 +13,22 @@ describe('a package.json', () => {
       scripts: { build: 'vite build', prepack: 'x' },
       dependencies: { nipplejs: '1.0.4' },
       peerDependencies: { '@three-studio/core': '1.2.0', three: '^0.185.0' },
+      peerDependenciesMeta: { three: { optional: true } },
     });
 
     expect(manifest.exports).toEqual(
       new Map([
-        ['./core', './dist/core/index.js'],
-        ['./styles.css', './dist/styles.css'],
+        ['./core', { file: './dist/core/index.js', types: './dist/core/index.d.ts' }],
+        ['./styles.css', { file: './dist/styles.css', types: undefined }],
       ]),
     );
-    expect([...manifest.dependsOn.keys()]).toEqual(['nipplejs', '@three-studio/core', 'three']);
+    expect(manifest.needs).toEqual(
+      new Map([
+        ['nipplejs', { range: '1.0.4', kind: 'dependency' }],
+        ['@three-studio/core', { range: '1.2.0', kind: 'peer' }],
+        ['three', { range: '^0.185.0', kind: 'optional peer' }],
+      ]),
+    );
     expect(manifest.build).toBe('vite build');
   });
 

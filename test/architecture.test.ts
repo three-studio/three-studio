@@ -5,6 +5,7 @@ import { parse } from '@babel/parser';
 import { getBindingIdentifiers, traverseFast } from '@babel/types';
 import { activateCore, assertDefined, createCoreRegistries, isRecord } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import { inOrder, manifestOf, manifestsIn, type Manifest } from '../tools/packages/manifests.ts';
 import {
   KERNEL_TSCONFIG_PATHS,
   MODULES,
@@ -12,7 +13,7 @@ import {
   WORKSPACE_PACKAGE_NAMES,
   workspaceAliases,
 } from '../workspace-aliases';
-import { specifiersIn } from './specifiers';
+import { packageOf, specifiersIn } from './specifiers';
 
 /*
  * The layering, asserted rather than documented.
@@ -587,10 +588,9 @@ describe('import cycles', () => {
  *  - a part reaches the kernel through its packages' entry points, at or below
  *    its own layer, never a file inside one — an entry point is what the kernel
  *    undertakes to keep, and a deep path is whatever happened to be there;
- *  - a part reaches its own lower parts, and the parts of a module its
- *    `package.json` declares, by their package paths; a relative import stays
- *    inside the part;
- *  - a third-party package is one its `package.json` declares;
+ *  - a part reaches its own lower parts, and the parts of another module at its
+ *    layer or below, by their package paths; a relative import stays inside the
+ *    part;
  *  - nothing outside the modules imports one, but the roots;
  *  - no file outside a module names it, or a component type or an asset kind it
  *    defines, but the roots: a kernel that named one would need an edit the day
@@ -598,48 +598,23 @@ describe('import cycles', () => {
  *  - and a part that runs in a game comes with what weighs it, `test/bench.ts`,
  *    since what each module costs is measured alone.
  *
- * Read from each module's own `package.json`, which is its manifest: its id
- * from its name, the modules and the packages it depends on from its
- * dependencies. There is no second list to keep in step.
+ * Read from each module's own `package.json`, which `packages.test.ts` holds to
+ * what the module imports: the other modules it needs are the ones it names.
  */
 
-interface ModuleManifest {
+interface Module extends Manifest {
+  /** Its folder's name, and its package's. */
   readonly id: string;
   /** The parts it has, as folders of its `src/`. */
   readonly parts: readonly string[];
-  /** The ids of the modules its `package.json` declares. */
-  readonly modules: readonly string[];
-  /** The third-party packages its `package.json` declares. */
-  readonly packages: readonly string[];
 }
 
 const SCOPE = '@three-studio/';
 const KERNEL_PACKAGES: readonly string[] = WORKSPACE_PACKAGE_NAMES;
 
-/** A module's manifest, decoded from its `package.json`; what the file gets wrong is reported instead. */
-function manifestOf(id: string, parts: readonly string[], json: unknown): ModuleManifest | string {
-  if (!isRecord(json)) return `modules/${id}/package.json: is not an object`;
-  if (json['name'] !== `${SCOPE}${id}`) return `modules/${id}/package.json: is not named ${SCOPE}${id}`;
-  const declared = [json['dependencies'], json['peerDependencies']].flatMap((block) =>
-    isRecord(block) ? Object.keys(block) : [],
-  );
-  return {
-    id,
-    parts,
-    modules: declared.filter((name) => name.startsWith(SCOPE)).map((name) => name.slice(SCOPE.length)),
-    packages: declared.filter((name) => !name.startsWith(SCOPE)),
-  };
-}
-
-/** The package a bare specifier names: `three/webgpu` is `three`, `@scope/name/deep` is `@scope/name`. */
-function packageOf(spec: string): string {
-  const segments = spec.split('/');
-  return (spec.startsWith('@') ? segments.slice(0, 2) : segments.slice(0, 1)).join('/');
-}
-
 /** What the import rules of the modules find wrong in these files, a line each. */
 function moduleImportProblems(
-  modules: readonly ModuleManifest[],
+  modules: readonly Module[],
   roots: ReadonlySet<string>,
   sources: readonly (readonly [path: string, source: string])[],
 ): string[] {
@@ -673,13 +648,9 @@ function moduleImportProblems(
         const lower = rest !== undefined && MODULE_PARTS.some((known) => known === rest) && mayImport(part, rest);
         if (scoped === owner.id) {
           if (rest === part || !lower) problems.push(`${path}: ${spec} is not one of its own lower parts`);
-        } else if (!owner.modules.includes(scoped ?? '')) {
-          problems.push(`${path}: ${spec} is a module its package.json does not declare`);
         } else if (!lower) {
           problems.push(`${path}: ${spec} is above its layer`);
         }
-      } else if (!spec.startsWith('node:') && !owner.packages.includes(packageOf(spec))) {
-        problems.push(`${path}: ${spec} is a package its package.json does not declare`);
       }
     }
   }
@@ -704,20 +675,8 @@ function moduleNameProblems(
   return problems;
 }
 
-/** The modules in the one order every root activates them in: each after those it depends on, ties by id. */
-function inOrder(modules: readonly ModuleManifest[]): ModuleManifest[] {
-  const left = [...modules].sort((a, b) => (a.id < b.id ? -1 : 1));
-  const ordered: ModuleManifest[] = [];
-  while (left.length > 0) {
-    const next = left.findIndex((module) => !left.some(({ id }) => module.modules.includes(id)));
-    if (next === -1) throw new Error(`${left.map(({ id }) => id).join(', ')} depend on each other`);
-    ordered.push(...left.splice(next, 1));
-  }
-  return ordered;
-}
-
 /** The modules with a runtime part and nothing to weigh it by, a line each. */
-function benchProblems(modules: readonly ModuleManifest[], paths: ReadonlySet<string>): string[] {
+function benchProblems(modules: readonly Module[], paths: ReadonlySet<string>): string[] {
   return modules
     .filter(({ id, parts }) => parts.includes('runtime') && !paths.has(`modules/${id}/test/bench.ts`))
     .map(({ id }) => `modules/${id}: has a runtime part, and no test/bench.ts that weighs it`);
@@ -826,17 +785,10 @@ function kindNameProblems(
   return problems;
 }
 
-/** The modules on disk, each read from its `package.json`, with what a manifest gets wrong. */
-function modulesOnDisk(): { modules: ModuleManifest[]; problems: string[] } {
-  const modules: ModuleManifest[] = [];
-  const problems: string[] = [];
-  for (const { id, parts } of MODULES) {
-    const json: unknown = JSON.parse(readFileSync(join(repoRoot, 'modules', id, 'package.json'), 'utf8'));
-    const manifest = manifestOf(id, parts, json);
-    if (typeof manifest === 'string') problems.push(manifest);
-    else modules.push(manifest);
-  }
-  return { modules, problems };
+/** The modules on disk, each with what its `package.json` says. */
+function modulesOnDisk(): Module[] {
+  const manifests = new Map(manifestsIn(repoRoot, 'modules').map((manifest) => [manifest.folder, manifest]));
+  return MODULES.map(({ id, parts }) => ({ ...assertDefined(manifests.get(`modules/${id}`), `the manifest of ${id}`), id, parts }));
 }
 
 /**
@@ -844,7 +796,7 @@ function modulesOnDisk(): { modules: ModuleManifest[]; problems: string[] } {
  * registers beside the kernel's own component types and asset kinds. Asked of
  * the modules themselves, so that no list here has to know them.
  */
-async function namesOf(modules: readonly ModuleManifest[]): Promise<ReadonlySet<string>> {
+async function namesOf(modules: readonly Module[]): Promise<ReadonlySet<string>> {
   const registries = createCoreRegistries();
   const defined = (): string[] => [...registries.components.values(), ...registries.assetKinds.values()].map(({ id }) => id);
   activateCore(registries);
@@ -910,7 +862,7 @@ const MAKES_REGISTRIES = /\bcreate(?:Core|Runtime|Editor|Backend)Registries\(/;
  */
 function rootProblems(
   sources: readonly (readonly [path: string, source: string])[],
-  modules: readonly ModuleManifest[] = [],
+  modules: readonly Module[] = [],
 ): string[] {
   const problems: string[] = [];
   for (const [path, source] of sources) {
@@ -938,6 +890,17 @@ function rootProblems(
   }
   return problems;
 }
+
+/** A module made up: its parts, and the modules it needs. */
+const moduleOf = (id: string, parts: readonly string[], ...needs: readonly string[]): Module => ({
+  ...manifestOf(`modules/${id}`, {
+    name: `${SCOPE}${id}`,
+    version: '1.2.0',
+    dependencies: Object.fromEntries(needs.map((need) => [`${SCOPE}${need}`, '1.2.0'])),
+  }),
+  id,
+  parts,
+});
 
 describe('the composition roots', () => {
   it('reports a library file that makes registries', () => {
@@ -976,11 +939,11 @@ describe('the composition roots', () => {
     const scanned = files.map(show);
     for (const root of ROOTS.keys()) expect(scanned).toContain(root);
 
-    expect(rootProblems(files.map((file) => [show(file), readFileSync(file, 'utf8')]), modulesOnDisk().modules)).toEqual([]);
+    expect(rootProblems(files.map((file) => [show(file), readFileSync(file, 'utf8')]), modulesOnDisk())).toEqual([]);
   });
 
   it('reports a root that leaves a module\'s part unactivated, or activates it before the kernel\'s', () => {
-    const sparks: ModuleManifest = { id: 'sparks', parts: ['core', 'runtime'], modules: [], packages: [] };
+    const sparks = moduleOf('sparks', ['core', 'runtime']);
     const root = (body: string): string[] => rootProblems([['apps/web-template/src/main.ts', body]], [sparks]);
     const imports =
       "import * as sparksCore from '@three-studio/sparks/core';\nimport * as sparksRuntime from '@three-studio/sparks/runtime';\n";
@@ -995,8 +958,7 @@ describe('the composition roots', () => {
   });
 
   it('reports a root that activates the modules in an order of its own: dependencies come first, then by id', () => {
-    const module = (id: string, modules: readonly string[] = []): ModuleManifest => ({ id, parts: ['core'], modules, packages: [] });
-    const all = [module('trails'), module('sparks', ['trails']), module('flares')];
+    const all = [moduleOf('trails', ['core']), moduleOf('sparks', ['core'], 'trails'), moduleOf('flares', ['core'])];
     const root = (...ids: string[]): string[] => {
       const imports = ids.map((id) => `import * as ${id}Core from '@three-studio/${id}/core';\n`).join('');
       const activations = ids.map((id) => `${id}Core.activate(r);\n`).join('');
@@ -1010,11 +972,10 @@ describe('the composition roots', () => {
     expect(root('trails', 'flares', 'sparks')).toEqual([
       'apps/cli/src/main.ts: activates @three-studio/trails/core before @three-studio/flares/core, which comes first',
     ]);
-    expect(() => inOrder([module('trails', ['sparks']), module('sparks', ['trails'])])).toThrow('sparks, trails depend on each other');
   });
 
   it("reports the main's root when it leaves a module's backend part unactivated", () => {
-    const sparks: ModuleManifest = { id: 'sparks', parts: ['core', 'host-api', 'editor', 'backend'], modules: [], packages: [] };
+    const sparks = moduleOf('sparks', ['core', 'host-api', 'editor', 'backend']);
     const root = (body: string): string[] => rootProblems([['apps/desktop/src/main/index.ts', body]], [sparks]);
     const core = "import * as sparksCore from '@three-studio/sparks/core';\nactivateCore(r);\nsparksCore.activate(r);\nactivateBackend(r);\n";
 
@@ -1026,12 +987,12 @@ describe('the composition roots', () => {
 
 describe('the modules', () => {
   // Two made-up modules, so that each rule is shown to bite whatever the tree holds.
-  const sparks: ModuleManifest = { id: 'sparks', parts: ['core', 'runtime', 'editor'], modules: ['trails'], packages: ['three'] };
-  const trails: ModuleManifest = { id: 'trails', parts: ['core', 'runtime'], modules: [], packages: [] };
+  const sparks = moduleOf('sparks', ['core', 'runtime', 'editor'], 'trails');
+  const trails = moduleOf('trails', ['core', 'runtime']);
   const roots: ReadonlySet<string> = new Set(['apps/player/src/main.ts']);
   const found = (path: string, source: string): string[] => moduleImportProblems([sparks, trails], roots, [[path, source]]);
 
-  it('lets a part import the kernel by its entry points, its own lower parts, a declared module and a declared package', () => {
+  it('lets a part import the kernel by its entry points, its own lower parts, those of another module, and a package', () => {
     const part = [
       "import { defineSystem } from '@three-studio/runtime';",
       "import type { EntityId } from '@three-studio/core';",
@@ -1063,7 +1024,7 @@ describe('the modules', () => {
   });
 
   it("lets the editor and backend parts reach the module's host-api part, and neither reach the other", () => {
-    const flares: ModuleManifest = { id: 'flares', parts: ['core', 'host-api', 'runtime', 'editor', 'backend'], modules: [], packages: [] };
+    const flares = moduleOf('flares', ['core', 'host-api', 'runtime', 'editor', 'backend']);
     const problems = (path: string, source: string): string[] => moduleImportProblems([flares], roots, [[path, source]]);
     const channels = "import { FLARE_CHANNELS } from '@three-studio/flares/host-api';";
 
@@ -1086,15 +1047,6 @@ describe('the modules', () => {
     ]);
   });
 
-  it('reports a module, and a package, its package.json does not declare', () => {
-    expect(found('modules/trails/src/core/index.ts', "import { sparkType } from '@three-studio/sparks/core';")).toEqual([
-      'modules/trails/src/core/index.ts: @three-studio/sparks/core is a module its package.json does not declare',
-    ]);
-    expect(found('modules/trails/src/runtime/index.ts', "import { Mesh } from 'three/webgpu';")).toEqual([
-      'modules/trails/src/runtime/index.ts: three/webgpu is a package its package.json does not declare',
-    ]);
-  });
-
   it('reports a file that imports a module and is no root, in the kernel or in an app', () => {
     const importing = "import * as sparksCore from '@three-studio/sparks/core';";
 
@@ -1105,18 +1057,6 @@ describe('the modules', () => {
       'apps/player/src/loading.ts: imports the module sparks, and is no composition root',
     ]);
     expect(found('apps/player/src/main.ts', importing)).toEqual([]);
-  });
-
-  it('reports a manifest that is not named after its folder', () => {
-    expect(manifestOf('sparks', ['core'], { name: '@three-studio/sparkles' })).toBe(
-      'modules/sparks/package.json: is not named @three-studio/sparks',
-    );
-    expect(manifestOf('sparks', ['core'], { name: '@three-studio/sparks', dependencies: { '@three-studio/trails': '*' }, peerDependencies: { three: '^0.185.0' } })).toEqual({
-      id: 'sparks',
-      parts: ['core'],
-      modules: ['trails'],
-      packages: ['three'],
-    });
   });
 
   it('reports a file that names a module, or what one defines, as a value, and is neither the module nor a root', () => {
@@ -1137,7 +1077,7 @@ describe('the modules', () => {
   });
 
   it('reports a module that runs in a game and says nothing of what it weighs', () => {
-    const ambience: ModuleManifest = { id: 'ambience', parts: ['core', 'editor'], modules: [], packages: [] };
+    const ambience = moduleOf('ambience', ['core', 'editor']);
 
     expect(benchProblems([sparks, trails, ambience], new Set(['modules/trails/test/bench.ts']))).toEqual([
       'modules/sparks: has a runtime part, and no test/bench.ts that weighs it',
@@ -1145,14 +1085,13 @@ describe('the modules', () => {
   });
 
   it('finds none in the tree: every module keeps to its parts, and nothing but the roots knows one', async () => {
-    const { modules, problems } = modulesOnDisk();
+    const modules = modulesOnDisk();
     const roots: ReadonlySet<string> = new Set(ROOTS.keys());
     const sources = files.map((file) => [show(file), readFileSync(file, 'utf8')] as const);
     // The repository's own tests are read for names too: a rule that listed a
     // module's type would be an edit the day the module goes.
     const rootTests = sourceFiles(join(repoRoot, 'test')).map((file) => [show(file), readFileSync(file, 'utf8')] as const);
 
-    expect(problems).toEqual([]);
     expect(moduleImportProblems(modules, roots, sources)).toEqual([]);
     expect(moduleNameProblems(await namesOf(modules), roots, [...sources, ...rootTests])).toEqual([]);
     expect(benchProblems(modules, new Set(files.map(show)))).toEqual([]);

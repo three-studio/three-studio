@@ -14,6 +14,12 @@ import { isRecord } from '../../packages/core/src/conform.ts';
  * against what the last build had left.
  */
 
+/** What a package takes from another, and who installs it: npm with it, or the app, which a peer asks for. */
+export interface Need {
+  readonly range: string;
+  readonly kind: 'dependency' | 'peer' | 'optional peer';
+}
+
 /** What is read of a workspace's `package.json`. */
 export interface Manifest {
   /** Its folder, from the repository's root: `packages/core`. */
@@ -22,10 +28,10 @@ export interface Manifest {
   readonly version: string;
   /** Whether npm may take it. */
   readonly published: boolean;
-  /** What it may be imported by — `.`, `./core`, `./styles.css` — and the file each gives. */
-  readonly exports: ReadonlyMap<string, string>;
-  /** What comes with it or has to be there already, by name: its dependencies, then its peers. */
-  readonly dependsOn: ReadonlyMap<string, string>;
+  /** What it may be imported by — `.`, `./core`, `./styles.css` —, the file each gives, and its declarations. */
+  readonly exports: ReadonlyMap<string, { readonly file: string; readonly types: string | undefined }>;
+  /** What it runs on, by name: its dependencies, then its peers. */
+  readonly needs: ReadonlyMap<string, Need>;
   /** What it is built and tested with, by name. */
   readonly developsWith: ReadonlyMap<string, string>;
   /** Its own `build` script: what it ships and no entry of its says, as the command line's bundle and its player. */
@@ -40,14 +46,10 @@ export function manifestOf(folder: string, json: unknown): Manifest {
   if (typeof name !== 'string') throw refused('has no name');
   if (typeof version !== 'string') throw refused('has no version');
 
-  const named = (...blocks: readonly string[]): ReadonlyMap<string, string> =>
-    new Map(
-      blocks
-        .map((block) => json[block])
-        .filter(isRecord)
-        .flatMap((block) => Object.entries(block).flatMap(([dependency, range]) => (typeof range === 'string' ? [[dependency, range]] : []))),
-    );
-  const entries = isRecord(json['exports']) ? Object.entries(json['exports']) : [];
+  const block = (key: string): (readonly [string, unknown])[] => (isRecord(json[key]) ? Object.entries(json[key]) : []);
+  const ranges = (key: string): (readonly [string, string])[] =>
+    block(key).flatMap(([other, range]) => (typeof range === 'string' ? [[other, range] as const] : []));
+  const optional = new Set(block('peerDependenciesMeta').flatMap(([other, meta]) => (isRecord(meta) && meta['optional'] === true ? [other] : [])));
   const build = isRecord(scripts) ? scripts['build'] : undefined;
   return {
     folder,
@@ -55,24 +57,27 @@ export function manifestOf(folder: string, json: unknown): Manifest {
     version,
     published: json['private'] !== true,
     exports: new Map(
-      entries.map(([entry, target]) => {
-        const file = isRecord(target) ? target['import'] : target;
+      block('exports').map(([entry, target]) => {
+        const { import: file, types } = isRecord(target) ? target : { import: target, types: undefined };
         if (typeof file !== 'string') throw refused(`exports ${entry} gives no file to import`);
-        return [entry, file];
+        return [entry, { file, types: typeof types === 'string' ? types : undefined }];
       }),
     ),
-    dependsOn: named('dependencies', 'peerDependencies'),
-    developsWith: named('devDependencies'),
+    needs: new Map<string, Need>([
+      ...ranges('dependencies').map(([other, range]) => [other, { range, kind: 'dependency' }] as const),
+      ...ranges('peerDependencies').map(([other, range]) => [other, { range, kind: optional.has(other) ? 'optional peer' : 'peer' }] as const),
+    ]),
+    developsWith: new Map(ranges('devDependencies')),
     build: typeof build === 'string' ? build : undefined,
   };
 }
 
-/** Each after those it depends on, and by name where that leaves a choice. */
-export function inOrder(manifests: readonly Manifest[]): Manifest[] {
+/** Each after those it needs, and by name where that leaves a choice. */
+export function inOrder<Package extends Pick<Manifest, 'name' | 'needs'>>(manifests: readonly Package[]): Package[] {
   const left = [...manifests].sort((a, b) => (a.name < b.name ? -1 : 1));
-  const ordered: Manifest[] = [];
+  const ordered: Package[] = [];
   while (left.length > 0) {
-    const next = left.findIndex((manifest) => !left.some(({ name }) => manifest.dependsOn.has(name)));
+    const next = left.findIndex((manifest) => !left.some(({ name }) => manifest.needs.has(name)));
     if (next === -1) throw new Error(`${left.map(({ name }) => name).join(', ')} depend on each other`);
     ordered.push(...left.splice(next, 1));
   }

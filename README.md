@@ -158,7 +158,7 @@ project folder — the editor window opens on it, with renderer HMR live.
 | `npm run dist` | Build + package for **this** machine into `apps/desktop/release` |
 | `npm run dist:mac` / `dist:win` / `dist:linux` | Same, targeting one platform explicitly |
 | `npm run build:web` | Builds the exported-game player into `apps/web-template/dist`, and the device client into `apps/web-template/dist-device` |
-| `npm run build:packages` | Builds the six library packages and the command line for npm, each into its `dist/` |
+| `npm run build:packages` | Builds every package for npm — the libraries, the modules, the command line —, each into its `dist/` |
 | `npm run typecheck` | `tsc --noEmit` across every workspace |
 | `npm test` | Vitest (includes the package-boundary assertions) |
 | `npm run test:watch` | Vitest in watch mode |

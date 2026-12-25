@@ -42,15 +42,20 @@
     "lucide-react": "1.28.0",
     "qr": "0.7.0"
   },
-  "//peerDependencies": "A second React makes hooks throw: react and react-dom are the consumer's.",
+  "//peerDependencies": "A second React makes hooks throw: react and react-dom are the consumer's. So is Tailwind, for who compiles the stylesheet: `styles.css` is its source, and imports it.",
   "peerDependencies": {
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "tailwindcss": "^4.3.0"
+  },
+  "peerDependenciesMeta": {
+    "tailwindcss": { "optional": true }
   },
   "devDependencies": {
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.4",
     "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "react-dom": "19.2.8",
+    "tailwindcss": "4.3.3"
   }
 }

@@ -35,8 +35,9 @@
     "sharp": "0.35.6"
   },
   "//dependencies": "esbuild and sharp are runtime dependencies, not build tools here: the app compiles user scripts with one and scales imported images with the other while it runs. @three-studio/project imports them, and meshoptimizer; they are declared here as well because it is bundled into the main and they are not: electron-vite leaves out what this file depends on, and electron-builder ships it. Bundled, neither would find its native binary, which each locates by a path relative to its own package.",
-  "//devDependencies": "What the renderer imports — the launcher's react, lucide-react and three — is bundled by Vite, so it is a development dependency: as a dependency, electron-builder would copy it into the app beside the bundle that already holds it.",
+  "//devDependencies": "What the renderer imports — the launcher's react, lucide-react and three, the font its chrome asks for — is bundled by Vite, so it is a development dependency: as a dependency, electron-builder would copy it into the app beside the bundle that already holds it.",
   "devDependencies": {
+    "@fontsource-variable/inter": "5.3.0",
     "@tailwindcss/vite": "4.3.3",
     "@vitejs/plugin-react": "5.2.0",
     "electron": "43.2.0",

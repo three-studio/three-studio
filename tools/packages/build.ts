@@ -35,7 +35,7 @@ for (const manifest of packagesInOrder(repo)) {
   if (manifest.build !== undefined) execSync('npm run build', { cwd: path(), stdio: 'inherit' });
 
   // `./dist/core/index.js` is the bundle of `src/core/index.ts`.
-  const entries = [...exports.values()].flatMap((file) => {
+  const entries = [...exports.values()].flatMap(({ file }) => {
     const entry = /^\.\/dist\/(.+)\.js$/.exec(file)?.[1];
     return entry === undefined ? [] : [path('src', `${entry}.ts`)];
   });
@@ -70,7 +70,7 @@ for (const manifest of packagesInOrder(repo)) {
     });
   }
 
-  if (exports.get('./styles.css') === './dist/styles.css') {
+  if (exports.get('./styles.css')?.file === './dist/styles.css') {
     // From the editor's sources: Tailwind reads the classes of the folder it runs in.
     runTool('@tailwindcss/cli/dist/index.mjs', ['-i', join(repo, 'tools/packages/window.css'), '-o', path('dist/styles.css'), '--minify'], `${folder}/src`);
   }

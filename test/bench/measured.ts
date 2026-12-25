@@ -1,8 +1,9 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { activateCore, isRecord, type Registry } from '@three-studio/core';
 import { activateRuntime, createRuntimeRegistries, type RuntimeRegistries } from '@three-studio/runtime';
-import { MODULES, WORKSPACE_PACKAGE_NAMES } from '../../workspace-aliases';
+import { manifestsIn, type Manifest } from '../../tools/packages/manifests.ts';
+import { MODULES } from '../../workspace-aliases';
 import type { Feature } from './feature';
 import { FEATURES } from './features';
 import { base } from './features/base';
@@ -23,13 +24,6 @@ export async function everythingMeasured(): Promise<readonly Measured[]> {
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
-/** The packages that a folder's `package.json` declares. */
-function declaredIn(folder: string): string[] {
-  const manifest: unknown = JSON.parse(readFileSync(`${root}${folder}/package.json`, 'utf8'));
-  if (!isRecord(manifest)) return [];
-  return [manifest['dependencies'], manifest['peerDependencies']].filter(isRecord).flatMap((block) => Object.keys(block));
-}
-
 async function moduleOnDisk(id: string): Promise<Measured> {
   const folder = `modules/${id}`;
   const file = async (path: string): Promise<Record<string, unknown>> => {
@@ -44,11 +38,10 @@ async function moduleOnDisk(id: string): Promise<Measured> {
   const { bench } = await file('test/bench.ts');
   if (parts.has('runtime') && !isBench(bench)) throw new Error(`${folder}/test/bench.ts exports no \`bench\`.`);
 
-  const declared = declaredIn(folder);
-  const others = [
-    ...WORKSPACE_PACKAGE_NAMES.map((name) => `packages/${name}`),
-    ...MODULES.map((module) => `modules/${module.id}`).filter((other) => other !== folder),
-  ].flatMap(declaredIn);
+  const manifests = [...manifestsIn(root, 'packages'), ...manifestsIn(root, 'modules')];
+  const neededBy = (packages: readonly Manifest[]): string[] => packages.flatMap(({ needs }) => [...needs.keys()]);
+  const declared = neededBy(manifests.filter((manifest) => manifest.folder === folder));
+  const others = neededBy(manifests.filter((manifest) => manifest.folder !== folder));
   const own = declared.filter((name) => !name.startsWith('@three-studio/') && !others.includes(name));
   return {
     id,
