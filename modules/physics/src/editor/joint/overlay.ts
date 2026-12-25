@@ -2,15 +2,8 @@ import type { ComponentDoc, Vec3 } from '@three-studio/core';
 import { annotation, type ComponentHelper, type EntityMarker, type EntityOverlay, type HelperHandle } from '@three-studio/editor';
 import type { JointComponent } from '@three-studio/physics/core';
 import { jointPose, worldPose } from '@three-studio/physics/runtime';
-import {
-  BufferAttribute,
-  BufferGeometry,
-  LineBasicMaterial,
-  LineSegments,
-  Quaternion,
-  Vector3,
-  type Object3D,
-} from 'three/webgpu';
+import { Quaternion, Vector3, type Object3D } from 'three/webgpu';
+import { OutlineLines } from '../OutlineLines';
 import { jointOutline } from './outline';
 
 /** Apart from the collider's green and the selection's orange. */
@@ -33,27 +26,9 @@ export class JointShape implements ComponentHelper<'joint'> {
   }
 }
 
-class JointLines extends LineSegments<BufferGeometry, LineBasicMaterial> {
-  private positions = new BufferAttribute(new Float32Array(0), 3);
-
+class JointLines extends OutlineLines {
   constructor(private readonly source: Object3D) {
-    super(
-      new BufferGeometry(),
-      new LineBasicMaterial({
-        color: COLOUR,
-        fog: false,
-        toneMapped: false,
-        // An anchor sits inside the meshes it joins.
-        depthTest: false,
-        depthWrite: false,
-        transparent: true,
-      }),
-    );
-    this.geometry.setAttribute('position', this.positions);
-    // Placed by hand: the annotation group sits at the world's origin.
-    this.matrixAutoUpdate = false;
-    // Rewritten in place, so the bounding sphere three keeps would cull it.
-    this.frustumCulled = false;
+    super(COLOUR);
   }
 
   update(component: ComponentDoc): void {
@@ -67,25 +42,6 @@ class JointLines extends LineSegments<BufferGeometry, LineBasicMaterial> {
     const zero: Vec3 = _toOrigin.lengthSq() > 1e-12 ? _toOrigin.normalize().toArray() : [0, 1, 0];
     this.write(jointOutline(component.motion, SIZE, zero));
     this.matrix.compose(position, quaternion, UNIT);
-  }
-
-  dispose(): void {
-    this.geometry.dispose();
-    this.material.dispose();
-  }
-
-  /** In place while the count holds; a new geometry when it changes. Nothing when nothing changed. */
-  private write(outline: Float32Array): void {
-    const current = this.positions.array;
-    if (outline.length === current.length) {
-      if (outline.every((value, i) => value === current[i])) return;
-      this.positions.copyArray(outline);
-      this.positions.needsUpdate = true;
-      return;
-    }
-    this.geometry.dispose();
-    this.positions = new BufferAttribute(outline, 3);
-    this.geometry = new BufferGeometry().setAttribute('position', this.positions);
   }
 }
 

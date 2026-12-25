@@ -9,8 +9,6 @@ import {
   BufferGeometry,
   EdgesGeometry,
   Euler,
-  LineBasicMaterial,
-  LineSegments,
   Matrix4,
   Quaternion,
   Vector3,
@@ -18,6 +16,7 @@ import {
   type Mesh,
   type Object3D,
 } from 'three/webgpu';
+import { OutlineLines } from '../OutlineLines';
 import { outlineOf } from './outline';
 
 /** Unity's collider green, so a collider reads as one in either editor. */
@@ -45,9 +44,8 @@ export class ColliderOutline implements ComponentHelper<'collider'> {
   }
 }
 
-class ColliderLines extends LineSegments<BufferGeometry, LineBasicMaterial> {
+class ColliderLines extends OutlineLines {
   private readonly entityId: EntityId | undefined;
-  private positions = new BufferAttribute(new Float32Array(0), 3);
   /**
    * What a mesh collider's lines were drawn from. Rebuilt only when it changes —
    * an edited primitive gets a new geometry, a model that finishes loading new
@@ -56,28 +54,10 @@ class ColliderLines extends LineSegments<BufferGeometry, LineBasicMaterial> {
   private drawnFrom: MeshSource | null = null;
 
   constructor(private readonly source: Object3D) {
-    super(
-      new BufferGeometry(),
-      new LineBasicMaterial({
-        color: COLOUR,
-        fog: false,
-        toneMapped: false,
-        // Its lines lie on the faces of the mesh it fits, and a depth test cut
-        // them into dashes. Drawn through everything, as the selection's box.
-        depthTest: false,
-        depthWrite: false,
-        transparent: true,
-      }),
-    );
-    this.geometry.setAttribute('position', this.positions);
+    super(COLOUR);
     // The container carries its entity's id, and keeps it for as long as the
     // entity exists.
     this.entityId = SceneBinder.resolveEntityId(source);
-    // Placed by hand: the annotation group sits at the world's origin.
-    this.matrixAutoUpdate = false;
-    // three computes a bounding sphere once, and these points are rewritten in
-    // place afterwards: the one it kept would cull the outline at grazing angles.
-    this.frustumCulled = false;
   }
 
   update(component: ComponentDoc, scene: SceneDoc): void {
@@ -109,8 +89,6 @@ class ColliderLines extends LineSegments<BufferGeometry, LineBasicMaterial> {
       );
       this.matrix.compose(_position, _quaternion, UNIT).multiply(_offset);
     }
-    // A mesh collider with no mesh of its own draws nothing; Play says why.
-    this.visible = this.positions.count > 0;
   }
 
   /** The lines of a mesh collider, from the vertices physics builds it from. */
@@ -126,30 +104,8 @@ class ColliderLines extends LineSegments<BufferGeometry, LineBasicMaterial> {
     }
     this.drawnFrom = { build, meshes: meshes.map((mesh) => ({ mesh, geometry: mesh.geometry })) };
     const vertices = collectVertices(this.source, [1, 1, 1]);
+    // With no mesh of its own it draws nothing; Play says why.
     this.write(vertices ? meshLines(vertices.positions, vertices.indices, build) : new Float32Array(0));
-  }
-
-  dispose(): void {
-    this.geometry.dispose();
-    this.material.dispose();
-  }
-
-  /**
-   * In place while the count holds, as when a size is dragged; a new geometry
-   * when it changes, as when a rounding is switched on, since a buffer cannot
-   * grow. Nothing when nothing changed.
-   */
-  private write(outline: Float32Array): void {
-    const current = this.positions.array;
-    if (outline.length === current.length) {
-      if (outline.every((value, i) => value === current[i])) return;
-      this.positions.copyArray(outline);
-      this.positions.needsUpdate = true;
-      return;
-    }
-    this.geometry.dispose();
-    this.positions = new BufferAttribute(outline, 3);
-    this.geometry = new BufferGeometry().setAttribute('position', this.positions);
   }
 }
 
