@@ -541,6 +541,12 @@ interface OverrideLayer {
   prefix: EntityId | null;
 }
 
+/** Whether `id` names something in this prefab's own words: an entity it holds, or `inner/lampRoot`, one a prefab it places does. */
+function namesIn(prefab: PrefabDoc, id: EntityId): boolean {
+  const placement = instanceOwnerOf(id);
+  return placement === null ? prefab.entities.has(id) : prefabInstanceOf(prefab, placement) !== undefined;
+}
+
 /** The key a layer holds an override for `local` under, from where the layer was written. */
 function overrideKey(prefix: EntityId | null, local: EntityId): EntityId {
   return prefix === null ? local : instancedId(prefix, local);
@@ -575,19 +581,24 @@ function instantiate(
     // The prefab's own components, copied — the instance may override them, and
     // an override that reached back into the asset would change every other
     // placement of it.
-    let held = componentsOf(registries, prefab, local.id).map((held) => structuredClone(held));
+    const own = componentsOf(registries, prefab, local.id).map((held) => structuredClone(held));
+    // A component that points at another entity — a script property declared
+    // `type: 'entity'` — holds an id local to the prefab, which nothing in the
+    // expanded scene answers to. Without this a prefab whose script targets its
+    // own turret looked up an id that does not exist, once per instance.
+    //
+    // Before the overrides are laid over it: the scene's name entities as they
+    // are drawn already. Renamed too, one that names the instance would name its
+    // root instead, for Create Prefab gives both the same id. What this prefab
+    // says of one it places is in a component of its own, so it is renamed here.
+    let held = renameEntityReferences(registries, own, (id) =>
+      namesIn(prefab, id) ? instancedId(hostId, id) : undefined,
+    );
 
     for (const layer of layers) {
       const override = layer.overrides[overrideKey(layer.prefix, local.id)];
       if (override) held = applyPrefabOverride(registries, copy, held, override);
     }
-    // A component that points at another entity — a script property declared
-    // `type: 'entity'` — holds an id local to the prefab, which nothing in the
-    // expanded scene answers to. Without this a prefab whose script targets its
-    // own turret looked up an id that does not exist, once per instance.
-    held = renameEntityReferences(registries, held, (id) =>
-      prefab.entities.has(id) ? instancedId(hostId, id) : undefined,
-    );
 
     produced.entities.push(copy);
     for (const item of held) putComponent(produced, copy.id, item);

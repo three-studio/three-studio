@@ -1,6 +1,4 @@
 import {
-  applyPrefabOverride,
-  assertDefined,
   type AssetId,
   collectDescendants,
   componentsOf,
@@ -29,6 +27,7 @@ import {
   prefabInstanceOf,
   prefabVariantOf,
   renameEntityReferences,
+  sameData,
   type SceneDoc,
   setComponentsOf,
   splitInstancedId,
@@ -39,7 +38,7 @@ import type { NotificationsService } from '../services/notifications';
 import type { ViewportServices } from '../viewport/viewportServices';
 import { revealAsset } from './assetCommands';
 import { defineCommand, type Command, type EditorContext } from './command';
-import { mergeOverrides } from './prefabOverrides';
+import { foldIntoPrefab, mergeOverrides } from './prefabOverrides';
 
 /**
  * Turns a selected entity and its children into a prefab asset, and replaces
@@ -235,62 +234,36 @@ export async function applyInstanceOverrides(
     return;
   }
 
-  const count = Object.keys(component.overrides).length;
-  if (count === 0) {
-    notifications.push({ kind: 'info', title: 'No overrides to apply' });
-    return;
-  }
-
-  const before = structuredClone(prefab);
-  const after = structuredClone(prefab);
-  for (const [localId, override] of idMapOf(component.overrides, isEntityId)) {
-    // A key with a path is about something a prefab *this* prefab places, so it
-    // belongs on that placement rather than on an entity here — pushed one
-    // level in, where the next expansion will read it.
-    const nested = splitInstancedId(localId);
-    if (nested !== null) {
-      const inner = after.entities.has(nested.owner) ? prefabInstanceOf(after, nested.owner) : undefined;
-      if (inner) inner.overrides[nested.local] = structuredClone(override);
-      continue;
-    }
-
-    const entity = after.entities.get(localId);
-    if (!entity) continue; // The prefab was restructured; drop the stale override.
-
-    setComponentsOf(
-      after,
-      localId,
-      applyPrefabOverride(registries, entity, componentsOf(registries, after, localId), override),
+  const { after, applied, kept, refused } = foldIntoPrefab(registries, prefab, entityId, component);
+  if (!sameData(kept, component.overrides)) {
+    documents.mutate(
+      'Apply prefab overrides',
+      (draft) => {
+        const target = draft.entities.has(entityId) ? prefabInstanceOf(draft, entityId) : undefined;
+        // What the prefab took goes: it is the prefab's value now, and an
+        // override that repeats what it overrides is the thing that later looks
+        // like a change nobody made.
+        if (target) target.overrides = kept;
+      },
+      // One step. Writing the asset and clearing what it replaced is one action
+      // to the user, and two entries would need two Cmd+Z to undo cleanly.
+      { writes: [{ kind: prefabKind.id, asset: assetId, name: prefab.name, before: prefab, after }] },
     );
-    // Where the root sits is the placement, not the shape: applying it would
-    // move every instance of the prefab to wherever this one happens to stand.
-    // Unity draws the line in the same place, and on the same side of scale —
-    // how big the thing is belongs to the prefab.
-    if (localId === after.root) {
-      const original = assertDefined(before.entities.get(localId), 'the prefab root before its overrides').transform;
-      entity.transform = { ...entity.transform, position: original.position, rotation: original.rotation };
-    }
   }
-
-  documents.mutate(
-    'Apply prefab overrides',
-    (draft) => {
-      const target = draft.entities.has(entityId) ? prefabInstanceOf(draft, entityId) : undefined;
-      // Cleared, not kept: they are the prefab's values now, and an override
-      // that repeats what it overrides is the thing that later looks like a
-      // change nobody made.
-      if (target) target.overrides = {};
-    },
-    // One step. Writing the asset and clearing what it replaced is one action
-    // to the user, and two entries would need two Cmd+Z to undo cleanly.
-    { writes: [{ kind: prefabKind.id, asset: assetId, name: before.name, before, after }] },
-  );
 
   const instances = findPrefabInstances(assetId, scene).length;
+  const sent =
+    applied === 0 ? null : `${applied} override${applied === 1 ? '' : 's'}, now on ${instances} instance${instances === 1 ? '' : 's'}.`;
+  const types = [...refused].map((type) => {
+    const known = registries.components.get(type);
+    return known ? `${known.label} (no longer fits)` : `${type} (module not installed)`;
+  });
+  const left = types.length === 0 ? null : `What it changes of ${types.join(', ')} stays on this instance.`;
   notifications.push({
-    kind: 'success',
-    title: `Applied to "${prefab.name}"`,
-    description: `${count} override${count === 1 ? '' : 's'}, now on ${instances} instance${instances === 1 ? '' : 's'}.`,
+    kind: left ? 'warning' : sent ? 'success' : 'info',
+    title: sent ? `Applied to "${prefab.name}"` : `Nothing to apply to "${prefab.name}"`,
+    description:
+      [sent, left].filter((line) => line !== null).join(' ') || 'The prefab already says the same, except where this instance stands.',
   });
 }
 

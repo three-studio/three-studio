@@ -122,10 +122,13 @@ export function assetsHost(
  * Answers `assets:saveDocument` for a test that seeded the store rather than
  * opened a project: the document goes into the library it was seeded in, as the
  * delta of a real save would put it there, and the call answers a number the
- * window is already past.
+ * window is already past. Read back with `registries`, the window's when a test
+ * gave it types of its own.
  */
-export function savingInto(service: () => AssetsService): (kind: string, path: string, text: string) => number {
-  const registries = builtInRegistries();
+export function savingInto(
+  service: () => AssetsService,
+  registries: EditorRegistries = builtInRegistries(),
+): (kind: string, path: string, text: string) => number {
   return (kindId, path, text) => {
     const assets = service();
     const kind = assertDefined([...registries.assetKinds.values()].find(({ id }) => id === kindId), `the ${kindId} kind`);

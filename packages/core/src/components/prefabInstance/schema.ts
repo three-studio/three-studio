@@ -111,7 +111,9 @@ export const prefabInstanceSchema = {
   /*
    * Per-entity changes, Unity's `m_Modifications`: what makes an instance worth
    * having — the prefab says what a tree is, the override says this one is
-   * shorter. Its strings may name an entity of the prefab, which a copy renames.
+   * shorter. Its strings may name an entity, by the id it is drawn under where
+   * the instance stands — `host/turret`, one of the prefab's — which a copy
+   * renames.
    */
   overrides: { type: 'custom', label: 'Overrides', default: {}, decode: decodeOverrides, candidates: true },
 } as const satisfies Schema;

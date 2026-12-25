@@ -51,7 +51,7 @@ export const RECORD: ReadonlyMap<string, Counts> = new Map([
   ['packages/core/test/componentTables.test.ts', { as: 1, nonNull: 3 }],
   ['packages/core/test/entityDefaults.test.ts', { as: 1 }],
   ['packages/core/test/fixtures.ts', { nonNull: 1 }],
-  ['packages/core/test/prefab.test.ts', { as: 13, nonNull: 8 }],
+  ['packages/core/test/prefab.test.ts', { as: 12, nonNull: 8 }],
   ['packages/core/test/registry.test.ts', { as: 4 }],
   ['packages/editor/src/components/light/menu.ts', { as: 1 }],
   ['packages/editor/src/panels/ConsolePanel.tsx', { as: 1 }],

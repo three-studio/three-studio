@@ -1,13 +1,21 @@
 import {
+  applyPrefabOverride,
   componentsOf,
   idMapOf,
   isComponentId,
+  isEntityId,
   prefabInstanceOf,
+  prefabInstanceType,
+  sameData,
+  setComponentsOf,
   splitInstancedId,
   type ComponentDoc,
   type ComponentId,
+  type ComponentTypeId,
   type CoreRegistries,
   type EntityId,
+  type PrefabDoc,
+  type PrefabInstanceComponent,
   type PrefabOverride,
   type SceneDoc,
 } from '@three-studio/core';
@@ -104,4 +112,83 @@ export function mergeOverrides(under: PrefabOverride | undefined, over: PrefabOv
     }
   }
   return merged;
+}
+
+/**
+ * `prefab` with what one of its instances changes folded in, as the expansion
+ * folds it. The instance is drawn the same after, saying `kept` alone: what is
+ * its own, and what the prefab cannot take, `refused` naming the types of those
+ * components. `applied` counts the entities that changed the prefab.
+ */
+export function foldIntoPrefab(
+  registries: CoreRegistries,
+  prefab: PrefabDoc,
+  instanceId: EntityId,
+  instance: PrefabInstanceComponent,
+): { after: PrefabDoc; applied: number; kept: Record<EntityId, PrefabOverride>; refused: ReadonlySet<ComponentTypeId> } {
+  const after = structuredClone(prefab);
+  const kept: Record<EntityId, PrefabOverride> = {};
+  const refused = new Set<ComponentTypeId>();
+  let applied = 0;
+  // In the prefab's own words: what this instance calls `host/turret` is
+  // `turret` in the file, where each instance finds its own. Written as it was,
+  // every tank's script aimed this one's turret, and in another scene none.
+  const { overrides } = prefabInstanceType.renameEntities(instance, (id) => {
+    const inside = splitInstancedId(id);
+    return inside?.owner === instanceId ? inside.local : undefined;
+  });
+
+  for (const [localId, override] of idMapOf(overrides, isEntityId)) {
+    // A key with a path is about something a prefab *this* prefab places, so it
+    // belongs on that placement rather than on an entity here — pushed one
+    // level in, over what the placement says already.
+    const nested = splitInstancedId(localId);
+    if (nested !== null) {
+      const placement = prefabInstanceOf(after, nested.owner);
+      if (!placement) continue;
+      const said = placement.overrides[nested.local] ?? {};
+      const merged = mergeOverrides(said, override);
+      if (sameData(merged, said)) continue;
+      placement.overrides[nested.local] = merged;
+      applied += 1;
+      continue;
+    }
+
+    const before = prefab.entities.get(localId);
+    const entity = after.entities.get(localId);
+    if (!before || !entity) continue; // The prefab was restructured; drop the stale override.
+
+    const held = componentsOf(registries, after, localId);
+    const folded = applyPrefabOverride(registries, entity, held, override);
+    setComponentsOf(after, localId, folded);
+
+    const left: PrefabOverride = {};
+    // Where the root sits is the placement, not the shape: applying it would
+    // move every instance of the prefab to wherever this one happens to stand.
+    // Unity draws the line in the same place, and on the same side of scale —
+    // how big the thing is belongs to the prefab.
+    if (localId === after.root) {
+      for (const part of ['position', 'rotation'] as const) {
+        if (sameData(entity.transform[part], before.transform[part])) continue;
+        left.transform = { ...left.transform, [part]: entity.transform[part] };
+        entity.transform[part] = before.transform[part];
+      }
+    }
+    // Not folded in, and still said here: what no longer fits its component's
+    // type, which is handed back as it was, and what is said of a component
+    // whose module is absent, which nobody here can read. One the prefab lost
+    // is neither, and what is said of it goes.
+    for (const [id, said] of idMapOf(instance.overrides[localId]?.components ?? {}, isComponentId)) {
+      const type =
+        held.find((component) => component.id === id && folded.includes(component))?.type ??
+        [...prefab.unknownComponents].find(([, { components }]) => components.get(localId)?.has(id))?.[0];
+      if (type === undefined) continue;
+      left.components = { ...left.components, [id]: said };
+      refused.add(type);
+    }
+    if (Object.keys(left).length > 0) kept[localId] = left;
+    if (!sameData(entity, before) || !sameData(folded, held)) applied += 1;
+  }
+
+  return { after, applied, kept, refused };
 }

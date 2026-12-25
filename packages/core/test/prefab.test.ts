@@ -20,6 +20,7 @@ import {
   fixedId,
   jsonOf,
   putComponent,
+  prefabInstanceOf,
   instanceOwnerOf,
   instancedId,
   prefabFromEntities,
@@ -41,7 +42,7 @@ import {
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import * as samples from '../../../test/samples/core';
-import { prefabWith, sceneWith } from './fixtures';
+import { nest, prefabWith, sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
@@ -585,28 +586,67 @@ describe('nested prefabs', () => {
 });
 
 describe('references inside a prefab', () => {
-  it('points a script property at the copy, not at the id in the asset', () => {
+  /** A turret, and under it the brain whose script aims it. */
+  function tankPrefab() {
     const turret = createMeshEntity('box');
     turret.entity.name = 'Turret';
-    const brain = createEntity('Brain', [
-      { ...scriptType.create(), assetId: SCRIPT_1, props: { target: turret.entity.id, speed: 3 } },
-    ]);
-    turret.entity.children = [brain.entity.id];
-    brain.entity.parent = turret.entity.id;
-    const prefab = prefabWith('Tank', [turret, brain], turret.entity.id);
+    const script = { ...scriptType.create(), assetId: SCRIPT_1, props: { target: turret.entity.id, speed: 3 } };
+    const brain = createEntity('Brain', [script]);
+    nest(turret, brain);
+    return {
+      tank: prefabWith('Tank', [turret, brain], turret.entity.id),
+      turret: turret.entity.id,
+      brain: brain.entity.id,
+      script: script.id,
+    };
+  }
 
+  it('points a script property at the copy, not at the id in the asset', () => {
+    const { tank, turret, brain } = tankPrefab();
     const host = createEntity('Tank', [
       createPrefabInstance(PREFAB_1),
     ]);
-    const { scene } = expandPrefabs(registries, sceneWith([host]), library(prefab));
+    const { scene } = expandPrefabs(registries, sceneWith([host]), library(tank));
 
-    const script = componentsOf(registries, scene, instancedId(host.entity.id, brain.entity.id))[0] as {
-      props: Record<string, unknown>;
-    };
     // The asset's id names nothing in the expanded scene, so every instance was
     // looking up an entity that does not exist.
-    expect(script.props['target']).toBe(instancedId(host.entity.id, turret.entity.id));
-    expect(script.props['speed']).toBe(3);
+    expect(findComponent(scene, instancedId(host.entity.id, brain), 'script')?.props).toEqual({
+      target: instancedId(host.entity.id, turret),
+      speed: 3,
+    });
+  });
+
+  it('points at the copy what a prefab says of one it places', () => {
+    const { tank, turret, brain, script } = tankPrefab();
+    const variant = prefabVariantOf('Fast Tank', PREFAB_1);
+    // As Prefab Mode stores a speed: the whole `props`, whose target has the id
+    // it is drawn under there, on a stage where the variant's root is a scene's.
+    assertDefined(prefabInstanceOf(variant, variant.root), 'the tank it is based on').overrides = {
+      [brain]: { components: { [script]: { props: { target: instancedId(variant.root, turret), speed: 9 } } } },
+    };
+    const host = createEntity('Tank', [createPrefabInstance(PREFAB_2)]);
+    const { scene } = expandPrefabs(registries, sceneWith([host]), {
+      get: (id: AssetId) => (id === PREFAB_1 ? tank : id === PREFAB_2 ? variant : undefined),
+    });
+
+    const base = instancedId(host.entity.id, variant.root);
+    expect(findComponent(scene, instancedId(base, brain), 'script')?.props).toEqual({
+      target: instancedId(base, turret),
+      speed: 9,
+    });
+  });
+
+  it("leaves what the scene's own override names, on the instance Create Prefab made", () => {
+    const { tank, turret, brain, script } = tankPrefab();
+    // It has the id of its prefab's root: the entity stayed in the scene, and
+    // went into the file. Only the scene's words are read as the scene's.
+    const host = createEntity('Tank');
+    host.entity.id = tank.root;
+    const props = { target: instancedId(tank.root, turret), leader: tank.root, speed: 9 };
+    host.components.push({ ...createPrefabInstance(PREFAB_1), overrides: { [brain]: { components: { [script]: { props } } } } });
+    const { scene } = expandPrefabs(registries, sceneWith([host]), library(tank));
+
+    expect(findComponent(scene, instancedId(tank.root, brain), 'script')?.props).toEqual(props);
   });
 
   it('a joint in a prefab names the copy of its Connected Body', () => {
