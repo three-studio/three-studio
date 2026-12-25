@@ -49,8 +49,15 @@ export type ProbeNoteSettings = { readonly kind: 'probe.note' } & Infer<typeof n
 
 export type ProbeTapeSettings = { readonly kind: 'probe.tape' };
 
+/** What a note's document holds: its text, and the tape a sign that shows it says. */
+const noteValues = {
+  text: { type: 'string', label: 'Text', default: '' },
+  tape: { type: 'asset', label: 'Tape', kind: 'probe.tape' },
+} as const satisfies Schema;
+
 const signSchema = {
   tape: { type: 'asset', label: 'Tape', kind: 'probe.tape' },
+  note: { type: 'asset', label: 'Note', kind: 'probe.note' },
 } as const satisfies Schema;
 
 export type ProbeSign = Component<'probeSign', Infer<typeof signSchema>>;
@@ -74,7 +81,7 @@ export const probeNoteKind = defineAssetKind({
   plural: 'Probe notes',
   order: 1000,
   settings: noteSettings,
-  library: valueLibrary({ suffix: '.probe-note.json', version: 1, values: { text: { type: 'string', label: 'Text', default: '' } } }),
+  library: valueLibrary({ suffix: '.probe-note.json', version: 1, values: noteValues }),
 });
 
 /** Claims its double extension, which wins over the material importer's `.json`. */
@@ -106,7 +113,7 @@ export class ProbeTapeImporter extends AssetImporter<ProbeTapeSettings> {
   readonly extensions = ['tape'];
 }
 
-/** A sign, which says its tape in a world. */
+/** A sign, which says its tape in a world, or its note's. */
 export const probeSignType = defineComponent({
   id: 'probeSign',
   label: 'Probe Sign',

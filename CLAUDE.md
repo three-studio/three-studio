@@ -44,9 +44,9 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   interface, ni `fill`, ni liste de références, ni pane. Ce que le schéma ne peut pas dire passe par
   l'extension de pane du type (`drawers`, `after`). Ce qu'un type exige ou refuse à côté de lui
   (`requires`, `excludes`, `multiple`), ce qu'il devient quand le dessin de son entité passe à d'autres
-  (`followsDrawing`), les champs qui se règlent pendant Play (`tunable`) et l'objet qu'un asset remplit
-  (`linkedBy`) se déclarent sur le type, jamais dans une table du noyau : l'Inspector, les commandes de
-  scène et le réglage en Play ne nomment aucun type de composant, ce que `test/architecture.test.ts`
+  (`followsDrawing`), les champs qui se règlent pendant Play (`tunable`), l'objet qu'un asset remplit
+  (`linkedBy`) et l'asset posé dans la vue avec lequel il vient (`comesWith` : le Collider d'un modèle) se
+  déclarent sur le type, jamais dans une table du noyau : l'Inspector, les commandes de scène et le réglage en Play ne nomment aucun type de composant, ce que `test/architecture.test.ts`
   vérifie. Chaque type porte sa `version`, et chaque fichier de scène ou de prefab enregistre dans
   `componentVersions` celle de chaque type dont il tient un composant : un type connu à une autre version
   fait refuser le fichier, un type inconnu garde la sienne telle qu'elle a été trouvée. Changer les
@@ -70,7 +70,10 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   JSON et se décodent par le schéma de leur type là où sont les registres — le main, la fenêtre, le player. Un sidecar
   qui ne se décode pas est nommé, à l'ouverture ou quand il arrive, et laissé tel qu'il a été trouvé ; le fichier d'un type inconnu et son
   sidecar restent tels qu'ils ont été trouvés. Les documents d'une bibliothèque passent par des canaux génériques et le
-  service des assets les tient par type. Ce que le projet ne sait que de son fichier est dans sa partie backend
+  service des assets les tient par type. Un monde les reçoit tous, par type (`Libraries`), et chacun lit les siens par la
+  poignée du type (`documentsOf(world.libraries, kind)`) ; ce qu'un document nomme, son format le dit (`assets`,
+  `components`), et un seul parcours le suit (`collectSceneAssets`) pour ce qu'une scène tient comme pour ce qu'un build
+  embarque. Ce que le projet ne sait que de son fichier est dans sa partie backend
   (`BackendRegistries.assetKindBackends`), s'il en a besoin : ce que ses octets disent de ses réglages (`settle`, demandé
   à l'adoption, à l'import et quand le fichier change hors de l'éditeur — l'encodage d'une image), la copie par laquelle
   il se charge (`copy`), le fichier unique où partent ses assets (`bundle` : les scripts compilés). Elle reçoit des
@@ -94,10 +97,12 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
 - **Une scène tourne dans un monde.** La vue d'édition est un `World` qui ne simule rien ; Play, un device et
   le player font tourner un `World` en jeu. Ses phases sont fixes (`update`, `fixed`, `lateUpdate`,
   `renderPrep`) et le noyau tient le pas fixe ; ce qui simule est un sous-système enregistré
-  (`RuntimeRegistries.subsystems`), avec sa place dans chaque phase, ses diagnostics et son accesseur
-  (`physicsOf(world)`), jamais un champ du monde ni un contexte fourre-tout. `runtime/src/world/` ne nomme
-  aucun type de composant, ce que `test/architecture.test.ts` vérifie, et ce que le code du runtime alloue
-  par frame tient dans un budget, ce que `worldAllocations.test.ts` vérifie.
+  (`RuntimeRegistries.subsystems`), avec ses diagnostics et son accesseur (`physicsOf(world)`), jamais un
+  champ du monde ni un contexte fourre-tout. Il déclare son rang (`order`), dans lequel les sous-systèmes se
+  construisent, montent et démarrent — un module s'enregistre après le noyau, l'ordre d'enregistrement ne dit
+  donc rien —, et sa place dans chaque phase où elle compte (`phases` ; à égalité, le rang décide).
+  `runtime/src/world/` ne nomme aucun type de composant, ce que `test/architecture.test.ts` vérifie, et ce que
+  le code du runtime alloue par frame tient dans un budget, ce que `worldAllocations.test.ts` vérifie.
 - **Un monde en jeu tient son propre document.** `spawn`, `instantiate`, `destroy`, `putComponent`,
   `deleteComponent` et `setAssetValues` le changent et marquent ce qu'ils touchent ; une seule passe par
   frame, après `lateUpdate`, monte, rapièce et démonte le dessin et chaque sous-système, selon les types
@@ -112,7 +117,8 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   `find(type)` y donne l'entité qui porte un composant de ce type. L'`Object3D` reste accessible (`object3D`), hors
   contrat : la géométrie et les textures d'un modèle y sont partagées et en lecture seule. Ce qu'un module donne aux scripts
   (`this.body`, `this.audio`) est une contribution (`RuntimeRegistries.scriptMembers`), avec ses noms réservés et ses
-  lignes de typings ; `runtime/src/scripting/` ne nomme aucune fonctionnalité qui contribue, ce que
+  lignes de typings, et une entité qu'il y nomme — ce qu'un contact ou un rayon a touché — est son handle (`handleOf`),
+  jamais son id ; `runtime/src/scripting/` ne nomme aucune fonctionnalité qui contribue, ce que
   `test/architecture.test.ts` vérifie, et les typings d'un projet sont générés depuis les registres. Ce qu'un script voit change avec
   `SCRIPT_API_VERSION`.
 - **Un jeu tient un seul monde, où ses scènes se chargent.** Play, un device et le player font tourner un `Game` : un
@@ -173,8 +179,9 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   (`defineComponent`), d'où viennent son type, sa fabrique, son décodeur, ses références et sa pane. Aucun
   fichier hors du module ne l'importe ni n'écrit comme valeur — une chaîne, une clé d'objet — son id ou celui d'un de
   ses types, sauf les racines de composition, qui activent chaque partie de leurs couches après celle du noyau, les
-  modules partout dans le même ordre : une dépendance avant qui en dépend, puis par id. Ajouter ou retirer un
-  module, c'est son dossier et ces lignes-là : `npm run typecheck` compile aussi le noyau seul
+  modules partout dans le même ordre : une dépendance avant qui en dépend, puis par id. Le harnais de mesure
+  (`tools/perf/`), qui génère des scènes de ce que l'app livre, écrit aussi l'id d'un type, sans importer aucun module.
+  Ajouter ou retirer un module, c'est son dossier et ces lignes-là : `npm run typecheck` compile aussi le noyau seul
   (`tsconfig.kernel.json`), et un composant dont le module manque reste dans la scène tel qu'il a été
   trouvé. `test/architecture.test.ts` vérifie ces règles, et aucune assertion de type n'est admise dans un
   module.
@@ -273,7 +280,8 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   de la vue (`tools` : son `activate` reçoit la vue — le gizmo, la sélection, la surface sous le pointeur, un groupe où
   dessiner, les services — et rend ce qu'il fait de l'appui, du déplacement, du relâché et de chaque frame ; ses réglages
   dans la barre d'édition ; sa touche de position), un overlay sur le jeu (`worldOverlays`, sa bascule faite par
-  `overlayToggle`), un élément de la barre d'état ou de la scène (`toolbar`, places `status.*` et `stage.*`), une
+  `overlayToggle`), un élément de la barre d'état ou de la scène (`toolbar`, places `status.*` et `stage.*`), un
+  bouton *New* du panneau Project (place `project.create` : la commande qui fait l'asset dans le dossier ouvert), une
   décoration et un bouton de ligne de la Hiérarchie (`hierarchyDecorations`, `rowButtons`, demandés pour les seules lignes
   à l'écran) s'enregistrent de même. Le code d'une contribution est isolé là où le noyau l'appelle : une erreur est dite
   une fois dans la Console, son id nommé, et un outil ou un overlay qui lève est mis de côté pour la fenêtre ; une icône

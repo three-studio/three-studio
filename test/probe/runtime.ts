@@ -1,4 +1,4 @@
-import { combineDisposables, type Disposable } from '@three-studio/core';
+import { combineDisposables, documentsOf, type Disposable } from '@three-studio/core';
 import {
   defineAssetLoader,
   type AssetHold,
@@ -9,7 +9,7 @@ import {
 } from '@three-studio/runtime';
 import type { Object3D } from 'three/webgpu';
 // Its own core part, as a module imports `@three-studio/<id>/core`.
-import { probeSignType, probeTapeKind, type ProbeSign } from './core';
+import { probeNoteKind, probeSignType, probeTapeKind, type ProbeSign } from './core';
 
 /*
  * The probe's runtime part, as a module writes it: how its files load, and what
@@ -27,7 +27,7 @@ export const tapeLoader = defineAssetLoader<string>({
   bytes: (text) => text.length * 2,
 });
 
-/** A sign on its entity: it turns, and says its tape once that is read. */
+/** A sign on its entity: it turns, and says its tape, or its note's, once that is read. */
 class Sign implements ComponentBehaviour {
   private readonly tape: AssetHold<string> | null;
 
@@ -36,7 +36,9 @@ class Sign implements ComponentBehaviour {
     private readonly object: Object3D,
     world: World,
   ) {
-    this.tape = sign.tape === null ? null : world.options.assets.hold(tapeLoader, sign.tape);
+    const note = sign.note === null ? undefined : documentsOf(world.libraries, probeNoteKind).get(sign.note);
+    const tape = sign.tape ?? note?.tape ?? null;
+    this.tape = tape === null ? null : world.options.assets.hold(tapeLoader, tape);
     void this.tape?.value.then((text) => void (object.userData['says'] = text));
   }
 
