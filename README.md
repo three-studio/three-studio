@@ -160,6 +160,8 @@ project folder — the editor window opens on it, with renderer HMR live.
 | `npm run build:web` | Builds the exported-game player into `apps/web-template/dist`, and the device client into `apps/web-template/dist-device` |
 | `npm run build:packages` | Builds every package for npm — the libraries, the modules, the command line —, each into its `dist/` |
 | `npm run check:packages` | Builds them, installs them in a project outside the repository, compiles their declarations and the examples of their READMEs there, and builds a game with them. On a Mac, draws that game and the editor's window in Chrome too; `PICTURES=<folder>` keeps what each looked like |
+| `npm run version:packages 0.7.0` | Moves the one number they share: every manifest, every pin between them, the lock file and `ENGINE_VERSION` |
+| `npm run publish:packages` | Runs that check, then says what it would send to npm. `npm run publish:packages -- --yes` sends each package after what it needs, passing over what npm holds already: one cut short goes on from there |
 | `npm run typecheck` | `tsc --noEmit` across every workspace |
 | `npm test` | Vitest (includes the package-boundary assertions) |
 | `npm run test:watch` | Vitest in watch mode |
@@ -197,9 +199,9 @@ prerelease of it (`v2026-summer` → `0.6.0-2026-summer`).
 **What the app displays is a different number, on purpose.** The launcher and the status bar read
 `ENGINE_VERSION` from [`packages/core/src/constants.ts`](packages/core/src/constants.ts), which no
 release touches — it also keys the derived indexes and stamps `project.engineVersion`, so it is the
-source tree's own identity rather than the installer's. Bump it in a commit when the product moves;
-the two agree whenever a tag is cut to match a bump, which is the ordinary flow. The note on the
-constant is the full reasoning.
+source tree's own identity rather than the installer's. `npm run version:packages` moves it, with the
+packages' versions, in a commit of its own when the product moves; the two agree whenever a tag is cut to
+match a bump, which is the ordinary flow. The note on the constant is the full reasoning.
 
 ### Headless smoke run
 
@@ -256,7 +258,7 @@ In a CI, on the runner's own checkout of the project:
 
 - **`<version>` is the editor's.** Until 1.0.0 the formats on disk change from one version to the next, and a
   command line reads its own alone. It refuses any other by naming both. So the package is published with
-  each release, by hand: `npm publish --workspace @three-studio/cli`.
+  each release, by hand, and the others with it: `npm run publish:packages`.
 - **Commit every `.meta.json` with its file.** It holds the asset's id and its import settings. A file
   without one gets a new id, so whatever named it names nothing: `check` and `build` say which files those
   are.

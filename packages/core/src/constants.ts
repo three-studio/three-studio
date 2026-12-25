@@ -28,7 +28,8 @@ export const ENGINE_NAME = 'Three Studio';
  *
  * So: bump it when the product moves, in a commit that says so — never as part
  * of cutting a release, which already does its own job on the file that needs
- * it.
+ * it. `npm run version:packages` does, here and in every package: they share
+ * this number, and each takes the others at it.
  */
 export const ENGINE_VERSION = '0.6.0';
 
