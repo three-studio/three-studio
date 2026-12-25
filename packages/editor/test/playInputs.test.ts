@@ -4,27 +4,25 @@ import {
   createEmptyScene,
   createMaterial,
   createMeshEntity,
-  createPhysicsMaterial,
   createStarterScene,
   documentsOf,
   fixedId,
   serializeScene,
   type PrefabDoc,
   type ProjectFile,
-  type Vec3,
   prefabKind,
   materialKind,
-  physicsMaterialKind,
 } from '@three-studio/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { prefabWith } from '../../core/test/fixtures';
 import { addEntity } from '../src/commands/sceneCommands';
 import { readPlayInputs as readInputs } from '../src/viewport/PlaySession';
 import { playSceneSource } from '../src/viewport/PlaySession';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { seed, testServices, seedDocuments, watchSaves } from './services';
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 
 /*
  * What Play runs and what a device launch sends are one reading of the window,
@@ -41,8 +39,7 @@ const SCENE_ID = fixedId('scene', 'window-scene');
 const PREFAB_ID = fixedId('asset', 'prefab-under-test');
 const MATERIAL_ID = fixedId('asset', 'material-under-test');
 
-const gravity: Vec3 = [0, -3, 0];
-const settings = { 'rendering.exposure': 1.5, 'physics.gravity': gravity, 'scenes.loading': fixedId('scene', 'loading-scene') };
+const settings = { 'rendering.exposure': 1.5, 'scenes.persistent': [fixedId('scene', 'hud-scene')], 'scenes.loading': fixedId('scene', 'loading-scene') };
 
 const project: ProjectFile = {
   version: PROJECT_FORMAT_VERSION,
@@ -66,7 +63,7 @@ beforeEach(async () => {
   // Filed under its own id, as the main process reads a prefab.
   seedDocuments(services.assets, prefabKind, new Map([[PREFAB_ID, { ...prefabWith('Crate', [root], root.entity.id), id: PREFAB_ID }]]));
   seedDocuments(services.assets, materialKind, new Map([[MATERIAL_ID, createMaterial()]]));
-  seedDocuments(services.assets, physicsMaterialKind, new Map([[fixedId('asset', 'ice'), createPhysicsMaterial()]]));
+  seedDocuments(services.assets, samples.tuningKind, new Map([[fixedId('asset', 'slow'), samples.tuningOf(null)]]));
 });
 
 afterEach(() => {
@@ -92,9 +89,9 @@ describe('what Play runs, read in one place', () => {
     // As the project file holds them, overrides by id: what a launch carries.
     expect(inputs.settings).toEqual(settings);
     // Every kind the window holds, each table its own: no copy is taken.
-    expect([...inputs.libraries.keys()].sort()).toEqual(['material', 'physicsMaterial', 'prefab']);
+    expect([...inputs.libraries.keys()].sort()).toEqual(['material', 'prefab', 'sample.tuning']);
     expect(documentsOf(inputs.libraries, materialKind)).toBe(services.assets.library(materialKind).documents);
-    expect(documentsOf(inputs.libraries, physicsMaterialKind)).toBe(services.assets.library(physicsMaterialKind).documents);
+    expect(documentsOf(inputs.libraries, samples.tuningKind)).toBe(services.assets.library(samples.tuningKind).documents);
     expect(documentsOf(inputs.libraries, prefabKind)).toBe(services.assets.library(prefabKind).documents);
   });
 

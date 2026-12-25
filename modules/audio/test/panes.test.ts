@@ -1,8 +1,9 @@
 import { audioListenerType, audioSourceType } from '@three-studio/audio/core';
-import { assertDefined, type ComponentDoc } from '@three-studio/core';
+import { assertDefined } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import { isSeparator, type FieldSpec } from '../../../packages/editor/src/inspector/fields';
+import type { FieldSpec } from '../../../packages/editor/src/inspector/fields';
 import { paneEntriesFor } from '../../../packages/editor/src/inspector/panes';
+import { panesIn } from '../../../packages/editor/test/panes';
 import { testServices } from '../../../packages/editor/test/services';
 import { windowRegistries } from './windowRegistries';
 
@@ -15,21 +16,7 @@ import { windowRegistries } from './windowRegistries';
 
 const registries = windowRegistries();
 const services = testServices({ registries });
-
-/** The rows a component's pane declares, without their functions, and without `tunable`: written by hand, that was the pane's `live`. */
-function rows(component: ComponentDoc): unknown {
-  const entries = paneEntriesFor(registries, services, component).entries;
-  return JSON.parse(JSON.stringify(entries, (key: string, value: unknown) => (key === 'tunable' ? undefined : value)));
-}
-
-/** The labels of the rows a component shows, a rule as `—`. */
-function shown(component: ComponentDoc): string[] {
-  return paneEntriesFor(registries, services, component).entries.flatMap((entry) => {
-    if (isSeparator(entry)) return ['—'];
-    if (entry.visibleWhen && !entry.visibleWhen(component)) return [];
-    return ['path' in entry ? entry.label : entry.title];
-  });
-}
+const { rows, shown } = panesIn(registries, services);
 
 /** The row of a new source's pane under this label. */
 function field(label: string): FieldSpec {

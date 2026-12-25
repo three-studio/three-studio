@@ -1,4 +1,5 @@
 import {
+  assertDefined,
   createColliderShape,
   createDefaultLayer,
   createJointMotion,
@@ -18,7 +19,7 @@ import {
   type Vec3,
 } from '@three-studio/core';
 import { Vector3 } from 'three/webgpu';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { sceneWith, settingsWith } from '../../../core/test/fixtures';
 import { World } from '../../src/world/World';
 import { AssetCache } from '../../src/assets/AssetCache';
@@ -26,7 +27,8 @@ import { NULL_ASSET_RESOLVER } from '../../src/assets/AssetResolver';
 import type { JointHandle } from '../../src/physics/PhysicsApi';
 import { Behaviour } from '../../src/scripting/ScriptHost';
 import { physicsDebugLines, physicsOf } from '../../src/physics/physicsOf';
-import { builtInRegistries, withoutPhysics } from '../registries';
+import { builtInRegistries } from '../registries';
+import { gameRegistries } from './registries';
 import {
   block,
   colliderOf,
@@ -41,7 +43,6 @@ import {
   withCollider,
   withJoint,
   withScript,
-  type Hook,
   type PhysicsRig,
 } from './rig';
 import { StudioTime } from '../../src/time/StudioTime';
@@ -57,17 +58,10 @@ import { StudioTime } from '../../src/time/StudioTime';
 beforeAll(standInForTheBrowser);
 afterAll(takeTheBrowserBack);
 
-/** What each entity's collider heard, in order, by entity id. */
-const heard = new Map<string, [Hook, string][]>();
-
 // An Ear on every Collider, in registries of this file's own.
-const registries = builtInRegistries();
-earOnEachCollider(registries, (entityId, { hook, other }) =>
-  heard.set(entityId, [...(heard.get(entityId) ?? []), [hook, other]]),
-);
+const registries = gameRegistries();
+const { heard, said } = earOnEachCollider(registries);
 const physicsRig = physicsRigOn(registries);
-
-beforeEach(() => heard.clear());
 
 /** A 30° slope whose own friction, 0.2, holds nothing: tan 30° is 0.58. */
 function slope(): EntityTemplate {
@@ -275,14 +269,14 @@ describe('a collider tuned while running', () => {
     const ball = withBody('sphere', [0, 1, 0]);
     const rig = await physicsRig([floor, ball]);
     rig.run(2);
-    heard.clear();
+    heard(rig, ball).length = 0;
 
     tune(rig, floor.entity.id, { ...colliderOf(floor), isSensor: true });
     rig.run(1);
 
     expect(rig.solved(ball.entity.id).position.y).toBeLessThan(-1);
     // Its contact's end heard as a contact's, then the zone it falls through.
-    expect(heard.get(ball.entity.id)).toEqual([
+    expect(said(rig, ball)).toEqual([
       ['onCollisionExit', floor.entity.id],
       ['onTriggerEnter', floor.entity.id],
       ['onTriggerExit', floor.entity.id],
@@ -315,7 +309,7 @@ describe('a collider tuned while running', () => {
     rig.run(1);
 
     boxes.forEach((box, i) => {
-      expect(rig.solved(box.entity.id).position.distanceTo(rested[i]!)).toBeGreaterThan(0.5);
+      expect(rig.solved(box.entity.id).position.distanceTo(assertDefined(rested[i], 'where it rested'))).toBeGreaterThan(0.5);
     });
   });
 
@@ -522,7 +516,7 @@ describe('a tune the world cannot take', () => {
     const off = await World.play({
       time: new StudioTime(),
       document: sceneWith([ground(), ball]),
-      registries: withoutPhysics(registries),
+      registries: builtInRegistries(),
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
       settings: noOverrides(),
     });

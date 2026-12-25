@@ -1,4 +1,4 @@
-import type { EntityId } from '@three-studio/core';
+import { assertDefined, type EntityId } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   ground,
@@ -40,9 +40,10 @@ describe('a body drawn between ticks', () => {
 
       const drawn = height(rig.drawn(smooth.entity.id));
       expect(drawn).toBeLessThan(smoothWas);
-      if (ticks.length > 1) {
-        expect(drawn).toBeGreaterThanOrEqual(ticks.at(-1)! - 1e-6);
-        expect(drawn).toBeLessThanOrEqual(ticks.at(-2)! + 1e-6);
+      const [last, former] = [assertDefined(ticks.at(-1), 'a tick'), ticks.at(-2)];
+      if (former !== undefined) {
+        expect(drawn).toBeGreaterThanOrEqual(last - 1e-6);
+        expect(drawn).toBeLessThanOrEqual(former + 1e-6);
       }
       smoothWas = drawn;
 

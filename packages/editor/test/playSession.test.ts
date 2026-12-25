@@ -2,13 +2,11 @@ import {
   ASSET_MANIFEST_VERSION,
   PROJECT_FORMAT_VERSION,
   assertDefined,
-  colliderType,
+  cameraType,
   createEmptyScene,
   createEntity,
   createMeshEntity,
-  createPhysicsMaterial,
   createPrefabInstance,
-  createColliderShape,
   createLight,
   createMaterial,
   findComponent,
@@ -22,7 +20,6 @@ import {
   type ComponentTypeId,
   type EntityTemplate,
   type SchemaField,
-  rigidbodyType,
   scriptType,
   defaultSettings,
   decodeScene,
@@ -36,7 +33,6 @@ import {
   unwrap,
   prefabKind,
   materialKind,
-  physicsMaterialKind,
   type LaunchSnapshot,
 } from '@three-studio/core';
 import {
@@ -46,10 +42,11 @@ import {
   Game,
   World,
   inputOf,
-  physicsOf,
 } from '@three-studio/runtime';
 import { Mesh, MeshStandardNodeMaterial, type WebGPURenderer } from 'three/webgpu';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import * as samples from '../../../test/samples/core';
+import { relayIn } from '../../../test/samples/runtime';
 import { selectDirty, selectUndoLabel } from '../src/services/documents';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
 import { serveModels, stubImages } from '../../runtime/test/assetFixtures';
@@ -73,7 +70,7 @@ import {
   type PlayHost,
 } from '../src/viewport/PlaySession';
 import type { Presentation } from '../src/viewport/Presentation';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
 import {
   seed,
@@ -84,7 +81,7 @@ import {
   watchSaves,
 } from './services';
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 
 /*
  * What pressing Play does, and what Stop undoes — above all when the game never
@@ -106,10 +103,7 @@ const project: ProjectFile = {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-/**
- * A start goes through a few awaits. The longest is the physics module, which
- * Rapier's `-compat` build loads under Node in well under a second.
- */
+/** A start goes through a few awaits. */
 async function until(condition: () => boolean, what: string): Promise<void> {
   for (let turn = 0; turn < 400; turn += 1) {
     if (condition()) return;
@@ -133,7 +127,7 @@ function stubHost(): StubHost {
     renderer: null as unknown as WebGPURenderer,
     gameView: { canvas: new EventTarget(), visible: true, width: 16, height: 9 } as unknown as Presentation,
     gameHost: { show() {}, compile: async () => {} },
-    registries: builtInRegistries(),
+    registries: sampledRegistries(),
     assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
     onPlayPressed: () => calls.push('pressed'),
     onPlayStopped: () => calls.push('stopped'),
@@ -165,9 +159,10 @@ function compilesHeld(scripts: ScriptsService): { finish: (index: number, compil
 // The window answers the one scene a script reads from its file.
 const BOSS = { id: fixedId('scene', 'boss-scene'), name: 'Boss', path: 'scenes/boss.scene.json', shadowedBy: null };
 
-/** A body nothing can touch: its own problem, which the first scene does not have. */
+/** Two main cameras: its own problem, which the first scene does not have. */
 function bossScene() {
-  const scene = sceneWith([createEntity('Crate', [rigidbodyType.create()])]);
+  const eye = () => createEntity('Eye', [{ ...cameraType.create(), isMain: true }]);
+  const scene = sceneWith([eye(), eye()]);
   scene.name = 'Boss';
   return scene;
 }
@@ -379,15 +374,11 @@ describe('a play session', () => {
   /**
    * What a start that runs to a real world needs of the browser: `Input` listens
    * on `window`, on `document` and on the game's canvas, which event targets stand
-   * in for. Physics is on, as in Play: Rapier's `-compat` build loads under Node.
-   *
-   * `performance` too: Rapier times each step with the window's clock once there
-   * is a window, and a window without one makes `world.step()` panic with nothing
-   * but `unreachable` to say why.
+   * in for.
    */
   function standInForTheBrowser(): void {
     Object.assign(globalThis, {
-      window: Object.assign(new EventTarget(), { performance }),
+      window: new EventTarget(),
       document: new EventTarget(),
     });
   }
@@ -524,25 +515,10 @@ describe('a play session', () => {
       const boss = first;
 
       expect(reads()).toEqual([BOSS.path]);
-      expect(boss.warnings.some((warning) => warning.includes('"Crate" has a Rigid Body but no Collider'))).toBe(true);
+      expect(boss.warnings.some((warning) => warning.includes('2 cameras are marked main'))).toBe(true);
       // What Boss found while it was built, which its `onWarning` never hears —
       // and none of the first scene's.
       expect(facts().warnings).toEqual(boss.warnings);
-    });
-
-    it('plays a collider with the physics material it links, and does not call it missing', async () => {
-      const ICE = fixedId('asset', 'ice');
-      const cube = createMeshEntity('box');
-      cube.entity.name = 'Cube';
-      cube.components.push({ ...colliderType.create(), materialId: ICE });
-      services.documents.load(sceneWith([cube]));
-      seedDocuments(services.assets, physicsMaterialKind, new Map([[ICE, { ...createPhysicsMaterial(), friction: 0 }]]));
-      watching();
-
-      play();
-      await until(() => live().playWorld !== null, 'the world');
-
-      expect(running().warnings.filter((line) => line.includes('"Cube"'))).toEqual([]);
     });
 
     it('plays a mesh with the shared material it links', async () => {
@@ -563,8 +539,8 @@ describe('a play session', () => {
     });
 
     it('takes a running game down once when the session goes', async () => {
-      // The host owns the world: taking both down freed its physics world twice,
-      // and Rapier throws on the second.
+      // The host owns the world: taking both down freed what a subsystem held
+      // twice, and Rapier throws on the second.
       watching();
       play();
       await until(() => live().playWorld !== null, 'the world');
@@ -1123,7 +1099,7 @@ describe('a play session', () => {
   });
 
   /*
-   * The Inspector tunes the running game during Play: a physics row's value goes
+   * The Inspector tunes the running game during Play: a tunable row's value goes
    * into the running world's document, its own copy, and to the play service,
    * never to the window's document, which the scene lock holds still until Stop.
    * The running world takes it at its next pass, at the end of a frame; no
@@ -1132,15 +1108,8 @@ describe('a play session', () => {
   describe('tuning the running game', () => {
     withBoss();
 
-    const ICE = fixedId('asset', 'ice');
-
-    /** A Cube with a Rigid Body of mass 1 and a Collider, as Add Component makes them. */
-    function cube(name = 'Cube'): EntityTemplate {
-      const template = createMeshEntity('box');
-      template.entity.name = name;
-      template.components.push(rigidbodyType.create(), colliderType.create());
-      return template;
-    }
+    /** An entity with a Relay of gain 1, which the world's subsystem holds. */
+    const mast = (name = 'Mast'): EntityTemplate => createEntity(name, [samples.relayType.create()]);
 
     function componentOf<T extends ComponentDoc['type']>(template: EntityTemplate, type: T) {
       const found = template.components.find((component): component is Extract<ComponentDoc, { type: T }> => component.type === type);
@@ -1148,9 +1117,8 @@ describe('a play session', () => {
       return found;
     }
 
-    /** The running mass of the template's body. */
-    const massOf = (world: World | null, template: EntityTemplate) =>
-      (world === null ? null : physicsOf(world))?.body(template.entity.id)?.mass;
+    /** The gain the template's relay runs at. */
+    const gainOf = (world: World, template: EntityTemplate) => relayIn(world, template.entity.id)?.relay.tuning.gain;
 
     /** A session watching the transport, and the world Play starts. */
     async function playing(): Promise<World> {
@@ -1161,57 +1129,58 @@ describe('a play session', () => {
     }
 
     const tune = (template: EntityTemplate, value: number) =>
-      services.play.tuneComponentField(template.entity.id, componentOf(template, 'rigidbody'), ['mass'], value);
+      services.play.tuneComponentField(template.entity.id, componentOf(template, 'sample.relay'), ['tuning', 'gain'], value);
 
-    it('changes the running body, and nothing in the document', async () => {
-      const box = cube();
-      services.documents.load(sceneWith([box]));
+    it('changes the running relay, and nothing in the document', async () => {
+      const tower = mast();
+      services.documents.load(sceneWith([tower]));
       const world = await playing();
       const revision = services.documents.store.getState().scene.revision;
 
-      tune(box, 5);
+      tune(tower, 5);
       world.reconcile();
 
-      expect(massOf(world, box)).toBeCloseTo(5, 5);
+      expect(gainOf(world, tower)).toBe(5);
       expect(services.documents.store.getState().scene.revision).toBe(revision);
       stop();
       expect(consoleError.mock.calls.flat().some((line) => String(line).includes('round the lock'))).toBe(false);
     });
 
     it('waits for no frame while paused: the running world takes it at the pass the paused viewport runs', async () => {
-      const box = cube();
-      services.documents.load(sceneWith([box]));
+      const tower = mast();
+      services.documents.load(sceneWith([tower]));
       const world = await playing();
       services.play.togglePause();
 
-      tune(box, 5);
-      expect(massOf(world, box)).toBeCloseTo(1, 5);
+      tune(tower, 5);
+      expect(gainOf(world, tower)).toBe(1);
       world.reconcile();
 
-      expect(massOf(world, box)).toBeCloseTo(5, 5);
+      expect(gainOf(world, tower)).toBe(5);
     });
 
-    it('plays a linked physics material with the values tuned on it', async () => {
-      const ice = { ...createPhysicsMaterial(), friction: 0.05 };
+    it('plays a linked asset with the values tuned on it', async () => {
+      const SLOW = fixedId('asset', 'slow');
+      const slow = { ...samples.tuningOf(null), gain: 0.05 };
       const save = vi.fn(async () => {});
-      seedDocuments(services.assets, physicsMaterialKind, new Map([[ICE, ice]]));
-      watchSaves(services.assets).on(physicsMaterialKind, save);
-      const box = cube();
-      const collider = componentOf(box, 'collider');
-      collider.materialId = ICE;
-      services.documents.load(sceneWith([box]));
+      seedDocuments(services.assets, samples.tuningKind, new Map([[SLOW, slow]]));
+      watchSaves(services.assets).on(samples.tuningKind, save);
+      const tower = mast();
+      const relay = componentOf(tower, 'sample.relay');
+      relay.tuningId = SLOW;
+      services.documents.load(sceneWith([tower]));
       const world = await playing();
       const handed = vi.spyOn(world, 'setAssetValues');
 
-      const linked = assertDefined(linkedAsset(registries, services.play, collider, ['material', 'friction']), 'the link');
+      const linked = assertDefined(linkedAsset(registries, services.play, relay, ['tuning', 'gain']), 'the link');
       services.play.tuneLinkedAsset(linked.kind, linked.assetId, linked.path, 0);
 
-      expect(handed).toHaveBeenCalledWith(ICE, { ...ice, friction: 0 });
+      expect(handed).toHaveBeenCalledWith(SLOW, { ...slow, gain: 0 });
       expect(save).not.toHaveBeenCalled();
     });
 
     it('puts a component whose field any type marks tunable into the running game', async () => {
-      // A Light whose intensity tunes: no physics, and nothing in the editor names it.
+      // A Light whose intensity tunes: nothing in the editor names it.
       const intensity: SchemaField = { ...assertDefined(lightType.schema['intensity'], 'the light’s intensity'), tunable: true };
       const tunedLight = { ...lightType, schema: { ...lightType.schema, intensity } };
       const components = new Registry<ComponentTypeId, ComponentDefinition>('component type');
@@ -1230,21 +1199,21 @@ describe('a play session', () => {
       expect(put).toHaveBeenCalledWith(lamp.entity.id, { ...light, intensity: 3 });
     });
 
-    it('tunes several selected bodies together', async () => {
-      const [left, right] = [cube('Left'), cube('Right')];
+    it('tunes several selected relays together', async () => {
+      const [left, right] = [mast('Left'), mast('Right')];
       right.entity.transform.position = [3, 0, 0];
       services.documents.load(sceneWith([left, right]));
       const world = await playing();
 
-      const body = new MultiTarget(registries, services, [left.entity.id, right.entity.id])
+      const relays = new MultiTarget(registries, services, [left.entity.id, right.entity.id])
         .components()
-        .find(({ type }) => type === 'rigidbody');
-      body?.tune(['mass'], 3);
+        .find(({ type }) => type === 'sample.relay');
+      relays?.tune(['tuning', 'gain'], 3);
       world.reconcile();
 
-      expect(massOf(world, left)).toBeCloseTo(3, 5);
-      expect(massOf(world, right)).toBeCloseTo(3, 5);
-      expect(body?.read(['mass'])).toBe(3);
+      expect(gainOf(world, left)).toBe(3);
+      expect(gainOf(world, right)).toBe(3);
+      expect(relays?.read(['tuning', 'gain'])).toBe(3);
     });
 
     it('is kept by a game that restarts the window’s scene, and handed to no other scene', async () => {
@@ -1261,10 +1230,10 @@ describe('a play session', () => {
       const DIRECTOR = fixedId('asset', 'script-director');
       seed(services.scripts.store, { scripts: new Map([[DIRECTOR, Director]]) });
       const director: ScriptComponent = { ...scriptType.create(), assetId: DIRECTOR };
-      const box = cube();
-      services.documents.load(sceneWith([box, createEntity('Director', [director])]));
+      const tower = mast();
+      services.documents.load(sceneWith([tower, createEntity('Director', [director])]));
       const first = await playing();
-      tune(box, 5);
+      tune(tower, 5);
 
       Director.to = 'self';
       first.frame(1 / 60);
@@ -1272,35 +1241,35 @@ describe('a play session', () => {
       await until(() => first.activeScene !== null && first.activeScene !== entry, 'the restarted scene');
       // One world for the whole game: the scene restarts in it.
       expect(live().playWorld).toBe(first);
-      expect(massOf(first, box)).toBeCloseTo(5, 5);
+      expect(gainOf(first, tower)).toBe(5);
 
       const put = vi.spyOn(World.prototype, 'putComponent');
       Director.to = 'Boss';
       first.frame(1 / 60);
       const again = first.activeScene;
       await until(() => first.activeScene !== null && first.activeScene !== again, 'Boss');
-      tune(box, 7);
+      tune(tower, 7);
       expect(put).not.toHaveBeenCalled();
     });
 
     it('is gone at the next Play, which starts from the document', async () => {
-      const box = cube();
-      services.documents.load(sceneWith([box]));
+      const tower = mast();
+      services.documents.load(sceneWith([tower]));
       await playing();
-      tune(box, 5);
+      tune(tower, 5);
       stop();
 
       const next = await playing();
 
-      expect(massOf(next, box)).toBeCloseTo(1, 5);
+      expect(gainOf(next, tower)).toBe(1);
       expect(facts().tuned).toEqual([]);
     });
 
     it('is offered at Stop, and in the Edit menu until the next Play', async () => {
-      const box = cube();
-      services.documents.load(sceneWith([box]));
+      const tower = mast();
+      services.documents.load(sceneWith([tower]));
       await playing();
-      tune(box, 5);
+      tune(tower, 5);
 
       stop();
 
@@ -1318,10 +1287,10 @@ describe('a play session', () => {
     });
 
     it('is dropped when the window shows another scene', async () => {
-      const box = cube();
-      services.documents.load(sceneWith([box]));
+      const tower = mast();
+      services.documents.load(sceneWith([tower]));
       await playing();
-      tune(box, 5);
+      tune(tower, 5);
       stop();
 
       seed(services.project.store, { sceneId: BOSS.id });
@@ -1331,7 +1300,7 @@ describe('a play session', () => {
     });
 
     it('offers nothing when nothing was tuned', async () => {
-      services.documents.load(sceneWith([cube()]));
+      services.documents.load(sceneWith([mast()]));
       await playing();
 
       stop();
@@ -1341,21 +1310,20 @@ describe('a play session', () => {
     });
 
     it('keeps an instance’s tuned field as its override', async () => {
-      const inside = createMeshEntity('sphere');
-      inside.components.push({ ...colliderType.create(), shape: createColliderShape('sphere') });
-      const BALL = fixedId('asset', 'ball');
-      seedDocuments(services.assets, prefabKind, new Map([[BALL, { ...prefabWith('Ball', [inside], inside.entity.id), id: BALL }]]));
-      const instance = createEntity('Ball', [createPrefabInstance(BALL)]);
+      const inside = mast();
+      const BUOY = fixedId('asset', 'buoy');
+      seedDocuments(services.assets, prefabKind, new Map([[BUOY, { ...prefabWith('Buoy', [inside], inside.entity.id), id: BUOY }]]));
+      const instance = createEntity('Buoy', [createPrefabInstance(BUOY)]);
       services.documents.load(sceneWith([instance]));
-      const ball = componentOf(inside, 'collider');
+      const buoy = componentOf(inside, 'sample.relay');
       await playing();
 
-      services.play.tuneComponentField(instancedId(instance.entity.id, inside.entity.id), ball, ['shape'], createColliderShape('capsule'));
+      services.play.tuneComponentField(instancedId(instance.entity.id, inside.entity.id), buoy, ['reach'], samples.reachOf('beam'));
       stop();
       firstAction().onClick();
 
       expect(
-        findComponent(services.documents.content(), instance.entity.id, 'prefabInstance')?.overrides[inside.entity.id]?.components?.[ball.id],
+        findComponent(services.documents.content(), instance.entity.id, 'prefabInstance')?.overrides[inside.entity.id]?.components?.[buoy.id],
       ).toBeDefined();
       expect(selectUndoLabel(services.documents.store.getState())).toBe('Keep tuned values');
     });

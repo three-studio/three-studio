@@ -1,5 +1,4 @@
 import { createMeshEntity, fixedId } from '@three-studio/core';
-import { Box } from 'lucide-react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { currentContext, defineCommand } from '../src/commands/command';
 import { addEntity } from '../src/commands/sceneCommands';
@@ -80,11 +79,6 @@ describe('the kernel’s places', () => {
     ['stage.bottom', ['CaptureHint']],
   ])('%s holds today’s controls in today’s order', (place, controls) => {
     expect(shown(registries, place)).toEqual(controls);
-  });
-
-  it('says what Physics shows, beside its label', () => {
-    const [physics] = toolbarItems(registries, 'play.view');
-    expect(physics?.show).toMatchObject({ icon: Box, hint: expect.stringContaining('as the physics solver holds them') });
   });
 });
 

@@ -6,8 +6,7 @@ import {
   editorSnapRotate,
   fixedId,
   noOverrides,
-  physicsGravity,
-  physicsLayers,
+  renderingExposure,
   renderingShadows,
   scenesPersistent,
   type SceneEntry,
@@ -105,12 +104,6 @@ describe('the pages', () => {
       'rendering.exposure',
       'rendering.batching',
     ]);
-    expect(rowsOf(pageOf(pages, 'Physics'))).toEqual([
-      '§ Simulation',
-      'physics.gravity',
-      '§ Collision',
-      'physics.layers (drawer)',
-    ]);
     expect(rowsOf(pageOf(pages, 'Editor'))).toEqual([
       '§ Snapping',
       'editor.snap.move',
@@ -155,11 +148,7 @@ describe('the pages', () => {
   it('render a page: its title, its category’s page, then its rows, a drawer in place of its setting’s', () => {
     const draft = draftOf({ project: noOverrides(), application: noOverrides() });
     const body = (label: string) => within(createElement(SettingsPageBody, { page: pageOf(settingsPages(registries), label), draft, put: nothing }));
-    const physics = body('Physics');
-    expect(physics).toContain('Gravity');
-    expect(physics).toContain('Simulation');
-    expect(physics).toContain('Collision matrix');
-    expect(physics).toContain('Default');
+    expect(body('Project')).toContain('Simulation');
     expect(body('Rendering')).toContain('Batching');
     // The Project page's own top, which the fresh window has no project for, then the loading scene's drawer.
     expect(body('Project')).toContain('None — swap straight over');
@@ -290,7 +279,7 @@ describe('a derived row', () => {
   });
 
   it('draws nothing for what only a drawer draws', () => {
-    expect(derived(physicsLayers.field, [])).toBe('');
+    expect(derived(scenesPersistent.field, [])).toBe('');
     expect(derived({ type: 'asset', label: 'Model', kind: 'model' }, null)).toBe('');
     expect(derived({ type: 'entity', label: 'Target' }, null)).toBe('');
   });
@@ -307,9 +296,9 @@ describe('a drawer', () => {
   };
 
   it('draws in place of its setting’s row, contained, with nothing to fall back on for a list', () => {
-    const element = rowElement(registries, 'Physics', 'physics.layers');
+    const element = rowElement(registries, 'Project', 'scenes.persistent');
     expect(element.type).toBe(Contained);
-    expect(element.props.contribution).toEqual({ kind: 'setting drawer', id: 'physics.layers' });
+    expect(element.props.contribution).toEqual({ kind: 'setting drawer', id: 'scenes.persistent' });
     expect(element.props.fallback).toBeNull();
   });
 
@@ -341,14 +330,14 @@ describe('a drawer', () => {
 
   it('is given its value by its handle, and puts a change through it', () => {
     const puts: [Setting<unknown>, unknown][] = [];
-    const draft = draftOf({ project: noOverrides(), application: noOverrides() }).put(physicsGravity, [0, -1, 0]);
-    const element = settingDrawer(physicsGravity, ({ value, onChange }) => {
-      expect(value).toEqual([0, -1, 0]);
-      onChange([0, -2, 0]);
+    const draft = draftOf({ project: noOverrides(), application: noOverrides() }).put(renderingExposure, 2);
+    const element = settingDrawer(renderingExposure, ({ value, onChange }) => {
+      expect(value).toBe(2);
+      onChange(3);
       return null;
     }).render(draft, (setting, value) => puts.push([setting, value]));
     renderToStaticMarkup(createElement('div', null, element));
-    expect(puts).toEqual([[physicsGravity, [0, -2, 0]]]);
+    expect(puts).toEqual([[renderingExposure, 3]]);
   });
 });
 
@@ -370,13 +359,13 @@ describe('the draft', () => {
   });
 
   it('names where in a list a refusal is', () => {
-    const draft = fresh().put(physicsLayers, [{ id: 'default', name: 'Default', ignores: [] }, { id: 'x', name: 3, ignores: [] }]);
-    expect(draft.problem(physicsLayers)).toMatch(/^\[1\]\.name: /);
+    const draft = fresh().put(scenesPersistent, [fixedId('scene', 'hud'), 3]);
+    expect(draft.problem(scenesPersistent)).toMatch(/^\[1\]: /);
   });
 
   it('saves each scope’s changes to its own file, the settings put and no others', async () => {
     const sent: { project: SettingsJson[]; application: SettingsJson[] } = { project: [], application: [] };
-    const draft = fresh().put(renderingShadows, false).put(editorSnapMove, 0.25).put(physicsGravity, [0, -3, 0]);
+    const draft = fresh().put(renderingShadows, false).put(editorSnapMove, 0.25).put(renderingExposure, 2);
     await saveSettings(
       {
         project: { setSettings: async (change) => void sent.project.push(change) },
@@ -385,7 +374,7 @@ describe('the draft', () => {
       draft.change(),
     );
     expect(sent).toEqual({
-      project: [{ 'rendering.shadows': false, 'physics.gravity': [0, -3, 0] }],
+      project: [{ 'rendering.shadows': false, 'rendering.exposure': 2 }],
       application: [{ 'editor.snap.move': 0.25 }],
     });
   });

@@ -1,6 +1,7 @@
 import { rigidbodyType } from '@three-studio/core';
 import { Quaternion, Vector3 } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Behaviour } from '../../src/scripting/ScriptHost';
 import {
   block,
   ground,
@@ -9,6 +10,7 @@ import {
   standInForTheBrowser,
   takeTheBrowserBack,
   withBody,
+  withScript,
 } from './rig';
 
 /*
@@ -116,5 +118,24 @@ describe('a teleported body', () => {
     expect(rig.solved(id).quaternion.toArray()).toEqual(solved.quaternion.toArray());
     expect(rig.drawn(id).position.toArray()).toEqual(drawn.position.toArray());
     expect(rig.drawn(id).quaternion.toArray()).toEqual(drawn.quaternion.toArray());
+  });
+
+  it('is there when a script writes its entity’s transform, keeping its speed', async () => {
+    class Moves extends Behaviour {
+      override onUpdate() {
+        if (this.time > 0.1 && this.transform.position.x < 4) this.transform.position.set(5, 5, 0);
+      }
+    }
+    const ball = withScript(withBody('sphere', [0, 5, 0], { gravityScale: 0, interpolate: false }), Moves);
+    const rig = await physicsRig([ball]);
+    rig.body(ball.entity.id).linearVelocity = { x: 2, y: 0, z: 0 };
+
+    rig.run(0.25);
+
+    const { position } = rig.solved(ball.entity.id);
+    expect(position.y).toBeCloseTo(5, 6);
+    expect(position.x).toBeGreaterThan(5);
+    expect(position.x).toBeLessThan(5.3);
+    expect(rig.body(ball.entity.id).linearVelocity.x).toBeCloseTo(2, 6);
   });
 });

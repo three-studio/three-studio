@@ -21,16 +21,15 @@ import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
 import { NULL_ASSET_RESOLVER, type AssetResolver } from '@three-studio/runtime/assets/AssetResolver';
 import { World } from '@three-studio/runtime/world/World';
 import { inputOf } from '@three-studio/runtime/input/inputOf';
-import { physicsOf } from '@three-studio/runtime/physics/physicsOf';
 import { Mesh, type Object3D } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { callsOf } from '../../../test/samples/runtime';
 import { held, sceneWith, settingsWith } from '../../core/test/fixtures';
 import { createConsoleService } from '../src/services/console';
 import { serveModels, stubImages } from '../../runtime/test/assetFixtures';
-import { withoutPhysics } from '../../runtime/test/registries';
 import { digestProjection, type ProjectionDigest } from '../../runtime/test/sceneDigest';
 import { EDITOR_OVERLAYS, createEditorProjection, type EditorProjection } from '../src/viewport/editorProjection';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
 
 /*
@@ -73,7 +72,7 @@ const BRASS = fixedId('asset', 'material-brass');
 const libraries: ReadonlyMap<AssetKind, HeldDocuments> = new Map([held(materialKind, new Map([[BRASS, createMaterial('#b58a3c')]]))]);
 
 /** One window's registries, as both modes are handed them. */
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 
 /**
  * A scene holding one of everything the two modes could disagree about.
@@ -154,7 +153,7 @@ function game(scene: SceneDoc, settings: SettingsValues, assets: AssetCache): Pr
   return World.play({
     time: new StudioTime(),
     document: scene,
-    registries: withoutPhysics(registries),
+    registries,
     assets,
     settings,
     libraries,
@@ -208,7 +207,7 @@ describe('the edit view and Play project a scene the same way', () => {
     world.frame(1 / 60);
 
     expect(world.mode).toBe('edit');
-    expect([physicsOf(world), inputOf(world)]).toEqual([null, null]);
+    expect([callsOf(world), inputOf(world)]).toEqual([null, null]);
     expect(flush).toHaveBeenCalledTimes(1);
     world.dispose();
   });

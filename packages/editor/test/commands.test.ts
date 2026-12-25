@@ -60,7 +60,7 @@ import {
   unpackPrefab,
 } from '../src/commands/prefabCommands';
 import { closeProject, openProject, packageProject, projectSettings } from '../src/commands/projectCommands';
-import { resetLayout, saveLayout, togglePhysicsDebug } from '../src/commands/viewCommands';
+import { overlayToggle, resetLayout, saveLayout } from '../src/commands/viewCommands';
 import {
   deleteScene,
   duplicateScene,
@@ -232,13 +232,21 @@ describe('a command whose code throws', () => {
 
 describe("an overlay's toggle, made from the overlay", () => {
   it('is always able, checked once run, and unchecked again', () => {
-    expect(togglePhysicsDebug.can(context())).toBe(true);
-    expect(togglePhysicsDebug.label(context())).toBe('Physics');
-    expect(togglePhysicsDebug.checked?.(context())).toBe(false);
-    togglePhysicsDebug.run(context());
-    expect(togglePhysicsDebug.checked?.(context())).toBe(true);
-    togglePhysicsDebug.run(context());
-    expect(togglePhysicsDebug.checked?.(context())).toBe(false);
+    const undrawn = (): never => {
+      throw new Error('no game to draw it over');
+    };
+    const toggle = overlayToggle(
+      { id: fixedId('worldOverlay', 'sample.heat'), create: undrawn },
+      { id: fixedId('command', 'sample.toggleHeat'), label: 'Heat' },
+    );
+
+    expect(toggle.can(context())).toBe(true);
+    expect(toggle.label(context())).toBe('Heat');
+    expect(toggle.checked?.(context())).toBe(false);
+    toggle.run(context());
+    expect(toggle.checked?.(context())).toBe(true);
+    toggle.run(context());
+    expect(toggle.checked?.(context())).toBe(false);
   });
 });
 

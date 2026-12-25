@@ -1,4 +1,5 @@
 import {
+  assertDefined,
   createEntity,
   createJointMotion,
   type EntityId,
@@ -10,8 +11,8 @@ import {
   type Vec3,
 } from '@three-studio/core';
 import { Euler, Quaternion, Vector3 } from 'three/webgpu';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { builtInRegistries } from '../registries';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { gameRegistries } from './registries';
 import {
   block,
   earOnEachCollider,
@@ -33,17 +34,10 @@ import { physicsOf } from '../../src/physics/physicsOf';
 beforeAll(standInForTheBrowser);
 afterAll(takeTheBrowserBack);
 
-/** Whom each entity's collider heard start touching, by entity id. */
-const heard = new Map<string, string[]>();
-
 // An Ear on every Collider, in registries of this file's own.
-const registries = builtInRegistries();
-earOnEachCollider(registries, (entityId, { hook, other }) => {
-  if (hook === 'onCollisionEnter') heard.set(entityId, [...(heard.get(entityId) ?? []), other]);
-});
+const registries = gameRegistries();
+const { said } = earOnEachCollider(registries);
 const physicsRig = physicsRigOn(registries);
-
-beforeEach(() => heard.clear());
 
 /** A hinge or a slider on this axis, its limits and its motor as given and otherwise as made. */
 function hinge(axis: Vec3, limits?: Partial<JointLimits>, motor?: Partial<JointMotor>): JointMotion {
@@ -214,7 +208,7 @@ describe('a joint', () => {
       if (before > 0 && x <= 0) crossings.push((frame + before / (before - x)) / 60);
       before = x;
     }
-    const period = (crossings.at(-1)! - crossings[0]!) / (crossings.length - 1);
+    const period = (assertDefined(crossings.at(-1), 'a crossing') - assertDefined(crossings[0], 'a crossing')) / (crossings.length - 1);
     expect(crossings.length).toBeGreaterThan(3);
     expect(Math.abs(period / (2 * Math.PI * Math.sqrt(1 / 100)) - 1)).toBeLessThan(0.01);
   });
@@ -248,8 +242,8 @@ describe('a joint', () => {
 
     expect(rig.solved(first.entity.id).position.distanceTo(new Vector3(0, 2, 0))).toBeLessThan(1e-6);
     expect(rig.solved(second.entity.id).position.distanceTo(new Vector3(0.6, 2, 0))).toBeLessThan(1e-6);
-    expect(heard.get(first.entity.id)).toBeUndefined();
-    expect(heard.get(second.entity.id)).toBeUndefined();
+    expect(said(rig, first)).toEqual([]);
+    expect(said(rig, second)).toEqual([]);
   });
 
   it('a hinge stops at its limits, measured from where it was built', async () => {
@@ -334,7 +328,7 @@ describe('a joint', () => {
 
     const apart = rig.solved(first.entity.id).position.distanceTo(rig.solved(second.entity.id).position);
     expect(apart - 0.6).toBeGreaterThan(0.02);
-    expect(heard.get(first.entity.id)).toContain(second.entity.id);
+    expect(said(rig, first)).toContainEqual(['onCollisionEnter', second.entity.id]);
   });
 
   it('a hinge reads its angle from where it was built, right-handed about its axis', async () => {

@@ -5,8 +5,8 @@ import { World } from '../../src/world/World';
 import { AssetCache } from '../../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../../src/assets/AssetResolver';
 import type { DebugLines } from '../../src/physics/PhysicsWorld';
-import { physicsDebugLines } from '../../src/physics/physicsOf';
-import { builtInRegistries, withoutPhysics } from '../registries';
+import { physicsDebugLines, physicsOf } from '../../src/physics/physicsOf';
+import { builtInRegistries } from '../registries';
 import { ground, physicsRig, standInForTheBrowser, takeTheBrowserBack, withBody, withJoint } from './rig';
 import { StudioTime } from '../../src/time/StudioTime';
 
@@ -74,12 +74,13 @@ describe('the debug view', () => {
     const world = await World.play({
       time: new StudioTime(),
       document: sceneWith(scene().entities),
-      registries: withoutPhysics(registries),
+      registries,
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
       settings: noOverrides(),
     });
     onTestFinished(() => world.dispose());
 
+    expect(physicsOf(world)).toBeNull();
     expect(physicsDebugLines(world)).toBeNull();
   });
 });

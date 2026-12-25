@@ -11,7 +11,7 @@ import {
 import { activateRuntime, createRuntimeRegistries } from '@three-studio/runtime';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { held } from '../../../packages/core/test/fixtures';
-import { standInForTheBrowser, takeTheBrowserBack } from '../../../packages/runtime/test/physics/rig';
+import { standInForTheBrowser, takeTheBrowserBack } from '../../../packages/runtime/test/worldRig';
 import { authoredScripts, playedLog } from './authoredScripts';
 
 /*

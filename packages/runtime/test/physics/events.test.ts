@@ -1,10 +1,10 @@
 import { createDefaultLayer, physicsLayers, type EntityTemplate } from '@three-studio/core';
 import { Vector3 } from 'three/webgpu';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Collision, Vec3Like } from '../../src/physics/PhysicsApi';
 import { Behaviour } from '../../src/scripting/ScriptHost';
-import { physicsOf } from '../../src/physics/physicsOf';
-import { builtInRegistries } from '../registries';
+import { collisionsOf, physicsOf } from '../../src/physics/physicsOf';
+import { gameRegistries } from './registries';
 import {
   block,
   colliderOf,
@@ -20,8 +20,8 @@ import {
   withBody,
   withCollider,
   withScript,
-  type Heard,
   type Hook,
+  type PhysicsRig,
 } from './rig';
 import { settingsWith } from '../../../core/test/fixtures';
 
@@ -34,24 +34,14 @@ import { settingsWith } from '../../../core/test/fixtures';
 beforeAll(standInForTheBrowser);
 afterAll(takeTheBrowserBack);
 
-/** What each entity's Ear heard, in order, by entity id. */
-const heard = new Map<string, Heard[]>();
-
 // Registries of this file's own, so the Ear reaches no other file's worlds.
-const registries = builtInRegistries();
-earOnEachCollider(registries, (entityId, entry) => heard.set(entityId, [...(heard.get(entityId) ?? []), entry]));
+const registries = gameRegistries();
+const { heard, said } = earOnEachCollider(registries);
 const physicsRig = physicsRigOn(registries);
 
-beforeEach(() => heard.clear());
-
-/** Each hook the template's Ear heard, and whom from. */
-function said(template: EntityTemplate): [Hook, string][] {
-  return (heard.get(template.entity.id) ?? []).map(({ hook, other }) => [hook, other]);
-}
-
 /** The one collision the template's Ear heard. */
-function collisionOf(template: EntityTemplate): Collision {
-  const [only, ...more] = heard.get(template.entity.id) ?? [];
+function collisionOf(rig: PhysicsRig, template: EntityTemplate): Collision {
+  const [only, ...more] = heard(rig, template);
   if (!only?.collision || more.length > 0) {
     throw new Error(`"${template.entity.name}" heard ${more.length + (only ? 1 : 0)} things, not one collision.`);
   }
@@ -71,19 +61,19 @@ describe('collision and trigger events', () => {
     for (let frame = 0; frame < 60; frame++) {
       const speed = Math.abs(rig.body(ball.entity.id).linearVelocity.y);
       rig.run(1 / 60);
-      if (landing === null && said(ball).length > 0) landing = speed;
+      if (landing === null && said(rig, ball).length > 0) landing = speed;
     }
     if (landing === null) throw new Error('The ball was never heard landing.');
 
     // Stopped from its speed, and held up against its weight through the tick.
     const impulse = 2 * landing + (2 * 9.81) / 60;
-    const onBall = collisionOf(ball);
+    const onBall = collisionOf(rig, ball);
     expect(onBall.other.id).toBe(floor.entity.id);
     expect(at(onBall.point).length()).toBeLessThan(1e-3);
     expect(at(onBall.normal).distanceTo(new Vector3(0, 1, 0))).toBeLessThan(1e-6);
     expect(Math.abs(onBall.impulse - impulse)).toBeLessThan(1e-2);
 
-    const onFloor = collisionOf(floor);
+    const onFloor = collisionOf(rig, floor);
     expect(onFloor.other.id).toBe(ball.entity.id);
     expect(at(onFloor.point).distanceTo(at(onBall.point))).toBeLessThan(1e-9);
     expect(at(onFloor.normal).distanceTo(new Vector3(0, -1, 0))).toBeLessThan(1e-6);
@@ -98,7 +88,7 @@ describe('collision and trigger events', () => {
 
     rig.run(5);
 
-    const heardByBall = said(ball);
+    const heardByBall = said(rig, ball);
     const alternating = heardByBall.map((_, i): [Hook, string] => [
       i % 2 === 0 ? 'onCollisionEnter' : 'onCollisionExit',
       floor.entity.id,
@@ -115,11 +105,11 @@ describe('collision and trigger events', () => {
 
     rig.run(3);
 
-    expect(said(zone)).toEqual([
+    expect(said(rig, zone)).toEqual([
       ['onTriggerEnter', ball.entity.id],
       ['onTriggerExit', ball.entity.id],
     ]);
-    expect(said(ball)).toEqual([
+    expect(said(rig, ball)).toEqual([
       ['onTriggerEnter', zone.entity.id],
       ['onTriggerExit', zone.entity.id],
       ['onCollisionEnter', floor.entity.id],
@@ -144,16 +134,16 @@ describe('collision and trigger events', () => {
     rig.run(4);
 
     expect(rig.solved(box.entity.id).position.x).toBeGreaterThan(4.5);
-    expect(said(zone)).toEqual([
+    expect(said(rig, zone)).toEqual([
       ['onTriggerEnter', box.entity.id],
       ['onTriggerExit', box.entity.id],
     ]);
-    expect(said(box)).toEqual([
+    expect(said(rig, box)).toEqual([
       ['onTriggerEnter', zone.entity.id],
       ['onTriggerExit', zone.entity.id],
     ]);
-    expect(said(overlapping)).toEqual([]);
-    expect(said(further)).toEqual([]);
+    expect(said(rig, overlapping)).toEqual([]);
+    expect(said(rig, further)).toEqual([]);
   });
 
   it("a child's collider is heard by the child and by the body it rides, once each", async () => {
@@ -167,10 +157,10 @@ describe('collision and trigger events', () => {
 
     // The wheel landed, and the cart above it touched nothing itself.
     expect(Math.abs(rig.solved(cart.entity.id).position.y - 2)).toBeLessThan(0.02);
-    expect(said(wheel)).toEqual([['onCollisionEnter', floor.entity.id]]);
-    expect(said(cart)).toEqual([['onCollisionEnter', floor.entity.id]]);
+    expect(said(rig, wheel)).toEqual([['onCollisionEnter', floor.entity.id]]);
+    expect(said(rig, cart)).toEqual([['onCollisionEnter', floor.entity.id]]);
     // The floor hears the collider's entity, not its body's.
-    expect(said(floor)).toEqual([['onCollisionEnter', wheel.entity.id]]);
+    expect(said(rig, floor)).toEqual([['onCollisionEnter', wheel.entity.id]]);
     // Heard by the cart as the body the wheel rides, not through a body of the wheel's.
     expect(physicsOf(rig.world)?.body(wheel.entity.id)).toBeNull();
   });
@@ -182,18 +172,18 @@ describe('collision and trigger events', () => {
     const body = rig.body(ball.entity.id);
 
     rig.run(1 / 60);
-    expect(said(ball)).toEqual([['onTriggerEnter', zone.entity.id]]);
+    expect(said(rig, ball)).toEqual([['onTriggerEnter', zone.entity.id]]);
 
     body.enabled = false;
     rig.run(1 / 60);
-    expect(said(ball)).toEqual([
+    expect(said(rig, ball)).toEqual([
       ['onTriggerEnter', zone.entity.id],
       ['onTriggerExit', zone.entity.id],
     ]);
 
     body.enabled = true;
     rig.run(1 / 60);
-    expect(said(ball)).toEqual([
+    expect(said(rig, ball)).toEqual([
       ['onTriggerEnter', zone.entity.id],
       ['onTriggerExit', zone.entity.id],
       ['onTriggerEnter', zone.entity.id],
@@ -210,16 +200,16 @@ describe('collision and trigger events', () => {
     rig.press('KeyW');
     rig.run(1.5);
 
-    expect(said(zone)).toEqual([
+    expect(said(rig, zone)).toEqual([
       ['onTriggerEnter', walker.entity.id],
       ['onTriggerExit', walker.entity.id],
     ]);
-    expect(said(walker)).toEqual([
+    expect(said(rig, walker)).toEqual([
       ['onTriggerEnter', zone.entity.id],
       ['onTriggerExit', zone.entity.id],
     ]);
     // A standing character touches nothing: its controller keeps a gap.
-    expect(said(floor)).toEqual([]);
+    expect(said(rig, floor)).toEqual([]);
   });
 
   it('a ball rolling into a standing player is heard by both', async () => {
@@ -231,8 +221,8 @@ describe('collision and trigger events', () => {
     rig.body(ball.entity.id).linearVelocity = { x: 0, y: 0, z: 4 };
     rig.run(1.5);
 
-    expect(said(walker)).toContainEqual(['onCollisionEnter', ball.entity.id]);
-    expect(said(ball)).toContainEqual(['onCollisionEnter', walker.entity.id]);
+    expect(said(rig, walker)).toContainEqual(['onCollisionEnter', ball.entity.id]);
+    expect(said(rig, ball)).toContainEqual(['onCollisionEnter', walker.entity.id]);
   });
 
   it('a ball the player walks into is heard by neither', async () => {
@@ -247,8 +237,8 @@ describe('collision and trigger events', () => {
     rig.run(1.5);
 
     expect(rig.solved(ball.entity.id).position.z).toBeLessThan(-3);
-    expect(said(walker)).toEqual([]);
-    expect(said(ball).filter(([, other]) => other === walker.entity.id)).toEqual([]);
+    expect(said(rig, walker)).toEqual([]);
+    expect(said(rig, ball).filter(([, other]) => other === walker.entity.id)).toEqual([]);
   });
 
   it('a sensor hears only what its layer touches', async () => {
@@ -264,11 +254,11 @@ describe('collision and trigger events', () => {
 
     rig.run(3);
 
-    expect(said(zone)).toEqual([
+    expect(said(rig, zone)).toEqual([
       ['onTriggerEnter', seen.entity.id],
       ['onTriggerExit', seen.entity.id],
     ]);
-    expect(said(unseen).filter(([, other]) => other === zone.entity.id)).toEqual([]);
+    expect(said(rig, unseen).filter(([, other]) => other === zone.entity.id)).toEqual([]);
     // Through the zone, onto the ground its layer still touches.
     expect(Math.abs(rig.solved(unseen.entity.id).position.y - 0.5)).toBeLessThan(0.02);
   });
@@ -285,8 +275,8 @@ describe('collision and trigger events', () => {
     rig.run(1);
 
     expect(rig.solved(ball.entity.id).position.y).toBeLessThan(-1);
-    expect(said(ball)).toEqual([]);
-    expect(said(floor)).toEqual([]);
+    expect(said(rig, ball)).toEqual([]);
+    expect(said(rig, floor)).toEqual([]);
   });
 
   it('what touches when the world is built is heard once, at the first tick', async () => {
@@ -294,13 +284,28 @@ describe('collision and trigger events', () => {
     const ball = withBody('sphere', [0, 0.5, 0], { interpolate: false });
     const rig = await physicsRig([floor, ball]);
 
-    expect(said(ball)).toEqual([]);
+    expect(said(rig, ball)).toEqual([]);
     rig.run(1 / 60);
-    expect(said(ball)).toEqual([['onCollisionEnter', floor.entity.id]]);
-    expect(said(floor)).toEqual([['onCollisionEnter', ball.entity.id]]);
+    expect(said(rig, ball)).toEqual([['onCollisionEnter', floor.entity.id]]);
+    expect(said(rig, floor)).toEqual([['onCollisionEnter', ball.entity.id]]);
 
     rig.run(1);
-    expect(said(ball)).toHaveLength(1);
-    expect(said(floor)).toHaveLength(1);
+    expect(said(rig, ball)).toHaveLength(1);
+    expect(said(rig, floor)).toHaveLength(1);
+  });
+
+  it('are published to a child’s entity first, then to its body’s', async () => {
+    const cart = withBody('box', [0, 3, 0], { lockRotation: { x: true, y: true, z: true } });
+    const wheel = withCollider('sphere', [0, -1.5, 0]);
+    nest(cart, wheel);
+    const rig = await physicsRig([cart, wheel, ground()]);
+    const heard: string[] = [];
+    // Listened on body first: the order is physics', not the listeners'.
+    collisionsOf(rig.world)?.listen(cart.entity.id, (touch) => heard.push(`cart ${touch.kind}`));
+    collisionsOf(rig.world)?.listen(wheel.entity.id, (touch) => heard.push(`wheel ${touch.kind}`));
+
+    rig.run(2);
+
+    expect(heard).toEqual(['wheel collisionEnter', 'cart collisionEnter']);
   });
 });

@@ -3,7 +3,7 @@ import { noOverrides, type EntityId } from '@three-studio/core';
 import { AssetCache, NULL_ASSET_RESOLVER, StudioTime, World, type RuntimeRegistries } from '@three-studio/runtime';
 import { sceneWith } from '../../packages/core/test/fixtures';
 import { nodesOf, withHeap, type Heap } from '../../packages/runtime/test/heap';
-import { standInCanvas } from '../../packages/runtime/test/physics/rig';
+import { standInCanvas } from '../../packages/runtime/test/worldRig';
 import { baseScene, type ModuleBench } from './moduleBench';
 
 /** What a module costs a world in Node: what the machine it is read on does not change. */

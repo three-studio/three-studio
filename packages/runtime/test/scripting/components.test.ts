@@ -9,11 +9,12 @@ import {
 } from '@three-studio/core';
 import { Light, type Object3D } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { physicsOf } from '../../src/physics/physicsOf';
+import { heightOf } from '../../../../test/samples/runtime';
 import type { Entity } from '../../src/scripting/Entity';
 import { worldScriptsOf } from '../../src/scripting/ScriptWorld';
 import type { World } from '../../src/world/World';
-import { physicsRig, standInForTheBrowser, takeTheBrowserBack } from '../physics/rig';
+import { sampledRegistries } from '../registries';
+import { standInForTheBrowser, takeTheBrowserBack, worldRigOn } from '../worldRig';
 
 /*
  * A script reads a component of the running world's document, frozen, and
@@ -24,6 +25,8 @@ import { physicsRig, standInForTheBrowser, takeTheBrowserBack } from '../physics
 
 beforeAll(standInForTheBrowser);
 afterAll(takeTheBrowserBack);
+
+const worldRig = worldRigOn(sampledRegistries());
 
 function handle(world: World, id: EntityId): Entity {
   return assertDefined(worldScriptsOf(world)?.entity(id), `the handle of ${id}`);
@@ -44,8 +47,8 @@ function named<T extends { entity: { name: string } }>(template: T, name: string
  * A running world of these entities, its scene's own diagnostics — no camera,
  * no light — set aside: what it warns of after is the script's.
  */
-async function running(templates: Parameters<typeof physicsRig>[0]): Promise<World> {
-  const { world } = await physicsRig(templates);
+async function running(templates: Parameters<typeof worldRig>[0]): Promise<World> {
+  const { world } = await worldRig(templates);
   world.warnings.length = 0;
   return world;
 }
@@ -54,7 +57,7 @@ describe('a component, through an entity’s handle', () => {
   it('is read as the running document holds it, frozen all through, and is none where the entity holds none', async () => {
     const lamp = createLightEntity('point');
     const bare = createEntity('Bare');
-    const { world } = await physicsRig([lamp, bare]);
+    const { world } = await worldRig([lamp, bare]);
 
     const light = assertDefined(handle(world, lamp.entity.id).getComponent('light'), 'the light');
 
@@ -105,20 +108,20 @@ describe('a component, through an entity’s handle', () => {
 
   it('is added with what its type requires, which the frame’s pass builds', async () => {
     const crate = createMeshEntity('box');
-    const { world } = await physicsRig([crate]);
+    const { world } = await worldRig([crate]);
     const entity = handle(world, crate.entity.id);
 
-    const body = entity.addComponent('rigidbody');
+    const relay = entity.addComponent('sample.relay');
 
-    expect(body?.type).toBe('rigidbody');
-    expect(Object.isFrozen(body)).toBe(true);
-    expect(body).toBe(entity.getComponent('rigidbody'));
-    expect(entity.getComponent('collider')).not.toBeNull();
-    expect(physicsOf(world)?.body(crate.entity.id)).toBeNull();
+    expect(relay?.type).toBe('sample.relay');
+    expect(Object.isFrozen(relay)).toBe(true);
+    expect(relay).toBe(entity.getComponent('sample.relay'));
+    expect(entity.getComponent('sample.beacon')).not.toBeNull();
+    expect(heightOf(world, crate.entity.id)).toBeNull();
 
     world.frame(world.fixedStep);
 
-    expect(physicsOf(world)?.body(crate.entity.id)).not.toBeNull();
+    expect(heightOf(world, crate.entity.id)).not.toBeNull();
   });
 
   it('is not added beside what refuses it, and the script told', async () => {
@@ -135,7 +138,7 @@ describe('a component, through an entity’s handle', () => {
 
   it('is taken off, and its drawing at the frame’s pass', async () => {
     const lamp = createLightEntity('point');
-    const { world } = await physicsRig([lamp]);
+    const { world } = await worldRig([lamp]);
     const entity = handle(world, lamp.entity.id);
     const light = assertDefined(entity.getComponent('light'), 'the light');
 
@@ -159,7 +162,7 @@ describe('a component, through an entity’s handle', () => {
 
     expect(entity.getComponent('light')).toBeNull();
     expect(entity.setComponent({ ...light, intensity: 3 })).toBe(false);
-    expect(entity.addComponent('rigidbody')).toBeNull();
+    expect(entity.addComponent('sample.relay')).toBeNull();
     expect(entity.removeComponent(light)).toBe(false);
     expect(world.warnings).toEqual([]);
   });

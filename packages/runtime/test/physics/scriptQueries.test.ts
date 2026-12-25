@@ -1,5 +1,5 @@
 import { createDefaultLayer, createEntity, physicsLayers, type CollisionLayer } from '@three-studio/core';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sceneWith, settingsWith } from '../../../core/test/fixtures';
 import type { RaycastHit } from '../../src/physics/PhysicsApi';
 import type { Entity } from '../../src/scripting/Entity';
@@ -25,13 +25,6 @@ import {
 
 beforeAll(standInForTheBrowser);
 afterAll(takeTheBrowserBack);
-
-/** What the scripts found, in order. */
-const found: unknown[] = [];
-
-beforeEach(() => {
-  found.length = 0;
-});
 
 const layers: CollisionLayer[] = [createDefaultLayer(), { id: 'p1', name: 'Pickups', ignores: [] }];
 
@@ -59,6 +52,7 @@ describe("a script's queries", () => {
   });
 
   it("find a layer's id by its name, and a magnet sees the sensors on it", async () => {
+    const found: unknown[] = [];
     class Magnet extends Behaviour {
       override onStart() {
         const pickups = this.physics.layers.find((layer) => layer.name === 'Pickups')?.id;
@@ -77,6 +71,7 @@ describe("a script's queries", () => {
   });
 
   it('that ask for a layer by its name are told so, once', async () => {
+    const found: unknown[] = [];
     class Seeker extends Behaviour {
       override onFixedUpdate() {
         found.push(this.physics.overlapSphere({ x: 0, y: 1, z: 0 }, 4, { layers: ['Pickups'], sensors: true }));

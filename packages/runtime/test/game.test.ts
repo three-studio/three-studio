@@ -36,8 +36,8 @@ import type { SystemDefinition } from '../src/systems/ComponentSystem';
 import { StudioTime } from '../src/time/StudioTime';
 import type { World, WorldRegistries } from '../src/world/World';
 import { serveModels, stubImages, type ModelServer } from './assetFixtures';
-import { bundleOf, standInForTheBrowser, takeTheBrowserBack, withScript } from './physics/rig';
-import { builtInRegistries, withoutPhysics } from './registries';
+import { builtInRegistries } from './registries';
+import { bundleOf, standInForTheBrowser, takeTheBrowserBack, withScript } from './worldRig';
 
 /*
  * A game: one world for the whole of it, into which each scene loads, starts
@@ -86,8 +86,7 @@ function gameOf(
         return structuredClone(found);
       },
     },
-    // Rapier is not what this is about, and it is the one slow thing to load.
-    registries: extra.registries ?? withoutPhysics(registries),
+    registries: extra.registries ?? registries,
     scripts: extra.scripts ?? new Map(),
     assets: extra.assets ?? new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
     libraries: extra.libraries,
@@ -167,7 +166,7 @@ const lights = () => Array.from({ length: 8 }, () => createLightEntity('point'))
 
 /** Registries whose worlds take 5 ms to draw each light, saying so in `log`: a scene's build is its drawing. */
 function slowLights(log: string[]): WorldRegistries {
-  const base = withoutPhysics(builtInRegistries());
+  const base = builtInRegistries();
   const systems = new Registry<ComponentTypeId, SystemDefinition>('system');
   for (const definition of base.systems.values()) {
     if (definition.id !== 'light') {
@@ -463,7 +462,7 @@ describe('what a document of a module’s kind names', () => {
     });
     const relay = createEntity('Relay', [{ ...samples.relayType.create(), tuningId: TUNING }]);
     const libraries = new Map([held(samples.tuningKind, new Map([[TUNING, samples.tuningOf(SIGNAL)]]))]);
-    const game = gameOf({ Empty: scene('Empty') }, { assets, libraries, registries: withoutPhysics(registries) });
+    const game = gameOf({ Empty: scene('Empty') }, { assets, libraries, registries });
 
     await game.start('Level', scene('Level', relay));
 
@@ -514,7 +513,7 @@ describe('what a scene can instantiate', () => {
         assets,
         scripts: bundleOf([spawner]),
         libraries: new Map([held(prefabKind, new Map([[CRATE, prefab]]))]),
-        registries: withoutPhysics(registries),
+        registries,
       },
     );
     await game.start('Level', scene('Level', spawner));

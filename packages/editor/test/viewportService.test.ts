@@ -1,7 +1,6 @@
 import { fixedId } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import { TRANSFORM_SPACES } from '../src/services/viewportState';
-import { physicsDebugOverlay } from '../src/viewport/PhysicsDebug';
 import { testServices } from './services';
 
 /*
@@ -37,14 +36,15 @@ describe("the viewport service's state", () => {
   });
 
   it("is one window's: a toggle in one leaves the other's as it was", () => {
+    const overlay = fixedId('worldOverlay', 'sample.overlay');
     const first = testServices().viewport;
     const second = testServices().viewport;
     first.toggleGrid();
-    first.toggleOverlay(physicsDebugOverlay.id);
+    first.toggleOverlay(overlay);
     first.setTool(fixedId('viewportTool', 'rotate'));
 
     expect(first.store.getState()).toMatchObject({ showGrid: false, tool: 'rotate' });
-    expect([...first.store.getState().overlays]).toEqual([physicsDebugOverlay.id]);
+    expect([...first.store.getState().overlays]).toEqual([overlay]);
     expect(second.store.getState()).toMatchObject({ showGrid: true, tool: 'translate' });
     expect(second.store.getState().overlays.size).toBe(0);
   });

@@ -1,36 +1,29 @@
 import {
   assertDefined,
-  colliderType,
   createCoreRegistries,
   createEntity,
   createMaterial,
   createMeshComponent,
-  createPhysicsMaterial,
   findComponent,
   fixedId,
   meshType,
-  rigidbodyType,
   type AssetId,
-  type ColliderComponent,
   type ComponentDefinition,
   type CoreRegistries,
   type EntityId,
   type MaterialDef,
   type MeshComponent,
-  type PhysicsMaterialDef,
   materialKind,
-  physicsMaterialKind,
 } from '@three-studio/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { selectUndoLabel } from '../src/services/documents';
 import { sceneWith } from '../../core/test/fixtures';
-import { paneEntriesFor } from '../src/inspector/panes';
 import { editLinkedAsset, effectiveComponent, linkedAsset } from '../src/inspector/buildInspector';
-import { isAction, type ActionSpec } from '../src/inspector/schema';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { testServices, seedDocuments, watchSaves } from './services';
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 const services = testServices({ registries });
 
 /*
@@ -40,12 +33,11 @@ const services = testServices({ registries });
  * what each type's schema declares (`linkedBy`), and nothing else.
  */
 
-const ice = { ...createPhysicsMaterial(), friction: 0.05 };
+const slow = { ...samples.tuningOf(null), gain: 0.05 };
 const stone = createMaterial('#777777');
-const ICE = fixedId('asset', 'ice');
+const SLOW = fixedId('asset', 'slow');
 const STONE = fixedId('asset', 'stone');
 const GONE = fixedId('asset', 'gone');
-const NEW_PHYSICS_MATERIAL = fixedId('asset', 'new-physics-material');
 
 /** Every promise already settled has run its callbacks: each file write asked has landed. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -59,18 +51,16 @@ const saves = {
   saveMaterial: vi.fn((assetId: AssetId, material: MaterialDef) => {
     seedDocuments(services.assets, materialKind, new Map(services.assets.library(materialKind).documents).set(assetId, material));
   }),
-  savePhysicsMaterial: vi.fn((assetId: AssetId, material: PhysicsMaterialDef) => {
-    seedDocuments(services.assets, physicsMaterialKind, new Map(services.assets.library(physicsMaterialKind).documents).set(assetId, material));
+  saveTuning: vi.fn((assetId: AssetId, tuning: samples.RelayComponent['tuning']) => {
+    seedDocuments(services.assets, samples.tuningKind, new Map(services.assets.library(samples.tuningKind).documents).set(assetId, tuning));
   }),
-  createDocument: vi.spyOn(services.assets, 'createDocument').mockImplementation(async () => NEW_PHYSICS_MATERIAL),
 };
-watchSaves(services.assets).on(materialKind, saves.saveMaterial).on(physicsMaterialKind, saves.savePhysicsMaterial);
+watchSaves(services.assets).on(materialKind, saves.saveMaterial).on(samples.tuningKind, saves.saveTuning);
 
 beforeEach(() => {
   for (const save of Object.values(saves)) save.mockClear();
   seedDocuments(services.assets, materialKind, new Map([[STONE, stone]]));
-  seedDocuments(services.assets, physicsMaterialKind, new Map([[ICE, ice]]));
-  services.dialogs.cancel();
+  seedDocuments(services.assets, samples.tuningKind, new Map([[SLOW, slow]]));
 });
 
 /** Registries holding this one definition, for a type declared otherwise than the built-in. */
@@ -80,11 +70,12 @@ function registriesOf(definition: ComponentDefinition): CoreRegistries {
   return made;
 }
 
-/** A Cube whose Collider grips by its own 0.7, linking `materialId`. */
-function cubeLinking(materialId: AssetId | null): EntityId {
-  const cube = createEntity('Cube', [{ ...colliderType.create(), materialId }]);
-  services.documents.load(sceneWith([cube]));
-  return cube.entity.id;
+/** A Mast whose Relay comes down by its own 0.7, linking `tuningId`. */
+function mastLinking(tuningId: AssetId | null): EntityId {
+  const relay = { ...samples.relayType.create(), tuningId, tuning: { ...samples.tuningOf(null), gain: 0.7 } };
+  const mast = createEntity('Mast', [relay]);
+  services.documents.load(sceneWith([mast]));
+  return mast.entity.id;
 }
 
 /** A Cube whose Mesh links `materialId`. */
@@ -94,44 +85,44 @@ function meshLinking(materialId: AssetId | null): EntityId {
   return cube.entity.id;
 }
 
-const colliderOf = (entityId: EntityId): ColliderComponent =>
-  assertDefined(findComponent(services.documents.content(), entityId, 'collider'), 'its collider');
+const relayOf = (entityId: EntityId): samples.RelayComponent =>
+  assertDefined(findComponent(services.documents.content(), entityId, 'sample.relay'), 'its relay');
 const meshOf = (entityId: EntityId): MeshComponent =>
   assertDefined(findComponent(services.documents.content(), entityId, 'mesh'), 'its mesh');
 
-describe('a linked physics material', () => {
-  it('a collider linked to a physics material shows its values, and an edit goes to the asset in one undo step', async () => {
-    const cube = cubeLinking(ICE);
+describe('a linked document of any kind', () => {
+  it('a relay linked to a tuning shows its values, and an edit goes to the asset in one undo step', async () => {
+    const mast = mastLinking(SLOW);
 
-    const effective = effectiveComponent(registries, services.play, cube, colliderOf(cube));
-    expect(effective.type === 'collider' && effective.material).toEqual(ice);
-    const linked = assertDefined(linkedAsset(registries, services.play, colliderOf(cube), ['material', 'friction']), 'the link');
-    expect(linked).toMatchObject({ kind: 'physicsMaterial', assetId: ICE, path: ['friction'], noun: 'physics material' });
+    const effective = effectiveComponent(registries, services.play, mast, relayOf(mast));
+    expect(effective.type === 'sample.relay' && effective.tuning).toEqual(slow);
+    const linked = assertDefined(linkedAsset(registries, services.play, relayOf(mast), ['tuning', 'gain']), 'the link');
+    expect(linked).toMatchObject({ kind: 'sample.tuning', assetId: SLOW, path: ['gain'], noun: 'tuning' });
 
-    editLinkedAsset(services, linked, 'Friction', 0.1);
+    editLinkedAsset(services, linked, 'Gain', 0.1);
     await settle();
-    expect(saves.savePhysicsMaterial).toHaveBeenLastCalledWith(ICE, { ...ice, friction: 0.1 });
-    expect(colliderOf(cube).material.friction).toBe(0.7);
-    expect(selectUndoLabel(services.documents.store.getState())).toBe('Edit physics material Friction');
+    expect(saves.saveTuning).toHaveBeenLastCalledWith(SLOW, { ...slow, gain: 0.1 });
+    expect(relayOf(mast).tuning.gain).toBe(0.7);
+    expect(selectUndoLabel(services.documents.store.getState())).toBe('Edit tuning Gain');
 
     services.documents.undo();
     await settle();
-    expect(saves.savePhysicsMaterial).toHaveBeenLastCalledWith(ICE, ice);
+    expect(saves.saveTuning).toHaveBeenLastCalledWith(SLOW, slow);
     services.documents.redo();
     await settle();
-    expect(saves.savePhysicsMaterial).toHaveBeenLastCalledWith(ICE, { ...ice, friction: 0.1 });
+    expect(saves.saveTuning).toHaveBeenLastCalledWith(SLOW, { ...slow, gain: 0.1 });
   });
 
-  it('a link the project cannot answer edits the collider’s own values', () => {
-    const cube = cubeLinking(GONE);
+  it('a link the project cannot answer edits the relay’s own values', () => {
+    const mast = mastLinking(GONE);
 
-    expect(linkedAsset(registries, services.play, colliderOf(cube), ['material', 'friction'])).toBeNull();
-    const effective = effectiveComponent(registries, services.play, cube, colliderOf(cube));
-    expect(effective.type === 'collider' && effective.material.friction).toBe(0.7);
+    expect(linkedAsset(registries, services.play, relayOf(mast), ['tuning', 'gain'])).toBeNull();
+    const effective = effectiveComponent(registries, services.play, mast, relayOf(mast));
+    expect(effective.type === 'sample.relay' && effective.tuning.gain).toBe(0.7);
   });
 
   it('the asset slot beside the object is the component’s own row, linked or not', () => {
-    expect(linkedAsset(registries, services.play, colliderOf(cubeLinking(ICE)), ['materialId'])).toBeNull();
+    expect(linkedAsset(registries, services.play, relayOf(mastLinking(SLOW)), ['tuningId'])).toBeNull();
   });
 });
 
@@ -177,56 +168,19 @@ describe('an object a type links', () => {
   });
 
   it('is not linked where the type declares no link, whatever its fields hold', () => {
-    const using = registriesOf({ ...colliderType, links: [] } satisfies ComponentDefinition);
-    const cube = cubeLinking(ICE);
+    const using = registriesOf({ ...samples.relayType, links: [] } satisfies ComponentDefinition);
+    const mast = mastLinking(SLOW);
 
-    expect(linkedAsset(using, services.play, colliderOf(cube), ['material', 'friction'])).toBeNull();
-    const effective = effectiveComponent(using, services.play, cube, colliderOf(cube));
-    expect(effective.type === 'collider' && effective.material.friction).toBe(0.7);
+    expect(linkedAsset(using, services.play, relayOf(mast), ['tuning', 'gain'])).toBeNull();
+    const effective = effectiveComponent(using, services.play, mast, relayOf(mast));
+    expect(effective.type === 'sample.relay' && effective.tuning.gain).toBe(0.7);
   });
 
   it('a type that links nothing gets its tuned component back itself', () => {
-    const body = rigidbodyType.create();
-    const entity = createEntity('Body', [body]);
+    const beacon = samples.beaconType.create();
+    const entity = createEntity('Lamp', [beacon]);
     services.documents.load(sceneWith([entity]));
 
-    expect(effectiveComponent(registries, services.play, entity.entity.id, body)).toBe(body);
-  });
-});
-
-describe('the collider’s two actions', () => {
-  const run = (entityId: EntityId, title: string): void => {
-    const component = colliderOf(entityId);
-    const action = paneEntriesFor(registries, services, component).entries.find(
-      (entry): entry is ActionSpec => isAction(entry) && entry.title === title,
-    );
-    if (!action) throw new Error(`no ${title} action`);
-    action.run({ registries, services, entityId, componentId: component.id, component });
-  };
-
-  it('Save as Asset… links a collider to a new physics material of its own values; Make Unique copies them back and unlinks', async () => {
-    const cube = cubeLinking(null);
-    const own = colliderOf(cube).material;
-
-    run(cube, 'Save as Asset…');
-    await vi.waitFor(() => expect(services.dialogs.store.getState().prompt).not.toBeNull());
-    expect(services.dialogs.store.getState().prompt?.defaultValue).toBe('Cube Physics Material');
-    services.dialogs.submit('Ice');
-    await vi.waitFor(() => expect(colliderOf(cube).materialId).toBe(NEW_PHYSICS_MATERIAL));
-    expect(saves.createDocument).toHaveBeenCalledWith(physicsMaterialKind, 'Ice', own, expect.anything());
-
-    // The table as a refresh leaves it, the asset holding Ice's values.
-    seedDocuments(
-      services.assets,
-      physicsMaterialKind,
-      new Map([
-        [ICE, ice],
-        [NEW_PHYSICS_MATERIAL, ice],
-      ]),
-    );
-    run(cube, 'Make Unique');
-
-    expect(colliderOf(cube).material).toEqual(ice);
-    expect(colliderOf(cube).materialId).toBeNull();
+    expect(effectiveComponent(registries, services.play, entity.entity.id, beacon)).toBe(beacon);
   });
 });

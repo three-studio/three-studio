@@ -23,9 +23,8 @@ function sourceFiles(dir: string): string[] {
  *
  * `SceneBinder.buildComponent` has a branch for all eleven, and nine of them
  * `return null` — so "the runtime mentions it" proves nothing. What proves
- * something is a mention somewhere other than that branch: `PhysicsWorld` naming
- * `collider`, `ScriptHost` naming `script`, the binder's own model path naming
- * `model`. A type whose only trace is the label of the branch that says "nothing
+ * something is a mention somewhere other than that branch: `ScriptHost` naming
+ * `script`, the binder's own model path naming `model`. A type whose only trace is the label of the branch that says "nothing
  * to build" has no system.
  */
 function mentionsOutsideCaseLabel(type: string): number {

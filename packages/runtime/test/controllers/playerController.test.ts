@@ -8,12 +8,11 @@ import {
   renderingBatching,
   rigidbodyType,
   type ColliderComponent,
-  type PlayerControllerComponent,
   type SceneDoc,
   type Vec3,
 } from '@three-studio/core';
 import { Euler, Object3D } from 'three/webgpu';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { sceneWith, settingsWith } from '../../../core/test/fixtures';
 import { AssetCache } from '../../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../../src/assets/AssetResolver';
@@ -21,8 +20,9 @@ import { PlayerController } from '../../src/controllers/PlayerController';
 import { LOOK_AXIS, MOVE_AXIS, type TouchHold } from '../../src/controllers/touch';
 import { PhysicsWorld } from '../../src/physics/PhysicsWorld';
 import { SceneBinder } from '../../src/SceneBinder';
-import type { Input } from '../../src/input/Input';
-import { builtInRegistries } from '../registries';
+import { Input } from '../../src/input/Input';
+import { gameRegistries } from '../physics/registries';
+import { keyEvent, standInCanvas, standInForTheBrowser, takeTheBrowserBack } from '../worldRig';
 import { CameraClaims } from '../../src/world/cameras';
 import { SunService } from '../../src/world/sun';
 import { StudioTime } from '../../src/time/StudioTime';
@@ -37,6 +37,9 @@ import { StudioTime } from '../../src/time/StudioTime';
  * plain Node in well under a tenth of a second and needs nothing served. What
  * must never appear here, as in `sceneBinder.test.ts`, is a `WebGPURenderer`.
  */
+
+beforeAll(standInForTheBrowser);
+afterAll(takeTheBrowserBack);
 
 const STEP = 1 / 60;
 
@@ -62,79 +65,39 @@ function personCapsule(): ColliderComponent {
   };
 }
 
-/**
- * `Input` binds to `window`, `document` and a DOM element, none of which exist
- * here. The controller reads this much of it and nothing else, so this declares
- * exactly that — the same narrow-shape trick `KeyEventLike` and
- * `AudioContextLike` use elsewhere in this package.
- *
- * `move` and `look` are what the on-screen sticks would be setting on its
- * virtual axes, and `sticksShown` whether they are up. They are plain fields a
- * test writes to, because `TouchControls` cannot exist here: nipplejs touches
- * `window` while it is being imported, which is the reason it is imported
- * dynamically at all.
- */
-interface StubInput {
-  down: Set<string>;
-  pointerLocked: boolean;
-  move: { x: number; y: number };
-  look: { x: number; y: number };
-  sticksShown: boolean;
-  isDown(code: string): boolean;
-  anyDown(codes: readonly string[]): boolean;
-  consumeMouseDelta<T extends { x: number; y: number }>(target: T): T;
-  consumeWheel(): number;
-  axis(name: string): { x: number; y: number };
-}
-
-function stubInput(): StubInput {
-  const down = new Set<string>();
-  const stub: StubInput = {
-    down,
-    pointerLocked: false,
-    move: { x: 0, y: 0 },
-    look: { x: 0, y: 0 },
-    sticksShown: false,
-    isDown: (code) => down.has(code),
-    anyDown: (codes) => codes.some((code) => down.has(code)),
-    consumeMouseDelta: (target) => {
-      target.x = 0;
-      target.y = 0;
-      return target;
-    },
-    consumeWheel: () => 0,
-    axis: (name) => (name === MOVE_AXIS ? stub.move : name === LOOK_AXIS ? stub.look : { x: 0, y: 0 }),
+/** The game's keyboard and virtual axes, heard on a canvas of its own, let go when the test finishes. */
+function keyboard() {
+  const { canvas, element } = standInCanvas();
+  const input = new Input(element, { keys: 'element' });
+  onTestFinished(() => input.dispose());
+  return {
+    input,
+    press: (code: string) => void canvas.dispatchEvent(keyEvent('keydown', code)),
+    release: (code: string) => void canvas.dispatchEvent(keyEvent('keyup', code)),
   };
-  return stub;
 }
 
-/** The sticks' hold, shown as the stub says. */
-function holdOf(stub: StubInput): () => TouchHold {
+/** The sticks' hold, shown as `sticks` says; what they set is the input's virtual axes. */
+function holdOf(sticks: { readonly shown: boolean }): () => TouchHold {
   return () => ({
     get shown() {
-      return stub.sticksShown;
+      return sticks.shown;
     },
     dispose() {},
   });
 }
 
-/** The stub, as the controller takes it: the one place it stands in for the real thing. */
-function asInput(stub: StubInput): Input {
-  return stub as unknown as Input;
-}
-
 interface Rig {
   controller: PlayerController;
   object: Object3D;
-  input: StubInput;
+  input: Input;
+  /** Whether the on-screen sticks are up. */
+  sticks: { shown: boolean };
+  press(code: string): void;
+  release(code: string): void;
   /** Runs whole display frames, each carrying exactly one physics step. */
   run(seconds: number, onFrame?: () => void): void;
 }
-
-const live: { dispose(): void }[] = [];
-afterEach(() => {
-  while (live.length > 0) live.pop()?.dispose();
-});
 
 /**
  * A player standing in a world with a floor at `y = 0`.
@@ -154,8 +117,9 @@ async function rigWith(gravity: Vec3, startY: number): Promise<Rig> {
   ]);
   ground.entity.transform.position = [0, -0.5, 0];
 
+  const component = playerControllerType.create();
   const player = createEntity('Player', [
-    playerControllerType.create(),
+    component,
     personCapsule(),
     // What `addComponentWithDependencies` gives a player: the controller writes
     // the transform, so the body must not be solved for.
@@ -164,7 +128,7 @@ async function rigWith(gravity: Vec3, startY: number): Promise<Rig> {
   player.entity.transform.position = [0, startY, 0];
 
   const scene: SceneDoc = sceneWith([ground, player]);
-  const registries = builtInRegistries();
+  const registries = gameRegistries();
   const binder = new SceneBinder({
     time: new StudioTime(),
     cameras: new CameraClaims(),
@@ -174,7 +138,7 @@ async function rigWith(gravity: Vec3, startY: number): Promise<Rig> {
     settings: settingsWith([renderingBatching, false]),
   });
   binder.sync(scene);
-  live.push(binder);
+  onTestFinished(() => binder.dispose());
 
   const physics = await PhysicsWorld.create(
     { gravity, layers: physicsLayers.default, fixedStep: STEP },
@@ -192,20 +156,21 @@ async function rigWith(gravity: Vec3, startY: number): Promise<Rig> {
   }
   physics.settle();
   physics.start();
-  live.push(physics);
+  onTestFinished(() => physics.dispose());
 
   const object = binder.getObject(player.entity.id);
   if (!object) throw new Error('the player was not bound');
 
-  const input = stubInput();
+  const { input, press, release } = keyboard();
+  const sticks = { shown: false };
   const controller = new PlayerController(
-    player.components[0] as PlayerControllerComponent,
+    component,
     object,
-    asInput(input),
+    input,
     physics,
     player.entity.id,
     personCapsule(),
-    holdOf(input),
+    holdOf(sticks),
   );
   // As the world starts its behaviours: the controller holds the sticks from here.
   controller.start();
@@ -214,6 +179,9 @@ async function rigWith(gravity: Vec3, startY: number): Promise<Rig> {
     controller,
     object,
     input,
+    sticks,
+    press,
+    release,
     run(seconds, onFrame) {
       for (let frame = 0; frame < Math.round(seconds / STEP); frame++) {
         // One tick a frame, as a world whose frames are its step runs them: the
@@ -265,7 +233,7 @@ describe('PlayerController falls at the world it is in', () => {
     rig.run(0.5); // Land and settle, so the jump is allowed at all.
 
     const resting = rig.object.position.y;
-    rig.input.down.add('Space');
+    rig.press('Space');
 
     let apex = 0;
     let airborne = 0;
@@ -275,7 +243,7 @@ describe('PlayerController falls at the world it is in', () => {
       if (height > 0.1) airborne += 1;
       // Held for one frame only: the controller latches the request, and a key
       // left down would jump again the moment it landed.
-      rig.input.down.delete('Space');
+      rig.release('Space');
     });
     return { apex, airborne };
   }
@@ -314,7 +282,7 @@ describe('PlayerController falls at the world it is in', () => {
       // honest answer: with no downward pull there is no height to jump to.
       const rig = await rigWith([0, gravity, 0], 0.85);
       rig.run(0.25);
-      rig.input.down.add('Space');
+      rig.press('Space');
       rig.run(0.5);
 
       expect(Number.isFinite(rig.object.position.y)).toBe(true);
@@ -330,7 +298,7 @@ describe('PlayerController places the eye above the feet', () => {
     object.position.set(0, groundY, 0);
     const component = { ...playerControllerType.create(), eyeHeight };
     const id = fixedId('entity', 'player');
-    const controller = new PlayerController(component, object, asInput(stubInput()), null, id, collider, holdOf(stubInput()));
+    const controller = new PlayerController(component, object, keyboard().input, null, id, collider, holdOf({ shown: false }));
     controller.postUpdate();
     return controller.camera.position.y;
   }
@@ -367,7 +335,7 @@ describe('PlayerController places the eye above the feet', () => {
     const object = new Object3D();
     const component = { ...playerControllerType.create(), fov: 85 };
     const id = fixedId('entity', 'player');
-    const controller = new PlayerController(component, object, asInput(stubInput()), null, id, undefined, holdOf(stubInput()));
+    const controller = new PlayerController(component, object, keyboard().input, null, id, undefined, holdOf({ shown: false }));
 
     expect(controller.camera.fov).toBe(85);
 
@@ -396,9 +364,9 @@ describe('PlayerController driven by the sticks', () => {
     rig.run(0.5); // Land and settle, so the first frames are not a fall.
 
     const from = { x: rig.object.position.x, z: rig.object.position.z };
-    rig.input.sticksShown = true;
-    rig.input.move = stick;
-    for (const key of keys) rig.input.down.add(key);
+    rig.sticks.shown = true;
+    rig.input.setAxis(MOVE_AXIS, stick);
+    for (const key of keys) rig.press(key);
     rig.run(1);
 
     return Math.hypot(rig.object.position.x - from.x, rig.object.position.z - from.z);
@@ -435,8 +403,8 @@ describe('PlayerController driven by the sticks', () => {
      * over the frame rather than treated as a displacement.
      */
     const rig = await rigWith([0, -9.81, 0], STANDING_Y);
-    rig.input.sticksShown = true;
-    rig.input.look = { x: 1, y: 0 };
+    rig.sticks.shown = true;
+    rig.input.setAxis(LOOK_AXIS, { x: 1, y: 0 });
 
     const before = yawOf(rig.controller);
     rig.run(1);
@@ -446,10 +414,10 @@ describe('PlayerController driven by the sticks', () => {
   });
 
   it('leaves the camera alone when the sticks are not up', async () => {
-    // Without the sticks' half of the guard this would turn: the stub
-    // reports a deflection whatever the state of the overlay.
+    // Without the sticks' half of the guard this would turn: the axis
+    // holds a deflection whatever the state of the overlay.
     const rig = await rigWith([0, -9.81, 0], STANDING_Y);
-    rig.input.look = { x: 1, y: 0 };
+    rig.input.setAxis(LOOK_AXIS, { x: 1, y: 0 });
 
     const before = yawOf(rig.controller);
     rig.run(1);

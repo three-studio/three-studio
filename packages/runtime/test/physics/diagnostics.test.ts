@@ -10,7 +10,7 @@ import { sceneWith } from '../../../core/test/fixtures';
 import { World } from '../../src/world/World';
 import { AssetCache } from '../../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../../src/assets/AssetResolver';
-import { builtInRegistries, withoutPhysics } from '../registries';
+import { builtInRegistries } from '../registries';
 import {
   block,
   ground,
@@ -73,7 +73,7 @@ describe('the physics set-up, with layers', () => {
     const world = await World.play({
       time: new StudioTime(),
       document: sceneWith([ground(), lost]),
-      registries: withoutPhysics(registries),
+      registries,
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
       settings: noOverrides(),
     });
@@ -138,7 +138,7 @@ describe('the physics set-up, with joints', () => {
     const world = await World.play({
       time: new StudioTime(),
       document: sceneWith([withJoint(createEntity('Hinge'))]),
-      registries: withoutPhysics(registries),
+      registries,
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
       settings: noOverrides(),
     });

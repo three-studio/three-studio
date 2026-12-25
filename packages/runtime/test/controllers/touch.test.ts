@@ -5,8 +5,8 @@ import { NULL_ASSET_RESOLVER } from '../../src/assets/AssetResolver';
 import { holdTouchControls, touchHolds } from '../../src/controllers/touch';
 import { StudioTime } from '../../src/time/StudioTime';
 import { World } from '../../src/world/World';
-import { standInForTheBrowser, takeTheBrowserBack } from '../physics/rig';
-import { builtInRegistries, withoutPhysics } from '../registries';
+import { builtInRegistries } from '../registries';
+import { standInForTheBrowser, takeTheBrowserBack } from '../worldRig';
 
 /*
  * One set of sticks per world, however many player controllers hold it. In
@@ -20,7 +20,7 @@ async function world(): Promise<World> {
   const registries = builtInRegistries();
   const made = await World.play({
     time: new StudioTime(),
-    registries: withoutPhysics(registries),
+    registries,
     scripts: new Map(),
     assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
     settings: noOverrides(),

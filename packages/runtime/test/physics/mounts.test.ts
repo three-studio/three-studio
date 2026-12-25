@@ -19,7 +19,7 @@ import { physicsOf, physicsStats } from '../../src/physics/physicsOf';
 import { Behaviour } from '../../src/scripting/ScriptHost';
 import { StudioTime } from '../../src/time/StudioTime';
 import { World } from '../../src/world/World';
-import { builtInRegistries } from '../registries';
+import { gameRegistries } from './registries';
 import {
   block,
   earOnEachCollider,
@@ -33,7 +33,6 @@ import {
   withCollider,
   withJoint,
   withScript,
-  type Hook,
 } from './rig';
 
 /*
@@ -50,19 +49,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** What each entity's Ear heard in a world, in order, by entity id. */
-const heardIn = new WeakMap<World, Map<string, [Hook, string][]>>();
-
 // An Ear on every Collider, in registries of this file's own.
-const registries = builtInRegistries();
-earOnEachCollider(registries, (entityId, { hook, other }, world) => {
-  const log = heardIn.get(world) ?? new Map<string, [Hook, string][]>();
-  heardIn.set(world, log.set(entityId, [...(log.get(entityId) ?? []), [hook, other]]));
-});
+const registries = gameRegistries();
+const { heard, said } = earOnEachCollider(registries);
 const physicsRig = physicsRigOn(registries);
-
-/** What the entity's Ear heard in the world, in order; `undefined` when it heard nothing. */
-const heard = (world: World, template: EntityTemplate) => heardIn.get(world)?.get(template.entity.id);
 
 const STEP = 1 / 60;
 const DOWN = { x: 0, y: -1, z: 0 };
@@ -153,7 +143,7 @@ describe('what a running game spawns, puts, deletes and destroys', () => {
 
     expect(Math.abs(rig.solved(box.entity.id).position.y - 0.5)).toBeLessThan(0.01);
     expect(landings).toEqual([floor.entity.id]);
-    expect(heard(rig.world, floor)).toEqual([['onCollisionEnter', box.entity.id]]);
+    expect(said(rig, floor)).toEqual([['onCollisionEnter', box.entity.id]]);
   });
 
   it('a collider spawned under a moving body rides it, the body keeping its speed and its mass', async () => {
@@ -218,19 +208,19 @@ describe('what a running game spawns, puts, deletes and destroys', () => {
     const ball = withBody('sphere', [0, 0, 0], { gravityScale: 0 });
     const rig = await physicsRig([zone, ball]);
     rig.run(0.2);
-    expect(heard(rig.world, zone)).toEqual([['onTriggerEnter', ball.entity.id]]);
+    expect(said(rig, zone)).toEqual([['onTriggerEnter', ball.entity.id]]);
 
     rig.world.destroy(ball.entity.id);
     rig.world.reconcile();
-    expect(heard(rig.world, zone)).toHaveLength(1);
+    expect(said(rig, zone)).toHaveLength(1);
     rig.run(STEP);
-    expect(heard(rig.world, zone)).toEqual([
+    expect(said(rig, zone)).toEqual([
       ['onTriggerEnter', ball.entity.id],
       ['onTriggerExit', ball.entity.id],
     ]);
 
     rig.run(0.5);
-    expect(heard(rig.world, zone)).toHaveLength(2);
+    expect(said(rig, zone)).toHaveLength(2);
   });
 
   it('a body destroyed while it touches another is heard leaving by the other', async () => {
@@ -238,13 +228,13 @@ describe('what a running game spawns, puts, deletes and destroys', () => {
     const ball = withBody('sphere', [0, 0.5, 0]);
     const rig = await physicsRig([floor, ball]);
     rig.run(0.5);
-    heardIn.delete(rig.world);
+    for (const entity of [floor, ball]) heard(rig, entity).length = 0;
 
     rig.world.destroy(ball.entity.id);
     rig.run(0.5);
 
-    expect(heard(rig.world, floor)).toEqual([['onCollisionExit', ball.entity.id]]);
-    expect(heard(rig.world, ball)).toBeUndefined();
+    expect(said(rig, floor)).toEqual([['onCollisionExit', ball.entity.id]]);
+    expect(said(rig, ball)).toEqual([]);
   });
 
   it('a joint whose Connected Body is destroyed holds nothing, and its body falls', async () => {
@@ -302,20 +292,22 @@ describe('what a running game spawns, puts, deletes and destroys', () => {
   });
 });
 
-describe('a model landing after its collider was mounted', () => {
-  it('builds a mesh Collider again from the model’s meshes', async () => {
+describe('a mesh Collider of a model', () => {
+  /** A world's options whose every asset is at `url`: no mesh batched, so that a slab's object is its own. */
+  const onItsOwn = (url: string) => ({
+    time: new StudioTime(),
+    registries,
+    assets: new AssetCache(registries, { resolver: { url: () => url }, idleBudgetBytes: 0 }),
+    settings: settingsWith([renderingBatching, false]),
+  });
+
+  it('is built again from the model’s meshes when they land after it was mounted', async () => {
     let land = (): void => {};
     const inFlight = new Promise<Object3D>((resolve) => {
       land = () => resolve(new Group().add(new Mesh(new BoxGeometry(4, 1, 4))));
     });
     vi.spyOn(AssetCache.prototype, 'holdModel').mockReturnValue({ object: inFlight, dispose: () => {} });
-    const world = await World.play({
-      time: new StudioTime(),
-      document: sceneWith([]),
-      registries,
-      assets: new AssetCache(registries, { resolver: { url: () => 'file:///slab.glb' }, idleBudgetBytes: 0 }),
-      settings: settingsWith([renderingBatching, false]),
-    });
+    const world = await World.play({ ...onItsOwn('file:///slab.glb'), document: sceneWith([]) });
     onTestFinished(() => world.dispose());
     const physics = assertDefined(physicsOf(world), 'the world’s physics');
 
@@ -338,5 +330,76 @@ describe('a model landing after its collider was mounted', () => {
     const hit = physics.raycast({ x: 1.5, y: 5, z: 1.5 }, DOWN, 10);
     expect(hit?.entity.id).toBe(slab.entity.id);
     expect(Math.abs((hit?.point.y ?? 0) - 0.5)).toBeLessThan(1e-4);
+  });
+
+  it('is built from its model when the scene starts, which waits for it', async () => {
+    // Physics no longer waits for the models before the build: the scene's
+    // `ready` does, and it starts with the model in place. Built from
+    // the empty group a glTF hangs from, an imported level was a box the
+    // player fell straight past.
+    vi.spyOn(AssetCache.prototype, 'holdModel').mockImplementation(() => ({
+      object: new Promise<Object3D>((resolve) => {
+        setTimeout(() => resolve(new Group().add(new Mesh(new BoxGeometry(4, 1, 4)))), 0);
+      }),
+      dispose: () => {},
+    }));
+    const slab = createEntity('Slab', [
+      { ...modelType.create(), assetId: fixedId('asset', 'slab') },
+      { ...colliderType.create(), shape: { kind: 'mesh', build: 'triangles' } },
+    ]);
+
+    const world = await World.play({
+      ...onItsOwn('file:///slab.glb'),
+      document: sceneWith([slab]),
+    });
+    onTestFinished(() => world.dispose());
+
+    const hit = physicsOf(world)?.raycast({ x: 1.5, y: 5, z: 1.5 }, DOWN, 10);
+    expect(hit?.entity.id).toBe(slab.entity.id);
+    expect(Math.abs((hit?.point.y ?? 0) - 0.5)).toBeLessThan(1e-4);
+  });
+
+  it('is built again from the model reloaded, and what names another is left alone', async () => {
+    const SLAB = fixedId('asset', 'slab');
+    const POST = fixedId('asset', 'post');
+    // The slab's height, as its settings make it: 1 at first, 3 once applied.
+    const height = { current: 1 };
+    const holds: string[] = [];
+    vi.spyOn(AssetCache.prototype, 'holdModel').mockImplementation((assetId) => {
+      holds.push(assetId === SLAB ? `slab ${height.current}` : 'post');
+      const size = assetId === SLAB ? height.current : 1;
+      return {
+        object: new Promise<Object3D>((resolve) => {
+          setTimeout(() => resolve(new Group().add(new Mesh(new BoxGeometry(4, size, 4)))), 0);
+        }),
+        dispose: () => {},
+      };
+    });
+    const slab = createEntity('Slab', [
+      { ...modelType.create(), assetId: SLAB },
+      { ...colliderType.create(), shape: { kind: 'mesh', build: 'triangles' } },
+    ]);
+    const post = createEntity('Post', [{ ...modelType.create(), assetId: POST }]);
+    post.entity.transform.position = [20, 0, 0];
+
+    const world = await World.play({
+      ...onItsOwn('file:///model.glb'),
+      document: sceneWith([slab, post]),
+    });
+    onTestFinished(() => world.dispose());
+    const top = () => physicsOf(world)?.raycast({ x: 1.5, y: 5, z: 1.5 }, DOWN, 10)?.point.y ?? 0;
+    expect(Math.abs(top() - 0.5)).toBeLessThan(1e-4);
+
+    height.current = 3;
+    world.reloadAsset(SLAB);
+    // The pass mounts it again; the model lands; the next pass builds the
+    // collider from it; the tick after makes it what a query finds.
+    world.frame(STEP);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    world.frame(STEP);
+    world.frame(STEP);
+
+    expect(holds).toEqual(['slab 1', 'post', 'slab 3']);
+    expect(Math.abs(top() - 1.5)).toBeLessThan(1e-4);
   });
 });

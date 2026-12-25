@@ -1,9 +1,13 @@
-import { createDefaultLayer, physicsLayers, type CollisionLayer, type EntityTemplate } from '@three-studio/core';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { settingsWith } from '../../../core/test/fixtures';
-import type { World } from '../../src/world/World';
+import { createDefaultLayer, noOverrides, physicsLayers, type CollisionLayer, type EntityTemplate } from '@three-studio/core';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
+import { sceneWith, settingsWith } from '../../../core/test/fixtures';
+import { AssetCache } from '../../src/assets/AssetCache';
+import { NULL_ASSET_RESOLVER } from '../../src/assets/AssetResolver';
+import { StudioTime } from '../../src/time/StudioTime';
+import { World } from '../../src/world/World';
 import { block, ground, nest, onLayer, physicsRig, physicsRigOn, player, standInForTheBrowser, takeTheBrowserBack } from '../physics/rig';
-import { builtInRegistries, withoutPhysics } from '../registries';
+import { gameRegistries } from '../physics/registries';
+import { withoutPhysics } from '../registries';
 
 /*
  * What a player's author is told of a set-up that leaves it flying, or falling
@@ -73,9 +77,24 @@ describe('the player’s set-up', () => {
 
   it('says nothing of a scene with no player, nor of a player in a world with no physics', async () => {
     const empty = await physicsRig([]);
-    const flying = await physicsRigOn(withoutPhysics(builtInRegistries()))([onLayer(player([0, 1, 0]), 'player')]);
+    const flying = await physicsRigOn(withoutPhysics(gameRegistries()))([onLayer(player([0, 1, 0]), 'player')]);
 
     expect(said(empty.world)).toEqual([]);
     expect(said(flying.world)).toEqual([]);
+  });
+
+  it('builds no player in a world handed no element, whose view is the default one', async () => {
+    const registries = gameRegistries();
+    const world = await World.play({
+      time: new StudioTime(),
+      document: sceneWith([player([0, 1, 0])]),
+      registries: withoutPhysics(registries),
+      assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
+      settings: noOverrides(),
+    });
+    onTestFinished(() => world.dispose());
+
+    // No player was built to claim the view.
+    expect(world.warnings).toContain('No camera and no player controller; using a default view.');
   });
 });

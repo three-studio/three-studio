@@ -1,6 +1,5 @@
 import {
   assertDefined,
-  colliderType,
   createCameraEntity,
   createEntity,
   createLightEntity,
@@ -13,19 +12,20 @@ import {
   type ComponentTypeId,
   type EntityTemplate,
 } from '@three-studio/core';
-import { BatchedMesh, BoxGeometry, Group, Mesh, type Object3D } from 'three/webgpu';
+import { BatchedMesh, Group, type Object3D } from 'three/webgpu';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { relayAt } from '../../../test/samples/core';
+import { heightOf } from '../../../test/samples/runtime';
 import { nest, sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER, type AssetResolver } from '../src/assets/AssetResolver';
-import { physicsOf } from '../src/physics/physicsOf';
 import { Behaviour } from '../src/scripting/ScriptHost';
 import { StudioTime } from '../src/time/StudioTime';
 import type { LoadedScene } from '../src/world/scenes';
 import { World, type SubsystemDefinition, type WorldOptions } from '../src/world/World';
 import { serveModels, stubImages } from './assetFixtures';
-import { bundleOf, withBody, withScript } from './physics/rig';
-import { builtInRegistries, subsystemsOf } from './registries';
+import { builtInRegistries, sampledRegistries, subsystemsOf } from './registries';
+import { bundleOf, withScript } from './worldRig';
 
 /*
  * A scene built into a running world over frames: its entities synced one at
@@ -57,13 +57,13 @@ function recording(log: string[], mounts: readonly ComponentTypeId[]): Subsystem
   };
 }
 
-/** The options of a world run by the kernel's subsystems and then these. */
+/** The options of a world run by the kernel's subsystems, the samples' and then these. */
 function optionsFor(
   definitions: readonly SubsystemDefinition[],
   assets?: AssetCache,
   resolver: AssetResolver = NULL_ASSET_RESOLVER,
 ): WorldOptions {
-  const registries = builtInRegistries();
+  const registries = sampledRegistries();
   const subsystems = subsystemsOf([...registries.subsystems.values(), ...definitions]);
   return {
     time: new StudioTime(),
@@ -133,7 +133,7 @@ describe('a scene built over frames', () => {
         }
       },
     );
-    const faller = withBody('box', [0, 100, 0]);
+    const faller = relayAt([0, 100, 0]);
     const options = optionsFor([recording(log, ['light', 'model'])], undefined, { url: () => 'file:///crate.glb' });
     const world = await World.play({ ...options, scripts: bundleOf([runner, arrival]) });
     onTestFinished(() => world.dispose());
@@ -142,7 +142,7 @@ describe('a scene built over frames', () => {
     world.setActiveScene(running);
     world.startScene(running);
     log.length = 0;
-    const height = () => physicsOf(world)?.body(faller.entity.id)?.position.y ?? Number.NaN;
+    const height = () => heightOf(world, faller.entity.id) ?? Number.NaN;
 
     // An id of its own: a world loads a scene once.
     const scene = world.loadScene({ ...sceneWith(templates), id: createSceneId() }, { buildBudgetMs: 0 });
@@ -314,8 +314,9 @@ describe('a scene built over frames', () => {
 
 describe('Play’s world, built at once', () => {
   it('asks for its scene’s files while its subsystems are made, before the build that draws them', async () => {
-    // Rapier's start is the slow one to make, and the binder used to have the
-    // models loading through it. A subsystem that waits stands in for it here.
+    // One made from a WebAssembly library is slow to make, and the binder used
+    // to have the models loading through it. A subsystem that waits stands in
+    // for it here.
     stubImages();
     const server = await serveModels();
     const registries = builtInRegistries();
@@ -358,37 +359,10 @@ describe('Play’s world, built at once', () => {
     expect(server.requests('crate.gltf')).toBe(1);
     expect(assets.stats.held).toBe(1);
   });
-
-  it('starts with a mesh Collider built from its model, which landed after the pass that mounted it', async () => {
-    // Physics no longer waits for the models before the build: the scene's
-    // `ready` does, and it starts with the model in place. Built from
-    // the empty group a glTF hangs from, an imported level was a box the
-    // player fell straight past.
-    vi.spyOn(AssetCache.prototype, 'holdModel').mockImplementation(() => ({
-      object: new Promise<Object3D>((resolve) => {
-        setTimeout(() => resolve(new Group().add(new Mesh(new BoxGeometry(4, 1, 4)))), 0);
-      }),
-      dispose: () => {},
-    }));
-    const slab = createEntity('Slab', [
-      { ...modelType.create(), assetId: fixedId('asset', 'slab') },
-      { ...colliderType.create(), shape: { kind: 'mesh', build: 'triangles' } },
-    ]);
-
-    const world = await World.play({
-      ...optionsFor([], undefined, { url: () => 'file:///slab.glb' }),
-      document: sceneWith([slab]),
-    });
-    onTestFinished(() => world.dispose());
-
-    const hit = physicsOf(world)?.raycast({ x: 1.5, y: 5, z: 1.5 }, { x: 0, y: -1, z: 0 }, 10);
-    expect(hit?.entity.id).toBe(slab.entity.id);
-    expect(Math.abs((hit?.point.y ?? 0) - 0.5)).toBeLessThan(1e-4);
-  });
 });
 
 describe('an asset reloaded in a running world', () => {
-  it('mounts again what names it, a mesh Collider built from the new model, and leaves what names another alone', async () => {
+  it('mounts again what names it, its model new, and leaves what names another alone', async () => {
     const SLAB = fixedId('asset', 'slab');
     const POST = fixedId('asset', 'post');
     // The slab's height, as its settings make it: 1 at first, 3 once applied.
@@ -396,40 +370,27 @@ describe('an asset reloaded in a running world', () => {
     const holds: string[] = [];
     vi.spyOn(AssetCache.prototype, 'holdModel').mockImplementation((assetId) => {
       holds.push(assetId === SLAB ? `slab ${height.current}` : 'post');
-      const size = assetId === SLAB ? height.current : 1;
-      return {
-        object: new Promise<Object3D>((resolve) => {
-          setTimeout(() => resolve(new Group().add(new Mesh(new BoxGeometry(4, size, 4)))), 0);
-        }),
-        dispose: () => {},
-      };
+      return { object: Promise.resolve(new Group()), dispose: () => {} };
     });
-    const slab = createEntity('Slab', [
-      { ...modelType.create(), assetId: SLAB },
-      { ...colliderType.create(), shape: { kind: 'mesh', build: 'triangles' } },
-    ]);
+    const slab = createEntity('Slab', [{ ...modelType.create(), assetId: SLAB }]);
     const post = createEntity('Post', [{ ...modelType.create(), assetId: POST }]);
-    post.entity.transform.position = [20, 0, 0];
-
+    const log: string[] = [];
     const world = await World.play({
-      ...optionsFor([], undefined, { url: () => 'file:///model.glb' }),
+      ...optionsFor([recording(log, ['model'])], undefined, { url: () => 'file:///model.glb' }),
       document: sceneWith([slab, post]),
     });
     onTestFinished(() => world.dispose());
-    const top = () => physicsOf(world)?.raycast({ x: 1.5, y: 5, z: 1.5 }, { x: 0, y: -1, z: 0 }, 10)?.point.y ?? 0;
-    expect(Math.abs(top() - 0.5)).toBeLessThan(1e-4);
+    log.length = 0;
 
     height.current = 3;
     world.reloadAsset(SLAB);
-    // The pass mounts it again; the model lands; the next pass builds the
-    // collider from it; the tick after makes it what a query finds.
+    // The pass mounts it again; the model lands; the next pass hands it over again.
     world.frame(STEP);
     await settled();
     world.frame(STEP);
-    world.frame(STEP);
 
     expect(holds).toEqual(['slab 1', 'post', 'slab 3']);
-    expect(Math.abs(top() - 1.5)).toBeLessThan(1e-4);
+    expect(log).toEqual([`patch ${slab.entity.id}:itself`, `patch ${slab.entity.id}:itself`]);
   });
 
   it('is refused by the edit view’s world, whose binder the editor’s projection drives', () => {

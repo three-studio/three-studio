@@ -31,7 +31,7 @@ import { settingsWith } from '../../../packages/core/test/fixtures';
 import { writeScriptTsconfig } from '../../../packages/project/src/scriptConfig';
 import { writeScriptTypings } from '../../../packages/project/src/scripts/scripts';
 import { buildScripts } from '../../../packages/project/test/scan';
-import { standInCanvas } from '../../../packages/runtime/test/physics/rig';
+import { standInCanvas } from '../../../packages/runtime/test/worldRig';
 import { builtInRegistries } from './registries';
 
 /*

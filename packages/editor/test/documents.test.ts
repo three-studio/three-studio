@@ -1,9 +1,7 @@
 import {
   assertDefined,
   cameraType,
-  colliderType,
   componentsOf,
-  createColliderShape,
   createEmptyScene,
   createEntity,
   createLight,
@@ -15,12 +13,9 @@ import {
   findComponent,
   fixedId,
   instancedId,
-  jointType,
-  noOverrides,
   prefabInstanceOf,
   putComponent,
   readDocument,
-  rigidbodyType,
   scriptType,
   serializeScene,
   unwrap,
@@ -28,8 +23,6 @@ import {
   writeDocument,
   type AssetEntry,
   type AssetId,
-  type ColliderComponent,
-  type ComponentId,
   type EntityId,
   type EntityTemplate,
   type PrefabDoc,
@@ -37,11 +30,6 @@ import {
   type PrefabOverride,
   prefabKind,
 } from '@three-studio/core';
-import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
-import { NULL_ASSET_RESOLVER } from '@three-studio/runtime/assets/AssetResolver';
-import { CameraClaims } from '@three-studio/runtime/world/cameras';
-import { SunService } from '@three-studio/runtime/world/sun';
-import { SceneBinder } from '@three-studio/runtime/SceneBinder';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as samples from '../../../test/samples/core';
 import { nest, prefabWith, sceneWith } from '../../core/test/fixtures';
@@ -59,7 +47,6 @@ import {
   setTransform,
 } from '../src/commands/sceneCommands';
 import { createPrefabFromEntity, instantiatePrefab, unpackPrefabInstance } from '../src/commands/prefabCommands';
-import { fitColliderToMesh } from '../src/components/collider/fit';
 import {
   activeDocument,
   pruneSelection,
@@ -77,7 +64,6 @@ import { Selection } from '../src/state/selection';
 import { builtInRegistries } from './registries';
 import { watchUnsaved } from '../src/state/unsaved';
 import { savingInto, seed, testHost, testServices, seedDocuments } from './services';
-import { StudioTime } from '@three-studio/runtime/time/StudioTime';
 import { createNotificationsService } from '../src/services/notifications';
 import type { EditorServices } from '../src/services/services';
 
@@ -851,194 +837,78 @@ describe('components that cannot sit together', () => {
     expect(componentsOf(registries, scene(), eye).map((c) => c.type)).toEqual(['camera']);
   });
 
-  it('adds a second Collider and a second Script, which stack', () => {
-    const crate = addEntity(documents, createEntity('Crate', [colliderType.create(), scriptType.create()]));
+  it('adds a second Relay and a second Script, which stack', () => {
+    const tower = createEntity('Tower', [samples.beaconType.create(), samples.relayType.create(), scriptType.create()]);
+    const id = addEntity(documents, tower);
 
-    addComponentWithDependencies(documents, registries, crate, 'collider');
-    addComponentWithDependencies(documents, registries, crate, 'script');
+    addComponentWithDependencies(documents, registries, id, 'sample.relay');
+    addComponentWithDependencies(documents, registries, id, 'script');
 
-    expect(componentsOf(registries, scene(), crate).map((c) => c.type)).toEqual(['collider', 'collider', 'script', 'script']);
+    expect(componentsOf(registries, scene(), id).map((c) => c.type)).toEqual([
+      'script', 'script', 'sample.beacon', 'sample.relay', 'sample.relay',
+    ]);
   });
 });
 
 /*
- * Adding a player controller brings a collider and a body with it, and what
- * those two come out as is the difference between a character and a curiosity.
- *
- * The defect this pins: the companion collider was whatever
- * `createColliderFor` returns with nothing to measure — a 1 m box, centred on
- * the origin because that is where physics centres a shape. Paired with an eye
- * height of 1.7 it put the camera at 2.2 m above the floor on a character one
- * metre tall, and nothing in the Inspector accounted for the difference.
+ * What a component brings is its type's rule, which core's tests hold; the
+ * command's part is to ask it of the scene as it is drawn, and to put in the
+ * document whatever it answers.
  */
-describe('the companions a player controller brings', () => {
-  it('shapes a bare entity into a person rather than a metre cube', () => {
-    const empty = createEntity('Player');
-    addEntity(documents, empty);
+describe('the companions a component brings', () => {
+  it('come in with it, made for what the entity holds', () => {
+    const lamp = addEntity(documents, createEntity('Lamp', [{ ...samples.beaconType.create(), strength: 0.25 }]));
+    const mast = addEntity(documents, createEntity('Mast'));
 
-    addComponentWithDependencies(documents, registries, empty.entity.id, 'playerController');
+    addComponentWithDependencies(documents, registries, lamp, 'sample.relay');
+    addComponentWithDependencies(documents, registries, mast, 'sample.relay');
 
-    const collider = findComponent(scene(), empty.entity.id, 'collider');
-    // 1.70 m standing, so the origin sits 0.85 m up and the 1.6 m default eye
-    // height lands where an eye belongs.
-    expect(collider).toMatchObject({ shape: { kind: 'capsule', radius: 0.3, height: 1.7 } });
-
-    const player = findComponent(scene(), empty.entity.id, 'playerController');
-    expect(player?.eyeHeight).toBe(1.6);
-    expect(player?.fov).toBe(70);
-    // Nothing is drawn until somebody touches the screen, so a desktop build
-    // is exactly what it always was and a phone gets sticks without a setting.
-    expect(player?.touchControls).toBe('auto');
+    expect(findComponent(scene(), lamp, 'sample.relay')?.tuning.gain).toBe(0.25);
+    expect(componentsOf(registries, scene(), mast).map((c) => c.type)).toEqual(['sample.beacon', 'sample.relay']);
   });
 
-  it('keeps the shape guessed from a mesh the author can see', () => {
-    // A player built on a sphere is unusual, and it is still the author's
-    // sphere: a guess measured against something on screen beats a default.
-    const ball = createMeshEntity('sphere');
-    addEntity(documents, ball);
+  it('stay out where what a prefab places under it has them', () => {
+    const LAMP = fixedId('asset', 'lamp');
+    const lamp = createEntity('Lamp', [samples.beaconType.create()]);
+    seedDocuments(services.assets, prefabKind, new Map([[LAMP, { ...prefabWith('Lamp', [lamp], lamp.entity.id), id: LAMP }]]));
+    const mast = addEntity(documents, createEntity('Mast'));
+    addEntity(documents, createEntity('Lamp', [createPrefabInstance(LAMP)]), mast);
 
-    addComponentWithDependencies(documents, registries, ball.entity.id, 'playerController');
+    addComponentWithDependencies(documents, registries, mast, 'sample.relay');
 
-    expect(findComponent(scene(), ball.entity.id, 'collider')).toMatchObject({
-      shape: { kind: 'sphere' },
-    });
-  });
-
-  it('still gives the body a kinematic type', () => {
-    // Unchanged, and asserted beside the new rule because both live in the same
-    // loop: a character is moved by the controller, so forces must not fight it.
-    const empty = createEntity('Player');
-    addEntity(documents, empty);
-
-    addComponentWithDependencies(documents, registries, empty.entity.id, 'playerController');
-
-    expect(findComponent(scene(), empty.entity.id, 'rigidbody')).toMatchObject({
-      bodyType: 'kinematicPosition',
-    });
+    expect(componentsOf(registries, scene(), mast).map((c) => c.type)).toEqual(['sample.relay']);
   });
 });
 
 /*
- * A Rigid Body brings a Collider so that it does not pass through the world, and
- * a body whose colliders are on its children has one already: it rides them.
- */
-describe('the companions a rigid body brings', () => {
-  /** An empty entity "Cart", in the document, with these under it. */
-  function cartOver(...children: ReturnType<typeof createEntity>[]): EntityId {
-    const cart = addEntity(documents, createEntity('Cart'));
-    for (const child of children) addEntity(documents, child, cart);
-    return cart;
-  }
-
-  const withCollider = () => {
-    const wheel = createMeshEntity('sphere');
-    wheel.components.push(colliderType.create());
-    return wheel;
-  };
-
-  it('brings no Collider to an entity whose children carry them', () => {
-    const cart = cartOver(withCollider(), withCollider());
-
-    addComponentWithDependencies(documents, registries, cart, 'rigidbody');
-
-    expect(componentsOf(registries, scene(), cart).map((c) => c.type)).toEqual(['rigidbody']);
-  });
-
-  it('still brings one to an entity with nothing to collide with', () => {
-    const cart = cartOver(createMeshEntity('sphere'));
-
-    addComponentWithDependencies(documents, registries, cart, 'rigidbody');
-
-    expect(componentsOf(registries, scene(), cart).map((c) => c.type)).toEqual(['rigidbody', 'collider']);
-  });
-
-  it('counts no child that has a body of its own', () => {
-    const trailer = withCollider();
-    trailer.components.push(rigidbodyType.create());
-    const cart = cartOver(trailer);
-
-    addComponentWithDependencies(documents, registries, cart, 'rigidbody');
-
-    expect(componentsOf(registries, scene(), cart).map((c) => c.type)).toEqual(['rigidbody', 'collider']);
-  });
-
-  it('sees the colliders inside a prefab placed under it', () => {
-    const crate = withCollider();
-    const CRATE = fixedId('asset', 'crate');
-    seedDocuments(services.assets, prefabKind, new Map([[CRATE, { ...prefabWith('Crate', [crate], crate.entity.id), id: CRATE }]]));
-    const cart = cartOver(createEntity('Crate', [createPrefabInstance(CRATE)]));
-
-    addComponentWithDependencies(documents, registries, cart, 'rigidbody');
-
-    expect(componentsOf(registries, scene(), cart).map((c) => c.type)).toEqual(['rigidbody']);
-  });
-});
-
-/*
- * A Joint holds the body its entity moves with, so on an entity that moves with
- * none it brings a Rigid Body, as Unity's joints require one, and that body its
- * Collider.
- */
-describe('the companions a joint brings', () => {
-  it('brings a Rigid Body to a Cube, and that body its Collider', () => {
-    const cube = addEntity(documents, createMeshEntity('box'));
-
-    addComponentWithDependencies(documents, registries, cube, 'joint');
-
-    expect(componentsOf(registries, scene(), cube).map((c) => c.type)).toEqual(['mesh', 'rigidbody', 'collider', 'joint']);
-    expect(findComponent(scene(), cube, 'rigidbody')?.bodyType).toBe('dynamic');
-  });
-
-  it('brings none to a child of a body', () => {
-    const door = createMeshEntity('box');
-    door.components.push(rigidbodyType.create(), colliderType.create());
-    const hinge = addEntity(documents, createEntity('Hinge'), addEntity(documents, door));
-
-    addComponentWithDependencies(documents, registries, hinge, 'joint');
-
-    expect(componentsOf(registries, scene(), hinge).map((c) => c.type)).toEqual(['joint']);
-  });
-
-  it('brings none to an entity that has a Rigid Body', () => {
-    const cart = addEntity(documents, createEntity('Cart', [rigidbodyType.create()]));
-
-    addComponentWithDependencies(documents, registries, cart, 'joint');
-
-    expect(componentsOf(registries, scene(), cart).map((c) => c.type)).toEqual(['rigidbody', 'joint']);
-  });
-});
-
-/*
- * A component names another entity by id — a joint its Connected Body, a
- * script its target — so a copy made with that entity names the copy, as
+ * A component names another entity by id — a relay its target, a script
+ * its own — so a copy made with that entity names the copy, as
  * prefab expansion already does.
  */
 describe('references to the entities copied with them', () => {
-  /** A Frame, and a Door jointed to it. */
+  /** A Frame, and a Door whose relay targets it. */
   function doorway(): { frame: EntityId; door: EntityId } {
-    const frame = addEntity(documents, createEntity('Frame', [colliderType.create()]));
-    const door = addEntity(documents, 
-      createEntity('Door', [rigidbodyType.create(), { ...jointType.create(), connectedEntity: frame }]),
-    );
+    const frame = addEntity(documents, createEntity('Frame'));
+    const door = addEntity(documents, createEntity('Door', [{ ...samples.relayType.create(), targetId: frame }]));
     return { frame, door };
   }
 
-  it('duplicating a joint with its Connected Body names the copy; duplicating it alone keeps the original', () => {
+  it('duplicating a relay with its target names the copy; duplicating it alone keeps the original', () => {
     const { frame, door } = doorway();
 
     duplicateSelection(documents, registries, sel([door, frame]));
 
     const copiedFrame = copyOf('Frame (1)');
     expect(copiedFrame).toBeDefined();
-    expect(findComponent(scene(), copyOf('Door (1)'), 'joint')?.connectedEntity).toBe(copiedFrame);
+    expect(findComponent(scene(), copyOf('Door (1)'), 'sample.relay')?.targetId).toBe(copiedFrame);
     // The originals keep theirs.
-    expect(findComponent(scene(), door, 'joint')?.connectedEntity).toBe(frame);
+    expect(findComponent(scene(), door, 'sample.relay')?.targetId).toBe(frame);
 
     documents.undo();
     expect([...scene().entities.keys()].sort()).toEqual([door, frame].sort());
 
     duplicateSelection(documents, registries, sel([door]));
-    expect(findComponent(scene(), copyOf('Door (1)'), 'joint')?.connectedEntity).toBe(frame);
+    expect(findComponent(scene(), copyOf('Door (1)'), 'sample.relay')?.targetId).toBe(frame);
   });
 
   it("a script's entity property follows the copy too", () => {
@@ -1068,9 +938,9 @@ describe('references to the entities copied with them', () => {
     const turretOf = (instance: EntityId): EntityId => instancedId(instance, turret.entity.id);
     const brainOf = (instance: EntityId) =>
       findComponent(documents.expanded().scene, instancedId(instance, brain.entity.id), 'script')?.props;
-    const jointed = (id: EntityId) => findComponent(scene(), id, 'joint')?.connectedEntity;
+    const relayed = (id: EntityId) => findComponent(scene(), id, 'sample.relay')?.targetId;
     const tank = addEntity(documents, createEntity('Tank', [createPrefabInstance(TANK)]));
-    const gunner = addEntity(documents, createEntity('Gunner', [{ ...jointType.create(), connectedEntity: turretOf(tank) }]));
+    const gunner = addEntity(documents, createEntity('Gunner', [{ ...samples.relayType.create(), targetId: turretOf(tank) }]));
     // This one takes cover too: an override, naming the inside of the instance that holds it.
     setComponentNestedField(
       documents, registries, services.notifications, instancedId(tank, brain.entity.id), script.id, ['props', 'cover'], turretOf(tank),
@@ -1080,20 +950,20 @@ describe('references to the entities copied with them', () => {
 
     const copy = copyOf('Tank (1)');
     expect(brainOf(copy)).toEqual({ target: turretOf(copy), cover: turretOf(copy), speed: 3 });
-    expect(jointed(copyOf('Gunner (1)'))).toBe(turretOf(copy));
+    expect(relayed(copyOf('Gunner (1)'))).toBe(turretOf(copy));
     // The originals keep theirs.
     expect(brainOf(tank)).toEqual({ target: turretOf(tank), cover: turretOf(tank), speed: 3 });
-    expect(jointed(gunner)).toBe(turretOf(tank));
+    expect(relayed(gunner)).toBe(turretOf(tank));
 
     // Alone, it holds on to the tank it was on.
     documents.undo();
     duplicateSelection(documents, registries, sel([gunner]));
-    expect(jointed(copyOf('Gunner (1)'))).toBe(turretOf(tank));
+    expect(relayed(copyOf('Gunner (1)'))).toBe(turretOf(tank));
   });
 
   it('a child selected with its parent is copied once, with it, and what names it names that copy', () => {
     const { frame, door } = doorway();
-    const handle = addEntity(documents, createEntity('Handle', [{ ...jointType.create(), connectedEntity: door }]), door);
+    const handle = addEntity(documents, createEntity('Handle', [{ ...samples.relayType.create(), targetId: door }]), door);
     const before = scene();
 
     // Whichever was picked first.
@@ -1104,7 +974,7 @@ describe('references to the entities copied with them', () => {
       const [copiedHandle] = assertDefined(scene().entities.get(copy), 'the copied door').children;
       expect(scene().entities.size).toBe(2 * before.entities.size);
       expect(scene().entities.get(door)?.children).toEqual([handle]);
-      expect(findComponent(scene(), assertDefined(copiedHandle, 'its handle'), 'joint')?.connectedEntity).toBe(copy);
+      expect(findComponent(scene(), assertDefined(copiedHandle, 'its handle'), 'sample.relay')?.targetId).toBe(copy);
       documents.undo();
       expect(scene()).toEqual(before);
     }
@@ -1123,12 +993,9 @@ describe('references to the entities copied with them', () => {
     expect(findComponent(scene(), pond, 'water')?.sun).toEqual({ kind: 'light', entity: lamp });
   });
 
-  it('unpacking a prefab keeps its joint on the entity it named', () => {
-    const frame = createEntity('Frame', [colliderType.create()]);
-    const door = createEntity('Door', [
-      rigidbodyType.create(),
-      { ...jointType.create(), connectedEntity: frame.entity.id },
-    ]);
+  it('unpacking a prefab keeps its relay on the entity it named', () => {
+    const frame = createEntity('Frame');
+    const door = createEntity('Door', [{ ...samples.relayType.create(), targetId: frame.entity.id }]);
     frame.entity.children = [door.entity.id];
     door.entity.parent = frame.entity.id;
     const DOORWAY = fixedId('asset', 'doorway');
@@ -1140,7 +1007,7 @@ describe('references to the entities copied with them', () => {
     const unpackedFrame = copyOf('Frame');
     expect(unpackedFrame).toBeDefined();
     expect(unpackedFrame).not.toBe(instancedId(host, frame.entity.id));
-    expect(findComponent(scene(), copyOf('Door'), 'joint')?.connectedEntity).toBe(unpackedFrame);
+    expect(findComponent(scene(), copyOf('Door'), 'sample.relay')?.targetId).toBe(unpackedFrame);
   });
 });
 
@@ -1166,13 +1033,13 @@ describe('what the scene names in a prefab', () => {
     const brain = { ...scriptType.create(), assetId: AIM };
     const guard = createEntity('Guard', [brain]);
     seedDocuments(services.assets, prefabKind, new Map([[GUARD, { ...prefabWith('Guard', [guard], guard.entity.id), id: GUARD }]]));
-    const crate = addEntity(documents, createEntity('Crate', [rigidbodyType.create()]));
+    const crate = addEntity(documents, createEntity('Crate', [samples.beaconType.create()]));
     const lamp = addEntity(documents, createEntity('Lamp', [createLight('point')]), crate);
-    const rope = addEntity(documents, createEntity('Rope', [rigidbodyType.create(), { ...jointType.create(), connectedEntity: crate }]));
+    const rope = addEntity(documents, createEntity('Rope', [samples.beaconType.create(), { ...samples.relayType.create(), targetId: crate }]));
     const pond = addEntity(documents, createEntity('Pond', [{ ...waterType.create(), sun: { kind: 'light', entity: lamp } }]));
     const aiming = { [guard.entity.id]: { components: { [brain.id]: { props: { target: lamp } } } } };
     const post = addEntity(documents, createEntity('Post', [{ ...createPrefabInstance(GUARD), overrides: aiming }]));
-    const bystander = addEntity(documents, createEntity('Bystander', [{ ...jointType.create(), connectedEntity: rope }]));
+    const bystander = addEntity(documents, createEntity('Bystander', [{ ...samples.relayType.create(), targetId: rope }]));
     const before = scene();
 
     /** What each names, as it is drawn: its name, and what it carries. */
@@ -1180,7 +1047,7 @@ describe('what the scene names in a prefab', () => {
       const { scene: drawn } = documents.expanded();
       const sun = findComponent(drawn, pond, 'water')?.sun;
       const ids = {
-        rope: findComponent(drawn, rope, 'joint')?.connectedEntity,
+        rope: findComponent(drawn, rope, 'sample.relay')?.targetId,
         pond: sun?.kind === 'light' ? sun.entity : undefined,
         guard: findComponent(drawn, instancedId(post, guard.entity.id), 'script')?.props['target'],
       };
@@ -1189,7 +1056,7 @@ describe('what the scene names in a prefab', () => {
         return [by, entity?.name, entity && componentsOf(registries, drawn, entity.id).map(({ type }) => type)];
       });
     };
-    const asMade = [['rope', 'Crate', ['rigidbody']], ['pond', 'Lamp', ['light']], ['guard', 'Lamp', ['light']]];
+    const asMade = [['rope', 'Crate', ['sample.beacon']], ['pond', 'Lamp', ['light']], ['guard', 'Lamp', ['light']]];
     expect(named()).toEqual(asMade);
 
     const unpack = (id: EntityId): void => unpackPrefabInstance(registries, { ...services, notifications: quiet() }, id);
@@ -1201,7 +1068,7 @@ describe('what the scene names in a prefab', () => {
     }
 
     // What names none of them is left the very component it was: nothing drawn from it is made again.
-    expect(findComponent(scene(), bystander, 'joint')).toBe(findComponent(before, bystander, 'joint'));
+    expect(findComponent(scene(), bystander, 'sample.relay')).toBe(findComponent(before, bystander, 'sample.relay'));
     for (let step = 0; step < 4; step += 1) documents.undo();
     expect(scene()).toEqual(before);
   });
@@ -1212,13 +1079,13 @@ describe('what the scene names in a prefab', () => {
    */
   describe('from a prefab made before, whose own file names it', () => {
     const [GUARD, SQUAD] = [fixedId('asset', 'guard'), fixedId('asset', 'squad')];
-    const player = createEntity('Player', [rigidbodyType.create()]);
-    const rope = { ...jointType.create(), connectedEntity: player.entity.id };
+    const player = createEntity('Player', [samples.beaconType.create()]);
+    const rope = { ...samples.relayType.create(), targetId: player.entity.id };
     const brain = { ...scriptType.create(), assetId: fixedId('asset', 'aim'), props: { target: player.entity.id, speed: 3 } };
     const guard = createEntity('Guard', [rope, brain]);
     /** An instance's overrides, for its guard at `at`. */
-    const saying = (at: EntityId, joint: Record<string, unknown>, script: Record<string, unknown>): Record<EntityId, PrefabOverride> => ({
-      [at]: { components: { [rope.id]: joint, [brain.id]: script } },
+    const saying = (at: EntityId, relay: Record<string, unknown>, script: Record<string, unknown>): Record<EntityId, PrefabOverride> => ({
+      [at]: { components: { [rope.id]: relay, [brain.id]: script } },
     });
     const post = createEntity('Post', [
       { ...createPrefabInstance(GUARD), overrides: { [guard.entity.id]: { components: { [brain.id]: { 'props.cover': player.entity.id } } } } },
@@ -1231,7 +1098,7 @@ describe('what the scene names in a prefab', () => {
     /** What the guard drawn at `id` names. */
     const aims = (id: EntityId): unknown => {
       const { scene: drawn } = documents.expanded();
-      return { rope: findComponent(drawn, id, 'joint')?.connectedEntity, ...findComponent(drawn, id, 'script')?.props };
+      return { rope: findComponent(drawn, id, 'sample.relay')?.targetId, ...findComponent(drawn, id, 'script')?.props };
     };
 
     beforeEach(() => {
@@ -1247,21 +1114,21 @@ describe('what the scene names in a prefab', () => {
     });
 
     it('is what it was for each of its instances, which says so itself, field by field', async () => {
-      const rock = addEntity(documents, createEntity('Rock', [rigidbodyType.create()]));
+      const rock = addEntity(documents, createEntity('Rock', [samples.beaconType.create()]));
       const alone = place(createPrefabInstance(GUARD));
       const told = place({ ...createPrefabInstance(GUARD), overrides: saying(guard.entity.id, {}, { 'props.cover': player.entity.id }) });
       const others = place(createPrefabInstance(SQUAD));
       const elsewhere = place({
         ...createPrefabInstance(GUARD),
-        overrides: saying(guard.entity.id, { connectedEntity: rock }, { 'props.target': rock }),
+        overrides: saying(guard.entity.id, { targetId: rock }, { 'props.target': rock }),
       });
       const before = scene();
       const [inSquad, id] = [instancedId(post.entity.id, guard.entity.id), player.entity.id];
 
       const followed = (to: EntityId): void => {
         expect(aims(instancedId(alone, guard.entity.id))).toEqual({ rope: to, target: to, speed: 3 });
-        expect(overridesOf(alone)).toEqual(saying(guard.entity.id, { connectedEntity: to }, { 'props.target': to }));
-        const all = saying(guard.entity.id, { connectedEntity: to }, { 'props.target': to, 'props.cover': to });
+        expect(overridesOf(alone)).toEqual(saying(guard.entity.id, { targetId: to }, { 'props.target': to }));
+        const all = saying(guard.entity.id, { targetId: to }, { 'props.target': to, 'props.cover': to });
         expect(aims(instancedId(told, guard.entity.id))).toEqual({ rope: to, target: to, cover: to, speed: 3 });
         expect(overridesOf(told)).toEqual(all);
         expect(aims(instancedId(others, inSquad))).toEqual({ rope: to, target: to, cover: to, speed: 3 });
@@ -1313,12 +1180,12 @@ describe('what a prefab is made of names in its scene', () => {
 
   it('stays on the instance left there: its file names none of it, a new instance starts without it, and a copy keeps it', async () => {
     const player = added('Player');
-    const crate = added('Crate', [rigidbodyType.create()]);
+    const crate = added('Crate', [samples.beaconType.create()]);
     const lamp = added('Lamp', [createLight('directional')]);
     const enemy = added('Enemy');
     const muzzle = added('Muzzle', [], enemy);
     const script = { ...scriptType.create(), assetId: AIM, props: { target: player, from: muzzle, speed: 3, cry: 'Halt!' } };
-    const rope = { ...jointType.create(), connectedEntity: crate };
+    const rope = { ...samples.relayType.create(), targetId: crate };
     const pond = { ...waterType.create(), sun: { kind: 'light' as const, entity: lamp } };
     const brain = added('Brain', [script], enemy);
     const tether = added('Rope', [rope], enemy);
@@ -1331,7 +1198,7 @@ describe('what a prefab is made of names in its scene', () => {
       const props = findComponent(drawn, at(brain), 'script')?.props;
       return {
         script: { ...props, from: props?.['from'] === at(muzzle) },
-        rope: findComponent(drawn, at(tether), 'joint')?.connectedEntity,
+        rope: findComponent(drawn, at(tether), 'sample.relay')?.targetId,
         pond: findComponent(drawn, at(pool), 'water')?.sun,
       };
     };
@@ -1346,7 +1213,7 @@ describe('what a prefab is made of names in its scene', () => {
     expect([player, crate, lamp].filter((id) => text.includes(id))).toEqual([]);
     expect(prefabInstanceOf(scene(), enemy)?.overrides).toEqual({
       [brain]: { components: { [script.id]: { 'props.target': player } } },
-      [tether]: { components: { [rope.id]: { connectedEntity: crate } } },
+      [tether]: { components: { [rope.id]: { targetId: crate } } },
       [pool]: { components: { [pond.id]: { sun: { kind: 'light', entity: lamp } } } },
     });
     expect(notifications.store.getState().toasts.map(({ description }) => description)).toEqual([
@@ -1404,7 +1271,7 @@ describe('what a prefab is made of names in its scene', () => {
 
   it('is said only where there is some', async () => {
     const notifications = quiet();
-    await makePrefab(added('Crate', [rigidbodyType.create()]), notifications);
+    await makePrefab(added('Crate', [samples.beaconType.create()]), notifications);
 
     expect(notifications.store.getState().toasts.map(({ description }) => description)).toEqual(['Crate']);
     expect(prefabInstanceOf(scene(), copyOf('Crate'))?.overrides).toEqual({});
@@ -1558,89 +1425,6 @@ describe('a selection after a scene swap', () => {
     const selected = [wall];
 
     expect(pruneSelection(scene(), selected)).toBe(selected);
-  });
-});
-
-describe('fitting a collider to its mesh', () => {
-  /** A binder holding the meshes as the edit view draws them, synced to the document. */
-  function drawnBinder(): SceneBinder {
-    const binder = new SceneBinder({
-      time: new StudioTime(),
-      cameras: new CameraClaims(),
-      sun: new SunService(),
-      registries: builtInRegistries(),
-      assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-      settings: noOverrides(),
-    });
-    binder.sync(documents.expanded().scene);
-    return binder;
-  }
-
-  /** A Sphere of radius 1 whose Sphere collider is still 0.5, a sensor gripping at 0.2. */
-  function grownSphere(): { template: EntityTemplate; colliderId: ComponentId } {
-    const template = createMeshEntity('sphere');
-    const [mesh] = template.components;
-    if (mesh?.type !== 'mesh' || mesh.geometry.kind !== 'sphere') throw new Error('no sphere');
-    mesh.geometry = { ...mesh.geometry, radius: 1 };
-    const collider: ColliderComponent = {
-      ...colliderType.create(),
-      shape: createColliderShape('sphere'),
-      isSensor: true,
-    };
-    collider.material.friction = 0.2;
-    template.components.push(collider);
-    return { template, colliderId: collider.id };
-  }
-
-  const colliderOf = (entityId: EntityId, componentId: ComponentId): ColliderComponent => {
-    const found = componentsOf(registries, scene(), entityId).find((c) => c.id === componentId);
-    if (found?.type !== 'collider') throw new Error('no collider');
-    return found;
-  };
-
-  it('fits a Sphere collider to its mesh and keeps everything else, in one undo step', () => {
-    const { template, colliderId } = grownSphere();
-    const entityId = addEntity(documents, template);
-
-    fitColliderToMesh(registries, { documents, notifications: quiet() }, entityId, colliderId, drawnBinder());
-
-    const fitted = colliderOf(entityId, colliderId);
-    if (fitted.shape.kind !== 'sphere') throw new Error('not a sphere');
-    expect(Math.abs(fitted.shape.radius - 1)).toBeLessThan(1e-6);
-    fitted.shape.center.forEach((value) => expect(Math.abs(value)).toBeLessThan(1e-6));
-    expect(fitted.isSensor).toBe(true);
-    expect(fitted.material.friction).toBe(0.2);
-
-    documents.undo();
-    const before = colliderOf(entityId, colliderId);
-    expect(before.shape.kind === 'sphere' && before.shape.radius).toBe(0.5);
-  });
-
-  it('fits its own entity’s meshes, never its children’s', () => {
-    const { template, colliderId } = grownSphere();
-    const above = createMeshEntity('box');
-    above.entity.transform.position = [0, 3, 0];
-    const entityId = addEntity(documents, template);
-    addEntity(documents, above, entityId);
-
-    fitColliderToMesh(registries, { documents, notifications: quiet() }, entityId, colliderId, drawnBinder());
-
-    const fitted = colliderOf(entityId, colliderId);
-    expect(fitted.shape.kind === 'sphere' && Math.abs(fitted.shape.radius - 1)).toBeLessThan(1e-6);
-  });
-
-  it('says so, and writes nothing, when the entity draws no mesh of its own', () => {
-    const collider = colliderType.create();
-    const entityId = addEntity(documents, createEntity('Shelf', [collider]));
-    const { revision } = record();
-
-    const notifications = createNotificationsService();
-    fitColliderToMesh(registries, { documents, notifications }, entityId, collider.id, drawnBinder());
-
-    expect(record().revision).toBe(revision);
-    const warnings = notifications.store.getState().toasts.filter((toast) => toast.kind === 'warning');
-    expect(warnings).toHaveLength(1);
-    expect(`${warnings[0]?.title} ${warnings[0]?.description}`).toContain('"Shelf"');
   });
 });
 

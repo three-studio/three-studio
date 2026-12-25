@@ -1,7 +1,7 @@
 import { createMeshEntity, fixedId, type EntityId } from '@three-studio/core';
 import type { RuntimeRegistries, SubsystemDefinition } from '@three-studio/runtime';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { standInForTheBrowser, takeTheBrowserBack } from '../packages/runtime/test/physics/rig';
+import { standInForTheBrowser, takeTheBrowserBack } from '../packages/runtime/test/worldRig';
 import { base } from './bench/features/base';
 import { everythingMeasured, registriesAlone } from './bench/measured';
 import type { ModuleBench } from './bench/moduleBench';

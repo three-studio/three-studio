@@ -7,7 +7,6 @@ import {
   createEntity,
   createMaterial,
   createMeshEntity,
-  createPhysicsMaterial,
   createPrefabInstance,
   createStarterScene,
   decodeLaunchSnapshotJson,
@@ -21,10 +20,10 @@ import {
   type ProjectFile,
   unwrap,
   prefabKind,
-  physicsMaterialKind,
   materialKind,
 } from '@three-studio/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { held, prefabWith } from '../../core/test/fixtures';
 import { addEntity } from '../src/commands/sceneCommands';
 import {
@@ -35,11 +34,11 @@ import {
   type LiveReloadEnv,
 } from '../src/shell/liveReload';
 import { launchSnapshot } from '../src/viewport/PlaySession';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { settingsWith } from '../../core/test/fixtures';
 import { seed, testHost, testServices, seedDocuments } from './services';
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 /**
  * The host a relaunch crosses, whose answer makes the launch current — as the
  * server's next status would say.
@@ -62,7 +61,7 @@ const services = testServices({ registries, host: host.bridge });
  */
 
 const STONE = fixedId('asset', 'stone');
-const ICE = fixedId('asset', 'ice');
+const SLOW = fixedId('asset', 'slow');
 
 function snapshot(): LaunchSnapshot {
   return {
@@ -70,9 +69,9 @@ function snapshot(): LaunchSnapshot {
     entry: { id: fixedId('scene', 'scene-1'), name: 'Level 1', scene: createStarterScene() },
     libraries: new Map([
       held(materialKind, new Map([[STONE, createMaterial('#808080')]])),
-      held(physicsMaterialKind, new Map([[ICE, createPhysicsMaterial()]])),
+      held(samples.tuningKind, new Map([[SLOW, samples.tuningOf(null)]])),
     ]),
-    settings: { 'rendering.exposure': 1.5, 'physics.gravity': [0, -3, 0] },
+    settings: { 'rendering.exposure': 1.5, 'scenes.persistent': ['hud', 'music'] },
   };
 }
 
@@ -309,20 +308,20 @@ describe('the same launch', () => {
     expect(sameLaunchInputs(a, keysTurned)).toBe(true);
   });
 
-  it('is not a moved entity, a new material, a changed physics material, another gravity, or the scene renamed', () => {
+  it('is not a moved entity, a new material, a changed document of another kind, another setting, or the scene renamed', () => {
     const a = snapshot();
     const stones = documentsOf(a.libraries, materialKind);
     const sandToo = held(materialKind, new Map([...stones, [fixedId('asset', 'sand'), createMaterial('#c2b280')]]));
     const withMaterial = { ...a, libraries: new Map([...a.libraries, sandToo]) };
-    const slippery = held(physicsMaterialKind, new Map([[ICE, { ...createPhysicsMaterial(), friction: 0 }]]));
-    const slipperier = { ...a, libraries: new Map([...a.libraries, slippery]) };
-    const lighter = { ...a, settings: { ...a.settings, 'physics.gravity': [0, -1.62, 0] } };
+    const still = held(samples.tuningKind, new Map([[SLOW, { ...samples.tuningOf(null), gain: 0 }]]));
+    const stiller = { ...a, libraries: new Map([...a.libraries, still]) };
+    const quieter = { ...a, settings: { ...a.settings, 'scenes.persistent': ['hud'] } };
     const renamed = { ...a, entry: { ...a.entry, name: 'Level 2' } };
 
     expect(sameLaunchInputs(a, moved(a, 5))).toBe(false);
     expect(sameLaunchInputs(a, withMaterial)).toBe(false);
-    expect(sameLaunchInputs(a, slipperier)).toBe(false);
-    expect(sameLaunchInputs(a, lighter)).toBe(false);
+    expect(sameLaunchInputs(a, stiller)).toBe(false);
+    expect(sameLaunchInputs(a, quieter)).toBe(false);
     expect(sameLaunchInputs(a, renamed)).toBe(false);
   });
 });
@@ -440,7 +439,7 @@ describe('watching the window', () => {
     // Filed under its own id, as the main process reads a prefab.
     seedDocuments(services.assets, prefabKind, new Map([[PREFAB_ID, { ...prefabWith('Crate', [root], root.entity.id), id: PREFAB_ID }]]));
     seedDocuments(services.assets, materialKind, new Map([[MATERIAL_ID, createMaterial()]]));
-    seedDocuments(services.assets, physicsMaterialKind, new Map([[ICE, createPhysicsMaterial()]]));
+    seedDocuments(services.assets, samples.tuningKind, new Map([[SLOW, samples.tuningOf(null)]]));
     // As the service's own does once the file is written: the table takes it.
     vi.spyOn(services.assets, 'saveDocument').mockImplementation(async (kind, assetId, document) => {
       const { documents } = services.assets.library(kind);
@@ -493,23 +492,23 @@ describe('watching the window', () => {
       expect(sent()).toHaveLength(1);
     });
 
-    it('a physics material changed', () => {
+    it('a document of another kind changed', () => {
       watch();
 
-      seedDocuments(services.assets, physicsMaterialKind, new Map([[ICE, { ...createPhysicsMaterial(), friction: 0 }]]));
+      seedDocuments(services.assets, samples.tuningKind, new Map([[SLOW, { ...samples.tuningOf(null), gain: 0 }]]));
       vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
 
       expect(sent()).toHaveLength(1);
     });
 
-    it('the project adopted again with another gravity', () => {
+    it('the project adopted again with another setting', () => {
       watch();
 
-      adopted({ ...project, settings: { ...project.settings, 'physics.gravity': [0, -1.62, 0] } });
+      adopted({ ...project, settings: { ...project.settings, 'rendering.exposure': 2 } });
       vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
 
       expect(sent()).toHaveLength(1);
-      expect(sent()[0]!.settings['physics.gravity']).toEqual([0, -1.62, 0]);
+      expect(sent()[0]?.settings['rendering.exposure']).toBe(2);
     });
   });
 
@@ -523,7 +522,7 @@ describe('watching the window', () => {
         () => {
           seedDocuments(services.assets, materialKind, structuredClone(materials()));
           seedDocuments(services.assets, prefabKind, structuredClone(services.assets.library(prefabKind).documents));
-          seedDocuments(services.assets, physicsMaterialKind, structuredClone(services.assets.library(physicsMaterialKind).documents));
+          seedDocuments(services.assets, samples.tuningKind, structuredClone(services.assets.library(samples.tuningKind).documents));
         },
       ],
       [

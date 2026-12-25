@@ -10,7 +10,7 @@ import {
   type Vec3,
 } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { builtInRegistries } from '../registries';
+import { gameRegistries } from './registries';
 import {
   colliderOf,
   ground,
@@ -20,7 +20,7 @@ import {
   withBody,
 } from './rig';
 
-const registries = builtInRegistries();
+const registries = gameRegistries();
 
 /*
  * A collider rests where what is drawn rests: the shape physics builds is the

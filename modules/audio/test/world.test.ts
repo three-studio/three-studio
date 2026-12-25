@@ -23,14 +23,14 @@ import {
 } from '@three-studio/runtime';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sceneWith } from '../../../packages/core/test/fixtures';
+import { subsystemsOf, withoutPhysics } from '../../../packages/runtime/test/registries';
 import {
   bundleOf,
-  physicsRigOn,
   standInForTheBrowser,
   takeTheBrowserBack,
   withScript,
-} from '../../../packages/runtime/test/physics/rig';
-import { subsystemsOf, withoutPhysics } from '../../../packages/runtime/test/registries';
+  worldRigOn,
+} from '../../../packages/runtime/test/worldRig';
 import { FakeContext, type FakeParam } from './fakeContext';
 import { gameRegistries } from './registries';
 import { clipsOf, flush, pageOn } from './rig';
@@ -47,7 +47,7 @@ const STEP = 1 / 60;
 const HUM = fixedId('asset', 'hum');
 const TALK = fixedId('asset', 'talk');
 
-const physicsRig = physicsRigOn(gameRegistries());
+const worldRig = worldRigOn(withoutPhysics(gameRegistries()));
 
 /** A scene of these templates, under a name and an id of its own: two scenes of one world never share an id. */
 function scene(name: string, ...templates: readonly EntityTemplate[]): SceneDoc {
@@ -110,7 +110,7 @@ describe('the ear of a world', () => {
   it('opens no output for a game with no sound, whose mix a script may set all the same', async () => {
     const context = new FakeContext();
     const output = pageOn(context);
-    const rig = await physicsRig([createCameraEntity(), createAudioListenerEntity()]);
+    const rig = await worldRig([createCameraEntity(), createAudioListenerEntity()]);
     audioOf(rig.world)?.mixer.setVolume('music', 0.4);
     rig.run(1);
 
@@ -123,7 +123,7 @@ describe('the ear of a world', () => {
     const { ear, placed } = heard();
     const camera = createCameraEntity();
     camera.entity.transform.position = [3, 4, 5];
-    const rig = await physicsRig([camera]);
+    const rig = await worldRig([camera]);
 
     rig.world.frame(0);
 
@@ -133,7 +133,7 @@ describe('the ear of a world', () => {
   });
 
   it('says so when two entities carry a listener', async () => {
-    const rig = await physicsRig([createAudioListenerEntity(), createAudioListenerEntity()]);
+    const rig = await worldRig([createAudioListenerEntity(), createAudioListenerEntity()]);
 
     expect(rig.world.warnings).toContain(
       '2 entities carry an Audio Listener; only one ear is placed and the others are ignored.',
@@ -144,7 +144,7 @@ describe('the ear of a world', () => {
     const { placed } = heard();
     const camera = createCameraEntity();
     camera.entity.transform.position = [3, 4, 5];
-    const rig = await physicsRig([camera]);
+    const rig = await worldRig([camera]);
     rig.world.frame(0);
     expect(placed()).toEqual([3, 4, 5]);
 

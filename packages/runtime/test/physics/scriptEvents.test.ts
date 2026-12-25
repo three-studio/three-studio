@@ -1,6 +1,6 @@
 import { assertDefined, createEntity, noOverrides, type EntityTemplate } from '@three-studio/core';
 import { Vector3 } from 'three/webgpu';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { sceneWith } from '../../../core/test/fixtures';
 import { World } from '../../src/world/World';
 import { AssetCache } from '../../src/assets/AssetCache';
@@ -10,7 +10,7 @@ import { collisionsOf } from '../../src/physics/physicsOf';
 import type { Entity } from '../../src/scripting/Entity';
 import { Behaviour } from '../../src/scripting/ScriptHost';
 import { worldScriptsOf } from '../../src/scripting/ScriptWorld';
-import { builtInRegistries, withoutPhysics } from '../registries';
+import { builtInRegistries } from '../registries';
 import {
   block,
   bundleOf,
@@ -43,39 +43,34 @@ interface Logged {
   readonly body: BodyHandle | null;
 }
 
-/** What every `Log` heard, in order. */
-const logged: Logged[] = [];
+/** A script that records each hook it hears, and the body the other moves with; what it recorded, in order. */
+function recording() {
+  const logged: Logged[] = [];
+  class Log extends Behaviour {
+    override onCollisionEnter(collision: Collision) {
+      this.record('onCollisionEnter', collision.other);
+    }
 
-beforeEach(() => {
-  logged.length = 0;
-});
+    override onCollisionExit(other: Entity) {
+      this.record('onCollisionExit', other);
+    }
 
-/** Records each hook it hears, and the body the other moves with. */
-class Log extends Behaviour {
-  override onCollisionEnter(collision: Collision) {
-    this.record('onCollisionEnter', collision.other);
+    override onTriggerEnter(other: Entity) {
+      this.record('onTriggerEnter', other);
+    }
+
+    override onTriggerExit(other: Entity) {
+      this.record('onTriggerExit', other);
+    }
+
+    private record(hook: string, other: Entity) {
+      logged.push({ entity: this.entity.id, hook, other, body: this.physics.body(other) });
+    }
   }
-
-  override onCollisionExit(other: Entity) {
-    this.record('onCollisionExit', other);
-  }
-
-  override onTriggerEnter(other: Entity) {
-    this.record('onTriggerEnter', other);
-  }
-
-  override onTriggerExit(other: Entity) {
-    this.record('onTriggerExit', other);
-  }
-
-  private record(hook: string, other: Entity) {
-    logged.push({ entity: this.entity.id, hook, other, body: this.physics.body(other) });
-  }
-}
-
-/** Each hook the template's `Log` heard, and whom from. */
-function heardBy(template: EntityTemplate): [string, string][] {
-  return logged.filter(({ entity }) => entity === template.entity.id).map(({ hook, other }) => [hook, other.id]);
+  /** Each hook the template's `Log` heard, and whom from. */
+  const heardBy = (template: EntityTemplate) =>
+    logged.filter(({ entity }) => entity === template.entity.id).map(({ hook, other }) => [hook, other.id]);
+  return { Log, logged, heardBy };
 }
 
 describe('a script hearing its colliders', () => {
@@ -111,6 +106,7 @@ describe('a script hearing its colliders', () => {
   });
 
   it("a script on a child hears its collider, and its body's script hears it too, once", async () => {
+    const { Log, logged, heardBy } = recording();
     const cart = withScript(withBody('box', [0, 3, 0], { lockRotation: { x: true, y: true, z: true } }), Log);
     const wheel = withScript(withCollider('sphere', [0, -1.5, 0]), Log);
     nest(cart, wheel);
@@ -128,6 +124,7 @@ describe('a script hearing its colliders', () => {
   });
 
   it("a script on the player hears the trigger it walks through, and the trigger's script hears the player", async () => {
+    const { Log, heardBy } = recording();
     const walker = withScript(player([0, 1, 0]), Log);
     const zone = withScript(sensor([0, 1, -3], [2, 2, 2]), Log);
     const rig = await physicsRig([ground(), zone, walker]);
@@ -186,6 +183,7 @@ describe('a script hearing its colliders', () => {
         this.entity.destroy();
       }
     }
+    const { Log, logged, heardBy } = recording();
     const target = withScript(block([0, 1, -5], [2, 2, 1]), Log);
     const bullet = withScript(withBody('sphere', [0, 1, 0], { gravityScale: 0, interpolate: false }), Bullet);
     const rig = await physicsRig([target, bullet]);
@@ -238,6 +236,7 @@ describe('a script hearing its colliders', () => {
   });
 
   it('a script listening on an entity with no Collider and no Rigid Body is told so, once', async () => {
+    const { Log } = recording();
     class Quiet extends Behaviour {}
     const rig = await physicsRig([withScript(createEntity('Door'), Log), withScript(createEntity('Lamp'), Quiet)]);
 
@@ -250,13 +249,14 @@ describe('a script hearing its colliders', () => {
   });
 
   it('with no physics, a listening script is quiet', async () => {
+    const { Log } = recording();
     // A host with no physics is about the host, not the scene: nothing to fix there.
     const door = withScript(createEntity('Door'), Log);
     const registries = builtInRegistries();
     const world = await World.play({
       time: new StudioTime(),
       document: sceneWith([door]),
-      registries: withoutPhysics(registries),
+      registries,
       scripts: bundleOf([door]),
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
       settings: noOverrides(),

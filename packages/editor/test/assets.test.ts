@@ -2,7 +2,6 @@ import {
   createEntity,
   createMaterial,
   createMeshEntity,
-  createPhysicsMaterial,
   defaultSettings,
   emptyManifest,
   fixedId,
@@ -13,13 +12,12 @@ import {
   type PrefabDoc,
   prefabKind,
   materialKind,
-  physicsMaterialKind,
 } from '@three-studio/core';
 import { SCRIPT_CHANNELS, contributedName } from '@three-studio/host-api';
 import { describe, expect, it, vi } from 'vitest';
 import * as samples from '../../../test/samples/core';
 import { prefabWith } from '../../core/test/fixtures';
-import { deleteAsset, newFolder, newPhysicsMaterial, newScript } from '../src/commands/assetCommands';
+import { deleteAsset, newFolder, newScript } from '../src/commands/assetCommands';
 import { contextForAsset, currentContext, type Command } from '../src/commands/command';
 import { reloadedSince, remapFolder } from '../src/services/assets';
 import { builtInRegistries } from './registries';
@@ -28,8 +26,8 @@ import { assetsHost, testHost, testServices, type HeldAssets } from './services'
 const registries = builtInRegistries();
 samples.activate(registries);
 
-const RUBBER = fixedId('asset', 'pm-rubber');
-const ICE = fixedId('asset', 'pm-ice');
+const FAST = fixedId('asset', 'tuning-fast');
+const SLOW = fixedId('asset', 'tuning-slow');
 const STONE = fixedId('asset', 'mat-stone');
 const CRATE = fixedId('asset', 'prefab-crate');
 
@@ -194,23 +192,23 @@ describe('remapFolder', () => {
  */
 describe('deleting an asset', () => {
   it('a deleted asset leaves the table it was read into, so nothing is built with it any more', async () => {
-    const rubber = asset(RUBBER, 'physicsMaterial', 'assets/physics-materials/Rubber.physics-material.json');
-    const ice = asset(ICE, 'physicsMaterial', 'assets/physics-materials/Ice.physics-material.json');
+    const fast = asset(FAST, 'sample.tuning', 'assets/tunings/Fast.tuning.json');
+    const slow = asset(SLOW, 'sample.tuning', 'assets/tunings/Slow.tuning.json');
     const stone = asset(STONE, 'material', 'assets/materials/Stone.material.json');
-    const physicsText = writeDocument(registries, physicsMaterialKind, createPhysicsMaterial());
+    const tuningText = writeDocument(registries, samples.tuningKind, samples.tuningOf(null));
     const { assets } = await windowOn({
-      assets: [rubber, ice, stone],
-      folders: ['materials', 'physics-materials'],
-      documents: { material: { [STONE]: stoneText() }, physicsMaterial: { [RUBBER]: physicsText, [ICE]: physicsText } },
+      assets: [fast, slow, stone],
+      folders: ['materials', 'tunings'],
+      documents: { material: { [STONE]: stoneText() }, 'sample.tuning': { [FAST]: tuningText, [SLOW]: tuningText } },
     });
 
-    await assets.remove(rubber.path);
-    expect(assets.library(physicsMaterialKind).documents).toEqual(new Map([[ICE, createPhysicsMaterial()]]));
+    await assets.remove(fast.path);
+    expect(assets.library(samples.tuningKind).documents).toEqual(new Map([[SLOW, samples.tuningOf(null)]]));
     expect(assets.library(materialKind).documents).toEqual(new Map([[STONE, createMaterial()]]));
 
     await assets.remove(stone.path);
     expect(assets.library(materialKind).documents).toEqual(new Map());
-    expect(assets.store.getState().manifest.assets.map((entry) => entry.id)).toEqual([ICE]);
+    expect(assets.store.getState().manifest.assets.map((entry) => entry.id)).toEqual([SLOW]);
   });
 });
 
@@ -221,16 +219,16 @@ describe('deleting an asset', () => {
  */
 describe('an asset by its id', () => {
   it('follows the manifest: a removed entry answers nothing, a listed one its entry', async () => {
-    const rubber = asset(RUBBER, 'physicsMaterial', 'assets/physics-materials/Rubber.physics-material.json');
-    const ice = asset(ICE, 'physicsMaterial', 'assets/physics-materials/Ice.physics-material.json');
-    const { assets, host } = await windowOn({ assets: [rubber, ice] });
+    const fast = asset(FAST, 'sample.tuning', 'assets/tunings/Fast.tuning.json');
+    const slow = asset(SLOW, 'sample.tuning', 'assets/tunings/Slow.tuning.json');
+    const { assets, host } = await windowOn({ assets: [fast, slow] });
 
-    expect(assets.byId(RUBBER)).toEqual(rubber);
+    expect(assets.byId(FAST)).toEqual(fast);
     expect(assets.byId(STONE)).toBeUndefined();
 
-    await assets.remove(rubber.path);
-    expect(assets.byId(RUBBER)).toBeUndefined();
-    expect(assets.byId(ICE)).toEqual(ice);
+    await assets.remove(fast.path);
+    expect(assets.byId(FAST)).toBeUndefined();
+    expect(assets.byId(SLOW)).toEqual(slow);
 
     host.tell({ entries: [crateEntry] });
     expect(assets.byId(CRATE)).toEqual(crateEntry);
@@ -239,7 +237,7 @@ describe('an asset by its id', () => {
 
 describe('deleting an asset', () => {
   it('names each document that uses it by its kind’s label, a module’s as the kernel’s', async () => {
-    const [SIGNAL, SLOW] = [fixedId('asset', 'signal'), fixedId('asset', 'slow')];
+    const SIGNAL = fixedId('asset', 'signal');
     const relay = createEntity('Relay', [{ ...samples.relayType.create(), tuningId: SLOW, tuning: samples.tuningOf(SIGNAL) }]);
     const services = await windowOn({
       assets: [
@@ -273,7 +271,6 @@ describe('what the Project panel makes', () => {
       () => ({ folders: ['props'] }),
       (tell) => ({
         'assets:createFolder': (path: string) => ({ number: tell({ folders: ['props', path] }), folder: path }),
-        'assets:createDocument': () => tell({}),
         [contributedName(SCRIPT_CHANNELS.create.name)]: () => 'assets/props/Spinner.ts',
       }),
     );
@@ -291,14 +288,11 @@ describe('what the Project panel makes', () => {
   it('is made in the folder it has open', async () => {
     expect(await asked(newFolder, 'props', 'Crates')).toEqual(['props/Crates']);
     expect(await asked(newScript, 'props', 'Spinner')).toEqual(['Spinner', 'props']);
-    const [kind, name, , , folder] = await asked(newPhysicsMaterial, 'props', 'Ice');
-    expect([kind, name, folder]).toEqual(['physicsMaterial', 'Ice', 'props']);
   });
 
   it('is left to its kind’s own folder at the top, as an import’s Automatic is', async () => {
     expect(await asked(newFolder, '', 'Crates')).toEqual(['Crates']);
     expect(await asked(newScript, '', 'Spinner')).toEqual(['Spinner', '']);
-    expect((await asked(newPhysicsMaterial, '', 'Ice')).at(-1)).toBe('');
   });
 });
 
@@ -351,7 +345,7 @@ describe('the libraries, by kind', () => {
 
     expect(assets.library(materialKind).documents.get(STONE)?.roughness).toBe(createMaterial().roughness);
     expect(assets.library(prefabKind).documents.get(CRATE)?.name).toBe('Crate');
-    expect(assets.library(physicsMaterialKind).documents.size).toBe(0);
+    expect(assets.library(samples.tuningKind).documents.size).toBe(0);
   });
 
   it('replace only the kind a save changed', async () => {
@@ -471,8 +465,8 @@ describe('the changes the project tells', () => {
 
     expect(revised({ entries: [{ ...crateEntry, modifiedAt: 2, sizeBytes: 9 }], ...named('Barrel') })).toBe(0);
     expect(revised({ entries: [{ ...crateEntry, path: 'assets/Crate.prefab.json', folder: '' }] })).toBe(1);
-    expect(revised({ entries: [asset(ICE, 'physicsMaterial', 'assets/Ice.physics-material.json')] })).toBe(1);
-    expect(revised({ removed: [ICE] })).toBe(1);
+    expect(revised({ entries: [asset(SLOW, 'sample.tuning', 'assets/Slow.tuning.json')] })).toBe(1);
+    expect(revised({ removed: [SLOW] })).toBe(1);
     expect(revised({ folders: ['prefabs'] })).toBe(1);
     expect(revised({ reloaded: [CRATE] })).toBe(1);
   });

@@ -1,49 +1,32 @@
 import {
-  createEmptyScene,
   assertDefined,
-  colliderType,
   createCamera,
-  createColliderShape,
   createEntity,
-  createJointMotion,
   createLight,
   createLightEntity,
   createMeshComponent,
   createPrefabInstance,
   fixedId,
-  jointType,
   modelType,
-  playerControllerType,
-  rigidbodyType,
   scriptType,
   waterType,
-  type ColliderComponent,
-  type ColliderShapeKind,
   type ComponentDoc,
   type GeometryKind,
-  type JointKind,
   type LightKind,
   type WaterComponent,
 } from '@three-studio/core';
 import { Behaviour, NO_SCRIPTS, type ScriptProperties } from '@three-studio/runtime';
 import { afterEach, describe, expect, it } from 'vitest';
 import { nest, sceneWith } from '../../core/test/fixtures';
-import { isSeparator, type FieldSpec } from '../src/inspector/fields';
 import { paneEntriesFor } from '../src/inspector/panes';
 import { SCENE_SCHEMA } from '../src/inspector/schema';
+import { panesIn } from './panes';
 import { builtInRegistries } from './registries';
 import { seed, testServices } from './services';
 
 const registries = builtInRegistries();
 const services = testServices({ registries });
-
-/** A physics material's combine rules, as the pane offers them. */
-const RULES = [
-  { value: 'average', label: 'Average' },
-  { value: 'min', label: 'Minimum' },
-  { value: 'multiply', label: 'Multiply' },
-  { value: 'max', label: 'Maximum' },
-];
+const { rows, shown, row } = panesIn(registries, services);
 
 /*
  * The panes of the kernel's types described by their fields, derived, row for
@@ -51,42 +34,7 @@ const RULES = [
  * order, rules — and showing the same rows for each kind or mode that changed
  * them. Taken from the hand-written panes before they went, through JSON,
  * which keeps what a row declares and drops its functions.
- *
- * One change, the format's: a rigid body's locks are named axes, so their rows
- * are read at `x`, `y`, `z` where they were read at `0`, `1`, `2`.
  */
-
-/**
- * The rows a component's pane declares, without their functions, and without
- * `tunable`: written by hand, that was the pane's `live`, and `tunable` below
- * reads it row by row.
- */
-function rows(component: ComponentDoc): unknown {
-  const entries = paneEntriesFor(registries, services, component).entries;
-  return JSON.parse(JSON.stringify(entries, (key: string, value: unknown) => (key === 'tunable' ? undefined : value)));
-}
-
-/** The labels of the rows a component shows, a rule as `—`. */
-function shown(component: ComponentDoc): string[] {
-  return paneEntriesFor(registries, services, component).entries.flatMap((entry) => {
-    if (isSeparator(entry)) return ['—'];
-    if (entry.visibleWhen && !entry.visibleWhen(component)) return [];
-    return ['path' in entry ? entry.label : entry.title];
-  });
-}
-
-/** How many field rows a component's pane gives, and how many of them tune the running game in Play. */
-function tunable(component: ComponentDoc): { rows: number; tunable: number } {
-  const fields = paneEntriesFor(registries, services, component).entries.flatMap((entry) => ('path' in entry ? [entry] : []));
-  return { rows: fields.length, tunable: fields.filter((field) => field.tunable === true).length };
-}
-
-function row(component: ComponentDoc, field: string): FieldSpec {
-  const found = paneEntriesFor(registries, services, component).entries.find(
-    (entry): entry is FieldSpec => 'path' in entry && entry.path.join('.') === field,
-  );
-  return assertDefined(found, `the row of ${field}`);
-}
 
 describe('the camera\'s pane', () => {
   it('is what was written by hand', () => {
@@ -103,92 +51,6 @@ describe('the camera\'s pane', () => {
   it('shows the field of view for a perspective, the size for an orthographic', () => {
     expect(shown(createCamera('perspective'))).toEqual(['Projection', 'Field of view', 'Near', 'Far', 'Main camera']);
     expect(shown(createCamera('orthographic'))).toEqual(['Projection', 'Size', 'Near', 'Far', 'Main camera']);
-  });
-});
-
-describe('the player controller\'s pane', () => {
-  it('is what was written by hand', () => {
-    expect(rows(playerControllerType.create())).toEqual([
-      { path: ['mode'], label: 'Mode', type: 'enum', options: [{ value: 'fps', label: 'FPS' }, { value: 'tps', label: 'TPS' }, { value: 'fly', label: 'Fly' }] },
-      { path: ['moveSpeed'], label: 'Move speed', type: 'number', min: 0.1, max: 40, step: 0.1 },
-      { path: ['sprintMultiplier'], label: 'Sprint ×', type: 'number', min: 1, max: 5, step: 0.1 },
-      { path: ['jumpHeight'], label: 'Jump height', type: 'number', min: 0, max: 10, step: 0.1 },
-      { path: ['maxSlope'], label: 'Max slope', type: 'number', min: 0, max: 89, step: 1 },
-      { path: ['stepHeight'], label: 'Step height', type: 'number', min: 0, max: 2, step: 0.05 },
-      { path: ['mouseSensitivity'], label: 'Mouse sensitivity', type: 'number', min: 0.0002, max: 0.01, step: 0.0001 },
-      { path: ['eyeHeight'], label: 'Eye height (from feet)', type: 'number', min: 0, max: 4, step: 0.05 },
-      { path: ['cameraDistance'], label: 'Camera distance', type: 'number', min: 0.5, max: 25, step: 0.1 },
-      { path: ['fov'], label: 'Field of view', type: 'number', min: 30, max: 120, step: 1 },
-      { path: ['touchControls'], label: 'Touch controls', type: 'enum', options: [{ value: 'auto', label: 'On first touch' }, { value: 'always', label: 'Always' }, { value: 'never', label: 'Never' }] },
-      { path: ['touchLookSpeed'], label: 'Touch look speed', type: 'number', min: 0.5, max: 8, step: 0.1 },
-    ]);
-  });
-
-  const ALWAYS = ['Mode', 'Move speed', 'Sprint ×', 'Jump height'];
-  const WALKING = ['Max slope', 'Step height'];
-  const LOOKING = ['Mouse sensitivity', 'Eye height (from feet)'];
-
-  it.each([
-    ['fps', 'auto', [...ALWAYS, ...WALKING, ...LOOKING, 'Field of view', 'Touch controls', 'Touch look speed']],
-    ['fps', 'never', [...ALWAYS, ...WALKING, ...LOOKING, 'Field of view', 'Touch controls']],
-    ['tps', 'auto', [...ALWAYS, ...WALKING, ...LOOKING, 'Camera distance', 'Field of view', 'Touch controls', 'Touch look speed']],
-    ['tps', 'never', [...ALWAYS, ...WALKING, ...LOOKING, 'Camera distance', 'Field of view', 'Touch controls']],
-    ['fly', 'auto', [...ALWAYS, ...LOOKING, 'Field of view', 'Touch controls', 'Touch look speed']],
-    ['fly', 'never', [...ALWAYS, ...LOOKING, 'Field of view', 'Touch controls']],
-  ] as const)('shows in %s mode, touch controls %s, the rows it did', (mode, touchControls, labels) => {
-    expect(shown({ ...playerControllerType.create(), mode, touchControls })).toEqual(labels);
-  });
-
-  it('shows the max slope in degrees, and stores it in radians', () => {
-    const slope = row(playerControllerType.create(), 'maxSlope');
-
-    expect(slope.toModel?.(Math.PI / 4)).toBeCloseTo(45);
-    expect(slope.fromModel?.(30)).toBeCloseTo(Math.PI / 6);
-  });
-});
-
-describe('the rigid body\'s pane', () => {
-  const LOCKS = ['Lock position X', 'Lock position Y', 'Lock position Z', 'Lock rotation X', 'Lock rotation Y', 'Lock rotation Z'];
-
-  it('is what was written by hand, its locks read by axis', () => {
-    expect(rows(rigidbodyType.create())).toEqual([
-      { path: ['bodyType'], label: 'Type', type: 'enum', options: [{ value: 'dynamic', label: 'Dynamic' }, { value: 'fixed', label: 'Fixed' }, { value: 'kinematicPosition', label: 'Kinematic' }] },
-      { path: ['mass'], label: 'Mass', type: 'number', min: 0.001, step: 0.1 },
-      { path: ['linearDamping'], label: 'Linear damping', type: 'number', min: 0, max: 10, step: 0.01 },
-      { path: ['angularDamping'], label: 'Angular damping', type: 'number', min: 0, max: 10, step: 0.01 },
-      { path: ['gravityScale'], label: 'Gravity scale', type: 'number', min: -5, max: 5, step: 0.1 },
-      { path: ['ccd'], label: 'Continuous detection' },
-      { path: ['interpolate'], label: 'Interpolate' },
-      { path: ['lockPosition', 'x'], label: 'Lock position X' },
-      { path: ['lockPosition', 'y'], label: 'Lock position Y' },
-      { path: ['lockPosition', 'z'], label: 'Lock position Z' },
-      { path: ['lockRotation', 'x'], label: 'Lock rotation X' },
-      { path: ['lockRotation', 'y'], label: 'Lock rotation Y' },
-      { path: ['lockRotation', 'z'], label: 'Lock rotation Z' },
-    ]);
-  });
-
-  it.each([
-    ['dynamic', ['Interpolate', ...LOCKS]],
-    ['fixed', []],
-    ['kinematicPosition', []],
-  ] as const)('shows for a %s body the rows only the solver reads: %j', (bodyType, solver) => {
-    expect(shown({ ...rigidbodyType.create(), bodyType })).toEqual([
-      'Type',
-      'Mass',
-      'Linear damping',
-      'Angular damping',
-      'Gravity scale',
-      'Continuous detection',
-      ...solver,
-    ]);
-  });
-
-  it('tunes the running game during Play, every row of it, as it did', () => {
-    const { rows, tunable: tuning } = tunable(rigidbodyType.create());
-    expect(rows).toBeGreaterThan(0);
-    expect(tuning).toBe(rows);
-    expect(tunable(createCamera())).toMatchObject({ tunable: 0 });
   });
 });
 
@@ -244,9 +106,9 @@ describe('the light\'s pane', () => {
   });
 });
 
-describe('the four types\' panes', () => {
-  it('are derived: no pane is registered for them, the rigid body\'s tuning being its fields\'', () => {
-    const types = ['camera', 'playerController', 'light', 'rigidbody'] as const;
+describe('the camera\'s and the light\'s panes', () => {
+  it('are derived: no pane is registered for them', () => {
+    const types = ['camera', 'light'] as const;
     expect(types.map((type) => registries.panes.get(type))).toEqual(types.map(() => undefined));
   });
 });
@@ -494,199 +356,6 @@ describe('the water\'s pane', () => {
 function kindOf(kind: string): GeometryKind {
   const kinds: readonly GeometryKind[] = ['box', 'sphere', 'plane', 'capsule', 'cylinder', 'circle', 'ring', 'torus', 'torusKnot', 'tetrahedron', 'octahedron', 'dodecahedron', 'icosahedron'];
   return assertDefined(kinds.find((known) => known === kind), `the primitive ${kind}`);
-}
-
-describe('the collider\'s pane', () => {
-  const MATERIAL_ROWS = [
-    { path: ['material', 'friction'], label: 'Friction', type: 'number', min: 0, max: 2, step: 0.01 },
-    { path: ['material', 'frictionCombine'], label: 'Friction combine', type: 'enum', options: RULES },
-    { path: ['material', 'restitution'], label: 'Bounciness', type: 'number', min: 0, max: 1, step: 0.01 },
-    { path: ['material', 'restitutionCombine'], label: 'Bounce combine', type: 'enum', options: RULES },
-  ];
-  const SHAPE_ROWS: Record<ColliderShapeKind, unknown[]> = {
-    box: [
-      { path: ['shape', 'size'], label: 'Size', type: 'vec3', min: 0.01, step: 0.1 },
-      { path: ['shape', 'rounding'], label: 'Rounding', type: 'number', min: 0, step: 0.01 },
-      { path: ['shape', 'center'], label: 'Center', type: 'vec3', step: 0.05 },
-      { path: ['shape', 'rotation'], label: 'Rotation', type: 'vec3', step: 1 },
-    ],
-    sphere: [
-      { path: ['shape', 'radius'], label: 'Radius', type: 'number', min: 0.01, step: 0.05 },
-      { path: ['shape', 'center'], label: 'Center', type: 'vec3', step: 0.05 },
-    ],
-    capsule: [
-      { path: ['shape', 'radius'], label: 'Radius', type: 'number', min: 0.01, step: 0.05 },
-      { path: ['shape', 'height'], label: 'Height', type: 'number', min: 0.01, step: 0.05 },
-      { path: ['shape', 'center'], label: 'Center', type: 'vec3', step: 0.05 },
-      { path: ['shape', 'rotation'], label: 'Rotation', type: 'vec3', step: 1 },
-    ],
-    cylinder: [
-      { path: ['shape', 'radius'], label: 'Radius', type: 'number', min: 0.01, step: 0.05 },
-      { path: ['shape', 'height'], label: 'Height', type: 'number', min: 0.01, step: 0.05 },
-      { path: ['shape', 'rounding'], label: 'Rounding', type: 'number', min: 0, step: 0.01 },
-      { path: ['shape', 'center'], label: 'Center', type: 'vec3', step: 0.05 },
-      { path: ['shape', 'rotation'], label: 'Rotation', type: 'vec3', step: 1 },
-    ],
-    cone: [
-      { path: ['shape', 'radius'], label: 'Radius', type: 'number', min: 0.01, step: 0.05 },
-      { path: ['shape', 'height'], label: 'Height', type: 'number', min: 0.01, step: 0.05 },
-      { path: ['shape', 'rounding'], label: 'Rounding', type: 'number', min: 0, step: 0.01 },
-      { path: ['shape', 'center'], label: 'Center', type: 'vec3', step: 0.05 },
-      { path: ['shape', 'rotation'], label: 'Rotation', type: 'vec3', step: 1 },
-    ],
-    mesh: [
-      {
-        path: ['shape', 'build'],
-        label: 'Build',
-        type: 'enum',
-        options: [{ value: 'triangles', label: 'Triangles' }, { value: 'hull', label: 'Convex hull' }, { value: 'parts', label: 'Convex parts' }],
-      },
-    ],
-  };
-  const collider = (kind: ColliderShapeKind): ColliderComponent => ({ ...colliderType.create(), shape: createColliderShape(kind) });
-
-  it.each(Object.entries(SHAPE_ROWS))('is, for a %s, what was written by hand, keyed by its shape', (kind, shape) => {
-    expect(rows(collider(shapeKindOf(kind)))).toEqual([
-      {
-        path: ['shape'],
-        label: 'Shape',
-        type: 'enum',
-        options: [
-          { value: 'box', label: 'Box' },
-          { value: 'sphere', label: 'Sphere' },
-          { value: 'capsule', label: 'Capsule' },
-          { value: 'cylinder', label: 'Cylinder' },
-          { value: 'cone', label: 'Cone' },
-          { value: 'mesh', label: 'Mesh' },
-        ],
-      },
-      ...shape,
-      { kind: 'action', title: 'Fit to Mesh' },
-      { path: ['isSensor'], label: 'Is sensor' },
-      { path: ['layer'], label: 'Layer' },
-      { kind: 'separator' },
-      { params: { view: 'asset', assetKind: 'physicsMaterial', emptyLabel: 'Embedded' }, path: ['materialId'], label: 'Material' },
-      { kind: 'action', title: 'Save as Asset…' },
-      { kind: 'action', title: 'Make Unique' },
-      ...MATERIAL_ROWS,
-    ]);
-    // Then the project's layers, which its Layer row lists: a new project's here.
-    expect(paneEntriesFor(registries, services, collider(shapeKindOf(kind))).key).toBe(`collider:${kind}:default:Default`);
-  });
-
-  const AFTER = ['Is sensor', 'Layer', '—', 'Material'];
-  const PHYSICS = ['Friction', 'Friction combine', 'Bounciness', 'Bounce combine'];
-
-  it('fits a shape to its mesh but a mesh, and saves or unlinks its material by whether it is shared', () => {
-    expect(shown(collider('sphere'))).toEqual(['Shape', 'Radius', 'Center', 'Fit to Mesh', ...AFTER, 'Save as Asset…', ...PHYSICS]);
-    expect(shown(collider('mesh'))).toEqual(['Shape', 'Build', ...AFTER, 'Save as Asset…', ...PHYSICS]);
-    expect(shown({ ...collider('sphere'), materialId: fixedId('asset', 'ice') })).toEqual([
-      'Shape',
-      'Radius',
-      'Center',
-      'Fit to Mesh',
-      ...AFTER,
-      'Make Unique',
-      ...PHYSICS,
-    ]);
-  });
-
-  it('writes another shape whole, at its own defaults, as one value', () => {
-    const shape = row(collider('box'), 'shape');
-
-    expect(shape.toModel?.(createColliderShape('box'))).toBe('box');
-    expect(shape.fromModel?.('sphere')).toEqual(createColliderShape('sphere'));
-  });
-
-  it('shows its rotation in degrees, offers the project\'s layers, and tunes the running game', () => {
-    const rotation = row(collider('box'), 'shape.rotation');
-
-    expect(rotation.toModel?.([Math.PI, 0, Math.PI / 2])).toEqual({ x: 180, y: 0, z: 90 });
-    expect(row(collider('box'), 'layer').optionsProvider?.(createEmptyScene())).toEqual({ Default: 'default' });
-    const { rows, tunable: tuning } = tunable(collider('box'));
-    expect(tuning).toBe(rows);
-  });
-});
-
-describe('the joint\'s pane', () => {
-  /** The rows every joint shows after its kind's: D44 put a kind's rows right under Type. */
-  const AROUND = [
-    { path: ['connectedEntity'], label: 'Connected body', type: 'entity' },
-    { path: ['anchor'], label: 'Anchor', type: 'vec3', step: 0.01 },
-    { path: ['enableCollision'], label: 'Enable collision' },
-  ];
-  const TYPE = {
-    path: ['motion'],
-    label: 'Type',
-    type: 'enum',
-    options: [{ value: 'fixed', label: 'Fixed' }, { value: 'hinge', label: 'Hinge' }, { value: 'slider', label: 'Slider' }, { value: 'spring', label: 'Spring' }],
-  };
-  const MOVING = (min: number | null, step: number, force: string): unknown[] => [
-    { path: ['motion', 'axis'], label: 'Axis', type: 'vec3', step: 0.1 },
-    { path: ['motion', 'limits', 'enabled'], label: 'Limits' },
-    { path: ['motion', 'limits', 'min'], label: 'Min', type: 'number', ...(min === null ? {} : { min }), step },
-    { path: ['motion', 'limits', 'max'], label: 'Max', type: 'number', ...(min === null ? {} : { min }), step },
-    { path: ['motion', 'motor', 'enabled'], label: 'Motor' },
-    { path: ['motion', 'motor', 'speed'], label: 'Speed', type: 'number', step },
-    { path: ['motion', 'motor', 'maxForce'], label: force, type: 'number', min: 0, step: 10 },
-  ];
-  const joint = (kind: JointKind): ComponentDoc => ({ ...jointType.create(), motion: createJointMotion(kind) });
-
-  it.each([
-    ['fixed', []],
-    ['hinge', MOVING(null, 1, 'Max torque')],
-    ['slider', MOVING(null, 0.1, 'Max force')],
-    [
-      'spring',
-      [
-        { path: ['motion', 'stiffness'], label: 'Stiffness', type: 'number', min: 0, step: 1 },
-        { path: ['motion', 'damping'], label: 'Damping', type: 'number', min: 0, step: 0.1 },
-      ],
-    ],
-  ] satisfies [JointKind, unknown[]][])('is, for a %s, what was written by hand, its rows under Type', (kind, own) => {
-    expect(rows(joint(kind))).toEqual([TYPE, ...own, ...AROUND]);
-    expect(paneEntriesFor(registries, services, joint(kind)).key).toBe(`joint:${kind}`);
-  });
-
-  it('shows the limits and the motor\'s settings while each is on', () => {
-    const on = (kind: 'hinge' | 'slider'): ComponentDoc => {
-      const motion = createJointMotion(kind);
-      return { ...jointType.create(), motion: { ...motion, limits: { ...motion.limits, enabled: true }, motor: { ...motion.motor, enabled: true } } };
-    };
-
-    expect(shown(joint('hinge'))).toEqual(['Type', 'Axis', 'Limits', 'Motor', 'Connected body', 'Anchor', 'Enable collision']);
-    expect(shown(on('hinge'))).toEqual([
-      'Type',
-      'Axis',
-      'Limits',
-      'Min',
-      'Max',
-      'Motor',
-      'Speed',
-      'Max torque',
-      'Connected body',
-      'Anchor',
-      'Enable collision',
-    ]);
-    expect(shown(on('slider'))).toContain('Max force');
-  });
-
-  it('writes another kind whole, at its defaults; shows a hinge\'s angles in degrees; joins the World by default', () => {
-    const type = row(joint('hinge'), 'motion');
-
-    expect(type.fromModel?.('spring')).toEqual(createJointMotion('spring'));
-    expect(row(joint('hinge'), 'motion.limits.min').toModel?.(-Math.PI / 2)).toBeCloseTo(-90);
-    expect(row(joint('hinge'), 'motion.motor.speed').fromModel?.(90)).toBeCloseTo(Math.PI / 2);
-    expect(row(joint('slider'), 'motion.limits.min').toModel).toBeUndefined();
-    expect(row(joint('hinge'), 'connectedEntity').optionsProvider?.(createEmptyScene())).toMatchObject({ World: '' });
-    const { rows, tunable: tuning } = tunable(joint('hinge'));
-    expect(tuning).toBe(rows);
-  });
-});
-
-function shapeKindOf(kind: string): ColliderShapeKind {
-  const kinds: readonly ColliderShapeKind[] = ['box', 'sphere', 'capsule', 'cylinder', 'cone', 'mesh'];
-  return assertDefined(kinds.find((known) => known === kind), `the shape ${kind}`);
 }
 
 describe('the model\'s pane', () => {

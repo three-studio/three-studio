@@ -1,21 +1,20 @@
 import {
   componentsOf,
-  colliderType,
   createEmptyScene,
   createEntity,
   createMeshEntity,
-  rigidbodyType,
   putComponent,
   type EntityId,
   type MeshComponent,
 } from '@three-studio/core';
 import { beforeEach, describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { addEntity } from '../src/commands/sceneCommands';
 import { MultiTarget } from '../src/inspector/target';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { testServices } from './services';
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 const services = testServices({ registries });
 
 /*
@@ -68,8 +67,8 @@ describe('reading across several entities', () => {
 describe('pairing components across entities', () => {
   it('keeps only the types they all have', () => {
     const [a, b] = twoCubes();
-    services.documents.mutate('One rigidbody', (draft) => {
-      putComponent(draft, a.entity.id, rigidbodyType.create());
+    services.documents.mutate('One beacon', (draft) => {
+      putComponent(draft, a.entity.id, samples.beaconType.create());
     });
 
     // Showing a field only some objects have would write it onto the others,
@@ -79,8 +78,8 @@ describe('pairing components across entities', () => {
   });
 
   it('pairs by rank when an entity has two of a type', () => {
-    const a = createEntity('A', [colliderType.create(), colliderType.create()]);
-    const b = createEntity('B', [colliderType.create(), colliderType.create()]);
+    const a = createEntity('A', [samples.relayType.create(), samples.relayType.create()]);
+    const b = createEntity('B', [samples.relayType.create(), samples.relayType.create()]);
     addEntity(services.documents, a);
     addEntity(services.documents, b);
 

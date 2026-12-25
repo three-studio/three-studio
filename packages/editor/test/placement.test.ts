@@ -15,7 +15,6 @@ import {
   type AssetEntry,
   type AssetId,
   type AssetKind,
-  type AssetSettings,
   type EntityId,
   type EntityTemplate,
   prefabKind,
@@ -199,16 +198,8 @@ describe('adding from the menu while the game runs', () => {
   });
 });
 
-/** A model's import settings with *Generate colliders* ticked. */
-function generatingColliders(): AssetSettings {
-  const settings = defaultSettings(registries, 'model');
-  if (settings.kind !== 'model') throw new Error('not a model’s settings');
-  return { ...settings, generateColliders: true };
-}
-
 const CRATE = fixedId('asset', 'crate');
 const CHAIR = fixedId('asset', 'chair');
-const RUINS = fixedId('asset', 'ruins');
 const BRICK = fixedId('asset', 'brick');
 
 describe('a drop of an asset', () => {
@@ -235,7 +226,6 @@ describe('a drop of an asset', () => {
         assets: [
           entry(CRATE, 'prefab', 'Crate'),
           entry(CHAIR, 'model', 'Chair'),
-          { ...entry(RUINS, 'model', 'Ruins'), settings: generatingColliders() },
           entry(BRICK, 'texture', 'Brick'),
         ],
         folders: [],
@@ -270,26 +260,6 @@ describe('a drop of an asset', () => {
 
     expect(findComponent(services.documents.content(), model, 'model')?.assetId).toBe(CHAIR);
     expect(assertDefined(services.documents.content().entities.get(model), 'the model').transform.position).toEqual([4, 0, 0]);
-  });
-
-  it('places a model with the Collider its import settings ask for, in one undo step', () => {
-    drop(RUINS, { point: [0, 0, 0] });
-    const ruins = placed();
-
-    // The one Add Component gives a model: a mesh built from its triangles.
-    expect(findComponent(services.documents.content(), ruins, 'collider')?.shape).toEqual({ kind: 'mesh', build: 'triangles' });
-
-    services.documents.undo();
-    expect(services.documents.content().entities.get(ruins)).toBeUndefined();
-    expect(findComponent(services.documents.content(), ruins, 'collider')).toBeUndefined();
-  });
-
-  it('places a model with none when its settings do not ask', () => {
-    drop(CHAIR, { point: [0, 0, 0] });
-    const chair = placed();
-
-    expect(findComponent(services.documents.content(), chair, 'model')?.assetId).toBe(CHAIR);
-    expect(findComponent(services.documents.content(), chair, 'collider')).toBeUndefined();
   });
 
   it('places with an asset whatever type says it comes with it, shaped from what it joins, undone with it', () => {
@@ -375,7 +345,7 @@ describe('a drop of an asset', () => {
   it('is promised only by a drag of a kind whose view places it', () => {
     const views = registries.assetKindViews;
     for (const kind of ['prefab', 'model'] as const) expect(acceptsAssetDrag(views, [assetKindMime(kind)])).toBe(true);
-    for (const kind of ['texture', 'material', 'physicsMaterial', 'shader', 'script'] as const) {
+    for (const kind of ['texture', 'material', 'sample.tuning', 'shader', 'script'] as const) {
       expect(acceptsAssetDrag(views, [assetKindMime(kind)])).toBe(false);
     }
   });

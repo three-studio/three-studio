@@ -13,7 +13,7 @@ import { held, sceneWith } from '../../../core/test/fixtures';
 import { World } from '../../src/world/World';
 import { AssetCache } from '../../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../../src/assets/AssetResolver';
-import { builtInRegistries, withoutPhysics } from '../registries';
+import { builtInRegistries } from '../registries';
 import {
   colliderOf,
   ground,
@@ -122,7 +122,7 @@ describe('a collider linked to a physics material', () => {
     const off = await World.play({
       time: new StudioTime(),
       document: sceneWith([slope(), boxOnSlope('max', 0, GONE)]),
-      registries: withoutPhysics(registries),
+      registries,
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
       settings: noOverrides(),
       libraries: new Map([held(physicsMaterialKind, LIBRARY)]),

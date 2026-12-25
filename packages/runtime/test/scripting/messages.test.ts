@@ -13,8 +13,8 @@ import type { Entity, Message } from '../../src/scripting/Entity';
 import { Behaviour } from '../../src/scripting/ScriptHost';
 import { worldScriptsOf, type WorldScripts } from '../../src/scripting/ScriptWorld';
 import type { World } from '../../src/world/World';
-import { physicsRig, physicsRigOn, standInForTheBrowser, takeTheBrowserBack, withScript } from '../physics/rig';
 import { builtInRegistries } from '../registries';
+import { standInForTheBrowser, takeTheBrowserBack, withScript, worldRig, worldRigOn } from '../worldRig';
 
 /*
  * An entity is sent a message by its handle and hears it at the start of the
@@ -61,7 +61,7 @@ describe('a message', () => {
   it('is heard at the next frame, before any update, in send order, by each listening script in creation order', async () => {
     const log: string[] = [];
     const door = named('Door', listener(log, 'a'), Deaf, listener(log, 'b'));
-    const { world } = await physicsRig([door]);
+    const { world } = await worldRig([door]);
     const handle = assertDefined(scriptsOf(world).entity(door.entity.id), 'the door');
     log.length = 0;
 
@@ -77,7 +77,7 @@ describe('a message', () => {
   it('is dropped when its entity is destroyed before it is delivered, and when sent to one already gone', async () => {
     const log: string[] = [];
     const door = named('Door', listener(log, 'door'));
-    const { world } = await physicsRig([door]);
+    const { world } = await worldRig([door]);
     const handle = assertDefined(scriptsOf(world).entity(door.entity.id), 'the door');
     log.length = 0;
 
@@ -100,7 +100,7 @@ describe('a message', () => {
       }
     }
     const echo = named('Echo', Echo);
-    const { world } = await physicsRig([echo]);
+    const { world } = await worldRig([echo]);
     const handle = assertDefined(scriptsOf(world).entity(echo.entity.id), 'the echo');
 
     handle.send('ping');
@@ -132,7 +132,7 @@ describe('a message', () => {
       }
     }
     const spawner = named('Spawner', Spawner);
-    const { world } = await physicsRigOn(builtInRegistries(), { prefabs: new Map([[CRATE, prefab]]), spawnable: [crate] })([
+    const { world } = await worldRigOn(builtInRegistries(), { prefabs: new Map([[CRATE, prefab]]), spawnable: [crate] })([
       spawner,
     ]);
 
@@ -163,7 +163,7 @@ describe('a message', () => {
         this.crate?.send('second');
       }
     }
-    const { world } = await physicsRigOn(builtInRegistries(), { prefabs: new Map([[CRATE, prefab]]), spawnable: [crate] })([
+    const { world } = await worldRigOn(builtInRegistries(), { prefabs: new Map([[CRATE, prefab]]), spawnable: [crate] })([
       named('Spawner', Spawner),
     ]);
 
@@ -184,7 +184,7 @@ describe('a message', () => {
         bare.send('lost');
       }
     }
-    const { world } = await physicsRigOn(builtInRegistries(), { spawnable: [lamp] })([named('Spawner', Spawner)]);
+    const { world } = await worldRigOn(builtInRegistries(), { spawnable: [lamp] })([named('Spawner', Spawner)]);
     world.frame(world.fixedStep);
     world.frame(world.fixedStep);
 
@@ -204,7 +204,7 @@ describe('a message', () => {
       }
     }
     const door = named('Door', Throws, listener(log, 'other'));
-    const { world } = await physicsRig([door]);
+    const { world } = await worldRig([door]);
     const scripts = scriptsOf(world);
     const handle = assertDefined(scripts.entity(door.entity.id), 'the door');
     world.warnings.length = 0;

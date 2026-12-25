@@ -2,7 +2,7 @@ import { assertDefined, createEntity, fixedId } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Behaviour } from '../src/scripting/ScriptApi';
 import { scriptClassesOf } from '../src/scripting/scriptBundle';
-import { physicsRig, standInForTheBrowser, takeTheBrowserBack, withScript } from './physics/rig';
+import { standInForTheBrowser, takeTheBrowserBack, withScript, worldRig } from './worldRig';
 
 /*
  * A compiled bundle's classes are what its module exports, and a bundle is
@@ -63,8 +63,8 @@ describe('two worlds, given a bundle each', () => {
 
   it('each run their own class', async () => {
     woke.length = 0;
-    await physicsRig([withScript(createEntity('Door', []), First)]);
-    await physicsRig([withScript(createEntity('Gate', []), Second)]);
+    await worldRig([withScript(createEntity('Door', []), First)]);
+    await worldRig([withScript(createEntity('Gate', []), Second)]);
 
     expect(woke).toEqual(['first', 'second']);
   });
@@ -72,10 +72,10 @@ describe('two worlds, given a bundle each', () => {
   it('finds nothing of another world’s bundle in its own', async () => {
     woke.length = 0;
     const door = withScript(createEntity('Door', []), First);
-    await physicsRig([door]);
+    await worldRig([door]);
     // The same script, naming the class the first world was given, in an
     // world whose bundle does not hold it.
-    const { world } = await physicsRig([createEntity('Door', [assertDefined(door.components[0], 'the script')])]);
+    const { world } = await worldRig([createEntity('Door', [assertDefined(door.components[0], 'the script')])]);
 
     expect(woke).toEqual(['first']);
     expect(world.warnings).toContain('"Door" references a script that is not compiled.');

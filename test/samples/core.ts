@@ -1,6 +1,7 @@
 import {
   AssetImporter,
   combineDisposables,
+  createEntity,
   defineAssetKind,
   defineComponent,
   entitiesWith,
@@ -14,9 +15,11 @@ import {
   type CoreRegistries,
   type Disposable,
   type EntityId,
+  type EntityTemplate,
   type Infer,
   type SceneDoc,
   type Schema,
+  type Vec3,
 } from '@three-studio/core';
 
 /*
@@ -192,6 +195,13 @@ class TuningImporter extends AssetImporter<TuningSettings> {
 
 /** A tuning's values, as a document that names this signal. */
 export const tuningOf = (signalId: AssetId | null): RelayComponent['tuning'] => ({ ...relayType.create().tuning, signalId });
+
+/** An entity that holds a relay alone, placed here. */
+export function relayAt(position: Vec3): EntityTemplate {
+  const template = createEntity('Relay', [relayType.create()]);
+  template.entity.transform.position = position;
+  return template;
+}
 
 export function activate(registries: CoreRegistries): Disposable {
   return combineDisposables([

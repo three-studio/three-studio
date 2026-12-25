@@ -59,7 +59,7 @@ describe('the analytic sky', () => {
     const container = new Group();
     container.position.set(120, 0, -45);
     const camera = new PerspectiveCamera();
-    // What `PlayerController` writes: an eye height, in the entity's frame.
+    // What a component driving it writes: an eye height, in the entity's frame.
     camera.position.set(0, 1.7, 0);
     container.add(camera);
     scene.add(container);
