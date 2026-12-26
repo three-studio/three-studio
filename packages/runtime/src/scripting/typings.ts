@@ -276,13 +276,16 @@ const KERNEL_MEMBERS: Record<KernelMember, string | null> = {
   onDestroy: `    onDestroy?(): void;`,
   log: `
     protected log(...args: unknown[]): void;`,
-  wait: `    /** setTimeout tied to this script's lifetime. */
-    protected wait(callback: () => void, ms: number): void;`,
-  repeat: `    /** setInterval tied to this script's lifetime; returns a canceller. */
-    protected repeat(callback: () => void, ms: number): () => void;`,
-  // Called by the host after `onDestroy`. Reserved so a property cannot take
-  // the name, and unpublished so a script cannot cancel its own timers early.
-  cancelTimers: null,
+  wait: `    /**
+     * Calls \`callback\` once this many seconds of the game have passed, just before \`onUpdate\`: 0 is the
+     * next frame. Pause holds it, the time scale slows it, and it goes with this script.
+     */
+    protected wait(seconds: number, callback: () => void): void;`,
+  repeat: `    /** The same, every so many seconds, once a frame at most, until what it returns is called. */
+    protected repeat(seconds: number, callback: () => void): () => void;`,
+  // Called by the host at each frame. Reserved so a property cannot take the
+  // name, and unpublished so a script cannot run its own timers ahead.
+  advanceTimers: null,
 };
 
 /**

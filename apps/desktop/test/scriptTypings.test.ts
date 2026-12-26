@@ -143,6 +143,23 @@ describe('the generated script typings', () => {
     expect(await refusedBy(scriptTypings(registries), PROBE)).toBe('');
   });
 
+  it('takes a timer’s seconds first, and marks the line of one written the old way', { timeout: 60_000 }, async () => {
+    const script = (call: string) => `import { Behaviour } from '@three-studio/runtime';
+export default class Timed extends Behaviour {
+  onStart(): void {
+    ${call}
+  }
+}
+`;
+    const typings = scriptTypings(registries);
+
+    expect(await refusedBy(typings, script('this.wait(0.5, () => {}); this.repeat(2, () => {})();'))).toBe('');
+    // What a script written before says, and the one place that shows it before
+    // it runs: the editor bundles a project's scripts without checking them.
+    expect(await refusedBy(typings, script('this.wait(() => {}, 500);'))).toContain('probe.ts(4,15)');
+    expect(await refusedBy(typings, script('this.repeat(() => {}, 500);'))).toContain('probe.ts(4,17)');
+  });
+
   it('publishes every name the runtime reserves, and no other', async () => {
     // The names, checked as text, because the compiler above cannot see a
     // member that is *missing* from the published class — only one that is
@@ -163,9 +180,9 @@ describe('the generated script typings', () => {
       ),
     );
 
-    // `cancelTimers` is the one the host owns: reserved so a property cannot
-    // take the name, unpublished so a script cannot cancel its own timers.
-    expect([...reserved].filter((name) => !published.has(name))).toEqual(['cancelTimers']);
+    // `advanceTimers` is the one the host owns: reserved so a property cannot
+    // take the name, unpublished so a script cannot run its own timers ahead.
+    expect([...reserved].filter((name) => !published.has(name))).toEqual(['advanceTimers']);
     expect([...published].filter((name) => name !== 'properties' && !reserved.has(name))).toEqual([]);
   });
 });

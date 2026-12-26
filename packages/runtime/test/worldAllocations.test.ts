@@ -72,6 +72,11 @@ describe('a running world', () => {
       private readonly mouse = { x: 0, y: 0 };
       seen = 0;
 
+      override onStart() {
+        // Due after the last frame sampled: what a frame costs a script that waits.
+        this.wait(3600, () => {});
+      }
+
       override onUpdate(delta: number) {
         this.transform.rotation.y += delta;
         this.transform.getWorldPosition(this.where);

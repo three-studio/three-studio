@@ -89,6 +89,9 @@ class ScriptBehaviour implements RuntimeBehaviour, ScriptSite {
   update(delta: number): void {
     this.script.time += delta;
     if (this.failed) return;
+    this.script.advanceTimers(delta, this);
+    // One of them threw.
+    if (this.failed) return;
     try {
       this.script.onUpdate?.(delta);
     } catch (cause) {
@@ -140,7 +143,6 @@ class ScriptBehaviour implements RuntimeBehaviour, ScriptSite {
     } catch (cause) {
       this.fail('onDestroy', cause);
     }
-    this.script.cancelTimers();
     this.hearing?.dispose();
     // After `onDestroy`, which may still play a sound or read its body.
     this.installed.dispose();

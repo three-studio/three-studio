@@ -88,7 +88,9 @@ export const ENGINE_VERSION = '0.6.0';
  * and nothing can tell it so as it runs; one that hands it to
  * `this.world.entity`, which finds by id, is answered `null` and told.
  * `this.physics.body`, `joint` and `createCharacterController` take the entity
- * or its id.
+ * or its id. And `wait` and `repeat` count the seconds of the game, handed
+ * first: `this.wait(0.5, () => …)`, where they took the page's milliseconds
+ * after what to do. The old call throws, and says so.
  */
 export const SCRIPT_API_VERSION = 6;
 
