@@ -13,7 +13,6 @@ import {
 import {
   DEVICE_CHANNELS,
   DEVICE_EVENTS,
-  SCRIPT_CHANNELS,
   callHost,
   contributedName,
   createStudioBridge,
@@ -130,11 +129,11 @@ async function launchOf({ project }: Awaited<ReturnType<typeof desk>>) {
 }
 
 describe('what the main serves by contribution', () => {
-  it("is every channel of the scripts' and the devices' tables", async () => {
+  it("is every channel its registries hold, and the devices' table whole", async () => {
     // A table a handler's type held to be total; this is what holds it now.
     const { served } = await desk();
-    const channels = [...Object.values(SCRIPT_CHANNELS), ...Object.values(DEVICE_CHANNELS)];
-    expect([...served.keys()].sort()).toEqual(channels.map(({ name }) => contributedName(name)).sort());
+    expect([...served.keys()].sort()).toEqual(registries.channels.values().map(({ id }) => contributedName(id)).sort());
+    expect([...served.keys()]).toEqual(expect.arrayContaining(Object.values(DEVICE_CHANNELS).map(({ name }) => contributedName(name))));
   });
 });
 

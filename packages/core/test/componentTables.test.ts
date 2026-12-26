@@ -9,7 +9,6 @@ import {
   createLight,
   createMeshEntity,
   createPrefabInstance,
-  scriptType,
   deleteComponent,
   decodeScene,
   entitiesWith,
@@ -226,16 +225,16 @@ describe('two components of one type on one entity', () => {
   it('survives a round trip through the file', () => {
     const cube = createMeshEntity('box');
     const scene = sceneWith([cube]);
-    const first = scriptType.create();
-    const second = scriptType.create();
+    const first = samples.runnerType.create();
+    const second = samples.runnerType.create();
     putComponent(scene, cube.entity.id, first);
     putComponent(scene, cube.entity.id, second);
 
     const loaded = componentsOf(registries, unwrap(decodeScene(registries, serializeScene(registries, scene)), 'Scene file'), cube.entity.id);
 
     // Registry order across types still holds: the mesh comes before both
-    // scripts. Within one type it does not, and `componentsOf` says so — a
-    // document read back from a file lists two scripts in id order, because
+    // runners. Within one type it does not, and `componentsOf` says so — a
+    // document read back from a file lists two runners in id order, because
     // `serializeScene` sorts keys, and ids are random. Asserting the order they
     // were added in passed only when the two happened to sort that way, which
     // was about half of every run.
@@ -249,7 +248,7 @@ describe('the order an entity lists its components in', () => {
   function crowded(): { scene: SceneDoc; id: EntityId } {
     const cube = createMeshEntity('box');
     const scene = sceneWith([cube]);
-    putComponent(scene, cube.entity.id, scriptType.create());
+    putComponent(scene, cube.entity.id, samples.runnerType.create());
     putComponent(scene, cube.entity.id, createLight('point'));
     putComponent(scene, cube.entity.id, samples.beaconType.create());
     return { scene, id: cube.entity.id };
@@ -261,7 +260,7 @@ describe('the order an entity lists its components in', () => {
     // The array carried the order the author added things in; a table by type
     // has none, so the order the types declare stands in. It is the same for
     // every entity, which the old one was not.
-    expect(componentsOf(registries, scene, id).map((c) => c.type)).toEqual(['mesh', 'light', 'script', 'sample.beacon']);
+    expect(componentsOf(registries, scene, id).map((c) => c.type)).toEqual(['mesh', 'light', 'sample.beacon', 'sample.runner']);
   });
 
   it('is the same whichever type registered first, so a module’s stands where it says', () => {
@@ -269,7 +268,7 @@ describe('the order an entity lists its components in', () => {
     const reversed = createCoreRegistries();
     for (const definition of [...registries.components.values()].reverse()) reversed.components.register(definition);
 
-    expect(componentsOf(reversed, scene, id).map((c) => c.type)).toEqual(['mesh', 'light', 'script', 'sample.beacon']);
+    expect(componentsOf(reversed, scene, id).map((c) => c.type)).toEqual(['mesh', 'light', 'sample.beacon', 'sample.runner']);
   });
 });
 
@@ -471,10 +470,10 @@ describe('the references a component holds to other entities', () => {
   it('asks about what is an id and nothing else, and renames what it is told to', () => {
     const door = fixedId('entity', 'door');
     const copy = fixedId('entity', 'door-copy');
-    const script = { ...scriptType.create(), props: { target: door, empty: '', count: 3 } };
+    const runner = { ...samples.runnerType.create(), values: { target: door, empty: '', count: 3 } };
     const asked: string[] = [];
 
-    const [renamed] = renameEntityReferences(registries, [script], (id) => {
+    const [renamed] = renameEntityReferences(registries, [runner], (id) => {
       asked.push(id);
       return id === door ? copy : undefined;
     });
@@ -482,6 +481,6 @@ describe('the references a component holds to other entities', () => {
     // An empty string names no entity, so `rename` is never handed one.
     expect(asked).toContain(door);
     expect(asked).not.toContain('');
-    expect(renamed).toMatchObject({ props: { target: copy, empty: '', count: 3 } });
+    expect(renamed).toMatchObject({ values: { target: copy, empty: '', count: 3 } });
   });
 });

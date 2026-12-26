@@ -8,7 +8,7 @@ import { describe, expect, it, onTestFinished } from 'vitest';
 import { esbuildBinaryPath, packagedBinary } from '../src/scripts/compiler';
 import { writeScriptTsconfig } from '../src/scripts/config';
 import { builtInRegistries } from './registries';
-import { buildScripts } from './scan';
+import { buildScripts } from './scripts';
 
 const registries = builtInRegistries();
 

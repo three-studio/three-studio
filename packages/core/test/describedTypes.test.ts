@@ -3,7 +3,6 @@ import {
   assertDefined,
   cameraType,
   componentAssets,
-  componentCandidates,
   componentEntities,
   createCamera,
   createEntity,
@@ -27,7 +26,6 @@ import {
   meshType,
   prefabInstanceType,
   renameEntityReferences,
-  scriptType,
   serializeScene,
   waterType,
   type ComponentDoc,
@@ -35,7 +33,6 @@ import {
   type EntityId,
   type GeometryKind,
   type LightKind,
-  type ScriptPropValue,
   type WaterSun,
   unwrap,
 } from '../src/index';
@@ -394,7 +391,7 @@ function isKind(kind: string): GeometryKind {
   return assertDefined(known, `the primitive ${kind}`);
 }
 
-// --------------------------------------------------------- model, script, prefab
+// ----------------------------------------------------------------- model, prefab
 
 describe('a model', () => {
   it('starts drawing no file, the whole of it, with the file\'s own materials', () => {
@@ -418,32 +415,6 @@ describe('a model', () => {
 
     expect(componentAssets(registries, { ...modelType.create(), assetId: chair, materialId: oak })).toEqual([chair, oak]);
     expect(componentAssets(registries, modelType.create())).toEqual([null, null]);
-  });
-});
-
-describe('a script', () => {
-  it('starts with no script and no property set', () => {
-    expect(scriptType.create()).toEqual({ id: expect.any(String), type: 'script', assetId: null, props: {} });
-  });
-
-  it('keeps each property a script declares, of any kind a property can hold, and refuses one that is none', () => {
-    const props: Record<string, ScriptPropValue> = { speed: 3, name: 'door', open: true, size: [1, 2], aim: [0, 1, 0] };
-    const template = createEntity('Door', [{ ...scriptType.create(), assetId: fixedId('asset', 'door-script'), props }]);
-    const file = JSON.parse(serializeScene(registries, sceneWith([template])));
-
-    expect(findComponent(unwrap(decodeScene(registries, JSON.stringify(file)), 'Scene file'), template.entity.id, 'script')?.props).toEqual(props);
-
-    const [id] = Object.keys(file.components.script[template.entity.id]);
-    file.components.script[template.entity.id][id ?? ''].props.target = { id: 'x' };
-    expect(() => unwrap(decodeScene(registries, JSON.stringify(file)), 'Scene file')).toThrow(
-      `components.script.${template.entity.id}.${id}.props.target: expected a number, a string, true or false, or two or three numbers`,
-    );
-  });
-
-  it('counts each string property as a candidate, since only the script knows which name assets', () => {
-    const script = { ...scriptType.create(), props: { speed: 3, texture: 'tex-wood', label: 'hello' } };
-
-    expect(componentCandidates(registries, script)).toEqual(['tex-wood', 'hello']);
   });
 });
 
@@ -487,12 +458,12 @@ describe('a prefab instance', () => {
 
 describe('the references of every type', () => {
   it('read `null` as none in each of the three slots that held `\'\'`', () => {
-    for (const component of [modelType.create(), scriptType.create(), prefabInstanceType.create()]) {
+    for (const component of [modelType.create(), samples.runnerType.create(), prefabInstanceType.create()]) {
       expect(componentAssets(registries, component)[0]).toBeNull();
     }
   });
 
-  it('are renamed in a copy: a relay\'s target, a script\'s entity property and a water\'s light', () => {
+  it('are renamed in a copy: a relay\'s target, a value a runner hands on and a water\'s light', () => {
     const [frame, lamp, copyOfFrame, copyOfLamp] = [
       fixedId('entity', 'frame'),
       fixedId('entity', 'lamp'),
@@ -502,7 +473,7 @@ describe('the references of every type', () => {
     const rename = (id: EntityId): EntityId | undefined => (id === frame ? copyOfFrame : id === lamp ? copyOfLamp : undefined);
     const components: ComponentDoc[] = [
       { ...samples.relayType.create(), targetId: frame },
-      { ...scriptType.create(), props: { target: lamp, label: 'hello', speed: 2 } },
+      { ...samples.runnerType.create(), values: { target: lamp, label: 'hello', speed: 2 } },
       { ...waterType.create(), sun: { kind: 'light', entity: lamp } },
       { ...createLight('point') },
     ];
@@ -510,7 +481,7 @@ describe('the references of every type', () => {
     const renamed = renameEntityReferences(registries, components, rename);
 
     expect(renamed[0]).toEqual({ ...components[0], targetId: copyOfFrame });
-    expect(renamed[1]).toEqual({ ...components[1], props: { target: copyOfLamp, label: 'hello', speed: 2 } });
+    expect(renamed[1]).toEqual({ ...components[1], values: { target: copyOfLamp, label: 'hello', speed: 2 } });
     expect(renamed[2]).toEqual({ ...components[2], sun: { kind: 'light', entity: copyOfLamp } });
     expect(renamed[3]).toBe(components[3]);
   });

@@ -11,6 +11,8 @@ import {
   type SceneId,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
+import * as samplesProject from '../../../test/samples/project';
 import {
   launchAssetPath,
   launchManifest,
@@ -20,6 +22,8 @@ import {
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+samples.activate(registries);
+samplesProject.activate(registries);
 
 /*
  * The `build.json` a device runs: what is on screen, from the editor's memory,
@@ -148,7 +152,7 @@ describe('what else a launch says', () => {
     expect(build.libraries['prefab']?.['crate']).toBe(launched.libraries['prefab']?.['crate']);
   });
 
-  it('lists every asset that is a file, under its id and its source’s file name: no script, no document', () => {
+  it('lists every asset that is a file, under its id and its source’s file name: none that ships in its kind’s one file, no document', () => {
     const build = launchManifest(registries, 
       contents({
         assets: [
@@ -156,7 +160,7 @@ describe('what else a launch says', () => {
           // extension is what picks the loader.
           asset(BRICK, 'texture', 'assets/textures/brick.png', IMPORTED_BRICK),
           asset(fixedId('asset', 'tree'), 'model', 'assets/models/forest/tree.gltf'),
-          asset(fixedId('asset', 'spin'), 'script', 'assets/scripts/Spin.ts'),
+          asset(fixedId('asset', 'spin'), 'sample.program', 'assets/programs/Spin.program'),
           asset(fixedId('asset', 'stone'), 'material', 'assets/materials/Stone.material.json'),
           // A material that is a module, and no document: a file as any other.
           asset(fixedId('asset', 'lava'), 'material', 'assets/materials/Lava.tsl.js'),
@@ -174,8 +178,8 @@ describe('what else a launch says', () => {
 
   it('names each kind’s bundle when there is one', () => {
     expect(launchManifest(registries, contents()).bundles).toEqual({});
-    expect(launchManifest(registries, contents({ bundles: new Map([['script', 'scripts.js']]) })).bundles).toEqual({
-      script: 'scripts.js',
+    expect(launchManifest(registries, contents({ bundles: new Map([['sample.program', 'programs.json']]) })).bundles).toEqual({
+      'sample.program': 'programs.json',
     });
   });
 

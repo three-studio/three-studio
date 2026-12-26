@@ -28,7 +28,7 @@ const manifest = (): BuildManifest => ({
   assets: { brick: 'assets/textures/brick.1a2b3c4d.png' },
   assetSettings: { brick: { ...textureKind.create() } },
   libraries: { material: { stone: { version: 1, material: { color: '#808080' } } }, 'probe.note': { n1: 'any JSON' } },
-  bundles: { script: 'scripts.1a2b3c4d.js' },
+  bundles: { 'sample.program': 'programs.1a2b3c4d.json' },
 });
 
 /** As the player has it: written, fetched, parsed. */
@@ -67,14 +67,14 @@ describe('build.json', () => {
         assets: { brick: 7 },
         assetSettings: { brick: 'small' },
         libraries: { material: [] },
-        bundles: { script: null },
+        bundles: { 'sample.program': null },
       }),
     ).toEqual([
       expect.stringMatching(/^field\.invalid scenes\.1\.id: expected a scene id/),
       expect.stringMatching(/^field\.invalid assets\.brick: expected a string/),
       expect.stringMatching(/^field\.invalid assetSettings\.brick: expected an object of settings/),
       expect.stringMatching(/^field\.invalid libraries\.material: expected an object/),
-      expect.stringMatching(/^field\.invalid bundles\.script: expected a string/),
+      expect.stringMatching(/^field\.invalid bundles\.sample\.program: expected a string/),
     ]);
   });
 

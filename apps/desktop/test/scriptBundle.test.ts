@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ASSETS_DIR, assertDefined } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import { buildScripts } from '../../../packages/project/test/scan';
+import { buildScripts } from '../../../packages/project/test/scripts';
 import { loadedInPage, scriptPage } from '../../../packages/runtime/test/scriptPage';
 import { builtInRegistries } from './registries';
 

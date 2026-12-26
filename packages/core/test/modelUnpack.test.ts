@@ -1,7 +1,6 @@
 import {
   entitiesFromNodes,
   fixedId,
-  scriptType,
   type ModelNode,
   type Transform,
 } from '@three-studio/core';
@@ -153,8 +152,8 @@ describe('entitiesFromNodes', () => {
   it('hands what follows the drawing to every piece that draws, each under an id of its own', () => {
     // Two of different types: the copy is the same for any.
     const relay = { ...samples.relayType.create(), reach: samples.reachOf('drawing') };
-    const script = scriptType.create();
-    const unpacked = entitiesFromNodes(chairNodes(), CHAIR, 'Chair', [relay, script]);
+    const runner = samples.runnerType.create();
+    const unpacked = entitiesFromNodes(chairNodes(), CHAIR, 'Chair', [relay, runner]);
 
     const followingOf = (name: string) =>
       unpacked
@@ -163,11 +162,11 @@ describe('entitiesFromNodes', () => {
     const copies = [...followingOf('Seat'), ...followingOf('Leg')];
     expect(copies).toEqual([
       { ...relay, id: expect.any(String) },
-      { ...script, id: expect.any(String) },
+      { ...runner, id: expect.any(String) },
       { ...relay, id: expect.any(String) },
-      { ...script, id: expect.any(String) },
+      { ...runner, id: expect.any(String) },
     ]);
-    expect(new Set([relay.id, script.id, ...copies.map((copy) => copy.id)]).size).toBe(6);
+    expect(new Set([relay.id, runner.id, ...copies.map((copy) => copy.id)]).size).toBe(6);
     // A group draws nothing to build one from.
     expect(followingOf('Chair')).toEqual([]);
   });

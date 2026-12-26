@@ -27,7 +27,7 @@ import {
 import { vi } from 'vitest';
 import { settingsWith } from '../../../packages/core/test/fixtures';
 import { writeScriptTsconfig, writeScriptTypings } from '../../../packages/project/src/scripts/config';
-import { buildScripts } from '../../../packages/project/test/scan';
+import { buildScripts } from '../../../packages/project/test/scripts';
 import { loadedInPage } from '../../../packages/runtime/test/scriptPage';
 import { bundled, standInCanvas } from '../../../packages/runtime/test/worldRig';
 import { builtInRegistries } from './registries';

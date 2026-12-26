@@ -1,5 +1,7 @@
 import {
   AssetImporter,
+  checked,
+  checks,
   combineDisposables,
   createEntity,
   defineAssetKind,
@@ -7,9 +9,11 @@ import {
   entitiesWith,
   fixedId,
   isAncestorOf,
+  recordDecoder,
   valueLibrary,
   variantFactory,
   type AssetId,
+  type Check,
   type Component,
   type ComponentDoc,
   type CoreRegistries,
@@ -23,7 +27,7 @@ import {
 } from '@three-studio/core';
 
 /*
- * What a test of the kernel holds when all it needs is something to hold: two
+ * What a test of the kernel holds when all it needs is something to hold: three
  * component types, one of them with a rule of every sort a type may declare, a
  * kind whose assets are files, one whose assets are documents and one whose
  * assets ship as one file, written as a module writes its own, with a little of
@@ -106,10 +110,36 @@ export type Reach = RelayComponent['reach'];
 /** A reach of this kind, at its defaults. */
 export const reachOf = variantFactory(reach);
 
+/** What a program is handed under a name. */
+export type ProgramValue = number | string | boolean | Vec3;
+
+const programValue: Check<ProgramValue> = {
+  expected: 'a number, a text, true or false, or three numbers',
+  is: (value): value is ProgramValue =>
+    checks.number.is(value) || checks.string.is(value) || checks.boolean.is(value) || checks.vec3.is(value),
+  standIn: 0,
+};
+
+/** A runner's fields: a program, and what it hands it, by name. Only the program knows which of those texts name an asset or an entity. */
+const runnerSchema = {
+  programId: { type: 'asset', label: 'Program', kind: 'sample.program' },
+  values: {
+    type: 'custom',
+    label: 'Values',
+    default: {},
+    decode: recordDecoder(checks.string, checked(programValue)),
+    candidates: true,
+    byName: true,
+  },
+} as const satisfies Schema;
+
+export type RunnerComponent = Component<'sample.runner', Infer<typeof runnerSchema>>;
+
 declare module '@three-studio/core' {
   interface ComponentTypes {
     'sample.beacon': BeaconComponent;
     'sample.relay': RelayComponent;
+    'sample.runner': RunnerComponent;
   }
   interface AssetKinds {
     'sample.signal': SignalSettings;
@@ -145,6 +175,18 @@ export const relayType = defineComponent({
   followsDrawing: (relay) => relay.reach.kind === 'drawing',
   // A signal louder than its default asks for one.
   comesWith: (settings) => settings.kind === 'sample.signal' && settings.level > 1,
+});
+
+export const runnerType = defineComponent({
+  id: 'sample.runner',
+  label: 'Runner',
+  order: 920,
+  version: 1,
+  schema: runnerSchema,
+  runtime: true,
+  addable: true,
+  // Each program runs on its own, and an entity may run several.
+  multiple: true,
 });
 
 /** Whether an entity under this one holds a beacon. */
@@ -228,6 +270,7 @@ export function activate(registries: CoreRegistries): Disposable {
   return combineDisposables([
     registries.components.register(beaconType),
     registries.components.register(relayType),
+    registries.components.register(runnerType),
     registries.assetKinds.register(signalKind),
     registries.importers.register(new SignalImporter()),
     registries.assetKinds.register(tuningKind),

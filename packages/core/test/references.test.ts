@@ -3,7 +3,6 @@ import {
   createPrefabInstance,
   createMaterial,
   modelType,
-  scriptType,
   createMeshEntity,
   collectSceneAssets,
   findAssetUsage,
@@ -76,17 +75,15 @@ describe('who uses an asset', () => {
     expect(totalUses(usage)).toBe(3);
   });
 
-  it('finds a model, a script and a sound by the id their component carries', () => {
+  it('finds a model and a program by the id their component carries', () => {
     const modelId = fixedId('asset', 'model-1');
-    const scriptId = fixedId('asset', 'script-1');
+    const programId = fixedId('asset', 'program-1');
     const model = createEntity('Tree', [{ ...modelType.create(), assetId: modelId }]);
-    const scripted = createEntity('Spinner', [
-      { ...scriptType.create(), assetId: scriptId },
-    ]);
-    const scene = sceneWith([model, scripted]);
+    const running = createEntity('Spinner', [{ ...samples.runnerType.create(), programId }]);
+    const scene = sceneWith([model, running]);
 
     expect(findAssetUsage(registries, modelId, scene, new Map()).entities).toEqual([model.entity.id]);
-    expect(findAssetUsage(registries, scriptId, scene, new Map()).entities).toEqual([scripted.entity.id]);
+    expect(findAssetUsage(registries, programId, scene, new Map()).entities).toEqual([running.entity.id]);
     expect(isUsed(findAssetUsage(registries, fixedId('asset', 'audio-1'), scene, new Map()))).toBe(false);
   });
 

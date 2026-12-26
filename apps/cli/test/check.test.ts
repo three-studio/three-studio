@@ -22,7 +22,7 @@ describe('check', () => {
     for (const checkout of checkouts) await cp(project.path, checkout, { recursive: true, filter: (path) => !path.endsWith(CACHE_DIR) });
     const [checked = '', unchecked = ''] = checkouts;
 
-    expect(await run('check', checked)).toEqual({ status: 0, printed: ['4 scenes, 14 assets, 3 scripts, 0 programs: no error.'], said: [] });
+    expect(await run('check', checked)).toEqual({ status: 0, printed: ['4 scenes, 13 assets, 0 scripts, 2 programs: no error.'], said: [] });
     expect(await contentsOf(join(checked, CACHE_DIR, 'imported'))).toEqual({});
 
     for (const checkout of checkouts) expect((await run('build', checkout, '--out', join(checkout, '..', `${checkout}-out`))).status).toBe(0);
@@ -100,17 +100,9 @@ describe('check', () => {
       ['Error: No build profile "itch". This project has web ("Web"), all ("Everything").'],
     ],
     [
-      'a script that does not compile',
-      ({ at }) => write(at('assets/scripts/Bob.ts'), 'export default class Bob {\n  speed = ;\n}\n'),
-      [/^Error: assets\/scripts\/Bob\.ts:2:10 — /],
-    ],
-    [
       'what a module’s kind refuses of its files as it makes one of them, fault by fault',
-      async ({ at, project }) => {
-        await write(at('assets/programs/Loop.program'), 'wrong turn\nrun\nwrong foot');
-        await project.rescan();
-      },
-      ['Error: assets/programs/Loop.program:1 — wrong turn', 'Error: assets/programs/Loop.program:3 — wrong foot'],
+      ({ at }) => write(at('assets/programs/Bob.program'), 'wrong turn\nrun\nwrong foot'),
+      ['Error: assets/programs/Bob.program:1 — wrong turn', 'Error: assets/programs/Bob.program:3 — wrong foot'],
     ],
   ])('finds %s', async (_what, broken, found) => {
     const cli = await wholeProject();
@@ -135,8 +127,7 @@ describe('check', () => {
     scene['components']['sparks.emitter'] = { [entityId]: { spark: { id: 'spark', type: 'sparks.emitter' } } };
     scene['componentVersions']['sparks.emitter'] = 1;
     await write(file, JSON.stringify(scene));
-    await write(at('assets/programs/Loop.program'), 'run\nodd step');
-    await project.rescan();
+    await write(at('assets/programs/Bob.program'), 'run\nodd step');
     await rm(at('assets/textures/spare.png.meta.json'));
 
     expect(await run('check', project.path)).toEqual({
@@ -144,8 +135,8 @@ describe('check', () => {
       printed: [
         'Warning: scenes/Yard.scene.json uses sparks.emitter, which this version does not know: nothing of it is checked.',
         'Warning: assets/textures/spare.png had no sidecar and was given a new id: commit its .meta.json.',
-        'Warning: assets/programs/Loop.program:2 — odd step',
-        '4 scenes, 15 assets, 3 scripts, 1 program: no error, 3 warnings.',
+        'Warning: assets/programs/Bob.program:2 — odd step',
+        '4 scenes, 13 assets, 0 scripts, 2 programs: no error, 3 warnings.',
       ],
       said: [],
     });

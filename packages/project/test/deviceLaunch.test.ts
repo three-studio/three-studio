@@ -16,6 +16,7 @@ import {
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import * as samples from '../../../test/samples/core';
+import * as samplesProject from '../../../test/samples/project';
 import { held } from '../../core/test/fixtures';
 import { launchManifest } from '../src/launch/launchManifest';
 import type { ProjectHost } from '../src/host';
@@ -24,6 +25,7 @@ import { builtInRegistries, sidecarText } from './registries';
 
 const registries = builtInRegistries();
 samples.activate(registries);
+samplesProject.activate(registries);
 const host: ProjectHost = { registries, playerRoots: [], onAssetsChanged: () => undefined };
 
 /*
@@ -33,19 +35,12 @@ const host: ProjectHost = { registries, playerRoots: [], onAssetsChanged: () => 
  * from memory.
  */
 
-const SCRIPT = `import { Behaviour } from '@three-studio/runtime';
-
-export default class Spin extends Behaviour {
-  onUpdate(): void {}
-}
-`;
-
 const TEX_BRICK = fixedId('asset', 'tex-brick');
 const SLOW = fixedId('asset', 'slow');
 const MUTED = { ...samples.tuningOf(null), gain: 0 };
 
-/** A project with a texture and, unless asked otherwise, a script. */
-async function project(script: string | null = SCRIPT): Promise<Project> {
+/** A project with a texture and, unless asked otherwise, a program. */
+async function project(program: string | null = 'spin'): Promise<Project> {
   const parent = await mkdtemp(join(tmpdir(), 'studio-launch-'));
   const made = await createProject(host, 'Races', parent);
   const texture = join(made.path, ASSETS_DIR, 'textures', 'brick.png');
@@ -55,9 +50,9 @@ async function project(script: string | null = SCRIPT): Promise<Project> {
     sidecarText(TEX_BRICK, 'texture'),
     'utf8',
   );
-  if (script !== null) {
-    await mkdir(join(made.path, ASSETS_DIR, 'scripts'), { recursive: true });
-    await writeFile(join(made.path, ASSETS_DIR, 'scripts', 'Spin.ts'), script, 'utf8');
+  if (program !== null) {
+    await mkdir(join(made.path, ASSETS_DIR, 'programs'), { recursive: true });
+    await writeFile(join(made.path, ASSETS_DIR, 'programs', 'Spin.program'), program, 'utf8');
   }
   return made;
 }
@@ -112,7 +107,7 @@ describe('a launch', () => {
       scenes,
       assets: (await target.listAssets()).manifest.assets,
       title: 'Races',
-      bundles: new Map([['script', 'scripts.js']]),
+      bundles: new Map([[samples.programKind.id, 'programs.json']]),
     });
     expect(launch.manifest).toEqual(expected);
     expect(expected.title).toBe('Races');
@@ -121,41 +116,33 @@ describe('a launch', () => {
     expect(launch.scenes).toEqual(scenes);
   });
 
-  it('finds every asset but the scripts by id', async () => {
+  it('finds every asset by id, but those that ship as one file', async () => {
     const target = await project();
 
     const launch = await target.prepareLaunch(await snapshot(target));
 
     const scanned = (await target.listAssets()).manifest.assets;
-    const script = assertDefined(scanned.find((asset) => asset.kind === 'script'), 'the script');
+    const program = assertDefined(scanned.find((asset) => asset.kind === 'sample.program'), 'the program');
     expect(launch.assets.get(TEX_BRICK)?.path).toBe(`${ASSETS_DIR}/textures/brick.png`);
-    expect(launch.assets.has(script.id)).toBe(false);
+    expect(launch.assets.has(program.id)).toBe(false);
     expect([...launch.assets.keys()].sort()).toEqual(
-      scanned.filter((asset) => asset.kind !== 'script').map((asset) => asset.id).sort(),
+      scanned.filter((asset) => asset.kind !== 'sample.program').map((asset) => asset.id).sort(),
     );
   });
 
-  it('keeps the compiled bundle, and none for a project without scripts', async () => {
-    const withScript = await project();
+  it('keeps the one file of a kind, and none for a project without one of its assets', async () => {
+    const withProgram = await project();
     const without = await project(null);
 
-    const launch = await withScript.prepareLaunch(await snapshot(withScript));
+    const launch = await withProgram.prepareLaunch(await snapshot(withProgram));
     const bare = await without.prepareLaunch(await snapshot(without));
 
     // By the path the manifest gives, which is where a device asks for it.
-    expect(launch.manifest.bundles).toEqual({ script: 'scripts.js' });
-    expect([...launch.bundles.keys()]).toEqual(['scripts.js']);
-    expect(launch.bundles.get('scripts.js')).toMatch(/^bundle\.scripts = \[/m);
+    expect(launch.manifest.bundles).toEqual({ 'sample.program': 'programs.json' });
+    expect([...launch.bundles.keys()]).toEqual(['programs.json']);
+    expect(launch.bundles.get('programs.json')).toContain('spin');
     expect(bare.bundles.size).toBe(0);
     expect(bare.manifest.bundles).toEqual({});
-  });
-
-  it('is refused when a script does not compile, in the compiler’s words', async () => {
-    const target = await project('export default class Broken {\n');
-
-    await expect(target.prepareLaunch(await snapshot(target))).rejects.toThrow(
-      /^Scripts did not compile:\n.*Spin\.ts.*\n?/s,
-    );
   });
 
   it('leaves the scene’s file exactly as it was', async () => {

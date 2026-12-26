@@ -26,7 +26,6 @@ import { createDocument, readLibraryTexts, saveDocument } from '../src/assets/as
 import { createAssetFolder, moveAsset, removeAsset, removeAssetFolder, renameAssetFolder } from '../src/assets/assetMutations';
 import { applyAssetSettings } from '../src/assets/assetScan';
 import { createProject, type Project } from '../src/project';
-import { createScript } from '../src/scripts/template';
 import { builtInRegistries, sidecarText } from './registries';
 import { scanAssets } from './scan';
 
@@ -114,7 +113,7 @@ describe('what each call on a project tells', () => {
     expect(deltas).toEqual([]);
   });
 
-  it('lists an import and a new script once each', async () => {
+  it('lists an import once', async () => {
     const { project, deltas } = await told();
     const source = join(await mkdtemp(join(tmpdir(), 'studio-deltas-in-')), 'sky.png');
     await writeFile(source, 'pixels', 'utf8');
@@ -126,12 +125,6 @@ describe('what each call on a project tells', () => {
     const result = await project.commitImport(sessionId, [{ fileId: file.id, folder: 'textures', fileName: 'sky.png', settings }]);
     expect(result).toMatchObject({ number: 2, imported: [expect.any(String)] });
     expect(deltas.pop()).toMatchObject({ ...nothing, number: 2, entries: [{ id: result.imported[0], path: 'assets/textures/sky.png' }] });
-
-    const path = await createScript(project, 'Player', '');
-    expect(path).toBe('assets/scripts/Player.ts');
-    expect(deltas.pop()).toMatchObject({ number: 3, entries: [{ kind: 'script', path }], reloaded: [] });
-    expect(await createScript(project, 'Player', 'hero')).toBe('assets/hero/Player.ts');
-    expect(deltas.pop()).toMatchObject({ number: 4, entries: [{ kind: 'script', path: 'assets/hero/Player.ts' }] });
     expect(deltas).toEqual([]);
   });
 

@@ -33,7 +33,7 @@ export const RECORD: ReadonlyMap<string, Counts> = new Map([
   ['apps/desktop/test/deviceRoutes.test.ts', { as: 2, nonNull: 4, state: 14 }],
   ['apps/desktop/test/deviceServer.test.ts', { as: 6, nonNull: 25, state: 3 }],
   ['apps/desktop/test/deviceTransport.test.ts', { as: 1, state: 1 }],
-  ['apps/desktop/test/upgradeContracts.test.ts', { as: 2, nonNull: 2 }],
+  ['apps/desktop/test/upgradeContracts.test.ts', { nonNull: 2 }],
   ['apps/web-template/src/device/capture.ts', { as: 3 }],
   ['apps/web-template/src/device/main.ts', { as: 1, state: 1 }],
   ['apps/web-template/src/pageZoom.ts', { as: 2 }],

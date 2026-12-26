@@ -12,15 +12,12 @@ describe('assetKindForFile', () => {
     expect(assetKindForFile(registries, 'brick.PNG')).toBe('texture');
     expect(assetKindForFile(registries, 'sky.hdr')).toBe('texture');
     expect(assetKindForFile(registries, 'water.wgsl')).toBe('shader');
-    expect(assetKindForFile(registries, 'Rotator.ts')).toBe('script');
   });
 
   it('prefers the compound suffix over the plain extension', () => {
-    // A TSL material is a TypeScript module, so extension alone cannot tell it
-    // apart from a behaviour script.
+    // A TSL material is a TypeScript module, whose extension says no more.
     expect(assetKindForFile(registries, 'holo.material.ts')).toBe('material');
     expect(assetKindForFile(registries, 'holo.material.json')).toBe('material');
-    expect(assetKindForFile(registries, 'holo.ts')).toBe('script');
   });
 
   it('ignores sidecars and unknown types', () => {

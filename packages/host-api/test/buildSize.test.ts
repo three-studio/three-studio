@@ -11,7 +11,7 @@ describe('the size of a build', () => {
   activateCore(registries);
 
   it('is a row a kind that weighs something, the largest first, each figure under the other', () => {
-    const size = { total: 6_204_321, player: 5_900_000, scenes: 4_321, assets: { script: 0, texture: 300_000 } };
+    const size = { total: 6_204_321, player: 5_900_000, scenes: 4_321, assets: { model: 0, texture: 300_000 } };
 
     expect(buildSizeTable(registries.assetKinds, size).split('\n')).toEqual([
       'Player    5.9 MB',

@@ -9,7 +9,7 @@ import {
   type ProjectContents,
   type ProjectFile,
 } from '@three-studio/core';
-import { DEVICE_CHANNELS, SCRIPT_CHANNELS, type Call, type Calls, type Channel, type HostCalls, type SceneChange } from '../src/index';
+import { DEVICE_CHANNELS, type Call, type Calls, type Channel, type HostCalls, type SceneChange } from '../src/index';
 
 /*
  * One call of each channel, its arguments and its reply, as the window and the
@@ -150,7 +150,7 @@ export const samples: { readonly [G in keyof HostCalls]: SamplesOf<HostCalls[G]>
           total: 10,
           player: 4,
           scenes: 2,
-          assets: { model: 0, texture: 4, material: 0, prefab: 0, shader: 0, script: 0 },
+          assets: { model: 0, texture: 4, material: 0, prefab: 0, shader: 0 },
         },
         warnings: [],
       },
@@ -172,11 +172,8 @@ export const samples: { readonly [G in keyof HostCalls]: SamplesOf<HostCalls[G]>
 /** A channel, with one call of it. */
 export type Visit = <A extends readonly unknown[], R>(channel: Channel<A, R>, sample: Call<A, R>) => void;
 
-/** One call of each contributed channel. Written out, since no table of the kernel's types them: a test holds that none is left out. */
+/** One call of each channel the app contributes. Written out, since no table of the kernel's types them: a test holds that none is left out. */
 export function eachContributed(visit: Visit): void {
-  visit(SCRIPT_CHANNELS.build, { args: [], reply: { code: 'export {}', errors: [], warnings: ['w'] } });
-  visit(SCRIPT_CHANNELS.create, { args: ['Player', ''], reply: 'assets/scripts/Player.ts' });
-  visit(SCRIPT_CHANNELS.writeTypings, { args: ['declare module "x" {}'], reply: nothing });
   visit(DEVICE_CHANNELS.status, { args: [], reply: status });
   visit(DEVICE_CHANNELS.start, { args: [], reply: { ...status, state: 'running' } });
   visit(DEVICE_CHANNELS.stop, { args: [], reply: status });

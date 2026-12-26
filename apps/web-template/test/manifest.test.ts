@@ -51,7 +51,7 @@ const written = (changes: Readonly<Record<string, unknown>> = {}): string =>
       material: { stone: { version: MATERIAL_ASSET_VERSION, material: createMaterial('#c08040') } },
       prefab: { crate: prefabJsonOf(registries, prefab) },
     },
-    bundles: { script: 'scripts.1a2b3c4d.js' },
+    bundles: { 'sample.program': 'programs.1a2b3c4d.json' },
     ...changes,
   });
 
@@ -70,7 +70,7 @@ describe('build.json, as its player reads it', () => {
     const build = readBuild(registries, written());
 
     expect(build.manifest.scenes).toEqual([{ id: 'main', name: 'Main', path: 'scenes/main.1a2b3c4d.json' }]);
-    expect(build.manifest.bundles['script']).toBe('scripts.1a2b3c4d.js');
+    expect(build.manifest.bundles['sample.program']).toBe('programs.1a2b3c4d.json');
     expect(build.settings.get(renderingExposure)).toBe(1.5);
     expect(build.assetSettings.get(tree)).toEqual({ ...modelKind.create(), scale: 0.01 });
     expect(documentsOf(build.libraries, materialKind).get(stone)?.color).toBe('#c08040');

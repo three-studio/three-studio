@@ -29,11 +29,11 @@ describe('a project exported by the editor, and its checkout built by the comman
     'game/assets/signals/beep.signal',
     'game/assets/signals/drone.signal',
     'game/build.json',
+    'game/programs.json',
     'game/scenes/hud.json',
     'game/scenes/loading.json',
     'game/scenes/main.json',
     'game/scenes/yard.json',
-    'game/scripts.js',
     'index.html',
     'player/main.js',
   ];
@@ -49,12 +49,12 @@ describe('a project exported by the editor, and its checkout built by the comman
   ])('are the same bytes: %s', async (_what, chosen, shipped) => {
     const { project, registries, playerRoots, run, out } = await wholeProject();
 
-    // The editor's, from a session that did two things before it: a script made
+    // The editor's, from a session that did two things before it: a program made
     // in a session is listed after every other until the project is opened
     // again, and a renamed folder keeps the place it had.
     const session = await openProject({ registries, playerRoots, onAssetsChanged: () => undefined }, project.path);
     await session.listAssets();
-    await session.writeAssets(() => write(join(session.path, 'assets/scripts/Able.ts'), 'export default class Able {}\n'));
+    await session.writeAssets(() => write(join(session.path, 'assets/programs/Able.program'), 'wait'));
     await session.renameAssetFolder('textures', 'images');
     await session.exportBuild(await session.buildProfile(chosen[1] ?? null), out, () => undefined);
 

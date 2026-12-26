@@ -98,7 +98,7 @@ describe('the asset payloads', () => {
   });
 
   it('refuses a wrong value at its path', () => {
-    const asset = { ...entry(samples[0] ?? { kind: 'script' }), id: '', sizeBytes: 'big', settings: 3 };
+    const asset = { ...entry(samples[0] ?? { kind: 'prefab' }), id: '', sizeBytes: 'big', settings: 3 };
     expect(faults(decodeAssetManifestJson({ version: 1, assets: [asset], folders: [3], refused: [] }))).toEqual([
       'assets.0.id: expected an asset id, found ""',
       'assets.0.sizeBytes: expected a finite number, found "big"',
@@ -112,14 +112,14 @@ describe('the asset payloads', () => {
    * settings, and the entry's kind with them: the two name one thing.
    */
   it("reads an entry's settings by their kind, the entry's kind the same", () => {
-    const script = unwrap(decodeAssetEntryJson(crossed(entry({ kind: 'script' }))), 'the entry');
-    expect(faults(readAssetEntry(registries, { ...script, settings: { kind: 'video' } }))).toEqual([
+    const prefab = unwrap(decodeAssetEntryJson(crossed(entry({ kind: 'prefab' }))), 'the entry');
+    expect(faults(readAssetEntry(registries, { ...prefab, settings: { kind: 'video' } }))).toEqual([
       'settings.kind: expected a registered asset kind, found "video"',
     ]);
-    expect(faults(readAssetEntry(registries, { ...script, kind: 'texture' }))).toEqual(['kind: expected "script", its settings\' kind, found "texture"']);
-    const manifest = readAssetManifest(registries, { version: 1, assets: [{ ...script, settings: { kind: 'script', extra: 1 } }], folders: [], refused: [] });
+    expect(faults(readAssetEntry(registries, { ...prefab, kind: 'texture' }))).toEqual(['kind: expected "prefab", its settings\' kind, found "texture"']);
+    const manifest = readAssetManifest(registries, { version: 1, assets: [{ ...prefab, settings: { kind: 'prefab', extra: 1 } }], folders: [], refused: [] });
     expect(manifest.assets).toEqual([]);
-    expect(manifest.refused).toEqual([{ path: script.path, diagnostics: [expect.objectContaining({ path: ['settings', 'extra'] })] }]);
+    expect(manifest.refused).toEqual([{ path: prefab.path, diagnostics: [expect.objectContaining({ path: ['settings', 'extra'] })] }]);
   });
 });
 

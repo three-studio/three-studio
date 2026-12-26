@@ -5,7 +5,6 @@ import {
   componentTypesIn,
   createEmptyScene,
   modelType,
-  scriptType,
   decodeScene,
   fixedId,
   setComponentsOf,
@@ -48,7 +47,7 @@ const PREFAB_ROOM = fixedId('asset', 'prefab-room');
 const PREFAB_LOOP = fixedId('asset', 'prefab-loop');
 const TEX_SKY = fixedId('asset', 'tex-sky');
 const TEX_IBL = fixedId('asset', 'tex-ibl');
-const SCRIPT_DOOR = fixedId('asset', 'script-door');
+const DOORMAN = fixedId('asset', 'doorman');
 const TEX_DOOR = fixedId('asset', 'tex-door');
 const MAT_DOOR = fixedId('asset', 'mat-door');
 const TEX_WOOD = fixedId('asset', 'tex-wood');
@@ -193,36 +192,32 @@ describe('what a scene needs before it can be shown', () => {
   });
 });
 
-describe('what a script was handed in the inspector', () => {
-  // A script declares its properties in code the main process never runs, so
-  // a string there may be an asset, an entity or a sentence. It counts where a
+describe('what a program is handed, in values no type here describes', () => {
+  // What each value is for is said in code the main process never runs, so a
+  // string there may be an asset, an entity or a sentence. It counts where a
   // project asset answers to it — and it used to count nowhere, so the texture
   // a script was given shipped in no build that did not ship everything.
-  const scripted = (props: Record<string, string | number>) =>
-    sceneWith([
-      createEntity('Door', [
-        { ...scriptType.create(), assetId: SCRIPT_DOOR, props },
-      ]),
-    ]);
+  const handed = (values: Record<string, string | number>) =>
+    sceneWith([createEntity('Door', [{ ...samples.runnerType.create(), programId: DOORMAN, values }])]);
 
-  it('counts a property that names a project asset, and leaves a sentence alone', () => {
-    const scene = scripted({ texture: 'tex-door', greeting: 'Hello', speed: 3 });
-    const known: ReadonlySet<AssetId> = new Set([SCRIPT_DOOR, TEX_DOOR]);
+  it('counts one that names a project asset, and leaves a sentence alone', () => {
+    const scene = handed({ texture: 'tex-door', greeting: 'Hello', speed: 3 });
+    const known: ReadonlySet<AssetId> = new Set([DOORMAN, TEX_DOOR]);
 
-    expect(collectSceneAssets(registries, scene, new Map(), known).sort()).toEqual([SCRIPT_DOOR, TEX_DOOR]);
+    expect(collectSceneAssets(registries, scene, new Map(), known).sort()).toEqual([DOORMAN, TEX_DOOR]);
     // Without the project's ids nothing tells the two strings apart, so only
     // the slots that say they hold an asset are read — as a loading bar asks.
-    expect(collectSceneAssets(registries, scene, new Map())).toEqual([SCRIPT_DOOR]);
+    expect(collectSceneAssets(registries, scene, new Map())).toEqual([DOORMAN]);
   });
 
-  it('follows a material a script was handed to the maps it uses', () => {
-    const scene = scripted({ skin: 'mat-door' });
-    const known: ReadonlySet<AssetId> = new Set([SCRIPT_DOOR, MAT_DOOR, TEX_WOOD]);
+  it('follows a material to the maps it uses', () => {
+    const scene = handed({ skin: 'mat-door' });
+    const known: ReadonlySet<AssetId> = new Set([DOORMAN, MAT_DOOR, TEX_WOOD]);
     const materials = new Map([[MAT_DOOR, { ...createMaterial(), colorMap: TEX_WOOD }]]);
 
     expect(collectSceneAssets(registries, scene, new Map([held(materialKind, materials)]), known).sort()).toEqual([
+      DOORMAN,
       MAT_DOOR,
-      SCRIPT_DOOR,
       TEX_WOOD,
     ]);
   });
@@ -234,18 +229,18 @@ describe('the component types a scene may come to hold', () => {
   const libraries = new Map([held(prefabKind, new Map([[PREFAB_LAMP, lamp]]))]);
   const known: ReadonlySet<AssetId> = new Set([PREFAB_LAMP]);
   const spawner = (named: string) =>
-    sceneWith([createEntity('Spawner', [{ ...scriptType.create(), assetId: SCRIPT_DOOR, props: { named } }])]);
+    sceneWith([createEntity('Spawner', [{ ...samples.runnerType.create(), programId: DOORMAN, values: { named } }])]);
 
-  it('are its own, and those of a prefab a script’s property names', () => {
+  it('are its own, and those of a prefab a program is handed', () => {
     const own = componentTypesIn(registries, sceneWith([beacon]), libraries, known);
     const placed = componentTypesIn(registries, spawner(PREFAB_LAMP), libraries, known);
 
     expect([...own]).toEqual(['sample.beacon']);
-    expect([...placed].sort()).toEqual(['sample.beacon', 'script']);
+    expect([...placed].sort()).toEqual(['sample.beacon', 'sample.runner']);
   });
 
   it('leave out a prefab nothing names', () => {
-    expect([...componentTypesIn(registries, spawner('Hello'), libraries, known)]).toEqual(['script']);
+    expect([...componentTypesIn(registries, spawner('Hello'), libraries, known)]).toEqual(['sample.runner']);
   });
 });
 

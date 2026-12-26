@@ -1,23 +1,20 @@
-import type { Decoded } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import {
   CHANNELS,
   DEVICE_CHANNELS,
   DEVICE_EVENTS,
   EVENTS,
-  SCRIPT_CHANNELS,
   type Calls,
   type ChannelsOf,
   type HostCalls,
 } from '../src/index';
+import { faults, testChannels } from './everyChannel';
 import { eachContributed, samples, status, type SamplesOf, type Visit } from './samples';
 
 /*
- * Every channel's decoders, on one sample each: what the window sends and what
- * the host answers decode to themselves, and a value that is not one is
- * refused where it sits. The kernel's samples are typed by the call tables, so
- * a call without one does not compile, and this walks them all, then those of
- * the channels features contribute.
+ * Every channel's decoders, on one sample each. The kernel's samples are typed
+ * by the call tables, so a call without one does not compile, and this walks
+ * them all, then those of the devices' channels, which are contributed.
  */
 
 function keysOf<T extends object>(record: T): (keyof T)[] {
@@ -39,52 +36,21 @@ function eachMember<C extends Calls, K extends keyof C>(channels: ChannelsOf<C>,
   visit(channels[member], own[member]);
 }
 
-function faults<T>(decoded: Decoded<T>): string[] {
-  return decoded.ok ? [] : decoded.diagnostics.map((fault) => `${fault.path.join('.')}: ${fault.message}`);
-}
-
-const WRONG = Symbol('wrong');
-
 describe('every channel', () => {
   it('has a name of its own', () => {
     const names: string[] = [];
     eachChannel((channel) => names.push(channel.name));
-    expect(names.length).toBeGreaterThan(50);
+    expect(names.length).toBeGreaterThan(40);
     expect(new Set(names).size).toBe(names.length);
   });
 
   it('is walked here, a contributed one like the kernel\'s', () => {
     const contributed: string[] = [];
     eachContributed((channel) => contributed.push(channel.name));
-    expect(contributed.sort()).toEqual([...Object.values(SCRIPT_CHANNELS), ...Object.values(DEVICE_CHANNELS)].map(({ name }) => name).sort());
+    expect(contributed.sort()).toEqual(Object.values(DEVICE_CHANNELS).map(({ name }) => name).sort());
   });
 
-  it('decodes its sample\'s arguments and reply to themselves, as they cross', () => {
-    eachChannel((channel, sample) => {
-      expect(channel.args(structuredClone(sample.args)), channel.name).toEqual({ ok: true, value: sample.args });
-      expect(channel.reply(structuredClone(sample.reply), []), channel.name).toEqual({ ok: true, value: sample.reply });
-    });
-  });
-
-  it('refuses arguments of another count, and a first argument that is none, at its index', () => {
-    eachChannel((channel, sample) => {
-      const count = sample.args.length;
-      expect(faults(channel.args([...sample.args, 'extra'])), channel.name).toContain(
-        `: expected ${count} argument${count === 1 ? '' : 's'}, found ${count + 1}`,
-      );
-      if (count === 0) return;
-      const [, ...rest] = sample.args;
-      const refused = faults(channel.args([WRONG, ...rest]));
-      expect(refused.length, channel.name).toBeGreaterThan(0);
-      expect(refused.every((fault) => fault.startsWith('[0]')), `${channel.name}: ${refused.join('; ')}`).toBe(true);
-    });
-  });
-
-  it('refuses a reply that is none', () => {
-    eachChannel((channel) => {
-      expect(faults(channel.reply(WRONG, [])).length, channel.name).toBe(1);
-    });
-  });
+  testChannels(eachChannel);
 });
 
 describe('a reply missing a field', () => {

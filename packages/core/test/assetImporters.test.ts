@@ -38,12 +38,11 @@ describe('the importer registry', () => {
   });
 
   it('resolves the extensions that overlap by order rather than by luck', () => {
-    // `.prefab.json`, `.material.json` and a bare `.json` are all `.json`, and
-    // `.material.ts` is also `.ts`. Registration order is the whole answer.
+    // `.prefab.json`, `.material.json` and a bare `.json` are all `.json`.
+    // Registration order is the whole answer.
     expect(assetKindForFile(registries, 'Rock.prefab.json')).toBe('prefab');
     expect(assetKindForFile(registries, 'Stone.material.json')).toBe('material');
     expect(assetKindForFile(registries, 'Holo.material.ts')).toBe('material');
-    expect(assetKindForFile(registries, 'Rotator.ts')).toBe('script');
   });
 
   it('keeps a bare .json landing on material, as every stored sidecar assumes', () => {

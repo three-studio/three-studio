@@ -27,6 +27,8 @@ import {
   receiveLaunch,
   type AssetKind,
 } from '@three-studio/core';
+import * as samplesCore from '../../../test/samples/core';
+import * as samplesProject from '../../../test/samples/project';
 import { settingsWith } from '../../../packages/core/test/fixtures';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { isOwnHost } from '../src/main/devices/addresses';
@@ -39,6 +41,8 @@ import { sidecarText } from '../../../packages/project/test/registries';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+samplesCore.activate(registries);
+samplesProject.activate(registries);
 
 /*
  * The routes, over a real socket: what a phone asks for, and what it is
@@ -66,7 +70,7 @@ let otherSceneJson = '';
 let slashedId = '';
 let modelId = '';
 let objId = '';
-let scriptId = '';
+let programId = '';
 
 interface Answer {
   status: number;
@@ -221,12 +225,8 @@ beforeAll(async () => {
   await writeFile(join(models, 'mats', 'wood.png'), 'wood bytes', 'utf8');
   await writeFile(join(models, 'Crate.obj'), 'mtllib mats/Crate.mtl\nv 0 0 0\n', 'utf8');
 
-  await mkdir(join(project.path, ASSETS_DIR, 'scripts'), { recursive: true });
-  await writeFile(
-    join(project.path, ASSETS_DIR, 'scripts', 'Spin.ts'),
-    `import { Behaviour } from '@three-studio/runtime';\nexport default class Spin extends Behaviour {}\n`,
-    'utf8',
-  );
+  await mkdir(join(project.path, ASSETS_DIR, 'programs'), { recursive: true });
+  await writeFile(join(project.path, ASSETS_DIR, 'programs', 'Spin.program'), 'turn', 'utf8');
 
   // A second scene, and one whose id holds slashes: an id is any text that is
   // not empty, and the route has to carry one in a URL a segment at a time.
@@ -262,7 +262,7 @@ beforeAll(async () => {
   launch = { ...prepared, assets };
   modelId = [...assets.values()].find((asset) => asset.path.endsWith('Tri.gltf'))!.id;
   objId = [...assets.values()].find((asset) => asset.path.endsWith('Crate.obj'))!.id;
-  scriptId = (await project.listAssets()).manifest.assets.find((asset) => asset.kind === 'script')!.id;
+  programId = (await project.listAssets()).manifest.assets.find((asset) => asset.kind === 'sample.program')!.id;
 
   templateDir = join(parent, 'web-template');
   await mkdir(join(templateDir, 'player'), { recursive: true });
@@ -340,7 +340,7 @@ describe('the page', () => {
     expect(html).toContain('id="studio-state"');
     expect(page.headers['cache-control']).toBe('no-store');
     expect((await ask(under('game/build.json'))).status).toBe(404);
-    expect((await ask(under('game/scripts.js'))).status).toBe(404);
+    expect((await ask(under('game/programs.json'))).status).toBe(404);
   });
 
   it('is the player once a launch is current, with the client before its module', async () => {
@@ -758,10 +758,10 @@ describe('the assets', () => {
     expect(answer.body.toString()).toContain('Tri.bin');
   });
 
-  it('answers 404 for a wrong name, an unknown id, and a script', async () => {
+  it('answers 404 for a wrong name, an unknown id, and an asset that ships in its kind’s one file', async () => {
     expect((await ask(under('game/assets/tex-brick/stone.png'))).status).toBe(404);
     expect((await ask(under('game/assets/nobody/brick.png'))).status).toBe(404);
-    expect((await ask(under(`game/assets/${scriptId}/Spin.ts`))).status).toBe(404);
+    expect((await ask(under(`game/assets/${programId}/Spin.program`))).status).toBe(404);
   });
 });
 
@@ -794,22 +794,22 @@ describe('a model’s side files', () => {
 
 describe('a kind’s bundle', () => {
   it('is the launch’s, at the path its manifest gives, never kept', async () => {
-    const path = assertDefined(launch.manifest.bundles['script'], 'the script bundle’s path');
+    const path = assertDefined(launch.manifest.bundles['sample.program'], 'the path of the programs');
     const answer = await ask(under(`game/${path}`));
 
     expect(answer.status).toBe(200);
     expect(answer.body.toString()).toBe(launch.bundles.get(path));
-    expect(answer.headers['content-type']).toBe('text/javascript; charset=utf-8');
+    expect(answer.headers['content-type']).toBe('application/json; charset=utf-8');
     expect(answer.headers['cache-control']).toBe('no-store');
   });
 
   it('is served by its path alone, and is not there for a launch without one', async () => {
-    expect((await ask(under('game/script.js'))).status).toBe(404);
-    expect((await ask(under('game/scripts.js/scripts.js'))).status).toBe(404);
+    expect((await ask(under('game/program.json'))).status).toBe(404);
+    expect((await ask(under('game/programs.json/programs.json'))).status).toBe(404);
 
     current = { ...launch, bundles: new Map() };
 
-    expect((await ask(under('game/scripts.js'))).status).toBe(404);
+    expect((await ask(under('game/programs.json'))).status).toBe(404);
   });
 });
 

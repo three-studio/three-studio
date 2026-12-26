@@ -11,7 +11,6 @@ import {
   lightType,
   meshType,
   modelType,
-  scriptType,
   type ComponentDefinition,
   type ComponentTypeId,
   type CoreRegistries,
@@ -44,7 +43,7 @@ describe('componentFits', () => {
   it('refuses a mesh beside a model, and a model beside a mesh, though only the mesh says so', () => {
     expect(componentFits(registries, 'mesh', present('model'))).toBe(false);
     expect(componentFits(registries, 'model', present('mesh'))).toBe(false);
-    expect(componentFits(registries, 'mesh', present('sample.relay', 'script'))).toBe(true);
+    expect(componentFits(registries, 'mesh', present('sample.relay', 'sample.runner'))).toBe(true);
   });
 
   it('refuses a second of a type that does not stack, a Camera', () => {
@@ -52,9 +51,9 @@ describe('componentFits', () => {
     expect(componentFits(registries, 'camera', present('light'))).toBe(true);
   });
 
-  it('lets a second Relay and a second Script join', () => {
+  it('lets a second Relay and a second Runner join', () => {
     expect(componentFits(registries, 'sample.relay', present('sample.relay', 'sample.beacon'))).toBe(true);
-    expect(componentFits(registries, 'script', present('script'))).toBe(true);
+    expect(componentFits(registries, 'sample.runner', present('sample.runner'))).toBe(true);
   });
 
   it('refuses a type the registries do not hold: nothing could make one', () => {
@@ -137,8 +136,8 @@ describe('what follows the drawing', () => {
    */
   const asDrawn = { ...samples.relayType.create(), reach: samples.reachOf('drawing') };
 
-  it('is what each type declares: a Relay as far as its drawing goes, one of its own reach, a Script and a Beacon stay', () => {
-    const held = [samples.relayType.create(), asDrawn, scriptType.create(), samples.beaconType.create()];
+  it('is what each type declares: a Relay as far as its drawing goes, one of its own reach, a Runner and a Beacon stay', () => {
+    const held = [samples.relayType.create(), asDrawn, samples.runnerType.create(), samples.beaconType.create()];
 
     expect(componentsFollowingDrawing(registries, held)).toEqual([asDrawn]);
   });
@@ -148,9 +147,9 @@ describe('what follows the drawing', () => {
   });
 
   it('is any type\'s to declare', () => {
-    const script = scriptType.create();
-    const using = registriesOf({ ...scriptType, followsDrawing: () => true } satisfies ComponentDefinition);
+    const runner = samples.runnerType.create();
+    const using = registriesOf({ ...samples.runnerType, followsDrawing: () => true } satisfies ComponentDefinition);
 
-    expect(componentsFollowingDrawing(using, [script])).toEqual([script]);
+    expect(componentsFollowingDrawing(using, [runner])).toEqual([runner]);
   });
 });

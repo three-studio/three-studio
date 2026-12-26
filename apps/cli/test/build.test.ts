@@ -13,6 +13,8 @@ import {
   unwrap,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import * as samplesCore from '../../../test/samples/core';
+import * as samplesProject from '../../../test/samples/project';
 import { commandLine, contentsOf, write } from './commandLine';
 
 /** The title of the build in a folder, which its profile gave it. */
@@ -111,7 +113,9 @@ describe('a build refused', () => {
   /** A project already built, whose build has to be whole after whatever is refused. */
   async function built() {
     const cli = await commandLine();
-    await write(cli.at('assets/scripts/Spin.ts'), 'export default class Spin {}\n');
+    samplesCore.activate(cli.registries);
+    samplesProject.activate(cli.registries);
+    await write(cli.at('assets/programs/Spin.program'), 'turn');
     expect((await cli.run('build', cli.project.path, '--out', cli.out)).status).toBe(0);
     const before = await contentsOf(cli.out);
     /** Refused with status 1, in words said and nothing printed, the folder as it was. */
@@ -151,11 +155,11 @@ describe('a build refused', () => {
     expect([status, said.join()]).toEqual([1, expect.stringContaining('No project.json found')]);
   });
 
-  it('is for a script that does not compile, by its place', async () => {
+  it('is for what a kind refuses of its files, by its place', async () => {
     const { refuses, at, out } = await built();
-    await write(at('assets/scripts/Spin.ts'), 'export default class Spin {\n  speed = ;\n}\n');
+    await write(at('assets/programs/Spin.program'), 'turn\nwrong foot');
 
-    await refuses('Scripts did not compile:\n  assets/scripts/Spin.ts:2:10', '--out', out);
+    await refuses('Programs did not compile:\n  assets/programs/Spin.program:2 — wrong foot', '--out', out);
   });
 });
 

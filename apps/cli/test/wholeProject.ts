@@ -14,7 +14,6 @@ import {
   prefabKind,
   scenesLoading,
   scenesPersistent,
-  scriptType,
   serializeScene,
   writeDocument,
   type EntityTemplate,
@@ -28,10 +27,10 @@ import { commandLine, write } from './commandLine';
 /**
  * A project with everything that reaches a build by a way of its own: an image
  * and a model that are loaded through copies, a model with files beside it, an
- * asset of a module's kind, a document of another's that names a second, a
- * material and a prefab, scripts that share a helper, a loading scene and a
- * persistent one. An image nothing names, too, for the
- * profile `all`.
+ * asset of a module's kind, a document of another's that names a second, the
+ * assets of a third that ship as one file, a material and a prefab, a loading
+ * scene and a persistent one. An image nothing names, too, for the profile
+ * `all`.
  */
 export async function wholeProject() {
   const cli = await commandLine();
@@ -50,15 +49,8 @@ export async function wholeProject() {
   await write(at('assets/models/Tri/maps/rough.png'), 'another image');
   await write(at('assets/signals/beep.signal'), 'a signal');
   await write(at('assets/signals/drone.signal'), 'another signal');
-  await write(at('assets/scripts/lib/wave.ts'), 'export const wave = (time: number): number => Math.sin(time);\n');
-  for (const name of ['Bob', 'Spin']) {
-    const source = [
-      `import { Behaviour } from '@three-studio/runtime';`,
-      `import { wave } from './lib/wave';`,
-      `export default class ${name} extends Behaviour { height = wave(1); }`,
-    ].join('\n');
-    await write(at(`assets/scripts/${name}.ts`), source);
-  }
+  await write(at('assets/programs/Bob.program'), 'rise\nfall');
+  await write(at('assets/programs/Spin.program'), 'turn');
 
   const brick = await idOf('assets/textures/brick.png');
   const { manifest } = await project.listAssets();
@@ -79,7 +71,7 @@ export async function wholeProject() {
   const added = async (name: string, entity: EntityTemplate) =>
     (await project.createScene(name, serializeScene(registries, sceneOf(entity)))).scene.id;
   await cli.place(createPrefabInstance(prefab.id));
-  await cli.place({ ...scriptType.create(), assetId: await idOf('assets/scripts/Spin.ts') });
+  await cli.place({ ...samplesCore.runnerType.create(), programId: await idOf('assets/programs/Spin.program') });
   await cli.place({ ...samplesCore.relayType.create(), tuningId });
   const { sceneId: main } = await project.load(null);
   const yard = await added('Yard', createModelEntity(await idOf('assets/models/Heavy.glb'), 'Heavy'));

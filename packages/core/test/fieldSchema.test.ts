@@ -954,8 +954,8 @@ describe('what an edit changes', () => {
     const pick = <T>(from: readonly T[]): T => assertDefined(from[draw(from.length)], 'a choice');
     const fieldsOf = (fields: Schema): Record<string, unknown> =>
       Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, valueOf(field)]));
-    /** What a script says of one of its properties: a name may hold a dot. */
-    const named = (): Record<string, unknown> => ({ [pick(['aim', 'aim.at', 'speed'])]: pick([draw(99), target, [1, draw(9)]]) });
+    /** What a program is handed under a name, which may hold a dot. */
+    const named = (): Record<string, unknown> => ({ [pick(['aim', 'aim.at', 'speed'])]: pick([draw(99), target, [1, draw(9), 0]]) });
     const valueOf = (field: SchemaField): unknown => {
       switch (field.type) {
         case 'number':
@@ -984,7 +984,7 @@ describe('what an edit changes', () => {
         case 'list':
           return Array.from({ length: draw(3) }, () => valueOf(field.item));
         case 'custom':
-          // The two the kernel's types hold: a script's properties, and what an instance says of its entities.
+          // The two there are: what a program is handed, by name, and what an instance says of its entities.
           return field.byName ? named() : { [target]: { name: `${draw(99)}` } };
       }
     };

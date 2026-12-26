@@ -29,7 +29,6 @@ import {
   modelType,
   createPrefabDoc,
   createPrefabInstance,
-  scriptType,
   createStarterScene,
   decodeScene,
   fixedId,
@@ -63,7 +62,7 @@ import { describe, expect, it } from 'vitest';
 import * as samplesCore from '../../../test/samples/core';
 import * as samplesProject from '../../../test/samples/project';
 import { createDocument } from '../src/assets/assetLibraries';
-import { buildScripts, scanAssets } from './scan';
+import { scanAssets } from './scan';
 import { BUILD_FILES_NAME, parseBuildFileList, verifyBuild, type BuildFileList } from '../src/build/buildFiles';
 import { exportBuild } from '../src/build/exportBuild';
 import { openProject } from '../src/project';
@@ -365,7 +364,7 @@ describe('web export', () => {
     expect(build.title).toBe('Export Test');
     // Named, not probed for: a static server that answers unknown paths with
     // its index page returns 200 and HTML, so asking it whether the bundle
-    // exists cannot be answered. This project has no scripts.
+    // exists cannot be answered. This project has no such file.
     expect(build.bundles).toEqual({});
     expect((await readdir(join(outputDir, 'game'))).sort()).toEqual(['assets', 'build.json', 'scenes']);
 
@@ -1327,11 +1326,11 @@ describe('what a re-export takes back', () => {
     expect((await verifyBuild(outputDir)).ok).toBe(true);
   });
 
-  it('the script bundle of a project that no longer has scripts', async () => {
+  it('the one file of a kind the project no longer has an asset of', async () => {
     const { projectPath, templateRoot } = await makeProject();
-    const outputDir = join(projectPath, '..', 'out-noscripts');
+    const outputDir = join(projectPath, '..', 'out-noprograms');
     await exportInto(projectPath, profile(), outputDir, [templateRoot]);
-    await writeFile(join(outputDir, 'game', 'scripts.1a2b3c4d.js'), 'export {};', 'utf8');
+    await writeFile(join(outputDir, 'game', 'programs.1a2b3c4d.json'), '{}', 'utf8');
 
     await exportInto(projectPath, profile(), outputDir, [templateRoot]);
 
@@ -1381,14 +1380,14 @@ async function snapshot(root: string): Promise<Record<string, string>> {
  * `scenes/` had been replaced.
  */
 describe('an export that cannot finish', () => {
-  it('leaves the folder as it was when a script does not compile', async () => {
+  it('leaves the folder as it was when the one file of a kind cannot be made', async () => {
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-broken');
     await exportInto(projectPath, profile(), outputDir, [templateRoot]);
     const before = await snapshot(outputDir);
 
-    await writeAsset(projectPath, `${ASSETS_DIR}/scripts/Broken.ts`, 'script-broken', 'script');
-    await writeFile(join(projectPath, ASSETS_DIR, 'scripts', 'Broken.ts'), 'export default class {', 'utf8');
+    await writeAsset(projectPath, `${ASSETS_DIR}/programs/Broken.program`, 'program-broken', 'sample.program');
+    await writeFile(join(projectPath, ASSETS_DIR, 'programs', 'Broken.program'), 'wrong turn', 'utf8');
     // And a texture that changed, so there is something an early write would replace.
     await writeFile(join(projectPath, ASSETS_DIR, 'textures', 'used.png'), 'repainted', 'utf8');
 
@@ -1435,21 +1434,16 @@ describe('what a scene needs beyond its slots', () => {
     await writeFile(file, JSON.stringify({ ...project, settings: withSetting(project.settings, setting, value) }), 'utf8');
   }
 
-  it('ships an asset a script was handed in the inspector, and leaves a sentence alone', async () => {
+  it('ships an asset a program was handed in the inspector, and leaves a sentence alone', async () => {
     const { projectPath, templateRoot } = await makeProject();
-    await writeAsset(projectPath, `${ASSETS_DIR}/scripts/Door.ts`, 'script-door', 'script');
-    await writeFile(
-      join(projectPath, ASSETS_DIR, 'scripts', 'Door.ts'),
-      'export default class Door {}',
-      'utf8',
-    );
+    await writeAsset(projectPath, `${ASSETS_DIR}/programs/Door.program`, 'program-door', 'sample.program');
     await addToMainScene(projectPath, {
-      ...scriptType.create(),
-      assetId: fixedId('asset', 'script-door'),
+      ...samplesCore.runnerType.create(),
+      programId: fixedId('asset', 'program-door'),
       // The spare texture is named by nothing else in the project.
-      props: { texture: 'tex-spare', greeting: 'Hello' },
+      values: { texture: 'tex-spare', greeting: 'Hello' },
     });
-    const outputDir = join(projectPath, '..', 'out-scripted');
+    const outputDir = join(projectPath, '..', 'out-handed');
 
     const result = await exportInto(projectPath, profile(), outputDir, [templateRoot]);
 
@@ -1578,41 +1572,24 @@ describe('what a scene needs beyond its slots', () => {
 });
 
 /*
- * A build is published. The bundle Play compiles carries an inline source map —
- * every script's source, comments and all — and its module comments carried
- * paths from the editor's own working directory, which began with the
- * author's home folder.
+ * A kind may make one file of all its assets, as a project's scripts are
+ * compiled into one: none of them is a file of the build then.
  */
-describe('what a published script bundle carries', () => {
-  it('the code, and neither the sources nor a path off the author\'s disk', async () => {
+describe('a kind whose assets ship as one file', () => {
+  it('has it named by its content where the manifest says, weighed in its own row, each asset counted', async () => {
     const { projectPath, templateRoot } = await makeProject();
-    await writeAsset(projectPath, `${ASSETS_DIR}/scripts/Door.ts`, 'script-door', 'script');
-    await writeFile(
-      join(projectPath, ASSETS_DIR, 'scripts', 'Door.ts'),
-      '// a private note\nexport default class Door {}\n',
-      'utf8',
-    );
+    await writeAsset(projectPath, `${ASSETS_DIR}/programs/Door.program`, 'program-door', 'sample.program');
     const outputDir = join(projectPath, '..', 'out-bundle');
 
     const { assetCount, size } = await exportInto(projectPath, profile(), outputDir, [templateRoot]);
 
-    // At the path the manifest gives, named by its content as every file of the game is.
     const build = await buildOf(outputDir);
-    const bundle = assertDefined(build.bundles['script'], 'the script bundle in the build');
-    expect(bundle).toMatch(/^scripts\.[0-9a-f]{8}\.js$/);
-    // The kind's own row weighs it, and its asset is counted though it is no file.
-    expect(size.assets['script']).toBe((await readFile(inGame(outputDir, bundle))).byteLength);
+    const path = assertDefined(build.bundles['sample.program'], 'the programs in the build');
+    expect(path).toMatch(/^programs\.[0-9a-f]{8}\.json$/);
+    expect(JSON.parse(await readFile(inGame(outputDir, path), 'utf8'))).toEqual({ 'program-door': 'x' });
+    expect(size.assets['sample.program']).toBe((await readFile(inGame(outputDir, path))).byteLength);
     expect(assetCount).toBe(4);
-    expect(build.assets).not.toHaveProperty('script-door');
-    const code = await readFile(inGame(outputDir, bundle), 'utf8');
-    expect(code).not.toContain('sourceMappingURL');
-    expect(code).not.toContain('a private note');
-    // Relative to the project, so it reads as the project does.
-    expect(code).toContain('// assets/scripts/Door.ts');
-    expect(code).not.toContain(basename(join(projectPath, '..')));
-
-    // Play keeps its map: a breakpoint there lands in the author's own file.
-    expect((await buildScripts(registries, projectPath)).code).toContain('sourceMappingURL');
+    expect(build.assets).not.toHaveProperty('program-door');
   });
 });
 
@@ -1692,10 +1669,10 @@ describe('what the build weighs', () => {
     expect(size.assets['texture']).toBeGreaterThan(0);
     expect(size.assets['sample.signal']).toBeGreaterThan(0);
     // Nothing shipped of these, and the rows exist anyway: one per registered
-    // kind, so a module's kind arrives here on its own. A script among them,
-    // whose row is its bundle's; a material's stays empty, being in `build.json`.
+    // kind, so a module's kind arrives here on its own. A program among them,
+    // whose row is its one file's; a material's stays empty, being in `build.json`.
     expect(size.assets['model']).toBe(0);
-    expect(size.assets['script']).toBe(0);
+    expect(size.assets['sample.program']).toBe(0);
 
     /*
      * The invariant that makes the breakdown worth reading. A set of numbers
