@@ -208,6 +208,15 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   Ce dont l'app tient un seul exemplaire (three, react, lucide-react, zustand) est une `peerDependency` ; une seule
   table de `test/architecture.test.ts` dit quel dossier importe quel paquet. Une taille s'écrit par `formatBytes`, un
   compte par `formatCount`. Un test du noyau prend ses types dans `test/samples/`.
+- **Un jeu n'embarque que ses modules.** Le player les tient dans une table (`apps/player/src/modules.ts`), une ligne
+  chacun, dans l'ordre des racines ; chaque partie y est un import dynamique, donc un chunk, et ce qu'une partie
+  runtime charge à son premier usage est un `import()`, jamais une ligne de config. Le build du player écrit
+  `modules.json` en activant chaque module : ses fichiers, ses types, ce qu'il donne aux scripts. Un export le lit sans
+  l'embarquer : un module part quand une scène ou un prefab du build tient un de ses types, qu'un asset d'un de ses
+  types part, qu'un script écrit un de ses types entre guillemets ou lit un de ses membres sur `this`, ou qu'un module
+  qui part le demande ; le rapport dit pourquoi. `build.json` les nomme (`modules`), lus avant le reste, et un module
+  qui manque arrête le jeu en le nommant. Un device les a tous, comme Play (`null`). Le fichier unique d'un type
+  d'asset ne part que si une scène ou un prefab du build nomme un de ses assets, ou que le profil les embarque tous.
 - **Un module se mesure seul.** `modules/<id>/test/bench.ts` donne une de ses entités, combien en font sa scène au
   travail, et ce qu'il peut allouer par frame ; `test/moduleCosts.test.ts` en tient ce que la machine ne change pas —
   rien au repos, un retrait linéaire, une mémoire rendue — et le scénario 8 du harnais mesure le reste.
