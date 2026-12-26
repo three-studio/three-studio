@@ -13,7 +13,7 @@ import { heightOf } from '../../../../test/samples/runtime';
 import type { Entity } from '../../src/scripting/Entity';
 import { worldScriptsOf } from '../../src/scripting/ScriptWorld';
 import type { World } from '../../src/world/World';
-import { sampledRegistries } from '../registries';
+import { builtInRegistries, sampledRegistries } from '../registries';
 import { standInForTheBrowser, takeTheBrowserBack, worldRigOn } from '../worldRig';
 
 /*
@@ -52,6 +52,11 @@ async function running(templates: Parameters<typeof worldRig>[0]): Promise<World
   world.warnings.length = 0;
   return world;
 }
+
+/** What a script is told of a type the game does not have. */
+const LACKS = (entity: string, type: string): string =>
+  `"${entity}" asked for a "${type}", a component type this game does not have: misspelled, or its module left out of this build, ` +
+  'which takes what its scenes hold and its scripts name in quotes.';
 
 describe('a component, through an entity’s handle', () => {
   it('is read as the running document holds it, frozen all through, and is none where the entity holds none', async () => {
@@ -99,7 +104,7 @@ describe('a component, through an entity’s handle', () => {
 
     expect(entity.getComponent('light')).toBe(light);
     expect(world.warnings).toEqual([
-      '"Lamp": setComponent was handed a component of type "acme.glow", which this build does not define.',
+      LACKS('Lamp', 'acme.glow'),
       `"Lamp": setComponent was handed a light under the id "${stranger?.id}", which the entity does not hold: addComponent adds one.`,
       expect.stringMatching(/^"Lamp": setComponent was handed a light that does not read\nintensity: /),
       '"Lamp": setComponent was handed no component.',
@@ -134,6 +139,30 @@ describe('a component, through an entity’s handle', () => {
 
     expect(entity.getComponent('camera')).toBe(camera);
     expect(world.warnings).toEqual(['"Eye": addComponent("camera") added nothing: it does not fit beside what the entity holds.']);
+  });
+
+  it('of a type this game does not have is said once, by whichever call and entity asks for it, and never one that only is not held', async () => {
+    // A build carries the modules its game uses: the samples' stand for one left out.
+    const without = worldRigOn(builtInRegistries());
+    const [player, crate] = [named(createMeshEntity('box'), 'Player'), named(createMeshEntity('box'), 'Crate')];
+    const { world } = await without([player, crate]);
+    world.warnings.length = 0;
+    const asking = [player, crate].map(({ entity }) => handle(world, entity.id));
+
+    for (const entity of asking) {
+      expect(entity.getComponent('light')).toBeNull();
+      expect(entity.find('light')).toBeNull();
+    }
+    expect(world.warnings).toEqual([]);
+
+    for (const entity of [...asking, ...asking]) {
+      expect(entity.getComponent('sample.beacon')).toBeNull();
+      expect(entity.find('sample.beacon')).toBeNull();
+      expect(entity.setComponent({ id: 'c1', type: 'sample.beacon' })).toBe(false);
+      expect(entity.addComponent('sample.beacon')).toBeNull();
+      expect(entity.addComponent('sample.relay')).toBeNull();
+    }
+    expect(world.warnings).toEqual([LACKS('Player', 'sample.beacon'), LACKS('Player', 'sample.relay')]);
   });
 
   it('is taken off, and its drawing at the frame’s pass', async () => {

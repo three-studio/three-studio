@@ -11,6 +11,7 @@ import {
   isRecord,
   type ComponentOfType,
   type ComponentType,
+  type ComponentTypeId,
   type EntityDoc,
   type EntityId,
   type SceneDoc,
@@ -200,8 +201,11 @@ export class Entity {
    * holds one, and once it is destroyed.
    */
   find(type: ComponentType): Entity | null {
-    const found = this.alive ? firstHolding(this.world.document, this.id, type) : null;
-    return found === null ? null : this.scripts.entity(found);
+    if (!this.alive) return null;
+    const found = firstHolding(this.world.document, this.id, type);
+    if (found !== null) return this.scripts.entity(found);
+    this.tellIfUnknown(type);
+    return null;
   }
 
   /**
@@ -212,7 +216,9 @@ export class Entity {
   getComponent<K extends ComponentType>(type: K): ComponentOfType<K> | null {
     if (!this.alive) return null;
     const found = findComponent(this.world.document, this.id, type);
-    return found === undefined ? null : deepFreeze(found);
+    if (found !== undefined) return deepFreeze(found);
+    this.tellIfUnknown(type);
+    return null;
   }
 
   /**
@@ -232,7 +238,7 @@ export class Entity {
     }
     const definition = this.world.options.registries.components.get(type);
     if (definition === undefined) {
-      this.world.warn(`"${this.name}": setComponent was handed a component of type "${type}", which this build does not define.`);
+      this.tellIfUnknown(type);
       return false;
     }
     const id = component['id'];
@@ -271,11 +277,29 @@ export class Entity {
     });
     const first = added?.[0];
     if (added === null || first === undefined || !isComponentOfType(first, type)) {
-      this.world.warn(`"${this.name}": addComponent("${type}") added nothing: it does not fit beside what the entity holds.`);
+      if (!this.tellIfUnknown(type)) {
+        this.world.warn(`"${this.name}": addComponent("${type}") added nothing: it does not fit beside what the entity holds.`);
+      }
       return null;
     }
     for (const component of added) this.world.putComponent(this.id, deepFreeze(component));
     return first;
+  }
+
+  /**
+   * Tells the script when nothing here registers `type`, once for all that ask,
+   * and answers whether that was it. A `null` alone reads as an entity that
+   * holds none, and a build carries only the modules its game is seen to use: a
+   * script that puts a type's name together is seen to use none.
+   */
+  private tellIfUnknown(type: ComponentTypeId): boolean {
+    const { options, warnings } = this.world;
+    if (options.registries.components.get(type) !== undefined) return false;
+    const said =
+      ` asked for a "${type}", a component type this game does not have: misspelled, or its module left out of this build, ` +
+      'which takes what its scenes hold and its scripts name in quotes.';
+    if (!warnings.some((warning) => warning.endsWith(said))) this.world.warn(`"${this.name}"${said}`);
+    return true;
   }
 
   /**
