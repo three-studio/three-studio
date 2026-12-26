@@ -147,9 +147,9 @@ async function makeProject(settings: SettingsJson = {}): Promise<{ projectPath: 
   };
   await writeFile(join(projectPath, PROJECT_FILE_NAME), JSON.stringify(project), 'utf8');
 
-  // Stands in for `apps/web-template/dist`, which the exporter copies wholesale.
+  // Stands in for `apps/player/dist`, which the exporter copies wholesale.
   const templateRoot = join(root, 'roots');
-  const template = join(templateRoot, 'web-template');
+  const template = join(templateRoot, 'player');
   await mkdir(join(template, 'player'), { recursive: true });
   // Shaped like what Vite emits, not a bare doctype: the base URL is written
   // into `<head>`, and a fixture with no head would pass a test the real
@@ -928,7 +928,7 @@ describe('base URL', () => {
   it('refuses a player page with no head to put the base in', async () => {
     const { projectPath, templateRoot } = await makeProject();
     await writeFile(
-      join(templateRoot, 'web-template', 'index.html'),
+      join(templateRoot, 'player', 'index.html'),
       '<!doctype html><body></body>',
       'utf8',
     );

@@ -168,7 +168,7 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   une définition exportée. Il n'entre dans un registre — un `Registry` de `@three-studio/core`, qui refuse
   un id déjà pris — que par l'`activate…` de sa couche, et seule la racine de composition de chaque app
   appelle les `activate…` : la fenêtre de l'éditeur (`apps/desktop/src/renderer/src/main.tsx`), le player
-  (`apps/web-template/src/main.ts`), le main Electron (`apps/desktop/src/main/index.ts`), la ligne de commande
+  (`apps/player/src/main.ts`), le main Electron (`apps/desktop/src/main/index.ts`), la ligne de commande
   (`apps/cli/src/main.ts`) ; les tests et `tools/` construisent les leurs. Une fonction qui lit un registre le
   reçoit en paramètre, jamais d'un module. Les classes d'un bundle de scripts appartiennent à ce bundle et passent
   au moteur en paramètre.

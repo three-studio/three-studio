@@ -157,7 +157,7 @@ project folder — the editor window opens on it, with renderer HMR live.
 | `npm run build` | Production build of the app into `apps/desktop/out`, and of the command line into `apps/cli/dist` |
 | `npm run dist` | Build + package for **this** machine into `apps/desktop/release` |
 | `npm run dist:mac` / `dist:win` / `dist:linux` | Same, targeting one platform explicitly |
-| `npm run build:web` | Builds the exported-game player into `apps/web-template/dist`, and the device client into `apps/web-template/dist-device` |
+| `npm run build:web` | Builds the exported-game player into `apps/player/dist`, and the device client into `apps/player/dist-device` |
 | `npm run build:packages` | Builds every package for npm — the libraries, the modules, the command line —, each into its `dist/` |
 | `npm run check:packages` | Builds them, installs them in a project outside the repository, compiles their declarations and the examples of their READMEs there, and builds a game with them. On a Mac, draws that game and the editor's window in Chrome too; `PICTURES=<folder>` keeps what each looked like |
 | `npm run version:packages 0.7.0` | Moves the one number they share: every manifest, every pin between them, the lock file and `ENGINE_VERSION` |
@@ -313,7 +313,7 @@ modules/player-controller
 modules/scripting    @three-studio/scripting — A project's own TypeScript, a module: compiled by esbuild, typed, run on an entity.
                      Each module is a package with an entry per layer, activated by the apps' roots alone.
 apps/desktop         Electron main / preload / renderer, the device server, packaging.
-apps/web-template    The player an exported game ships with.
+apps/player          The player an exported game ships with.
 apps/cli             @three-studio/cli — The command line: checks a project, builds it, verifies a build. Core and project, in Node.
 ```
 

@@ -20,9 +20,9 @@ import { createProject } from '../src/project';
 /** An open project that holds these files, by their path in `assets/`, and what an export and a launch make of it. */
 export async function projectWith(registries: BackendRegistries, files: Readonly<Record<string, string>>) {
   const root = await mkdtemp(join(tmpdir(), 'studio-shipping-'));
-  await mkdir(join(root, 'web-template', 'player'), { recursive: true });
-  await writeFile(join(root, 'web-template', 'index.html'), '<!doctype html>\n<html><head><title>Player</title></head><body></body></html>\n');
-  await writeFile(join(root, 'web-template', 'player', 'main.js'), '// the player');
+  await mkdir(join(root, 'player', 'player'), { recursive: true });
+  await writeFile(join(root, 'player', 'index.html'), '<!doctype html>\n<html><head><title>Player</title></head><body></body></html>\n');
+  await writeFile(join(root, 'player', 'player', 'main.js'), '// the player');
   const project = await createProject({ registries, playerRoots: [root], onAssetsChanged: () => undefined }, 'Races', root);
   const put = async (path: string, text: string): Promise<void> => {
     const file = join(project.path, ASSETS_DIR, path);

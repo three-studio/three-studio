@@ -55,7 +55,7 @@ import { Group, PerspectiveCamera, Vector3 } from 'three/webgpu';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { builtInRegistries as backendRegistries } from '../apps/desktop/test/registries';
-import { readBuild } from '../apps/web-template/src/manifest';
+import { readBuild } from '../apps/player/src/manifest';
 import { contextFor, currentContext } from '../packages/editor/src/commands/command';
 import { addEntity } from '../packages/editor/src/commands/sceneCommands';
 import { contributedStores, watchServices } from '../packages/editor/src/services/services';
@@ -833,8 +833,8 @@ describe('a module’s asset kind where projects are opened', () => {
   async function notebook(text: string) {
     const registries = mainWithProbe();
     const root = await mkdtemp(join(tmpdir(), 'studio-probe-'));
-    await mkdir(join(root, 'web-template'));
-    await writeFile(join(root, 'web-template', 'index.html'), '<!doctype html><html><head><title>Game</title></head><body></body></html>');
+    await mkdir(join(root, 'player'));
+    await writeFile(join(root, 'player', 'index.html'), '<!doctype html><html><head><title>Game</title></head><body></body></html>');
     const project = await createProject({ registries, playerRoots: [root], onAssetsChanged: () => undefined }, 'Notebook', root);
     const write = (words: string) => writeFile(join(project.path, HELLO), writeDocument(registries, probeNoteKind, saying(words)));
     await write(text);

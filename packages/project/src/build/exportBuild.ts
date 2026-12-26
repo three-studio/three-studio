@@ -36,7 +36,7 @@ import { discoverScenes } from '../sceneScan';
 import { AssetError } from '../assets/assetFiles';
 import { readLibraries } from '../assets/assetLibraries';
 import type { ProjectRegistries } from '../kinds/kindBackend';
-import { findTemplate } from './prebuilt';
+import { findPlayer } from './prebuilt';
 import { sizeOf } from './buildFiles';
 import { BuildPlan } from './buildPlan';
 import { assembleManifest } from './manifest';
@@ -83,7 +83,7 @@ export interface ExportSource {
 /**
  * Writes a self-contained web build from a build profile.
  *
- * The player itself is prebuilt (`apps/web-template`), so exporting copies it
+ * The player itself is prebuilt (`apps/player`), so exporting copies it
  * and adds what the profile asks for: the scenes, the assets and the documents
  * they reference, and the compiled scripts. No bundler runs here — an export
  * should not depend on a toolchain being installed next to the app.
@@ -121,7 +121,7 @@ export async function exportBuild(
   if (problem) throw new AssetError(problem);
   const base = normalizeBasePath(profile.basePath);
 
-  const template = await findTemplate(playerRoots);
+  const template = await findPlayer(playerRoots);
   // The player's own names have to be the layout's, or the export would ship
   // what it does not own — a player built before format 7 still has `_studio/`.
   const playerNames: readonly string[] = [BUILD_LAYOUT.page, BUILD_LAYOUT.icon, BUILD_LAYOUT.player];

@@ -21,7 +21,7 @@ import {
   type SettingId,
   type SettingsValues,
 } from '@three-studio/core';
-import { atomicWrite, findDeviceClient, findTemplate, type AppData, type BackendHost, type Launch, type Project } from '@three-studio/project';
+import { atomicWrite, findDeviceClient, findPlayer, type AppData, type BackendHost, type Launch, type Project } from '@three-studio/project';
 import {
   deviceUrls,
   isFromOutside,
@@ -402,7 +402,7 @@ export class DeviceServer {
     try {
       const settings = await this.options.settings.values();
       const { token } = await ensureDevicesFile(this.options.appData);
-      const templateDir = await findTemplate(this.options.templateRoots);
+      const templateDir = await findPlayer(this.options.templateRoots);
       // Refused like a missing player: every page served carries the client,
       // and a page without it is a phone the editor can never restart.
       const clientDir = await findDeviceClient(this.options.templateRoots);

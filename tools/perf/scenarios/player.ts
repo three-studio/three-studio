@@ -89,8 +89,8 @@ export async function playerScenario(context: ScenarioContext): Promise<Scenario
   );
   try {
     const chunks = await chunkTable([
-      join(context.repo, 'apps/web-template/dist/player'),
-      join(context.repo, 'apps/web-template/dist-device'),
+      join(context.repo, 'apps/player/dist/player'),
+      join(context.repo, 'apps/player/dist-device'),
     ]);
     const fixed: Record<string, number> = {
       'export.bytes': await folderBytes(subject.out),

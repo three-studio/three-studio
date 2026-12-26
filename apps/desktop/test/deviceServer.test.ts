@@ -106,7 +106,7 @@ async function hold(port: number): Promise<void> {
 /** The app's resources, as packaged: the player, and the device client beside it. */
 async function template(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'studio-server-template-'));
-  const dir = join(root, 'web-template');
+  const dir = join(root, 'player');
   await mkdir(join(dir, 'player'), { recursive: true });
   await writeFile(join(dir, 'index.html'), TEMPLATE_HTML, 'utf8');
   await writeFile(join(dir, 'player', 'player.js'), '// player', 'utf8');
@@ -454,7 +454,7 @@ describe('starting', () => {
     expect(failed.state).toBe('error');
     expect(failed.error).toContain('The web player has not been built');
 
-    const built = join(empty, 'web-template');
+    const built = join(empty, 'player');
     await mkdir(built, { recursive: true });
     await writeFile(join(built, 'index.html'), TEMPLATE_HTML, 'utf8');
     const running = await devices.start();
@@ -466,8 +466,8 @@ describe('starting', () => {
     const port = await freePort();
     const file = await settingsFile({ version: 1, port, token: TOKEN, transport: 'http' });
     const root = await mkdtemp(join(tmpdir(), 'studio-server-noclient-'));
-    await mkdir(join(root, 'web-template'), { recursive: true });
-    await writeFile(join(root, 'web-template', 'index.html'), TEMPLATE_HTML, 'utf8');
+    await mkdir(join(root, 'player'), { recursive: true });
+    await writeFile(join(root, 'player', 'index.html'), TEMPLATE_HTML, 'utf8');
 
     const failed = await server(file, root).start();
 

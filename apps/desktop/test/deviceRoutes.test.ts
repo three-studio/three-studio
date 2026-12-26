@@ -264,7 +264,7 @@ beforeAll(async () => {
   objId = [...assets.values()].find((asset) => asset.path.endsWith('Crate.obj'))!.id;
   programId = (await project.listAssets()).manifest.assets.find((asset) => asset.kind === 'sample.program')!.id;
 
-  templateDir = join(parent, 'web-template');
+  templateDir = join(parent, 'player');
   await mkdir(join(templateDir, 'player'), { recursive: true });
   await writeFile(join(templateDir, 'index.html'), TEMPLATE_HTML, 'utf8');
   await writeFile(join(templateDir, 'player', 'player.js'), '// player', 'utf8');

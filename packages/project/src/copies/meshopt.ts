@@ -10,7 +10,7 @@ import type { EncodeMode } from './glb';
  * next to every exported build — a WASM blob plus a wrapper, per build, whether
  * or not a single asset uses it. Meshopt's decoder is a plain ES module that
  * `loadModelFromUrl` already imports, so it is bundled into the editor and into
- * `apps/web-template` and has been from the start. Nothing ships here that was
+ * `apps/player` and has been from the start. Nothing ships here that was
  * not shipping already.
  *
  * The encoder is the other half and it is nearly as cheap: 24 kB of JavaScript

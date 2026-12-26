@@ -24,6 +24,6 @@ export { verifyBuild, type BuildVerification } from './build/buildFiles';
 // What the device server serves a launch from.
 export { companionsOf } from './assets/assetScan';
 export { escapeAttribute, insertIntoHead } from './build/html';
-export { findDeviceClient, findTemplate } from './build/prebuilt';
+export { findDeviceClient, findPlayer } from './build/prebuilt';
 export type { Launch } from './launch/launch';
 export { launchAssetPath } from './launch/launchManifest';

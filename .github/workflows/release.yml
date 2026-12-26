@@ -214,7 +214,7 @@ jobs:
           VERSION: ${{ needs.verify.outputs.version }}
 
       # Both its outputs: electron-builder copies `dist` into the app's resources
-      # as `web-template` and `dist-device` as `device-client`, and fails outright
+      # as `player` and `dist-device` as `device-client`, and fails outright
       # if either directory is missing.
       - name: Build the web player
         run: npm run build:web

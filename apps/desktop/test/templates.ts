@@ -6,7 +6,7 @@ import { join } from 'node:path';
 export async function playerTemplates(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'studio-player-template-'));
   for (const [folder, name, text] of [
-    ['web-template', 'index.html', '<html><head><title>Player</title></head></html>'],
+    ['player', 'index.html', '<html><head><title>Player</title></head></html>'],
     ['device-client', 'client.js', '// client'],
   ] as const) {
     await mkdir(join(root, folder), { recursive: true });

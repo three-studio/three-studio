@@ -49,13 +49,13 @@ export async function findPrebuilt(
 }
 
 /** The prebuilt player. The device server serves this same player, so it finds it the same way. */
-export function findTemplate(searchRoots: readonly string[]): Promise<string> {
+export function findPlayer(searchRoots: readonly string[]): Promise<string> {
   return findPrebuilt(searchRoots, {
-    packaged: 'web-template',
-    workspace: join('apps', 'web-template', 'dist'),
+    packaged: 'player',
+    workspace: join('apps', 'player', 'dist'),
     marker: 'index.html',
     missing:
-      'The web player has not been built. Run `npm run build --workspace @three-studio/web-template`.',
+      'The web player has not been built. Run `npm run build --workspace @three-studio/player`.',
   });
 }
 
@@ -63,7 +63,7 @@ export function findTemplate(searchRoots: readonly string[]): Promise<string> {
 export function findDeviceClient(searchRoots: readonly string[]): Promise<string> {
   return findPrebuilt(searchRoots, {
     packaged: 'device-client',
-    workspace: join('apps', 'web-template', 'dist-device'),
+    workspace: join('apps', 'player', 'dist-device'),
     marker: 'client.js',
     missing: 'The device client has not been built. Run `npm run build:web`.',
   });

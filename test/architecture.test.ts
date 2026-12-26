@@ -340,7 +340,7 @@ describe('the layers keep the kernel order', () => {
         // Whether a folder still holds the build an export wrote there: of a build, with no project at hand.
         ...['BuildVerification', 'verifyBuild'],
         // What the device server serves a launch from.
-        ...['Launch', 'companionsOf', 'escapeAttribute', 'findDeviceClient', 'findTemplate', 'insertIntoHead', 'launchAssetPath'],
+        ...['Launch', 'companionsOf', 'escapeAttribute', 'findDeviceClient', 'findPlayer', 'insertIntoHead', 'launchAssetPath'],
       ].sort(),
     );
   });
@@ -368,7 +368,7 @@ describe('the layers keep the kernel order', () => {
 // ------------------------------------------------------- the outside libraries
 
 const RENDERER = 'apps/desktop/src/renderer/**';
-const PLAYER = 'apps/web-template/src/**';
+const PLAYER = 'apps/player/src/**';
 const EDITOR_PARTS = 'modules/*/src/editor/**';
 /** The one folder that knows the physics engine: see *The solver's folder*. */
 const SOLVER = 'modules/physics/src/runtime/rapier/';
@@ -897,7 +897,7 @@ async function namesOf(modules: readonly Module[]): Promise<ReadonlySet<string>>
  */
 const ROOTS: ReadonlyMap<string, readonly ('Core' | 'Runtime' | 'Editor' | 'Backend')[]> = new Map([
   ['apps/desktop/src/renderer/src/main.tsx', ['Core', 'Runtime', 'Editor']],
-  ['apps/web-template/src/main.ts', ['Core', 'Runtime']],
+  ['apps/player/src/main.ts', ['Core', 'Runtime']],
   ['apps/desktop/src/main/index.ts', ['Core', 'Backend']],
   ['apps/cli/src/main.ts', ['Core', 'Backend']],
 ]);
@@ -985,8 +985,8 @@ describe('the composition roots', () => {
 
   it('reports a root that leaves a layer it builds unactivated', () => {
     const root = 'const registries = createRuntimeRegistries();\nactivateCore(registries);\n';
-    expect(rootProblems([['apps/web-template/src/main.ts', root]])).toEqual([
-      'apps/web-template/src/main.ts: never calls activateRuntime',
+    expect(rootProblems([['apps/player/src/main.ts', root]])).toEqual([
+      'apps/player/src/main.ts: never calls activateRuntime',
     ]);
   });
 
@@ -1015,16 +1015,16 @@ describe('the composition roots', () => {
 
   it('reports a root that leaves a module\'s part unactivated, or activates it before the kernel\'s', () => {
     const sparks = moduleOf('sparks', ['core', 'runtime']);
-    const root = (body: string): string[] => rootProblems([['apps/web-template/src/main.ts', body]], [sparks]);
+    const root = (body: string): string[] => rootProblems([['apps/player/src/main.ts', body]], [sparks]);
     const imports =
       "import * as sparksCore from '@three-studio/sparks/core';\nimport * as sparksRuntime from '@three-studio/sparks/runtime';\n";
 
     expect(root(`${imports}activateCore(r);\nsparksCore.activate(r);\nactivateRuntime(r);\nsparksRuntime.activate(r);\n`)).toEqual([]);
     expect(root(`${imports}activateCore(r);\nsparksCore.activate(r);\nactivateRuntime(r);\n`)).toEqual([
-      'apps/web-template/src/main.ts: never activates @three-studio/sparks/runtime',
+      'apps/player/src/main.ts: never activates @three-studio/sparks/runtime',
     ]);
     expect(root(`${imports}sparksCore.activate(r);\nactivateCore(r);\nactivateRuntime(r);\nsparksRuntime.activate(r);\n`)).toEqual([
-      "apps/web-template/src/main.ts: activates @three-studio/sparks/core before the kernel's own core",
+      "apps/player/src/main.ts: activates @three-studio/sparks/core before the kernel's own core",
     ]);
   });
 

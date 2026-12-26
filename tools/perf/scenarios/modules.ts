@@ -108,7 +108,7 @@ async function buildMappedPlayer(repo: string, out: string): Promise<void> {
   await exec(
     process.execPath,
     [join(repo, 'node_modules/vite/bin/vite.js'), 'build', '--sourcemap', 'hidden', '--outDir', out, '--logLevel', 'warn'],
-    { cwd: join(repo, 'apps/web-template'), env: shellEnvironment(/^STUDIO_/) },
+    { cwd: join(repo, 'apps/player'), env: shellEnvironment(/^STUDIO_/) },
   );
 }
 

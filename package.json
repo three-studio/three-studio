@@ -24,7 +24,7 @@
   "scripts": {
     "dev": "npm run build:web && npm run dev --workspace @three-studio/desktop",
     "build": "npm run build:web && npm run build --workspace @three-studio/desktop && npm run build --workspace @three-studio/cli",
-    "build:web": "npm run build --workspace @three-studio/web-template",
+    "build:web": "npm run build --workspace @three-studio/player",
     "//build:packages": "Every package npm ships, each into its own dist/, in the order of what their manifests declare: tools/packages/build.ts, one build for them all.",
     "build:packages": "node tools/packages/build.ts",
     "//check:packages": "The packages packed, installed in a folder outside the repository, compiled and run there: what `npm test` cannot see, since here an alias finds each source. The first run downloads what they need.",

@@ -297,7 +297,7 @@ export interface LoadSceneOptions {
  * out, so a host trades its one `renderer.render(world.scene,
  * world.cameras.active)` for `pipeline.render()` and the world never learns
  * that anything changed. There are two such lines in the whole product:
- * `EditorViewport.draw` and the player's loop in `apps/web-template/src/main.ts`.
+ * `EditorViewport.draw` and the player's loop in `apps/player/src/main.ts`.
  * Neither the renderer nor the frame was ever the world's, so neither has to
  * be taken back to compose one.
  *

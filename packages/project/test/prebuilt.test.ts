@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { findDeviceClient, findTemplate } from '../src/build/prebuilt';
+import { findDeviceClient, findPlayer } from '../src/build/prebuilt';
 
 /*
  * Where the app finds what `npm run build:web` made: the player an export
@@ -29,31 +29,31 @@ async function touch(path: string): Promise<void> {
 describe('packaged', () => {
   it('finds each one in the app’s resources', async () => {
     await touch(join(root, 'device-client', 'client.js'));
-    await touch(join(root, 'web-template', 'index.html'));
+    await touch(join(root, 'player', 'index.html'));
 
     expect(await findDeviceClient([root])).toBe(join(root, 'device-client'));
-    expect(await findTemplate([root])).toBe(join(root, 'web-template'));
+    expect(await findPlayer([root])).toBe(join(root, 'player'));
   });
 });
 
 describe('in the workspace', () => {
   it('finds the client by walking up from the app', async () => {
-    await touch(join(root, 'apps', 'web-template', 'dist-device', 'client.js'));
+    await touch(join(root, 'apps', 'player', 'dist-device', 'client.js'));
     const app = join(root, 'apps', 'desktop', 'out', 'main');
     await mkdir(app, { recursive: true });
 
-    expect(await findDeviceClient([app])).toBe(join(root, 'apps', 'web-template', 'dist-device'));
+    expect(await findDeviceClient([app])).toBe(join(root, 'apps', 'player', 'dist-device'));
   });
 
   it('never takes one’s folder for the other’s', async () => {
-    await touch(join(root, 'apps', 'web-template', 'dist', 'index.html'));
-    await touch(join(root, 'apps', 'web-template', 'dist', 'client.js'));
-    await touch(join(root, 'apps', 'web-template', 'dist-device', 'index.html'));
+    await touch(join(root, 'apps', 'player', 'dist', 'index.html'));
+    await touch(join(root, 'apps', 'player', 'dist', 'client.js'));
+    await touch(join(root, 'apps', 'player', 'dist-device', 'index.html'));
     const app = join(root, 'apps', 'desktop', 'out', 'main');
     await mkdir(app, { recursive: true });
 
     await expect(findDeviceClient([app])).rejects.toThrow('npm run build:web');
-    expect(await findTemplate([app])).toBe(join(root, 'apps', 'web-template', 'dist'));
+    expect(await findPlayer([app])).toBe(join(root, 'apps', 'player', 'dist'));
   });
 });
 
@@ -65,6 +65,6 @@ describe('nothing built', () => {
   });
 
   it('says which command builds the player', async () => {
-    await expect(findTemplate([root])).rejects.toThrow('The web player has not been built.');
+    await expect(findPlayer([root])).rejects.toThrow('The web player has not been built.');
   });
 });
