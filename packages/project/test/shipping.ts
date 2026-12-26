@@ -35,7 +35,7 @@ export async function projectWith(registries: BackendRegistries, files: Readonly
   return {
     project,
     put,
-    /** The report of an export that ships every asset, the manifest it wrote, and the one file of a kind in it. */
+    /** The report of an export that ships every asset, its page, the manifest it wrote, and the one file of a kind in it. */
     async exported() {
       const out = join(root, 'out');
       const everything = { ...(await project.buildProfile(null)), includeAllAssets: true };
@@ -46,7 +46,7 @@ export async function projectWith(registries: BackendRegistries, files: Readonly
         const path = assertDefined(build.bundles[kind], `the one file of ${kind} in the build`);
         return { path, text: await readFile(join(out, BUILD_LAYOUT.game, path), 'utf8') };
       };
-      return { ...report, build, bundleOf };
+      return { ...report, page: await readFile(join(out, BUILD_LAYOUT.page), 'utf8'), build, bundleOf };
     },
     async launched() {
       const { scenes, sceneJson, project: file } = await project.load(null);

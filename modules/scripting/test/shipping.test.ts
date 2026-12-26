@@ -19,10 +19,13 @@ describe('what a published script bundle carries', () => {
     const { project, exported } = await projectWith(registries, {
       'scripts/Door.ts': '// a private note\nexport default class Door {}\n',
     });
-    const { path, text } = await (await exported()).bundleOf(scriptKind.id);
+    const { page, bundleOf } = await exported();
+    const { path, text } = await bundleOf(scriptKind.id);
 
     // At the path the manifest gives, named by its content as every file of the game is.
     expect(path).toMatch(/^scripts\.[0-9a-f]{8}\.js$/);
+    // Asked ahead for as the tag that runs it asks: by another name for it, a browser downloads it twice.
+    expect(page).toContain(`<link rel="preload" as="script" href="game/${path}" />`);
     expect(text).not.toContain('sourceMappingURL');
     expect(text).not.toContain('a private note');
     // Relative to the project, so it reads as the project does.

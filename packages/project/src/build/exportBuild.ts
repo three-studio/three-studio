@@ -363,7 +363,13 @@ async function planExport(
   // The profile's title, or the project's name when it has none: a tab saying
   // nothing is worse than one saying what the folder is called.
   const title = profile.title.trim() || project.name;
-  await planPlayer(plan, player, modules, { base, title });
+  // The scenes a game starts on: its entry, and the persistent ones beside it.
+  const first = shippedScenes.filter(({ id }, index) => index === 0 || persistent.includes(id)).map(({ path }) => path);
+  await planPlayer(plan, player, modules, {
+    title,
+    base,
+    awaited: [BUILD_LAYOUT.manifest, ...[...first, ...bundles.paths.values()].map((path) => `${BUILD_LAYOUT.game}/${path}`)],
+  });
 
   /*
    * One file, and the only one the player reads before it knows anything.

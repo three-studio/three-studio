@@ -174,6 +174,27 @@ async function addToMainScene(projectPath: string, component: ComponentDoc): Pro
   await writeFile(file, serializeScene(registries, scene), 'utf8');
 }
 
+async function setProjectSetting<T>(projectPath: string, setting: Setting<T>, value: T): Promise<void> {
+  const file = join(projectPath, PROJECT_FILE_NAME);
+  const project = unwrap(decodeProjectFile(JSON.parse(await readFile(file, 'utf8'))), PROJECT_FILE_NAME);
+  await writeFile(file, JSON.stringify({ ...project, settings: withSetting(project.settings, setting, value) }), 'utf8');
+}
+
+/** A scene written beside the main one, under `name`, its id handed back. */
+async function writeScene(projectPath: string, name: string, model?: AssetId): Promise<SceneId> {
+  const scene = createStarterScene();
+  scene.name = name;
+  if (model !== undefined) {
+    putComponent(scene, assertDefined([...scene.entities.keys()][0], 'the first entity'), { ...modelType.create(), assetId: model });
+  }
+  await writeFile(join(projectPath, SCENES_DIR, `${name}.scene.json`), serializeScene(registries, scene), 'utf8');
+  return scene.id;
+}
+
+async function mainSceneId(projectPath: string): Promise<SceneId> {
+  return unwrap(decodeScene(registries, await readFile(join(projectPath, SCENES_DIR, 'main.scene.json'), 'utf8')), 'main').id;
+}
+
 const DOOR = fixedId('asset', 'program-door');
 
 /** Writes a program of the project, which the main scene runs with these values: `null` for one it does not name. */
@@ -837,8 +858,9 @@ describe('a profile that names a scene the project no longer has', () => {
 });
 
 describe('base URL', () => {
+  /** The page, less what it asks ahead for: every build has some, whatever its base. */
   const indexOf = async (outputDir: string): Promise<string> =>
-    readFile(join(outputDir, 'index.html'), 'utf8');
+    (await readFile(join(outputDir, 'index.html'), 'utf8')).replace(/\n *<link rel="(?:module)?preload"[^>]*>/g, '');
 
   it('leaves the page untouched when no base is set', async () => {
     const { projectPath, templateRoot } = await makeProject();
@@ -1472,12 +1494,6 @@ describe('what a scene needs beyond its slots', () => {
     await writeFile(file, JSON.stringify(written), 'utf8');
   }
 
-  async function setProjectSetting<T>(projectPath: string, setting: Setting<T>, value: T): Promise<void> {
-    const file = join(projectPath, PROJECT_FILE_NAME);
-    const project = unwrap(decodeProjectFile(JSON.parse(await readFile(file, 'utf8'))), PROJECT_FILE_NAME);
-    await writeFile(file, JSON.stringify({ ...project, settings: withSetting(project.settings, setting, value) }), 'utf8');
-  }
-
   it('ships an asset a program was handed in the inspector, and leaves a sentence alone', async () => {
     const { projectPath, templateRoot } = await makeProject();
     // The spare texture is named by nothing else in the project.
@@ -1521,21 +1537,6 @@ describe('what a scene needs beyond its slots', () => {
     // `null`, the default, is no override: the build has none.
     expect((await buildOf(outputDir)).settings).not.toHaveProperty('scenes.loading');
   });
-
-  /** A scene written beside the main one, under `name`, its id handed back. */
-  async function writeScene(projectPath: string, name: string, model?: AssetId): Promise<SceneId> {
-    const scene = createStarterScene();
-    scene.name = name;
-    if (model !== undefined) {
-      putComponent(scene, assertDefined([...scene.entities.keys()][0], 'the first entity'), { ...modelType.create(), assetId: model });
-    }
-    await writeFile(join(projectPath, SCENES_DIR, `${name}.scene.json`), serializeScene(registries, scene), 'utf8');
-    return scene.id;
-  }
-
-  async function mainSceneId(projectPath: string): Promise<SceneId> {
-    return unwrap(decodeScene(registries, await readFile(join(projectPath, SCENES_DIR, 'main.scene.json'), 'utf8')), 'main').id;
-  }
 
   it('ships the persistent scenes with every profile, after its scenes and the loading scene, their assets with them', async () => {
     const { projectPath, templateRoot } = await makeProject();
@@ -1607,6 +1608,54 @@ describe('what a scene needs beyond its slots', () => {
     const result = await exportInto(projectPath, profile(), outputDir, [templateRoot]);
 
     expect(result.warnings.join(' ')).toMatch(/Scene "main" uses plugin\.flicker/);
+  });
+});
+
+/*
+ * A file is asked for once the one that names it has come: the modules after
+ * the manifest, then the scene, then the scripts, a round trip each on a
+ * network that is the slowest part of a first frame. An export knows them all,
+ * so its page asks for them at once.
+ */
+describe('what the page asks ahead for', () => {
+  const pageOf = (outputDir: string): Promise<string> => readFile(join(outputDir, BUILD_LAYOUT.page), 'utf8');
+
+  it('is all its first frame waits for, and nothing a first use loads or another scene needs', async () => {
+    const { projectPath, templateRoot } = await makeProject();
+    const persistent = await writeScene(projectPath, 'hud');
+    const level = await writeScene(projectPath, 'level');
+    await setProjectSetting(projectPath, scenesPersistent, [persistent]);
+    await addToMainScene(projectPath, samplesCore.relayType.create());
+    await addProgram(projectPath, DOOR, 'x');
+    const outputDir = join(projectPath, '..', 'out-ahead');
+
+    await exportInto(projectPath, profile({ scenes: [await mainSceneId(projectPath), level] }), outputDir, [templateRoot]);
+
+    const { scenes, bundles } = await buildOf(outputDir);
+    const pathOf = (name: string) => assertDefined(scenes.find((scene) => scene.name === name), name).path;
+    const tags = [...(await pageOf(outputDir)).matchAll(/<link rel="(?:module)?preload"[^>]*>/g)].map(([tag]) => tag);
+    expect(tags).toEqual([
+      '<link rel="modulepreload" crossorigin href="player/trails.js" />',
+      '<link rel="modulepreload" crossorigin href="player/shared.js" />',
+      '<link rel="modulepreload" crossorigin href="player/sparks.js" />',
+      '<link rel="modulepreload" crossorigin href="player/flares.js" />',
+      '<link rel="preload" as="fetch" crossorigin href="game/build.json" />',
+      `<link rel="preload" as="fetch" crossorigin href="game/${pathOf('main')}" />`,
+      `<link rel="preload" as="fetch" crossorigin href="game/${pathOf('hud')}" />`,
+      `<link rel="preload" as="fetch" crossorigin href="game/${assertDefined(bundles['sample.program'], 'the programs')}" />`,
+    ]);
+  });
+
+  it('is named under the base, and past what a browser looks for in the first bytes of a page', async () => {
+    const { projectPath, templateRoot } = await makeProject();
+    const outputDir = join(projectPath, '..', 'out-ahead-based');
+
+    await exportInto(projectPath, profile({ basePath: '/games/demo' }), outputDir, [templateRoot]);
+
+    const html = await pageOf(outputDir);
+    const places = ['<base ', '<meta charset', '<link rel="preload"', '<script type="module"'].map((tag) => html.indexOf(tag));
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+    expect(places).not.toContain(-1);
   });
 });
 

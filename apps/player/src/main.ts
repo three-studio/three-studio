@@ -118,10 +118,10 @@ async function boot(): Promise<void> {
   const { settings, assetSettings, libraries } = readBuild(registries, build);
 
   /*
-   * The entry scene can only be asked for once the manifest has arrived, since
-   * the manifest is what names it. It used to be `scene.json` and could go out
-   * in the same breath as `build.json`; that fixed name is exactly the
-   * asymmetry format 5 removed, and one round trip is what it cost.
+   * Read once the manifest has come, since the manifest is what names it, and
+   * the modules, which decode it. An export's page asks ahead for the three,
+   * and for the bundles: none of these waits costs a round trip there. On a
+   * device each does, of a few milliseconds.
    */
   const entry = build.scenes[0];
   if (entry === undefined) throw new Error('This build lists no scene to start on.');
