@@ -77,10 +77,13 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   (`BackendRegistries.assetKindBackends`), s'il en a besoin : ce que ses octets disent de ses réglages (`settle`, demandé
   à l'adoption, à l'import et quand le fichier change hors de l'éditeur — l'encodage d'une image), la copie par laquelle
   il se charge (`copy`), le fichier unique où partent ses assets (`bundle` : les scripts compilés). Elle reçoit des
-  fichiers et des réglages, jamais le projet ni l'hôte du backend, et n'écrit rien ; aucun autre fichier de
-  `packages/project` ne nomme un type d'asset, ce que `test/architecture.test.ts` vérifie. Un asset part une seule fois
-  dans un build : avec son fichier et ses compagnons, en document dans `build.json`, ou dans le fichier unique de son
-  type. `build.json` range documents et fichiers uniques par type ; le player le lit par `decodeBuildManifest`, puis avec
+  fichiers et des réglages, jamais le projet ni l'hôte du backend, et n'écrit rien d'autre que ce que lit son
+  compilateur ; aucun autre fichier de `packages/project` ne nomme un type d'asset, ce que `test/architecture.test.ts`
+  vérifie. Un asset part une seule fois dans un build : avec son fichier et ses compagnons, en document dans
+  `build.json`, ou dans le fichier unique de son type. Ce que ce fichier unique devient dans une page est dit par son
+  chargeur (`RuntimeRegistries.bundleLoaders`), le monde le reçoit par type (`world.bundles`), et seul son module sait
+  le lire ; celui qui ne peut pas se faire lève `BundleRefused` : son titre et ses fautes, que l'export, un device et
+  `check` disent tels quels. `build.json` range documents et fichiers uniques par type ; le player le lit par `decodeBuildManifest`, puis avec
   ses registres, et un refus arrête le jeu en nommant sa place. Appliquer de nouveaux réglages réécrit le sidecar et la
   copie réduite ; eux, ou un fichier changé hors de l'éditeur, font oublier l'asset au cache de chaque fenêtre, et chaque
   monde remonte ce qui le nomme. La partie éditeur d'un type donne sa vue (`assetKindViews` : icône, vignette, aperçu,
@@ -122,7 +125,10 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   lignes de typings, et une entité qu'il y nomme — ce qu'un contact ou un rayon a touché — est son handle (`handleOf`),
   jamais son id ; `runtime/src/scripting/` ne nomme aucune fonctionnalité qui contribue, ce que
   `test/architecture.test.ts` vérifie, et les typings d'un projet sont générés depuis les registres. Ce qu'un script voit change avec
-  `SCRIPT_API_VERSION`.
+  `SCRIPT_API_VERSION`. La façade est au noyau ; le module `scripting` y fait tourner les fichiers d'un projet, et un
+  autre module peut y faire tourner ses propres classes. `wait(seconds, callback)` et `repeat` comptent les secondes du
+  jeu. Un bundle de scripts est un script classique, jamais un module importé : une page ne libère jamais un module, et
+  chaque édition en gardait 3 Mo.
 - **Un jeu tient un seul monde, où ses scènes se chargent.** Play, un device et le player font tourner un `Game` : un
   `World` pour toute la partie, où une scène se construit à part, cachée et montée par aucun sous-système, puis démarre
   d'un coup quand on l'active — prête n'est pas montrée. Une scène est active, et `go` la remplace ; les scènes additives
@@ -230,7 +236,7 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   `@three-studio/project`) est un par processus : `createProject` ou `openProject` le fait avec ce que l'hôte lui
   donne (`ProjectHost` : ses registres, l'emplacement du player), la session le tient — ouvrir son dossier le reprend,
   un autre dossier le remplace — et la dernière fenêtre du projet le rend. Ses méthodes sont ses portes — ses scènes,
-  sa base d'assets et ses bibliothèques, ses imports, ses scripts, son export, un lancement sur un device —, sa file
+  sa base d'assets et ses bibliothèques, ses imports, son export, un lancement sur un device —, sa file
   est la seule à écrire `project.json`, et le disque reste la vérité ; ses sessions d'import et les dossiers que ses
   exports occupent partent avec lui, et une progression se passe à l'appel qu'elle suit. Une fenêtre ne nomme jamais
   la racine d'un projet : le main lui ouvre celui pour lequel il l'a construite, et chaque chemin qu'elle nomme se
@@ -265,7 +271,8 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   aucun module de l'éditeur ne tient de store ni d'état, ce que le ratchet compte. Un module donne le sien par une
   définition (`defineWindowService`, dans `EditorRegistries.windowServices`), fait une fois par fenêtre après ceux du
   noyau et lu par `definition.of(services)` ; le noyau n'en connaît que le store, qu'il suit partout où il demande une
-  réponse au code d'un module. Une fenêtre tient ses documents
+  réponse au code d'un module, et ce qu'il répond à Play avant qu'il y ait un monde (`beforePlay`) : un bundle, ou un
+  refus montré à la personne. Une fenêtre tient ses documents
   (`services.documents`) : la scène et les prefabs ouverts dessus, chacun avec son contenu, son historique et sa
   sélection ; la vue d'édition et les panneaux montrent le plus profond. Une entrée d'historique peut porter des
   écritures d'autres fichiers, reprises avec elle mais jamais par-dessus un changement fait depuis. Changer de scène
@@ -296,7 +303,7 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
 - **Les paquets du noyau suivent un ordre, pas une pile.** `packages/core` n'importe rien d'autre que `.` et `node:` ;
   `packages/host-api` — le contrat entre l'app de bureau et ses fenêtres — n'importe que core ; `packages/project` —
   le projet ouvert, en Node — n'importe que core et host-api, et un paquet tiers dans son seul dossier : sharp dans
-  `src/images/`, esbuild dans `src/scripts/`, meshoptimizer dans `src/copies/` ; Electron ne s'importe que dans
+  `src/images/`, meshoptimizer dans `src/copies/` ; Electron ne s'importe que dans
   `apps/desktop` ; `packages/runtime` n'importe que core, jamais host-api ni l'éditeur ; `packages/ui` — le kit —
   n'importe aucun paquet du dépôt ; l'éditeur importe core, host-api, runtime et ui ; aucun paquet n'importe une app.
   `test/architecture.test.ts` vérifie cet ordre. Les paquets publiés portent la version de la racine, se nomment à cette

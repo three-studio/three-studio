@@ -15,7 +15,7 @@ import {
 
 /*
  * The probe's core part, as a module writes it — against core's entry point
- * alone —: two settings of its own, in a category of its own, two asset kinds
+ * alone —: two settings of its own, in a category of its own, three asset kinds
  * with their importers and a component type, which the kernel reads, writes and
  * shows without naming any of them. `test/probe.test.ts` checks each.
  */
@@ -49,6 +49,8 @@ export type ProbeNoteSettings = { readonly kind: 'probe.note' } & Infer<typeof n
 
 export type ProbeTapeSettings = { readonly kind: 'probe.tape' };
 
+export type ProbeCueSettings = { readonly kind: 'probe.cue' };
+
 /** What a note's document holds: its text, and the tape a sign that shows it says. */
 const noteValues = {
   text: { type: 'string', label: 'Text', default: '' },
@@ -58,6 +60,7 @@ const noteValues = {
 const signSchema = {
   tape: { type: 'asset', label: 'Tape', kind: 'probe.tape' },
   note: { type: 'asset', label: 'Note', kind: 'probe.note' },
+  cue: { type: 'asset', label: 'Cue', kind: 'probe.cue' },
 } as const satisfies Schema;
 
 export type ProbeSign = Component<'probeSign', Infer<typeof signSchema>>;
@@ -67,6 +70,7 @@ declare module '@three-studio/core' {
   interface AssetKinds {
     'probe.note': ProbeNoteSettings;
     'probe.tape': ProbeTapeSettings;
+    'probe.cue': ProbeCueSettings;
   }
   interface ComponentTypes {
     probeSign: ProbeSign;
@@ -113,7 +117,24 @@ export class ProbeTapeImporter extends AssetImporter<ProbeTapeSettings> {
   readonly extensions = ['tape'];
 }
 
-/** A sign, which says its tape in a world, or its note's. */
+/** A kind whose assets ship as one file, made of them all by its backend part and read by its runtime part. */
+export const probeCueKind = defineAssetKind({
+  id: 'probe.cue',
+  version: 1,
+  label: 'Probe cue',
+  plural: 'Probe cues',
+  order: 1020,
+  settings: {},
+});
+
+export class ProbeCueImporter extends AssetImporter<ProbeCueSettings> {
+  readonly id = fixedId('importer', 'probe.cue');
+  protected readonly definition = probeCueKind;
+  readonly directory = 'probe-cues';
+  readonly extensions = ['cue'];
+}
+
+/** A sign, which says its cue in a world, or its tape, or its note's. */
 export const probeSignType = defineComponent({
   id: 'probeSign',
   label: 'Probe Sign',
@@ -133,6 +154,8 @@ export function activate(registries: CoreRegistries): Disposable {
     registries.importers.register(new ProbeNoteImporter()),
     registries.assetKinds.register(probeTapeKind),
     registries.importers.register(new ProbeTapeImporter()),
+    registries.assetKinds.register(probeCueKind),
+    registries.importers.register(new ProbeCueImporter()),
     registries.components.register(probeSignType),
   ]);
 }

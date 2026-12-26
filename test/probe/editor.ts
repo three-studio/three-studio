@@ -1,4 +1,4 @@
-import { combineDisposables, createEntity, fixedId, type AssetEntry, type Disposable, type EntityId } from '@three-studio/core';
+import { combineDisposables, createEntity, fixedId, type AssetEntry, type AssetId, type Disposable, type EntityId } from '@three-studio/core';
 import {
   EDIT_MENU,
   HIERARCHY_ROW_MENU,
@@ -29,8 +29,9 @@ import { createElement } from 'react';
 import { Group, Mesh, MeshBasicMaterial, RingGeometry } from 'three/webgpu';
 import { createStore, useStore, type StoreApi } from 'zustand';
 // Its own core part, as a module imports `@three-studio/<id>/core`.
-import { PROBE_CATEGORY, probeMarks, probeNoteKind } from './core';
+import { PROBE_CATEGORY, probeCueKind, probeMarks, probeNoteKind } from './core';
 import { writeNote } from './host-api';
+import { CueSheet, textAt } from './runtime';
 
 /*
  * The probe: a module's editor part as a module writes it — against the
@@ -43,7 +44,7 @@ import { writeNote } from './host-api';
 export interface ProbeState {
   /** How often its gesture ran there. */
   readonly pings: number;
-  /** What its flag toggles. */
+  /** What its flag toggles: up, no game starts. */
   readonly flagged: boolean;
   /** How many points each of the brush's finished strokes had. */
   readonly strokes: readonly number[];
@@ -56,7 +57,8 @@ export interface ProbeState {
 /**
  * The probe's service, made once for each window and reached by its definition.
  * The kernel knows it by its store alone, which is what has a button, an open
- * menu and a Hierarchy row ask the probe's code again when its state moves.
+ * menu and a Hierarchy row ask the probe's code again when its state moves —,
+ * and by what it answers Play: every cue of the project, read as it stands.
  */
 interface ProbeService extends WindowService {
   readonly store: StoreApi<ProbeState>;
@@ -64,9 +66,20 @@ interface ProbeService extends WindowService {
 
 export const probeService = defineWindowService<ProbeService>({
   id: fixedId('windowService', 'probe'),
-  create: () => ({
-    store: createStore<ProbeState>(() => ({ pings: 0, flagged: false, strokes: [], erasing: false, locked: new Set() })),
-  }),
+  create({ assets }) {
+    const store = createStore<ProbeState>(() => ({ pings: 0, flagged: false, strokes: [], erasing: false, locked: new Set() }));
+    return {
+      store,
+      async beforePlay() {
+        if (store.getState().flagged) return { ok: false, title: 'The probe is flagged', description: 'Take its flag off to play.' };
+        const says = assets.byKind(probeCueKind.id).map(async ({ id }): Promise<[AssetId, string]> => {
+          const url = assets.resolver.url(id);
+          return [id, url === null ? '' : (await textAt(url)).trim()];
+        });
+        return { ok: true, kind: probeCueKind.id, bundle: new CueSheet(new Map(await Promise.all(says))) };
+      },
+    };
+  },
 });
 
 /** A gesture of the probe's own, prefixed by its id, on a key no kernel command claims. */

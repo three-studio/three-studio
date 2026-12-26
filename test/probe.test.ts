@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ASSET_META_VERSION,
@@ -22,6 +22,9 @@ import {
   unwrap,
   writeDocument,
   type AssetEntry,
+  type AssetId,
+  type AssetKind,
+  type AssetSettings,
   type EntityTemplate,
   type Libraries,
   createEntity,
@@ -46,7 +49,7 @@ import {
 import { callHost, listenHost } from '@three-studio/host-api';
 import { createProject, type BackendRegistries } from '@three-studio/project';
 import type { MenuEntry } from '@three-studio/ui';
-import { AssetCache, Game, NULL_ASSET_RESOLVER, StudioTime, World, activateRuntime } from '@three-studio/runtime';
+import { AssetCache, Game, NULL_ASSET_RESOLVER, StudioTime, World, activateRuntime, loadBundles } from '@three-studio/runtime';
 import { createElement, isValidElement, type ReactNode } from 'react';
 import { Group, PerspectiveCamera, Vector3 } from 'three/webgpu';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -91,7 +94,7 @@ import {
 } from './probe/editor';
 import { activate as activateProbeBackend } from './probe/backend';
 import { noteWritten, writeNote } from './probe/host-api';
-import { activate as activateProbeCore, probeLevel, probeMarks, probeNoteKind, probeSignType, probeTapeKind } from './probe/core';
+import { activate as activateProbeCore, probeCueKind, probeLevel, probeMarks, probeNoteKind, probeSignType, probeTapeKind } from './probe/core';
 import { probeNoteView } from './probe/editor';
 import { activate as activateProbeRuntime } from './probe/runtime';
 import { placeAsset } from '../packages/editor/src/commands/placeEntity';
@@ -128,6 +131,13 @@ function withProbe(): EditorRegistries {
 /** A note that says this, and names no tape. */
 const saying = (text: string) => ({ text, tape: null });
 
+/** An asset as the project lists it, its file at this path. */
+function entryOf(id: AssetId, path: string, settings: AssetSettings): AssetEntry {
+  const [, folder = '', file = ''] = path.split('/');
+  const [name = ''] = file.split('.');
+  return { id, name, kind: settings.kind, path, folder, sizeBytes: 1, modifiedAt: 1, importedAt: 1, hash: 'h', settings, importedPath: null };
+}
+
 /** What the probe's service holds in a window. */
 const probeIn = (services: EditorServices) => probeService.of(services).store.getState();
 
@@ -161,7 +171,7 @@ describe('the probe', () => {
       core: ['@three-studio/core'],
       'host-api': ['@three-studio/core', '@three-studio/host-api'],
       runtime: ['@three-studio/core', '@three-studio/runtime', 'three/webgpu', './core'],
-      editor: ['@three-studio/core', '@three-studio/host-api', '@three-studio/editor', 'lucide-react', 'react', 'three/webgpu', 'zustand', './core', './host-api'],
+      editor: ['@three-studio/core', '@three-studio/host-api', '@three-studio/editor', 'lucide-react', 'react', 'three/webgpu', 'zustand', './core', './host-api', './runtime'],
       backend: ['@three-studio/core', '@three-studio/project', 'node:fs/promises', 'node:path', './core', './host-api'],
     };
     for (const [part, entries] of Object.entries(allowed)) {
@@ -570,8 +580,8 @@ describe('a module’s marks and buttons on the Hierarchy’s rows', () => {
 describe('a module where a world runs', () => {
   const TAPE = createAssetId();
 
-  /** A game whose one scene holds this sign, the tape a file its page serves. */
-  async function playing(sign: EntityTemplate, libraries: Libraries = new Map()) {
+  /** A game whose one scene holds this sign, the tape a file its page serves, handed these bundles. */
+  async function playing(sign: EntityTemplate, libraries: Libraries = new Map(), bundles?: ReadonlyMap<AssetKind, unknown>) {
     const registries = withProbe();
     const assets = new AssetCache(registries, {
       resolver: {
@@ -585,6 +595,7 @@ describe('a module where a world runs', () => {
       source: { read: () => Promise.reject(new Error('it has one scene')) },
       registries,
       libraries,
+      bundles,
       assets,
       settings: noOverrides(),
     });
@@ -623,6 +634,37 @@ describe('a module where a world runs', () => {
     await vi.waitFor(() => expect(object.userData['says']).toBe('two words'));
     // The scene, which reaches the tape through the note, and the sign.
     expect(assets.stats).toMatchObject({ entries: 1, held: 2 });
+  });
+
+  it('reads the one file its kind ships as, loaded by its own part, from the bundles its world was handed', async () => {
+    const CUE = createAssetId();
+    const cues = `data:,${encodeURIComponent(JSON.stringify({ [CUE]: 'on stage' }))}`;
+    const bundles = await loadBundles(withProbe(), { 'probe.cue': 'probe-cues.json' }, () => cues);
+
+    const { object } = await playing(createEntity('Sign', [{ ...probeSignType.create(), cue: CUE }]), new Map(), bundles);
+
+    expect(object.userData['says']).toBe('on stage');
+  });
+
+  it('is what Play waits for: its window’s service hands the game its bundle, then refuses it', async () => {
+    const CUE = createAssetId();
+    const registries = withProbe();
+    const services = testServices({ registries });
+    const cue = entryOf(CUE, 'assets/probe-cues/Entrance.cue', probeCueKind.create());
+    seed(services.assets.store, { manifest: { ...emptyManifest(), assets: [cue] } });
+    const served = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('on stage'));
+    onTestFinished(() => served.mockRestore());
+    const asked = () => Promise.all(services.contributed.map((service) => service.beforePlay?.()));
+
+    const [answer] = await asked();
+    if (answer?.ok !== true) throw new Error('the probe refused');
+    served.mockRestore();
+    const sign = createEntity('Sign', [{ ...probeSignType.create(), cue: CUE }]);
+    const { object } = await playing(sign, new Map(), new Map([[answer.kind, answer.bundle]]));
+    expect(object.userData['says']).toBe('on stage');
+
+    flag.run(currentContext(registries, services));
+    expect(await asked()).toEqual([{ ok: false, title: 'The probe is flagged', description: 'Take its flag off to play.' }]);
   });
 
   it('runs its behaviour at the order it declares, ahead of those it registered after', () => {
@@ -679,21 +721,7 @@ describe('a module’s asset kind', () => {
   const NOTE = createAssetId();
   const path = 'assets/probe-notes/Hello.probe-note.json';
 
-  function note(registries: EditorRegistries): AssetEntry {
-    return {
-      id: NOTE,
-      name: 'Hello',
-      kind: 'probe.note',
-      path,
-      folder: 'probe-notes',
-      sizeBytes: 1,
-      modifiedAt: 1,
-      importedAt: 1,
-      hash: 'h',
-      settings: defaultSettings(registries, 'probe.note', path),
-      importedPath: null,
-    };
-  }
+  const note = (registries: EditorRegistries): AssetEntry => entryOf(NOTE, path, defaultSettings(registries, 'probe.note', path));
 
   /** A note's sidecar as the main writes one. */
   const sidecar = {
@@ -708,7 +736,7 @@ describe('a module’s asset kind', () => {
 
   it('is listed after the kernel’s, and claims its double extension before the material importer’s `.json`', () => {
     const registries = withProbe();
-    expect(registries.assetKinds.values().map((kind) => kind.plural).slice(-2)).toEqual(['Probe notes', 'Probe tapes']);
+    expect(registries.assetKinds.values().map((kind) => kind.plural).slice(-3)).toEqual(['Probe notes', 'Probe tapes', 'Probe cues']);
     expect(assetKindForFile(registries, 'Hello.probe-note.json')).toBe('probe.note');
     expect(assetKindForFile(builtInRegistries(), 'Hello.probe-note.json')).toBe('material');
   });
@@ -858,6 +886,24 @@ describe('a module’s asset kind where projects are opened', () => {
     const build = readBuild(registries, await readFile(join(outputDir, ...BUILD_LAYOUT.manifest.split('/')), 'utf8'));
     expect([...documentsOf(build.libraries, probeNoteKind)]).toEqual([[NOTE, listen]]);
     expect(Object.keys(build.manifest.assets)).toEqual([voice]);
+  });
+
+  it('ships every cue in the one file of their kind, a scene naming it or not, and reports what its part warned of', async () => {
+    const { registries, project, outputDir } = await notebook('named by nothing');
+    const cues = join(project.path, 'assets', 'probe-cues');
+    await writeFile(join(cues, 'Blank.cue'), '\n');
+    await writeFile(join(cues, 'Entrance.cue'), 'on stage\n');
+
+    const { warnings } = await project.exportBuild(assertDefined(buildProfiles.default[0], 'the default profile'), outputDir, () => undefined);
+
+    expect(warnings).toEqual(['assets/probe-cues/Blank.cue — says nothing']);
+    const manifestFile = join(outputDir, ...BUILD_LAYOUT.manifest.split('/'));
+    const { manifest: build } = readBuild(registries, await readFile(manifestFile, 'utf8'));
+    const { manifest } = await project.listAssets();
+    const idOf = (name: string) => assertDefined(manifest.assets.find((asset) => asset.name === name), name).id;
+    const file = assertDefined(build.bundles['probe.cue'], 'the cues’ one file');
+    expect(JSON.parse(await readFile(join(dirname(manifestFile), file), 'utf8'))).toEqual({ [idOf('Blank')]: '', [idOf('Entrance')]: 'on stage' });
+    expect(build.assets).toEqual({});
   });
 });
 

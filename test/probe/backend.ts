@@ -1,5 +1,5 @@
 import { mkdir, readFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   combineDisposables,
   createAssetId,
@@ -18,13 +18,14 @@ import {
   type BackendRegistries,
 } from '@three-studio/project';
 // Its own lower parts, as a module imports `@three-studio/<id>/core`.
-import { probeNoteKind } from './core';
+import { probeCueKind, probeNoteKind } from './core';
 import { noteWritten, writeNote } from './host-api';
 
 /*
  * The probe's backend part, as a module writes it: what it does beside the
  * open project, in the main process, against the project package's entry point
- * alone — a channel of its own, and what its asset kind asks of a file.
+ * alone — a channel of its own, what one of its kinds asks of a file, and the
+ * one file another ships as.
  */
 
 const counts = new WeakMap<BackendHost, { written: number }>();
@@ -49,9 +50,26 @@ const noteBackend = (registries: CoreRegistries): AssetKindBackend => ({
   },
 });
 
+/** The one file the cues ship as: what each says, by its id. One that says nothing ships all the same, and is warned of. */
+const cueBackend: AssetKindBackend = {
+  id: probeCueKind.id,
+  async bundle(projectPath, assets) {
+    if (assets.length === 0) return null;
+    const cues = await Promise.all(
+      assets.map(async ({ id, path }) => ({ id, path, says: (await readFile(join(projectPath, path), 'utf8')).trim() })),
+    );
+    return {
+      fileName: 'probe-cues.json',
+      text: JSON.stringify(Object.fromEntries(cues.map(({ id, says }) => [id, says]))),
+      warnings: cues.filter(({ says }) => says === '').map(({ path }) => `${path} — says nothing`),
+    };
+  },
+};
+
 export function activate(registries: BackendRegistries): Disposable {
   return combineDisposables([
     registries.assetKindBackends.register(noteBackend(registries)),
+    registries.assetKindBackends.register(cueBackend),
     registries.channels.register(
       serveChannel(writeNote, async ({ host }, name, text, folder) => {
         const project = host.project();
