@@ -5,7 +5,6 @@ import {
   activateCore,
   decodeScene,
   encodePath,
-  scriptKind,
   unwrap,
   type BuildManifest,
   type CoreRegistries,
@@ -19,6 +18,7 @@ import * as playerControllerCore from '@three-studio/player-controller/core';
 import * as playerControllerRuntime from '@three-studio/player-controller/runtime';
 import { Game } from '@three-studio/runtime/game/Game';
 import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
+import { loadBundles } from '@three-studio/runtime/assets/bundleLoader';
 import { activateRuntime, createRuntimeRegistries } from '@three-studio/runtime/registries';
 import { announce } from './announce';
 import { readBuild } from './manifest';
@@ -29,8 +29,6 @@ import { createRenderer, rendererOptionsOf } from '@three-studio/runtime/Rendere
 import { forgetRenderLists, resizeRenderer } from '@three-studio/runtime/render/threeRenderer';
 import { RenderHost } from '@three-studio/runtime/render/RenderHost';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
-import { NO_SCRIPTS, type ScriptClasses } from '@three-studio/runtime/scripting/scriptBundle';
-import { loadScriptBundle } from '@three-studio/runtime/scripting/scriptLoader';
 
 /**
  * The player an exported build ships.
@@ -107,20 +105,6 @@ async function readScene(registries: CoreRegistries, build: BuildManifest, named
   return unwrap(decodeScene(registries, await fetchText(resolve(path), path)), path);
 }
 
-/** The compiled behaviours' classes; none when the project has none, or they fail to load. */
-async function loadScripts(file: string | undefined): Promise<ScriptClasses> {
-  if (file === undefined) return NO_SCRIPTS; // The build manifest says this project has no scripts.
-
-  try {
-    return await loadScriptBundle(resolve(file));
-  } catch (cause) {
-    // A scene without its behaviours is worth more than a black page: the
-    // geometry, lights and camera are all still there to look at.
-    console.error('[studio] scripts failed to load; running without them:', cause);
-    return NO_SCRIPTS;
-  }
-}
-
 async function boot(): Promise<void> {
   if (!canvas || !overlay || !message || !startButton) throw new Error('template markup missing');
 
@@ -154,7 +138,7 @@ async function boot(): Promise<void> {
   if (entry === undefined) throw new Error('This build lists no scene to start on.');
   const scene = await readScene(registries, build, entry.id);
 
-  const scripts = await loadScripts(build.bundles[scriptKind.id]);
+  const bundles = await loadBundles(registries, build.bundles, resolve);
 
   const { renderer, backend } = await createRenderer({ canvas, ...rendererOptionsOf(settings) });
 
@@ -183,7 +167,7 @@ async function boot(): Promise<void> {
       read: (named: string) => readScene(registries, build, named),
     },
     registries,
-    scripts,
+    bundles,
     assets,
     time,
     libraries,

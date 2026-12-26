@@ -16,8 +16,10 @@ export interface ScriptClass {
  */
 export type ScriptClasses = ReadonlyMap<AssetId, ScriptClass>;
 
-/** A project with no scripts, or a bundle that failed: nothing to run. */
-export const NO_SCRIPTS: ReadonlyMap<AssetId, ScriptClass> = new Map();
+/** What a compiled script bundle gives a game, and how the game's behaviours tell it from what other kinds give. */
+export class ScriptBundle {
+  constructor(readonly classes: ScriptClasses) {}
+}
 
 /**
  * Whether a value is a script's class: a function whose instances are
@@ -27,7 +29,7 @@ export const NO_SCRIPTS: ReadonlyMap<AssetId, ScriptClass> = new Map();
  * `export default function lerp` — is not one. Taken for one, it failed at its
  * first hook.
  */
-export function isScriptClass(value: unknown): value is ScriptClass {
+function isScriptClass(value: unknown): value is ScriptClass {
   return typeof value === 'function' && value.prototype instanceof Behaviour;
 }
 
@@ -41,8 +43,8 @@ export function isScriptClass(value: unknown): value is ScriptClass {
  */
 export function scriptClassesOf(bundle: unknown): ScriptClasses {
   const scripts = isRecord(bundle) ? bundle['scripts'] : undefined;
-  if (!Array.isArray(scripts)) return NO_SCRIPTS;
   const classes = new Map<AssetId, ScriptClass>();
+  if (!Array.isArray(scripts)) return classes;
   for (const pair of scripts) {
     if (!Array.isArray(pair)) continue;
     const [assetId, scriptClass]: unknown[] = pair;

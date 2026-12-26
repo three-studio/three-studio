@@ -70,18 +70,16 @@ import {
   decodeLibraries,
   decodeProjectSettings,
   decodeScene,
-  scriptKind,
   unwrap,
   type AssetId,
 } from '@three-studio/core';
 import {
   AssetCache,
   Game,
-  NO_SCRIPTS,
   RenderHost,
   StudioTime,
   createRenderer,
-  loadScriptBundle,
+  loadBundles,
   rendererOptionsOf,
   resizeRenderer,
 } from '@three-studio/runtime';
@@ -96,9 +94,8 @@ const build = unwrap(decodeBuildManifest(unwrap(decodeJson(await read(MANIFEST))
 const settings = unwrap(decodeProjectSettings(registries, build.settings), MANIFEST);
 const libraries = unwrap(decodeLibraries(registries, build.libraries, ['libraries']), MANIFEST);
 
-// The compiled scripts are one file, which takes the runtime from the page that runs it and leaves its classes there.
-const compiled = build.bundles[scriptKind.id];
-const scripts = compiled === undefined ? NO_SCRIPTS : await loadScriptBundle(at(compiled));
+// What a kind ships as one file, the compiled scripts, is loaded by that kind's own part and handed to the game as it is.
+const bundles = await loadBundles(registries, build.bundles, at);
 
 // A scene names its assets by id, never by path: where a file lives is the page's to say, and what it was imported with.
 const resolver = {
@@ -138,7 +135,7 @@ const game = new Game({
   registries,
   source,
   settings,
-  scripts,
+  bundles,
   assets,
   time,
   renderer,

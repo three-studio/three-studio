@@ -38,8 +38,9 @@ import {
 import {
   AssetCache,
   Behaviour,
-  NULL_ASSET_RESOLVER,
   Game,
+  NULL_ASSET_RESOLVER,
+  ScriptBundle,
   World,
   inputOf,
 } from '@three-studio/runtime';
@@ -431,7 +432,7 @@ describe('a play session', () => {
 
   /** The document becomes one entity whose script moves to Boss from its first frame. */
   function directedToBoss(): void {
-    seed(services.scripts.store, { scripts: new Map([[GO_TO_BOSS, GoToBoss]]) });
+    seed(services.scripts.store, { bundle: new ScriptBundle(new Map([[GO_TO_BOSS, GoToBoss]])) });
     const director: ScriptComponent = { ...scriptType.create(), assetId: GO_TO_BOSS };
     services.documents.load(sceneWith([createEntity('Director', [director])]));
   }
@@ -891,7 +892,7 @@ describe('a play session', () => {
 
     beforeEach(() => {
       vi.spyOn(services.scripts, 'build').mockResolvedValue(true);
-      seed(services.scripts.store, { scripts: new Map([[MOVER, Mover]]) });
+      seed(services.scripts.store, { bundle: new ScriptBundle(new Map([[MOVER, Mover]])) });
       Object.assign(record, { started: false, name: '', frames: 0, offset: [] });
     });
 
@@ -1228,7 +1229,7 @@ describe('a play session', () => {
         }
       }
       const DIRECTOR = fixedId('asset', 'script-director');
-      seed(services.scripts.store, { scripts: new Map([[DIRECTOR, Director]]) });
+      seed(services.scripts.store, { bundle: new ScriptBundle(new Map([[DIRECTOR, Director]])) });
       const director: ScriptComponent = { ...scriptType.create(), assetId: DIRECTOR };
       const tower = mast();
       services.documents.load(sceneWith([tower, createEntity('Director', [director])]));

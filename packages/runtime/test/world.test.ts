@@ -351,7 +351,7 @@ describe('the fixed step', () => {
       time: new StudioTime(),
       document: sceneWith([ticker]),
       registries,
-      scripts: bundleOf([ticker]),
+      bundles: bundleOf([ticker]),
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
       settings: noOverrides(),
     });

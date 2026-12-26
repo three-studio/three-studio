@@ -1,9 +1,8 @@
 import { isAssetId } from '@three-studio/core';
 import { SCRIPT_CHANNELS, callHost, type StudioBridge } from '@three-studio/host-api';
 import {
-  NO_SCRIPTS,
   loadScriptBundle,
-  type ScriptClasses,
+  type ScriptBundle,
   type ScriptPropertyDef,
 } from '@three-studio/runtime';
 import { createStore } from 'zustand';
@@ -16,10 +15,10 @@ export interface ScriptsState {
   /** Bumped after each successful build so the inspector re-reads properties. */
   readonly revision: number;
   /**
-   * The classes of the bundle loaded now, which Play hands to the game it runs.
-   * None before the first one, and once a failed build has dropped them.
+   * The bundle loaded now, whose classes Play hands to the game it runs. `null`
+   * before the first one, and once a failed build has dropped it.
    */
-  readonly scripts: ScriptClasses;
+  readonly bundle: ScriptBundle | null;
 }
 
 /** The project's scripts, compiled by the host and loaded into this window. */
@@ -43,7 +42,7 @@ export function createScriptsService(host: StudioBridge): ScriptsService {
     errors: [],
     warnings: [],
     revision: 0,
-    scripts: NO_SCRIPTS,
+    bundle: null,
   }));
   const { getState: get, setState: set } = store;
 
@@ -66,7 +65,7 @@ export function createScriptsService(host: StudioBridge): ScriptsService {
         // edit simply had no effect.
         loadedCode = null;
         set({
-          scripts: NO_SCRIPTS,
+          bundle: null,
           errors: result.errors,
           warnings: result.warnings,
           revision: get().revision + 1,
@@ -84,7 +83,7 @@ export function createScriptsService(host: StudioBridge): ScriptsService {
       }
 
       // Previous classes are dropped first so a deleted script stops resolving.
-      set({ scripts: NO_SCRIPTS });
+      set({ bundle: null });
       loadedCode = null;
 
       // A blob URL rather than a data URL: sourcemaps resolve, and the CSP
@@ -96,11 +95,11 @@ export function createScriptsService(host: StudioBridge): ScriptsService {
       // stack trace, which is the moment it is most wanted.
       if (previousBundleUrl) URL.revokeObjectURL(previousBundleUrl);
       previousBundleUrl = url;
-      const scripts = await loadScriptBundle(url);
+      const bundle = await loadScriptBundle(url);
       loadedCode = result.code;
 
       for (const warning of result.warnings) console.warn(`[script build] ${warning}`);
-      set({ scripts, warnings: result.warnings, revision: get().revision + 1 });
+      set({ bundle, warnings: result.warnings, revision: get().revision + 1 });
       return true;
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause);
@@ -119,7 +118,7 @@ export function createScriptsService(host: StudioBridge): ScriptsService {
 
     build: () => (last = last.then(buildNow)),
 
-    propertiesFor: (assetId) => (isAssetId(assetId) ? get().scripts.get(assetId)?.properties : undefined) ?? {},
-    displayName: (assetId) => (isAssetId(assetId) ? get().scripts.get(assetId)?.name : undefined) ?? null,
+    propertiesFor: (assetId) => (isAssetId(assetId) ? get().bundle?.classes.get(assetId)?.properties : undefined) ?? {},
+    displayName: (assetId) => (isAssetId(assetId) ? get().bundle?.classes.get(assetId)?.name : undefined) ?? null,
   };
 }

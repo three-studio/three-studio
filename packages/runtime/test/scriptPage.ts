@@ -1,6 +1,6 @@
 import { resolveObjectURL } from 'node:buffer';
 import { runInThisContext } from 'node:vm';
-import type { ScriptClasses } from '../src/scripting/scriptBundle';
+import type { ScriptBundle } from '../src/scripting/scriptBundle';
 import { loadScriptBundle } from '../src/scripting/scriptLoader';
 
 /*
@@ -57,8 +57,8 @@ export function scriptPage(): ScriptPage {
   return { document: { createElement: () => new ScriptTag(tags), head }, tags, uncaught };
 }
 
-/** The classes of a compiled bundle, loaded as the editor's window and the player load it. */
-export async function loadedInPage(code: string, page: ScriptPage = scriptPage()): Promise<ScriptClasses> {
+/** What a compiled bundle gives, loaded as the editor's window and the player load it. */
+export async function loadedInPage(code: string, page: ScriptPage = scriptPage()): Promise<ScriptBundle> {
   const before: unknown = Reflect.get(globalThis, 'document');
   const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
   Reflect.set(globalThis, 'document', page.document);

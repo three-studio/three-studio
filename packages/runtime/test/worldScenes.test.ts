@@ -97,7 +97,7 @@ async function playing(log: string[], templates: readonly EntityTemplate[], asse
     registries: { ...base, subsystems },
     assets: assets ?? new AssetCache(base, { resolver: { url: () => null }, idleBudgetBytes: 0 }),
     settings: settingsWith([renderingBatching, true]),
-    scripts: bundleOf(templates),
+    bundles: bundleOf(templates),
   });
   onTestFinished(() => world.dispose());
   return world;
@@ -418,7 +418,7 @@ describe('scenes in one world', () => {
       registries: base,
       assets: new AssetCache(base, { resolver: { url: () => null }, idleBudgetBytes: 0 }),
       settings: noOverrides(),
-      scripts: bundleOf([holder]),
+      bundles: bundleOf([holder]),
     });
     onTestFinished(() => world.dispose());
 

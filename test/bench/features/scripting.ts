@@ -1,5 +1,5 @@
-import { createEntity, fixedId, scriptType } from '@three-studio/core';
-import { Behaviour } from '@three-studio/runtime';
+import { createEntity, fixedId, scriptKind, scriptType } from '@three-studio/core';
+import { Behaviour, ScriptBundle } from '@three-studio/runtime';
 import type { Feature } from '../feature';
 import { onGrid } from '../moduleBench';
 
@@ -42,6 +42,6 @@ export const scripting: Feature = {
     settleFrames: 1,
     bytesPerFrame: 64,
     files: () => [{ assetId: TURNING, path: 'scripts/Turning.ts', contents: SOURCE }],
-    inNode: () => ({ options: { scripts: new Map([[TURNING, Turning]]) } }),
+    inNode: () => ({ options: { bundles: new Map([[scriptKind.id, new ScriptBundle(new Map([[TURNING, Turning]]))]]) } }),
   },
 };

@@ -32,7 +32,7 @@ async function compiled(sources: Readonly<Record<string, string>>): Promise<stri
 
 /** What the one script of a bundle holds as its static `seen`. */
 async function seenBy(source: string): Promise<unknown> {
-  const [door] = [...(await loadedInPage(await compiled({ 'Door.ts': source }))).values()];
+  const [door] = [...(await loadedInPage(await compiled({ 'Door.ts': source }))).classes.values()];
   return Reflect.get(assertDefined(door, 'the class of Door.ts'), 'seen');
 }
 
@@ -45,7 +45,7 @@ describe('a compiled bundle, loaded by a page', () => {
     });
     const page = scriptPage();
 
-    const classes = await loadedInPage(code, page);
+    const { classes } = await loadedInPage(code, page);
 
     expect([...classes.values()].map(({ name }) => name)).toEqual(['Door', 'Gate']);
     expect(page.tags.size).toBe(0);

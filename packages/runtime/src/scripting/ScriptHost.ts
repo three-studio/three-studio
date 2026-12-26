@@ -1,4 +1,4 @@
-import { combineDisposables, type Disposable } from '@three-studio/core';
+import { combineDisposables, scriptKind, type Disposable } from '@three-studio/core';
 import type {
   Behaviour as RuntimeBehaviour,
   BehaviourDefinition,
@@ -9,7 +9,7 @@ import type { EntityChannel } from '../world/channel';
 import type { World } from '../world/World';
 import type { Entity, Message } from './Entity';
 import type { ScriptMembersDefinition, ScriptSite } from './members';
-import { isScriptClass } from './scriptBundle';
+import { ScriptBundle } from './scriptBundle';
 import { Behaviour } from './ScriptApi';
 import { worldScriptsOf } from './ScriptWorld';
 
@@ -163,11 +163,10 @@ export const scriptBehaviour: BehaviourDefinition = {
     const { component } = target;
     if (component.type !== 'script' || component.assetId === null) return null;
 
-    // The classes of the bundle this world was given, and of no other. Checked
-    // as it is read: the world cannot name the script API without the API
-    // naming the world back, so it holds them as values of no known type.
-    const ScriptType = world.options.scripts?.get(component.assetId);
-    if (!isScriptClass(ScriptType)) {
+    // The class of the bundle this world was given, and of no other.
+    const bundle = world.bundles.get(scriptKind.id);
+    const ScriptType = bundle instanceof ScriptBundle ? bundle.classes.get(component.assetId) : undefined;
+    if (ScriptType === undefined) {
       world.warn(`"${target.entity.name}" references a script that is not compiled.`);
       return null;
     }

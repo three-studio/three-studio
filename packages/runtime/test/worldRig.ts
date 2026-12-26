@@ -3,9 +3,11 @@ import {
   noOverrides,
   prefabKind,
   renderingBatching,
+  scriptKind,
   scriptType,
   unwrap,
   type AssetId,
+  type AssetKind,
   type EntityId,
   type EntityTemplate,
   type PrefabDoc,
@@ -18,7 +20,7 @@ import { held, sceneWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../src/assets/AssetResolver';
 import type { RuntimeRegistries } from '../src/registries';
-import type { ScriptClass, ScriptClasses } from '../src/scripting/scriptBundle';
+import { ScriptBundle, type ScriptClass, type ScriptClasses } from '../src/scripting/scriptBundle';
 import { StudioTime } from '../src/time/StudioTime';
 import { World } from '../src/world/World';
 import { builtInRegistries } from './registries';
@@ -94,7 +96,7 @@ export function worldRigOn(
       time: new StudioTime(),
       document: sceneWith(entities),
       registries,
-      scripts: bundleOf([...entities, ...spawnable]),
+      bundles: bundleOf([...entities, ...spawnable]),
       libraries: new Map([held(prefabKind, prefabs), ...libraries]),
       assets: assets ?? new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
       // Batching off unless asked: a batched mesh is drawn by the batch, and the
@@ -210,7 +212,17 @@ export function withScript(
   return template;
 }
 
-/** The bundle that runs these templates' scripts, as a build would compile it. */
-export function bundleOf(templates: readonly EntityTemplate[]): ScriptClasses {
+/** The classes of these templates' scripts, by the id each of their components names. */
+export function classesOf(templates: readonly EntityTemplate[]): ScriptClasses {
   return new Map(templates.flatMap((template) => scriptsOf.get(template) ?? []));
+}
+
+/** What a world is handed to run these classes, as a page loads them from a compiled bundle. */
+export function bundled(classes: ScriptClasses): ReadonlyMap<AssetKind, unknown> {
+  return new Map([[scriptKind.id, new ScriptBundle(classes)]]);
+}
+
+/** What a world is handed to run these templates' scripts. */
+export function bundleOf(templates: readonly EntityTemplate[]): ReadonlyMap<AssetKind, unknown> {
+  return bundled(classesOf(templates));
 }

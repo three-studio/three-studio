@@ -18,7 +18,6 @@ async function world(): Promise<World> {
   const made = await World.play({
     time: new StudioTime(),
     registries,
-    scripts: new Map(),
     assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
     settings: noOverrides(),
   });

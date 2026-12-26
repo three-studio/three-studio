@@ -193,7 +193,7 @@ describe('a script hearing its colliders', () => {
       time: new StudioTime(),
       document: sceneWith([door]),
       registries,
-      scripts: bundleOf([door]),
+      bundles: bundleOf([door]),
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
       settings: noOverrides(),
     });

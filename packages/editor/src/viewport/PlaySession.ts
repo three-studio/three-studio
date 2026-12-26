@@ -13,6 +13,7 @@ import {
   type SceneEntry,
   type SceneId,
   prefabKind,
+  scriptKind,
 } from '@three-studio/core';
 import {
   Game,
@@ -325,9 +326,9 @@ export class PlaySession {
       const game = new Game({
         source,
         registries: this.host.registries,
-        // The classes of the bundle just compiled, which every scene this game
-        // moves to runs.
-        scripts: scripts.store.getState().scripts,
+        // The bundle just compiled, whose classes every scene this game moves to
+        // runs.
+        bundles: new Map([[scriptKind.id, scripts.store.getState().bundle]]),
         // The window's own: the game holds what the edit view already loaded,
         // and its materials are copies of its own.
         assets: this.host.assets,

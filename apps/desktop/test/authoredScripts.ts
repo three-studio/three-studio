@@ -30,7 +30,7 @@ import { writeScriptTsconfig } from '../../../packages/project/src/scriptConfig'
 import { writeScriptTypings } from '../../../packages/project/src/scripts/scripts';
 import { buildScripts } from '../../../packages/project/test/scan';
 import { loadedInPage } from '../../../packages/runtime/test/scriptPage';
-import { standInCanvas } from '../../../packages/runtime/test/worldRig';
+import { bundled, standInCanvas } from '../../../packages/runtime/test/worldRig';
 import { builtInRegistries } from './registries';
 
 /*
@@ -68,7 +68,7 @@ export async function authoredScripts(registries: RuntimeRegistries, sources: Re
 
   const { code, errors } = await buildScripts(builtInRegistries(), project);
   if (errors.length > 0) throw new Error(`The scripts did not bundle: ${JSON.stringify(errors)}`);
-  const classes = await loadedInPage(code);
+  const { classes } = await loadedInPage(code);
   return {
     refused: `${compiled.stdout ?? ''}${compiled.stderr ?? ''}`,
     classes,
@@ -79,9 +79,9 @@ export async function authoredScripts(registries: RuntimeRegistries, sources: Re
 /** What two seconds of a game of these entities logged, and what it warned of beside its missing camera and lights. */
 export async function playedLog(
   registries: RuntimeRegistries,
-  game: { readonly templates: readonly EntityTemplate[]; readonly scripts: ScriptClasses; readonly libraries?: Libraries },
+  game: { readonly templates: readonly EntityTemplate[]; readonly classes: ScriptClasses; readonly libraries?: Libraries },
 ): Promise<{ readonly logged: readonly string[]; readonly warnings: readonly string[] }> {
-  const { templates, scripts, libraries = new Map() } = game;
+  const { templates, classes, libraries = new Map() } = game;
   const document: SceneDoc = {
     ...createEmptyScene(),
     entities: new Map(templates.map(({ entity }) => [entity.id, entity])),
@@ -95,7 +95,7 @@ export async function playedLog(
     time: new StudioTime(),
     document,
     registries,
-    scripts,
+    bundles: bundled(classes),
     libraries,
     assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
     settings: settingsWith([renderingBatching, false]),

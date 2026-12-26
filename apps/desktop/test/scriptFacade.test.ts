@@ -122,7 +122,7 @@ describe('a script on the façade', () => {
 
     const { logged, warnings } = await playedLog(registries, {
       templates: [door, hero],
-      scripts: classes,
+      classes,
       libraries: new Map([held(prefabKind, new Map([[CRATE, prefab]]))]),
     });
 

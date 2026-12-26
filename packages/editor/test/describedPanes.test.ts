@@ -15,7 +15,7 @@ import {
   type LightKind,
   type WaterComponent,
 } from '@three-studio/core';
-import { Behaviour, NO_SCRIPTS, type ScriptProperties } from '@three-studio/runtime';
+import { Behaviour, ScriptBundle, type ScriptProperties } from '@three-studio/runtime';
 import { afterEach, describe, expect, it } from 'vitest';
 import { nest, sceneWith } from '../../core/test/fixtures';
 import { paneEntriesFor } from '../src/inspector/panes';
@@ -388,9 +388,9 @@ describe('the script\'s pane', () => {
       static override properties = properties;
     }
     const { scripts } = services;
-    seed(scripts.store, { scripts: new Map([[DOOR, Door]]), revision: scripts.store.getState().revision + 1 });
+    seed(scripts.store, { bundle: new ScriptBundle(new Map([[DOOR, Door]])), revision: scripts.store.getState().revision + 1 });
   };
-  afterEach(() => seed(services.scripts.store, { scripts: NO_SCRIPTS }));
+  afterEach(() => seed(services.scripts.store, { bundle: null }));
 
   it('is its script, as an asset slot, then a row per property the script declares', () => {
     expect(rows(scriptType.create())).toEqual([{ params: { view: 'asset', assetKind: 'script' }, path: ['assetId'], label: 'Script' }]);

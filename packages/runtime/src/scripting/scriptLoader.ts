@@ -1,6 +1,7 @@
-import { SCRIPT_API_VERSION } from '@three-studio/core';
+import { SCRIPT_API_VERSION, scriptKind } from '@three-studio/core';
+import type { BundleLoaderDefinition } from '../assets/bundleLoader';
 import { Behaviour } from './ScriptApi';
-import { scriptClassesOf, type ScriptClasses } from './scriptBundle';
+import { ScriptBundle, scriptClassesOf } from './scriptBundle';
 
 /** What a compiled bundle finds on the page, and where it leaves what it made. */
 interface ScriptApi {
@@ -26,7 +27,7 @@ interface ScriptApi {
  *
  * One at a time: what a bundle leaves is read off the page.
  */
-export async function loadScriptBundle(url: string): Promise<ScriptClasses> {
+export async function loadScriptBundle(url: string): Promise<ScriptBundle> {
   const api: ScriptApi = { version: SCRIPT_API_VERSION, Behaviour };
   Reflect.set(globalThis, '__STUDIO_SCRIPT_API__', api);
   const tag = document.createElement('script');
@@ -39,10 +40,12 @@ export async function loadScriptBundle(url: string): Promise<ScriptClasses> {
     });
     // Loaded all the same when it does not parse, which the page alone is told.
     if (api.bundle === undefined) throw new Error(`${url} did not run: the page's console says why.`);
-    return scriptClassesOf(await api.bundle);
+    return new ScriptBundle(scriptClassesOf(await api.bundle));
   } finally {
     tag.remove();
     // The page would hold the bundle's code by it until the next one.
     delete api.bundle;
   }
 }
+
+export const scriptBundleLoader: BundleLoaderDefinition = { id: scriptKind.id, load: loadScriptBundle };

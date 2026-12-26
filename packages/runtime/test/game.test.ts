@@ -30,14 +30,14 @@ import { NULL_ASSET_RESOLVER } from '../src/assets/AssetResolver';
 import { Game, type GameOptions } from '../src/game/Game';
 import type { SceneApi } from '../src/sceneApi';
 import { worldScriptsOf } from '../src/scripting/ScriptWorld';
-import type { ScriptClass } from '../src/scripting/scriptBundle';
+import type { ScriptClass, ScriptClasses } from '../src/scripting/scriptBundle';
 import { Behaviour } from '../src/scripting/ScriptHost';
 import type { SystemDefinition } from '../src/systems/ComponentSystem';
 import { StudioTime } from '../src/time/StudioTime';
 import type { World, WorldRegistries } from '../src/world/World';
 import { serveModels, stubImages, type ModelServer } from './assetFixtures';
 import { builtInRegistries } from './registries';
-import { bundleOf, standInForTheBrowser, takeTheBrowserBack, withScript } from './worldRig';
+import { bundled, classesOf, standInForTheBrowser, takeTheBrowserBack, withScript } from './worldRig';
 
 /*
  * A game: one world for the whole of it, into which each scene loads, starts
@@ -59,19 +59,21 @@ function scene(name: string, ...templates: readonly EntityTemplate[]): SceneDoc 
 function running(
   name: string,
   type: ScriptClass,
-  scripts: Map<AssetId, unknown>,
+  scripts: Map<AssetId, ScriptClass>,
   ...others: readonly EntityTemplate[]
 ): SceneDoc {
   const runner = withScript(createEntity('Runner'), type);
-  for (const [assetId, made] of bundleOf([runner])) scripts.set(assetId, made);
+  for (const [assetId, made] of classesOf([runner])) scripts.set(assetId, made);
   return scene(name, runner, ...others);
 }
 
 function gameOf(
   scenes: Readonly<Record<string, SceneDoc>>,
   extra: Partial<
-    Pick<GameOptions, 'assets' | 'registries' | 'scripts' | 'libraries' | 'view' | 'source'>
+    Pick<GameOptions, 'assets' | 'registries' | 'libraries' | 'view' | 'source'>
   > & {
+    /** The classes the scenes run, filled by `running` and `logged`. */
+    scripts?: ScriptClasses;
     loadingScene?: SceneId;
     persistent?: readonly SceneId[];
   } = {},
@@ -87,7 +89,7 @@ function gameOf(
       },
     },
     registries: extra.registries ?? registries,
-    scripts: extra.scripts ?? new Map(),
+    bundles: bundled(extra.scripts ?? new Map()),
     assets: extra.assets ?? new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
     libraries: extra.libraries,
     ...(extra.view === undefined ? {} : { view: extra.view }),
@@ -155,7 +157,7 @@ function logging(name: string, log: string[]): ScriptClass {
 function logged(
   name: string,
   log: string[],
-  scripts: Map<AssetId, unknown>,
+  scripts: Map<AssetId, ScriptClass>,
   ...others: readonly EntityTemplate[]
 ): SceneDoc {
   return running(name, logging(name, log), scripts, ...others);
@@ -215,7 +217,7 @@ describe('scenes.current, as a script sees it', () => {
 
   it('names the first scene from its first onAwake and onStart', async () => {
     const seen: [string, string | null][] = [];
-    const scripts = new Map<AssetId, unknown>();
+    const scripts = new Map<AssetId, ScriptClass>();
     const menu = running('Menu', where(seen, []), scripts);
     const game = gameOf({}, { scripts });
 
@@ -232,7 +234,7 @@ describe('scenes.current, as a script sees it', () => {
     const seen: [string, string | null][] = [];
     const held: SceneApi[] = [];
     const type = where(seen, held);
-    const scripts = new Map<AssetId, unknown>();
+    const scripts = new Map<AssetId, ScriptClass>();
     const menu = running('Menu', type, scripts);
     const level = running('Level', type, scripts);
     const game = gameOf({ Level: level }, { scripts });
@@ -272,7 +274,7 @@ describe('a game', () => {
 
   it('takes the scene left down before it builds the next, with no loading scene', async () => {
     const log: string[] = [];
-    const scripts = new Map<AssetId, unknown>();
+    const scripts = new Map<AssetId, ScriptClass>();
     const a = logged('A', log, scripts);
     const b = logged('B', log, scripts, ...lights());
     const game = gameOf({ B: b }, { scripts, registries: slowLights(log) });
@@ -293,7 +295,7 @@ describe('a game', () => {
 
   it('runs a switch a script asks for in onUpdate once the frame is over', async () => {
     const log: string[] = [];
-    const scripts = new Map<AssetId, unknown>();
+    const scripts = new Map<AssetId, ScriptClass>();
     class Leaver extends Behaviour {
       override onUpdate() {
         log.push('leaving');
@@ -316,7 +318,7 @@ describe('a game', () => {
 
   it('shows its world on its view before the entry wakes, once across switches, and takes it off at dispose', async () => {
     const log: string[] = [];
-    const scripts = new Map<AssetId, unknown>();
+    const scripts = new Map<AssetId, ScriptClass>();
     const view = { show: (world: World | null) => log.push(world === null ? 'shown none' : 'shown the world'), compile: async () => {} };
     const game = gameOf({ B: logged('B', log, scripts) }, { scripts, view });
     await game.start('A', logged('A', log, scripts));
@@ -511,7 +513,7 @@ describe('what a scene can instantiate', () => {
       { Empty: scene('Empty') },
       {
         assets,
-        scripts: bundleOf([spawner]),
+        scripts: classesOf([spawner]),
         libraries: new Map([held(prefabKind, new Map([[CRATE, prefab]]))]),
         registries,
       },
@@ -550,7 +552,7 @@ describe('a switch behind the loading scene', () => {
   const LOADING = fixedId('scene', 'loading');
 
   function gameWith(log: string[]): Game {
-    const scripts = new Map<AssetId, unknown>();
+    const scripts = new Map<AssetId, ScriptClass>();
     return gameOf(
       {
         [LOADING]: logged('spinner', log, scripts),
@@ -602,7 +604,7 @@ describe('a switch behind the loading scene', () => {
 
   it('compiles the target, built and hidden, before it is ready', async () => {
     const log: string[] = [];
-    const scripts = new Map<AssetId, unknown>();
+    const scripts = new Map<AssetId, ScriptClass>();
     let finish = (): void => {};
     const compiled: Object3D[] = [];
     const view = {
@@ -638,7 +640,7 @@ describe('a switch behind the loading scene', () => {
 
   it('says a compile that fails, and shows the target anyway', async () => {
     const log: string[] = [];
-    const scripts = new Map<AssetId, unknown>();
+    const scripts = new Map<AssetId, ScriptClass>();
     const view = { show: () => {}, compile: () => Promise.reject(new Error('device lost')) };
     const game = gameOf({ [LOADING]: logged('spinner', log, scripts), Level: logged('level', log, scripts) }, {
       loadingScene: LOADING,
@@ -698,7 +700,7 @@ describe('an additive scene', () => {
   it('builds while the level plays, starts beside it, and outlives a switch, its script going on', async () => {
     const log: string[] = [];
     const counted = { updates: 0 };
-    const scripts = new Map<AssetId, unknown>();
+    const scripts = new Map<AssetId, ScriptClass>();
     const hud = running('HUD', counting(counted), scripts);
     const level = running('Level', logging('level', log), scripts);
     const game = gameOf({ HUD: hud, B: scene('B') }, { scripts });
@@ -753,7 +755,7 @@ describe('an additive scene', () => {
 
   it('is unloaded once the frame is over, its scripts hearing it; the active scene is refused, and a scene not loaded resolves', async () => {
     const log: string[] = [];
-    const scripts = new Map<AssetId, unknown>();
+    const scripts = new Map<AssetId, ScriptClass>();
     const asked = { unload: '' };
     class Unloader extends Behaviour {
       override onUpdate() {
@@ -827,7 +829,7 @@ describe('persistent scenes', () => {
   }
 
   /** An entry with a camera and a light: whatever the world then says of either is a persistent scene's doing. */
-  function lit(name: string, log: string[], scripts: Map<AssetId, unknown>): SceneDoc {
+  function lit(name: string, log: string[], scripts: Map<AssetId, ScriptClass>): SceneDoc {
     return logged(name, log, scripts, createCameraEntity(), createLightEntity('directional'));
   }
 
@@ -845,7 +847,7 @@ describe('persistent scenes', () => {
 
   it('loads them after the entry, in order, and starts each before it, saying nothing of the world for them', async () => {
     const log: string[] = [];
-    const scripts = new Map<AssetId, unknown>();
+    const scripts = new Map<AssetId, ScriptClass>();
     const hud = logged('HUD', log, scripts);
     const music = logged('Music', log, scripts);
     const game = gameOf(library(hud, music), { scripts, persistent: [hud.id, music.id] });
@@ -868,7 +870,7 @@ describe('persistent scenes', () => {
   it('keeps them across a switch, with no loading scene and behind one, their scripts going on', async () => {
     for (const loadingScene of [undefined, LOADING]) {
       const log: string[] = [];
-      const scripts = new Map<AssetId, unknown>();
+      const scripts = new Map<AssetId, ScriptClass>();
       const hud = logged('HUD', log, scripts);
       const game = gameOf(library(hud, scene('B'), { ...scene('Loading'), id: LOADING }), {
         scripts,
@@ -992,7 +994,7 @@ describe('persistent scenes', () => {
   it('refuses a switch the scenes that stay refuse before it leaves, with no loading scene and behind one; a restart is no refusal', async () => {
     for (const loadingScene of [undefined, LOADING]) {
       const log: string[] = [];
-      const scripts = new Map<AssetId, unknown>();
+      const scripts = new Map<AssetId, ScriptClass>();
       const score = createEntity('Score');
       const hud = scene('HUD', score);
       const a = logged('A', log, scripts);
@@ -1138,7 +1140,7 @@ describe('persistent scenes', () => {
 describe('the data between scenes', () => {
   it('is set in one scene, read in the next, and goes with the game', async () => {
     const read: unknown[] = [];
-    const scripts = new Map<AssetId, unknown>();
+    const scripts = new Map<AssetId, ScriptClass>();
     class Writer extends Behaviour {
       override onStart() {
         this.scenes?.data.set('score', 3);

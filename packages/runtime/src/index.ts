@@ -76,6 +76,8 @@ export { AssetCache } from './assets/AssetCache';
 export type { AssetHold, LoaderRegistries, ModelHold, PreloadHold, TextureHold } from './assets/AssetCache';
 export { defineAssetLoader } from './assets/assetLoader';
 export type { AssetLoader, AssetLoaderDefinition, AssetSource } from './assets/assetLoader';
+export { loadBundles } from './assets/bundleLoader';
+export type { BundleLoaderDefinition } from './assets/bundleLoader';
 export { disposeModel, extensionOf, loadModelFromUrl } from './assets/loadModel';
 export type { LoadedModel } from './assets/loadModel';
 export { applyModelSettings, applyTextureSettings } from './assets/importSettings';
@@ -83,10 +85,10 @@ export { describeNodes, resolveNode } from './assets/modelNodes';
 export type { ModelNodeDesc, ModelShape } from './assets/modelNodes';
 
 /*
- * Scripting: the base class user scripts extend, and what a compiled bundle's
- * classes are once the host has decoded them — handed to the world that runs
- * them, never filed in a table of the page's. What a feature gives scripts is
- * its contribution, and a project's typings are written from the registries.
+ * Scripting: the base class user scripts extend, and what a compiled bundle
+ * gives once loaded — handed to the world that runs it, never filed in a table
+ * of the page's. What a feature gives scripts is its contribution, and a
+ * project's typings are written from the registries.
  */
 export { Behaviour } from './scripting/ScriptApi';
 export type { ScriptMembers, ScriptProperties, ScriptPropertyDef } from './scripting/ScriptApi';
@@ -96,7 +98,7 @@ export { handleOf } from './scripting/ScriptWorld';
 export type { QuatLike, Vec3Like } from './vectors';
 export type { ScriptMembersDefinition, ScriptSite } from './scripting/members';
 export { reservedScriptNames, scriptTypings } from './scripting/typings';
-export { NO_SCRIPTS } from './scripting/scriptBundle';
+export { ScriptBundle } from './scripting/scriptBundle';
 export type { ScriptClass, ScriptClasses } from './scripting/scriptBundle';
 export { loadScriptBundle } from './scripting/scriptLoader';
 

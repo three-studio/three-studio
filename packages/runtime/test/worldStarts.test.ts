@@ -115,7 +115,7 @@ function optionsFor(slow: SubsystemDefinition, lamp: EntityTemplate, scripted: r
     assets: new AssetCache(base, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
     settings: noOverrides(),
     libraries: new Map([held(prefabKind, new Map([[LAMP, prefab]]))]),
-    scripts: bundleOf([lamp, ...scripted]),
+    bundles: bundleOf([lamp, ...scripted]),
   };
 }
 

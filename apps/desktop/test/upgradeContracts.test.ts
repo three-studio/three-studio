@@ -97,7 +97,7 @@ describe('script typings and tsconfig', () => {
     }
 
     // And on this one's.
-    expect([...(await loadedInPage(code)).values()].map((type) => type.name)).toEqual(['Door']);
+    expect([...(await loadedInPage(code)).classes.values()].map((type) => type.name)).toEqual(['Door']);
   });
 
   it('writes the typings it is handed whole, beside the config', async () => {

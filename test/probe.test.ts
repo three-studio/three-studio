@@ -46,7 +46,7 @@ import {
 import { callHost, listenHost } from '@three-studio/host-api';
 import { createProject, type BackendRegistries } from '@three-studio/project';
 import type { MenuEntry } from '@three-studio/ui';
-import { AssetCache, Game, NO_SCRIPTS, NULL_ASSET_RESOLVER, StudioTime, World, activateRuntime } from '@three-studio/runtime';
+import { AssetCache, Game, NULL_ASSET_RESOLVER, StudioTime, World, activateRuntime } from '@three-studio/runtime';
 import { createElement, isValidElement, type ReactNode } from 'react';
 import { Group, PerspectiveCamera, Vector3 } from 'three/webgpu';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -586,7 +586,6 @@ describe('a module where a world runs', () => {
       registries,
       libraries,
       assets,
-      scripts: NO_SCRIPTS,
       settings: noOverrides(),
     });
     onTestFinished(() => game.dispose());

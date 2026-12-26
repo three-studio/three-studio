@@ -26,7 +26,7 @@ import type { LoadedScene } from '../src/world/scenes';
 import { World, type SubsystemDefinition, type WorldOptions } from '../src/world/World';
 import { serveModels, stubImages } from './assetFixtures';
 import { builtInRegistries, sampledRegistries, subsystemsOf } from './registries';
-import { bundleOf, withScript } from './worldRig';
+import { bundled, bundleOf, withScript } from './worldRig';
 
 /*
  * A scene built into a running world over frames: its entities synced one at
@@ -136,7 +136,7 @@ describe('a scene built over frames', () => {
     );
     const faller = relayAt([0, 100, 0]);
     const options = optionsFor([recording(log, ['light', 'model'])], undefined, { url: () => 'file:///crate.glb' });
-    const world = await World.play({ ...options, scripts: bundleOf([runner, arrival]) });
+    const world = await World.play({ ...options, bundles: bundleOf([runner, arrival]) });
     onTestFinished(() => world.dispose());
     const running = world.loadScene(sceneWith([runner, faller]));
     await running.ready;
@@ -230,7 +230,7 @@ describe('a scene built over frames', () => {
     const SCRIPT = fixedId('asset', 'script-arrival');
     const holder = createEntity('Holder', [{ ...scriptType.create(), assetId: SCRIPT }]);
     const options = optionsFor([recording(log, ['script'])]);
-    const { world, scene } = await building({ ...options, scripts: new Map([[SCRIPT, Arrival]]) }, [holder]);
+    const { world, scene } = await building({ ...options, bundles: bundled(new Map([[SCRIPT, Arrival]])) }, [holder]);
 
     for (let frame = 0; frame < 3; frame += 1) world.frame(STEP);
     await scene.ready;

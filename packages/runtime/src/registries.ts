@@ -10,6 +10,7 @@ import {
   type SubsystemId,
 } from '@three-studio/core';
 import type { AssetLoader } from './assets/assetLoader';
+import type { BundleLoaderDefinition } from './assets/bundleLoader';
 import { inputSubsystem } from './input/inputSubsystem';
 import type { BehaviourDefinition } from './behaviour/Behaviour';
 import { batchingSubsystem } from './batchingSubsystem';
@@ -21,15 +22,17 @@ import { modelSystem } from './components/model';
 import { waterSystem } from './components/water';
 import type { ScriptMembersDefinition } from './scripting/members';
 import { scriptBehaviour } from './scripting/ScriptHost';
+import { scriptBundleLoader } from './scripting/scriptLoader';
 import { scriptsSubsystem } from './scripting/ScriptWorld';
 import type { SystemDefinition } from './systems/ComponentSystem';
 import type { SubsystemDefinition } from './world/World';
 
 /**
  * What the runtime runs a scene with: the core's component types, how the files
- * of an asset kind load, the system that draws each type that has something to
- * show, the behaviour of each type that acts, the subsystems that simulate in
- * Play, and what each feature gives scripts.
+ * of an asset kind load, and the one file some kinds ship as, the system that
+ * draws each type that has something to show, the behaviour of each type that
+ * acts, the subsystems that simulate in Play, and what each feature gives
+ * scripts.
  *
  * Made by a composition root and handed to the world, which builds from it
  * whatever it runs. Nothing registers by being imported: a module the root does
@@ -38,6 +41,8 @@ import type { SubsystemDefinition } from './world/World';
 export interface RuntimeRegistries extends CoreRegistries {
   /** By the kind each reads. Models and images are the asset cache's own to open. */
   readonly assetLoaders: Registry<AssetKindId, AssetLoader<unknown>>;
+  /** By the kind whose one file each loads. */
+  readonly bundleLoaders: Registry<AssetKindId, BundleLoaderDefinition>;
   readonly systems: Registry<ComponentTypeId, SystemDefinition>;
   readonly behaviours: Registry<ComponentTypeId, BehaviourDefinition>;
   readonly subsystems: Registry<SubsystemId, SubsystemDefinition>;
@@ -80,6 +85,7 @@ export function createRuntimeRegistries(): RuntimeRegistries {
   return {
     ...createCoreRegistries(),
     assetLoaders: new Registry('asset loader'),
+    bundleLoaders: new Registry('bundle loader'),
     systems: new Registry('system'),
     behaviours: new Registry('behaviour', ({ order }) => order),
     subsystems: new Registry('subsystem', ({ order }) => order),
@@ -88,12 +94,13 @@ export function createRuntimeRegistries(): RuntimeRegistries {
 }
 
 /**
- * Registers the kernel's systems, behaviours and subsystems. Disposing takes
- * them out again. It has no asset loader to register, models and images being
+ * Registers the kernel's systems, behaviours and subsystems, and what loads the
+ * scripts' bundle. Disposing takes them out again. It has no asset loader to register, models and images being
  * the cache's own to open, and nothing to give scripts beyond the façade.
  */
 export function activateRuntime(registries: RuntimeRegistries): Disposable {
   return combineDisposables([
+    registries.bundleLoaders.register(scriptBundleLoader),
     ...SYSTEMS.map((system) => registries.systems.register(system)),
     ...BEHAVIOURS.map((behaviour) => registries.behaviours.register(behaviour)),
     ...kernelSubsystems(registries).map((subsystem) => registries.subsystems.register(subsystem)),

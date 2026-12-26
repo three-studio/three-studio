@@ -75,7 +75,7 @@ describe('a script on physics’ part of the façade', () => {
 
     const { logged, warnings } = await playedLog(registries, {
       templates: [ground, hero],
-      scripts: classes,
+      classes,
       libraries: new Map([held(prefabKind, new Map([[CRATE, prefab]]))]),
     });
 

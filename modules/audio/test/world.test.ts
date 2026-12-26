@@ -16,8 +16,8 @@ import {
   Game,
   StudioTime,
   type AssetCache,
+  type GameOptions,
   type RuntimeRegistries,
-  type ScriptClasses,
   type SubsystemDefinition,
   type World,
 } from '@three-studio/runtime';
@@ -60,9 +60,9 @@ const speaker = (assetId: AssetId, playOnStart: boolean): EntityTemplate =>
 /** A game over these scenes. Rapier is not what this is about, and it is the one slow thing to load. */
 function gameOf(
   scenes: Readonly<Record<string, SceneDoc>>,
-  { assets, scripts = new Map(), registries = gameRegistries() }: {
+  { assets, bundles, registries = gameRegistries() }: {
     assets: AssetCache;
-    scripts?: ScriptClasses;
+    bundles?: GameOptions['bundles'];
     registries?: RuntimeRegistries;
   },
 ): Game {
@@ -70,7 +70,7 @@ function gameOf(
     time: new StudioTime(),
     source: { read: async (name) => structuredClone(assertDefined(scenes[name], `the scene ${name}`)) },
     registries,
-    scripts,
+    bundles,
     assets,
     settings: noOverrides(),
   });
@@ -273,7 +273,7 @@ describe('audio, which the scripts and the behaviours play through', () => {
     const radio = (): EntityTemplate => withScript(speaker(HUM, false), Radio);
     const [first, second] = [radio(), radio()];
     const { assets, said: warned } = clipsOf({ [HUM]: { duration: 2 } }, new FakeContext());
-    const game = gameOf({ Next: scene('Next', second) }, { assets, scripts: bundleOf([first, second]), registries });
+    const game = gameOf({ Next: scene('Next', second) }, { assets, bundles: bundleOf([first, second]), registries });
 
     await game.start('Level', scene('Level', first));
     await flush();

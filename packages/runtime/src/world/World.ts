@@ -21,6 +21,7 @@ import {
   sweepLists,
   unknownComponentTypes,
   type AssetId,
+  type AssetKind,
   type ComponentDoc,
   type ComponentId,
   type ComponentTypeId,
@@ -255,15 +256,12 @@ export interface WorldOptions {
    */
   settings: SettingsValues;
   /**
-   * The classes of the compiled script bundle this world runs, decoded by
-   * `scriptClassesOf`. Left out, none: a scene's scripts say they are not
-   * compiled.
-   *
-   * Values of no known type here: the script API names the world, so naming
-   * the API back would close an import cycle. The script behaviour checks each
-   * class as it reads it.
+   * What the kinds that ship as one file give this game, by kind: its scripts,
+   * compiled. Each loaded by its kind's part (`bundleLoaders`), which alone knows
+   * what it is and reads it where it runs it. Left out, none: a scene's scripts
+   * say they are not compiled.
    */
-  scripts?: ReadonlyMap<AssetId, unknown>;
+  bundles?: ReadonlyMap<AssetKind, unknown> | undefined;
 }
 
 /** The edit view's world: its document is required, and is the editor's. */
@@ -327,6 +325,8 @@ export class World {
   readonly options: WorldOptions;
   /** The project's documents by kind, read by a kind's handle (`documentsOf`); empty when it was handed none. */
   readonly libraries: Libraries;
+  /** What each kind that ships as one file gives it, read by that kind's part; empty when it was handed none. */
+  readonly bundles: ReadonlyMap<AssetKind, unknown>;
   /**
    * What it runs, as a document; `scene` is the graph a host draws.
    *
@@ -434,6 +434,7 @@ export class World {
     this.document = document;
     this.time = options.time;
     this.libraries = options.libraries ?? new Map();
+    this.bundles = options.bundles ?? new Map();
     this.prefabs = documentsOf(this.libraries, prefabKind);
     // The renderer is handed over rather than owned: this world still neither
     // draws nor holds a frame loop. Capturing an analytic sky into a cubemap is
