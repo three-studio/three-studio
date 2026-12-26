@@ -455,7 +455,7 @@ export class World {
       landed:
         mode === 'play'
           ? (entityId: EntityId) => {
-              if (this.document.entities.has(entityId)) this.readAgain(entityId);
+              if (this.document.entities.has(entityId)) this.dirty.add(entityId);
             }
           : undefined,
       rootOf: mode === 'play' ? (entityId: EntityId) => this.topLevel.get(entityId)?.root : undefined,
@@ -1144,10 +1144,8 @@ export class World {
    * Loads an asset again, its settings applied, once the asset cache has
    * forgotten it (`AssetCache.invalidate`): at the next pass, each drawn
    * component naming it — in every loaded scene, one still building included —
-   * is mounted again and its entity handed to every
-   * subsystem as changed, so what was built from its drawing — a mesh
-   * collider — is built again when the new model lands, as at a model's
-   * change. What that rebuilt keeps nothing of its hot state.
+   * is mounted again, and what a subsystem built from its entity's objects — a
+   * mesh collider — is built again when the new model lands.
    *
    * A running world's: the edit view's binder is the editor's projection's.
    */
@@ -1171,21 +1169,11 @@ export class World {
   private remountReloaded(): void {
     const touched = this.binder.remountNaming(this.reloading);
     this.reloading.clear();
-    for (const entityId of touched) if (this.document.entities.has(entityId)) this.readAgain(entityId);
+    for (const entityId of touched) if (this.document.entities.has(entityId)) this.dirty.add(entityId);
     for (const scene of this.loaded) {
       if (scene.started) continue;
       const built = new Set([...touched].filter((entityId) => scene.document.entities.has(entityId)));
       if (built.size > 0) this.binder.draw(scene.document, built);
-    }
-  }
-
-  /** Hands the entity's components back to the subsystems mounting them at the next pass, as they are. */
-  private readAgain(entityId: EntityId): void {
-    this.dirty.add(entityId);
-    for (const type of this.mounts.types()) {
-      for (const component of this.document.components.get(type)?.get(entityId)?.values() ?? []) {
-        this.reread.add(component);
-      }
     }
   }
 

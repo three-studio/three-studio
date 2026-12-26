@@ -2,6 +2,7 @@ import {
   assertDefined,
   createEntity,
   createMeshEntity,
+  deleteComponent,
   findComponent,
   putComponent,
   type ComponentDoc,
@@ -39,6 +40,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { nest, sceneWith } from '../../../packages/core/test/fixtures';
 import { annotations, mountOverlay } from '../../../packages/editor/test/overlayRig';
+import { componentOf } from './rig';
 import { windowRegistries } from './windowRegistries';
 
 const registries = windowRegistries();
@@ -365,6 +367,18 @@ describe('what a mesh collider is built as', () => {
     frame(scaled, [ring.entity.id]);
     expect(Math.abs(reach() - 2 * (0.6 + t))).toBeLessThan(1e-3);
     expect(outline instanceof LineSegments ? outline.geometry : undefined).toBe(geometry);
+  });
+
+  it('draws nothing once its mesh is gone', () => {
+    const ring = torus('triangles');
+    const scene = sceneWith([ring]);
+    const { overlay, frame } = mount(scene);
+    frame(scene, [ring.entity.id]);
+
+    deleteComponent(scene, ring.entity.id, componentOf(ring, 'mesh').id);
+    frame(scene, [ring.entity.id]);
+
+    expect(worldPoints(annotations(overlay)[0])).toEqual([]);
   });
 });
 

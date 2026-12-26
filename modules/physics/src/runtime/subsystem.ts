@@ -108,8 +108,9 @@ class PhysicsSubsystem implements Subsystem {
     this.physics.unmount(entityId, component);
   }
 
-  settle(): void {
+  settle(entities: ReadonlySet<EntityId>): void {
     this.physics.settle();
+    this.physics.redrawn(entities);
   }
 
   start(): void {

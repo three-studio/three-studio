@@ -1,7 +1,7 @@
 import type { EntityId } from '@three-studio/core';
 import type { BuiltShape, ColliderComponent, RigidBodyComponent } from '@three-studio/physics/core';
 import type { QuatLike, Vec3Like } from '@three-studio/runtime';
-import { Quaternion, Vector3, type Mesh, type Object3D } from 'three/webgpu';
+import { Quaternion, Vector3, type BufferGeometry, type Object3D } from 'three/webgpu';
 import type { BodyHandle } from './PhysicsApi';
 import { applyWorldTransform, worldPose, type ParentPose } from './pose';
 import { SolverBody, type Solver, type SolverCollider } from './rapier';
@@ -39,10 +39,10 @@ export interface Built {
   /** The shape it has, as it was last built on its body. */
   shape: BuiltShape;
   /**
-   * The meshes that shape was built from, a mesh collider's: its entity's own
-   * then, which a model landing since replaces.
+   * What its entity drew when that shape was last read, a mesh collider's: none
+   * while a model loads again, and whatever lands builds it again.
    */
-  meshes: readonly Mesh[];
+  geometries: readonly BufferGeometry[];
   /** Its entity's world scale, fixed when it was built, as the place below is. */
   readonly scale: Vector3;
   /** Its entity's place on the body. */

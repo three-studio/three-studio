@@ -10,6 +10,7 @@ import {
   renderingBatching,
   scriptType,
   type ComponentTypeId,
+  type EntityId,
   type EntityTemplate,
 } from '@three-studio/core';
 import { BatchedMesh, Group, type Object3D } from 'three/webgpu';
@@ -365,23 +366,28 @@ describe('an asset reloaded in a running world', () => {
     });
     const slab = createEntity('Slab', [{ ...modelType.create(), assetId: SLAB }]);
     const post = createEntity('Post', [{ ...modelType.create(), assetId: POST }]);
-    const log: string[] = [];
+    const passes: (readonly EntityId[])[] = [];
+    const watching: SubsystemDefinition = {
+      id: fixedId('subsystem', 'watching'),
+      order: 100,
+      create: () => ({ settle: (entities) => void passes.push([...entities]), dispose() {} }),
+    };
     const world = await World.play({
-      ...optionsFor([recording(log, ['model'])], undefined, { url: () => 'file:///model.glb' }),
+      ...optionsFor([watching], undefined, { url: () => 'file:///model.glb' }),
       document: sceneWith([slab, post]),
     });
     onTestFinished(() => world.dispose());
-    log.length = 0;
+    passes.length = 0;
 
     height.current = 3;
     world.reloadAsset(SLAB);
-    // The pass mounts it again; the model lands; the next pass hands it over again.
+    // A pass once it is mounted again, and one once its model has landed.
     world.frame(STEP);
     await settled();
     world.frame(STEP);
 
     expect(holds).toEqual(['slab 1', 'post', 'slab 3']);
-    expect(log).toEqual([`patch ${slab.entity.id}:itself`, `patch ${slab.entity.id}:itself`]);
+    expect(passes).toEqual([[slab.entity.id], [slab.entity.id]]);
   });
 
   it('is refused by the edit view’s world, whose binder the editor’s projection drives', () => {

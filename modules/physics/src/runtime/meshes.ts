@@ -1,6 +1,6 @@
 import { isEntityId, type Vec3 } from '@three-studio/core';
 import { ENTITY_ID_KEY, SceneBinder } from '@three-studio/runtime';
-import { Matrix4, Mesh, Vector3, type Object3D } from 'three/webgpu';
+import { Matrix4, Mesh, Vector3, type BufferGeometry, type Object3D } from 'three/webgpu';
 
 /*
  * An entity's own geometry, gathered from three's objects: what a mesh
@@ -22,7 +22,7 @@ import { Matrix4, Mesh, Vector3, type Object3D } from 'three/webgpu';
  * it: the editor's collider outline asks on every frame, and a child's subtree
  * is all someone else's.
  */
-export function ownMeshes(container: Object3D): Mesh[] {
+function ownMeshes(container: Object3D): Mesh[] {
   const entityId = SceneBinder.resolveEntityId(container);
   const meshes: Mesh[] = [];
   const visit = (object: Object3D): void => {
@@ -37,12 +37,27 @@ export function ownMeshes(container: Object3D): Mesh[] {
   return meshes;
 }
 
+/** The geometry of each mesh an entity draws itself: what a mesh collider is built from. */
+export function ownGeometries(container: Object3D): BufferGeometry[] {
+  return ownMeshes(container).map(({ geometry }) => geometry);
+}
+
+/**
+ * Whether two lists hold the same geometries, in the same order: whether an
+ * entity still draws what a mesh collider was built from, or its outline drawn.
+ * By geometry and not by mesh, since a primitive given another size keeps its
+ * mesh; a model loaded again brings both.
+ */
+export function sameGeometries(a: readonly BufferGeometry[], b: readonly BufferGeometry[]): boolean {
+  return a.length === b.length && a.every((geometry, i) => geometry === b[i]);
+}
+
 /**
  * Flattens an entity's own meshes into one vertex soup, in the entity's local
  * space, each vertex times `scale`.
  *
- * This part gives it with `ownMeshes`, for the editor's collider outline and
- * *Fit to Mesh*: the vertices a collider is built from, gathered once.
+ * This part gives it for the editor's collider outline and *Fit to Mesh*: the
+ * vertices a collider is built from, gathered once.
  */
 export function collectVertices(
   object: Object3D,

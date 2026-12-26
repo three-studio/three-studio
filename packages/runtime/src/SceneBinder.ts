@@ -132,9 +132,9 @@ export interface SceneBinderOptions {
   time: StudioTime;
   /**
    * Told when an object a system loaded lands on its entity, after the sync
-   * that mounted it — a model. A running world hands that entity's components
-   * back to its subsystems, so that what was built from the entity's objects,
-   * a mesh collider, is built again from what landed.
+   * that mounted it — a model. A running world has its next pass go over that
+   * entity, so that what a subsystem built from the entity's objects, a mesh
+   * collider, is built again from what landed.
    */
   landed?: ((entityId: EntityId) => void) | undefined;
   /**

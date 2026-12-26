@@ -22,7 +22,7 @@ export { applyWorldTransform, jointPose, worldPose } from './pose';
 export type { DebugLines } from './types';
 export { collisionsOf, physicsDebugLines, physicsOf } from './physicsOf';
 export type { PhysicsScriptMembers, ScriptPhysics } from './scriptMembers';
-export { collectVertices, ownMeshes } from './meshes';
+export { collectVertices, ownGeometries, sameGeometries } from './meshes';
 export type {
   BodyHandle,
   CharacterController,

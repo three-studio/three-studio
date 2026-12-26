@@ -18,13 +18,18 @@ export interface MountHooks {
   /**
    * It changed: `next` replaced `previous` under its id. `previous === next`:
    * it did not, but what it was built with outside itself did — an asset's
-   * values, its entity's drawing — and is to be read again.
+   * values, an entity it names — and is to be read again.
    */
   patch?(entityId: EntityId, previous: ComponentDoc, next: ComponentDoc): void;
   /** It left — deleted, or its entity destroyed — while the drawing side still holds the entity's objects. */
   unmount?(entityId: EntityId, component: ComponentDoc): void;
-  /** A pass is over: everything mounted, patched or unmounted in it is in place. */
-  settle?(): void;
+  /**
+   * A pass is over: everything mounted, patched or unmounted in it is in place.
+   * `entities` are those it went over. All that changed of one may be what it
+   * draws — a primitive given another size, a model landed late —, and what a
+   * subsystem built from its objects, a mesh collider, is its own to compare.
+   */
+  settle?(entities: ReadonlySet<EntityId>): void;
 }
 
 /** One component handed out by a pass: mounted when there was none before it, patched otherwise. */
@@ -112,7 +117,7 @@ export class SubsystemMounts {
       }
     }
 
-    for (const subsystem of this.subsystems) subsystem.settle?.();
+    for (const subsystem of this.subsystems) subsystem.settle?.(dirty);
   }
 
   /**

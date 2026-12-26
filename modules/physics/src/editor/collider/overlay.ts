@@ -1,7 +1,7 @@
 import { findComponent, type ComponentDoc, type EntityId, type SceneDoc } from '@three-studio/core';
 import { annotation, type ComponentHelper, type EntityMarker, type EntityOverlay, type HelperHandle } from '@three-studio/editor';
 import { bodyOf, colliderGeometry, type ColliderComponent, type MeshBuild } from '@three-studio/physics/core';
-import { collectVertices, ownMeshes, worldPose } from '@three-studio/physics/runtime';
+import { collectVertices, ownGeometries, sameGeometries, worldPose } from '@three-studio/physics/runtime';
 import { SceneBinder } from '@three-studio/runtime';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import {
@@ -13,7 +13,6 @@ import {
   Quaternion,
   Vector3,
   WireframeGeometry,
-  type Mesh,
   type Object3D,
 } from 'three/webgpu';
 import { OutlineLines } from '../OutlineLines';
@@ -48,8 +47,8 @@ class ColliderLines extends OutlineLines {
   private readonly entityId: EntityId | undefined;
   /**
    * What a mesh collider's lines were drawn from. Rebuilt only when it changes —
-   * an edited primitive gets a new geometry, a model that finishes loading new
-   * meshes — so a frame with nothing new hulls nothing.
+   * an edited primitive, a model that finishes loading — so a frame with
+   * nothing new hulls nothing.
    */
   private drawnFrom: MeshSource | null = null;
 
@@ -93,26 +92,20 @@ class ColliderLines extends OutlineLines {
 
   /** The lines of a mesh collider, from the vertices physics builds it from. */
   private drawMesh(build: MeshBuild): void {
-    const meshes = ownMeshes(this.source);
+    const geometries = ownGeometries(this.source);
     const from = this.drawnFrom;
-    if (
-      from?.build === build &&
-      from.meshes.length === meshes.length &&
-      meshes.every((mesh, i) => from.meshes[i]?.mesh === mesh && from.meshes[i]?.geometry === mesh.geometry)
-    ) {
-      return;
-    }
-    this.drawnFrom = { build, meshes: meshes.map((mesh) => ({ mesh, geometry: mesh.geometry })) };
+    if (from?.build === build && sameGeometries(geometries, from.geometries)) return;
+    this.drawnFrom = { build, geometries };
     const vertices = collectVertices(this.source, [1, 1, 1]);
     // With no mesh of its own it draws nothing; Play says why.
     this.write(vertices ? meshLines(vertices.positions, vertices.indices, build) : new Float32Array(0));
   }
 }
 
-/** A mesh collider's build, and each of its meshes with the geometry it held. */
+/** A mesh collider's build, and what its entity drew. */
 interface MeshSource {
   readonly build: MeshBuild;
-  readonly meshes: readonly { readonly mesh: Mesh; readonly geometry: BufferGeometry }[];
+  readonly geometries: readonly BufferGeometry[];
 }
 
 /**

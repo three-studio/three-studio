@@ -1,6 +1,8 @@
 import {
   assertDefined,
   createEntity,
+  createGeometry,
+  createMeshComponent,
   fixedId,
   modelType,
   renderingBatching,
@@ -14,10 +16,12 @@ import { BoxGeometry, Group, Mesh, type Object3D } from 'three/webgpu';
 import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { sceneWith, settingsWith } from '../../../packages/core/test/fixtures';
 import { physicsStats } from '../src/runtime/physicsOf';
-import { Solver } from '../src/runtime/rapier';
+import { Solver, SolverBody } from '../src/runtime/rapier';
+import { SolverCollider } from '../src/runtime/rapier/collider';
 import { gameRegistries } from './registries';
 import {
   block,
+  colliderOf,
   componentOf,
   earOnEachCollider,
   ground,
@@ -374,6 +378,64 @@ describe('a world whose last body leaves', () => {
     rig.world.spawn(late);
     rig.run(0.5);
     expect(rig.solved(late.entity.id).position.y).toBeLessThan(4);
+  });
+});
+
+describe('a mesh Collider of a primitive', () => {
+  /** A box at the origin, its Collider built from the triangles it draws. */
+  const solidBox = () => {
+    const template = withCollider('box', [0, 0, 0]);
+    colliderOf(template).shape = { kind: 'mesh', build: 'triangles' };
+    return template;
+  };
+  const boxOf = (height: number) => ({ ...createGeometry('box'), height });
+  /** The pass that builds it, then the tick that shows it to a query. */
+  const BUILT = 2 * STEP;
+
+  it('is the size a script gives the primitive, then the shape of the one put in its place', async () => {
+    const box = solidBox();
+    const { id } = box.entity;
+    const mesh = componentOf(box, 'mesh');
+    const rig = await physicsRig([box]);
+    const top = () => physicsOf(rig.world)?.raycast({ x: 0.1, y: 9, z: 0.1 }, DOWN, 20)?.point.y;
+    expect(top()).toBeCloseTo(0.5);
+
+    rig.world.putComponent(id, { ...mesh, geometry: boxOf(5) });
+    rig.run(BUILT);
+    expect(top()).toBeCloseTo(2.5);
+
+    // With nothing drawn it stands, as it does while a model loads again.
+    rig.world.deleteComponent(id, mesh.id);
+    rig.run(BUILT);
+    expect(top()).toBeCloseTo(2.5);
+
+    rig.world.putComponent(id, { ...createMeshComponent('box'), geometry: boxOf(3) });
+    rig.run(BUILT);
+    expect(top()).toBeCloseTo(1.5);
+  });
+
+  it('is left alone when its colour changes, which would wake its body', async () => {
+    const box = solidBox();
+    const mesh = componentOf(box, 'mesh');
+    const rig = await physicsRig([box]);
+    const wake = vi.spyOn(SolverBody.prototype, 'wake');
+
+    rig.world.putComponent(box.entity.id, { ...mesh, material: { ...mesh.material, color: '#ff0000' } });
+    rig.run(BUILT);
+
+    expect(wake).not.toHaveBeenCalled();
+  });
+
+  it('keeps its shape when its friction alone changes', async () => {
+    const box = solidBox();
+    const collider = colliderOf(box);
+    const rig = await physicsRig([box]);
+    const tune = vi.spyOn(SolverCollider.prototype, 'tune');
+
+    rig.world.putComponent(box.entity.id, { ...collider, material: { ...collider.material, friction: 1 } });
+    rig.run(STEP);
+
+    expect(tune.mock.calls.map(([, keepsShape]) => keepsShape)).toEqual([true]);
   });
 });
 

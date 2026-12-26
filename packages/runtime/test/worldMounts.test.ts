@@ -251,8 +251,13 @@ describe('a subsystem mounting components', () => {
     expect(world.assetValues(steel)).toBe(values);
   });
 
-  it('hands a component back as it is when a model lands on its entity after the pass that mounted it', async () => {
-    const log: string[] = [];
+  it('says at each settle which entities its pass was over: one it was asked to change, one a model landed on', async () => {
+    const passes: (readonly EntityId[])[] = [];
+    const watching: SubsystemDefinition = {
+      id: A,
+      order: 100,
+      create: () => ({ settle: (entities) => void passes.push([...entities]), dispose() {} }),
+    };
     let land = (): void => {};
     const inFlight = new Promise<Object3D>((resolve) => {
       land = () => resolve(new Group());
@@ -265,17 +270,17 @@ describe('a subsystem mounting components', () => {
     // Spawned rather than loaded: a scene is ready once its models have
     // landed, and starts with them in place. A spawn mounts at its frame's
     // pass, whatever it still loads.
-    const world = await playing([recording(A, log, ['model'])], [], {}, { url: () => 'file:///crate.glb' });
+    const world = await playing([watching], [], {}, { url: () => 'file:///crate.glb' });
     world.spawn(crate);
     world.frame(STEP);
-    expect(handouts(log)).toEqual(['a mount crate:model drawn']);
-    log.length = 0;
+    world.frame(STEP);
+    expect(passes).toEqual([[crate.entity.id]]);
 
     land();
     await world.binder.whenLoaded();
     world.frame(STEP);
 
-    expect(handouts(log)).toEqual(['a patch crate:model→itself']);
+    expect(passes).toEqual([[crate.entity.id], [crate.entity.id]]);
   });
 });
 

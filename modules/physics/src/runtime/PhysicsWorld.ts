@@ -29,10 +29,10 @@ import {
   type RigidBodyComponent,
 } from '@three-studio/physics/core';
 import type { Entity, QuatLike, SceneBinder, Vec3Like } from '@three-studio/runtime';
-import { Euler, Matrix4, Quaternion, Vector3, type Mesh, type Object3D } from 'three/webgpu';
+import { Euler, Matrix4, Quaternion, Vector3, type BufferGeometry, type Object3D } from 'three/webgpu';
 import { Body, type Built, type Frame } from './body';
 import { Joint } from './joint';
-import { collectVertices, ownMeshes } from './meshes';
+import { collectVertices, ownGeometries, sameGeometries } from './meshes';
 import type {
   BodyHandle,
   CharacterController,
@@ -63,8 +63,8 @@ const _worldScale = new Vector3();
 const _carrierPosition = new Vector3();
 const _carrierQuaternion = new Quaternion();
 
-/** A primitive's: no meshes behind it. */
-const NO_MESHES: readonly Mesh[] = [];
+/** A box's, a sphere's: no mesh behind it. */
+const NO_GEOMETRIES: readonly BufferGeometry[] = [];
 
 /** A carrier's colliders as the document has them now, and the entity whose body they ride. */
 interface Ride {
@@ -104,9 +104,9 @@ export interface PhysicsWorldSettings {
  *
  * Two faces. The lifecycle — `prepare`; `mount`, `patch` and `unmount` for each
  * Rigid Body, Collider and Joint as its world's document holds them, `settle`
- * once a pass has handed them; `start`, `tick`, `writeBack`, `dispose` — is the
- * physics subsystem's alone. `PhysicsApi` is what behaviours are handed, and
- * nothing of the solver's crosses it.
+ * and `redrawn` once a pass has handed them; `start`, `tick`, `writeBack`,
+ * `dispose` — is the physics subsystem's alone. `PhysicsApi` is what behaviours
+ * are handed, and nothing of the solver's crosses it.
  */
 export class PhysicsWorld implements PhysicsApi {
   readonly gravity: Readonly<Vec3Like>;
@@ -207,12 +207,10 @@ export class PhysicsWorld implements PhysicsApi {
    * second way from the document to the solver can fall out of step with the
    * first. A tune in Play is one of these.
    *
-   * Handed back as it is (`previous === next`) — a model landed on its entity,
-   * a physics material it links plays other values, an entity it names
-   * changed —, it is read again the same way: a mesh Collider builds its shape
-   * again when its entity's meshes are not those it was built from. A Joint only
-   * finds its ends again: built again, its motor went back to its file's values
-   * whenever anything changed on its Connected Body's entity.
+   * Handed back as it is (`previous === next`) — a physics material it links
+   * plays other values, an entity it names changed —, it is read again the same
+   * way. A Joint only finds its ends again: built again, its motor went back to
+   * its file's values whenever anything changed on its Connected Body's entity.
    */
   patch(entityId: EntityId, previous: ComponentDoc, next: ComponentDoc): void {
     switch (next.type) {
@@ -339,6 +337,23 @@ export class PhysicsWorld implements PhysicsApi {
     }
     this.touched.clear();
     this.version += 1;
+  }
+
+  /**
+   * What these entities draw may have changed — a primitive given another size,
+   * a model landed —, and a mesh Collider is built from it: read again when it
+   * did, and only then, since that wakes its body, and one whose colour changes
+   * at every frame would never sleep.
+   */
+  redrawn(entities: Iterable<EntityId>): void {
+    for (const entityId of entities) {
+      const carried = this.carried.get(entityId);
+      if (carried === undefined) continue;
+      for (const { collider, component, shape, geometries } of carried) {
+        if (shape.kind !== 'mesh' || sameGeometries(ownGeometries(collider.owner.object), geometries)) continue;
+        this.patch(entityId, component, component);
+      }
+    }
   }
 
   /**
@@ -544,7 +559,7 @@ export class PhysicsWorld implements PhysicsApi {
    * A built collider given a Collider's values, its handle kept.
    *
    * A mesh's shape is built again only when the way it is built on its body, or
-   * its entity's meshes, moved: it is built from their vertices, which a
+   * what its entity draws, moved: it is built from those vertices, which a
    * friction slider must not pay at every step of a drag.
    *
    * Nor while its entity draws nothing, its model being loaded again: it stands
@@ -556,16 +571,15 @@ export class PhysicsWorld implements PhysicsApi {
     const { object } = built.collider.owner;
     const build = this.describe(component, object, built.scale, built.frame, body);
     const { shape } = build;
-    const meshes = shape.kind === 'mesh' ? ownMeshes(object) : NO_MESHES;
+    const drawn = shape.kind === 'mesh' ? ownGeometries(object) : NO_GEOMETRIES;
     const keeps =
       shape.kind === 'mesh' &&
       built.shape.kind === 'mesh' &&
-      (meshes.length === 0 || (shape.build === built.shape.build && sameMeshes(meshes, built.meshes)));
+      (drawn.length === 0 || (shape.build === built.shape.build && sameGeometries(drawn, built.geometries)));
     built.collider.tune(build, keeps);
     built.component = component;
-    if (keeps) return;
-    built.shape = shape;
-    built.meshes = meshes;
+    built.geometries = drawn;
+    if (!keeps) built.shape = shape;
   }
 
   /** A body weighed again — a sensor weighs nothing, and a shape changes each collider's share — and woken. */
@@ -689,8 +703,8 @@ export class PhysicsWorld implements PhysicsApi {
     const build = this.describe(component, carrier, scale, frame, body);
     const collider = this.started.createCollider(body, { entity, object: carrier, body: body.entityId }, build);
     const { shape } = build;
-    const meshes = shape.kind === 'mesh' ? ownMeshes(carrier) : NO_MESHES;
-    const built: Built = { collider, component, shape, meshes, scale, frame };
+    const geometries = shape.kind === 'mesh' ? ownGeometries(carrier) : NO_GEOMETRIES;
+    const built: Built = { collider, component, shape, geometries, scale, frame };
     body.colliders.push(built);
     return built;
   }
@@ -845,13 +859,6 @@ export class PhysicsWorld implements PhysicsApi {
     const played = this.assetValues(collider.materialId);
     return played === undefined ? linked : conformPhysicsMaterial(played);
   }
-}
-
-/** Whether two lists hold the same meshes, in the same order. */
-function sameMeshes(a: readonly Mesh[], b: readonly Mesh[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
-  return true;
 }
 
 /**

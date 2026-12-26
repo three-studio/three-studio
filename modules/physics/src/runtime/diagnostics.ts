@@ -17,7 +17,7 @@ import {
   type CollisionLayer,
 } from '@three-studio/physics/core';
 import type { SceneBinder } from '@three-studio/runtime';
-import { ownMeshes } from './meshes';
+import { ownGeometries } from './meshes';
 
 /** What physics' diagnostics read: the scene it was built from, and how. */
 export interface PhysicsSetup {
@@ -84,7 +84,7 @@ export function physicsSetupProblems({ scene, layers, materials, binder, listeni
     // Its own meshes alone: a group's children draw theirs. Moved, not
     // copied: given to its children and kept, it is still the tiny box.
     const object = binder.getObject(entityId);
-    if (!object || ownMeshes(object).length === 0) {
+    if (!object || ownGeometries(object).length === 0) {
       warn(
         `"${entity.name}" has a mesh Collider but draws no mesh of its own, so it is a tiny box nothing can stand on. A Collider is built from its own entity's meshes, not its children's: move it onto each child that should collide, or check that its model loaded.`,
       );
