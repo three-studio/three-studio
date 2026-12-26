@@ -334,15 +334,13 @@ describe('the layers keep the kernel order', () => {
         ...['BackendRegistries', 'ServedChannel', 'activateBackend', 'createBackendRegistries', 'serveChannel'],
         ...['AppData', 'AppDataFile', 'AskingWindow', 'BackendCall', 'BackendHost'],
         // What an asset kind adds where projects are opened.
-        ...['AssetKindBackend', 'CopySource', 'KindBundle', 'ProjectRegistries'],
+        ...['AssetKindBackend', 'BundleRefused', 'CopySource', 'KindBundle', 'ProjectRegistries'],
         // The app's own files, and the paths a window names.
         ...['MissingFileError', 'PathEscapeError', 'atomicWrite', 'isNotFound', 'resolveInside'],
         // Whether a folder still holds the build an export wrote there: of a build, with no project at hand.
         ...['BuildVerification', 'verifyBuild'],
         // What the device server serves a launch from.
         ...['Launch', 'companionsOf', 'escapeAttribute', 'findDeviceClient', 'findTemplate', 'insertIntoHead', 'launchAssetPath'],
-        // Where a packaged app keeps esbuild's binary.
-        'esbuildBinaryPath',
       ].sort(),
     );
   });

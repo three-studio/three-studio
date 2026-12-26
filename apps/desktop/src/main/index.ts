@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import * as audioBackend from '@three-studio/audio/backend';
 import * as audioCore from '@three-studio/audio/core';
 import { activateCore } from '@three-studio/core';
@@ -6,7 +5,7 @@ import { EVENTS, hearEvent, sendEvent, serveChannels, type HostEvent, type HostH
 import * as particlesCore from '@three-studio/particles/core';
 import * as physicsCore from '@three-studio/physics/core';
 import * as playerControllerCore from '@three-studio/player-controller/core';
-import { activateBackend, createBackendRegistries, esbuildBinaryPath } from '@three-studio/project';
+import { activateBackend, createBackendRegistries } from '@three-studio/project';
 import { BrowserWindow, app, session as webSession, ipcMain, type IpcMainEvent } from 'electron';
 import { createAppData } from './appData';
 import { createAppSettings } from './appSettings';
@@ -45,15 +44,6 @@ if (process.env['STUDIO_SMOKE_SOFTWARE_GPU']) {
 }
 
 const isDev = !app.isPackaged;
-
-// esbuild's binary, which a packaged app must name for it (`esbuildBinaryPath`).
-// Set before the first build loads esbuild; a path the environment already
-// gives is kept.
-if (app.isPackaged) {
-  process.env['ESBUILD_BINARY_PATH'] ??= esbuildBinaryPath(
-    join(process.resourcesPath, 'app.asar.unpacked', 'node_modules'),
-  );
-}
 
 void app.whenReady().then(async () => {
   applyContentSecurityPolicy(webSession.defaultSession, isDev);

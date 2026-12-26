@@ -2,7 +2,7 @@ import { parseArgs } from 'node:util';
 import { ENGINE_VERSION } from '@three-studio/core';
 import { build } from './build';
 import { check } from './check';
-import { told, type Terminal } from './terminal';
+import { messageOf, told, type Terminal } from './terminal';
 import { verify } from './verify';
 
 const USAGE = `Usage: three-studio-cli <command>
@@ -101,8 +101,4 @@ function commandOf(args: readonly string[], terminal: Terminal): () => Promise<b
 function given(word: string | undefined, missing: string): string {
   if (word === undefined || word === '') throw new Error(missing);
   return word;
-}
-
-function messageOf(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
 }

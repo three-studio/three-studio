@@ -13,13 +13,14 @@ import {
   findScene,
   formatDiagnostics,
   safeFileName,
-  scriptKind,
   serializeScene,
   unwrap,
   writeSettings,
+  type AssetEntry,
   type AssetFolderChange,
   type AssetId,
   type AssetImportResult,
+  type AssetKind,
   type AssetSnapshot,
   type BuildProfile,
   type ImportPlanItem,
@@ -31,7 +32,7 @@ import {
   type SceneId,
   type SettingsJson,
 } from '@three-studio/core';
-import type { ExportProgress, ExportResult, SceneChange, ScriptBuildResult } from '@three-studio/host-api';
+import type { ExportProgress, ExportResult, SceneChange } from '@three-studio/host-api';
 import type { FolderChange } from './assets/assetChange';
 import { AssetError } from './assets/assetFiles';
 import { createAssetIndex } from './assets/assetIndex';
@@ -43,12 +44,10 @@ import { buildProfileOf, exportBuild } from './build/exportBuild';
 import type { ProjectHost } from './host';
 import { ImportSession } from './import/ImportSession';
 import { prepareLaunch, type Launch } from './launch/launch';
-import { MissingFileError, isNotFound, resolveInside } from './paths';
+import { MissingFileError, inPathOrder, isNotFound, resolveInside } from './paths';
 import { ProjectError, projectSettings, readProject, updateQueue } from './projectFile';
 import { createScene, deleteScene, duplicateScene, renameScene, setStartScene } from './scenes';
 import { discoverScenes } from './sceneScan';
-import { writeScriptTsconfig } from './scriptConfig';
-import { compileScripts, createScript, writeScriptTypings } from './scripts/scripts';
 
 const DEFAULT_SCENE_PATH = `${SCENES_DIR}/main${SCENE_FILE_SUFFIX}`;
 
@@ -129,6 +128,12 @@ export interface Project {
    * delta it led to, already told, and nothing of what it did.
    */
   listAssets(): Promise<AssetSnapshot>;
+  /**
+   * The assets of one kind as the disk holds them now, in the order of their
+   * paths: what a feature makes of them is the same in every session, where
+   * the manifest lists one made in this session after every other.
+   */
+  assetsOf(kind: AssetKind): Promise<readonly AssetEntry[]>;
   /** Applies settings to an asset, decoded by its kind, and makes the copy they ask for. */
   setAssetSettings(assetPath: string, settings: unknown): Promise<number>;
   moveAsset(assetPath: string, folder: string): Promise<number>;
@@ -171,12 +176,6 @@ export interface Project {
    */
   importFile(sessionId: string, fileId: string, relativePath: string): string | null;
 
-  /** Every script of the project compiled into one module, as Play runs it. */
-  buildScripts(): Promise<ScriptBuildResult>;
-  /** In `folder`, or, left out or `''`, in `scripts/`. Answers its asset path. */
-  createScript(name: string, folder?: string): Promise<string>;
-  /** Writes the typings the project's scripts are checked against, which the window made from the registries it runs. */
-  writeScriptTypings(text: string): Promise<void>;
   /**
    * The build profile of an id, or the active one for `null`, read from the
    * file: a build has to be reproducible from what is on disk, not from what a
@@ -266,10 +265,6 @@ export async function openProject(host: ProjectHost, path: string): Promise<Proj
 
 async function projectAt(host: ProjectHost, path: string): Promise<Project> {
   const { registries } = host;
-  // Written each time a project opens, so the config tracks the editor version
-  // rather than whatever shipped when the project was first created. The typings
-  // it includes are the window's to write, from the registries it runs.
-  await writeScriptTsconfig(path).catch(() => undefined);
   const update = updateQueue(path);
   const assets = createAssetIndex({ registries, projectPath: path, onChanged: host.onAssetsChanged });
   // In memory and nowhere else, so an import that is abandoned, or a crash with
@@ -375,6 +370,10 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
     },
 
     listAssets: () => assets.snapshot(),
+    async assetsOf(kind) {
+      const { manifest } = await assets.rescan();
+      return manifest.assets.filter((asset) => asset.kind === kind).sort(inPathOrder);
+    },
     setAssetSettings: (assetPath, settings) =>
       assets.change(() => applyAssetSettings(registries, path, assetPath, settings)),
     moveAsset: (assetPath, folder) => assets.change(() => moveAsset(registries, path, assetPath, folder)),
@@ -407,13 +406,6 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
     cancelImport: (sessionId) => void imports.delete(sessionId),
     importFile: (sessionId, fileId, relativePath) =>
       imports.get(sessionId)?.resolvePreview(fileId, relativePath) ?? null,
-
-    async buildScripts() {
-      const { manifest } = await assets.rescan();
-      return compileScripts(path, manifest.assets.filter(({ kind }) => kind === scriptKind.id), 'play');
-    },
-    createScript: (name, folder) => writeAssets(() => createScript(path, name, folder)),
-    writeScriptTypings: (text) => writeScriptTypings(path, text),
 
     buildProfile: async (id) => buildProfileOf(projectSettings(registries, path, await readProject(path)), id),
     exportBuild: (profile, outputDir, onProgress) =>

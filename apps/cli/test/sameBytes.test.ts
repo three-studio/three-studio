@@ -3,7 +3,7 @@ import { basename, join } from 'node:path';
 import { CACHE_DIR } from '@three-studio/core';
 import { openProject, verifyBuild } from '@three-studio/project';
 import { describe, expect, it } from 'vitest';
-import { contentsOf } from './commandLine';
+import { contentsOf, write } from './commandLine';
 import { wholeProject } from './wholeProject';
 
 /*
@@ -54,7 +54,7 @@ describe('a project exported by the editor, and its checkout built by the comman
     // again, and a renamed folder keeps the place it had.
     const session = await openProject({ registries, playerRoots, onAssetsChanged: () => undefined }, project.path);
     await session.listAssets();
-    await session.createScript('Able');
+    await session.writeAssets(() => write(join(session.path, 'assets/scripts/Able.ts'), 'export default class Able {}\n'));
     await session.renameAssetFolder('textures', 'images');
     await session.exportBuild(await session.buildProfile(chosen[1] ?? null), out, () => undefined);
 

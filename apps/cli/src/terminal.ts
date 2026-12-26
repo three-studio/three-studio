@@ -17,6 +17,11 @@ export function told(kind: 'Error' | 'Warning', text: string): string {
   return `${kind}: ${text.replaceAll('\n', '\n  ')}`;
 }
 
+/** Why something failed, in its own words. */
+export function messageOf(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
 /** A file this version could not read, and why. */
 export function unread({ path, diagnostics }: RefusedFile): string {
   return formatDiagnostics(`${path} could not be read:`, diagnostics);

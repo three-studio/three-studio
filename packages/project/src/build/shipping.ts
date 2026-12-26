@@ -1,6 +1,7 @@
 import type { AssetEntry, AssetKind } from '@three-studio/core';
 import { isDocument } from '../assets/assetLibraries';
 import type { KindBundle, ProjectRegistries } from '../kinds/kindBackend';
+import { inPathOrder } from '../paths';
 
 /*
  * How an asset reaches a game, decided once for an export and a launch: they
@@ -34,7 +35,7 @@ export async function bundleKinds(
 ): Promise<readonly BundledKind[]> {
   const bundled: BundledKind[] = [];
   for (const part of registries.assetKindBackends.values()) {
-    const ofKind = assets.filter(({ kind }) => kind === part.id);
+    const ofKind = assets.filter(({ kind }) => kind === part.id).sort(inPathOrder);
     const bundle = (await part.bundle?.(projectPath, ofKind, purpose)) ?? null;
     if (bundle !== null) bundled.push({ ...bundle, kind: part.id, assetCount: ofKind.length });
   }

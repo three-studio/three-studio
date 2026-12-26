@@ -7,7 +7,6 @@ export interface ScriptBuildResult {
   code: string;
   errors: string[];
   warnings: string[];
-  scriptCount: number;
 }
 
 /** The scripts compiled into one file, with what the compiler said. */
@@ -17,7 +16,6 @@ export function decodeScriptBuildResult(value: unknown, path: DecodePath = []): 
     code: result.read('code', checks.string),
     errors: result.read('errors', listOf(checks.string)),
     warnings: result.read('warnings', listOf(checks.string)),
-    scriptCount: result.read('scriptCount', checks.number),
   });
 }
 

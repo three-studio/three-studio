@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInThisContext } from 'node:vm';
@@ -14,7 +14,6 @@ import {
   textureKind,
   type AssetEntry,
 } from '@three-studio/core';
-import { writeScriptTsconfig } from '../../../packages/project/src/scriptConfig';
 import {
   Behaviour,
   activateRuntime,
@@ -23,7 +22,7 @@ import {
 } from '@three-studio/runtime';
 import { describe, expect, it } from 'vitest';
 import { applyAssetSettings, readAssetMeta } from '../../../packages/project/src/assets/assetScan';
-import { writeScriptTypings } from '../../../packages/project/src/scripts/scripts';
+import { writeScriptTsconfig, writeScriptTypings } from '../../../packages/project/src/scripts/config';
 import { buildScripts, scanAssets } from '../../../packages/project/test/scan';
 import { loadedInPage } from '../../../packages/runtime/test/scriptPage';
 import { builtInRegistries } from './registries';
@@ -69,6 +68,21 @@ describe('script typings and tsconfig', () => {
     await writeScriptTsconfig(project);
 
     expect(await readFile(join(project, 'tsconfig.json'), 'utf8')).toBe(mine);
+  });
+
+  it('writes its own again when it differs, and leaves it when it does not: every build asks', async () => {
+    const project = await mkdtemp(join(tmpdir(), 'studio-tsconfig-'));
+    const studio = join(project, CACHE_DIR, 'tsconfig.json');
+    await writeScriptTsconfig(project);
+    const written = await readFile(studio, 'utf8');
+
+    await utimes(studio, 1, 1);
+    await writeScriptTsconfig(project);
+    expect((await stat(studio)).mtimeMs).toBe(1000);
+
+    await writeFile(studio, '{ "compilerOptions": { "target": "ES5" } }', 'utf8');
+    await writeScriptTsconfig(project);
+    expect(await readFile(studio, 'utf8')).toBe(written);
   });
 
   it('bakes the API version into the shim so a stale bundle says so', async () => {

@@ -1,21 +1,10 @@
-import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, join, posix } from 'node:path';
-import {
-  ASSETS_DIR,
-  CACHE_DIR,
-  SCRIPT_API_VERSION,
-  isRecord,
-  type AssetEntry,
-} from '@three-studio/core';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { SCRIPT_API_VERSION, isRecord, type AssetEntry } from '@three-studio/core';
 import type { ScriptBuildResult } from '@three-studio/host-api';
-import { atomicWrite } from '../atomicWrite';
-import { inPathOrder, resolveInside } from '../paths';
 import type { Plugin } from 'esbuild';
-
-// The shape is defined once, in @three-studio/core, because it crosses the bridge:
-// two copies drifting apart is how the build cache field went missing on one
-// side and broke the typecheck.
-export type { ScriptBuildResult };
+import { resolveInside } from '../paths';
+import { writeScriptTsconfig } from './config';
 
 /**
  * `@three-studio/runtime` as seen from a user script.
@@ -99,16 +88,39 @@ const webAddressPlugin: Plugin = {
 /**
  * Where esbuild's install puts its native binary under a `node_modules`: in the
  * package for this platform and architecture, as `esbuild.exe` on Windows.
- *
- * A packaged app has to say so. esbuild finds the binary with `require.resolve`,
- * which answers a path inside `app.asar`, and spawns it from there:
- * electron-builder unpacks the binary to `app.asar.unpacked`, but Electron
- * redirects only `execFile` into it, never `spawn`, so every build failed with
- * `spawn ENOTDIR` and an installed editor compiled no script at all.
  */
 export function esbuildBinaryPath(nodeModules: string): string {
   const binary = process.platform === 'win32' ? 'esbuild.exe' : join('bin', 'esbuild');
   return join(nodeModules, '@esbuild', `${process.platform}-${process.arch}`, binary);
+}
+
+/**
+ * esbuild's binary in a packaged app, and `null` anywhere else.
+ *
+ * esbuild finds its binary with `require.resolve`, which answers a path inside
+ * `app.asar`, and spawns it from there: electron-builder unpacks the binary to
+ * `app.asar.unpacked`, but Electron redirects only `execFile` into it, never
+ * `spawn`, so every build failed with `spawn ENOTDIR` and an installed editor
+ * compiled no script at all.
+ */
+export function packagedBinary(): string | null {
+  // Electron's own, which Node's types do not hold: the folder of the app's
+  // archive or, run from the sources, of Electron itself.
+  const resources: unknown = Reflect.get(process, 'resourcesPath');
+  if (typeof resources !== 'string') return null;
+  const binary = esbuildBinaryPath(join(resources, 'app.asar.unpacked', 'node_modules'));
+  return existsSync(binary) ? binary : null;
+}
+
+/**
+ * esbuild, loaded at the first build rather than at the top of the file: it
+ * reads `ESBUILD_BINARY_PATH` once, as it loads. A path the environment gives is
+ * kept.
+ */
+async function loadEsbuild(): Promise<typeof import('esbuild')> {
+  const binary = packagedBinary();
+  if (binary !== null) process.env['ESBUILD_BINARY_PATH'] ??= binary;
+  return import('esbuild');
 }
 
 /**
@@ -139,10 +151,11 @@ export type ScriptBuildPurpose = 'play' | 'export';
  * already holds, so an unchanged project keeps its scripts' state — which rests
  * on the same input compiling to the same text, as esbuild's does.
  *
- * Which is why they are compiled in the order of their paths, whatever order
- * they are listed in. An open project lists a script made in its session after
- * every other, and the next opening lists it by its name: the bundle differed
- * between the two, and its name in the build with it.
+ * What esbuild makes of a class field is said by the project's TypeScript
+ * config, half of which the editor keeps out of git: it is written first where
+ * it is missing, or a checkout would compile to other bytes.
+ *
+ * @param scripts In the order of their paths, which is theirs in the bundle.
  */
 export async function compileScripts(
   projectPath: string,
@@ -150,22 +163,21 @@ export async function compileScripts(
   purpose: ScriptBuildPurpose,
 ): Promise<ScriptBuildResult> {
   if (scripts.length === 0) {
-    return { code: EMPTY_BUNDLE, errors: [], warnings: [], scriptCount: 0 };
+    return { code: EMPTY_BUNDLE, errors: [], warnings: [] };
   }
 
   try {
-    // Loaded here rather than at the top of the file: esbuild reads
-    // `ESBUILD_BINARY_PATH` once, as it loads, and the main bundle requires its
-    // imports before any line of `index.ts` runs — before a packaged app has set
-    // it (`esbuildBinaryPath`).
-    const { build } = await import('esbuild');
+    // One it cannot write, on a disk that takes no more, is no reason not to
+    // compile: esbuild warns of what it misses.
+    await writeScriptTsconfig(projectPath).catch(() => undefined);
+    const { build } = await loadEsbuild();
     const result = await build({
       // Left unnamed, so the bundle calls it `<stdin>`. Given a `sourcefile`,
       // esbuild writes it relative to the working directory resolved through
       // symlinks — and a project behind one, as every temp folder on macOS is
       // (`/var` is `/private/var`), put the author's own path into the bundle.
       stdin: {
-        contents: generateEntry(projectPath, [...scripts].sort(inPathOrder)),
+        contents: generateEntry(projectPath, scripts),
         resolveDir: projectPath,
         loader: 'js',
       },
@@ -198,14 +210,12 @@ export async function compileScripts(
       code: result.outputFiles[0]?.text ?? EMPTY_BUNDLE,
       errors: [],
       warnings: result.warnings.map(formatMessage),
-      scriptCount: scripts.length,
     };
   } catch (cause) {
     return {
       code: EMPTY_BUNDLE,
       errors: buildErrorsOf(cause),
       warnings: [],
-      scriptCount: scripts.length,
     };
   }
 }
@@ -267,56 +277,6 @@ function generateEntry(projectPath: string, scripts: readonly AssetEntry[]): str
   lines.push(`bundle.scripts = [${pairs.join(', ')}];`);
 
   return `${lines.join('\n')}\n`;
-}
-
-/**
- * The declaration of `@three-studio/runtime` its scripts see, which the editor
- * window generates from the registries it runs (`scriptTypings`): what each
- * module gives scripts is known there, and this process activates no runtime part.
- *
- * Whole or not at all, as each window of a project writes it as it opens.
- */
-export async function writeScriptTypings(projectPath: string, text: string): Promise<void> {
-  const cacheDir = join(projectPath, CACHE_DIR);
-  await mkdir(cacheDir, { recursive: true });
-  await atomicWrite(join(cacheDir, 'studio-runtime.d.ts'), text);
-}
-
-/** New scripts start from a template so the shape is obvious from the first one. */
-const TEMPLATE = `import { Behaviour } from '@three-studio/runtime';
-
-export default class __NAME__ extends Behaviour {
-  /** Shown in the Inspector, and saved per instance with the scene. */
-  static properties = {
-    speed: { type: 'number', default: 1, min: 0, max: 20, label: 'Speed' },
-  };
-
-  speed = 1;
-
-  onStart() {
-    this.log('ready');
-  }
-
-  /** Once per displayed frame. \`delta\` is in seconds. */
-  onUpdate(delta) {
-    this.transform.rotation.y += this.speed * delta;
-  }
-}
-`;
-
-/** Writes a new script in `folder`, `''` being Automatic as an import's is, and answers its asset path. */
-export async function createScript(projectPath: string, name: string, folder = ''): Promise<string> {
-  // Stricter than `safeFileName`, and for a different reason: the name is also
-  // the class name in the template below, so it has to be a TypeScript
-  // identifier and not merely something a file system will keep.
-  const safeName = name.replace(/[^A-Za-z0-9_]/g, '') || 'NewScript';
-  const relative = posix.join(ASSETS_DIR, folder === '' ? 'scripts' : folder, `${safeName}.ts`);
-  const target = resolveInside(projectPath, relative);
-
-  await mkdir(dirname(target), { recursive: true });
-  // `wx` fails rather than overwriting: a script is the user's own code.
-  await writeFile(target, TEMPLATE.replaceAll('__NAME__', safeName), { encoding: 'utf8', flag: 'wx' });
-  return relative;
 }
 
 function formatMessage(message: BuildMessage): string {

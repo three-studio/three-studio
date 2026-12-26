@@ -1,13 +1,14 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Script } from 'node:vm';
-import { describe, expect, it } from 'vitest';
-import { compileScripts, esbuildBinaryPath } from '../src/scripts/scripts';
+import { describe, expect, it, onTestFinished } from 'vitest';
+import { esbuildBinaryPath, packagedBinary } from '../src/scripts/compiler';
+import { writeScriptTsconfig } from '../src/scripts/config';
 import { builtInRegistries } from './registries';
-import { buildScripts, scanAssets } from './scan';
+import { buildScripts } from './scan';
 
 const registries = builtInRegistries();
 
@@ -167,20 +168,27 @@ describe('a build of an unchanged project', () => {
   });
 });
 
-describe('the order scripts are compiled in', () => {
-  it('is that of their paths, by code unit, whatever order they are listed in', async () => {
-    // A project just opened lists a folder by name, and one a script was added
-    // to lists it last: the two compiled to different text, so a build made in
-    // the editor and one made from a checkout had different files.
-    const { project } = await projectWithScript(scriptLogging('', "'SPIN'"));
-    await writeFile(join(project, 'assets/scripts/bounce.ts'), scriptLogging('', "'BOUNCE'"));
-    const { assets } = await scanAssets(registries, project);
+/*
+ * The project's `tsconfig.json` is its author's, and extends the one the editor
+ * keeps in `.studio/`, which git does not hold. What esbuild makes of a class
+ * field is the config's to say: a build on another machine would not be the
+ * same bytes, and would warn of the missing file at every build.
+ */
+describe('a checkout, which has no `.studio/`', () => {
+  it('compiles to the code of the project it is one of, and warns of nothing', async () => {
+    const source = 'export default class Spin {\n  speed = 1;\n}\n';
+    const { project } = await projectWithScript(source);
+    await writeScriptTsconfig(project);
+    const edited = await buildScripts(registries, project);
+    const { project: checkout } = await projectWithScript(source);
+    await cp(join(project, 'tsconfig.json'), join(checkout, 'tsconfig.json'));
+    await cp(join(project, 'assets'), join(checkout, 'assets'), { recursive: true });
 
-    for (const purpose of ['play', 'export'] as const) {
-      const { code } = await compileScripts(project, assets, purpose);
-      expect(code.indexOf('SPIN')).toBeLessThan(code.indexOf('BOUNCE'));
-      expect((await compileScripts(project, [...assets].reverse(), purpose)).code).toBe(code);
-    }
+    const { code, errors, warnings } = await buildScripts(registries, checkout);
+
+    expect({ errors, warnings }).toEqual({ errors: [], warnings: [] });
+    const [mapped, same] = [code, edited.code].map((text) => text.replace(/\/\/# sourceMappingURL=.*/, ''));
+    expect(mapped).toBe(same);
   });
 });
 
@@ -194,5 +202,20 @@ describe("esbuild's binary", () => {
     const nodeModules = dirname(dirname(dirname(esbuildMain)));
 
     expect(existsSync(esbuildBinaryPath(nodeModules))).toBe(true);
+  });
+
+  it('is named for esbuild in a packaged app, where it is beside the archive, and nowhere else', async () => {
+    expect(packagedBinary()).toBeNull();
+    // What Electron says of itself, run from the sources too: its own folder,
+    // with no app in it.
+    const resources = await mkdtemp(join(tmpdir(), 'studio-resources-'));
+    Reflect.set(process, 'resourcesPath', resources);
+    onTestFinished(() => void Reflect.deleteProperty(process, 'resourcesPath'));
+    expect(packagedBinary()).toBeNull();
+
+    const binary = esbuildBinaryPath(join(resources, 'app.asar.unpacked', 'node_modules'));
+    await mkdir(dirname(binary), { recursive: true });
+    await writeFile(binary, '');
+    expect(packagedBinary()).toBe(binary);
   });
 });

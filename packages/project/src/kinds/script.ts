@@ -1,6 +1,5 @@
-import { AssetError } from '../assets/assetFiles';
-import { compileScripts } from '../scripts/scripts';
-import type { AssetKindBackend } from './kindBackend';
+import { compileScripts } from '../scripts/compiler';
+import { BundleRefused, type AssetKindBackend } from './kindBackend';
 
 /**
  * A script: a build has no TypeScript in it, so every one of them ships compiled
@@ -11,8 +10,8 @@ export const scriptBackend: AssetKindBackend = {
 
   async bundle(projectPath, assets, purpose) {
     if (assets.length === 0) return null;
-    const { code, errors } = await compileScripts(projectPath, assets, purpose);
-    if (errors.length > 0) throw new AssetError(`Scripts did not compile:\n${errors.join('\n')}`);
-    return { fileName: 'scripts.js', text: code };
+    const { code, errors, warnings } = await compileScripts(projectPath, assets, purpose);
+    if (errors.length > 0) throw new BundleRefused('Scripts did not compile', errors);
+    return { fileName: 'scripts.js', text: code, warnings };
   },
 };

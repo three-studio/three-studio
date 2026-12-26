@@ -9,6 +9,8 @@ export interface PlannedBundles {
   paths: ReadonlyMap<AssetKind, string>;
   /** How many assets are in them. */
   assetCount: number;
+  /** What each kind said of its own. */
+  warnings: readonly string[];
 }
 
 /**
@@ -29,6 +31,7 @@ export async function planBundles(
   assets: readonly AssetEntry[],
 ): Promise<PlannedBundles> {
   const paths = new Map<AssetKind, string>();
+  const warnings: string[] = [];
   let assetCount = 0;
   for (const bundle of await bundleKinds(registries, projectPath, assets, 'export')) {
     const data = Buffer.from(bundle.text, 'utf8');
@@ -36,6 +39,7 @@ export async function planBundles(
     plan.addBytes(`${BUILD_LAYOUT.game}/${path}`, data, { kind: 'bundle', assetKind: bundle.kind });
     paths.set(bundle.kind, path);
     assetCount += bundle.assetCount;
+    warnings.push(...(bundle.warnings ?? []));
   }
-  return { paths, assetCount };
+  return { paths, assetCount, warnings };
 }

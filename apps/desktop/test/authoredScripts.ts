@@ -26,8 +26,7 @@ import {
 } from '@three-studio/runtime';
 import { vi } from 'vitest';
 import { settingsWith } from '../../../packages/core/test/fixtures';
-import { writeScriptTsconfig } from '../../../packages/project/src/scriptConfig';
-import { writeScriptTypings } from '../../../packages/project/src/scripts/scripts';
+import { writeScriptTsconfig, writeScriptTypings } from '../../../packages/project/src/scripts/config';
 import { buildScripts } from '../../../packages/project/test/scan';
 import { loadedInPage } from '../../../packages/runtime/test/scriptPage';
 import { bundled, standInCanvas } from '../../../packages/runtime/test/worldRig';

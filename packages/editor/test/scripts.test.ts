@@ -35,7 +35,7 @@ let service: ScriptsService;
 /** A build whose bundle a page runs, told from another's by `name`. */
 function build(name: string, overrides: Partial<ScriptBuildResult> = {}): ScriptBuildResult {
   const code = `globalThis.__STUDIO_SCRIPT_API__.bundle = Promise.resolve({ name: '${name}' });`;
-  return { code, errors: [], warnings: [], scriptCount: 1, ...overrides };
+  return { code, errors: [], warnings: [], ...overrides };
 }
 
 /** The scripts' service of a window on this host. */

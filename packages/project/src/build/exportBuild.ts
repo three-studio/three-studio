@@ -347,6 +347,7 @@ async function planExport(
 
   report(0.7, 'Compiling');
   const bundles = await planBundles(registries, plan, projectPath, manifest.assets);
+  warnings.push(...bundles.warnings);
 
   /*
    * One file, and the only one the player reads before it knows anything.

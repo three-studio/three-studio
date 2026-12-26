@@ -47,7 +47,16 @@ const project = await createProject(
   'Outside',
   work,
 );
-const scriptPath = await project.createScript('Spinner');
+const scriptPath = 'assets/scripts/Spinner.ts';
+const spinner = `import { Behaviour } from '@three-studio/runtime';
+
+export default class Spinner extends Behaviour {
+  onUpdate(delta: number): void {
+    this.transform.rotation.y += delta;
+  }
+}
+`;
+await project.writeAssets(() => writeFile(join(project.path, scriptPath), spinner));
 const { manifest } = await project.listAssets();
 const script = manifest.assets.find(({ path }) => path === scriptPath);
 if (script === undefined) throw new Error(`${scriptPath} is not among the project's assets.`);

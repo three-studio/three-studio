@@ -18,7 +18,7 @@ describe('the backend registries', () => {
   });
 
   it('refuse a channel whose id is taken, by name', () => {
-    const again = serveChannel(SCRIPT_CHANNELS.build, () => ({ code: '', errors: [], warnings: [], scriptCount: 0 }));
+    const again = serveChannel(SCRIPT_CHANNELS.build, () => ({ code: '', errors: [], warnings: [] }));
     expect(() => builtInRegistries().channels.register(again)).toThrow('The channel "scripts.build" is already registered.');
   });
 

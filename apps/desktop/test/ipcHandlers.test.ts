@@ -391,12 +391,14 @@ describe('what a window sends is refused before anything is written', () => {
    * they describe, and written here: the one thing the main process takes is
    * text, and it writes it to one file of the open project.
    */
-  it('writes the script typings a window sends, and refuses what is not text', async () => {
+  it('writes the script typings a window sends, with the config that reads them, and refuses what is not text', async () => {
     const { root, invoke } = await desk();
     const typings = join(root, CACHE_DIR, 'studio-runtime.d.ts');
 
     await invoke(SCRIPT_CHANNELS.writeTypings, 1, "declare module '@three-studio/runtime' {}\n");
     expect(await readFile(typings, 'utf8')).toBe("declare module '@three-studio/runtime' {}\n");
+    expect(await readFile(join(root, 'tsconfig.json'), 'utf8')).toContain('./.studio/tsconfig.json');
+    expect(await readFile(join(root, CACHE_DIR, 'tsconfig.json'), 'utf8')).toContain('../.studio/studio-runtime.d.ts');
 
     await expect(invoke(SCRIPT_CHANNELS.writeTypings, 1, { text: 'declare const x: 1;' })).rejects.toThrow(
       refusal(SCRIPT_CHANNELS.writeTypings, '[0]: expected a string'),
@@ -692,7 +694,7 @@ describe('the scripts and the export of the open project', () => {
     expect(await readFile(join(root, path), 'utf8')).toContain('class Spinner');
 
     const built = await invoke(SCRIPT_CHANNELS.build, 1);
-    expect(built).toMatchObject({ scriptCount: 1, errors: [] });
+    expect(built).toMatchObject({ errors: [], warnings: [] });
     expect(built.code).toContain('Spinner');
   });
 

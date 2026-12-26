@@ -26,6 +26,7 @@ import { createDocument, readLibraryTexts, saveDocument } from '../src/assets/as
 import { createAssetFolder, moveAsset, removeAsset, removeAssetFolder, renameAssetFolder } from '../src/assets/assetMutations';
 import { applyAssetSettings } from '../src/assets/assetScan';
 import { createProject, type Project } from '../src/project';
+import { createScript } from '../src/scripts/template';
 import { builtInRegistries, sidecarText } from './registries';
 import { scanAssets } from './scan';
 
@@ -126,10 +127,10 @@ describe('what each call on a project tells', () => {
     expect(result).toMatchObject({ number: 2, imported: [expect.any(String)] });
     expect(deltas.pop()).toMatchObject({ ...nothing, number: 2, entries: [{ id: result.imported[0], path: 'assets/textures/sky.png' }] });
 
-    const path = await project.createScript('Player');
+    const path = await createScript(project, 'Player', '');
     expect(path).toBe('assets/scripts/Player.ts');
     expect(deltas.pop()).toMatchObject({ number: 3, entries: [{ kind: 'script', path }], reloaded: [] });
-    expect(await project.createScript('Player', 'hero')).toBe('assets/hero/Player.ts');
+    expect(await createScript(project, 'Player', 'hero')).toBe('assets/hero/Player.ts');
     expect(deltas.pop()).toMatchObject({ number: 4, entries: [{ kind: 'script', path: 'assets/hero/Player.ts' }] });
     expect(deltas).toEqual([]);
   });
@@ -173,7 +174,7 @@ describe('what each call on a project tells', () => {
   it('is nothing when nothing changed', async () => {
     const { project, brick, deltas } = await told();
     await project.moveAsset(brick.path, 'textures');
-    await project.buildScripts();
+    await project.assetsOf('texture');
     await expect(project.moveAsset('assets/textures/gone.png', 'props')).rejects.toThrow();
     expect(deltas.filter((delta) => delta.entries.length > 0 || delta.removed.length > 0)).toEqual([]);
   });

@@ -25,10 +25,11 @@ import {
 /*
  * What a test of the kernel holds when all it needs is something to hold: two
  * component types, one of them with a rule of every sort a type may declare, a
- * kind whose assets are files and one whose assets are documents, written as a
- * module writes its own, with a little of each thing the kernel reads of one. A kernel test that borrowed a
- * feature's types would have to follow them out of the kernel, and would fail
- * the day that feature changes its mind about its own fields.
+ * kind whose assets are files, one whose assets are documents and one whose
+ * assets ship as one file, written as a module writes its own, with a little of
+ * each thing the kernel reads of one. A kernel test that borrowed a feature's
+ * types would have to follow them out of the kernel, and would fail the day
+ * that feature changes its mind about its own fields.
  *
  * A test activates them after the kernel's, in registries of its own: these, then
  * `runtime.ts` where a world runs, `project.ts` where a project is open. Each
@@ -113,6 +114,7 @@ declare module '@three-studio/core' {
   interface AssetKinds {
     'sample.signal': SignalSettings;
     'sample.tuning': TuningSettings;
+    'sample.program': ProgramSettings;
   }
 }
 
@@ -193,6 +195,25 @@ class TuningImporter extends AssetImporter<TuningSettings> {
   override readonly suffixes = ['.tuning.json'];
 }
 
+export type ProgramSettings = { readonly kind: 'sample.program' };
+
+/** A kind whose assets ship as one file, made of them all, as a project's scripts do: `project.ts` makes it. */
+export const programKind = defineAssetKind({
+  id: 'sample.program',
+  version: 1,
+  label: 'Program',
+  plural: 'Programs',
+  order: 920,
+  settings: {},
+});
+
+class ProgramImporter extends AssetImporter<ProgramSettings> {
+  readonly id = fixedId('importer', 'sample.program');
+  protected readonly definition = programKind;
+  readonly directory = 'programs';
+  readonly extensions = ['program'];
+}
+
 /** A tuning's values, as a document that names this signal. */
 export const tuningOf = (signalId: AssetId | null): RelayComponent['tuning'] => ({ ...relayType.create().tuning, signalId });
 
@@ -211,5 +232,7 @@ export function activate(registries: CoreRegistries): Disposable {
     registries.importers.register(new SignalImporter()),
     registries.assetKinds.register(tuningKind),
     registries.importers.register(new TuningImporter()),
+    registries.assetKinds.register(programKind),
+    registries.importers.register(new ProgramImporter()),
   ]);
 }

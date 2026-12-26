@@ -12,7 +12,7 @@ export { activateBackend, createBackendRegistries, type BackendRegistries } from
 export { serveChannel, type ServedChannel } from './backend/channel';
 export type { AskingWindow, BackendCall, BackendHost } from './backend/host';
 export type { AppData, AppDataFile } from './backend/appData';
-export type { AssetKindBackend, CopySource, KindBundle, ProjectRegistries } from './kinds/kindBackend';
+export { BundleRefused, type AssetKindBackend, type CopySource, type KindBundle, type ProjectRegistries } from './kinds/kindBackend';
 
 // Files written whole, and paths that stay inside the folder they are named in.
 export { atomicWrite } from './atomicWrite';
@@ -27,6 +27,3 @@ export { escapeAttribute, insertIntoHead } from './build/html';
 export { findDeviceClient, findTemplate } from './build/prebuilt';
 export type { Launch } from './launch/launch';
 export { launchAssetPath } from './launch/launchManifest';
-
-// Named by the app before anything loads esbuild: packaged, its binary is outside the archive.
-export { esbuildBinaryPath } from './scripts/scripts';

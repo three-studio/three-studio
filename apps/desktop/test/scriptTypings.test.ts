@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { CACHE_DIR, activateCore, assertDefined } from '@three-studio/core';
 import { activateRuntime, createRuntimeRegistries, reservedScriptNames, scriptTypings } from '@three-studio/runtime';
 import { describe, expect, it } from 'vitest';
-import { writeScriptTypings } from '../../../packages/project/src/scripts/scripts';
+import { writeScriptTypings } from '../../../packages/project/src/scripts/config';
 import { importable, refusedBy } from './typingsProbe';
 
 /*

@@ -12,9 +12,9 @@ const registries = builtInRegistries();
 
 /*
  * The scripted project's scripts are code a person could have written: they
- * build with the app's own `buildScripts`, as Play builds them. An edit to a
+ * compile with the app's own compiler, as Play compiles them. An edit to a
  * ballast script changes the bundle, which is what makes each edit → Play
- * cycle import one more.
+ * cycle load one more.
  */
 
 describe('the scripted project', () => {

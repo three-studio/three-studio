@@ -5,7 +5,7 @@ import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { CACHE_DIR } from '@three-studio/core';
-import { writeScriptTypings } from '../../../packages/project/src/scripts/scripts';
+import { writeScriptTypings } from '../../../packages/project/src/scripts/config';
 
 /*
  * The typings a project's scripts are written against, compiled with a probe
