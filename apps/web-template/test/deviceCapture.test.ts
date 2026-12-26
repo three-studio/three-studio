@@ -90,13 +90,13 @@ describe('the page’s console', () => {
     target.dispatchEvent(
       uncaught({
         message: 'Uncaught Error: late boom',
-        filename: `${PAGE}scripts.mjs`,
+        filename: `${PAGE}scripts.js`,
         lineno: 57,
         colno: 13,
       }),
     );
 
-    expect(heard).toEqual(['sink error Uncaught Error: late boom (scripts.mjs:57:13)']);
+    expect(heard).toEqual(['sink error Uncaught Error: late boom (scripts.js:57:13)']);
     expect(heard.join('\n')).not.toContain(TOKEN);
   });
 
@@ -205,7 +205,7 @@ describe('the page’s console', () => {
 
 describe('a place in the page', () => {
   it('starts at the page’s folder, so that the token never shows', () => {
-    expect(relativeToPage(`${PAGE}scripts.mjs`, PAGE)).toBe('scripts.mjs');
+    expect(relativeToPage(`${PAGE}scripts.js`, PAGE)).toBe('scripts.js');
     expect(relativeToPage(`${PAGE}__studio/client.js`, `${PAGE}?x=1`)).toBe('__studio/client.js');
     expect(relativeToPage(PAGE, PAGE)).toBe('./');
   });

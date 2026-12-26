@@ -2,8 +2,7 @@ import { isAssetId } from '@three-studio/core';
 import { SCRIPT_CHANNELS, callHost, type StudioBridge } from '@three-studio/host-api';
 import {
   NO_SCRIPTS,
-  publishScriptApi,
-  scriptClassesOf,
+  loadScriptBundle,
   type ScriptClasses,
   type ScriptPropertyDef,
 } from '@three-studio/runtime';
@@ -17,22 +16,21 @@ export interface ScriptsState {
   /** Bumped after each successful build so the inspector re-reads properties. */
   readonly revision: number;
   /**
-   * The classes of the bundle imported now, which Play hands to the game it
-   * runs. None before the first import, and once a failed build has dropped
-   * them.
+   * The classes of the bundle loaded now, which Play hands to the game it runs.
+   * None before the first one, and once a failed build has dropped them.
    */
   readonly scripts: ScriptClasses;
 }
 
-/** The project's scripts, compiled by the host and imported into this window. */
+/** The project's scripts, compiled by the host and loaded into this window. */
 export interface ScriptsService {
   readonly store: ReadonlyStore<ScriptsState>;
   /**
-   * Compiles the project's scripts and imports the bundle; whether it compiled.
+   * Compiles the project's scripts and loads the bundle; whether it compiled.
    * One build at a time: the one asked while another runs waits for it, then
    * compiles afresh. Run together, one would drop the classes the other has just
-   * imported, and Play, pressed as the window builds what changed on disk, start
-   * a game with none.
+   * loaded, and Play, pressed as the window builds what changed on disk, start a
+   * game with none; and one page loads one bundle at a time (`loadScriptBundle`).
    */
   build(): Promise<boolean>;
   propertiesFor(assetId: string): Record<string, ScriptPropertyDef>;
@@ -52,11 +50,11 @@ export function createScriptsService(host: StudioBridge): ScriptsService {
   /** Kept alive so stack traces from the running bundle stay resolvable. */
   let previousBundleUrl: string | null = null;
   /**
-   * The bundle whose classes are held now — `null` before the first import and
-   * once a failed build has dropped them. A build handing back this same code
-   * needs no import.
+   * The bundle whose classes are held now — `null` before the first one and once
+   * a failed build has dropped them. A build handing back this same code loads
+   * nothing.
    */
-  let importedCode: string | null = null;
+  let loadedCode: string | null = null;
 
   const buildNow = async (): Promise<boolean> => {
     set({ building: true, errors: [], warnings: [] });
@@ -66,7 +64,7 @@ export function createScriptsService(host: StudioBridge): ScriptsService {
         // Dropped even on failure. Leaving them in place meant a typo in a
         // script silently ran the *previous* version, which looks like the
         // edit simply had no effect.
-        importedCode = null;
+        loadedCode = null;
         set({
           scripts: NO_SCRIPTS,
           errors: result.errors,
@@ -78,31 +76,28 @@ export function createScriptsService(host: StudioBridge): ScriptsService {
       }
 
       // The main process compiles on every call, so code equal to what was
-      // imported means the sources did not change, and the classes held
-      // match them. Importing it again would discard live state for nothing,
-      // and hold a second copy of the same bundle.
-      if (result.code === importedCode) {
+      // loaded means the sources did not change, and the classes held match
+      // them. Loading it again would discard live state for nothing.
+      if (result.code === loadedCode) {
         set({ warnings: result.warnings });
         return true;
       }
 
-      publishScriptApi();
       // Previous classes are dropped first so a deleted script stops resolving.
       set({ scripts: NO_SCRIPTS });
-      importedCode = null;
+      loadedCode = null;
 
       // A blob URL rather than a data URL: sourcemaps resolve, and the CSP
       // already allows `blob:` in script-src for exactly this.
       const blob = new Blob([result.code], { type: 'text/javascript' });
       const url = URL.createObjectURL(blob);
-      // The previous bundle's URL is released only now. Revoking immediately
-      // after the import made devtools unable to fetch the source behind a
-      // script's stack trace, which is the moment it is most wanted.
+      // The previous bundle's URL is released only now. Revoking as soon as it
+      // had loaded made devtools unable to fetch the source behind a script's
+      // stack trace, which is the moment it is most wanted.
       if (previousBundleUrl) URL.revokeObjectURL(previousBundleUrl);
       previousBundleUrl = url;
-      // What the bundle exports, decoded: it is a build of the author's code.
-      const scripts = scriptClassesOf(await import(/* @vite-ignore */ url));
-      importedCode = result.code;
+      const scripts = await loadScriptBundle(url);
+      loadedCode = result.code;
 
       for (const warning of result.warnings) console.warn(`[script build] ${warning}`);
       set({ scripts, warnings: result.warnings, revision: get().revision + 1 });

@@ -41,7 +41,7 @@ import { WAITING_PAGE } from './waitingPage';
  *   game/build.json            the launch's manifest, with the launch options the renderer reads
  *   game/scenes/<id>.json      the entry from the editor's memory, any other scene from its file
  *   game/assets/<id>/<name>    an asset by id, and the files a model names beside it
- *   game/<bundle>              the one file a kind's assets ship as, from memory: scripts.mjs
+ *   game/<bundle>              the one file a kind's assets ship as, from memory: scripts.js
  *   player/*, favicon.svg      the prebuilt player
  *   __studio/client.js         the device client
  *   __studio/events?device=…   a device's event stream
@@ -94,7 +94,6 @@ export type DeviceRequestHandler = (request: IncomingMessage, response: ServerRe
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',

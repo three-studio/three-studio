@@ -40,6 +40,25 @@ export default api;
 `;
 
 /**
+ * What the compiled scripts stand between: one classic script, whose page frees
+ * it with the last game that runs it, where a page keeps every module it has
+ * imported for good (`loadScriptBundle`, which runs it).
+ *
+ * In a function, so that a script's own names stay its own; `async`, since a
+ * script may await as it loads, and so that one that throws refuses the bundle
+ * rather than the page; strict, as the code of a module is. The entry reads
+ * `bundle` as it would a global of the page's, so esbuild renames whatever a
+ * script itself calls so.
+ */
+const BUNDLE_OPENS = `globalThis.__STUDIO_SCRIPT_API__.bundle = (async (bundle) => {
+"use strict";`;
+const BUNDLE_CLOSES = `return bundle;
+})({});`;
+
+/** The bundle of a project without scripts. */
+const EMPTY_BUNDLE = `${BUNDLE_OPENS}\n${BUNDLE_CLOSES}\n`;
+
+/**
  * Serves `@three-studio/runtime` to the bundle as {@link SHIM_SOURCE}, from
  * memory, as the entry is. Both were files under the project's `.studio/`, and
  * now that every build compiles, every build would rewrite them: two builds of
@@ -57,6 +76,23 @@ const shimPlugin: Plugin = {
       contents: SHIM_SOURCE,
       loader: 'js',
     }));
+  },
+};
+
+/**
+ * Refuses, on its line, a static import from a web address. esbuild leaves one
+ * in the bundle for the page to follow, which only a module can; `import()`,
+ * which asks as the game runs, any script can.
+ */
+const webAddressPlugin: Plugin = {
+  name: 'studio-web-address',
+  setup(builder) {
+    builder.onResolve({ filter: /^(https?:)?\/\// }, ({ kind }) => {
+      if (kind !== 'import-statement') return null;
+      const text =
+        'A script cannot be built from a web address: put the file in the project, or load it as the game runs, by await import(…).';
+      return { errors: [{ text }] };
+    });
   },
 };
 
@@ -86,12 +122,12 @@ export function esbuildBinaryPath(nodeModules: string): string {
 export type ScriptBuildPurpose = 'play' | 'export';
 
 /**
- * Compiles a project's scripts into one ES module, from what is on disk, on
- * every call.
+ * Compiles a project's scripts into one file, from what is on disk, on every
+ * call.
  *
- * A generated entry imports each script and exports it beside its asset id, as
- * `scripts`, so the host resolves a `script` component without knowing anything
- * about how the code was built.
+ * A generated entry imports each script and leaves it beside its asset id, as
+ * the bundle's `scripts`, so the host resolves a `script` component without
+ * knowing anything about how the code was built.
  *
  * There is no cache. The one this replaced was keyed on the script assets'
  * paths, sizes and times, while esbuild also bundles whatever a script imports:
@@ -99,10 +135,9 @@ export type ScriptBuildPurpose = 'play' | 'export';
  * kept running the old code, and since the cache lived in the main process,
  * closing the window did not clear it — only relaunching the app did. All it
  * saved was esbuild's run, measured at 13 ms for 100 files and 50 ms for 350 on
- * an M1 Pro. The renderer still imports nothing when the code is the code it
- * already holds, so an unchanged project keeps its scripts' state and no second
- * copy of the bundle — which rests on the same input compiling to the same
- * text, as esbuild's does.
+ * an M1 Pro. The window still loads nothing when the code is the code it
+ * already holds, so an unchanged project keeps its scripts' state — which rests
+ * on the same input compiling to the same text, as esbuild's does.
  *
  * Which is why they are compiled in the order of their paths, whatever order
  * they are listed in. An open project lists a script made in its session after
@@ -115,7 +150,7 @@ export async function compileScripts(
   purpose: ScriptBuildPurpose,
 ): Promise<ScriptBuildResult> {
   if (scripts.length === 0) {
-    return { code: 'export {};\n', errors: [], warnings: [], scriptCount: 0 };
+    return { code: EMPTY_BUNDLE, errors: [], warnings: [], scriptCount: 0 };
   }
 
   try {
@@ -136,7 +171,15 @@ export async function compileScripts(
       },
       bundle: true,
       write: false,
+      // A module's text, which `BUNDLE_OPENS` and `BUNDLE_CLOSES` make a classic
+      // script: esbuild's own format for one, `iife`, refuses an `await` at the
+      // top of a script. What only a module may hold is then left with nothing to
+      // stand for it, and said: `import.meta` by a warning, a web address by an
+      // error.
       format: 'esm',
+      banner: { js: BUNDLE_OPENS },
+      footer: { js: BUNDLE_CLOSES },
+      supported: { 'import-meta': false },
       target: 'es2022',
       platform: 'browser',
       sourcemap: purpose === 'play' ? 'inline' : false,
@@ -148,18 +191,18 @@ export async function compileScripts(
       // Scripts are authored in TypeScript; types are stripped, not checked.
       // Type errors surface in the editor's own typecheck, not at play time.
       loader: { '.ts': 'ts', '.js': 'js' },
-      plugins: [shimPlugin],
+      plugins: [shimPlugin, webAddressPlugin],
     });
 
     return {
-      code: result.outputFiles[0]?.text ?? 'export {};\n',
+      code: result.outputFiles[0]?.text ?? EMPTY_BUNDLE,
       errors: [],
       warnings: result.warnings.map(formatMessage),
       scriptCount: scripts.length,
     };
   } catch (cause) {
     return {
-      code: 'export {};\n',
+      code: EMPTY_BUNDLE,
       errors: buildErrorsOf(cause),
       warnings: [],
       scriptCount: scripts.length,
@@ -169,12 +212,13 @@ export async function compileScripts(
 
 /** What a message to the author needs of an esbuild message. esbuild's `Message` is one. */
 interface BuildMessage {
+  readonly id: string;
   readonly text: string;
   readonly location: { readonly file: string; readonly line: number; readonly column: number } | null;
 }
 
 function isBuildMessage(value: unknown): value is BuildMessage {
-  if (!isRecord(value) || typeof value['text'] !== 'string') return false;
+  if (!isRecord(value) || typeof value['id'] !== 'string' || typeof value['text'] !== 'string') return false;
   const location = value['location'];
   return (
     location === null ||
@@ -213,14 +257,14 @@ function generateEntry(projectPath: string, scripts: readonly AssetEntry[]): str
     lines.push(`import * as module${index} from ${JSON.stringify(absolute)};`);
   });
 
-  // Exported as data, and nothing called: the host decodes the pairs and hands
-  // the classes to the world that runs them. A helper's default export, or
+  // Left as data, and nothing called: the host decodes the pairs and hands the
+  // classes to the world that runs them. A helper's default export, or
   // none, is in the list too, and the decoding drops it. Read at run time,
   // because esbuild resolves `module.default` statically and warns that it
   // "will always be undefined" for each helper with no default export: at
   // every build, and the editor printed each warning to its Console.
   const pairs = scripts.map((script, index) => `[${JSON.stringify(script.id)}, Reflect.get(module${index}, 'default')]`);
-  lines.push(`export const scripts = [${pairs.join(', ')}];`);
+  lines.push(`bundle.scripts = [${pairs.join(', ')}];`);
 
   return `${lines.join('\n')}\n`;
 }
@@ -279,5 +323,10 @@ function formatMessage(message: BuildMessage): string {
   const where = message.location
     ? `${message.location.file}:${message.location.line}:${message.location.column}`
     : '';
-  return where ? `${where} — ${message.text}` : message.text;
+  // esbuild's own words name the option this compiler sets, not what an author did.
+  const text =
+    message.id === 'empty-import-meta'
+      ? 'import.meta is empty here: a game loads its scripts as one classic script, not as modules.'
+      : message.text;
+  return where ? `${where} — ${text}` : text;
 }

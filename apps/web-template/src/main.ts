@@ -29,12 +29,8 @@ import { createRenderer, rendererOptionsOf } from '@three-studio/runtime/Rendere
 import { forgetRenderLists, resizeRenderer } from '@three-studio/runtime/render/threeRenderer';
 import { RenderHost } from '@three-studio/runtime/render/RenderHost';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
-import {
-  NO_SCRIPTS,
-  publishScriptApi,
-  scriptClassesOf,
-  type ScriptClasses,
-} from '@three-studio/runtime/scripting/scriptBundle';
+import { NO_SCRIPTS, type ScriptClasses } from '@three-studio/runtime/scripting/scriptBundle';
+import { loadScriptBundle } from '@three-studio/runtime/scripting/scriptLoader';
 
 /**
  * The player an exported build ships.
@@ -49,7 +45,7 @@ import {
  *                table, materials and prefabs — see `BuildManifest`
  *   scenes/…     every scene, the entry point first in `build.scenes`
  *   assets/…     what the scenes use
- *   scripts.….mjs   the compiled behaviours, when the project has any
+ *   scripts.….js the compiled behaviours, when the project has any
  *
  * Every path but the manifest's own is read **off the manifest**, relative to
  * it, so there is one way to find a file and nothing is worked out twice.
@@ -111,15 +107,12 @@ async function readScene(registries: CoreRegistries, build: BuildManifest, named
   return unwrap(decodeScene(registries, await fetchText(resolve(path), path)), path);
 }
 
-/** The compiled behaviours' classes, decoded from what the bundle exports; none when it has none, or fails. */
+/** The compiled behaviours' classes; none when the project has none, or they fail to load. */
 async function loadScripts(file: string | undefined): Promise<ScriptClasses> {
-  publishScriptApi();
   if (file === undefined) return NO_SCRIPTS; // The build manifest says this project has no scripts.
 
   try {
-    // Off the manifest, not `import.meta.url`: this module lives in `player/`,
-    // and resolving from it asked for `player/scripts.mjs`.
-    return scriptClassesOf(await import(/* @vite-ignore */ resolve(file)));
+    return await loadScriptBundle(resolve(file));
   } catch (cause) {
     // A scene without its behaviours is worth more than a black page: the
     // geometry, lights and camera are all still there to look at.

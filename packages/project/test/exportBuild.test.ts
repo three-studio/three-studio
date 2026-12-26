@@ -1331,7 +1331,7 @@ describe('what a re-export takes back', () => {
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-noscripts');
     await exportInto(projectPath, profile(), outputDir, [templateRoot]);
-    await writeFile(join(outputDir, 'game', 'scripts.1a2b3c4d.mjs'), 'export {};', 'utf8');
+    await writeFile(join(outputDir, 'game', 'scripts.1a2b3c4d.js'), 'export {};', 'utf8');
 
     await exportInto(projectPath, profile(), outputDir, [templateRoot]);
 
@@ -1599,7 +1599,7 @@ describe('what a published script bundle carries', () => {
     // At the path the manifest gives, named by its content as every file of the game is.
     const build = await buildOf(outputDir);
     const bundle = assertDefined(build.bundles['script'], 'the script bundle in the build');
-    expect(bundle).toMatch(/^scripts\.[0-9a-f]{8}\.mjs$/);
+    expect(bundle).toMatch(/^scripts\.[0-9a-f]{8}\.js$/);
     // The kind's own row weighs it, and its asset is counted though it is no file.
     expect(size.assets['script']).toBe((await readFile(inGame(outputDir, bundle))).byteLength);
     expect(assetCount).toBe(4);

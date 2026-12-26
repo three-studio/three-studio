@@ -153,7 +153,7 @@ function errorText(event: Event, page: string): string | null {
 }
 
 /**
- * An address from the page's folder on: `scripts.mjs` rather than the whole
+ * An address from the page's folder on: `scripts.js` rather than the whole
  * address, which holds the token — and a Console line is something people
  * paste into a bug report. Any other address is kept as it is.
  */

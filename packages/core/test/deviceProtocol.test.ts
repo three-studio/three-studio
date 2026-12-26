@@ -140,7 +140,7 @@ describe('a device’s lines', () => {
       lines: [
         { level: 'log', text: 'Shout loaded', count: 1 },
         { level: 'warn', text: 'careful', count: 3 },
-        { level: 'error', text: 'Uncaught Error: late boom (scripts.mjs:57:13)', count: 1 },
+        { level: 'error', text: 'Uncaught Error: late boom (scripts.js:57:13)', count: 1 },
       ],
       dropped: 2,
       ...overrides,

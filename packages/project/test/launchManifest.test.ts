@@ -174,8 +174,8 @@ describe('what else a launch says', () => {
 
   it('names each kind’s bundle when there is one', () => {
     expect(launchManifest(registries, contents()).bundles).toEqual({});
-    expect(launchManifest(registries, contents({ bundles: new Map([['script', 'scripts.mjs']]) })).bundles).toEqual({
-      script: 'scripts.mjs',
+    expect(launchManifest(registries, contents({ bundles: new Map([['script', 'scripts.js']]) })).bundles).toEqual({
+      script: 'scripts.js',
     });
   });
 

@@ -81,10 +81,9 @@ import {
   RenderHost,
   StudioTime,
   createRenderer,
-  publishScriptApi,
+  loadScriptBundle,
   rendererOptionsOf,
   resizeRenderer,
-  scriptClassesOf,
 } from '@three-studio/runtime';
 import { registries } from './registries.js';
 
@@ -97,10 +96,9 @@ const build = unwrap(decodeBuildManifest(unwrap(decodeJson(await read(MANIFEST))
 const settings = unwrap(decodeProjectSettings(registries, build.settings), MANIFEST);
 const libraries = unwrap(decodeLibraries(registries, build.libraries, ['libraries']), MANIFEST);
 
-// The compiled scripts take the runtime from the page that runs them: published first, then they are loaded.
-publishScriptApi();
+// The compiled scripts are one file, which takes the runtime from the page that runs it and leaves its classes there.
 const compiled = build.bundles[scriptKind.id];
-const scripts = compiled === undefined ? NO_SCRIPTS : scriptClassesOf(await import(/* @vite-ignore */ at(compiled)));
+const scripts = compiled === undefined ? NO_SCRIPTS : await loadScriptBundle(at(compiled));
 
 // A scene names its assets by id, never by path: where a file lives is the page's to say, and what it was imported with.
 const resolver = {

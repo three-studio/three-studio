@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { Script } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { compileScripts, esbuildBinaryPath } from '../src/scripts/scripts';
 import { builtInRegistries } from './registries';
@@ -79,14 +80,22 @@ describe('a build after an edit made on disk', () => {
  * and gives them to the world that runs them. A bundle that registered its
  * classes itself filled a table of the page's, which every world then read.
  */
-describe('what a bundle exports', () => {
-  it('exports its classes as `scripts`, and registers nothing', async () => {
-    const { project } = await projectWithScript(scriptLogging('', "'EXPORTED'"));
+describe('what a bundle leaves', () => {
+  it('leaves its classes as `scripts`, and holds nothing only a module may', async () => {
+    const { project } = await projectWithScript(scriptLogging('', "'LEFT'"));
     const { code, errors } = await buildScripts(registries, project);
 
     expect(errors).toEqual([]);
-    expect(code).toMatch(/export\s*\{[^}]*\bscripts\b/);
-    expect(code).not.toContain('registerScript');
+    expect(code).toMatch(/^bundle\.scripts = \[/m);
+    expect(code).not.toMatch(/^(import|export)\b/m);
+  });
+
+  it('is a script a page can load for a project without any', async () => {
+    const project = await mkdtemp(join(tmpdir(), 'studio-script-build-'));
+    const { code, scriptCount } = await buildScripts(registries, project);
+
+    expect(scriptCount).toBe(0);
+    expect(() => new Script(code)).not.toThrow();
   });
 
   it('builds a helper with no default export beside the scripts without a warning', async () => {
@@ -111,12 +120,44 @@ describe('what a bundle exports', () => {
   });
 });
 
+/*
+ * A page loads the scripts as one classic script, which has neither of these.
+ * Both are said as the author compiles, on the line that asks: found out in the
+ * page, the first is an `undefined` and the second a bundle that does not run.
+ */
+describe('what only a module has', () => {
+  it('reads `import.meta` as an empty object, and warns on its line', async () => {
+    const { project } = await projectWithScript(scriptLogging('', 'import.meta.url'));
+    const { errors, warnings } = await buildScripts(registries, project);
+
+    expect(errors).toEqual([]);
+    expect(warnings).toEqual([
+      'assets/scripts/Spin.ts:3:73 — import.meta is empty here: a game loads its scripts as one classic script, not as modules.',
+    ]);
+  });
+
+  it('refuses an import from a web address on its line, and lets `import()` ask for one as the game runs', async () => {
+    const { project, script } = await projectWithScript(
+      scriptLogging("import confetti from 'https://esm.sh/canvas-confetti';", 'confetti'),
+    );
+    const refused = await buildScripts(registries, project);
+
+    expect(refused.errors).toEqual([
+      'assets/scripts/Spin.ts:2:21 — A script cannot be built from a web address: put the file in the project, or load it as the game runs, by await import(…).',
+    ]);
+
+    await writeFile(script, scriptLogging('', "import('https://esm.sh/canvas-confetti')"));
+    const { code, errors } = await buildScripts(registries, project);
+    expect(errors).toEqual([]);
+    expect(code).toContain('import("https://esm.sh/canvas-confetti")');
+  });
+});
+
 describe('a build of an unchanged project', () => {
   it('compiles the same code twice', async () => {
-    // The renderer skips importing a bundle equal to the one it holds, which
-    // keeps a running script's state and keeps a second copy of the same code
-    // out of memory. Without a cache, that rests on esbuild's output being the
-    // same for the same input.
+    // The window loads no bundle equal to the one it holds, which keeps a
+    // running script's state and spares it the load. Without a cache, that rests
+    // on esbuild's output being the same for the same input.
     const { project } = await projectWithScript(scriptLogging('', "'SAME'"));
     const first = await buildScripts(registries, project);
     const second = await buildScripts(registries, project);

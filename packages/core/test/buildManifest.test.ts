@@ -28,7 +28,7 @@ const manifest = (): BuildManifest => ({
   assets: { brick: 'assets/textures/brick.1a2b3c4d.png' },
   assetSettings: { brick: { ...textureKind.create() } },
   libraries: { material: { stone: { version: 1, material: { color: '#808080' } } }, 'probe.note': { n1: 'any JSON' } },
-  bundles: { script: 'scripts.1a2b3c4d.mjs' },
+  bundles: { script: 'scripts.1a2b3c4d.js' },
 });
 
 /** As the player has it: written, fetched, parsed. */

@@ -1,7 +1,7 @@
-import { SCRIPT_API_VERSION, isAssetId, isRecord, type AssetId } from '@three-studio/core';
+import { isAssetId, isRecord, type AssetId } from '@three-studio/core';
 import { Behaviour, type ScriptProperties } from './ScriptApi';
 
-/** Constructor shape a compiled script module must default-export. */
+/** Constructor shape a script must default-export. */
 export interface ScriptClass {
   new (): Behaviour;
   properties?: ScriptProperties;
@@ -12,24 +12,12 @@ export interface ScriptClass {
  *
  * A bundle's own, handed to the world that runs it: two worlds given two
  * bundles each run their own, where a table of the page's, filled by whichever
- * bundle was imported last, was every world's at once.
+ * bundle was loaded last, was every world's at once.
  */
 export type ScriptClasses = ReadonlyMap<AssetId, ScriptClass>;
 
 /** A project with no scripts, or a bundle that failed: nothing to run. */
 export const NO_SCRIPTS: ReadonlyMap<AssetId, ScriptClass> = new Map();
-
-/**
- * Puts on the page the API a compiled bundle's shim reads.
- *
- * Published on a global rather than imported, because the bundle must not pull
- * its own copy of the runtime — that would mean a second three.js in memory and
- * `instanceof` failing across the boundary. The build resolves
- * `@three-studio/runtime` to a shim that reads this, and checks its version.
- */
-export function publishScriptApi(): void {
-  Reflect.set(globalThis, '__STUDIO_SCRIPT_API__', { version: SCRIPT_API_VERSION, Behaviour });
-}
 
 /**
  * Whether a value is a script's class: a function whose instances are
@@ -44,12 +32,12 @@ export function isScriptClass(value: unknown): value is ScriptClass {
 }
 
 /**
- * What a compiled bundle exports: each pair of `scripts` whose id is an asset
- * id and whose class extends `Behaviour`.
+ * What a compiled bundle left: each pair of `scripts` whose id is an asset id
+ * and whose class extends `Behaviour`.
  *
- * A bundle is a build of the author's code, and what `import()` hands back is
- * whatever it holds, so it is decoded here rather than trusted. Anything else
- * is dropped, as a helper's export always was.
+ * A bundle is a build of the author's code, and what it leaves is whatever that
+ * holds, so it is decoded here rather than trusted. Anything else is dropped,
+ * as a helper's export always was.
  */
 export function scriptClassesOf(bundle: unknown): ScriptClasses {
   const scripts = isRecord(bundle) ? bundle['scripts'] : undefined;

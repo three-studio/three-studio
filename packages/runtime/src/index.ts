@@ -96,8 +96,9 @@ export { handleOf } from './scripting/ScriptWorld';
 export type { QuatLike, Vec3Like } from './vectors';
 export type { ScriptMembersDefinition, ScriptSite } from './scripting/members';
 export { reservedScriptNames, scriptTypings } from './scripting/typings';
-export { NO_SCRIPTS, publishScriptApi, scriptClassesOf } from './scripting/scriptBundle';
+export { NO_SCRIPTS } from './scripting/scriptBundle';
 export type { ScriptClass, ScriptClasses } from './scripting/scriptBundle';
+export { loadScriptBundle } from './scripting/scriptLoader';
 
 /* Input: the keyboard, the mouse, and the axes and keys whatever else drives a game sets on it. */
 export { Input, type InputOptions } from './input/Input';

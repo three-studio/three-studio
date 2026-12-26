@@ -112,7 +112,7 @@ describe('a launch', () => {
       scenes,
       assets: (await target.listAssets()).manifest.assets,
       title: 'Races',
-      bundles: new Map([['script', 'scripts.mjs']]),
+      bundles: new Map([['script', 'scripts.js']]),
     });
     expect(launch.manifest).toEqual(expected);
     expect(expected.title).toBe('Races');
@@ -143,9 +143,9 @@ describe('a launch', () => {
     const bare = await without.prepareLaunch(await snapshot(without));
 
     // By the path the manifest gives, which is where a device asks for it.
-    expect(launch.manifest.bundles).toEqual({ script: 'scripts.mjs' });
-    expect([...launch.bundles.keys()]).toEqual(['scripts.mjs']);
-    expect(launch.bundles.get('scripts.mjs')).toMatch(/export\s*\{[^}]*\bscripts\b/);
+    expect(launch.manifest.bundles).toEqual({ script: 'scripts.js' });
+    expect([...launch.bundles.keys()]).toEqual(['scripts.js']);
+    expect(launch.bundles.get('scripts.js')).toMatch(/^bundle\.scripts = \[/m);
     expect(bare.bundles.size).toBe(0);
     expect(bare.manifest.bundles).toEqual({});
   });

@@ -20,8 +20,6 @@ import {
   NULL_ASSET_RESOLVER,
   StudioTime,
   World,
-  publishScriptApi,
-  scriptClassesOf,
   scriptTypings,
   type RuntimeRegistries,
   type ScriptClasses,
@@ -31,6 +29,7 @@ import { settingsWith } from '../../../packages/core/test/fixtures';
 import { writeScriptTsconfig } from '../../../packages/project/src/scriptConfig';
 import { writeScriptTypings } from '../../../packages/project/src/scripts/scripts';
 import { buildScripts } from '../../../packages/project/test/scan';
+import { loadedInPage } from '../../../packages/runtime/test/scriptPage';
 import { standInCanvas } from '../../../packages/runtime/test/worldRig';
 import { builtInRegistries } from './registries';
 
@@ -69,10 +68,7 @@ export async function authoredScripts(registries: RuntimeRegistries, sources: Re
 
   const { code, errors } = await buildScripts(builtInRegistries(), project);
   if (errors.length > 0) throw new Error(`The scripts did not bundle: ${JSON.stringify(errors)}`);
-  publishScriptApi();
-  const classes = scriptClassesOf(
-    await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`),
-  );
+  const classes = await loadedInPage(code);
   return {
     refused: `${compiled.stdout ?? ''}${compiled.stderr ?? ''}`,
     classes,

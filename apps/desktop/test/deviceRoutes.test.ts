@@ -340,7 +340,7 @@ describe('the page', () => {
     expect(html).toContain('id="studio-state"');
     expect(page.headers['cache-control']).toBe('no-store');
     expect((await ask(under('game/build.json'))).status).toBe(404);
-    expect((await ask(under('game/scripts.mjs'))).status).toBe(404);
+    expect((await ask(under('game/scripts.js'))).status).toBe(404);
   });
 
   it('is the player once a launch is current, with the client before its module', async () => {
@@ -804,12 +804,12 @@ describe('a kind’s bundle', () => {
   });
 
   it('is served by its path alone, and is not there for a launch without one', async () => {
-    expect((await ask(under('game/script.mjs'))).status).toBe(404);
-    expect((await ask(under('game/scripts.mjs/scripts.mjs'))).status).toBe(404);
+    expect((await ask(under('game/script.js'))).status).toBe(404);
+    expect((await ask(under('game/scripts.js/scripts.js'))).status).toBe(404);
 
     current = { ...launch, bundles: new Map() };
 
-    expect((await ask(under('game/scripts.mjs'))).status).toBe(404);
+    expect((await ask(under('game/scripts.js'))).status).toBe(404);
   });
 });
 

@@ -75,7 +75,7 @@ describe('assembling build.json', () => {
         libraries: { material: { 'mat-a': stone, 'mat-b': stone }, 'sample.tuning': { 'tn-a': slow, 'tn-b': slow } },
         bundles: new Map([
           ['prefab', 'prefabs.1.bin'],
-          ['script', 'scripts.2.mjs'],
+          ['script', 'scripts.2.js'],
         ]),
       }),
     );
@@ -84,7 +84,7 @@ describe('assembling build.json', () => {
         assets: [b, a],
         libraries: { 'sample.tuning': { 'tn-b': slow, 'tn-a': slow }, material: { 'mat-b': stone, 'mat-a': stone } },
         bundles: new Map([
-          ['script', 'scripts.2.mjs'],
+          ['script', 'scripts.2.js'],
           ['prefab', 'prefabs.1.bin'],
         ]),
       }),
@@ -153,9 +153,9 @@ describe('assembling build.json', () => {
   });
 
   it('passes the rest through, and says which format it is', () => {
-    const build = assembleManifest(contents({ title: 'Mine', bundles: new Map([['script', 'scripts.1a2b3c4d.mjs']]) }));
+    const build = assembleManifest(contents({ title: 'Mine', bundles: new Map([['script', 'scripts.1a2b3c4d.js']]) }));
     expect(build.title).toBe('Mine');
-    expect(build.bundles).toEqual({ script: 'scripts.1a2b3c4d.mjs' });
+    expect(build.bundles).toEqual({ script: 'scripts.1a2b3c4d.js' });
     expect(build.formatVersion).toBe(BUILD_FORMAT_VERSION);
   });
 });

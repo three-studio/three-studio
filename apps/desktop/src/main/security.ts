@@ -17,7 +17,7 @@ const SERVED_SCHEMES = `${ASSET_SCHEME}: ${IMPORT_SCHEME}:`;
  * reach once it is already executing.
  *
  * `blob:` is required in script-src and worker-src — three.js loaders spawn
- * blob workers (DRACO, KTX2) and compiled user scripts are imported as blobs.
+ * blob workers (DRACO, KTX2) and compiled user scripts are loaded as blobs.
  *
  * `'wasm-unsafe-eval'` lets WebAssembly compile, and nothing else: `eval` and
  * `new Function` stay refused. The physics solver and meshopt's decoder are

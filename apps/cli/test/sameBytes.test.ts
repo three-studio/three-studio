@@ -33,7 +33,7 @@ describe('a project exported by the editor, and its checkout built by the comman
     'game/scenes/loading.json',
     'game/scenes/main.json',
     'game/scenes/yard.json',
-    'game/scripts.mjs',
+    'game/scripts.js',
     'index.html',
     'player/main.js',
   ];

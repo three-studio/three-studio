@@ -270,7 +270,7 @@ describe('a status', () => {
 describe('a batch of lines', () => {
   const lines = [
     { level: 'log', text: 'Shout loaded', count: 1 },
-    { level: 'error', text: 'Uncaught Error: late boom (scripts.mjs:57:13)', count: 2 },
+    { level: 'error', text: 'Uncaught Error: late boom (scripts.js:57:13)', count: 2 },
   ];
 
   function log(device: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {

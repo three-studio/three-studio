@@ -207,7 +207,7 @@ describe('a device’s lines', () => {
       lines: [
         { level: 'log', text: 'Shout loaded', count: 1 },
         { level: 'warn', text: 'careful', count: 1 },
-        { level: 'error', text: 'Uncaught Error: late boom (scripts.mjs:57:13)', count: 2 },
+        { level: 'error', text: 'Uncaught Error: late boom (scripts.js:57:13)', count: 2 },
       ],
       dropped: 0,
     });
@@ -217,7 +217,7 @@ describe('a device’s lines', () => {
       { level: 'warn', text: 'careful', count: 1, from: 'iPhone · Safari' },
       {
         level: 'error',
-        text: 'Uncaught Error: late boom (scripts.mjs:57:13)',
+        text: 'Uncaught Error: late boom (scripts.js:57:13)',
         count: 2,
         from: 'iPhone · Safari',
       },

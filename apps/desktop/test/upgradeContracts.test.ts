@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runInThisContext } from 'node:vm';
 import {
   ASSETS_DIR,
   ASSET_META_SUFFIX,
@@ -18,14 +19,13 @@ import {
   Behaviour,
   activateRuntime,
   createRuntimeRegistries,
-  publishScriptApi,
-  scriptClassesOf,
   scriptTypings,
 } from '@three-studio/runtime';
 import { describe, expect, it } from 'vitest';
 import { applyAssetSettings, readAssetMeta } from '../../../packages/project/src/assets/assetScan';
 import { writeScriptTypings } from '../../../packages/project/src/scripts/scripts';
 import { buildScripts, scanAssets } from '../../../packages/project/test/scan';
+import { loadedInPage } from '../../../packages/runtime/test/scriptPage';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
@@ -81,29 +81,23 @@ describe('script typings and tsconfig', () => {
     );
     const { code, errors } = await buildScripts(registries, project);
     expect(errors).toEqual([]);
-    // A module each: one already imported would be handed back as it was.
-    let imports = 0;
-    const load = (): Promise<unknown> => {
-      imports += 1;
-      const source = `${code}\n// ${imports}\n`;
-      return import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
-    };
-
+    // On a page of the version before. The shim is compiled into the bundle at
+    // build time; its check is what turns "a method vanished" into a sentence
+    // instead of a TypeError deep in someone's behaviour — a project's scripts
+    // compiled against version 4 met a page of version 5 this way.
+    const api = { version: SCRIPT_API_VERSION - 1, Behaviour, bundle: undefined };
+    Reflect.set(globalThis, '__STUDIO_SCRIPT_API__', api);
     try {
-      // The shim is compiled into the bundle at build time; its check is what
-      // turns "a method vanished" into a sentence instead of a TypeError deep
-      // in someone's behaviour — a project's scripts compiled against version
-      // 4 met a page of version 5 this way.
-      Reflect.set(globalThis, '__STUDIO_SCRIPT_API__', { version: SCRIPT_API_VERSION - 1, Behaviour });
-      await expect(load()).rejects.toThrow(
+      runInThisContext(code);
+      await expect(api.bundle).rejects.toThrow(
         `These scripts were compiled against version ${SCRIPT_API_VERSION} of the studio API, but version ${SCRIPT_API_VERSION - 1} is running. Rebuild the project's scripts.`,
       );
-
-      publishScriptApi();
-      expect([...scriptClassesOf(await load()).values()].map((type) => type.name)).toEqual(['Door']);
     } finally {
       Reflect.deleteProperty(globalThis, '__STUDIO_SCRIPT_API__');
     }
+
+    // And on this one's.
+    expect([...(await loadedInPage(code)).values()].map((type) => type.name)).toEqual(['Door']);
   });
 
   it('writes the typings it is handed whole, beside the config', async () => {
