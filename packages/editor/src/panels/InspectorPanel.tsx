@@ -26,7 +26,7 @@ import {
   selectSelection,
 } from '../services/documents';
 import { useRegistries } from '../registriesContext';
-import { useServices } from '../servicesContext';
+import { useContributedStores, useServices } from '../servicesContext';
 import { STOP_TO_EDIT, useSceneLocked } from '../state/sceneLock';
 import { DropdownMenu, tooltip } from '@three-studio/ui';
 import { AssetInspector } from './AssetInspector';
@@ -152,11 +152,13 @@ function EntityInspector({ actions }: { actions: AssetFieldActions }) {
 
   // The pane is rebuilt only when the *shape* of the entity changes; ordinary
   // value edits are pushed through `refresh`, which keeps focus and drag state.
-  // The script build revision is part of that shape, so recompiling brings new
-  // script properties into the panel — see the signature below.
-  const scriptRevision = useStore(services.scripts.store, (s) => s.revision);
-  // So are the assets themselves: a dropdown's options are computed when the
-  // pane is built, so importing a texture has to rebuild it or the new file
+  // A module's service may change that shape without the document moving — a
+  // script compiled again declares other properties —, so each change asks for
+  // the signature again, where the pane concerned keys itself by it: the others
+  // are left as they are.
+  const contributed = useContributedStores();
+  // The assets are part of it: a dropdown's options are computed when the pane
+  // is built, so importing a texture has to rebuild it or the new file
   // cannot be chosen without deselecting and selecting again.
   const assetRevision = useStore(services.assets.store, (s) => s.revision);
   // And the project's settings, which a pane may list choices from when it is
@@ -169,20 +171,11 @@ function EntityInspector({ actions }: { actions: AssetFieldActions }) {
   // so the shape that decides a rebuild is the scene's, not an entity's. Both
   // signatures carry what they identify, so one key serves both panes.
   const signature = useMemo(() => {
-    /*
-     * The scene pane has no scripts in it, so the script revision is only on the
-     * entity paths. It used to be read inside `inspectorSignature`, from within
-     * a switch arm — a store lookup buried in a function whose whole job was to
-     * be a pure reading of the schema. It belongs here with the other
-     * revisions, and it has to be here rather than nowhere: recompiling a script
-     * can change which properties it declares without changing their number, and
-     * a shape of the same width would say nothing had moved.
-     */
     if (selection.length === 0) {
       return `${sceneSignature(environment, prefabOpen)}#${assetRevision}`;
     }
     if (entityId !== undefined) {
-      return `${inspectorSignature(registries, services, entityId)}#${assetRevision}#${scriptRevision}`;
+      return `${inspectorSignature(registries, services, entityId)}#${assetRevision}`;
     }
 
     /*
@@ -193,7 +186,7 @@ function EntityInspector({ actions }: { actions: AssetFieldActions }) {
      * selecting a different set of the same shapes is a different pane.
      */
     const shapes = selection.map((id) => `${id}:${inspectorSignature(registries, services, id)}`).join('|');
-    return `${shapes}#${assetRevision}#${scriptRevision}`;
+    return `${shapes}#${assetRevision}`;
     // `componentRevision` moves on every write under `components`, including a
     // slider mid-drag. That costs one string rebuild: the value comes out the
     // same, the effect below does not re-run, and only `refresh()` — which is
@@ -206,7 +199,7 @@ function EntityInspector({ actions }: { actions: AssetFieldActions }) {
     environment,
     prefabOpen,
     entity,
-    scriptRevision,
+    contributed,
     assetRevision,
     settings,
     libraries,

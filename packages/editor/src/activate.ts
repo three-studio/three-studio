@@ -48,6 +48,7 @@ import { BackendChip } from './shell/BackendChip';
 import { DeviceButton } from './shell/DeviceButton';
 import { LayoutButton } from './shell/LayoutButton';
 import { MENU_BAR, MENU_SECTIONS } from './shell/menus';
+import { scriptsService } from './services/scripts';
 import { KERNEL_SETTINGS_CATEGORIES } from './settings/categories';
 import { EngineVersion, SelectionCount } from './shell/StatusBar';
 import { Transport } from './shell/Transport';
@@ -145,8 +146,9 @@ const OVERLAYS: readonly EntityOverlay[] = [
 /**
  * Registers the kernel's commands, menus, toolbar items, panels, viewport
  * tools, panes, Add menu groups, viewport overlays, the Hierarchy's icons,
- * decorations and row buttons, and the asset kinds' views. Disposing takes them
- * out again. It lays nothing over the running game: a module does.
+ * decorations and row buttons, the asset kinds' views, and the scripts' service
+ * in each window. Disposing takes them out again. It lays nothing over the
+ * running game: a module does.
  */
 export function activateEditor(registries: EditorRegistries): Disposable {
   return combineDisposables([
@@ -164,5 +166,6 @@ export function activateEditor(registries: EditorRegistries): Disposable {
     ...KERNEL_DECORATIONS.map((decoration) => registries.hierarchyDecorations.register(decoration)),
     ...KERNEL_ROW_BUTTONS.map((button) => registries.rowButtons.register(button)),
     ...KERNEL_ASSET_KIND_VIEWS.map((view) => registries.assetKindViews.register(view)),
+    registries.windowServices.register(scriptsService),
   ]);
 }

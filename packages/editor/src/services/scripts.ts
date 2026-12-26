@@ -1,19 +1,15 @@
-import { isAssetId, scriptKind } from '@three-studio/core';
-import { SCRIPT_CHANNELS, callHost, type StudioBridge } from '@three-studio/host-api';
-import {
-  loadScriptBundle,
-  type ScriptBundle,
-  type ScriptPropertyDef,
-} from '@three-studio/runtime';
+import { fixedId, isAssetId, scriptKind, type AssetEntry } from '@three-studio/core';
+import { SCRIPT_CHANNELS, callHost } from '@three-studio/host-api';
+import { loadScriptBundle, scriptTypings, type ScriptBundle, type ScriptPropertyDef } from '@three-studio/runtime';
 import { createStore } from 'zustand';
+import { defineWindowService } from './defineWindowService';
 import type { ReadonlyStore } from './store';
 import type { PlayAnswer, WindowService } from './windowService';
 
 export interface ScriptsState {
-  readonly building: boolean;
+  /** What the last build was refused for. The Console says them, and the warnings. */
   readonly errors: readonly string[];
-  readonly warnings: readonly string[];
-  /** Bumped after each successful build so the inspector re-reads properties. */
+  /** Bumped at each build that changed the classes, for the Inspector to read their properties again. */
   readonly revision: number;
   /**
    * The bundle loaded now, whose classes Play hands to the game it runs. `null`
@@ -35,108 +31,115 @@ export interface ScriptsService extends WindowService {
   build(): Promise<boolean>;
   /** Compiles them afresh, so that editing one and pressing Play is the whole loop: no build step to remember. */
   beforePlay(): Promise<PlayAnswer>;
+  /** The fields a script declares, as its class was last compiled; none for one that is not. */
   propertiesFor(assetId: string): Record<string, ScriptPropertyDef>;
-  displayName(assetId: string): string | null;
 }
 
-export function createScriptsService(host: StudioBridge): ScriptsService {
-  const store = createStore<ScriptsState>()(() => ({
-    building: false,
-    errors: [],
-    warnings: [],
-    revision: 0,
-    bundle: null,
-  }));
-  const { getState: get, setState: set } = store;
+export const scriptsService = defineWindowService<ScriptsService>({
+  id: fixedId('windowService', 'scripts'),
+  create({ host, assets, project }, registries) {
+    const store = createStore<ScriptsState>()(() => ({ errors: [], revision: 0, bundle: null }));
+    const { getState: get, setState: set } = store;
 
-  /** Kept alive so stack traces from the running bundle stay resolvable. */
-  let previousBundleUrl: string | null = null;
-  /**
-   * The bundle whose classes are held now — `null` before the first one and once
-   * a failed build has dropped them. A build handing back this same code loads
-   * nothing.
-   */
-  let loadedCode: string | null = null;
+    /** Kept alive so stack traces from the running bundle stay resolvable. */
+    let previousBundleUrl: string | null = null;
+    /**
+     * The bundle whose classes are held now — `null` before the first one and
+     * once a failed build has dropped them. A build handing back this same code
+     * loads nothing.
+     */
+    let loadedCode: string | null = null;
 
-  const buildNow = async (): Promise<boolean> => {
-    set({ building: true, errors: [], warnings: [] });
-    try {
-      const result = await callHost(host, SCRIPT_CHANNELS.build);
-      if (result.errors.length > 0) {
-        // Dropped even on failure. Leaving them in place meant a typo in a
-        // script silently ran the *previous* version, which looks like the
-        // edit simply had no effect.
-        loadedCode = null;
-        set({
-          bundle: null,
-          errors: result.errors,
-          warnings: result.warnings,
-          revision: get().revision + 1,
-        });
-        for (const error of result.errors) console.error(`[script build] ${error}`);
-        return false;
-      }
-
-      // The main process compiles on every call, so code equal to what was
-      // loaded means the sources did not change, and the classes held match
-      // them. Loading it again would discard live state for nothing.
-      if (result.code === loadedCode) {
-        set({ warnings: result.warnings });
-        return true;
-      }
-
-      // Previous classes are dropped first so a deleted script stops resolving.
-      set({ bundle: null });
+    /**
+     * Refused: the classes held go with it. Leaving them in place meant a typo in
+     * a script silently ran the *previous* version, which looks like the edit
+     * simply had no effect.
+     */
+    const refused = (errors: readonly string[]): false => {
+      for (const error of errors) console.error(`[script build] ${error}`);
       loadedCode = null;
-
-      // A blob URL rather than a data URL: sourcemaps resolve, and the CSP
-      // already allows `blob:` in script-src for exactly this.
-      const blob = new Blob([result.code], { type: 'text/javascript' });
-      const url = URL.createObjectURL(blob);
-      // The previous bundle's URL is released only now. Revoking as soon as it
-      // had loaded made devtools unable to fetch the source behind a script's
-      // stack trace, which is the moment it is most wanted.
-      if (previousBundleUrl) URL.revokeObjectURL(previousBundleUrl);
-      previousBundleUrl = url;
-      const bundle = await loadScriptBundle(url);
-      loadedCode = result.code;
-
-      for (const warning of result.warnings) console.warn(`[script build] ${warning}`);
-      set({ bundle, warnings: result.warnings, revision: get().revision + 1 });
-      return true;
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : String(cause);
-      console.error(`[script build] ${message}`);
-      set({ errors: [message] });
+      set({ bundle: null, errors, revision: get().revision + 1 });
       return false;
-    } finally {
-      set({ building: false });
-    }
-  };
-  /** The last build asked for. Never rejects: what failed is in the store. */
-  let last: Promise<boolean> = Promise.resolve(true);
+    };
 
-  const service: ScriptsService = {
-    store,
+    const buildNow = async (): Promise<boolean> => {
+      try {
+        const { code, errors, warnings } = await callHost(host, SCRIPT_CHANNELS.build);
+        if (errors.length > 0) return refused(errors);
 
-    build: () => (last = last.then(buildNow)),
+        // The main process compiles on every call, so code equal to what was
+        // loaded means the sources did not change, and the classes held match
+        // them. Loading it again would discard live state for nothing — and a
+        // Play of unchanged scripts redraws nothing that follows this store.
+        if (code === loadedCode) return true;
 
-    async beforePlay() {
-      if (await service.build()) return { ok: true, kind: scriptKind.id, bundle: get().bundle };
-      // Refused rather than started, as Unity refuses to enter play mode on a
-      // compile error: started anyway, Play would run a build that does not
-      // match the code on screen. The errors are in the Console already, where
-      // the build wrote them.
-      const { length } = get().errors;
-      return {
-        ok: false,
-        title: 'Scripts did not compile',
-        description: `${length} ${length === 1 ? 'error' : 'errors'}, listed in the Console.`,
-      };
-    },
+        // A blob URL rather than a data URL: sourcemaps resolve, and the CSP
+        // already allows `blob:` in script-src for exactly this.
+        const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+        // The previous bundle's URL is released only now. Revoking as soon as it
+        // had loaded made devtools unable to fetch the source behind a script's
+        // stack trace, which is the moment it is most wanted.
+        if (previousBundleUrl) URL.revokeObjectURL(previousBundleUrl);
+        previousBundleUrl = url;
+        const bundle = await loadScriptBundle(url);
+        loadedCode = code;
 
-    propertiesFor: (assetId) => (isAssetId(assetId) ? get().bundle?.classes.get(assetId)?.properties : undefined) ?? {},
-    displayName: (assetId) => (isAssetId(assetId) ? get().bundle?.classes.get(assetId)?.name : undefined) ?? null,
-  };
-  return service;
-}
+        for (const warning of warnings) console.warn(`[script build] ${warning}`);
+        set({ bundle, errors: [], revision: get().revision + 1 });
+        return true;
+      } catch (cause) {
+        return refused([cause instanceof Error ? cause.message : String(cause)]);
+      }
+    };
+    /** The last build asked for. Never rejects: what failed is in the store. */
+    let last: Promise<boolean> = Promise.resolve(true);
+
+    const service: ScriptsService = {
+      store,
+
+      build: () => (last = last.then(buildNow)),
+
+      async beforePlay() {
+        if (await service.build()) return { ok: true, kind: scriptKind.id, bundle: get().bundle };
+        // Refused rather than started, as Unity refuses to enter play mode on a
+        // compile error: started anyway, Play would run a build that does not
+        // match the code on screen. The errors are in the Console already, where
+        // the build wrote them.
+        const { length } = get().errors;
+        return {
+          ok: false,
+          title: 'Scripts did not compile',
+          description: `${length} ${length === 1 ? 'error' : 'errors'}, listed in the Console.`,
+        };
+      },
+
+      propertiesFor: (assetId) => (isAssetId(assetId) ? get().bundle?.classes.get(assetId)?.properties : undefined) ?? {},
+    };
+
+    /** The scripts the last build was asked for, each the entry the assets then held. */
+    let built: readonly AssetEntry[] = [];
+    // One came, changed, moved or went, whoever did it: the Inspector draws a
+    // script's declared properties from its compiled class, so a field declared
+    // in another program shows without a Play. An entry nothing changed is the
+    // same object, so this compares no contents.
+    assets.store.subscribe((now, before) => {
+      if (now.manifest === before.manifest) return;
+      const listed = assets.byKind(scriptKind.id);
+      if (listed.length === built.length && listed.every((entry, at) => entry === built[at])) return;
+      built = listed;
+      void service.build();
+    });
+
+    // The typings, for an editor of the author's own, written from the registries
+    // this window runs: the main process activates no runtime part, and cannot
+    // know what a module gives scripts. Once, as the project opens. An aid and
+    // not the project: one that cannot be written leaves the project open.
+    const stop = project.store.subscribe(({ summary }) => {
+      if (summary === null) return;
+      stop();
+      void callHost(host, SCRIPT_CHANNELS.writeTypings, scriptTypings(registries)).catch(() => undefined);
+    });
+
+    return service;
+  },
+});

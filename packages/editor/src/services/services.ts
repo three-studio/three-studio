@@ -38,7 +38,6 @@ export function watchServices(services: EditorServices, listener: () => void): (
     services.project.store,
     services.assets.store,
     services.import.store,
-    services.scripts.store,
     services.devices.store,
     services.layout.store,
     services.ui.store,

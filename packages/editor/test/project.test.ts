@@ -1,69 +1,20 @@
 import {
-  PROJECT_FORMAT_VERSION,
   createEmptyScene,
   defaultSettings,
   fixedId,
   serializeScene,
   type AssetEntry,
-  type AssetId,
   type OpenProject,
   type ProjectContents,
   type RefusedFile,
 } from '@three-studio/core';
-import { scriptTypings } from '@three-studio/runtime';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { builtInRegistries } from './registries';
-import { assetsHost, testHost, testServices, type HeldAssets } from './services';
+import { assetsHost, opened, testHost, testServices, type HeldAssets } from './services';
 
 const registries = builtInRegistries();
 
-/*
- * A project the window opens is the window's from then on: the scripts' typings
- * are written into it from the registries the window runs, the only place that
- * knows what a module gives scripts, since the main process activates no
- * runtime part.
- */
-
-/** A project opened on `sceneJson`, as the main process answers. */
-function opened(sceneJson: string): OpenProject {
-  const sceneId = fixedId('scene', 'main');
-  return {
-    summary: { name: 'Typed', path: '/projects/typed', lastOpenedAt: 1 },
-    project: {
-      version: PROJECT_FORMAT_VERSION,
-      name: 'Typed',
-      engineVersion: '0.6.0',
-      startScene: sceneId,
-      settings: {},
-    },
-    scenes: [{ id: sceneId, name: 'main', path: 'scenes/main.scene.json', shadowedBy: null }],
-    refusedScenes: [],
-    sceneId,
-    scenePath: 'scenes/main.scene.json',
-    sceneJson,
-  };
-}
-
-/** What the window asks of the main process as it opens a project, none of it settling but the typings' write. */
-function host() {
-  const pending = () => new Promise<never>(() => {});
-  return testHost({
-    'assets:list': pending,
-    'contributed:scripts.writeTypings': undefined,
-  });
-}
-
 describe('a project opened in the window', () => {
-  it('has the main process write the script typings of the registries the window runs, once', () => {
-    const window = host();
-    const { project } = testServices({ registries, host: window.bridge });
-
-    project.adopt(opened(serializeScene(registries, createEmptyScene())));
-
-    const typings = window.invoked.filter(([name]) => name === 'contributed:scripts.writeTypings');
-    expect(typings).toEqual([['contributed:scripts.writeTypings', [scriptTypings(registries)]]]);
-  });
-
   it('asks for the project the window was opened for, on its scene, and names no folder', async () => {
     const window = testHost({ 'project:open': () => new Promise<never>(() => {}) }, { projectPath: '/projects/typed', sceneId: fixedId('scene', 'boss') });
     const { project } = testServices({ registries, host: window.bridge });
@@ -93,29 +44,23 @@ describe('a project opened in the window', () => {
  */
 describe('a project changed under the window', () => {
   const MAIN = fixedId('scene', 'main');
-  const SPIN = fixedId('asset', 'Spin');
-  const TURN = fixedId('asset', 'Turn');
   const base = opened(serializeScene(registries, { ...createEmptyScene(), id: MAIN }));
   const { project: file, scenes, refusedScenes } = base;
   const contents: ProjectContents = { project: file, scenes, refusedScenes };
 
-  function script(id: AssetId, modifiedAt = 1, path = `assets/scripts/${id}.ts`): AssetEntry {
-    return {
-      id,
-      name: id,
-      kind: 'script',
-      path,
-      folder: 'scripts',
-      sizeBytes: 1,
-      modifiedAt,
-      importedAt: 1,
-      hash: `${modifiedAt}`,
-      settings: { kind: 'script' },
-      importedPath: null,
-    };
-  }
-
-  const brick: AssetEntry = { ...script(fixedId('asset', 'brick')), kind: 'material', path: 'assets/brick.material.json', settings: defaultSettings(registries, 'material') };
+  const brick: AssetEntry = {
+    id: fixedId('asset', 'brick'),
+    name: 'brick',
+    kind: 'material',
+    path: 'assets/brick.material.json',
+    folder: '',
+    sizeBytes: 1,
+    modifiedAt: 1,
+    importedAt: 1,
+    hash: '1',
+    settings: defaultSettings(registries, 'material'),
+    importedPath: null,
+  };
 
   /** A refused file, as the scan names it. */
   const refusal = (path: string, message = 'is not JSON'): RefusedFile => ({
@@ -126,10 +71,9 @@ describe('a project changed under the window', () => {
   async function windowOn(held: HeldAssets = {}, open: OpenProject = base) {
     const host = assetsHost(
       () => held,
-      () => ({ 'contributed:scripts.writeTypings': undefined, 'project:saveScene': undefined }),
+      () => ({ 'project:saveScene': undefined }),
     );
     const services = testServices({ registries, host: host.bridge });
-    const build = vi.spyOn(services.scripts, 'build').mockResolvedValue(true);
     const warned: string[] = [];
     const warn = vi.spyOn(console, 'warn').mockImplementation((line) => void warned.push(String(line)));
     onTestFinished(() => warn.mockRestore());
@@ -140,7 +84,6 @@ describe('a project changed under the window', () => {
     return {
       ...services,
       host,
-      build,
       /** The files said to be unreadable, by path, each time it was said. */
       named: () => warned.map((line) => line.split(/[:\n]/)[0]),
       toasts: () => services.notifications.store.getState().toasts.map((toast) => toast.title),
@@ -212,29 +155,6 @@ describe('a project changed under the window', () => {
     host.tell({ refused: [old, refusal('assets/copy.png.meta.json')] });
     host.tell({ refused: [old, refusal('assets/copy.png.meta.json', 'is another file')] });
     expect(named().slice(5)).toEqual(['assets/copy.png.meta.json', 'assets/copy.png.meta.json']);
-  });
-
-  it('has its scripts built when one is there, comes, changes, moves or goes, and for nothing else', async () => {
-    const { host, build } = await windowOn({ assets: [script(SPIN), brick] });
-    expect(build).toHaveBeenCalledTimes(1);
-    const built = (change: Parameters<typeof host.tell>[0]): number => {
-      build.mockClear();
-      host.tell(change);
-      return build.mock.calls.length;
-    };
-
-    expect(built({ entries: [{ ...brick, modifiedAt: 2 }] })).toBe(0);
-    expect(built({ folders: ['scripts'] })).toBe(0);
-    expect(built({ entries: [script(TURN), { ...brick, modifiedAt: 3 }] })).toBe(1);
-    expect(built({ entries: [script(TURN, 2)] })).toBe(1);
-    expect(built({ entries: [script(TURN, 2, 'assets/Turn.ts')] })).toBe(1);
-    expect(built({ removed: [TURN] })).toBe(1);
-    expect(built({ removed: [brick.id] })).toBe(0);
-  });
-
-  it('builds nothing for a project without a script', async () => {
-    const { build } = await windowOn({ assets: [brick], documents: {} });
-    expect(build).not.toHaveBeenCalled();
   });
 });
 

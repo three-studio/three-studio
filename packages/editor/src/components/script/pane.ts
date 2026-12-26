@@ -1,5 +1,6 @@
 import { assetChoices, specFor } from '../../inspector/declaredFields';
 import { extendPane } from '../../inspector/fields';
+import { scriptsService } from '../../services/scripts';
 
 /**
  * A script's pane is derived from its fields: its script, as an asset slot.
@@ -18,7 +19,7 @@ export const pane = extendPane('script', {
     props: (_row, script, services) =>
       script.assetId === null
         ? []
-        : Object.entries(services.scripts.propertiesFor(script.assetId)).map(([key, def]) => {
+        : Object.entries(scriptsService.of(services).propertiesFor(script.assetId)).map(([key, def]) => {
             const spec = specFor({ ...def, key }, ['props', key]);
             // The project's assets of the kind it names, read when the pane is
             // built, as every dropdown of what exists is.
@@ -31,5 +32,5 @@ export const pane = extendPane('script', {
   // rows are derived once per key, and a recompile can change which properties
   // it declares without changing the script it is.
   paneKey: (script, services) =>
-    script.assetId === null ? '' : `${script.assetId}@${services.scripts.store.getState().revision}`,
+    script.assetId === null ? '' : `${script.assetId}@${scriptsService.of(services).store.getState().revision}`,
 });

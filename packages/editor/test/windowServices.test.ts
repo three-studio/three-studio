@@ -77,6 +77,24 @@ describe('a service a module gives the window', () => {
     expect(first.contributed).not.toContain(counter.of(second));
   });
 
+  it('is handed the registries its window runs, which say what every module gives', () => {
+    const registries = builtInRegistries();
+    let handed: unknown = null;
+    registries.windowServices.register(
+      defineWindowService({
+        id: fixedId('windowService', 'reader'),
+        create(_, given) {
+          handed = given;
+          return {};
+        },
+      }),
+    );
+
+    testServices({ registries });
+
+    expect(handed).toBe(registries);
+  });
+
   it('costs its module and nothing else when it throws, which is said once', () => {
     const { registries, lamp } = lampIn();
     const broken = defineWindowService({

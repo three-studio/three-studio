@@ -1,8 +1,23 @@
-import type { ScriptBuildResult } from '@three-studio/host-api';
+import {
+  createEmptyScene,
+  createEntity,
+  createMeshComponent,
+  defaultSettings,
+  fixedId,
+  scriptType,
+  serializeScene,
+  type AssetEntry,
+  type AssetId,
+} from '@three-studio/core';
+import type { ScriptBuildResult, StudioBridge } from '@three-studio/host-api';
+import { scriptTypings } from '@three-studio/runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createScriptsService, type ScriptsService } from '../src/services/scripts';
+import { sceneWith } from '../../core/test/fixtures';
 import { scriptPage } from '../../runtime/test/scriptPage';
-import { testHost } from './services';
+import { inspectorSignature } from '../src/inspector/buildInspector';
+import { scriptsService, type ScriptsService } from '../src/services/scripts';
+import { builtInRegistries } from './registries';
+import { assetsHost, opened, testHost, testServices } from './services';
 
 /*
  * What Play runs. The main process compiles on every call, and the window tells
@@ -10,6 +25,8 @@ import { testHost } from './services';
  *
  * A load is counted where the bundle is turned into a URL.
  */
+
+const registries = builtInRegistries();
 
 let answers: ScriptBuildResult[] = [];
 let loads = 0;
@@ -21,6 +38,9 @@ function build(name: string, overrides: Partial<ScriptBuildResult> = {}): Script
   return { code, errors: [], warnings: [], scriptCount: 1, ...overrides };
 }
 
+/** The scripts' service of a window on this host. */
+const serviceOn = (host: StudioBridge): ScriptsService => scriptsService.of(testServices({ registries, host }));
+
 async function run(result: ScriptBuildResult): Promise<boolean> {
   answers.push(result);
   return service.build();
@@ -30,7 +50,7 @@ beforeEach(() => {
   answers = [];
   loads = 0;
   // A service of its own for each case: what was loaded is the service's.
-  service = createScriptsService(
+  service = serviceOn(
     testHost({
       'contributed:scripts.build': () => {
         const next = answers.shift();
@@ -95,7 +115,7 @@ describe('Play’s scripts', () => {
   it('builds one at a time, so that what a build leaves is there when it answers', async () => {
     const asked: string[] = [];
     const finish: ((result: ScriptBuildResult) => void)[] = [];
-    service = createScriptsService(
+    service = serviceOn(
       testHost({
         'contributed:scripts.build': () => {
           asked.push('build');
@@ -116,5 +136,107 @@ describe('Play’s scripts', () => {
     finish[1]?.(build('B'));
     expect(await play).toBe(true);
     expect(loads).toBe(2);
+  });
+});
+
+/*
+ * What the window does with the scripts by itself: their typings, for an editor
+ * of the author's own, written from the registries this window runs — the main
+ * process activates no runtime part, and cannot know what a module gives
+ * scripts —, and a compile as they change, since the Inspector shows the fields
+ * each declares today.
+ */
+describe('a project open in the window', () => {
+  const SPIN = fixedId('asset', 'Spin');
+  const TURN = fixedId('asset', 'Turn');
+
+  function script(id: AssetId, modifiedAt = 1, path = `assets/scripts/${id}.ts`): AssetEntry {
+    return {
+      id,
+      name: id,
+      kind: 'script',
+      path,
+      folder: 'scripts',
+      sizeBytes: 1,
+      modifiedAt,
+      importedAt: 1,
+      hash: `${modifiedAt}`,
+      settings: { kind: 'script' },
+      importedPath: null,
+    };
+  }
+
+  const brick: AssetEntry = {
+    ...script(fixedId('asset', 'brick')),
+    kind: 'material',
+    path: 'assets/brick.material.json',
+    settings: defaultSettings(registries, 'material'),
+  };
+
+  /** A window open on a project that holds these, and each compile it asked for. */
+  async function windowOn(...assets: readonly AssetEntry[]) {
+    const host = assetsHost(
+      () => ({ assets }),
+      () => ({ 'contributed:scripts.writeTypings': undefined }),
+    );
+    const services = testServices({ registries, host: host.bridge });
+    const compiled = vi.spyOn(scriptsService.of(services), 'build').mockResolvedValue(true);
+    services.project.adopt(opened(serializeScene(registries, createEmptyScene())));
+    await services.assets.reached(1);
+    return { services, host, compiled };
+  }
+
+  it('has its scripts compiled when one is there, comes, changes, moves or goes, and for nothing else', async () => {
+    const { host, compiled } = await windowOn(script(SPIN), brick);
+    expect(compiled).toHaveBeenCalledTimes(1);
+    const compiledAfter = (change: Parameters<typeof host.tell>[0]): number => {
+      compiled.mockClear();
+      host.tell(change);
+      return compiled.mock.calls.length;
+    };
+
+    expect(compiledAfter({ entries: [{ ...brick, modifiedAt: 2 }] })).toBe(0);
+    expect(compiledAfter({ folders: ['scripts'] })).toBe(0);
+    expect(compiledAfter({ entries: [script(TURN), { ...brick, modifiedAt: 3 }] })).toBe(1);
+    expect(compiledAfter({ entries: [script(TURN, 2)] })).toBe(1);
+    expect(compiledAfter({ entries: [script(TURN, 2, 'assets/Turn.ts')] })).toBe(1);
+    expect(compiledAfter({ removed: [TURN] })).toBe(1);
+    expect(compiledAfter({ removed: [brick.id] })).toBe(0);
+  });
+
+  it('has nothing compiled when it holds no script', async () => {
+    const { compiled } = await windowOn(brick);
+
+    expect(compiled).not.toHaveBeenCalled();
+  });
+
+  it('has the typings of the registries this window runs written once, as it opens', async () => {
+    const { services, host } = await windowOn(script(SPIN));
+    const { project, scenes } = services.project.store.getState();
+    if (project === null) throw new Error('the project is not open');
+
+    // What a window told of its project's files hears again and again.
+    services.project.adoptContents({ project: { ...project, name: 'Renamed' }, scenes: [...scenes], refusedScenes: [] });
+
+    expect(host.invoked.filter(([name]) => name === 'contributed:scripts.writeTypings')).toEqual([
+      ['contributed:scripts.writeTypings', [scriptTypings(registries)]],
+    ]);
+  });
+});
+
+describe('the Inspector, once the scripts are compiled again', () => {
+  it('shows a scripted entity’s fields anew, and leaves the pane of one without a script', async () => {
+    const services = testServices({ registries, host: testHost({ 'contributed:scripts.build': build('A') }).bridge });
+    const crate = createEntity('Crate', [createMeshComponent('box')]);
+    const door = createEntity('Door', [{ ...scriptType.create(), assetId: fixedId('asset', 'Door') }]);
+    services.documents.load(sceneWith([crate, door]));
+    const panes = () => [crate, door].map(({ entity }) => inspectorSignature(registries, services, entity.id));
+    const [crateBefore, doorBefore] = panes();
+
+    await scriptsService.of(services).build();
+
+    const [crateAfter, doorAfter] = panes();
+    expect(crateAfter).toBe(crateBefore);
+    expect(doorAfter).not.toBe(doorBefore);
   });
 });

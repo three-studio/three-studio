@@ -20,6 +20,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { nest, sceneWith } from '../../core/test/fixtures';
 import { paneEntriesFor } from '../src/inspector/panes';
 import { SCENE_SCHEMA } from '../src/inspector/schema';
+import { scriptsService } from '../src/services/scripts';
 import { panesIn } from './panes';
 import { builtInRegistries } from './registries';
 import { seed, testServices } from './services';
@@ -387,10 +388,10 @@ describe('the script\'s pane', () => {
     class Door extends Behaviour {
       static override properties = properties;
     }
-    const { scripts } = services;
+    const scripts = scriptsService.of(services);
     seed(scripts.store, { bundle: new ScriptBundle(new Map([[DOOR, Door]])), revision: scripts.store.getState().revision + 1 });
   };
-  afterEach(() => seed(services.scripts.store, { bundle: null }));
+  afterEach(() => seed(scriptsService.of(services).store, { bundle: null }));
 
   it('is its script, as an asset slot, then a row per property the script declares', () => {
     expect(rows(scriptType.create())).toEqual([{ params: { view: 'asset', assetKind: 'script' }, path: ['assetId'], label: 'Script' }]);

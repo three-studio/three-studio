@@ -3,14 +3,14 @@ import { noArguments, nothing, oneArgument, text, twoArguments } from './channel
 import type { ContributedChannel } from './contributed';
 
 export interface ScriptBuildResult {
-  /** ES module source, imported by the renderer as a blob. */
+  /** One classic script, which the window loads from a blob and which leaves its classes there. */
   code: string;
   errors: string[];
   warnings: string[];
   scriptCount: number;
 }
 
-/** The scripts compiled into one module, with what the compiler said. */
+/** The scripts compiled into one file, with what the compiler said. */
 export function decodeScriptBuildResult(value: unknown, path: DecodePath = []): Decoded<ScriptBuildResult> {
   const result = new RecordReader(value, path);
   return result.done({
@@ -23,7 +23,7 @@ export function decodeScriptBuildResult(value: unknown, path: DecodePath = []): 
 
 /** What a window asks of the open project's scripts. */
 export const SCRIPT_CHANNELS = {
-  /** Compiles every script in the project into one module. */
+  /** Compiles every script in the project into one file. */
   build: { name: fixedId('channel', 'scripts.build'), args: noArguments(), reply: decodeScriptBuildResult },
   /**
    * Creates a script file from a template, of that class name, in that folder —

@@ -3,8 +3,10 @@ import { createOverlayStack } from '@three-studio/ui';
 import { onTestFinished, vi } from 'vitest';
 import type { StoreApi } from 'zustand';
 import {
+  PROJECT_FORMAT_VERSION,
   assertDefined,
   emptyManifest,
+  fixedId,
   readDocument,
   unwrap,
   writeDocument,
@@ -13,6 +15,7 @@ import {
   type AssetId,
   type LibraryKind,
   type LibraryTexts,
+  type OpenProject,
   type RefusedFile,
 } from '@three-studio/core';
 import type { EditorRegistries } from '../src/registries';
@@ -78,6 +81,26 @@ export function testHost(answers: Readonly<Record<string, unknown>> = {}, identi
     sent,
     invoked,
     fire: (name, value) => listeners.get(name)?.forEach((listener) => listener(value)),
+  };
+}
+
+/** A project opened on `sceneJson`, as the main process answers. */
+export function opened(sceneJson: string): OpenProject {
+  const sceneId = fixedId('scene', 'main');
+  return {
+    summary: { name: 'Typed', path: '/projects/typed', lastOpenedAt: 1 },
+    project: {
+      version: PROJECT_FORMAT_VERSION,
+      name: 'Typed',
+      engineVersion: '0.6.0',
+      startScene: sceneId,
+      settings: {},
+    },
+    scenes: [{ id: sceneId, name: 'main', path: 'scenes/main.scene.json', shadowedBy: null }],
+    refusedScenes: [],
+    sceneId,
+    scenePath: 'scenes/main.scene.json',
+    sceneJson,
   };
 }
 

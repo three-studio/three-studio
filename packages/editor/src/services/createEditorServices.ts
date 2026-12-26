@@ -16,7 +16,6 @@ import { createDocumentsService } from './documents';
 import { createImportService } from './import';
 import { createLayoutService } from './layout';
 import { createNotificationsService } from './notifications';
-import { createScriptsService } from './scripts';
 import { createSettingsService } from './settings';
 import { createShortcutsService } from './createShortcutsService';
 import type { EditorServices } from './services';
@@ -55,12 +54,11 @@ export function createEditorServices(
   const notifications = createNotificationsService();
   const console = createConsoleService();
   const settings = createSettingsService(registries, console, host);
-  const scripts = createScriptsService(host);
   const assets = createAssetsService(registries, host);
   const play = createPlayService({ assets, notifications });
   const documents = createDocumentsService({ registries, play, assets, notifications });
   const dialogs = createDialogsService();
-  const project = createProjectService(registries, host, { settings, assets, scripts, notifications, documents, dialogs, play });
+  const project = createProjectService(registries, host, { settings, assets, notifications, documents, dialogs, play });
   const contributed: WindowService[] = [];
   const services: EditorServices = {
     host,
@@ -69,7 +67,6 @@ export function createEditorServices(
     dialogs,
     console,
     settings,
-    scripts,
     assets,
     play,
     documents,
@@ -83,7 +80,7 @@ export function createEditorServices(
     contributed,
   };
   for (const definition of registries.windowServices.values()) {
-    const service = contained(console, { kind: 'window service', id: definition.id }, () => definition.make(services), null);
+    const service = contained(console, { kind: 'window service', id: definition.id }, () => definition.make(services, registries), null);
     if (service !== null) contributed.push(service);
   }
   return services;

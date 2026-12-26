@@ -10,7 +10,6 @@ import type { LayoutService } from '../services/layout';
 import type { NotificationsService } from '../services/notifications';
 import type { PlayService } from '../services/play';
 import type { ProjectService } from '../services/project';
-import type { ScriptsService } from '../services/scripts';
 import type { SettingsService } from '../services/settings';
 import type { ShortcutsService } from '../services/shortcuts';
 import type { UiService } from '../services/ui';
@@ -41,8 +40,6 @@ export interface ViewportServices {
   readonly assets: AssetsService;
   /** The import dialog. */
   readonly import: ImportService;
-  /** The project's scripts, compiled and imported. */
-  readonly scripts: ScriptsService;
   /** The device server as this window follows it, and its own launches. */
   readonly devices: DevicesService;
   /** The dock and its arrangements: the one in use, the ones saved under a name. */

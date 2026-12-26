@@ -28,14 +28,19 @@ export function useServicesWhile(watching: boolean): void {
   useEffect(() => (watching ? watchServices(services, rerender) : undefined), [services, watching]);
 }
 
-/** Renders the caller again when a module's service changes: for a view that asks modules' code about what it draws. */
-export function useContributedStores(): void {
+/**
+ * Renders the caller again when a module's service changes: for a view that asks
+ * modules' code about what it draws. A count of those changes, for what it keeps
+ * between two renders.
+ */
+export function useContributedStores(): number {
   const services = useServices();
-  const [, rerender] = useReducer((count: number) => count + 1, 0);
+  const [changes, rerender] = useReducer((count: number) => count + 1, 0);
   useEffect(() => {
     const stops = contributedStores(services).map((store) => store.subscribe(rerender));
     return () => {
       for (const stop of stops) stop();
     };
   }, [services]);
+  return changes;
 }

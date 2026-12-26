@@ -292,12 +292,12 @@ export class PlaySession {
       const settings = this.services.settings.store.getState().project;
       play.setRunning(inputs);
 
-      // What has to be made before a world can be — the scripts, compiled —,
-      // asked of every service at once. Before the world, and not as it starts:
-      // a class must be there when the first behaviour is made, and a refusal
-      // must start nothing.
-      const { contributed, project, scripts } = this.services;
-      const answers = await Promise.all([scripts, ...contributed].map((service) => service.beforePlay?.()));
+      // What a module has to make before a world can be, as the scripts are
+      // compiled: asked of every service at once. Before the world, and not as it
+      // starts: a class must be there when the first behaviour is made, and a
+      // refusal must start nothing.
+      const { contributed, project } = this.services;
+      const answers = await Promise.all(contributed.map((service) => service.beforePlay?.()));
       if (!current()) return;
       const bundles = new Map<AssetKind, unknown>();
       for (const answer of answers) {

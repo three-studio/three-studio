@@ -151,6 +151,7 @@ function windowOnMain() {
     sceneId: MAIN.id,
     scenePath: MAIN.path,
   });
+  const opening = host.invoked.length;
   services.documents.load({ ...createEmptyScene('Main'), id: MAIN.id });
   const wall = addEntity(services.documents, named('Wall'));
   services.documents.sceneSaved(services.documents.store.getState().scene.revision);
@@ -164,8 +165,8 @@ function windowOnMain() {
     crateRoot: crate.entity.id,
     documents,
     sceneInAddress,
-    /** The calls the window made, by wire name, in order. */
-    calls: () => host.invoked.map(([name]) => name),
+    /** The calls the window made since it opened, by wire name, in order. */
+    calls: () => host.invoked.slice(opening).map(([name]) => name),
     toasts: () => services.notifications.store.getState().toasts.map((toast) => toast.title),
     /** The scene edited, a prefab open over it and edited, and the game running. */
     busy(): void {
