@@ -55,7 +55,7 @@ import { Group, PerspectiveCamera, Vector3 } from 'three/webgpu';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { builtInRegistries as backendRegistries } from '../apps/desktop/test/registries';
-import { readBuild } from '../apps/player/src/manifest';
+import { readBuild, readManifest } from '../apps/player/src/manifest';
 import { contextFor, currentContext } from '../packages/editor/src/commands/command';
 import { addEntity } from '../packages/editor/src/commands/sceneCommands';
 import { contributedStores, watchServices } from '../packages/editor/src/services/services';
@@ -859,14 +859,11 @@ describe('a module’s asset kind where projects are opened', () => {
     const { registries, project, outputDir } = await notebook('shipped');
     const everything = { ...assertDefined(buildProfiles.default[0], 'the default profile'), includeAllAssets: true };
     await project.exportBuild(everything, outputDir, () => undefined);
-    const text = await readFile(join(outputDir, ...BUILD_LAYOUT.manifest.split('/')), 'utf8');
+    const build = readManifest(await readFile(join(outputDir, ...BUILD_LAYOUT.manifest.split('/')), 'utf8'));
+    expect(Object.keys(build.libraries)).toEqual(['probe.note']);
 
-    const { libraries } = readBuild(registries, text);
-    expect([...documentsOf(libraries, probeNoteKind).values()]).toEqual([saying('shipped')]);
-
-    const without = readBuild(backendRegistries(), text);
-    expect(Object.keys(without.manifest.libraries)).toEqual(['probe.note']);
-    expect([...without.libraries.keys()]).toEqual([]);
+    expect([...documentsOf(readBuild(registries, build).libraries, probeNoteKind).values()]).toEqual([saying('shipped')]);
+    expect([...readBuild(backendRegistries(), build).libraries.keys()]).toEqual([]);
   });
 
   it('ships the note a placed sign names and the tape that note names, and no other of either', async () => {
@@ -884,13 +881,13 @@ describe('a module’s asset kind where projects are opened', () => {
 
     await project.exportBuild(assertDefined(buildProfiles.default[0], 'the default profile'), outputDir, () => undefined);
 
-    const build = readBuild(registries, await readFile(join(outputDir, ...BUILD_LAYOUT.manifest.split('/')), 'utf8'));
-    expect([...documentsOf(build.libraries, probeNoteKind)]).toEqual([[NOTE, listen]]);
-    expect(Object.keys(build.manifest.assets)).toEqual([voice]);
+    const build = readManifest(await readFile(join(outputDir, ...BUILD_LAYOUT.manifest.split('/')), 'utf8'));
+    expect([...documentsOf(readBuild(registries, build).libraries, probeNoteKind)]).toEqual([[NOTE, listen]]);
+    expect(Object.keys(build.assets)).toEqual([voice]);
   });
 
   it('ships every cue in the one file of their kind, a scene naming it or not, and reports what its part warned of', async () => {
-    const { registries, project, outputDir } = await notebook('named by nothing');
+    const { project, outputDir } = await notebook('named by nothing');
     const cues = join(project.path, 'assets', 'probe-cues');
     await writeFile(join(cues, 'Blank.cue'), '\n');
     await writeFile(join(cues, 'Entrance.cue'), 'on stage\n');
@@ -899,7 +896,7 @@ describe('a module’s asset kind where projects are opened', () => {
 
     expect(warnings).toEqual(['assets/probe-cues/Blank.cue — says nothing']);
     const manifestFile = join(outputDir, ...BUILD_LAYOUT.manifest.split('/'));
-    const { manifest: build } = readBuild(registries, await readFile(manifestFile, 'utf8'));
+    const build = readManifest(await readFile(manifestFile, 'utf8'));
     const { manifest } = await project.listAssets();
     const idOf = (name: string) => assertDefined(manifest.assets.find((asset) => asset.name === name), name).id;
     const file = assertDefined(build.bundles['probe.cue'], 'the cues’ one file');

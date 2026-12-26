@@ -21,6 +21,7 @@ function manifest(overrides: Partial<BuildManifest> = {}): BuildManifest {
   return {
     formatVersion: BUILD_FORMAT_VERSION,
     title: 'Races',
+    modules: null,
     settings: { 'rendering.exposure': 1.5 },
     scenes: [{ id: fixedId('scene', 'main'), name: 'Main', path: 'scenes/main.json' }],
     assets: {},

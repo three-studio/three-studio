@@ -23,6 +23,7 @@ const main = { id: fixedId('scene', 'main'), name: 'Main', path: 'scenes/main.1a
 const manifest = (): BuildManifest => ({
   formatVersion: BUILD_FORMAT_VERSION,
   title: 'Races',
+  modules: ['trails', 'sparks'],
   settings: { 'rendering.exposure': 1.5, 'weather.wind': { speed: 3 } },
   scenes: [main],
   assets: { brick: 'assets/textures/brick.1a2b3c4d.png' },
@@ -42,6 +43,11 @@ const faults = (value: unknown): string[] => {
 describe('build.json', () => {
   it('is read back as it was written, what only the registries can read passed on as JSON', () => {
     expect(unwrap(read(manifest()), 'build.json')).toEqual(manifest());
+  });
+
+  it('names no module where it runs on every one the player has, as a launch does', () => {
+    expect(unwrap(read({ ...manifest(), modules: null }), 'build.json').modules).toBeNull();
+    expect(faults({ ...manifest(), modules: 'sparks' })).toEqual([expect.stringMatching(/^field\.invalid modules: expected /)]);
   });
 
   it('of another format is refused first and alone, saying what to do', () => {

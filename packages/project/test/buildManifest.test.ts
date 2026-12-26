@@ -49,6 +49,7 @@ function asset(
 function contents(overrides: Partial<ManifestContents> = {}): ManifestContents {
   return {
     title: 'Game',
+    modules: null,
     settings: {},
     scenes: [{ id: fixedId('scene', 'main'), name: 'Main', path: 'scenes/main.json' }],
     assets: [],
@@ -95,7 +96,7 @@ describe('assembling build.json', () => {
   });
 
   it('leaves out a kind with nothing to ship, and is read back whole by the player’s decoder', () => {
-    const build = assembleManifest(contents({ libraries: { material: {}, prefab: { crate: { version: 3 } } } }));
+    const build = assembleManifest(contents({ modules: ['trails', 'sparks'], libraries: { material: {}, prefab: { crate: { version: 3 } } } }));
     expect(build.libraries).toEqual({ prefab: { crate: { version: 3 } } });
     expect(build.bundles).toEqual({});
     expect(unwrap(decodeBuildManifest(JSON.parse(JSON.stringify(build))), 'build.json')).toEqual(build);

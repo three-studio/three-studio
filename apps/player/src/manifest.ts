@@ -19,8 +19,8 @@ import {
 } from '@three-studio/core';
 
 /*
- * `build.json`, read by the player: its structure first, then what only this
- * player's registries can read of it.
+ * `build.json`, read by the player: its structure first, which names the modules
+ * the game runs on, then what only the registries they fill can read of it.
  *
  * Whatever is refused stops the game, named under the file and at its place. A
  * half uploaded folder or a page a server answered in the manifest's place used
@@ -29,20 +29,21 @@ import {
  * draw what it says.
  */
 
-/** A build as its player runs it: the manifest, and its parts read by the registries. */
+/** What the registries read of a build. */
 export interface Build {
-  readonly manifest: BuildManifest;
   readonly settings: SettingsValues;
   readonly assetSettings: ReadonlyMap<AssetId, AssetSettings>;
   readonly libraries: Libraries;
 }
 
-/** The build `text` describes, `build.json` as it was fetched. Throws, naming the file and each fault, when it does not read. */
-export function readBuild(registries: CoreRegistries, text: string): Build {
-  const json = unwrap(decodeJson(text), BUILD_LAYOUT.manifest);
-  const manifest = unwrap(decodeBuildManifest(json), BUILD_LAYOUT.manifest);
+/** What `text` lists, `build.json` as it was fetched. Throws, naming the file and each fault, when it does not read. */
+export function readManifest(text: string): BuildManifest {
+  return unwrap(decodeBuildManifest(unwrap(decodeJson(text), BUILD_LAYOUT.manifest)), BUILD_LAYOUT.manifest);
+}
+
+/** The rest of it, by registries its modules have filled. Throws as `readManifest` does. */
+export function readBuild(registries: CoreRegistries, manifest: BuildManifest): Build {
   return {
-    manifest,
     settings: unwrap(decodeProjectSettings(registries, manifest.settings), BUILD_LAYOUT.manifest),
     assetSettings: readAssetSettings(registries, manifest.assetSettings),
     libraries: unwrap(decodeLibraries(registries, manifest.libraries, ['libraries']), BUILD_LAYOUT.manifest),

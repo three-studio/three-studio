@@ -92,6 +92,12 @@ function contents(overrides: Partial<LaunchContents> = {}): LaunchContents {
   };
 }
 
+describe('the modules a launch runs on', () => {
+  it('are every one the player has, as Play runs on every one the editor has', () => {
+    expect(launchManifest(registries, contents()).modules).toBeNull();
+  });
+});
+
 describe('the scenes a launch lists', () => {
   const ON_DISK = [
     scene(ALPHA, 'Alpha', 'scenes/alpha.scene.json'),

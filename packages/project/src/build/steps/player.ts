@@ -7,26 +7,26 @@ import { PLAYER_MODULES } from '../playerModules';
 import { walkFiles } from '../walk';
 
 /**
- * The prebuilt player: every file of the template, with the base written into the page.
+ * The prebuilt player: every file of its folder, with the base written into the page.
  *
  * The player arrives as a directory, so the exporter never names its files one
- * by one — they are a walk of the template. A walk is right *here* where it was
- * wrong over the output folder: the template holds the player and nothing else,
- * the output folder holds whatever the author keeps beside the build.
+ * by one — they are a walk of the folder. A walk is right *here* where it was
+ * wrong over the output folder: this one holds the player and nothing else, the
+ * output folder holds whatever the author keeps beside the build.
  *
- * The page is planned from the pristine template every time, which is what
- * makes the base removable: re-exporting with the field cleared leaves no tag
- * behind from the last one.
+ * The page is planned from the pristine one every time, which is what makes the
+ * base removable: re-exporting with the field cleared leaves no tag behind from
+ * the last one.
  */
 export async function planPlayer(
   plan: BuildPlan,
-  template: string,
+  folder: string,
   page: { base: string; title: string },
 ): Promise<void> {
-  for (const file of await walkFiles(template)) {
+  for (const file of await walkFiles(folder)) {
     // What the player says of its modules is the export's to read. And a
-    // `.DS_Store` a Finder window left in the template is not part of the
-    // player: nothing Vite emits starts with a dot.
+    // `.DS_Store` a Finder window left beside it is not part of the player:
+    // nothing Vite emits starts with a dot.
     if (file.path === PLAYER_MODULES || file.path.split('/').some((segment) => segment.startsWith('.'))) continue;
     if (file.path === BUILD_LAYOUT.page) {
       plan.addBytes(file.path, await pageOf(file.absolute, page), { kind: 'page' });

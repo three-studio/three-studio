@@ -18,7 +18,7 @@ import {
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import * as samples from '../../../test/samples/core';
-import { readBuild } from '../src/manifest';
+import { readBuild, readManifest } from '../src/manifest';
 
 const registries = createCoreRegistries();
 activateCore(registries);
@@ -42,6 +42,7 @@ const written = (changes: Readonly<Record<string, unknown>> = {}): string =>
   jsonOf({
     formatVersion: BUILD_FORMAT_VERSION,
     title: 'Races',
+    modules: ['trails', 'sparks'],
     // One this build knows, and one whose module is not in it.
     settings: { 'rendering.exposure': 1.5, 'weather.wind': 3 },
     scenes: [{ id: 'main', name: 'Main', path: 'scenes/main.1a2b3c4d.json' }],
@@ -58,7 +59,7 @@ const written = (changes: Readonly<Record<string, unknown>> = {}): string =>
 /** What the page says of `text`; the empty string when it reads. */
 function refusal(text: string): string {
   try {
-    readBuild(registries, text);
+    readBuild(registries, readManifest(text));
     return '';
   } catch (reason) {
     return reason instanceof Error ? reason.message : String(reason);
@@ -67,10 +68,11 @@ function refusal(text: string): string {
 
 describe('build.json, as its player reads it', () => {
   it('comes whole, its settings, asset settings and documents read by the registries', () => {
-    const build = readBuild(registries, written());
+    const manifest = readManifest(written());
+    const build = readBuild(registries, manifest);
 
-    expect(build.manifest.scenes).toEqual([{ id: 'main', name: 'Main', path: 'scenes/main.1a2b3c4d.json' }]);
-    expect(build.manifest.bundles['sample.program']).toBe('programs.1a2b3c4d.json');
+    expect(manifest.scenes).toEqual([{ id: 'main', name: 'Main', path: 'scenes/main.1a2b3c4d.json' }]);
+    expect(manifest.bundles['sample.program']).toBe('programs.1a2b3c4d.json');
     expect(build.settings.get(renderingExposure)).toBe(1.5);
     expect(build.assetSettings.get(tree)).toEqual({ ...modelKind.create(), scale: 0.01 });
     expect(documentsOf(build.libraries, materialKind).get(stone)?.color).toBe('#c08040');
@@ -80,6 +82,13 @@ describe('build.json, as its player reads it', () => {
 
   it('passes by the documents of a kind this player does not hold: their module is not here to draw them', () => {
     expect(refusal(written({ libraries: { 'probe.note': { n1: { version: 9 } } } }))).toBe('');
+  });
+
+  it('names its modules before any of them is there to read the rest: nothing a registry decodes is read with them', () => {
+    const broken = written({ libraries: { prefab: { crate: 'no prefab' } }, assetSettings: { brick: { kind: 'video' } } });
+
+    expect(readManifest(broken).modules).toEqual(['trails', 'sparks']);
+    expect(refusal(broken)).toMatch(/assetSettings\.brick\.kind/);
   });
 
   it('that is no JSON is refused by name: a page a server answered in its place', () => {

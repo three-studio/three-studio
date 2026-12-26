@@ -27,9 +27,10 @@ export type BundleRegistries = Pick<CoreRegistries, 'assetKinds'> & {
  * The bundles a build lists, `at` giving the address of each one's file: loaded
  * for its game all at once, by kind.
  *
- * One that fails, or that no part of this page loads, is said and left out. A
- * scene without its behaviours is worth more than a black page: the geometry,
- * the lights and the camera are all still there to look at.
+ * One that fails is said and left out. A scene without its behaviours is worth
+ * more than a black page: the geometry, the lights and the camera are all still
+ * there to look at. One of a kind nothing here loads stops the game: its module
+ * was left out of it, and what else that module does with it.
  */
 export async function loadBundles(
   registries: BundleRegistries,
@@ -40,10 +41,7 @@ export async function loadBundles(
   const load = async (kind: AssetKindId, path: string): Promise<void> => {
     const name = registries.assetKinds.get(kind)?.label ?? kind;
     const loader = registries.bundleLoaders.get(kind);
-    if (loader === undefined) {
-      console.error(`[studio] Nothing in this page loads the game's ${name} bundle, and it runs without it.`);
-      return;
-    }
+    if (loader === undefined) throw new Error(`No module of this game loads its ${name} bundle: export it again.`);
     try {
       bundles.set(loader.id, await loader.load(at(path)));
     } catch (cause) {

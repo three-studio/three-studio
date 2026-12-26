@@ -56,6 +56,8 @@ export function launchManifest(registries: ProjectRegistries, contents: LaunchCo
   const { entry, settings, libraries } = received;
   return assembleManifest({
     title,
+    // Play has every module the editor has, and a device runs what Play does.
+    modules: null,
     settings,
     /*
      * The entry first, under the window's id and name, then every other scene:

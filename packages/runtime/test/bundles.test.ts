@@ -64,7 +64,7 @@ describe('the bundles of a build', () => {
     expect(game.world?.bundles.get('sample.tuning')).toBe('tunings of https://games.example/game/tunings.3c4d.txt');
   });
 
-  it('leave the game running without one that fails or that nothing in the page loads, each said by its kind’s name', async () => {
+  it('leave the game running without one that fails, said by its kind’s name', async () => {
     const said = vi.spyOn(console, 'error').mockImplementation(() => {});
     onTestFinished(() => said.mockRestore());
     const registries = sampledRegistries();
@@ -72,14 +72,19 @@ describe('the bundles of a build', () => {
     registries.bundleLoaders.register({ id: 'sample.signal', load: () => Promise.reject(cause) });
     registries.bundleLoaders.register({ id: 'sample.tuning', load: () => Promise.resolve('tunings') });
 
-    // A kind of a module this page does not have: nothing here knows its label either.
-    const bundles = await loadBundles(registries, { ...FILES, sparks: 'sparks.5e6f.txt' }, at);
-    const game = await played(registries, bundles);
+    const game = await played(registries, await loadBundles(registries, FILES, at));
 
     expect([...(game.world?.bundles ?? [])]).toEqual([['sample.tuning', 'tunings']]);
-    expect(said.mock.calls).toContainEqual(['[studio] The game\'s Signal bundle did not load, and it runs without it:', cause]);
-    expect(said.mock.calls).toContainEqual(['[studio] Nothing in this page loads the game\'s sparks bundle, and it runs without it.']);
-    expect(said).toHaveBeenCalledTimes(2);
+    expect(said.mock.calls).toEqual([['[studio] The game\'s Signal bundle did not load, and it runs without it:', cause]]);
+  });
+
+  it('stop a game whose player has nothing to load one: the module of its kind is not there', async () => {
+    const registries = sampledRegistries();
+    registries.bundleLoaders.register({ id: 'sample.signal', load: () => Promise.resolve('signals') });
+
+    await expect(loadBundles(registries, { 'sample.signal': 'signals.1a2b.txt', sparks: 'sparks.5e6f.txt' }, at)).rejects.toThrow(
+      'No module of this game loads its sparks bundle: export it again.',
+    );
   });
 });
 

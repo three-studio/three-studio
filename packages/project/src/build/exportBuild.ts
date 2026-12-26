@@ -45,7 +45,7 @@ import { shippingOf } from './shipping';
 import { planAssets } from './steps/assets';
 import { planBundles } from './steps/bundles';
 import { planPlayer } from './steps/player';
-import { PLAYER_MODULES, readPlayerModules } from './playerModules';
+import { PLAYER_MODULES, readPlayerModules, type PlayerModule } from './playerModules';
 import { planScenes } from './steps/scenes';
 import { writeBuild } from './writeBuild';
 
@@ -122,11 +122,11 @@ export async function exportBuild(
   if (problem) throw new AssetError(problem);
   const base = normalizeBasePath(profile.basePath);
 
-  const template = await findPlayer(playerRoots);
+  const player = await findPlayer(playerRoots);
   // The player's own names have to be the layout's, or the export would ship
   // what it does not own — a player built before format 7 still has `_studio/`.
   const playerNames: readonly string[] = [BUILD_LAYOUT.page, BUILD_LAYOUT.icon, BUILD_LAYOUT.player, PLAYER_MODULES];
-  const unknown = (await readdir(template)).filter(
+  const unknown = (await readdir(player)).filter(
     (name) => !name.startsWith('.') && !playerNames.includes(name),
   );
   if (unknown.length > 0) {
@@ -135,7 +135,7 @@ export async function exportBuild(
         'Rebuild it: `npm run build:web`.',
     );
   }
-  await readPlayerModules(template);
+  const modules = await readPlayerModules(player);
   const roots = BUILD_ROOTS;
 
   // Before anything is read or written, and after the two refusals above that
@@ -144,7 +144,7 @@ export async function exportBuild(
   const release = await claimOutputFolder(outputDir, projectPath, roots, held.exporting);
   try {
     const plan = new BuildPlan(new Set(roots));
-    const planned = await planExport(registries, plan, projectPath, held.assets, profile, template, base, report);
+    const planned = await planExport(registries, plan, projectPath, held.assets, profile, { folder: player, modules }, base, report);
 
     report(0.8, 'Writing the build');
     await writeBuild(plan, outputDir, roots, (fraction) =>
@@ -171,7 +171,7 @@ async function planExport(
   projectPath: string,
   assetsNow: ExportSource['assets'],
   profile: BuildProfile,
-  template: string,
+  player: { readonly folder: string; readonly modules: readonly PlayerModule[] },
   base: string,
   report: (fraction: number, step: string) => void,
 ): Promise<Omit<ExportResult, 'outputDir' | 'size'>> {
@@ -272,7 +272,7 @@ async function planExport(
   // The profile's title, or the project's name when it has none: a tab saying
   // nothing is worse than one saying what the folder is called.
   const title = profile.title.trim() || project.name;
-  await planPlayer(plan, template, { base, title });
+  await planPlayer(plan, player.folder, { base, title });
   // Any absolute base, `//host/` included. The exporter does not know which
   // origin the page will be served from, so it cannot tell whether this is a
   // different one — hence a conditional sentence rather than a verdict.
@@ -360,6 +360,7 @@ async function planExport(
    */
   const build = assembleManifest({
     title,
+    modules: player.modules.map(({ id }) => id),
     // The project's as found, every id kept — the player reads those its
     // build registers — with the build's own loading scene, `null` when its
     // scene does not ship, and the persistent scenes it ships.

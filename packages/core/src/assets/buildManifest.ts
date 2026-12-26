@@ -3,6 +3,8 @@ import {
   checked,
   checks,
   listDecoder,
+  listOf,
+  nullable,
   recordDecoder,
   RecordReader,
   shown,
@@ -77,6 +79,9 @@ import type { AssetSettingsJson } from './schema';
  * materials a shipped scene links to are among them; a player of 7 would build
  * every linked collider with its own values. `textureEncodings` is gone, each
  * image's encoding being in its `assetSettings`.
+ *
+ * And `modules` names those of the player's the game runs on, which it loads
+ * before it reads the rest. A player of 7 holds every module in one file.
  */
 export const BUILD_FORMAT_VERSION = 8;
 
@@ -144,6 +149,12 @@ export interface BuildScene {
 export interface BuildManifest {
   readonly formatVersion: number;
   readonly title: string;
+  /**
+   * The player's modules the game runs on, by id; `null` for all it has, as a
+   * device has whatever Play does. Read, and loaded, before the rest: a setting,
+   * an asset's settings and a document are read by what they register.
+   */
+  readonly modules: readonly string[] | null;
   /**
    * The project's settings, as `project.json` holds them: overrides by id. The
    * loading scene is the build's — `null` when its scene does not ship — and a
@@ -227,6 +238,7 @@ export function decodeBuildManifest(value: unknown, path: DecodePath = []): Deco
   return build.done({
     formatVersion: build.read('formatVersion', checks.number),
     title: build.read('title', checks.string),
+    modules: build.read('modules', nullable(listOf(checks.string))),
     settings: build.decode('settings', decodeSettingsJson) ?? {},
     scenes: build.decode('scenes', decodeScenes) ?? [],
     assets: build.decode('assets', decodePaths) ?? {},

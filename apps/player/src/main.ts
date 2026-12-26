@@ -13,8 +13,8 @@ import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
 import { loadBundles } from '@three-studio/runtime/assets/bundleLoader';
 import { activateRuntime, createRuntimeRegistries } from '@three-studio/runtime/registries';
 import { announce } from './announce';
-import { readBuild } from './manifest';
-import { MODULES } from './modules';
+import { readBuild, readManifest } from './manifest';
+import { MODULES, loadModules } from './modules';
 import { buildResolver } from './resolver';
 import { blockPageZoom } from './pageZoom';
 import { entrySceneName, sceneOf } from './scenes';
@@ -32,8 +32,9 @@ import { StudioTime } from '@three-studio/runtime/time/StudioTime';
  * would be a place the two could drift apart.
  *
  * It reads what the exporter writes in `game/` beside it:
- *   build.json   the manifest: what the profile chose, the scenes, the asset
- *                table, materials and prefabs — see `BuildManifest`
+ *   build.json   the manifest: the modules to load, what the profile chose, the
+ *                scenes, the asset table, materials and prefabs — see
+ *                `BuildManifest`
  *   scenes/…     every scene, the entry point first in `build.scenes`
  *   assets/…     what the scenes use
  *   scripts.….js the compiled behaviours, when the project has any
@@ -101,20 +102,20 @@ async function readScene(registries: CoreRegistries, build: BuildManifest, named
 async function boot(): Promise<void> {
   if (!canvas || !overlay || !message || !startButton) throw new Error('template markup missing');
 
-  // The page's composition root: what the game is built from, made and filled
-  // once, before the manifest is decoded through it. The device page runs this
-  // same page, so it is that page's root too.
-  const registries = createRuntimeRegistries();
-  const modules = await Promise.all(MODULES.map(({ core, runtime }) => Promise.all([core(), runtime()])));
-  activateCore(registries);
-  for (const [core] of modules) core(registries);
-  activateRuntime(registries);
-  for (const [, runtime] of modules) runtime(registries);
+  const build = readManifest(await fetchText(MANIFEST_URL.href, BUILD_LAYOUT.manifest));
 
-  const { manifest: build, settings, assetSettings, libraries } = readBuild(
-    registries,
-    await fetchText(MANIFEST_URL.href, BUILD_LAYOUT.manifest),
-  );
+  // The page's composition root: what the game is built from, made and filled
+  // once, before anything is read through it — the kernel, and the modules the
+  // manifest names. The device page runs this same page, so it is that page's
+  // root too.
+  const registries = createRuntimeRegistries();
+  const modules = await loadModules(MODULES, build.modules);
+  activateCore(registries);
+  for (const { core } of modules) core(registries);
+  activateRuntime(registries);
+  for (const { runtime } of modules) runtime(registries);
+
+  const { settings, assetSettings, libraries } = readBuild(registries, build);
 
   /*
    * The entry scene can only be asked for once the manifest has arrived, since

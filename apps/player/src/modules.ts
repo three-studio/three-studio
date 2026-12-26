@@ -45,3 +45,30 @@ export const MODULES: readonly GameModule[] = [
     runtime: () => import('@three-studio/scripting/runtime').then(({ activate }) => activate),
   },
 ];
+
+/**
+ * What the modules `named` register, by part, their files loaded all at once: of
+ * every module of the table where that is `null`. In the table's order, which
+ * is the one to activate them in.
+ *
+ * One the player lacks, or whose file does not load, stops the game and is
+ * named: what it draws, moves or plays would be missing with nothing said.
+ */
+export async function loadModules(
+  table: readonly GameModule[],
+  named: readonly string[] | null,
+): Promise<readonly { readonly core: Activate; readonly runtime: Activate }[]> {
+  const missing = named?.filter((id) => !table.some((module) => module.id === id)) ?? [];
+  if (missing.length > 0) {
+    throw new Error(`This game runs on ${missing.join(', ')}, which its player does not have: export it again.`);
+  }
+  const load = async ({ id, core, runtime }: GameModule) => {
+    try {
+      const [coreOf, runtimeOf] = await Promise.all([core(), runtime()]);
+      return { core: coreOf, runtime: runtimeOf };
+    } catch (cause) {
+      throw new Error(`The game's ${id} module did not load: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    }
+  };
+  return Promise.all(table.filter(({ id }) => named?.includes(id) ?? true).map(load));
+}

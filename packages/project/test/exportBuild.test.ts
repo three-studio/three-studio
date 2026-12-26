@@ -65,6 +65,7 @@ import { createDocument } from '../src/assets/assetLibraries';
 import { scanAssets } from './scan';
 import { BUILD_FILES_NAME, parseBuildFileList, verifyBuild, type BuildFileList } from '../src/build/buildFiles';
 import { exportBuild } from '../src/build/exportBuild';
+import type { PlayerModule } from '../src/build/playerModules';
 import { openProject } from '../src/project';
 import { builtInRegistries, sidecarText } from './registries';
 
@@ -155,11 +156,17 @@ async function makeProject(settings: SettingsJson = {}): Promise<{ projectPath: 
   // into `<head>`, and a fixture with no head would pass a test the real
   // template fails.
   await writeFile(join(template, 'index.html'), TEMPLATE_HTML, 'utf8');
-  await writeFile(join(template, 'modules.json'), '[]', 'utf8');
+  await writeFile(join(template, 'modules.json'), JSON.stringify(PLAYER), 'utf8');
   await writeFile(join(template, 'player', 'player.js'), '// player', 'utf8');
 
   return { projectPath, templateRoot };
 }
+
+/** The modules of the player the export finds, as its build writes them. */
+const PLAYER: readonly PlayerModule[] = [
+  { id: 'trails', needs: [], files: ['player/trails.core.js'], later: [], types: ['trail'], kinds: [], members: [] },
+  { id: 'sparks', needs: ['trails'], files: ['player/sparks.core.js'], later: [], types: ['spark'], kinds: [], members: [] },
+];
 
 const TEMPLATE_HTML = `<!doctype html>
 <html lang="en">
@@ -714,6 +721,15 @@ describe('web export', () => {
     );
     expect(await readdir(join(projectPath, ASSETS_DIR, 'textures'))).toEqual(before);
     expect(await readdir(join(projectPath, SCENES_DIR))).toContain('main.scene.json');
+  });
+
+  it('names the player’s modules, which the game loads before it reads the rest', async () => {
+    const { projectPath, templateRoot } = await makeProject();
+    const outputDir = join(projectPath, '..', 'out-named');
+
+    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+
+    expect((await buildOf(outputDir)).modules).toEqual(['trails', 'sparks']);
   });
 
   it('refuses a player that does not say what its modules are, or says it badly', async () => {

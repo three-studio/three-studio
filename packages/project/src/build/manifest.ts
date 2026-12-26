@@ -23,6 +23,8 @@ export interface ShippedAsset {
 /** Everything a caller has decided to ship, and where it put it. */
 export interface ManifestContents {
   title: string;
+  /** The player's modules it runs on, in the player's order; `null` for every one. */
+  modules: readonly string[] | null;
   settings: SettingsJson;
   /** Entry point first; the rest ship for a script to load later. */
   scenes: readonly BuildScene[];
@@ -57,6 +59,7 @@ export function assembleManifest(contents: ManifestContents): BuildManifest {
   return {
     formatVersion: BUILD_FORMAT_VERSION,
     title: contents.title,
+    modules: contents.modules,
     settings: contents.settings,
     scenes: contents.scenes.map(({ id, name, path }) => ({ id, name, path })),
     assets: sortedRecord(contents.assets.map(({ entry, path }) => [entry.id, path])),
