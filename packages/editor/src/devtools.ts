@@ -15,10 +15,10 @@ declare global {
      * The window's services: the viewport (`viewport.current()`) and its clock
      * through it, the edit view's state and counters (`viewport.store`), Play,
      * the documents — the scene and the prefabs open over it —, the project,
-     * the assets, the import dialog, the scripts, the device server as the
-     * window follows it, the dock (`layout.dock()`, null until it has mounted),
-     * the window's chrome (`ui`), its toasts, its prompts and its Console, then
-     * what each module makes for the window (`contributed`).
+     * the assets, the import dialog, the device server as the window follows
+     * it, the dock (`layout.dock()`, null until it has mounted), the window's
+     * chrome (`ui`), its toasts, its prompts and its Console, then what each
+     * module makes for the window (`contributed`).
      */
     __studioServices?: EditorServices;
   }
