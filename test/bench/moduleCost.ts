@@ -55,7 +55,7 @@ export function costOf(registries: RuntimeRegistries, bench: ModuleBench): Promi
       const atRest = await bytesPerFrame(heap, world, WARM_AT_REST, NOTHING);
       const heldAtRest = held();
 
-      for (const template of bench.around?.() ?? []) world.spawn(template);
+      await surround(world, bench);
       await run(world, 2);
       const before = held();
 
@@ -106,7 +106,7 @@ export function removalGrowth(registries: RuntimeRegistries, bench: ModuleBench)
       const { user, system } = process.threadCpuUsage(began);
       return user + system;
     };
-    for (const template of bench.around?.() ?? []) world.spawn(template);
+    await surround(world, bench);
     const count = Math.max(FEW, bench.count.node);
     let [few, many] = [Infinity, Infinity];
     for (let time = 0; time < TIMES; time += 1) {
@@ -143,6 +143,17 @@ async function inWorld<T>(
     world?.dispose();
     half?.dispose?.();
   }
+}
+
+/**
+ * Spawns what the units need around them, once what simulates them has started,
+ * as for a scene that holds them: started by the first unit, it would hold the
+ * frames read.
+ */
+async function surround(world: World, bench: ModuleBench): Promise<void> {
+  const around = bench.around?.() ?? [];
+  await world.prepare(sceneWith([...around, bench.unit(0)]));
+  for (const template of around) world.spawn(template);
 }
 
 function spawnUnits(world: World, bench: ModuleBench, count = bench.count.node): EntityId[] {

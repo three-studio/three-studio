@@ -1125,10 +1125,10 @@ describe('persistent scenes', () => {
     });
 
     const starting = game.start('A', scene('A'));
+    await settled();
     game.dispose();
-    await starting;
     open();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await starting;
 
     expect(game.world).toBeNull();
     expect(counts).toEqual({ taken: 1, released: 1 });

@@ -313,20 +313,15 @@ describe('a scene built over frames', () => {
 });
 
 describe('Play’s world, built at once', () => {
-  it('asks for its scene’s files while its subsystems are made, before the build that draws them', async () => {
-    // One made from a WebAssembly library is slow to make, and the binder used
-    // to have the models loading through it. A subsystem that waits stands in
-    // for it here.
+  it('asks for its scene’s files while a subsystem it needs starts', async () => {
+    // A solver in WebAssembly is slow to start: asked for after it, a model
+    // waited for both.
     stubImages();
     const server = await serveModels();
     const registries = builtInRegistries();
     const assets = new AssetCache(registries, {
       resolver: { url: (id) => (id === CRATE ? server.url('crate.gltf') : null) },
       idleBudgetBytes: 0,
-    });
-    let entered = (): void => {};
-    const making = new Promise<void>((resolve) => {
-      entered = resolve;
     });
     let release = (): void => {};
     const released = new Promise<void>((resolve) => {
@@ -335,27 +330,23 @@ describe('Play’s world, built at once', () => {
     const slow: SubsystemDefinition = {
       id: fixedId('subsystem', 'slow'),
       order: 100,
-      create: async () => {
-        entered();
-        await released;
-        return { dispose() {} };
-      },
+      mounts: ['model'],
+      create: () => ({ prepare: () => released, dispose() {} }),
     };
     const crate = createEntity('Crate', [{ ...modelType.create(), assetId: CRATE }]);
 
     const playing = World.play({ ...optionsFor([slow], assets), document: sceneWith([crate]) });
-    await making;
     let waited = 0;
     while (server.requests('crate.gltf') === 0 && waited < 200) {
       await settled();
       waited += 1;
     }
-    const requestedWhileMaking = server.requests('crate.gltf');
+    const requestedMeanwhile = server.requests('crate.gltf');
     release();
     const world = await playing;
     onTestFinished(() => world.dispose());
 
-    expect(requestedWhileMaking).toBe(1);
+    expect(requestedMeanwhile).toBe(1);
     expect(server.requests('crate.gltf')).toBe(1);
     expect(assets.stats.held).toBe(1);
   });

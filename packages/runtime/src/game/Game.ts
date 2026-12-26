@@ -149,27 +149,11 @@ export class Game implements Disposable {
    */
   async start(asked: string, scene: SceneDoc): Promise<void> {
     if (this.disposed || this.made !== null) return;
-    // Asked for before the world is made, which the solver's start makes slow:
-    // a scene's models used to load through it, and asked for after, a model
-    // waited for both. The persistent scenes are read and held from here too.
-    const holds = this.hold(scene);
-    // The entry listed is loaded once, as the active scene: a scene is loaded
-    // once into a world, and the entry is the one a switch replaces.
-    const reads = Promise.all(this.persistent.filter((id) => id !== scene.id).map((id) => this.readPersistent(id)));
-    let world: World;
-    try {
-      world = await World.play(this.options);
-    } catch (cause) {
-      release(holds);
-      void reads.then(releaseReads);
-      throw cause;
-    }
+    const world = await World.play(this.options);
     // Stopped while the world was made: `dispose` found nothing to take down,
     // and a world handed to a game nobody holds kept its `Input` listening on
     // the canvas — a stopped game still grabbing the mouse.
     if (this.disposed) {
-      release(holds);
-      void reads.then(releaseReads);
       world.dispose();
       return;
     }
@@ -178,6 +162,10 @@ export class Game implements Disposable {
     // Before the entry starts: the touch sticks a player controller summons
     // as it starts measure their zone, which must be in the document by then.
     this.options.view?.show(world);
+    // The entry listed is loaded once, as the active scene: a scene is loaded
+    // once into a world, and the entry is the one a switch replaces.
+    const reads = Promise.all(this.persistent.filter((id) => id !== scene.id).map((id) => this.readPersistent(id)));
+    const holds = this.hold(scene);
     // Loaded first, so that it wins a conflict: a persistent scene sharing an
     // entity id with it is the one refused, and the game still starts.
     const entry = world.loadScene(this.expand(scene), { holds, scenes: this.apiFor(asked) });

@@ -100,6 +100,8 @@ describe('a scene built one entity per pass', () => {
     const whole = await physicsRig(parts.map(({ template }) => template));
 
     const piecemeal = await physicsRig([]);
+    // Its solver asked for ahead, or its passes would wait for it and be one.
+    await piecemeal.world.prepare(whole.world.document);
     for (const { template, parent } of contraption()) {
       piecemeal.world.spawn(template, parent);
       piecemeal.world.reconcile();

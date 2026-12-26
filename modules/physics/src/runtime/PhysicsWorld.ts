@@ -1,4 +1,5 @@
 import {
+  assertDefined,
   collectDescendants,
   entityWorldMatrixPath,
   findComponent,
@@ -101,7 +102,7 @@ export interface PhysicsWorldSettings {
  * document's local transforms, so entity nesting is handled for free: the
  * object already carries its resolved world matrix.
  *
- * Two faces. The lifecycle — `create`; `mount`, `patch` and `unmount` for each
+ * Two faces. The lifecycle — `prepare`; `mount`, `patch` and `unmount` for each
  * Rigid Body, Collider and Joint as its world's document holds them, `settle`
  * once a pass has handed them; `start`, `tick`, `writeBack`, `dispose` — is the
  * physics subsystem's alone. `PhysicsApi` is what behaviours are handed, and
@@ -110,7 +111,9 @@ export interface PhysicsWorldSettings {
 export class PhysicsWorld implements PhysicsApi {
   readonly gravity: Readonly<Vec3Like>;
   readonly layers: readonly Readonly<{ id: string; name: string }>[];
-  private readonly solver: Solver;
+  /** Made by `prepare`, and gone at `dispose`: without it there is no body, and a query meets nothing. */
+  private solver: Solver | null = null;
+  private disposed = false;
   private readonly bodies = new Map<EntityId, Body>();
   /**
    * The bodies in the order they are drawn, parents first: `writeBack` writes
@@ -158,12 +161,19 @@ export class PhysicsWorld implements PhysicsApi {
   private version = 0;
   private debug: { readonly version: number; readonly lines: DebugLines } | null = null;
 
-  private constructor(settings: PhysicsWorldSettings, source: PhysicsSource) {
+  /**
+   * The settings are required, and the world has no defaults of its own: they
+   * were a second copy of the project's defaults, and the copy the editor's
+   * Step read, so it advanced 1/60 whatever step the project had chosen.
+   */
+  constructor(
+    private readonly settings: PhysicsWorldSettings,
+    source: PhysicsSource,
+  ) {
     const [x, y, z] = settings.gravity;
     this.gravity = Object.freeze({ x, y, z });
     // Without what each ignores, which is the matrix's business.
     this.layers = Object.freeze(settings.layers.map(({ id, name }) => Object.freeze({ id, name })));
-    this.solver = new Solver({ gravity: this.gravity, layers: settings.layers, fixedStep: settings.fixedStep });
     this.scene = source.scene;
     this.objects = source.objects;
     this.materials = source.materials ?? new Map();
@@ -171,14 +181,13 @@ export class PhysicsWorld implements PhysicsApi {
     this.handleOf = source.handleOf;
   }
 
-  /**
-   * The settings are required, and the world has no defaults of its own: they
-   * were a second copy of the project's defaults, and the copy the editor's
-   * Step read, so it advanced 1/60 whatever step the project had chosen.
-   */
-  static async create(settings: PhysicsWorldSettings, source: PhysicsSource): Promise<PhysicsWorld> {
+  /** Starts the solver, before the first `mount`: a game without a body never asks, and starts no WebAssembly. */
+  async prepare(): Promise<void> {
     await startSolver();
-    return new PhysicsWorld(settings, source);
+    // Stopped meanwhile: nobody would free a solver made now.
+    if (this.disposed) return;
+    const { layers, fixedStep } = this.settings;
+    this.solver = new Solver({ gravity: this.gravity, layers, fixedStep });
   }
 
   /**
@@ -340,7 +349,7 @@ export class PhysicsWorld implements PhysicsApi {
    * before. A body made later is seen by queries from the next tick.
    */
   start(): void {
-    this.solver.refresh(this.atBuild);
+    this.solver?.refresh(this.atBuild);
   }
 
   /**
@@ -367,8 +376,8 @@ export class PhysicsWorld implements PhysicsApi {
       if (event !== undefined) this.heard.push(event);
     }
     this.atBuild.length = 0;
-    // Its last body gone and heard leaving, a world has nothing to step.
-    if (this.bodies.size === 0 && !this.solver.owesExits) return this.heard;
+    // Its last body gone and heard leaving, or none come yet, a world has nothing to step.
+    if (this.solver === null || (this.bodies.size === 0 && !this.solver.owesExits)) return this.heard;
     this.solver.step(this.heard);
     this.version += 1;
     for (let i = 0; i < this.order.length; i += 1) this.order[i]?.afterTick();
@@ -399,20 +408,22 @@ export class PhysicsWorld implements PhysicsApi {
   /**
    * The solver's debug view as of the last tick: read once per tick, and handed
    * again until the next, so a view drawn at the display's rate, or over a
-   * paused game, reads it once.
+   * paused game, reads it once. `null` before the solver has started.
    */
-  debugLines(): DebugLines {
-    if (this.debug === null || this.debug.version !== this.version) {
+  debugLines(): DebugLines | null {
+    if (this.solver !== null && this.debug?.version !== this.version) {
       this.debug = { version: this.version, lines: this.solver.debugLines() };
     }
-    return this.debug.lines;
+    return this.debug?.lines ?? null;
   }
 
   /**
    * What the world holds, its own tables and the solver's: what a spawn adds and
    * its destroy gives back, for a test, a checkpoint or a probe to see balance.
+   * `null` before the solver has started.
    */
-  get stats(): SolverStats & { readonly bodies: number; readonly joints: number } {
+  get stats(): (SolverStats & { readonly bodies: number; readonly joints: number }) | null {
+    if (this.solver === null) return null;
     let joints = 0;
     for (const held of this.joints.values()) joints += held.length;
     return { bodies: this.bodies.size, joints, ...this.solver.stats };
@@ -441,7 +452,7 @@ export class PhysicsWorld implements PhysicsApi {
     // tick too, and whichever moved it last would win, silently.
     if (!body?.collider || body.isCharacter) return null;
     body.becomeCharacter();
-    return this.solver.createCharacter(body, settings);
+    return this.started.createCharacter(body, settings);
   }
 
   raycast(
@@ -454,8 +465,8 @@ export class PhysicsWorld implements PhysicsApi {
     const unit = unitVec(direction);
     // A NaN fails every comparison, so `>= 0` refuses it too.
     if (!unit || !isFiniteVec(origin) || !(maxDistance >= 0)) return null;
-    const hit = this.solver.castRay(origin, unit, maxDistance, this.scope(options));
-    return hit && this.met(hit);
+    const hit = this.solver?.castRay(origin, unit, maxDistance, this.scope(options));
+    return hit ? this.met(hit) : null;
   }
 
   sphereCast(
@@ -510,6 +521,11 @@ export class PhysicsWorld implements PhysicsApi {
     if (!isFiniteVec(size)) return [];
     const box: ColliderShape = { ...createColliderShape('box'), size: [size.x, size.y, size.z] };
     return this.overlap(box, center, rotation, options);
+  }
+
+  /** The solver, for what builds in it: nothing is mounted before it has started. */
+  private get started(): Solver {
+    return assertDefined(this.solver, 'the solver');
   }
 
   /** A Rigid Body patched on the body made from it. Level geometry has none, and takes none. */
@@ -577,7 +593,7 @@ export class PhysicsWorld implements PhysicsApi {
    * with it.
    */
   private ground(): SolverBody {
-    this.grounding ??= new SolverBody(this.solver, null, ZERO, IDENTITY);
+    this.grounding ??= new SolverBody(this.started, null, ZERO, IDENTITY);
     return this.grounding;
   }
 
@@ -596,7 +612,7 @@ export class PhysicsWorld implements PhysicsApi {
     worldPose(object, _worldPosition, _worldQuaternion, _worldScale);
     const at = { position: _worldPosition, quaternion: _worldQuaternion };
     const depth = entityWorldMatrixPath(this.scene, entityId).length;
-    const body = new Body(this.solver, rigidbody, at, entityId, object, depth);
+    const body = new Body(this.started, rigidbody, at, entityId, object, depth);
     this.bodies.set(entityId, body);
     if ((this.order.at(-1)?.depth ?? 0) > body.depth) this.unordered = true;
     this.order.push(body);
@@ -671,7 +687,7 @@ export class PhysicsWorld implements PhysicsApi {
     }
 
     const build = this.describe(component, carrier, scale, frame, body);
-    const collider = this.solver.createCollider(body, { entity, object: carrier, body: body.entityId }, build);
+    const collider = this.started.createCollider(body, { entity, object: carrier, body: body.entityId }, build);
     const { shape } = build;
     const meshes = shape.kind === 'mesh' ? ownMeshes(carrier) : NO_MESHES;
     const built: Built = { collider, component, shape, meshes, scale, frame };
@@ -726,7 +742,7 @@ export class PhysicsWorld implements PhysicsApi {
       this.order = this.order.filter((body) => !bodies.has(body));
       this.bodiesMoved = true;
     }
-    this.solver.remove(Array.from(colliders, ({ collider }) => collider), [...bodies]);
+    this.started.remove(Array.from(colliders, ({ collider }) => collider), [...bodies]);
   }
 
   /**
@@ -742,19 +758,21 @@ export class PhysicsWorld implements PhysicsApi {
       quaternion: _worldQuaternion.clone(),
       scale: _worldScale.clone(),
     };
-    const joint = new Joint(this.solver, component, placed, this.endsOf(entityId, component));
+    const joint = new Joint(this.started, component, placed, this.endsOf(entityId, component));
     const held = this.joints.get(entityId);
     if (held) held.push(joint);
     else this.joints.set(entityId, [joint]);
   }
 
   dispose(): void {
+    this.disposed = true;
     this.bodies.clear();
     this.order.length = 0;
     this.carried.clear();
     this.joints.clear();
     this.touched.clear();
-    this.solver.dispose();
+    this.solver?.dispose();
+    this.solver = null;
   }
 
   /**
@@ -796,8 +814,8 @@ export class PhysicsWorld implements PhysicsApi {
     const unit = unitVec(direction);
     const swept = queryShape(shape);
     if (!turn || !unit || !swept || !isFiniteVec(origin) || !(maxDistance >= 0)) return null;
-    const hit = this.solver.castShape(swept, origin, turn, unit, maxDistance, this.scope(options));
-    return hit && this.met(hit);
+    const hit = this.solver?.castShape(swept, origin, turn, unit, maxDistance, this.scope(options));
+    return hit ? this.met(hit) : null;
   }
 
   /** The entities whose colliders a shape holds or touches, each once. */
@@ -811,7 +829,7 @@ export class PhysicsWorld implements PhysicsApi {
     const held = queryShape(shape);
     if (!turn || !held || !isFiniteVec(center)) return [];
     // An entity's two colliders in it are one entity.
-    const owners = this.solver.overlap(held, center, turn, this.scope(options));
+    const owners = this.solver?.overlap(held, center, turn, this.scope(options)) ?? [];
     return [...new Set(owners.map(({ entity, object }) => this.handleOf(entity, object)))];
   }
 

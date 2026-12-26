@@ -58,7 +58,7 @@ describe('Rapier, stepped through its pipeline', () => {
   });
 
   it('finds by ray, after a step that maps nothing, a collider made since the last', async () => {
-    const rig = await physicsRig([]);
+    const rig = await physicsRig([block([0, 0, 0], [1, 1, 1])]);
     const step = block([4, 0.5, 0], [1, 1, 1]);
 
     rig.world.spawn(step);

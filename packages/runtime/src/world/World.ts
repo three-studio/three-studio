@@ -1,5 +1,4 @@
 import {
-  collectSceneAssets,
   componentAssets,
   componentEntities,
   componentTypesIn,
@@ -119,11 +118,12 @@ export interface SubsystemDefinition {
    */
   readonly mounts?: readonly ComponentTypeId[];
   /**
-   * Builds it for one world in Play, after every subsystem of a lower rank —
-   * each awaited — so it may read what those provide. Before any scene is
-   * loaded: what it does to the page — a listener, a sound — waits for `start`.
+   * Builds it for one world in Play, after every subsystem of a lower rank, so
+   * it may read what those provide. At once: what takes time is its `prepare`.
+   * Before any scene is loaded: what it does to the page — a listener, a sound
+   * — waits for `start`.
    */
-  create(world: World): Subsystem | Promise<Subsystem>;
+  create(world: World): Subsystem;
 }
 
 /**
@@ -503,50 +503,32 @@ export class World {
   static async play(options: WorldOptions): Promise<World> {
     const world = new World(options, 'play', liveScene(createEmptyScene('World')));
     const { document } = options;
-    // The scene's files are asked for before the subsystems are made, which
-    // the build that draws them waits for: a solver's start is slow to make, and
-    // a scene's models and images used to be loading through it, begun by the
-    // binder as the world was made. Asked for after, a model waited for both.
-    // Given back once it is built, when what draws them holds them.
-    let preloads =
-      document === undefined
-        ? []
-        : collectSceneAssets(options.registries, document, world.libraries).map((assetId) =>
-            options.assets.preload(assetId),
-          );
-    const givePreloadsBack = (): void => {
-      for (const hold of preloads) hold.dispose();
-      preloads = [];
-    };
-
     // Whatever fails below, nothing of a world nobody will hold stays alive: an
     // `Input` built before the throw would keep listening on the canvas, and any
     // other subsystem would keep what it holds.
     try {
-      await world.makeSubsystems();
+      world.makeSubsystems();
       if (document !== undefined) {
         const scene = world.loadScene(document);
-        givePreloadsBack();
         await scene.ready;
         world.setActiveScene(scene);
         world.startScene(scene);
       }
     } catch (cause) {
-      givePreloadsBack();
       world.dispose();
       throw cause;
     }
     return world;
   }
 
-  /** Its subsystems, by rank, each awaited, so one may read what those before it provide. */
-  private async makeSubsystems(): Promise<void> {
+  /** Its subsystems, by rank, so one may read what those before it provide. */
+  private makeSubsystems(): void {
     // The behaviours, ranked after input and physics, reach both from the
     // moment they are built — a controller looks its rigid body up as it is
     // made, and one made before physics would find none and fly.
     const definitions = this.options.registries.subsystems.values();
     for (const definition of definitions) {
-      const subsystem = await definition.create(this);
+      const subsystem = definition.create(this);
       this.subsystems.push(subsystem);
       const types = definition.mounts ?? [];
       this.mounts.route(subsystem, types);

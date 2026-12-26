@@ -98,10 +98,7 @@ describe('a world in Play', () => {
     const reading: SubsystemDefinition = {
       id: fixedId('subsystem', 'reading'),
       order: 110,
-      // Awaited before the next one is built: a subsystem may need a module's
-      // loading, as one built on a WebAssembly library does.
-      async create(world) {
-        await Promise.resolve();
+      create(world) {
         log.push(`read ${tallies.get(world)}`);
         return { dispose() {} };
       },

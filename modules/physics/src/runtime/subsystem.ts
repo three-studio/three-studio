@@ -41,16 +41,16 @@ export const physicsSubsystem: SubsystemDefinition = {
   // where it ended the frame.
   phases: { fixed: 100, lateUpdate: -100 },
   mounts: ['rigidbody', 'collider', 'joint'],
-  async create(world) {
+  create(world) {
     const { settings } = world.options;
     const layers = settings.get(physicsLayers);
     const materials = documentsOf(world.libraries, physicsMaterialKind);
-    // The solver alone: nothing is built at creation. A collider derived from a
-    // model is built again when the model lands, and a scene starts only once
-    // every model it draws has (`LoadedScene.ready`): built from the empty group
-    // a glTF hangs from before it arrives, an imported level was a box the
-    // player fell straight past.
-    const physics = await PhysicsWorld.create({ gravity: settings.get(physicsGravity), layers, fixedStep: world.fixedStep }, {
+    // Nothing is built at creation. A collider derived from a model is built
+    // again when the model lands, and a scene starts only once every model it
+    // draws has (`LoadedScene.ready`): built from the empty group a glTF hangs
+    // from before it arrives, an imported level was a box the player fell
+    // straight past.
+    const physics = new PhysicsWorld({ gravity: settings.get(physicsGravity), layers, fixedStep: world.fixedStep }, {
       scene: world.document,
       objects: world.binder,
       materials,
@@ -72,6 +72,10 @@ class PhysicsSubsystem implements Subsystem {
     private readonly materials: ReadonlyMap<AssetId, PhysicsMaterialDef>,
   ) {
     this.provided = providePhysics(world, physics, this.collisions);
+  }
+
+  prepare(): Promise<void> {
+    return this.physics.prepare();
   }
 
   /**

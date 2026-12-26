@@ -138,7 +138,7 @@ async function rigWith(gravity: Vec3, startY: number): Promise<Rig> {
   binder.sync(scene);
   onTestFinished(() => binder.dispose());
 
-  const physics = await PhysicsWorld.create(
+  const physics = new PhysicsWorld(
     { gravity, layers: physicsLayers.default, fixedStep: STEP },
     {
       scene,
@@ -148,6 +148,7 @@ async function rigWith(gravity: Vec3, startY: number): Promise<Rig> {
       },
     },
   );
+  await physics.prepare();
   // Handed every component, as a world's first pass hands it those it mounts.
   for (const template of [ground, player]) {
     for (const component of template.components) physics.mount(template.entity.id, component);
