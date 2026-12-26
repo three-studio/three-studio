@@ -32,18 +32,6 @@ export interface ModuleBench {
   inNode?(): NodeHalf;
   /** What its library still holds outside JS for a world: bodies, colliders, controllers. */
   held?(world: World): number;
-  readonly faults?: Faults;
-}
-
-/**
- * What is wrong with a module as it stands, under the check that sees it, with
- * the feature that puts it right. The test expects the check to fail while the
- * fault is written here, and says so the day it no longer does.
- */
-export interface Faults {
-  readonly atRest?: string;
-  readonly givenBack?: string;
-  readonly removal?: string;
 }
 
 /** A file of the project a bench is measured in, under the id its entities name it by. */

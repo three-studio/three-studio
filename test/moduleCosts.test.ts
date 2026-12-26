@@ -104,12 +104,6 @@ describe('alone', () => {
 
   for (const { id, bench } of measured) {
     if (bench === undefined) continue;
-    const { faults } = bench;
-    /** The check, expected to fail while the bench writes the fault that fails it. */
-    const check = (name: string, fault: string | undefined, holds: () => void | Promise<void>): void => {
-      if (fault === undefined) it(name, holds);
-      else it.fails(`${name} — not yet: ${fault}`, holds);
-    };
 
     describe(id, () => {
       let cost: ModuleCost;
@@ -117,7 +111,7 @@ describe('alone', () => {
         cost = await costOf(registriesAlone(id, measured), bench);
       });
 
-      check('costs nothing at rest', faults?.atRest, () => {
+      it('costs nothing at rest', () => {
         expect(cost.atRest - kernel.atRest).toBeLessThan(NOTHING);
         expect(cost.held.atRest).toBe(0);
       });
@@ -126,12 +120,12 @@ describe('alone', () => {
         expect(cost.atWork - kernel.atRest).toBeLessThanOrEqual(bench.bytesPerFrame);
       });
 
-      check('gives back all it was spawned with', faults?.givenBack, () => {
+      it('gives back all it was spawned with', () => {
         expect(cost.held.after).toBe(cost.held.before);
         expect(cost.keptByRound).toBeLessThan(FLAT);
       });
 
-      check('is destroyed in linear time', faults?.removal, async () => {
+      it('is destroyed in linear time', async () => {
         expect(await removalGrowth(registriesAlone(id, measured), bench)).toBeLessThan(LINEAR);
       });
     });

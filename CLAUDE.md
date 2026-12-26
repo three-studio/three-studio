@@ -101,6 +101,8 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   champ du monde ni un contexte fourre-tout. Il déclare son rang (`order`), dans lequel les sous-systèmes se
   construisent, montent et démarrent — un module s'enregistre après le noyau, l'ordre d'enregistrement ne dit
   donc rien —, et sa place dans chaque phase où elle compte (`phases` ; à égalité, le rang décide).
+  Ce qu'un sous-système doit démarrer avant son premier composant se dit par `prepare` : la scène qui en tient un
+  l'attend en se chargeant, et un composant que rien n'annonçait retient les frames du monde jusque-là.
   `runtime/src/world/` ne nomme aucun type de composant, ce que `test/architecture.test.ts` vérifie, et ce que
   le code du runtime alloue par frame tient dans un budget, ce que `worldAllocations.test.ts` vérifie.
 - **Un monde en jeu tient son propre document.** `spawn`, `instantiate`, `destroy`, `putComponent`,
@@ -203,6 +205,10 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
 - **Un module se mesure seul.** `modules/<id>/test/bench.ts` donne une de ses entités, combien en font sa scène au
   travail, et ce qu'il peut allouer par frame ; `test/moduleCosts.test.ts` en tient ce que la machine ne change pas —
   rien au repos, un retrait linéaire, une mémoire rendue — et le scénario 8 du harnais mesure le reste.
+- **Le moteur physique tient dans un dossier.** `modules/physics/src/runtime/rapier/` est seul à importer Rapier et à le
+  nommer : il prend et rend des valeurs simples. Ce qui est parti — un corps, un collider, un contrôleur — se lit comme
+  rien et ne s'écrit plus. Quel corps porte un collider, qui le mène, comment il se dessine entre deux ticks et qui
+  l'entend restent dehors.
 - **Une fenêtre parle à l'hôte par des canaux décodés aux deux bouts.** Le contrat est dans `@three-studio/host-api` :
   des tables d'appels (`HostCalls`), d'où dérivent l'API d'une fenêtre (`StudioBridge`), les canaux (`CHANNELS`, chacun
   avec le décodeur de ses arguments et celui de sa réponse) et les handlers de l'hôte (`BridgeHandlers`, total). Le
