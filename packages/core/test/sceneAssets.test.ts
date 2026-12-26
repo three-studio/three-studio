@@ -2,6 +2,7 @@ import {
   SCENE_FORMAT_VERSION,
   assertDefined,
   collectSceneAssets,
+  componentTypesIn,
   createEmptyScene,
   modelType,
   scriptType,
@@ -224,6 +225,27 @@ describe('what a script was handed in the inspector', () => {
       SCRIPT_DOOR,
       TEX_WOOD,
     ]);
+  });
+});
+
+describe('the component types a scene may come to hold', () => {
+  const beacon = createEntity('Beacon', [samples.beaconType.create()]);
+  const lamp = prefabWith('Lamp', [beacon], beacon.entity.id);
+  const libraries = new Map([held(prefabKind, new Map([[PREFAB_LAMP, lamp]]))]);
+  const known: ReadonlySet<AssetId> = new Set([PREFAB_LAMP]);
+  const spawner = (named: string) =>
+    sceneWith([createEntity('Spawner', [{ ...scriptType.create(), assetId: SCRIPT_DOOR, props: { named } }])]);
+
+  it('are its own, and those of a prefab a script’s property names', () => {
+    const own = componentTypesIn(registries, sceneWith([beacon]), libraries, known);
+    const placed = componentTypesIn(registries, spawner(PREFAB_LAMP), libraries, known);
+
+    expect([...own]).toEqual(['sample.beacon']);
+    expect([...placed].sort()).toEqual(['sample.beacon', 'script']);
+  });
+
+  it('leave out a prefab nothing names', () => {
+    expect([...componentTypesIn(registries, spawner('Hello'), libraries, known)]).toEqual(['script']);
   });
 });
 

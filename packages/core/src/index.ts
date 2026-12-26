@@ -235,6 +235,7 @@ export type { Check, DecodePath, Decoded, Decoder, Diagnostic, DiagnosticCode, J
 
 export {
   collectSceneAssets,
+  componentTypesIn,
   unknownComponentTypes,
   findAssetUsage,
   brokenReferencesOf,

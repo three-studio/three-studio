@@ -63,6 +63,11 @@ export class SubsystemMounts {
     }
   }
 
+  /** Hands `subsystem` nothing more: one that could not start. */
+  leaveOut(subsystem: MountHooks): void {
+    for (const [type, routed] of this.routes) this.routes.set(type, routed.filter((each) => each !== subsystem));
+  }
+
   /** The types some subsystem mounts. */
   types(): MapIterator<ComponentTypeId> {
     return this.routes.keys();

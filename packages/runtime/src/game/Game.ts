@@ -346,7 +346,8 @@ export class Game implements Disposable {
   /**
    * Reads the target and holds what it names; puts the loading scene up when
    * there is one to put up, and builds the target behind it. `ready` once the
-   * target's holds have landed and, behind the loading scene, it is built.
+   * target's holds have landed, what it needs has started and, behind the
+   * loading scene, it is built.
    */
   private async prepare(next: Switch): Promise<void> {
     try {
@@ -381,7 +382,9 @@ export class Game implements Disposable {
           scenes: this.apiFor(next.path),
         });
       }
-      await Promise.all([next.scene?.ready, next.whenLanded()]);
+      // One built only once the scene left has gone asks for what it needs
+      // started while that one still plays.
+      await Promise.all([next.scene === null ? world?.prepare(document) : next.scene.ready, next.whenLanded()]);
       if (next.scene !== null && !next.cancelled) await this.compile(next.scene);
       if (next.cancelled) return;
       next.settle();

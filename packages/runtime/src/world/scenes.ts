@@ -36,8 +36,9 @@ export class SceneRoot extends Group {
 export class LoadedScene {
   readonly root: SceneRoot;
   /**
-   * Settles once it is built with nothing of it in flight. Rejects if it is
-   * refused, or unloaded or its world disposed first.
+   * Settles once it is built with nothing of it in flight, and what it needs
+   * started. Rejects if that cannot start, if it is refused, or unloaded or its
+   * world disposed first.
    */
   readonly ready: Promise<void>;
   /** Its environment, which the world's document takes while it is the active scene. */
@@ -48,6 +49,8 @@ export class LoadedScene {
   /** Its entities in tree order, as its build syncs them, and how many it has synced. */
   order: readonly EntityId[] = [];
   built = 0;
+  /** Settles once every subsystem it needs has started (`World.prepare`). */
+  prepared: Promise<void> = Promise.resolve();
   /** What a frame gives its build, in ms; `undefined`, built at once. */
   readonly budgetMs: number | undefined;
   /** Given back at its unload. */

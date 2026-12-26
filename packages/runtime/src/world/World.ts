@@ -2,6 +2,7 @@ import {
   collectSceneAssets,
   componentAssets,
   componentEntities,
+  componentTypesIn,
   createEmptyScene,
   fixedStepOf,
   createTransform,
@@ -130,6 +131,16 @@ export interface SubsystemDefinition {
  * list of phases to keep in step with the methods.
  */
 export interface Subsystem extends Disposable, MountHooks {
+  /**
+   * What it must start before its first component — a solver in WebAssembly —,
+   * settling once it has. Asked for once: by the first scene that holds a
+   * component of a type it mounts, or can place one, and is not ready before
+   * (`World.prepare`); or by the first one a script makes that no scene
+   * announced, which holds the world's frames until then (`World.reconcile`).
+   * It is handed no component before, and none at all once it has rejected; its
+   * other hooks run as ever.
+   */
+  prepare?(): Promise<void>;
   update?(delta: number): void;
   fixed?(step: number): void;
   lateUpdate?(delta: number): void;
@@ -158,6 +169,16 @@ export interface Subsystem extends Disposable, MountHooks {
 
 /** One phase's hooks, bound once when the world is built. */
 type Hook = (value: number) => void;
+
+/** A subsystem with something to start before its first component, until it has: see `Subsystem.prepare`. */
+interface Start {
+  readonly id: SubsystemId;
+  readonly subsystem: Subsystem;
+  readonly types: readonly ComponentTypeId[];
+  /** Asked for once: whoever needs it next waits for the same start, or hears of the same failure. */
+  asked: Promise<void> | null;
+  failed: boolean;
+}
 
 export interface WorldOptions {
   /**
@@ -362,6 +383,10 @@ export class World {
   private readonly hooks: { readonly [P in Phase]: Hook[] } = { update: [], fixed: [], lateUpdate: [], renderPrep: [] };
   /** What each subsystem is handed of the document, and was. */
   private readonly mounts = new SubsystemMounts();
+  /** What has not started yet, or could not. */
+  private readonly starts = new Set<Start>();
+  /** The last pass was set aside until a subsystem has started, and no frame runs before: see `reconcile`. */
+  private aside = false;
   /**
    * The entities the next pass brings the drawing side and the subsystems in
    * line with, in the order they were touched; and the components it hands
@@ -523,9 +548,50 @@ export class World {
     for (const definition of definitions) {
       const subsystem = await definition.create(this);
       this.subsystems.push(subsystem);
-      this.mounts.route(subsystem, definition.mounts ?? []);
+      const types = definition.mounts ?? [];
+      this.mounts.route(subsystem, types);
+      if (subsystem.prepare) this.starts.add({ id: definition.id, subsystem, types, asked: null, failed: false });
     }
     this.schedule(definitions);
+  }
+
+  /**
+   * Starts what `document` needs started: each subsystem that has not, and mounts
+   * a type the document, or a prefab it can place, holds a component of. Rejects
+   * when one cannot start.
+   *
+   * `loadScene` asks, its scene being ready once this settles; a game asks ahead
+   * for a scene it builds only once it has left another.
+   */
+  async prepare(document: SceneDoc): Promise<void> {
+    const starts = [...this.starts];
+    let needed = starts.filter(({ types }) => types.some((type) => (document.components.get(type)?.size ?? 0) > 0));
+    // Its own tables answer at once. What it can place takes a walk of some ms
+    // over ten thousand entities, asked only while something is left to start.
+    if (needed.length < starts.length) {
+      const held = componentTypesIn(this.options.registries, document, this.libraries, new Set(this.prefabs.keys()));
+      needed = starts.filter(({ types }) => types.some((type) => held.has(type)));
+    }
+    await Promise.all(needed.map((start) => (start.asked ??= this.begin(start))));
+  }
+
+  /**
+   * One that cannot start is said once and handed nothing from then on: a scene
+   * that needs it does not load, and an entity a script makes goes without it.
+   */
+  private async begin(start: Start): Promise<void> {
+    try {
+      await start.subsystem.prepare?.();
+      this.starts.delete(start);
+    } catch (cause) {
+      start.failed = true;
+      this.mounts.leaveOut(start.subsystem);
+      if (!this.disposed) {
+        const reason = cause instanceof Error ? cause.message : String(cause);
+        this.warn(`"${start.id}" could not start, and what needs it goes without: ${reason}`);
+      }
+      throw cause;
+    }
   }
 
   /** Holds the game, or lets it go on, as its host does with its frames: what is heard goes quiet with it. */
@@ -581,6 +647,9 @@ export class World {
     // Each entity after its parent: a child synced before its parent's
     // container exists is hung from the root, and nothing hangs it again.
     scene.order = treeOrder(scene.document);
+    // Before the build, beside which it goes on, and beside what the build loads.
+    scene.prepared = this.prepare(scene.document);
+    scene.prepared.catch((cause: unknown) => this.giveUp(scene, cause));
     // An empty scene has nothing to wait a frame for.
     if (scene.budgetMs === undefined || scene.order.length === 0) this.build(scene);
     return scene;
@@ -617,7 +686,8 @@ export class World {
    * that is left without a budget, else one at a time until the budget is
    * spent, at least one. Its batches are left alone (`draw`): what is hidden
    * joins none, and they form once, at its start. Its last entity synced, it is
-   * ready once nothing the drawing side loads is in flight.
+   * ready once nothing the drawing side loads is in flight and what it needs has
+   * started.
    */
   private build(scene: LoadedScene): void {
     const { order, document } = scene;
@@ -642,11 +712,17 @@ export class World {
 
   private async whenBuilt(scene: LoadedScene): Promise<void> {
     try {
-      await this.binder.whenLoaded();
+      await Promise.all([this.binder.whenLoaded(), scene.prepared]);
       scene.settled();
     } catch (cause) {
       scene.failed(cause);
     }
+  }
+
+  /** A scene that will never be ready: whoever waits for it hears why, and what it built goes. */
+  private giveUp(scene: LoadedScene, cause: unknown): void {
+    scene.failed(cause);
+    if (!scene.unloaded) this.drop(scene);
   }
 
   /**
@@ -683,8 +759,7 @@ export class World {
     // Shown before the pass, whose sync then groups the batches once, with it.
     scene.root.visible = true;
     this.binder.invalidateBatches();
-    for (const entityId of scene.order) this.dirty.add(entityId);
-    this.reconcile();
+    this.passOver(new Set(scene.order));
     scene.isStarted = true;
     for (const subsystem of this.subsystems) subsystem.start?.();
     this.cameras.refresh();
@@ -708,11 +783,12 @@ export class World {
   private drop(scene: LoadedScene): void {
     scene.unloaded = true;
     if (scene.started) {
+      const gone = new Set<EntityId>();
       for (const [entityId, owner] of this.topLevel) {
         if (owner !== scene) continue;
-        for (const removed of dropSubtree(this.document, entityId, this.toSweep)) this.dirty.add(removed);
+        for (const removed of dropSubtree(this.document, entityId, this.toSweep)) gone.add(removed);
       }
-      this.reconcile();
+      this.passOver(gone);
     } else {
       // Drawn from its own document, which the world's never held: taken down
       // by a sync of what was drawn against no entity.
@@ -813,7 +889,8 @@ export class World {
    * One frame of `delta` seconds: the `update` hooks, a `fixed` pass per whole
    * step of the project's fixed step, the `lateUpdate` hooks, the document's
    * changes reconciled, each building scene's share of its build, then the
-   * `renderPrep` hooks. The host draws afterwards.
+   * `renderPrep` hooks. The host draws afterwards. Nothing at all while a pass is
+   * set aside (see `reconcile`).
    */
   frame(delta: number): void {
     if (this.disposed) return;
@@ -832,6 +909,12 @@ export class World {
   }
 
   private phases(delta: number): void {
+    // A pass set aside comes first, once it can: a body spawned in the last
+    // frame that ran takes the impulse its script gives it in this one. No time
+    // passes until then, and the host draws the same image.
+    if (this.aside) this.reconcile();
+    if (this.aside) return;
+
     // Aiming runs at display rate; movement runs inside the fixed step, because
     // a kinematic body is commanded with a target position rather than an
     // impulse — issuing two targets between one step discards the first.
@@ -862,8 +945,7 @@ export class World {
       try {
         this.build(scene);
       } catch (cause) {
-        scene.failed(cause);
-        this.drop(scene);
+        this.giveUp(scene, cause);
         i -= 1;
       }
     }
@@ -875,22 +957,69 @@ export class World {
    * was asked since the last pass (see `SubsystemMounts.pass`). Once a frame,
    * from `frame`; a paused host, which runs no frame, calls it to show what it
    * changed. Nothing asked, it returns at once and makes nothing.
+   *
+   * Set aside, and every frame with it, while it would mount a component of a
+   * subsystem that has not started: a body a script spawns in a game that had
+   * none. Whole, since an entity put off alone would wake after what was spawned
+   * with it, its messages lost.
    */
   reconcile(): void {
     if (this.disposed) return;
     if (this.reloading.size > 0) this.remountReloaded();
     if (this.dirty.size === 0) return;
-    sweepLists(this.document, this.toSweep);
+    this.aside = this.waits();
+    if (this.aside) return;
     const dirty = this.dirty;
     const reread = this.reread;
     this.dirty = this.spareDirty;
     this.reread = this.spareReread;
     this.spareDirty = dirty;
     this.spareReread = reread;
-    this.handBackNamers(dirty, reread);
-    this.mounts.pass(this.document, dirty, reread, this.binder);
+    this.pass(dirty, reread);
     dirty.clear();
     reread.clear();
+  }
+
+  private pass(dirty: Set<EntityId>, reread: Set<ComponentDoc>): void {
+    sweepLists(this.document, this.toSweep);
+    this.handBackNamers(dirty, reread);
+    this.mounts.pass(this.document, dirty, reread, this.binder);
+  }
+
+  /**
+   * The pass of a scene that starts or goes, over its `entities`, and over what
+   * else was asked since the last one; over them alone when that is set aside,
+   * which keeps no scene from starting or going.
+   */
+  private passOver(entities: Set<EntityId>): void {
+    if (this.waits()) {
+      this.pass(entities, new Set());
+      return;
+    }
+    for (const entityId of entities) this.dirty.add(entityId);
+    this.reconcile();
+  }
+
+  /** Whether the next pass would mount a component of a subsystem that has not started, which is asked for then. */
+  private waits(): boolean {
+    let waits = false;
+    for (const start of this.starts) {
+      if (start.failed || !this.touches(start.types)) continue;
+      // Said when it fails, and the pass goes without it then.
+      (start.asked ??= this.begin(start)).catch(() => {});
+      waits = true;
+    }
+    return waits;
+  }
+
+  /** Whether the next pass is over an entity holding one of `types`: read from their tables, empty until one is made. */
+  private touches(types: readonly ComponentTypeId[]): boolean {
+    for (const type of types) {
+      for (const entityId of this.document.components.get(type)?.keys() ?? []) {
+        if (this.dirty.has(entityId)) return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -898,12 +1027,13 @@ export class World {
    * back as it is: a subsystem is told of a water's light as the binder tells
    * the water's system (`SceneBinder.namersOf`). From what is changed when the
    * pass begins, not from what this adds: a namer is not changed by being read
-   * again.
+   * again. One the pass set aside is over is left to it, not mounted yet.
    */
   private handBackNamers(dirty: Set<EntityId>, reread: Set<ComponentDoc>): void {
     for (const entityId of dirty) this.changed.push(entityId);
     for (const entityId of this.changed) {
       for (const namer of this.binder.namersOf(entityId)) {
+        if (this.dirty.has(namer)) continue;
         for (const type of this.mounts.types()) {
           for (const component of this.document.components.get(type)?.get(namer)?.values() ?? []) {
             if (!componentEntities(this.options.registries, component).includes(entityId)) continue;

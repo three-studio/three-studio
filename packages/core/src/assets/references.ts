@@ -3,7 +3,7 @@ import { environmentAssets } from '../scene/environment';
 import { isAssetId, type AssetId, type EntityId } from '../ids';
 import type { CoreRegistries } from '../registries';
 import { componentsOfType, type ComponentHost } from '../scene/components';
-import type { ComponentDoc, ComponentType, SceneDoc } from '../scene/schema';
+import type { ComponentDoc, ComponentType, ComponentTypeId, SceneDoc } from '../scene/schema';
 import type { AssetKind } from './kind';
 import type { HeldDocuments, Libraries } from './libraries';
 
@@ -259,9 +259,39 @@ export function collectSceneAssets(
    */
   knownAssets?: ReadonlySet<AssetId>,
 ): AssetId[] {
-  const ids = new Set<AssetId>();
+  return [...reach(registries, scene, libraries, knownAssets).assets];
+}
+
+/**
+ * The type of every component a scene may come to hold: its own, and those of
+ * the documents it names — a prefab it places, or one a script's property
+ * names, which its game can place. What a world has to have started before the
+ * scene is shown.
+ *
+ * `knownAssets` as `collectSceneAssets` reads it: a script's property names a
+ * prefab where one of these answers to it.
+ */
+export function componentTypesIn(
+  registries: CoreRegistries,
+  scene: SceneDoc,
+  libraries: Libraries,
+  knownAssets: ReadonlySet<AssetId>,
+): ReadonlySet<ComponentTypeId> {
+  return reach(registries, scene, libraries, knownAssets).types;
+}
+
+/** The walk of the two above: every asset a scene names and every component type it holds, the documents it names followed. */
+function reach(
+  registries: CoreRegistries,
+  scene: SceneDoc,
+  libraries: Libraries,
+  knownAssets: ReadonlySet<AssetId> | undefined,
+): { readonly assets: ReadonlySet<AssetId>; readonly types: ReadonlySet<ComponentTypeId> } {
+  const assets = new Set<AssetId>();
+  const types = new Set<ComponentTypeId>();
 
   const namesOf = (component: ComponentDoc): readonly (AssetId | null)[] => {
+    types.add(component.type);
     const names = componentAssets(registries, component);
     if (knownAssets === undefined) return names;
     // A candidate is any string a script holds, so it is checked as the id it
@@ -276,8 +306,8 @@ export function collectSceneAssets(
   // places itself would otherwise be followed forever.
   const add = (names: Iterable<AssetId | null>): void => {
     for (const id of names) {
-      if (id === null || ids.has(id)) continue;
-      ids.add(id);
+      if (id === null || assets.has(id)) continue;
+      assets.add(id);
       for (const held of libraries.values()) {
         const document = held.documents.get(id);
         if (document !== undefined) add(documentNames(held, document, namesOf));
@@ -293,7 +323,7 @@ export function collectSceneAssets(
   // bar most needs to be counting, and the one an export most obviously misses.
   add(environmentAssets(scene.environment));
 
-  return [...ids];
+  return { assets, types };
 }
 
 /**
