@@ -66,6 +66,11 @@ export class VoicePool {
     }
   }
 
+  /** The engine's clock has stopped, or runs again. */
+  setSuspended(suspended: boolean): void {
+    for (const voice of this.voices) voice.setSuspended(suspended);
+  }
+
   stopAll(fadeOut = 0): void {
     for (const voice of [...this.voices]) voice.stop(fadeOut);
     if (fadeOut <= 0) this.voices.length = 0;

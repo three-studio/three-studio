@@ -145,6 +145,39 @@ describe('Voice', () => {
     expect(context.sources[1]?.started?.offset).toBeCloseTo(1.5);
   });
 
+  it('counts the loops it went through, across a pause too', async () => {
+    const { context, engine } = rig({ step: { duration: 2 } });
+    const voice = engine.play({ assetId: STEP, loop: true });
+    await flush();
+
+    context.advance(5);
+    voice.pause();
+    voice.resume();
+    expect(voice.elapsed).toBe(5);
+    expect(context.sources[1]?.started?.offset).toBe(1);
+  });
+
+  it('stands where it got to once it is over, however long after', async () => {
+    const { context, engine } = rig({ step: { duration: 2 } });
+    const heard = engine.play({ assetId: STEP });
+    const cut = engine.play({ assetId: STEP });
+    const cancelled = engine.play({ assetId: STEP });
+    cancelled.stop();
+    await flush();
+
+    context.advance(0.5);
+    cut.stop();
+    context.advance(1.6);
+    engine.update();
+    context.advance(60);
+
+    // A voice that is over gives its clip back, whose length was all that
+    // bounded this: a script read the page's clock in a sound of two seconds.
+    expect(heard.elapsed).toBe(2);
+    expect(cut.elapsed).toBe(0.5);
+    expect(cancelled.elapsed).toBe(0);
+  });
+
   it('stays alive for the length of its fade out, then ends', async () => {
     const { context, engine } = rig({ step: { duration: 10 } });
     const voice = engine.play({ assetId: STEP });

@@ -211,7 +211,8 @@ describe('the sounds of a scene', () => {
   });
 
   it('start quiet in a game its host holds before its world is made, and are heard once it goes on', async () => {
-    const { assets } = clipsOf({ [HUM]: { duration: 2 } }, new FakeContext());
+    const context = new FakeContext();
+    const { assets } = clipsOf({ [HUM]: { duration: 2 } }, context);
     const game = gameOf({}, { assets });
     game.setSuspended(true);
     await game.start('Level', scene('Level', speaker(HUM, true)));
@@ -219,9 +220,11 @@ describe('the sounds of a scene', () => {
     const audio = assertDefined(audioOf(worldOf(game)), 'its audio');
     expect(audio.voices.map(({ state }) => state)).toEqual(['playing']);
     expect(audio.mixer.rootGain()).toBe(0);
+    context.advance(5);
 
     game.setSuspended(false);
     expect(audio.mixer.rootGain()).toBe(1);
+    expect(context.sources.map(({ started }) => started)).toEqual([{ when: 5, offset: 0 }]);
     game.dispose();
   });
 

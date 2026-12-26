@@ -140,6 +140,92 @@ describe('AudioEngine', () => {
   });
 });
 
+/*
+ * Play paused, or a page nobody looks at. Web Audio plays by the page's clock,
+ * which runs on: whatever an engine plays has to stand still by itself, or a
+ * sound of two seconds is over after a pause of two seconds.
+ */
+describe('a game its host holds', () => {
+  it('has a sound stand where it was, and go on from there', async () => {
+    const { context, engine } = rig({ step: { duration: 2 } });
+    const voice = engine.play({ assetId: STEP });
+    await flush();
+    context.advance(0.5);
+
+    engine.setSuspended(true);
+    // Once the engine has gone quiet: cut at once, it is heard as a click.
+    expect(context.sources[0]?.stopped).toBeCloseTo(0.52);
+    context.advance(10);
+    // What a step of a paused game runs.
+    engine.update();
+    expect(voice.state).toBe('playing');
+    expect(voice.elapsed).toBe(0.5);
+
+    engine.setSuspended(false);
+    expect(context.sources[1]?.started).toEqual({ when: 10.5, offset: 0.5 });
+    context.advance(1.4);
+    engine.update();
+    expect(voice.state).toBe('playing');
+    context.advance(0.2);
+    engine.update();
+    expect(voice.state).toBe('stopped');
+  });
+
+  it('leaves each sound what was left of its delay and of its fades', async () => {
+    const { context, engine } = rig({ step: { duration: 10 } });
+    engine.play({ assetId: STEP, delay: 2, fadeIn: 1 });
+    engine.play({ assetId: STEP, volume: 0.8, fadeIn: 2 });
+    const leaving = engine.play({ assetId: STEP });
+    await flush();
+    leaving.stop(2);
+    context.advance(0.5);
+
+    engine.setSuspended(true);
+    context.advance(10);
+    engine.update();
+    expect(engine.voices).toHaveLength(3);
+    engine.setSuspended(false);
+
+    // A second and a half of each, from 10.5.
+    const [delayed, , left] = context.sources.slice(3);
+    expect(delayed?.started).toEqual({ when: 12, offset: 0 });
+    expect(left?.stopped).toBe(12);
+    // Each voice's own gain, after the mixer's six and before its dry branch.
+    const fades = [6, 8, 10].map((index) => context.gains[index]?.gain.lastRamp);
+    expect(fades).toEqual([
+      { value: 1, time: 13 },
+      { value: 0.8, time: 12 },
+      { value: 0, time: 12 },
+    ]);
+  });
+
+  it('is heard doing what a step asked of it once it goes on', async () => {
+    const { context, engine } = rig({ step: { duration: 10 } });
+    const [paused, resumed, stopped, leaving] = [1, 2, 3, 4].map(() => engine.play({ assetId: STEP }));
+    await flush();
+    resumed?.pause();
+    context.advance(1);
+
+    engine.setSuspended(true);
+    const asked = engine.play({ assetId: STEP, startOffset: 3 });
+    await flush();
+    paused?.pause();
+    resumed?.resume();
+    stopped?.stop();
+    leaving?.stop(2);
+    context.advance(5);
+    expect(asked).toMatchObject({ state: 'playing', elapsed: 3 });
+    expect(context.sources).toHaveLength(4);
+
+    engine.setSuspended(false);
+    expect(context.sources.slice(4).map(({ started, stopped: until }) => ({ ...started, until }))).toEqual([
+      { when: 6, offset: 0, until: null },
+      { when: 6, offset: 1, until: 8 },
+      { when: 6, offset: 3, until: null },
+    ]);
+  });
+});
+
 describe('the voice ceiling', () => {
   it('admits everything under the ceiling', async () => {
     const { engine } = rig({ step: { duration: 10 } }, { maxVoices: 3 });

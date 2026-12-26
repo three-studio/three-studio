@@ -2,6 +2,7 @@ import type { AssetId } from '@three-studio/core';
 import type { AssetCache } from '@three-studio/runtime';
 import { pageAudio } from '../pageAudio';
 import { AudioMixer } from './AudioMixer';
+import { EngineClock } from './EngineClock';
 import { Voice } from './Voice';
 import { DEFAULT_MAX_VOICES, VoicePool } from './VoicePool';
 import { failedVoice, type PlayRequest, type VoiceHandle } from './playback';
@@ -29,6 +30,7 @@ export class AudioEngine {
 
   private readonly assets: AssetCache;
   private readonly pool: VoicePool;
+  private readonly clock = new EngineClock();
   private readonly onWarning: (message: string) => void;
   private nextId = 1;
   private disposed = false;
@@ -78,6 +80,7 @@ export class AudioEngine {
     const voice = new Voice(
       id,
       context,
+      this.clock,
       this.mixer,
       this.assets,
       { ...request, assetId },
@@ -101,21 +104,24 @@ export class AudioEngine {
 
   /** Retires the voices that are over. Called once per displayed frame. */
   update(): void {
-    const context = pageAudio().opened;
-    if (this.disposed || context === null) return;
-    this.pool.tick(context.currentTime);
+    if (!this.disposed) this.pool.tick(this.clock.now);
   }
 
   /**
-   * Silences this engine without touching the context.
+   * Holds everything this engine plays where it is, or lets it go on from there,
+   * without touching the context.
    *
-   * The root gain and not `context.suspend()`, because the context is shared:
-   * suspending it for a backgrounded game would also stop the editor's preview.
+   * Its own clock and root gain, and not `context.suspend()`, because the
+   * context is shared: suspending it for a backgrounded game would also stop
+   * the editor's preview.
    */
   setSuspended(suspended: boolean): void {
+    if (suspended === this.clock.suspended) return;
     // Its own flag on the mixer, not the master mute: a game that muted itself
     // must still be muted when the tab comes back.
     this.mixer.setSuspended(suspended);
+    this.clock.setSuspended(suspended);
+    this.pool.setSuspended(suspended);
   }
 
   /** Every voice the pool holds, for a debugger and for tests. */

@@ -10,7 +10,8 @@ import type {
   PannerNodeLike,
 } from './AudioContextLike';
 import type { AudioMixer } from './AudioMixer';
-import { rampTo, setNow } from './param';
+import type { EngineClock } from './EngineClock';
+import { DEFAULT_RAMP, rampTo, setNow } from './param';
 import type { PlayRequest, SpatialRequest, VoiceEvent, VoiceHandle, VoiceState } from './playback';
 
 /**
@@ -73,14 +74,20 @@ export class Voice implements VoiceHandle {
   private source: AudioBufferSourceNodeLike | null = null;
   private buffer: AudioBufferLike | null = null;
 
-  /** Seconds into the buffer at the moment the current source node started. */
+  /** Seconds into the buffer at `startedAt`, loops included; paused or over, where the voice got to. */
   private progress = 0;
-  /** Context time the current source node started, or will start. */
+  /*
+   * These four are times of the engine's clock, which stops with a held game,
+   * and never of the page's: a time is put in the page's as a node is given it.
+   */
+  /** When the sound started, or will start. */
   private startedAt = 0;
-  /** Context time the buffer runs out. `Infinity` while looping. */
+  /** When the buffer runs out. `Infinity` while looping. */
   private endsAt = Infinity;
-  /** Context time a stop takes effect, once one has been asked for. */
+  /** When a stop takes effect, once one has been asked for. */
   private stopAt: number | null = null;
+  /** When the gain gets where it was sent: the end of a fade, or of a change of volume. */
+  private fadedAt = 0;
 
   private releaseClip: (() => void) | null = null;
   private readonly listeners = new Map<VoiceEvent, Set<() => void>>();
@@ -88,6 +95,7 @@ export class Voice implements VoiceHandle {
   constructor(
     id: number,
     private readonly context: AudioContextLike,
+    private readonly clock: EngineClock,
     private readonly mixer: AudioMixer,
     assets: AssetCache,
     /** A request that names a clip: the engine answers an empty slot before it gets here. */
@@ -132,13 +140,13 @@ export class Voice implements VoiceHandle {
   }
 
   get elapsed(): number {
-    if (this.stateValue === 'pending' || this.stateValue === 'paused') return this.progress;
-    const advanced = Math.max(0, this.context.currentTime - this.startedAt) * this.rate();
-    if (this.loop || this.buffer === null) return this.progress + advanced;
-    return Math.min(this.buffer.duration, this.progress + advanced);
+    // No buffer yet, or no longer: a voice that is over gave its clip back.
+    if (this.buffer === null || this.stateValue === 'paused') return this.progress;
+    const reached = this.progress + Math.max(0, this.clock.now - this.startedAt) * this.rate();
+    return this.loop ? reached : Math.min(this.buffer.duration, reached);
   }
 
-  /** Context time the voice began, for the pool's oldest-first tie-break. */
+  /** When the voice began, for the pool's oldest-first tie-break. */
   get since(): number {
     return this.startedAt;
   }
@@ -166,13 +174,17 @@ export class Voice implements VoiceHandle {
       return;
     }
 
-    const now = this.context.currentTime;
-    const at = now + Math.max(0, fadeOut);
-    if (this.gain) rampTo(this.gain.gain, 0, now, fadeOut);
-    this.source?.stop(at);
-    this.stopAt = at;
+    const { now } = this.clock;
+    // A paused sound has nothing left to fade.
+    const fade = this.stateValue === 'paused' ? 0 : Math.max(0, fadeOut);
+    this.stopAt = this.fadedAt = now + fade;
     this.stateValue = 'stopped';
-    if (fadeOut <= 0) this.finish();
+    if (fade === 0) {
+      this.finish();
+      return;
+    }
+    this.source?.stop(this.clock.onPage(this.stopAt));
+    this.writeGain(now);
   }
 
   /**
@@ -190,7 +202,27 @@ export class Voice implements VoiceHandle {
   resume(): void {
     if (this.stateValue !== 'paused' || this.buffer === null) return;
     this.stateValue = 'playing';
-    this.launch(this.buffer, this.context.currentTime, this.progress, 0);
+    this.startedAt = this.clock.now;
+    this.refreshEnd();
+    this.sound();
+  }
+
+  /**
+   * The engine is held, or goes on: its clock has stopped, or runs again, and
+   * the nodes follow, which play by the page's. As a pause does, but the state
+   * stays the script's: a sound is playing in a paused game.
+   */
+  setSuspended(suspended: boolean): void {
+    if (!suspended) {
+      this.sound();
+      return;
+    }
+    const now = this.context.currentTime;
+    // Once the engine has gone quiet: cut at once, it is heard as a click.
+    this.source?.stop(now + DEFAULT_RAMP);
+    this.source = null;
+    // A fade stands where it got to.
+    if (this.gain) setNow(this.gain.gain, this.gain.gain.value, now);
   }
 
   /**
@@ -204,13 +236,14 @@ export class Voice implements VoiceHandle {
    * the frame after it started. Someone who *asks* for a different volume still
    * gets it, fade or no fade: an explicit change wins, a restatement is free.
    */
-  setVolume(volume: number, ramp?: number): void {
+  setVolume(volume: number, ramp = DEFAULT_RAMP): void {
     const next = Math.max(0, volume);
     if (next === this.volumeValue) return;
     this.volumeValue = next;
-    if (this.gain && this.stopAt === null) {
-      rampTo(this.gain.gain, this.targetGain(), this.context.currentTime, ramp);
-    }
+    if (this.stopAt !== null) return;
+    const { now } = this.clock;
+    this.fadedAt = now + ramp;
+    this.writeGain(now);
   }
 
   /** Free when nothing moved, for the reason `setVolume` gives. */
@@ -219,7 +252,7 @@ export class Voice implements VoiceHandle {
     const nextDetune = detune ?? this.detune;
     if (nextPitch === this.pitch && nextDetune === this.detune) return;
 
-    const now = this.context.currentTime;
+    const { now } = this.clock;
     // The baseline has to move with the rate, or every later `elapsed` would
     // read the new rate back over time already spent at the old one.
     //
@@ -234,8 +267,8 @@ export class Voice implements VoiceHandle {
     this.pitch = nextPitch;
     this.detune = nextDetune;
     if (this.source) {
-      setNow(this.source.playbackRate, this.pitch, now);
-      setNow(this.source.detune, this.detune, now);
+      setNow(this.source.playbackRate, this.pitch, this.context.currentTime);
+      setNow(this.source.detune, this.detune, this.context.currentTime);
     }
     this.refreshEnd();
   }
@@ -294,8 +327,14 @@ export class Voice implements VoiceHandle {
 
     this.buffer = buffer;
     this.stateValue = 'playing';
+    // An offset past the end would start a node that ends immediately; the
+    // author asking for one probably changed the clip under the setting.
+    this.progress = this.loop ? withinLoop(this.startOffset, buffer) : Math.min(this.startOffset, buffer.duration);
+    this.startedAt = this.clock.now + this.delay;
+    this.fadedAt = this.startedAt + this.fadeIn;
+    this.refreshEnd();
     this.build();
-    this.launch(buffer, this.context.currentTime + this.delay, this.startOffset, this.fadeIn);
+    this.sound();
     this.emit('started');
   }
 
@@ -305,6 +344,8 @@ export class Voice implements VoiceHandle {
     const dry = this.context.createGain();
     gain.connect(dry);
     dry.connect(bus);
+    // Where a fade-in starts from.
+    if (this.fadeIn > 0) gain.gain.value = 0;
     this.gain = gain;
     this.dry = dry;
     // Fresh nodes hold nothing of what was written to the last ones.
@@ -312,37 +353,36 @@ export class Voice implements VoiceHandle {
     this.applySpatial();
   }
 
-  private launch(
-    buffer: AudioBufferLike,
-    when: number,
-    offset: number,
-    fadeIn: number,
-  ): void {
+  /**
+   * Gives the voice its source, from where it is: as it starts, after a pause,
+   * and as a held game goes on. In a held one there is nothing to hear yet.
+   */
+  private sound(): void {
+    const { buffer, clock, gain } = this;
+    if (clock.suspended || buffer === null || gain === null || this.stateValue === 'paused') return;
     const source = this.context.createBufferSource();
     source.buffer = buffer;
     source.loop = this.loop;
     source.playbackRate.value = this.pitch;
     source.detune.value = this.detune;
-    if (this.gain) source.connect(this.gain);
-    // An offset past the end would start a node that ends immediately; the
-    // author asking for one probably changed the clip under the setting.
-    const from = this.loop ? offset % Math.max(buffer.duration, 0.0001) : Math.min(offset, buffer.duration);
-    source.start(when, from);
+    source.connect(gain);
+    const from = Math.max(clock.now, this.startedAt);
+    source.start(clock.onPage(from), this.loop ? withinLoop(this.elapsed, buffer) : this.elapsed);
+    if (this.stopAt !== null) source.stop(clock.onPage(this.stopAt));
     this.source = source;
-    this.progress = from;
-    this.startedAt = when;
+    this.writeGain(from);
+  }
 
-    if (this.gain) {
-      const target = this.targetGain();
-      if (fadeIn > 0) {
-        this.gain.gain.cancelScheduledValues(when);
-        this.gain.gain.setValueAtTime(0, when);
-        this.gain.gain.linearRampToValueAtTime(target, when + fadeIn);
-      } else {
-        setNow(this.gain.gain, target, when);
-      }
-    }
-    this.refreshEnd();
+  /** Sends the gain from where it is to what the voice is worth, between `from` and `fadedAt`. */
+  private writeGain(from: number): void {
+    if (this.gain === null || this.clock.suspended) return;
+    const worth = this.stopAt === null ? this.volumeValue * this.assetGain : 0;
+    const at = this.clock.onPage(from);
+    // Written outright where nothing is left to fade, and not as a fade of no
+    // length: that is only scheduled, and a volume asked for in the same turn,
+    // as the sound says it started, would ramp from full.
+    if (this.fadedAt > from) rampTo(this.gain.gain, worth, at, this.fadedAt - from);
+    else setNow(this.gain.gain, worth, at);
   }
 
   private applySpatial(): void {
@@ -416,10 +456,6 @@ export class Voice implements VoiceHandle {
     }
   }
 
-  private targetGain(): number {
-    return this.volumeValue * this.assetGain;
-  }
-
   private rate(): number {
     return this.pitch * Math.pow(2, this.detune / 1200);
   }
@@ -440,6 +476,7 @@ export class Voice implements VoiceHandle {
   }
 
   private finish(): void {
+    this.progress = this.elapsed;
     this.teardownSource();
     this.wet?.disconnect();
     this.panner?.disconnect();
@@ -459,6 +496,11 @@ export class Voice implements VoiceHandle {
   private emit(event: VoiceEvent): void {
     for (const listener of this.listeners.get(event) ?? []) listener();
   }
+}
+
+/** Where in the clip a loop is, `seconds` in. */
+function withinLoop(seconds: number, { duration }: AudioBufferLike): number {
+  return seconds % Math.max(duration, 0.0001);
 }
 
 function clamp01(value: number): number {
