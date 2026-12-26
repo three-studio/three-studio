@@ -208,6 +208,18 @@ export function renderScene(recipe: RenderRecipe = RENDER): SceneDoc {
   return scene;
 }
 
+/**
+ * The `body` recipe's scene, in memory: the field, and one box that falls in
+ * front of the camera. What a game pays for physics before its first frame,
+ * read against the same scene without any.
+ */
+export function bodyScene(recipe: RenderRecipe = RENDER): SceneDoc {
+  const scene = renderScene(recipe);
+  const box = place(scene, createEntity('Falling box', fallingBox('#b5813a')));
+  box.entity.transform.position = [0, 20, halfField(recipe).z];
+  return scene;
+}
+
 // ---------------------------------------------------------------- the crowd
 
 export interface LargeRecipe {
@@ -285,6 +297,13 @@ async function startOn(project: Project, start: SceneId): Promise<void> {
 export async function writeRenderProject(parent: string, recipe: RenderRecipe = RENDER): Promise<string> {
   const project = await createProject(host, 'Render', parent);
   await saveAsStartScene(project, renderScene(recipe));
+  return project.path;
+}
+
+/** Writes the `body` recipe's project into `parent`, and answers its path. */
+export async function writeBodyProject(parent: string, recipe: RenderRecipe = RENDER): Promise<string> {
+  const project = await createProject(host, 'Body', parent);
+  await saveAsStartScene(project, bodyScene(recipe));
   return project.path;
 }
 

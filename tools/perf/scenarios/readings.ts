@@ -1,7 +1,7 @@
 import { readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type CdpSession, decodeNumberList, decodeNumbers, recordAt, runInPage } from '../launch/cdp';
-import { launchChrome } from '../launch/chrome';
+import { type ChromeInstance, launchChrome } from '../launch/chrome';
 import type { EditorExit, LaunchMode } from '../launch/electron';
 import { canvasImage } from '../page/editor';
 import { animationFrames, waitFrames } from '../page/frames';
@@ -87,6 +87,37 @@ export function checkExit(label: string, mode: LaunchMode, exit: EditorExit): vo
   if (exit.gpuProcessCrashes > allowed) throw new Error(`${label}: the GPU process died ${exit.gpuProcessCrashes} times`);
 }
 
+/** Opens an exported build, and answers when the first frame a person sees after Play was drawn, from navigation. */
+async function firstFrameOf(chrome: ChromeInstance, url: string): Promise<number> {
+  // In place before the build's first byte: it hears the player announce
+  // itself, presses Play, and stamps the first frame after.
+  await chrome.session.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${listenForPlayer.toString()})();` });
+  await chrome.session.send('Page.navigate', { url });
+  return decodeNumbers(await runInPage(chrome.session, playerShown, undefined, 600_000))['firstFrameAt'] ?? Number.NaN;
+}
+
+/**
+ * A line a game is really downloaded on: 10 Mbit/s, and 40 ms before each
+ * answer's first byte. A megabyte of player costs 0.8 s there, and next to
+ * nothing from this computer.
+ */
+const SLOW_NETWORK = { offline: false, latency: 40, downloadThroughput: 1_250_000, uploadThroughput: 1_250_000 };
+
+/** The first frame of an exported build in a fresh Chrome on a slow line. What it draws and holds, `measureBuild` reads. */
+export async function slowFirstFrame(context: ScenarioContext, url: string, label: string): Promise<number> {
+  const chrome = await launchChrome(context.runDir);
+  try {
+    await chrome.session.send('Network.enable');
+    await chrome.session.send('Network.emulateNetworkConditions', SLOW_NETWORK);
+    const firstFrameMs = await firstFrameOf(chrome, url);
+    if (chrome.errors.length > 0) throw new Error(`${label}: the page logged errors: ${chrome.errors.join(' | ')}`);
+    context.say(`${label}: first frame at ${firstFrameMs.toFixed(0)} ms on a slow network`);
+    return firstFrameMs;
+  } finally {
+    await chrome.close();
+  }
+}
+
 const BUILD_ALLOCATION_FRAMES = 300;
 
 /**
@@ -103,12 +134,7 @@ export async function measureBuild(
 ): Promise<{ metrics: Record<string, number>; window: Record<string, number>; notes: string[] }> {
   const chrome = await launchChrome(context.runDir);
   try {
-    // In place before the build's first byte: it hears the player announce
-    // itself, presses Play, and stamps the first frame after.
-    await chrome.session.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${listenForPlayer.toString()})();` });
-    await chrome.session.send('Page.navigate', { url });
-    const shown = decodeNumbers(await runInPage(chrome.session, playerShown, undefined, 600_000));
-    const firstFrameMs = shown['firstFrameAt'] ?? Number.NaN;
+    const firstFrameMs = await firstFrameOf(chrome, url);
     const longest = longestInside(decodeNumberList(await runInPage(chrome.session, animationFrames, undefined)), {
       from: 0,
       to: firstFrameMs,

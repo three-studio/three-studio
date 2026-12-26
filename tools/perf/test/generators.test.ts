@@ -42,11 +42,13 @@ import {
   repaintAssetTexture,
   writeAssetTexture,
   ballastPaths,
+  bodyScene,
   dynamicsScene,
   largeScene,
   renderScene,
   writeAssetsProject,
   writeBigTexture,
+  writeBodyProject,
   writeDynamicsProject,
   writeGeometryProject,
   writeLargeProject,
@@ -112,6 +114,13 @@ describe('the full-size recipes, counted without encoding a byte', () => {
     expect(entityCount(renderScene(RENDER))).toBe(3004);
   });
 
+  it('body is render and one more entity, the only one with a body', () => {
+    const scene = bodyScene(RENDER);
+    expect(entityCount(scene)).toBe(3005);
+    const held = [...scene.entities.values()].map((entity) => bodyOf(componentsOf(registries, scene, entity.id)));
+    expect(held.filter((types) => /rigidbody|collider/.test(types))).toEqual(['collider box, mesh, rigidbody dynamic']);
+  });
+
   it('large has 10 003 entities', () => {
     expect(entityCount(largeScene(LARGE))).toBe(10_003);
   });
@@ -163,6 +172,11 @@ describe('each recipe at a reduced size, opened by the app', () => {
     const scene = await startScene(path);
     expect(entityCount(scene)).toBe(64);
     expect(await references(path, [scene])).toEqual({ resolved: 0, unresolved: [] });
+  });
+
+  it('body', async () => {
+    const path = await writeBodyProject(parent, { props: 60, columns: 10 });
+    expect(entityCount(await startScene(path))).toBe(65);
   });
 
   it('large', async () => {
