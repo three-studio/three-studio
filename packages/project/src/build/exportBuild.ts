@@ -2,6 +2,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import {
   BUILD_LAYOUT,
   collectSceneAssets,
+  eachComponent,
   findScene,
   unknownComponentTypes,
   basePathProblem,
@@ -20,6 +21,7 @@ import {
   withSetting,
   type AssetEntry,
   type AssetId,
+  type AssetKind,
   type AssetManifest,
   type BuildProfile,
   type Libraries,
@@ -44,8 +46,8 @@ import { BUILD_ROOTS, claimOutputFolder } from './outputFolder';
 import { shippingOf } from './shipping';
 import { planAssets } from './steps/assets';
 import { planBundles } from './steps/bundles';
-import { planPlayer } from './steps/player';
-import { PLAYER_MODULES, readPlayerModules, type PlayerModule } from './playerModules';
+import { planPlayer, type Player } from './steps/player';
+import { PLAYER_MODULES, modulesUsed, readPlayerModules } from './playerModules';
 import { planScenes } from './steps/scenes';
 import { writeBuild } from './writeBuild';
 
@@ -122,11 +124,11 @@ export async function exportBuild(
   if (problem) throw new AssetError(problem);
   const base = normalizeBasePath(profile.basePath);
 
-  const player = await findPlayer(playerRoots);
+  const folder = await findPlayer(playerRoots);
   // The player's own names have to be the layout's, or the export would ship
   // what it does not own — a player built before format 7 still has `_studio/`.
   const playerNames: readonly string[] = [BUILD_LAYOUT.page, BUILD_LAYOUT.icon, BUILD_LAYOUT.player, PLAYER_MODULES];
-  const unknown = (await readdir(player)).filter(
+  const unknown = (await readdir(folder)).filter(
     (name) => !name.startsWith('.') && !playerNames.includes(name),
   );
   if (unknown.length > 0) {
@@ -135,7 +137,7 @@ export async function exportBuild(
         'Rebuild it: `npm run build:web`.',
     );
   }
-  const modules = await readPlayerModules(player);
+  const player = { folder, modules: await readPlayerModules(folder) };
   const roots = BUILD_ROOTS;
 
   // Before anything is read or written, and after the two refusals above that
@@ -144,7 +146,7 @@ export async function exportBuild(
   const release = await claimOutputFolder(outputDir, projectPath, roots, held.exporting);
   try {
     const plan = new BuildPlan(new Set(roots));
-    const planned = await planExport(registries, plan, projectPath, held.assets, profile, { folder: player, modules }, base, report);
+    const planned = await planExport(registries, plan, projectPath, held.assets, profile, player, base, report);
 
     report(0.8, 'Writing the build');
     await writeBuild(plan, outputDir, roots, (fraction) =>
@@ -171,7 +173,7 @@ async function planExport(
   projectPath: string,
   assetsNow: ExportSource['assets'],
   profile: BuildProfile,
-  player: { readonly folder: string; readonly modules: readonly PlayerModule[] },
+  player: Player,
   base: string,
   report: (fraction: number, step: string) => void,
 ): Promise<Omit<ExportResult, 'outputDir' | 'size'>> {
@@ -268,11 +270,6 @@ async function planExport(
   const libraries = await readLibraries(registries, projectPath, manifest.assets);
   const byId = new Map(manifest.assets.map((asset) => [asset.id, asset]));
 
-  report(0.2, 'Reading the player');
-  // The profile's title, or the project's name when it has none: a tab saying
-  // nothing is worse than one saying what the folder is called.
-  const title = profile.title.trim() || project.name;
-  await planPlayer(plan, player.folder, { base, title });
   // Any absolute base, `//host/` included. The exporter does not know which
   // origin the page will be served from, so it cannot tell whether this is a
   // different one — hence a conditional sentence rather than a verdict.
@@ -297,14 +294,16 @@ async function planExport(
   ].sort();
 
   // Each the one way its kind ships: a file here, a document in the manifest, or
-  // its kind's bundle, which holds every asset of the kind, named by a scene or not.
+  // its kind's bundle, which holds every asset of the kind once one is named.
   const files: AssetEntry[] = [];
+  const kinds = new Set<AssetKind>();
   for (const id of referenced) {
     const entry = byId.get(id);
     if (!entry) {
       warnings.push(`Asset ${id} is referenced by a scene but is not in the project.`);
       continue;
     }
+    kinds.add(entry.kind);
     const shipping = shippingOf(registries, entry);
     if (shipping === 'file') files.push(entry);
     // A document that was refused, or gone before it was read, ships nowhere: a
@@ -348,8 +347,23 @@ async function planExport(
   const shippedScenes = planScenes(registries, plan, scenes);
 
   report(0.7, 'Compiling');
-  const bundles = await planBundles(registries, plan, projectPath, manifest.assets);
+  // Not a kind nothing here names an asset of: a game that runs no script is
+  // not refused for one that does not compile, nor made to carry them.
+  const bundles = await planBundles(registries, plan, projectPath, manifest.assets.filter(({ kind }) => kinds.has(kind)));
   warnings.push(...bundles.warnings);
+
+  report(0.75, 'Reading the player');
+  // Of every document that ships: a prefab only a script places, among them.
+  const types = new Set<string>();
+  for (const { scene } of scenes) for (const [, { type }] of eachComponent(scene)) types.add(type);
+  for (const { format, documents } of shippedLibraries.values()) {
+    for (const document of documents.values()) for (const { type } of format.components?.(document) ?? []) types.add(type);
+  }
+  const modules = modulesUsed(player.modules, { types, kinds, texts: bundles.texts });
+  // The profile's title, or the project's name when it has none: a tab saying
+  // nothing is worse than one saying what the folder is called.
+  const title = profile.title.trim() || project.name;
+  await planPlayer(plan, player, modules, { base, title });
 
   /*
    * One file, and the only one the player reads before it knows anything.
@@ -360,7 +374,7 @@ async function planExport(
    */
   const build = assembleManifest({
     title,
-    modules: player.modules.map(({ id }) => id),
+    modules: modules.map(({ id }) => id),
     // The project's as found, every id kept — the player reads those its
     // build registers — with the build's own loading scene, `null` when its
     // scene does not ship, and the persistent scenes it ships.
@@ -397,6 +411,7 @@ async function planExport(
       assets.shipped.length +
       [...shippedLibraries.values()].reduce((count, { documents }) => count + documents.size, 0) +
       bundles.assetCount,
+    modules,
     warnings,
   };
 }

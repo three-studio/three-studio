@@ -1,3 +1,4 @@
+import { scriptType } from '@three-studio/scripting/core';
 import { describe, expect, it } from 'vitest';
 import { commandLine, write } from '../../../apps/cli/test/commandLine';
 import { backendRegistries } from './backendRegistries';
@@ -31,9 +32,11 @@ describe('the scripts of a project', () => {
   });
 
   it('are refused at the line that is wrong, by `check` and by `build`', async () => {
-    const { run, project, at, out } = await scripted();
+    const { run, project, at, out, idOf, place } = await scripted();
     await write(at('assets/scripts/Spin.ts'), 'export default class Spin {\n  speed = ;\n}\n');
     await project.rescan();
+    // A build that runs no script is not refused for one.
+    await place({ ...scriptType.create(), assetId: await idOf('assets/scripts/Spin.ts') });
 
     const checked = await run('check', project.path);
     expect(checked).toMatchObject({ status: 1, said: [] });

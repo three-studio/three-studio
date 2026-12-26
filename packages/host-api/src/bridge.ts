@@ -289,8 +289,17 @@ export interface ExportResult {
   /** Every asset in the build, whichever way it ships: a file, a document of the manifest, part of its kind's bundle. */
   assetCount: number;
   size: BuildSize;
+  /** The modules of the player it carries, in the order a game activates them. */
+  modules: ShippedModule[];
   /** Non-fatal: assets a scene references that are no longer in the project. */
   warnings: string[];
+}
+
+/** A module of the player that a build carries. */
+export interface ShippedModule {
+  id: string;
+  /** What asked for it, in words: `a scene or a prefab holds a collider`. */
+  because: string;
 }
 
 /*
@@ -530,6 +539,11 @@ function readBuildSize(size: RecordReader): BuildSize {
   };
 }
 
+const decodeShippedModules = listDecoder((value, path): Decoded<ShippedModule> => {
+  const module = new RecordReader(value, path);
+  return module.done({ id: module.read('id', checks.string), because: module.read('because', checks.string) });
+});
+
 /** What an export wrote, and what it weighs. */
 export function decodeExportResult(value: unknown, path: DecodePath = []): Decoded<ExportResult> {
   const result = new RecordReader(value, path);
@@ -538,6 +552,7 @@ export function decodeExportResult(value: unknown, path: DecodePath = []): Decod
     sceneCount: result.read('sceneCount', checks.number),
     assetCount: result.read('assetCount', checks.number),
     size: readBuildSize(result.record('size')),
+    modules: result.decode('modules', decodeShippedModules) ?? [],
     warnings: result.read('warnings', listOf(checks.string)),
   });
 }

@@ -36,6 +36,8 @@ describe('a project exported by the editor, and its checkout built by the comman
     'game/scenes/yard.json',
     'index.html',
     'player/main.js',
+    // One of the player's two modules: the other is in neither.
+    'player/sparks.js',
   ];
 
   it.each([

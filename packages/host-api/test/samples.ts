@@ -152,6 +152,7 @@ export const samples: { readonly [G in keyof HostCalls]: SamplesOf<HostCalls[G]>
           scenes: 2,
           assets: { model: 0, texture: 4, material: 0, prefab: 0, shader: 0 },
         },
+        modules: [{ id: 'sparks', because: 'a scene or a prefab holds a spark' }],
         warnings: [],
       },
     },

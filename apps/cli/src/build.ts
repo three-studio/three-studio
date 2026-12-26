@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { buildSizeTable } from '@three-studio/host-api';
+import { buildReport } from '@three-studio/host-api';
 import { openProject } from '@three-studio/project';
 import { sidecarsIn, withoutSidecar } from './sidecars';
 import { told, unread, type Terminal } from './terminal';
@@ -45,7 +45,7 @@ export async function build(
       `Scenes   ${result.sceneCount}`,
       `Assets   ${result.assetCount}`,
       '',
-      buildSizeTable(registries.assetKinds, result.size),
+      buildReport(registries.assetKinds, result),
     ].join('\n'),
   );
   return true;

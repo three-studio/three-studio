@@ -1,20 +1,30 @@
 import { formatBytes, type CoreRegistries } from '@three-studio/core';
-import type { BuildSize } from './bridge';
+import type { BuildSize, ExportResult } from './bridge';
 
 /**
- * Where the megabytes went, as a column that lines up: the report of an export,
- * in the editor's toast and on the command line.
+ * The report of an export, in the editor's toast and on the command line: where
+ * the megabytes went, then the modules of the player it carries, each with what
+ * asked for it — which is what to take out of a game that weighs too much.
  *
  * Both draw it in a monospace face with whitespace preserved, so padding is what
- * makes this a table — and a table is what makes the question answerable at a
- * glance rather than by arithmetic.
+ * makes these tables.
+ */
+export function buildReport(kinds: CoreRegistries['assetKinds'], { size, modules }: Pick<ExportResult, 'size' | 'modules'>): string {
+  const ids = Math.max(0, ...modules.map(({ id }) => id.length));
+  const asked = modules.map(({ id, because }) => `${id.padEnd(ids)}  ${because}`);
+  return [sizeTable(kinds, size), ...(asked.length > 0 ? ['', ...asked] : [])].join('\n');
+}
+
+/**
+ * What weighs what, as a column that lines up: a table makes the question
+ * answerable at a glance rather than by arithmetic.
  *
  * Biggest first, because the question is always which row to attack. Empty rows
  * are dropped: a build with no audio should not have to be read past a line
  * saying it has no audio. An asset row per registered kind, by its plural: the
  * compiled scripts are the Scripts row.
  */
-export function buildSizeTable(kinds: CoreRegistries['assetKinds'], size: BuildSize): string {
+function sizeTable(kinds: CoreRegistries['assetKinds'], size: BuildSize): string {
   type Row = [label: string, bytes: number];
 
   const rows: Row[] = [

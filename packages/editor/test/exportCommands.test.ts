@@ -26,6 +26,7 @@ function result(): ExportResult {
       scenes: 0,
       assets: { texture: 0, 'sample.program': 3 },
     },
+    modules: [{ id: 'sparks', because: 'a scene or a prefab holds a spark' }],
     warnings: [],
   };
 }
@@ -61,7 +62,7 @@ describe('packaging a window with unsaved edits', () => {
     expect(toastOf(services).details).not.toMatch(/unsaved/);
   });
 
-  it('reports what shipped, a row per kind that weighs something, one that ships as one file among them', async () => {
+  it('reports what shipped, a row per kind that weighs something, one that ships as one file among them, then its modules', async () => {
     const services = editorWindow();
     exportProject(registries, services);
 
@@ -73,6 +74,8 @@ describe('packaging a window with unsaved edits', () => {
       'Programs 3 B',
       expect.stringMatching(/^-+$/),
       'Total 10 B',
+      '',
+      'sparks a scene or a prefab holds a spark',
       '',
       '/tmp/build',
     ]);

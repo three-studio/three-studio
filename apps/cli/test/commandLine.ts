@@ -31,10 +31,21 @@ const PLAYER = `<!doctype html>
 </html>
 `;
 
+/**
+ * What the player says of its modules: `sparks` comes with the samples' beacons
+ * and relays, its file in a folder of the player's as any chunk is, and `trails`
+ * with nothing there is.
+ */
+const MODULES = [
+  { id: 'sparks', needs: [], files: ['player/sparks.js'], later: [], types: ['sample.beacon', 'sample.relay'], kinds: [], members: [] },
+  { id: 'trails', needs: [], files: ['player/trails.js'], later: [], types: ['trail'], kinds: [], members: [] },
+];
+
 export async function commandLine(registries: BackendRegistries = builtInRegistries()) {
   const root = await mkdtemp(join(tmpdir(), 'studio-cli-'));
   await write(join(root, 'player', 'index.html'), PLAYER);
-  await write(join(root, 'player', 'modules.json'), '[]');
+  await write(join(root, 'player', 'modules.json'), JSON.stringify(MODULES));
+  for (const { id } of MODULES) await write(join(root, 'player', 'player', `${id}.js`), `// ${id}`);
   await write(join(root, 'player', 'player', 'main.js'), '// the player');
   const playerRoots = [root];
   const project = await createProject({ registries, playerRoots, onAssetsChanged: () => undefined }, 'Races', root);

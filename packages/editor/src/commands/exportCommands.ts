@@ -1,5 +1,5 @@
 import { fixedId, formatBytes, type CoreRegistries } from '@three-studio/core';
-import { buildSizeTable } from '@three-studio/host-api';
+import { buildReport } from '@three-studio/host-api';
 import { showInFileManagerLabel } from '../platform';
 import { selectWindowUnsaved } from '../services/documents';
 import type { ViewportServices } from '../viewport/viewportServices';
@@ -64,10 +64,10 @@ export function exportProject(registries: CoreRegistries, { host, notifications,
         `${result.assetCount} asset${result.assetCount === 1 ? '' : 's'}`,
       ].join(' · ');
 
-      // The size and the folder, with any warnings above them: a warning
-      // is why the disclosure opens itself, and the report is why it is worth
-      // opening when there is none.
-      const report = [buildSizeTable(registries.assetKinds, result.size), '', result.outputDir].join('\n');
+      // The build's report and its folder, with any warnings above them: a
+      // warning is why the disclosure opens itself, and the report is why it is
+      // worth opening when there is none.
+      const report = [buildReport(registries.assetKinds, result), '', result.outputDir].join('\n');
 
       notifications.update(id, {
         kind: warnings.length > 0 ? 'warning' : 'success',

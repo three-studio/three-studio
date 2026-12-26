@@ -105,6 +105,9 @@ and entity references.
 ### Export
 - **Package for web** — copies the prebuilt player and adds the scenes, the assets and the compiled
   scripts. The output is a static folder you can drop on any host.
+- **Only what a game uses** — the physics engine, the audio, the scripts: each module ships when a scene, a
+  prefab or a script asks for it, and the report says what did. Without a physics engine to download, a
+  small scene is 4.4 MB lighter.
 - **Base URL** — left empty, every URL stays relative to the page, which works at any address that
   ends in a slash. Set it (`/`, `/games/demo/`, `http://localhost:8080/`) and the exporter writes a
   `<base>` on the page, which moves the player bundle, the JSON, the assets and the scripts

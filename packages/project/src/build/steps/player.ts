@@ -3,11 +3,18 @@ import { BUILD_LAYOUT } from '@three-studio/core';
 import { AssetError } from '../../assets/assetFiles';
 import { escapeAttribute, insertIntoHead, setTitle } from '../html';
 import type { BuildPlan } from '../buildPlan';
-import { PLAYER_MODULES } from '../playerModules';
+import { PLAYER_MODULES, type PlayerModule } from '../playerModules';
 import { walkFiles } from '../walk';
 
+/** The player an export ships from: its folder, and what each of its modules is. */
+export interface Player {
+  readonly folder: string;
+  readonly modules: readonly PlayerModule[];
+}
+
 /**
- * The prebuilt player: every file of its folder, with the base written into the page.
+ * The prebuilt player: every file of its folder but those of the modules the
+ * build does without, with the base written into the page.
  *
  * The player arrives as a directory, so the exporter never names its files one
  * by one — they are a walk of the folder. A walk is right *here* where it was
@@ -20,10 +27,16 @@ import { walkFiles } from '../walk';
  */
 export async function planPlayer(
   plan: BuildPlan,
-  folder: string,
+  { folder, modules }: Player,
+  carried: readonly { readonly id: string }[],
   page: { base: string; title: string },
 ): Promise<void> {
+  const filesOf = (of: readonly PlayerModule[]): Set<string> => new Set(of.flatMap(({ files, later }) => [...files, ...later]));
+  const kept = filesOf(modules.filter(({ id }) => carried.some((module) => module.id === id)));
+  const listed = filesOf(modules);
+
   for (const file of await walkFiles(folder)) {
+    if (listed.has(file.path) && !kept.has(file.path)) continue;
     // What the player says of its modules is the export's to read. And a
     // `.DS_Store` a Finder window left beside it is not part of the player:
     // nothing Vite emits starts with a dot.

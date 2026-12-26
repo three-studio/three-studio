@@ -54,12 +54,22 @@ describe('build', () => {
       'Locating the player',
       'Reading the project',
       'Scanning assets',
-      'Reading the player',
       'Reading assets',
       'Compiling',
+      'Reading the player',
       'Writing the build',
       'Done',
     ]);
+  });
+
+  it('says of each module of the player the build carries what asked for it', async () => {
+    const { registries, run, project, out, place } = await commandLine();
+    samplesCore.activate(registries);
+    await place(samplesCore.beaconType.create());
+
+    const { printed } = await run('build', project.path, '--out', out);
+
+    expect(printed.join().split('\n').slice(-2)).toEqual(['', 'sparks  a scene or a prefab holds a sample.beacon']);
   });
 
   it('exports the profile it is given the id of', async () => {
@@ -116,6 +126,7 @@ describe('a build refused', () => {
     samplesCore.activate(cli.registries);
     samplesProject.activate(cli.registries);
     await write(cli.at('assets/programs/Spin.program'), 'turn');
+    await cli.place({ ...samplesCore.runnerType.create(), programId: await cli.idOf('assets/programs/Spin.program') });
     expect((await cli.run('build', cli.project.path, '--out', cli.out)).status).toBe(0);
     const before = await contentsOf(cli.out);
     /** Refused with status 1, in words said and nothing printed, the folder as it was. */

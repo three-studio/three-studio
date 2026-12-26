@@ -52,6 +52,7 @@ import {
   unwrap,
   withSetting,
   type AssetKind,
+  prefabFromEntities,
   prefabKind,
   writeDocument,
   type PrefabDoc,
@@ -158,14 +159,41 @@ async function makeProject(settings: SettingsJson = {}): Promise<{ projectPath: 
   await writeFile(join(template, 'index.html'), TEMPLATE_HTML, 'utf8');
   await writeFile(join(template, 'modules.json'), JSON.stringify(PLAYER), 'utf8');
   await writeFile(join(template, 'player', 'player.js'), '// player', 'utf8');
+  for (const file of new Set(PLAYER.flatMap(({ files, later }) => [...files, ...later]))) {
+    await writeFile(join(template, ...file.split('/')), `// ${file}`, 'utf8');
+  }
 
   return { projectPath, templateRoot };
 }
 
-/** The modules of the player the export finds, as its build writes them. */
+/** Puts a component on the main scene's first entity. */
+async function addToMainScene(projectPath: string, component: ComponentDoc): Promise<void> {
+  const file = join(projectPath, SCENES_DIR, 'main.scene.json');
+  const scene = unwrap(decodeScene(registries, await readFile(file, 'utf8')), 'Scene file');
+  putComponent(scene, assertDefined([...scene.entities.keys()][0], 'the first entity'), component);
+  await writeFile(file, serializeScene(registries, scene), 'utf8');
+}
+
+const DOOR = fixedId('asset', 'program-door');
+
+/** Writes a program of the project, which the main scene runs with these values: `null` for one it does not name. */
+async function addProgram(
+  projectPath: string,
+  programId: AssetId,
+  text: string,
+  values: samplesCore.RunnerComponent['values'] | null = {},
+): Promise<void> {
+  const path = `${ASSETS_DIR}/programs/${programId}.program`;
+  await writeAsset(projectPath, path, programId, 'sample.program');
+  await writeFile(join(projectPath, ...path.split('/')), text, 'utf8');
+  if (values !== null) await addToMainScene(projectPath, { ...samplesCore.runnerType.create(), programId, values });
+}
+
+/** The modules of the player the export finds, as its build writes them: what `makeProject` holds asks for none. */
 const PLAYER: readonly PlayerModule[] = [
-  { id: 'trails', needs: [], files: ['player/trails.core.js'], later: [], types: ['trail'], kinds: [], members: [] },
-  { id: 'sparks', needs: ['trails'], files: ['player/sparks.core.js'], later: [], types: ['spark'], kinds: [], members: [] },
+  { id: 'trails', needs: [], files: ['player/trails.js', 'player/shared.js'], later: ['player/touch.js'], types: [], kinds: [], members: [] },
+  { id: 'sparks', needs: ['trails'], files: ['player/sparks.js', 'player/shared.js'], later: [], types: ['sample.relay'], kinds: [], members: [] },
+  { id: 'flares', needs: [], files: ['player/flares.js', 'player/shared.js'], later: [], types: ['sample.runner'], kinds: ['sample.program'], members: [] },
 ];
 
 const TEMPLATE_HTML = `<!doctype html>
@@ -721,15 +749,6 @@ describe('web export', () => {
     );
     expect(await readdir(join(projectPath, ASSETS_DIR, 'textures'))).toEqual(before);
     expect(await readdir(join(projectPath, SCENES_DIR))).toContain('main.scene.json');
-  });
-
-  it('names the player’s modules, which the game loads before it reads the rest', async () => {
-    const { projectPath, templateRoot } = await makeProject();
-    const outputDir = join(projectPath, '..', 'out-named');
-
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
-
-    expect((await buildOf(outputDir)).modules).toEqual(['trails', 'sparks']);
   });
 
   it('refuses a player that does not say what its modules are, or says it badly', async () => {
@@ -1420,8 +1439,7 @@ describe('an export that cannot finish', () => {
     await exportInto(projectPath, profile(), outputDir, [templateRoot]);
     const before = await snapshot(outputDir);
 
-    await writeAsset(projectPath, `${ASSETS_DIR}/programs/Broken.program`, 'program-broken', 'sample.program');
-    await writeFile(join(projectPath, ASSETS_DIR, 'programs', 'Broken.program'), 'wrong turn', 'utf8');
+    await addProgram(projectPath, fixedId('asset', 'program-broken'), 'wrong turn');
     // And a texture that changed, so there is something an early write would replace.
     await writeFile(join(projectPath, ASSETS_DIR, 'textures', 'used.png'), 'repainted', 'utf8');
 
@@ -1438,14 +1456,6 @@ describe('an export that cannot finish', () => {
  * people download.
  */
 describe('what a scene needs beyond its slots', () => {
-  /** Puts a component on the main scene's first entity. */
-  async function addToMainScene(projectPath: string, component: ComponentDoc): Promise<void> {
-    const file = join(projectPath, SCENES_DIR, 'main.scene.json');
-    const scene = unwrap(decodeScene(registries, await readFile(file, 'utf8')), 'Scene file');
-    putComponent(scene, assertDefined([...scene.entities.keys()][0], 'the first entity'), component);
-    await writeFile(file, serializeScene(registries, scene), 'utf8');
-  }
-
   /**
    * The same for a type no module defines, which has no place in a document: it
    * is the file's own table, kept as found, and the file is where it is put.
@@ -1470,13 +1480,8 @@ describe('what a scene needs beyond its slots', () => {
 
   it('ships an asset a program was handed in the inspector, and leaves a sentence alone', async () => {
     const { projectPath, templateRoot } = await makeProject();
-    await writeAsset(projectPath, `${ASSETS_DIR}/programs/Door.program`, 'program-door', 'sample.program');
-    await addToMainScene(projectPath, {
-      ...samplesCore.runnerType.create(),
-      programId: fixedId('asset', 'program-door'),
-      // The spare texture is named by nothing else in the project.
-      values: { texture: 'tex-spare', greeting: 'Hello' },
-    });
+    // The spare texture is named by nothing else in the project.
+    await addProgram(projectPath, DOOR, 'x', { texture: 'tex-spare', greeting: 'Hello' });
     const outputDir = join(projectPath, '..', 'out-handed');
 
     const result = await exportInto(projectPath, profile(), outputDir, [templateRoot]);
@@ -1612,7 +1617,9 @@ describe('what a scene needs beyond its slots', () => {
 describe('a kind whose assets ship as one file', () => {
   it('has it named by its content where the manifest says, weighed in its own row, each asset counted', async () => {
     const { projectPath, templateRoot } = await makeProject();
-    await writeAsset(projectPath, `${ASSETS_DIR}/programs/Door.program`, 'program-door', 'sample.program');
+    await addProgram(projectPath, DOOR, 'x');
+    // Beside the one a scene names: a program may reach another by its id.
+    await addProgram(projectPath, fixedId('asset', 'program-step'), 'y', null);
     const outputDir = join(projectPath, '..', 'out-bundle');
 
     const { assetCount, size } = await exportInto(projectPath, profile(), outputDir, [templateRoot]);
@@ -1620,10 +1627,77 @@ describe('a kind whose assets ship as one file', () => {
     const build = await buildOf(outputDir);
     const path = assertDefined(build.bundles['sample.program'], 'the programs in the build');
     expect(path).toMatch(/^programs\.[0-9a-f]{8}\.json$/);
-    expect(JSON.parse(await readFile(inGame(outputDir, path), 'utf8'))).toEqual({ 'program-door': 'x' });
+    expect(JSON.parse(await readFile(inGame(outputDir, path), 'utf8'))).toEqual({ 'program-door': 'x', 'program-step': 'y' });
     expect(size.assets['sample.program']).toBe((await readFile(inGame(outputDir, path))).byteLength);
-    expect(assetCount).toBe(4);
+    expect(assetCount).toBe(5);
     expect(build.assets).not.toHaveProperty('program-door');
+  });
+
+  it('has none in a build whose scenes and prefabs name none of them, were one of them broken', async () => {
+    const { projectPath, templateRoot } = await makeProject();
+    await addProgram(projectPath, fixedId('asset', 'program-broken'), 'wrong turn', null);
+    const outputDir = join(projectPath, '..', 'out-unnamed');
+
+    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    expect((await buildOf(outputDir)).bundles).toEqual({});
+
+    await expect(exportInto(projectPath, profile({ includeAllAssets: true }), outputDir, [templateRoot])).rejects.toThrow('did not compile');
+  });
+});
+
+/*
+ * A game carries the modules it uses: what the others weigh is neither in its
+ * folder nor on the way to whoever plays it. `modulesUsed` holds the rule; this
+ * is what an export reads it off, and what it ships of it.
+ */
+describe('the modules of the player a build carries', () => {
+  async function carried(projectPath: string, templateRoot: string, chosen = profile()) {
+    const outputDir = join(projectPath, '..', 'out-modules');
+    const { modules } = await exportInto(projectPath, chosen, outputDir, [templateRoot]);
+    expect((await verifyBuild(outputDir)).ok).toBe(true);
+    expect((await buildOf(outputDir)).modules).toEqual(modules.map(({ id }) => id));
+    return { modules, files: (await readdir(join(outputDir, 'player'))).sort() };
+  }
+
+  it('are none where nothing asks for one: what no module lists ships alone', async () => {
+    const { projectPath, templateRoot } = await makeProject();
+
+    expect(await carried(projectPath, templateRoot)).toEqual({ modules: [], files: ['player.js'] });
+  });
+
+  it('are those of what its scenes hold and of a prefab only a program places, with what these need and what they load later', async () => {
+    const { projectPath, templateRoot } = await makeProject();
+    const post = createEntity('Post', [samplesCore.relayType.create()]);
+    const scene = createStarterScene();
+    insertEntity(scene, post);
+    const prefab = await createPrefab(projectPath, prefabFromEntities('Post', scene, post.entity.id));
+    await addProgram(projectPath, DOOR, 'x', { placed: prefab });
+
+    expect(await carried(projectPath, templateRoot)).toEqual({
+      modules: [
+        { id: 'trails', because: 'sparks needs it' },
+        { id: 'sparks', because: 'a scene or a prefab holds a sample.relay' },
+        { id: 'flares', because: 'a scene or a prefab holds a sample.runner' },
+      ],
+      files: ['flares.js', 'player.js', 'shared.js', 'sparks.js', 'touch.js', 'trails.js'],
+    });
+  });
+
+  it('are those the one file of a kind names a type of', async () => {
+    const { projectPath, templateRoot } = await makeProject();
+    await addProgram(projectPath, DOOR, "place('sample.relay')");
+
+    expect((await carried(projectPath, templateRoot)).modules).toContainEqual({ id: 'sparks', because: 'a script names "sample.relay"' });
+  });
+
+  it('are those of every asset’s kind, for a profile that ships them all', async () => {
+    const { projectPath, templateRoot } = await makeProject();
+    await addProgram(projectPath, DOOR, 'x', null);
+
+    expect(await carried(projectPath, templateRoot, profile({ includeAllAssets: true }))).toEqual({
+      modules: [{ id: 'flares', because: 'a sample.program asset ships' }],
+      files: ['flares.js', 'player.js', 'shared.js'],
+    });
   });
 });
 

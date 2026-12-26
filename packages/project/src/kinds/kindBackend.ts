@@ -64,9 +64,9 @@ export interface AssetKindBackend {
   /**
    * The one file its assets ship as, in place of theirs; `null` when there is
    * nothing to ship. Handed every asset of the kind, those no scene names
-   * included, in the order of their paths: a project lists a file made in its
-   * session after every other, and the next opening lists it by its name. Asked
-   * before anything is written.
+   * included: none of them for a build that names none. In the order of their
+   * paths: a project lists a file made in its session after every other, and
+   * the next opening lists it by its name. Asked before anything is written.
    *
    * @param purpose `play` for a device, on the author's own machine; `export`
    *   for a build that strangers download.

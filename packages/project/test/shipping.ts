@@ -35,10 +35,11 @@ export async function projectWith(registries: BackendRegistries, files: Readonly
   return {
     project,
     put,
-    /** The export's report, the manifest it wrote, and the one file of a kind in it. */
+    /** The report of an export that ships every asset, the manifest it wrote, and the one file of a kind in it. */
     async exported() {
       const out = join(root, 'out');
-      const report = await project.exportBuild(await project.buildProfile(null), out, () => undefined);
+      const everything = { ...(await project.buildProfile(null)), includeAllAssets: true };
+      const report = await project.exportBuild(everything, out, () => undefined);
       const json = await readFile(join(out, BUILD_LAYOUT.manifest), 'utf8');
       const build = unwrap(decodeBuildManifest(unwrap(decodeJson(json), 'build.json')), 'build.json');
       const bundleOf = async (kind: AssetKind) => {

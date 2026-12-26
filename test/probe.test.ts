@@ -886,19 +886,23 @@ describe('a module’s asset kind where projects are opened', () => {
     expect(Object.keys(build.assets)).toEqual([voice]);
   });
 
-  it('ships every cue in the one file of their kind, a scene naming it or not, and reports what its part warned of', async () => {
-    const { project, outputDir } = await notebook('named by nothing');
+  it('ships every cue in the one file of their kind once a sign names one, and reports what its part warned of', async () => {
+    const { registries, project, outputDir } = await notebook('named by nothing');
     const cues = join(project.path, 'assets', 'probe-cues');
     await writeFile(join(cues, 'Blank.cue'), '\n');
     await writeFile(join(cues, 'Entrance.cue'), 'on stage\n');
+    const { manifest } = await project.listAssets();
+    const idOf = (name: string) => assertDefined(manifest.assets.find((asset) => asset.name === name), name).id;
+    const { scenePath, sceneJson } = await project.load(null);
+    const scene = unwrap(decodeScene(registries, sceneJson), scenePath);
+    insertEntity(scene, createEntity('Sign', [{ ...probeSignType.create(), cue: idOf('Entrance') }]));
+    await project.saveScene(scenePath, serializeScene(registries, scene));
 
     const { warnings } = await project.exportBuild(assertDefined(buildProfiles.default[0], 'the default profile'), outputDir, () => undefined);
 
     expect(warnings).toEqual(['assets/probe-cues/Blank.cue — says nothing']);
     const manifestFile = join(outputDir, ...BUILD_LAYOUT.manifest.split('/'));
     const build = readManifest(await readFile(manifestFile, 'utf8'));
-    const { manifest } = await project.listAssets();
-    const idOf = (name: string) => assertDefined(manifest.assets.find((asset) => asset.name === name), name).id;
     const file = assertDefined(build.bundles['probe.cue'], 'the cues’ one file');
     expect(JSON.parse(await readFile(join(dirname(manifestFile), file), 'utf8'))).toEqual({ [idOf('Blank')]: '', [idOf('Entrance')]: 'on stage' });
     expect(build.assets).toEqual({});
