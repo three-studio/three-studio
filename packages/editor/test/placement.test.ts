@@ -345,7 +345,7 @@ describe('a drop of an asset', () => {
   it('is promised only by a drag of a kind whose view places it', () => {
     const views = registries.assetKindViews;
     for (const kind of ['prefab', 'model'] as const) expect(acceptsAssetDrag(views, [assetKindMime(kind)])).toBe(true);
-    for (const kind of ['texture', 'material', 'sample.tuning', 'shader', 'script'] as const) {
+    for (const kind of ['texture', 'material', 'sample.tuning', 'shader'] as const) {
       expect(acceptsAssetDrag(views, [assetKindMime(kind)])).toBe(false);
     }
   });

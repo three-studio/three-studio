@@ -3,11 +3,11 @@ import {
   createCoreRegistries,
   createEntity,
   createEnvironment,
+  createCamera,
   createLight,
   createMeshComponent,
   modelType,
   fixedId,
-  scriptType,
   waterType,
   type ComponentDoc,
   type LightComponent,
@@ -82,11 +82,11 @@ describe('an entity’s panes', () => {
   it('stand in the order their types declare, however late one registered', () => {
     const late = createCoreRegistries();
     for (const definition of [...registries.components.values()].reverse()) late.components.register(definition);
-    const crate = createEntity('Crate', [scriptType.create(), createLight('point'), createMeshComponent('box')]);
+    const crate = createEntity('Crate', [createCamera(), createLight('point'), createMeshComponent('box')]);
     services.documents.load(sceneWith([crate]));
 
     const signature = inspectorSignature({ ...registries, components: late.components }, services, crate.entity.id);
-    expect(signature.split('|')[1]?.split(',').map((pane) => pane.split(/[:/]/)[0])).toEqual(['mesh', 'light', 'script']);
+    expect(signature.split('|')[1]?.split(',').map((pane) => pane.split(/[:/]/)[0])).toEqual(['mesh', 'light', 'camera']);
   });
 });
 

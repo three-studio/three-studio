@@ -10,7 +10,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { prefabWith } from '../../../core/test/fixtures';
 import type { Entity, Message } from '../../src/scripting/Entity';
-import { Behaviour } from '../../src/scripting/ScriptHost';
+import { Behaviour } from '../../src/scripting/ScriptApi';
 import { worldScriptsOf, type WorldScripts } from '../../src/scripting/ScriptWorld';
 import type { World } from '../../src/world/World';
 import { builtInRegistries } from '../registries';
@@ -126,7 +126,7 @@ describe('a message', () => {
         this.spawned = true;
         const placed = assertDefined(this.world.instantiate(CRATE), 'the placement');
         const scripted = [placed.id, ...collectDescendants(world.document, placed.id)].find(
-          (id) => findComponent(world.document, id, 'script') !== undefined,
+          (id) => findComponent(world.document, id, 'sample.runner') !== undefined,
         );
         this.world.entity(assertDefined(scripted, 'the scripted crate'))?.send('hello');
       }

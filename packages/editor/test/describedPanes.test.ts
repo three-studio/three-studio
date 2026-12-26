@@ -8,22 +8,19 @@ import {
   createPrefabInstance,
   fixedId,
   modelType,
-  scriptType,
   waterType,
   type ComponentDoc,
   type GeometryKind,
   type LightKind,
   type WaterComponent,
 } from '@three-studio/core';
-import { Behaviour, ScriptBundle, type ScriptProperties } from '@three-studio/runtime';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { nest, sceneWith } from '../../core/test/fixtures';
 import { paneEntriesFor } from '../src/inspector/panes';
 import { SCENE_SCHEMA } from '../src/inspector/schema';
-import { scriptsService } from '../src/services/scripts';
 import { panesIn } from './panes';
 import { builtInRegistries } from './registries';
-import { seed, testServices } from './services';
+import { testServices } from './services';
 
 const registries = builtInRegistries();
 const services = testServices({ registries });
@@ -376,36 +373,6 @@ describe('the model\'s pane', () => {
   it('offers Unpack on the entity that draws the whole file alone', () => {
     expect(shown(chair())).toEqual(['Cast shadows', 'Receive shadows', '—', 'Material', '—', 'Unpack Model']);
     expect(shown(chair('0/1'))).toEqual(['Cast shadows', 'Receive shadows', '—', 'Material', '—']);
-  });
-});
-
-describe('the script\'s pane', () => {
-  const DOOR = fixedId('asset', 'door-script');
-  const door = { ...scriptType.create(), assetId: DOOR };
-
-  /** What a build leaves in the scripts' state: the door script, declaring `properties`. */
-  const built = (properties: ScriptProperties): void => {
-    class Door extends Behaviour {
-      static override properties = properties;
-    }
-    const scripts = scriptsService.of(services);
-    seed(scripts.store, { bundle: new ScriptBundle(new Map([[DOOR, Door]])), revision: scripts.store.getState().revision + 1 });
-  };
-  afterEach(() => seed(scriptsService.of(services).store, { bundle: null }));
-
-  it('is its script, as an asset slot, then a row per property the script declares', () => {
-    expect(rows(scriptType.create())).toEqual([{ params: { view: 'asset', assetKind: 'script' }, path: ['assetId'], label: 'Script' }]);
-
-    built({ speed: { type: 'number', min: 0 } });
-    expect(row(door, 'props.speed')).toMatchObject({ path: ['props', 'speed'], label: 'speed', type: 'number', min: 0 });
-  });
-
-  it('follows the script rebuilt, though the script is the same one', () => {
-    built({ speed: { type: 'number', min: 0 } });
-    expect(shown(door)).toEqual(['Script', 'speed']);
-
-    built({ speed: { type: 'number', min: 0 }, open: { type: 'boolean', label: 'Open' } });
-    expect(shown(door)).toEqual(['Script', 'speed', 'Open']);
   });
 });
 

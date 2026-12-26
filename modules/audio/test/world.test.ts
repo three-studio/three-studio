@@ -28,6 +28,7 @@ import {
   bundleOf,
   standInForTheBrowser,
   takeTheBrowserBack,
+  withRunner,
   withScript,
   worldRigOn,
 } from '../../../packages/runtime/test/worldRig';
@@ -254,7 +255,7 @@ describe('audio, which the scripts and the behaviours play through', () => {
     ['after the kernel', (all) => all],
     ['before it', (all) => all.toReversed()],
   ])('is there for the first of them and for the last, registered %s', async (_when, inOrder) => {
-    const base = gameRegistries();
+    const base = withRunner(gameRegistries());
     const registries = { ...base, subsystems: subsystemsOf(inOrder(base.subsystems.values())) };
     const order = registries.subsystems.values().map(({ id }): string => id);
     expect(order.indexOf('audio')).toBeLessThan(order.indexOf('scripts'));

@@ -2,7 +2,7 @@ import { assertDefined, createEntity, createLight, type EntityId } from '@three-
 import { Quaternion, Vector3, type Object3D } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Entity } from '../../src/scripting/Entity';
-import { Behaviour } from '../../src/scripting/ScriptHost';
+import { Behaviour } from '../../src/scripting/ScriptApi';
 import { worldScriptsOf } from '../../src/scripting/ScriptWorld';
 import type { World } from '../../src/world/World';
 import { nest } from '../../../core/test/fixtures';
@@ -108,16 +108,6 @@ describe('an entity’s handle', () => {
     expect(root.find('light')).toBe(last);
     world.destroy(post.entity.id);
     expect([root.find('light'), last.find('light')]).toEqual([null, null]);
-  });
-
-  it('refuses a script property named `world`, the world a script is given', async () => {
-    class Declares extends Behaviour {
-      static override properties = { world: { type: 'number', default: 1 } } as const;
-    }
-
-    const { world } = await worldRig([withScript(createEntity('Holder'), Declares, { world: 2 })]);
-
-    expect(world.warnings).toContain('"Holder": script property "world" is a reserved name and was ignored.');
   });
 });
 

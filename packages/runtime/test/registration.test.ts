@@ -1,8 +1,9 @@
-import { activateCore } from '@three-studio/core';
+import { activateCore, assertDefined } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import { MeshSystem } from '../src/components/mesh/MeshSystem';
 import { activateRuntime, createRuntimeRegistries } from '../src/registries';
 import { defineSystem } from '../src/systems/ComponentSystem';
+import { sampledRegistries } from './registries';
 
 /*
  * Two definitions under one id used to be a silent replacement: the second
@@ -12,16 +13,13 @@ import { defineSystem } from '../src/systems/ComponentSystem';
  */
 describe('built-in registrations', () => {
   it('refuses to replace a registered behaviour', () => {
-    const registries = createRuntimeRegistries();
-    activateCore(registries);
-    activateRuntime(registries);
-    const script = registries.behaviours.get('script');
-    if (!script) throw new Error('script behaviour is not registered');
+    const registries = sampledRegistries();
+    const beacon = assertDefined(registries.behaviours.get('sample.beacon'), 'the beacon’s behaviour');
 
-    expect(() => registries.behaviours.register({ id: 'script', order: 40, create: () => null })).toThrow(
+    expect(() => registries.behaviours.register({ id: 'sample.beacon', order: 40, create: () => null })).toThrow(
       /already registered/,
     );
-    expect(registries.behaviours.get('script')).toBe(script);
+    expect(registries.behaviours.get('sample.beacon')).toBe(beacon);
   });
 
   it('refuses to replace a registered component system', () => {

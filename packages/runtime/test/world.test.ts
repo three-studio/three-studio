@@ -23,7 +23,7 @@ import { AssetCache } from '../src/assets/AssetCache';
 import { Input } from '../src/input/Input';
 import { inputOf } from '../src/input/inputOf';
 import { bindScene } from '../src/SceneBinder';
-import { Behaviour } from '../src/scripting/ScriptHost';
+import { Behaviour } from '../src/scripting/ScriptApi';
 import { WaterSurface } from '../src/systems/WaterSurface';
 import { CAMERA_PRIORITY, CameraClaims } from '../src/world/cameras';
 import { StudioTime } from '../src/time/StudioTime';
@@ -36,6 +36,7 @@ import {
   standInCanvas,
   standInForTheBrowser,
   takeTheBrowserBack,
+  withRunner,
   withScript,
   worldRig,
   worldRigOn,
@@ -346,7 +347,7 @@ describe('the fixed step', () => {
       }
     }
     const ticker = withScript(createEntity('Ticker'), Ticking);
-    const registries = builtInRegistries();
+    const registries = withRunner(builtInRegistries());
     const world = await World.play({
       time: new StudioTime(),
       document: sceneWith([ticker]),

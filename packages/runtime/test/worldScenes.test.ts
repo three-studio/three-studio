@@ -25,7 +25,7 @@ import { callsOf, heightOf, litIn } from '../../../test/samples/runtime';
 import { sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { WaterSurface } from '../src/systems/WaterSurface';
-import { Behaviour } from '../src/scripting/ScriptHost';
+import { Behaviour } from '../src/scripting/ScriptApi';
 import { StudioTime } from '../src/time/StudioTime';
 import type { LoadedScene } from '../src/world/scenes';
 import { World, type SubsystemDefinition } from '../src/world/World';

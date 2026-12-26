@@ -28,16 +28,17 @@ import { AssetCache } from '../src/assets/AssetCache';
 import { defineAssetLoader } from '../src/assets/assetLoader';
 import { NULL_ASSET_RESOLVER } from '../src/assets/AssetResolver';
 import { Game, type GameOptions } from '../src/game/Game';
+import type { RuntimeRegistries } from '../src/registries';
 import type { SceneApi } from '../src/sceneApi';
 import { worldScriptsOf } from '../src/scripting/ScriptWorld';
-import type { ScriptClass, ScriptClasses } from '../src/scripting/scriptBundle';
-import { Behaviour } from '../src/scripting/ScriptHost';
+import type { ScriptClass } from '../src/scripting/scriptBundle';
+import { Behaviour } from '../src/scripting/ScriptApi';
 import type { SystemDefinition } from '../src/systems/ComponentSystem';
 import { StudioTime } from '../src/time/StudioTime';
-import type { World, WorldRegistries } from '../src/world/World';
+import type { World } from '../src/world/World';
 import { serveModels, stubImages, type ModelServer } from './assetFixtures';
-import { builtInRegistries } from './registries';
-import { bundled, classesOf, standInForTheBrowser, takeTheBrowserBack, withScript } from './worldRig';
+import { builtInRegistries, sampledRegistries } from './registries';
+import { bundled, classesOf, standInForTheBrowser, takeTheBrowserBack, withRunner, withScript } from './worldRig';
 
 /*
  * A game: one world for the whole of it, into which each scene loads, starts
@@ -69,16 +70,15 @@ function running(
 
 function gameOf(
   scenes: Readonly<Record<string, SceneDoc>>,
-  extra: Partial<
-    Pick<GameOptions, 'assets' | 'registries' | 'libraries' | 'view' | 'source'>
-  > & {
+  extra: Partial<Pick<GameOptions, 'assets' | 'libraries' | 'view' | 'source'>> & {
+    registries?: RuntimeRegistries;
     /** The classes the scenes run, filled by `running` and `logged`. */
-    scripts?: ScriptClasses;
+    scripts?: ReadonlyMap<AssetId, ScriptClass>;
     loadingScene?: SceneId;
     persistent?: readonly SceneId[];
   } = {},
 ): Game {
-  const registries = builtInRegistries();
+  const registries = withRunner(extra.registries ?? builtInRegistries());
   return new Game({
     time: new StudioTime(),
     source: extra.source ?? {
@@ -88,7 +88,7 @@ function gameOf(
         return structuredClone(found);
       },
     },
-    registries: extra.registries ?? registries,
+    registries,
     bundles: bundled(extra.scripts ?? new Map()),
     assets: extra.assets ?? new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
     libraries: extra.libraries,
@@ -167,7 +167,7 @@ function logged(
 const lights = () => Array.from({ length: 8 }, () => createLightEntity('point'));
 
 /** Registries whose worlds take 5 ms to draw each light, saying so in `log`: a scene's build is its drawing. */
-function slowLights(log: string[]): WorldRegistries {
+function slowLights(log: string[]): RuntimeRegistries {
   const base = builtInRegistries();
   const systems = new Registry<ComponentTypeId, SystemDefinition>('system');
   for (const definition of base.systems.values()) {
@@ -445,8 +445,7 @@ it('names the component types nothing here knows that a scene holds only in the 
 describe('what a document of a module’s kind names', () => {
   it('is held by the scene that links the document, from before it starts to its unload', async () => {
     const [TUNING, SIGNAL] = [fixedId('asset', 'tuning'), fixedId('asset', 'signal')];
-    const registries = builtInRegistries();
-    samples.activate(registries);
+    const registries = sampledRegistries();
     const read: AssetId[] = [];
     registries.assetLoaders.register(
       defineAssetLoader<string>({
@@ -507,7 +506,7 @@ describe('what a scene can instantiate', () => {
     });
     const crate = createEntity('Crate', [{ ...modelType.create(), assetId: CRATE_MODEL }]);
     const prefab = { ...prefabWith('Crate', [crate], crate.entity.id), id: CRATE };
-    // Named by a script property, as a spawner is given what it spawns.
+    // Named by a value its class is given, as a spawner is told what it spawns.
     const spawner = withScript(createEntity('Spawner'), Spawner, { crate: CRATE });
     const game = gameOf(
       { Empty: scene('Empty') },

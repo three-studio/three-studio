@@ -3,24 +3,23 @@ import {
   noOverrides,
   prefabKind,
   renderingBatching,
-  scriptKind,
-  scriptType,
   unwrap,
   type AssetId,
   type AssetKind,
   type EntityId,
   type EntityTemplate,
   type PrefabDoc,
-  type ScriptPropValue,
   type SettingsValues,
 } from '@three-studio/core';
 import { Quaternion, Vector3 } from 'three/webgpu';
 import { onTestFinished } from 'vitest';
+import * as samplesCore from '../../../test/samples/core';
+import * as samplesRuntime from '../../../test/samples/runtime';
 import { held, sceneWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../src/assets/AssetResolver';
 import type { RuntimeRegistries } from '../src/registries';
-import { ScriptBundle, type ScriptClass, type ScriptClasses } from '../src/scripting/scriptBundle';
+import type { ScriptClass } from '../src/scripting/scriptBundle';
 import { StudioTime } from '../src/time/StudioTime';
 import { World } from '../src/world/World';
 import { builtInRegistries } from './registries';
@@ -34,7 +33,7 @@ import { builtInRegistries } from './registries';
  */
 
 /**
- * The script each template runs, by the asset id its component names: what
+ * The classes each template runs, by the asset id its component names: what
  * `withScript` gave it, which the rig hands its world as a build's bundle.
  */
 const scriptsOf = new WeakMap<EntityTemplate, readonly (readonly [AssetId, ScriptClass])[]>();
@@ -69,9 +68,11 @@ export interface WorldRigOptions {
   readonly batching?: boolean;
   /**
    * Templates a test spawns, or places as a prefab's, once the world runs:
-   * their scripts are in the world's bundle, as a build compiles every script.
+   * their classes are in the world's bundle, as a build compiles every script.
    */
   readonly spawnable?: readonly EntityTemplate[];
+  /** What the kinds that ship as one file gave, for a test of what reads one; what runs the templates' classes is there without it. */
+  readonly bundles?: ReadonlyMap<AssetKind, unknown>;
   /** What the world's `instantiate` places. */
   readonly prefabs?: ReadonlyMap<AssetId, PrefabDoc>;
   /** The project's documents of other kinds. */
@@ -88,15 +89,16 @@ export const worldRig: WorldRigMaker = worldRigOn(builtInRegistries());
  */
 export function worldRigOn(
   registries: RuntimeRegistries,
-  { assets, batching = false, spawnable = [], prefabs = new Map(), libraries = [] }: WorldRigOptions = {},
+  { assets, batching = false, spawnable = [], bundles = new Map(), prefabs = new Map(), libraries = [] }: WorldRigOptions = {},
 ): WorldRigMaker {
+  withRunner(registries);
   return async (entities, settings = noOverrides()) => {
     const { canvas, element } = standInCanvas();
     const world = await World.play({
       time: new StudioTime(),
       document: sceneWith(entities),
       registries,
-      bundles: bundleOf([...entities, ...spawnable]),
+      bundles: new Map([...bundleOf([...entities, ...spawnable]), ...bundles]),
       libraries: new Map([held(prefabKind, prefabs), ...libraries]),
       assets: assets ?? new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
       // Batching off unless asked: a batched mesh is drawn by the batch, and the
@@ -196,33 +198,49 @@ export function takeTheBrowserBack(): void {
 }
 
 /**
- * The template, running `type` as its script, its stored properties `props`.
+ * The template, running a class written on the scripts' façade, `values` given
+ * to its fields by name.
  *
- * Under an asset id of its own, which the rig's world is handed with the class
- * in its bundle, as a project's compiled bundle pairs each script with its id.
+ * As a program of the samples' (`test/samples/`), and no script: what makes a
+ * project's own files run is a module's. Under an asset id of its own, which the
+ * rig's world is handed with the class in its bundle, as a compiled bundle pairs
+ * each script with its id.
  */
 export function withScript(
   template: EntityTemplate,
   type: ScriptClass,
-  props: Record<string, ScriptPropValue> = {},
+  values: Record<string, samplesCore.ProgramValue> = {},
 ): EntityTemplate {
-  const assetId = createAssetId();
-  scriptsOf.set(template, [...(scriptsOf.get(template) ?? []), [assetId, type]]);
-  template.components.push({ ...scriptType.create(), assetId, props });
+  const programId = createAssetId();
+  scriptsOf.set(template, [...(scriptsOf.get(template) ?? []), [programId, type]]);
+  template.components.push({ ...samplesCore.runnerType.create(), programId, values });
   return template;
 }
 
-/** The classes of these templates' scripts, by the id each of their components names. */
-export function classesOf(templates: readonly EntityTemplate[]): ScriptClasses {
+/**
+ * These registries, with what runs the classes `withScript` gives an entity in
+ * them. A rig sees to its own; a test that makes its world itself asks for it,
+ * or its world runs none of them.
+ */
+export function withRunner(registries: RuntimeRegistries): RuntimeRegistries {
+  if (registries.behaviours.get(samplesCore.runnerType.id) === undefined) {
+    samplesCore.activateProgram(registries);
+    samplesRuntime.activateProgram(registries);
+  }
+  return registries;
+}
+
+/** The classes these templates run, by the id each of their components names. */
+export function classesOf(templates: readonly EntityTemplate[]): ReadonlyMap<AssetId, ScriptClass> {
   return new Map(templates.flatMap((template) => scriptsOf.get(template) ?? []));
 }
 
-/** What a world is handed to run these classes, as a page loads them from a compiled bundle. */
-export function bundled(classes: ScriptClasses): ReadonlyMap<AssetKind, unknown> {
-  return new Map([[scriptKind.id, new ScriptBundle(classes)]]);
+/** What a world is handed to run these classes, as a page loads them from a build's one file. */
+export function bundled(classes: ReadonlyMap<AssetId, ScriptClass>): ReadonlyMap<AssetKind, unknown> {
+  return new Map([[samplesCore.programKind.id, new samplesRuntime.ProgramBundle(classes)]]);
 }
 
-/** What a world is handed to run these templates' scripts. */
+/** What a world is handed to run these templates' classes. */
 export function bundleOf(templates: readonly EntityTemplate[]): ReadonlyMap<AssetKind, unknown> {
   return bundled(classesOf(templates));
 }

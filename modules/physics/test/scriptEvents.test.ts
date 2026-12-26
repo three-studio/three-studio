@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'v
 import { sceneWith } from '../../../packages/core/test/fixtures';
 import { worldScriptsOf } from '../../../packages/runtime/src/scripting/ScriptWorld';
 import { builtInRegistries } from '../../../packages/runtime/test/registries';
+import { withRunner } from '../../../packages/runtime/test/worldRig';
 import {
   block,
   bundleOf,
@@ -188,7 +189,7 @@ describe('a script hearing its colliders', () => {
     const { Log } = recording();
     // A host with no physics is about the host, not the scene: nothing to fix there.
     const door = withScript(createEntity('Door'), Log);
-    const registries = builtInRegistries();
+    const registries = withRunner(builtInRegistries());
     const world = await World.play({
       time: new StudioTime(),
       document: sceneWith([door]),

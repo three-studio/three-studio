@@ -8,7 +8,6 @@ import {
   fixedId,
   modelType,
   renderingBatching,
-  scriptType,
   type ComponentTypeId,
   type EntityId,
   type EntityTemplate,
@@ -20,13 +19,13 @@ import { heightOf } from '../../../test/samples/runtime';
 import { nest, sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER, type AssetResolver } from '../src/assets/AssetResolver';
-import { Behaviour } from '../src/scripting/ScriptHost';
+import { Behaviour } from '../src/scripting/ScriptApi';
 import { StudioTime } from '../src/time/StudioTime';
 import type { LoadedScene } from '../src/world/scenes';
 import { World, type SubsystemDefinition, type WorldOptions } from '../src/world/World';
 import { serveModels, stubImages } from './assetFixtures';
 import { builtInRegistries, sampledRegistries, subsystemsOf } from './registries';
-import { bundled, bundleOf, withScript } from './worldRig';
+import { bundleOf, withScript } from './worldRig';
 
 /*
  * A scene built into a running world over frames: its entities synced one at
@@ -227,10 +226,9 @@ describe('a scene built over frames', () => {
         log.push('script update');
       }
     }
-    const SCRIPT = fixedId('asset', 'script-arrival');
-    const holder = createEntity('Holder', [{ ...scriptType.create(), assetId: SCRIPT }]);
-    const options = optionsFor([recording(log, ['script'])]);
-    const { world, scene } = await building({ ...options, bundles: bundled(new Map([[SCRIPT, Arrival]])) }, [holder]);
+    const holder = withScript(createEntity('Holder'), Arrival);
+    const options = optionsFor([recording(log, ['sample.runner'])]);
+    const { world, scene } = await building({ ...options, bundles: bundleOf([holder]) }, [holder]);
 
     for (let frame = 0; frame < 3; frame += 1) world.frame(STEP);
     await scene.ready;
@@ -238,7 +236,7 @@ describe('a scene built over frames', () => {
     expect(log).toEqual([]);
 
     world.startScene(scene);
-    expect(log).toEqual([`mount ${holder.entity.id}:script`, 'awake', 'start', 'started']);
+    expect(log).toEqual([`mount ${holder.entity.id}:sample.runner`, 'awake', 'start', 'started']);
     world.frame(STEP);
     expect(log).toContain('script update');
   });

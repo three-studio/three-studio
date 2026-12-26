@@ -1,20 +1,15 @@
-import {
-  createEntity,
-  fixedId,
-  type ScriptMembersId,
-} from '@three-studio/core';
+import { createEntity, fixedId, type ScriptMembersId } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ScriptMembersDefinition, ScriptSite } from '../../src/scripting/members';
-import { Behaviour } from '../../src/scripting/ScriptHost';
-import { builtInRegistries, subsystemsOf } from '../registries';
+import { Behaviour } from '../../src/scripting/ScriptApi';
+import { builtInRegistries } from '../registries';
 import { standInForTheBrowser, takeTheBrowserBack, withScript, worldRigOn } from '../worldRig';
 
 /*
  * What a script is given besides what the host gives it comes from
  * contributions, a module's among them. Each installs into every script before
- * its `onAwake`, in the order it was registered, its names reserved against the
- * script's properties, and what it holds of the script given back once the
- * script is destroyed.
+ * its `onAwake`, in the order it was registered, and what it holds of the script
+ * is given back once the script is destroyed.
  */
 
 beforeAll(standInForTheBrowser);
@@ -63,30 +58,6 @@ describe('a contribution to scripts', () => {
     expect(log).toEqual(['first installed on Holder', 'second installed on Holder']);
   });
 
-  it('reserves its names, as the kernel’s are: a script property called one is refused and said', async () => {
-    const registries = builtInRegistries();
-    registries.scriptMembers.register(probe(fixedId('scriptMembers', 'probe'), []));
-    const kept: unknown[] = [];
-    class Declares extends Behaviour {
-      static override properties = {
-        probe: { type: 'number', default: 1 },
-        transform: { type: 'number', default: 1 },
-        speed: { type: 'number', default: 1 },
-      } as const;
-
-      override onAwake() {
-        kept.push(Reflect.get(this, 'speed'), typeof this.transform.position);
-      }
-    }
-    const holder = withScript(createEntity('Holder'), Declares, { probe: 5, transform: 2, speed: 3 });
-
-    const { world } = await worldRigOn(registries)([holder]);
-
-    expect(kept).toEqual([3, 'object']);
-    expect(world.warnings).toContain('"Holder": script property "probe" is a reserved name and was ignored.');
-    expect(world.warnings).toContain('"Holder": script property "transform" is a reserved name and was ignored.');
-  });
-
   it('gives back what it installed once the script is destroyed, after its `onDestroy`', async () => {
     const log: string[] = [];
     const registries = builtInRegistries();
@@ -113,24 +84,5 @@ describe('a contribution to scripts', () => {
     expect(() => registries.scriptMembers.register(probe(fixedId('scriptMembers', 'probe'), []))).toThrow(
       /already registered/,
     );
-  });
-});
-
-describe('a world with no scripts subsystem', () => {
-  it('runs no script, and says so', async () => {
-    const registries = builtInRegistries();
-    const scripts = fixedId('subsystem', 'scripts');
-    const subsystems = subsystemsOf(registries.subsystems.values().filter(({ id }) => id !== scripts));
-    const woke: string[] = [];
-    class Wakes extends Behaviour {
-      override onAwake() {
-        woke.push(this.entity.name);
-      }
-    }
-
-    const { world } = await worldRigOn({ ...registries, subsystems })([withScript(createEntity('Holder'), Wakes)]);
-
-    expect(woke).toEqual([]);
-    expect(world.warnings).toContain('"Holder" has a script, and this world runs none: it has no scripts subsystem.');
   });
 });

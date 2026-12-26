@@ -10,10 +10,12 @@ import {
   type AssetId,
 } from '@three-studio/core';
 import type { ScriptBuildResult, StudioBridge } from '@three-studio/host-api';
-import { scriptTypings } from '@three-studio/runtime';
+import { ScriptBundle, scriptTypings } from '@three-studio/runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sceneWith } from '../../core/test/fixtures';
 import { scriptPage } from '../../runtime/test/scriptPage';
+import { newScript } from '../src/commands/assetCommands';
+import { currentContext } from '../src/commands/command';
 import { inspectorSignature } from '../src/inspector/buildInspector';
 import { scriptsService, type ScriptsService } from '../src/services/scripts';
 import { builtInRegistries } from './registries';
@@ -140,6 +142,26 @@ describe('Play’s scripts', () => {
 });
 
 /*
+ * Play runs what is on screen: it asks for a compile afresh, and one refused
+ * keeps the game from starting rather than run the scripts as they were.
+ */
+describe('Play, before there is a game', () => {
+  it('is given the classes just compiled, or how many errors there are', async () => {
+    answers.push(build('A'));
+    const given = await service.beforePlay();
+    expect(given).toEqual({ ok: true, kind: 'script', bundle: service.store.getState().bundle });
+    expect(service.store.getState().bundle).toBeInstanceOf(ScriptBundle);
+
+    const refusal = { ok: false, title: 'Scripts did not compile' };
+    answers.push(build('', { errors: ['Player.ts(3,1): error TS1005'] }));
+    expect(await service.beforePlay()).toEqual({ ...refusal, description: '1 error, listed in the Console.' });
+    answers.push(build('', { errors: ['Player.ts(3,1): error TS1005', 'Enemy.ts(9,4): error TS2304'] }));
+    expect(await service.beforePlay()).toEqual({ ...refusal, description: '2 errors, listed in the Console.' });
+    expect(service.store.getState().bundle).toBeNull();
+  });
+});
+
+/*
  * What the window does with the scripts by itself: their typings, for an editor
  * of the author's own, written from the registries this window runs — the main
  * process activates no runtime part, and cannot know what a module gives
@@ -221,6 +243,24 @@ describe('a project open in the window', () => {
     expect(host.invoked.filter(([name]) => name === 'contributed:scripts.writeTypings')).toEqual([
       ['contributed:scripts.writeTypings', [scriptTypings(registries)]],
     ]);
+  });
+});
+
+describe('New Script', () => {
+  it('makes one in the folder the Project panel has open, and leaves it to the scripts’ own at the top', async () => {
+    const host = assetsHost(
+      () => ({ folders: ['props'] }),
+      () => ({ 'contributed:scripts.create': 'assets/props/Spinner.ts' }),
+    );
+    const services = testServices({ registries, host: host.bridge });
+    await services.assets.refresh();
+
+    for (const folder of ['props', '']) {
+      services.assets.setFolder(folder);
+      newScript.run(currentContext(registries, services));
+      services.dialogs.submit('Spinner');
+      await vi.waitFor(() => expect(host.invoked.at(-1)).toEqual(['contributed:scripts.create', ['Spinner', folder]]));
+    }
   });
 });
 

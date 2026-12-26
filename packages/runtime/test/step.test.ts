@@ -1,7 +1,7 @@
 import { createEntity, simulationFixedRate } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { settingsWith } from '../../core/test/fixtures';
-import { Behaviour } from '../src/scripting/ScriptHost';
+import { Behaviour } from '../src/scripting/ScriptApi';
 import { standInForTheBrowser, takeTheBrowserBack, withScript, worldRig } from './worldRig';
 
 /*

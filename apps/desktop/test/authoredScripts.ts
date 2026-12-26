@@ -9,6 +9,7 @@ import {
   assertDefined,
   createEmptyScene,
   renderingBatching,
+  scriptKind,
   setComponentsOf,
   type AssetId,
   type EntityTemplate,
@@ -18,6 +19,7 @@ import {
 import {
   AssetCache,
   NULL_ASSET_RESOLVER,
+  ScriptBundle,
   StudioTime,
   World,
   scriptTypings,
@@ -29,7 +31,7 @@ import { settingsWith } from '../../../packages/core/test/fixtures';
 import { writeScriptTsconfig, writeScriptTypings } from '../../../packages/project/src/scripts/config';
 import { buildScripts } from '../../../packages/project/test/scripts';
 import { loadedInPage } from '../../../packages/runtime/test/scriptPage';
-import { bundled, standInCanvas } from '../../../packages/runtime/test/worldRig';
+import { standInCanvas } from '../../../packages/runtime/test/worldRig';
 import { builtInRegistries } from './registries';
 
 /*
@@ -94,7 +96,7 @@ export async function playedLog(
     time: new StudioTime(),
     document,
     registries,
-    bundles: bundled(classes),
+    bundles: new Map([[scriptKind.id, new ScriptBundle(classes)]]),
     libraries,
     assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
     settings: settingsWith([renderingBatching, false]),

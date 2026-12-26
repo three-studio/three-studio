@@ -13,12 +13,11 @@ import {
   prefabKind,
   materialKind,
 } from '@three-studio/core';
-import { SCRIPT_CHANNELS, contributedName } from '@three-studio/host-api';
 import { describe, expect, it, vi } from 'vitest';
 import * as samples from '../../../test/samples/core';
 import { prefabWith } from '../../core/test/fixtures';
-import { deleteAsset, newFolder, newScript } from '../src/commands/assetCommands';
-import { contextForAsset, currentContext, type Command } from '../src/commands/command';
+import { deleteAsset, newFolder } from '../src/commands/assetCommands';
+import { contextForAsset, currentContext } from '../src/commands/command';
 import { reloadedSince, remapFolder } from '../src/services/assets';
 import { builtInRegistries } from './registries';
 import { assetsHost, testHost, testServices, type HeldAssets } from './services';
@@ -265,34 +264,20 @@ describe('deleting an asset', () => {
  * in the same place — the folder the panel has open, where an import lands too.
  */
 describe('what the Project panel makes', () => {
-  /** What `command` asked of the host once its prompt was answered `name`, with `folder` open. */
-  async function asked(command: Command, folder: string, name: string): Promise<readonly unknown[]> {
+  it('is made in the folder it has open, the project’s own at the top', async () => {
     const host = assetsHost(
       () => ({ folders: ['props'] }),
-      (tell) => ({
-        'assets:createFolder': (path: string) => ({ number: tell({ folders: ['props', path] }), folder: path }),
-        [contributedName(SCRIPT_CHANNELS.create.name)]: () => 'assets/props/Spinner.ts',
-      }),
+      (tell) => ({ 'assets:createFolder': (path: string) => ({ number: tell({ folders: ['props', path] }), folder: path }) }),
     );
     const services = testServices({ registries, host: host.bridge });
     await services.assets.refresh();
-    services.assets.setFolder(folder);
-    command.run(currentContext(registries, services));
-    services.dialogs.submit(name);
-    return vi.waitFor(() => {
-      expect(host.invoked).toHaveLength(2);
-      return host.invoked[1]?.[1] ?? [];
-    });
-  }
 
-  it('is made in the folder it has open', async () => {
-    expect(await asked(newFolder, 'props', 'Crates')).toEqual(['props/Crates']);
-    expect(await asked(newScript, 'props', 'Spinner')).toEqual(['Spinner', 'props']);
-  });
-
-  it('is left to its kind’s own folder at the top, as an import’s Automatic is', async () => {
-    expect(await asked(newFolder, '', 'Crates')).toEqual(['Crates']);
-    expect(await asked(newScript, '', 'Spinner')).toEqual(['Spinner', '']);
+    for (const [folder, made] of [['props', 'props/Crates'], ['', 'Crates']] as const) {
+      services.assets.setFolder(folder);
+      newFolder.run(currentContext(registries, services));
+      services.dialogs.submit('Crates');
+      await vi.waitFor(() => expect(host.invoked.at(-1)).toEqual(['assets:createFolder', [made]]));
+    }
   });
 });
 

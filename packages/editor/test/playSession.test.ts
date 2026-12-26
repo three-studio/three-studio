@@ -20,7 +20,6 @@ import {
   type ComponentTypeId,
   type EntityTemplate,
   type SchemaField,
-  scriptType,
   defaultSettings,
   decodeScene,
   fixedId,
@@ -28,20 +27,19 @@ import {
   serializeScene,
   type ProjectFile,
   type SceneDoc,
-  type ScriptComponent,
   type Vec3,
   unwrap,
   prefabKind,
   materialKind,
   type AssetKind,
   type LaunchSnapshot,
+  type WindowServiceId,
 } from '@three-studio/core';
 import {
   AssetCache,
   Behaviour,
   Game,
   NULL_ASSET_RESOLVER,
-  ScriptBundle,
   World,
   inputOf,
 } from '@three-studio/runtime';
@@ -52,6 +50,7 @@ import { relayIn } from '../../../test/samples/runtime';
 import { selectDirty, selectUndoLabel } from '../src/services/documents';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
 import { serveModels, stubImages } from '../../runtime/test/assetFixtures';
+import { bundleOf, withScript } from '../../runtime/test/worldRig';
 import { addEntityInView, placeAsset } from '../src/commands/placeEntity';
 import { currentContext } from '../src/commands/command';
 import { deleteSelected, duplicate, save, undo } from '../src/commands/editCommands';
@@ -61,11 +60,9 @@ import { linkedAsset } from '../src/inspector/buildInspector';
 import type { PaneExtension } from '../src/inspector/fields';
 import { paneEntriesFor } from '../src/inspector/panes';
 import { MultiTarget } from '../src/inspector/target';
-import type { EditorRegistries } from '../src/registries';
-import { defineWindowService } from '../src/services/defineWindowService';
-import { scriptsService, type ScriptsService } from '../src/services/scripts';
+import { defineWindowService, type WindowServiceDefinition } from '../src/services/defineWindowService';
 import type { EditorServices } from '../src/services/services';
-import type { PlayAnswer } from '../src/services/windowService';
+import type { PlayAnswer, WindowService } from '../src/services/windowService';
 import { Selection } from '../src/state/selection';
 import {
   PlaySession,
@@ -139,28 +136,6 @@ function stubHost(): StubHost {
   };
 }
 
-
-/** Every compile fails, with these errors where the scripts' `build` leaves them. */
-function compilesFail(scripts: ScriptsService, errors: string[]): void {
-  vi.spyOn(scripts, 'build').mockImplementation(async () => {
-    seed(scripts.store, { errors });
-    return false;
-  });
-}
-
-/** Every compile waits: `finish(n, …)` ends the n-th one asked for. */
-function compilesHeld(scripts: ScriptsService): { finish: (index: number, compiled: boolean, errors?: string[]) => Promise<void> } {
-  const pending: ((compiled: boolean) => void)[] = [];
-  vi.spyOn(scripts, 'build').mockImplementation(() => new Promise<boolean>((resolve) => pending.push(resolve)));
-  return {
-    finish: async (index, compiled, errors = []) => {
-      seed(scripts.store, { errors });
-      assertDefined(pending[index], `compile ${index}`)(compiled);
-      await settle();
-    },
-  };
-}
-
 // The window answers the one scene a script reads from its file.
 const BOSS = { id: fixedId('scene', 'boss-scene'), name: 'Boss', path: 'scenes/boss.scene.json', shadowedBy: null };
 
@@ -200,13 +175,52 @@ describe('a play session', () => {
     return host;
   }
 
-  /** The window on its scene, its services made from these registries. */
-  function open(registries: EditorRegistries): void {
+  /** What the window's module answers Play: the game may start, with nothing of its own to run, unless a test says otherwise. */
+  let beforePlay: () => Promise<PlayAnswer>;
+
+  /** It may, and is handed what runs the classes of these entities. */
+  const runs =
+    (...templates: readonly EntityTemplate[]) =>
+    async (): Promise<PlayAnswer> => ({
+      ok: true,
+      kind: samples.programKind.id,
+      bundle: bundleOf(templates).get(samples.programKind.id),
+    });
+
+  /** It may not. */
+  const refuses = async (): Promise<PlayAnswer> => ({
+    ok: false,
+    title: 'Programs did not build',
+    description: '2 errors, listed in the Console.',
+  });
+
+  /** Each Play waits from now on: `finish(n, …)` answers the n-th one pressed, as it would have been answered unless told otherwise. */
+  function held(): { finish: (index: number, answer?: () => Promise<PlayAnswer>) => Promise<void> } {
+    const given = beforePlay;
+    const pending: ((answer: Promise<PlayAnswer>) => void)[] = [];
+    beforePlay = () => new Promise((resolve) => pending.push(resolve));
+    return {
+      finish: async (index, answer = given) => {
+        assertDefined(pending[index], `the Play ${index}`)(answer());
+        await settle();
+      },
+    };
+  }
+
+  const SERVICES = [fixedId('windowService', 'first'), fixedId('windowService', 'second')];
+
+  /** The window on its scene, with a module's service for each of these, which is what it answers Play. */
+  function open(...answers: readonly (() => Promise<PlayAnswer>)[]): void {
+    const windowServices = new Registry<WindowServiceId, WindowServiceDefinition<WindowService>>('window service');
+    answers.forEach((answer, index) => {
+      const id = assertDefined(SERVICES[index], 'the id of its service');
+      windowServices.register(defineWindowService({ id, create: () => ({ beforePlay: answer }) }));
+    });
     windowHost = testHost({
       'project:readScene': serializeScene(registries, bossScene()),
       'project:saveScene': undefined,
     });
-    services = testServices({ registries, host: windowHost.bridge });
+    services = testServices({ registries: { ...registries, windowServices }, host: windowHost.bridge });
     services.documents.load(createEmptyScene());
     seed(services.project.store, {
       project,
@@ -220,7 +234,8 @@ describe('a play session', () => {
   }
 
   beforeEach(() => {
-    open(registries);
+    beforePlay = runs();
+    open(() => beforePlay());
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
@@ -232,8 +247,8 @@ describe('a play session', () => {
   });
 
   describe('a Play that fails', () => {
-    it('says a compile failure in a toast, and gives the view back', async () => {
-      compilesFail(scriptsService.of(services), ['Player.ts(3,1): error TS1005', 'Enemy.ts(9,4): error TS2304']);
+    it('says a refusal in a toast, and gives the view back', async () => {
+      beforePlay = refuses;
       const host = watching();
 
       play();
@@ -242,7 +257,7 @@ describe('a play session', () => {
       expect(toasts()).toHaveLength(1);
       expect(toasts()[0]).toMatchObject({
         kind: 'error',
-        title: 'Scripts did not compile',
+        title: 'Programs did not build',
         description: '2 errors, listed in the Console.',
       });
       expect(toast().actions).toEqual([
@@ -255,23 +270,12 @@ describe('a play session', () => {
       expect(host.calls).toEqual(['pressed', 'stopped']);
     });
 
-    it('counts one error as one', async () => {
-      compilesFail(scriptsService.of(services), ['Player.ts(3,1): error TS1005']);
-      watching();
-
-      play();
-      await until(() => playState() === 'stopped', 'the stop');
-
-      expect(toast().description).toBe('1 error, listed in the Console.');
-    });
-
     it('says a start that throws, and leaves the stack to the Console', async () => {
       // Leaving Prefab Mode saves, and it is the first thing a start does: a save
       // that fails is a start that throws before anything else has run.
       const cause = new Error('the prefab could not be saved');
       vi.spyOn(services.assets, 'saveDocument').mockRejectedValue(cause);
       await services.documents.openPrefab(PREFAB_ID);
-      compilesFail(scriptsService.of(services), []);
       const host = watching();
 
       play();
@@ -293,7 +297,7 @@ describe('a play session', () => {
     });
 
     it('keeps one failure toast, and the next press takes it away at once', async () => {
-      compilesFail(scriptsService.of(services), ['Player.ts(3,1): error TS1005']);
+      beforePlay = refuses;
       watching();
       play();
       await until(() => playState() === 'stopped', 'the first stop');
@@ -302,7 +306,7 @@ describe('a play session', () => {
 
       expect(toasts()).toHaveLength(1);
 
-      compilesHeld(scriptsService.of(services));
+      held();
       play();
 
       // Before anything is awaited: the toast is about a Play this press replaces.
@@ -310,12 +314,12 @@ describe('a play session', () => {
     });
 
     it('says nothing for a start nobody waits for any more', async () => {
-      const compiles = compilesHeld(scriptsService.of(services));
+      const answers = held();
       watching();
 
       play();
       stop();
-      await compiles.finish(0, false, ['Player.ts(3,1): error TS1005']);
+      await answers.finish(0, refuses);
 
       expect(playState()).toBe('stopped');
       expect(toasts()).toEqual([]);
@@ -323,28 +327,28 @@ describe('a play session', () => {
     });
 
     it('leaves the Play pressed last to say how it ended', async () => {
-      // Play, Stop, Play, all during the first compile: that compile failing is
-      // about a Play that has been replaced, and must neither stop the second nor
-      // say anything.
-      const compiles = compilesHeld(scriptsService.of(services));
+      // Play, Stop, Play, all before the first is answered: its refusal is about
+      // a Play that has been replaced, and must neither stop the second nor say
+      // anything.
+      const answers = held();
       watching();
 
       play();
       stop();
       play();
-      await compiles.finish(0, false, ['Player.ts(3,1): error TS1005']);
+      await answers.finish(0, refuses);
 
       expect(playState()).toBe('playing');
       expect(toasts()).toEqual([]);
 
-      await compiles.finish(1, false, ['Player.ts(3,1): error TS1005']);
+      await answers.finish(1, refuses);
       await until(() => playState() === 'stopped', 'the stop');
 
       expect(toasts()).toHaveLength(1);
     });
 
     it('offers the Console, where the details are', async () => {
-      compilesFail(scriptsService.of(services), ['Player.ts(3,1): error TS1005']);
+      beforePlay = refuses;
       watching();
       play();
       await until(() => playState() === 'stopped', 'the stop');
@@ -361,7 +365,7 @@ describe('a play session', () => {
       // From the press the view's pointer is the game's: the fly controls and the
       // handles go then, not once the world has arrived — the edit image is
       // still on screen for the whole start, to be pressed on.
-      const compiles = compilesHeld(scriptsService.of(services));
+      const answers = held();
       const host = watching();
 
       play();
@@ -376,8 +380,8 @@ describe('a play session', () => {
       play();
       expect(host.calls).toEqual(['pressed', 'stopped', 'pressed']);
 
-      await compiles.finish(0, false);
-      await compiles.finish(1, false);
+      await answers.finish(0);
+      await answers.finish(1);
     });
   });
 
@@ -398,8 +402,6 @@ describe('a play session', () => {
     Reflect.deleteProperty(globalThis, 'window');
     Reflect.deleteProperty(globalThis, 'document');
   }
-
-  const GO_TO_BOSS = fixedId('asset', 'script-go-to-boss');
 
   /** Moves to Boss from its first frame, as a menu's Start button would. */
   class GoToBoss extends Behaviour {
@@ -428,8 +430,6 @@ describe('a play session', () => {
       seed(services.project.store, {
         scenes: [{ id: SCENE_ID, name: 'Level One', path: 'scenes/level-one.scene.json', shadowedBy: null }, BOSS],
       });
-      // Compiled, with nothing to import: a test puts its classes in the service's state.
-      vi.spyOn(scriptsService.of(services), 'build').mockResolvedValue(true);
     });
 
     afterEach(() => {
@@ -441,9 +441,9 @@ describe('a play session', () => {
 
   /** The document becomes one entity whose script moves to Boss from its first frame. */
   function directedToBoss(): void {
-    seed(scriptsService.of(services).store, { bundle: new ScriptBundle(new Map([[GO_TO_BOSS, GoToBoss]])) });
-    const director: ScriptComponent = { ...scriptType.create(), assetId: GO_TO_BOSS };
-    services.documents.load(sceneWith([createEntity('Director', [director])]));
+    const director = withScript(createEntity('Director'), GoToBoss);
+    beforePlay = runs(director);
+    services.documents.load(sceneWith([director]));
   }
 
   /*
@@ -453,19 +453,6 @@ describe('a play session', () => {
    */
   describe('what Play waits for', () => {
     withBoss();
-
-    const SERVICES = [fixedId('windowService', 'first'), fixedId('windowService', 'second')];
-
-    /** The window again, with two modules' services: each answers Play so, or has nothing to say of it. */
-    function openWith(...answers: readonly (() => Promise<PlayAnswer>)[]): void {
-      const modules = sampledRegistries();
-      SERVICES.forEach((id, index) => {
-        const beforePlay = answers[index];
-        modules.windowServices.register(defineWindowService({ id, create: () => (beforePlay === undefined ? {} : { beforePlay }) }));
-      });
-      open(modules);
-      vi.spyOn(scriptsService.of(services), 'build').mockResolvedValue(true);
-    }
 
     it('is asked of every service at once, and the game is handed what each gives, by its kind', async () => {
       let asked = 0;
@@ -477,7 +464,7 @@ describe('a play session', () => {
         await both;
         return { ok: true, kind, bundle };
       };
-      openWith(gives('sample.signal', 'signals'), gives('sample.tuning', 'tunings'));
+      open(gives('sample.signal', 'signals'), gives('sample.tuning', 'tunings'));
       watching();
 
       play();
@@ -488,7 +475,7 @@ describe('a play session', () => {
     });
 
     it('starts nothing when one refuses, which is said in its own words', async () => {
-      openWith(
+      open(
         async () => ({ ok: true, kind: 'sample.signal', bundle: 'signals' }),
         async () => ({ ok: false, title: 'Tunings are out of tune', description: 'Two of them.' }),
       );
@@ -504,25 +491,9 @@ describe('a play session', () => {
       expect(session?.playWorld).toBeNull();
     });
 
-    it('says nothing of a refusal that comes once Play was stopped', async () => {
-      let refuse = (): void => {};
-      openWith(
-        () => new Promise((resolve) => (refuse = () => resolve({ ok: false, title: 'Too late', description: '' }))),
-      );
-      watching();
-
-      play();
-      stop();
-      refuse();
-      await settle();
-
-      expect(toasts()).toEqual([]);
-      expect(playState()).toBe('stopped');
-    });
-
     it('is a game that could not start when one throws', async () => {
       const cause = new Error('no signal');
-      openWith(() => Promise.reject(cause));
+      open(() => Promise.reject(cause));
       watching();
 
       play();
@@ -562,18 +533,18 @@ describe('a play session', () => {
     });
 
     it('holds the game while paused, a pause pressed before there was one included', async () => {
-      const held = vi.spyOn(World.prototype, 'setSuspended');
-      const compiles = compilesHeld(scriptsService.of(services));
+      const suspended = vi.spyOn(World.prototype, 'setSuspended');
+      const answers = held();
       watching();
       play();
       services.play.togglePause();
-      await compiles.finish(0, true);
+      await answers.finish(0);
       await until(() => session?.playWorld != null, 'the world');
-      expect(held.mock.calls).toEqual([[true]]);
+      expect(suspended.mock.calls).toEqual([[true]]);
 
       services.play.togglePause();
       services.play.togglePause();
-      expect(held.mock.calls).toEqual([[true], [false], [true]]);
+      expect(suspended.mock.calls).toEqual([[true], [false], [true]]);
     });
   });
 
@@ -750,7 +721,7 @@ describe('a play session', () => {
 
     it('is the window’s from the press, then each scene the game moves to, and nothing at Stop', async () => {
       directedToBoss();
-      const compiles = compilesHeld(scriptsService.of(services));
+      const answers = held();
       watching();
       expect(runningScene()).toBeNull();
 
@@ -758,7 +729,7 @@ describe('a play session', () => {
       play();
       expect(runningScene()).toBe(SCENE_ID);
 
-      await compiles.finish(0, true);
+      await answers.finish(0);
       await until(() => live().playWorld !== null, 'the first world');
       const first = running();
       expect(runningScene()).toBe(SCENE_ID);
@@ -793,7 +764,7 @@ describe('a play session', () => {
     });
 
     it('is nothing after a start that failed', async () => {
-      compilesFail(scriptsService.of(services), ['Player.ts(3,1): error TS1005']);
+      beforePlay = refuses;
       watching();
 
       play();
@@ -815,7 +786,7 @@ describe('a play session', () => {
     const gameShown = () => facts().gameShown;
 
     it('is nothing from the press until the frame loop has drawn the game, and nothing at Stop', async () => {
-      const compiles = compilesHeld(scriptsService.of(services));
+      const answers = held();
       watching();
 
       play();
@@ -825,7 +796,7 @@ describe('a play session', () => {
       live().gameDrawn();
       expect(gameShown()).toBe(false);
 
-      await compiles.finish(0, true);
+      await answers.finish(0);
       await until(() => live().playWorld !== null, 'the world');
       expect(gameShown()).toBe(false);
 
@@ -837,7 +808,7 @@ describe('a play session', () => {
     });
 
     it('is nothing after a start that failed', async () => {
-      compilesFail(scriptsService.of(services), ['Player.ts(3,1): error TS1005']);
+      beforePlay = refuses;
       watching();
 
       play();
@@ -855,12 +826,9 @@ describe('a play session', () => {
     const materialsOf = ({ libraries }: LaunchSnapshot) => documentsOf(libraries, materialKind);
 
     it('is what Play started from, until Stop', async () => {
-      // The compile held open, so Play stays at the point where it has taken its
-      // inputs and nothing has run yet: no renderer is needed to get there.
-      let finishBuild: (compiled: boolean) => void = () => {};
-      vi.spyOn(scriptsService.of(services), 'build').mockImplementation(
-        () => new Promise<boolean>((resolve) => (finishBuild = resolve)),
-      );
+      // Held open, so Play stays at the point where it has taken its inputs and
+      // nothing has run yet: no renderer is needed to get there.
+      const answers = held();
       watching();
 
       play();
@@ -892,8 +860,7 @@ describe('a play session', () => {
       expect(materialsOf(launchSnapshot()).get(LATER)).toBeDefined();
       expect(launchSnapshot().entry.scene).toBe(services.documents.content());
 
-      finishBuild(false);
-      await Promise.resolve();
+      await answers.finish(0);
     });
 
     it('is the document again when Stop comes while Prefab Mode is being left', async () => {
@@ -904,7 +871,7 @@ describe('a play session', () => {
       vi.spyOn(services.assets, 'saveDocument').mockImplementation(
         () => new Promise<void>((resolve) => (finishSave = resolve)),
       );
-      vi.spyOn(scriptsService.of(services), 'build').mockImplementation(() => new Promise<boolean>(() => {}));
+      held();
       await services.documents.openPrefab(PREFAB_ID);
       watching();
 
@@ -927,7 +894,7 @@ describe('a play session', () => {
      * every change from the press to Stop, so Stop puts nothing back.
      */
     it('leaves the document it finds alone, and nothing re-reads it', async () => {
-      const compiles = compilesHeld(scriptsService.of(services));
+      const answers = held();
       watching();
       const scene = services.documents.content();
       const since = services.documents.changesSince(0).revision;
@@ -935,7 +902,7 @@ describe('a play session', () => {
 
       play();
       stop();
-      await compiles.finish(0, false);
+      await answers.finish(0);
 
       expect(services.documents.content()).toBe(scene);
       const changes = services.documents.changesSince(since);
@@ -956,7 +923,6 @@ describe('a play session', () => {
      * same script works in the exported player. Its entity it reaches through a
      * handle, whose name it reads and has no way to write.
      */
-    const MOVER = fixedId('asset', 'script-mover');
     const ORIGIN: Vec3 = [0, 0, 0];
     /** What the script saw itself do. */
     const record: { started: boolean; name: string; frames: number; offset: number[] } = {
@@ -987,16 +953,14 @@ describe('a play session', () => {
     afterAll(takeTheBrowserBack);
 
     beforeEach(() => {
-      vi.spyOn(scriptsService.of(services), 'build').mockResolvedValue(true);
-      seed(scriptsService.of(services).store, { bundle: new ScriptBundle(new Map([[MOVER, Mover]])) });
       Object.assign(record, { started: false, name: '', frames: 0, offset: [] });
     });
 
     /** The scene as a file opens it — read, so never produced by immer and not frozen — and a copy of it. */
     function opened(): SceneDoc {
-      const script: ScriptComponent = { ...scriptType.create(), assetId: MOVER, props: { offset: [1, 2, 3] } };
-      const scene = sceneWith([createEntity('Mover', [script])]);
-      services.documents.load(unwrap(decodeScene(registries, serializeScene(registries, scene)), 'Scene file'));
+      const mover = withScript(createEntity('Mover'), Mover, { offset: [1, 2, 3] });
+      beforePlay = runs(mover);
+      services.documents.load(unwrap(decodeScene(registries, serializeScene(registries, sceneWith([mover]))), 'Scene file'));
       return structuredClone(services.documents.content());
     }
 
@@ -1052,7 +1016,7 @@ describe('a play session', () => {
      * could see any more.
      */
     it('leaves the history, the revision and the unsaved state exactly as they were before Play', async () => {
-      const compiles = compilesHeld(scriptsService.of(services));
+      const answers = held();
       const a = createMeshEntity('box');
       const b = createMeshEntity('sphere');
       services.documents.load(sceneWith([a, b]));
@@ -1099,7 +1063,7 @@ describe('a play session', () => {
       expect(toasts().map((toast) => toast.title)).toEqual(['Stop the game to edit the scene']);
 
       stop();
-      await compiles.finish(0, false);
+      await answers.finish(0);
 
       expect(services.documents.content()).toBe(scene);
       expect(services.documents.store.getState().scene.past).toBe(past);
@@ -1129,7 +1093,7 @@ describe('a play session', () => {
 
 
     it('writes the document Play started from, which reads as saved after Stop', async () => {
-      const compiles = compilesHeld(scriptsService.of(services));
+      const answers = held();
       services.documents.mutate('Add', (draft) => void (draft.name = 'Edited before Play'));
       expect(selectDirty(services.documents.store.getState())).toBe(true);
       const scene = services.documents.content();
@@ -1142,7 +1106,7 @@ describe('a play session', () => {
       expect(saves()).toEqual([['scenes/level-one.scene.json', serializeScene(registries, scene)]]);
 
       stop();
-      await compiles.finish(0, false);
+      await answers.finish(0);
 
       expect(selectDirty(services.documents.store.getState())).toBe(false);
       expect(services.documents.content()).toBe(scene);
@@ -1155,11 +1119,6 @@ describe('a play session', () => {
     });
 
     afterAll(takeTheBrowserBack);
-
-    beforeEach(() => {
-      // Compiled, with nothing to import.
-      vi.spyOn(scriptsService.of(services), 'build').mockResolvedValue(true);
-    });
 
     afterEach(() => {
       vi.unstubAllGlobals();
@@ -1324,11 +1283,10 @@ describe('a play session', () => {
           void this.scenes?.go(to === 'self' ? (this.scenes.current ?? '') : to);
         }
       }
-      const DIRECTOR = fixedId('asset', 'script-director');
-      seed(scriptsService.of(services).store, { bundle: new ScriptBundle(new Map([[DIRECTOR, Director]])) });
-      const director: ScriptComponent = { ...scriptType.create(), assetId: DIRECTOR };
+      const director = withScript(createEntity('Director'), Director);
+      beforePlay = runs(director);
       const tower = mast();
-      services.documents.load(sceneWith([tower, createEntity('Director', [director])]));
+      services.documents.load(sceneWith([tower, director]));
       const first = await playing();
       tune(tower, 5);
 

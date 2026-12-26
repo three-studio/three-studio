@@ -4,7 +4,7 @@ import { relayAt } from '../../../../test/samples/core';
 import { heightOf } from '../../../../test/samples/runtime';
 import { prefabWith } from '../../../core/test/fixtures';
 import type { Entity, Message } from '../../src/scripting/Entity';
-import { Behaviour } from '../../src/scripting/ScriptHost';
+import { Behaviour } from '../../src/scripting/ScriptApi';
 import { worldScriptsOf, type WorldScripts } from '../../src/scripting/ScriptWorld';
 import type { World } from '../../src/world/World';
 import { sampledRegistries } from '../registries';
@@ -130,10 +130,10 @@ describe('a script’s instantiate', () => {
     class Player extends Behaviour {
       override onStart() {
         for (const prefab of prefabs.keys()) {
-          const placed = this.world.instantiate(prefab)?.find('script');
+          const placed = this.world.instantiate(prefab)?.find('sample.runner');
           holders.push(placed?.name);
-          const script = placed?.getComponent('script');
-          if (script) placed?.setComponent({ ...script, props: { ...script.props, target: this.entity.id } });
+          const runner = placed?.getComponent('sample.runner');
+          if (runner) placed?.setComponent({ ...runner, values: { ...runner.values, target: this.entity.id } });
           placed?.send('aim', this.entity.id);
         }
       }

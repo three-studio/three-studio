@@ -15,7 +15,7 @@ import { beaconType, relayAt } from '../../../test/samples/core';
 import { callsOf, heightOf } from '../../../test/samples/runtime';
 import { nest, prefabWith } from '../../core/test/fixtures';
 import type { Behaviour, BehaviourDefinition } from '../src/behaviour/Behaviour';
-import { Behaviour as ScriptBehaviour } from '../src/scripting/ScriptHost';
+import { Behaviour as ScriptBehaviour } from '../src/scripting/ScriptApi';
 import type { SubsystemDefinition, World } from '../src/world/World';
 import { builtInRegistries, sampledRegistries } from './registries';
 import { standInForTheBrowser, takeTheBrowserBack, withScript, worldRigOn } from './worldRig';
@@ -145,50 +145,6 @@ describe('the behaviours, a subsystem', () => {
 
     expect(log).toEqual(['Stubborn leaves', 'Calm leaves', 'Stubborn goes', 'Calm goes']);
     rig.world.dispose();
-  });
-
-  it('tell a script the scene is left, before it is destroyed', async () => {
-    const calls: string[] = [];
-    class Leaving extends ScriptBehaviour {
-      override onSceneUnload() {
-        calls.push('unload');
-      }
-
-      override onDestroy() {
-        calls.push('destroy');
-      }
-    }
-    const rig = await worldRigOn(builtInRegistries())([withScript(createEntity('Holder'), Leaving)]);
-
-    rig.world.unloadScene(assertDefined(rig.world.activeScene, 'the scene'));
-
-    expect(calls).toEqual(['unload', 'destroy']);
-    rig.world.dispose();
-  });
-
-  it('disable a script whose hook throws, say so once, and still let it clean up', async () => {
-    const calls: string[] = [];
-    class Faulty extends ScriptBehaviour {
-      override onUpdate() {
-        calls.push('update');
-        throw new Error('Broken.');
-      }
-
-      override onDestroy() {
-        calls.push('destroy');
-      }
-    }
-    const holder = withScript(createEntity('Holder'), Faulty);
-    const rig = await worldRigOn(builtInRegistries())([holder]);
-
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    rig.run(0.1);
-    rig.world.dispose();
-
-    expect(calls).toEqual(['update', 'destroy']);
-    expect(rig.world.warnings.filter((line) => line.includes('failed in onUpdate'))).toEqual([
-      'Holder/Faulty failed in onUpdate: Broken.',
-    ]);
   });
 });
 
@@ -370,9 +326,9 @@ describe('behaviours mounted per entity', () => {
     }
     const holder = withScript(createEntity('Holder'), Counted);
     const rig = await worldRigOn(builtInRegistries())([holder]);
-    const script = assertDefined(findComponent(rig.world.document, holder.entity.id, 'script'), 'the script');
+    const runner = assertDefined(findComponent(rig.world.document, holder.entity.id, 'sample.runner'), 'the runner');
 
-    rig.world.putComponent(holder.entity.id, { ...script, props: { speed: 2 } });
+    rig.world.putComponent(holder.entity.id, { ...runner, values: { speed: 2 } });
     rig.world.frame(rig.world.fixedStep);
 
     expect(log).toEqual(['awake']);

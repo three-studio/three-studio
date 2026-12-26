@@ -93,7 +93,9 @@ export type { ModelNodeDesc, ModelShape } from './assets/modelNodes';
 export { Behaviour } from './scripting/ScriptApi';
 export type { ScriptMembers, ScriptProperties, ScriptPropertyDef } from './scripting/ScriptApi';
 export type { Entity, EntityTransform, Message, PlaceOptions, ScriptWorld, SpawnOptions } from './scripting/Entity';
-export { handleOf } from './scripting/ScriptWorld';
+/* What a module runs classes of its own on: the handles, what each feature gives a script, the messages. */
+export { handleOf, worldScriptsOf } from './scripting/ScriptWorld';
+export type { WorldScripts } from './scripting/ScriptWorld';
 /* A point and a rotation, as scripts and whatever simulates speak of them. */
 export type { QuatLike, Vec3Like } from './vectors';
 export type { ScriptMembersDefinition, ScriptSite } from './scripting/members';

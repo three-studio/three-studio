@@ -1,22 +1,18 @@
-import { assertDefined, createEntity, fixedId } from '@three-studio/core';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { fixedId } from '@three-studio/core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Behaviour } from '../src/scripting/ScriptApi';
 import { scriptClassesOf } from '../src/scripting/scriptBundle';
 import { loadScriptBundle } from '../src/scripting/scriptLoader';
 import { loadedInPage, scriptPage } from './scriptPage';
-import { standInForTheBrowser, takeTheBrowserBack, withScript, worldRig } from './worldRig';
 
 /*
  * A compiled bundle leaves its classes on the page, and is a build of the
  * author's code: nothing checks what it holds before the host reads it, so the
- * host decodes it. The classes then go to the world that runs them, and to no
- * other: a world made from another bundle finds nothing of the first.
+ * host decodes it.
  */
 
 const DOOR = fixedId('asset', 'script-door');
 
-beforeAll(standInForTheBrowser);
-afterAll(takeTheBrowserBack);
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -68,41 +64,5 @@ describe('a bundle that does not load', () => {
     await expect(loadedInPage('export const scripts = [];', page)).rejects.toThrow(/^blob:.* did not run/);
     expect(page.uncaught.map(String)).toEqual([expect.stringContaining("SyntaxError: Unexpected token 'export'")]);
     expect(page.tags.size).toBe(0);
-  });
-});
-
-describe('two worlds, given a bundle each', () => {
-  /** Which class woke, in order. */
-  const woke: string[] = [];
-
-  class First extends Behaviour {
-    override onAwake() {
-      woke.push('first');
-    }
-  }
-  class Second extends Behaviour {
-    override onAwake() {
-      woke.push('second');
-    }
-  }
-
-  it('each run their own class', async () => {
-    woke.length = 0;
-    await worldRig([withScript(createEntity('Door', []), First)]);
-    await worldRig([withScript(createEntity('Gate', []), Second)]);
-
-    expect(woke).toEqual(['first', 'second']);
-  });
-
-  it('finds nothing of another world’s bundle in its own', async () => {
-    woke.length = 0;
-    const door = withScript(createEntity('Door', []), First);
-    await worldRig([door]);
-    // The same script, naming the class the first world was given, in an
-    // world whose bundle does not hold it.
-    const { world } = await worldRig([createEntity('Door', [assertDefined(door.components[0], 'the script')])]);
-
-    expect(woke).toEqual(['first']);
-    expect(world.warnings).toContain('"Door" references a script that is not compiled.');
   });
 });

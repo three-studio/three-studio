@@ -16,7 +16,6 @@ import {
   prefabInstanceOf,
   putComponent,
   readDocument,
-  scriptType,
   serializeScene,
   unwrap,
   waterType,
@@ -837,15 +836,15 @@ describe('components that cannot sit together', () => {
     expect(componentsOf(registries, scene(), eye).map((c) => c.type)).toEqual(['camera']);
   });
 
-  it('adds a second Relay and a second Script, which stack', () => {
-    const tower = createEntity('Tower', [samples.beaconType.create(), samples.relayType.create(), scriptType.create()]);
+  it('adds a second Relay and a second Runner, which stack', () => {
+    const tower = createEntity('Tower', [samples.beaconType.create(), samples.relayType.create(), samples.runnerType.create()]);
     const id = addEntity(documents, tower);
 
     addComponentWithDependencies(documents, registries, id, 'sample.relay');
-    addComponentWithDependencies(documents, registries, id, 'script');
+    addComponentWithDependencies(documents, registries, id, 'sample.runner');
 
     expect(componentsOf(registries, scene(), id).map((c) => c.type)).toEqual([
-      'script', 'script', 'sample.beacon', 'sample.relay', 'sample.relay',
+      'sample.beacon', 'sample.relay', 'sample.relay', 'sample.runner', 'sample.runner',
     ]);
   });
 });
@@ -881,9 +880,9 @@ describe('the companions a component brings', () => {
 });
 
 /*
- * A component names another entity by id — a relay its target, a script
- * its own — so a copy made with that entity names the copy, as
- * prefab expansion already does.
+ * A component names another entity by id — a relay its target, a runner in
+ * the values it hands its program — so a copy made with that entity names the
+ * copy, as prefab expansion already does.
  */
 describe('references to the entities copied with them', () => {
   /** A Frame, and a Door whose relay targets it. */
@@ -911,11 +910,11 @@ describe('references to the entities copied with them', () => {
     expect(findComponent(scene(), copyOf('Door (1)'), 'sample.relay')?.targetId).toBe(frame);
   });
 
-  it("a script's entity property follows the copy too", () => {
+  it('an entity named among the values of a program follows the copy too', () => {
     const turret = addEntity(documents, createEntity('Turret'));
     const AIM = fixedId('asset', 'aim');
     const brain = addEntity(documents, 
-      createEntity('Brain', [{ ...scriptType.create(), assetId: AIM, props: { target: turret } }]),
+      createEntity('Brain', [{ ...samples.runnerType.create(), programId: AIM, values: { target: turret } }]),
       turret,
     );
 
@@ -925,25 +924,25 @@ describe('references to the entities copied with them', () => {
     const copiedTurret = assertDefined(scene().entities.get(copy), 'the copied turret');
     const copiedBrain = assertDefined(copiedTurret.children[0], 'the copied brain');
     expect(copiedBrain).not.toBe(brain);
-    expect(findComponent(scene(), copiedBrain, 'script')?.props['target']).toBe(copy);
+    expect(findComponent(scene(), copiedBrain, 'sample.runner')?.values['target']).toBe(copy);
   });
 
   it('what names the inside of an instance follows the copy of that instance', () => {
     const TANK = fixedId('asset', 'tank');
     const turret = createEntity('Turret');
-    const script = { ...scriptType.create(), assetId: fixedId('asset', 'aim'), props: { target: turret.entity.id, speed: 3 } };
-    const brain = createEntity('Brain', [script]);
+    const runner = { ...samples.runnerType.create(), programId: fixedId('asset', 'aim'), values: { target: turret.entity.id, speed: 3 } };
+    const brain = createEntity('Brain', [runner]);
     nest(turret, brain);
     seedDocuments(services.assets, prefabKind, new Map([[TANK, { ...prefabWith('Tank', [turret, brain], turret.entity.id), id: TANK }]]));
     const turretOf = (instance: EntityId): EntityId => instancedId(instance, turret.entity.id);
     const brainOf = (instance: EntityId) =>
-      findComponent(documents.expanded().scene, instancedId(instance, brain.entity.id), 'script')?.props;
+      findComponent(documents.expanded().scene, instancedId(instance, brain.entity.id), 'sample.runner')?.values;
     const relayed = (id: EntityId) => findComponent(scene(), id, 'sample.relay')?.targetId;
     const tank = addEntity(documents, createEntity('Tank', [createPrefabInstance(TANK)]));
     const gunner = addEntity(documents, createEntity('Gunner', [{ ...samples.relayType.create(), targetId: turretOf(tank) }]));
     // This one takes cover too: an override, naming the inside of the instance that holds it.
     setComponentNestedField(
-      documents, registries, services.notifications, instancedId(tank, brain.entity.id), script.id, ['props', 'cover'], turretOf(tank),
+      documents, registries, services.notifications, instancedId(tank, brain.entity.id), runner.id, ['values', 'cover'], turretOf(tank),
     );
 
     duplicateSelection(documents, registries, sel([tank, gunner]));
@@ -1030,14 +1029,14 @@ async function makePrefab(id: EntityId, notifications = quiet()): Promise<void> 
 describe('what the scene names in a prefab', () => {
   it('is what it was once the prefab is made, or unpacked, one inside the other', async () => {
     const [GUARD, AIM] = [fixedId('asset', 'guard'), fixedId('asset', 'aim')];
-    const brain = { ...scriptType.create(), assetId: AIM };
+    const brain = { ...samples.runnerType.create(), programId: AIM };
     const guard = createEntity('Guard', [brain]);
     seedDocuments(services.assets, prefabKind, new Map([[GUARD, { ...prefabWith('Guard', [guard], guard.entity.id), id: GUARD }]]));
     const crate = addEntity(documents, createEntity('Crate', [samples.beaconType.create()]));
     const lamp = addEntity(documents, createEntity('Lamp', [createLight('point')]), crate);
     const rope = addEntity(documents, createEntity('Rope', [samples.beaconType.create(), { ...samples.relayType.create(), targetId: crate }]));
     const pond = addEntity(documents, createEntity('Pond', [{ ...waterType.create(), sun: { kind: 'light', entity: lamp } }]));
-    const aiming = { [guard.entity.id]: { components: { [brain.id]: { props: { target: lamp } } } } };
+    const aiming = { [guard.entity.id]: { components: { [brain.id]: { values: { target: lamp } } } } };
     const post = addEntity(documents, createEntity('Post', [{ ...createPrefabInstance(GUARD), overrides: aiming }]));
     const bystander = addEntity(documents, createEntity('Bystander', [{ ...samples.relayType.create(), targetId: rope }]));
     const before = scene();
@@ -1049,7 +1048,7 @@ describe('what the scene names in a prefab', () => {
       const ids = {
         rope: findComponent(drawn, rope, 'sample.relay')?.targetId,
         pond: sun?.kind === 'light' ? sun.entity : undefined,
-        guard: findComponent(drawn, instancedId(post, guard.entity.id), 'script')?.props['target'],
+        guard: findComponent(drawn, instancedId(post, guard.entity.id), 'sample.runner')?.values['target'],
       };
       return Object.entries(ids).map(([by, id]) => {
         const entity = [...drawn.entities.values()].find((candidate) => candidate.id === id);
@@ -1081,14 +1080,14 @@ describe('what the scene names in a prefab', () => {
     const [GUARD, SQUAD] = [fixedId('asset', 'guard'), fixedId('asset', 'squad')];
     const player = createEntity('Player', [samples.beaconType.create()]);
     const rope = { ...samples.relayType.create(), targetId: player.entity.id };
-    const brain = { ...scriptType.create(), assetId: fixedId('asset', 'aim'), props: { target: player.entity.id, speed: 3 } };
+    const brain = { ...samples.runnerType.create(), programId: fixedId('asset', 'aim'), values: { target: player.entity.id, speed: 3 } };
     const guard = createEntity('Guard', [rope, brain]);
     /** An instance's overrides, for its guard at `at`. */
-    const saying = (at: EntityId, relay: Record<string, unknown>, script: Record<string, unknown>): Record<EntityId, PrefabOverride> => ({
-      [at]: { components: { [rope.id]: relay, [brain.id]: script } },
+    const saying = (at: EntityId, relay: Record<string, unknown>, runner: Record<string, unknown>): Record<EntityId, PrefabOverride> => ({
+      [at]: { components: { [rope.id]: relay, [brain.id]: runner } },
     });
     const post = createEntity('Post', [
-      { ...createPrefabInstance(GUARD), overrides: { [guard.entity.id]: { components: { [brain.id]: { 'props.cover': player.entity.id } } } } },
+      { ...createPrefabInstance(GUARD), overrides: { [guard.entity.id]: { components: { [brain.id]: { 'values.cover': player.entity.id } } } } },
     ]);
     const squad = nest(createEntity('Squad'), post);
 
@@ -1098,7 +1097,7 @@ describe('what the scene names in a prefab', () => {
     /** What the guard drawn at `id` names. */
     const aims = (id: EntityId): unknown => {
       const { scene: drawn } = documents.expanded();
-      return { rope: findComponent(drawn, id, 'sample.relay')?.targetId, ...findComponent(drawn, id, 'script')?.props };
+      return { rope: findComponent(drawn, id, 'sample.relay')?.targetId, ...findComponent(drawn, id, 'sample.runner')?.values };
     };
 
     beforeEach(() => {
@@ -1116,19 +1115,19 @@ describe('what the scene names in a prefab', () => {
     it('is what it was for each of its instances, which says so itself, field by field', async () => {
       const rock = addEntity(documents, createEntity('Rock', [samples.beaconType.create()]));
       const alone = place(createPrefabInstance(GUARD));
-      const told = place({ ...createPrefabInstance(GUARD), overrides: saying(guard.entity.id, {}, { 'props.cover': player.entity.id }) });
+      const told = place({ ...createPrefabInstance(GUARD), overrides: saying(guard.entity.id, {}, { 'values.cover': player.entity.id }) });
       const others = place(createPrefabInstance(SQUAD));
       const elsewhere = place({
         ...createPrefabInstance(GUARD),
-        overrides: saying(guard.entity.id, { targetId: rock }, { 'props.target': rock }),
+        overrides: saying(guard.entity.id, { targetId: rock }, { 'values.target': rock }),
       });
       const before = scene();
       const [inSquad, id] = [instancedId(post.entity.id, guard.entity.id), player.entity.id];
 
       const followed = (to: EntityId): void => {
         expect(aims(instancedId(alone, guard.entity.id))).toEqual({ rope: to, target: to, speed: 3 });
-        expect(overridesOf(alone)).toEqual(saying(guard.entity.id, { targetId: to }, { 'props.target': to }));
-        const all = saying(guard.entity.id, { targetId: to }, { 'props.target': to, 'props.cover': to });
+        expect(overridesOf(alone)).toEqual(saying(guard.entity.id, { targetId: to }, { 'values.target': to }));
+        const all = saying(guard.entity.id, { targetId: to }, { 'values.target': to, 'values.cover': to });
         expect(aims(instancedId(told, guard.entity.id))).toEqual({ rope: to, target: to, cover: to, speed: 3 });
         expect(overridesOf(told)).toEqual(all);
         expect(aims(instancedId(others, inSquad))).toEqual({ rope: to, target: to, cover: to, speed: 3 });
@@ -1184,26 +1183,26 @@ describe('what a prefab is made of names in its scene', () => {
     const lamp = added('Lamp', [createLight('directional')]);
     const enemy = added('Enemy');
     const muzzle = added('Muzzle', [], enemy);
-    const script = { ...scriptType.create(), assetId: AIM, props: { target: player, from: muzzle, speed: 3, cry: 'Halt!' } };
+    const runner = { ...samples.runnerType.create(), programId: AIM, values: { target: player, from: muzzle, speed: 3, cry: 'Halt!' } };
     const rope = { ...samples.relayType.create(), targetId: crate };
     const pond = { ...waterType.create(), sun: { kind: 'light' as const, entity: lamp } };
-    const brain = added('Brain', [script], enemy);
+    const brain = added('Brain', [runner], enemy);
     const tether = added('Rope', [rope], enemy);
     const pool = added('Pond', [pond], enemy);
     const before = scene();
-    /** What each names, as it is drawn, and whether its script still finds the muzzle beside it. */
+    /** What each names, as it is drawn, and whether its program still finds the muzzle beside it. */
     const naming = (instance: EntityId | null): unknown => {
       const { scene: drawn } = documents.expanded();
       const at = (id: EntityId): EntityId => (instance === null ? id : instancedId(instance, id));
-      const props = findComponent(drawn, at(brain), 'script')?.props;
+      const values = findComponent(drawn, at(brain), 'sample.runner')?.values;
       return {
-        script: { ...props, from: props?.['from'] === at(muzzle) },
+        runner: { ...values, from: values?.['from'] === at(muzzle) },
         rope: findComponent(drawn, at(tether), 'sample.relay')?.targetId,
         pond: findComponent(drawn, at(pool), 'water')?.sun,
       };
     };
     const asMade = naming(null);
-    expect(asMade).toEqual({ script: { target: player, from: true, speed: 3, cry: 'Halt!' }, rope: crate, pond: { kind: 'light', entity: lamp } });
+    expect(asMade).toEqual({ runner: { target: player, from: true, speed: 3, cry: 'Halt!' }, rope: crate, pond: { kind: 'light', entity: lamp } });
 
     const notifications = quiet();
     await makePrefab(enemy, notifications);
@@ -1212,7 +1211,7 @@ describe('what a prefab is made of names in its scene', () => {
     const text = writeDocument(registries, prefabKind, fileOf(enemy));
     expect([player, crate, lamp].filter((id) => text.includes(id))).toEqual([]);
     expect(prefabInstanceOf(scene(), enemy)?.overrides).toEqual({
-      [brain]: { components: { [script.id]: { 'props.target': player } } },
+      [brain]: { components: { [runner.id]: { 'values.target': player } } },
       [tether]: { components: { [rope.id]: { targetId: crate } } },
       [pool]: { components: { [pond.id]: { sun: { kind: 'light', entity: lamp } } } },
     });
@@ -1223,7 +1222,7 @@ describe('what a prefab is made of names in its scene', () => {
     // Another one, wherever it is placed; and a copy of the first, which is all it was.
     instantiatePrefab(services, fileOf(enemy).id);
     expect(naming(assertDefined(selection().at(-1), 'the second enemy'))).toEqual({
-      script: { from: true, speed: 3, cry: 'Halt!' },
+      runner: { from: true, speed: 3, cry: 'Halt!' },
       rope: null,
       pond: { kind: 'light', entity: null },
     });
@@ -1238,7 +1237,7 @@ describe('what a prefab is made of names in its scene', () => {
   });
 
   it('stays there for the prefabs it is made of too, what else it says of them going with its file', async () => {
-    const brain = { ...scriptType.create(), assetId: AIM, props: { speed: 3 } };
+    const brain = { ...samples.runnerType.create(), programId: AIM, values: { speed: 3 } };
     const guard = createEntity('Guard', [brain]);
     seedDocuments(services.assets, prefabKind, new Map([[GUARD, { ...prefabWith('Guard', [guard], guard.entity.id), id: GUARD }]]));
     const player = added('Player');
@@ -1246,7 +1245,7 @@ describe('what a prefab is made of names in its scene', () => {
     const posts = ['Left', 'Right'].map((name) => added(name, [createPrefabInstance(GUARD)], squad));
     const guardOf = (post: EntityId): EntityId => instancedId(post, guard.entity.id);
     const set = (post: EntityId, name: string, value: unknown): void =>
-      setComponentNestedField(documents, registries, quiet(), guardOf(post), brain.id, ['props', name], value);
+      setComponentNestedField(documents, registries, quiet(), guardOf(post), brain.id, ['values', name], value);
     for (const post of posts) {
       set(post, 'target', player);
       set(post, 'speed', 9);
@@ -1259,13 +1258,13 @@ describe('what a prefab is made of names in its scene', () => {
     expect(writeDocument(registries, prefabKind, file)).not.toContain(player);
     for (const post of posts) {
       expect(prefabInstanceOf(file, post)?.overrides).toEqual({
-        [guard.entity.id]: { name: 'Sentry', components: { [brain.id]: { 'props.speed': 9 } } },
+        [guard.entity.id]: { name: 'Sentry', components: { [brain.id]: { 'values.speed': 9 } } },
       });
       const drawn = instancedId(squad, guardOf(post));
-      expect(findComponent(documents.expanded().scene, drawn, 'script')?.props).toEqual({ target: player, speed: 9 });
+      expect(findComponent(documents.expanded().scene, drawn, 'sample.runner')?.values).toEqual({ target: player, speed: 9 });
     }
     expect(prefabInstanceOf(scene(), squad)?.overrides).toEqual(
-      Object.fromEntries(posts.map((post) => [guardOf(post), { components: { [brain.id]: { 'props.target': player } } }])),
+      Object.fromEntries(posts.map((post) => [guardOf(post), { components: { [brain.id]: { 'values.target': player } } }])),
     );
   });
 

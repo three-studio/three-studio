@@ -1,7 +1,7 @@
 import { createCameraEntity, createLightEntity, createMeshEntity } from '@three-studio/core';
 import type { HeapProfiler } from 'node:inspector';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Behaviour } from '../src/scripting/ScriptHost';
+import { Behaviour } from '../src/scripting/ScriptApi';
 import { nodesOf, withHeap } from './heap';
 import { builtInRegistries } from './registries';
 import { standInForTheBrowser, takeTheBrowserBack, withScript, worldRigOn } from './worldRig';

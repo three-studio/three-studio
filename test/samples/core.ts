@@ -266,16 +266,23 @@ export function relayAt(position: Vec3): EntityTemplate {
   return template;
 }
 
+/** The runner and its program alone, for registries where a test's class runs and no other sample does. */
+export function activateProgram(registries: CoreRegistries): Disposable {
+  return combineDisposables([
+    registries.components.register(runnerType),
+    registries.assetKinds.register(programKind),
+    registries.importers.register(new ProgramImporter()),
+  ]);
+}
+
 export function activate(registries: CoreRegistries): Disposable {
   return combineDisposables([
     registries.components.register(beaconType),
     registries.components.register(relayType),
-    registries.components.register(runnerType),
     registries.assetKinds.register(signalKind),
     registries.importers.register(new SignalImporter()),
     registries.assetKinds.register(tuningKind),
     registries.importers.register(new TuningImporter()),
-    registries.assetKinds.register(programKind),
-    registries.importers.register(new ProgramImporter()),
+    activateProgram(registries),
   ]);
 }

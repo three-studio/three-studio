@@ -15,7 +15,7 @@ import { AssetCache } from '../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../src/assets/AssetResolver';
 import { Game } from '../src/game/Game';
 import type { Message } from '../src/scripting/Entity';
-import { Behaviour } from '../src/scripting/ScriptHost';
+import { Behaviour } from '../src/scripting/ScriptApi';
 import { StudioTime } from '../src/time/StudioTime';
 import type { LoadedScene } from '../src/world/scenes';
 import { World, type SubsystemDefinition, type WorldOptions } from '../src/world/World';
@@ -150,9 +150,10 @@ describe('a scene that needs a subsystem started', () => {
   ])('is ready once it has, %s', async (_, template, mounted) => {
     const log: string[] = [];
     const slow = slowly(log);
-    const world = await playing(slow.definition, beacon());
+    const holder = template();
+    const world = await playing(slow.definition, beacon(), [holder]);
 
-    const loading = world.loadScene(scene('Level', template()));
+    const loading = world.loadScene(scene('Level', holder));
     await settled();
     expect(log).toEqual(['asked']);
     expect(loading.isReady).toBe(false);

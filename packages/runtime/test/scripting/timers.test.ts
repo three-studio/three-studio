@@ -1,6 +1,6 @@
 import { createEntity } from '@three-studio/core';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { Behaviour } from '../../src/scripting/ScriptHost';
+import { Behaviour } from '../../src/scripting/ScriptApi';
 import type { World } from '../../src/world/World';
 import { standInForTheBrowser, takeTheBrowserBack, withScript, worldRig } from '../worldRig';
 

@@ -4,10 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { exportProject } from '../src/commands/exportCommands';
 import type { EditorServices } from '../src/services/services';
 import { addEntity } from '../src/commands/sceneCommands';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { testHost, testServices } from './services';
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 
 /*
  * The export reads the project off disk and never saves on the author's
@@ -24,7 +24,7 @@ function result(): ExportResult {
       total: 10,
       player: 7,
       scenes: 0,
-      assets: { texture: 0, script: 3 },
+      assets: { texture: 0, 'sample.program': 3 },
     },
     warnings: [],
   };
@@ -61,7 +61,7 @@ describe('packaging a window with unsaved edits', () => {
     expect(toastOf(services).details).not.toMatch(/unsaved/);
   });
 
-  it('reports what shipped, a row per kind that weighs something: the compiled scripts are theirs', async () => {
+  it('reports what shipped, a row per kind that weighs something, one that ships as one file among them', async () => {
     const services = editorWindow();
     exportProject(registries, services);
 
@@ -70,7 +70,7 @@ describe('packaging a window with unsaved edits', () => {
     expect(description).toBe('10 B · 1 scene · 2 assets');
     expect(String(details).split('\n').map((line) => line.replace(/ {2,}/, ' '))).toEqual([
       'Player 7 B',
-      'Scripts 3 B',
+      'Programs 3 B',
       expect.stringMatching(/^-+$/),
       'Total 10 B',
       '',
