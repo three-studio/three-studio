@@ -59,7 +59,7 @@ import { contributedStores, watchServices } from '../packages/editor/src/service
 import { paletteEntries } from '../packages/editor/src/shell/palette';
 import { PanelContext, panelOptions } from '../packages/editor/src/shell/panel';
 import { commandSnapshot, toolbarItems } from '../packages/editor/src/shell/toolbars';
-import { builtInRegistries } from '../packages/editor/test/registries';
+import { builtInRegistries, sampledRegistries } from '../packages/editor/test/registries';
 import { GameOverlays } from '../packages/editor/src/viewport/worldOverlays';
 import { viewState } from '../packages/editor/src/viewport/viewState';
 import { StageContext } from '../packages/editor/src/panels/stage';
@@ -315,7 +315,7 @@ describe('a module’s toolbar items', () => {
     ]);
     expect(toolbarItems(registries, 'main.end').map((item) => item.id)).toEqual(['backend', 'layouts', 'probe.flag']);
     // Beside what else makes an asset, and in the palette as each is.
-    const makes = ['newFolder', 'newScript', 'probe.writeHello'];
+    const makes = ['newFolder', 'probe.writeHello'];
     expect(toolbarItems(registries, 'project.create').map((item) => item.id)).toEqual(makes);
     const listed = paletteEntries(registries, currentContext(registries, testServices({ registries }))).map((entry) => entry.id);
     expect(listed).toEqual(expect.arrayContaining(makes));
@@ -625,8 +625,11 @@ describe('a module where a world runs', () => {
     expect(assets.stats).toMatchObject({ entries: 1, held: 2 });
   });
 
-  it('runs its behaviour at the order it declares, among the kernel’s it registered after', () => {
-    expect(withProbe().behaviours.values().map(({ id }) => id)).toEqual(['probeSign', 'script']);
+  it('runs its behaviour at the order it declares, ahead of those it registered after', () => {
+    const registries = sampledRegistries();
+    activateProbeCore(registries);
+    activateProbeRuntime(registries);
+    expect(registries.behaviours.values().map(({ id }) => id)).toEqual(['probeSign', 'sample.runner', 'sample.beacon']);
   });
 });
 

@@ -9,7 +9,6 @@ import {
   type SceneDoc,
   totalUses,
 } from '@three-studio/core';
-import { SCRIPT_CHANNELS, callHost } from '@three-studio/host-api';
 import { defineCommand, type Command, type EditorContext } from './command';
 import { ipcErrorMessage } from './ipcError';
 import type { AssetsService } from '../services/assets';
@@ -290,50 +289,13 @@ export const deleteAsset = defineCommand({
   },
 });
 
-/**
- * The folder the Project panel has open: where the commands below make what they
- * make, as an import lands there. `''`, the top, is Automatic for a file: its
- * kind's own folder.
- */
-function openFolder(ctx: EditorContext): string {
-  return ctx.services.assets.store.getState().folder;
-}
-
-/*
- * None writes the scene, so Play refuses none of them.
- */
-
+/** In the folder the Project panel has open. Writes no scene, so Play does not refuse it. */
 export const newFolder = defineCommand({
   id: fixedId('command', 'newFolder'),
   label: () => 'New Folder',
   can: () => true,
-  run: async (ctx) => {
-    await createFolder(ctx.services, openFolder(ctx));
-  },
-});
-
-export const newScript = defineCommand({
-  id: fixedId('command', 'newScript'),
-  label: () => 'New Script',
-  can: () => true,
-  run: async (ctx) => {
-    const folder = openFolder(ctx);
-    const name = await ctx.services.dialogs.askForText({
-      title: 'New Script',
-      label: 'Class name',
-      defaultValue: 'NewScript',
-      confirmLabel: 'Create',
-      validate: (value) =>
-        /^[A-Za-z_][A-Za-z0-9_]*$/.test(value.trim())
-          ? null
-          : 'A script name becomes a class name: letters, digits and underscores only.',
-    });
-    if (!name) return;
-    try {
-      await callHost(ctx.services.host, SCRIPT_CHANNELS.create, name, folder);
-    } catch (cause) {
-      console.error('[scripts] could not create the script:', cause);
-    }
+  run: async ({ services }) => {
+    await createFolder(services, services.assets.store.getState().folder);
   },
 });
 
@@ -341,5 +303,4 @@ export const ASSET_COMMANDS: readonly Command[] = [
   revealAsset,
   deleteAsset,
   newFolder,
-  newScript,
 ];

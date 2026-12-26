@@ -9,9 +9,9 @@ import { clipsOf, flush, rig } from './rig';
 /*
  * The eleven ways audio can go wrong, walked one at a time, under the one rule
  * that matters: **no audio error may take the runtime or the editor down**. The
- * pattern is `ScriptHost.guard` — one warning, once, and the source goes quiet
- * — so most of these assert two things: that the failure is contained, and that
- * it is *reported once* rather than every frame.
+ * pattern is a script's — one warning, once, and the source goes quiet — so
+ * most of these assert two things: that the failure is contained, and that it is
+ * *reported once* rather than every frame.
  *
  * Kept together rather than scattered through the files that own each piece,
  * because this is a checklist. A reader asking "what happens when the file is

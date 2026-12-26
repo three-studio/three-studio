@@ -1,11 +1,11 @@
-import { reservedScriptNames, scriptTypings } from '@three-studio/runtime';
+import { reservedScriptNames, scriptTypings } from '@three-studio/scripting/runtime';
 import { describe, expect, it } from 'vitest';
-import { importable, refusedBy } from '../../../apps/desktop/test/typingsProbe';
+import { importable, refusedBy } from '../../scripting/test/typingsProbe';
 import { gameRegistries } from './registries';
 
 /*
  * What a project's scripts are told of `this.audio`, compiled against what they
- * are given. The kernel's own half is held by the desktop app's test.
+ * are given. The kernel's own half is held by scripting's test.
  */
 
 const typings = scriptTypings(gameRegistries());

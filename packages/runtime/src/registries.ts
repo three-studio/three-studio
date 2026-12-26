@@ -21,8 +21,6 @@ import { meshSystem } from './components/mesh';
 import { modelSystem } from './components/model';
 import { waterSystem } from './components/water';
 import type { ScriptMembersDefinition } from './scripting/members';
-import { scriptBehaviour } from './scripting/ScriptHost';
-import { scriptBundleLoader } from './scripting/scriptLoader';
 import { scriptsSubsystem } from './scripting/ScriptWorld';
 import type { SystemDefinition } from './systems/ComponentSystem';
 import type { SubsystemDefinition } from './world/World';
@@ -50,8 +48,8 @@ export interface RuntimeRegistries extends CoreRegistries {
 }
 
 /*
- * The kernel's own. The systems are in the order the slices were imported in;
- * a behaviour and a subsystem declare their place.
+ * The kernel's own systems, in the order the slices were imported in. It has no
+ * behaviour: what acts in a game is a module's.
  */
 const SYSTEMS: readonly SystemDefinition[] = [
   meshSystem,
@@ -60,8 +58,6 @@ const SYSTEMS: readonly SystemDefinition[] = [
   cameraSystem,
   waterSystem,
 ];
-
-const BEHAVIOURS: readonly BehaviourDefinition[] = [scriptBehaviour];
 
 /**
  * The kernel's subsystems, each at the rank it declares. The scripts' and the
@@ -94,15 +90,13 @@ export function createRuntimeRegistries(): RuntimeRegistries {
 }
 
 /**
- * Registers the kernel's systems, behaviours and subsystems, and what loads the
- * scripts' bundle. Disposing takes them out again. It has no asset loader to register, models and images being
- * the cache's own to open, and nothing to give scripts beyond the façade.
+ * Registers the kernel's systems and subsystems. Disposing takes them out
+ * again. It has no asset loader to register, models and images being the
+ * cache's own to open, and nothing to give scripts beyond the façade.
  */
 export function activateRuntime(registries: RuntimeRegistries): Disposable {
   return combineDisposables([
-    registries.bundleLoaders.register(scriptBundleLoader),
     ...SYSTEMS.map((system) => registries.systems.register(system)),
-    ...BEHAVIOURS.map((behaviour) => registries.behaviours.register(behaviour)),
     ...kernelSubsystems(registries).map((subsystem) => registries.subsystems.register(subsystem)),
   ]);
 }

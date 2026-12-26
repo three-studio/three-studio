@@ -6,10 +6,10 @@ import { valueLibrary } from '../library';
 import { eachComponent } from '../references';
 
 /*
- * The kinds the editor writes itself, plus the two source kinds.
+ * The kinds the editor writes itself, plus a shader's source.
  *
  * One file because none of them has much to decide: a prefab and a material
- * come out of the editor already shaped, and a script is a module.
+ * come out of the editor already shaped, and a shader is read as it is.
  */
 
 /**
@@ -60,14 +60,12 @@ export const shaderSettings = {
 export type MaterialSettings = { readonly kind: 'material' } & Infer<typeof materialSettings>;
 export type ShaderSettings = { readonly kind: 'shader' } & Infer<typeof shaderSettings>;
 export type PrefabSettings = { readonly kind: 'prefab' };
-export type ScriptSettings = { readonly kind: 'script' };
 
 declare module '../kind' {
   interface AssetKinds {
     material: MaterialSettings;
     prefab: PrefabSettings;
     shader: ShaderSettings;
-    script: ScriptSettings;
   }
 }
 
@@ -106,13 +104,4 @@ export const shaderKind = defineAssetKind({
   plural: 'Shaders',
   order: 60,
   settings: shaderSettings,
-});
-
-export const scriptKind = defineAssetKind({
-  id: 'script',
-  version: 1,
-  label: 'Script',
-  plural: 'Scripts',
-  order: 80,
-  settings: {},
 });

@@ -29,6 +29,8 @@ import { createRenderer, rendererOptionsOf } from '@three-studio/runtime/Rendere
 import { forgetRenderLists, resizeRenderer } from '@three-studio/runtime/render/threeRenderer';
 import { RenderHost } from '@three-studio/runtime/render/RenderHost';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
+import * as scriptingCore from '@three-studio/scripting/core';
+import * as scriptingRuntime from '@three-studio/scripting/runtime';
 
 /**
  * The player an exported build ships.
@@ -117,11 +119,13 @@ async function boot(): Promise<void> {
   particlesCore.activate(registries);
   physicsCore.activate(registries);
   playerControllerCore.activate(registries);
+  scriptingCore.activate(registries);
   activateRuntime(registries);
   audioRuntime.activate(registries);
   particlesRuntime.activate(registries);
   physicsRuntime.activate(registries);
   playerControllerRuntime.activate(registries);
+  scriptingRuntime.activate(registries);
 
   const { manifest: build, settings, assetSettings, libraries } = readBuild(
     registries,

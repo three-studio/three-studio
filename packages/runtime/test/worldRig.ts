@@ -19,7 +19,7 @@ import { held, sceneWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../src/assets/AssetResolver';
 import type { RuntimeRegistries } from '../src/registries';
-import type { ScriptClass } from '../src/scripting/scriptBundle';
+import type { ScriptClass } from '../src/scripting/ScriptApi';
 import { StudioTime } from '../src/time/StudioTime';
 import { World } from '../src/world/World';
 import { builtInRegistries } from './registries';

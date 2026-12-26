@@ -4,9 +4,9 @@ The game runtime of [Three Studio](https://github.com/three-studio/three-studio)
 editor built on Three.js, React and Electron.
 
 It takes a scene document from [`@three-studio/core`](https://www.npmjs.com/package/@three-studio/core)
-and runs it: three.js (WebGPU with a WebGL fallback) for rendering, and a script host for user behaviours.
+and runs it: three.js (WebGPU with a WebGL fallback) for rendering, and what a script acts through.
 It is what an exported web build ships, and what the editor plays a scene with. It never imports the editor.
-What else a game does — its physics, its sound — comes from modules, each a package of its own.
+What else a game does — its scripts, its physics, its sound — comes from modules, each a package of its own.
 
 ```bash
 npm install @three-studio/runtime @three-studio/core three

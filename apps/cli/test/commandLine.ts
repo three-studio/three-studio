@@ -11,13 +11,14 @@ import {
   type AssetId,
   type ComponentDoc,
 } from '@three-studio/core';
-import { createProject } from '@three-studio/project';
+import { createProject, type BackendRegistries } from '@three-studio/project';
 import { run } from '../src/run';
 import { builtInRegistries } from './registries';
 
 /*
  * The command line as its root runs it, over a project of its own: a new one,
- * in a folder that also holds a player and room for a build.
+ * in a folder that also holds a player and room for a build. With the kernel's
+ * registries unless a test brings its own, a module's in them.
  */
 
 const PLAYER = `<!doctype html>
@@ -30,8 +31,7 @@ const PLAYER = `<!doctype html>
 </html>
 `;
 
-export async function commandLine() {
-  const registries = builtInRegistries();
+export async function commandLine(registries: BackendRegistries = builtInRegistries()) {
   const root = await mkdtemp(join(tmpdir(), 'studio-cli-'));
   await write(join(root, 'web-template', 'index.html'), PLAYER);
   await write(join(root, 'web-template', 'player', 'main.js'), '// the player');

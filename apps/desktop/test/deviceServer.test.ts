@@ -37,10 +37,15 @@ import { createAppData } from '../src/main/appData';
 import { createAppSettings, type AppSettings } from '../src/main/appSettings';
 import { DeviceServer } from '../src/main/devices/DeviceServer';
 import { createProject, type Project } from '@three-studio/project';
+import * as samplesCore from '../../../test/samples/core';
+import * as samplesProject from '../../../test/samples/project';
 import { pngOf } from './png';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+// With a kind whose assets ship as one file, made at each launch, which a fault in one of them refuses.
+samplesCore.activate(registries);
+samplesProject.activate(registries);
 
 /*
  * The device server, started and stopped for real on loopback: the port it
@@ -328,12 +333,12 @@ async function launchOn(
   return status;
 }
 
-async function project(script?: string): Promise<Project> {
+async function project(program?: string): Promise<Project> {
   const parent = await mkdtemp(join(tmpdir(), 'studio-server-project-'));
   const made = await createProject({ registries, playerRoots: [], onAssetsChanged: () => undefined }, 'Races', parent);
-  if (script !== undefined) {
-    await mkdir(join(made.path, ASSETS_DIR, 'scripts'), { recursive: true });
-    await writeFile(join(made.path, ASSETS_DIR, 'scripts', 'Spin.ts'), script, 'utf8');
+  if (program !== undefined) {
+    await mkdir(join(made.path, ASSETS_DIR, 'programs'), { recursive: true });
+    await writeFile(join(made.path, ASSETS_DIR, 'programs', 'Spin.program'), program, 'utf8');
   }
   return made;
 }
@@ -522,14 +527,14 @@ describe('launching', () => {
     expect(served.settings['rendering.exposure']).toBe(2.5);
   });
 
-  it('is refused when the scripts do not compile, and leaves the server stopped', async () => {
+  it('is refused when a kind’s one file does not compile, and leaves the server stopped', async () => {
     const port = await freePort();
     const file = await settingsFile({ version: 1, port, token: TOKEN, transport: 'http' });
     const devices = server(file, await template());
-    const target = await project('export default class Broken {\n');
+    const target = await project('wrong turn');
 
     await expect(devices.launch(target, await snapshot(target))).rejects.toThrow(
-      'Scripts did not compile',
+      'Programs did not compile',
     );
 
     expect((await devices.status()).state).toBe('stopped');
@@ -543,7 +548,7 @@ describe('launching', () => {
     const file = await settingsFile({ version: 1, port, token: TOKEN, transport: 'http' });
     const traced: string[] = [];
     const devices = server(file, await template(), undefined, (line) => traced.push(line));
-    const target = await project('export default class Spin {}\n');
+    const target = await project('turn');
 
     const launching = devices.launch(target, await snapshot(target));
     await devices.stop();
@@ -1024,12 +1029,12 @@ describe('the devices', () => {
     const port = await freePort();
     const file = await settingsFile({ version: 1, port, token: TOKEN, transport: 'http' });
     const devices = server(file, await template());
-    const target = await project('export default class Broken {\n');
+    const target = await project('wrong turn');
     await devices.start();
     const phone = await device(port, 'phoneDevice00002');
 
     await expect(devices.launch(target, await snapshot(target))).rejects.toThrow(
-      'Scripts did not compile',
+      'Programs did not compile',
     );
 
     expect(await phone.until((text) => text.includes('"type":"launch"'), 300)).not.toContain(

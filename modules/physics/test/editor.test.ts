@@ -49,7 +49,7 @@ describe('physics in the editor', () => {
       ['rigidbody', 'Rigid Body'],
       ['collider', 'Collider'],
       ['joint', 'Joint'],
-      ['script', 'Script'],
+      ['prefabInstance', 'Prefab'],
     ]);
     expect(registries.assetKinds.values().map(({ plural }) => plural)).toEqual([
       'Models',
@@ -58,7 +58,6 @@ describe('physics in the editor', () => {
       'Physics materials',
       'Prefabs',
       'Shaders',
-      'Scripts',
     ]);
     expect(settingsPages(registries).map(({ label }) => label)).toEqual([
       'Project',
@@ -69,7 +68,7 @@ describe('physics in the editor', () => {
       'Shortcuts',
     ]);
     expect(items('play.view')).toEqual(['physics.debug', 'play.stats']);
-    expect(items('project.create')).toEqual(['newFolder', 'newScript', 'physics.newMaterial']);
+    expect(items('project.create')).toEqual(['newFolder', 'physics.newMaterial']);
   });
 
   it('marks nothing in the view, and outlines a collider and a joint, each made anew for whoever mounts it', () => {

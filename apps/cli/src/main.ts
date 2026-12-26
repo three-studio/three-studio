@@ -8,6 +8,8 @@ import * as particlesCore from '@three-studio/particles/core';
 import * as physicsCore from '@three-studio/physics/core';
 import * as playerControllerCore from '@three-studio/player-controller/core';
 import { activateBackend, createBackendRegistries } from '@three-studio/project';
+import * as scriptingBackend from '@three-studio/scripting/backend';
+import * as scriptingCore from '@three-studio/scripting/core';
 import { run } from './run';
 
 /*
@@ -25,8 +27,10 @@ audioCore.activate(registries);
 particlesCore.activate(registries);
 physicsCore.activate(registries);
 playerControllerCore.activate(registries);
+scriptingCore.activate(registries);
 activateBackend(registries);
 audioBackend.activate(registries);
+scriptingBackend.activate(registries);
 
 // Set, not forced: Node leaves once what was printed has been written, into a
 // pipe too, where `process.exit` would cut a report short.

@@ -81,7 +81,6 @@ describe('the importer registry', () => {
     expect([...assetKindInfo(registries).keys()]).toEqual([
       'prefab',
       'material',
-      'script',
       'model',
       'texture',
       'shader',

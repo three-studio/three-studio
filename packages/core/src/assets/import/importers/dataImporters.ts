@@ -2,23 +2,21 @@ import { isTslMaterial } from '../../schema';
 import {
   materialKind,
   prefabKind,
-  scriptKind,
   shaderKind,
   type MaterialSettings,
   type PrefabSettings,
-  type ScriptSettings,
   type ShaderSettings,
 } from '../../kinds';
 import { AssetImporter } from '../AssetImporter';
 import { fixedId } from '../../../ids';
 
 /**
- * The formats the editor writes itself, plus the two source kinds.
+ * The formats the editor writes itself, plus a shader's source.
  *
  * They share a file because none of them has anything to decide at import time:
- * a prefab and a material come out of the editor already shaped, and a script
- * is a module. Giving each a file of its own would be nine lines of ceremony
- * around one line of answer.
+ * a prefab and a material come out of the editor already shaped, and a shader
+ * is read as it is. Giving each a file of its own would be nine lines of
+ * ceremony around one line of answer.
  */
 
 /**
@@ -48,13 +46,6 @@ export class MaterialImporter extends AssetImporter<MaterialSettings> {
   override defaultSettings(fileName: string): MaterialSettings {
     return { ...materialKind.create(), authoring: isTslMaterial(fileName) ? 'tsl' : 'preset' };
   }
-}
-
-export class ScriptImporter extends AssetImporter<ScriptSettings> {
-  readonly id = fixedId('importer', 'script');
-  protected readonly definition = scriptKind;
-  readonly directory = 'scripts';
-  readonly extensions = ['ts', 'js'];
 }
 
 export class ShaderImporter extends AssetImporter<ShaderSettings> {

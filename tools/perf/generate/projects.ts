@@ -15,7 +15,6 @@ import {
   createMeshComponent,
   createModelEntity,
   prefabFromEntities,
-  scriptType,
   createWaterEntity,
   insertEntity,
   serializeScene,
@@ -609,8 +608,11 @@ export function ballastPaths(recipe: ScriptedRecipe = SCRIPTED): string[] {
   );
 }
 
-function scriptOn(assetId: AssetId): ComponentDoc {
-  return { ...scriptType.create(), assetId };
+/** A component running this script, with these values for its properties. */
+function scriptOn(assetId: AssetId, props: Readonly<Record<string, string>> = {}): ComponentDoc {
+  const script = createComponent(registries, 'script');
+  if (script.type !== 'script') throw new Error('the script type makes no script');
+  return { ...script, assetId, props: { ...props } };
 }
 
 /** Writes the `scripted` recipe's project into `parent`, and answers its path. */
@@ -758,7 +760,7 @@ export function dynamicsScene(
   placeGround(scene, half, true);
   placeSun(scene, half);
   placeCamera(scene, half);
-  place(scene, createEntity('Spawner', [{ ...scriptType.create(), assetId: ids.spawner, props: { crate: ids.crate } }]));
+  place(scene, createEntity('Spawner', [scriptOn(ids.spawner, { crate: ids.crate })]));
   for (let i = 0; i < recipe.boxes; i += 1) {
     const box = place(scene, createEntity(`Box ${i}`, [...fallingBox('#3c7fb6'), scriptOn(ids.spin)]));
     box.entity.transform.position = [

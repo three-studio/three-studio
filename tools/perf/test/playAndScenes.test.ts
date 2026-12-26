@@ -2,13 +2,11 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { buildScripts } from '../../../packages/project/test/scripts';
 import { openProject } from '@three-studio/project';
 import { ballastPaths, writeScriptedProject, type ScriptedRecipe } from '../generate/projects';
-import { builtInRegistries, projectHost } from '../registries';
+import { projectHost } from '../registries';
 import { METRICS, editBallast, loadingMetrics } from '../scenarios/playAndScenes';
-
-const registries = builtInRegistries();
+import { compiledScripts } from './compiledScripts';
 
 /*
  * The scripted project's scripts are code a person could have written: they
@@ -35,9 +33,7 @@ describe('the scripted project', () => {
   });
 
   it('builds every script without an error, and sets no loading scene and no persistent one', async () => {
-    const built = await buildScripts(registries, project, 'play');
-    expect(built.errors).toEqual([]);
-    expect(built.scriptCount).toBe(3 + recipe.ballast);
+    expect((await compiledScripts(project)).count).toBe(3 + recipe.ballast);
     const { settings } = (await (await openProject(projectHost(), project)).load(null)).project;
     expect(settings['scenes.loading']).toBeUndefined();
     expect(settings['scenes.persistent']).toBeUndefined();
@@ -46,13 +42,13 @@ describe('the scripted project', () => {
   it('changes the bundle at each ballast edit', async () => {
     const [ballast] = ballastPaths(recipe);
     if (ballast === undefined) throw new Error('no ballast script');
-    const before = (await buildScripts(registries, project, 'play')).code;
+    const before = (await compiledScripts(project)).code;
     await editBallast(join(project, ballast), 1);
     expect(await readFile(join(project, ballast), 'utf8')).toContain('const REVISION = 1;');
-    const after = (await buildScripts(registries, project, 'play')).code;
+    const after = (await compiledScripts(project)).code;
     expect(after).not.toBe(before);
     await editBallast(join(project, ballast), 2);
-    expect((await buildScripts(registries, project, 'play')).code).not.toBe(after);
+    expect((await compiledScripts(project)).code).not.toBe(after);
   });
 });
 

@@ -3,7 +3,6 @@ import { KERNEL_ASSET_KINDS } from './assets/kinds';
 import {
   MaterialImporter,
   PrefabImporter,
-  ScriptImporter,
   ShaderImporter,
 } from './assets/import/importers/dataImporters';
 import { FbxImporter } from './assets/import/importers/FbxImporter';
@@ -16,7 +15,6 @@ import { meshType } from './components/mesh';
 import { modelType } from './components/model';
 import { prefabInstanceType } from './components/prefabInstance';
 import type { ComponentDefinition } from './components/registry';
-import { scriptType } from './components/script';
 import { waterType } from './components/water';
 import { combineDisposables, type Disposable } from './disposable';
 import { PROJECT_SETTINGS } from './project/settings';
@@ -31,7 +29,6 @@ const COMPONENTS: readonly ComponentDefinition[] = [
   modelType,
   lightType,
   cameraType,
-  scriptType,
   prefabInstanceType,
   waterType,
 ];
@@ -44,14 +41,12 @@ const COMPONENTS: readonly ComponentDefinition[] = [
  * an ordering rather than as a set:
  *
  *   * `.prefab.json` before `.material.*`, or a prefab would be a material.
- *   * `.material.ts` before `.ts`, or a TSL material would be a script.
  *   * a bare `.json` falls through to the material importer, which is where it
  *     landed before this list existed and where it must keep landing.
  */
 const IMPORTERS: readonly AssetImporter[] = [
   new PrefabImporter(),
   new MaterialImporter(),
-  new ScriptImporter(),
   new GltfImporter(),
   new FbxImporter(),
   new ObjImporter(),

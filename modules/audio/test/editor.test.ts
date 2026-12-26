@@ -37,13 +37,13 @@ const services = testServices({ registries });
  */
 
 describe('audio among the types the editor knows', () => {
-  it('stands where it did, after what is drawn and before the script', () => {
+  it('stands where it did, after the camera and before a prefab’s instance', () => {
     const types = registries.components.values().map(({ id }): string => id);
-    expect(types.slice(types.indexOf('camera'), types.indexOf('script') + 1)).toEqual([
+    expect(types.slice(types.indexOf('camera'), types.indexOf('prefabInstance') + 1)).toEqual([
       'camera',
       'audioSource',
       'audioListener',
-      'script',
+      'prefabInstance',
     ]);
   });
 

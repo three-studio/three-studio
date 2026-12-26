@@ -85,13 +85,12 @@ export { describeNodes, resolveNode } from './assets/modelNodes';
 export type { ModelNodeDesc, ModelShape } from './assets/modelNodes';
 
 /*
- * Scripting: the base class user scripts extend, and what a compiled bundle
- * gives once loaded — handed to the world that runs it, never filed in a table
- * of the page's. What a feature gives scripts is its contribution, and a
- * project's typings are written from the registries.
+ * Scripting: the base class a script extends, and what it acts through. What a
+ * feature gives scripts is its contribution. The classes themselves come from
+ * whoever runs them on an entity, a project's own files among others.
  */
 export { Behaviour } from './scripting/ScriptApi';
-export type { ScriptMembers, ScriptProperties, ScriptPropertyDef } from './scripting/ScriptApi';
+export type { ScriptClass, ScriptMembers, ScriptProperties, ScriptPropertyDef } from './scripting/ScriptApi';
 export type { Entity, EntityTransform, Message, PlaceOptions, ScriptWorld, SpawnOptions } from './scripting/Entity';
 /* What a module runs classes of its own on: the handles, what each feature gives a script, the messages. */
 export { handleOf, worldScriptsOf } from './scripting/ScriptWorld';
@@ -99,10 +98,6 @@ export type { WorldScripts } from './scripting/ScriptWorld';
 /* A point and a rotation, as scripts and whatever simulates speak of them. */
 export type { QuatLike, Vec3Like } from './vectors';
 export type { ScriptMembersDefinition, ScriptSite } from './scripting/members';
-export { reservedScriptNames, scriptTypings } from './scripting/typings';
-export { ScriptBundle } from './scripting/scriptBundle';
-export type { ScriptClass, ScriptClasses } from './scripting/scriptBundle';
-export { loadScriptBundle } from './scripting/scriptLoader';
 
 /* Input: the keyboard, the mouse, and the axes and keys whatever else drives a game sets on it. */
 export { Input, type InputOptions } from './input/Input';

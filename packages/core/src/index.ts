@@ -147,14 +147,12 @@ export {
   modelFormat,
   modelKind,
   prefabKind,
-  scriptKind,
   shaderKind,
   textureKind,
   type MaterialSettings,
   type ModelFormat,
   type ModelSettings,
   type PrefabSettings,
-  type ScriptSettings,
   type ShaderSettings,
   type TextureEncoding,
   type TextureSettings,
@@ -277,8 +275,6 @@ export type {
   PrefabOverride,
   ModelComponent,
   SceneDoc,
-  ScriptComponent,
-  ScriptPropValue,
   ShadowSettings,
   SkySettings,
   Transform,
@@ -317,7 +313,6 @@ export { lightType } from './components/light';
 export { meshType } from './components/mesh';
 export { modelType } from './components/model';
 export { prefabInstanceType } from './components/prefabInstance';
-export { scriptType } from './components/script';
 export { waterType } from './components/water';
 export { waterSchema } from './components/water/schema';
 export { createCamera, createCameraEntity } from './components/camera/defaults';

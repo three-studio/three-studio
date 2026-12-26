@@ -4,7 +4,7 @@ import {
   hasImagePreview,
   type AssetEntry,
 } from '@three-studio/core';
-import { Box, Boxes, FileCode, Image, Palette, Sparkles } from 'lucide-react';
+import { Box, Boxes, Image, Palette, Sparkles } from 'lucide-react';
 import { dropParent, dropPosition, placeTemplate } from '../commands/placeEntity';
 import { instantiatePrefab } from '../commands/prefabCommands';
 import type { AssetKindView } from './kindView';
@@ -49,5 +49,4 @@ export const KERNEL_ASSET_KIND_VIEWS: readonly AssetKindView[] = [
   },
   { id: 'material', icon: Palette },
   { id: 'shader', icon: Sparkles },
-  { id: 'script', icon: FileCode },
 ];

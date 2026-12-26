@@ -1,5 +1,5 @@
 import { combineDisposables, fixedId, type Disposable } from '@three-studio/core';
-import { Axis3d, ChartNoAxesColumn, FilePlus2, FolderPlus, Grid3x3, Timer } from 'lucide-react';
+import { Axis3d, ChartNoAxesColumn, FolderPlus, Grid3x3, Timer } from 'lucide-react';
 import { menu as cameraMenu } from './components/camera/menu';
 import { overlay as cameraOverlay } from './components/camera/overlay';
 import { menu as lightMenu } from './components/light/menu';
@@ -11,14 +11,12 @@ import { pane as modelPane } from './components/model/pane';
 import { overlay as modelOverlay } from './components/model/overlay';
 import { pane as prefabInstancePane } from './components/prefabInstance/pane';
 import { overlay as prefabInstanceOverlay } from './components/prefabInstance/overlay';
-import { pane as scriptPane } from './components/script/pane';
-import { overlay as scriptOverlay } from './components/script/overlay';
 import { pane as waterPane } from './components/water/pane';
 import { menu as waterMenu } from './components/water/menu';
 import { overlay as waterOverlay } from './components/water/overlay';
 import { HIERARCHY_ICONS } from './components/icons';
 import { KERNEL_ASSET_KIND_VIEWS } from './assets/kindViews';
-import { ASSET_COMMANDS, newFolder, newScript } from './commands/assetCommands';
+import { ASSET_COMMANDS, newFolder } from './commands/assetCommands';
 import type { Command } from './commands/command';
 import { DEVICE_COMMANDS } from './commands/deviceCommands';
 import { EDIT_COMMANDS } from './commands/editCommands';
@@ -48,7 +46,6 @@ import { BackendChip } from './shell/BackendChip';
 import { DeviceButton } from './shell/DeviceButton';
 import { LayoutButton } from './shell/LayoutButton';
 import { MENU_BAR, MENU_SECTIONS } from './shell/menus';
-import { scriptsService } from './services/scripts';
 import { KERNEL_SETTINGS_CATEGORIES } from './settings/categories';
 import { EngineVersion, SelectionCount } from './shell/StatusBar';
 import { Transport } from './shell/Transport';
@@ -100,7 +97,6 @@ const TOOLBAR_ITEMS: readonly ToolbarItem[] = [
   // the press of Play and at Stop leaves it under the pointer.
   { id: fixedId('toolbarItem', 'play.stats'), place: 'play.view', order: 20, show: { command: toggleStats.id, icon: ChartNoAxesColumn } },
   { id: fixedId('toolbarItem', 'newFolder'), place: 'project.create', order: 10, show: { command: newFolder.id, icon: FolderPlus } },
-  { id: fixedId('toolbarItem', 'newScript'), place: 'project.create', order: 20, show: { command: newScript.id, icon: FilePlus2 } },
   { id: fixedId('toolbarItem', 'selectionCount'), place: 'status.start', order: 10, show: { component: SelectionCount } },
   { id: fixedId('toolbarItem', 'engineVersion'), place: 'status.end', order: 10, show: { component: EngineVersion } },
   // Over the stage, where each has always been; each decides from the stage whether it shows.
@@ -119,12 +115,11 @@ const TOOLBAR_ITEMS: readonly ToolbarItem[] = [
 const PANES: readonly PaneExtension[] = [
   meshPane,
   modelPane,
-  scriptPane,
   prefabInstancePane,
   waterPane,
 ];
 
-/** What "Add" creates. A type that is only ever attached to an entity, as a script is, offers nothing. */
+/** What "Add" creates. A type that is only ever attached to an entity offers nothing. */
 const ADD_MENUS: readonly AddMenuGroup[] = [
   meshMenu,
   lightMenu,
@@ -138,7 +133,6 @@ const OVERLAYS: readonly EntityOverlay[] = [
   modelOverlay,
   lightOverlay,
   cameraOverlay,
-  scriptOverlay,
   prefabInstanceOverlay,
   waterOverlay,
 ];
@@ -146,9 +140,9 @@ const OVERLAYS: readonly EntityOverlay[] = [
 /**
  * Registers the kernel's commands, menus, toolbar items, panels, viewport
  * tools, panes, Add menu groups, viewport overlays, the Hierarchy's icons,
- * decorations and row buttons, the asset kinds' views, and the scripts' service
- * in each window. Disposing takes them out again. It lays nothing over the
- * running game: a module does.
+ * decorations and row buttons, and the asset kinds' views. Disposing takes them
+ * out again. It lays nothing over the running game, and makes no service by
+ * registration: a module does.
  */
 export function activateEditor(registries: EditorRegistries): Disposable {
   return combineDisposables([
@@ -166,6 +160,5 @@ export function activateEditor(registries: EditorRegistries): Disposable {
     ...KERNEL_DECORATIONS.map((decoration) => registries.hierarchyDecorations.register(decoration)),
     ...KERNEL_ROW_BUTTONS.map((button) => registries.rowButtons.register(button)),
     ...KERNEL_ASSET_KIND_VIEWS.map((view) => registries.assetKindViews.register(view)),
-    registries.windowServices.register(scriptsService),
   ]);
 }

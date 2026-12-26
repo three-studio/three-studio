@@ -48,7 +48,6 @@ describe('the kinds’ views', () => {
       'Materials',
       'Prefabs',
       'Shaders',
-      'Scripts',
     ]);
     // Every kernel kind has its view.
     expect(registries.assetKindViews.values().map((view) => view.id).sort()).toEqual(

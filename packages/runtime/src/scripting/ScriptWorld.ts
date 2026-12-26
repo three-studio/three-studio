@@ -25,17 +25,14 @@ import {
   type SpawnOptions,
 } from './Entity';
 import type { ScriptMembersDefinition } from './members';
-import { reservedScriptNames } from './typings';
 
 /**
- * What a world's scripts share: the handles of its entities, the contributions
- * installed into each script, and the names those reserve with the kernel's.
- * Made once per world by its scripts subsystem, reached by `worldScriptsOf`,
- * and given to each of its scripts as `this.world`.
+ * What a world's scripts share: the handles of its entities, and the
+ * contributions installed into each script. Made once per world by its scripts
+ * subsystem, reached by `worldScriptsOf`, and given to each of its scripts as
+ * `this.world`.
  */
 export class WorldScripts implements HandleHost {
-  /** Every name a script property may not take, each contribution's included. */
-  readonly reserved: ReadonlySet<string>;
   /**
    * Where each entity's messages are heard: each script defining `onMessage`
    * listens on its entity from its making until it is destroyed.
@@ -59,9 +56,7 @@ export class WorldScripts implements HandleHost {
     private readonly world: World,
     /** In registration order, which is the order each script has them installed in. */
     readonly contributions: readonly ScriptMembersDefinition[],
-  ) {
-    this.reserved = reservedScriptNames(contributions);
-  }
+  ) {}
 
   entity(id: string): Entity | null {
     // The type says text, and a script is not typechecked where it runs: a

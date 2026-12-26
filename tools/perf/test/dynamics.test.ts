@@ -3,13 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fixedId } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { buildScripts } from '../../../packages/project/test/scripts';
 import { writeDynamicsProject } from '../generate/projects';
-import { builtInRegistries } from '../registries';
 import { metricsOf } from '../report/results';
 import { DYNAMICS_METRICS, decodeDynamicsSubject, dynamicsMetrics } from '../scenarios/dynamics';
-
-const registries = builtInRegistries();
+import { compiledScripts } from './compiledScripts';
 
 /*
  * Scenario 4: a thousand scripted bodies at rest, a thousand Crates spawned and
@@ -91,8 +88,6 @@ describe('the dynamics project’s script', () => {
 
   it('builds without an error, as Play builds it: the boxes’ Spin and the Spawner', async () => {
     const { path } = await writeDynamicsProject(parent, { boxes: 4, columns: 2 });
-    const built = await buildScripts(registries, path, 'play');
-    expect(built.errors).toEqual([]);
-    expect(built.scriptCount).toBe(2);
+    expect((await compiledScripts(path)).count).toBe(2);
   });
 });

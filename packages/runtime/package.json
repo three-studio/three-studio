@@ -15,7 +15,7 @@
   "publishConfig": {
     "access": "public"
   },
-  "description": "Game runtime: three.js rendering, scenes and frames, script host. Must never import @three-studio/editor.",
+  "description": "Game runtime: three.js rendering, scenes and frames, what a script acts through. Must never import @three-studio/editor.",
   "keywords": [
     "three-studio",
     "threejs",

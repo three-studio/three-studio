@@ -20,6 +20,9 @@ import * as playerControllerCore from '@three-studio/player-controller/core';
 import * as playerControllerEditor from '@three-studio/player-controller/editor';
 import * as playerControllerRuntime from '@three-studio/player-controller/runtime';
 import { activateRuntime } from '@three-studio/runtime';
+import * as scriptingCore from '@three-studio/scripting/core';
+import * as scriptingEditor from '@three-studio/scripting/editor';
+import * as scriptingRuntime from '@three-studio/scripting/runtime';
 import { OverlayProvider, createOverlayStack } from '@three-studio/ui';
 import '@fontsource-variable/inter';
 import './styles.css';
@@ -56,16 +59,19 @@ function editorRegistries(): EditorRegistries {
   particlesCore.activate(registries);
   physicsCore.activate(registries);
   playerControllerCore.activate(registries);
+  scriptingCore.activate(registries);
   activateRuntime(registries);
   audioRuntime.activate(registries);
   particlesRuntime.activate(registries);
   physicsRuntime.activate(registries);
   playerControllerRuntime.activate(registries);
+  scriptingRuntime.activate(registries);
   activateEditor(registries);
   audioEditor.activate(registries);
   particlesEditor.activate(registries);
   physicsEditor.activate(registries);
   playerControllerEditor.activate(registries);
+  scriptingEditor.activate(registries);
   return registries;
 }
 

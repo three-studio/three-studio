@@ -60,7 +60,6 @@ describe('core knows about every component folder it has', () => {
       'model',
       'light',
       'camera',
-      'script',
       'prefabInstance',
       'water',
     ]);

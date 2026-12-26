@@ -38,7 +38,6 @@ describe('activating the editor', () => {
     expect(registries.panes.values().map((pane) => pane.id)).toEqual([
       'mesh',
       'model',
-      'script',
       'prefabInstance',
       'water',
     ]);
@@ -54,9 +53,9 @@ describe('activating the editor', () => {
    * The 48 gestures the editor had as a closed table, now registered, family by
    * family, in the order the palette lists them, then the nine rows of the menus
    * and the five toggles of the view's bars that became commands, and the Project
-   * panel's two New buttons. The registry refuses an id
-   * taken twice — `delete` and `deleteAsset` are one keystroke apart — so a
-   * family that lost a command, or two that claimed one, shows here.
+   * panel's New Folder. The registry refuses an id taken twice — `delete` and
+   * `deleteAsset` are one keystroke apart — so a family that lost a command, or
+   * two that claimed one, shows here.
    */
   it('registers the kernel\'s commands first, family by family, each once', () => {
     expect(registries.commands.values().map((command) => command.id)).toEqual([
@@ -67,7 +66,7 @@ describe('activating the editor', () => {
       'newScene', 'saveSceneAs', 'revertScene', 'duplicateScene', 'renameScene', 'openScene', 'openSceneInNewWindow',
       'setStartScene', 'sceneSettings', 'revealScene', 'deleteScene',
       // asset
-      'revealAsset', 'deleteAsset', 'newFolder', 'newScript',
+      'revealAsset', 'deleteAsset', 'newFolder',
       // prefab
       'createPrefab', 'createPrefabVariant', 'selectPrefabInstances', 'applyPrefabOverrides', 'revertPrefabOverrides',
       'unpackPrefab', 'revertEntityOverride', 'revealPrefab', 'selectInstanceOwner',
@@ -88,14 +87,14 @@ describe('activating the editor', () => {
     const own = createEditorRegistries();
     const activation = activateEditor(own);
 
-    expect(own.commands.values()).toHaveLength(65);
+    expect(own.commands.values()).toHaveLength(64);
     expect(own.menuBar.values()).toHaveLength(5);
-    expect(own.toolbar.values()).toHaveLength(21);
+    expect(own.toolbar.values()).toHaveLength(20);
     expect(own.panels.values()).toHaveLength(5);
     expect(own.tools.values()).toHaveLength(4);
     expect(own.worldOverlays.values()).toEqual([]);
-    expect(own.panes.values()).toHaveLength(5);
-    expect(own.windowServices.values()).toHaveLength(1);
+    expect(own.panes.values()).toHaveLength(4);
+    expect(own.windowServices.values()).toEqual([]);
     expect(() => activateEditor(own)).toThrow('The command "undo" is already registered.');
 
     activation.dispose();
@@ -111,7 +110,6 @@ describe('a type\'s name', () => {
       water: 'Water',
       light: 'Light',
       camera: 'Camera',
-      script: 'Script',
       prefabInstance: 'Prefab',
     });
   });
@@ -153,7 +151,6 @@ describe('the viewport\'s markers and helpers', () => {
       model: null,
       light: { color: 0xffd25e, pixels: 11, order: 2 },
       camera: { color: 0x5eb0ff, pixels: 11, order: 1 },
-      script: null,
       prefabInstance: null,
       water: null,
     });

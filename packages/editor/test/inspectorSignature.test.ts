@@ -66,13 +66,12 @@ describe('every component type is measured, not defaulted', () => {
   });
 
   it('names the lists that are not fixed by the type, and only those', () => {
-    // A union's variant — a mesh's primitive, a water surface's sun — and a
-    // script's declared properties change the list itself, which no arrangement
-    // of bits can express. Everything else does.
+    // A union's variant — a mesh's primitive, a water surface's sun — changes
+    // the list itself, which no arrangement of bits can express. Everything else
+    // does.
     const keys = TYPES.map((type) => paneEntriesFor(registries, services, createComponent(registries, type)).key);
     expect(keys.filter((key) => key.includes(':')).sort()).toEqual([
       'mesh:box',
-      'script:',
       'water:sky',
     ]);
   });

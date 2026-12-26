@@ -4,14 +4,15 @@ import {
   createPrefabDoc,
   fixedId,
   prefabKind,
-  scriptType,
   setComponentsOf,
 } from '@three-studio/core';
 import { colliderType, createColliderShape, rigidbodyType } from '@three-studio/physics/core';
+import * as scriptingCore from '@three-studio/scripting/core';
+import * as scriptingRuntime from '@three-studio/scripting/runtime';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { held } from '../../../packages/core/test/fixtures';
 import { standInForTheBrowser, takeTheBrowserBack } from '../../../packages/runtime/test/worldRig';
-import { authoredScripts, playedLog } from '../../../apps/desktop/test/authoredScripts';
+import { authoredScripts, playedLog } from '../../scripting/test/authoredScripts';
 import { gameRegistries } from './registries';
 
 /*
@@ -51,6 +52,8 @@ export default class Falls extends Behaviour {
 describe('a script on physics’ part of the façade', () => {
   it('compiles against its typings, bundles, and falls as physics has it', { timeout: 60_000 }, async () => {
     const registries = gameRegistries();
+    scriptingCore.activate(registries);
+    scriptingRuntime.activate(registries);
     const { refused, classes, idOf } = await authoredScripts(registries, { 'Falls.ts': FALLS });
     expect(refused).toBe('');
 
@@ -70,7 +73,7 @@ describe('a script on physics’ part of the façade', () => {
     hero.components.push(
       rigidbodyType.create(),
       colliderType.createFor(hero.components),
-      { ...scriptType.create(), assetId: idOf('Falls'), props: { crate: CRATE } },
+      { ...scriptingCore.scriptType.create(), assetId: idOf('Falls'), props: { crate: CRATE } },
     );
 
     const { logged, warnings } = await playedLog(registries, {

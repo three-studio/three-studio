@@ -296,9 +296,9 @@ packages/core        @three-studio/core — Pure data: scene schema, project sch
                      Depends on nothing — not three, not react, not node.
 packages/host-api    @three-studio/host-api — The contract between the desktop app and its windows: calls, channels, handlers.
                      Depends on core alone.
-packages/project     @three-studio/project — A project on disk, in Node: its scenes, its assets, its scripts, its exports.
-                     Depends on core and host-api, and on esbuild, sharp and meshoptimizer: no Electron.
-packages/runtime     @three-studio/runtime — The game engine: three.js + script host.
+packages/project     @three-studio/project — A project on disk, in Node: its scenes, its assets, its exports.
+                     Depends on core and host-api, and on sharp and meshoptimizer: no Electron.
+packages/runtime     @three-studio/runtime — The game engine: three.js, and what a script acts through.
                      Never imports the editor.
 packages/ui          @three-studio/ui — The kit the windows are drawn with: dialogs, menus, tooltips, toasts, prompts,
                      the overlay stack, the tokens and the stylesheet. Imports no workspace package.
@@ -309,7 +309,9 @@ modules/physics      @three-studio/physics — Physics, a module on Rapier: bodi
                      asks of them.
 modules/player-controller
                      @three-studio/player-controller — The character a person plays, a module: its walk, its camera, its
-                     on-screen sticks. Each module is a package with an entry per layer, activated by the apps' roots alone.
+                     on-screen sticks.
+modules/scripting    @three-studio/scripting — A project's own TypeScript, a module: compiled by esbuild, typed, run on an entity.
+                     Each module is a package with an entry per layer, activated by the apps' roots alone.
 apps/desktop         Electron main / preload / renderer, the device server, packaging.
 apps/web-template    The player an exported game ships with.
 apps/cli             @three-studio/cli — The command line: checks a project, builds it, verifies a build. Core and project, in Node.
@@ -342,8 +344,8 @@ Three Studio is published under the `@three-studio` npm scope, as ESM with type 
 - the kernel — [`core`](packages/core), [`host-api`](packages/host-api), [`project`](packages/project),
   [`runtime`](packages/runtime), [`ui`](packages/ui) and [`editor`](packages/editor);
 - the modules, one package each — [`audio`](modules/audio), [`particles`](modules/particles),
-  [`physics`](modules/physics), [`player-controller`](modules/player-controller) —, which an app takes one by one, a line
-  for each layer it builds;
+  [`physics`](modules/physics), [`player-controller`](modules/player-controller), [`scripting`](modules/scripting) —,
+  which an app takes one by one, a line for each layer it builds;
 - the [command line](#-command-line), [`cli`](apps/cli).
 
 **One number for all of them, always the same.** They are published together and pinned to each other: install

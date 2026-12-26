@@ -1,6 +1,6 @@
-import { reservedScriptNames, scriptTypings } from '@three-studio/runtime';
+import { reservedScriptNames, scriptTypings } from '@three-studio/scripting/runtime';
 import { describe, expect, it } from 'vitest';
-import { importable, refusedBy } from '../../../apps/desktop/test/typingsProbe';
+import { importable, refusedBy } from '../../scripting/test/typingsProbe';
 import { gameRegistries } from './registries';
 
 /*

@@ -401,7 +401,7 @@ const LIBRARIES: ReadonlyMap<string, readonly string[]> = new Map([
   ['nipplejs', ['modules/player-controller/src/runtime/**']],
   // Each brings a native binary or a WASM module, for one thing the project does.
   ['sharp', ['packages/project/src/images/**']],
-  ['esbuild', ['packages/project/src/scripts/**']],
+  ['esbuild', ['modules/scripting/src/backend/**']],
   ['meshoptimizer', ['packages/project/src/copies/**']],
   ['electron', ['apps/desktop/**']],
   ['@fontsource-variable/inter', [RENDERER]],
@@ -1244,7 +1244,7 @@ describe('the project, which knows no asset kind', () => {
     const kernelKinds = new Set<string>(registries.assetKinds.values().map(({ id }) => id));
     const sources = files.map((file) => [show(file), readFileSync(file, 'utf8')] as const);
 
-    expect(kernelKinds.size).toBe(6);
+    expect(kernelKinds.size).toBe(5);
     expect(kindNameProblems(kernelKinds, sources)).toEqual([]);
   });
 });

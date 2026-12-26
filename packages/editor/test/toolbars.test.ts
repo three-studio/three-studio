@@ -67,7 +67,7 @@ describe('the kernel’s places', () => {
     ['edit.view', ['Gizmos', 'Grid', 'Animate in viewport', 'Stats']],
     ['play.status', ['RunningGame']],
     ['play.view', ['Stats']],
-    ['project.create', ['New Folder', 'New Script']],
+    ['project.create', ['New Folder']],
     ['project.view', []],
     ['status.start', ['SelectionCount']],
     ['status.end', ['EngineVersion']],

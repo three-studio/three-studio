@@ -16,6 +16,12 @@ export type ScriptPropertyDef = FieldDef;
 
 export type ScriptProperties = Record<string, ScriptPropertyDef>;
 
+/** A script as whoever runs it holds it: made with no argument, once per entity it is on. */
+export interface ScriptClass {
+  new (): Behaviour;
+  properties?: ScriptProperties;
+}
+
 /**
  * What the features give every script besides what the host gives it:
  * physics' `body`, `physics` and collision hooks, audio's `audio`.

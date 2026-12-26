@@ -22,7 +22,7 @@ describe('check', () => {
     for (const checkout of checkouts) await cp(project.path, checkout, { recursive: true, filter: (path) => !path.endsWith(CACHE_DIR) });
     const [checked = '', unchecked = ''] = checkouts;
 
-    expect(await run('check', checked)).toEqual({ status: 0, printed: ['4 scenes, 13 assets, 0 scripts, 2 programs: no error.'], said: [] });
+    expect(await run('check', checked)).toEqual({ status: 0, printed: ['4 scenes, 13 assets, 2 programs: no error.'], said: [] });
     expect(await contentsOf(join(checked, CACHE_DIR, 'imported'))).toEqual({});
 
     for (const checkout of checkouts) expect((await run('build', checkout, '--out', join(checkout, '..', `${checkout}-out`))).status).toBe(0);
@@ -136,7 +136,7 @@ describe('check', () => {
         'Warning: scenes/Yard.scene.json uses sparks.emitter, which this version does not know: nothing of it is checked.',
         'Warning: assets/textures/spare.png had no sidecar and was given a new id: commit its .meta.json.',
         'Warning: assets/programs/Bob.program:2 — odd step',
-        '4 scenes, 13 assets, 0 scripts, 2 programs: no error, 3 warnings.',
+        '4 scenes, 13 assets, 2 programs: no error, 3 warnings.',
       ],
       said: [],
     });

@@ -50,8 +50,8 @@ import { writeBuild } from './writeBuild';
 
 /*
  * `ExportProgress` and `ExportResult` come from core rather than being declared
- * again here. The same pair was declared twice for `ScriptBuildResult` earlier
- * and drifted the moment one side gained a field.
+ * again here. What a build of the scripts answers was once declared twice, and
+ * the two drifted the moment one side gained a field.
  */
 
 /**

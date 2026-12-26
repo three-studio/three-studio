@@ -108,7 +108,7 @@ export type SettingId = Id<'setting'>;
 export type SettingsCategoryId = Id<'settingsCategory'>;
 /**
  * A contributed channel's or event's, between a window and the desktop app's
- * main process: dotted and prefixed by its owner (`scripts.build`), as a
+ * main process: dotted and prefixed by its owner (`scripting.build`), as a
  * command's is. No file carries one, and the main answers those it registered
  * and no other, so there is no check.
  */
