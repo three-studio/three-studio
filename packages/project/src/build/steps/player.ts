@@ -3,6 +3,7 @@ import { BUILD_LAYOUT } from '@three-studio/core';
 import { AssetError } from '../../assets/assetFiles';
 import { escapeAttribute, insertIntoHead, setTitle } from '../html';
 import type { BuildPlan } from '../buildPlan';
+import { PLAYER_MODULES } from '../playerModules';
 import { walkFiles } from '../walk';
 
 /**
@@ -23,9 +24,10 @@ export async function planPlayer(
   page: { base: string; title: string },
 ): Promise<void> {
   for (const file of await walkFiles(template)) {
-    // A `.DS_Store` a Finder window left in the template is not part of the
-    // player, and nothing Vite emits starts with a dot.
-    if (file.path.split('/').some((segment) => segment.startsWith('.'))) continue;
+    // What the player says of its modules is the export's to read. And a
+    // `.DS_Store` a Finder window left in the template is not part of the
+    // player: nothing Vite emits starts with a dot.
+    if (file.path === PLAYER_MODULES || file.path.split('/').some((segment) => segment.startsWith('.'))) continue;
     if (file.path === BUILD_LAYOUT.page) {
       plan.addBytes(file.path, await pageOf(file.absolute, page), { kind: 'page' });
       continue;

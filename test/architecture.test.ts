@@ -902,6 +902,16 @@ const ROOTS: ReadonlyMap<string, readonly ('Core' | 'Runtime' | 'Editor' | 'Back
   ['apps/cli/src/main.ts', ['Core', 'Backend']],
 ]);
 
+/**
+ * Where a root that activates only some of the modules holds them: the player,
+ * which loads the ones its game uses. It names none itself, and activates what
+ * its table loads.
+ */
+const TABLES: ReadonlyMap<string, string> = new Map([['apps/player/src/main.ts', 'apps/player/src/modules.ts']]);
+
+/** The files that import a module: each root, or its table. */
+const IMPORTERS: ReadonlySet<string> = new Set([...ROOTS.keys()].map((root) => TABLES.get(root) ?? root));
+
 /** Where else registries may be made: the four files that declare them, the tools, and the tests. */
 function mayMakeRegistries(path: string): boolean {
   return (
@@ -929,7 +939,8 @@ const MAKES_REGISTRIES = /\bcreate(?:Core|Runtime|Editor|Backend)Registries\(/;
  * And every root activates them in one order, layer by layer, dependencies
  * first. What must not hang on it says so itself — where a type sits in the
  * Inspector, when a subsystem steps —, but two orders would be two apps to
- * think of each time something registers twice or too early.
+ * think of each time something registers twice or too early. A table is in that
+ * order too, which is the order its root activates what it loads in.
  */
 function rootProblems(
   sources: readonly (readonly [path: string, source: string])[],
@@ -940,10 +951,12 @@ function rootProblems(
     if (!mayMakeRegistries(path) && MAKES_REGISTRIES.test(source)) {
       problems.push(`${path}: makes registries, and is no composition root`);
     }
+    if ([...TABLES.values()].includes(path)) problems.push(...tableProblems(path, source, modules));
     const layers = ROOTS.get(path);
     if (layers === undefined) continue;
     for (const layer of layers) {
       if (!source.includes(`activate${layer}(`)) problems.push(`${path}: never calls activate${layer}`);
+      if (TABLES.has(path)) continue;
       const part = layer.toLowerCase();
       let last = { spec: '', at: -1 };
       for (const module of inOrder(modules).filter((candidate) => candidate.parts.includes(part))) {
@@ -958,6 +971,35 @@ function rootProblems(
       }
     }
     if (source.includes('import.meta.hot')) problems.push(`${path}: reads import.meta.hot`);
+  }
+  return problems;
+}
+
+/**
+ * What is wrong with a table of modules, a line each. It has a line for every
+ * module that runs in a game, which imports each of its core and runtime parts
+ * once, by an `import()`: a part imported otherwise is in every game.
+ */
+function tableProblems(path: string, source: string, modules: readonly Module[]): string[] {
+  const problems: string[] = [];
+  const lines = new Map(source.split(/\bid: '/).slice(1).map((line) => [line.slice(0, line.indexOf("'")), line]));
+  let last = { id: '', at: -1 };
+  for (const { id, parts } of inOrder(modules)) {
+    const specs = ['core', 'runtime'].filter((part) => parts.includes(part)).map((part) => `${SCOPE}${id}/${part}`);
+    if (specs.length === 0) continue;
+    const line = lines.get(id);
+    if (line === undefined) {
+      problems.push(`${path}: has no line for ${id}`);
+      continue;
+    }
+    for (const spec of specs) {
+      if (line.split(`import('${spec}')`).length !== 2) problems.push(`${path}: the line of ${id} does not import ${spec} once`);
+    }
+    const others = specifiersIn(line).filter((spec) => !specs.includes(spec));
+    for (const spec of others) problems.push(`${path}: the line of ${id} imports ${spec}`);
+    const at = [...lines.keys()].indexOf(id);
+    if (at < last.at) problems.push(`${path}: has ${id} before ${last.id}, which comes first`);
+    else last = { id, at };
   }
   return problems;
 }
@@ -1008,24 +1050,46 @@ describe('the composition roots', () => {
     // A root that moved would match nothing and pass every rule: it is looked
     // for first.
     const scanned = files.map(show);
-    for (const root of ROOTS.keys()) expect(scanned).toContain(root);
+    for (const root of [...ROOTS.keys(), ...TABLES.values()]) expect(scanned).toContain(root);
 
     expect(rootProblems(files.map((file) => [show(file), readFileSync(file, 'utf8')]), modulesOnDisk())).toEqual([]);
   });
 
   it('reports a root that leaves a module\'s part unactivated, or activates it before the kernel\'s', () => {
-    const sparks = moduleOf('sparks', ['core', 'runtime']);
-    const root = (body: string): string[] => rootProblems([['apps/player/src/main.ts', body]], [sparks]);
+    const sparks = moduleOf('sparks', ['core', 'backend']);
+    const root = (body: string): string[] => rootProblems([['apps/cli/src/main.ts', body]], [sparks]);
     const imports =
-      "import * as sparksCore from '@three-studio/sparks/core';\nimport * as sparksRuntime from '@three-studio/sparks/runtime';\n";
+      "import * as sparksCore from '@three-studio/sparks/core';\nimport * as sparksBackend from '@three-studio/sparks/backend';\n";
 
-    expect(root(`${imports}activateCore(r);\nsparksCore.activate(r);\nactivateRuntime(r);\nsparksRuntime.activate(r);\n`)).toEqual([]);
-    expect(root(`${imports}activateCore(r);\nsparksCore.activate(r);\nactivateRuntime(r);\n`)).toEqual([
-      'apps/player/src/main.ts: never activates @three-studio/sparks/runtime',
+    expect(root(`${imports}activateCore(r);\nsparksCore.activate(r);\nactivateBackend(r);\nsparksBackend.activate(r);\n`)).toEqual([]);
+    expect(root(`${imports}activateCore(r);\nsparksCore.activate(r);\nactivateBackend(r);\n`)).toEqual([
+      'apps/cli/src/main.ts: never activates @three-studio/sparks/backend',
     ]);
-    expect(root(`${imports}sparksCore.activate(r);\nactivateCore(r);\nactivateRuntime(r);\nsparksRuntime.activate(r);\n`)).toEqual([
-      "apps/player/src/main.ts: activates @three-studio/sparks/core before the kernel's own core",
+    expect(root(`${imports}sparksCore.activate(r);\nactivateCore(r);\nactivateBackend(r);\nsparksBackend.activate(r);\n`)).toEqual([
+      "apps/cli/src/main.ts: activates @three-studio/sparks/core before the kernel's own core",
     ]);
+  });
+
+  it("reports a player's table that leaves a part out, imports one twice or on another's line, or has an order of its own", () => {
+    const all = [moduleOf('trails', ['core', 'runtime']), moduleOf('sparks', ['core', 'runtime', 'editor'], 'trails'), moduleOf('ambience', ['editor'])];
+    const line = (id: string, ...specs: string[]): string => `  { id: '${id}', ${specs.map((spec) => `x: () => import('@three-studio/${spec}')`).join(', ')} },\n`;
+    const table = (...lines: string[]): string[] => rootProblems([['apps/player/src/modules.ts', lines.join('')]], all);
+    const trails = line('trails', 'trails/core', 'trails/runtime');
+    const sparks = line('sparks', 'sparks/core', 'sparks/runtime');
+
+    // A module with neither part runs in no game, and has no line.
+    expect(table(trails, sparks)).toEqual([]);
+    expect(table(trails)).toEqual(['apps/player/src/modules.ts: has no line for sparks']);
+    expect(table(trails, line('sparks', 'sparks/core'))).toEqual([
+      'apps/player/src/modules.ts: the line of sparks does not import @three-studio/sparks/runtime once',
+    ]);
+    expect(table(trails, line('sparks', 'sparks/core', 'sparks/runtime', 'sparks/core'))).toEqual([
+      'apps/player/src/modules.ts: the line of sparks does not import @three-studio/sparks/core once',
+    ]);
+    expect(table(trails, line('sparks', 'sparks/core', 'sparks/runtime', 'trails/core'))).toEqual([
+      'apps/player/src/modules.ts: the line of sparks imports @three-studio/trails/core',
+    ]);
+    expect(table(sparks, trails)).toEqual(['apps/player/src/modules.ts: has sparks before trails, which comes first']);
   });
 
   it('reports a root that activates the modules in an order of its own: dependencies come first, then by id', () => {
@@ -1060,7 +1124,7 @@ describe('the modules', () => {
   // Two made-up modules, so that each rule is shown to bite whatever the tree holds.
   const sparks = moduleOf('sparks', ['core', 'runtime', 'editor'], 'trails');
   const trails = moduleOf('trails', ['core', 'runtime']);
-  const roots: ReadonlySet<string> = new Set(['apps/player/src/main.ts']);
+  const roots: ReadonlySet<string> = new Set(['apps/player/src/modules.ts']);
   const found = (path: string, source: string): string[] => moduleImportProblems([sparks, trails], roots, [[path, source]]);
 
   it('lets a part import the kernel by its entry points, its own lower parts, those of another module, and a package', () => {
@@ -1127,7 +1191,7 @@ describe('the modules', () => {
     expect(found('apps/player/src/loading.ts', importing)).toEqual([
       'apps/player/src/loading.ts: imports the module sparks, and is no composition root',
     ]);
-    expect(found('apps/player/src/main.ts', importing)).toEqual([]);
+    expect(found('apps/player/src/modules.ts', importing)).toEqual([]);
   });
 
   it('reports a file that names a module, or what one defines, as a value, and is neither the module nor a root', () => {
@@ -1144,7 +1208,7 @@ describe('the modules', () => {
       named('packages/runtime/src/world/World.ts', '// GPU culling, sparks and trails\nconst sparks = 3;\ndraw({ sparks, sparksPerFrame: sparks });'),
     ).toEqual([]);
     expect(named('modules/sparks/src/core/index.ts', "const id = 'sparkEmitter';")).toEqual([]);
-    expect(named('apps/player/src/main.ts', "activated('sparks');")).toEqual([]);
+    expect(named('apps/player/src/modules.ts', "const line = { id: 'sparks' };")).toEqual([]);
     expect(named('tools/perf/generate/projects.ts', "create(registries, 'sparkEmitter');")).toEqual([]);
   });
 
@@ -1158,14 +1222,13 @@ describe('the modules', () => {
 
   it('finds none in the tree: every module keeps to its parts, and nothing but the roots knows one', async () => {
     const modules = modulesOnDisk();
-    const roots: ReadonlySet<string> = new Set(ROOTS.keys());
     const sources = files.map((file) => [show(file), readFileSync(file, 'utf8')] as const);
     // The repository's own tests are read for names too: a rule that listed a
     // module's type would be an edit the day the module goes.
     const rootTests = sourceFiles(join(repoRoot, 'test')).map((file) => [show(file), readFileSync(file, 'utf8')] as const);
 
-    expect(moduleImportProblems(modules, roots, sources)).toEqual([]);
-    expect(moduleNameProblems(await namesOf(modules), roots, [...sources, ...rootTests])).toEqual([]);
+    expect(moduleImportProblems(modules, IMPORTERS, sources)).toEqual([]);
+    expect(moduleNameProblems(await namesOf(modules), IMPORTERS, [...sources, ...rootTests])).toEqual([]);
     expect(benchProblems(modules, new Set(files.map(show)))).toEqual([]);
   });
 });

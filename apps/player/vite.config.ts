@@ -1,4 +1,6 @@
 import { defineConfig } from 'vite';
+import { chunkName } from '../../tools/player/chunks';
+import { playerModules } from '../../tools/player/plugin';
 import { threeWebgpuAlias, workspaceAliases } from '../../workspace-aliases';
 
 export default defineConfig({
@@ -8,6 +10,7 @@ export default defineConfig({
   resolve: {
     alias: [...workspaceAliases, threeWebgpuAlias],
   },
+  plugins: [playerModules()],
   build: {
     outDir: 'dist',
     emptyOutDir: true,
@@ -26,19 +29,15 @@ export default defineConfig({
     assetsDir: 'player',
     rollupOptions: {
       output: {
-        // Named for a person reading the folder: both chunks used to be called
-        // `index-<hash>.js`, one for the entry and one for nipplejs's own
-        // `index.js`.
+        // Named for a person reading the folder: a chunk is `index.<hash>.js`
+        // otherwise, after the file it was cut for, as every module's part is.
         entryFileNames: 'player/main.[hash].js',
-        chunkFileNames: 'player/[name].[hash].js',
+        chunkFileNames: (chunk) => `player/${chunkName(chunk)}.[hash].js`,
         assetFileNames: 'player/[name].[hash][extname]',
         // Hex, the alphabet the exporter names the project's files in: no two
         // names that differ only by case, which a case-blind volume would store
         // as one file.
         hashCharacters: 'hex',
-        // The touch sticks, loaded on the first touch and not before: a chunk
-        // of their own, under a name that says so.
-        manualChunks: { touch: ['nipplejs'] },
       },
     },
   },

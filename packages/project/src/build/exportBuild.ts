@@ -45,6 +45,7 @@ import { shippingOf } from './shipping';
 import { planAssets } from './steps/assets';
 import { planBundles } from './steps/bundles';
 import { planPlayer } from './steps/player';
+import { PLAYER_MODULES, readPlayerModules } from './playerModules';
 import { planScenes } from './steps/scenes';
 import { writeBuild } from './writeBuild';
 
@@ -124,7 +125,7 @@ export async function exportBuild(
   const template = await findPlayer(playerRoots);
   // The player's own names have to be the layout's, or the export would ship
   // what it does not own — a player built before format 7 still has `_studio/`.
-  const playerNames: readonly string[] = [BUILD_LAYOUT.page, BUILD_LAYOUT.icon, BUILD_LAYOUT.player];
+  const playerNames: readonly string[] = [BUILD_LAYOUT.page, BUILD_LAYOUT.icon, BUILD_LAYOUT.player, PLAYER_MODULES];
   const unknown = (await readdir(template)).filter(
     (name) => !name.startsWith('.') && !playerNames.includes(name),
   );
@@ -134,6 +135,7 @@ export async function exportBuild(
         'Rebuild it: `npm run build:web`.',
     );
   }
+  await readPlayerModules(template);
   const roots = BUILD_ROOTS;
 
   // Before anything is read or written, and after the two refusals above that

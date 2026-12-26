@@ -25,16 +25,26 @@ import { folderBytes, measureBuild, oneWindow, slowFirstFrame, warmFiles } from 
 const HASHED_CHUNK = /^(.+)\.[A-Za-z0-9_-]{8}\.js$/;
 
 /**
- * Every `.js` of the given folders by its name without the hash, with its raw
- * and gzipped bytes. The hash changes with every edit, and a metric named after
- * it would be a new metric each time, compared with nothing.
+ * The chunks read here: the kernel's, which every game has, and the device
+ * client. What a module weighs is over several, and scenario 8's to add up.
  */
-export async function chunkTable(folders: readonly string[]): Promise<Map<string, { bytes: number; gzipBytes: number }>> {
+const CHUNKS: readonly string[] = ['main', 'client'];
+
+/**
+ * The chunks `named` of the given folders, by their name without the hash, with
+ * their raw and gzipped bytes. The hash changes with every edit, and a metric
+ * named after it would be a new metric each time, compared with nothing.
+ */
+export async function chunkTable(
+  folders: readonly string[],
+  named: readonly string[],
+): Promise<Map<string, { bytes: number; gzipBytes: number }>> {
   const table = new Map<string, { bytes: number; gzipBytes: number }>();
   for (const folder of folders) {
     for (const file of (await readdir(folder)).sort()) {
       if (!file.endsWith('.js')) continue;
       const name = HASHED_CHUNK.exec(file)?.[1] ?? file.slice(0, -'.js'.length);
+      if (!named.includes(name)) continue;
       if (table.has(name)) throw new Error(`two chunks would be named ${name}, the second in ${folder}/${file}`);
       const bytes = await readFile(join(folder, file));
       table.set(name, { bytes: bytes.length, gzipBytes: gzipSync(bytes, { level: 9 }).length });
@@ -88,10 +98,7 @@ export async function playerScenario(context: ScenarioContext): Promise<Scenario
     decodeSubject,
   );
   try {
-    const chunks = await chunkTable([
-      join(context.repo, 'apps/player/dist/player'),
-      join(context.repo, 'apps/player/dist-device'),
-    ]);
+    const chunks = await chunkTable([join(context.repo, 'apps/player/dist/player'), join(context.repo, 'apps/player/dist-device')], CHUNKS);
     const fixed: Record<string, number> = {
       'export.bytes': await folderBytes(subject.out),
       'body.export.bytes': await folderBytes(subject.body),

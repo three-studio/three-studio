@@ -7,6 +7,7 @@ export async function playerTemplates(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'studio-player-template-'));
   for (const [folder, name, text] of [
     ['player', 'index.html', '<html><head><title>Player</title></head></html>'],
+    ['player', 'modules.json', '[]'],
     ['device-client', 'client.js', '// client'],
   ] as const) {
     await mkdir(join(root, folder), { recursive: true });

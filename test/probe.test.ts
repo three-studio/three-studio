@@ -835,6 +835,7 @@ describe('a module’s asset kind where projects are opened', () => {
     const root = await mkdtemp(join(tmpdir(), 'studio-probe-'));
     await mkdir(join(root, 'player'));
     await writeFile(join(root, 'player', 'index.html'), '<!doctype html><html><head><title>Game</title></head><body></body></html>');
+    await writeFile(join(root, 'player', 'modules.json'), '[]');
     const project = await createProject({ registries, playerRoots: [root], onAssetsChanged: () => undefined }, 'Notebook', root);
     const write = (words: string) => writeFile(join(project.path, HELLO), writeDocument(registries, probeNoteKind, saying(words)));
     await write(text);

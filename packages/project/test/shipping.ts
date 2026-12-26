@@ -22,6 +22,7 @@ export async function projectWith(registries: BackendRegistries, files: Readonly
   const root = await mkdtemp(join(tmpdir(), 'studio-shipping-'));
   await mkdir(join(root, 'player', 'player'), { recursive: true });
   await writeFile(join(root, 'player', 'index.html'), '<!doctype html>\n<html><head><title>Player</title></head><body></body></html>\n');
+  await writeFile(join(root, 'player', 'modules.json'), '[]');
   await writeFile(join(root, 'player', 'player', 'main.js'), '// the player');
   const project = await createProject({ registries, playerRoots: [root], onAssetsChanged: () => undefined }, 'Races', root);
   const put = async (path: string, text: string): Promise<void> => {

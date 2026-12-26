@@ -34,6 +34,7 @@ const PLAYER = `<!doctype html>
 export async function commandLine(registries: BackendRegistries = builtInRegistries()) {
   const root = await mkdtemp(join(tmpdir(), 'studio-cli-'));
   await write(join(root, 'player', 'index.html'), PLAYER);
+  await write(join(root, 'player', 'modules.json'), '[]');
   await write(join(root, 'player', 'player', 'main.js'), '// the player');
   const playerRoots = [root];
   const project = await createProject({ registries, playerRoots, onAssetsChanged: () => undefined }, 'Races', root);

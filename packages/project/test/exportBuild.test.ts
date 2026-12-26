@@ -155,6 +155,7 @@ async function makeProject(settings: SettingsJson = {}): Promise<{ projectPath: 
   // into `<head>`, and a fixture with no head would pass a test the real
   // template fails.
   await writeFile(join(template, 'index.html'), TEMPLATE_HTML, 'utf8');
+  await writeFile(join(template, 'modules.json'), '[]', 'utf8');
   await writeFile(join(template, 'player', 'player.js'), '// player', 'utf8');
 
   return { projectPath, templateRoot };
@@ -715,6 +716,21 @@ describe('web export', () => {
     expect(await readdir(join(projectPath, SCENES_DIR))).toContain('main.scene.json');
   });
 
+  it('refuses a player that does not say what its modules are, or says it badly', async () => {
+    const { projectPath, templateRoot } = await makeProject();
+    const outputDir = join(projectPath, '..', 'out-modules');
+    const exported = () => exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    const table = join(templateRoot, 'player', 'modules.json');
+
+    await writeFile(table, '[{ "id": "sparks" }]', 'utf8');
+    await expect(exported()).rejects.toThrow(/modules\.json\n0\.needs: [\s\S]*npm run build:web/);
+
+    // One built before the player was cut into its modules.
+    await rm(table);
+    await expect(exported()).rejects.toThrow(/modules\.json[\s\S]*npm run build:web/);
+    await expect(readdir(outputDir)).rejects.toThrow('ENOENT');
+  });
+
   it('refuses when the player has not been built', async () => {
     const { projectPath } = await makeProject();
     await expect(
@@ -1100,6 +1116,8 @@ describe('the list of what an export wrote', () => {
     expect((await listOf(outputDir)).formatVersion).toBe(1);
     expect(paths).toContain('index.html');
     expect(paths).toContain('player/player.js');
+    // What the player says of itself to an export, and to nobody else.
+    expect(paths).not.toContain('modules.json');
     expect(paths).toContain(`game/${sceneAt(build).path}`);
     expect(paths).toContain(`game/${assertDefined(build.assets['tex-used'], 'the used texture')}`);
     // Itself included, and that is what a file of its own buys: a manifest

@@ -1,5 +1,3 @@
-import * as audioCore from '@three-studio/audio/core';
-import * as audioRuntime from '@three-studio/audio/runtime';
 import {
   BUILD_LAYOUT,
   activateCore,
@@ -10,18 +8,13 @@ import {
   type CoreRegistries,
   type SceneDoc,
 } from '@three-studio/core';
-import * as particlesCore from '@three-studio/particles/core';
-import * as particlesRuntime from '@three-studio/particles/runtime';
-import * as physicsCore from '@three-studio/physics/core';
-import * as physicsRuntime from '@three-studio/physics/runtime';
-import * as playerControllerCore from '@three-studio/player-controller/core';
-import * as playerControllerRuntime from '@three-studio/player-controller/runtime';
 import { Game } from '@three-studio/runtime/game/Game';
 import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
 import { loadBundles } from '@three-studio/runtime/assets/bundleLoader';
 import { activateRuntime, createRuntimeRegistries } from '@three-studio/runtime/registries';
 import { announce } from './announce';
 import { readBuild } from './manifest';
+import { MODULES } from './modules';
 import { buildResolver } from './resolver';
 import { blockPageZoom } from './pageZoom';
 import { entrySceneName, sceneOf } from './scenes';
@@ -29,8 +22,6 @@ import { createRenderer, rendererOptionsOf } from '@three-studio/runtime/Rendere
 import { forgetRenderLists, resizeRenderer } from '@three-studio/runtime/render/threeRenderer';
 import { RenderHost } from '@three-studio/runtime/render/RenderHost';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
-import * as scriptingCore from '@three-studio/scripting/core';
-import * as scriptingRuntime from '@three-studio/scripting/runtime';
 
 /**
  * The player an exported build ships.
@@ -114,18 +105,11 @@ async function boot(): Promise<void> {
   // once, before the manifest is decoded through it. The device page runs this
   // same page, so it is that page's root too.
   const registries = createRuntimeRegistries();
+  const modules = await Promise.all(MODULES.map(({ core, runtime }) => Promise.all([core(), runtime()])));
   activateCore(registries);
-  audioCore.activate(registries);
-  particlesCore.activate(registries);
-  physicsCore.activate(registries);
-  playerControllerCore.activate(registries);
-  scriptingCore.activate(registries);
+  for (const [core] of modules) core(registries);
   activateRuntime(registries);
-  audioRuntime.activate(registries);
-  particlesRuntime.activate(registries);
-  physicsRuntime.activate(registries);
-  playerControllerRuntime.activate(registries);
-  scriptingRuntime.activate(registries);
+  for (const [, runtime] of modules) runtime(registries);
 
   const { manifest: build, settings, assetSettings, libraries } = readBuild(
     registries,
