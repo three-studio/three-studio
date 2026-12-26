@@ -84,7 +84,7 @@ export { useServices } from './servicesContext';
 /* What a module makes once for each window, beside the kernel's services. */
 export { defineWindowService } from './services/defineWindowService';
 export type { WindowServiceDefinition } from './services/defineWindowService';
-export type { WindowService } from './services/windowService';
+export type { PlayAnswer, WindowService } from './services/windowService';
 /* What a component type's editor part registers, in the kernel or in a module. */
 export type { AddMenuEntry, AddMenuGroup, EntityMarker, EntityOverlay, HierarchyIcon } from './components/registry';
 export { extendPane } from './inspector/fields';

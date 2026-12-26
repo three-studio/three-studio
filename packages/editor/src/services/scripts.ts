@@ -1,4 +1,4 @@
-import { isAssetId } from '@three-studio/core';
+import { isAssetId, scriptKind } from '@three-studio/core';
 import { SCRIPT_CHANNELS, callHost, type StudioBridge } from '@three-studio/host-api';
 import {
   loadScriptBundle,
@@ -7,6 +7,7 @@ import {
 } from '@three-studio/runtime';
 import { createStore } from 'zustand';
 import type { ReadonlyStore } from './store';
+import type { PlayAnswer, WindowService } from './windowService';
 
 export interface ScriptsState {
   readonly building: boolean;
@@ -22,7 +23,7 @@ export interface ScriptsState {
 }
 
 /** The project's scripts, compiled by the host and loaded into this window. */
-export interface ScriptsService {
+export interface ScriptsService extends WindowService {
   readonly store: ReadonlyStore<ScriptsState>;
   /**
    * Compiles the project's scripts and loads the bundle; whether it compiled.
@@ -32,6 +33,8 @@ export interface ScriptsService {
    * game with none; and one page loads one bundle at a time (`loadScriptBundle`).
    */
   build(): Promise<boolean>;
+  /** Compiles them afresh, so that editing one and pressing Play is the whole loop: no build step to remember. */
+  beforePlay(): Promise<PlayAnswer>;
   propertiesFor(assetId: string): Record<string, ScriptPropertyDef>;
   displayName(assetId: string): string | null;
 }
@@ -113,12 +116,27 @@ export function createScriptsService(host: StudioBridge): ScriptsService {
   /** The last build asked for. Never rejects: what failed is in the store. */
   let last: Promise<boolean> = Promise.resolve(true);
 
-  return {
+  const service: ScriptsService = {
     store,
 
     build: () => (last = last.then(buildNow)),
 
+    async beforePlay() {
+      if (await service.build()) return { ok: true, kind: scriptKind.id, bundle: get().bundle };
+      // Refused rather than started, as Unity refuses to enter play mode on a
+      // compile error: started anyway, Play would run a build that does not
+      // match the code on screen. The errors are in the Console already, where
+      // the build wrote them.
+      const { length } = get().errors;
+      return {
+        ok: false,
+        title: 'Scripts did not compile',
+        description: `${length} ${length === 1 ? 'error' : 'errors'}, listed in the Console.`,
+      };
+    },
+
     propertiesFor: (assetId) => (isAssetId(assetId) ? get().bundle?.classes.get(assetId)?.properties : undefined) ?? {},
     displayName: (assetId) => (isAssetId(assetId) ? get().bundle?.classes.get(assetId)?.name : undefined) ?? null,
   };
+  return service;
 }

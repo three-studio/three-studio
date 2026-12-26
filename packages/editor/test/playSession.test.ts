@@ -33,6 +33,7 @@ import {
   unwrap,
   prefabKind,
   materialKind,
+  type AssetKind,
   type LaunchSnapshot,
 } from '@three-studio/core';
 import {
@@ -60,8 +61,11 @@ import { linkedAsset } from '../src/inspector/buildInspector';
 import type { PaneExtension } from '../src/inspector/fields';
 import { paneEntriesFor } from '../src/inspector/panes';
 import { MultiTarget } from '../src/inspector/target';
+import type { EditorRegistries } from '../src/registries';
+import { defineWindowService } from '../src/services/defineWindowService';
 import type { ScriptsService } from '../src/services/scripts';
 import type { EditorServices } from '../src/services/services';
+import type { PlayAnswer } from '../src/services/windowService';
 import { Selection } from '../src/state/selection';
 import {
   PlaySession,
@@ -196,7 +200,8 @@ describe('a play session', () => {
     return host;
   }
 
-  beforeEach(() => {
+  /** The window on its scene, its services made from these registries. */
+  function open(registries: EditorRegistries): void {
     windowHost = testHost({
       'project:readScene': serializeScene(registries, bossScene()),
       'project:saveScene': undefined,
@@ -212,6 +217,10 @@ describe('a play session', () => {
     seedDocuments(services.assets, prefabKind, new Map([[PREFAB_ID, { ...prefabWith('Crate', [root], root.entity.id), id: PREFAB_ID }]]));
     vi.spyOn(services.assets, 'saveDocument').mockResolvedValue(undefined);
     services.notifications.clear();
+  }
+
+  beforeEach(() => {
+    open(registries);
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
@@ -436,6 +445,93 @@ describe('a play session', () => {
     const director: ScriptComponent = { ...scriptType.create(), assetId: GO_TO_BOSS };
     services.documents.load(sceneWith([createEntity('Director', [director])]));
   }
+
+  /*
+   * What a module has to do before a game can start — compile what its scenes
+   * run — is asked of its service in the window, and what comes of it goes to the
+   * game by kind. The session knows no module, nor what it hands over.
+   */
+  describe('what Play waits for', () => {
+    withBoss();
+
+    const SERVICES = [fixedId('windowService', 'first'), fixedId('windowService', 'second')];
+
+    /** The window again, with two modules' services: each answers Play so, or has nothing to say of it. */
+    function openWith(...answers: readonly (() => Promise<PlayAnswer>)[]): void {
+      const modules = sampledRegistries();
+      SERVICES.forEach((id, index) => {
+        const beforePlay = answers[index];
+        modules.windowServices.register(defineWindowService({ id, create: () => (beforePlay === undefined ? {} : { beforePlay }) }));
+      });
+      open(modules);
+      vi.spyOn(services.scripts, 'build').mockResolvedValue(true);
+    }
+
+    it('is asked of every service at once, and the game is handed what each gives, by its kind', async () => {
+      let asked = 0;
+      let letGo = (): void => {};
+      const both = new Promise<void>((resolve) => (letGo = resolve));
+      const gives = (kind: AssetKind, bundle: unknown) => async (): Promise<PlayAnswer> => {
+        asked += 1;
+        if (asked === 2) letGo();
+        await both;
+        return { ok: true, kind, bundle };
+      };
+      openWith(gives('sample.signal', 'signals'), gives('sample.tuning', 'tunings'));
+      watching();
+
+      play();
+      await until(() => session?.playWorld != null, 'the world');
+
+      expect(running().bundles.get('sample.signal')).toBe('signals');
+      expect(running().bundles.get('sample.tuning')).toBe('tunings');
+    });
+
+    it('starts nothing when one refuses, which is said in its own words', async () => {
+      openWith(
+        async () => ({ ok: true, kind: 'sample.signal', bundle: 'signals' }),
+        async () => ({ ok: false, title: 'Tunings are out of tune', description: 'Two of them.' }),
+      );
+      const host = watching();
+
+      play();
+      await until(() => playState() === 'stopped', 'the stop');
+
+      expect(toasts()).toMatchObject([
+        { kind: 'error', title: 'Tunings are out of tune', description: 'Two of them.', actions: [{ label: 'Show Console', primary: true }] },
+      ]);
+      expect(host.calls).toEqual(['pressed', 'stopped']);
+      expect(session?.playWorld).toBeNull();
+    });
+
+    it('says nothing of a refusal that comes once Play was stopped', async () => {
+      let refuse = (): void => {};
+      openWith(
+        () => new Promise((resolve) => (refuse = () => resolve({ ok: false, title: 'Too late', description: '' }))),
+      );
+      watching();
+
+      play();
+      stop();
+      refuse();
+      await settle();
+
+      expect(toasts()).toEqual([]);
+      expect(playState()).toBe('stopped');
+    });
+
+    it('is a game that could not start when one throws', async () => {
+      const cause = new Error('no signal');
+      openWith(() => Promise.reject(cause));
+      watching();
+
+      play();
+      await until(() => playState() === 'stopped', 'the stop');
+
+      expect(toasts()).toMatchObject([{ title: 'The game could not start', description: 'Error: no signal' }]);
+      expect(consoleError).toHaveBeenCalledWith('[play] The game could not start:', cause);
+    });
+  });
 
   describe('the game’s part of the viewport’s frame', () => {
     withBoss();

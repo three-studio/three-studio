@@ -5,6 +5,7 @@ import {
   formatLogArgs,
   resolveScene,
   unwrap,
+  type AssetKind,
   type ComponentId,
   type CoreRegistries,
   type EntityId,
@@ -13,7 +14,6 @@ import {
   type SceneEntry,
   type SceneId,
   prefabKind,
-  scriptKind,
 } from '@three-studio/core';
 import {
   Game,
@@ -292,27 +292,25 @@ export class PlaySession {
       const settings = this.services.settings.store.getState().project;
       play.setRunning(inputs);
 
-      // Compiled fresh on every Play, so editing a script and pressing Play is
-      // the whole loop — no build step to remember.
-      const { scripts, project } = this.services;
-      const compiled = await scripts.build();
+      // What has to be made before a world can be — the scripts, compiled —,
+      // asked of every service at once. Before the world, and not as it starts:
+      // a class must be there when the first behaviour is made, and a refusal
+      // must start nothing.
+      const { contributed, project, scripts } = this.services;
+      const answers = await Promise.all([scripts, ...contributed].map((service) => service.beforePlay?.()));
       if (!current()) return;
-      if (!compiled) {
-        // Refused rather than started, as Unity refuses to enter play mode on a
-        // compile error. Starting anyway means playing a build that does not
-        // match the code on screen.
-        //
-        // Said in a toast, where the person is looking. It used to go into the
-        // problems laid over the running game — and there is no running game
-        // after a refusal, so nothing was ever said. The errors themselves are
-        // in the Console already: the build writes them there.
-        play.stop();
-        const count = scripts.store.getState().errors.length;
-        this.sayFailure(
-          'Scripts did not compile',
-          `${count} ${count === 1 ? 'error' : 'errors'}, listed in the Console.`,
-        );
-        return;
+      const bundles = new Map<AssetKind, unknown>();
+      for (const answer of answers) {
+        if (answer === undefined) continue;
+        if (!answer.ok) {
+          // Said in a toast, where the person is looking. It used to go into the
+          // problems laid over the running game — and there is no running game
+          // after a refusal, so nothing was ever said.
+          play.stop();
+          this.sayFailure(answer.title, answer.description);
+          return;
+        }
+        bundles.set(answer.kind, answer.bundle);
       }
 
       // A game rather than a world alone, so a script can move to another
@@ -326,9 +324,8 @@ export class PlaySession {
       const game = new Game({
         source,
         registries: this.host.registries,
-        // The bundle just compiled, whose classes every scene this game moves to
-        // runs.
-        bundles: new Map([[scriptKind.id, scripts.store.getState().bundle]]),
+        // As a build's are loaded: every scene this game moves to runs them.
+        bundles,
         // The window's own: the game holds what the edit view already loaded,
         // and its materials are copies of its own.
         assets: this.host.assets,
@@ -357,7 +354,7 @@ export class PlaySession {
         input: { keys: 'element' },
       });
       this.game = game;
-      // Paused while the scripts compiled, before there was a game to tell.
+      // Paused while this waited, before there was a game to tell.
       game.setSuspended(play.store.getState().playState === 'paused');
       // What was applied before it started, it loads as it is now.
       this.reloadsSeen = this.services.assets.store.getState().reloads.count;

@@ -14,6 +14,7 @@ import type { ScriptsService } from '../services/scripts';
 import type { SettingsService } from '../services/settings';
 import type { ShortcutsService } from '../services/shortcuts';
 import type { UiService } from '../services/ui';
+import type { WindowService } from '../services/windowService';
 
 /**
  * The window's services but the viewport's own: what the viewport, and Play
@@ -58,4 +59,6 @@ export interface ViewportServices {
   readonly console: ConsoleService;
   /** The project's settings and this person's, read by their handles. */
   readonly settings: SettingsService;
+  /** The modules', made after every service of the kernel's. The kernel follows their stores; a module reaches its own by its definition. */
+  readonly contributed: readonly WindowService[];
 }

@@ -1,3 +1,4 @@
+import type { AssetKind } from '@three-studio/core';
 import type { ReadonlyStore } from './store';
 
 /**
@@ -12,4 +13,16 @@ export interface WindowService {
    * an open menu, a command's button, a Hierarchy row.
    */
   readonly store?: ReadonlyStore<unknown>;
+  /**
+   * What the game about to start is handed of its module's, or why there must be
+   * none: asked at each press of Play, of every service at once, and waited for
+   * before there is a world.
+   */
+  beforePlay?(): Promise<PlayAnswer>;
 }
+
+export type PlayAnswer =
+  /** What the kind's one file gives a game: what its loader answers where a build's is loaded (`BundleLoaderDefinition`). */
+  | { readonly ok: true; readonly kind: AssetKind; readonly bundle: unknown }
+  /** No game starts, and a toast says these. The details are the service's to write in the Console, which the toast offers. */
+  | { readonly ok: false; readonly title: string; readonly description: string };

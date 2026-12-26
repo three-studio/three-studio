@@ -1,7 +1,6 @@
 import type { ViewportServices } from '../viewport/viewportServices';
 import type { ReadonlyStore } from './store';
 import type { ViewportService } from './viewport';
-import type { WindowService } from './windowService';
 
 /**
  * What an editor window holds beside its document and its registries: one
@@ -18,8 +17,6 @@ import type { WindowService } from './windowService';
  */
 export interface EditorServices extends ViewportServices {
   readonly viewport: ViewportService;
-  /** The modules', made after every service above. The kernel follows their stores; a module reaches its own by its definition. */
-  readonly contributed: readonly WindowService[];
 }
 
 /**
