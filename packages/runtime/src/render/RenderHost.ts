@@ -191,6 +191,18 @@ export class RenderHost implements Disposable {
     if (this.shown !== null) await compileHidden(this.renderer, root, this.shown.scene);
   }
 
+  /**
+   * Draws a world, through its own camera unless given another: the edit view,
+   * a game. The one way to, since a world's matrices are walked for the draw
+   * (`World.prepareDraw`) and by no pass of three's: drawn through `draw`, it
+   * would stand where it last was.
+   */
+  drawWorld(world: World, camera: Camera = world.cameras.active): void {
+    world.prepareDraw();
+    this.draw(world.scene, camera);
+  }
+
+  /** Draws a scene of the host's own, which three walks at each pass: a preview, the launcher's. */
   draw(scene: Scene, camera: Camera): void {
     if (this.effects.length === 0) {
       drawLayers(this.renderer, scene, camera, this.overlayScene);

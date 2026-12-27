@@ -169,7 +169,7 @@ renderer.setAnimationLoop(() => {
   last = now;
   assets.beginFrame();
   game.update(time.delta);
-  if (game.world !== null) view.draw(game.world.scene, game.world.cameras.active);
+  if (game.world !== null) view.drawWorld(game.world);
 });
 ```
 

@@ -70,7 +70,7 @@ export function costOf(registries: RuntimeRegistries, bench: ModuleBench): Promi
           const units = spawnUnits(world, bench);
           await run(world, 2);
           for (const id of units) world.destroy(id);
-          world.frame(world.fixedStep);
+          drawn(world);
         }
         left.push(await heap.used());
       }
@@ -160,10 +160,16 @@ function spawnUnits(world: World, bench: ModuleBench, count = bench.count.node):
   return Array.from({ length: count }, (_, index) => world.spawn(bench.unit(index))).filter((id) => id !== null);
 }
 
+/** One step, and what its draw asks of the world; the draw itself takes a device, which the harness has. */
+function drawn(world: World): void {
+  world.frame(world.fixedStep);
+  world.prepareDraw();
+}
+
 /** Frames of one step each, with turns of the event loop between them: a clip decodes, a voice starts. */
 async function run(world: World, frames: number): Promise<void> {
   for (let frame = 0; frame < frames; frame += 1) {
-    world.frame(world.fixedStep);
+    drawn(world);
     if (frame % 10 === 0) await setImmediate();
   }
 }
@@ -174,9 +180,8 @@ async function run(world: World, frames: number): Promise<void> {
  * sampled, only ever adds to a reading.
  */
 async function bytesPerFrame(heap: Heap, world: World, warm: number, allowed: number): Promise<number> {
-  const step = world.fixedStep;
   const run = (frames: number): void => {
-    for (let frame = 0; frame < frames; frame += 1) world.frame(step);
+    for (let frame = 0; frame < frames; frame += 1) drawn(world);
   };
   const read = async (frames: number): Promise<number> => {
     let bytes = 0;

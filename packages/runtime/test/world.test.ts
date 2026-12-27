@@ -146,7 +146,7 @@ describe('a world in Play', () => {
     expect(backward).toEqual(forward);
     expect(forward.log).toContain('relay there');
     expect(forward.ids).toEqual([
-      'first', 'input', 'sample.relay', 'between', 'scripts', 'behaviours', 'batching', 'last',
+      'first', 'input', 'sample.relay', 'between', 'scripts', 'behaviours', 'last',
     ]);
   });
 
@@ -155,11 +155,11 @@ describe('a world in Play', () => {
     const rig = await worldRigOn(
       registriesWith(
         logging(fixedId('subsystem', 'c'), log, ['update', 'lateUpdate'], { order: 120 }),
-        logging(fixedId('subsystem', 'b'), log, ['update', 'renderPrep', 'lateUpdate'], {
+        logging(fixedId('subsystem', 'b'), log, ['update', 'lateUpdate'], {
           order: 110,
           phases: { update: -5 },
         }),
-        logging(fixedId('subsystem', 'a'), log, ['update', 'lateUpdate', 'renderPrep'], {
+        logging(fixedId('subsystem', 'a'), log, ['update', 'lateUpdate'], {
           phases: { update: 10, lateUpdate: -1 },
         }),
       ),
@@ -175,8 +175,6 @@ describe('a world in Play', () => {
       'a.lateUpdate(0.5)',
       'b.lateUpdate(0.5)',
       'c.lateUpdate(0.5)',
-      'a.renderPrep(0.5)',
-      'b.renderPrep(0.5)',
     ]);
   });
 

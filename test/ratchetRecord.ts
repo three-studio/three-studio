@@ -74,7 +74,6 @@ export const RECORD: ReadonlyMap<string, Counts> = new Map([
   ['packages/project/test/glb.test.ts', { as: 3, nonNull: 87, state: 1 }],
   ['packages/project/test/prebuilt.test.ts', { state: 1 }],
   ['packages/project/test/writeBuild.test.ts', { as: 1 }],
-  ['packages/runtime/src/MeshBatcher.ts', { nonNull: 2 }],
   ['packages/runtime/src/RendererFactory.ts', { as: 1, state: 2 }],
   ['packages/runtime/src/assets/loadModel.ts', { as: 2 }],
   ['packages/runtime/src/assets/modelNodes.ts', { as: 1 }],

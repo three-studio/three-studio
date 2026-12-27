@@ -143,6 +143,8 @@ class PointRange extends Mesh<SphereGeometry, MeshBasicMaterial> {
   update(): void {
     this.material.color.copy(this.light.color);
     const range = this.light.distance > 0 ? this.light.distance : UNBOUNDED_RANGE;
+    // As three's own helpers do: the frame's walk comes later, with the draw.
+    this.light.updateWorldMatrix(true, false);
     this.matrix.copy(this.light.matrixWorld).scale(this.scratch.setScalar(range));
   }
 

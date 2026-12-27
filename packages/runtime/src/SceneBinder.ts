@@ -243,9 +243,9 @@ export class SceneBinder {
     return this.batcher.enabled;
   }
 
-  /** Writes the world matrices of what moved into the batches holding it. */
-  updateBatches(only?: ReadonlySet<EntityId>): void {
-    this.batcher.updateBatches(only);
+  /** Has the batches draw what was placed again since the last draw where the world's walk has just put it. */
+  writeBatches(): void {
+    this.batcher.write();
   }
 
   /** The entity a click on a batch landed on. */
@@ -270,6 +270,8 @@ export class SceneBinder {
    */
   constructor(options: SceneBinderOptions) {
     this.root.name = 'SceneRoot';
+    // It never moves, and composed at each walk it would have three walk again everything it holds.
+    this.root.matrixAutoUpdate = false;
     this.time = options.time;
     this.cameras = options.cameras;
     this.sun = options.sun;
@@ -447,7 +449,7 @@ export class SceneBinder {
   sync(scene: SceneDoc, dirty?: ReadonlySet<EntityId>): void {
     const ids = dirty ?? new Set([...scene.entities.keys(), ...this.reconciler.all().keys()]);
     this.draw(scene, ids);
-    this.batcher.sync(dirty === undefined, ids);
+    this.batcher.sync();
   }
 
   /**

@@ -1,5 +1,6 @@
 import type { EntityId } from '@three-studio/core';
-import { BatchedMesh, Mesh, type Object3D } from 'three/webgpu';
+import { BatchedMesh, type Mesh, type Object3D } from 'three/webgpu';
+import { EntityObject } from './EntityObject';
 import type { Reconciler } from './Reconciler';
 import { resolveEntityId } from './systems/identity';
 import type { BatchableHandle } from './systems/ComponentSystem';
@@ -36,14 +37,27 @@ const headroomFor = (members: number): number => Math.ceil(members * 1.25) + 8;
 const RAYCAST_LAYER = 0;
 
 interface BatchGroup {
-  mesh: BatchedMesh;
+  readonly mesh: BatchedMesh;
   /** What every instance draws; kept so a new member can be added in place. */
-  geometryId: number;
-  /** The hidden meshes whose world matrices feed it, and the slot each holds. */
-  members: { mesh: Mesh; slot: number }[];
+  readonly geometryId: number;
+  /** The hidden meshes whose world matrices feed it. */
+  members: Member[];
   /** The same, keyed for the one lookup that has to be fast: a click. */
-  bySlot: Map<number, Mesh>;
+  readonly bySlot: Map<number, Mesh>;
 }
+
+/** One hidden mesh, and the slot its batch draws it from. */
+interface Member {
+  readonly mesh: Mesh;
+  readonly slot: number;
+  /** What the mesh hangs from, which says when it is placed again; `null`, and it is written at every draw. */
+  readonly entity: EntityObject | null;
+  /** Its entity's `placed` when its matrix was last written: the slot holds that one. */
+  written: number;
+}
+
+/** What no `placed` is: a slot just handed out holds the identity until the next draw writes it. */
+const UNWRITTEN = -1;
 
 /**
  * Whether the author wants this mesh drawn — which is a different question from
@@ -104,14 +118,8 @@ export class MeshBatcher {
   /** Set once by `SceneBinder` from the project's rendering settings. */
   enabled = false;
   private readonly batches = new Map<string, BatchGroup>();
-  /**
-   * Where each batched mesh sits, so a moved entity can have its matrix written
-   * without walking every batch.
-   *
-   * Keyed by `Object3D` rather than by `Mesh` so the subtree walk in
-   * `updateBatches` can ask about anything it finds without casting.
-   */
-  private readonly slotOf = new Map<Object3D, { group: BatchGroup; slot: number }>();
+  /** Which batch draws each batched mesh. */
+  private readonly drawnBy = new Map<Mesh, BatchGroup>();
   /**
    * True when a batch's *membership* may have changed — a component rebuilt, a
    * binding removed, a visibility flipped.
@@ -122,34 +130,14 @@ export class MeshBatcher {
    * their mesh builds, once per frame of a drag, to arrive at the same answer.
    */
   private dirty = true;
-  /**
-   * Slots a regroup just handed out, which hold an identity matrix until the
-   * sync writes the real one.
-   *
-   * A list rather than a "something changed" flag, because the flag meant a
-   * full pass: placing one crate in a field of three thousand wrote three
-   * thousand matrices and re-uploaded a 246KB matrix texture for the one slot
-   * that needed it. That is the cost `3edc80c` removed, coming back through
-   * another door.
-   *
-   * A regroup that only *removed* members adds nothing here: `deleteInstance`
-   * frees an id without moving any other, so every surviving slot still holds
-   * the matrix it held.
-   */
-  private readonly pending: { group: BatchGroup; slot: number }[] = [];
 
   /** Says that what a group could hold may have changed. */
   invalidate(): void {
     this.dirty = true;
   }
 
-  /**
-   * One sync's worth of batching: regroup what changed, then write matrices.
-   *
-   * @param full Whether the sync that called this re-read the whole scene.
-   * @param ids What that sync was told was dirty.
-   */
-  sync(full: boolean, ids: ReadonlySet<EntityId>): void {
+  /** One sync's worth of batching: regroup what changed. The next draw writes where the new members are. */
+  sync(): void {
     if (!this.enabled) {
       this.clear();
       return;
@@ -169,26 +157,6 @@ export class MeshBatcher {
       // coming back.
       if (!cull) this.refreshDrawList(group);
     }
-
-    // The slots the regroup just handed out, then the matrices of whatever
-    // moved. Separately, because they answer different questions: one is "this
-    // instance has never had a matrix", the other is "this object moved".
-    this.writeNewSlots();
-    this.updateBatches(full ? undefined : ids);
-  }
-
-  /** Fills in the slots a regroup created, and nothing else. */
-  private writeNewSlots(): void {
-    if (this.pending.length === 0) return;
-    this.root.updateMatrixWorld(true);
-
-    for (const { group, slot } of this.pending) {
-      const mesh = group.bySlot.get(slot);
-      // Gone again already: a slot handed out by one regroup can be freed by
-      // the next before either is drawn.
-      if (mesh) group.mesh.setMatrixAt(slot, mesh.matrixWorld);
-    }
-    this.pending.length = 0;
   }
 
   /**
@@ -239,17 +207,15 @@ export class MeshBatcher {
    * `castShadow` is enough, it is in the key. When the batch that *gains* it is
    * visited first, the batch that loses it comes to this point with the mesh
    * already re-homed, and handing it back unconditionally would undo that: the
-   * mesh would be drawn by itself *and* as an instance, and with `slotOf`
-   * cleared its instance would never be moved again — a ghost at the old
-   * position that nothing updates.
+   * mesh would be drawn by itself *and* as an instance.
    *
    * The old code could not reach this. Any membership change disposed both
    * batches and rebuilt them, which made the collision impossible by brute
    * force; making membership incremental took that away without replacing it.
    */
   private handBack(group: BatchGroup, mesh: Mesh): void {
-    if (this.slotOf.get(mesh)?.group !== group) return;
-    this.slotOf.delete(mesh);
+    if (this.drawnBy.get(mesh) !== group) return;
+    this.drawnBy.delete(mesh);
     mesh.visible = true;
     // Back in the raycast too — see `hide`.
     mesh.layers.enable(RAYCAST_LAYER);
@@ -259,7 +225,7 @@ export class MeshBatcher {
    * Takes a mesh out of the picture its own object used to draw.
    *
    * Hidden rather than removed: it still carries the transform physics and
-   * scripts move, and the batch reads its world matrix every frame.
+   * scripts move, and its world matrix is the one the batch draws it with.
    *
    * Out of the raycast layers as well, which `visible` alone does not do —
    * three's raycaster tests `layers` and nothing else, so a field of three
@@ -271,6 +237,16 @@ export class MeshBatcher {
   private hide(mesh: Mesh): void {
     mesh.visible = false;
     mesh.layers.disable(RAYCAST_LAYER);
+  }
+
+  /** Has a batch draw `mesh` from now on, in a slot of its own. */
+  private join(group: BatchGroup, mesh: Mesh): void {
+    const slot = group.mesh.addInstance(group.geometryId);
+    const entity = mesh.parent instanceof EntityObject ? mesh.parent : null;
+    group.members.push({ mesh, slot, entity, written: UNWRITTEN });
+    group.bySlot.set(slot, mesh);
+    this.drawnBy.set(mesh, group);
+    this.hide(mesh);
   }
 
   /**
@@ -339,13 +315,13 @@ export class MeshBatcher {
      */
     if (
       group.members.length === members.length &&
-      group.members.every((member, index) => member.mesh === members[index]!.mesh)
+      group.members.every((member, index) => member.mesh === members[index]?.mesh)
     ) {
       return true;
     }
 
     const wanted = new Set(members.map((member) => member.mesh));
-    const kept: { mesh: Mesh; slot: number }[] = [];
+    const kept: Member[] = [];
     for (const member of group.members) {
       if (wanted.has(member.mesh)) {
         kept.push(member);
@@ -361,23 +337,15 @@ export class MeshBatcher {
     // rather than growing. Over it, a rebuild is the only way to make room.
     if (kept.length + wanted.size > group.mesh.maxInstanceCount) return false;
 
-    for (const mesh of wanted) {
-      const slot = group.mesh.addInstance(group.geometryId);
-      kept.push({ mesh, slot });
-      group.bySlot.set(slot, mesh);
-      this.slotOf.set(mesh, { group, slot });
-      this.hide(mesh);
-      // It holds an identity matrix until `sync` writes the real one.
-      this.pending.push({ group, slot });
-    }
-
     group.members = kept;
+    for (const mesh of wanted) this.join(group, mesh);
     group.mesh.name = `Batch(${kept.length})`;
     return kept.length > 0;
   }
 
   private createBatch(key: string, members: BatchableHandle[]): void {
-    const first = members[0]!;
+    const [first] = members;
+    if (first === undefined) return;
     const position = first.geometry.getAttribute('position');
     const index = first.geometry.getIndex();
 
@@ -476,23 +444,13 @@ export class MeshBatcher {
     batched.frustumCulled = false;
     batched.name = `Batch(${members.length})`;
 
-    const geometryId = batched.addGeometry(first.geometry);
-    const slots: { mesh: Mesh; slot: number }[] = [];
-    const bySlot = new Map<number, Mesh>();
-
-    for (const build of members) {
-      const slot = batched.addInstance(geometryId);
-      slots.push({ mesh: build.mesh, slot });
-      bySlot.set(slot, build.mesh);
-      this.hide(build.mesh);
-    }
-
-    const group = { mesh: batched, geometryId, members: slots, bySlot };
-    for (const { mesh, slot } of slots) {
-      this.slotOf.set(mesh, { group, slot });
-      // Every slot it just handed out holds an identity matrix.
-      this.pending.push({ group, slot });
-    }
+    const group: BatchGroup = {
+      mesh: batched,
+      geometryId: batched.addGeometry(first.geometry),
+      members: [],
+      bySlot: new Map(),
+    };
+    for (const { mesh } of members) this.join(group, mesh);
     this.root.add(batched);
     this.batches.set(key, group);
   }
@@ -545,56 +503,30 @@ export class MeshBatcher {
   }
 
   /**
-   * Copies members' world matrices into their batch.
+   * Copies into the batches the world matrix of each member placed again since
+   * the last draw, and of each new one.
    *
-   * Called every frame while a game runs: physics and scripts move the objects
-   * directly rather than through the document, so nothing else would tell the
-   * batch that anything moved.
+   * At every draw, after the world was walked: physics and scripts move the
+   * objects themselves rather than through the document, so nothing else would
+   * say that anything moved. And only of those that moved, since `setMatrixAt`
+   * has three send the whole texture of a batch's matrices again, 246 KB for a
+   * field of three thousand: a level that stands still sends nothing.
    *
-   * @param only Entity ids whose members are the only ones that moved. Omitted
-   *   means all of them, which is what a running game needs — physics and
-   *   scripts move objects without telling anyone. An editor sync knows exactly
-   *   what changed, and writing 2000 matrices to move one cube was most of what
-   *   a keystroke cost.
+   * Through `forEach` and a function made once, and an indexed loop: a `Map`
+   * iterator and an array iterator would be made for it each frame.
    */
-  updateBatches(only?: ReadonlySet<EntityId>): void {
-    if (this.batches.size === 0) return;
-    this.root.updateMatrixWorld(true);
-
-    if (only === undefined) {
-      // Through `forEach` and a callback made once, and an indexed loop: the
-      // full pass runs every frame of a game, where a `Map` iterator and an
-      // array iterator were made for it each time.
-      this.batches.forEach(writeMembers);
-      return;
-    }
-
-    for (const id of only) {
-      const view = this.reconciler.view(id);
-      if (!view) continue;
-      /*
-       * The whole subtree, not the entity's own components.
-       *
-       * A dirty set names the entity a patch touched — `affectedEntities` reads
-       * the id straight out of the patch path — and never its descendants.
-       * Their world matrices do follow, because the walk above updates the
-       * tree, but nothing was writing them into the batch: moving a parent left
-       * its batched children drawn where they used to be until the next full
-       * pass. The cost stays proportional to what moved.
-       */
-      view.container.traverse((object) => {
-        const placed = this.slotOf.get(object);
-        placed?.group.mesh.setMatrixAt(placed.slot, object.matrixWorld);
-      });
-    }
+  write(): void {
+    this.batches.forEach(writeMembers);
   }
 }
 
-/** Writes each member's world matrix into its slot of the group's batch. */
-function writeMembers(group: BatchGroup): void {
-  const { mesh, members } = group;
+function writeMembers({ mesh, members }: BatchGroup): void {
   for (let i = 0; i < members.length; i += 1) {
     const member = members[i];
-    if (member !== undefined) mesh.setMatrixAt(member.slot, member.mesh.matrixWorld);
+    if (member === undefined) continue;
+    const { entity } = member;
+    if (entity !== null && entity.placed === member.written) continue;
+    mesh.setMatrixAt(member.slot, member.mesh.matrixWorld);
+    if (entity !== null) member.written = entity.placed;
   }
 }

@@ -18,6 +18,8 @@ export class SceneRoot extends Group {
     super();
     this.name = name;
     this.visible = false;
+    // It never moves, and composed at each walk it would have three walk again everything it holds.
+    this.matrixAutoUpdate = false;
   }
 }
 

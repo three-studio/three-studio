@@ -13,7 +13,6 @@ import type { AssetLoader } from './assets/assetLoader';
 import type { BundleLoaderDefinition } from './assets/bundleLoader';
 import { inputSubsystem } from './input/inputSubsystem';
 import type { BehaviourDefinition } from './behaviour/Behaviour';
-import { batchingSubsystem } from './batchingSubsystem';
 import { behaviourSubsystem } from './behaviour/behaviours';
 import { cameraSystem } from './components/camera';
 import { lightSystem } from './components/light';
@@ -69,7 +68,6 @@ function kernelSubsystems(registries: RuntimeRegistries): readonly SubsystemDefi
     inputSubsystem,
     scriptsSubsystem(registries.scriptMembers),
     behaviourSubsystem(registries.behaviours),
-    batchingSubsystem,
   ];
 }
 

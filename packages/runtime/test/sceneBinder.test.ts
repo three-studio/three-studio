@@ -419,6 +419,12 @@ function batchOf(binder: SceneBinder): Batch {
   return found[0]!;
 }
 
+/** What a world does before each draw: its matrices walked, then its batches told of them. */
+function prepareDraw(binder: SceneBinder): void {
+  binder.root.updateMatrixWorld();
+  binder.writeBatches();
+}
+
 /** Where a batch actually draws one of its instances. */
 function drawnAt(batch: Batch, slot: number): number[] {
   const matrix = new Matrix4();
@@ -618,15 +624,17 @@ describe('what a batch has to notice', () => {
 
     const binder = batching();
     binder.sync(sceneWith([parent, ...children]));
+    prepareDraw(binder);
     expect(drawnAt(batchOf(binder), 0)).toEqual([0, 0.5, 0]);
 
     // A transform patch names the entity it touched and nothing below it —
     // `affectedEntities` reads the id out of the patch path. The children's
     // world matrices do follow, but only the named entity's own slots were
-    // written, so the batch kept drawing them where they were.
+    // once written, so the batch kept drawing them where they were.
     const moved = structuredClone(parent);
     moved.entity.transform.position = [10, 0, 0];
     binder.sync(sceneWith([moved, ...children]), new Set([parent.entity.id]));
+    prepareDraw(binder);
 
     expect(drawnAt(batchOf(binder), 0)).toEqual([10, 0.5, 0]);
   });
@@ -774,6 +782,7 @@ describe('what a batch has to notice', () => {
     const field = cubes(6);
     const binder = batching();
     binder.sync(sceneWith(field));
+    prepareDraw(binder);
 
     const batch = batchOf(binder);
     const settled = field.map((cube) => slotFor(binder, batch, cube.entity.id));
@@ -783,6 +792,7 @@ describe('what a batch has to notice', () => {
     // else. `affectedEntities` reads the id straight out of the patch path.
     const arrival = cubes(1);
     binder.sync(sceneWith([...field, ...arrival]), new Set([arrival[0]!.entity.id]));
+    prepareDraw(binder);
 
     /*
      * Only the new slot holds an identity matrix. The six that were already

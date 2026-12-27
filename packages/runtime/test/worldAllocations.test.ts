@@ -17,6 +17,9 @@ import { standInForTheBrowser, takeTheBrowserBack, withScript, worldRigOn } from
  * settled, every byte charged to the function that allocated it. What a
  * feature allocates is its bench's to hold.
  *
+ * A frame is read with what its draw asks of the world (`prepareDraw`); what
+ * three does with it, on a device no test has, is the harness's to read.
+ *
  * It is held to a budget rather than to zero because what is left is not ours
  * to write away: V8 boxes a fraction it passes to a function it did not
  * inline, sixteen bytes each time. The budget sits a little above what a frame
@@ -106,16 +109,20 @@ describe('a running world', () => {
       createLightEntity('directional'),
       ...boxes,
     ]);
-    const step = rig.world.fixedStep;
+    const { world } = rig;
+    const frame = (): void => {
+      world.frame(world.fixedStep);
+      world.prepareDraw();
+    };
 
     // Settled: every function the frame calls compiled.
-    for (let frame = 0; frame < 1000; frame += 1) rig.world.frame(step);
+    for (let ran = 0; ran < 1000; ran += 1) frame();
 
     await withHeap(async (heap) => {
       /** The bytes a frame over `frames` sampled frames, and every site's. */
       const sample = async (frames: number) => {
         const head = await heap.sample(() => {
-          for (let frame = 0; frame < frames; frame += 1) rig.world.frame(step);
+          for (let ran = 0; ran < frames; ran += 1) frame();
         });
         const sites = allocations(head);
         const perFrame = sites.reduce((sum, [, bytes]) => sum + bytes, 0) / frames;
@@ -127,7 +134,7 @@ describe('a running world', () => {
       expect(glance.perFrame, glance.report).toBeLessThan(4 * BUDGET);
       // Sampling moves what V8 inlines, and with it where a byte is charged:
       // the frames below are compiled again before they are sampled.
-      for (let frame = 0; frame < 500; frame += 1) rig.world.frame(step);
+      for (let ran = 0; ran < 500; ran += 1) frame();
 
       const sampled = await sample(FRAMES);
       expect(sampled.perFrame, sampled.report).toBeLessThanOrEqual(BUDGET);

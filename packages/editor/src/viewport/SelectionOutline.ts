@@ -58,7 +58,12 @@ export class SelectionOutline {
        * vertex walks per frame to draw a wireframe box. The loose bound is the
        * object's bounding box put through its matrix: a fraction of the work,
        * and for a box drawn around a selection the difference is invisible.
+       *
+       * It computes the matrices from the object down and not above it, and the
+       * frame's own walk comes later, with the draw: without them, a selection
+       * under a parent that has just moved was boxed where it stood before.
        */
+      object.updateWorldMatrix(true, false);
       this.box.setFromObject(object);
       /*
        * Lights and cameras have no renderable extent. The box is still made —

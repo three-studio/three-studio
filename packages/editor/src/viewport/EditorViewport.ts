@@ -56,12 +56,6 @@ const SCRATCH_DIRECTION = new Vector3();
  * dialog's preview are all drawn by the one renderer.
  */
 export class EditorViewport {
-  /**
-   * The edit view's projection, built by `createEditorProjection`: the scene
-   * graph, the binder that fills it and the overlays laid over it. Everything
-   * on the four lines below is that call's, held here for the frame loop.
-   */
-  readonly scene: Scene;
   readonly camera: PerspectiveCamera;
   readonly controls: FlyControls;
 
@@ -212,7 +206,6 @@ export class EditorViewport {
       console: services.console,
     });
     this.world = projection.world;
-    this.scene = projection.scene;
     this.binder = projection.binder;
     this.overlay = projection.overlay;
     this.outline = projection.outline;
@@ -697,11 +690,6 @@ export class EditorViewport {
         }
       }
     }
-    // Only while a handle is held: the gizmo moves the object directly and the
-    // document catches up a frame later, so without this a batched object
-    // lags the handle by a frame. Every other change comes through `sync`,
-    // which refreshes the batches itself.
-    if (this.gizmo.isEngaged) this.binder.updateBatches();
 
     // The preview draws whether or not a modal is up, because it is *in* the
     // modal that covers everything else: skipping it would leave the import
@@ -723,13 +711,13 @@ export class EditorViewport {
     // measured, where drawing the edit view behind it as well made 18 016.
     // While the game starts it is the game too, unseen under the edit image
     // until its first frame is in, which is what brings it on top.
-    if (view.drawn === 'edit') this.view.draw(this.view.editView, this.scene, this.camera);
+    if (view.drawn === 'edit') this.view.drawWorld(this.view.editView, this.world, this.camera);
     else if (world) {
       // Only while the game is seen: an overlay reads its world as it draws it.
       this.view.gameHost.overlay = this.view.gameView.visible
         ? this.gameOverlays.draw(world, this.state.store.getState().overlays)
         : null;
-      if (this.view.draw(this.view.gameView, world.scene, world.cameras.active)) this.play.gameDrawn();
+      if (this.view.drawWorld(this.view.gameView, world)) this.play.gameDrawn();
     }
     this.view.reportStats(time, this.controls.moveSpeed, this.state.setStats);
   }

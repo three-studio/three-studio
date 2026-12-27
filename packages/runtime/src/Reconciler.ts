@@ -7,7 +7,8 @@ import type {
   EntityId,
   Registry,
 } from '@three-studio/core';
-import { Group, type Object3D } from 'three/webgpu';
+import type { Object3D } from 'three/webgpu';
+import { EntityObject } from './EntityObject';
 import type {
   AnySystem,
   BatchableHandle,
@@ -43,7 +44,7 @@ interface Mounted {
 /** Everything one entity has in the three graph. */
 export interface EntityView {
   /** Carries the entity transform; every component object is its child. */
-  container: Group;
+  container: EntityObject;
   /** By component id, so a removal cannot slide the others along. */
   mounted: Map<ComponentId, Mounted>;
   /** The document's components as of the last sync, compared element by element. */
@@ -111,16 +112,16 @@ export class Reconciler {
    * a view into existence — that would mount a container for an id the document
    * has already dropped, and nothing would ever take it down again.
    */
-  peekContainer(entityId: EntityId): Group | undefined {
+  peekContainer(entityId: EntityId): EntityObject | undefined {
     return this.views.get(entityId)?.container;
   }
 
   /** The container an entity's objects hang under, made on first sight. */
-  containerFor(entityId: EntityId): Group {
+  containerFor(entityId: EntityId): EntityObject {
     const existing = this.views.get(entityId);
     if (existing) return existing.container;
 
-    const container = new Group();
+    const container = new EntityObject();
     container.userData[ENTITY_ID_KEY] = entityId;
     this.views.set(entityId, {
       container,

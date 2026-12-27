@@ -62,10 +62,9 @@ import { SunService } from './sun';
 /**
  * The parts of a frame a subsystem can claim, in the order a frame runs them:
  * `update` once per frame, `fixed` once per whole step of the project's fixed
- * step, `lateUpdate` once what moves has moved, `renderPrep` last before the
- * host draws.
+ * step, `lateUpdate` once what moves has moved.
  */
-export const PHASES = ['update', 'fixed', 'lateUpdate', 'renderPrep'] as const;
+export const PHASES = ['update', 'fixed', 'lateUpdate'] as const;
 
 export type Phase = (typeof PHASES)[number];
 
@@ -145,7 +144,6 @@ export interface Subsystem extends Disposable, MountHooks {
   update?(delta: number): void;
   fixed?(step: number): void;
   lateUpdate?(delta: number): void;
-  renderPrep?(delta: number): void;
   /**
    * What it finds wrong with the scene it was built for: said once, when the
    * world has been built, among the world's warnings. What it finds while it
@@ -285,7 +283,8 @@ export interface LoadSceneOptions {
  * A running game: its scenes, built from their documents into one graph.
  *
  * The world owns the scene graph, physics and controllers, but neither the
- * renderer nor the frame loop — the host calls `frame(delta)` and draws
+ * renderer nor the frame loop — the host calls `frame(delta)` and has it drawn
+ * by `RenderHost.drawWorld`, which asks `prepareDraw` for its matrices and draws
  * `world.scene` through `world.cameras.active`. That is what lets the editor
  * play a scene inside its own viewport while an exported build runs the exact
  * same code from a bare `requestAnimationFrame`.
@@ -294,12 +293,10 @@ export interface LoadSceneOptions {
  * There is no composer anywhere in this runtime, and no seam waiting to receive
  * one — the seam is the paragraph above. three's `RenderPipeline` is built out
  * of `pass(scene, camera)`, which is exactly the pair this class already hands
- * out, so a host trades its one `renderer.render(world.scene,
- * world.cameras.active)` for `pipeline.render()` and the world never learns
- * that anything changed. There are two such lines in the whole product:
- * `EditorViewport.draw` and the player's loop in `apps/player/src/main.ts`.
- * Neither the renderer nor the frame was ever the world's, so neither has to
- * be taken back to compose one.
+ * out, so `RenderHost` trades its one `renderer.render(scene, camera)` for
+ * `pipeline.render()` and the world never learns that anything changed. Neither
+ * the renderer nor the frame was ever the world's, so neither has to be taken
+ * back to compose one.
  *
  * That is checked rather than assumed. `LauncherScene` already runs a
  * `RenderPipeline` — `pass()` plus `bloom()` — on a renderer straight out of
@@ -378,9 +375,9 @@ export class World {
   private readonly subsystems: Subsystem[] = [];
   /**
    * Each phase's hooks in the order they run, bound once when the world is
-   * built: a frame walks four arrays and looks nothing up.
+   * built: a frame walks three arrays and looks nothing up.
    */
-  private readonly hooks: { readonly [P in Phase]: Hook[] } = { update: [], fixed: [], lateUpdate: [], renderPrep: [] };
+  private readonly hooks: { readonly [P in Phase]: Hook[] } = { update: [], fixed: [], lateUpdate: [] };
   /** What each subsystem is handed of the document, and was. */
   private readonly mounts = new SubsystemMounts();
   /** What has not started yet, or could not. */
@@ -430,6 +427,12 @@ export class World {
 
   private constructor(options: WorldOptions, mode: WorldMode, document: SceneDoc) {
     this.mode = mode;
+    // Walked by `prepareDraw` and by nothing else: three walks a scene again for
+    // each of its passes — the shadow's, a point light's six, a reflection's —
+    // unless this is off. And never moved: composed at each walk, it would have
+    // three walk again everything it holds.
+    this.scene.matrixWorldAutoUpdate = false;
+    this.scene.matrixAutoUpdate = false;
     this.options = options;
     this.document = document;
     this.time = options.time;
@@ -871,8 +874,8 @@ export class World {
   /**
    * One frame of `delta` seconds: the `update` hooks, a `fixed` pass per whole
    * step of the project's fixed step, the `lateUpdate` hooks, the document's
-   * changes reconciled, each building scene's share of its build, then the
-   * `renderPrep` hooks. The host draws afterwards. Nothing at all while a pass is
+   * changes reconciled, then each building scene's share of its build. The host
+   * draws afterwards (`RenderHost.drawWorld`). Nothing at all while a pass is
    * set aside (see `reconcile`).
    */
   frame(delta: number): void {
@@ -932,7 +935,18 @@ export class World {
         i -= 1;
       }
     }
-    run(this.hooks.renderPrep, delta);
+  }
+
+  /**
+   * Brings the graph to where the host is about to draw it: the world matrix of
+   * what moved, in one walk whatever the passes that draw it, then the batches'
+   * copies of those. Before every draw, a game held still included, which shows
+   * what was changed while it was: `RenderHost.drawWorld` calls it, for every
+   * host.
+   */
+  prepareDraw(): void {
+    this.scene.updateMatrixWorld();
+    this.binder.writeBatches();
   }
 
   /**

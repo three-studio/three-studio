@@ -7,7 +7,7 @@ const SHAPES: readonly GeometryKind[] = ['box', 'sphere', 'cylinder', 'torus', '
 /** Still meshes under a shadowed sun, of a few shapes, as a level is mostly made of. */
 export const render3d: Feature = {
   id: 'render3d',
-  registers: ['mesh', 'model', 'light', 'camera', 'batching'],
+  registers: ['mesh', 'model', 'light', 'camera'],
   sources: [
     'node_modules/three/examples/jsm/controls/OrbitControls.js',
     'node_modules/three/examples/jsm/helpers/RectAreaLightHelper.js',
@@ -39,7 +39,6 @@ export const render3d: Feature = {
     'packages/runtime/src/assets/importSettings.ts',
     'packages/runtime/src/assets/loadModel.ts',
     'packages/runtime/src/assets/modelNodes.ts',
-    'packages/runtime/src/batchingSubsystem.ts',
     'packages/runtime/src/components/camera',
     'packages/runtime/src/components/light',
     'packages/runtime/src/components/mesh',

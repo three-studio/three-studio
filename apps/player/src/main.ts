@@ -206,7 +206,7 @@ async function boot(): Promise<void> {
     if (assets.beginFrame() > 0) forgetRenderLists(renderer);
     game.update(time.delta);
     const world = game.world;
-    if (world) host.draw(world.scene, world.cameras.active);
+    if (world) host.drawWorld(world);
   });
 
   message.textContent = build.title || scene.name;

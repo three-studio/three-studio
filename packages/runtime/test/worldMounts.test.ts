@@ -358,9 +358,9 @@ describe('a running world’s structural calls', () => {
     expect(batches()).toEqual(['Batch(7)']);
   });
 
-  it('are reconciled once a frame, after the late hooks, before the render ones, not when nothing was asked', async () => {
+  it('are reconciled once a frame, after the late hooks, not when nothing was asked', async () => {
     const log: string[] = [];
-    const world = await playing([recording(A, log, ['light'], ['update', 'lateUpdate', 'renderPrep'])], []);
+    const world = await playing([recording(A, log, ['light'], ['update', 'lateUpdate'])], []);
     log.length = 0;
 
     world.spawn(named(createLightEntity('point'), LAMP));
@@ -372,10 +372,8 @@ describe('a running world’s structural calls', () => {
       'a lateUpdate',
       'a mount lamp:light drawn',
       'a settle',
-      'a renderPrep',
       'a update',
       'a lateUpdate',
-      'a renderPrep',
     ]);
   });
 

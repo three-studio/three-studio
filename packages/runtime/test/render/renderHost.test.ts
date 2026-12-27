@@ -12,7 +12,6 @@ import {
   PerspectiveCamera,
   Scene,
   Texture,
-  WebGPURenderer,
   type Camera,
   type Node,
 } from 'three/webgpu';
@@ -26,20 +25,7 @@ import {
   type LayerRenderer,
   type PostEffect,
 } from '../../src/render/RenderHost';
-
-/**
- * A renderer never initialised, which is all a host holds until it draws: its
- * constructor makes a canvas, and Node has no document, so one is stood in for
- * the call and taken back.
- */
-function rendererInNode(): WebGPURenderer {
-  Reflect.set(globalThis, 'document', { createElementNS: () => ({ setAttribute() {}, style: {} }) });
-  try {
-    return new WebGPURenderer();
-  } finally {
-    Reflect.deleteProperty(globalThis, 'document');
-  }
-}
+import { rendererInNode } from './rendererInNode';
 
 /** Records each render with the `autoClear` it was made under. */
 function recorder(failOn?: Scene): LayerRenderer & { calls: { scene: unknown; autoClear: boolean }[] } {
