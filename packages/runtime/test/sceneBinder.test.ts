@@ -41,7 +41,7 @@ import { SceneBinder } from '../src/SceneBinder';
 import type { AssetResolver } from '../src/assets/AssetResolver';
 import { materialsOf } from '../src/SharedMaterials';
 import { resolveEntityId } from '../src/systems/identity';
-import { stubImages } from './assetFixtures';
+import { filesOf, stubImages } from './assetFixtures';
 import { binderOptions } from './binders';
 import { builtInRegistries } from './registries';
 
@@ -894,7 +894,7 @@ function skies() {
   const freed: string[] = [];
   let version = 0;
   const cache = new AssetCache(registries, {
-    resolver: { url: (assetId) => `studio-asset://project/${assetId}.png?v=${version}` },
+    resolver: filesOf(registries, (assetId) => `studio-asset://project/${assetId}.png?v=${version}`),
     idleBudgetBytes: 0,
   });
   const binder = binderWith(undefined, undefined, cache);
@@ -976,6 +976,23 @@ describe('an equirectangular image that is still decoding', () => {
     expect(shown()).toEqual([0, 0]);
     await land(1);
     expect(shown()).toEqual([1, 1]);
+  });
+
+  it('keeps showing the old sky when the next one cannot be read, and asks for it again when its file changes', async () => {
+    const said = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { ask, loads, land, reload, shown, frame, stats } = await underSky();
+    ask(SKY_2);
+    assertDefined(loads[1], 'the load').fail();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // An empty image in its place would be a black sky, and a black light.
+    expect(shown()).toEqual([0, 0]);
+    expect(said).toHaveBeenCalledTimes(1);
+
+    reload(SKY_2);
+    await land(2);
+    expect(shown()).toEqual([2, 2]);
+    frame();
+    expect(stats()).toMatchObject({ entries: 1, held: 1 });
   });
 });
 

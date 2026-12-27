@@ -4,6 +4,7 @@ import {
   ComponentSystem,
   defineSystem,
   ENTITY_ID_KEY,
+  holdTexture,
   type SystemContext,
   type SystemHandle,
   type TextureHold,
@@ -219,7 +220,7 @@ export class ParticleEmitterSystem extends ComponentSystem<
     ctx: SystemContext,
   ): { hold: TextureHold | null; map: Texture } {
     const assetId = component.spriteId;
-    const hold = assetId === null ? null : ctx.assets.holdTexture(assetId);
+    const hold = assetId === null ? null : holdTexture(ctx.assets, assetId);
     if (!hold) return { hold: null, map: defaultParticleSprite() };
     return { hold, map: hold.texture };
   }

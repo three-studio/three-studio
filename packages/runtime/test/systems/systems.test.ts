@@ -27,7 +27,7 @@ import { WaterSystem } from '../../src/components/water/WaterSystem';
 import { materialsOf } from '../../src/SharedMaterials';
 import type { StudioTime } from '../../src/time/StudioTime';
 import { held, settingsWith } from '../../../core/test/fixtures';
-import { serveModels, stubImages } from '../assetFixtures';
+import { filesOf, serveModels, stubImages } from '../assetFixtures';
 import { systemContext } from '../binders';
 import { builtInRegistries } from '../registries';
 import { sunOf } from '../../src/world/sun';
@@ -393,7 +393,7 @@ describe('the light system', () => {
       [GOBO_A, 'http://127.0.0.1/gobo-a.png'],
       [GOBO_B, 'http://127.0.0.1/gobo-b.png'],
     ]);
-    const assets = new AssetCache(registries, { resolver: { url: (id) => urls.get(id) ?? null }, idleBudgetBytes: 0 });
+    const assets = new AssetCache(registries, { resolver: filesOf(registries, (id) => urls.get(id) ?? null), idleBudgetBytes: 0 });
     const { ctx, arena } = context(new Map(), assets);
 
     const system = new LightSystem();
@@ -792,7 +792,7 @@ describe('every holder', () => {
       [STONE, 'http://127.0.0.1/stone.png'],
       [CHAIR, server.url('chair.gltf')],
     ]);
-    const assets = new AssetCache(registries, { resolver: { url: (id) => urls.get(id) ?? null }, idleBudgetBytes: 0 });
+    const assets = new AssetCache(registries, { resolver: filesOf(registries, (id) => urls.get(id) ?? null), idleBudgetBytes: 0 });
     const textured = { ...createMaterial(), colorMap: STONE, normalMap: STONE };
     const { ctx, arena } = context(new Map([[SHARED, textured]]), assets);
     const projector = createLightEntity('projector').components[0];

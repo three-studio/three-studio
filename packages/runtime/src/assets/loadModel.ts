@@ -18,12 +18,7 @@ import {
   type Material,
   type Object3D,
 } from 'three/webgpu';
-
-/** The extension of a URL, lowercased, with any query or fragment dropped. */
-export function extensionOf(url: string): string {
-  const path = url.split(/[?#]/)[0] ?? url;
-  return path.slice(path.lastIndexOf('.') + 1).toLowerCase();
-}
+import { extensionOf } from './AssetResolver';
 
 /**
  * The subset of the glTF document this file reads. Written out rather than

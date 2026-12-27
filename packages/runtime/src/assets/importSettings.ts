@@ -110,19 +110,25 @@ function replaceMaterials(loaded: Object3D): void {
 }
 
 /**
- * Applies a texture asset's own import settings to an instance of it.
- *
- * The baseline every use starts from. A use that knows better still overrides:
- * a material sets the colour space per slot, because whether a map is colour or
- * data is a property of what it is plugged into rather than of the file — the
- * same image can legitimately be a base colour on one mesh and a mask on
- * another. Filtering, mipmaps and `flipY` have no such per-use answer, so this
- * is the only place they are decided.
+ * What of an asset's import settings every use of it starts from, and may say
+ * otherwise: a material sets the colour space per slot, because whether a map is
+ * colour or data is a property of what it is plugged into rather than of the
+ * file — the same image can legitimately be a base colour on one mesh and a mask
+ * on another.
  */
-export function applyTextureSettings(texture: Texture, settings: TextureSettings): void {
+export function applyTextureBaseline(texture: Texture, settings: TextureSettings): void {
   texture.colorSpace = settings.colorSpace === 'srgb' ? SRGBColorSpace : LinearSRGBColorSpace;
   texture.wrapS = WRAPPING[settings.wrap];
   texture.wrapT = WRAPPING[settings.wrap];
+}
+
+/**
+ * Applies a texture asset's import settings to the image read from it. Mipmaps,
+ * `flipY` and anisotropy have no per-use answer, so this is the only place they
+ * are decided.
+ */
+export function applyTextureSettings(texture: Texture, settings: TextureSettings): void {
+  applyTextureBaseline(texture, settings);
   texture.flipY = settings.flipY;
   texture.generateMipmaps = settings.generateMipmaps;
   texture.anisotropy = settings.anisotropy;

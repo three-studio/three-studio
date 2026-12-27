@@ -8,6 +8,7 @@ import {
 } from '@three-studio/core';
 import {
   Color,
+  DataTexture,
   EquirectangularReflectionMapping,
   Fog,
   FogExp2,
@@ -15,7 +16,7 @@ import {
   SRGBColorSpace,
   type Texture,
 } from 'three/webgpu';
-import type { TextureHold } from './assets/AssetCache';
+import { holdTexture, type TextureHold } from './assets/holdTexture';
 import { defineDrawing, type Drawing } from './drawings';
 import type { SystemContext } from './systems/ComponentSystem';
 import { ProceduralSky } from './systems/sky';
@@ -204,16 +205,12 @@ export class EnvironmentBinder implements Drawing {
    * does: each slot keeps the one it shows until the new one has landed.
    *
    * Here rather than with the components naming one: the sky is none, and
-   * nothing else would ask for it before its scene is opened again.
+   * nothing else would ask for it before its scene is opened again. One that
+   * could not be read is no map, and is asked again too.
    */
   reloaded(assetIds: ReadonlySet<AssetId>): void {
-    let named = false;
-    for (const map of this.maps) {
-      if (map.forgotten || !assetIds.has(map.assetId)) continue;
-      map.forgotten = true;
-      named = true;
-    }
-    if (named && this.applied !== null) this.apply(this.applied);
+    for (const map of this.maps) if (assetIds.has(map.assetId)) map.forgotten = true;
+    if (this.applied !== null) this.apply(this.applied);
   }
 
   /**
@@ -287,16 +284,15 @@ export class EnvironmentBinder implements Drawing {
    * nicety — a half-shown sky would only be ugly — but because an equirectangular
    * texture that is not ready poisons itself permanently.
    *
-   * `HDRLoader` and `EXRLoader` return a texture immediately and fill it in
-   * later, and the placeholder they return is 1×1 (`AssetCache` documents the
-   * same trap for a different reason). three tests readiness with
-   * `image.height > 0` — `CubeMapNode` before converting an equirect to a
-   * cubemap for the background, `PMREMNode` before prefiltering one for the
-   * lighting — so 1×1 reads as **ready**. Each of them then builds from a
-   * one-pixel image and caches the result against the texture object: a black
-   * cubemap and a degenerate radiance map. The real pixels arrive a moment
-   * later, `needsUpdate` fires, and neither cache is keyed on anything that
-   * moved, so both stay black for the life of the texture.
+   * `holdTexture` gives a texture at once and its pixels later, and until then
+   * a `DataTexture`, which an HDR sky is, holds an image of 1×1. three tests
+   * readiness with `image.height > 0` — `CubeMapNode` before converting an
+   * equirect to a cubemap for the background, `PMREMNode` before prefiltering
+   * one for the lighting — so 1×1 reads as **ready**. Each of them then builds
+   * from a one-pixel image and caches the result against the texture object: a
+   * black cubemap and a degenerate radiance map. The real pixels arrive a
+   * moment later, `needsUpdate` fires, and neither cache is keyed on anything
+   * that moved, so both stay black for the life of the texture.
    *
    * Waiting means the background falls back to its colour for as long as the
    * file takes to parse, and the sky then appears at full quality. It is also
@@ -317,7 +313,7 @@ export class EnvironmentBinder implements Drawing {
     if (map === null) return;
 
     const isShown = map === this.shown.get(slot);
-    if (!isShown && !this.ctx.assets.textureReady(assetId)) {
+    if (!isShown && !map.hold.landed) {
       this.defer(slot, map);
       return;
     }
@@ -340,16 +336,14 @@ export class EnvironmentBinder implements Drawing {
    * which looks like a broken background rather than like a sky.
    */
   private load(assetId: AssetId): EnvironmentMap | null {
-    const hold = this.ctx.assets.holdTexture(assetId);
+    const hold = holdTexture(this.ctx.assets, assetId);
     if (hold === null) return null;
 
     const { texture } = hold;
     texture.mapping = EquirectangularReflectionMapping;
-    // HDR and EXR already hold linear light; a PNG or a JPEG holds sRGB pixels
-    // and renders visibly washed out unless it is said so.
-    texture.colorSpace = this.ctx.assets.isLinearTexture(assetId)
-      ? LinearSRGBColorSpace
-      : SRGBColorSpace;
+    // A file that stores light holds it linear, and comes as data; a PNG or a
+    // JPEG holds sRGB pixels, and renders visibly washed out unless it is said so.
+    texture.colorSpace = texture instanceof DataTexture ? LinearSRGBColorSpace : SRGBColorSpace;
 
     const map: EnvironmentMap = { assetId, hold, forgotten: false, users: 0 };
     this.maps.add(map);
@@ -363,19 +357,24 @@ export class EnvironmentBinder implements Drawing {
     this.shown.set(slot, map);
   }
 
-  /** Swaps a slot onto its pending image once that image has decoded. */
+  /**
+   * Swaps a slot onto its pending image once that image has decoded. One that
+   * could not be read takes nothing down: what is up stays up, and the next
+   * change of the environment asks for it again.
+   */
   private defer(slot: ImageSlot, map: EnvironmentMap): void {
     if (this.pending.get(slot) === map) return;
     this.pending.set(slot, map);
 
-    void this.ctx.assets.whenTextureReady(map.assetId).then(() => {
-      // Superseded while it decoded: whatever asked for this is no longer
-      // asking, and the image it loaded goes back out if nothing else took it.
-      if (this.pending.get(slot) !== map) {
+    void map.hold.ready.then(() => {
+      const wanted = this.pending.get(slot) === map;
+      if (wanted) this.pending.delete(slot);
+      // Superseded while it decoded, or never there: it goes back out if
+      // nothing else took it.
+      if (!wanted || !map.hold.landed) {
         this.dropUnclaimed(map);
         return;
       }
-      this.pending.delete(slot);
       this.fill(slot, map);
       if (this.applied !== null) this.show(this.applied);
     });

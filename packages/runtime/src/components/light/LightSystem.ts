@@ -13,7 +13,7 @@ import {
   Vector3,
   type Object3D,
 } from 'three/webgpu';
-import type { TextureHold } from '../../assets/AssetCache';
+import { holdTexture, type TextureHold } from '../../assets/holdTexture';
 import { batchesOf } from '../../MeshBatcher';
 import { ComponentSystem, type SystemContext, type SystemHandle } from '../../systems/ComponentSystem';
 import { ENTITY_ID_KEY } from '../../systems/identity';
@@ -269,7 +269,7 @@ function applyCookie(
   if (previous) ctx.arena.retire(previous);
 
   light.aspect = def.aspect > 0 ? def.aspect : null;
-  const cookie = def.mapId === null ? null : ctx.assets.holdTexture(def.mapId);
+  const cookie = def.mapId === null ? null : holdTexture(ctx.assets, def.mapId);
   light.map = cookie?.texture ?? null;
   return cookie;
 }

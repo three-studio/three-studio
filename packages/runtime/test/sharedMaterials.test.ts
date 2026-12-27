@@ -18,7 +18,7 @@ import { AssetCache } from '../src/assets/AssetCache';
 import { MeshSystem } from '../src/components/mesh/MeshSystem';
 import { SceneBinder } from '../src/SceneBinder';
 import { materialsOf } from '../src/SharedMaterials';
-import { serveModels, stubImages } from './assetFixtures';
+import { filesOf, serveModels, stubImages } from './assetFixtures';
 import { binderOptions } from './binders';
 import { builtInRegistries } from './registries';
 
@@ -146,7 +146,7 @@ describe('a material of the project that is edited', () => {
       [BRICKS, 'http://127.0.0.1/bricks.png'],
       [TILES, 'http://127.0.0.1/tiles.png'],
     ]);
-    const assets = new AssetCache(registries, { resolver: { url: (id) => urls.get(id) ?? null }, idleBudgetBytes: 0 });
+    const assets = new AssetCache(registries, { resolver: filesOf(registries, (id) => urls.get(id) ?? null), idleBudgetBytes: 0 });
     const boxes = [box('#ff0000'), box('#00ff00'), box('#0000ff')];
     const binder = binderOn(assets);
     binder.setLibraries(project([STONE, { ...ROUGH, colorMap: BRICKS }]));

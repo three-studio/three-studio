@@ -12,6 +12,7 @@ import {
 } from '@three-studio/core';
 import type { AssetLoader } from './assets/assetLoader';
 import type { BundleLoaderDefinition } from './assets/bundleLoader';
+import { imageLoader } from './assets/imageLoader';
 import { inputSubsystem } from './input/inputSubsystem';
 import type { BehaviourDefinition } from './behaviour/Behaviour';
 import { behaviourSubsystem } from './behaviour/behaviours';
@@ -41,7 +42,7 @@ import type { SubsystemDefinition } from './world/World';
  * not activate is a module the game does not have.
  */
 export interface RuntimeRegistries extends CoreRegistries {
-  /** By the kind each reads. Models and images are the asset cache's own to open. */
+  /** By the kind each reads. Models are the asset cache's own to open. */
   readonly assetLoaders: Registry<AssetKindId, AssetLoader<unknown>>;
   /** By the kind whose one file each loads. */
   readonly bundleLoaders: Registry<AssetKindId, BundleLoaderDefinition>;
@@ -63,6 +64,9 @@ const SYSTEMS: readonly SystemDefinition[] = [
   cameraSystem,
   waterSystem,
 ];
+
+/** How the files of the kernel's kinds load. Models are the cache's own to open. */
+const ASSET_LOADERS: readonly AssetLoader<unknown>[] = [imageLoader];
 
 /** What the kernel draws beside its systems, each at the rank it declares. */
 const DRAWINGS: readonly DrawingDefinition[] = [materials, environment, batches];
@@ -98,12 +102,13 @@ export function createRuntimeRegistries(): RuntimeRegistries {
 }
 
 /**
- * Registers the kernel's systems, drawings and subsystems. Disposing takes them
- * out again. It has no asset loader to register, models and images being the
- * cache's own to open, and nothing to give scripts beyond the façade.
+ * Registers the kernel's asset loaders, systems, drawings and subsystems.
+ * Disposing takes them out again. It has nothing to give scripts beyond the
+ * façade.
  */
 export function activateRuntime(registries: RuntimeRegistries): Disposable {
   return combineDisposables([
+    ...ASSET_LOADERS.map((loader) => registries.assetLoaders.register(loader)),
     ...SYSTEMS.map((system) => registries.systems.register(system)),
     ...DRAWINGS.map((drawing) => registries.drawings.register(drawing)),
     ...kernelSubsystems(registries).map((subsystem) => registries.subsystems.register(subsystem)),

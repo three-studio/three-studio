@@ -23,7 +23,7 @@ const ROOMY = 1000;
 function signalsOf(
   files: Record<string, string | null | Error>,
   idleBudgetBytes: number,
-  own: Partial<Pick<AssetLoaderDefinition<string>, 'ahead' | 'idleBudgetBytes'>> = {},
+  own: Partial<Pick<AssetLoaderDefinition<string>, 'ahead' | 'idleBudgetBytes' | 'free'>> = {},
 ) {
   const read: AssetId[] = [];
   const loader = defineAssetLoader<string>({
@@ -76,6 +76,18 @@ describe('a kind that registers how it loads', () => {
     expect(cache.stats).toEqual({ entries: 1, held: 1, idleBytes: 0 });
     second.dispose();
     expect(cache.stats).toEqual({ entries: 1, held: 0, idleBytes: 19 });
+  });
+
+  it('is given at once when it is there, and is nothing until then', async () => {
+    const { cache, loader } = signalsOf({ horn: 'horn', bell: null }, ROOMY);
+    const hold = cache.hold(loader, HORN);
+    const unusable = cache.hold(loader, BELL);
+    expect(hold.landed).toBeNull();
+
+    await Promise.all([hold.value, unusable.value]);
+    expect(hold.landed).toBe('horn');
+    expect(cache.hold(loader, HORN).landed).toBe('horn');
+    expect(unusable.landed).toBeNull();
   });
 
   it('stays in the cache`s budget once nothing holds it, the oldest going first', async () => {
@@ -153,6 +165,33 @@ describe('a kind that registers how it loads', () => {
     early.dispose();
     expect(cache.stats).toEqual({ entries: 2, held: 2, idleBytes: 0 });
     expect(read).toEqual([BELL, HORN, HORN, BELL]);
+  });
+
+  it('is freed by its loader, once, at the frame after the cache let it go', async () => {
+    const freed: string[] = [];
+    const free = (text: string) => void freed.push(text);
+    const { cache, loader, pass } = signalsOf({ horn: 'horn', bell: 'bell', lamp: null }, 4, { free });
+    // The bell takes the horn's place, and is there still.
+    await pass(HORN, BELL);
+    expect(freed).toEqual([]);
+    cache.beginFrame();
+    cache.beginFrame();
+    expect(freed).toEqual(['horn']);
+
+    // Asked anew before it had come, and given back: no one's, and freed all the same.
+    const early = cache.hold(loader, HORN);
+    cache.invalidate(HORN);
+    early.dispose();
+    await early.value;
+    cache.beginFrame();
+    expect(freed).toEqual(['horn', 'horn']);
+
+    // With the window there is no frame to wait for; and a file that gave nothing has nothing to free.
+    await pass(LAMP);
+    const late = cache.hold(loader, HORN);
+    cache.dispose();
+    await late.value;
+    expect(freed).toEqual(['horn', 'horn', 'bell', 'horn']);
   });
 
   it('is nothing for an asset of another kind, or one the project does not hold', async () => {

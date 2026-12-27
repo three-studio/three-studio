@@ -7,7 +7,7 @@ export interface AssetSource {
   readonly settings: AssetSettings;
 }
 
-/** How the files of a kind become what a world uses of them: a sound decoded, say. */
+/** How the files of a kind become what a world uses of them: a sound decoded, an image. */
 export interface AssetLoaderDefinition<T> {
   readonly id: AssetKind;
   /**
@@ -22,6 +22,11 @@ export interface AssetLoaderDefinition<T> {
   ahead?(settings: AssetSettings): boolean;
   /** Bytes its values may keep with nothing holding them, apart from the cache's own budget. */
   readonly idleBudgetBytes?: number;
+  /**
+   * Gives back what a value holds that forgetting it does not: its place on the
+   * GPU. Once, when the cache lets it go, a frame after the last of its holders.
+   */
+  free?(value: T): void;
 }
 
 /**
@@ -39,24 +44,45 @@ export interface AssetLoader<T> {
   read(entry: object, source: AssetSource): Promise<number>;
   /** What was read for `entry`: `null` for a file that cannot be used, and for a read that failed. */
   valueOf(entry: object): Promise<T | null>;
+  /** The same, at once: `null` until it is there. */
+  landed(entry: object): T | null;
+  /** Frees what was read for `entry`, which nothing reads any more. */
+  free(entry: object): void;
+}
+
+/** What a loader keeps of a read. */
+interface Reading<T> {
+  readonly value: Promise<T | null>;
+  landed: T | null;
 }
 
 export function defineAssetLoader<T>(definition: AssetLoaderDefinition<T>): AssetLoader<T> {
   // Here rather than on the entry, which would have to forget what the value
   // is, and whoever asks for it to assert it back.
-  const values = new WeakMap<object, Promise<T | null>>();
+  const readings = new WeakMap<object, Reading<T>>();
   return {
     id: definition.id,
     idleBudgetBytes: definition.idleBudgetBytes,
     ahead: (settings) => definition.ahead?.(settings) ?? true,
     read(entry, source) {
       const value = definition.load(source);
-      const read = value.then((made) => (made === null ? 0 : definition.bytes(made)));
+      const read = value.then((made) => {
+        const bytes = made === null ? 0 : definition.bytes(made);
+        reading.landed = made;
+        return bytes;
+      });
       // Heard after `read`, and so after the cache has: a holder told that a
       // read failed may ask again at once, and must not be given it back.
-      values.set(entry, read.then(() => value, () => null));
+      const reading: Reading<T> = { value: read.then(() => value, () => null), landed: null };
+      readings.set(entry, reading);
       return read;
     },
-    valueOf: (entry) => values.get(entry) ?? Promise.resolve(null),
+    valueOf: (entry) => readings.get(entry)?.value ?? Promise.resolve(null),
+    landed: (entry) => readings.get(entry)?.landed ?? null,
+    free(entry) {
+      const landed = readings.get(entry)?.landed ?? null;
+      readings.delete(entry);
+      if (landed !== null) definition.free?.(landed);
+    },
   };
 }

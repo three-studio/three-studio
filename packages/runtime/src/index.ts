@@ -75,15 +75,18 @@ export type { CreateRendererOptions, RendererBackend, RendererHandle } from './R
 export { StudioTime } from './time/StudioTime';
 
 /* Assets: resolving ids to URLs, holding what is loaded, applying import settings. */
-export { NULL_ASSET_RESOLVER } from './assets/AssetResolver';
+export { extensionOf, NULL_ASSET_RESOLVER } from './assets/AssetResolver';
 export type { AssetResolver } from './assets/AssetResolver';
 export { AssetCache } from './assets/AssetCache';
-export type { AssetHold, LoaderRegistries, ModelHold, PreloadHold, TextureHold } from './assets/AssetCache';
+export type { AssetHold, LoaderRegistries, ModelHold, PreloadHold } from './assets/AssetCache';
 export { defineAssetLoader } from './assets/assetLoader';
 export type { AssetLoader, AssetLoaderDefinition, AssetSource } from './assets/assetLoader';
 export { loadBundles } from './assets/bundleLoader';
 export type { BundleLoaderDefinition } from './assets/bundleLoader';
-export { disposeModel, extensionOf, loadModelFromUrl } from './assets/loadModel';
+export { holdTexture } from './assets/holdTexture';
+export type { TextureHold } from './assets/holdTexture';
+export { imageLoader } from './assets/imageLoader';
+export { disposeModel, loadModelFromUrl } from './assets/loadModel';
 export type { LoadedModel } from './assets/loadModel';
 export { applyModelSettings, applyTextureSettings } from './assets/importSettings';
 export { describeNodes, resolveNode } from './assets/modelNodes';

@@ -29,3 +29,9 @@ export interface AssetResolver {
 
 /** Used when no project is open; every lookup misses. */
 export const NULL_ASSET_RESOLVER: AssetResolver = { url: () => null };
+
+/** The extension of a URL, lowercased, with any query or fragment dropped. */
+export function extensionOf(url: string): string {
+  const path = url.split(/[?#]/)[0] ?? url;
+  return path.slice(path.lastIndexOf('.') + 1).toLowerCase();
+}

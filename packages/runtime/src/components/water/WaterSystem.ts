@@ -9,7 +9,7 @@ import {
   type BufferGeometry,
   type Texture,
 } from 'three/webgpu';
-import type { TextureHold } from '../../assets/AssetCache';
+import { holdTexture, type TextureHold } from '../../assets/holdTexture';
 import { ComponentSystem, type SystemContext, type SystemHandle } from '../../systems/ComponentSystem';
 import { sunOf, type Sun } from '../../world/sun';
 import { buildGeometry, geometryKeyOf } from '../../systems/geometry';
@@ -174,7 +174,7 @@ export class WaterSystem extends ComponentSystem<WaterComponent, WaterHandle> {
     ctx: SystemContext,
   ): { hold: TextureHold | null; map: Texture } {
     const assetId = component.normalMapId;
-    const hold = assetId === null ? null : ctx.assets.holdTexture(assetId);
+    const hold = assetId === null ? null : holdTexture(ctx.assets, assetId);
     if (!hold) return { hold: null, map: defaultWaterNormals() };
     const { texture } = hold;
 

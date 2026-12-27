@@ -13,7 +13,8 @@ import {
   Vector2,
   type Texture,
 } from 'three/webgpu';
-import type { AssetCache, TextureHold } from '../assets/AssetCache';
+import type { AssetCache } from '../assets/AssetCache';
+import { holdTexture, type TextureHold } from '../assets/holdTexture';
 
 /*
  * Turning a `MaterialDef` into a three material, and writing a new one onto an
@@ -133,7 +134,7 @@ export function buildMaterial(def: MaterialDef, assets: AssetCache): BuiltMateri
   /** Each slot gets its own texture instance, held for this material alone. */
   const slot = (assetId: AssetId | null, key: keyof MaterialDef): Texture | null => {
     if (assetId === null) return null;
-    const hold = assets.holdTexture(assetId);
+    const hold = holdTexture(assets, assetId);
     if (hold === null) return null;
 
     const { texture } = hold;

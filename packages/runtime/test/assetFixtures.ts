@@ -1,12 +1,26 @@
 import { createServer } from 'node:http';
+import { assetKindForFile, defaultSettings, type AssetId, type CoreRegistries } from '@three-studio/core';
 import { Texture, TextureLoader } from 'three/webgpu';
 import { onTestFinished, vi } from 'vitest';
+import type { AssetResolver } from '../src/assets/AssetResolver';
 
 /*
  * Real files for the asset cache to load in Node: a glTF read by three's own
  * `GLTFLoader` over HTTP, and images answered by a stand-in for the browser's
  * decoder, which Node does not have.
  */
+
+/** A project's files for its cache: the URL of each, and the settings the import of a file of that name gives it. */
+export function filesOf(registries: CoreRegistries, url: (assetId: AssetId) => string | null): AssetResolver {
+  return {
+    url,
+    settings: (assetId) => {
+      const [file = ''] = (url(assetId) ?? '').split('?');
+      const kind = assetKindForFile(registries, file);
+      return kind === undefined ? null : defaultSettings(registries, kind, file);
+    },
+  };
+}
 
 /** A triangle with a UV, a material and one image, placed off the origin, its buffer written inline. */
 function triangleGltf(): string {
@@ -113,6 +127,8 @@ export interface ImageLoad {
   readonly texture: Texture;
   /** Lands the image, as a browser's `onload` would. Once. */
   land(): void;
+  /** Says it cannot be read, as a browser's `onerror` would. */
+  fail(): void;
 }
 
 /**
@@ -125,7 +141,7 @@ export interface ImageLoad {
  */
 export function stubImages(options: { readonly manual?: boolean } = {}): readonly ImageLoad[] {
   const loads: ImageLoad[] = [];
-  vi.spyOn(TextureLoader.prototype, 'load').mockImplementation((url, onLoad) => {
+  vi.spyOn(TextureLoader.prototype, 'load').mockImplementation((url, onLoad, _onProgress, onError) => {
     const texture = new Texture<HTMLImageElement>();
     let landed = false;
     const land = (): void => {
@@ -134,9 +150,22 @@ export function stubImages(options: { readonly manual?: boolean } = {}): readonl
       texture.needsUpdate = true;
       onLoad?.(texture);
     };
-    loads.push({ url, texture, land });
+    loads.push({ url, texture, land, fail: () => onError?.(new Error('unreadable')) });
     if (options.manual !== true) setTimeout(land, 0);
     return texture;
   });
   return loads;
+}
+
+/**
+ * Has every file asked by `fetch` be a Radiance image of two pixels, which three's own reader reads.
+ *
+ * Under eight pixels a line is written plain, a byte per channel and one for
+ * the exponent the three share.
+ */
+export function serveSkies(): void {
+  vi.stubGlobal('ProgressEvent', ProgressEvent);
+  const header = Buffer.from('#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 2\n');
+  const file = Buffer.concat([header, Buffer.from([128, 64, 32, 130, 255, 255, 255, 128])]);
+  vi.stubGlobal('fetch', async () => new Response(file));
 }

@@ -5,8 +5,6 @@ import {
   modelKind,
   modelType,
   renderingBatching,
-  textureKind,
-  createMaterial,
   type AssetId,
   type EntityId,
   type SceneDoc,
@@ -14,8 +12,6 @@ import {
 import {
   Mesh,
   MeshStandardMaterial,
-  RepeatWrapping,
-  SRGBColorSpace,
   type BufferGeometry,
   type Object3D,
   type Texture,
@@ -24,8 +20,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { SceneBinder } from '../src/SceneBinder';
-import { buildMaterial } from '../src/systems/material';
-import { serveModels, stubImages, type ModelServer } from './assetFixtures';
+import { filesOf, serveModels, stubImages, type ModelServer } from './assetFixtures';
 import { binderOptions } from './binders';
 import { builtInRegistries } from './registries';
 
@@ -65,7 +60,7 @@ function cacheOver(server: ModelServer | null, idleBudgetBytes: number): AssetCa
     urls.set(CRATE, server.url('crate.gltf'));
     urls.set(BARREL, server.url('barrel.gltf'));
   }
-  return new AssetCache(registries, { resolver: { url: (id) => urls.get(id) ?? null }, idleBudgetBytes });
+  return new AssetCache(registries, { resolver: filesOf(registries, (id) => urls.get(id) ?? null), idleBudgetBytes });
 }
 
 interface Parts {
@@ -228,16 +223,17 @@ describe('a model', () => {
     const cache = cacheOver(server, ROOMY);
 
     const whole = await cache.holdModel(CRATE, null).object;
-    expect(whole?.children[0]?.position.toArray()).toEqual([1, 2, 3]);
+    // Under what carries its import's scale and up axis, the file's own scene.
+    expect(whole?.children[0]?.children[0]?.position.toArray()).toEqual([1, 2, 3]);
 
     // Each node of an unpacked model is an entity of its own, which draws its
     // children itself and carries the node's place.
     const root = await cache.holdModel(CRATE, { path: '0', name: '' }).object;
     expect(root?.children).toHaveLength(0);
-    const triangle = await cache.holdModel(CRATE, { path: '0.0', name: 'Triangle' }).object;
+    const triangle = await cache.holdModel(CRATE, { path: '0.0.0', name: 'Triangle' }).object;
     expect(triangle).toBeInstanceOf(Mesh);
     expect(triangle?.position.toArray()).toEqual([0, 0, 0]);
-    expect(await cache.holdModel(CRATE, { path: '0.7', name: 'Nothing' }).object).toBeNull();
+    expect(await cache.holdModel(CRATE, { path: '0.0.7', name: 'Nothing' }).object).toBeNull();
     expect(server.requests('crate.gltf')).toBe(1);
   });
 
@@ -248,7 +244,7 @@ describe('a model', () => {
 
     const shape = await cache.modelShape(CRATE);
 
-    expect(shape.nodes.map((node) => node.path)).toEqual(['0', '0.0']);
+    expect(shape.nodes.map((node) => node.path)).toEqual(['0', '0.0', '0.0.0']);
     expect(cache.stats.held).toBe(0);
   });
 });
@@ -299,118 +295,6 @@ describe('an asset invalidated', () => {
     expect(cache.stats).toEqual({ entries: 1, held: 1, idleBytes: 0 });
     cache.beginFrame();
     expect(freed()).toEqual(ALL_FREED);
-  });
-
-  it('is freed once it lands when invalidated while it loaded, and kept by none', async () => {
-    const loads = stubImages({ manual: true });
-    const cache = cacheOver(null, ROOMY);
-    const hold = assertDefined(cache.holdTexture(BRICKS), 'a hold');
-    const load = assertDefined(loads[0], 'the load');
-    let freed = 0;
-    load.texture.addEventListener('dispose', () => void (freed += 1));
-
-    cache.invalidate(BRICKS);
-    hold.dispose();
-    load.land();
-    expect(cache.stats).toEqual({ entries: 0, held: 0, idleBytes: 0 });
-    cache.beginFrame();
-    expect(freed).toBe(1);
-  });
-});
-
-describe('an image', () => {
-  it('keeps the colour space and wrapping its material chose when it lands after the material was built', () => {
-    const loads = stubImages({ manual: true });
-    // Data, clamped: what the asset says, which a base colour map overrides.
-    const settings = { ...textureKind.create(), colorSpace: 'linear', wrap: 'clamp', generateMipmaps: false } as const;
-    const cache = new AssetCache(registries, {
-      resolver: { url: () => 'http://127.0.0.1/bricks.png', settings: (id) => (id === BRICKS ? settings : null) },
-      idleBudgetBytes: ROOMY,
-    });
-    const { material } = buildMaterial({ ...createMaterial(), colorMap: BRICKS, wrap: 'repeat' }, cache);
-    const map = assertDefined(material.map, 'the base colour map');
-
-    assertDefined(loads[0], 'the load').land();
-
-    // A material built after the image landed gets these, so one built before
-    // it must too: the slot decides colour or data, the material the tiling.
-    expect(map.colorSpace).toBe(SRGBColorSpace);
-    expect(map.wrapS).toBe(RepeatWrapping);
-    // What only the asset decides still comes from its settings.
-    expect(map.generateMipmaps).toBe(false);
-  });
-
-  it('stores light as its settings say, and as its name does when it has none', () => {
-    const SKY = fixedId('asset', 'sky');
-    const PHOTO = fixedId('asset', 'photo');
-    const urls = new Map<AssetId, string>([
-      [BRICKS, 'http://127.0.0.1/gain.jpg'],
-      [SKY, 'http://127.0.0.1/sky.hdr'],
-      [PHOTO, 'http://127.0.0.1/photo.jpg'],
-    ]);
-    // An Ultra HDR image is a `.jpg`: what its bytes said at import is all that tells it from a photograph.
-    const settings = { ...textureKind.create(), encoding: 'ultrahdr' } as const;
-    const cache = new AssetCache(registries, {
-      resolver: { url: (id) => urls.get(id) ?? null, settings: (id) => (id === BRICKS ? settings : null) },
-      idleBudgetBytes: 0,
-    });
-
-    expect(cache.isLinearTexture(BRICKS)).toBe(true);
-    expect(cache.isLinearTexture(SKY)).toBe(true);
-    expect(cache.isLinearTexture(PHOTO)).toBe(false);
-  });
-
-  it('is decoded once for two holds, each a clone of its own sharing the image', () => {
-    const loads = stubImages({ manual: true });
-    const cache = cacheOver(null, 0);
-
-    const first = assertDefined(cache.holdTexture(BRICKS), 'a hold');
-    const second = assertDefined(cache.holdTexture(BRICKS), 'a hold');
-
-    expect(loads).toHaveLength(1);
-    // Tiling and colour space live on the texture, so two materials need two …
-    expect(first.texture).not.toBe(second.texture);
-    // … over one decoded image.
-    expect(first.texture.source).toBe(second.texture.source);
-  });
-
-  it('frees its master after the last hold, at the next frame', () => {
-    const loads = stubImages({ manual: true });
-    const cache = cacheOver(null, 0);
-    const first = assertDefined(cache.holdTexture(BRICKS), 'a hold');
-    const second = assertDefined(cache.holdTexture(BRICKS), 'a hold');
-    const load = assertDefined(loads[0], 'the load');
-    let freed = 0;
-    load.texture.addEventListener('dispose', () => void (freed += 1));
-    load.land();
-
-    first.dispose();
-    expect(cache.stats).toEqual({ entries: 1, held: 1, idleBytes: 0 });
-    second.dispose();
-    expect(cache.stats.entries).toBe(0);
-    expect(freed).toBe(0);
-    cache.beginFrame();
-    expect(freed).toBe(1);
-  });
-
-  it('never flags a clone for upload once its hold is gone, though the image lands after', () => {
-    const loads = stubImages({ manual: true });
-    const cache = cacheOver(null, 0);
-    const gone = assertDefined(cache.holdTexture(BRICKS), 'a hold');
-    const kept = assertDefined(cache.holdTexture(BRICKS), 'a hold');
-    // Taken before the image exists: nothing to send yet.
-    expect(gone.texture.version).toBe(0);
-
-    gone.dispose();
-    assertDefined(loads[0], 'the load').land();
-
-    expect(gone.texture.version).toBe(0);
-    expect(kept.texture.version).toBeGreaterThan(0);
-    expect(cache.textureReady(BRICKS)).toBe(true);
-  });
-
-  it('is no hold at all for an id the project does not know', () => {
-    expect(cacheOver(null, 0).holdTexture(fixedId('asset', 'gone'))).toBeNull();
   });
 });
 
