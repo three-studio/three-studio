@@ -53,7 +53,7 @@ function crate(): PrefabDoc {
 function snapshot(): LaunchSnapshot {
   return {
     version: LAUNCH_SNAPSHOT_VERSION,
-    entry: { id: fixedId('scene', 'scene-1'), name: 'Level', scene: createStarterScene() },
+    entry: { id: fixedId('scene', 'scene-1'), name: 'Level', scene: createStarterScene(registries) },
     libraries: new Map([
       held(materialKind, new Map([[STONE, createMaterial('#777777')]])),
       held(samples.tuningKind, new Map([[SLOW, { ...samples.tuningOf(null), gain: 0 }]])),
@@ -125,7 +125,7 @@ describe('a launch snapshot, decoded where it arrives and received with its docu
       'entry.id: expected a scene id, found ""',
       'entry.name: expected a string, found 3',
     ]);
-    expect(faults(decodeLaunchSnapshotJson({ ...sent(), entry: { ...entry, sceneJson: createStarterScene() } }))[0]).toMatch(
+    expect(faults(decodeLaunchSnapshotJson({ ...sent(), entry: { ...entry, sceneJson: createStarterScene(registries) } }))[0]).toMatch(
       /^entry\.sceneJson: expected a string/,
     );
   });

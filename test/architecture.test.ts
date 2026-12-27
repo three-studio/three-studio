@@ -774,6 +774,8 @@ const TYPE_BLIND: ReadonlySet<string> = new Set([
   'packages/editor/src/commands/sceneCommands.ts',
   'packages/editor/src/state/tuning.ts',
   'packages/core/src/scene/componentRules.ts',
+  // What a first scene holds is what each part gives it.
+  'packages/core/src/scene/defaults.ts',
 ]);
 
 /** Unpack Model's files: the model's own operation, which names the model and moves the rest as each type declares. */

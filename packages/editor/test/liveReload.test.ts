@@ -66,7 +66,7 @@ const SLOW = fixedId('asset', 'slow');
 function snapshot(): LaunchSnapshot {
   return {
     version: LAUNCH_SNAPSHOT_VERSION,
-    entry: { id: fixedId('scene', 'scene-1'), name: 'Level 1', scene: createStarterScene() },
+    entry: { id: fixedId('scene', 'scene-1'), name: 'Level 1', scene: createStarterScene(registries) },
     libraries: new Map([
       held(materialKind, new Map([[STONE, createMaterial('#808080')]])),
       held(samples.tuningKind, new Map([[SLOW, samples.tuningOf(null)]])),

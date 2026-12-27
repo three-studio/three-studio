@@ -16,6 +16,7 @@ import {
   scenesPersistent,
   serializeScene,
   writeDocument,
+  type CoreRegistries,
   type EntityTemplate,
 } from '@three-studio/core';
 import { writeGlb } from '@three-studio/project/copies/glb';
@@ -61,7 +62,7 @@ export async function wholeProject() {
   const brickwork = writeDocument(registries, materialKind, { ...createMaterial(), colorMap: brick });
   await project.createDocument(materialKind.id, 'Brickwork', brickwork, material);
   const crate = createEntity('Crate', [{ ...meshType.create(), materialId: material }]);
-  const prefab = prefabFromEntities('Crate', sceneOf(crate), crate.entity.id);
+  const prefab = prefabFromEntities('Crate', sceneOf(registries, crate), crate.entity.id);
   await project.createDocument(prefabKind.id, 'Crate', writeDocument(registries, prefabKind, prefab), prefab.id);
 
   const tuningId = createAssetId();
@@ -69,7 +70,7 @@ export async function wholeProject() {
   await project.createDocument(samplesCore.tuningKind.id, 'Slow', writeDocument(registries, samplesCore.tuningKind, slow), tuningId);
 
   const added = async (name: string, entity: EntityTemplate) =>
-    (await project.createScene(name, serializeScene(registries, sceneOf(entity)))).scene.id;
+    (await project.createScene(name, serializeScene(registries, sceneOf(registries, entity)))).scene.id;
   await cli.place(createPrefabInstance(prefab.id));
   await cli.place({ ...samplesCore.runnerType.create(), programId: await idOf('assets/programs/Spin.program') });
   await cli.place({ ...samplesCore.relayType.create(), tuningId });
@@ -88,8 +89,8 @@ export async function wholeProject() {
   return cli;
 }
 
-function sceneOf(entity: EntityTemplate) {
-  const scene = createStarterScene();
+function sceneOf(registries: CoreRegistries, entity: EntityTemplate) {
+  const scene = createStarterScene(registries);
   insertEntity(scene, entity);
   return scene;
 }

@@ -47,6 +47,12 @@ export type SubsystemId = Id<'subsystem'>;
  */
 export type DrawingId = Id<'drawing'>;
 /**
+ * A starter's: what a core part puts in a project's first scene. Named with
+ * `fixedId('starter', …)`, as a subsystem is; no file or message carries one,
+ * so there is no check.
+ */
+export type StarterId = Id<'starter'>;
+/**
  * A contribution's to scripts: what a feature gives every script, `this.body`
  * physics', `this.audio` audio's. Named with `fixedId('scriptMembers', …)`, as
  * a subsystem is; no file or message carries one, so there is no check.

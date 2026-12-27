@@ -129,7 +129,7 @@ describe('the scenes a running game reaches', () => {
       ],
     });
     const reads: string[] = [];
-    const boss = createStarterScene();
+    const boss = createStarterScene(registries);
     boss.name = 'Boss';
     return {
       reads,

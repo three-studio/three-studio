@@ -230,7 +230,7 @@ export async function createProject(host: ProjectHost, name: string, directory: 
   // The document carries its own identity, and `startScene` adopts it rather
   // than a second id being minted here that could drift from the one in the
   // file.
-  const starter = createStarterScene();
+  const starter = createStarterScene(registries);
   const project: ProjectFile = {
     version: PROJECT_FORMAT_VERSION,
     name: trimmed,

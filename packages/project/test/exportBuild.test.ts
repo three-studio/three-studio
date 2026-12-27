@@ -130,7 +130,7 @@ async function makeProject(settings: SettingsJson = {}): Promise<{ projectPath: 
   // the exporter names no kind, and a module's ships as its own do.
   await writeAsset(projectPath, `${ASSETS_DIR}/signals/beep.signal`, SIGNAL_BEEP, 'sample.signal', { level: 0.5, lines: 12 });
 
-  const scene = createStarterScene();
+  const scene = createStarterScene(registries);
   const cube = createEntity('Cube', [{ ...meshType.create(), material: { ...createMaterial(), colorMap: TEX_USED } }]);
   insertEntity(scene, cube);
   // One image in both slots, which is the usual way a scene is lit.
@@ -182,7 +182,7 @@ async function setProjectSetting<T>(projectPath: string, setting: Setting<T>, va
 
 /** A scene written beside the main one, under `name`, its id handed back. */
 async function writeScene(projectPath: string, name: string, model?: AssetId): Promise<SceneId> {
-  const scene = createStarterScene();
+  const scene = createStarterScene(registries);
   scene.name = name;
   if (model !== undefined) {
     putComponent(scene, assertDefined([...scene.entities.keys()][0], 'the first entity'), { ...modelType.create(), assetId: model });
@@ -1509,7 +1509,7 @@ describe('what a scene needs beyond its slots', () => {
 
   it('ships the loading scene, listed in the profile or not', async () => {
     const { projectPath, templateRoot } = await makeProject();
-    const loading = createStarterScene();
+    const loading = createStarterScene(registries);
     loading.name = 'Loading';
     await writeFile(join(projectPath, SCENES_DIR, 'loading.scene.json'), serializeScene(registries, loading), 'utf8');
     await setProjectSetting(projectPath, scenesLoading, loading.id);
@@ -1717,7 +1717,7 @@ describe('the modules of the player a build carries', () => {
   it('are those of what its scenes hold and of a prefab only a program places, with what these need and what they load later', async () => {
     const { projectPath, templateRoot } = await makeProject();
     const post = createEntity('Post', [samplesCore.relayType.create()]);
-    const scene = createStarterScene();
+    const scene = createStarterScene(registries);
     insertEntity(scene, post);
     const prefab = await createPrefab(projectPath, prefabFromEntities('Post', scene, post.entity.id));
     await addProgram(projectPath, DOOR, 'x', { placed: prefab });
@@ -1761,7 +1761,7 @@ describe('a scene whose id is not a name', () => {
       registries,
       await readFile(join(projectPath, SCENES_DIR, 'main.scene.json'), 'utf8'),
     ), 'Scene file');
-    const evil = { ...JSON.parse(serializeScene(registries, createStarterScene())), id: '../../escaped' };
+    const evil = { ...JSON.parse(serializeScene(registries, createStarterScene(registries))), id: '../../escaped' };
     await writeFile(join(projectPath, SCENES_DIR, 'evil.scene.json'), JSON.stringify(evil), 'utf8');
 
     const result = await exportInto(

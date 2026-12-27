@@ -15,6 +15,7 @@ import { meshType } from './components/mesh';
 import { modelType } from './components/model';
 import { prefabInstanceType } from './components/prefabInstance';
 import type { ComponentDefinition } from './components/registry';
+import { basicsStarter } from './components/starter';
 import { waterType } from './components/water';
 import { combineDisposables, type Disposable } from './disposable';
 import { PROJECT_SETTINGS } from './project/settings';
@@ -54,12 +55,13 @@ const IMPORTERS: readonly AssetImporter[] = [
   new ShaderImporter(),
 ];
 
-/** Registers the kernel's component types, asset kinds, importers and settings. Disposing takes them out again. */
+/** Registers the kernel's component types, asset kinds, importers, settings and starter. Disposing takes them out again. */
 export function activateCore(registries: CoreRegistries): Disposable {
   return combineDisposables([
     ...COMPONENTS.map((definition) => registries.components.register(definition)),
     ...KERNEL_ASSET_KINDS.map((kind) => registries.assetKinds.register(kind)),
     ...IMPORTERS.map((importer) => registries.importers.register(importer)),
     ...[...PROJECT_SETTINGS, ...EDITOR_SETTINGS, ...DEVICE_SETTINGS, shortcutsBindings].map((setting) => registries.settings.register(setting)),
+    registries.starters.register(basicsStarter),
   ]);
 }

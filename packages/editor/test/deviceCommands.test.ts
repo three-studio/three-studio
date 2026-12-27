@@ -213,7 +213,7 @@ beforeEach(() => {
   seed(services.settings.store, { application: noOverrides() });
   install({});
   services.dialogs.cancel();
-  services.documents.load(createStarterScene());
+  services.documents.load(createStarterScene(registries));
   openProject(services);
 });
 

@@ -45,6 +45,7 @@ export type {
   ScriptMembersId,
   SettingId,
   SettingsCategoryId,
+  StarterId,
   SubsystemId,
   ToolbarItemId,
   ViewportToolId,
@@ -297,6 +298,9 @@ export type {
 } from './scene/schema';
 
 export { createEmptyScene, createStarterScene } from './scene/defaults';
+/* What a core part puts in a project's first scene. */
+export { defineStarter } from './scene/starter';
+export type { StarterDefinition } from './scene/starter';
 /* What a scene looks like before anything is placed in it, as its fields. */
 export { createEnvironment, decodeEnvironment, environmentAssets, environmentSchema } from './scene/environment';
 export { createEntity, createTransform } from './scene/entity';
