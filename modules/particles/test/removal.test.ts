@@ -10,7 +10,7 @@ import {
   unwrap,
 } from '@three-studio/core';
 import { particleEmitterType } from '@three-studio/particles/core';
-import { activateRuntime, bindScene, createRuntimeRegistries } from '@three-studio/runtime';
+import { SceneBinder, activateRuntime, createRuntimeRegistries } from '@three-studio/runtime';
 import { describe, expect, it } from 'vitest';
 import { sceneWith } from '../../../packages/core/test/fixtures';
 import { binderOptions } from '../../../packages/runtime/test/binders';
@@ -68,7 +68,8 @@ describe('a scene holding an emitter, in a build without the module', () => {
     activateRuntime(registries);
     const doc = unwrap(decodeScene(registries, text), 'Scene file');
 
-    const binder = bindScene(doc, binderOptions(registries));
+    const binder = new SceneBinder(binderOptions(registries));
+    binder.sync(doc);
 
     // The entity is there, as an empty one: nothing was built on it.
     expect(binder.getObject(emitterId)?.children).toEqual([]);

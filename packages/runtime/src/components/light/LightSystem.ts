@@ -17,7 +17,7 @@ import type { TextureHold } from '../../assets/AssetCache';
 import { batchesOf } from '../../MeshBatcher';
 import { ComponentSystem, type SystemContext, type SystemHandle } from '../../systems/ComponentSystem';
 import { ENTITY_ID_KEY } from '../../systems/identity';
-import type { Sun, SunSource } from '../../world/sun';
+import { sunOf, type Sun, type SunSource } from '../../world/sun';
 
 export interface LightHandle extends SystemHandle {
   light: Object3D;
@@ -93,7 +93,7 @@ export class LightSystem extends ComponentSystem<LightComponent, LightHandle> {
       cookie,
       mapId: component.mapId,
       sun,
-      provided: ctx.sun.provide(entityId, sun),
+      provided: sunOf(ctx).provide(entityId, sun),
       objects: [light],
     };
   }

@@ -10,7 +10,7 @@ import type { Group, Object3D, Renderer, Scene } from 'three/webgpu';
 import type { AssetCache } from '../assets/AssetCache';
 import type { StudioTime } from '../time/StudioTime';
 import type { CameraClaims } from '../world/cameras';
-import type { SunService } from '../world/sun';
+import type { SceneSlots } from '../world/slots';
 import type { ResourceArena } from './ResourceArena';
 
 /*
@@ -72,13 +72,8 @@ export interface SystemContext {
    * camera it holds.
    */
   readonly cameras: CameraClaims;
-  /**
-   * Where a component that shades itself takes its light from: a light
-   * entity's, or the scene's sky for `null`, each provided by what knows it —
-   * the light system as a light mounts, the environment as the scene's sky is
-   * read. Answers `null` when nothing provides it, and the caller falls back.
-   */
-  readonly sun: SunService;
+  /** What is behind the world, the image that lights it and its fog, claimed the same way: a world draws one of each. */
+  readonly slots: SceneSlots;
   /** What the world's builds share, and what is freed once the frame in flight is over. */
   readonly arena: ResourceArena;
   /**

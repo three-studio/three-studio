@@ -142,9 +142,8 @@ export class ProceduralSky {
   /**
    * The prefiltered radiance of this sky, capturing it if it has changed.
    *
-   * `null` before the device exists. `WebGPURenderer.init()` is async and a
-   * capture is six draw calls and a blur chain, so there is a window at startup
-   * where the honest answer is "not yet" — the next sync will have one.
+   * `null` on a renderer that has no device yet, a capture being six draw calls
+   * and a blur chain. A world is handed none: `createRenderer` awaits its device.
    */
   radiance(settings: SkySettings, renderer: Renderer): Texture | null {
     if (!renderer.hasInitialized()) return null;

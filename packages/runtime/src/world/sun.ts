@@ -1,4 +1,5 @@
 import type { Disposable, EntityId, Hex, Vec3 } from '@three-studio/core';
+import type { SystemContext } from '../systems/ComponentSystem';
 
 /** A direction to be lit from, and the colour of what is lighting. */
 export interface Sun {
@@ -17,8 +18,8 @@ export interface SunSource {
  * or the scene's sky for `null`.
  *
  * Provided by what knows each — a light as it mounts, the sky as the scene's
- * environment is read — and asked by what shades itself, water: so the binder
- * answers nothing about lights, and the world names no feature.
+ * environment is read — and asked by what shades itself, water: so neither the
+ * binder nor the world names any of them.
  */
 export class SunService {
   private readonly lights = new Map<EntityId, SunSource>();
@@ -47,4 +48,15 @@ export class SunService {
       },
     };
   }
+}
+
+const made = new WeakMap<SystemContext, SunService>();
+
+/** The suns of a world, made for the first that provides one or asks. */
+export function sunOf(ctx: SystemContext): SunService {
+  const known = made.get(ctx);
+  if (known !== undefined) return known;
+  const sun = new SunService();
+  made.set(ctx, sun);
+  return sun;
 }

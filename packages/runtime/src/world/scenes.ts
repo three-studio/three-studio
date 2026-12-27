@@ -1,10 +1,10 @@
 import type { Disposable, EntityId, EnvironmentDef, SceneDoc, SceneId } from '@three-studio/core';
-import { Group } from 'three/webgpu';
+import { Group, type Object3D } from 'three/webgpu';
 import type { SceneApi } from '../sceneApi';
 
 /*
- * Imported by `World.ts` and `cameras.ts`, importing neither: the claims ask
- * whether a camera hangs under a hidden scene, and the world makes the scenes.
+ * Imported by `World.ts`, `cameras.ts` and `slots.ts`, importing none of them:
+ * the claims ask which scene theirs hang in, and the world makes the scenes.
  */
 
 /**
@@ -21,6 +21,12 @@ export class SceneRoot extends Group {
     // It never moves, and composed at each walk it would have three walk again everything it holds.
     this.matrixAutoUpdate = false;
   }
+}
+
+/** The root of the scene `object` hangs in; `null` for what hangs in none, as everything does in the edit view. */
+export function sceneRootOf(object: Object3D): SceneRoot | null {
+  for (let at: Object3D | null = object; at !== null; at = at.parent) if (at instanceof SceneRoot) return at;
+  return null;
 }
 
 /**

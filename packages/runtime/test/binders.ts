@@ -9,7 +9,7 @@ import type { SystemContext } from '../src/systems/ComponentSystem';
 import { ResourceArena } from '../src/systems/ResourceArena';
 import { StudioTime } from '../src/time/StudioTime';
 import { CameraClaims } from '../src/world/cameras';
-import { SunService } from '../src/world/sun';
+import { SceneSlots } from '../src/world/slots';
 
 /*
  * What a world gives its binder, and its binder its systems, for the tests that
@@ -25,14 +25,15 @@ export function binderOptions(
   registries: SceneBinderOptions['registries'] & LoaderRegistries,
   own: Partial<SceneBinderOptions> = {},
 ): SceneBinderOptions {
+  const scene = own.scene ?? new Scene();
   return {
-    scene: new Scene(),
+    scene,
     mode: 'play',
     registries,
     assets: own.assets ?? noFiles(registries),
     settings: noOverrides(),
     cameras: new CameraClaims(),
-    sun: new SunService(),
+    slots: new SceneSlots(scene),
     time: new StudioTime(),
     ...own,
   };
@@ -46,8 +47,9 @@ export function binderOptions(
  * three's `time` node is left alone. Nothing provides a sun.
  */
 export function systemContext(registries: LoaderRegistries, own: Partial<SystemContext> = {}): SystemContext {
+  const scene = own.scene ?? new Scene();
   const ctx: SystemContext = {
-    scene: new Scene(),
+    scene,
     root: new Group(),
     renderer: null,
     assets: own.assets ?? noFiles(registries),
@@ -55,7 +57,7 @@ export function systemContext(registries: LoaderRegistries, own: Partial<SystemC
     settings: noOverrides(),
     time: new StudioTime(),
     cameras: new CameraClaims(),
-    sun: new SunService(),
+    slots: new SceneSlots(scene),
     arena: new ResourceArena(),
     attach: () => true,
     ...own,

@@ -18,7 +18,6 @@ import {
   type SceneDoc,
 } from '@three-studio/core';
 import { Group, type Intersection, type Object3D, type Renderer, type Scene } from 'three/webgpu';
-import { EnvironmentBinder } from './EnvironmentBinder';
 import type { AssetCache } from './assets/AssetCache';
 import type { ModelShape } from './assets/modelNodes';
 import type { Drawing, DrawingDefinition } from './drawings';
@@ -28,7 +27,7 @@ import { ENTITY_ID_KEY, resolveEntityId } from './systems/identity';
 import { ResourceArena } from './systems/ResourceArena';
 import type { StudioTime } from './time/StudioTime';
 import type { CameraClaims } from './world/cameras';
-import type { SunService } from './world/sun';
+import type { SceneSlots } from './world/slots';
 
 /**
  * Whether what a view holds still matches the document, element by element.
@@ -57,12 +56,11 @@ const NO_ENTITIES: ReadonlySet<EntityId> = new Set();
  *
  * This is a **coordinator**, not the whole layer. What a component draws
  * belongs to its system (`systems/`), what it holds on the GPU belongs to the
- * arena, pairing the two against the document belongs to the `Reconciler`,
- * everything that belongs to no entity at all — the background, the lighting,
- * the sky, the fog — belongs to `EnvironmentBinder`, and what draws beside the
- * systems, reading every mesh of the scene at once, to its drawing
- * (`drawings.ts`). What is left here is what none of them can answer alone: the
- * hierarchy of containers, and when each of them is told what.
+ * arena, pairing the two against the document belongs to the `Reconciler`, and
+ * what draws beside the systems — the environment, which is no entity's, the
+ * batches, which read every mesh at once — to its drawing (`drawings.ts`). What
+ * is left here is what none of them can answer alone: the hierarchy of
+ * containers, and when each of them is told what.
  *
  * Change detection is by object identity: immer preserves the identity of
  * anything a mutation did not touch, so a moved entity re-reads its transform
@@ -111,12 +109,9 @@ export interface SceneBinderOptions {
    */
   libraries?: Libraries | undefined;
   /**
-   * The device an analytic sky is captured on.
-   *
-   * Read once, into `EnvironmentBinder`, where it is `readonly`: the device has
-   * to be in hand before the environment is built, and that is now a property
-   * of the constructor rather than an order to remember. See constraint 2 on
-   * `bindScene`.
+   * The device, for what draws ahead of the frame: a sky captured into a cubemap
+   * takes six draw calls. Here, so that it is in hand before the first document
+   * is drawn, rather than an order to remember.
    */
   renderer?: Renderer | null | undefined;
   /**
@@ -125,11 +120,8 @@ export interface SceneBinderOptions {
    * is handed claims of its own that nothing reads.
    */
   cameras: CameraClaims;
-  /**
-   * Where what shades itself takes its light from: each light provides its own
-   * as it mounts, the environment the sky's. Its world's, handed in.
-   */
-  sun: SunService;
+  /** What is behind the scene, the image that lights it and its fog, claimed as the view is. Its world's, handed in. */
+  slots: SceneSlots;
   /**
    * The window's clock, which every node material and every system reads: made
    * by whoever owns the window's loop and handed in, never reached for, so two
@@ -149,35 +141,6 @@ export interface SceneBinderOptions {
    * Absent, or answering nothing, the binder's own root, as in the edit view.
    */
   rootOf?: ((entityId: EntityId) => Object3D | undefined) | undefined;
-}
-
-/**
- * Builds a binder and draws a document with it, in the order that works.
- *
- * The order is the reason this exists, and it is two constraints rather than a
- * preference. Each was paid for once:
- *
- * 1. **Libraries before the first sync.** A mesh is built synchronously, so a
- *    material table handed over later is handed over after every linked
- *    material has already fallen back to its embedded copy — silently, and
- *    looking merely wrong rather than broken.
- * 2. **Renderer before the environment.** Capturing an analytic sky into a
- *    cubemap is six draw calls, so the device has to be in hand before the
- *    environment is built and not merely before the first frame is drawn.
- *
- * The sky's sun is read at the start of each sync, before any entity: a water
- * lit by the sky reads it as it mounts.
- *
- * Written down here rather than left as the order of four statements in
- * `World`'s constructor, because it is a constraint on *this* class's methods:
- * a reader of `SceneBinder` should not have to find a caller to learn which of
- * its methods may not be called first.
- */
-export function bindScene(doc: SceneDoc, options: SceneBinderOptions): SceneBinder {
-  const binder = new SceneBinder(options);
-  binder.sync(doc);
-  binder.syncEnvironment(doc);
-  return binder;
 }
 
 export class SceneBinder {
@@ -217,7 +180,7 @@ export class SceneBinder {
   private readonly rootOf: ((entityId: EntityId) => Object3D | undefined) | undefined;
 
   constructor(options: SceneBinderOptions) {
-    const { scene, registries, renderer = null, assets, settings, time, cameras, sun } = options;
+    const { scene, registries, renderer = null, assets, settings, time, cameras, slots } = options;
     this.root.name = 'SceneRoot';
     // It never moves, and composed at each walk it would have three walk again everything it holds.
     this.root.matrixAutoUpdate = false;
@@ -234,7 +197,7 @@ export class SceneBinder {
       settings,
       time,
       cameras,
-      sun,
+      slots,
       arena: this.arena,
       attach: (entityId, handle, object) => {
         const taken = this.reconciler.attachLate(entityId, handle, object);
@@ -242,9 +205,6 @@ export class SceneBinder {
         return taken;
       },
     };
-    // Given the arena rather than one of its own: what it lets go of has to
-    // land in the same retire queue the systems use. See `ResourceArena`.
-    this.environment = new EnvironmentBinder(assets, this.arena, renderer, sun);
     this.drawings = [...registries.drawings.values()]
       .filter(({ only }) => only === undefined || only === options.mode)
       .map((definition) => definition.create(this.ctx));
@@ -280,7 +240,6 @@ export class SceneBinder {
    */
   remountNaming(assetIds: ReadonlySet<AssetId>): ReadonlySet<EntityId> {
     for (const drawing of this.drawings) drawing.reloaded?.(assetIds);
-    this.environment.remountNaming(assetIds);
 
     const touched = new Set<EntityId>();
     for (const [entityId, view] of this.reconciler.all()) {
@@ -325,8 +284,6 @@ export class SceneBinder {
    */
   draw(scene: SceneDoc, ids: ReadonlySet<EntityId>): void {
     for (const drawing of this.drawings) drawing.beforeSync?.(scene);
-    // Before the entities: a water lit by the sky reads its sun as it mounts.
-    this.environment.readSky(scene.environment);
 
     for (const id of ids) {
       const entity = scene.entities.get(id);
@@ -452,25 +409,6 @@ export class SceneBinder {
     }
   }
 
-  /**
-   * The background, the lighting, the sky and the fog — none of which is an
-   * entity, and all of which used to be here.
-   *
-   * Its own class rather than a region of this one: it shares the model cache
-   * and the retire queue with the projection and nothing else, and it holds a
-   * `Scene` where the projection holds a document. Declared as `readonly` so
-   * that "one binder, one scene" stays a property of both.
-   */
-  private readonly environment: EnvironmentBinder;
-
-  /**
-   * @param doc Only its `environment` is read; the whole document is taken so
-   *   that the call reads the same as `sync` at the site that pairs them.
-   */
-  syncEnvironment(doc: SceneDoc): void {
-    this.environment.sync(this.ctx.scene, doc.environment);
-  }
-
   getObject(entityId: EntityId): Object3D | undefined {
     return this.reconciler.view(entityId)?.container;
   }
@@ -543,7 +481,6 @@ export class SceneBinder {
     // The systems first, which give the drawings back what they put there.
     this.reconciler.clear(this.ctx);
     for (const drawing of [...this.drawings].reverse()) drawing.dispose();
-    this.environment.dispose();
     // Belt to the braces: every system released its share above, so the pools
     // are already empty unless a count went wrong — and everything up to here
     // retires rather than frees. Nothing is rendering any more, so there is

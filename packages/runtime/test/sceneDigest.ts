@@ -188,7 +188,7 @@ function digestEnvironment(scene: Scene): EnvironmentDigest {
     background: describeValue(scene.background),
     backgroundIntensity: scene.backgroundIntensity,
     // The `y` alone: the binder writes one angle into `(0, y, 0)` and never
-    // touches the other two — see `syncEnvironment`.
+    // touches the other two — see `SceneSlots.apply`.
     backgroundRotationY: scene.backgroundRotation.y,
     environment: describeValue(scene.environment),
     environmentIntensity: scene.environmentIntensity,

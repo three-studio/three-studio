@@ -118,6 +118,8 @@ async function drawnTwice(services: EditorServices, scene: SceneDoc) {
       world.frame(1 / 60);
       await projection.binder.whenLoaded();
       await new Promise((resolve) => setTimeout(resolve, 0));
+      // Both drawn, with what has landed.
+      for (const view of [projection.world, world]) view.prepareDraw();
     },
   };
 }

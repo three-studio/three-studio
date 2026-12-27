@@ -39,7 +39,9 @@ export type {
 export { LoadedScene, SceneRoot } from './world/scenes';
 export { EntityChannel } from './world/channel';
 export { CAMERA_PRIORITY, CameraClaims } from './world/cameras';
-export { SunService } from './world/sun';
+export { SceneSlots } from './world/slots';
+export type { Backdrop, ImageLight, SceneSlot, SlotClaim } from './world/slots';
+export { SunService, sunOf } from './world/sun';
 export type { Sun, SunSource } from './world/sun';
 /* What a game is built from, made and filled by each app's composition root. */
 export { activateRuntime, createRuntimeRegistries } from './registries';
@@ -54,7 +56,7 @@ export { defineDrawing } from './drawings';
 export type { Drawing, DrawingDefinition } from './drawings';
 export { Game } from './game/Game';
 export type { GameOptions, GameView, SceneLoad, SceneSource } from './game/Game';
-export { ENTITY_ID_KEY, SceneBinder, bindScene } from './SceneBinder';
+export { ENTITY_ID_KEY, SceneBinder } from './SceneBinder';
 export type { SceneBinderOptions } from './SceneBinder';
 export { isVisibleInHierarchy } from './MeshBatcher';
 export { Reconciler } from './Reconciler';

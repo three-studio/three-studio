@@ -16,6 +16,7 @@ import {
   type LightComponent,
   type MaterialDef,
   type MeshComponent,
+  type SceneDoc,
   type SettingsValues,
 } from '@three-studio/core';
 import {
@@ -854,6 +855,26 @@ describe('what a batch has to notice', () => {
   });
 });
 
+describe('the environment', () => {
+  it('is written again when another one comes, and by no other sync', () => {
+    const cube = createMeshEntity('box');
+    const day = sceneWith([cube]);
+    const binder = binderWith();
+    const { scene, slots } = binder.context;
+    const behind = (document: SceneDoc) => {
+      scene.background = null;
+      binder.sync(document);
+      slots.apply();
+      return scene.background;
+    };
+
+    expect(behind(day)).toMatchObject({ isColor: true });
+    // An entity edited, in the document whose environment is the same object.
+    expect(behind({ ...day, entities: new Map([[cube.entity.id, { ...cube.entity, name: 'Crate' }]]) })).toBeNull();
+    expect(behind({ ...day, environment: { ...day.environment, background: '#000011' } })).toMatchObject(new Color('#000011'));
+  });
+});
+
 const SKY_1 = fixedId('asset', 'sky-1');
 const SKY_2 = fixedId('asset', 'sky-2');
 
@@ -865,6 +886,59 @@ function skyScene(assetId: AssetId) {
   scene.environment.environmentMode = 'texture';
   scene.environment.environmentTexture = assetId;
   return scene;
+}
+
+/** A binder whose images land when the test says so, and what is drawn of the sky it is asked for. */
+function skies() {
+  const loads = stubImages({ manual: true });
+  const freed: string[] = [];
+  let version = 0;
+  const cache = new AssetCache(registries, {
+    resolver: { url: (assetId) => `studio-asset://project/${assetId}.png?v=${version}` },
+    idleBudgetBytes: 0,
+  });
+  const binder = binderWith(undefined, undefined, cache);
+  const { scene, slots } = binder.context;
+  /** What is behind the scene and what lights it, as the next frame draws them. */
+  const drawn = () => {
+    slots.apply();
+    return [scene.background, scene.environment];
+  };
+  return {
+    binder,
+    loads,
+    freed,
+    drawn,
+    /** The loads those two are drawn from. */
+    shown: () =>
+      drawn().map((image) => loads.findIndex(({ texture }) => image instanceof Texture && image.source === texture.source)),
+    ask: (assetId: AssetId) => binder.sync(skyScene(assetId)),
+    /** Lands the image asked `at`, and lets the binder hear of it. */
+    land: async (at: number) => {
+      const load = assertDefined(loads[at], `the load ${at}`);
+      load.texture.addEventListener('dispose', () => freed.push(load.url));
+      load.land();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    },
+    reload: (assetId: AssetId) => {
+      version += 1;
+      cache.invalidate(assetId);
+      binder.remountNaming(new Set([assetId]));
+    },
+    frame: () => {
+      binder.beginFrame();
+      cache.beginFrame();
+    },
+    stats: () => cache.stats,
+  };
+}
+
+/** The same, a sky up from its first load. */
+async function underSky() {
+  const sky = skies();
+  sky.ask(SKY_1);
+  await sky.land(0);
+  return sky;
 }
 
 /*
@@ -882,52 +956,26 @@ function skyScene(assetId: AssetId) {
  * rule below; the two caches are three's and cannot be asserted from here.
  */
 describe('an equirectangular image that is still decoding', () => {
-  it('leaves the background on its colour until the pixels have landed', () => {
-    const texture = new Texture();
-    vi.spyOn(AssetCache.prototype, 'holdTexture').mockReturnValue({ texture, dispose: () => {} });
-    const ready = vi.spyOn(AssetCache.prototype, 'textureReady').mockReturnValue(false);
-
-    const binder = binderWith({ url: () => 'studio-asset://project/sky.hdr' });
-    const target = binder.context.scene;
-    const scene = skyScene(SKY_1);
-
-    binder.syncEnvironment(scene);
+  it('leaves the background on its colour until the pixels have landed', async () => {
+    const { ask, land, drawn, shown } = skies();
+    ask(SKY_1);
     // Not the texture: handing it over now is what poisons three's caches with
     // a one-pixel image, and no later update takes that back.
-    expect(target.background).toBeInstanceOf(Color);
-    expect(target.environment).toBeNull();
+    expect(drawn()).toEqual([expect.any(Color), null]);
 
-    ready.mockReturnValue(true);
-    binder.syncEnvironment(scene);
-    expect(target.background).toBe(texture);
-    expect(target.environment).toBe(texture);
+    await land(0);
+    expect(shown()).toEqual([0, 0]);
   });
 
-  it('keeps showing the old sky while the next one decodes', () => {
-    const first = new Texture();
-    const second = new Texture();
-    vi.spyOn(AssetCache.prototype, 'holdTexture').mockImplementation((assetId) => ({
-      texture: assetId === SKY_1 ? first : second,
-      dispose: () => {},
-    }));
-    const ready = vi
-      .spyOn(AssetCache.prototype, 'textureReady')
-      .mockImplementation((assetId) => assetId === SKY_1);
-    vi.spyOn(AssetCache.prototype, 'whenTextureReady').mockResolvedValue(undefined);
-
-    const binder = binderWith({ url: () => 'studio-asset://project/sky.hdr' });
-    const target = binder.context.scene;
-    binder.syncEnvironment(skyScene(SKY_1));
-    expect(target.background).toBe(first);
+  it('keeps showing the old sky while the next one decodes', async () => {
+    const { ask, land, shown } = await underSky();
 
     // Switching to an image that has not arrived must not flash the clear
     // colour — the sky that is up stays up until there is one to replace it.
-    binder.syncEnvironment(skyScene(SKY_2));
-    expect(target.background).toBe(first);
-
-    ready.mockReturnValue(true);
-    binder.syncEnvironment(skyScene(SKY_2));
-    expect(target.background).toBe(second);
+    ask(SKY_2);
+    expect(shown()).toEqual([0, 0]);
+    await land(1);
+    expect(shown()).toEqual([1, 1]);
   });
 });
 
@@ -937,51 +985,6 @@ describe('an equirectangular image that is still decoding', () => {
  * scene was opened again, while every mesh around it changed.
  */
 describe('a sky whose image is loaded again', () => {
-  /** A sky up from its first load, and what tells the binder that its asset was reloaded. */
-  async function underSky() {
-    const loads = stubImages({ manual: true });
-    const freed: string[] = [];
-    let version = 0;
-    const cache = new AssetCache(registries, {
-      resolver: { url: (assetId) => `studio-asset://project/${assetId}.png?v=${version}` },
-      idleBudgetBytes: 0,
-    });
-    const binder = binderWith(undefined, undefined, cache);
-    const target = binder.context.scene;
-    binder.syncEnvironment(skyScene(SKY_1));
-
-    /** Lands the image asked `at`, and lets the binder hear of it. */
-    const land = async (at: number) => {
-      const load = assertDefined(loads[at], `the load ${at}`);
-      load.texture.addEventListener('dispose', () => freed.push(load.url));
-      load.land();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    };
-    await land(0);
-    return {
-      binder,
-      target,
-      loads,
-      freed,
-      land,
-      reload: (assetId: AssetId) => {
-        version += 1;
-        cache.invalidate(assetId);
-        binder.remountNaming(new Set([assetId]));
-      },
-      /** The loads its background and its light are drawn from. */
-      shown: () =>
-        [target.background, target.environment].map((image) =>
-          loads.findIndex(({ texture }) => image instanceof Texture && image.source === texture.source),
-        ),
-      frame: () => {
-        binder.beginFrame();
-        cache.beginFrame();
-      },
-      stats: () => cache.stats,
-    };
-  }
-
   it('keeps the one that is up until the new one has landed, then gives it back', async () => {
     const { loads, freed, land, reload, shown, frame, stats } = await underSky();
     expect(shown()).toEqual([0, 0]);
@@ -1014,13 +1017,14 @@ describe('a sky whose image is loaded again', () => {
   });
 
   it('is left as it is by another asset’s reload', async () => {
-    const { target, loads, reload } = await underSky();
-    const { background, environment } = target;
+    const { loads, reload, drawn } = await underSky();
+    const [background, environment] = drawn();
     reload(SKY_2);
     expect(loads).toHaveLength(1);
-    // That very texture, not a copy of it: three prefilters a light again for each.
-    expect(target.background).toBe(background);
-    expect(target.environment).toBe(environment);
+    // Those very textures, not copies of them: three prefilters a light again for each.
+    const [behind, light] = drawn();
+    expect(behind).toBe(background);
+    expect(light).toBe(environment);
   });
 
   it('gives back every load, one under way included, when the binder goes', async () => {

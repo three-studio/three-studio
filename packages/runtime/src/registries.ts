@@ -21,6 +21,7 @@ import { meshSystem } from './components/mesh';
 import { modelSystem } from './components/model';
 import { waterSystem } from './components/water';
 import type { DrawingDefinition } from './drawings';
+import { environment } from './EnvironmentBinder';
 import { batches } from './MeshBatcher';
 import type { ScriptMembersDefinition } from './scripting/members';
 import { scriptsSubsystem } from './scripting/ScriptWorld';
@@ -64,7 +65,7 @@ const SYSTEMS: readonly SystemDefinition[] = [
 ];
 
 /** What the kernel draws beside its systems, each at the rank it declares. */
-const DRAWINGS: readonly DrawingDefinition[] = [materials, batches];
+const DRAWINGS: readonly DrawingDefinition[] = [materials, environment, batches];
 
 /**
  * The kernel's subsystems, each at the rank it declares. The scripts' and the

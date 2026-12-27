@@ -46,7 +46,7 @@ import {
   type Object3D,
   type Renderer,
 } from 'three/webgpu';
-import { SceneBinder, bindScene } from '../SceneBinder';
+import { SceneBinder } from '../SceneBinder';
 import type { AssetCache } from '../assets/AssetCache';
 import type { DrawingDefinition } from '../drawings';
 import type { InputOptions } from '../input/Input';
@@ -58,7 +58,7 @@ import { CameraClaims } from './cameras';
 import { ScreenLayers } from './screen';
 import { SubsystemMounts, type MountHooks } from './mounts';
 import { LoadedScene } from './scenes';
-import { SunService } from './sun';
+import { SceneSlots } from './slots';
 
 /**
  * The parts of a frame a subsystem can claim, in the order a frame runs them:
@@ -346,10 +346,10 @@ export class World {
    * one rule (`setAspect`).
    */
   readonly cameras = new CameraClaims();
+  /** What is behind the world, the image that lights it and its fog: one of each, claimed as the view is. */
+  readonly slots = new SceneSlots(this.scene);
   /** What the world lays over the view it is drawn in — the touch sticks, a UI —, placed by the host showing it. */
   readonly screen = new ScreenLayers();
-  /** What a surface that shades itself is lit by: a light, as it mounts, or the scene's sky. */
-  readonly sun = new SunService();
   /**
    * One tick, in seconds: the project's fixed step.
    *
@@ -454,7 +454,7 @@ export class World {
       libraries: this.libraries,
       renderer: options.renderer,
       cameras: this.cameras,
-      sun: this.sun,
+      slots: this.slots,
       time: options.time,
       // A model lands after the sync that mounted it: what a subsystem built
       // from the entity's objects — a mesh collider — is built again from it.
@@ -468,13 +468,9 @@ export class World {
           : undefined,
       rootOf: mode === 'play' ? (entityId: EntityId) => this.topLevel.get(entityId)?.root : undefined,
     };
-    if (mode === 'edit') {
-      // Drawn at once, in the order `bindScene` writes down.
-      this.binder = bindScene(this.document, binderOptions);
-    } else {
-      // Empty: each scene is drawn under its own root as it loads.
-      this.binder = new SceneBinder(binderOptions);
-    }
+    this.binder = new SceneBinder(binderOptions);
+    // In Play each scene is drawn under its own root, as it loads.
+    if (mode === 'edit') this.binder.sync(this.document);
     this.fixedStep = fixedStepOf(options.settings.get(simulationFixedRate));
     this.maxSubsteps = options.settings.get(simulationMaxSubsteps);
   }
@@ -721,7 +717,18 @@ export class World {
     if (!this.loaded.includes(scene)) throw new Error(`setActiveScene: scene "${scene.name}" is not loaded`);
     this.active = scene;
     this.document.environment = scene.environment;
-    this.binder.syncEnvironment(this.document);
+    // No entity of it changed.
+    this.binder.sync(this.document, new Set());
+    this.rankScenes();
+  }
+
+  /** The view and the slots chosen again: a scene came up, went, or was made the active one. */
+  private rankScenes(): void {
+    this.cameras.refresh();
+    const up = this.loaded.filter(({ started }) => started);
+    // Stable: the others stay in the order they were loaded.
+    up.sort((a, b) => Number(b === this.active) - Number(a === this.active));
+    this.slots.refresh(up.map(({ root }) => root));
   }
 
   /**
@@ -749,7 +756,7 @@ export class World {
     this.passOver(new Set(scene.order));
     scene.isStarted = true;
     for (const subsystem of this.subsystems) subsystem.start?.();
-    this.cameras.refresh();
+    this.rankScenes();
     if (this.active !== null) this.diagnose();
   }
 
@@ -790,7 +797,7 @@ export class World {
     if (this.active === scene) this.active = null;
     scene.giveHoldsBack();
     scene.failed(new Error(`Scene "${scene.name}" was unloaded before it was ready.`));
-    this.cameras.refresh();
+    this.rankScenes();
   }
 
   /**
@@ -844,7 +851,7 @@ export class World {
    * Says what is wrong with the world once a scene has started: the types
    * nothing here defines, then what the drawing side found — two main cameras,
    * no light —, then each subsystem in the order it was built, then the view,
-   * which nothing may have claimed.
+   * which nothing may have claimed, and the slots, which several may have.
    *
    * An app takes its modules one by one, and a scene made with one it did not
    * take reads whole: its component is kept as found and nothing mounts it.
@@ -862,6 +869,7 @@ export class World {
       for (const problem of subsystem.diagnose?.() ?? []) this.warn(problem);
     }
     for (const problem of this.cameras.diagnose()) this.warn(problem);
+    for (const problem of this.slots.diagnose()) this.warn(problem);
   }
 
   /**
@@ -939,13 +947,14 @@ export class World {
   }
 
   /**
-   * Brings the graph to where the host is about to draw it: the world matrix of
-   * what moved, in one walk whatever the passes that draw it, then what each
-   * drawing makes of those, the batches' copies. Before every draw, a game held
-   * still included, which shows what was changed while it was:
+   * Brings the graph to where the host is about to draw it: the slots chosen, the
+   * world matrix of what moved, in one walk whatever the passes that draw it,
+   * then what each drawing makes of those, the batches' copies. Before every
+   * draw, a game held still included, which shows what was changed while it was:
    * `RenderHost.drawWorld` calls it, for every host.
    */
   prepareDraw(): void {
+    this.slots.apply();
     this.scene.updateMatrixWorld();
     this.binder.prepareDraw();
   }

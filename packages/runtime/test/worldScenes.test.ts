@@ -214,7 +214,8 @@ describe('scenes in one world', () => {
 
   it('draws the active scene’s environment, and lights a building scene’s water by its own sky', async () => {
     const world = await playing([], []);
-    const plain = scene('Plain', []);
+    const pond = createWaterEntity();
+    const plain = scene('Plain', [pond]);
     const water = createWaterEntity();
     const sea = scene('Sea', [water]);
     sea.environment = { ...sea.environment, sky: { ...plain.environment.sky, elevation: 45, azimuth: 90 } };
@@ -223,12 +224,17 @@ describe('scenes in one world', () => {
     world.startScene(first);
 
     const second = await loaded(world, sea);
-    const surface = world.binder.getObject(water.entity.id)?.children.find((child) => child instanceof WaterSurface);
-    if (!(surface instanceof WaterSurface)) throw new Error('The water drew no surface.');
-    const [x, y, z] = skySunDirection(sea.environment.sky);
-    expect(surface.sunDirection.value.toArray().map((value) => +value.toFixed(6))).toEqual(
-      [x, y, z].map((value) => +value.toFixed(6)),
-    );
+    const rounded = (direction: readonly number[]) => direction.map((value) => +value.toFixed(6));
+    const sunOn = ({ entity }: EntityTemplate) => {
+      const surface = world.binder.getObject(entity.id)?.children.find((child) => child instanceof WaterSurface);
+      if (!(surface instanceof WaterSurface)) throw new Error('The water drew no surface.');
+      return rounded(surface.sunDirection.value.toArray());
+    };
+    expect(sunOn(water)).toEqual(rounded(skySunDirection(sea.environment.sky)));
+    // One of the scene playing, changed meanwhile, reads its own sky.
+    for (const component of pond.components) world.putComponent(pond.entity.id, { ...component });
+    world.frame(STEP);
+    expect(sunOn(pond)).toEqual(rounded(skySunDirection(plain.environment.sky)));
     expect(world.document.environment).toBe(plain.environment);
 
     world.startScene(second);

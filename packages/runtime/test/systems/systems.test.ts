@@ -1,4 +1,4 @@
-import { createCamera, createEnvironment, createLightEntity, createMaterial, createMeshComponent, materialKind, modelType, fixedId, renderingShadowMapSize, waterType, type AssetId, type CameraComponent, type LightComponent, type MeshComponent, type ModelComponent } from '@three-studio/core';
+import { createCamera, createEmptyScene, createEnvironment, createLightEntity, createMaterial, createMeshComponent, materialKind, modelType, fixedId, renderingShadowMapSize, waterType, type AssetId, type CameraComponent, type LightComponent, type MeshComponent, type ModelComponent } from '@three-studio/core';
 import {
   BoxGeometry,
   DirectionalLight,
@@ -10,13 +10,12 @@ import {
   PerspectiveCamera,
   ProjectorLight,
   RectAreaLight,
-  Scene,
   type Object3D,
 } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AssetCache } from '../../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../../src/assets/AssetResolver';
-import { EnvironmentBinder } from '../../src/EnvironmentBinder';
+import { environment } from '../../src/EnvironmentBinder';
 import { CameraSystem } from '../../src/components/camera/CameraSystem';
 import type { SystemContext } from '../../src/systems/ComponentSystem';
 import { ENTITY_ID_KEY } from '../../src/systems/identity';
@@ -31,7 +30,7 @@ import { held, settingsWith } from '../../../core/test/fixtures';
 import { serveModels, stubImages } from '../assetFixtures';
 import { systemContext } from '../binders';
 import { builtInRegistries } from '../registries';
-import { SunService } from '../../src/world/sun';
+import { sunOf } from '../../src/world/sun';
 
 const registries = builtInRegistries();
 
@@ -736,7 +735,7 @@ describe('the water system', () => {
   it('takes the sun the scene resolves — the sky\'s, a light\'s, else the sky\'s — or its own', () => {
     const sun = { direction: [0, 1, 0] as [number, number, number], color: '#ff0000' };
     const { ctx } = context();
-    ctx.sun.provide(null, { sun: () => sun });
+    sunOf(ctx).provide(null, { sun: () => sun });
     const system = new WaterSystem();
 
     const linked = system.mount(LAKE, waterType.create(), ctx);
@@ -810,8 +809,11 @@ describe('every holder', () => {
     const gobo = lights.mount(PROJECTOR, { ...projector, mapId: STONE }, ctx);
     const water = new WaterSystem();
     const lake = water.mount(LAKE, { ...waterType.create(), normalMapId: STONE }, ctx);
-    const environment = new EnvironmentBinder(assets, arena, null, new SunService());
-    environment.sync(new Scene(), { ...createEnvironment(), backgroundMode: 'texture', backgroundTexture: STONE });
+    const sky = environment.create(ctx);
+    sky.afterSync?.({
+      ...createEmptyScene(),
+      environment: { ...createEnvironment(), backgroundMode: 'texture', backgroundTexture: STONE },
+    });
     await models.whenLoaded();
     // Two slots of the private material, two of the asset's — which the model
     // draws too, without a hold of its own — the model, the cookie, the normal
@@ -823,7 +825,7 @@ describe('every holder', () => {
     models.unmount(chair, ctx);
     lights.unmount(gobo, ctx);
     water.unmount(lake, ctx);
-    environment.dispose();
+    sky.dispose();
     // The model is given back at once; a texture goes through the arena, since
     // the frame in flight may still be sampling it.
     expect(assets.stats.held).toBe(7);

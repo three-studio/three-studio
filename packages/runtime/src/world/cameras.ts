@@ -1,6 +1,6 @@
 import type { Disposable } from '@three-studio/core';
 import { OrthographicCamera, PerspectiveCamera, type Camera } from 'three/webgpu';
-import { SceneRoot } from './scenes';
+import { sceneRootOf } from './scenes';
 
 /**
  * How strongly each kind of camera claims the view. Something driving the view
@@ -90,20 +90,13 @@ export class CameraClaims {
     if (this.winner !== undefined) return this.winner;
     let winner: Claim | null = null;
     for (const claim of this.claims) {
-      if (underHiddenScene(claim.viewpoint)) continue;
+      // Its scene is built and not started.
+      if (sceneRootOf(claim.viewpoint)?.visible === false) continue;
       if (winner === null || claim.priority > winner.priority) winner = claim;
     }
     this.winner = winner;
     return winner;
   }
-}
-
-/** Whether a scene root above `camera` is hidden: its scene is built and not started. */
-function underHiddenScene(camera: Camera): boolean {
-  for (let at = camera.parent; at !== null; at = at.parent) {
-    if (at instanceof SceneRoot && !at.visible) return true;
-  }
-  return false;
 }
 
 function fit(camera: Camera, aspect: number): void {

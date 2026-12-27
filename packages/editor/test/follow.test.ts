@@ -182,6 +182,21 @@ describe('the edit world following the active document', () => {
     expect(forgetRenderLists).toHaveBeenCalledTimes(1);
   });
 
+  it('draws an environment edited, which no entity holds', async () => {
+    const { services, projection, follow } = await editViewOf(sceneWith([createMeshEntity('box')]));
+    const drawn = () => {
+      projection.world.prepareDraw();
+      return projection.scene.background;
+    };
+    expect(drawn()).not.toMatchObject(new Color('#102030'));
+
+    services.documents.mutate('Edit Background', (draft) => {
+      draft.environment.background = '#102030';
+    });
+    await follow();
+    expect(drawn()).toMatchObject(new Color('#102030'));
+  });
+
   it('has what names a material wear it when the table changes, and reads no entity again', async () => {
     const linked = createEntity('Linked', [{ ...createMeshComponent('box'), materialId: BRASS }]);
     const { services, projection, follow } = await editViewOf(sceneWith([linked, createMeshEntity('box')]));

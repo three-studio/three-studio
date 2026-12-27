@@ -221,7 +221,6 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
     // carries a marker means reading the entity table, which is exactly the scan the
     // component tables kept out of the frame loop. What runs per frame is only the placing.
     overlay.sync(drawn, merged);
-    if (changes.environment) binder.syncEnvironment(drawn);
 
     // A scene with no lights of its own would render black, which reads as a
     // bug rather than as "you have not added a light yet".

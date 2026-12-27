@@ -22,13 +22,13 @@ import { NULL_ASSET_RESOLVER } from '../src/assets/AssetResolver';
 import { AssetCache } from '../src/assets/AssetCache';
 import { Input } from '../src/input/Input';
 import { inputOf } from '../src/input/inputOf';
-import { bindScene } from '../src/SceneBinder';
+import { SceneBinder } from '../src/SceneBinder';
 import { Behaviour } from '../src/scripting/ScriptApi';
 import { WaterSurface } from '../src/systems/WaterSurface';
 import { CAMERA_PRIORITY, CameraClaims } from '../src/world/cameras';
 import { StudioTime } from '../src/time/StudioTime';
 import { EntityChannel } from '../src/world/channel';
-import { SunService } from '../src/world/sun';
+import { SunService, sunOf } from '../src/world/sun';
 import { World, type Phase, type Subsystem, type SubsystemDefinition } from '../src/world/World';
 import { binderOptions } from './binders';
 import { builtInRegistries, sampledRegistries, subsystemsOf } from './registries';
@@ -529,7 +529,6 @@ describe('the sun', () => {
 
   it('follows a light that turns and changes colour, and lights the water linked to it or to the sky', () => {
     const registries = builtInRegistries();
-    const sun = new SunService();
     const lamp = createLightEntity('directional');
     lamp.entity.transform.rotation = [0, Math.PI / 2, 0];
     const lit = createWaterEntity();
@@ -539,8 +538,10 @@ describe('the sun', () => {
       if (component.type === 'water') component.sun = { kind: 'light', entity: lamp.entity.id };
     }
     const document = sceneWith([lamp, lit, skyLit]);
-    const binder = bindScene(document, binderOptions(registries, { settings: settingsWith([renderingBatching, false]), sun }));
+    const binder = new SceneBinder(binderOptions(registries, { settings: settingsWith([renderingBatching, false]) }));
     onTestFinished(() => binder.dispose());
+    binder.sync(document);
+    const sun = sunOf(binder.context);
     const surfaceOf = (entityId: EntityId) => {
       const surface = binder.getObject(entityId)?.children.find((child) => child instanceof WaterSurface);
       if (!(surface instanceof WaterSurface)) throw new Error('The water drew no surface.');
@@ -552,7 +553,7 @@ describe('the sun', () => {
     expect(turned?.color).toBe('#ff8800');
     expect(surfaceOf(lit.entity.id).sunDirection.value.x).toBeCloseTo(1);
     expect(surfaceOf(lit.entity.id).sunColor.value.getHexString()).toBe('ff8800');
-    // Mounted before the environment was synced, and still lit by the sky.
+    // Mounted before the environment is claimed, and still lit by the sky.
     const [x, y, z] = skySunDirection(document.environment.sky);
     expect(surfaceOf(skyLit.entity.id).sunDirection.value.toArray().map((value) => +value.toFixed(6))).toEqual(
       [x, y, z].map((value) => +value.toFixed(6)),
