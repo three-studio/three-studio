@@ -1,91 +1,19 @@
 import type { Disposable } from '@three-studio/core';
-import type { BufferGeometry, MeshStandardNodeMaterial } from 'three/webgpu';
-import type { TextureHold } from '../assets/AssetCache';
+import type { BufferGeometry } from 'three/webgpu';
 
 /**
- * Resources held by several meshes at once, freed when the last one lets go.
+ * The geometries of a world's builds, and when what any of them held on the GPU
+ * is actually freed.
  *
- * A thousand instances of one prefab used to mean a thousand copies of the same
- * box — the reference model was chosen precisely so they would not be, and
- * without this the saving stopped at the document. Reference counted rather than
- * cached-and-never-freed: a geometry is only cheap while something needs it.
- */
-class SharedPool<T extends Disposable> {
-  private readonly entries = new Map<string, { value: T; refs: number }>();
-
-  /**
-   * @param free How to let go of a value. The arena hands in its retire queue
-   *   rather than letting the pool call `dispose` itself: freeing a buffer the
-   *   frame in flight is still reading is a crash, not a dropped frame.
-   */
-  constructor(private readonly free: (value: T) => void) {}
-
-  acquire(key: string, make: () => T): T {
-    const existing = this.entries.get(key);
-    if (existing) {
-      existing.refs += 1;
-      return existing.value;
-    }
-    const value = make();
-    this.entries.set(key, { value, refs: 1 });
-    return value;
-  }
-
-  /** Swaps what a key holds, for a shared material edited in place. */
-  replace(key: string, value: T): void {
-    const entry = this.entries.get(key);
-    if (!entry) return;
-    this.free(entry.value);
-    entry.value = value;
-  }
-
-  peek(key: string): T | undefined {
-    return this.entries.get(key)?.value;
-  }
-
-  release(key: string): void {
-    const entry = this.entries.get(key);
-    if (!entry) return;
-    entry.refs -= 1;
-    if (entry.refs > 0) return;
-    this.free(entry.value);
-    this.entries.delete(key);
-  }
-
-  get size(): number {
-    return this.entries.size;
-  }
-
-  disposeAll(): void {
-    for (const entry of this.entries.values()) this.free(entry.value);
-    this.entries.clear();
-  }
-}
-
-/** A material and its texture slots' holds, freed together. */
-export class SharedMaterial implements Disposable {
-  readonly material: MeshStandardNodeMaterial;
-  readonly textures: readonly TextureHold[];
-
-  constructor(built: { material: MeshStandardNodeMaterial; textures: readonly TextureHold[] }) {
-    this.material = built.material;
-    this.textures = built.textures;
-  }
-
-  /** Each hold disposes its own texture, then gives the image back to the cache. */
-  dispose(): void {
-    this.material.dispose();
-    for (const hold of this.textures) hold.dispose();
-  }
-}
-
-/**
- * Where GPU resources are pooled, and when they are actually freed.
+ * One owner and one policy, which is what this used to lack: "who frees this,
+ * and when" had to be reassembled from four places of the binder every time it
+ * mattered — and it mattered for two of the twelve bugs.
  *
- * One owner and one policy, which is what this used to lack: the pools were
- * fields of `SceneBinder` and the release queue was three methods further down,
- * so "who frees this, and when" had to be reassembled from four places every
- * time it mattered — and it mattered for two of the twelve bugs.
+ * A geometry is held by every mesh of its shape and freed when the last one lets
+ * go. A thousand instances of one prefab used to mean a thousand copies of the
+ * same box: the reference model was chosen precisely so they would not be, and
+ * the saving stopped at the document. Counted rather than kept for ever: a
+ * geometry is only cheap while something needs it.
  *
  * **The queue is paced on the frame, never on the sync.** That is the cadence, and the
  * comment it replaced claimed the queue was "a frame old now" — true only if
@@ -97,44 +25,30 @@ export class SharedMaterial implements Disposable {
  * retired just before pressing Play stayed resident for the whole session.
  */
 export class ResourceArena {
-  private readonly geometries = new SharedPool<BufferGeometry>((value) => this.retire(value));
-  private readonly materials = new SharedPool<SharedMaterial>((value) => this.retire(value));
+  /** By what shapes it, and how many draw it. */
+  private readonly geometries = new Map<string, { readonly geometry: BufferGeometry; refs: number }>();
   /** GPU objects waiting for the frame that may still be holding them. */
   private readonly retired: Disposable[] = [];
 
+  /** The geometry `key` shapes, made for the first that asks. Each gives it back once, by its key. */
   geometry(key: string, make: () => BufferGeometry): BufferGeometry {
-    return this.geometries.acquire(key, make);
+    const held = this.geometries.get(key);
+    if (held !== undefined) {
+      held.refs += 1;
+      return held.geometry;
+    }
+    const geometry = make();
+    this.geometries.set(key, { geometry, refs: 1 });
+    return geometry;
   }
 
   releaseGeometry(key: string): void {
-    this.geometries.release(key);
-  }
-
-  material(key: string, make: () => SharedMaterial): SharedMaterial {
-    return this.materials.acquire(key, make);
-  }
-
-  /** What the pool holds without taking a reference. */
-  peekMaterial(key: string): SharedMaterial | undefined {
-    return this.materials.peek(key);
-  }
-
-  /**
-   * Swaps the material an asset id resolves to.
-   *
-   * Called from exactly one place — the pass that reconciles the material
-   * library — and that is the whole of it. Each mesh used to decide this for
-   * itself against its own stale `previous`: for N meshes on one asset, N of
-   * them took the "the definition changed" branch, and each `replace` frees
-   * whatever the key currently holds. Mesh 1 built M2 and retired M1, mesh 2
-   * built M3 and retired **M2** — the material mesh 1 had just adopted.
-   */
-  replaceMaterial(key: string, value: SharedMaterial): void {
-    this.materials.replace(key, value);
-  }
-
-  releaseMaterial(key: string): void {
-    this.materials.release(key);
+    const held = this.geometries.get(key);
+    if (held === undefined) return;
+    held.refs -= 1;
+    if (held.refs > 0) return;
+    this.geometries.delete(key);
+    this.retire(held.geometry);
   }
 
   /**
@@ -156,19 +70,19 @@ export class ResourceArena {
   }
 
   /** Distinct pooled resources, for tests and for the stats overlay. */
-  get sizes(): { geometries: number; materials: number } {
-    return { geometries: this.geometries.size, materials: this.materials.size };
+  get sizes(): { geometries: number } {
+    return { geometries: this.geometries.size };
   }
 
   /**
-   * Frees everything, pools and queue alike.
+   * Frees everything, geometries and queue alike.
    *
    * Last in `dispose()`, because everything above it retires rather than frees.
    * Nothing is rendering any more, so there is nothing left to wait for.
    */
   disposeAll(): void {
-    this.geometries.disposeAll();
-    this.materials.disposeAll();
+    for (const { geometry } of this.geometries.values()) this.retire(geometry);
+    this.geometries.clear();
     this.flush();
   }
 }

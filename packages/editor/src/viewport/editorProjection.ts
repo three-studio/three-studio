@@ -189,25 +189,19 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
      * point of carrying it separately.
      *
      * Editing a material or a prefab touches no entity, yet changes what is
-     * drawn — the expansion reads the prefab table as well as the document. It
-     * used to be handled by two out-of-band `binder.sync(expandedScene().scene)`
-     * calls with no dirty set at all, i.e. a full reconcile per material tint;
-     * and the assets service's `refresh` fires both in one microtask, so the
-     * second freed what the first had retired.
-     *
-     * A material edit names no entity, and it does not have to: the binder knows
-     * exactly which bindings it just invalidated and hands them back. A prefab
-     * edit is the other case. It changes what the *expansion produces*, so
-     * entities appear and vanish and there is nothing to name: the pass stays
-     * full. Which is why the prefabs are compared apart.
+     * drawn. A material is brought up to date by the drawing that holds it, and
+     * no entity is read again: a full reconcile per material tint is what it
+     * once cost. A prefab changes what the *expansion produces*, so entities
+     * appear and vanish and there is nothing to name: the pass is full. Which
+     * is why the prefabs are compared apart.
      */
-    const invalidated = new Set<EntityId>(librariesMoved ? binder.setLibraries(libraries) : []);
+    if (librariesMoved) binder.setLibraries(libraries);
     // What names an asset applied anew, mounted again — the cache forgot it
     // when it was applied, so it loads afresh —, and synced with the rest.
-    if (reloaded !== null) for (const id of binder.remountNaming(reloaded)) invalidated.add(id);
+    const remounted = reloaded === null ? [] : binder.remountNaming(reloaded);
 
     const dirty = prefabsMoved ? undefined : expandDirty(entities, sources, expanded.sources);
-    const merged = dirty === undefined ? undefined : new Set([...dirty, ...invalidated]);
+    const merged = dirty === undefined ? undefined : new Set([...dirty, ...remounted]);
     // Recorded after the dirty set is built: a deleted instance is only in the
     // previous expansion, and that is where its contents are named.
     sources = expanded.sources;

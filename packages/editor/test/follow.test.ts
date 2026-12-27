@@ -18,6 +18,7 @@ import {
 } from '@three-studio/core';
 import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
+import { Color, Mesh } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
 import { serveModels } from '../../runtime/test/assetFixtures';
@@ -181,16 +182,21 @@ describe('the edit world following the active document', () => {
     expect(forgetRenderLists).toHaveBeenCalledTimes(1);
   });
 
-  it('re-binds what links a material when the table changes, without a full pass', async () => {
+  it('has what names a material wear it when the table changes, and reads no entity again', async () => {
     const linked = createEntity('Linked', [{ ...createMeshComponent('box'), materialId: BRASS }]);
-    const own = createMeshEntity('box');
-    const { services, projection, follow } = await editViewOf(sceneWith([linked, own]));
+    const { services, projection, follow } = await editViewOf(sceneWith([linked, createMeshEntity('box')]));
     const sync = vi.spyOn(projection.binder, 'sync');
+    const worn = () => {
+      const [mesh] = projection.binder.getObject(linked.entity.id)?.children ?? [];
+      return mesh instanceof Mesh ? mesh.material : undefined;
+    };
+    const own = worn();
 
     seedDocuments(services.assets, materialKind, new Map([[BRASS, createMaterial('#b58a3c')]]));
     await follow();
 
-    expect(sync).toHaveBeenCalledTimes(1);
-    expect(sync.mock.calls[0]?.[1]).toEqual(new Set([linked.entity.id]));
+    expect(worn()).not.toBe(own);
+    expect(worn()).toMatchObject({ color: new Color('#b58a3c') });
+    expect(sync.mock.calls.map(([, dirty]) => dirty)).toEqual([new Set()]);
   });
 });

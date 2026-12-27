@@ -272,24 +272,6 @@ export class Reconciler {
     return [...this.systems.values()].flatMap((system) => system.diagnose?.() ?? []);
   }
 
-  /**
-   * Invalidates every build whose material comes from an asset, so each
-   * re-reads what the pool now holds.
-   *
-   * @returns The entity ids this touched, so the caller can sync exactly those.
-   */
-  entitiesUsingMaterialAssets(): Set<EntityId> {
-    const found = new Set<EntityId>();
-    for (const [entityId, view] of this.views) {
-      for (const mounted of view.mounted.values()) {
-        const asset = mounted.system.materialAsset?.(mounted.handle) ?? null;
-        if (asset !== null) found.add(entityId);
-      }
-    }
-    return found;
-  }
-
-
   private drop(view: EntityView, componentId: ComponentId, ctx: SystemContext): void {
     const mounted = view.mounted.get(componentId);
     if (!mounted) return;

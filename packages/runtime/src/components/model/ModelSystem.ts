@@ -1,10 +1,9 @@
-import { documentsOf, materialKind, type AssetId, type EntityId, type ModelComponent } from '@three-studio/core';
+import type { AssetId, EntityId, ModelComponent } from '@three-studio/core';
 import { Line, Mesh, Points, type Material, type Object3D } from 'three/webgpu';
 import type { ModelHold } from '../../assets/AssetCache';
+import { materialsOf, type MaterialHold } from '../../SharedMaterials';
 import { ComponentSystem, type SystemContext, type SystemHandle } from '../../systems/ComponentSystem';
 import { ENTITY_ID_KEY } from '../../systems/identity';
-import { buildMaterial } from '../../systems/material';
-import { SharedMaterial } from '../../systems/ResourceArena';
 import { createMissingModel } from './missingModel';
 
 export interface ModelHandle extends SystemHandle {
@@ -14,14 +13,8 @@ export interface ModelHandle extends SystemHandle {
   nodeName: string;
   castShadow: boolean;
   receiveShadow: boolean;
-  /**
-   * The material asset every mesh below is drawing, or `null` for the file's own.
-   *
-   * A key, not the object: it is what `unmount` gives back to the pool, and
-   * holding the object instead would leave the count one short for every model
-   * that ever named a material.
-   */
-  materialKey: AssetId | null;
+  /** The project's material every mesh below wears, or `null` for the file's own. */
+  material: MaterialHold | null;
   /**
    * What each mesh drew before an override was written onto it.
    *
@@ -94,10 +87,6 @@ export class ModelSystem extends ComponentSystem<ModelComponent, ModelHandle> {
    */
   private readonly own = new Map<AssetId, WorldCopies>();
 
-  override materialAsset(handle: ModelHandle): AssetId | null {
-    return handle.materialKey;
-  }
-
   mount(entityId: EntityId, component: ModelComponent, ctx: SystemContext): ModelHandle {
     const handle: ModelHandle = {
       assetId: component.assetId,
@@ -105,16 +94,13 @@ export class ModelSystem extends ComponentSystem<ModelComponent, ModelHandle> {
       nodeName: component.nodeName,
       castShadow: component.castShadow,
       receiveShadow: component.receiveShadow,
-      materialKey: null,
+      material: null,
       sourceMaterials: new Map(),
       hold: null,
       copies: null,
       objects: [],
     };
-    // Before the load, so the material is in hand when the object arrives: the
-    // arrival is a callback, and reaching for the pool from there would take a
-    // reference the reconciler may already have dropped the handle for.
-    this.claimMaterial(handle, component, ctx);
+    this.name(handle, component.materialId, ctx);
     this.load(entityId, handle, ctx);
     return handle;
   }
@@ -131,7 +117,7 @@ export class ModelSystem extends ComponentSystem<ModelComponent, ModelHandle> {
    */
   patch(
     handle: ModelHandle,
-    _previous: ModelComponent,
+    previous: ModelComponent,
     next: ModelComponent,
     ctx: SystemContext,
   ): ModelHandle | 'remount' {
@@ -144,12 +130,8 @@ export class ModelSystem extends ComponentSystem<ModelComponent, ModelHandle> {
     // change to it alone is not worth a reload of the file.
     handle.nodeName = next.nodeName;
 
-    if (handle.materialKey !== next.materialId) {
-      if (handle.materialKey !== null) ctx.arena.releaseMaterial(handle.materialKey);
-      this.claimMaterial(handle, next, ctx);
-    }
-
-    this.dress(handle, ctx);
+    if (next.materialId !== previous.materialId) this.name(handle, next.materialId, ctx);
+    this.dress(handle);
     return handle;
   }
 
@@ -167,8 +149,8 @@ export class ModelSystem extends ComponentSystem<ModelComponent, ModelHandle> {
     handle.copies = null;
     handle.hold?.dispose();
     handle.hold = null;
-    if (handle.materialKey !== null) ctx.arena.releaseMaterial(handle.materialKey);
-    handle.materialKey = null;
+    handle.material?.dispose();
+    handle.material = null;
     handle.sourceMaterials.clear();
     handle.objects.length = 0;
   }
@@ -178,40 +160,11 @@ export class ModelSystem extends ComponentSystem<ModelComponent, ModelHandle> {
     while (this.pending.size > 0) await Promise.all([...this.pending]);
   }
 
-  /**
-   * Takes a reference on the shared material this model draws with, if any.
-   *
-   * Read-only against the pool once it is there, exactly as `MeshSystem` is on
-   * the same path: whether the asset's definition changed, and what to do about
-   * it, is decided once by the library pass in `SceneBinder.setLibraries`.
-   * Deciding it again per model, against a stale copy, is the defect.
-   */
-  private claimMaterial(
-    handle: ModelHandle,
-    component: ModelComponent,
-    ctx: SystemContext,
-  ): void {
-    handle.materialKey = component.materialId;
-    if (component.materialId === null) return;
-
-    const definition = documentsOf(ctx.libraries, materialKind).get(component.materialId);
-    if (definition === undefined) {
-      // An id naming a material the project no longer holds. Left on the file's
-      // own material rather than blanked, and the key given back so the count
-      // stays balanced.
-      handle.materialKey = null;
-      return;
-    }
-    ctx.arena.material(
-      component.materialId,
-      () => new SharedMaterial(buildMaterial(definition, ctx.assets)),
-    );
-  }
-
-  /** The material a handle should be drawing, or `null` for the file's own. */
-  private materialFor(handle: ModelHandle, ctx: SystemContext): Material | null {
-    if (handle.materialKey === null) return null;
-    return ctx.arena.peekMaterial(handle.materialKey)?.material ?? null;
+  /** Holds the material the component names now, before giving back the one it named. */
+  private name(handle: ModelHandle, materialId: AssetId | null, ctx: SystemContext): void {
+    const before = handle.material;
+    handle.material = materialId === null ? null : materialsOf(ctx).hold(materialId, () => this.dress(handle));
+    before?.dispose();
   }
 
   /**
@@ -221,8 +174,8 @@ export class ModelSystem extends ComponentSystem<ModelComponent, ModelHandle> {
    * lands one or more frames after the mount that asked for it, so the settings
    * it was mounted with have to be applied twice or not at all.
    */
-  private dress(handle: ModelHandle, ctx: SystemContext): void {
-    const material = this.materialFor(handle, ctx);
+  private dress(handle: ModelHandle): void {
+    const material = handle.material?.material ?? null;
     for (const object of handle.objects) {
       object.traverse((child) => {
         if (!(child instanceof Mesh)) return;
@@ -336,7 +289,7 @@ export class ModelSystem extends ComponentSystem<ModelComponent, ModelHandle> {
 
     if (!ctx.attach(entityId, handle, object)) return;
     handle.objects.push(object);
-    this.dress(handle, ctx);
+    this.dress(handle);
   }
 
   /** This world's copies of a model's materials, counting one more placement that draws them. */

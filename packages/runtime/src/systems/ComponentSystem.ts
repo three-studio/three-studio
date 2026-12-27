@@ -1,5 +1,4 @@
 import type {
-  AssetId,
   ComponentDoc,
   ComponentOfType,
   ComponentType,
@@ -125,29 +124,17 @@ export abstract class ComponentSystem<T extends ComponentDoc, H extends SystemHa
   abstract unmount(handle: H, ctx: SystemContext): void;
 
   /*
-   * The three capabilities below, and no fourth "in case".
+   * The two capabilities below, and no third "in case".
    *
-   * Each replaces a place that named a type. Two were walks in `Reconciler`
-   * that asked `doc.type === 'mesh'` or `=== 'model'` and then cast the handle
-   * they found — the reconciler was the one file written to know about no type
-   * in particular, and it knew about two —, and `diagnose` the world's own
-   * checks, which asked the document for its cameras and its lights.
+   * Each replaces a place that named a type: `whenLoaded` a walk in
+   * `Reconciler`, the one file written to know about no type in particular,
+   * that asked `doc.type === 'model'` and cast the handle it found; `diagnose`
+   * the world's own checks, which asked the document for its cameras and its
+   * lights.
    *
-   * **Optional, and declaring one is what claims it.** A system that does not
-   * implement `whenLoaded` does not load, which is what the reconciler waits
-   * on; the two that implement `materialAsset` are the two that can draw with
-   * a shared material.
+   * **Optional, and declaring one is what claims it**: a system that does not
+   * implement `whenLoaded` does not load, which is what the reconciler waits on.
    */
-
-  /**
-   * The asset id of the shared material this build draws with, or `null` for
-   * one it owns.
-   *
-   * A model answers as well as a mesh, since it can override the material its
-   * file shipped with. Asking only meshes left an edit to a shared material
-   * reaching every cube in the scene and none of the imported models using it.
-   */
-  materialAsset?(handle: H): AssetId | null;
 
   /** Resolves once everything this system has in flight has landed or failed. */
   whenLoaded?(): Promise<void>;

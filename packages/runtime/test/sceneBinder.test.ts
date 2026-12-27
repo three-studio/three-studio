@@ -38,6 +38,7 @@ import { held, nest, sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { SceneBinder } from '../src/SceneBinder';
 import type { AssetResolver } from '../src/assets/AssetResolver';
+import { materialsOf } from '../src/SharedMaterials';
 import { resolveEntityId } from '../src/systems/identity';
 import { stubImages } from './assetFixtures';
 import { binderOptions } from './binders';
@@ -111,7 +112,7 @@ describe('binding a scene', () => {
     // Two boxes of the same size are one set of buffers — the pool is what
     // makes a thousand instances of a prefab affordable. An embedded material
     // is private to its mesh, so nothing is pooled on that side.
-    expect(binder.poolSizes).toEqual({ geometries: 1, materials: 0 });
+    expect(binder.poolSizes).toEqual({ geometries: 1 });
   });
 
   it('rebuilds nothing when a sync brings the same components back', () => {
@@ -129,7 +130,7 @@ describe('binding a scene', () => {
     for (let step = 0; step < 10; step++) binder.sync(scene);
 
     expect(meshOf(binder, cube.entity.id)).toBe(first);
-    expect(binder.poolSizes).toEqual({ geometries: 1, materials: 0 });
+    expect(binder.poolSizes).toEqual({ geometries: 1 });
   });
 
   it('drops the binding of an entity the document no longer has', () => {
@@ -193,18 +194,17 @@ describe('a material asset shared by several meshes', () => {
 
     binder.setLibraries(materials([[MAT_1, createMaterial()]]));
     binder.sync(scene);
-    expect(binder.poolSizes.materials).toBe(1);
+    expect(materialsOf(binder.context).size).toBe(1);
 
     // Assigning a texture is what no patch can absorb: a node material with a
-    // new texture slot is a new shader pipeline, so the pool has to replace its
-    // entry — once, not once per mesh.
+    // new texture slot is a new shader pipeline, so it is built again — once,
+    // not once per mesh.
     binder.setLibraries(materials([[MAT_1, withColorMap()]]));
-    binder.sync(scene);
 
-    const rendered = meshes.map((entity) => meshOf(binder, entity.entity.id).material as Material);
-    expect(binder.poolSizes.materials).toBe(1);
-    // The one that matters: N-1 of these are currently holding a material the
-    // pool has already handed to the retire queue.
+    const rendered = meshes.map((entity) => meshOf(binder, entity.entity.id).material);
+    expect(materialsOf(binder.context).size).toBe(1);
+    // The one that matters: N-1 of these used to hold a material already in the
+    // retire queue.
     expect(new Set(rendered).size).toBe(1);
   });
 });
@@ -572,8 +572,7 @@ describe('what a batch has to notice', () => {
     // survive every patch, so the group looks identical. Nothing in the regroup
     // could see this but the material itself.
     const textured: MaterialDef = { ...flat, colorMap: fixedId('asset', 'gravel') };
-    const invalidated = binder.setLibraries(materials([[ROCK, textured]]));
-    binder.sync(sceneWith(linked), invalidated);
+    binder.setLibraries(materials([[ROCK, textured]]));
 
     // The old material is in the retire queue by now, and `beginFrame` will free
     // it. A batch still pointing at it draws with a destroyed pipeline.

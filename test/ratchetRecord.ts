@@ -83,7 +83,7 @@ export const RECORD: ReadonlyMap<string, Counts> = new Map([
   ['packages/runtime/src/systems/geometry.ts', { as: 1 }],
   ['packages/runtime/src/systems/waterNormals.ts', { state: 1 }],
   ['packages/runtime/test/input/input.test.ts', { as: 1, state: 3 }],
-  ['packages/runtime/test/sceneBinder.test.ts', { as: 21, nonNull: 9, state: 1 }],
+  ['packages/runtime/test/sceneBinder.test.ts', { as: 20, nonNull: 9, state: 1 }],
   ['packages/runtime/test/sceneDigest.ts', { as: 4 }],
   ['packages/runtime/test/systems/modelNodes.test.ts', { nonNull: 2 }],
   ['packages/runtime/test/systems/sky.test.ts', { as: 3 }],

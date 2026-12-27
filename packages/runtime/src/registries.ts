@@ -24,6 +24,7 @@ import type { DrawingDefinition } from './drawings';
 import { batches } from './MeshBatcher';
 import type { ScriptMembersDefinition } from './scripting/members';
 import { scriptsSubsystem } from './scripting/ScriptWorld';
+import { materials } from './SharedMaterials';
 import type { SystemDefinition } from './systems/ComponentSystem';
 import type { SubsystemDefinition } from './world/World';
 
@@ -63,7 +64,7 @@ const SYSTEMS: readonly SystemDefinition[] = [
 ];
 
 /** What the kernel draws beside its systems, each at the rank it declares. */
-const DRAWINGS: readonly DrawingDefinition[] = [batches];
+const DRAWINGS: readonly DrawingDefinition[] = [materials, batches];
 
 /**
  * The kernel's subsystems, each at the rank it declares. The scripts' and the

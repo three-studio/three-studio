@@ -36,6 +36,7 @@ export const render3d: Feature = {
     'packages/editor/src/import/preview/ImagePreview.ts',
     'packages/editor/src/import/preview/ModelPreview.ts',
     'packages/runtime/src/MeshBatcher.ts',
+    'packages/runtime/src/SharedMaterials.ts',
     'packages/runtime/src/assets/importSettings.ts',
     'packages/runtime/src/assets/loadModel.ts',
     'packages/runtime/src/assets/modelNodes.ts',

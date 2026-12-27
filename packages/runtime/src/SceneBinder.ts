@@ -2,9 +2,7 @@ import {
   componentAssets,
   componentEntities,
   componentsOf,
-  documentsOf,
   isEntityId,
-  materialKind,
   takeOut,
   type AssetId,
   type ComponentDoc,
@@ -27,8 +25,7 @@ import type { Drawing, DrawingDefinition } from './drawings';
 import { Reconciler } from './Reconciler';
 import type { SystemContext, SystemDefinition } from './systems/ComponentSystem';
 import { ENTITY_ID_KEY, resolveEntityId } from './systems/identity';
-import { buildMaterial, drawsTexture, patchMaterial, sameTextureSlots } from './systems/material';
-import { ResourceArena, SharedMaterial } from './systems/ResourceArena';
+import { ResourceArena } from './systems/ResourceArena';
 import type { StudioTime } from './time/StudioTime';
 import type { CameraClaims } from './world/cameras';
 import type { SunService } from './world/sun';
@@ -48,7 +45,7 @@ function sameComponents(a: readonly ComponentDoc[], b: readonly ComponentDoc[]):
 
 export { ENTITY_ID_KEY } from './systems/identity';
 
-/** Nothing names an entity; nothing was invalidated. */
+/** Nothing names an entity. */
 const NO_ENTITIES: ReadonlySet<EntityId> = new Set();
 
 /**
@@ -260,108 +257,32 @@ export class SceneBinder {
 
   /**
    * Hands over the project's documents as they are now, and tells the drawings
-   * of each kind that changed.
-   *
-   * Pushed in rather than fetched per reference because a mesh is built
-   * synchronously — an awaited material would leave it untextured for a frame.
-   * Every mesh bound to a material asset is invalidated, which is what makes one
-   * edit to a shared material reach all of its users.
-   *
-   * @returns The entity ids whose bindings this invalidated, so the caller can
-   *   sync exactly those. Handing back `undefined` — "reconcile everything" —
-   *   was costing a full pass over the scene per material tint.
+   * of each kind that changed: what is drawn by a document is theirs to bring up
+   * to date, and no entity is read again for it.
    */
-  setLibraries(libraries: Libraries): ReadonlySet<EntityId> {
+  setLibraries(libraries: Libraries): void {
     const before = this.ctx.libraries;
     this.ctx.libraries = libraries;
     for (const kind of new Set([...before.keys(), ...libraries.keys()])) {
       if (before.get(kind)?.documents === libraries.get(kind)?.documents) continue;
       for (const drawing of this.drawings) drawing.libraryChanged?.(kind);
     }
-
-    const previous = documentsOf(before, materialKind);
-    const materials = documentsOf(libraries, materialKind);
-    if (previous === materials) return NO_ENTITIES;
-
-    /*
-     * Reconciled here, once per asset.
-     *
-     * Each mesh used to do this for itself inside `buildMaterialFor`, holding
-     * its own stale `previous`. So for N meshes on one asset, N of them took the
-     * "the definition changed" branch and each called `SharedPool.replace`, which
-     * unconditionally frees whatever the key currently holds: mesh 1 built M2 and
-     * retired M1, mesh 2 saw a stale previous too, built M3 and retired **M2** —
-     * the material mesh 1 had just adopted. Meshes 1..N-1 ended up holding
-     * materials already in the retire queue, and the batch held the very first
-     * one freed. That is the `setIndexBuffer: parameter 1 is not of type
-     * GPUBuffer` class of failure, reached through another door.
-     *
-     * One pass, one decision per asset. It also turns N pipeline compilations
-     * into one, which was the entire point of pooling them.
-     */
-    for (const [assetId, definition] of materials) {
-      const shared = this.arena.peekMaterial(assetId);
-      // Not in the pool yet: nothing is using it, and the first mesh that does
-      // will build it.
-      if (!shared) continue;
-
-      const drawn = previous.get(assetId);
-      if (drawn === definition) continue;
-
-      if (drawn !== undefined && sameTextureSlots(drawn, definition)) {
-        // Uniforms only: patched in place, so every mesh naming this asset
-        // follows without a single rebuild.
-        patchMaterial(shared.material, shared.textures, definition);
-      } else {
-        // A slot changed, and a node material with a different texture slot is
-        // a different shader pipeline. Replaced once, here.
-        this.arena.replaceMaterial(assetId, new SharedMaterial(buildMaterial(definition, this.ctx.assets)));
-      }
-    }
-
-    // Still invalidated, so each mesh re-reads the material the pool now holds —
-    // but by `peek`, never by rebuilding.
-    const invalidated = this.reconciler.entitiesUsingMaterialAssets();
-    for (const id of invalidated) {
-      const view = this.reconciler.view(id);
-      // `[]` never matches, so the next sync reconciles this entity.
-      if (view) view.components = [];
-    }
-    return invalidated;
   }
 
   /**
    * Builds again what `assetIds` loaded, once the asset cache has forgotten
-   * them — their settings were applied: each mounted component naming one is
-   * dropped and mounted again, its system taking new holds; each pooled
-   * material drawing one as a texture is built again, as a change of slot is,
-   * and its meshes read it at the next sync; a sky or a light made of one is
-   * taken again, once it has landed.
+   * them — their file or their settings changed: the drawings are told, a sky or
+   * a light made of one is taken again once it has landed, and each mounted
+   * component naming one is dropped and mounted again, its system taking new
+   * holds.
    *
-   * @returns The entities to sync: what was mounted again, and the meshes of
-   *   a material built again.
+   * @returns The entities whose components were mounted again.
    */
   remountNaming(assetIds: ReadonlySet<AssetId>): ReadonlySet<EntityId> {
     for (const drawing of this.drawings) drawing.reloaded?.(assetIds);
     this.environment.remountNaming(assetIds);
 
     const touched = new Set<EntityId>();
-    let rebuilt = false;
-    for (const [assetId, definition] of documentsOf(this.ctx.libraries, materialKind)) {
-      if (this.arena.peekMaterial(assetId) === undefined) continue;
-      if (![...assetIds].some((id) => drawsTexture(definition, id))) continue;
-      this.arena.replaceMaterial(assetId, new SharedMaterial(buildMaterial(definition, this.ctx.assets)));
-      rebuilt = true;
-    }
-    if (rebuilt) {
-      for (const id of this.reconciler.entitiesUsingMaterialAssets()) {
-        const view = this.reconciler.view(id);
-        // `[]` never matches, so the next sync reconciles this entity.
-        if (view) view.components = [];
-        touched.add(id);
-      }
-    }
-
     for (const [entityId, view] of this.reconciler.all()) {
       // A snapshot: a component mounted again is filed again under its id.
       for (const [componentId, { doc }] of [...view.mounted]) {
@@ -635,7 +556,7 @@ export class SceneBinder {
   }
 
   /** Distinct pooled resources, for tests and for the stats overlay. */
-  get poolSizes(): { geometries: number; materials: number } {
+  get poolSizes(): { geometries: number } {
     return this.arena.sizes;
   }
 

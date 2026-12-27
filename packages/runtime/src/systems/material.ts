@@ -1,4 +1,4 @@
-import type { AssetId, MaterialDef } from '@three-studio/core';
+import type { AssetId, Disposable, MaterialDef } from '@three-studio/core';
 import {
   BackSide,
   Color,
@@ -69,12 +69,22 @@ export function drawsTexture(material: MaterialDef, assetId: AssetId): boolean {
   return TEXTURE_SLOTS.some((slot) => material[slot] === assetId);
 }
 
+/** A material built from a definition, and a hold on the image of each slot it fills: freed together. */
+export class BuiltMaterial implements Disposable {
+  constructor(
+    readonly material: MeshStandardNodeMaterial,
+    readonly textures: readonly TextureHold[],
+  ) {}
+
+  /** Each hold disposes its own texture, then gives the image back to the cache. */
+  dispose(): void {
+    this.material.dispose();
+    for (const hold of this.textures) hold.dispose();
+  }
+}
+
 /** Writes new values onto a material and its textures, leaving both in place. */
-export function patchMaterial(
-  standard: MeshStandardNodeMaterial,
-  textures: readonly TextureHold[],
-  def: MaterialDef,
-): void {
+export function patchMaterial({ material: standard, textures }: BuiltMaterial, def: MaterialDef): void {
   standard.color.set(def.color);
   standard.roughness = def.roughness;
   standard.metalness = def.metalness;
@@ -105,16 +115,7 @@ export function patchMaterial(
   }
 }
 
-/**
- * A material for a definition, and a hold on the image of each slot it fills.
- *
- * The holds are the material's to give back, with it: whoever retires the
- * material retires them too (`SharedMaterial`).
- */
-export function buildMaterial(
-  def: MaterialDef,
-  assets: AssetCache,
-): { material: MeshStandardNodeMaterial; textures: TextureHold[] } {
+export function buildMaterial(def: MaterialDef, assets: AssetCache): BuiltMaterial {
   const material = new MeshStandardNodeMaterial({
     color: new Color(def.color),
     roughness: def.roughness,
@@ -160,7 +161,7 @@ export function buildMaterial(
   material.displacementScale = def.displacementScale;
   material.displacementBias = def.displacementBias;
 
-  return { material, textures };
+  return new BuiltMaterial(material, textures);
 }
 
 /**

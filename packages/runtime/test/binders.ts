@@ -4,6 +4,7 @@ import { AssetCache, type LoaderRegistries } from '../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../src/assets/AssetResolver';
 import { batches } from '../src/MeshBatcher';
 import type { SceneBinderOptions } from '../src/SceneBinder';
+import { materials } from '../src/SharedMaterials';
 import type { SystemContext } from '../src/systems/ComponentSystem';
 import { ResourceArena } from '../src/systems/ResourceArena';
 import { StudioTime } from '../src/time/StudioTime';
@@ -59,6 +60,7 @@ export function systemContext(registries: LoaderRegistries, own: Partial<SystemC
     attach: () => true,
     ...own,
   };
-  batches.create(ctx);
+  // What the kernel's systems ask of its drawings.
+  for (const drawing of [materials, batches]) drawing.create(ctx);
   return ctx;
 }

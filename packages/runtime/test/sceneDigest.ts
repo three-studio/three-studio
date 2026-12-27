@@ -13,6 +13,7 @@ import {
   type SpotLight,
 } from 'three/webgpu';
 import type { SceneBinder } from '../src/SceneBinder';
+import { materialsOf } from '../src/SharedMaterials';
 import { resolveEntityId } from '../src/systems/identity';
 
 /*
@@ -22,8 +23,8 @@ import { resolveEntityId } from '../src/systems/identity';
  * A test helper, and deliberately not shipped: nothing in production has a
  * reason to summarise a scene graph, and a summary with one caller is a summary
  * that drifts from what it summarises. It reads only the binder's public
- * surface — `root`, `poolSizes` — plus `resolveEntityId`, which is what the
- * picker reads, so the digest cannot see anything a mode could not.
+ * surface — `root`, `poolSizes`, `context` — plus `resolveEntityId`, which is
+ * what the picker reads, so the digest cannot see anything a mode could not.
  *
  * **Nothing here reads a `uuid`.** Three hands out a fresh one per object, so a
  * digest carrying one would differ between two builds of the same document and
@@ -43,6 +44,7 @@ export interface ProjectionDigest {
   environment: EnvironmentDigest;
   lights: LightDigest[];
   draws: DrawDigest[];
+  /** How many geometries are shared, and how many of the project's materials are worn. */
   pools: { geometries: number; materials: number };
 }
 
@@ -123,7 +125,7 @@ export function digestProjection(scene: Scene, binder: SceneBinder): ProjectionD
     environment: digestEnvironment(scene),
     lights: sorted(lights),
     draws: sorted(draws),
-    pools: binder.poolSizes,
+    pools: { ...binder.poolSizes, materials: materialsOf(binder.context).size },
   };
 }
 
