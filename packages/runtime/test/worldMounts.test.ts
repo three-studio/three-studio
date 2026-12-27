@@ -333,7 +333,7 @@ describe('a running world’s structural calls', () => {
     for (const entityId of placed) expect(world.binder.getObject(entityId)).toBeUndefined();
   });
 
-  it('leave the batches to the frame’s pass, which groups what the frame spawned and placed in one go', async () => {
+  it('leave the batches to the draw, which groups what the frame spawned and placed in one go', async () => {
     // A regroup walks every batchable mesh the world draws: one at each call
     // made a thousand placements in a frame take a second rather than 60 ms.
     const crate = fixedId('asset', 'crate');
@@ -347,14 +347,16 @@ describe('a running world’s structural calls', () => {
     onTestFinished(() => world.dispose());
     const batches = () =>
       world.binder.root.children.filter((child) => child instanceof BatchedMesh).map((batch) => batch.name);
+    world.prepareDraw();
     expect(batches()).toEqual(['Batch(4)']);
 
     world.spawn(createMeshEntity('box'));
     world.spawn(createMeshEntity('box'));
     world.instantiate(crate);
+    world.frame(STEP);
     expect(batches()).toEqual(['Batch(4)']);
 
-    world.frame(STEP);
+    world.prepareDraw();
     expect(batches()).toEqual(['Batch(7)']);
   });
 

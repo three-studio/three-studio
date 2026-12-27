@@ -1,10 +1,10 @@
 import { fixedId } from '@three-studio/core';
 import { particleEmitterType } from '@three-studio/particles/core';
 import { ParticleEmitterSystem } from '@three-studio/particles/runtime';
-import { AssetCache, CameraClaims, StudioTime, SunService, type SystemContext } from '@three-studio/runtime';
+import { AssetCache } from '@three-studio/runtime';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ResourceArena } from '../../../packages/runtime/src/systems/ResourceArena';
 import { stubImages } from '../../../packages/runtime/test/assetFixtures';
+import { systemContext } from '../../../packages/runtime/test/binders';
 import { registriesWithParticles } from './registries';
 
 const registries = registriesWithParticles();
@@ -31,18 +31,7 @@ describe("an emitter's sprite", () => {
       [SMOKE, 'http://127.0.0.1/smoke.png'],
     ]);
     const assets = new AssetCache(registries, { resolver: { url: (id) => urls.get(id) ?? null }, idleBudgetBytes: 0 });
-    const arena = new ResourceArena();
-    const ctx: SystemContext = {
-      arena,
-      materials: new Map(),
-      assets,
-      time: new StudioTime(),
-      shadowMapSize: 1024,
-      cameras: new CameraClaims(),
-      sun: new SunService(),
-      invalidate: () => {},
-      attach: () => true,
-    };
+    const ctx = systemContext(registries, { assets });
     const system = new ParticleEmitterSystem();
     const sparks = { ...particleEmitterType.create(), spriteId: SPARK };
 
@@ -53,11 +42,11 @@ describe("an emitter's sprite", () => {
     const swapped = system.patch(handle, sparks, { ...sparks, spriteId: SMOKE }, ctx);
     for (const load of loads) load.land();
     expect(assets.stats.held).toBe(2);
-    arena.flush();
+    ctx.arena.flush();
     expect(assets.stats.held).toBe(1);
 
     system.unmount(swapped, ctx);
-    arena.flush();
+    ctx.arena.flush();
     expect(assets.stats).toEqual({ entries: 0, held: 0, idleBytes: 0 });
     expect(loads.map((load) => load.url)).toEqual(['http://127.0.0.1/spark.png', 'http://127.0.0.1/smoke.png']);
   });

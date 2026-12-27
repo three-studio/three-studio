@@ -1,6 +1,6 @@
 import type { EntityId } from '@three-studio/core';
 import { SceneBinder, isVisibleInHierarchy } from '@three-studio/runtime';
-import { Raycaster, Vector2, type Camera, type Intersection, type Object3D } from 'three/webgpu';
+import { Matrix3, Raycaster, Vector2, type Camera, type Intersection, type Object3D } from 'three/webgpu';
 import type { SurfaceHit } from './toolSurface';
 
 /**
@@ -67,15 +67,9 @@ export class Picker {
     return undefined;
   }
 
-  /**
-   * The entity a hit belongs to. A batch belongs to no entity, so walking up
-   * from it finds nothing: `BatchedMesh.raycast` says which instance was hit,
-   * and that is the object the click meant.
-   */
+  /** The entity a hit belongs to: a batch belongs to none, and the member it drew there does. */
   private ownerOf(hit: Intersection): EntityId | undefined {
-    return hit.batchId === undefined
-      ? SceneBinder.resolveEntityId(hit.object)
-      : this.binder.resolveBatchHit(hit.object, hit.batchId);
+    return SceneBinder.resolveEntityId(this.binder.objectAt(hit));
   }
 
   /**
@@ -118,10 +112,13 @@ export class Picker {
       .intersectObject(this.root, true)
       .find((it) => it.object.visible && isVisibleInHierarchy(it.object));
     if (hit === undefined) return null;
-    // The face's normal is the mesh's own; a hit with no face (a line, a
-    // point) faces the camera.
+    // The face's normal is the geometry's, turned as the mesh is: a batch's
+    // member, where the batch itself is turned no way. By the normal matrix,
+    // since a scale unequal on its axes tilts a slope otherwise than a direction.
+    // A hit with no face (a line, a point) faces the camera.
+    const { matrixWorld } = this.binder.objectAt(hit);
     const normal =
-      hit.face?.normal.clone().transformDirection(hit.object.matrixWorld) ??
+      hit.face?.normal.clone().applyNormalMatrix(new Matrix3().getNormalMatrix(matrixWorld)) ??
       this.raycaster.ray.direction.clone().negate();
     const owner = this.ownerOf(hit);
     return {

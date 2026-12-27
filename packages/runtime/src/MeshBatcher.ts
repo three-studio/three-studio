@@ -1,10 +1,15 @@
-import type { EntityId } from '@three-studio/core';
-import { BatchedMesh, type Mesh, type Object3D } from 'three/webgpu';
+import { assertDefined, fixedId, renderingBatching } from '@three-studio/core';
+import {
+  BatchedMesh,
+  type BufferGeometry,
+  type Intersection,
+  type Material,
+  type Mesh,
+  type Object3D,
+} from 'three/webgpu';
+import { defineDrawing, type Drawing } from './drawings';
 import { EntityObject } from './EntityObject';
-import type { Reconciler } from './Reconciler';
-import { resolveEntityId } from './systems/identity';
-import type { BatchableHandle } from './systems/ComponentSystem';
-import type { ResourceArena } from './systems/ResourceArena';
+import type { SystemContext } from './systems/ComponentSystem';
 
 /**
  * Fewer than this and the bookkeeping costs more than the draw calls it saves.
@@ -36,6 +41,21 @@ const headroomFor = (members: number): number => Math.ceil(members * 1.25) + 8;
  */
 const RAYCAST_LAYER = 0;
 
+/**
+ * A build that can be drawn in one call alongside others like it: what the
+ * batches read of it, and nothing else of the component it came from.
+ */
+export interface BatchableHandle {
+  readonly mesh: Mesh;
+  readonly geometry: BufferGeometry;
+  readonly material: Material;
+  /**
+   * What this build can be drawn alongside. Two builds share a batch when they
+   * share this string; the system that made them decides what goes into it.
+   */
+  readonly batchKey: string;
+}
+
 interface BatchGroup {
   readonly mesh: BatchedMesh;
   /** What every instance draws; kept so a new member can be added in place. */
@@ -65,8 +85,8 @@ const UNWRITTEN = -1;
  *
  * The mesh's own flag is ours: joining a batch hides it, because the batch
  * draws it instead. Asking about it here is a loop — the batch hides its
- * members, the next sync sees them hidden and drops the group, disposing the
- * batch, which unhides them, and the sync after that builds it again. That ran
+ * members, the next regroup sees them hidden and drops the group, disposing the
+ * batch, which unhides them, and the one after that builds it again. That ran
  * twice a frame while a slider was dragged, and freeing GPU buffers under a
  * frame still being encoded is what surfaced as `setIndexBuffer: parameter 1 is
  * not of type GPUBuffer`.
@@ -88,65 +108,73 @@ export function isVisibleInHierarchy(mesh: Object3D): boolean {
 /**
  * Draws meshes that share a geometry and a material in one call.
  *
- * On in play mode and on in the editor since `bee3e28`: a click on a batch
- * resolves through `resolveBatchHit` to the instance it landed on, and the
- * outline and the gizmo were never affected — both work off the entity's
- * container, which a batched mesh still hangs from.
+ * On or off by the project's settings, the same answer in the editor as in the
+ * game: a click on a batch resolves through `objectAt` to the instance it landed
+ * on, and the outline and the gizmo work off the entity's container, which a
+ * batched mesh still hangs from.
  *
  * Measured at 2000–3000 instances: a frame goes from 11.5ms to 8.4ms in play,
  * and from 8.9ms to 8.4ms in the viewport. The saving is CPU-side per-object
  * work, not fewer submissions — three's WebGPU backend still reports one draw
  * call per instance, so the usual "N calls become one" does not hold here yet.
  *
- * A class rather than a set of methods on the binder because it owns
- * `BatchedMesh` objects with a lifetime, which is this repo's one rule for the
- * question. It reads every mesh in the scene at once, which is why it could not
- * become a per-component system.
+ * A drawing rather than a component's system because it reads every mesh of the
+ * scene at once: the meshes come to it as their system builds them (`put`,
+ * `drop`), whatever a script or an edit does with them after.
  */
-export class MeshBatcher {
-  constructor(
-    private readonly root: Object3D,
-    private readonly reconciler: Reconciler,
-    private readonly arena: ResourceArena,
-    /**
-     * Entities whose light casts a shadow. Empty means per-instance culling is
-     * safe; see `createBatch`.
-     */
-    private readonly shadowCasters: ReadonlySet<EntityId>,
-  ) {}
-
-  /** Set once by `SceneBinder` from the project's rendering settings. */
-  enabled = false;
+export class MeshBatcher implements Drawing {
+  /**
+   * Read once: a world's settings are those it was built with, so the edit
+   * view, Play and a build of one project answer alike for as long as they live.
+   */
+  private readonly enabled: boolean;
+  /** What can be drawn in a batch, by its mesh, which outlives every edit of its component: the oldest first. */
+  private readonly handles = new Map<Mesh, BatchableHandle>();
+  /** The lights that cast a shadow. None means per-instance culling is safe; see `createBatch`. */
+  private readonly casters = new Set<Object3D>();
   private readonly batches = new Map<string, BatchGroup>();
   /** Which batch draws each batched mesh. */
   private readonly drawnBy = new Map<Mesh, BatchGroup>();
   /**
-   * True when a batch's *membership* may have changed — a component rebuilt, a
-   * binding removed, a visibility flipped.
+   * True when a batch's *membership* may have changed — a mesh built, patched
+   * or gone, a visibility flipped.
    *
-   * A `setTransform` changes none of those: immer keeps the identity of the
-   * component array it did not touch, so nothing is rebuilt and the groups are
-   * exactly what they were. Regrouping anyway walked all 2000 bindings and all
-   * their mesh builds, once per frame of a drag, to arrive at the same answer.
+   * A move changes none of those, which is why the groups are not simply read
+   * again at each draw: that walked all 2000 meshes of a scene, once per frame
+   * of a drag, to arrive at the same answer.
    */
-  private dirty = true;
+  private dirty = false;
 
-  /** Says that what a group could hold may have changed. */
-  invalidate(): void {
+  constructor(private readonly ctx: SystemContext) {
+    this.enabled = ctx.settings.get(renderingBatching);
+  }
+
+  /** Has `handle` drawn in a batch where others are like it, in place of what its mesh was built as before. */
+  put(handle: BatchableHandle): void {
+    this.handles.set(handle.mesh, handle);
     this.dirty = true;
   }
 
-  /** One sync's worth of batching: regroup what changed. The next draw writes where the new members are. */
-  sync(): void {
-    if (!this.enabled) {
-      this.clear();
-      return;
-    }
+  /** The mesh is no more. */
+  drop(mesh: Mesh): void {
+    this.handles.delete(mesh);
+    this.dirty = true;
+  }
 
-    this.rebuildBatches();
-    // Outside the regroup: adding or editing a shadow-casting light changes
-    // this answer without changing any group's membership.
-    const cull = this.shadowCasters.size === 0;
+  visibilityChanged(): void {
+    this.dirty = true;
+  }
+
+  /**
+   * Whether a light casts a shadow: one that does takes the per-instance
+   * culling of every batch away, and the last to stop gives it back. Neither
+   * changes what any of them holds.
+   */
+  castShadow(light: Object3D, casts: boolean): void {
+    if (casts) this.casters.add(light);
+    else this.casters.delete(light);
+
+    const cull = this.casters.size === 0;
     for (const group of this.batches.values()) {
       if (group.mesh.perObjectFrustumCulled === cull) continue;
       group.mesh.perObjectFrustumCulled = cull;
@@ -160,20 +188,31 @@ export class MeshBatcher {
   }
 
   /**
+   * Groups again what changed, once however many meshes a frame placed, then
+   * has each batch draw its members where the world's walk has just put them.
+   *
+   * Through `forEach` and a function made once: a `Map`'s iterator would be made
+   * for it each frame.
+   */
+  renderPrep(): void {
+    if (!this.enabled) return;
+    if (this.dirty) this.regroup();
+    this.batches.forEach(writeMembers);
+  }
+
+  /**
    * Regroups only what changed.
    *
-   * Called on every sync, so it is called on every keystroke. Building a
-   * `BatchedMesh` uploads a geometry and registers every instance, and doing
-   * that for three thousand objects because one of them was renamed would cost
-   * far more than the batch ever saves. A group that can absorb its difference
-   * keeps the object it already has.
+   * Building a `BatchedMesh` uploads a geometry and registers every instance,
+   * and doing that for three thousand objects because one of them was renamed
+   * would cost far more than the batch ever saves. A group that can absorb its
+   * difference keeps the object it already has.
    */
-  private rebuildBatches(): void {
-    if (!this.dirty) return;
+  private regroup(): void {
     this.dirty = false;
 
     const groups = new Map<string, BatchableHandle[]>();
-    for (const handle of this.reconciler.batchableHandles()) {
+    for (const handle of this.handles.values()) {
       // Anything hidden is left out rather than given a zero matrix: three's
       // per-instance visibility would need its own bookkeeping, and a batch
       // is regrouped whenever the document changes anyway.
@@ -270,7 +309,7 @@ export class MeshBatcher {
    *
    * `deleteInstance` frees a slot id without moving any other, and `addInstance`
    * reuses freed ids first, so the members that stayed keep their slots, their
-   * matrices and the answer `resolveBatchHit` gives for them.
+   * matrices and the answer `objectAt` gives for them.
    *
    * @returns Whether the group survives. `false` means the caller must dispose
    *   it and let the create pass build a new one.
@@ -305,13 +344,13 @@ export class MeshBatcher {
     /*
      * Nothing moved, which is the answer almost every time.
      *
-     * A regroup runs on every frame of an inspector drag — `MeshSystem.patch`
-     * invalidates unconditionally, and editing an embedded material changes its
-     * serialised key — so this path is walked for three thousand meshes sixty
-     * times a second to conclude that the group is what it was. It has to cost
-     * nothing: the difference below allocates a `Set` and an array of N, where
-     * this allocates neither. `batchableHandles` yields in map insertion order, so an
-     * untouched group always presents itself the same way round.
+     * A regroup runs on every frame of an inspector drag — each patch puts its
+     * mesh again, and editing an embedded material changes its serialised key —
+     * so this path is walked for three thousand meshes sixty times a second to
+     * conclude that the group is what it was. It has to cost nothing: the
+     * difference below allocates a `Set` and an array of N, where this allocates
+     * neither. A mesh put again keeps its place among them, so an untouched
+     * group always presents itself the same way round.
      */
     if (
       group.members.length === members.length &&
@@ -411,7 +450,7 @@ export class MeshBatcher {
     );
     batched.castShadow = first.mesh.castShadow;
     batched.receiveShadow = first.mesh.receiveShadow;
-    batched.perObjectFrustumCulled = this.shadowCasters.size === 0;
+    batched.perObjectFrustumCulled = this.casters.size === 0;
 
     /*
      * Sorting off, and it is what closes the waste rather than working around it.
@@ -451,7 +490,7 @@ export class MeshBatcher {
       bySlot: new Map(),
     };
     for (const { mesh } of members) this.join(group, mesh);
-    this.root.add(batched);
+    this.ctx.root.add(batched);
     this.batches.set(key, group);
   }
 
@@ -461,11 +500,11 @@ export class MeshBatcher {
 
     // Off screen now, freed later. `WebGPURenderer.render` returns a promise
     // the loop does not await, so a frame can still be encoding this object
-    // when the next sync decides to drop it — and a destroyed index buffer
+    // when the next one decides to drop it — and a destroyed index buffer
     // reaches the pass as `setIndexBuffer: parameter 1 is not of type
     // GPUBuffer`, which is a crash rather than a dropped frame.
     group.mesh.removeFromParent();
-    this.arena.retire(group.mesh);
+    this.ctx.arena.retire(group.mesh);
 
     // Guarded for the same reason a refit's departures are: another group may
     // already have taken this mesh over in this very regroup.
@@ -474,52 +513,49 @@ export class MeshBatcher {
   }
 
   /**
-   * The entity a click on a batch landed on.
-   *
-   * A batch is one `Object3D`, so a raycast hit names the group and an instance
-   * id rather than an entity. Only the member the slot holds can answer.
+   * The mesh a hit on a batch landed on: a batch is one `Object3D`, so a ray
+   * names the group and an instance of it, and only the member that slot draws
+   * knows whose it is and which way it is turned.
    */
-  resolveBatchHit(object: Object3D, batchId: number): EntityId | undefined {
-    for (const group of this.batches.values()) {
-      if (group.mesh !== object) continue;
-      const mesh = group.bySlot.get(batchId);
-      return mesh ? resolveEntityId(mesh) : undefined;
-    }
+  objectAt({ object, batchId }: Intersection): Object3D | undefined {
+    if (batchId === undefined) return undefined;
+    for (const group of this.batches.values()) if (group.mesh === object) return group.bySlot.get(batchId);
     return undefined;
   }
 
-  /**
-   * Takes the batches down and gives their members back.
-   *
-   * Restoring visibility is the half that is easy to forget: without it,
-   * turning batching off leaves four hundred hidden meshes and an empty scene.
-   */
-  clear(): void {
+  dispose(): void {
     for (const key of [...this.batches.keys()]) this.disposeBatch(key);
-    // Taking the batches down says nothing about what the groups should hold,
-    // so the next regroup has to run rather than trust its last answer.
-    // Without this, turning batching off and on again left it off for good.
-    this.dirty = true;
-  }
-
-  /**
-   * Copies into the batches the world matrix of each member placed again since
-   * the last draw, and of each new one.
-   *
-   * At every draw, after the world was walked: physics and scripts move the
-   * objects themselves rather than through the document, so nothing else would
-   * say that anything moved. And only of those that moved, since `setMatrixAt`
-   * has three send the whole texture of a batch's matrices again, 246 KB for a
-   * field of three thousand: a level that stands still sends nothing.
-   *
-   * Through `forEach` and a function made once, and an indexed loop: a `Map`
-   * iterator and an array iterator would be made for it each frame.
-   */
-  write(): void {
-    this.batches.forEach(writeMembers);
   }
 }
 
+/** Each world's batches, by what its systems are handed. */
+const made = new WeakMap<SystemContext, MeshBatcher>();
+
+/** Where a mesh asks to be drawn with others like it, and a light says that it casts a shadow. */
+export function batchesOf(ctx: SystemContext): MeshBatcher {
+  return assertDefined(made.get(ctx), 'the "batches" drawing of this world');
+}
+
+export const batches = defineDrawing({
+  id: fixedId('drawing', 'batches'),
+  order: 30,
+  create: (ctx) => {
+    const batcher = new MeshBatcher(ctx);
+    made.set(ctx, batcher);
+    return batcher;
+  },
+});
+
+/**
+ * Copies into a batch the world matrix of each member placed again since the
+ * last draw, and of each new one.
+ *
+ * At every draw, after the world was walked: physics and scripts move the
+ * objects themselves rather than through the document, so nothing else would
+ * say that anything moved. And only of those that moved, since `setMatrixAt`
+ * has three send the whole texture of a batch's matrices again, 246 KB for a
+ * field of three thousand: a level that stands still sends nothing.
+ */
 function writeMembers({ mesh, members }: BatchGroup): void {
   for (let i = 0; i < members.length; i += 1) {
     const member = members[i];

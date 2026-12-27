@@ -82,8 +82,8 @@ const registries = sampledRegistries();
  * batching half of this test would then be comparing two scenes that both
  * declined to batch. A fifth cube linked to a shared material sits outside that
  * batch, which is what proves the batch is a group rather than "every mesh".
- * And the spot casts, so `shadowCasters` is non-empty and the batch has to give
- * up per-instance culling: a flag with a reason behind it rather than a default.
+ * And the spot casts a shadow, so the batch has to give up per-instance culling:
+ * a flag with a reason behind it rather than a default.
  */
 function fixture(): SceneDoc {
   const spot = createLightEntity('spot');
@@ -140,9 +140,10 @@ async function projected(scene: SceneDoc, settings: SettingsValues, assets: Asse
   return projection;
 }
 
-/** What the edit view holds. */
+/** What the edit view draws. */
 async function editView(scene: SceneDoc, settings: SettingsValues, assets = windowAssets()): Promise<ProjectionDigest> {
   const projection = await projected(scene, settings, assets);
+  projection.world.prepareDraw();
   const digest = digestProjection(projection.scene, projection.binder);
   projection.world.dispose();
   return digest;
@@ -160,9 +161,10 @@ function game(scene: SceneDoc, settings: SettingsValues, assets: AssetCache): Pr
   });
 }
 
-/** What Play holds. */
+/** What Play draws. */
 async function play(scene: SceneDoc, settings: SettingsValues, assets = windowAssets()): Promise<ProjectionDigest> {
   const world = await game(scene, settings, assets);
+  world.prepareDraw();
   const digest = digestProjection(world.scene, world.binder);
   world.dispose();
   return digest;

@@ -12,6 +12,7 @@ import { nest, sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../src/assets/AssetResolver';
 import { RenderHost } from '../src/render/RenderHost';
+import { resolveEntityId } from '../src/systems/identity';
 import { StudioTime } from '../src/time/StudioTime';
 import { World, type EditWorldOptions } from '../src/world/World';
 import { builtInRegistries } from './registries';
@@ -65,7 +66,8 @@ function batchOf(world: World): BatchedMesh {
 function drawnAt(world: World, entityId: EntityId): number[] {
   const batch = batchOf(world);
   for (let slot = 0; slot < batch.maxInstanceCount; slot += 1) {
-    if (world.binder.resolveBatchHit(batch, slot) !== entityId) continue;
+    const drawn = world.binder.objectAt({ object: batch, batchId: slot, distance: 1, point: new Vector3() });
+    if (resolveEntityId(drawn) !== entityId) continue;
     const matrix = new Matrix4();
     batch.getMatrixAt(slot, matrix);
     return new Vector3().setFromMatrixPosition(matrix).toArray();

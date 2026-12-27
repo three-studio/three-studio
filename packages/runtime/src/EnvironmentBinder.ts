@@ -76,8 +76,8 @@ export class EnvironmentBinder {
    * Reads the sky the scene's sun comes from: white, from the sky's own sun.
    *
    * Apart from `sync`, and called by the binder before it syncs any entity: a
-   * water lit by the sky reads its sun as it mounts, and the rest of the
-   * environment is synced after the entities, whose world matrices it reads.
+   * water lit by the sky reads its sun as it mounts, in a scene that builds
+   * hidden too, whose environment is not the one shown.
    */
   readSky(environment: EnvironmentDef): void {
     this.skySettings = environment.sky;

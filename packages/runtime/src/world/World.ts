@@ -10,7 +10,6 @@ import {
   dropSubtree,
   insertEntity,
   liveScene,
-  materialKind,
   mergeScene,
   placedPrefabs,
   placePrefab,
@@ -27,6 +26,7 @@ import {
   type ComponentTypeId,
   type CoreRegistries,
   type Disposable,
+  type DrawingId,
   type EntityId,
   type EntityTemplate,
   type Libraries,
@@ -48,6 +48,7 @@ import {
 } from 'three/webgpu';
 import { SceneBinder, bindScene } from '../SceneBinder';
 import type { AssetCache } from '../assets/AssetCache';
+import type { DrawingDefinition } from '../drawings';
 import type { InputOptions } from '../input/Input';
 import type { SceneApi } from '../sceneApi';
 import type { SystemDefinition } from '../systems/ComponentSystem';
@@ -84,6 +85,7 @@ export type WorldMode = 'edit' | 'play';
  */
 export type WorldRegistries = CoreRegistries & {
   readonly systems: Registry<ComponentTypeId, SystemDefinition>;
+  readonly drawings: Registry<DrawingId, DrawingDefinition>;
   readonly subsystems: Registry<SubsystemId, SubsystemDefinition>;
 };
 
@@ -241,8 +243,8 @@ export interface WorldOptions {
   renderer?: Renderer | null;
   /**
    * The project's settings, each read by its handle when what it configures is
-   * made: the clock's step and cap, the binder's shadows and batching, physics'
-   * gravity and layers, the game's loading scene.
+   * made: the clock's step and cap, the lights' shadow maps, the batches,
+   * physics' gravity and layers, the game's loading scene.
    *
    * Required, and that is the point of it: the rendering settings used to be
    * absent entirely, so a running game answered `shadowMapSize` with the
@@ -444,10 +446,12 @@ export class World {
     // the one thing the binder cannot do as a transform over data, and it needs
     // the device the host already has.
     const binderOptions = {
+      scene: this.scene,
+      mode,
       registries: options.registries,
       assets: options.assets,
       settings: options.settings,
-      materials: documentsOf(this.libraries, materialKind),
+      libraries: this.libraries,
       renderer: options.renderer,
       cameras: this.cameras,
       sun: this.sun,
@@ -466,11 +470,10 @@ export class World {
     };
     if (mode === 'edit') {
       // Drawn at once, in the order `bindScene` writes down.
-      this.binder = bindScene(this.scene, this.document, binderOptions);
+      this.binder = bindScene(this.document, binderOptions);
     } else {
       // Empty: each scene is drawn under its own root as it loads.
       this.binder = new SceneBinder(binderOptions);
-      this.scene.add(this.binder.root);
     }
     this.fixedStep = fixedStepOf(options.settings.get(simulationFixedRate));
     this.maxSubsteps = options.settings.get(simulationMaxSubsteps);
@@ -670,10 +673,9 @@ export class World {
   /**
    * Syncs the next of a building scene's entities, from its own document: all
    * that is left without a budget, else one at a time until the budget is
-   * spent, at least one. Its batches are left alone (`draw`): what is hidden
-   * joins none, and they form once, at its start. Its last entity synced, it is
-   * ready once nothing the drawing side loads is in flight and what it needs has
-   * started.
+   * spent, at least one. What is hidden joins no batch: its own form once, as
+   * it starts. Its last entity synced, it is ready once nothing the drawing side
+   * loads is in flight and what it needs has started.
    */
   private build(scene: LoadedScene): void {
     const { order, document } = scene;
@@ -719,7 +721,7 @@ export class World {
     if (!this.loaded.includes(scene)) throw new Error(`setActiveScene: scene "${scene.name}" is not loaded`);
     this.active = scene;
     this.document.environment = scene.environment;
-    this.binder.syncEnvironment(this.scene, this.document);
+    this.binder.syncEnvironment(this.document);
   }
 
   /**
@@ -742,9 +744,8 @@ export class World {
     if (scene.started || scene.unloaded || this.disposed) return;
     if (!scene.isReady) throw new Error(`startScene: scene "${scene.name}" is not built yet; await its \`ready\``);
     mergeScene(this.document, scene.document);
-    // Shown before the pass, whose sync then groups the batches once, with it.
     scene.root.visible = true;
-    this.binder.invalidateBatches();
+    this.binder.visibilityChanged();
     this.passOver(new Set(scene.order));
     scene.isStarted = true;
     for (const subsystem of this.subsystems) subsystem.start?.();
@@ -939,14 +940,14 @@ export class World {
 
   /**
    * Brings the graph to where the host is about to draw it: the world matrix of
-   * what moved, in one walk whatever the passes that draw it, then the batches'
-   * copies of those. Before every draw, a game held still included, which shows
-   * what was changed while it was: `RenderHost.drawWorld` calls it, for every
-   * host.
+   * what moved, in one walk whatever the passes that draw it, then what each
+   * drawing makes of those, the batches' copies. Before every draw, a game held
+   * still included, which shows what was changed while it was:
+   * `RenderHost.drawWorld` calls it, for every host.
    */
   prepareDraw(): void {
     this.scene.updateMatrixWorld();
-    this.binder.writeBatches();
+    this.binder.prepareDraw();
   }
 
   /**
@@ -1055,7 +1056,7 @@ export class World {
    * them, so a body is made where the script put its entity. The pass's sync
    * finds them unchanged — the binder writes a transform for a new record only
    * — so this is the same work as the pass's, done earlier; all but the
-   * batches, which the pass groups once for everything the frame placed.
+   * batches, which the draw groups once for everything the frame placed.
    */
   spawn(template: EntityTemplate, parent: EntityId | null = null): EntityId | null {
     this.playing('spawn');

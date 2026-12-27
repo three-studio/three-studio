@@ -8,18 +8,11 @@ import {
 } from '@three-studio/physics/core';
 import { PhysicsWorld } from '@three-studio/physics/runtime';
 import { playerControllerType } from '@three-studio/player-controller/core';
-import {
-  AssetCache,
-  CameraClaims,
-  Input,
-  NULL_ASSET_RESOLVER,
-  SceneBinder,
-  StudioTime,
-  SunService,
-} from '@three-studio/runtime';
+import { Input, SceneBinder } from '@three-studio/runtime';
 import { Euler, Object3D } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { sceneWith, settingsWith } from '../../../packages/core/test/fixtures';
+import { binderOptions } from '../../../packages/runtime/test/binders';
 import { keyEvent, standInCanvas, standInForTheBrowser, takeTheBrowserBack } from '../../../packages/runtime/test/worldRig';
 import { PlayerController } from '../src/runtime/PlayerController';
 import { LOOK_AXIS, MOVE_AXIS, type TouchHold } from '../src/runtime/touch';
@@ -127,14 +120,7 @@ async function rigWith(gravity: Vec3, startY: number): Promise<Rig> {
 
   const scene: SceneDoc = sceneWith([ground, player]);
   const registries = gameRegistries();
-  const binder = new SceneBinder({
-    time: new StudioTime(),
-    cameras: new CameraClaims(),
-    sun: new SunService(),
-    registries,
-    assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-    settings: settingsWith([renderingBatching, false]),
-  });
+  const binder = new SceneBinder(binderOptions(registries, { settings: settingsWith([renderingBatching, false]) }));
   binder.sync(scene);
   onTestFinished(() => binder.dispose());
 

@@ -31,6 +31,7 @@ export type {
   ChannelId,
   CommandId,
   ComponentId,
+  DrawingId,
   EntityId,
   HierarchyDecorationId,
   Id,

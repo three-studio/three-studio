@@ -1,4 +1,4 @@
-import { createCamera, createEnvironment, createLightEntity, createMaterial, createMeshComponent, modelType, fixedId, waterType, type AssetId, type CameraComponent, type LightComponent, type MeshComponent, type ModelComponent } from '@three-studio/core';
+import { createCamera, createEnvironment, createLightEntity, createMaterial, createMeshComponent, materialKind, modelType, fixedId, renderingShadowMapSize, waterType, type AssetId, type CameraComponent, type LightComponent, type MeshComponent, type ModelComponent } from '@three-studio/core';
 import {
   BoxGeometry,
   DirectionalLight,
@@ -25,10 +25,11 @@ import { MeshSystem } from '../../src/components/mesh/MeshSystem';
 import { ModelSystem } from '../../src/components/model/ModelSystem';
 import { ResourceArena } from '../../src/systems/ResourceArena';
 import { WaterSystem } from '../../src/components/water/WaterSystem';
-import { StudioTime } from '../../src/time/StudioTime';
+import type { StudioTime } from '../../src/time/StudioTime';
+import { held, settingsWith } from '../../../core/test/fixtures';
 import { serveModels, stubImages } from '../assetFixtures';
+import { systemContext } from '../binders';
 import { builtInRegistries } from '../registries';
-import { CameraClaims } from '../../src/world/cameras';
 import { SunService } from '../../src/world/sun';
 
 const registries = builtInRegistries();
@@ -60,28 +61,15 @@ function context(
   ctx: SystemContext;
   arena: ResourceArena;
   time: StudioTime;
-  invalidated: () => number;
 } {
-  const arena = new ResourceArena();
-  // Its own clock, never the document's: `install()` is not called here, so
-  // three's `time` node is left alone and these tests cannot affect each other
-  // through it.
-  const time = new StudioTime();
-  let invalidated = 0;
-  const ctx: SystemContext = {
-    arena,
-    materials,
+  // Nothing provides a sun, so a water component falls back to the direction
+  // and colour it holds itself, which is what the tests assert on.
+  const ctx = systemContext(registries, {
     assets,
-    time,
-    shadowMapSize: 1024,
-    cameras: new CameraClaims(),
-    // Nothing provides a sun here, so a water component falls back to the
-    // direction and colour it holds itself, which is what the tests assert on.
-    sun: new SunService(),
-    invalidate: () => void (invalidated += 1),
-    attach: () => true,
-  };
-  return { ctx, arena, time, invalidated: () => invalidated };
+    libraries: new Map([held(materialKind, materials)]),
+    settings: settingsWith([renderingShadowMapSize, '1024']),
+  });
+  return { ctx, arena: ctx.arena, time: ctx.time };
 }
 
 const MAT_1 = fixedId('asset', 'mat-1');
@@ -288,7 +276,7 @@ describe('the light system', () => {
 
     const patched = system.patch(handle, component, { ...component, intensity: 9 }, ctx);
 
-    // A directional light owns a shadow map of `shadowMapSize` squared and
+    // A directional light owns a shadow map of the project's size squared and
     // only `dispose()` frees it. Rebuilding on every edit allocated one per
     // frame of a slider drag and abandoned the last.
     expect(patched).not.toBe('remount');
@@ -743,19 +731,8 @@ describe('the water system', () => {
   });
 
   it('takes the sun the scene resolves — the sky\'s, a light\'s, else the sky\'s — or its own', () => {
-    const arena = new ResourceArena();
     const sun = { direction: [0, 1, 0] as [number, number, number], color: '#ff0000' };
-    const ctx: SystemContext = {
-      arena,
-      materials: new Map(),
-      assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-      time: new StudioTime(),
-      shadowMapSize: 1024,
-      cameras: new CameraClaims(),
-      sun: new SunService(),
-      invalidate: () => undefined,
-      attach: () => true,
-    };
+    const { ctx } = context();
     ctx.sun.provide(null, { sun: () => sun });
     const system = new WaterSystem();
 

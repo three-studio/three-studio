@@ -1,4 +1,4 @@
-import type { Disposable, EntityId, Hex, LightComponent } from '@three-studio/core';
+import { renderingShadowMapSize, type Disposable, type EntityId, type Hex, type LightComponent } from '@three-studio/core';
 import {
   AmbientLight,
   Color,
@@ -14,6 +14,7 @@ import {
   type Object3D,
 } from 'three/webgpu';
 import type { TextureHold } from '../../assets/AssetCache';
+import { batchesOf } from '../../MeshBatcher';
 import { ComponentSystem, type SystemContext, type SystemHandle } from '../../systems/ComponentSystem';
 import { ENTITY_ID_KEY } from '../../systems/identity';
 import type { Sun, SunSource } from '../../world/sun';
@@ -53,7 +54,7 @@ export class LightSystem extends ComponentSystem<LightComponent, LightHandle> {
   mount(entityId: EntityId, component: LightComponent, ctx: SystemContext): LightHandle {
     this.lights += 1;
     const light = buildLight(component);
-    applyShadow(light, component, ctx.shadowMapSize);
+    applyShadow(light, component, ctx);
     const cookie = applyCookie(light, component, ctx, null);
     /*
      * On its entity's origin, and not where three put it.
@@ -130,7 +131,7 @@ export class LightSystem extends ComponentSystem<LightComponent, LightHandle> {
     if (typeof light.height === 'number') light.height = next.height;
     if ('castShadow' in light) light.castShadow = next.castShadow;
 
-    applyShadow(handle.light, next, ctx.shadowMapSize);
+    applyShadow(handle.light, next, ctx);
     handle.sun.color = next.color;
 
     if (handle.mapId === next.mapId) return handle;
@@ -141,6 +142,7 @@ export class LightSystem extends ComponentSystem<LightComponent, LightHandle> {
   unmount(handle: LightHandle, ctx: SystemContext): void {
     this.lights -= 1;
     handle.provided.dispose();
+    batchesOf(ctx).castShadow(handle.light, false);
     ctx.arena.retire(handle.light as unknown as { dispose(): void });
     if (handle.cookie) ctx.arena.retire(handle.cookie);
   }
@@ -213,13 +215,15 @@ function buildLight(def: LightComponent): Object3D {
  * A rect area light has no `shadow` at all; the property test is what skips it
  * rather than a list of kinds, so this stays true if another kind gains one.
  */
-function applyShadow(light: Object3D, def: LightComponent, shadowMapSize: number): void {
+function applyShadow(light: Object3D, def: LightComponent, ctx: SystemContext): void {
   const casting = light as Object3D & Partial<SpotLight & DirectionalLight>;
   const shadow = casting.shadow;
   if (!shadow) return;
 
   casting.castShadow = def.castShadow;
-  shadow.mapSize.set(shadowMapSize, shadowMapSize);
+  batchesOf(ctx).castShadow(light, def.castShadow);
+  const size = Number(ctx.settings.get(renderingShadowMapSize));
+  shadow.mapSize.set(size, size);
   shadow.bias = def.shadow.bias;
   shadow.normalBias = def.shadow.normalBias;
   shadow.radius = def.shadow.radius;

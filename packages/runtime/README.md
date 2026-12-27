@@ -191,7 +191,7 @@ Three Studio runs three 0.185.1 with a patch, which this package ships. Without 
 
 | | |
 | --- | --- |
-| **World** | fixed-step loop, the phases of a frame, subsystems and component systems, mesh batching |
+| **World** | fixed-step loop, the phases of a frame, subsystems, component systems and what draws beside them, mesh batching |
 | **Scenes** | `Game` (one world per game; load, loading scene, activate, cancel), `SceneBinder` (document → three objects) |
 | **Rendering** | `createRenderer` — WebGPU, falling back to WebGL —, `RenderHost` — the world, its post-processing, the layers over it |
 | **Scripting** | `Behaviour` and the lifecycle hooks (`onAwake` / `onStart` / `onUpdate` / `onFixedUpdate` / `onLateUpdate` / `onDestroy`), declared editable properties, entities reached through handles (`this.entity`, `this.world.entity(id)`, `find(type)` under one) and moved through the transform the world draws, and what each feature gives scripts by contribution (`scriptMembers`) |

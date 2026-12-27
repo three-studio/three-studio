@@ -49,11 +49,14 @@ export type { Behaviour as ComponentBehaviour, BehaviourDefinition, BehaviourTar
 /* What a component type's system is written with, in the kernel or in a module. */
 export { ComponentSystem, defineSystem } from './systems/ComponentSystem';
 export type { SystemContext, SystemDefinition, SystemHandle } from './systems/ComponentSystem';
+/* What draws beside the systems, in the kernel or in a module. */
+export { defineDrawing } from './drawings';
+export type { Drawing, DrawingDefinition } from './drawings';
 export { Game } from './game/Game';
 export type { GameOptions, GameView, SceneLoad, SceneSource } from './game/Game';
-export { ENTITY_ID_KEY, SceneBinder, bindScene, isVisibleInHierarchy } from './SceneBinder';
+export { ENTITY_ID_KEY, SceneBinder, bindScene } from './SceneBinder';
 export type { SceneBinderOptions } from './SceneBinder';
-export { MeshBatcher } from './MeshBatcher';
+export { isVisibleInHierarchy } from './MeshBatcher';
 export { Reconciler } from './Reconciler';
 export type { EntityView } from './Reconciler';
 

@@ -3,25 +3,18 @@ import {
   createEmptyScene,
   createEntity,
   createMeshEntity,
-  noOverrides,
   type ComponentId,
   type EntityId,
   type EntityTemplate,
 } from '@three-studio/core';
 import { colliderType, createColliderShape, type ColliderComponent } from '@three-studio/physics/core';
-import {
-  SceneBinder,
-  AssetCache,
-  NULL_ASSET_RESOLVER,
-  StudioTime,
-  CameraClaims,
-  SunService,
-} from '@three-studio/runtime';
+import { SceneBinder } from '@three-studio/runtime';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { addEntity } from '../../../packages/editor/src/commands/sceneCommands';
 import { fitColliderToMesh } from '../src/editor/collider/fit';
 import { createNotificationsService } from '../../../packages/editor/src/services/notifications';
 import { testServices } from '../../../packages/editor/test/services';
+import { binderOptions } from '../../../packages/runtime/test/binders';
 import { windowRegistries } from './windowRegistries';
 
 const registries = windowRegistries();
@@ -39,14 +32,7 @@ beforeEach(() => {
 describe('fitting a collider to its mesh', () => {
   /** A binder holding the meshes as the edit view draws them, synced to the document. */
   function drawnBinder(): SceneBinder {
-    const binder = new SceneBinder({
-      time: new StudioTime(),
-      cameras: new CameraClaims(),
-      sun: new SunService(),
-      registries,
-      assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-      settings: noOverrides(),
-    });
+    const binder = new SceneBinder(binderOptions(registries, { mode: 'edit' }));
     binder.sync(documents.expanded().scene);
     return binder;
   }

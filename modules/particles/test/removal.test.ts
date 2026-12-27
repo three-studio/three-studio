@@ -5,25 +5,15 @@ import {
   createMeshEntity,
   decodeScene,
   fixedId,
-  noOverrides,
   serializeScene,
   unknownComponentTypes,
   unwrap,
 } from '@three-studio/core';
 import { particleEmitterType } from '@three-studio/particles/core';
-import {
-  AssetCache,
-  CameraClaims,
-  NULL_ASSET_RESOLVER,
-  StudioTime,
-  SunService,
-  activateRuntime,
-  bindScene,
-  createRuntimeRegistries,
-} from '@three-studio/runtime';
-import { Scene } from 'three/webgpu';
+import { activateRuntime, bindScene, createRuntimeRegistries } from '@three-studio/runtime';
 import { describe, expect, it } from 'vitest';
 import { sceneWith } from '../../../packages/core/test/fixtures';
+import { binderOptions } from '../../../packages/runtime/test/binders';
 import { kernelRegistries, registriesWithParticles } from './registries';
 
 /*
@@ -78,14 +68,7 @@ describe('a scene holding an emitter, in a build without the module', () => {
     activateRuntime(registries);
     const doc = unwrap(decodeScene(registries, text), 'Scene file');
 
-    const binder = bindScene(new Scene(), doc, {
-      time: new StudioTime(),
-      cameras: new CameraClaims(),
-      sun: new SunService(),
-      registries,
-      assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-      settings: noOverrides(),
-    });
+    const binder = bindScene(doc, binderOptions(registries));
 
     // The entity is there, as an empty one: nothing was built on it.
     expect(binder.getObject(emitterId)?.children).toEqual([]);

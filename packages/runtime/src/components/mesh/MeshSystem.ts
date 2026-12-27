@@ -1,5 +1,7 @@
 import {
+  documentsOf,
   isEntityId,
+  materialKind,
   type AssetId,
   type EntityId,
   type GeometryDef,
@@ -8,12 +10,9 @@ import {
 } from '@three-studio/core';
 import { Mesh, type BufferGeometry, type MeshStandardNodeMaterial } from 'three/webgpu';
 import type { TextureHold } from '../../assets/AssetCache';
+import { batchesOf, type BatchableHandle } from '../../MeshBatcher';
 import { ENTITY_ID_KEY } from '../../systems/identity';
-import {
-  ComponentSystem,
-  type BatchableHandle,
-  type SystemContext,
-} from '../../systems/ComponentSystem';
+import { ComponentSystem, type SystemContext, type SystemHandle } from '../../systems/ComponentSystem';
 import { buildGeometry, geometryKeyOf, stableKey } from '../../systems/geometry';
 import { buildMaterial, patchMaterial, sameTextureSlots } from '../../systems/material';
 import { SharedMaterial } from '../../systems/ResourceArena';
@@ -25,7 +24,7 @@ import { SharedMaterial } from '../../systems/ResourceArena';
  * anything a mutation did not touch, so `previous.geometryDef === next` is an
  * exact "nothing here changed" — no deep comparison needed.
  */
-export interface MeshHandle extends BatchableHandle {
+export interface MeshHandle extends SystemHandle, BatchableHandle {
   mesh: Mesh;
   geometryDef: GeometryDef;
   /** Identifies the pooled geometry this handle holds a reference to. */
@@ -57,11 +56,6 @@ export interface MeshHandle extends BatchableHandle {
  * geometry, a node material and its textures, sixty times a second.
  */
 export class MeshSystem extends ComponentSystem<MeshComponent, MeshHandle> {
-  /** The one system whose builds batch: a batch is a shared geometry and material. */
-  override batchable(handle: MeshHandle): BatchableHandle {
-    return handle;
-  }
-
   override materialAsset(handle: MeshHandle): AssetId | null {
     return handle.materialKey;
   }
@@ -69,7 +63,7 @@ export class MeshSystem extends ComponentSystem<MeshComponent, MeshHandle> {
   mount(entityId: EntityId, component: MeshComponent, ctx: SystemContext): MeshHandle {
     const handle = this.build(component, undefined, ctx);
     handle.mesh.userData[ENTITY_ID_KEY] = entityId;
-    ctx.invalidate();
+    batchesOf(ctx).put(handle);
     return handle;
   }
 
@@ -92,7 +86,7 @@ export class MeshSystem extends ComponentSystem<MeshComponent, MeshHandle> {
     const rebuilt = this.build(next, handle, ctx);
     if (isEntityId(entityId)) rebuilt.mesh.userData[ENTITY_ID_KEY] = entityId;
     // Geometry or material may have changed, and both are in the batch key.
-    ctx.invalidate();
+    batchesOf(ctx).put(rebuilt);
     return rebuilt;
   }
 
@@ -101,13 +95,13 @@ export class MeshSystem extends ComponentSystem<MeshComponent, MeshHandle> {
     if (handle.materialKey !== null) ctx.arena.releaseMaterial(handle.materialKey);
     // A private material and its textures belong to this handle alone.
     else ctx.arena.retire(new SharedMaterial({ material: handle.material, textures: handle.textures }));
-    ctx.invalidate();
+    batchesOf(ctx).drop(handle.mesh);
   }
 
   /** The definition a mesh renders with: the shared asset if it has one. */
   private definitionFor(component: MeshComponent, ctx: SystemContext): MaterialDef {
     if (component.materialId === null) return component.material;
-    return ctx.materials.get(component.materialId) ?? component.material;
+    return documentsOf(ctx.libraries, materialKind).get(component.materialId) ?? component.material;
   }
 
   private build(

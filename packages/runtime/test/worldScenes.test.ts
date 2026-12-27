@@ -111,6 +111,7 @@ async function loaded(world: World, document: SceneDoc, holds: readonly Disposab
 }
 
 function batchNames(world: World): string[] {
+  world.prepareDraw();
   return world.binder.root.children.filter((child) => child instanceof BatchedMesh).map(({ name }) => name);
 }
 

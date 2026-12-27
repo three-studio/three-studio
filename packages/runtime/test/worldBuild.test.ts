@@ -195,7 +195,11 @@ describe('a scene built over frames', () => {
     const boxes = Array.from({ length: 40 }, () => createMeshEntity('box'));
     const options = optionsFor([]);
     const { world, scene } = await building({ ...options, settings: settingsWith([renderingBatching, true]) }, boxes);
-    const batches = () => world.binder.root.children.filter((child) => child instanceof BatchedMesh);
+    /** Those a draw is made of. */
+    const batches = () => {
+      world.prepareDraw();
+      return world.binder.root.children.filter((child) => child instanceof BatchedMesh);
+    };
 
     let early = 0;
     for (let frame = 0; frame < boxes.length; frame += 1) {

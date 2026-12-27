@@ -2,37 +2,36 @@ import {
   componentAssets,
   componentEntities,
   componentsOf,
+  documentsOf,
   isEntityId,
+  materialKind,
   takeOut,
   type AssetId,
   type ComponentDoc,
   type ComponentId,
   type ComponentTypeId,
   type CoreRegistries,
+  type DrawingId,
   type EntityDoc,
   type EntityId,
-  type MaterialDef,
+  type Libraries,
   type Registry,
-  renderingBatching,
-  renderingShadowMapSize,
   type SettingsValues,
   type SceneDoc,
 } from '@three-studio/core';
-import { Group, Object3D, Scene, type Renderer } from 'three/webgpu';
+import { Group, type Intersection, type Object3D, type Renderer, type Scene } from 'three/webgpu';
 import { EnvironmentBinder } from './EnvironmentBinder';
 import type { AssetCache } from './assets/AssetCache';
 import type { ModelShape } from './assets/modelNodes';
+import type { Drawing, DrawingDefinition } from './drawings';
 import { Reconciler } from './Reconciler';
-import type { SystemContext, SystemDefinition, SystemHandle } from './systems/ComponentSystem';
+import type { SystemContext, SystemDefinition } from './systems/ComponentSystem';
 import { ENTITY_ID_KEY, resolveEntityId } from './systems/identity';
 import { buildMaterial, drawsTexture, patchMaterial, sameTextureSlots } from './systems/material';
-import { MeshBatcher } from './MeshBatcher';
 import { ResourceArena, SharedMaterial } from './systems/ResourceArena';
 import type { StudioTime } from './time/StudioTime';
 import type { CameraClaims } from './world/cameras';
 import type { SunService } from './world/sun';
-
-export { isVisibleInHierarchy } from './MeshBatcher';
 
 /**
  * Whether what a view holds still matches the document, element by element.
@@ -49,9 +48,8 @@ function sameComponents(a: readonly ComponentDoc[], b: readonly ComponentDoc[]):
 
 export { ENTITY_ID_KEY } from './systems/identity';
 
-/** What `namersOf` answers for an entity nothing names. */
-const NO_NAMERS: ReadonlySet<EntityId> = new Set();
-
+/** Nothing names an entity; nothing was invalidated. */
+const NO_ENTITIES: ReadonlySet<EntityId> = new Set();
 
 /**
  * Projects a `SceneDoc` onto a three.js scene graph and keeps it in sync.
@@ -62,27 +60,36 @@ const NO_NAMERS: ReadonlySet<EntityId> = new Set();
  *
  * This is a **coordinator**, not the whole layer. What a component draws
  * belongs to its system (`systems/`), what it holds on the GPU belongs to the
- * arena, pairing the two against the document belongs to the `Reconciler`, and
+ * arena, pairing the two against the document belongs to the `Reconciler`,
  * everything that belongs to no entity at all — the background, the lighting,
- * the sky, the fog — belongs to `EnvironmentBinder`. What is left here is what
- * none of them can answer alone: the hierarchy of containers, and the batching,
- * which reads every mesh in the scene at once.
+ * the sky, the fog — belongs to `EnvironmentBinder`, and what draws beside the
+ * systems, reading every mesh of the scene at once, to its drawing
+ * (`drawings.ts`). What is left here is what none of them can answer alone: the
+ * hierarchy of containers, and when each of them is told what.
  *
  * Change detection is by object identity: immer preserves the identity of
  * anything a mutation did not touch, so a moved entity re-reads its transform
  * without rebuilding its geometry.
  */
 export interface SceneBinderOptions {
+  /** What it draws into: its root and what each drawing adds. */
+  scene: Scene;
+  /** The editor's own drawings are made with the edit view alone. */
+  mode: 'edit' | 'play';
   /**
-   * What the binder reads of the registries: the system that draws each type,
-   * from which each binder builds its own, and the order of the types.
+   * What the binder reads of the registries: the system that draws each type
+   * and what draws beside them, from which each binder builds its own, and the
+   * order of the types.
    *
-   * The core's registries and the systems, rather than the runtime's registries
+   * The core's registries and those two, rather than the runtime's registries
    * by name: those name the behaviours, whose context holds a binder, and the
    * binder naming them back would close an import cycle. A window's or a page's
    * runtime registries are this, whole.
    */
-  registries: CoreRegistries & { readonly systems: Registry<ComponentTypeId, SystemDefinition> };
+  registries: CoreRegistries & {
+    readonly systems: Registry<ComponentTypeId, SystemDefinition>;
+    readonly drawings: Registry<DrawingId, DrawingDefinition>;
+  };
   /**
    * The project's loaded files, shared by every world the window draws: the
    * edit view's binder and Play's hold the same model once. Held through, and
@@ -90,20 +97,22 @@ export interface SceneBinderOptions {
    */
   assets: AssetCache;
   /**
-   * The project's settings, whole: the binder reads the shadow map's size and
-   * batching by handle. Whole rather than the two values, so that a setting
-   * another reader adds is not a new parameter threaded through every call site.
+   * The project's settings, whole, which each system and drawing reads by
+   * handle: a setting another reader adds is not a new parameter threaded
+   * through every call site. Required, because a default here would be a second
+   * answer to a question the project has already answered, and that is what put
+   * a shadow map of 4096 in the viewport and one of 2048 in the game.
    */
   settings: SettingsValues;
   /**
-   * Shared materials by asset id.
+   * The project's documents by kind, its shared materials among them.
    *
    * Here rather than pushed in afterwards because a mesh is built
    * synchronously: a table that arrives after the first sync arrives after
    * every linked material has already fallen back to its embedded copy, which
    * is what play mode did until it was passed one.
    */
-  materials?: ReadonlyMap<AssetId, MaterialDef> | undefined;
+  libraries?: Libraries | undefined;
   /**
    * The device an analytic sky is captured on.
    *
@@ -146,65 +155,51 @@ export interface SceneBinderOptions {
 }
 
 /**
- * Builds a binder and puts a document into a scene, in the order that works.
+ * Builds a binder and draws a document with it, in the order that works.
  *
- * The order is the reason this exists, and it is four constraints rather than a
+ * The order is the reason this exists, and it is two constraints rather than a
  * preference. Each was paid for once:
  *
- * 1. **Materials before the first sync.** A mesh is built synchronously, so a
+ * 1. **Libraries before the first sync.** A mesh is built synchronously, so a
  *    material table handed over later is handed over after every linked
  *    material has already fallen back to its embedded copy — silently, and
  *    looking merely wrong rather than broken.
  * 2. **Renderer before the environment.** Capturing an analytic sky into a
  *    cubemap is six draw calls, so the device has to be in hand before the
  *    environment is built and not merely before the first frame is drawn.
- * 3. **Entities before the environment.** The environment reads the world
- *    matrices the sync has just written. The sky's sun is the exception, read
- *    from the document at the start of each sync: a water lit by the sky reads
- *    it as it mounts.
- * 4. **Environment last**, which is 2 and 3 together.
+ *
+ * The sky's sun is read at the start of each sync, before any entity: a water
+ * lit by the sky reads it as it mounts.
  *
  * Written down here rather than left as the order of four statements in
  * `World`'s constructor, because it is a constraint on *this* class's methods:
  * a reader of `SceneBinder` should not have to find a caller to learn which of
  * its methods may not be called first.
  */
-export function bindScene(scene: Scene, doc: SceneDoc, options: SceneBinderOptions): SceneBinder {
+export function bindScene(doc: SceneDoc, options: SceneBinderOptions): SceneBinder {
   const binder = new SceneBinder(options);
-  scene.add(binder.root);
   binder.sync(doc);
-  binder.syncEnvironment(scene, doc);
+  binder.syncEnvironment(doc);
   return binder;
 }
 
 export class SceneBinder {
-  /** Parent this into the editor viewport scene or the runtime scene. */
+  /** What the entities hang from, in the scene it was given. */
   readonly root = new Group();
 
   /** For the order an entity's components are read in, which is the one their types declare. */
   private readonly registries: CoreRegistries;
   private readonly reconciler: Reconciler;
   private readonly arena = new ResourceArena();
-  /** The project's files, which this scene's systems and environment hold. */
-  private readonly assets: AssetCache;
-  /** Shared materials by asset id; see `setMaterialLibrary`. */
-  private materials: ReadonlyMap<AssetId, MaterialDef> = new Map();
   /**
-   * Per-light shadow map resolution, from the project settings. Square and a
-   * power of two; 4096 costs four times the memory of 2048.
-   *
-   * Read once, at construction, because that is already when it was read — the
-   * viewport assigned it in its constructor and nothing ever wrote it again.
-   * `readonly` only says so. It was also the one setting nothing outside the
-   * editor ever wrote at all, which is how a project asking for 4096 got 4096 in
-   * the edit view, 2048 the moment Play was pressed, and 2048 in the build.
+   * What every system and drawing is handed, for as long as this lives. Its
+   * libraries alone change: see `setLibraries`.
    */
-  readonly shadowMapSize: number;
-  /**
-   * Entities whose light casts a shadow. Empty means per-instance culling is
-   * safe; see `createBatch`.
-   */
-  private readonly shadowCasters = new Set<EntityId>();
+  private readonly ctx: SystemContext & { libraries: Libraries };
+  /** What draws beside the systems, the lowest rank first. */
+  private readonly drawings: readonly Drawing[];
+  /** An entity was shown, hidden, removed or given another parent since the drawings were last told. */
+  private visibilityMoved = false;
   /** Entities detached by a removal, to be re-parented from the document. */
   private readonly orphaned = new Set<EntityId>();
   /** What removals took from each parent, its list still naming it: see `detach`. */
@@ -222,119 +217,71 @@ export class SceneBinder {
   /** The namers one sync reads again, gathered once each. */
   private readonly rereading = new Set<EntityId>();
 
-  /**
-   * Draws what can be drawn together. On or off by the project's settings, the
-   * same answer in the editor as in the game: a batch is one `Object3D`, but
-   * `resolveBatchHit` turns a click on it back into the instance it landed on,
-   * and the outline and the gizmo work off the entity's container, which a
-   * batched mesh still hangs from.
-   */
-  private readonly batcher: MeshBatcher;
-
-  /**
-   * Read-only, and set once from the settings handed in.
-   *
-   * It was a public setter written by both call sites, in two orders, and the
-   * two agreed only because two separately written defaults happened to say the
-   * same thing. Nothing in the product ever changed it after construction, so
-   * nothing loses a capability here — see `bindScene`.
-   */
-  get batching(): boolean {
-    return this.batcher.enabled;
-  }
-
-  /** Has the batches draw what was placed again since the last draw where the world's walk has just put it. */
-  writeBatches(): void {
-    this.batcher.write();
-  }
-
-  /** The entity a click on a batch landed on. */
-  resolveBatchHit(object: Object3D, batchId: number): EntityId | undefined {
-    return this.batcher.resolveBatchHit(object, batchId);
-  }
-
-  private readonly time: StudioTime;
-  private readonly cameras: CameraClaims;
-  private readonly sun: SunService;
-  private readonly landed: ((entityId: EntityId) => void) | undefined;
   private readonly rootOf: ((entityId: EntityId) => Object3D | undefined) | undefined;
 
-  /**
-   * Everything the binder is configured with, at the one moment it is
-   * configured.
-   *
-   * `settings` is required rather than defaulted, and that is the whole
-   * mechanism: a default here is a second answer to a question the project has
-   * already answered, and a second answer is what put 4096 in the viewport and
-   * 2048 in the game.
-   */
   constructor(options: SceneBinderOptions) {
+    const { scene, registries, renderer = null, assets, settings, time, cameras, sun } = options;
     this.root.name = 'SceneRoot';
     // It never moves, and composed at each walk it would have three walk again everything it holds.
     this.root.matrixAutoUpdate = false;
-    this.time = options.time;
-    this.cameras = options.cameras;
-    this.sun = options.sun;
-    this.landed = options.landed;
+    scene.add(this.root);
     this.rootOf = options.rootOf;
-    this.registries = options.registries;
-    this.reconciler = new Reconciler(options.registries.systems);
-    this.batcher = new MeshBatcher(this.root, this.reconciler, this.arena, this.shadowCasters);
-    this.assets = options.assets;
-    this.shadowMapSize = Number(options.settings.get(renderingShadowMapSize));
-    this.batcher.enabled = options.settings.get(renderingBatching);
-    // Given the arena rather than one of its own: what it lets go of has to
-    // land in the same retire queue the systems use. See `ResourceArena`.
-    this.environment = new EnvironmentBinder(this.assets, this.arena, options.renderer ?? null, options.sun);
-    // Before any sync, which is the ordering `bindScene` exists to hold: a mesh
-    // is built synchronously, so a table that arrives afterwards has already
-    // been fallen back from.
-    if (options.materials) this.setMaterialLibrary(options.materials);
-  }
-
-  /**
-   * What every system may reach.
-   *
-   * Rebuilt per access rather than held, because `materials` and
-   * `shadowMapSize` are settings that change under it — a context captured once
-   * would hand a system last week's material table.
-   */
-  private get context(): SystemContext {
-    return {
+    this.registries = registries;
+    this.reconciler = new Reconciler(registries.systems);
+    this.ctx = {
+      scene,
+      root: this.root,
+      renderer,
+      assets,
+      libraries: options.libraries ?? new Map(),
+      settings,
+      time,
+      cameras,
+      sun,
       arena: this.arena,
-      materials: this.materials,
-      assets: this.assets,
-      time: this.time,
-      shadowMapSize: this.shadowMapSize,
-      cameras: this.cameras,
-      sun: this.sun,
-      invalidate: () => {
-        this.batcher.invalidate();
-      },
-      attach: (entityId: EntityId, handle: SystemHandle, object: Object3D) => {
+      attach: (entityId, handle, object) => {
         const taken = this.reconciler.attachLate(entityId, handle, object);
-        if (taken) this.landed?.(entityId);
+        if (taken) options.landed?.(entityId);
         return taken;
       },
     };
+    // Given the arena rather than one of its own: what it lets go of has to
+    // land in the same retire queue the systems use. See `ResourceArena`.
+    this.environment = new EnvironmentBinder(assets, this.arena, renderer, sun);
+    this.drawings = [...registries.drawings.values()]
+      .filter(({ only }) => only === undefined || only === options.mode)
+      .map((definition) => definition.create(this.ctx));
+  }
+
+  /** What the systems and the drawings are handed. */
+  get context(): SystemContext {
+    return this.ctx;
   }
 
   /**
-   * Replaces the shared material table.
+   * Hands over the project's documents as they are now, and tells the drawings
+   * of each kind that changed.
    *
-   * Materials are pushed in rather than fetched per reference because a mesh is
-   * built synchronously — an awaited material would leave it untextured for a
-   * frame. Every mesh bound to an asset is invalidated, which is what makes one
+   * Pushed in rather than fetched per reference because a mesh is built
+   * synchronously — an awaited material would leave it untextured for a frame.
+   * Every mesh bound to a material asset is invalidated, which is what makes one
    * edit to a shared material reach all of its users.
-   */
-  /**
+   *
    * @returns The entity ids whose bindings this invalidated, so the caller can
    *   sync exactly those. Handing back `undefined` — "reconcile everything" —
    *   was costing a full pass over the scene per material tint.
    */
-  setMaterialLibrary(materials: ReadonlyMap<AssetId, MaterialDef>): ReadonlySet<EntityId> {
-    const previous = this.materials;
-    this.materials = materials;
+  setLibraries(libraries: Libraries): ReadonlySet<EntityId> {
+    const before = this.ctx.libraries;
+    this.ctx.libraries = libraries;
+    for (const kind of new Set([...before.keys(), ...libraries.keys()])) {
+      if (before.get(kind)?.documents === libraries.get(kind)?.documents) continue;
+      for (const drawing of this.drawings) drawing.libraryChanged?.(kind);
+    }
+
+    const previous = documentsOf(before, materialKind);
+    const materials = documentsOf(libraries, materialKind);
+    if (previous === materials) return NO_ENTITIES;
 
     /*
      * Reconciled here, once per asset.
@@ -354,22 +301,21 @@ export class SceneBinder {
      */
     for (const [assetId, definition] of materials) {
       const shared = this.arena.peekMaterial(assetId);
-      // Not in the pool yet — nothing is using it, and the first mesh that does
-      // will build it. `setMaterialLibrary` also runs at startup, when the pool
-      // is empty and there is nothing to patch.
+      // Not in the pool yet: nothing is using it, and the first mesh that does
+      // will build it.
       if (!shared) continue;
 
-      const before = previous.get(assetId);
-      if (before === definition) continue;
+      const drawn = previous.get(assetId);
+      if (drawn === definition) continue;
 
-      if (before !== undefined && sameTextureSlots(before, definition)) {
+      if (drawn !== undefined && sameTextureSlots(drawn, definition)) {
         // Uniforms only: patched in place, so every mesh naming this asset
         // follows without a single rebuild.
         patchMaterial(shared.material, shared.textures, definition);
       } else {
         // A slot changed, and a node material with a different texture slot is
         // a different shader pipeline. Replaced once, here.
-        this.arena.replaceMaterial(assetId, new SharedMaterial(buildMaterial(definition, this.assets)));
+        this.arena.replaceMaterial(assetId, new SharedMaterial(buildMaterial(definition, this.ctx.assets)));
       }
     }
 
@@ -384,7 +330,6 @@ export class SceneBinder {
     return invalidated;
   }
 
-
   /**
    * Builds again what `assetIds` loaded, once the asset cache has forgotten
    * them — their settings were applied: each mounted component naming one is
@@ -397,14 +342,15 @@ export class SceneBinder {
    *   a material built again.
    */
   remountNaming(assetIds: ReadonlySet<AssetId>): ReadonlySet<EntityId> {
+    for (const drawing of this.drawings) drawing.reloaded?.(assetIds);
     this.environment.remountNaming(assetIds);
 
     const touched = new Set<EntityId>();
     let rebuilt = false;
-    for (const [assetId, definition] of this.materials) {
+    for (const [assetId, definition] of documentsOf(this.ctx.libraries, materialKind)) {
       if (this.arena.peekMaterial(assetId) === undefined) continue;
       if (![...assetIds].some((id) => drawsTexture(definition, id))) continue;
-      this.arena.replaceMaterial(assetId, new SharedMaterial(buildMaterial(definition, this.assets)));
+      this.arena.replaceMaterial(assetId, new SharedMaterial(buildMaterial(definition, this.ctx.assets)));
       rebuilt = true;
     }
     if (rebuilt) {
@@ -416,12 +362,11 @@ export class SceneBinder {
       }
     }
 
-    const ctx = this.context;
     for (const [entityId, view] of this.reconciler.all()) {
       // A snapshot: a component mounted again is filed again under its id.
       for (const [componentId, { doc }] of [...view.mounted]) {
         if (!componentAssets(this.registries, doc).some((id) => id !== null && assetIds.has(id))) continue;
-        this.reconciler.remount(entityId, componentId, ctx);
+        this.reconciler.remount(entityId, componentId, this.ctx);
         touched.add(entityId);
       }
     }
@@ -449,17 +394,16 @@ export class SceneBinder {
   sync(scene: SceneDoc, dirty?: ReadonlySet<EntityId>): void {
     const ids = dirty ?? new Set([...scene.entities.keys(), ...this.reconciler.all().keys()]);
     this.draw(scene, ids);
-    this.batcher.sync();
+    for (const drawing of this.drawings) drawing.afterSync?.(scene);
   }
 
   /**
-   * `sync` for `ids`, the batches left to the next sync: a running world draws
-   * a spawn at its call, and its frame's pass, which syncs the spawn again,
-   * groups what the frame placed in one go. A regroup walks every batchable
-   * mesh the binder holds, and one at each call made a thousand placements in
-   * a frame take a second rather than 60 ms.
+   * `sync` for `ids` alone, what follows the document as a whole left as it is:
+   * a running world draws a spawn at its call, and a scene that builds hidden
+   * from that scene's own document.
    */
   draw(scene: SceneDoc, ids: ReadonlySet<EntityId>): void {
+    for (const drawing of this.drawings) drawing.beforeSync?.(scene);
     // Before the entities: a water lit by the sky reads its sun as it mounts.
     this.environment.readSky(scene.environment);
 
@@ -493,14 +437,34 @@ export class SceneBinder {
     // After the entities and their parents, so that what is read is where it
     // is now.
     this.rereadNamers(ids);
+
+    if (this.visibilityMoved) this.visibilityChanged();
   }
 
   /**
-   * Says that what the batches could hold changed above every container: a
-   * scene's root was shown, and what it hid joins them at the next sync.
+   * Tells the drawings that what is shown changed: here for its entities, and by
+   * its world for what is above them all, a scene's root shown as it starts.
    */
-  invalidateBatches(): void {
-    this.batcher.invalidate();
+  visibilityChanged(): void {
+    this.visibilityMoved = false;
+    for (const drawing of this.drawings) drawing.visibilityChanged?.();
+  }
+
+  /**
+   * Has each drawing bring itself to where the world's walk has just put
+   * everything: before every draw, and an indexed loop, which makes nothing.
+   */
+  prepareDraw(): void {
+    for (let i = 0; i < this.drawings.length; i += 1) this.drawings[i]?.renderPrep?.();
+  }
+
+  /** What a ray hit: the object a drawing says it drew there — a batch's member —, else the one hit. */
+  objectAt(hit: Intersection): Object3D {
+    for (const drawing of this.drawings) {
+      const object = drawing.objectAt?.(hit);
+      if (object !== undefined) return object;
+    }
+    return hit.object;
   }
 
   /**
@@ -508,7 +472,7 @@ export class SceneBinder {
    * as the last sync read them.
    */
   namersOf(entityId: EntityId): ReadonlySet<EntityId> {
-    return this.namers.get(entityId) ?? NO_NAMERS;
+    return this.namers.get(entityId) ?? NO_ENTITIES;
   }
 
   /**
@@ -521,18 +485,17 @@ export class SceneBinder {
    */
   private rereadNamers(changed: ReadonlySet<EntityId>): void {
     for (const id of changed) {
-      for (const namer of this.namers.get(id) ?? NO_NAMERS) this.rereading.add(namer);
+      for (const namer of this.namers.get(id) ?? NO_ENTITIES) this.rereading.add(namer);
     }
     if (this.rereading.size === 0) return;
 
-    const ctx = this.context;
     for (const namer of this.rereading) {
       // A snapshot: a component its system remounts is filed again under its id.
       const mounted = [...(this.reconciler.view(namer)?.mounted ?? [])];
       for (const [componentId, { doc }] of mounted) {
         const names = componentEntities(this.registries, doc);
         if (!names.some((named) => named !== null && changed.has(named))) continue;
-        this.reconciler.reread(namer, componentId, ctx);
+        this.reconciler.reread(namer, componentId, this.ctx);
       }
     }
     this.rereading.clear();
@@ -583,10 +546,9 @@ export class SceneBinder {
    * @param doc Only its `environment` is read; the whole document is taken so
    *   that the call reads the same as `sync` at the site that pairs them.
    */
-  syncEnvironment(scene: Scene, doc: SceneDoc): void {
-    this.environment.sync(scene, doc.environment);
+  syncEnvironment(doc: SceneDoc): void {
+    this.environment.sync(this.ctx.scene, doc.environment);
   }
-
 
   getObject(entityId: EntityId): Object3D | undefined {
     return this.reconciler.view(entityId)?.container;
@@ -635,7 +597,7 @@ export class SceneBinder {
    * file rather than as a mismatch.
    */
   modelShape(assetId: AssetId): Promise<ModelShape> {
-    return this.assets.modelShape(assetId);
+    return this.ctx.assets.modelShape(assetId);
   }
 
   /** What the systems find wrong with the scene they drew, in the order their types were registered. */
@@ -657,9 +619,10 @@ export class SceneBinder {
   }
 
   dispose(): void {
-    this.batcher.clear();
+    // The systems first, which give the drawings back what they put there.
+    this.reconciler.clear(this.ctx);
+    for (const drawing of [...this.drawings].reverse()) drawing.dispose();
     this.environment.dispose();
-    this.reconciler.clear(this.context);
     // Belt to the braces: every system released its share above, so the pools
     // are already empty unless a count went wrong — and everything up to here
     // retires rather than frees. Nothing is rendering any more, so there is
@@ -675,7 +638,6 @@ export class SceneBinder {
   get poolSizes(): { geometries: number; materials: number } {
     return this.arena.sizes;
   }
-
 
   /**
    * Brings one entity in line with the document: its objects, its name, its
@@ -698,13 +660,8 @@ export class SceneBinder {
     if (!view) return;
 
     if (!sameComponents(view.components, components)) {
-      this.reconciler.reconcile(entity.id, components, this.context);
+      this.reconciler.reconcile(entity.id, components, this.ctx);
       this.index(entity.id, components);
-      // Tracked here rather than scanned per sync: this is the one place that
-      // already knows an entity's components changed.
-      const caster = components.some((c) => c.type === 'light' && c.castShadow);
-      if (caster) this.shadowCasters.add(entity.id);
-      else this.shadowCasters.delete(entity.id);
     }
 
     if (view.name !== entity.name) {
@@ -714,10 +671,8 @@ export class SceneBinder {
     if (view.visible !== entity.visible) {
       view.visible = entity.visible;
       if (container.visible !== entity.visible) {
-        // Hidden meshes are left out of their group entirely, so this is a
-        // membership change like any other.
         container.visible = entity.visible;
-        this.batcher.invalidate();
+        this.visibilityMoved = true;
       }
     }
 
@@ -751,9 +706,12 @@ export class SceneBinder {
         );
       }
     }
-    if (view.container.parent !== parent) parent.add(view.container);
+    if (view.container.parent === parent) return;
+    // Under another parent it may be hidden where it was shown. A new entity's
+    // systems have just said that it is there.
+    if (view.container.parent !== null) this.visibilityMoved = true;
+    parent.add(view.container);
   }
-
 
   /**
    * Drops an entity the document no longer holds.
@@ -768,9 +726,8 @@ export class SceneBinder {
     const view = this.reconciler.view(id);
     if (!view) return;
 
-    this.shadowCasters.delete(id);
     this.index(id, []);
-    this.batcher.invalidate();
+    this.visibilityMoved = true;
 
     for (const child of view.container.children) {
       const owner: unknown = child.userData[ENTITY_ID_KEY];
@@ -784,7 +741,7 @@ export class SceneBinder {
 
     // The late arrival is now the reconciler's: a model that lands after this drops on the
     // floor, because the handle it was mounted under is no longer mounted.
-    this.reconciler.remove(id, this.context);
+    this.reconciler.remove(id, this.ctx);
     this.detach(view.container);
   }
 

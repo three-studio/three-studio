@@ -41,6 +41,12 @@ export type ImporterId = Id<'importer'>;
  */
 export type SubsystemId = Id<'subsystem'>;
 /**
+ * A drawing's: what draws beside the component systems, in every world. Named
+ * with `fixedId('drawing', …)`, as a subsystem is; no file or message carries
+ * one, so there is no check.
+ */
+export type DrawingId = Id<'drawing'>;
+/**
  * A contribution's to scripts: what a feature gives every script, `this.body`
  * physics', `this.audio` audio's. Named with `fixedId('scriptMembers', …)`, as
  * a subsystem is; no file or message carries one, so there is no check.

@@ -6,6 +6,7 @@ import {
   createMaterial,
   createMeshEntity,
   fixedId,
+  materialKind,
   modelType,
   noOverrides,
   renderingBatching,
@@ -25,7 +26,6 @@ import {
   Mesh,
   PerspectiveCamera,
   PointLight,
-  Scene,
   Texture,
   Vector3,
   type BufferGeometry,
@@ -34,15 +34,14 @@ import {
   type Object3D,
 } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { nest, sceneWith, settingsWith } from '../../core/test/fixtures';
+import { held, nest, sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { SceneBinder } from '../src/SceneBinder';
 import type { AssetResolver } from '../src/assets/AssetResolver';
+import { resolveEntityId } from '../src/systems/identity';
 import { stubImages } from './assetFixtures';
+import { binderOptions } from './binders';
 import { builtInRegistries } from './registries';
-import { CameraClaims } from '../src/world/cameras';
-import { SunService } from '../src/world/sun';
-import { StudioTime } from '../src/time/StudioTime';
 
 /*
  * The binder had no tests at all, which is why five of the twelve bugs found
@@ -71,17 +70,13 @@ function binderWith(
   settings: SettingsValues = settingsWith([renderingBatching, false]),
   assets = new AssetCache(registries, { resolver, idleBudgetBytes: 0 }),
 ): SceneBinder {
-  const binder = new SceneBinder({
-    time: new StudioTime(),
-    cameras: new CameraClaims(),
-    sun: new SunService(),
-    registries,
-    assets,
-    settings,
-  });
+  const binder = new SceneBinder(binderOptions(registries, { assets, settings }));
   live.push(binder);
   return binder;
 }
+
+/** The project's shared materials, as its libraries hold them. */
+const materials = (entries: readonly (readonly [AssetId, MaterialDef])[]) => new Map([held(materialKind, new Map(entries))]);
 
 afterEach(() => {
   while (live.length > 0) live.pop()?.dispose();
@@ -196,14 +191,14 @@ describe('a material asset shared by several meshes', () => {
     const scene = sceneWith(meshes);
     const binder = binderWith();
 
-    binder.setMaterialLibrary(new Map([[MAT_1, createMaterial()]]));
+    binder.setLibraries(materials([[MAT_1, createMaterial()]]));
     binder.sync(scene);
     expect(binder.poolSizes.materials).toBe(1);
 
     // Assigning a texture is what no patch can absorb: a node material with a
     // new texture slot is a new shader pipeline, so the pool has to replace its
     // entry — once, not once per mesh.
-    binder.setMaterialLibrary(new Map([[MAT_1, withColorMap()]]));
+    binder.setLibraries(materials([[MAT_1, withColorMap()]]));
     binder.sync(scene);
 
     const rendered = meshes.map((entity) => meshOf(binder, entity.entity.id).material as Material);
@@ -370,7 +365,7 @@ function cubes(count: number, shadows = false) {
 
 /**
  * A binder built for a project that batches, which is what the setting defaults
- * to. It is read at construction and never again — see `SceneBinder.batching`.
+ * to. It is read at construction and never again.
  */
 function batching(resolver: AssetResolver = { url: () => null }): SceneBinder {
   return binderWith(resolver, noOverrides());
@@ -405,6 +400,8 @@ interface Batch extends Object3D {
 }
 
 function batchesOf(binder: SceneBinder): Batch[] {
+  // Formed for the draw, as everything a batch shows is.
+  prepareDraw(binder);
   const found: Batch[] = [];
   binder.root.traverse((object) => {
     if ('isBatchedMesh' in object) found.push(object as unknown as Batch);
@@ -419,10 +416,10 @@ function batchOf(binder: SceneBinder): Batch {
   return found[0]!;
 }
 
-/** What a world does before each draw: its matrices walked, then its batches told of them. */
+/** What a world does before each draw: its matrices walked, then its drawings told of them. */
 function prepareDraw(binder: SceneBinder): void {
   binder.root.updateMatrixWorld();
-  binder.writeBatches();
+  binder.prepareDraw();
 }
 
 /** Where a batch actually draws one of its instances. */
@@ -449,14 +446,19 @@ function instancesDrawnFor(batch: Batch, camera: Camera): number {
 /**
  * The slot a batch holds an entity in, asked the only way a click can ask it.
  *
- * There is no index from entity to slot — `resolveBatchHit` is the one direction
- * that exists, because it is the one a raycast needs.
+ * There is no index from entity to slot — `objectAt` is the one direction that
+ * exists, because it is the one a raycast needs.
  */
 function slotFor(binder: SceneBinder, batch: Batch, entityId: string): number | undefined {
   for (let slot = 0; slot < batch.maxInstanceCount; slot++) {
-    if (binder.resolveBatchHit(batch, slot) === entityId) return slot;
+    if (ownerAt(binder, batch, slot) === entityId) return slot;
   }
   return undefined;
+}
+
+/** The entity a ray that hit a batch's instance landed on. */
+function ownerAt(binder: SceneBinder, batch: Batch, slot: number): EntityId | undefined {
+  return resolveEntityId(binder.objectAt({ object: batch, batchId: slot, distance: 1, point: new Vector3() }));
 }
 
 /** The batch a group of cubes formed, told apart by the flag in their key. */
@@ -560,7 +562,7 @@ describe('what a batch has to notice', () => {
     const binder = batching();
     const flat = createMaterial('#ffffff');
 
-    binder.setMaterialLibrary(new Map([[ROCK, flat]]));
+    binder.setLibraries(materials([[ROCK, flat]]));
     binder.sync(sceneWith(linked));
     expect(batchOf(binder).material).toBe(meshOf(binder, linked[0]!.entity.id).material);
 
@@ -570,7 +572,7 @@ describe('what a batch has to notice', () => {
     // survive every patch, so the group looks identical. Nothing in the regroup
     // could see this but the material itself.
     const textured: MaterialDef = { ...flat, colorMap: fixedId('asset', 'gravel') };
-    const invalidated = binder.setMaterialLibrary(new Map([[ROCK, textured]]));
+    const invalidated = binder.setLibraries(materials([[ROCK, textured]]));
     binder.sync(sceneWith(linked), invalidated);
 
     // The old material is in the retire queue by now, and `beginFrame` will free
@@ -747,13 +749,13 @@ describe('what a batch has to notice', () => {
 
     for (const cube of [...field.filter((c) => c.entity.id !== gone), arrival]) {
       const slot = [...Array(batch.maxInstanceCount).keys()].find(
-        (candidate) => binder.resolveBatchHit(batch, candidate) === cube.entity.id,
+        (candidate) => ownerAt(binder, batch, candidate) === cube.entity.id,
       );
       expect(slot).toBeDefined();
     }
     // And nothing still answers for the entity that left.
     const orphaned = [...Array(batch.maxInstanceCount).keys()].some(
-      (slot) => binder.resolveBatchHit(batch, slot) === gone,
+      (slot) => ownerAt(binder, batch, slot) === gone,
     );
     expect(orphaned).toBe(false);
   });
@@ -810,6 +812,7 @@ describe('what a batch has to notice', () => {
     const field = cubes(4, true);
     const binder = batching();
     binder.sync(sceneWith(field));
+    prepareDraw(binder);
 
     /*
      * `visible` is not enough. Three's raycaster tests `layers` and nothing
@@ -886,17 +889,17 @@ describe('an equirectangular image that is still decoding', () => {
     const ready = vi.spyOn(AssetCache.prototype, 'textureReady').mockReturnValue(false);
 
     const binder = binderWith({ url: () => 'studio-asset://project/sky.hdr' });
-    const target = new Scene();
+    const target = binder.context.scene;
     const scene = skyScene(SKY_1);
 
-    binder.syncEnvironment(target, scene);
+    binder.syncEnvironment(scene);
     // Not the texture: handing it over now is what poisons three's caches with
     // a one-pixel image, and no later update takes that back.
     expect(target.background).toBeInstanceOf(Color);
     expect(target.environment).toBeNull();
 
     ready.mockReturnValue(true);
-    binder.syncEnvironment(target, scene);
+    binder.syncEnvironment(scene);
     expect(target.background).toBe(texture);
     expect(target.environment).toBe(texture);
   });
@@ -914,17 +917,17 @@ describe('an equirectangular image that is still decoding', () => {
     vi.spyOn(AssetCache.prototype, 'whenTextureReady').mockResolvedValue(undefined);
 
     const binder = binderWith({ url: () => 'studio-asset://project/sky.hdr' });
-    const target = new Scene();
-    binder.syncEnvironment(target, skyScene(SKY_1));
+    const target = binder.context.scene;
+    binder.syncEnvironment(skyScene(SKY_1));
     expect(target.background).toBe(first);
 
     // Switching to an image that has not arrived must not flash the clear
     // colour — the sky that is up stays up until there is one to replace it.
-    binder.syncEnvironment(target, skyScene(SKY_2));
+    binder.syncEnvironment(skyScene(SKY_2));
     expect(target.background).toBe(first);
 
     ready.mockReturnValue(true);
-    binder.syncEnvironment(target, skyScene(SKY_2));
+    binder.syncEnvironment(skyScene(SKY_2));
     expect(target.background).toBe(second);
   });
 });
@@ -945,8 +948,8 @@ describe('a sky whose image is loaded again', () => {
       idleBudgetBytes: 0,
     });
     const binder = binderWith(undefined, undefined, cache);
-    const target = new Scene();
-    binder.syncEnvironment(target, skyScene(SKY_1));
+    const target = binder.context.scene;
+    binder.syncEnvironment(skyScene(SKY_1));
 
     /** Lands the image asked `at`, and lets the binder hear of it. */
     const land = async (at: number) => {

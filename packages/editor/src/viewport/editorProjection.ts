@@ -1,7 +1,6 @@
 import {
   componentsOfType,
   documentsOf,
-  materialKind,
   prefabKind,
   type AssetId,
   type EntityId,
@@ -96,7 +95,7 @@ export interface EditorProjection {
    * Brings what is drawn to the window's active document: what changed since
    * the last call, and the libraries by identity — a material or a prefab
    * edited moves no entity, yet what is drawn changed, and the assets service
-   * makes a new table whenever one moves. Switches the fallback pair, and
+   * makes new ones whenever a document moves. Switches the fallback pair, and
    * answers whether the scene drawn has a light of its own.
    *
    * Another document made active — a prefab opened or left, another scene
@@ -149,7 +148,7 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
   /** This consumer's own place in the documents' revision log. */
   let seen = 0;
   /** The libraries as the last call read them; the prefabs unread, so the first call makes a full pass. */
-  let materials = documentsOf(world.libraries, materialKind);
+  let held = world.libraries;
   let prefabs: ReadonlyMap<AssetId, PrefabDoc> | null = null;
   /** What the last expansion produced; see `expandDirty`. */
   let sources: ExpandedScene['sources'] = new Map();
@@ -163,22 +162,20 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
     // which is why there could only ever be one viewport.
     const changes = documents.changesSince(seen);
     seen = changes.revision;
-    // By each kind's handle: a map lookup and an identity each, every frame.
-    const shared = assets.library(materialKind).documents;
-    const placed = assets.library(prefabKind).documents;
-    const materialsMoved = shared !== materials;
+    // An identity, a map lookup and a count compared, every frame.
+    const { libraries, reloads } = assets.store.getState();
+    const librariesMoved = libraries !== held;
+    held = libraries;
+    const placed = documentsOf(libraries, prefabKind);
     const prefabsMoved = placed !== prefabs;
-    materials = shared;
     prefabs = placed;
-
-    // An asset applied with new settings: a count compared, each frame.
-    const { reloads } = assets.store.getState();
+    // Assets applied with new settings.
     const reloaded = reloads.count === reloadsSeen ? null : reloadedSince(reloads, reloadsSeen);
     reloadsSeen = reloads.count;
 
     const entities = changes.entities === '*' ? undefined : changes.entities;
     const touchedEntities = entities === undefined || entities.size > 0;
-    if (!touchedEntities && !changes.environment && !materialsMoved && !prefabsMoved && reloaded === null) return lit;
+    if (!touchedEntities && !changes.environment && !librariesMoved && !prefabsMoved && reloaded === null) return lit;
 
     // The binder, the picker and the physics world all take a plain `SceneDoc`.
     // Expanding here is what keeps them from each needing to know what a prefab
@@ -202,9 +199,9 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
      * exactly which bindings it just invalidated and hands them back. A prefab
      * edit is the other case. It changes what the *expansion produces*, so
      * entities appear and vanish and there is nothing to name: the pass stays
-     * full. Which is why the two tables are compared apart.
+     * full. Which is why the prefabs are compared apart.
      */
-    const invalidated = new Set<EntityId>(materialsMoved ? binder.setMaterialLibrary(shared) : []);
+    const invalidated = new Set<EntityId>(librariesMoved ? binder.setLibraries(libraries) : []);
     // What names an asset applied anew, mounted again — the cache forgot it
     // when it was applied, so it loads afresh —, and synced with the rest.
     if (reloaded !== null) for (const id of binder.remountNaming(reloaded)) invalidated.add(id);
@@ -230,7 +227,7 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
     // carries a marker means reading the entity table, which is exactly the scan the
     // component tables kept out of the frame loop. What runs per frame is only the placing.
     overlay.sync(drawn, merged);
-    if (changes.environment) binder.syncEnvironment(scene, drawn);
+    if (changes.environment) binder.syncEnvironment(drawn);
 
     // A scene with no lights of its own would render black, which reads as a
     // bug rather than as "you have not added a light yet".

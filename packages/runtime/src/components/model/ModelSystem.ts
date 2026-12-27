@@ -1,4 +1,4 @@
-import type { AssetId, EntityId, ModelComponent } from '@three-studio/core';
+import { documentsOf, materialKind, type AssetId, type EntityId, type ModelComponent } from '@three-studio/core';
 import { Line, Mesh, Points, type Material, type Object3D } from 'three/webgpu';
 import type { ModelHold } from '../../assets/AssetCache';
 import { ComponentSystem, type SystemContext, type SystemHandle } from '../../systems/ComponentSystem';
@@ -183,7 +183,7 @@ export class ModelSystem extends ComponentSystem<ModelComponent, ModelHandle> {
    *
    * Read-only against the pool once it is there, exactly as `MeshSystem` is on
    * the same path: whether the asset's definition changed, and what to do about
-   * it, is decided once by the library pass in `SceneBinder.setMaterialLibrary`.
+   * it, is decided once by the library pass in `SceneBinder.setLibraries`.
    * Deciding it again per model, against a stale copy, is the defect.
    */
   private claimMaterial(
@@ -194,7 +194,7 @@ export class ModelSystem extends ComponentSystem<ModelComponent, ModelHandle> {
     handle.materialKey = component.materialId;
     if (component.materialId === null) return;
 
-    const definition = ctx.materials.get(component.materialId);
+    const definition = documentsOf(ctx.libraries, materialKind).get(component.materialId);
     if (definition === undefined) {
       // An id naming a material the project no longer holds. Left on the file's
       // own material rather than blanked, and the key given back so the count

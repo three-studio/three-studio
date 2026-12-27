@@ -13,7 +13,7 @@ import {
   type SubsystemId,
   type Vec3,
 } from '@three-studio/core';
-import { OrthographicCamera, PerspectiveCamera, Scene } from 'three/webgpu';
+import { OrthographicCamera, PerspectiveCamera } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { relayAt } from '../../../test/samples/core';
 import { heightOf } from '../../../test/samples/runtime';
@@ -30,6 +30,7 @@ import { StudioTime } from '../src/time/StudioTime';
 import { EntityChannel } from '../src/world/channel';
 import { SunService } from '../src/world/sun';
 import { World, type Phase, type Subsystem, type SubsystemDefinition } from '../src/world/World';
+import { binderOptions } from './binders';
 import { builtInRegistries, sampledRegistries, subsystemsOf } from './registries';
 import {
   bundleOf,
@@ -538,14 +539,7 @@ describe('the sun', () => {
       if (component.type === 'water') component.sun = { kind: 'light', entity: lamp.entity.id };
     }
     const document = sceneWith([lamp, lit, skyLit]);
-    const binder = bindScene(new Scene(), document, {
-      time: new StudioTime(),
-      registries,
-      assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-      settings: settingsWith([renderingBatching, false]),
-      cameras: new CameraClaims(),
-      sun,
-    });
+    const binder = bindScene(document, binderOptions(registries, { settings: settingsWith([renderingBatching, false]), sun }));
     onTestFinished(() => binder.dispose());
     const surfaceOf = (entityId: EntityId) => {
       const surface = binder.getObject(entityId)?.children.find((child) => child instanceof WaterSurface);

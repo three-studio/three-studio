@@ -6,6 +6,7 @@ import {
   type ComponentTypeId,
   type CoreRegistries,
   type Disposable,
+  type DrawingId,
   type ScriptMembersId,
   type SubsystemId,
 } from '@three-studio/core';
@@ -19,6 +20,8 @@ import { lightSystem } from './components/light';
 import { meshSystem } from './components/mesh';
 import { modelSystem } from './components/model';
 import { waterSystem } from './components/water';
+import type { DrawingDefinition } from './drawings';
+import { batches } from './MeshBatcher';
 import type { ScriptMembersDefinition } from './scripting/members';
 import { scriptsSubsystem } from './scripting/ScriptWorld';
 import type { SystemDefinition } from './systems/ComponentSystem';
@@ -27,9 +30,9 @@ import type { SubsystemDefinition } from './world/World';
 /**
  * What the runtime runs a scene with: the core's component types, how the files
  * of an asset kind load, and the one file some kinds ship as, the system that
- * draws each type that has something to show, the behaviour of each type that
- * acts, the subsystems that simulate in Play, and what each feature gives
- * scripts.
+ * draws each type that has something to show, what draws beside them, the
+ * behaviour of each type that acts, the subsystems that simulate in Play, and
+ * what each feature gives scripts.
  *
  * Made by a composition root and handed to the world, which builds from it
  * whatever it runs. Nothing registers by being imported: a module the root does
@@ -41,6 +44,7 @@ export interface RuntimeRegistries extends CoreRegistries {
   /** By the kind whose one file each loads. */
   readonly bundleLoaders: Registry<AssetKindId, BundleLoaderDefinition>;
   readonly systems: Registry<ComponentTypeId, SystemDefinition>;
+  readonly drawings: Registry<DrawingId, DrawingDefinition>;
   readonly behaviours: Registry<ComponentTypeId, BehaviourDefinition>;
   readonly subsystems: Registry<SubsystemId, SubsystemDefinition>;
   readonly scriptMembers: Registry<ScriptMembersId, ScriptMembersDefinition>;
@@ -57,6 +61,9 @@ const SYSTEMS: readonly SystemDefinition[] = [
   cameraSystem,
   waterSystem,
 ];
+
+/** What the kernel draws beside its systems, each at the rank it declares. */
+const DRAWINGS: readonly DrawingDefinition[] = [batches];
 
 /**
  * The kernel's subsystems, each at the rank it declares. The scripts' and the
@@ -81,6 +88,7 @@ export function createRuntimeRegistries(): RuntimeRegistries {
     assetLoaders: new Registry('asset loader'),
     bundleLoaders: new Registry('bundle loader'),
     systems: new Registry('system'),
+    drawings: new Registry('drawing', ({ order }) => order),
     behaviours: new Registry('behaviour', ({ order }) => order),
     subsystems: new Registry('subsystem', ({ order }) => order),
     scriptMembers: new Registry('script contribution'),
@@ -88,13 +96,14 @@ export function createRuntimeRegistries(): RuntimeRegistries {
 }
 
 /**
- * Registers the kernel's systems and subsystems. Disposing takes them out
- * again. It has no asset loader to register, models and images being the
+ * Registers the kernel's systems, drawings and subsystems. Disposing takes them
+ * out again. It has no asset loader to register, models and images being the
  * cache's own to open, and nothing to give scripts beyond the façade.
  */
 export function activateRuntime(registries: RuntimeRegistries): Disposable {
   return combineDisposables([
     ...SYSTEMS.map((system) => registries.systems.register(system)),
+    ...DRAWINGS.map((drawing) => registries.drawings.register(drawing)),
     ...kernelSubsystems(registries).map((subsystem) => registries.subsystems.register(subsystem)),
   ]);
 }

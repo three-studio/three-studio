@@ -3,22 +3,17 @@ import {
   createEntity,
   createLightEntity,
   createMeshEntity,
-  noOverrides,
   type SceneDoc,
 } from '@three-studio/core';
-import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
-import { NULL_ASSET_RESOLVER } from '@three-studio/runtime/assets/AssetResolver';
-import { CameraClaims } from '@three-studio/runtime/world/cameras';
-import { SunService } from '@three-studio/runtime/world/sun';
 import { SceneBinder } from '@three-studio/runtime/SceneBinder';
-import { PerspectiveCamera } from 'three/webgpu';
+import { BatchedMesh, PerspectiveCamera } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
-import { sceneWith } from '../../core/test/fixtures';
+import { close, nest, sceneWith } from '../../core/test/fixtures';
+import { binderOptions } from '../../runtime/test/binders';
 import { Picker } from '../src/viewport/Picker';
 import { ViewportOverlay } from '../src/viewport/overlay/ViewportOverlay';
 import { createConsoleService } from '../src/services/console';
 import { builtInRegistries } from './registries';
-import { StudioTime } from '@three-studio/runtime/time/StudioTime';
 
 const registries = builtInRegistries();
 
@@ -49,16 +44,8 @@ const CENTRE = { x: 400, y: 300 };
 function stage(
   scene: SceneDoc,
   pickable: (entityId: string) => boolean = () => true,
-): { picker: Picker; overlay: ViewportOverlay; camera: PerspectiveCamera } {
-  const binder = new SceneBinder({
-    time: new StudioTime(),
-    cameras: new CameraClaims(),
-    sun: new SunService(),
-    registries,
-    assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-    // The viewport's own settings, so these read the binder the editor builds.
-    settings: noOverrides(),
-  });
+): { picker: Picker; overlay: ViewportOverlay; camera: PerspectiveCamera; binder: SceneBinder } {
+  const binder = new SceneBinder(binderOptions(registries, { mode: 'edit' }));
   const overlay = new ViewportOverlay(binder, registries.overlays, createConsoleService());
   const camera = new PerspectiveCamera(60, RECT.width / RECT.height, 0.1, 1000);
   camera.position.set(0, 0, 10);
@@ -67,8 +54,11 @@ function stage(
   binder.sync(scene);
   overlay.sync(scene, undefined);
   overlay.update(scene, [], camera, RECT.height, true);
+  // As the frame that showed it left it, its batches formed.
+  binder.root.updateMatrixWorld();
+  binder.prepareDraw();
 
-  return { picker: new Picker(binder, pickable, overlay.markers), overlay, camera };
+  return { picker: new Picker(binder, pickable, overlay.markers), overlay, camera, binder };
 }
 
 describe('picking a marker', () => {
@@ -184,6 +174,39 @@ describe('the surface under the pointer', () => {
     expect(hit?.entityId).toBe(cube.entity.id);
     expect(hit?.point.z).toBeGreaterThan(0);
     expect(hit?.normal.toArray().map((value) => Math.round(value))).toEqual([0, 0, 1]);
+  });
+
+  it('faces as its mesh is turned, one that a batch draws as one that draws itself', () => {
+    const ramp = box();
+    ramp.entity.transform.rotation = [Math.PI / 6, 0, 0];
+    // Off to the side, and enough of them to draw the ramp in a batch.
+    const others = [20, 22, 24, 26].map((x) => {
+      const other = box();
+      other.entity.transform.position = [x, 0, 0];
+      return other;
+    });
+    const alone = stage(sceneWith([ramp]));
+    const batched = stage(sceneWith([ramp, ...others]));
+    expect(batched.binder.root.children.some((child) => child instanceof BatchedMesh)).toBe(true);
+
+    for (const { picker, camera } of [alone, batched]) {
+      const hit = picker.surface(CENTRE.x, CENTRE.y, RECT, camera);
+      expect(hit?.entityId).toBe(ramp.entity.id);
+      close(hit?.normal.toArray() ?? [], [0, -0.5, Math.sqrt(3) / 2]);
+    }
+  });
+
+  it('stays square to a slope that an unequal scale steepens', () => {
+    const ramp = box();
+    ramp.entity.transform.rotation = [Math.PI / 6, 0, 0];
+    const stretched = createEntity('Stretched');
+    stretched.entity.transform.scale = [1, 3, 1];
+    const { picker, camera } = stage(sceneWith([nest(stretched, ramp), ramp]));
+
+    // Three times as steep, the face leans its normal a third as much.
+    const lean = Math.tan(Math.PI / 6) / 3;
+    const length = Math.hypot(lean, 1);
+    close(picker.surface(CENTRE.x, CENTRE.y, RECT, camera)?.normal.toArray() ?? [], [0, -lean / length, 1 / length]);
   });
 
   it('names no entity on a surface whose entity refuses to be picked, the point kept', () => {

@@ -26,10 +26,8 @@ import { AssetCache } from '../src/assets/AssetCache';
 import { SceneBinder } from '../src/SceneBinder';
 import { buildMaterial } from '../src/systems/material';
 import { serveModels, stubImages, type ModelServer } from './assetFixtures';
+import { binderOptions } from './binders';
 import { builtInRegistries } from './registries';
-import { CameraClaims } from '../src/world/cameras';
-import { SunService } from '../src/world/sun';
-import { StudioTime } from '../src/time/StudioTime';
 
 const registries = builtInRegistries();
 
@@ -470,14 +468,9 @@ describe('disposing the cache', () => {
 describe('two worlds on one cache', () => {
   /** A world drawing a scene, as the edit view's binder or Play's would. */
   async function world(cache: AssetCache, scene: SceneDoc): Promise<SceneBinder> {
-    const binder = new SceneBinder({
-      time: new StudioTime(),
-      cameras: new CameraClaims(),
-      sun: new SunService(),
-      registries,
-      assets: cache,
-      settings: settingsWith([renderingBatching, false]),
-    });
+    const binder = new SceneBinder(
+      binderOptions(registries, { assets: cache, settings: settingsWith([renderingBatching, false]) }),
+    );
     binder.sync(scene);
     await binder.whenLoaded();
     return binder;

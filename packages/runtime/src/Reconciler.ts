@@ -9,13 +9,7 @@ import type {
 } from '@three-studio/core';
 import type { Object3D } from 'three/webgpu';
 import { EntityObject } from './EntityObject';
-import type {
-  AnySystem,
-  BatchableHandle,
-  SystemContext,
-  SystemDefinition,
-  SystemHandle,
-} from './systems/ComponentSystem';
+import type { AnySystem, SystemContext, SystemDefinition, SystemHandle } from './systems/ComponentSystem';
 import { ENTITY_ID_KEY } from './systems/identity';
 
 /*
@@ -259,16 +253,6 @@ export class Reconciler {
       return true;
     }
     return false;
-  }
-
-  /** Every live build that can be drawn in a batch, which is what the batcher groups. */
-  *batchableHandles(): Generator<BatchableHandle> {
-    for (const view of this.views.values()) {
-      for (const mounted of view.mounted.values()) {
-        const batchable = mounted.system.batchable?.(mounted.handle);
-        if (batchable) yield batchable;
-      }
-    }
   }
 
   /**
