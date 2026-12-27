@@ -24,12 +24,13 @@ import { beaconType, relayAt, relayType } from '../../../test/samples/core';
 import { callsOf, heightOf, litIn } from '../../../test/samples/runtime';
 import { sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
+import { NULL_ASSET_RESOLVER } from '../src/assets/AssetResolver';
 import { WaterSurface } from '../src/systems/WaterSurface';
 import { Behaviour } from '../src/scripting/ScriptApi';
 import { StudioTime } from '../src/time/StudioTime';
 import type { LoadedScene } from '../src/world/scenes';
 import { World, type SubsystemDefinition } from '../src/world/World';
-import { serveModels, stubImages } from './assetFixtures';
+import { filesOf, serveModels, stubImages } from './assetFixtures';
 import { sampledRegistries, subsystemsOf } from './registries';
 import { bundleOf, standInForTheBrowser, takeTheBrowserBack, withScript } from './worldRig';
 
@@ -95,7 +96,7 @@ async function playing(log: string[], templates: readonly EntityTemplate[], asse
   const world = await World.play({
     time: new StudioTime(),
     registries: { ...base, subsystems },
-    assets: assets ?? new AssetCache(base, { resolver: { url: () => null }, idleBudgetBytes: 0 }),
+    assets: assets ?? new AssetCache(base, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
     settings: settingsWith([renderingBatching, true]),
     bundles: bundleOf(templates),
   });
@@ -248,7 +249,7 @@ describe('scenes in one world', () => {
     const server = await serveModels();
     const base = sampledRegistries();
     const assets = new AssetCache(base, {
-      resolver: { url: (id) => (id === CRATE ? server.url('crate.gltf') : null) },
+      resolver: filesOf(base, (id) => (id === CRATE ? server.url('crate.gltf') : null)),
       idleBudgetBytes: 0,
     });
     const faller = relayAt([0, 10, 0]);
@@ -423,7 +424,7 @@ describe('scenes in one world', () => {
       time: new StudioTime(),
       document: scene('Entry', [holder]),
       registries: base,
-      assets: new AssetCache(base, { resolver: { url: () => null }, idleBudgetBytes: 0 }),
+      assets: new AssetCache(base, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
       settings: noOverrides(),
       bundles: bundleOf([holder]),
     });

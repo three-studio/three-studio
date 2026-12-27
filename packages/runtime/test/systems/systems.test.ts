@@ -2,7 +2,6 @@ import { createCamera, createEmptyScene, createEnvironment, createLightEntity, c
 import {
   BoxGeometry,
   DirectionalLight,
-  Group,
   HemisphereLight,
   Mesh,
   MeshBasicNodeMaterial,
@@ -27,7 +26,7 @@ import { WaterSystem } from '../../src/components/water/WaterSystem';
 import { materialsOf } from '../../src/SharedMaterials';
 import type { StudioTime } from '../../src/time/StudioTime';
 import { held, settingsWith } from '../../../core/test/fixtures';
-import { filesOf, serveModels, stubImages } from '../assetFixtures';
+import { filesOf, MODEL_FILES, serveModels, stubImages, stubModels } from '../assetFixtures';
 import { systemContext } from '../binders';
 import { builtInRegistries } from '../registries';
 import { sunOf } from '../../src/world/sun';
@@ -86,6 +85,7 @@ const WINDOW = fixedId('entity', 'window');
 const PROJECTOR = fixedId('entity', 'projector');
 const CAM = fixedId('entity', 'cam');
 const CHAIR_ENTITY = fixedId('entity', 'chair');
+const STOOL_ENTITY = fixedId('entity', 'stool');
 const LAKE = fixedId('entity', 'lake');
 const POND = fixedId('entity', 'pond');
 
@@ -479,34 +479,15 @@ describe('the camera system', () => {
   });
 });
 
-/*
- * The asset cache's loads stood in for, so a system that loads files can be
- * tested without a file.
- *
- * It records what was asked for, which is half of what these tests check: a
- * component naming a node must ask for that node and not the whole file,
- * because the whole file is a deep clone of the tree, and an unpacked file
- * would clone itself once per part.
- */
-function stubModels(knows = true): { assets: AssetCache; asked: string[] } {
-  const asked: string[] = [];
-  const node = () => {
+/** A cache whose every asset is a chair in two parts, or that knows none: a scene naming a deleted file. */
+function chairs(knows = true): AssetCache {
+  const part = (name: string) => {
     const mesh = new Mesh(new BoxGeometry(), new MeshBasicNodeMaterial());
-    mesh.name = 'Seat';
+    mesh.name = name;
     return mesh;
   };
-  const assets = new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 });
-  // A cache that holds the file, which is what these tests are about. `false`
-  // is the scene naming an asset that has been deleted, and the system then
-  // draws a placeholder without asking for anything.
-  vi.spyOn(assets, 'knows').mockReturnValue(knows);
-  vi.spyOn(assets, 'holdModel').mockImplementation((assetId, at) => {
-    asked.push(at === null ? `whole:${assetId}` : `node:${assetId}:${at.path}`);
-    const group = new Group();
-    group.add(node());
-    return { object: Promise.resolve(at === null ? group : node()), dispose: () => {} };
-  });
-  return { assets, asked };
+  stubModels(() => [part('Seat'), part('Back')]);
+  return new AssetCache(registries, { resolver: knows ? MODEL_FILES : NULL_ASSET_RESOLVER, idleBudgetBytes: 0 });
 }
 
 const CHAIR = fixedId('asset', 'chair');
@@ -519,100 +500,88 @@ const modelComponent = (partial: Partial<ModelComponent> = {}): ModelComponent =
 });
 
 describe('the model system', () => {
-  it('asks for one node when the component names one', async () => {
-    const { ctx } = context();
-    const { assets, asked } = stubModels();
+  it('draws the whole file, or the one node its component names, without those beside it', async () => {
+    const { ctx } = context(new Map(), chairs());
     const system = new ModelSystem();
 
-    system.mount(CHAIR_ENTITY, modelComponent({ nodePath: '0.0.1', nodeName: 'Seat' }), {
-      ...ctx,
-      assets,
-    });
+    const whole = system.mount(CHAIR_ENTITY, modelComponent(), ctx);
+    const seat = system.mount(CHAIR_ENTITY, modelComponent({ nodePath: '0.0.0', nodeName: 'Seat' }), ctx);
+    // Held from the mount on, and drawn once the file is there.
+    expect([whole.objects, seat.objects]).toEqual([[], []]);
+    expect(ctx.assets.stats.held).toBe(2);
     await system.whenLoaded();
 
-    // Not the whole file: that clones the whole tree, so a two-hundred-node
-    // model unpacked would deep-clone the entire file two hundred times.
-    expect(asked).toEqual(['node:chair:0.0.1']);
+    const drawn: string[] = [];
+    whole.objects[0]?.traverse(({ name }) => void (name !== '' && drawn.push(name)));
+    expect(drawn).toEqual(['Seat', 'Back']);
+    // Not the whole file: a two-hundred-node model unpacked would deep-clone
+    // itself two hundred times.
+    expect(seat.objects.map(({ name }) => name)).toEqual(['Seat']);
   });
 
-  it('asks for the whole file when it names no node', async () => {
-    const { ctx } = context();
-    const { assets, asked } = stubModels();
+  it('draws at the mount itself what is already loaded', async () => {
+    const { ctx } = context(new Map([[SHARED, createMaterial()]]), chairs());
+    const attach = vi.spyOn(ctx, 'attach');
     const system = new ModelSystem();
-
-    system.mount(CHAIR_ENTITY, modelComponent(), { ...ctx, assets });
+    const first = system.mount(CHAIR_ENTITY, modelComponent(), ctx);
     await system.whenLoaded();
+    expect(attach).toHaveBeenCalledTimes(1);
 
-    expect(asked).toEqual(['whole:chair']);
+    // Whole: its entity's, dressed, and in this world's own copies of the file's materials.
+    const seat = { nodePath: '0.0.0', nodeName: 'Seat' };
+    const second = system.mount(STOOL_ENTITY, modelComponent({ ...seat, castShadow: true }), ctx);
+    const third = system.mount(STOOL_ENTITY, modelComponent({ ...seat, materialId: SHARED }), ctx);
+    const [mesh] = second.objects;
+    expect(mesh).toMatchObject({ name: 'Seat', castShadow: true, userData: { [ENTITY_ID_KEY]: STOOL_ENTITY } });
+    expect(third.objects[0]).toMatchObject({ material: third.material?.material });
+    const drawnFirst = first.objects[0]?.getObjectByName('Seat');
+    expect(mesh instanceof Mesh && drawnFirst instanceof Mesh && mesh.material === drawnFirst.material).toBe(true);
+    // Handed over by the mount, which is not a late arrival.
+    expect(attach).toHaveBeenCalledTimes(1);
   });
 
-  it('draws a placeholder for an asset the project no longer holds', async () => {
-    const { ctx } = context();
-    const { assets, asked } = stubModels(false);
+  it('keeps nothing of a file that lands once its handle is no longer the one mounted', async () => {
+    const { ctx } = context(new Map(), chairs());
+    vi.spyOn(ctx, 'attach').mockReturnValue(false);
     const system = new ModelSystem();
-    const attached: Object3D[] = [];
-
-    const handle = system.mount(CHAIR_ENTITY, modelComponent(), {
-      ...ctx,
-      assets,
-      attach: (_entityId, _handle, object: Object3D) => {
-        attached.push(object);
-        return true;
-      },
-    });
-    // Waited for, exactly as a real load is. The placeholder cannot be attached
-    // inside `mount`: the reconciler has not been given this handle yet, and it
-    // refuses one it does not recognise.
+    const handle = system.mount(CHAIR_ENTITY, modelComponent(), ctx);
     await system.whenLoaded();
+    expect(handle.objects).toEqual([]);
+  });
 
-    // Nothing was asked for: an id nothing answers to is not a load that failed,
-    // it is a load there is no point starting.
-    expect(asked).toEqual([]);
-    // And something is drawn. Nothing at all is the one outcome that cannot be
+  it('draws a placeholder for an asset the project no longer holds, which can be clicked and repaired', () => {
+    const { ctx } = context(new Map(), chairs(false));
+    const handle = new ModelSystem().mount(CHAIR_ENTITY, modelComponent(), ctx);
+
+    // Something is drawn. Nothing at all is the one outcome that cannot be
     // fixed — an entity drawing nothing is indistinguishable from one that is
     // not there, so it can be neither found nor clicked.
     expect(handle.objects).toHaveLength(1);
-    expect(attached).toHaveLength(1);
-  });
-
-  it('gives the placeholder the entity id, so it can be clicked and repaired', async () => {
-    const { ctx } = context();
-    const { assets } = stubModels(false);
-    const system = new ModelSystem();
-
-    const handle = system.mount(CHAIR_ENTITY, modelComponent(), { ...ctx, assets });
-    await system.whenLoaded();
-
-    // The whole point of drawing a box: the picker reads this off whatever the
-    // ray hit, so selecting it puts the broken component in the Inspector.
+    // The picker reads this off whatever the ray hit, so selecting it puts the
+    // broken component in the Inspector.
     expect(handle.objects[0]?.userData[ENTITY_ID_KEY]).toBe('chair');
+    // Nothing was asked for: an id nothing answers to is not a load that failed.
+    expect(ctx.assets.stats.held).toBe(0);
   });
 
   it('remounts for a different node, and not for a shadow flag', () => {
-    const { ctx } = context();
-    const { assets } = stubModels();
+    const { ctx } = context(new Map(), chairs());
     const system = new ModelSystem();
-    const ctxWith = { ...ctx, assets };
-    const component = modelComponent({ nodePath: '0.0.1', nodeName: 'Seat' });
+    const component = modelComponent({ nodePath: '0.0.0', nodeName: 'Seat' });
 
-    const handle = system.mount(CHAIR_ENTITY, component, ctxWith);
+    const handle = system.mount(CHAIR_ENTITY, component, ctx);
 
     // A different node is a different object; a checkbox is not worth a network
     // fetch and a parse.
-    expect(system.patch(handle, component, { ...component, nodePath: '0.0.2' }, ctxWith)).toBe(
-      'remount',
-    );
-    expect(system.patch(handle, component, { ...component, castShadow: false }, ctxWith)).toBe(
-      handle,
-    );
+    expect(system.patch(handle, component, { ...component, nodePath: '0.0.1' }, ctx)).toBe('remount');
+    expect(system.patch(handle, component, { ...component, castShadow: false }, ctx)).toBe(handle);
   });
 
   it('holds the material it names once, and gives it back', async () => {
-    const { assets } = stubModels();
-    const { ctx } = context(new Map([[SHARED, createMaterial()]]), assets);
+    const { ctx } = context(new Map([[SHARED, createMaterial()]]), chairs());
     const system = new ModelSystem();
     // A single node, so the object the handle holds is the mesh itself.
-    const plain = modelComponent({ nodePath: '0.0.1', nodeName: 'Seat' });
+    const plain = modelComponent({ nodePath: '0.0.0', nodeName: 'Seat' });
     const linked = { ...plain, materialId: SHARED };
 
     const handle = system.mount(CHAIR_ENTITY, linked, ctx);
@@ -632,8 +601,7 @@ describe('the model system', () => {
   });
 
   it('gives its material back on unmount, whatever else it frees', async () => {
-    const { assets } = stubModels();
-    const { ctx } = context(new Map([[SHARED, createMaterial()]]), assets);
+    const { ctx } = context(new Map([[SHARED, createMaterial()]]), chairs());
     const system = new ModelSystem();
 
     const handle = system.mount(CHAIR_ENTITY, modelComponent({ materialId: SHARED }), ctx);

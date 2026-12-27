@@ -26,7 +26,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { callsOf } from '../../../test/samples/runtime';
 import { held, sceneWith, settingsWith } from '../../core/test/fixtures';
 import { createConsoleService } from '../src/services/console';
-import { serveModels, stubImages } from '../../runtime/test/assetFixtures';
+import { filesOf, serveModels, stubImages } from '../../runtime/test/assetFixtures';
 import { digestProjection, type ProjectionDigest } from '../../runtime/test/sceneDigest';
 import { EDITOR_OVERLAYS, createEditorProjection, type EditorProjection } from '../src/viewport/editorProjection';
 import { sampledRegistries } from './registries';
@@ -277,7 +277,7 @@ describe('the edit view and Play draw from the window’s one cache', () => {
     stubImages();
     const server = await serveModels();
     const CHAIR = fixedId('asset', 'chair');
-    const assets = windowAssets({ url: (id) => (id === CHAIR ? server.url('chair.gltf') : null) });
+    const assets = windowAssets(filesOf(registries, () => server.url('chair.gltf')));
     const chair = createEntity('Chair', [{ ...modelType.create(), assetId: CHAIR }]);
     const scene = sceneWith([chair]);
 

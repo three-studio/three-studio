@@ -41,6 +41,7 @@ import {
   Game,
   NULL_ASSET_RESOLVER,
   World,
+  holdModel,
   inputOf,
 } from '@three-studio/runtime';
 import { Mesh, MeshStandardNodeMaterial, type WebGPURenderer } from 'three/webgpu';
@@ -49,7 +50,7 @@ import * as samples from '../../../test/samples/core';
 import { relayIn } from '../../../test/samples/runtime';
 import { selectDirty, selectUndoLabel } from '../src/services/documents';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
-import { serveModels, stubImages } from '../../runtime/test/assetFixtures';
+import { filesOf, serveModels, stubImages } from '../../runtime/test/assetFixtures';
 import { bundleOf, withScript } from '../../runtime/test/worldRig';
 import { addEntityInView, placeAsset } from '../src/commands/placeEntity';
 import { currentContext } from '../src/commands/command';
@@ -1129,11 +1130,11 @@ describe('a play session', () => {
       const server = await serveModels();
       const CHAIR = fixedId('asset', 'chair');
       const assets = new AssetCache(registries, {
-        resolver: { url: (id) => (id === CHAIR ? server.url('chair.gltf') : null) },
+        resolver: filesOf(registries, () => server.url('chair.gltf')),
         idleBudgetBytes: 0,
       });
       // The edit view's hold, as the viewport's binder takes it.
-      const editView = assets.holdModel(CHAIR, null);
+      const editView = holdModel(assets, CHAIR, null);
       await editView.object;
       services.documents.load(sceneWith([createEntity('Chair', [{ ...modelType.create(), assetId: CHAIR }])]));
       const played = new PlaySession({ ...stubHost(), assets }, services);

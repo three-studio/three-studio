@@ -21,7 +21,7 @@ import { StudioTime } from '@three-studio/runtime/time/StudioTime';
 import { Color, Mesh } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
-import { serveModels } from '../../runtime/test/assetFixtures';
+import { filesOf, serveModels } from '../../runtime/test/assetFixtures';
 import type { EditorServices } from '../src/services/services';
 import { createEditorProjection, type EditorProjection } from '../src/viewport/editorProjection';
 import { builtInRegistries } from './registries';
@@ -90,7 +90,7 @@ async function editViewOf(scene: SceneDoc): Promise<{
   const host = testHost({ 'assets:saveDocument': savingInto(() => services.assets) });
   const services: EditorServices = testServices({ registries, host: host.bridge });
   const cache = new AssetCache(registries, {
-    resolver: { url: (id) => (id === CHAIR || id === TABLE ? server.url(`${id}.gltf`) : null) },
+    resolver: filesOf(registries, (id) => (id === CHAIR || id === TABLE ? server.url(`${id}.gltf`) : null)),
     idleBudgetBytes: IDLE_BUDGET,
   });
   services.documents.load(scene);

@@ -20,7 +20,7 @@ import {
   type SceneDoc,
   type SceneId,
 } from '@three-studio/core';
-import { Box3, BoxGeometry, Group, Mesh, Vector3, type Object3D } from 'three/webgpu';
+import { Box3, BoxGeometry, Mesh, Vector3, type Object3D } from 'three/webgpu';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as samples from '../../../test/samples/core';
 import { held, prefabWith, sceneWith, settingsWith } from '../../core/test/fixtures';
@@ -35,7 +35,7 @@ import { Behaviour, type ScriptClass } from '../src/scripting/ScriptApi';
 import type { SystemDefinition } from '../src/systems/ComponentSystem';
 import { StudioTime } from '../src/time/StudioTime';
 import type { World } from '../src/world/World';
-import { serveModels, stubImages, type ModelServer } from './assetFixtures';
+import { filesOf, MODEL_FILES, serveModels, stubImages, stubModels, type ModelServer } from './assetFixtures';
 import { builtInRegistries, sampledRegistries } from './registries';
 import { bundled, classesOf, standInForTheBrowser, takeTheBrowserBack, withRunner, withScript } from './worldRig';
 
@@ -355,8 +355,9 @@ describe('a switch between scenes', () => {
 
   /** A build's cache, keeping nothing idle, over the crate on the server. */
   function buildCache(server: ModelServer): AssetCache {
-    return new AssetCache(builtInRegistries(), {
-      resolver: { url: (id) => (id === CRATE ? server.url('crate.gltf') : null) },
+    const registries = builtInRegistries();
+    return new AssetCache(registries, {
+      resolver: filesOf(registries, (id) => (id === CRATE ? server.url('crate.gltf') : null)),
       idleBudgetBytes: 0,
     });
   }
@@ -500,7 +501,7 @@ describe('what a scene can instantiate', () => {
     const server = await serveModels();
     const registries = builtInRegistries();
     const assets = new AssetCache(registries, {
-      resolver: { url: (id) => (id === CRATE_MODEL ? server.url('crate.gltf') : null) },
+      resolver: filesOf(registries, (id) => (id === CRATE_MODEL ? server.url('crate.gltf') : null)),
       idleBudgetBytes: 0,
     });
     const crate = createEntity('Crate', [{ ...modelType.create(), assetId: CRATE_MODEL }]);
@@ -1057,18 +1058,8 @@ describe('persistent scenes', () => {
     const SLAB = fixedId('asset', 'slab');
     // The slab's height, as its settings make it.
     const height = { current: 1 };
-    vi.spyOn(AssetCache.prototype, 'holdModel').mockImplementation(() => {
-      const size = height.current;
-      return {
-        object: new Promise<Object3D>((resolve) => {
-          setTimeout(() => resolve(new Group().add(new Mesh(new BoxGeometry(1, size, 1)))), 0);
-        }),
-        dispose: () => {},
-      };
-    });
-    // What a scene holds is not what this is about: the model's loads are the mock's.
-    vi.spyOn(AssetCache.prototype, 'preload').mockReturnValue({ ready: Promise.resolve(), dispose: () => {} });
-    const assets = new AssetCache(builtInRegistries(), { resolver: { url: () => 'file:///slab.glb' }, idleBudgetBytes: 0 });
+    stubModels(() => [new Mesh(new BoxGeometry(1, height.current, 1))]);
+    const assets = new AssetCache(builtInRegistries(), { resolver: MODEL_FILES, idleBudgetBytes: 0 });
     const slab = (name: string) => createEntity(name, [{ ...modelType.create(), assetId: SLAB }]);
     const hudSlab = slab('HUD slab');
     const aSlab = slab('A slab');
@@ -1087,16 +1078,21 @@ describe('persistent scenes', () => {
     };
     const landed = () => framesUntil(game, () => [hudSlab, aSlab].every((template) => heightOf(template) === height.current));
 
+    /** What the window does of a file that changed: its cache forgets it, then the game is told. */
+    const changedTo = (size: number) => {
+      height.current = size;
+      assets.invalidate(SLAB);
+      game.reloadAsset(SLAB);
+    };
+
     await landed();
-    height.current = 3;
-    game.reloadAsset(SLAB);
+    changedTo(3);
     await landed();
 
     const toB = game.load('B');
     await framed(game, toB.ready);
     expect(heightOf(bSlab)).toBe(3);
-    height.current = 5;
-    game.reloadAsset(SLAB);
+    changedTo(5);
     await framesUntil(game, () => heightOf(hudSlab) === 5 && heightOf(bSlab) === 5);
     expect(world.scenes.find(({ name }) => name === 'B')?.started).toBe(false);
 

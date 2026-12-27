@@ -12,9 +12,10 @@ import {
 import { colliderType, createJointMotion, rigidbodyType } from '@three-studio/physics/core';
 import { physicsOf, type Collision } from '@three-studio/physics/runtime';
 import { AssetCache, Behaviour, StudioTime, World } from '@three-studio/runtime';
-import { BoxGeometry, Group, Mesh, type Object3D } from 'three/webgpu';
+import { BoxGeometry, Mesh } from 'three/webgpu';
 import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { sceneWith, settingsWith } from '../../../packages/core/test/fixtures';
+import { MODEL_FILES, stubModels } from '../../../packages/runtime/test/assetFixtures';
 import { physicsStats } from '../src/runtime/physicsOf';
 import { Solver, SolverBody } from '../src/runtime/rapier';
 import { SolverCollider } from '../src/runtime/rapier/collider';
@@ -440,21 +441,17 @@ describe('a mesh Collider of a primitive', () => {
 });
 
 describe('a mesh Collider of a model', () => {
-  /** A world's options whose every asset is at `url`: no mesh batched, so that a slab's object is its own. */
-  const onItsOwn = (url: string) => ({
+  /** A world's options whose every asset is a model: no mesh batched, so that a slab's object is its own. */
+  const onItsOwn = () => ({
     time: new StudioTime(),
     registries,
-    assets: new AssetCache(registries, { resolver: { url: () => url }, idleBudgetBytes: 0 }),
+    assets: new AssetCache(registries, { resolver: MODEL_FILES, idleBudgetBytes: 0 }),
     settings: settingsWith([renderingBatching, false]),
   });
 
   it('is built again from the model’s meshes when they land after it was mounted', async () => {
-    let land = (): void => {};
-    const inFlight = new Promise<Object3D>((resolve) => {
-      land = () => resolve(new Group().add(new Mesh(new BoxGeometry(4, 1, 4))));
-    });
-    vi.spyOn(AssetCache.prototype, 'holdModel').mockReturnValue({ object: inFlight, dispose: () => {} });
-    const world = await World.play({ ...onItsOwn('file:///slab.glb'), document: sceneWith([]) });
+    const loads = stubModels(() => [new Mesh(new BoxGeometry(4, 1, 4))], { manual: true });
+    const world = await World.play({ ...onItsOwn(), document: sceneWith([]) });
     onTestFinished(() => world.dispose());
     const physics = assertDefined(physicsOf(world), 'the world’s physics');
 
@@ -468,7 +465,7 @@ describe('a mesh Collider of a model', () => {
     // Nothing to build it from yet, and nothing a metre and a half out.
     expect(physics.raycast({ x: 1.5, y: 5, z: 1.5 }, DOWN, 10)).toBeNull();
 
-    land();
+    assertDefined(loads[0], 'the slab’s load').land();
     await world.binder.whenLoaded();
     // The pass that hands it back, then a tick for the queries to see it.
     world.frame(STEP);
@@ -479,26 +476,41 @@ describe('a mesh Collider of a model', () => {
     expect(Math.abs((hit?.point.y ?? 0) - 0.5)).toBeLessThan(1e-4);
   });
 
+  it('is built once, at its first pass, from a model already loaded', async () => {
+    stubModels(() => [new Mesh(new BoxGeometry(4, 1, 4))]);
+    const slab = (at: readonly [number, number, number]) => {
+      const template = createEntity('Slab', [
+        { ...modelType.create(), assetId: fixedId('asset', 'slab') },
+        { ...colliderType.create(), shape: { kind: 'mesh', build: 'triangles' } },
+      ]);
+      template.entity.transform.position = [...at];
+      return template;
+    };
+    const world = await World.play({ ...onItsOwn(), document: sceneWith([slab([20, 0, 0])]) });
+    onTestFinished(() => world.dispose());
+    const built = vi.spyOn(Solver.prototype, 'createCollider');
+
+    const spawned = slab([0, 0, 0]);
+    world.spawn(spawned);
+    world.frame(STEP);
+    world.frame(STEP);
+
+    expect(physicsOf(world)?.raycast({ x: 1.5, y: 5, z: 1.5 }, DOWN, 10)?.entity.id).toBe(spawned.entity.id);
+    expect(built).toHaveBeenCalledTimes(1);
+  });
+
   it('is built from its model when the scene starts, which waits for it', async () => {
     // Physics no longer waits for the models before the build: the scene's
     // `ready` does, and it starts with the model in place. Built from
     // the empty group a glTF hangs from, an imported level was a box the
     // player fell straight past.
-    vi.spyOn(AssetCache.prototype, 'holdModel').mockImplementation(() => ({
-      object: new Promise<Object3D>((resolve) => {
-        setTimeout(() => resolve(new Group().add(new Mesh(new BoxGeometry(4, 1, 4)))), 0);
-      }),
-      dispose: () => {},
-    }));
+    stubModels(() => [new Mesh(new BoxGeometry(4, 1, 4))]);
     const slab = createEntity('Slab', [
       { ...modelType.create(), assetId: fixedId('asset', 'slab') },
       { ...colliderType.create(), shape: { kind: 'mesh', build: 'triangles' } },
     ]);
 
-    const world = await World.play({
-      ...onItsOwn('file:///slab.glb'),
-      document: sceneWith([slab]),
-    });
+    const world = await World.play({ ...onItsOwn(), document: sceneWith([slab]) });
     onTestFinished(() => world.dispose());
 
     const hit = physicsOf(world)?.raycast({ x: 1.5, y: 5, z: 1.5 }, DOWN, 10);
@@ -511,17 +523,7 @@ describe('a mesh Collider of a model', () => {
     const POST = fixedId('asset', 'post');
     // The slab's height, as its settings make it: 1 at first, 3 once applied.
     const height = { current: 1 };
-    const holds: string[] = [];
-    vi.spyOn(AssetCache.prototype, 'holdModel').mockImplementation((assetId) => {
-      holds.push(assetId === SLAB ? `slab ${height.current}` : 'post');
-      const size = assetId === SLAB ? height.current : 1;
-      return {
-        object: new Promise<Object3D>((resolve) => {
-          setTimeout(() => resolve(new Group().add(new Mesh(new BoxGeometry(4, size, 4)))), 0);
-        }),
-        dispose: () => {},
-      };
-    });
+    const loads = stubModels((url) => [new Mesh(new BoxGeometry(4, url.includes('slab') ? height.current : 1, 4))]);
     const slab = createEntity('Slab', [
       { ...modelType.create(), assetId: SLAB },
       { ...colliderType.create(), shape: { kind: 'mesh', build: 'triangles' } },
@@ -529,15 +531,14 @@ describe('a mesh Collider of a model', () => {
     const post = createEntity('Post', [{ ...modelType.create(), assetId: POST }]);
     post.entity.transform.position = [20, 0, 0];
 
-    const world = await World.play({
-      ...onItsOwn('file:///model.glb'),
-      document: sceneWith([slab, post]),
-    });
+    const options = onItsOwn();
+    const world = await World.play({ ...options, document: sceneWith([slab, post]) });
     onTestFinished(() => world.dispose());
     const top = () => physicsOf(world)?.raycast({ x: 1.5, y: 5, z: 1.5 }, DOWN, 10)?.point.y ?? 0;
     expect(Math.abs(top() - 0.5)).toBeLessThan(1e-4);
 
     height.current = 3;
+    options.assets.invalidate(SLAB);
     world.reloadAsset(SLAB);
     // The pass mounts it again; the model lands; the next pass builds the
     // collider from it; the tick after makes it what a query finds.
@@ -546,30 +547,27 @@ describe('a mesh Collider of a model', () => {
     world.frame(STEP);
     world.frame(STEP);
 
-    expect(holds).toEqual(['slab 1', 'post', 'slab 3']);
+    expect(loads.map(({ url }) => url)).toEqual(['file:///slab.fbx', 'file:///post.fbx', 'file:///slab.fbx']);
     expect(Math.abs(top() - 1.5)).toBeLessThan(1e-4);
   });
 
   /** A world with a slab of this model's meshes, whose loads land when the test says so. */
   const slabOf = async (meshes: () => readonly Mesh[], ...others: readonly EntityTemplate[]) => {
-    let land = (): void => {};
-    vi.spyOn(AssetCache.prototype, 'holdModel').mockImplementation(() => ({
-      object: new Promise<Object3D>((resolve) => {
-        land = () => resolve(new Group().add(...meshes()));
-      }),
-      dispose: () => {},
-    }));
+    const loads = stubModels(meshes, { manual: true });
+    const land = () => assertDefined(loads.at(-1), 'the slab’s load').land();
     const slab = createEntity('Slab', [
       { ...modelType.create(), assetId: fixedId('asset', 'slab') },
       { ...colliderType.create(), shape: { kind: 'mesh', build: 'triangles' } },
     ]);
-    const playing = World.play({ ...onItsOwn('file:///slab.glb'), document: sceneWith([slab, ...others]) });
-    await vi.waitFor(() => expect(AssetCache.prototype.holdModel).toHaveBeenCalled());
+    const options = onItsOwn();
+    const playing = World.play({ ...options, document: sceneWith([slab, ...others]) });
+    await vi.waitFor(() => expect(loads).toHaveLength(1));
     land();
     const world = await playing;
     onTestFinished(() => world.dispose());
     /** The model asked for again, and nothing drawn until it lands. */
     const reload = () => {
+      options.assets.invalidate(fixedId('asset', 'slab'));
       world.reloadAsset(fixedId('asset', 'slab'));
       world.frame(STEP);
     };

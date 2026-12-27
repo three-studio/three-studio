@@ -8,7 +8,6 @@ import {
   Group,
   Line,
   LoaderUtils,
-  LoadingManager,
   Mesh,
   Points,
   Texture,
@@ -75,8 +74,8 @@ export function embeddedImageSource(json: GltfDocument, textureIndex: number): n
  * registered in its constructor and therefore run first: a texture declaring
  * KTX2, WebP or AVIF is claimed by them, and this only ever sees what is left.
  */
-function withoutBlobFetch(loader: GLTFLoader, manager: LoadingManager): GLTFLoader {
-  const textureLoader = new TextureLoader(manager);
+function withoutBlobFetch(loader: GLTFLoader): GLTFLoader {
+  const textureLoader = new TextureLoader();
 
   loader.register((parser) => ({
     name: 'STUDIO_embedded_images_without_fetch',
@@ -111,8 +110,8 @@ export interface LoadedModel {
  *
  * The one place that has to know one format from another — everything
  * downstream sees an `Object3D`. It takes a URL rather than an asset id so the
- * import dialog can open a file that is not in the project yet, and the cache
- * can open one that is, through the same table.
+ * import dialog can open a file that is not in the project yet, and
+ * `modelLoader` one that is, through the same table.
  *
  * glTF and FBX are self-describing. OBJ is not: it names its material library
  * in a `mtllib` line that `OBJLoader` does not follow on its own, so the file
@@ -126,19 +125,13 @@ export interface LoadedModel {
  * plain module that bundles — and it is what glTF-Transform emits by default,
  * so it covers a good share of what people actually have.
  */
-export async function loadModelFromUrl(
-  url: string,
-  manager: LoadingManager,
-): Promise<LoadedModel> {
+export async function loadModelFromUrl(url: string): Promise<LoadedModel> {
   const path = url.split(/[?#]/)[0] ?? url;
 
   switch (extensionOf(url)) {
     case 'glb':
     case 'gltf': {
-      const gltf = await withoutBlobFetch(
-        new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder),
-        manager,
-      ).loadAsync(url);
+      const gltf = await withoutBlobFetch(new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)).loadAsync(url);
       return { object: gltf.scene, animations: gltf.animations };
     }
 
@@ -146,13 +139,13 @@ export async function loadModelFromUrl(
       // Returns a `Group` already, with its clips on `animations`; three maps
       // its Phong materials onto node materials at render time, so nothing more
       // is needed here.
-      const group = await new FBXLoader(manager).loadAsync(url);
+      const group = await new FBXLoader().loadAsync(url);
       return { object: group, animations: group.animations };
     }
 
     case 'obj': {
-      const text = (await new FileLoader(manager).loadAsync(url)) as string;
-      const loader = new OBJLoader(manager);
+      const text = (await new FileLoader().loadAsync(url)) as string;
+      const loader = new OBJLoader();
 
       const library = /^\s*mtllib\s+(.+)$/m.exec(text)?.[1]?.trim();
       if (library !== undefined && library !== '') {
@@ -164,7 +157,7 @@ export async function loadModelFromUrl(
           // that names it. Both paths point at its own folder, or an `.mtl` one
           // level down loses every map it declares.
           const libraryBase = LoaderUtils.extractUrlBase(libraryUrl);
-          const materials = await new MTLLoader(manager)
+          const materials = await new MTLLoader()
             .setPath(libraryBase)
             .setResourcePath(libraryBase)
             .loadAsync(libraryUrl.slice(libraryBase.length));

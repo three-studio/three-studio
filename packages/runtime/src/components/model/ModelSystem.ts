@@ -1,6 +1,6 @@
 import type { AssetId, EntityId, ModelComponent } from '@three-studio/core';
 import { Line, Mesh, Points, type Material, type Object3D } from 'three/webgpu';
-import type { ModelHold } from '../../assets/AssetCache';
+import { holdModel, type ModelHold } from '../../assets/holdModel';
 import { materialsOf, type MaterialHold } from '../../SharedMaterials';
 import { ComponentSystem, type SystemContext, type SystemHandle } from '../../systems/ComponentSystem';
 import { ENTITY_ID_KEY } from '../../systems/identity';
@@ -35,7 +35,7 @@ export interface ModelHandle extends SystemHandle {
   hold: ModelHold | null;
   /** This world's copies of the file's materials, which it draws; `null` whenever `hold` is. */
   copies: WorldCopies | null;
-  /** Grows when the load lands. Empty until then, and empty forever if it fails. */
+  /** What the file gave. Empty until it lands, and empty forever if it fails. */
   readonly objects: Object3D[];
 }
 
@@ -48,10 +48,11 @@ interface WorldCopies {
 }
 
 /**
- * An imported glTF, which is the only thing here that does not exist yet when
- * it is mounted.
+ * An imported model, which may not be there yet when it is mounted. One whose
+ * file is already loaded is drawn by the mount itself: what a script spawns is
+ * whole in its first frame, and an undo does not blink.
  *
- * The load is in flight for one or more frames, and everything that can go
+ * Else the load is in flight for one or more frames, and everything that can go
  * wrong in that window has gone wrong at least once: the entity is deleted, the
  * component is edited, or the entity is rebuilt under the same id. The handle
  * itself is the identity that answers all three — the reconciler drops an
@@ -170,9 +171,9 @@ export class ModelSystem extends ComponentSystem<ModelComponent, ModelHandle> {
   /**
    * Writes the shadow flags and the material onto whatever has arrived.
    *
-   * One walk for both, and it runs on the arrival as well as on a patch: a model
-   * lands one or more frames after the mount that asked for it, so the settings
-   * it was mounted with have to be applied twice or not at all.
+   * One walk for both, on the arrival as well as on a patch: a model may land
+   * frames after the mount that asked for it, and an edit meanwhile finds
+   * nothing to write on.
    */
   private dress(handle: ModelHandle): void {
     const material = handle.material?.material ?? null;
@@ -215,79 +216,44 @@ export class ModelSystem extends ComponentSystem<ModelComponent, ModelHandle> {
     // Nothing is the one thing that cannot be fixed: it is invisible and it
     // cannot be clicked. See `missingModel.ts`.
     if (!ctx.assets.knows(assetId)) {
-      const placeholder = createMissingModel();
-      // Deferred, and that is not a stylistic choice. `mount` has not returned
-      // this handle yet, so the reconciler does not know it is the one mounted
-      // on this entity — and `attach` refuses a handle it does not recognise,
-      // which is the guard that stops a late arrival from being drawn under an
-      // entity that has since been rebuilt. Placing synchronously walked
-      // straight into it: the box was built, refused, and never appeared.
-      //
-      // In `pending` like a real load, so `whenLoaded()` still describes a
-      // settled scene — which is what the export and the headless harness wait
-      // on before they believe what they see.
-      const pending = Promise.resolve()
-        .then(() => {
-          this.place(entityId, handle, ctx, placeholder);
-        })
-        .finally(() => {
-          this.pending.delete(pending);
-        });
-      this.pending.add(pending);
+      this.draw(entityId, handle, createMissingModel());
       return;
     }
 
     // Held before anything is awaited: an unmount during the load gives back
     // what this took, and a remount finds the load already under way.
     handle.copies = this.copiesOf(assetId);
-    handle.hold = ctx.assets.holdModel(
+    const hold = holdModel(
+      ctx.assets,
       assetId,
       handle.nodePath === '' ? null : { path: handle.nodePath, name: handle.nodeName },
     );
-    const pending = handle.hold.object
-      .then((object) => {
-        if (object === null) {
-          console.warn(
-            `[scene] ${assetId} has no node "${handle.nodePath}"${
-              handle.nodeName === '' ? '' : ` (${handle.nodeName})`
-            }; nothing drawn.`,
-          );
-          return;
-        }
+    handle.hold = hold;
+    if (hold.landed !== null) {
+      this.draw(entityId, handle, hold.landed);
+      return;
+    }
 
-        this.place(entityId, handle, ctx, object);
-      })
-      .catch((error: unknown) => {
-        console.error(`[scene] failed to load model ${assetId}:`, error);
+    const pending = hold.object
+      .then((object) => {
+        // A file that cannot be read, or a node it does not have: said by who found out.
+        // And refused when this handle is no longer the one mounted there.
+        if (object === null || !ctx.attach(entityId, handle, object)) return;
+        this.draw(entityId, handle, object);
       })
       .finally(() => {
         this.pending.delete(pending);
       });
-
     this.pending.add(pending);
   }
 
-  /**
-   * Hands an arrival to the reconciler and dresses it.
-   *
-   * Refused when this handle is no longer the one mounted there, and kept only
-   * once it is accepted — otherwise the handle would hold an object nothing ever
-   * drew, and `unmount` would have to know about it.
-   */
-  private place(
-    entityId: EntityId,
-    handle: ModelHandle,
-    ctx: SystemContext,
-    object: Object3D,
-  ): void {
+  /** Has a handle draw an object, in this world's own materials and as its component dresses it. */
+  private draw(entityId: EntityId, handle: ModelHandle, object: Object3D): void {
     const { copies } = handle;
-    object.userData[ENTITY_ID_KEY] = entityId;
     object.traverse((child) => {
       child.userData[ENTITY_ID_KEY] = entityId;
       if (copies !== null) drawOwnCopies(child, copies.copies);
     });
-
-    if (!ctx.attach(entityId, handle, object)) return;
     handle.objects.push(object);
     this.dress(handle);
   }

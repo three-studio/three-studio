@@ -11,8 +11,11 @@ import {
   type AssetSettings,
   type MaterialDef,
 } from '@three-studio/core';
-import { describe, expect, it, vi } from 'vitest';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { Mesh } from 'three/webgpu';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sceneWith } from '../../core/test/fixtures';
+import { stubModels } from '../../runtime/test/assetFixtures';
 import { previewModel } from '../src/import/preview/ModelPreview';
 import {
   applyAssetSettings,
@@ -33,6 +36,10 @@ import { assetsHost, seed, seedDocuments, testHost, testServices, watchSaves } f
  * is, its settings as a draft applied or reverted, its preview held through the
  * project's cache.
  */
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const registries = builtInRegistries();
 const STONE = fixedId('asset', 'mat-stone');
@@ -187,16 +194,27 @@ describe("a texture's settings", () => {
 });
 
 describe("an imported model's preview", () => {
-  it("is held through the project's cache and given back to it", async () => {
+  it("is held through the project's cache while it is shown, and given back to it", async () => {
+    stubModels(() => [new Mesh()]);
     const services = testServices({ registries });
-    const house = asset(HOUSE, 'model', 'assets/models/house.glb');
-    const holdModel = vi.spyOn(services.project.cache, 'holdModel');
+    const house = asset(HOUSE, 'model', 'assets/models/house.fbx');
+    seed(services.assets.store, { manifest: { ...services.assets.store.getState().manifest, assets: [house] } });
+    const { cache } = services.project;
 
-    // The project has no such model to load here: the hold is taken, and given
-    // back at once when the load fails.
+    const shown = assertDefined((await previewModel({ asset: house }, services)) ?? undefined, 'the preview');
+    expect(cache.stats).toMatchObject({ entries: 1, held: 1 });
+    shown.release();
+    expect(cache.stats).toMatchObject({ entries: 1, held: 0 });
+  });
+
+  it('is nothing for a file that cannot be read, which nothing holds', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(FBXLoader.prototype, 'loadAsync').mockRejectedValue(new Error('EBUSY'));
+    const services = testServices({ registries });
+    const house = asset(HOUSE, 'model', 'assets/models/house.fbx');
+    seed(services.assets.store, { manifest: { ...services.assets.store.getState().manifest, assets: [house] } });
+
     expect(await previewModel({ asset: house }, services)).toBeNull();
-
-    expect(holdModel).toHaveBeenCalledWith(HOUSE, null);
-    expect(services.project.cache.stats.held).toBe(0);
+    expect(services.project.cache.stats).toMatchObject({ entries: 0, held: 0 });
   });
 });

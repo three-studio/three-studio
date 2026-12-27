@@ -146,7 +146,6 @@ describe('a model and a texture changed on disk', () => {
     expect(new Set(models)).toEqual(new Set([urlOf(chair.path, 'a1'), urlOf(lamp.path, 'c1')]));
     expect(models).toHaveLength(2);
     expect(images()).toEqual([urlOf(bricks.path, 'b1')]);
-    const holdModel = vi.spyOn(cache, 'holdModel');
     const hold = vi.spyOn(cache, 'hold');
 
     host.tell({
@@ -161,8 +160,7 @@ describe('a model and a texture changed on disk', () => {
     expect(models.slice(2)).toEqual([urlOf(chair.path, 'a2')]);
     expect(images().slice(1)).toEqual([urlOf(bricks.path, 'b2')]);
     // Once by each view, and nothing asked again of what did not change.
-    expect(holdModel.mock.calls.map(([id]) => id)).toEqual([CHAIR, CHAIR]);
-    expect(hold.mock.calls.map(([, id]) => id)).toEqual([BRICKS, BRICKS]);
+    expect(hold.mock.calls.map(([, id]) => id).sort()).toEqual([BRICKS, BRICKS, CHAIR, CHAIR]);
     // What the files were before is let go of: one entry each, freed nowhere else.
     expect(cache.stats.entries).toBe(3);
   });

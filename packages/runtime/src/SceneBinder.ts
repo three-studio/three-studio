@@ -19,7 +19,6 @@ import {
 } from '@three-studio/core';
 import { Group, type Intersection, type Object3D, type Renderer, type Scene } from 'three/webgpu';
 import type { AssetCache } from './assets/AssetCache';
-import type { ModelShape } from './assets/modelNodes';
 import type { Drawing, DrawingDefinition } from './drawings';
 import { Reconciler } from './Reconciler';
 import type { SystemContext, SystemDefinition } from './systems/ComponentSystem';
@@ -442,21 +441,6 @@ export class SceneBinder {
   /** Walks up from a raycast hit to the entity that owns it. */
   static resolveEntityId(object: Object3D | null): EntityId | undefined {
     return resolveEntityId(object);
-  }
-
-  /**
-   * The nodes a model file turned out to have, as plain data.
-   *
-   * Here rather than as a load of its own in the editor, and the reason is
-   * correctness before convenience: the paths this hands back are indices into
-   * the tree **as the import settings dress it**, which is what
-   * `ModelSystem` will resolve them against. A second, undressed load would
-   * produce paths that point at different nodes — and the failure would be an
-   * unpacked model whose pieces are the wrong pieces, which reads as a corrupt
-   * file rather than as a mismatch.
-   */
-  modelShape(assetId: AssetId): Promise<ModelShape> {
-    return this.ctx.assets.modelShape(assetId);
   }
 
   /** What the systems find wrong with the scene they drew, in the order their types were registered. */

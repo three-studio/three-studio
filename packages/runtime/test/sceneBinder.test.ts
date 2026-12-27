@@ -21,7 +21,6 @@ import {
 } from '@three-studio/core';
 import {
   Color,
-  Group,
   Layers,
   Matrix4,
   Mesh,
@@ -38,10 +37,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { held, nest, sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { SceneBinder } from '../src/SceneBinder';
-import type { AssetResolver } from '../src/assets/AssetResolver';
+import { NULL_ASSET_RESOLVER, type AssetResolver } from '../src/assets/AssetResolver';
 import { materialsOf } from '../src/SharedMaterials';
 import { resolveEntityId } from '../src/systems/identity';
-import { filesOf, stubImages } from './assetFixtures';
+import { filesOf, MODEL_FILES, stubImages, stubModels } from './assetFixtures';
 import { binderOptions } from './binders';
 import { builtInRegistries } from './registries';
 
@@ -68,7 +67,7 @@ const registries = builtInRegistries();
  *   what those tests measure rather than what they assert.
  */
 function binderWith(
-  resolver: AssetResolver = { url: () => null },
+  resolver: AssetResolver = NULL_ASSET_RESOLVER,
   settings: SettingsValues = settingsWith([renderingBatching, false]),
   assets = new AssetCache(registries, { resolver, idleBudgetBytes: 0 }),
 ): SceneBinder {
@@ -219,24 +218,19 @@ describe('a material asset shared by several meshes', () => {
 describe('a model that arrives late', () => {
   it('is thrown away when its entity went while it was loading', async () => {
     const entity = createEntity('Crate', [{ ...modelType.create(), assetId: fixedId('asset', 'crate') }]);
-    const model = new Group();
-
-    let land = (): void => {};
-    const inFlight = new Promise<Object3D>((resolve) => {
-      land = () => resolve(model);
-    });
-    vi.spyOn(AssetCache.prototype, 'holdModel').mockReturnValue({ object: inFlight, dispose: () => {} });
-
-    const binder = binderWith({ url: () => 'file:///crate.glb' });
+    const loads = stubModels(() => [new Mesh()], { manual: true });
+    const binder = binderWith(MODEL_FILES);
     binder.sync(sceneWith([entity]));
+    const container = assertDefined(binder.getObject(entity.entity.id), 'the crate');
     binder.sync(sceneWith([]));
 
-    land();
+    assertDefined(loads[0], 'the load').land();
     await binder.whenLoaded();
 
     // Attached to a detached container, pushed into a `binding.objects` nobody
     // reads: neither `dispose()` nor anything else will ever free it.
-    expect(model.parent).toBeNull();
+    expect(container.children).toEqual([]);
+    expect(binder.context.assets.stats.held).toBe(0);
   });
 });
 
@@ -368,7 +362,7 @@ function cubes(count: number, shadows = false) {
  * A binder built for a project that batches, which is what the setting defaults
  * to. It is read at construction and never again.
  */
-function batching(resolver: AssetResolver = { url: () => null }): SceneBinder {
+function batching(resolver: AssetResolver = NULL_ASSET_RESOLVER): SceneBinder {
   return binderWith(resolver, noOverrides());
 }
 

@@ -106,7 +106,7 @@ describe('a model that names a material of the project', () => {
   it('wears it whenever it comes, and its file’s own once it is gone', async () => {
     stubImages();
     const server = await serveModels();
-    const assets = new AssetCache(registries, { resolver: { url: () => server.url('chair.gltf') }, idleBudgetBytes: 0 });
+    const assets = new AssetCache(registries, { resolver: filesOf(registries, () => server.url('chair.gltf')), idleBudgetBytes: 0 });
     const chair = createEntity('Chair', [{ ...modelType.create(), assetId: CHAIR, materialId: STONE }]);
     const binder = binderOn(assets);
     binder.sync(sceneWith([chair]));

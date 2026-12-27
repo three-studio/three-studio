@@ -1,5 +1,5 @@
 import { formatCount, type AssetSettings } from '@three-studio/core';
-import { disposeModel, loadModelFromUrl } from '@three-studio/runtime';
+import { disposeModel, holdModel, loadModelFromUrl } from '@three-studio/runtime';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
   Box3,
@@ -8,7 +8,6 @@ import {
   DirectionalLight,
   Group,
   HemisphereLight,
-  LoadingManager,
   MathUtils,
   PerspectiveCamera,
   Scene,
@@ -189,8 +188,8 @@ export async function previewModel(
   services: Pick<EditorServices, 'project'>,
 ): Promise<{ readonly object: Object3D; readonly animations: number; release(): void } | null> {
   if ('asset' in source) {
-    const hold = services.project.cache.holdModel(source.asset.id, null);
-    const object = await hold.object.catch(() => null);
+    const hold = holdModel(services.project.cache, source.asset.id, null);
+    const object = await hold.object;
     if (object === null) {
       hold.dispose();
       return null;
@@ -199,7 +198,7 @@ export async function previewModel(
     object.rotation.set(0, 0, 0);
     return { object, animations: object.animations.length, release: () => hold.dispose() };
   }
-  const loaded = await loadModelFromUrl(source.url, new LoadingManager());
+  const loaded = await loadModelFromUrl(source.url);
   return { object: loaded.object, animations: loaded.animations.length, release: () => disposeModel(loaded.object) };
 }
 

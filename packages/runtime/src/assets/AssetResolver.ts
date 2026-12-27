@@ -21,14 +21,14 @@ export interface AssetResolver {
    * exported build alike. And what the file's own bytes said then: how an image
    * stores light, which finding out here would take a second fetch.
    *
-   * Optional: a resolver that has no sidecars to read leaves it out, and every
-   * consumer falls back to the format's defaults.
+   * It says the asset's kind too, and so which loader reads its file: `null`,
+   * for an asset that is unknown, is a file nothing loads.
    */
-  settings?: (assetId: AssetId) => AssetSettings | null;
+  settings: (assetId: AssetId) => AssetSettings | null;
 }
 
 /** Used when no project is open; every lookup misses. */
-export const NULL_ASSET_RESOLVER: AssetResolver = { url: () => null };
+export const NULL_ASSET_RESOLVER: AssetResolver = { url: () => null, settings: () => null };
 
 /** The extension of a URL, lowercased, with any query or fragment dropped. */
 export function extensionOf(url: string): string {

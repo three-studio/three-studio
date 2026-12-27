@@ -19,7 +19,7 @@ import {
   type SubsystemId,
   prefabKind,
 } from '@three-studio/core';
-import { BatchedMesh, Group, type Object3D } from 'three/webgpu';
+import { BatchedMesh, Mesh, type Object3D } from 'three/webgpu';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { held, nest, prefabWith, sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
@@ -33,6 +33,7 @@ import {
   type SubsystemDefinition,
   type WorldOptions,
 } from '../src/world/World';
+import { MODEL_FILES, stubModels } from './assetFixtures';
 import { builtInRegistries, subsystemsOf } from './registries';
 
 /*
@@ -258,11 +259,7 @@ describe('a subsystem mounting components', () => {
       order: 100,
       create: () => ({ settle: (entities) => void passes.push([...entities]), dispose() {} }),
     };
-    let land = (): void => {};
-    const inFlight = new Promise<Object3D>((resolve) => {
-      land = () => resolve(new Group());
-    });
-    vi.spyOn(AssetCache.prototype, 'holdModel').mockReturnValue({ object: inFlight, dispose: () => {} });
+    const loads = stubModels(() => [], { manual: true });
     const crate = named(
       createEntity('Crate', [{ ...modelType.create(), assetId: fixedId('asset', 'crate') }]),
       fixedId('entity', 'crate'),
@@ -270,13 +267,13 @@ describe('a subsystem mounting components', () => {
     // Spawned rather than loaded: a scene is ready once its models have
     // landed, and starts with them in place. A spawn mounts at its frame's
     // pass, whatever it still loads.
-    const world = await playing([watching], [], {}, { url: () => 'file:///crate.glb' });
+    const world = await playing([watching], [], {}, MODEL_FILES);
     world.spawn(crate);
     world.frame(STEP);
     world.frame(STEP);
     expect(passes).toEqual([[crate.entity.id]]);
 
-    land();
+    assertDefined(loads[0], 'the crate’s load').land();
     await world.binder.whenLoaded();
     world.frame(STEP);
 
@@ -300,6 +297,32 @@ describe('a running world’s structural calls', () => {
 
     expect(world.binder.getObject(crate.entity.id)).toBe(drawn);
     expect(drawn.position.x).toBe(4);
+  });
+
+  it('draw whole a model already loaded, which the pass then hands over once', async () => {
+    stubModels(() => [new Mesh()]);
+    const passes: (readonly EntityId[])[] = [];
+    const watching: SubsystemDefinition = {
+      id: A,
+      order: 100,
+      create: () => ({ settle: (entities) => void passes.push([...entities]), dispose() {} }),
+    };
+    const crate = () => createEntity('Crate', [{ ...modelType.create(), assetId: fixedId('asset', 'crate') }]);
+    // In the scene, so loaded before it starts.
+    const world = await playing([watching], [crate()], {}, MODEL_FILES);
+    passes.length = 0;
+
+    const spawned = crate();
+    world.spawn(spawned);
+    // What a script reads of what it just spawned, and what the frame draws.
+    const parts: Object3D[] = [];
+    world.binder.getObject(spawned.entity.id)?.traverse((part) => void (part instanceof Mesh && parts.push(part)));
+    expect(parts).toHaveLength(1);
+
+    for (let frame = 0; frame < 3; frame += 1) world.frame(STEP);
+    await world.binder.whenLoaded();
+    world.frame(STEP);
+    expect(passes).toEqual([[spawned.entity.id]]);
   });
 
   it('place a prefab whole, and destroy a placement with everything it placed', async () => {

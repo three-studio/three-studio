@@ -30,7 +30,7 @@ export interface TextureHold extends Disposable {
  */
 export function holdTexture(cache: AssetCache, assetId: AssetId): TextureHold | null {
   const url = cache.resolver.url(assetId);
-  const settings = cache.resolver.settings?.(assetId);
+  const settings = cache.resolver.settings(assetId);
   if (url === null || settings?.kind !== 'texture') return null;
 
   const image = cache.hold(imageLoader, assetId);

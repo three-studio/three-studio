@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
-import { assetKindForFile, defaultSettings, type AssetId, type CoreRegistries } from '@three-studio/core';
-import { Texture, TextureLoader } from 'three/webgpu';
+import { assetKindForFile, defaultSettings, modelKind, type AssetId, type CoreRegistries } from '@three-studio/core';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { Group, Texture, TextureLoader, type Object3D } from 'three/webgpu';
 import { onTestFinished, vi } from 'vitest';
 import type { AssetResolver } from '../src/assets/AssetResolver';
 
@@ -21,6 +22,12 @@ export function filesOf(registries: CoreRegistries, url: (assetId: AssetId) => s
     },
   };
 }
+
+/** A project whose every asset is a model in a file of its own, imported with its kind's defaults: for `stubModels`. */
+export const MODEL_FILES: AssetResolver = {
+  url: (assetId) => `file:///${assetId}.fbx`,
+  settings: () => modelKind.create(),
+};
 
 /** A triangle with a UV, a material and one image, placed off the origin, its buffer written inline. */
 function triangleGltf(): string {
@@ -168,4 +175,34 @@ export function serveSkies(): void {
   const header = Buffer.from('#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 2\n');
   const file = Buffer.concat([header, Buffer.from([128, 64, 32, 130, 255, 255, 255, 128])]);
   vi.stubGlobal('fetch', async () => new Response(file));
+}
+
+/** One model asked of the stand-in reader. */
+export interface ModelLoad {
+  readonly url: string;
+  /** Lands the file, as its download and its parse would. Once. */
+  land(): void;
+}
+
+/**
+ * Models without a file: each one asked for is read as a group of what `made` gives for its URL,
+ * landing on the next task — or, with `manual`, when the test says.
+ *
+ * They are `.fbx`, whatever they stand for: three types what that reader gives as the group it is,
+ * where a glTF comes with the parser that made it.
+ */
+export function stubModels(
+  made: (url: string) => readonly Object3D[],
+  options: { readonly manual?: boolean } = {},
+): readonly ModelLoad[] {
+  const loads: ModelLoad[] = [];
+  vi.spyOn(FBXLoader.prototype, 'loadAsync').mockImplementation(
+    (url) =>
+      new Promise((resolve) => {
+        const land = (): void => resolve(new Group().add(...made(url)));
+        loads.push({ url, land });
+        if (options.manual !== true) setTimeout(land, 0);
+      }),
+  );
+  return loads;
 }

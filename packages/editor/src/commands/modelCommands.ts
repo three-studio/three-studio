@@ -11,6 +11,7 @@ import {
   insertEntity,
   type ModelNode,
 } from '@three-studio/core';
+import { modelShape } from '@three-studio/runtime';
 import { defineCommand, type Command } from './command';
 import type { EditorServices } from '../services/services';
 
@@ -45,7 +46,7 @@ export async function unpackModelEntity(
   services: EditorServices,
   entityId: EntityId,
 ): Promise<void> {
-  const { viewport, dialogs, notifications, documents } = services;
+  const { project, dialogs, notifications, documents } = services;
   const scene = documents.content();
   const host = scene.entities.get(entityId);
   const component = findComponent(scene, entityId, 'model');
@@ -61,7 +62,7 @@ export async function unpackModelEntity(
   }
 
   /*
-   * Through the viewport's own cache, not a load of this command's own.
+   * Through the project's cache, not a load of this command's own.
    *
    * The paths written below are indices into the tree **as the import settings
    * dress it**, and that is the tree `ModelSystem` will resolve them against. A
@@ -69,14 +70,8 @@ export async function unpackModelEntity(
    * and the failure would be an unpacked model whose pieces are the wrong
    * pieces — which reads as a corrupt file rather than as a mismatch.
    */
-  const binder = viewport.current()?.binder;
-  if (!binder) return;
-
-  let shape;
-  try {
-    shape = await binder.modelShape(component.assetId);
-  } catch (cause) {
-    console.error(`[unpack] could not read ${component.assetId}`, cause);
+  const shape = await modelShape(project.cache, component.assetId);
+  if (shape === null) {
     notifications.push({
       kind: 'warning',
       title: 'Nothing to unpack',

@@ -1,29 +1,6 @@
-import {
-  assetKindInfo,
-  type AssetId,
-  type AssetKindId,
-  type AssetSettings,
-  type CoreRegistries,
-  type Disposable,
-  type Registry,
-} from '@three-studio/core';
-import { LoadingManager, type AnimationClip, type Object3D, type Source } from 'three/webgpu';
+import type { AssetId, AssetKindId, Disposable, Registry } from '@three-studio/core';
 import type { AssetLoader } from './assetLoader';
-import { extensionOf, type AssetResolver } from './AssetResolver';
-import { imageBytes } from './imageLoader';
-import { applyModelSettings } from './importSettings';
-import { disposeModel, loadModelFromUrl, modelResources } from './loadModel';
-import { describeNodes, resolveNode, type ModelShape } from './modelNodes';
-
-/** A placement of a model, and what keeps the file loaded while it is drawn. */
-export interface ModelHold extends Disposable {
-  /**
-   * The whole file or one node of it, cloned for this placement alone: its
-   * geometry, materials and images are the master's, shared by every hold.
-   * `null` for a node the file does not have.
-   */
-  readonly object: Promise<Object3D | null>;
-}
+import type { AssetResolver } from './AssetResolver';
 
 /** An asset's value, and what keeps it loaded while it is used: see `defineAssetLoader`. */
 export interface AssetHold<T> extends Disposable {
@@ -39,14 +16,15 @@ export interface PreloadHold extends Disposable {
   readonly ready: Promise<void>;
 }
 
-/** What the cache reads of the registries: how each kind loads, and the importers, for the models it opens itself. */
-export type LoaderRegistries = CoreRegistries & {
+/** What the cache reads of the registries: how each kind loads. */
+export interface LoaderRegistries {
   readonly assetLoaders: Registry<AssetKindId, AssetLoader<unknown>>;
-};
+}
 
-/** What the cache keeps of an asset, whatever its file became. */
-interface Kept {
+/** What the cache keeps of an asset: a value its kind's loader read, which that loader alone can hand out and free. */
+interface Entry {
   readonly id: AssetId;
+  readonly loader: AssetLoader<unknown>;
   /** Where it waits once nothing holds it. */
   readonly idle: Idle;
   holds: number;
@@ -55,23 +33,6 @@ interface Kept {
   /** Whether the file has arrived. */
   landed: boolean;
 }
-
-/** A model file as the cache keeps it. */
-interface ModelEntry extends Kept {
-  readonly kind: 'model';
-  /** The file, dressed by its import settings: never drawn, only cloned. */
-  readonly master: Promise<Object3D>;
-  /** The same once it has landed, which is what eviction frees. */
-  object: Object3D | null;
-}
-
-/** A value its kind's loader read, which that loader alone can hand out and free. */
-interface ValueEntry extends Kept {
-  readonly kind: 'value';
-  readonly loader: AssetLoader<unknown>;
-}
-
-type Entry = ModelEntry | ValueEntry;
 
 /**
  * Landed entries nothing holds, in the order they were let go: the first is
@@ -98,8 +59,8 @@ class Idle {
 
 /**
  * The project's loaded files, shared by every world that runs the project, and
- * freed once nothing holds them: models, which it opens itself, and the values
- * of each kind that registered how it loads (`hold`), images among them.
+ * freed once nothing holds them. What a file becomes, how much it weighs and
+ * how it is freed are its kind's loader's to say.
  *
  * **A holder takes a hold and gives it back; it never frees.** A model's
  * geometry and images, and an image's pixels, are shared by every placement in
@@ -123,13 +84,7 @@ class Idle {
 export class AssetCache {
   /** The project's one way to its files. */
   readonly resolver: AssetResolver;
-  /**
-   * One manager behind every model: a `.gltf` and the textures it pulls in share
-   * their in-flight requests through it.
-   */
-  private readonly manager = new LoadingManager();
-  private readonly models = new Map<AssetId, ModelEntry>();
-  private readonly values = new Map<AssetId, ValueEntry>();
+  private readonly entries = new Map<AssetId, Entry>();
   private readonly loaders: LoaderRegistries['assetLoaders'];
   private readonly idle: Idle;
   /** The same for the values of each loader that gave a budget of its own. */
@@ -137,12 +92,6 @@ export class AssetCache {
   /** Evicted, and waiting for the frame that may still draw them to pass. */
   private readonly evicted: Entry[] = [];
   private disposed = false;
-  /**
-   * What `preload` opens as a model: the importers' list rather than one of its
-   * own. A model importer exists because `loadModelFromUrl` can open the format,
-   * so a second list could only ever disagree with them.
-   */
-  private readonly modelExtensions: ReadonlySet<string>;
 
   constructor(
     registries: LoaderRegistries,
@@ -151,7 +100,6 @@ export class AssetCache {
     this.resolver = options.resolver;
     this.loaders = registries.assetLoaders;
     this.idle = new Idle(options.idleBudgetBytes);
-    this.modelExtensions = new Set(assetKindInfo(registries).get('model')?.extensions);
   }
 
   /**
@@ -159,46 +107,23 @@ export class AssetCache {
    *
    * `AssetResolver.url` already documents its `null` as "a scene referencing a
    * deleted file", which is an ordinary state and not a failure — so it is worth
-   * asking before loading rather than finding out by catching. `ModelSystem`
-   * asks, and draws a placeholder instead of nothing.
+   * asking before loading rather than finding out from what comes back.
    */
   knows(assetId: AssetId): boolean {
     return this.resolver.url(assetId) !== null;
   }
 
   /**
-   * A placement of a model: the whole file, or one node of it.
+   * What an asset's file became, typed by the loader of its kind.
    *
-   * Taken at once, before anything is awaited, so a model still loading is
-   * held: a holder unmounted mid-load gives back what it took, and a remount
-   * finds the load already under way.
-   *
-   * A node is cloned **without its descendants**. Each node of an unpacked
-   * model is an entity of its own drawing its own node, so cloning the subtree
-   * would draw every child twice. Its local transform is reset too: it was
-   * lifted onto the entity that replaces the node, and leaving it here as well
-   * would place the piece twice as far along. And a clone of the one node
-   * rather than of the whole file: a two-hundred-node model unpacked would
-   * otherwise deep-clone itself two hundred times to keep one node of each.
-   */
-  holdModel(assetId: AssetId, node: { readonly path: string; readonly name: string } | null): ModelHold {
-    const entry = this.modelEntry(assetId);
-    const release = this.take(entry);
-    return {
-      object: entry.master.then((master) => (node === null ? master.clone(true) : nodeOf(master, node))),
-      dispose: release,
-    };
-  }
-
-  /**
-   * A value of a kind that registered how it loads, typed by its loader.
-   *
-   * Taken at once, as a model's is, so a value still loading is held. One the
-   * loader could not read is said, forgotten, and read again by the next hold;
-   * one it cannot use is kept as `null`, and asked for no more.
+   * Taken at once, before anything is awaited, so a value still loading is
+   * held: a holder that goes meanwhile gives back what it took, and one that
+   * comes finds the load already under way. One the loader could not read is
+   * said, forgotten, and read again by the next hold; one it cannot use is kept
+   * as `null`, and asked for no more.
    */
   hold<T>(loader: AssetLoader<T>, assetId: AssetId): AssetHold<T> {
-    const entry = this.valueEntry(loader, assetId);
+    const entry = this.entryOf(loader, assetId);
     if (entry === null) return { value: Promise.resolve(null), landed: null, dispose: () => {} };
     return {
       value: loader.valueOf(entry),
@@ -219,47 +144,13 @@ export class AssetCache {
    * long the hold lasts is the caller's to decide.
    */
   preload(assetId: AssetId): PreloadHold {
-    const settings = this.settingsOf(assetId);
+    const settings = this.resolver.settings(assetId);
     const loader = settings === null ? undefined : this.loaders.get(settings.kind);
-    if (settings !== null && loader !== undefined) {
-      if (!loader.ahead(settings)) return { ready: Promise.resolve(), dispose: () => {} };
-      const { value, dispose } = this.hold(loader, assetId);
-      return { ready: value.then(() => undefined), dispose };
+    if (settings === null || loader === undefined || !loader.ahead(settings)) {
+      return { ready: Promise.resolve(), dispose: () => {} };
     }
-
-    const url = this.resolver.url(assetId);
-    const extension = url === null ? '' : extensionOf(url);
-
-    if (this.modelExtensions.has(extension)) {
-      const entry = this.modelEntry(assetId);
-      return {
-        ready: entry.master.then(
-          () => undefined,
-          (cause: unknown) => {
-            console.warn(`[assets] could not preload ${assetId}`, cause);
-          },
-        ),
-        dispose: this.take(entry),
-      };
-    }
-    return { ready: Promise.resolve(), dispose: () => {} };
-  }
-
-  /**
-   * The shape of a model file, as plain data, held for the read alone.
-   *
-   * The master never leaves this class — a caller holding it could edit the
-   * object every clone in the project shares. `describeNodes` reads it and hands
-   * back a description instead.
-   */
-  async modelShape(assetId: AssetId): Promise<ModelShape> {
-    const entry = this.modelEntry(assetId);
-    const release = this.take(entry);
-    try {
-      return describeNodes(await entry.master);
-    } finally {
-      release();
-    }
+    const { value, dispose } = this.hold(loader, assetId);
+    return { ready: value.then(() => undefined), dispose };
   }
 
   /** What may stay loaded with nothing holding it, in bytes: for the tests and a checkpoint, as `stats` is. */
@@ -280,11 +171,10 @@ export class AssetCache {
    * release, which is the frame after its holders took their new holds.
    */
   invalidate(assetId: AssetId): void {
-    for (const entry of [this.models.get(assetId), this.values.get(assetId)]) {
-      if (entry === undefined) continue;
-      this.forget(entry);
-      if (entry.idle.take(entry)) this.evicted.push(entry);
-    }
+    const entry = this.entries.get(assetId);
+    if (entry === undefined) return;
+    this.forget(entry);
+    if (entry.idle.take(entry)) this.evicted.push(entry);
   }
 
   /**
@@ -297,21 +187,20 @@ export class AssetCache {
   beginFrame(): number {
     const freed = this.evicted.length;
     if (freed === 0) return 0;
-    for (const entry of this.evicted) free(entry);
+    for (const entry of this.evicted) entry.loader.free(entry);
     this.evicted.length = 0;
     return freed;
   }
 
   /** For the tests, and for a checkpoint reading the editor through its devtools. */
   get stats(): { readonly entries: number; readonly held: number; readonly idleBytes: number } {
-    const entries = this.entries();
     let held = 0;
     let idleBytes = 0;
-    for (const entry of entries) {
+    for (const entry of this.entries.values()) {
       held += entry.holds;
       if (entry.idle.entries.has(entry)) idleBytes += entry.bytes;
     }
-    return { entries: entries.length, held, idleBytes };
+    return { entries: this.entries.size, held, idleBytes };
   }
 
   /**
@@ -322,7 +211,7 @@ export class AssetCache {
    */
   dispose(): void {
     this.disposed = true;
-    for (const entry of this.entries()) {
+    for (const entry of [...this.entries.values()]) {
       this.forget(entry);
       entry.idle.take(entry);
       if (entry.landed) this.evicted.push(entry);
@@ -330,52 +219,19 @@ export class AssetCache {
     this.beginFrame();
   }
 
-  private entries(): readonly Entry[] {
-    return [...this.models.values(), ...this.values.values()];
-  }
-
-  /** The entry of a model file, its load started by the first to ask. */
-  private modelEntry(assetId: AssetId): ModelEntry {
-    const found = this.models.get(assetId);
-    if (found !== undefined) return found;
-
+  /** The entry of an asset, its load started by the first to ask; `null` for an asset `loader` does not read. */
+  private entryOf(loader: AssetLoader<unknown>, assetId: AssetId): Entry | null {
     const url = this.resolver.url(assetId);
-    const master =
-      url === null
-        ? // Callers ask `knows` first; this is the asset that goes away between
-          // that question and this answer.
-          Promise.reject(new Error(`Unknown model asset: ${assetId}`))
-        : loadModelFromUrl(url, this.manager).then((loaded) =>
-            this.dressModel(assetId, loaded.object, loaded.animations),
-          );
-    const entry: ModelEntry = { kind: 'model', ...arriving(assetId, this.idle), master, object: null };
-    this.models.set(assetId, entry);
-
-    // Registered before any hold's clone, so the entry has landed by the time a
-    // placement is made. A failure is reported by the holders, and forgotten
-    // here: kept, it would answer every later hold, a re-import's included.
-    void master.then(
-      (object) => {
-        entry.object = object;
-        this.land(entry, modelBytes(object));
-      },
-      () => {
-        this.forget(entry);
-      },
-    );
-    return entry;
-  }
-
-  /** The entry of a loader's value, its load started by the first to ask; `null` for an asset `loader` does not read. */
-  private valueEntry(loader: AssetLoader<unknown>, assetId: AssetId): ValueEntry | null {
-    const url = this.resolver.url(assetId);
-    const settings = this.settingsOf(assetId);
+    const settings = this.resolver.settings(assetId);
     if (url === null || settings?.kind !== loader.id) return null;
-    const found = this.values.get(assetId);
+    const found = this.entries.get(assetId);
     if (found !== undefined) return found;
 
-    const entry: ValueEntry = { kind: 'value', ...arriving(assetId, this.idleOf(loader)), loader };
-    this.values.set(assetId, entry);
+    const entry: Entry = { id: assetId, loader, idle: this.idleOf(loader), holds: 0, bytes: 0, landed: false };
+    this.entries.set(assetId, entry);
+    // Heard before any holder's: what lands has landed by the time a holder is
+    // told, and what failed is forgotten by the time one asks again. Kept, a
+    // failure would answer every later hold, a re-import's included.
     void loader.read(entry, { assetId, url, settings }).then(
       (bytes) => this.land(entry, bytes),
       (cause: unknown) => {
@@ -402,7 +258,7 @@ export class AssetCache {
     entry.landed = true;
     entry.bytes = Math.max(1, bytes);
     if (this.disposed) {
-      free(entry);
+      entry.loader.free(entry);
       return;
     }
     // Invalidated while it loaded: freed once nothing holds it, never idle.
@@ -453,95 +309,12 @@ export class AssetCache {
     }
   }
 
-  private tableOf({ kind }: Entry): Map<AssetId, Entry> {
-    return kind === 'model' ? this.models : this.values;
-  }
-
   private owns(entry: Entry): boolean {
-    return this.tableOf(entry).get(entry.id) === entry;
+    return this.entries.get(entry.id) === entry;
   }
 
   /** Takes an entry out of the cache, so the next hold of its id loads afresh. */
   private forget(entry: Entry): void {
-    if (this.owns(entry)) this.tableOf(entry).delete(entry.id);
+    if (this.owns(entry)) this.entries.delete(entry.id);
   }
-
-  /**
-   * What the author chose for an asset when they imported it.
-   *
-   * `null` from a resolver that has no sidecars to read, and every consumer
-   * falls back to the format's own defaults rather than to nothing.
-   */
-  private settingsOf(assetId: AssetId): AssetSettings | null {
-    return this.resolver.settings?.(assetId) ?? null;
-  }
-
-  /**
-   * Applies a model's import settings, or leaves it as the file had it.
-   *
-   * Here, before it is kept: they describe the file, and applying them per
-   * clone would repeat the work once per placement of the same prop.
-   */
-  private dressModel(assetId: AssetId, loaded: Object3D, animations: readonly AnimationClip[]): Object3D {
-    const settings = this.settingsOf(assetId);
-    return settings?.kind === 'model' ? applyModelSettings(loaded, settings, animations) : loaded;
-  }
-}
-
-/** What every entry begins as: asked for, and held by nothing yet. */
-function arriving(id: AssetId, idle: Idle): Kept {
-  return { id, idle, holds: 0, bytes: 0, landed: false };
-}
-
-/**
- * One node of a model, cloned without its descendants and with its local
- * transform reset; see `AssetCache.holdModel`.
- */
-function nodeOf(master: Object3D, node: { readonly path: string; readonly name: string }): Object3D | null {
-  const found = resolveNode(master, node.path, node.name);
-  if (found === null) return null;
-
-  const clone = found.clone(false);
-  clone.position.set(0, 0, 0);
-  clone.rotation.set(0, 0, 0);
-  clone.scale.set(1, 1, 1);
-  return clone;
-}
-
-/** Gives back what loading made: a model's whole tree, its textures included, or what a kind's loader says of its value. */
-function free(entry: Entry): void {
-  if (entry.kind === 'value') entry.loader.free(entry);
-  else if (entry.object !== null) disposeModel(entry.object);
-}
-
-/*
- * What an entry is worth to the budget: an estimate of what freeing it gives
- * back, counted once when the file lands, and used for nothing but eviction.
- */
-
-/** Each distinct geometry's arrays, and each distinct image. */
-function modelBytes(object: Object3D): number {
-  const { geometries, textures } = modelResources(object);
-
-  // By array, not by attribute: interleaved attributes share one.
-  const arrays = new Set<ArrayBufferView>();
-  for (const geometry of geometries) {
-    for (const attribute of Object.values(geometry.attributes)) arrays.add(attribute.array);
-    for (const targets of Object.values(geometry.morphAttributes)) {
-      for (const attribute of targets ?? []) arrays.add(attribute.array);
-    }
-    const index = geometry.getIndex();
-    if (index !== null) arrays.add(index.array);
-  }
-
-  let bytes = 0;
-  for (const array of arrays) bytes += array.byteLength;
-  // By source, not by texture: a glTF that samples one image twice clones it.
-  const sources = new Set<Source<unknown>>();
-  for (const texture of textures) {
-    if (sources.has(texture.source)) continue;
-    sources.add(texture.source);
-    bytes += imageBytes(texture);
-  }
-  return bytes;
 }

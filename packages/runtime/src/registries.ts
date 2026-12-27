@@ -13,6 +13,7 @@ import {
 import type { AssetLoader } from './assets/assetLoader';
 import type { BundleLoaderDefinition } from './assets/bundleLoader';
 import { imageLoader } from './assets/imageLoader';
+import { modelLoader } from './assets/modelLoader';
 import { inputSubsystem } from './input/inputSubsystem';
 import type { BehaviourDefinition } from './behaviour/Behaviour';
 import { behaviourSubsystem } from './behaviour/behaviours';
@@ -42,7 +43,7 @@ import type { SubsystemDefinition } from './world/World';
  * not activate is a module the game does not have.
  */
 export interface RuntimeRegistries extends CoreRegistries {
-  /** By the kind each reads. Models are the asset cache's own to open. */
+  /** By the kind each reads. */
   readonly assetLoaders: Registry<AssetKindId, AssetLoader<unknown>>;
   /** By the kind whose one file each loads. */
   readonly bundleLoaders: Registry<AssetKindId, BundleLoaderDefinition>;
@@ -65,8 +66,8 @@ const SYSTEMS: readonly SystemDefinition[] = [
   waterSystem,
 ];
 
-/** How the files of the kernel's kinds load. Models are the cache's own to open. */
-const ASSET_LOADERS: readonly AssetLoader<unknown>[] = [imageLoader];
+/** How the files of the kernel's kinds load. */
+const ASSET_LOADERS: readonly AssetLoader<unknown>[] = [imageLoader, modelLoader];
 
 /** What the kernel draws beside its systems, each at the rank it declares. */
 const DRAWINGS: readonly DrawingDefinition[] = [materials, environment, batches];

@@ -12,7 +12,7 @@ import {
   type EntityId,
   type EntityTemplate,
 } from '@three-studio/core';
-import { BatchedMesh, Group, type Object3D } from 'three/webgpu';
+import { BatchedMesh, Box3, BoxGeometry, Mesh, Vector3, type Object3D } from 'three/webgpu';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { relayAt } from '../../../test/samples/core';
 import { heightOf } from '../../../test/samples/runtime';
@@ -23,7 +23,7 @@ import { Behaviour } from '../src/scripting/ScriptApi';
 import { StudioTime } from '../src/time/StudioTime';
 import type { LoadedScene } from '../src/world/scenes';
 import { World, type SubsystemDefinition, type WorldOptions } from '../src/world/World';
-import { serveModels, stubImages } from './assetFixtures';
+import { filesOf, MODEL_FILES, serveModels, stubImages, stubModels } from './assetFixtures';
 import { builtInRegistries, sampledRegistries, subsystemsOf } from './registries';
 import { bundleOf, withScript } from './worldRig';
 
@@ -105,11 +105,7 @@ describe('a scene built over frames', () => {
       });
       templates.push(...chain);
     }
-    let land = (): void => {};
-    const inFlight = new Promise<Object3D>((resolve) => {
-      land = () => resolve(new Group());
-    });
-    vi.spyOn(AssetCache.prototype, 'holdModel').mockReturnValue({ object: inFlight, dispose: () => {} });
+    const loads = stubModels(() => [], { manual: true });
     const crate = createEntity('Crate', [{ ...modelType.create(), assetId: CRATE }]);
     const camera = createCameraEntity();
     for (const component of camera.components) if (component.type === 'camera') component.isMain = true;
@@ -134,7 +130,7 @@ describe('a scene built over frames', () => {
       },
     );
     const faller = relayAt([0, 100, 0]);
-    const options = optionsFor([recording(log, ['light', 'model'])], undefined, { url: () => 'file:///crate.glb' });
+    const options = optionsFor([recording(log, ['light', 'model'])], undefined, MODEL_FILES);
     const world = await World.play({ ...options, bundles: bundleOf([runner, arrival]) });
     onTestFinished(() => world.dispose());
     const running = world.loadScene(sceneWith([runner, faller]));
@@ -177,7 +173,7 @@ describe('a scene built over frames', () => {
     expect(isUnder(world.cameras.active, world.binder.getObject(camera.entity.id))).toBe(false);
     expect(log).toEqual([]);
 
-    land();
+    assertDefined(loads[0], 'the crate’s load').land();
     await scene.ready;
     world.startScene(scene);
 
@@ -246,14 +242,10 @@ describe('a scene built over frames', () => {
   });
 
   it('is ready once its models have landed, and mounts them at its start as they landed', async () => {
-    let land = (): void => {};
-    const inFlight = new Promise<Object3D>((resolve) => {
-      land = () => resolve(new Group());
-    });
-    vi.spyOn(AssetCache.prototype, 'holdModel').mockReturnValue({ object: inFlight, dispose: () => {} });
+    const loads = stubModels(() => [], { manual: true });
     const crate = createEntity('Crate', [{ ...modelType.create(), assetId: CRATE }]);
     const log: string[] = [];
-    const options = optionsFor([recording(log, ['model'])], undefined, { url: () => 'file:///crate.glb' });
+    const options = optionsFor([recording(log, ['model'])], undefined, MODEL_FILES);
     const { world, scene } = await building(options, [crate]);
     let ready = false;
     void scene.ready.then(() => {
@@ -265,7 +257,7 @@ describe('a scene built over frames', () => {
     await settled();
     expect(ready).toBe(false);
 
-    land();
+    assertDefined(loads[0], 'the crate’s load').land();
     await scene.ready;
     world.frame(STEP);
     expect(log).toEqual([]);
@@ -279,7 +271,7 @@ describe('a scene built over frames', () => {
     const server = await serveModels();
     const registries = builtInRegistries();
     const assets = new AssetCache(registries, {
-      resolver: { url: (id) => (id === CRATE ? server.url('crate.gltf') : null) },
+      resolver: filesOf(registries, (id) => (id === CRATE ? server.url('crate.gltf') : null)),
       idleBudgetBytes: 0,
     });
     const crate = createEntity('Crate', [{ ...modelType.create(), assetId: CRATE }]);
@@ -300,7 +292,7 @@ describe('a scene built over frames', () => {
     const server = await serveModels();
     const registries = builtInRegistries();
     const assets = new AssetCache(registries, {
-      resolver: { url: (id) => (id === CRATE ? server.url('crate.gltf') : null) },
+      resolver: filesOf(registries, (id) => (id === CRATE ? server.url('crate.gltf') : null)),
       idleBudgetBytes: 0,
     });
     const crate = createEntity('Crate', [{ ...modelType.create(), assetId: CRATE }]);
@@ -323,7 +315,7 @@ describe('Play’s world, built at once', () => {
     const server = await serveModels();
     const registries = builtInRegistries();
     const assets = new AssetCache(registries, {
-      resolver: { url: (id) => (id === CRATE ? server.url('crate.gltf') : null) },
+      resolver: filesOf(registries, (id) => (id === CRATE ? server.url('crate.gltf') : null)),
       idleBudgetBytes: 0,
     });
     let release = (): void => {};
@@ -361,11 +353,7 @@ describe('an asset reloaded in a running world', () => {
     const POST = fixedId('asset', 'post');
     // The slab's height, as its settings make it: 1 at first, 3 once applied.
     const height = { current: 1 };
-    const holds: string[] = [];
-    vi.spyOn(AssetCache.prototype, 'holdModel').mockImplementation((assetId) => {
-      holds.push(assetId === SLAB ? `slab ${height.current}` : 'post');
-      return { object: Promise.resolve(new Group()), dispose: () => {} };
-    });
+    const loads = stubModels((url) => [new Mesh(new BoxGeometry(1, url.includes('slab') ? height.current : 1, 1))]);
     const slab = createEntity('Slab', [{ ...modelType.create(), assetId: SLAB }]);
     const post = createEntity('Post', [{ ...modelType.create(), assetId: POST }]);
     const passes: (readonly EntityId[])[] = [];
@@ -374,21 +362,26 @@ describe('an asset reloaded in a running world', () => {
       order: 100,
       create: () => ({ settle: (entities) => void passes.push([...entities]), dispose() {} }),
     };
-    const world = await World.play({
-      ...optionsFor([watching], undefined, { url: () => 'file:///model.glb' }),
-      document: sceneWith([slab, post]),
-    });
+    const options = optionsFor([watching], undefined, MODEL_FILES);
+    const world = await World.play({ ...options, document: sceneWith([slab, post]) });
     onTestFinished(() => world.dispose());
+    const heightOfSlab = () => {
+      const object = assertDefined(world.binder.getObject(slab.entity.id), 'the slab');
+      return new Box3().setFromObject(object).getSize(new Vector3()).y;
+    };
+    expect(heightOfSlab()).toBe(1);
     passes.length = 0;
 
     height.current = 3;
+    options.assets.invalidate(SLAB);
     world.reloadAsset(SLAB);
     // A pass once it is mounted again, and one once its model has landed.
     world.frame(STEP);
     await settled();
     world.frame(STEP);
 
-    expect(holds).toEqual(['slab 1', 'post', 'slab 3']);
+    expect(loads.map(({ url }) => url)).toEqual(['file:///slab.fbx', 'file:///post.fbx', 'file:///slab.fbx']);
+    expect(heightOfSlab()).toBe(3);
     expect(passes).toEqual([[slab.entity.id], [slab.entity.id]]);
   });
 
