@@ -5,8 +5,10 @@ import { useEffect, useState } from 'react';
 import { useStore } from 'zustand';
 import { stop } from '../commands/playCommands';
 import { useServices } from '../servicesContext';
+import { ToolbarGroup } from '../shell/ToolbarGroup';
 import { captureHintText, type GameHold } from '../viewport/viewState';
 import { statsShown, useStage } from './stage';
+import { StatsLine } from './StatsLine';
 import { libraryIn } from '../services/assets';
 
 /*
@@ -107,9 +109,9 @@ function CaptureHintText({ holds, holdingScreen }: { holds: GameHold; holdingScr
 
 /**
  * The counters over the view. The lines about the edit view — the fly speed,
- * and the fallback light — only while the scene is edited (`editStats`): not
- * over the game, nor over the edit image held while it starts; the counters
- * above them follow whatever is drawn.
+ * then what is registered at `stage.stats` — only while the scene is edited
+ * (`editStats`): not over the game, nor over the edit image held while it
+ * starts; the counters above them follow whatever is drawn.
  */
 export function ViewportStats() {
   const stage = useStage();
@@ -126,43 +128,16 @@ function StatsBox({ editStats }: { editStats: boolean }) {
   const drawCalls = useStore(store, (s) => s.drawCalls);
   const triangles = useStore(store, (s) => s.triangles);
   const flySpeed = useStore(store, (s) => s.flySpeed);
-  const fallbackLighting = useStore(store, (s) => s.fallbackLighting);
 
   return (
     <div className="rounded-sm border border-line-soft/60 bg-surface-0/75 px-2 py-1.5 font-mono text-2xs text-ink-muted backdrop-blur-sm">
-      <div className="flex justify-between gap-4">
-        <span>Backend</span>
-        <span className={backend === 'webgpu' ? 'text-play' : 'text-warn'}>{backend?.toUpperCase() ?? '…'}</span>
-      </div>
-      <div className="flex justify-between gap-4">
-        <span>FPS</span>
-        <span className="text-ink">{fps}</span>
-      </div>
-      <div className="flex justify-between gap-4">
-        <span>Draw calls</span>
-        <span className="text-ink">{drawCalls}</span>
-      </div>
-      <div className="flex justify-between gap-4">
-        <span>Tris</span>
-        <span className="text-ink">{triangles.toLocaleString()}</span>
-      </div>
-      {editStats && (
-        <div className="flex justify-between gap-4">
-          <span>Fly</span>
-          <span className="text-ink">{flySpeed.toFixed(1)} m/s</span>
-        </div>
-      )}
-      {/* Only while it is on, and last, so it reads as a note about this scene
-          rather than as one more counter — and so the numbers above it do not
-          move when it appears. What it says is that this view is lit by
-          something Play and a build do not have, which over the game is not
-          true of anything on screen. */}
-      {editStats && fallbackLighting && (
-        <div className="flex justify-between gap-4">
-          <span>Lighting</span>
-          <span className="text-warn">Editor default</span>
-        </div>
-      )}
+      <StatsLine label="Backend" value={backend?.toUpperCase() ?? '…'} tone={backend === 'webgpu' ? 'play' : 'warn'} />
+      <StatsLine label="FPS" value={fps} />
+      <StatsLine label="Draw calls" value={drawCalls} />
+      <StatsLine label="Tris" value={triangles.toLocaleString()} />
+      {editStats && <StatsLine label="Fly" value={`${flySpeed.toFixed(1)} m/s`} />}
+      {/* Last, so that the numbers above do not move when a line comes or goes. */}
+      {editStats && <ToolbarGroup place="stage.stats" />}
     </div>
   );
 }

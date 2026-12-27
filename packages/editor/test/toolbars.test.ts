@@ -11,6 +11,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { ToolGroup, TransformOptions } from '../src/panels/EditToolbar';
 import { StageContext, type StageState } from '../src/panels/stage';
 import { PausedBadge, ViewportStats } from '../src/panels/stageItems';
+import { StatsLine } from '../src/panels/StatsLine';
 import { SelectionCount } from '../src/shell/StatusBar';
 import { viewState } from '../src/viewport/viewState';
 import { RegistriesContext } from '../src/registriesContext';
@@ -77,6 +78,7 @@ describe('the kernel’s places', () => {
     ['stage.topRight', ['ViewportStats']],
     ['stage.centre', ['StartingPill']],
     ['stage.bottom', ['CaptureHint']],
+    ['stage.stats', ['DefaultLightsLine']],
   ])('%s holds today’s controls in today’s order', (place, controls) => {
     expect(shown(registries, place)).toEqual(controls);
   });
@@ -181,12 +183,16 @@ describe('the status bar', () => {
 
 describe('an item over the stage', () => {
   /** What `component` draws over a stage in this state. */
-  const over = (stage: StageState, component: ComponentType) =>
+  const over = (stage: StageState, component: ComponentType, own = registries) =>
     renderToStaticMarkup(
       createElement(
-        ServicesContext.Provider,
-        { value: services },
-        createElement(StageContext.Provider, { value: stage }, createElement(component)),
+        RegistriesContext.Provider,
+        { value: own },
+        createElement(
+          ServicesContext.Provider,
+          { value: services },
+          createElement(StageContext.Provider, { value: stage }, createElement(component)),
+        ),
       ),
     );
   const holds = { gameHasKeys: false, gameHasMouse: false };
@@ -202,5 +208,15 @@ describe('an item over the stage', () => {
     expect(over(editing, ViewportStats)).toContain('Fly');
     expect(over(paused, ViewportStats)).not.toContain('Fly');
     expect(over({ ...paused, holdingScreen: true }, ViewportStats)).toBe('');
+  });
+
+  it('adds a line to the stats box after the kernel’s, while the scene is edited alone', () => {
+    const own = builtInRegistries();
+    const Weather = () => createElement(StatsLine, { label: 'Weather', value: 'Rain' });
+    own.toolbar.register({ id: fixedId('toolbarItem', 'sample.weather'), place: 'stage.stats', order: 20, show: { component: Weather } });
+
+    const labels = [...over(editing, ViewportStats, own).matchAll(/<span>([^<]+)<\/span>/g)].map(([, label]) => label);
+    expect(labels).toEqual(['Backend', 'FPS', 'Draw calls', 'Tris', 'Fly', 'Lighting', 'Weather']);
+    expect(over(paused, ViewportStats, own)).not.toContain('Weather');
   });
 });

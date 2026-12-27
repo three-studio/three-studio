@@ -38,7 +38,6 @@ export function createViewportService(
     drawCalls: 0,
     triangles: 0,
     flySpeed: 10,
-    fallbackLighting: false,
     animated: false,
     // The kernel's Move, by its id: the tools are above the services, and a
     // window starts on Move as it always has.
@@ -77,7 +76,6 @@ export function createViewportService(
     toggleAnimated: () => set({ animated: !get().animated }),
     setBackend: (backend) => set({ backend }),
     setStats: (stats) => set(stats),
-    setFallbackLighting: (fallbackLighting) => set({ fallbackLighting }),
   };
 
   let pending: Promise<EditorViewport> | null = null;

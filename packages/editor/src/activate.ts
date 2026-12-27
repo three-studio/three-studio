@@ -29,6 +29,7 @@ import { SCENE_FILE_COMMANDS } from './commands/sceneFileCommands';
 import { VIEW_COMMANDS, toggleAnimated, toggleGizmos, toggleGrid, toggleStats } from './commands/viewCommands';
 import type { AddMenuGroup, EntityOverlay } from './components/registry';
 import type { PaneExtension } from './inspector/fields';
+import { DefaultLightsLine } from './panels/DefaultLightsLine';
 import { ToolGroup } from './panels/EditToolbar';
 import { KERNEL_PANELS } from './panels';
 import { KERNEL_DECORATIONS, KERNEL_ROW_BUTTONS } from './panels/hierarchyContributions';
@@ -50,6 +51,7 @@ import { KERNEL_SETTINGS_CATEGORIES } from './settings/categories';
 import { EngineVersion, SelectionCount } from './shell/StatusBar';
 import { Transport } from './shell/Transport';
 import { TRANSFORM_TOOLS } from './tools/transformTools';
+import { defaultLights } from './viewport/defaultLights';
 
 /*
  * The kernel's editor parts, listed, and the one function that registers them.
@@ -106,6 +108,7 @@ const TOOLBAR_ITEMS: readonly ToolbarItem[] = [
   { id: fixedId('toolbarItem', 'stage.stats'), place: 'stage.topRight', order: 10, show: { component: ViewportStats } },
   { id: fixedId('toolbarItem', 'starting'), place: 'stage.centre', order: 10, show: { component: StartingPill } },
   { id: fixedId('toolbarItem', 'captureHint'), place: 'stage.bottom', order: 10, show: { component: CaptureHint } },
+  { id: fixedId('toolbarItem', 'defaultLights'), place: 'stage.stats', order: 10, show: { component: DefaultLightsLine } },
 ];
 
 /**
@@ -140,9 +143,9 @@ const OVERLAYS: readonly EntityOverlay[] = [
 /**
  * Registers the kernel's commands, menus, toolbar items, panels, viewport
  * tools, panes, Add menu groups, viewport overlays, the Hierarchy's icons,
- * decorations and row buttons, and the asset kinds' views. Disposing takes them
- * out again. It lays nothing over the running game, and makes no service by
- * registration: a module does.
+ * decorations and row buttons, the asset kinds' views, and the lights of the
+ * edit view. Disposing takes them out again. It lays nothing over the running
+ * game, and makes no service by registration: a module does.
  */
 export function activateEditor(registries: EditorRegistries): Disposable {
   return combineDisposables([
@@ -160,5 +163,6 @@ export function activateEditor(registries: EditorRegistries): Disposable {
     ...KERNEL_DECORATIONS.map((decoration) => registries.hierarchyDecorations.register(decoration)),
     ...KERNEL_ROW_BUTTONS.map((button) => registries.rowButtons.register(button)),
     ...KERNEL_ASSET_KIND_VIEWS.map((view) => registries.assetKindViews.register(view)),
+    registries.drawings.register(defaultLights),
   ]);
 }

@@ -90,8 +90,10 @@ export interface MenuSection {
  * header, its tools and its right; the play bar's left and right; the Project
  * panel's bar, after Import — what makes an asset, in the open folder — and
  * before its grid and list buttons; the status bar's start and end;
- * and over the Viewport's stage — a bar across its top, its corners, its centre
- * and its foot —, where each item reads `useStage()` to decide whether it shows.
+ * over the Viewport's stage — a bar across its top, its corners, its centre
+ * and its foot —, where each item reads `useStage()` to decide whether it shows;
+ * and the last lines of the stats box there, about the scene being edited
+ * (`StatsLine`), which the game does not show.
  */
 export type ToolbarPlace =
   | 'main.centre'
@@ -110,7 +112,8 @@ export type ToolbarPlace =
   | 'stage.top'
   | 'stage.topRight'
   | 'stage.centre'
-  | 'stage.bottom';
+  | 'stage.bottom'
+  | 'stage.stats';
 
 /**
  * A control in one of the editor's bars: a command's button — its label, key,

@@ -189,11 +189,13 @@ describe('the edit view and Play project a scene the same way', () => {
     const view = await editView(scene, rendering, assets);
     const running = await play(scene, rendering, assets);
 
-    // The overlays are the whole of the editor's addition, and they are stated
-    // rather than discovered — that is what `EDITOR_OVERLAYS` is for. In order,
+    // The one drawing of the edit view alone, then the overlays, are the whole
+    // of the editor's addition, and they are stated rather than discovered —
+    // that is what `only: 'edit'` and `EDITOR_OVERLAYS` are for. In order,
     // because `createEditorProjection` adds them in that order and a list whose
     // order nothing checks is a list that drifts.
-    expect(view.overlays).toEqual([...EDITOR_OVERLAYS]);
+    expect(registries.drawings.values().filter(({ only }) => only === 'edit').map(({ id }) => id)).toEqual(['defaultLights']);
+    expect(view.overlays).toEqual(['DefaultLights', ...EDITOR_OVERLAYS]);
     expect(running.overlays).toEqual([]);
 
     // And then everything else, in one comparison. A field added to the digest
@@ -214,16 +216,16 @@ describe('the edit view and Play project a scene the same way', () => {
     world.dispose();
   });
 
-  it('keeps the editor’s fallback lighting out of the projection', async () => {
-    // A scene with no light of its own — the case the fallback exists for, so
-    // that an author's first cube is not a black square. Both halves matter:
-    // the pair is an overlay, and the projection holds no light at all. A build
+  it('keeps the edit view’s default lights out of the projection', async () => {
+    // A scene with no light of its own — the case the pair exists for, so
+    // that an author's first cube is not a black square. Both halves matter: the
+    // pair is beside the projection, and the projection holds no light. A build
     // has no such pair, so a light that leaked into `binder.root` here would be
     // a scene that looked lit in the editor and unlit once exported.
     const view = await editView(sceneWith([createMeshEntity('box')]), settings());
 
     expect(view.lights).toEqual([]);
-    expect(view.overlays).toContain('FallbackLighting');
+    expect(view.overlays).toContain('DefaultLights');
   });
 
   it('fails that comparison the moment the two disagree about batching', async () => {

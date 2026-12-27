@@ -39,9 +39,10 @@ export type { GizmoMode, SurfaceHit, ToolHandlers, ToolPointer } from './viewpor
 /* What a module lays over the running game, and the toggle made from it. */
 export { overlayToggle } from './commands/viewCommands';
 export type { OverlayDrawing, WorldOverlay } from './viewport/worldOverlays';
-/* What an item over the Viewport's stage reads. */
+/* What an item over the Viewport's stage reads, and what one of the stats box draws. */
 export { useStage } from './panels/stage';
 export type { StageState } from './panels/stage';
+export { StatsLine } from './panels/StatsLine';
 export type {
   DecorationContext,
   HierarchyDecoration,

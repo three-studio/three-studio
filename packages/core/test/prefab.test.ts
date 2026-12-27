@@ -425,7 +425,7 @@ describe('prefab expansion', () => {
     const { scene: expanded } = expandPrefabs(registries, scene, library(prefab));
 
     // A level whose lights all come from instances has none in the document, and
-    // the editor's fallback pair is switched off by asking the expanded scene.
+    // the editor's default pair is switched off by asking the expanded scene.
     expect(componentsOfType(scene, 'light').size).toBe(0);
     expect(componentsOfType(expanded, 'light').size).toBe(1);
   });

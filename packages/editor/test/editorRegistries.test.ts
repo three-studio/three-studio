@@ -89,10 +89,11 @@ describe('activating the editor', () => {
 
     expect(own.commands.values()).toHaveLength(64);
     expect(own.menuBar.values()).toHaveLength(5);
-    expect(own.toolbar.values()).toHaveLength(20);
+    expect(own.toolbar.values()).toHaveLength(21);
     expect(own.panels.values()).toHaveLength(5);
     expect(own.tools.values()).toHaveLength(4);
     expect(own.worldOverlays.values()).toEqual([]);
+    expect(own.drawings.values().map(({ id }) => id)).toEqual(['defaultLights']);
     expect(own.panes.values()).toHaveLength(4);
     expect(own.windowServices.values()).toEqual([]);
     expect(() => activateEditor(own)).toThrow('The command "undo" is already registered.');

@@ -173,8 +173,7 @@ export class EditorViewport {
     private readonly services: ViewportServices,
     /**
      * The viewport service's state, which this viewport reads each frame — the
-     * tools and the toggles — and publishes to: its backend, its counters, its
-     * fallback light.
+     * tools and the toggles — and publishes to: its backend, its counters.
      */
     private readonly state: ViewportStateService,
   ) {
@@ -673,11 +672,7 @@ export class EditorViewport {
       // Pulled once per frame rather than on each change: a burst of mutations
       // — a multi-entity paste, an undo of a structural change — costs one
       // reconcile, and the graph is always in sync with what is drawn next.
-      const lit = this.follow(this.services.documents, this.services.assets);
-      // Published, because the fallback pair is editor-only: the same document
-      // is black in Play and in a build. `World.play` says the other half of
-      // this sentence, on the screen where that half is the one that matters.
-      if (this.state.store.getState().fallbackLighting === lit) this.state.setFallbackLighting(!lit);
+      this.follow(this.services.documents, this.services.assets);
       this.syncSelection();
       // The tool's frame, after the selection is in place and before the draw:
       // `raw`, as the camera flies on it, never the game's timescale.

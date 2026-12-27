@@ -103,8 +103,8 @@ export interface ViewState {
     /** The pill that says the game is starting, over the edit image it holds. */
     starting: boolean;
     /**
-     * The stats lines about the edit view: Fly, and Lighting while its
-     * fallback is on. The fly speed is the editor camera's, and "Lighting:
+     * The stats lines about the edit view: Fly, and what the place
+     * `stage.stats` holds. The fly speed is the editor camera's, and "Lighting:
      * Editor default" is a light Play and a build do not have — over the game,
      * both described something not on screen. The counters above them follow
      * whatever is drawn.

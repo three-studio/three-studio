@@ -153,8 +153,8 @@ export class LightSystem extends ComponentSystem<LightComponent, LightHandle> {
    * Silent at runtime, and worse than silent: while it is edited, the Viewport
    * lights such a scene with a default pair of its own, so the author has
    * already seen it lit. What is named here is therefore the difference, not
-   * the absence — the same condition that switches the editor's pair on, said
-   * from the side that does not have it. See `viewport/editorProjection`.
+   * the absence: the condition on which the editor's `defaultLights` drawing
+   * shows its pair, said from the side that does not have it.
    */
   override diagnose(): readonly string[] {
     if (this.lights > 0) return [];

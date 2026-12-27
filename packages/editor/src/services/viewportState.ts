@@ -8,9 +8,9 @@ import type { ReadonlyStore } from './store';
  * (`viewport.ts`), which also makes the viewport.
  *
  * The viewport is handed this: it reads the tools and the toggles each frame and
- * publishes its backend, its counters and its fallback light. Were it handed the
- * service, the types alone would close a loop — the service names the
- * viewport, which would name the service — which the architecture test refuses.
+ * publishes its backend and its counters. Were it handed the service, the types
+ * alone would close a loop — the service names the viewport, which would name
+ * the service — which the architecture test refuses.
  */
 
 /**
@@ -64,16 +64,6 @@ export interface ViewportState extends ViewportStats {
    * is said in a toast now, and the edit view stays.
    */
   readonly rendererError: string | null;
-  /**
-   * Whether the edit view is lighting the scene itself, because the document
-   * names no light of its own.
-   *
-   * Said out loud rather than left to be found out. The pair `EditorViewport`
-   * adds is editor-only, so the scene that looks lit here is black in Play and
-   * in a build — a difference that is stated is not a divergence, and the same
-   * difference discovered is what the complaint was about.
-   */
-  readonly fallbackLighting: boolean;
   /**
    * Whether time runs in the viewport while nothing is playing.
    *
@@ -136,6 +126,4 @@ export interface ViewportStateService {
   setBackend(backend: RendererBackend): void;
   /** The viewport's: its counters, a few times a second. */
   setStats(stats: ViewportStats): void;
-  /** The viewport's: whether it lights a scene that names no light. */
-  setFallbackLighting(on: boolean): void;
 }

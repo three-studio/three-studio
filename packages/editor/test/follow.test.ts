@@ -155,12 +155,6 @@ describe('the edit world following the active document', () => {
     expect(cache.stats).toMatchObject({ entries: 2, held: 1 });
     expect(cache.stats.idleBytes).toBeGreaterThan(0);
     expect(cache.stats.idleBytes).toBeLessThanOrEqual(IDLE_BUDGET);
-
-    // And the fallback pair follows the lights of the scene shown.
-    expect(projection.fallbackLighting.visible).toBe(true);
-    services.documents.load(b);
-    expect(projection.follow(services.documents, services.assets)).toBe(true);
-    expect(projection.fallbackLighting.visible).toBe(false);
   });
 
   it("forgets three's render lists after a full pass, and never after an edit", async () => {
