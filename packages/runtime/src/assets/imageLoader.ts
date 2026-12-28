@@ -7,7 +7,7 @@ import { applyTextureSettings } from './importSettings';
 /**
  * The readers of the formats that store light rather than pixels, which no
  * browser decodes. Each is a chunk of its own, asked for at the first file of
- * its format: 39 kB together, where most games ship no such file.
+ * its format: 36 kB together, where most games ship no such file.
  *
  * DRACO's and KTX2's are not here: their decoders are binaries that have to be
  * served next to the app *and* next to an exported build, which is a build
@@ -23,8 +23,8 @@ const LIGHT_READERS = {
     return new EXRLoader();
   },
   ultrahdr: async () => {
-    const { UltraHDRLoader } = await import('three/addons/loaders/UltraHDRLoader.js');
-    return new UltraHDRLoader();
+    const { readUltraHdr } = await import('./readUltraHdr');
+    return { loadAsync: readUltraHdr };
   },
 };
 

@@ -165,7 +165,7 @@ export function stubImages(options: { readonly manual?: boolean } = {}): readonl
 }
 
 /** Has every file asked by `fetch` be this one. */
-function serveOne(file: Buffer<ArrayBuffer>): void {
+export function serveFile(file: Buffer<ArrayBuffer>): void {
   vi.stubGlobal('ProgressEvent', ProgressEvent);
   vi.stubGlobal('fetch', async () => new Response(file));
 }
@@ -178,28 +178,7 @@ function serveOne(file: Buffer<ArrayBuffer>): void {
  */
 export function serveSkies(): void {
   const header = Buffer.from('#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 2\n');
-  serveOne(Buffer.concat([header, Buffer.from([128, 64, 32, 130, 255, 255, 255, 128])]));
-}
-
-/**
- * Has every file asked by `fetch` be an Ultra HDR image, as far as three's own reader looks before it has its two
- * pictures decoded, the photograph then its gain map: `decode` answers for the browser, which Node does not have.
- */
-export function serveUltraHdr(decode: () => Promise<{ readonly width: number; readonly height: number }>): void {
-  const segment = (marker: number, body: Buffer): Buffer => Buffer.concat([Buffer.from([0xff, marker, 0, body.length + 2]), body]);
-  // The version of its gain map, then where the two pictures are: at the start, and of no byte.
-  const metadata = segment(0xe1, Buffer.from('<rdf:Description hdrgm:Version="1.0"/>'));
-  const pictures = segment(0xe2, Buffer.concat([Buffer.from('MPF\0'), Buffer.alloc(80)]));
-  serveOne(Buffer.concat([Buffer.from([0xff, 0xd8]), metadata, pictures]));
-
-  const description = { getAttribute: (name: string) => (name === 'hdrgm:Version' ? '1.0' : null) };
-  class DOMParser {
-    parseFromString(): object {
-      return { getElementsByTagName: (name: string) => (name === 'rdf:Description' ? [description] : []) };
-    }
-  }
-  vi.stubGlobal('DOMParser', DOMParser);
-  vi.stubGlobal('createImageBitmap', decode);
+  serveFile(Buffer.concat([header, Buffer.from([128, 64, 32, 130, 255, 255, 255, 128])]));
 }
 
 /** One model asked of the stand-in reader. */

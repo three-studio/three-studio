@@ -25,7 +25,7 @@ const registries = builtInRegistries();
  * gone, and the sky simply casts no light.
  */
 
-/** A JPEG head with the segments `UltraHDRLoader` requires, and nothing else. */
+/** The head of a JPEG that says it is an Ultra HDR image, and nothing else. */
 function ultraHdrBytes(marker: string): Buffer {
   return Buffer.concat([
     Buffer.from([0xff, 0xd8, 0xff, 0xe1]),

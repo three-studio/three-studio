@@ -13,12 +13,6 @@ an editor switching scenes in place kept every departed light, its shadow and
 its camera through them. Not checked against three's dev branch.
 packages/runtime/test/bindGroupsPatch.test.ts says the rest.
 
-The UltraHDRLoader hunks (2026-12-28, three 0.185.1): an image whose picture or
-gain map cannot be decoded, or whose gain map has another shape, is refused. The
-fault was thrown from a promise and reached neither `onLoad` nor `onError`, so a
-scene, which waits for each image it names, never started. Still so on three's
-dev branch that day. packages/runtime/test/imageLoader.test.ts says the rest.
-
 diff --git a/node_modules/three/examples/jsm/loaders/FBXLoader.js b/node_modules/three/examples/jsm/loaders/FBXLoader.js
 index 7a78f38..ea83a2f 100644
 --- a/node_modules/three/examples/jsm/loaders/FBXLoader.js
@@ -32,42 +26,6 @@ index 7a78f38..ea83a2f 100644
  
  			geoInfo.normal = this.parseNormals( geoNode.LayerElementNormal[ 0 ] );
  
-diff --git a/node_modules/three/examples/jsm/loaders/UltraHDRLoader.js b/node_modules/three/examples/jsm/loaders/UltraHDRLoader.js
-index fd9f774..b03fde9 100644
---- a/node_modules/three/examples/jsm/loaders/UltraHDRLoader.js
-+++ b/node_modules/three/examples/jsm/loaders/UltraHDRLoader.js
-@@ -108,8 +108,9 @@ class UltraHDRLoader extends Loader {
- 	 *
- 	 * @param {ArrayBuffer} buffer - The raw texture data.
- 	 * @param {Function} onLoad - The `onLoad` callback.
-+	 * @param {onErrorCallback} onError - Executed when the images it holds cannot be decoded or combined.
- 	 */
--	parse( buffer, onLoad ) {
-+	parse( buffer, onLoad, onError ) {
- 
- 		const metadata = {
- 			version: null,
-@@ -334,7 +335,9 @@ class UltraHDRLoader extends Loader {
- 				},
- 				( error ) => {
- 
--					throw new Error( error );
-+					// patched: thrown from a promise, it reached nobody, and the file was neither loaded nor refused
-+					if ( onError ) onError( error );
-+					else throw new Error( error );
- 
- 				}
- 			);
-@@ -518,7 +521,8 @@ class UltraHDRLoader extends Loader {
- 
- 						if ( onLoad ) onLoad( texture, texData );
- 
--					}
-+					},
-+					onError
- 				);
- 
- 			} catch ( error ) {
 diff --git a/node_modules/three/build/three.webgpu.js b/node_modules/three/build/three.webgpu.js
 index 2e49079..2643d62 100644
 --- a/node_modules/three/build/three.webgpu.js
