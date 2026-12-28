@@ -89,6 +89,42 @@ export function settleDraws(frames: number): Promise<Record<string, number>> {
 }
 
 /**
+ * The frames the view shown draws in `ms`, uncapped, on two clocks: `pageMs`,
+ * from when the page began the first to when it began the last, and `gpuMs`,
+ * from when the GPU was done with what came before the one to when it was done
+ * with what came before the other. `drawn` counts those drawn while this waited
+ * for the GPU too: what the page's own counters span.
+ */
+export async function framesOnBothClocks(ms: number): Promise<Record<string, number>> {
+  const backend = window.__studioServices?.viewport.current()?.renderer.backend;
+  const device = backend !== undefined && 'device' in backend ? backend.device : undefined;
+  if (!(device instanceof GPUDevice)) throw new Error('the view does not draw with WebGPU');
+  let drawn = 0;
+  let counting = true;
+  const count = (): void => {
+    drawn += 1;
+    if (counting) requestAnimationFrame(count);
+  };
+  requestAnimationFrame(count);
+  const nextFrame = async (): Promise<{ frame: number; pageAt: number; gpuAt: number }> => {
+    await new Promise<void>((begun) => requestAnimationFrame(() => begun()));
+    const reached = { frame: drawn, pageAt: performance.now() };
+    await device.queue.onSubmittedWorkDone();
+    return { ...reached, gpuAt: performance.now() };
+  };
+  const from = nextFrame();
+  await new Promise((over) => setTimeout(over, ms));
+  const [first, last] = await Promise.all([from, nextFrame()]);
+  counting = false;
+  return {
+    frames: last.frame - first.frame,
+    pageMs: last.pageAt - first.pageAt,
+    gpuMs: last.gpuAt - first.gpuAt,
+    drawn,
+  };
+}
+
+/**
  * What the renderer drew in its last frame, and what it holds. three resets the
  * per-frame counters once per animation frame, not per render, so between two
  * frames they hold a whole frame: every view and pass it drew.

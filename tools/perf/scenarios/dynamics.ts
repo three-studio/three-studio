@@ -19,7 +19,7 @@ import { countFrames, frameDeltas, waitFrames } from '../page/frames';
 import { type MetricSpec, metricsOf, type ScenarioResult } from '../report/results';
 import { frameStats, median } from '../report/stats';
 import { type ScenarioContext, finished, prepared } from './context';
-import { allocationsOver, captureView, checkExit, heapReading, oneWindow } from './readings';
+import { allocationsOver, captureView, checkExit, type FrameCost, frameCost, heapReading, oneWindow } from './readings';
 
 /*
  * S4 — Dynamics: in the editor's Play, uncapped, a thousand boxes at rest on a
@@ -50,6 +50,7 @@ const CRATES = { count: 1000, columns: 40, spacing: 1.5, height: 20 } as const;
 
 export const DYNAMICS_METRICS: ReadonlyMap<string, MetricSpec> = new Map<string, MetricSpec>([
   ['scripted.frameMs', { kind: 'timing', unit: 'ms' }],
+  ['scripted.cpuMs', { kind: 'timing', unit: 'ms' }],
   ['scripted.frameMsP95', { kind: 'reported', unit: 'ms' }],
   ['scripted.frameMsMax', { kind: 'reported', unit: 'ms' }],
   ['scripted.allocBytesPerFrame', { kind: 'reported', unit: 'B' }],
@@ -65,8 +66,9 @@ export const DYNAMICS_METRICS: ReadonlyMap<string, MetricSpec> = new Map<string,
 
 /** What a launch reads, before it is made metrics. */
 export interface DynamicsReadings {
-  /** The time between frames, the boxes at rest. */
-  readonly scripted: readonly number[];
+  /** What a frame costs, the boxes at rest, and the time between them. */
+  readonly scripted: FrameCost;
+  readonly scriptedDeltas: readonly number[];
   readonly allocBytesPerFrame: number;
   readonly spawnMs: number;
   readonly destroyMs: number;
@@ -83,11 +85,12 @@ export interface DynamicsReadings {
 }
 
 export function dynamicsMetrics(readings: DynamicsReadings): Record<string, number> {
-  const scripted = frameStats(readings.scripted);
+  const { p95, max } = frameStats(readings.scriptedDeltas);
   return {
-    'scripted.frameMs': scripted.median,
-    'scripted.frameMsP95': scripted.p95,
-    'scripted.frameMsMax': scripted.max,
+    'scripted.frameMs': readings.scripted.frameMs,
+    'scripted.cpuMs': readings.scripted.cpuMs,
+    'scripted.frameMsP95': p95,
+    'scripted.frameMsMax': max,
     'scripted.allocBytesPerFrame': readings.allocBytesPerFrame,
     'spawn.ms': readings.spawnMs,
     'destroy.ms': readings.destroyMs,
@@ -132,7 +135,8 @@ async function measure(
     await runInPage(session, pressPlay, undefined, 180_000);
     await runInPage(session, settleDraws, 30);
     await runInPage(session, countFrames, REST_MS);
-    const scripted = decodeNumberList(
+    const scripted = await frameCost(session);
+    const scriptedDeltas = decodeNumberList(
       await runInPage(session, frameDeltas, { warmup: WARMUP_FRAMES, frames: MEASURED_FRAMES }),
     );
     const allocations = await allocationsOver(session, ALLOCATION_FRAMES, context.repo);
@@ -172,6 +176,7 @@ async function measure(
     checkExit(label, 'uncapped', exit);
     const metrics = dynamicsMetrics({
       scripted,
+      scriptedDeltas,
       allocBytesPerFrame: allocations.bytesPerFrame,
       spawnMs: spawn['ms'] ?? Number.NaN,
       destroyMs: destroy['ms'] ?? Number.NaN,
@@ -183,7 +188,7 @@ async function measure(
       scriptHeapAfter: scriptAfter.heapBytes,
     });
     context.say(
-      `${label}: scripted ${metrics['scripted.frameMs']?.toFixed(2)} ms, ` +
+      `${label}: scripted ${scripted.frameMs.toFixed(2)} ms (page ${scripted.cpuMs.toFixed(2)}), ` +
         `spawn ${metrics['spawn.ms']?.toFixed(0)} ms, destroy ${metrics['destroy.ms']?.toFixed(0)} ms, ` +
         `churn ${metrics['churn.frameMs']?.toFixed(2)} ms, script churn ${metrics['script.churn.frameMs']?.toFixed(2)} ms`,
     );

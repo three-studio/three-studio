@@ -87,9 +87,7 @@ as `modules.<id>.*`:
   say. The player that ships has no map, so the scenario builds it again with some. `base` is the kernel: what no feature owns,
   three's own build aside.
 - **Its scene**, against `base`'s, in a launch of its own: the first Play of a window, a frame in the edit view and in Play, what is
-  held, and what destroying its entities gives back. A frame is a mean over two seconds, script time included, which the page's own
-  counters give: a light scene's frame takes under a millisecond, and the page's timer steps by a tenth of one. It is read half a
-  second after the view first drew: what comes before is quicker, by how much depending on how long the start took.
+  held, and what destroying its entities gives back.
 
 A feature with nothing to put in a scene is weighed alone.
 
@@ -120,6 +118,11 @@ Each metric is one of four kinds:
 - a **timing** or a **memory** is judged on its median over the launches, against the previous run's: within +5 %
   it is *ok*, beyond it *suspected* (D23). JS memory is the V8 heap plus the ArrayBuffers behind it;
 - a **reported** value — a p95, a maximum, a growth, an allocation rate — is shown, never judged.
+
+A frame of scenarios 3, 4 and 8 is two timings, each a mean over two seconds, since the page's timer steps by a tenth of a
+millisecond and a light scene's frame takes nine of them: `frameMs`, how long it takes, by the slower of the page, which makes it, and
+the GPU, which draws it; and `cpuMs`, how long the page's thread works in it. What a change to the code costs is in the second:
+while the GPU is the slower of the two, the first does not move.
 
 The previous run is the newest run JSON in `PERF_OUT` by its finish; an A/B's twin is never taken. Timings and
 memory are *not comparable* when the machine, the system, Electron's Chromium, Chrome, three, the power source or
@@ -168,6 +171,11 @@ Each of these cost a run before it was known.
   starts another before the editor asks for a device, and the editor runs as it should: no renderer error,
   the frame no longer held to the display. Every uncapped launch reports one (`gpuProcessCrashes`); one in a
   display launch, or two in any, is a real crash.
+- **Uncapped, a page faster than the GPU runs ahead of it**, at its own pace, until the GPU's queue is full and holds it back:
+  one second later, or three when the two are close. Frames counted in the page meanwhile gave the faster of two trees the
+  longer one, 3.44 ms against 3.14 where both settle at 3.45, and an A/B *confirmed* a loss where the page's work had gone from
+  2.7 ms to 1.6. Held back, the page waits inside its script, whose duration read the same before and after. `frameCost`
+  (`scenarios/readings.ts`) reads the GPU's clock beside the page's, and the time its thread works.
 - **Uncapped, the compositor never captures.** `Page.captureScreenshot`, with or without
   `optimizeForSpeed`, and the screencast never answer in that mode. A capture of an uncapped launch reads the
   canvas instead (`toDataURL` inside a frame callback, before the frame is presented).

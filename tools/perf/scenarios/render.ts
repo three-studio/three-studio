@@ -28,7 +28,7 @@ import { frameDeltas } from '../page/frames';
 import { type MetricSpec, metricsOf, type ScenarioResult } from '../report/results';
 import { frameStats } from '../report/stats';
 import { type ScenarioContext, finished, prepared } from './context';
-import { allocationsOver, captureView, checkExit, heapReading, oneWindow } from './readings';
+import { allocationsOver, captureView, checkExit, frameCost, heapReading, oneWindow } from './readings';
 
 /*
  * S3 — Render: September's field of 3 004 entities, in the edit view and in
@@ -43,6 +43,7 @@ const ALLOCATION_FRAMES = 300;
 function viewMetrics(view: 'edit' | 'play'): [string, MetricSpec][] {
   return [
     [`${view}.frameMs`, { kind: 'timing', unit: 'ms' }],
+    [`${view}.cpuMs`, { kind: 'timing', unit: 'ms' }],
     [`${view}.frameMsP95`, { kind: 'reported', unit: 'ms' }],
     [`${view}.frameMsMax`, { kind: 'reported', unit: 'ms' }],
     [`${view}.drawCalls`, { kind: 'count', unit: '' }],
@@ -87,13 +88,15 @@ async function readView(
   view: 'edit' | 'play',
   repo: string,
 ): Promise<{ metrics: Record<string, number>; sites: string[] }> {
+  const { frameMs, cpuMs } = await frameCost(session);
   const deltas = decodeNumberList(await runInPage(session, frameDeltas, { warmup: WARMUP_FRAMES, frames: MEASURED_FRAMES }));
   const frames = frameStats(deltas);
   const counts = decodeNumbers(await runInPage(session, rendererCounts, undefined));
   const heap = await heapReading(session);
   const allocations = await allocationsOver(session, ALLOCATION_FRAMES, repo);
   const metrics: Record<string, number> = {
-    [`${view}.frameMs`]: frames.median,
+    [`${view}.frameMs`]: frameMs,
+    [`${view}.cpuMs`]: cpuMs,
     [`${view}.frameMsP95`]: frames.p95,
     [`${view}.frameMsMax`]: frames.max,
     [`${view}.allocBytesPerFrame`]: allocations.bytesPerFrame,

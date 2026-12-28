@@ -1,10 +1,11 @@
 import { readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type CdpSession, decodeNumberList, decodeNumbers, recordAt, runInPage } from '../launch/cdp';
+import { isRecord } from '@three-studio/core';
+import { type CdpSession, decodeNumberList, decodeNumbers, numberAt, recordAt, runInPage } from '../launch/cdp';
 import { type ChromeInstance, launchChrome } from '../launch/chrome';
 import type { EditorExit, LaunchMode } from '../launch/electron';
-import { canvasImage } from '../page/editor';
-import { animationFrames, waitFrames } from '../page/frames';
+import { canvasImage, framesOnBothClocks } from '../page/editor';
+import { animationFrames, countFrames, waitFrames } from '../page/frames';
 import { listenForPlayer, pageSize, playerCounts, playerShown, settlePlayer } from '../page/player';
 import {
   type AllocationSite,
@@ -31,6 +32,52 @@ export async function heapReading(
   await session.send('HeapProfiler.collectGarbage');
   await session.send('HeapProfiler.collectGarbage');
   return heapOf(await session.send('Runtime.getHeapUsage'));
+}
+
+/** How long a frame is read for: a mean, since the page's timer steps by 0.1 ms and a light scene's frame takes nine of them. */
+const READING_MS = 2000;
+/** How long a view draws before that: for its first second a page runs code it has yet to compile, and works up to a third more a frame. */
+const SETTLING_MS = 1000;
+
+/** How long a page's thread has worked, in seconds, from a `Performance.getMetrics` reply. */
+export function threadSecondsOf(reply: Record<string, unknown>): number {
+  const { metrics } = reply;
+  const found = Array.isArray(metrics)
+    ? metrics.find((metric: unknown) => isRecord(metric) && metric['name'] === 'ThreadTime')
+    : undefined;
+  if (!isRecord(found)) throw new Error('the page counts no ThreadTime');
+  return numberAt(found, 'value');
+}
+
+export interface FrameCost {
+  /** How long a frame takes, in ms: the slower of the page and the GPU. */
+  readonly frameMs: number;
+  /** How long the page's thread works in one, in ms. */
+  readonly cpuMs: number;
+}
+
+/**
+ * What a frame of the view shown costs, uncapped: how long it takes, and what
+ * the page works in it.
+ *
+ * Neither is what the page's clock says. A page that makes its frames faster
+ * than the GPU draws them runs ahead, at its own pace, until the GPU's queue is
+ * full and holds it back: one second later, or three when the two are close.
+ * Frames counted meanwhile gave the faster of two pages the longer frame, whose
+ * queue had filled sooner — 3.44 ms against 3.14, where both take 3.45 — so a
+ * frame takes what the slower of the two clocks says. And once held back, the
+ * page waits inside its own script: its duration read 3.2 ms a frame before and
+ * after its work went from 2.7 to 1.6, which only the thread's time tells.
+ */
+export async function frameCost(session: Pick<CdpSession, 'send'>): Promise<FrameCost> {
+  await session.send('Performance.enable');
+  await runInPage(session, countFrames, SETTLING_MS);
+  const threadSeconds = async (): Promise<number> => threadSecondsOf(await session.send('Performance.getMetrics'));
+  const before = await threadSeconds();
+  const read = decodeNumbers(await runInPage(session, framesOnBothClocks, READING_MS));
+  const after = await threadSeconds();
+  const { frames = Number.NaN, pageMs = Number.NaN, gpuMs = Number.NaN, drawn = Number.NaN } = read;
+  return { frameMs: Math.max(pageMs, gpuMs) / frames, cpuMs: ((after - before) * 1000) / drawn };
 }
 
 /**

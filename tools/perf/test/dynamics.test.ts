@@ -19,6 +19,7 @@ describe('scenario 4’s metrics', () => {
   it('judge the frames and the passes as timings and the heap after the churn as memory, and report the rest', () => {
     expect(Object.fromEntries([...DYNAMICS_METRICS].map(([name, spec]) => [name, spec.kind]))).toEqual({
       'scripted.frameMs': 'timing',
+      'scripted.cpuMs': 'timing',
       'scripted.frameMsP95': 'reported',
       'scripted.frameMsMax': 'reported',
       'scripted.allocBytesPerFrame': 'reported',
@@ -35,7 +36,8 @@ describe('scenario 4’s metrics', () => {
 
   it('are made of a launch’s readings: every one the table declares, and nothing else', () => {
     const metrics = dynamicsMetrics({
-      scripted: [4, 6, 5, 9, 5],
+      scripted: { frameMs: 5.5, cpuMs: 3.25 },
+      scriptedDeltas: [4, 6, 5, 9, 5],
       allocBytesPerFrame: 3100,
       spawnMs: 210,
       destroyMs: 95,
@@ -48,7 +50,8 @@ describe('scenario 4’s metrics', () => {
     });
 
     expect(metrics).toEqual({
-      'scripted.frameMs': 5,
+      'scripted.frameMs': 5.5,
+      'scripted.cpuMs': 3.25,
       'scripted.frameMsP95': 9,
       'scripted.frameMsMax': 9,
       'scripted.allocBytesPerFrame': 3100,

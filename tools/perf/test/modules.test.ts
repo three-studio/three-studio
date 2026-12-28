@@ -8,7 +8,7 @@ import { everythingMeasured, type Measured } from '../../../test/bench/measured'
 import { writeModulesProject } from '../generate/modules';
 import { builtInRegistries, projectHost } from '../registries';
 import { weighScripts, weightsOf } from '../report/weights';
-import { decodeModulesSubject, moduleMetrics, scriptSecondsOf } from '../scenarios/modules';
+import { decodeModulesSubject, moduleMetrics } from '../scenarios/modules';
 
 const measured = await everythingMeasured();
 
@@ -109,7 +109,8 @@ describe('scenario 8’s metrics', () => {
     const names = (id: string): string[] =>
       [...moduleMetrics(measured).keys()].filter((name) => name.startsWith(`modules.${id}.`)).map((name) => name.slice(`modules.${id}.`.length));
     const weights = ['player.bytes', 'window.bytes'];
-    const frame = ['start.firstFrameMs', 'edit.frameMs', 'play.frameMs', 'play.scriptMs', 'drawCalls', 'heapBytes', 'gpuBytes', 'allocBytesPerFrame'];
+    const costs = ['edit.frameMs', 'edit.cpuMs', 'play.frameMs', 'play.cpuMs'];
+    const frame = ['start.firstFrameMs', ...costs, 'drawCalls', 'heapBytes', 'gpuBytes', 'allocBytesPerFrame'];
     expect(names('devices')).toEqual(weights);
     expect(names('base')).toEqual([...weights, ...frame]);
     expect(names('environment')).toEqual([...weights, ...frame]);
@@ -120,12 +121,6 @@ describe('scenario 8’s metrics', () => {
     const metrics = moduleMetrics(measured);
     expect(metrics.get('modules.physics.givenBack.ms')?.kind).toBe('timing');
     expect(metrics.get('modules.water.givenBack.ms')?.kind).toBe('reported');
-  });
-
-  it('read the script time the page’s own counters say', () => {
-    const reply = { metrics: [{ name: 'Timestamp', value: 12.5 }, { name: 'ScriptDuration', value: 1.25 }] };
-    expect(scriptSecondsOf(reply)).toBe(1.25);
-    expect(() => scriptSecondsOf({ metrics: [] })).toThrow(/ScriptDuration/);
   });
 });
 

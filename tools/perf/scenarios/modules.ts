@@ -23,7 +23,7 @@ import { type MetricSpec, metricsOf, type ScenarioResult } from '../report/resul
 import { weighScripts, weightsOf } from '../report/weights';
 import { projectHost } from '../registries';
 import { type ScenarioContext, finished, prepared } from './context';
-import { allocationsOver, captureView, checkExit, heapReading, oneWindow } from './readings';
+import { allocationsOver, captureView, checkExit, frameCost, heapReading, oneWindow } from './readings';
 
 /*
  * S8 — Modules: what each feature costs alone, the kernel's and the modules'
@@ -35,14 +35,6 @@ import { allocationsOver, captureView, checkExit, heapReading, oneWindow } from 
 
 const exec = promisify(execFile);
 
-/** How long a frame is read for: a mean, since the page's timer steps by 0.1 ms and a light scene's frame takes five. */
-const READING_MS = 2000;
-/**
- * How long a view draws before its frame is read. Its first quarter of a second takes two thirds of what follows, and the
- * longer the page was held up just before, the more of the reading is that quick: a Play that started 140 ms sooner passed
- * for frames 5 % slower.
- */
-const SETTLING_MS = 500;
 const ALLOCATION_FRAMES = 300;
 /** Between a destruction and what is held after it: three lets go what a frame no longer draws. */
 const GIVING_BACK_FRAMES = 60;
@@ -54,8 +46,9 @@ const WEIGHTS: readonly [string, MetricSpec][] = [
 const FRAME: readonly [string, MetricSpec][] = [
   ['start.firstFrameMs', { kind: 'timing', unit: 'ms' }],
   ['edit.frameMs', { kind: 'timing', unit: 'ms' }],
+  ['edit.cpuMs', { kind: 'timing', unit: 'ms' }],
   ['play.frameMs', { kind: 'timing', unit: 'ms' }],
-  ['play.scriptMs', { kind: 'timing', unit: 'ms' }],
+  ['play.cpuMs', { kind: 'timing', unit: 'ms' }],
   ['drawCalls', { kind: 'count', unit: '' }],
   ['heapBytes', { kind: 'memory', unit: 'B' }],
   ['gpuBytes', { kind: 'memory', unit: 'B' }],
@@ -124,26 +117,6 @@ async function weigh(repo: string, player: string, measured: readonly Measured[]
   return weights;
 }
 
-/** How long scripts have run in a page, in seconds, from a `Performance.getMetrics` reply. */
-export function scriptSecondsOf(reply: Record<string, unknown>): number {
-  const { metrics } = reply;
-  const found = Array.isArray(metrics)
-    ? metrics.find((metric: unknown) => isRecord(metric) && metric['name'] === 'ScriptDuration')
-    : undefined;
-  if (!isRecord(found)) throw new Error('the page counts no ScriptDuration');
-  return numberAt(found, 'value');
-}
-
-/** A frame and its script, in ms, the mean of `READING_MS` of them once the view has settled. */
-async function meanFrame(session: CdpSession): Promise<{ frameMs: number; scriptMs: number }> {
-  await runInPage(session, countFrames, SETTLING_MS);
-  const scriptSeconds = async (): Promise<number> => scriptSecondsOf(await session.send('Performance.getMetrics'));
-  const before = await scriptSeconds();
-  const { ms = Number.NaN, frames = Number.NaN } = decodeNumbers(await runInPage(session, countFrames, READING_MS));
-  const after = await scriptSeconds();
-  return { frameMs: ms / frames, scriptMs: ((after - before) * 1000) / frames };
-}
-
 /** Where the base scene's camera stands, which the edit view's takes too: both views draw one shot. */
 function shot(): Parameters<typeof poseEditorCamera>[0] {
   for (const { entity, components } of baseScene()) {
@@ -180,19 +153,18 @@ async function measure(
   });
   try {
     const { session } = editor;
-    await session.send('Performance.enable');
     await runInPage(session, sceneLoaded, undefined);
     const window = decodeNumbers(await runInPage(session, windowShape, undefined));
     await runInPage(session, poseEditorCamera, shot());
     await runInPage(session, settleDraws, 30);
-    const edit = await meanFrame(session);
+    const edit = await frameCost(session);
     if (context.shots !== null) await captureView(session, 'edit', 'uncapped', join(context.shots, `${label}-edit.png`));
 
     const started = decodeNumbers(await runInPage(session, pressPlay, undefined, 180_000));
     // Its settling is counted in steps of a sixtieth, and an uncapped frame is far shorter.
     await runInPage(session, countFrames, (settleFrames * 1000) / 60);
     await runInPage(session, settleDraws, 30);
-    const play = await meanFrame(session);
+    const play = await frameCost(session);
     const allocations = await allocationsOver(session, ALLOCATION_FRAMES, context.repo);
     const atWork = await held(session);
     if (context.shots !== null) await captureView(session, 'game', 'uncapped', join(context.shots, `${label}-play.png`));
@@ -200,8 +172,9 @@ async function measure(
     const readings: Record<string, number> = {
       'start.firstFrameMs': started['gameShownMs'] ?? Number.NaN,
       'edit.frameMs': edit.frameMs,
+      'edit.cpuMs': edit.cpuMs,
       'play.frameMs': play.frameMs,
-      'play.scriptMs': play.scriptMs,
+      'play.cpuMs': play.cpuMs,
       ...atWork,
       allocBytesPerFrame: allocations.bytesPerFrame,
     };
@@ -218,8 +191,9 @@ async function measure(
 
     checkExit(label, 'uncapped', await editor.finish());
     context.say(
-      `${label}: first frame ${readings['start.firstFrameMs']?.toFixed(0)} ms, edit ${edit.frameMs.toFixed(2)} ms, ` +
-        `play ${play.frameMs.toFixed(2)} ms, given back in ${readings['givenBack.ms']?.toFixed(1) ?? '-'} ms`,
+      `${label}: first frame ${readings['start.firstFrameMs']?.toFixed(0)} ms, edit ${edit.frameMs.toFixed(2)} ms ` +
+        `(page ${edit.cpuMs.toFixed(2)}), play ${play.frameMs.toFixed(2)} ms (page ${play.cpuMs.toFixed(2)}), ` +
+        `given back in ${readings['givenBack.ms']?.toFixed(1) ?? '-'} ms`,
     );
     return {
       metrics: Object.fromEntries(Object.entries(readings).map(([name, value]) => [`modules.${scene.id}.${name}`, value])),
