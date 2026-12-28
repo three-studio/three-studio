@@ -13,7 +13,7 @@ import { AssetCache } from '../src/assets/AssetCache';
 import { holdTexture } from '../src/assets/holdTexture';
 import { lightFormatOf } from '../src/assets/imageLoader';
 import { buildMaterial } from '../src/systems/material';
-import { filesOf, serveSkies, stubImages } from './assetFixtures';
+import { filesOf, serveSkies, serveUltraHdr, stubImages } from './assetFixtures';
 import { builtInRegistries } from './registries';
 
 /*
@@ -52,6 +52,15 @@ function images(own: ReadonlyMap<AssetId, TextureSettings> = new Map()): AssetCa
 }
 
 const held = (cache: AssetCache, assetId: AssetId) => assertDefined(holdTexture(cache, assetId), 'a hold');
+
+/** A decoder that answers a picture of each size in turn. */
+function sizes(...all: readonly (readonly [width: number, height: number])[]): () => Promise<{ width: number; height: number }> {
+  const left = [...all];
+  return async () => {
+    const [width, height] = assertDefined(left.shift(), 'a size');
+    return { width, height };
+  };
+}
 
 /** Everything a landing leads to. */
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -209,5 +218,22 @@ describe('an image that stores light', () => {
       expect(hold.landed).toBe(true);
     }
     expect(asked).toBe(2);
+  });
+
+  // three's reader threw what follows from a promise, which reached nobody, and a scene that named the image, waiting for
+  // each it names, never started. `patches/` has it answer.
+  it.each([
+    ['no browser decodes', () => Promise.reject(new Error('The source image could not be decoded.'))],
+    ['has not the shape of its gain map', sizes([300, 200], [75, 51])],
+  ])('is said, and waited for no longer, when its picture %s', async (_, decode) => {
+    const said = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    serveUltraHdr(decode);
+    const cache = images(new Map([[BRICKS, { ...textureKind.create(), encoding: 'ultrahdr' }]]));
+    const hold = held(cache, BRICKS);
+    await hold.ready;
+
+    expect(hold.landed).toBe(false);
+    expect(said.mock.calls.map(([line]) => line)).toEqual(['[assets] could not load bricks']);
+    expect(cache.stats.entries).toBe(0);
   });
 });

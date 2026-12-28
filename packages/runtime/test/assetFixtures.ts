@@ -164,6 +164,12 @@ export function stubImages(options: { readonly manual?: boolean } = {}): readonl
   return loads;
 }
 
+/** Has every file asked by `fetch` be this one. */
+function serveOne(file: Buffer<ArrayBuffer>): void {
+  vi.stubGlobal('ProgressEvent', ProgressEvent);
+  vi.stubGlobal('fetch', async () => new Response(file));
+}
+
 /**
  * Has every file asked by `fetch` be a Radiance image of two pixels, which three's own reader reads.
  *
@@ -171,10 +177,29 @@ export function stubImages(options: { readonly manual?: boolean } = {}): readonl
  * the exponent the three share.
  */
 export function serveSkies(): void {
-  vi.stubGlobal('ProgressEvent', ProgressEvent);
   const header = Buffer.from('#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 2\n');
-  const file = Buffer.concat([header, Buffer.from([128, 64, 32, 130, 255, 255, 255, 128])]);
-  vi.stubGlobal('fetch', async () => new Response(file));
+  serveOne(Buffer.concat([header, Buffer.from([128, 64, 32, 130, 255, 255, 255, 128])]));
+}
+
+/**
+ * Has every file asked by `fetch` be an Ultra HDR image, as far as three's own reader looks before it has its two
+ * pictures decoded, the photograph then its gain map: `decode` answers for the browser, which Node does not have.
+ */
+export function serveUltraHdr(decode: () => Promise<{ readonly width: number; readonly height: number }>): void {
+  const segment = (marker: number, body: Buffer): Buffer => Buffer.concat([Buffer.from([0xff, marker, 0, body.length + 2]), body]);
+  // The version of its gain map, then where the two pictures are: at the start, and of no byte.
+  const metadata = segment(0xe1, Buffer.from('<rdf:Description hdrgm:Version="1.0"/>'));
+  const pictures = segment(0xe2, Buffer.concat([Buffer.from('MPF\0'), Buffer.alloc(80)]));
+  serveOne(Buffer.concat([Buffer.from([0xff, 0xd8]), metadata, pictures]));
+
+  const description = { getAttribute: (name: string) => (name === 'hdrgm:Version' ? '1.0' : null) };
+  class DOMParser {
+    parseFromString(): object {
+      return { getElementsByTagName: (name: string) => (name === 'rdf:Description' ? [description] : []) };
+    }
+  }
+  vi.stubGlobal('DOMParser', DOMParser);
+  vi.stubGlobal('createImageBitmap', decode);
 }
 
 /** One model asked of the stand-in reader. */

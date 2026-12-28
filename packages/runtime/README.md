@@ -179,6 +179,7 @@ Three Studio runs three 0.185.1 with a patch, which this package ships. Without 
 
 - an FBX that declares a normal layer and leaves it empty, as an Unreal `UCX_` collision hull does, does not
   load, and takes the rest of its file with it;
+- an Ultra HDR image whose pictures cannot be decoded or combined keeps a scene that names it from ever starting;
 - the memory of a light that is removed is not given back.
 
 [patch-package](https://www.npmjs.com/package/patch-package) applies it, after each install:
