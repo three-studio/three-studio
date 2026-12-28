@@ -1,6 +1,6 @@
 import { Group, Mesh, BoxGeometry, MeshBasicNodeMaterial, SkinnedMesh } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
-import { describeNodes, resolveNode } from '../../src/assets/modelNodes';
+import { describeNodes, resolveNode } from '../../../src/assets/modelNodes';
 
 /*
  * Reading the shape of a loaded model, and finding one node of it again.

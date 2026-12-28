@@ -69,7 +69,6 @@ let entryId = '';
 let otherSceneJson = '';
 let slashedId = '';
 let modelId = '';
-let objId = '';
 let programId = '';
 
 interface Answer {
@@ -203,27 +202,9 @@ beforeAll(async () => {
 
   await writeAsset(`${ASSETS_DIR}/textures/brick.png`, TEX_BRICK, 'texture', 'source bytes');
 
-  // A glTF naming its buffer and an image one folder down, with a space in it,
-  // and a file beside it that it does not name.
   const models = join(project.path, ASSETS_DIR, 'models');
-  await mkdir(join(models, 'textures'), { recursive: true });
-  await writeFile(join(models, 'Tri.bin'), 'buffer bytes', 'utf8');
-  await writeFile(join(models, 'textures', 'Tri Color.png'), 'image bytes', 'utf8');
-  await writeFile(join(models, 'Secret.txt'), 'not named', 'utf8');
-  await writeFile(
-    join(models, 'Tri.gltf'),
-    JSON.stringify({
-      asset: { version: '2.0' },
-      buffers: [{ uri: 'Tri.bin' }],
-      images: [{ uri: 'textures/Tri%20Color.png' }],
-    }),
-    'utf8',
-  );
-  // An OBJ, whose material library names its map.
-  await mkdir(join(models, 'mats'), { recursive: true });
-  await writeFile(join(models, 'mats', 'Crate.mtl'), 'newmtl Crate\nmap_Kd wood.png\n', 'utf8');
-  await writeFile(join(models, 'mats', 'wood.png'), 'wood bytes', 'utf8');
-  await writeFile(join(models, 'Crate.obj'), 'mtllib mats/Crate.mtl\nv 0 0 0\n', 'utf8');
+  await mkdir(models, { recursive: true });
+  await writeFile(join(models, 'Tri.gltf'), JSON.stringify({ asset: { version: '2.0' }, buffers: [{ uri: 'Tri.bin' }] }), 'utf8');
 
   await mkdir(join(project.path, ASSETS_DIR, 'programs'), { recursive: true });
   await writeFile(join(project.path, ASSETS_DIR, 'programs', 'Spin.program'), 'turn', 'utf8');
@@ -261,7 +242,6 @@ beforeAll(async () => {
   assets.set(TEX_BRICK, { ...assertDefined(assets.get(TEX_BRICK), 'the brick texture'), importedPath: copy });
   launch = { ...prepared, assets };
   modelId = [...assets.values()].find((asset) => asset.path.endsWith('Tri.gltf'))!.id;
-  objId = [...assets.values()].find((asset) => asset.path.endsWith('Crate.obj'))!.id;
   programId = (await project.listAssets()).manifest.assets.find((asset) => asset.kind === 'sample.program')!.id;
 
   templateDir = join(parent, 'player');
@@ -762,33 +742,6 @@ describe('the assets', () => {
     expect((await ask(under('game/assets/tex-brick/stone.png'))).status).toBe(404);
     expect((await ask(under('game/assets/nobody/brick.png'))).status).toBe(404);
     expect((await ask(under(`game/assets/${programId}/Spin.program`))).status).toBe(404);
-  });
-});
-
-describe('a model’s side files', () => {
-  it('serves what the glTF names, beside it', async () => {
-    const buffer = await ask(under(`game/assets/${modelId}/Tri.bin`));
-    const image = await ask(under(`game/assets/${modelId}/textures/Tri%20Color.png`));
-
-    expect(buffer.status).toBe(200);
-    expect(buffer.body.toString()).toBe('buffer bytes');
-    expect(image.status).toBe(200);
-    expect(image.body.toString()).toBe('image bytes');
-  });
-
-  it('answers 404 for a file it does not name, and for a way out', async () => {
-    expect((await ask(under(`game/assets/${modelId}/Secret.txt`))).status).toBe(404);
-    expect((await ask(under(`game/assets/${modelId}/%2e%2e/models/Tri.bin`))).status).toBe(404);
-    expect((await ask(under(`game/assets/${modelId}/%2e%2e%2fSecret.txt`))).status).toBe(404);
-  });
-
-  it('serves the OBJ’s material library and its map', async () => {
-    const library = await ask(under(`game/assets/${objId}/mats/Crate.mtl`));
-    const map = await ask(under(`game/assets/${objId}/mats/wood.png`));
-
-    expect(library.status).toBe(200);
-    expect(library.body.toString()).toContain('newmtl Crate');
-    expect(map.status).toBe(200);
   });
 });
 

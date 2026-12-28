@@ -1,22 +1,17 @@
-import { modelFormat, modelKind, textureKind, type ModelFormat, type ModelSettings, type TextureSettings } from '@three-studio/core';
+import { modelFormat, modelKind, type ModelFormat, type ModelSettings } from '@three-studio/core';
 import {
   AnimationClip,
   BufferAttribute,
   BufferGeometry,
-  ClampToEdgeWrapping,
   Group,
-  LinearSRGBColorSpace,
   Mesh,
   MeshStandardNodeMaterial,
   Object3D,
   PerspectiveCamera,
   PointLight,
-  RepeatWrapping,
-  SRGBColorSpace,
-  Texture,
 } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
-import { applyModelSettings, applyTextureSettings } from '../src/assets/importSettings';
+import { applyModelSettings } from '../../../src/assets/importSettings';
 
 /*
  * The other half of the import dialog. Settings the author chose that no loader
@@ -172,38 +167,5 @@ describe('a model, as it was imported', () => {
 
     expect(first.material).toBe(second.material);
     expect(first.material).not.toBeInstanceOf(Array);
-  });
-});
-
-describe('a texture, as it was imported', () => {
-  const settings = (over: Partial<Omit<TextureSettings, 'kind'>> = {}): TextureSettings => ({ ...textureKind.create(), ...over });
-
-  it('carries the colour space, wrapping and filtering the author chose', () => {
-    const texture = new Texture();
-    const before = texture.version;
-    applyTextureSettings(texture, settings({ colorSpace: 'linear', wrap: 'clamp', anisotropy: 8 }));
-
-    expect(texture.colorSpace).toBe(LinearSRGBColorSpace);
-    expect(texture.wrapS).toBe(ClampToEdgeWrapping);
-    expect(texture.wrapT).toBe(ClampToEdgeWrapping);
-    expect(texture.anisotropy).toBe(8);
-    // `needsUpdate` is write-only in three; the version is what it moves, and
-    // what actually queues the re-upload these changes need.
-    expect(texture.version).toBeGreaterThan(before);
-  });
-
-  it('turns mipmaps and flipping off when they were turned off', () => {
-    const texture = new Texture();
-    applyTextureSettings(texture, settings({ flipY: false, generateMipmaps: false }));
-
-    expect(texture.flipY).toBe(false);
-    expect(texture.generateMipmaps).toBe(false);
-  });
-
-  it('reads sRGB and repeat as the defaults they are', () => {
-    const texture = new Texture();
-    applyTextureSettings(texture, settings());
-    expect(texture.colorSpace).toBe(SRGBColorSpace);
-    expect(texture.wrapS).toBe(RepeatWrapping);
   });
 });

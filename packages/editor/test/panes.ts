@@ -1,6 +1,7 @@
 import { assertDefined, type ComponentDoc } from '@three-studio/core';
 import { isSeparator, type FieldSpec } from '../src/inspector/fields';
 import { paneEntriesFor } from '../src/inspector/panes';
+import { shapeOf } from '../src/inspector/signature';
 import type { EditorRegistries } from '../src/registries';
 import type { EditorServices } from '../src/services/services';
 
@@ -23,6 +24,12 @@ export function panesIn(registries: EditorRegistries, services: EditorServices) 
         if (entry.visibleWhen && !entry.visibleWhen(component)) return [];
         return ['path' in entry ? entry.label : entry.title];
       }),
+
+    /** The shape of a component's pane, as the panel computes it: another one is built again, the same one refreshed. */
+    shape(component: ComponentDoc): string {
+      const { key, entries } = paneEntriesFor(registries, services, component);
+      return `${key}/${shapeOf(entries, component)}`;
+    },
 
     /** How many field rows a component's pane gives, and how many of them tune the running game in Play. */
     tunable(component: ComponentDoc): { rows: number; tunable: number } {

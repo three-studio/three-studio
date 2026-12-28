@@ -9,7 +9,7 @@ import {
   type EncodeMode,
   type GltfJson,
   type RewriteOptions,
-} from '../src/copies/glb';
+} from '../../../src/copies/glb';
 
 /*
  * The GLB container, taken apart and put back together.

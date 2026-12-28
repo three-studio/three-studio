@@ -10,9 +10,9 @@ import {
   type StagedFile,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import type { ProjectHost } from '../src/host';
-import { createProject, type Project } from '../src/project';
-import { builtInRegistries } from './registries';
+import type { ProjectHost } from '../../../src/host';
+import { createProject, type Project } from '../../../src/project';
+import { builtInRegistries } from '../../registries';
 
 const registries = builtInRegistries();
 const host: ProjectHost = { registries, playerRoots: [], onAssetsChanged: () => undefined };

@@ -13,17 +13,17 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Light } from 'three/webgpu';
 import { describe, expect, it, onTestFinished } from 'vitest';
-import { prefabWith, sceneWith } from '../../core/test/fixtures';
-import { addEntity } from '../src/commands/sceneCommands';
-import { StageContext } from '../src/panels/stage';
-import { ViewportStats } from '../src/panels/stageItems';
-import { RegistriesContext } from '../src/registriesContext';
-import type { PlayState } from '../src/services/play';
-import { ServicesContext } from '../src/servicesContext';
-import { createEditorProjection } from '../src/viewport/editorProjection';
-import { viewState } from '../src/viewport/viewState';
-import { builtInRegistries } from './registries';
-import { seedDocuments, testServices } from './services';
+import { prefabWith, sceneWith } from '../../../../core/test/fixtures';
+import { addEntity } from '../../../src/commands/sceneCommands';
+import { StageContext } from '../../../src/panels/stage';
+import { ViewportStats } from '../../../src/panels/stageItems';
+import { RegistriesContext } from '../../../src/registriesContext';
+import type { PlayState } from '../../../src/services/play';
+import { ServicesContext } from '../../../src/servicesContext';
+import { createEditorProjection } from '../../../src/viewport/editorProjection';
+import { viewState } from '../../../src/viewport/viewState';
+import { builtInRegistries } from '../../registries';
+import { seedDocuments, testServices } from '../../services';
 
 /*
  * The edit view lights a scene that holds no light, so that an author's first

@@ -1,29 +1,22 @@
 import {
   createEntity,
   createLightEntity,
-  createMaterial,
-  createMeshComponent,
   createMeshEntity,
-  defaultSettings,
   emptyManifest,
   fixedId,
   modelType,
-  noOverrides,
-  type AssetEntry,
   type AssetId,
   type EntityId,
   type SceneDoc,
-  materialKind,
   prefabKind,
 } from '@three-studio/core';
 import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
-import { StudioTime } from '@three-studio/runtime/time/StudioTime';
-import { Color, Mesh } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
 import { filesOf, serveModels } from '../../runtime/test/assetFixtures';
 import type { EditorServices } from '../src/services/services';
-import { createEditorProjection, type EditorProjection } from '../src/viewport/editorProjection';
+import type { EditorProjection } from '../src/viewport/editorProjection';
+import { assetEntry, editViewOf } from './editRig';
 import { builtInRegistries } from './registries';
 import { savingInto, seed, testHost, testServices, seedDocuments } from './services';
 
@@ -56,31 +49,13 @@ const registries = builtInRegistries();
 const CHAIR = fixedId('asset', 'chair');
 const TABLE = fixedId('asset', 'table');
 const CRATE = fixedId('asset', 'crate');
-const BRASS = fixedId('asset', 'brass');
 /** Room for both models idle, which the served triangle fits many times over. */
 const IDLE_BUDGET = 1_000_000;
-
-function prefabEntry(id: AssetId, name: string): AssetEntry {
-  const path = `assets/prefabs/${name}.prefab.json`;
-  return {
-    id,
-    name,
-    kind: 'prefab',
-    path,
-    folder: 'prefabs',
-    sizeBytes: 1,
-    modifiedAt: 1,
-    importedAt: 1,
-    hash: 'h',
-    settings: defaultSettings(registries, 'prefab', path),
-    importedPath: null,
-  };
-}
 
 const modelEntity = (name: string, assetId: AssetId) => createEntity(name, [{ ...modelType.create(), assetId }]);
 
 /** A window's documents and libraries, the project's cache over a server of models, and the edit view's projection of `scene`. */
-async function editViewOf(scene: SceneDoc): Promise<{
+async function viewOf(scene: SceneDoc): Promise<{
   services: EditorServices;
   cache: AssetCache;
   projection: EditorProjection;
@@ -94,20 +69,7 @@ async function editViewOf(scene: SceneDoc): Promise<{
     idleBudgetBytes: IDLE_BUDGET,
   });
   services.documents.load(scene);
-  const projection = createEditorProjection({
-    document: services.documents.expanded().scene,
-    registries,
-    assets: cache,
-    settings: noOverrides(),
-    libraries: services.assets.store.getState().libraries,
-    time: new StudioTime(),
-    console: services.console,
-  });
-  // A frame of the viewport's, with what it loads landed.
-  const follow = async () => {
-    projection.follow(services.documents, services.assets);
-    await projection.binder.whenLoaded();
-  };
+  const { projection, follow } = editViewOf(registries, services, cache);
   await follow();
   return { services, cache, projection, follow };
 }
@@ -118,8 +80,8 @@ describe('the edit world following the active document', () => {
   it('draws a prefab opened, and the scene again once it is left', async () => {
     const cube = createMeshEntity('box');
     const root = createMeshEntity('sphere');
-    const { services, projection, follow } = await editViewOf(sceneWith([cube]));
-    seed(services.assets.store, { manifest: { ...emptyManifest(), assets: [prefabEntry(CRATE, 'Crate')] } });
+    const { services, projection, follow } = await viewOf(sceneWith([cube]));
+    seed(services.assets.store, { manifest: { ...emptyManifest(), assets: [assetEntry(registries, CRATE, 'prefab', 'assets/prefabs/Crate.prefab.json')] } });
     seedDocuments(services.assets, prefabKind, new Map([[CRATE, { ...prefabWith('Crate', [root], root.entity.id), id: CRATE }]]));
 
     services.documents.openPrefab(CRATE);
@@ -139,7 +101,7 @@ describe('the edit world following the active document', () => {
     const lamp = createLightEntity('point');
     const a = sceneWith([chair]);
     const b = sceneWith([table, lamp]);
-    const { services, cache, projection, follow } = await editViewOf(a);
+    const { services, cache, projection, follow } = await viewOf(a);
     expect(cache.stats.held).toBe(1);
 
     for (let switches = 0; switches < 10; switches++) {
@@ -159,7 +121,7 @@ describe('the edit world following the active document', () => {
 
   it("forgets three's render lists after a full pass, and never after an edit", async () => {
     const sun = createLightEntity('directional');
-    const { services, follow } = await editViewOf(sceneWith([sun]));
+    const { services, follow } = await viewOf(sceneWith([sun]));
     forgetRenderLists.mockClear();
 
     services.documents.mutate('Move Sun', (draft) => {
@@ -174,38 +136,5 @@ describe('the edit world following the active document', () => {
     services.documents.load(sceneWith([createMeshEntity('box')]));
     await follow();
     expect(forgetRenderLists).toHaveBeenCalledTimes(1);
-  });
-
-  it('draws an environment edited, which no entity holds', async () => {
-    const { services, projection, follow } = await editViewOf(sceneWith([createMeshEntity('box')]));
-    const drawn = () => {
-      projection.world.prepareDraw();
-      return projection.scene.background;
-    };
-    expect(drawn()).not.toMatchObject(new Color('#102030'));
-
-    services.documents.mutate('Edit Background', (draft) => {
-      draft.environment.background = '#102030';
-    });
-    await follow();
-    expect(drawn()).toMatchObject(new Color('#102030'));
-  });
-
-  it('has what names a material wear it when the table changes, and reads no entity again', async () => {
-    const linked = createEntity('Linked', [{ ...createMeshComponent('box'), materialId: BRASS }]);
-    const { services, projection, follow } = await editViewOf(sceneWith([linked, createMeshEntity('box')]));
-    const sync = vi.spyOn(projection.binder, 'sync');
-    const worn = () => {
-      const [mesh] = projection.binder.getObject(linked.entity.id)?.children ?? [];
-      return mesh instanceof Mesh ? mesh.material : undefined;
-    };
-    const own = worn();
-
-    seedDocuments(services.assets, materialKind, new Map([[BRASS, createMaterial('#b58a3c')]]));
-    await follow();
-
-    expect(worn()).not.toBe(own);
-    expect(worn()).toMatchObject({ color: new Color('#b58a3c') });
-    expect(sync.mock.calls.map(([, dirty]) => dirty)).toEqual([new Set()]);
   });
 });

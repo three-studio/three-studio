@@ -5,7 +5,7 @@ import {
   type Transform,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import * as samples from '../../../test/samples/core';
+import * as samples from '../../../../../test/samples/core';
 
 /*
  * Turning one imported file into one entity per node.

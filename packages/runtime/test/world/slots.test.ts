@@ -217,26 +217,6 @@ describe('the slots of a world', () => {
     expect(drawn()).toBeNull();
   });
 
-  it('are the active scene’s own, taken and given up with it', async () => {
-    const { world } = await misty();
-    const colourOf = (): unknown => {
-      world.prepareDraw();
-      const { background } = world.scene;
-      return background instanceof Color ? `#${background.getHexString()}` : background;
-    };
-    const day = await loaded(world, scene('Day', [], { background: '#88aaff', fogEnabled: true, fogNear: 3 }));
-    const night = await loaded(world, scene('Night', [], { background: '#000011' }));
-    world.setActiveScene(day);
-    world.startScene(day);
-    expect(colourOf()).toBe('#88aaff');
-    expect(world.scene.fog).toMatchObject({ near: 3 });
-
-    world.setActiveScene(night);
-    world.startScene(night);
-    expect(colourOf()).toBe('#000011');
-    expect(world.scene.fog).toBeNull();
-  });
-
   it('say once what is claimed and not drawn', async () => {
     const { world } = await misty();
     const said = () => world.warnings.filter((line) => line.includes('fog'));

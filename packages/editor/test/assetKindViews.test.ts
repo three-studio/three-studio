@@ -1,4 +1,4 @@
-import { createAssetId, defaultSettings, type AssetEntry, type AssetKind } from '@three-studio/core';
+import { createAssetId, type AssetKind } from '@three-studio/core';
 import { createElement, isValidElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -7,6 +7,7 @@ import { createEditorRegistries } from '../src/registries';
 import { RegistriesContext } from '../src/registriesContext';
 import { ServicesContext } from '../src/servicesContext';
 import { Contained } from '../src/shell/Contained';
+import { assetEntry } from './editRig';
 import { builtInRegistries } from './registries';
 import { captureConsole, testServices } from './services';
 
@@ -19,21 +20,7 @@ import { captureConsole, testServices } from './services';
 const registries = builtInRegistries();
 const services = testServices({ registries });
 
-function asset(kind: AssetKind, path: string): AssetEntry {
-  return {
-    id: createAssetId(),
-    name: path.slice(path.lastIndexOf('/') + 1, path.indexOf('.')),
-    kind,
-    path,
-    folder: '',
-    sizeBytes: 1,
-    modifiedAt: 1,
-    importedAt: 1,
-    hash: 'h',
-    settings: defaultSettings(registries, kind, path),
-    importedPath: null,
-  };
-}
+const asset = (kind: AssetKind, path: string) => assetEntry(registries, createAssetId(), kind, path);
 
 const markup = (node: ReactNode) =>
   renderToStaticMarkup(
@@ -55,16 +42,13 @@ describe('the kinds’ views', () => {
     );
   });
 
-  it('draw a texture’s image, an `.hdr`’s icon and a model’s icon', () => {
+  it('draw a texture’s image, and an `.hdr`’s icon', () => {
     expect(markup(assetFace(registries.assetKindViews, services.console, asset('texture', 'assets/textures/Rock.png')).picture)).toMatch(
       /<img src="[^"]*assets\/textures\/Rock\.png\?v=h"/,
     );
     const hdr = markup(assetFace(registries.assetKindViews, services.console, asset('texture', 'assets/textures/Sky.hdr')).picture);
     expect(hdr).not.toContain('<img');
     expect(hdr).toContain('lucide-image');
-    expect(markup(assetFace(registries.assetKindViews, services.console, asset('model', 'assets/models/Tree.glb')).picture)).toContain(
-      'lucide-box',
-    );
   });
 
   it('say the line of the view that gives one, and nothing for one that gives none', () => {

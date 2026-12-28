@@ -40,17 +40,6 @@ function registriesOf(...definitions: readonly ComponentDefinition[]): CoreRegis
 describe('componentFits', () => {
   const present = (...types: ComponentTypeId[]): ReadonlySet<ComponentTypeId> => new Set(types);
 
-  it('refuses a mesh beside a model, and a model beside a mesh, though only the mesh says so', () => {
-    expect(componentFits(registries, 'mesh', present('model'))).toBe(false);
-    expect(componentFits(registries, 'model', present('mesh'))).toBe(false);
-    expect(componentFits(registries, 'mesh', present('sample.relay', 'sample.runner'))).toBe(true);
-  });
-
-  it('refuses a second of a type that does not stack, a Camera', () => {
-    expect(componentFits(registries, 'camera', present('camera'))).toBe(false);
-    expect(componentFits(registries, 'camera', present('light'))).toBe(true);
-  });
-
   it('lets a second Relay and a second Runner join', () => {
     expect(componentFits(registries, 'sample.relay', present('sample.relay', 'sample.beacon'))).toBe(true);
     expect(componentFits(registries, 'sample.runner', present('sample.runner'))).toBe(true);

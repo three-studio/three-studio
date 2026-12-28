@@ -1,7 +1,7 @@
 import { PlaneGeometry, Texture } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
-import { StudioTime } from '../../src/time/StudioTime';
-import { WaterSurface } from '../../src/systems/WaterSurface';
+import { StudioTime } from '../../../src/time/StudioTime';
+import { WaterSurface } from '../../../src/systems/WaterSurface';
 
 /*
  * The fork of three's `WaterMesh`, on its own.

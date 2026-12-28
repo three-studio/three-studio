@@ -1,5 +1,4 @@
 import {
-  assertDefined,
   createEntity,
   createSceneId,
   createMaterial,
@@ -14,7 +13,7 @@ import {
   type EntityTemplate,
   type SceneDoc,
 } from '@three-studio/core';
-import { BatchedMesh, Object3D } from 'three/webgpu';
+import { Object3D } from 'three/webgpu';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { held, sceneWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
@@ -238,33 +237,5 @@ describe('a drawing', () => {
 
     expect(binder.objectAt(hit(flock))).toBe(bird);
     expect(binder.objectAt(hit(bird))).toBe(bird);
-  });
-});
-
-/*
- * A batch draws its members itself, wherever each hangs: one moved under an
- * entity that is hidden went on being drawn, since only what the document showed
- * or hid had the groups read again.
- */
-describe('a batch', () => {
-  it('stops drawing a mesh moved under a hidden entity, and draws it again once out', () => {
-    const attic = changed(createEntity('Attic'), { visible: false });
-    const [stored, ...rest] = [createMeshEntity('box'), ...[0, 1, 2, 3].map(() => createMeshEntity('box'))];
-    const binder = new SceneBinder(binderOptions(builtInRegistries()));
-    onTestFinished(() => binder.dispose());
-    const drawnBy = (document: SceneDoc): number => {
-      binder.sync(document);
-      binder.root.updateMatrixWorld();
-      binder.prepareDraw();
-      const [batch] = binder.root.children.filter((child) => child instanceof BatchedMesh);
-      return assertDefined(batch, 'the batch').instanceCount;
-    };
-
-    expect(drawnBy(sceneWith([attic, stored, ...rest]))).toBe(5);
-
-    const { id } = attic.entity;
-    expect(drawnBy(sceneWith([changed(attic, { children: [stored.entity.id] }), changed(stored, { parent: id }), ...rest]))).toBe(4);
-
-    expect(drawnBy(sceneWith([attic, stored, ...rest]))).toBe(5);
   });
 });

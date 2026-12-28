@@ -13,14 +13,14 @@ import {
 } from '@three-studio/core';
 import { Color, Mesh, type Material } from 'three/webgpu';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import { held, sceneWith } from '../../core/test/fixtures';
-import { AssetCache } from '../src/assets/AssetCache';
-import { MeshSystem } from '../src/components/mesh/MeshSystem';
-import { SceneBinder } from '../src/SceneBinder';
-import { materialsOf } from '../src/SharedMaterials';
-import { filesOf, serveModels, stubImages } from './assetFixtures';
-import { binderOptions } from './binders';
-import { builtInRegistries } from './registries';
+import { held, sceneWith } from '../../../../core/test/fixtures';
+import { AssetCache } from '../../../src/assets/AssetCache';
+import { MeshSystem } from '../../../src/components/mesh/MeshSystem';
+import { SceneBinder } from '../../../src/SceneBinder';
+import { materialsOf } from '../../../src/SharedMaterials';
+import { filesOf, serveModels, stubImages } from '../../assetFixtures';
+import { binderOptions } from '../../binders';
+import { builtInRegistries } from '../../registries';
 
 /*
  * A material of the project is built once, and what wears it holds it: told
@@ -175,6 +175,33 @@ describe('a material of the project that is edited', () => {
     const [current] = worn();
     binder.remountNaming(new Set([BRICKS]));
     expect(worn()).toEqual(new Set([current]));
+  });
+});
+
+/*
+ * Three meshes named the same material asset, and one texture change gave each
+ * of them its own copy, each replacement freeing the one the previous mesh had
+ * just adopted.
+ */
+describe('a material asset shared by several meshes', () => {
+  it('stays one material when a texture slot changes', () => {
+    const meshes = [box('#ff0000'), box('#00ff00'), box('#0000ff')];
+    const binder = binderOn();
+
+    binder.setLibraries(project([STONE, createMaterial()]));
+    binder.sync(sceneWith(meshes));
+    expect(materialsOf(binder.context).size).toBe(1);
+
+    // Assigning a texture is what no patch can absorb: a node material with a
+    // new texture slot is a new shader pipeline, so it is built again — once,
+    // not once per mesh.
+    binder.setLibraries(project([STONE, { ...createMaterial(), colorMap: BRICKS }]));
+
+    const rendered = meshes.map(({ entity }) => wornBy(binder, entity.id));
+    expect(materialsOf(binder.context).size).toBe(1);
+    // The one that matters: N-1 of these used to hold a material already in the
+    // retire queue.
+    expect(new Set(rendered).size).toBe(1);
   });
 });
 

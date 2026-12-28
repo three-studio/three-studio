@@ -6,9 +6,7 @@ import {
   decodeAssetMeta,
   decodeAssetSettings,
   defineAssetKind,
-  modelFormat,
   modelKind,
-  materialKind,
   prefabKind,
   textureKind,
   type Decoded,
@@ -64,15 +62,6 @@ describe('the kernel’s asset kinds', () => {
       'settings.wrap: expected one of "repeat", "clamp", "mirror", found "tile"',
     ]);
     expect(faults(textureKind.decode(modelKind.create(), ['settings']))).toEqual(['settings.kind: expected "texture", found "model"']);
-  });
-
-  it('reads a model’s format as a union under `format`', () => {
-    const fbx = { ...modelKind.create(), format: modelFormat('fbx') };
-    expect(modelKind.decode(fbx, [])).toEqual({ ok: true, value: fbx });
-    expect(faults(modelKind.decode({ ...fbx, format: { kind: 'fbx', importCameras: true } }, []))).toEqual([
-      'format.collisionMeshes: is missing',
-      'format.importCameras: is no field this build reads',
-    ]);
   });
 
   it('refuses a second kind under an id the registry holds, by name', () => {
@@ -145,12 +134,9 @@ describe('a sidecar', () => {
 });
 
 describe('the kernel’s library kinds', () => {
-  it('are two, and the material’s holds values a component’s object may be filled by', () => {
-    expect(registries.assetKinds.values().flatMap(({ id, library }) => (library === undefined ? [] : [[id, library.suffix]]))).toEqual([
-      ['material', '.material.json'],
-      ['prefab', '.prefab.json'],
-    ]);
-    expect(materialKind.library?.values).toBeDefined();
+  it('are two, and a prefab’s holds no values a component’s object may be filled by', () => {
+    expect(registries.assetKinds.values().flatMap(({ id, library }) => (library === undefined ? [] : [id]))).toEqual(['material', 'prefab']);
+    expect(prefabKind.library?.suffix).toBe('.prefab.json');
     expect(prefabKind.library?.values).toBeUndefined();
   });
 });

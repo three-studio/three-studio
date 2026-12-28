@@ -45,8 +45,6 @@ const MODEL_LAMP = fixedId('asset', 'model-lamp');
 const PREFAB_LAMP = fixedId('asset', 'prefab-lamp');
 const PREFAB_ROOM = fixedId('asset', 'prefab-room');
 const PREFAB_LOOP = fixedId('asset', 'prefab-loop');
-const TEX_SKY = fixedId('asset', 'tex-sky');
-const TEX_IBL = fixedId('asset', 'tex-ibl');
 const DOORMAN = fixedId('asset', 'doorman');
 const TEX_DOOR = fixedId('asset', 'tex-door');
 const MAT_DOOR = fixedId('asset', 'mat-door');
@@ -121,35 +119,6 @@ describe('what a scene needs before it can be shown', () => {
     // One id in the scene, a model two prefabs down: the instance is what the
     // author placed, and the wait is the lamp.
     expect(ids).toContain(MODEL_LAMP);
-  });
-
-  it('collects the sky and the light it casts, which belong to no entity', () => {
-    const scene = sceneWith([createMeshEntity('box')]);
-    scene.environment.backgroundMode = 'texture';
-    scene.environment.backgroundTexture = TEX_SKY;
-    scene.environment.environmentTexture = TEX_IBL;
-
-    const ids = collectSceneAssets(registries, scene, new Map());
-
-    // The walk this used to be went over the component tables only, and the
-    // environment is a property of the scene. So the heaviest file in the
-    // project — an equirectangular HDR is megabytes where a prop is kilobytes —
-    // was the one asset the exporter did not ship and the loading bar did not
-    // count, and the build came up with no sky and every surface unlit.
-    expect(ids).toContain(TEX_SKY);
-    expect(ids).toContain(TEX_IBL);
-  });
-
-  it('leaves out a background texture the scene is not showing', () => {
-    const scene = sceneWith([createMeshEntity('box')]);
-    // `background` keeps its texture when the mode goes back to colour, so that
-    // switching back does not lose the choice. It still has to ship: switching
-    // the mode in a built game is a supported thing to do, and an id that
-    // resolves to nothing is the failure this whole test file is about.
-    scene.environment.backgroundMode = 'color';
-    scene.environment.backgroundTexture = TEX_SKY;
-
-    expect(collectSceneAssets(registries, scene, new Map())).toContain(TEX_SKY);
   });
 
   it('follows a prefab that contains itself once', () => {

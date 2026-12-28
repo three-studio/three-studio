@@ -6,12 +6,10 @@ import {
   createLightEntity,
   createMeshEntity,
   createSceneId,
-  createWaterEntity,
   fixedId,
   modelType,
   noOverrides,
   renderingBatching,
-  skySunDirection,
   type ComponentTypeId,
   type Disposable,
   type EntityTemplate,
@@ -25,7 +23,6 @@ import { callsOf, heightOf, litIn } from '../../../test/samples/runtime';
 import { sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../src/assets/AssetResolver';
-import { WaterSurface } from '../src/systems/WaterSurface';
 import { Behaviour } from '../src/scripting/ScriptApi';
 import { StudioTime } from '../src/time/StudioTime';
 import type { LoadedScene } from '../src/world/scenes';
@@ -211,37 +208,6 @@ describe('scenes in one world', () => {
     expect(batchNames(world)).toEqual(['Batch(10)']);
     expect(world.cameras.active).toBeInstanceOf(PerspectiveCamera);
     expect(isUnder(world.cameras.active, drawn)).toBe(true);
-  });
-
-  it('draws the active scene’s environment, and lights a building scene’s water by its own sky', async () => {
-    const world = await playing([], []);
-    const pond = createWaterEntity();
-    const plain = scene('Plain', [pond]);
-    const water = createWaterEntity();
-    const sea = scene('Sea', [water]);
-    sea.environment = { ...sea.environment, sky: { ...plain.environment.sky, elevation: 45, azimuth: 90 } };
-    const first = await loaded(world, plain);
-    world.setActiveScene(first);
-    world.startScene(first);
-
-    const second = await loaded(world, sea);
-    const rounded = (direction: readonly number[]) => direction.map((value) => +value.toFixed(6));
-    const sunOn = ({ entity }: EntityTemplate) => {
-      const surface = world.binder.getObject(entity.id)?.children.find((child) => child instanceof WaterSurface);
-      if (!(surface instanceof WaterSurface)) throw new Error('The water drew no surface.');
-      return rounded(surface.sunDirection.value.toArray());
-    };
-    expect(sunOn(water)).toEqual(rounded(skySunDirection(sea.environment.sky)));
-    // One of the scene playing, changed meanwhile, reads its own sky.
-    for (const component of pond.components) world.putComponent(pond.entity.id, { ...component });
-    world.frame(STEP);
-    expect(sunOn(pond)).toEqual(rounded(skySunDirection(plain.environment.sky)));
-    expect(world.document.environment).toBe(plain.environment);
-
-    world.startScene(second);
-    world.setActiveScene(second);
-    expect(world.activeScene).toBe(second);
-    expect(world.document.environment).toBe(sea.environment);
   });
 
   it('unloads a scene whole, its scripts told first, while the other scene’s relay comes down on', async () => {

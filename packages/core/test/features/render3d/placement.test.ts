@@ -1,0 +1,75 @@
+import {
+  createCameraEntity,
+  createGeometry,
+  createLightEntity,
+  createMeshEntity,
+  isPlaceable,
+  restingOffsetY,
+  type GeometryKind,
+} from '@three-studio/core';
+import { describe, expect, it } from 'vitest';
+import { builtInRegistries } from '../../registries';
+
+const registries = builtInRegistries();
+
+/*
+ * What a fresh entity's default transform means.
+ *
+ * It used to be a position — a literal `[0, 0.5, 0]` for every primitive alike,
+ * which is the right answer for a unit cube and wrong for two thirds of the
+ * list. Now it is an offset from wherever the object is being placed, and the
+ * offset has to be exact for "resting on the grid" to be true of anything but
+ * the cube.
+ */
+
+/** Every kind, and the offset its default dimensions imply. */
+const RESTING: readonly (readonly [GeometryKind, number])[] = [
+  ['box', 0.5], // height 1
+  ['sphere', 0.5], // radius 0.5
+  ['plane', 0], // laid flat: it is the ground
+  ['capsule', 1], // height 1 between the caps, plus a 0.5 cap
+  ['cylinder', 0.5], // height 1
+  ['circle', 0],
+  ['ring', 0],
+  ['torus', 0.15], // the tube alone; the hole is in the other axis
+  ['torusKnot', 0.72], // radius 0.4 × 1.5, plus a 0.12 tube
+  ['tetrahedron', 0.5],
+  ['octahedron', 0.5],
+  ['dodecahedron', 0.5],
+  ['icosahedron', 0.5],
+];
+
+describe('what holds a primitive off its support', () => {
+  it.each(RESTING)('lifts a %s by %s', (kind, expected) => {
+    expect(restingOffsetY(createGeometry(kind))).toBeCloseTo(expected, 5);
+  });
+
+  it('reads the dimensions rather than the kind', () => {
+    // The offset has to follow an author who resizes the geometry, which the
+    // old constant could not do.
+    expect(restingOffsetY({ ...createGeometry('box'), height: 4 })).toBe(2);
+  });
+
+  it('puts the offset on the entity a factory hands back', () => {
+    expect(createMeshEntity('torus').entity.transform.position).toEqual([0, 0.15, 0]);
+    // Flat kinds are rotated onto the ground and need no lift at all; the old
+    // branch gave them none by accident, this one by rule.
+    expect(createMeshEntity('plane').entity.transform.position).toEqual([0, 0, 0]);
+    expect(createMeshEntity('plane').entity.transform.rotation[0]).toBeCloseTo(-Math.PI / 2, 5);
+  });
+});
+
+describe('whose position means something', () => {
+  it('places anything that stands somewhere', () => {
+    expect(isPlaceable(registries, createMeshEntity('box'))).toBe(true);
+    expect(isPlaceable(registries, createCameraEntity())).toBe(true);
+    expect(isPlaceable(registries, createLightEntity('point'))).toBe(true);
+    expect(isPlaceable(registries, createLightEntity('directional'))).toBe(true);
+    expect(isPlaceable(registries, createLightEntity('spot'))).toBe(true);
+  });
+
+  it('leaves the lights that light everything alone', () => {
+    expect(isPlaceable(registries, createLightEntity('ambient'))).toBe(false);
+    expect(isPlaceable(registries, createLightEntity('hemisphere'))).toBe(false);
+  });
+});

@@ -12,7 +12,7 @@ import {
   type EntityId,
   type EntityTemplate,
 } from '@three-studio/core';
-import { BatchedMesh, Box3, BoxGeometry, Mesh, Vector3, type Object3D } from 'three/webgpu';
+import { Box3, BoxGeometry, Mesh, Vector3, type Object3D } from 'three/webgpu';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { relayAt } from '../../../test/samples/core';
 import { heightOf } from '../../../test/samples/runtime';
@@ -185,30 +185,6 @@ describe('a scene built over frames', () => {
     ]);
     expect(scene.root.visible).toBe(true);
     expect(isUnder(world.cameras.active, world.binder.getObject(camera.entity.id))).toBe(true);
-  });
-
-  it('batches nothing while it builds, and everything in one go once it starts', async () => {
-    const boxes = Array.from({ length: 40 }, () => createMeshEntity('box'));
-    const options = optionsFor([]);
-    const { world, scene } = await building({ ...options, settings: settingsWith([renderingBatching, true]) }, boxes);
-    /** Those a draw is made of. */
-    const batches = () => {
-      world.prepareDraw();
-      return world.binder.root.children.filter((child) => child instanceof BatchedMesh);
-    };
-
-    let early = 0;
-    for (let frame = 0; frame < boxes.length; frame += 1) {
-      world.frame(STEP);
-      early += batches().length;
-    }
-    await scene.ready;
-    world.frame(STEP);
-    early += batches().length;
-    world.startScene(scene);
-
-    expect(early).toBe(0);
-    expect(batches().map((batch) => batch.name)).toEqual(['Batch(40)']);
   });
 
   it('mounts nothing and makes no behaviour before it is started, and both once it is', async () => {

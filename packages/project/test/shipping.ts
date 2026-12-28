@@ -33,11 +33,12 @@ export async function projectWith(registries: BackendRegistries, files: Readonly
   for (const [path, text] of Object.entries(files)) await put(path, text);
 
   return {
+    root,
     project,
     put,
-    /** The report of an export that ships every asset, its page, the manifest it wrote, and the one file of a kind in it. */
-    async exported() {
-      const out = join(root, 'out');
+    /** The report of an export that ships every asset, into this folder of `root`; its page, the manifest it wrote, and the one file of a kind in it. */
+    async exported(folder = 'out') {
+      const out = join(root, folder);
       const everything = { ...(await project.buildProfile(null)), includeAllAssets: true };
       const report = await project.exportBuild(everything, out, () => undefined);
       const json = await readFile(join(out, BUILD_LAYOUT.manifest), 'utf8');
@@ -46,7 +47,7 @@ export async function projectWith(registries: BackendRegistries, files: Readonly
         const path = assertDefined(build.bundles[kind], `the one file of ${kind} in the build`);
         return { path, text: await readFile(join(out, BUILD_LAYOUT.game, path), 'utf8') };
       };
-      return { ...report, page: await readFile(join(out, BUILD_LAYOUT.page), 'utf8'), build, bundleOf };
+      return { ...report, out, page: await readFile(join(out, BUILD_LAYOUT.page), 'utf8'), build, bundleOf };
     },
     async launched() {
       const { scenes, sceneJson, project: file } = await project.load(null);

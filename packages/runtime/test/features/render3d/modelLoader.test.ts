@@ -17,13 +17,13 @@ import {
   type Texture,
 } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { sceneWith, settingsWith } from '../../core/test/fixtures';
-import { AssetCache } from '../src/assets/AssetCache';
-import { holdModel, modelShape } from '../src/assets/holdModel';
-import { SceneBinder } from '../src/SceneBinder';
-import { filesOf, serveModels, stubImages, type ModelServer } from './assetFixtures';
-import { binderOptions } from './binders';
-import { builtInRegistries } from './registries';
+import { sceneWith, settingsWith } from '../../../../core/test/fixtures';
+import { AssetCache } from '../../../src/assets/AssetCache';
+import { holdModel, modelShape } from '../../../src/assets/holdModel';
+import { SceneBinder } from '../../../src/SceneBinder';
+import { filesOf, serveModels, stubImages, type ModelServer } from '../../assetFixtures';
+import { binderOptions } from '../../binders';
+import { builtInRegistries } from '../../registries';
 
 const registries = builtInRegistries();
 

@@ -1,40 +1,21 @@
 import {
   assertDefined,
-  createMaterial,
   createMeshEntity,
-  defaultSettings,
   fixedId,
-  materialKind,
   type AssetEntry,
-  type AssetId,
   type AssetKind,
   type AssetSettings,
-  type MaterialDef,
 } from '@three-studio/core';
-import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
-import { Mesh } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sceneWith } from '../../core/test/fixtures';
-import { stubModels } from '../../runtime/test/assetFixtures';
-import { previewModel } from '../src/import/preview/ModelPreview';
-import {
-  applyAssetSettings,
-  documentValues,
-  editAssetValue,
-  settingsChanged,
-  showsSettings,
-} from '../src/inspector/AssetInspector';
-import { deriveRows } from '../src/inspector/derivePane';
-import { isSeparator } from '../src/inspector/fields';
-import { selectUndoLabel } from '../src/services/documents';
+import { applyAssetSettings, settingsChanged, showsSettings } from '../src/inspector/AssetInspector';
+import { assetEntry } from './editRig';
 import { builtInRegistries } from './registries';
-import { assetsHost, seed, seedDocuments, testHost, testServices, watchSaves } from './services';
+import { assetsHost, seed, testHost, testServices } from './services';
 
 /*
  * An asset clicked in the Project panel is shown by the Inspector, from what
- * its kind registers: a material's values edited as a mesh's linked material
- * is, its settings as a draft applied or reverted, its preview held through the
- * project's cache.
+ * its kind registers: its settings as a draft applied or reverted.
  */
 
 afterEach(() => {
@@ -42,32 +23,11 @@ afterEach(() => {
 });
 
 const registries = builtInRegistries();
-const STONE = fixedId('asset', 'mat-stone');
 const BRICK = fixedId('asset', 'tex-brick');
-const HOUSE = fixedId('asset', 'model-house');
-
-function asset(id: AssetId, kind: AssetKind, path: string): AssetEntry {
-  return {
-    id,
-    name: path.slice(path.lastIndexOf('/') + 1, path.indexOf('.')),
-    kind,
-    path,
-    folder: path.slice('assets/'.length, path.lastIndexOf('/')),
-    sizeBytes: 1,
-    modifiedAt: 1,
-    importedAt: 1,
-    hash: 'h',
-    settings: defaultSettings(registries, kind, path),
-    importedPath: null,
-  };
-}
 
 function kindOf(kind: AssetKind) {
   return assertDefined(registries.assetKinds.get(kind), kind);
 }
-
-/** Every promise already settled has run its callbacks: each file write asked has landed. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('the asset inspected', () => {
   it('is set by a click, which clears the selection, and cleared by a selection', () => {
@@ -84,60 +44,8 @@ describe('the asset inspected', () => {
   });
 });
 
-describe("a material asset's values", () => {
-  const stone: MaterialDef = createMaterial('#777777');
-  const material = asset(STONE, 'material', 'assets/materials/Stone.material.json');
-
-  function servicesWithStone() {
-    const services = testServices({ registries });
-    seedDocuments(services.assets, materialKind, new Map([[STONE, stone]]));
-    const saved = vi.fn((assetId: AssetId, values: MaterialDef) => {
-      seedDocuments(services.assets, materialKind, new Map([[assetId, values]]));
-    });
-    watchSaves(services.assets).on(materialKind, saved);
-    return { services, saved };
-  }
-
-  it("are the rows of its kind's values, where a material's settings show none", () => {
-    const schema = assertDefined(documentValues(kindOf('material')), 'the values');
-    const rows = deriveRows(schema, stone).entries.filter((row) => !isSeparator(row));
-    expect(rows.map((row) => ('path' in row ? row.path.join('.') : ''))).toContain('roughness');
-    expect(showsSettings(kindOf('material'), material.settings)).toBe(false);
-    expect(documentValues(kindOf('prefab'))).toBeNull();
-  });
-
-  it('are written to its file on the last event of a gesture, one undo step', async () => {
-    const { services, saved } = servicesWithStone();
-    const roughness = { path: ['roughness'], label: 'Roughness' };
-
-    editAssetValue(services, kindOf('material'), material, roughness, 0.3, false);
-    await settle();
-    expect(saved).not.toHaveBeenCalled();
-
-    editAssetValue(services, kindOf('material'), material, roughness, 0.2, true);
-    await settle();
-    expect(saved).toHaveBeenLastCalledWith(STONE, { ...stone, roughness: 0.2 });
-    expect(selectUndoLabel(services.documents.store.getState())).toBe('Edit material Roughness');
-
-    services.documents.undo();
-    await settle();
-    expect(saved).toHaveBeenLastCalledWith(STONE, stone);
-  });
-
-  it('are tuned during Play, the file kept', async () => {
-    const { services, saved } = servicesWithStone();
-    seed(services.play.store, { playState: 'playing' });
-
-    editAssetValue(services, kindOf('material'), material, { path: ['roughness'], label: 'Roughness' }, 0.9, true);
-    await settle();
-
-    expect(saved).not.toHaveBeenCalled();
-    expect(services.play.tunedAssetValues('material', STONE)).toEqual({ ...stone, roughness: 0.9 });
-  });
-});
-
 describe("a texture's settings", () => {
-  const brick = asset(BRICK, 'texture', 'assets/textures/brick.png');
+  const brick = assetEntry(registries, BRICK, 'texture', 'assets/textures/brick.png');
 
   /** Its settings, a draft that sharpens it. */
   function sharpened(entry: AssetEntry): AssetSettings {
@@ -190,31 +98,5 @@ describe("a texture's settings", () => {
     expect(services.notifications.store.getState().toasts.map((toast) => [toast.kind, toast.title])).toEqual([
       ['error', 'Could not apply settings to brick'],
     ]);
-  });
-});
-
-describe("an imported model's preview", () => {
-  it("is held through the project's cache while it is shown, and given back to it", async () => {
-    stubModels(() => [new Mesh()]);
-    const services = testServices({ registries });
-    const house = asset(HOUSE, 'model', 'assets/models/house.fbx');
-    seed(services.assets.store, { manifest: { ...services.assets.store.getState().manifest, assets: [house] } });
-    const { cache } = services.project;
-
-    const shown = assertDefined((await previewModel({ asset: house }, services)) ?? undefined, 'the preview');
-    expect(cache.stats).toMatchObject({ entries: 1, held: 1 });
-    shown.release();
-    expect(cache.stats).toMatchObject({ entries: 1, held: 0 });
-  });
-
-  it('is nothing for a file that cannot be read, which nothing holds', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.spyOn(FBXLoader.prototype, 'loadAsync').mockRejectedValue(new Error('EBUSY'));
-    const services = testServices({ registries });
-    const house = asset(HOUSE, 'model', 'assets/models/house.fbx');
-    seed(services.assets.store, { manifest: { ...services.assets.store.getState().manifest, assets: [house] } });
-
-    expect(await previewModel({ asset: house }, services)).toBeNull();
-    expect(services.project.cache.stats).toMatchObject({ entries: 0, held: 0 });
   });
 });

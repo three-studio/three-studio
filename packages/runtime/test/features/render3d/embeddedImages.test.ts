@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { embeddedImageSource } from '../src/assets/loadModel';
+import { embeddedImageSource } from '../../../src/assets/loadModel';
 
 /*
  * Which of a glTF's textures have to avoid `fetch`.

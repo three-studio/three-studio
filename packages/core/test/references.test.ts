@@ -115,31 +115,6 @@ describe('who uses an asset', () => {
     expect(totalUses(usage)).toBe(1);
   });
 
-  it('finds the scene environment, which is not an entity and holds no component', () => {
-    const scene = sceneWith([createMeshEntity('box')]);
-    scene.environment.backgroundMode = 'texture';
-    scene.environment.backgroundTexture = SKY;
-
-    const usage = findAssetUsage(registries, SKY, scene, new Map());
-
-    // Before this the answer was "nothing in the open scene uses it", and the
-    // delete went ahead on a file the whole level was lit by.
-    expect(usage.environment).toBe(true);
-    expect(isUsed(usage)).toBe(true);
-    expect(totalUses(usage)).toBe(1);
-  });
-
-  it('counts one image used as both the sky and the light once', () => {
-    const scene = sceneWith([createMeshEntity('box')]);
-    scene.environment.backgroundMode = 'texture';
-    scene.environment.backgroundTexture = SKY;
-    scene.environment.environmentTexture = SKY;
-
-    // There is one environment, so it is one use however many of its slots name
-    // the file — "2 things use it" would be counting slots, not things.
-    expect(totalUses(findAssetUsage(registries, SKY, scene, new Map()))).toBe(1);
-  });
-
   it('says nothing uses an asset nothing names', () => {
     const usage = findAssetUsage(
       registries,

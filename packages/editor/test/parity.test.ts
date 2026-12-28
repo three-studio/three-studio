@@ -52,7 +52,7 @@ import { StudioTime } from '@three-studio/runtime/time/StudioTime';
  *   naming it. A type cannot be skipped the way a test can.
  * - *Timing.* A glTF or a texture arrives whenever it arrives; `whenLoaded` is
  *   awaited on both sides so this compares two settled scenes, not two races.
- * - *The exported build.* It runs no world here. `apps/desktop/test/exportBuild.test.ts`
+ * - *The exported build.* It runs no world here. `packages/project/test/exportBuild.test.ts`
  *   covers the half that can be checked without a browser: that `build.json`
  *   carries `rendering` at all, so the player has the same numbers to read.
  *

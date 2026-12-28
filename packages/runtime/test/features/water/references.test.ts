@@ -12,15 +12,15 @@ import {
   type Vec3,
 } from '@three-studio/core';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { sceneWith, settingsWith } from '../../core/test/fixtures';
-import { AssetCache } from '../src/assets/AssetCache';
-import { NULL_ASSET_RESOLVER } from '../src/assets/AssetResolver';
-import { MeshSystem } from '../src/components/mesh/MeshSystem';
-import type { SceneBinder } from '../src/SceneBinder';
-import { WaterSurface } from '../src/systems/WaterSurface';
-import { StudioTime } from '../src/time/StudioTime';
-import { World, type EditWorldOptions, type SubsystemDefinition } from '../src/world/World';
-import { builtInRegistries, subsystemsOf } from './registries';
+import { sceneWith, settingsWith } from '../../../../core/test/fixtures';
+import { AssetCache } from '../../../src/assets/AssetCache';
+import { NULL_ASSET_RESOLVER } from '../../../src/assets/AssetResolver';
+import { MeshSystem } from '../../../src/components/mesh/MeshSystem';
+import type { SceneBinder } from '../../../src/SceneBinder';
+import { WaterSurface } from '../../../src/systems/WaterSurface';
+import { StudioTime } from '../../../src/time/StudioTime';
+import { World, type EditWorldOptions, type SubsystemDefinition } from '../../../src/world/World';
+import { builtInRegistries, subsystemsOf } from '../../registries';
 
 /*
  * A component naming an entity — a water lit by a light — is read again when

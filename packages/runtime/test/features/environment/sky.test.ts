@@ -1,7 +1,7 @@
 import { createEnvironment } from '@three-studio/core';
 import { Group, Mesh, PerspectiveCamera, Scene } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
-import { ProceduralSky } from '../../src/systems/sky';
+import { ProceduralSky } from '../../../src/systems/sky';
 
 /*
  * The analytic sky, on its own.
@@ -24,14 +24,7 @@ function attached(): { scene: Scene; mesh: Mesh } {
 /** What the renderer does, with only the argument the hook reads. */
 function draw(mesh: Mesh, scene: Scene, camera: PerspectiveCamera): void {
   scene.updateMatrixWorld(true);
-  mesh.onBeforeRender(
-    null as never,
-    scene,
-    camera,
-    mesh.geometry,
-    mesh.material as never,
-    null as never,
-  );
+  Reflect.apply(mesh.onBeforeRender, mesh, [null, scene, camera, mesh.geometry, mesh.material, null]);
 }
 
 describe('the analytic sky', () => {

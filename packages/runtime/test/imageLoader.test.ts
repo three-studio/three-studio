@@ -1,5 +1,6 @@
 import { assertDefined, createMaterial, fixedId, textureKind, type AssetId, type TextureSettings } from '@three-studio/core';
 import {
+  ClampToEdgeWrapping,
   DataTexture,
   EquirectangularReflectionMapping,
   HalfFloatType,
@@ -7,11 +8,13 @@ import {
   LinearSRGBColorSpace,
   RepeatWrapping,
   SRGBColorSpace,
+  Texture,
 } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AssetCache } from '../src/assets/AssetCache';
 import { holdTexture } from '../src/assets/holdTexture';
 import { lightFormatOf } from '../src/assets/imageLoader';
+import { applyTextureSettings } from '../src/assets/importSettings';
 import { buildMaterial } from '../src/systems/material';
 import { filesOf, serveFile, serveSkies, stubImages } from './assetFixtures';
 import { builtInRegistries } from './registries';
@@ -166,6 +169,39 @@ describe('a texture of an image', () => {
   it('is none for a file the project does not have, or one that is no image', () => {
     expect(holdTexture(images(), fixedId('asset', 'gone'))).toBeNull();
     expect(holdTexture(images(), CRATE)).toBeNull();
+  });
+});
+
+describe('a texture, as it was imported', () => {
+  const settings = (over: Partial<Omit<TextureSettings, 'kind'>> = {}): TextureSettings => ({ ...textureKind.create(), ...over });
+
+  it('carries the colour space, wrapping and filtering the author chose', () => {
+    const texture = new Texture();
+    const before = texture.version;
+    applyTextureSettings(texture, settings({ colorSpace: 'linear', wrap: 'clamp', anisotropy: 8 }));
+
+    expect(texture.colorSpace).toBe(LinearSRGBColorSpace);
+    expect(texture.wrapS).toBe(ClampToEdgeWrapping);
+    expect(texture.wrapT).toBe(ClampToEdgeWrapping);
+    expect(texture.anisotropy).toBe(8);
+    // `needsUpdate` is write-only in three; the version is what it moves, and
+    // what actually queues the re-upload these changes need.
+    expect(texture.version).toBeGreaterThan(before);
+  });
+
+  it('turns mipmaps and flipping off when they were turned off', () => {
+    const texture = new Texture();
+    applyTextureSettings(texture, settings({ flipY: false, generateMipmaps: false }));
+
+    expect(texture.flipY).toBe(false);
+    expect(texture.generateMipmaps).toBe(false);
+  });
+
+  it('reads sRGB and repeat as the defaults they are', () => {
+    const texture = new Texture();
+    applyTextureSettings(texture, settings());
+    expect(texture.colorSpace).toBe(SRGBColorSpace);
+    expect(texture.wrapS).toBe(RepeatWrapping);
   });
 });
 

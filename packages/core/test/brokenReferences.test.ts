@@ -29,7 +29,6 @@ const MODEL = fixedId('asset', 'model-1');
 const TEXTURE = fixedId('asset', 'tex-1');
 const GONE = fixedId('asset', 'gone');
 const BURNT = fixedId('asset', 'burnt');
-const SKY_GONE = fixedId('asset', 'sky-gone');
 
 const KNOWN: ReadonlySet<AssetId> = new Set([MODEL, TEXTURE]);
 
@@ -83,17 +82,6 @@ describe('what a scene names and the project does not have', () => {
     mesh.material.aoMap = BURNT;
 
     expect(findBrokenReferences(registries, scene, KNOWN)).toHaveLength(1);
-  });
-
-  it('finds the environment, which is not an entity and carries no component', () => {
-    // The blind spot that once shipped a build with no sky: the component walk
-    // cannot reach the environment, so it is asked separately.
-    const scene = sceneWith([createMeshEntity('box')]);
-    scene.environment = { ...scene.environment, backgroundTexture: SKY_GONE };
-
-    expect(findBrokenReferences(registries, scene, KNOWN)).toEqual([
-      { entityId: null, assetId: SKY_GONE },
-    ]);
   });
 
   it('reports every entity separately when several name the same missing asset', () => {
