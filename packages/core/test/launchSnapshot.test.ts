@@ -1,18 +1,14 @@
 import {
   LAUNCH_SNAPSHOT_VERSION,
-  MATERIAL_ASSET_VERSION,
   PREFAB_FORMAT_VERSION,
-  createMaterial,
   createEntity,
   createPrefabDoc,
-  createStarterScene,
   decodeLaunchSnapshotJson,
   decodeLibraries,
   encodeLaunchSnapshot,
   decodeScene,
   receiveLaunch,
   fixedId,
-  materialKind,
   prefabKind,
   serializeScene,
   type Decoded,
@@ -22,7 +18,7 @@ import {
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import * as samples from '../../../test/samples/core';
-import { held } from './fixtures';
+import { held, sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
@@ -39,9 +35,10 @@ samples.activate(registries);
  * bridge. Play keeps its documents in memory and encodes nothing.
  */
 
-const STONE = fixedId('asset', 'stone');
 const SLOW = fixedId('asset', 'slow');
 const CRATE = fixedId('asset', 'crate');
+
+const MUTED = { ...samples.tuningOf(null), gain: 0 };
 
 /** A crate whose one entity is its root, under ids that are the same at every call. */
 function crate(): PrefabDoc {
@@ -53,10 +50,9 @@ function crate(): PrefabDoc {
 function snapshot(): LaunchSnapshot {
   return {
     version: LAUNCH_SNAPSHOT_VERSION,
-    entry: { id: fixedId('scene', 'scene-1'), name: 'Level', scene: createStarterScene(registries) },
+    entry: { id: fixedId('scene', 'scene-1'), name: 'Level', scene: sceneWith([samples.boxEntity(), samples.beaconEntity()]) },
     libraries: new Map([
-      held(materialKind, new Map([[STONE, createMaterial('#777777')]])),
-      held(samples.tuningKind, new Map([[SLOW, { ...samples.tuningOf(null), gain: 0 }]])),
+      held(samples.tuningKind, new Map([[SLOW, MUTED]])),
       // Under the id it is filed by, as a prefab read from a library always is.
       held(prefabKind, new Map([[CRATE, crate()]])),
     ]),
@@ -86,8 +82,7 @@ describe('a launch snapshot, as it is sent', () => {
       serializeScene(registries, original.entry.scene),
     );
     expect(wire.libraries).toEqual({
-      material: { [STONE]: JSON.stringify({ version: MATERIAL_ASSET_VERSION, material: createMaterial('#777777') }) },
-      'sample.tuning': { [SLOW]: expect.any(String) },
+      'sample.tuning': { [SLOW]: JSON.stringify({ version: 1, material: MUTED }) },
       prefab: { [CRATE]: expect.any(String) },
     });
     expect(wire.settings).toEqual(original.settings);
@@ -125,14 +120,14 @@ describe('a launch snapshot, decoded where it arrives and received with its docu
       'entry.id: expected a scene id, found ""',
       'entry.name: expected a string, found 3',
     ]);
-    expect(faults(decodeLaunchSnapshotJson({ ...sent(), entry: { ...entry, sceneJson: createStarterScene(registries) } }))[0]).toMatch(
+    expect(faults(decodeLaunchSnapshotJson({ ...sent(), entry: { ...entry, sceneJson: snapshot().entry.scene } }))[0]).toMatch(
       /^entry\.sceneJson: expected a string/,
     );
   });
 
   it('refuses rather than fills or drops: a library key that is no id, a document that is not text, a field it does not know', () => {
-    expect(faults(decodeLaunchSnapshotJson({ ...sent(), libraries: { material: { '': '{}' }, prefab: { tree: { not: 'text' } } } }))).toEqual([
-      'libraries.material.: expected a key that is an asset id, found ""',
+    expect(faults(decodeLaunchSnapshotJson({ ...sent(), libraries: { 'sample.tuning': { '': '{}' }, prefab: { tree: { not: 'text' } } } }))).toEqual([
+      'libraries.sample.tuning.: expected a key that is an asset id, found ""',
       'libraries.prefab.tree: expected a string, found {"not":"text"}',
     ]);
     expect(faults(decodeLaunchSnapshotJson({ ...sent(), settings: 'x', trap: 1 }))).toEqual([
@@ -153,11 +148,11 @@ describe('a launch snapshot, decoded where it arrives and received with its docu
     const { entry, libraries } = sent();
     expect(() => received({ ...sent(), entry: { ...entry, sceneJson: '[]' } })).toThrow('Scene Level');
 
-    const sideways = JSON.stringify({ version: MATERIAL_ASSET_VERSION, material: { ...createMaterial(), side: 'sideways' } });
+    const loud = JSON.stringify({ version: 1, material: { ...MUTED, gain: 'loud' } });
     const older = JSON.stringify({ ...JSON.parse(libraries['prefab']?.[CRATE] ?? '{}'), version: PREFAB_FORMAT_VERSION - 1 });
-    const both = () => received({ ...sent(), libraries: { material: { stone: sideways }, prefab: { tree: older } } });
-    expect(both).toThrow("The launch's documents\nmaterial.stone.material.side: expected one of");
-    expect(both).toThrow(`\nprefab.tree.version: written in format ${PREFAB_FORMAT_VERSION - 1}`);
+    const both = () => received({ ...sent(), libraries: { 'sample.tuning': { slow: loud }, prefab: { tree: older } } });
+    expect(both).toThrow(`The launch's documents\nprefab.tree.version: written in format ${PREFAB_FORMAT_VERSION - 1}`);
+    expect(both).toThrow('\nsample.tuning.slow.material.gain: expected a finite number');
     expect(() => received({ ...sent(), libraries: { prefab: { tree: '{ not json' } } })).toThrow(
       /^The launch's documents\nprefab\.tree: is not JSON/,
     );

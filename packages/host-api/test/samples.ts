@@ -119,7 +119,7 @@ export const samples: { readonly [G in keyof HostCalls]: SamplesOf<HostCalls[G]>
       reply: {
         number: 1,
         manifest: { version: ASSET_MANIFEST_VERSION, assets: [asset], folders: ['textures'], refused: [] },
-        documents: { material: { [ASSET]: '{}' }, prefab: {} },
+        documents: { 'sample.tuning': { [ASSET]: '{}' }, prefab: {} },
       },
     },
     openImport: { args: [['/in/a.png'], 'textures'], reply: staged },
@@ -136,7 +136,7 @@ export const samples: { readonly [G in keyof HostCalls]: SamplesOf<HostCalls[G]>
     removeFolder: { args: ['textures'], reply: 7 },
     setSettings: { args: ['assets/a.png', asset.settings], reply: 8 },
     createDocument: { args: ['prefab', 'Crate', '{}', ASSET, 'props'], reply: 9 },
-    saveDocument: { args: ['material', 'assets/materials/Brick.material.json', '{}'], reply: 10 },
+    saveDocument: { args: ['sample.tuning', 'assets/tunings/Slow.tuning.json', '{}'], reply: 10 },
     revealInFileManager: { args: ['assets/a.png'], reply: nothing },
   },
   build: {
@@ -150,7 +150,7 @@ export const samples: { readonly [G in keyof HostCalls]: SamplesOf<HostCalls[G]>
           total: 10,
           player: 4,
           scenes: 2,
-          assets: { model: 0, texture: 4, material: 0, prefab: 0, shader: 0 },
+          assets: { texture: 4, prefab: 0, 'sample.signal': 0 },
         },
         modules: [{ id: 'sparks', because: 'a scene or a prefab holds a spark' }],
         warnings: [],
@@ -183,7 +183,7 @@ export function eachContributed(visit: Visit): void {
       {
         version: LAUNCH_SNAPSHOT_VERSION,
         entry: { id: SCENE, name: 'Main', sceneJson: '{}' },
-        libraries: { material: { [ASSET]: '{}' } },
+        libraries: { 'sample.tuning': { [ASSET]: '{}' } },
         settings: { 'rendering.shadows': false },
       },
     ],

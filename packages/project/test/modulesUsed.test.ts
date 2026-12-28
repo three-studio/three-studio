@@ -31,11 +31,11 @@ const usedBy = ({ types = [], kinds = [], texts = [] }: { types?: string[]; kind
 
 describe('the modules a game uses', () => {
   it('are none where nothing asks for one', () => {
-    expect(usedBy({ types: ['mesh'], kinds: ['texture'], texts: ['this.transform.position.set(0, 1, 0);'] })).toEqual([]);
+    expect(usedBy({ types: ['box'], kinds: ['texture'], texts: ['this.transform.position.set(0, 1, 0);'] })).toEqual([]);
   });
 
   it('are those of the components it holds, and of the assets it ships', () => {
-    expect(usedBy({ types: ['mesh', 'inkTrail', 'echo'] })).toEqual([
+    expect(usedBy({ types: ['box', 'inkTrail', 'echo'] })).toEqual([
       { id: 'trails', because: 'a scene or a prefab holds an inkTrail' },
       { id: 'echoes', because: 'a scene or a prefab holds an echo' },
     ]);
@@ -56,7 +56,7 @@ describe('the modules a game uses', () => {
     ["const held = this.getComponent('echo');", 'a script names "echo"'],
     ['const held = this.getComponent(`echo`);', 'a script names "echo"'],
     // A script that works out which of two it wants still writes both.
-    ['this.getComponent(this.loud ? "echo" : "mesh");', 'a script names "echo"'],
+    ['this.getComponent(this.loud ? "echo" : "box");', 'a script names "echo"'],
   ])('are those a script names a type of, in quotes: %s', (code, because) => {
     expect(usedBy({ texts: ['let first;', `var Speaker = class {\n  onStart() {\n    ${code}\n  }\n};`] })).toEqual([{ id: 'echoes', because }]);
   });

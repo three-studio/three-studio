@@ -74,7 +74,7 @@ function received(): ReceivedLaunch {
     // Already proven by their kinds, and only carried from here.
     libraries: {
       prefab: { crate: { version: 3, name: 'Crate' } },
-      material: { stone: { version: 1, material: { color: '#808080' } } },
+      'sample.tuning': { slow: { version: 1, values: { gain: 0.5 } } },
       'probe.note': { n1: { level: 2 } },
     },
     settings: { 'rendering.exposure': 1.5, 'weather.wind': [0, -3, 0], 'scenes.loading': fixedId('scene', 'loading') },
@@ -165,21 +165,21 @@ describe('what else a launch says', () => {
           // Served from its scaled copy, named after its source: the source's
           // extension is what picks the loader.
           asset(BRICK, 'texture', 'assets/textures/brick.png', IMPORTED_BRICK),
-          asset(fixedId('asset', 'tree'), 'model', 'assets/models/forest/tree.gltf'),
+          asset(fixedId('asset', 'horn'), 'sample.signal', 'assets/signals/harbour/horn.signal'),
           asset(fixedId('asset', 'spin'), 'sample.program', 'assets/programs/Spin.program'),
-          asset(fixedId('asset', 'stone'), 'material', 'assets/materials/Stone.material.json'),
-          // A material that is a module, and no document: a file as any other.
-          asset(fixedId('asset', 'lava'), 'material', 'assets/materials/Lava.tsl.js'),
+          asset(fixedId('asset', 'slow'), 'sample.tuning', 'assets/tunings/Slow.tuning.json'),
+          // A tuning written in code, and no document: a file as any other.
+          asset(fixedId('asset', 'wild'), 'sample.tuning', 'assets/tunings/Wild.js'),
         ],
       }),
     );
     // Relative to `build.json`, as every path in it is.
     expect(build.assets).toEqual({
       brick: 'assets/brick/brick.png',
-      lava: 'assets/lava/Lava.tsl.js',
-      tree: 'assets/tree/tree.gltf',
+      horn: 'assets/horn/horn.signal',
+      wild: 'assets/wild/Wild.js',
     });
-    expect(Object.keys(build.assetSettings)).toEqual(['brick', 'lava', 'tree']);
+    expect(Object.keys(build.assetSettings)).toEqual(['brick', 'horn', 'wild']);
   });
 
   it('names each kind’s bundle when there is one', () => {

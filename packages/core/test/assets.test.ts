@@ -13,7 +13,7 @@ describe('assetKindForFile', () => {
   it('ignores sidecars and unknown types', () => {
     // Sidecars are metadata about assets, never assets themselves; treating one
     // as an asset would give it its own sidecar, recursively.
-    expect(assetKindForFile(registries, 'tree.glb.meta.json')).toBeUndefined();
+    expect(assetKindForFile(registries, 'brick.png.meta.json')).toBeUndefined();
     expect(assetKindForFile(registries, 'notes.txt')).toBeUndefined();
     expect(assetKindForFile(registries, 'README')).toBeUndefined();
   });

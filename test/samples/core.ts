@@ -27,13 +27,14 @@ import {
 } from '@three-studio/core';
 
 /*
- * What a test of the kernel holds when all it needs is something to hold: three
- * component types, one of them with a rule of every sort a type may declare, a
- * kind whose assets are files, one whose assets are documents and one whose
- * assets ship as one file, written as a module writes its own, with a little of
- * each thing the kernel reads of one. A kernel test that borrowed a feature's
- * types would have to follow them out of the kernel, and would fail the day
- * that feature changes its mind about its own fields.
+ * What a test of the kernel holds when all it needs is something to hold: five
+ * component types, one that is drawn, one a scene is seen through, one with a
+ * rule of every sort a type may declare, a kind whose assets are files, one
+ * whose assets are documents and one whose assets ship as one file, written as
+ * a module writes its own, with a little of each thing the kernel reads of one.
+ * A kernel test that borrowed a feature's types would have to follow them out of
+ * the kernel, and would fail the day that feature changes its mind about its own
+ * fields.
  *
  * A test activates them after the kernel's, in registries of its own: these, then
  * `runtime.ts` where a world runs, `project.ts` where a project is open. Each
@@ -49,6 +50,15 @@ const signalSettings = {
 } as const satisfies Schema;
 
 type SignalSettings = { readonly kind: 'sample.signal' } & Infer<typeof signalSettings>;
+
+/** A box's fields: how large it is, its colour, and the image on its faces. */
+const boxSchema = {
+  size: { type: 'vec3', label: 'Size', default: [1, 1, 1], min: 0, step: 0.1 },
+  color: { type: 'color', label: 'Color', default: '#ffffff' },
+  imageId: { type: 'asset', label: 'Image', kind: 'texture' },
+} as const satisfies Schema;
+
+export type BoxComponent = Component<'sample.box', Infer<typeof boxSchema>>;
 
 /** A beacon's fields: an asset, a bounded number the game tunes, one with no bound, an enum, and a field one of its values shows. */
 const beaconSchema = {
@@ -135,11 +145,20 @@ const runnerSchema = {
 
 export type RunnerComponent = Component<'sample.runner', Infer<typeof runnerSchema>>;
 
+/** An eye's field, no asset among it: whether the view is its own before another's. */
+const eyeSchema = {
+  isMain: { type: 'boolean', label: 'Main', default: false },
+} as const satisfies Schema;
+
+export type EyeComponent = Component<'sample.eye', Infer<typeof eyeSchema>>;
+
 declare module '@three-studio/core' {
   interface ComponentTypes {
+    'sample.box': BoxComponent;
     'sample.beacon': BeaconComponent;
     'sample.relay': RelayComponent;
     'sample.runner': RunnerComponent;
+    'sample.eye': EyeComponent;
   }
   interface AssetKinds {
     'sample.signal': SignalSettings;
@@ -147,6 +166,16 @@ declare module '@three-studio/core' {
     'sample.program': ProgramSettings;
   }
 }
+
+export const boxType = defineComponent({
+  id: 'sample.box',
+  label: 'Box',
+  order: 890,
+  version: 1,
+  schema: boxSchema,
+  runtime: true,
+  addable: true,
+});
 
 export const beaconType = defineComponent({
   id: 'sample.beacon',
@@ -187,6 +216,16 @@ export const runnerType = defineComponent({
   addable: true,
   // Each program runs on its own, and an entity may run several.
   multiple: true,
+});
+
+export const eyeType = defineComponent({
+  id: 'sample.eye',
+  label: 'Eye',
+  order: 930,
+  version: 1,
+  schema: eyeSchema,
+  runtime: true,
+  addable: true,
 });
 
 /** Whether an entity under this one holds a beacon. */
@@ -259,6 +298,12 @@ class ProgramImporter extends AssetImporter<ProgramSettings> {
 /** A tuning's values, as a document that names this signal. */
 export const tuningOf = (signalId: AssetId | null): RelayComponent['tuning'] => ({ ...relayType.create().tuning, signalId });
 
+/** An entity that holds a box alone, at the origin. */
+export const boxEntity = (name = 'Box'): EntityTemplate => createEntity(name, [boxType.create()]);
+
+/** An entity that holds a beacon alone. */
+export const beaconEntity = (name = 'Beacon'): EntityTemplate => createEntity(name, [beaconType.create()]);
+
 /** An entity that holds a relay alone, placed here. */
 export function relayAt(position: Vec3): EntityTemplate {
   const template = createEntity('Relay', [relayType.create()]);
@@ -277,8 +322,10 @@ export function activateProgram(registries: CoreRegistries): Disposable {
 
 export function activate(registries: CoreRegistries): Disposable {
   return combineDisposables([
+    registries.components.register(boxType),
     registries.components.register(beaconType),
     registries.components.register(relayType),
+    registries.components.register(eyeType),
     registries.assetKinds.register(signalKind),
     registries.importers.register(new SignalImporter()),
     registries.assetKinds.register(tuningKind),

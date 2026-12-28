@@ -3,23 +3,22 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   ASSETS_DIR,
-  MATERIAL_ASSET_VERSION,
   assertDefined,
   createAssetId,
-  createMaterial,
   importedAssetPath,
-  materialKind,
   textureKind,
   writeDocument,
 } from '@three-studio/core';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { imageSize } from '../src/images/textureProcessing';
 import type { ProjectHost } from '../src/host';
 import { createProject, openProject, type Project } from '../src/project';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+samples.activate(registries);
 const host: ProjectHost = { registries, playerRoots: [], onAssetsChanged: () => undefined };
 
 /*
@@ -40,6 +39,9 @@ async function project(): Promise<Project> {
     .toFile(file);
   return made;
 }
+
+/** A tuning as loud as this, as its file holds it. */
+const tuning = (gain: number): string => writeDocument(registries, samples.tuningKind, { ...samples.tuningOf(null), gain });
 
 /** The project's one asset, as its scan lists it. */
 const only = async (of: Project) => assertDefined((await of.listAssets()).manifest.assets[0], 'the asset');
@@ -77,29 +79,28 @@ describe('the assets of an open project', () => {
     const file = (path: string): string => join(target.path, ASSETS_DIR, path);
     await mkdir(file('walls'), { recursive: true });
     await writeFile(file('walls/brick.png'), await readFile(file('textures/brick.png')).then((bytes) => Buffer.concat([bytes, Buffer.from('other')])));
-    const text = writeDocument(registries, materialKind, createMaterial());
-    await target.createDocument('material', 'Paint', text, createAssetId());
+    await target.createDocument('sample.tuning', 'Slow', tuning(1), createAssetId());
     await mkdir(file('walls'), { recursive: true });
-    await writeFile(file('walls/Paint.material.json'), text, 'utf8');
+    await writeFile(file('walls/Slow.tuning.json'), tuning(1), 'utf8');
     await target.rescan();
     const held = async () => new Map((await target.listAssets()).manifest.assets.map((asset) => [asset.path, asset]));
     const before = await held();
     const at = (from: Awaited<ReturnType<typeof held>>, path: string) => assertDefined(from.get(`assets/${path}`), path);
 
     await target.moveAsset('assets/textures/brick.png', 'walls');
-    // By its whole suffix: `Paint.material-1.json` would be read as no material.
-    await target.moveAsset('assets/materials/Paint.material.json', 'walls');
+    // By its whole suffix: `Slow.tuning-1.json` would be read as no tuning.
+    await target.moveAsset('assets/tunings/Slow.tuning.json', 'walls');
 
     const after = await held();
     expect([...after.keys()].sort()).toEqual([
-      'assets/walls/Paint-1.material.json',
-      'assets/walls/Paint.material.json',
+      'assets/walls/Slow-1.tuning.json',
+      'assets/walls/Slow.tuning.json',
       'assets/walls/brick-1.png',
       'assets/walls/brick.png',
     ]);
-    for (const path of ['walls/brick.png', 'walls/Paint.material.json']) expect(at(after, path)).toEqual(at(before, path));
+    for (const path of ['walls/brick.png', 'walls/Slow.tuning.json']) expect(at(after, path)).toEqual(at(before, path));
     expect(at(after, 'walls/brick-1.png')).toMatchObject({ id: at(before, 'textures/brick.png').id, hash: at(before, 'textures/brick.png').hash, name: 'brick-1' });
-    expect(at(after, 'walls/Paint-1.material.json')).toMatchObject({ id: at(before, 'materials/Paint.material.json').id, name: 'Paint-1' });
+    expect(at(after, 'walls/Slow-1.tuning.json')).toMatchObject({ id: at(before, 'tunings/Slow.tuning.json').id, name: 'Slow-1' });
     // What the window was told is what a project opened on the folder finds.
     const found = await (await openProject(host, target.path)).listAssets();
     expect(new Map(found.manifest.assets.map((asset) => [asset.path, asset]))).toEqual(after);
@@ -124,17 +125,14 @@ describe('the assets of an open project', () => {
 
   it('hold the documents a window creates and saves, read whole by their library', async () => {
     const target = await project();
-    const material = (color: string): string =>
-      JSON.stringify({ version: MATERIAL_ASSET_VERSION, material: createMaterial(color) });
-    const colorOf = async (id: string): Promise<unknown> =>
-      JSON.parse(assertDefined((await target.listAssets()).documents['material']?.[id], 'the material read back'));
+    const held = async (id: string) => (await target.listAssets()).documents['sample.tuning']?.[id];
 
     const id = createAssetId();
-    await target.createDocument('material', 'Brick', material('#00ff00'), id);
-    expect(await colorOf(id)).toMatchObject({ material: { color: '#00ff00' } });
+    await target.createDocument('sample.tuning', 'Slow', tuning(0.25), id);
+    expect(await held(id)).toBe(tuning(0.25));
 
-    await target.saveDocument('material', 'assets/materials/Brick.material.json', material('#ff0000'));
-    expect(await colorOf(id)).toMatchObject({ material: { color: '#ff0000' } });
+    await target.saveDocument('sample.tuning', 'assets/tunings/Slow.tuning.json', tuning(0.75));
+    expect(await held(id)).toBe(tuning(0.75));
   });
 
   it('are refused outside the project, as every path a window names', async () => {

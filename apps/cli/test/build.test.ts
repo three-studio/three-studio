@@ -9,7 +9,6 @@ import {
   decodeBuildManifest,
   decodeJson,
   fixedId,
-  meshType,
   unwrap,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
@@ -27,9 +26,10 @@ const web = assertDefined(buildProfiles.default[0], 'the default profile');
 
 describe('build', () => {
   it('exports the active profile into the folder it is given, and prints what is in it, and nothing else', async () => {
-    const { run, project, out, at, idOf, place } = await commandLine();
+    const { registries, run, project, out, at, idOf, place } = await commandLine();
+    samplesCore.activate(registries);
     await write(at('assets/textures/brick.png'), 'x');
-    await place({ ...meshType.create(), material: { ...meshType.create().material, colorMap: await idOf('assets/textures/brick.png') } });
+    await place({ ...samplesCore.boxType.create(), imageId: await idOf('assets/textures/brick.png') });
 
     const { status, printed, said } = await run('build', project.path, '--out', out);
 
@@ -84,12 +84,13 @@ describe('build', () => {
   });
 
   it('names what it could not read, what had no sidecar and what a scene lacks, and builds the rest', async () => {
-    const { run, project, out, at, place } = await commandLine();
+    const { registries, run, project, out, at, place } = await commandLine();
+    samplesCore.activate(registries);
     await write(at('scenes/half.scene.json'), '{ "id": ');
     await write(at('assets/textures/old.png'), 'x');
     await write(at('assets/textures/old.png.meta.json'), JSON.stringify({ version: 1 }));
     await write(at('assets/textures/brick.png'), 'x');
-    await place({ ...meshType.create(), materialId: fixedId('asset', 'mat-gone') });
+    await place({ ...samplesCore.relayType.create(), tuningId: fixedId('asset', 'tuning-gone') });
 
     const { status, said } = await run('build', project.path, '--out', out);
     const warnings = said.filter((text) => text.startsWith('Warning: '));
@@ -99,7 +100,7 @@ describe('build', () => {
       expect.stringMatching(/^Warning: scenes\/half\.scene\.json could not be read:\n {2}\S/),
       expect.stringMatching(/^Warning: assets\/textures\/old\.png\.meta\.json could not be read:\n {2}version: written in format 1/),
       'Warning: assets/textures/brick.png had no sidecar and was given a new id: commit its .meta.json.',
-      'Warning: Asset mat-gone is referenced by a scene but is not in the project.',
+      'Warning: Asset tuning-gone is referenced by a scene but is not in the project.',
     ]);
     // The scene first, since it can be why the export then refuses.
     expect(said.indexOf(assertDefined(warnings[0], 'the scene'))).toBeLessThan(said.indexOf('Locating the player'));

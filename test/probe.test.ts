@@ -29,7 +29,7 @@ import {
   type EntityTemplate,
   type Libraries,
   createEntity,
-  createMeshEntity,
+
   fixedId,
   noOverrides,
   readSettings,
@@ -299,8 +299,8 @@ describe('a module’s menus', () => {
   it('adds a section to a Hierarchy row, asked whether it applies', () => {
     const registries = withProbe();
     const services = testServices({ registries });
-    const one = addEntity(services.documents, createMeshEntity('box'));
-    const two = addEntity(services.documents, createMeshEntity('sphere'));
+    const one = addEntity(services.documents, createEntity('One'));
+    const two = addEntity(services.documents, createEntity('Two'));
 
     const row = (ids: readonly typeof one[]) => labels(buildMenu(registries, HIERARCHY_ROW_MENU, contextFor(registries, services, ids)));
     expect(row([one]).slice(-2)).toEqual(['─', 'Probe: Flag']);
@@ -430,8 +430,9 @@ describe('a module’s viewport tool', () => {
     const registries = withProbe();
     const services = testServices({ registries });
     const drawing = new Group();
+    const camera = new PerspectiveCamera();
     const view = {
-      camera: new PerspectiveCamera(),
+      camera,
       setGizmo: () => {},
       pick: () => null,
       hit: (pointer: { clientX: number }) =>
@@ -744,11 +745,11 @@ describe('a module’s asset kind', () => {
     settings: { kind: 'probe.note', level: 3, words: 0 },
   };
 
-  it('is listed after the kernel’s, and claims its double extension before the material importer’s `.json`', () => {
+  it('is listed after the kernel’s, and claims its double extension, which is another’s `.json` or nobody’s without it', () => {
     const registries = withProbe();
     expect(registries.assetKinds.values().map((kind) => kind.plural).slice(-3)).toEqual(['Probe notes', 'Probe tapes', 'Probe cues']);
     expect(assetKindForFile(registries, 'Hello.probe-note.json')).toBe('probe.note');
-    expect(assetKindForFile(builtInRegistries(), 'Hello.probe-note.json')).toBe('material');
+    expect(assetKindForFile(builtInRegistries(), 'Hello.probe-note.json')).not.toBe('probe.note');
   });
 
   it('decodes its sidecar, which a build without its core part reads as a kind it keeps as found', () => {

@@ -5,18 +5,18 @@ import {
   ASSETS_DIR,
   ASSET_META_SUFFIX,
   CACHE_DIR,
-  MATERIAL_ASSET_VERSION,
   assertDefined,
   createAssetId,
-  createMaterial,
   importedAssetPath,
   textureKind,
+  writeDocument,
   type AssetEntry,
   type AssetManifest,
 } from '@three-studio/core';
 import { emptyAssetChange } from '../src/assets/assetChange';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { createAssetIndex, type AssetIndex, type AssetState } from '../src/assets/assetIndex';
 import { createDocument, saveDocument } from '../src/assets/assetLibraries';
 import { moveAsset, renameAssetFolder } from '../src/assets/assetMutations';
@@ -25,6 +25,7 @@ import { builtInRegistries, sidecarText } from './registries';
 import { scanAssets } from './scan';
 
 const registries = builtInRegistries();
+samples.activate(registries);
 
 /*
  * The open project's assets, held between two calls: what the index holds is
@@ -69,7 +70,7 @@ async function expectAsOnDisk(root: string, manifest: AssetManifest): Promise<vo
   expect({ ...manifest, assets: [...manifest.assets].sort(byPath) }).toEqual({ ...found, assets: found.assets.sort(byPath) });
 }
 
-const materialText = (color: string): string => JSON.stringify({ version: MATERIAL_ASSET_VERSION, material: createMaterial(color) });
+const tuningText = (gain: number): string => writeDocument(registries, samples.tuningKind, { ...samples.tuningOf(null), gain });
 
 describe('what the index holds', () => {
   it('is walked once, and a sidecar edited on disk is listed only after a rescan', async () => {
@@ -213,16 +214,16 @@ describe('an asset’s copy, made out of the queue', () => {
     const root = await folder();
     const index = indexOf(root);
     const id = createAssetId();
-    await index.change(() => createDocument(registries, root, 'material', 'Brick', materialText('#00ff00'), id));
+    await index.change(() => createDocument(registries, root, 'sample.tuning', 'Slow', tuningText(0.25), id));
     await put(root, 'textures/sky.png', await big());
 
     const listed = (await index.rescan()).manifest;
-    expect(paths(listed)).toEqual(['assets/materials/Brick.material.json']);
+    expect(paths(listed)).toEqual(['assets/tunings/Slow.tuning.json']);
 
-    await index.change(() => saveDocument(registries, root, 'material', 'assets/materials/Brick.material.json', materialText('#ff0000')));
+    await index.change(() => saveDocument(registries, root, 'sample.tuning', 'assets/tunings/Slow.tuning.json', tuningText(0.75)));
     const saved = await index.snapshot();
-    expect(paths(saved.manifest)).toEqual(['assets/materials/Brick.material.json']);
-    expect(saved.documents['material']?.[id]).toContain('#ff0000');
+    expect(paths(saved.manifest)).toEqual(['assets/tunings/Slow.tuning.json']);
+    expect(saved.documents['sample.tuning']).toEqual({ [id]: tuningText(0.75) });
 
     const settled = (await index.settled()).manifest;
     const sky = at(settled, 'assets/textures/sky.png');

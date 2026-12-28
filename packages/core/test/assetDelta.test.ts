@@ -90,7 +90,7 @@ describe('what a window hears', () => {
     removed: [createAssetId()],
     folders: ['textures'],
     refused: [refusedFile],
-    documents: { material: { [id]: '{}' } },
+    documents: { 'sample.tuning': { [id]: '{}' } },
     reloaded: [id],
   };
 
@@ -106,10 +106,10 @@ describe('what a window hears', () => {
     const { reloaded: _reloaded, ...without } = delta;
     expect(
       faults(
-        decodeAssetDelta({ ...without, number: 'two', entries: [{ ...entry('a'), sizeBytes: 'big' }], removed: [''], documents: { material: { [id]: 1 } } }),
+        decodeAssetDelta({ ...without, number: 'two', entries: [{ ...entry('a'), sizeBytes: 'big' }], removed: [''], documents: { 'sample.tuning': { [id]: 1 } } }),
       ).sort(),
     ).toEqual([
-      `documents.material.${id}: expected a string, found 1`,
+      `documents.sample.tuning.${id}: expected a string, found 1`,
       'entries.0.sizeBytes: expected a finite number, found "big"',
       'number: expected a finite number, found "two"',
       'reloaded: is missing',

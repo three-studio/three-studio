@@ -21,15 +21,10 @@ import {
   assertDefined,
   buildActiveProfile,
   buildProfiles,
+  createEmptyScene,
   createEntity,
-  createMaterial,
-  createMeshEntity,
-  componentsOfType,
-  meshType,
-  modelType,
   createPrefabDoc,
   createPrefabInstance,
-  createStarterScene,
   decodeScene,
   fixedId,
   insertEntity,
@@ -60,7 +55,7 @@ import {
 } from '@three-studio/core';
 import type { ExportResult } from '@three-studio/host-api';
 import { describe, expect, it } from 'vitest';
-import * as samplesCore from '../../../test/samples/core';
+import * as samples from '../../../test/samples/core';
 import * as samplesProject from '../../../test/samples/project';
 import { createDocument } from '../src/assets/assetLibraries';
 import { scanAssets } from './scan';
@@ -71,7 +66,7 @@ import { openProject } from '../src/project';
 import { builtInRegistries, sidecarText } from './registries';
 
 const registries = builtInRegistries();
-samplesCore.activate(registries);
+samples.activate(registries);
 samplesProject.activate(registries);
 
 /*
@@ -102,7 +97,7 @@ async function writeAsset(
 }
 
 /**
- * A project with a texture used by a material, an HDR used by the environment,
+ * A project with a texture used by a box, an HDR used by the environment,
  * one unused texture, and a template to copy.
  *
  * The HDR earns its place in the shared fixture rather than a test of its own:
@@ -130,14 +125,13 @@ async function makeProject(settings: SettingsJson = {}): Promise<{ projectPath: 
   // the exporter names no kind, and a module's ships as its own do.
   await writeAsset(projectPath, `${ASSETS_DIR}/signals/beep.signal`, SIGNAL_BEEP, 'sample.signal', { level: 0.5, lines: 12 });
 
-  const scene = createStarterScene(registries);
-  const cube = createEntity('Cube', [{ ...meshType.create(), material: { ...createMaterial(), colorMap: TEX_USED } }]);
-  insertEntity(scene, cube);
+  const scene = createEmptyScene();
+  insertEntity(scene, createEntity('Cube', [{ ...samples.boxType.create(), imageId: TEX_USED }]));
   // One image in both slots, which is the usual way a scene is lit.
   scene.environment.backgroundMode = 'texture';
   scene.environment.backgroundTexture = TEX_SKY;
   scene.environment.environmentTexture = TEX_SKY;
-  insertEntity(scene, createEntity('Beep', [{ ...samplesCore.beaconType.create(), signalId: SIGNAL_BEEP }]));
+  insertEntity(scene, createEntity('Beep', [{ ...samples.beaconType.create(), signalId: SIGNAL_BEEP }]));
   await writeFile(join(projectPath, SCENES_DIR, 'main.scene.json'), serializeScene(registries, scene), 'utf8');
 
   const project: ProjectFile = {
@@ -180,13 +174,11 @@ async function setProjectSetting<T>(projectPath: string, setting: Setting<T>, va
   await writeFile(file, JSON.stringify({ ...project, settings: withSetting(project.settings, setting, value) }), 'utf8');
 }
 
-/** A scene written beside the main one, under `name`, its id handed back. */
-async function writeScene(projectPath: string, name: string, model?: AssetId): Promise<SceneId> {
-  const scene = createStarterScene(registries);
+/** A scene written beside the main one, under `name`, its id handed back: a beacon in it, which may name a signal. */
+async function writeScene(projectPath: string, name: string, signalId: AssetId | null = null): Promise<SceneId> {
+  const scene = createEmptyScene();
   scene.name = name;
-  if (model !== undefined) {
-    putComponent(scene, assertDefined([...scene.entities.keys()][0], 'the first entity'), { ...modelType.create(), assetId: model });
-  }
+  insertEntity(scene, createEntity('Beacon', [{ ...samples.beaconType.create(), signalId }]));
   await writeFile(join(projectPath, SCENES_DIR, `${name}.scene.json`), serializeScene(registries, scene), 'utf8');
   return scene.id;
 }
@@ -202,12 +194,12 @@ async function addProgram(
   projectPath: string,
   programId: AssetId,
   text: string,
-  values: samplesCore.RunnerComponent['values'] | null = {},
+  values: samples.RunnerComponent['values'] | null = {},
 ): Promise<void> {
   const path = `${ASSETS_DIR}/programs/${programId}.program`;
   await writeAsset(projectPath, path, programId, 'sample.program');
   await writeFile(join(projectPath, ...path.split('/')), text, 'utf8');
-  if (values !== null) await addToMainScene(projectPath, { ...samplesCore.runnerType.create(), programId, values });
+  if (values !== null) await addToMainScene(projectPath, { ...samples.runnerType.create(), programId, values });
 }
 
 /** The modules of the player the export finds, as its build writes them: what `makeProject` holds asks for none. */
@@ -439,33 +431,17 @@ describe('web export', () => {
      * Six requests before the first frame, three of them for documents that are
      * small and always needed. Since format 4 they are in `build.json`, and the
      * three files are not written any more — which is the half of the change a
-     * reader of the player cannot check. Nor is a shared material's own file,
-     * which shipped beside the manifest and nothing ever read.
+     * reader of the player cannot check. Nor is a document's own file, which
+     * shipped beside the manifest and nothing ever read.
      */
     const { projectPath, templateRoot } = await makeProject();
 
-    // A shared material, so the field carries something rather than an empty
+    // A shared tuning, so the field carries something rather than an empty
     // object: what has to survive the move is the content, not the key.
-    await mkdir(join(projectPath, ASSETS_DIR, 'materials'), { recursive: true });
-    const materialFile = join(projectPath, ASSETS_DIR, 'materials', 'Shared.material.json');
-    await writeFile(
-      materialFile,
-      JSON.stringify({ version: 1, material: { ...createMaterial(), color: '#00ff00' } }),
-      'utf8',
-    );
-    await writeFile(
-      `${materialFile}.meta.json`,
-      sidecarText('mat-shared', 'material'),
-      'utf8',
-    );
-    const scenePath = join(projectPath, SCENES_DIR, 'main.scene.json');
-    const scene = unwrap(decodeScene(registries, await readFile(scenePath, 'utf8')), 'Scene file');
-    for (const held of componentsOfType(scene, 'mesh').values()) {
-      for (const mesh of held.values()) {
-        if (mesh.type === 'mesh') mesh.materialId = fixedId('asset', 'mat-shared');
-      }
-    }
-    await writeFile(scenePath, serializeScene(registries, scene), 'utf8');
+    const SHARED = fixedId('asset', 'tuning-shared');
+    const text = writeDocument(registries, samples.tuningKind, { ...samples.tuningOf(null), gain: 0.25 });
+    await createDocument(registries, projectPath, samples.tuningKind.id, 'Shared', text, SHARED);
+    await addToMainScene(projectPath, { ...samples.relayType.create(), tuningId: SHARED });
 
     const outputDir = join(projectPath, '..', 'out-manifest');
     const result = await exportInto(projectPath, profile(), outputDir, [templateRoot]);
@@ -474,14 +450,12 @@ describe('web export', () => {
     expect(build.formatVersion).toBe(BUILD_FORMAT_VERSION);
     expect(build.assets['tex-used']).toMatch(/^assets\/textures\/used\./);
     // The JSON of its file, its version with it; and no kind that ships none.
-    expect(Object.keys(build.libraries)).toEqual(['material']);
-    expect(build.libraries['material']).toEqual({
-      'mat-shared': { version: 1, material: { ...createMaterial(), color: '#00ff00' } },
-    });
-    expect(build.assets).not.toHaveProperty('mat-shared');
-    expect(build.assetSettings).not.toHaveProperty('mat-shared');
-    expect(await readdir(join(outputDir, 'game', 'assets'))).not.toContain('materials');
-    // It is one of the assets that ship all the same: the texture, the sky, the clip, and it.
+    expect(Object.keys(build.libraries)).toEqual(['sample.tuning']);
+    expect(build.libraries['sample.tuning']).toEqual({ [SHARED]: JSON.parse(text) });
+    expect(build.assets).not.toHaveProperty(SHARED);
+    expect(build.assetSettings).not.toHaveProperty(SHARED);
+    expect(await readdir(join(outputDir, 'game', 'assets'))).not.toContain('tunings');
+    // It is one of the assets that ship all the same: the texture, the sky, the signal, and it.
     expect(result.assetCount).toBe(4);
 
     const files = await readdir(outputDir);
@@ -498,7 +472,7 @@ describe('web export', () => {
      * export's bytes: nothing about the format moved, so no export's does.
      */
     const { projectPath, templateRoot } = await makeProject();
-    const crate = createMeshEntity('box');
+    const crate = samples.boxEntity('Crate');
     const prefab = createPrefabDoc('Crate', [crate.entity], crate.entity.id);
     const prefabId = await createPrefab(projectPath, prefab);
     // Only what a shipped scene places is shipped.
@@ -519,24 +493,25 @@ describe('web export', () => {
     expect(documentsOf(unwrap(decodeLibraries(registries, build.libraries), 'build.json'), prefabKind).get(prefabId)?.entities).toBeInstanceOf(Map);
   });
 
-  it('says when a shipped scene names a document this build refuses, which is not in it: a prefab, a material', async () => {
+  it('says when a shipped scene names a document this build refuses, which is not in it: a prefab, a tuning', async () => {
     const { projectPath, templateRoot } = await makeProject();
-    const crate = createMeshEntity('box');
+    const crate = samples.boxEntity('Crate');
     const prefabId = await createPrefab(projectPath, createPrefabDoc('Crate', [crate.entity], crate.entity.id));
     const prefabPath = join(projectPath, ASSETS_DIR, 'prefabs', 'Crate.prefab.json');
     // Written by a build of another format, which nothing converts.
     await writeFile(prefabPath, JSON.stringify({ ...JSON.parse(await readFile(prefabPath, 'utf8')), version: 1 }), 'utf8');
-    // A material written by hand, which used to be left out with nothing said; and one no scene names.
-    for (const id of ['mat-old', 'mat-unused']) {
-      const material = join(projectPath, ASSETS_DIR, 'materials', `${id}.material.json`);
-      await mkdir(join(material, '..'), { recursive: true });
-      await writeFile(material, JSON.stringify({ version: 1, material: { color: '#ff0000' } }), 'utf8');
-      await writeFile(`${material}.meta.json`, sidecarText(id, 'material'), 'utf8');
+    // A tuning written by hand, which used to be left out with nothing said; and one no scene names.
+    for (const id of ['tuning-old', 'tuning-unused']) {
+      const tuning = join(projectPath, ASSETS_DIR, 'tunings', `${id}.tuning.json`);
+      await mkdir(join(tuning, '..'), { recursive: true });
+      const text = writeDocument(registries, samples.tuningKind, { ...samples.tuningOf(null), gain: 0.25 });
+      await writeFile(tuning, text.replace('"gain": 0.25,', ''), 'utf8');
+      await writeFile(`${tuning}.meta.json`, sidecarText(id, 'sample.tuning', {}, registries), 'utf8');
     }
     const scenePath = join(projectPath, SCENES_DIR, 'main.scene.json');
     const scene = unwrap(decodeScene(registries, await readFile(scenePath, 'utf8')), 'Scene file');
     insertEntity(scene, createEntity('Crate', [createPrefabInstance(prefabId)]));
-    insertEntity(scene, createEntity('Ball', [{ ...meshType.create(), materialId: fixedId('asset', 'mat-old') }]));
+    insertEntity(scene, createEntity('Relay', [{ ...samples.relayType.create(), tuningId: fixedId('asset', 'tuning-old') }]));
     await writeFile(scenePath, serializeScene(registries, scene), 'utf8');
     const outputDir = join(projectPath, '..', 'out-refused');
 
@@ -546,14 +521,14 @@ describe('web export', () => {
     expect(said).toMatch(
       /Prefab assets\/prefabs\/Crate\.prefab\.json could not be read and is not in this build:\nversion: written in format 1/,
     );
-    expect(said).toMatch(/Material assets\/materials\/mat-old\.material\.json could not be read and is not in this build:\nmaterial\./);
-    expect(said).not.toContain('mat-unused');
+    expect(said).toMatch(/Tuning assets\/tunings\/tuning-old\.tuning\.json could not be read and is not in this build:\n.*gain: is missing/);
+    expect(said).not.toContain('tuning-unused');
     expect((await buildOf(outputDir)).libraries).toEqual({});
   });
 
   it('says when a document a shipped scene names is gone by the time it is read', async () => {
     const { projectPath, templateRoot } = await makeProject();
-    const crate = createMeshEntity('box');
+    const crate = samples.boxEntity('Crate');
     const prefabId = await createPrefab(projectPath, createPrefabDoc('Crate', [crate.entity], crate.entity.id));
     const scenePath = join(projectPath, SCENES_DIR, 'main.scene.json');
     const scene = unwrap(decodeScene(registries, await readFile(scenePath, 'utf8')), 'Scene file');
@@ -583,12 +558,12 @@ describe('web export', () => {
     const [TUNING, SPARE, DRONE] = [fixedId('asset', 'tuning'), fixedId('asset', 'spare-tuning'), fixedId('asset', 'signal-drone')];
     await writeAsset(projectPath, `${ASSETS_DIR}/signals/drone.signal`, DRONE, 'sample.signal', { level: 1, lines: 1 });
     for (const [name, id] of [['Slow', TUNING], ['Spare', SPARE]] as const) {
-      const text = writeDocument(registries, samplesCore.tuningKind, samplesCore.tuningOf(DRONE));
-      await createDocument(registries, projectPath, samplesCore.tuningKind.id, name, text, id);
+      const text = writeDocument(registries, samples.tuningKind, samples.tuningOf(DRONE));
+      await createDocument(registries, projectPath, samples.tuningKind.id, name, text, id);
     }
     const scenePath = join(projectPath, SCENES_DIR, 'main.scene.json');
     const scene = unwrap(decodeScene(registries, await readFile(scenePath, 'utf8')), 'Scene file');
-    insertEntity(scene, createEntity('Relay', [{ ...samplesCore.relayType.create(), tuningId: TUNING }]));
+    insertEntity(scene, createEntity('Relay', [{ ...samples.relayType.create(), tuningId: TUNING }]));
     await writeFile(scenePath, serializeScene(registries, scene), 'utf8');
     const outputDir = join(projectPath, '..', 'out-tuning');
 
@@ -598,7 +573,7 @@ describe('web export', () => {
     const build = await buildOf(outputDir);
     expect(Object.keys(build.libraries['sample.tuning'] ?? {})).toEqual([TUNING]);
     const read = unwrap(decodeLibraries(registries, build.libraries), 'build.json');
-    expect(documentsOf(read, samplesCore.tuningKind).get(TUNING)).toEqual(samplesCore.tuningOf(DRONE));
+    expect(documentsOf(read, samples.tuningKind).get(TUNING)).toEqual(samples.tuningOf(DRONE));
     expect(await readdir(join(outputDir, 'game', 'assets'))).not.toContain('tunings');
     expect(build.assets[DRONE]).toMatch(/drone/);
   });
@@ -1372,7 +1347,7 @@ describe('what a scene needs beyond its slots', () => {
 
   it('ships the loading scene, listed in the profile or not', async () => {
     const { projectPath, templateRoot } = await makeProject();
-    const loading = createStarterScene(registries);
+    const loading = createEmptyScene();
     loading.name = 'Loading';
     await writeFile(join(projectPath, SCENES_DIR, 'loading.scene.json'), serializeScene(registries, loading), 'utf8');
     await setProjectSetting(projectPath, scenesLoading, loading.id);
@@ -1403,9 +1378,8 @@ describe('what a scene needs beyond its slots', () => {
 
   it('ships the persistent scenes with every profile, after its scenes and the loading scene, their assets with them', async () => {
     const { projectPath, templateRoot } = await makeProject();
-    const hud = fixedId('asset', 'model-hud');
-    await writeAsset(projectPath, `${ASSETS_DIR}/models/Hud.gltf`, hud, 'model');
-    await writeFile(join(projectPath, ASSETS_DIR, 'models', 'Hud.gltf'), JSON.stringify({ asset: { version: '2.0' } }), 'utf8');
+    const hud = fixedId('asset', 'signal-hud');
+    await writeAsset(projectPath, `${ASSETS_DIR}/signals/Hud.signal`, hud, 'sample.signal');
     const persistent = await writeScene(projectPath, 'Hud', hud);
     const loading = await writeScene(projectPath, 'Loading');
     await setProjectSetting(projectPath, scenesLoading, loading);
@@ -1417,7 +1391,7 @@ describe('what a scene needs beyond its slots', () => {
     const build = await buildOf(outputDir);
     expect(build.scenes.map(({ id }) => id)).toEqual([await mainSceneId(projectPath), loading, persistent]);
     expect(build.settings['scenes.persistent']).toEqual([persistent]);
-    expect(build.assets[hud]).toMatch(/^assets\/models\/Hud\./);
+    expect(build.assets[hud]).toMatch(/^assets\/signals\/Hud\./);
     expect(result.warnings).toEqual([]);
     expect((await verifyBuild(outputDir)).ok).toBe(true);
   });
@@ -1488,7 +1462,7 @@ describe('what the page asks ahead for', () => {
     const persistent = await writeScene(projectPath, 'hud');
     const level = await writeScene(projectPath, 'level');
     await setProjectSetting(projectPath, scenesPersistent, [persistent]);
-    await addToMainScene(projectPath, samplesCore.relayType.create());
+    await addToMainScene(projectPath, samples.relayType.create());
     await addProgram(projectPath, DOOR, 'x');
     const outputDir = join(projectPath, '..', 'out-ahead');
 
@@ -1579,8 +1553,8 @@ describe('the modules of the player a build carries', () => {
 
   it('are those of what its scenes hold and of a prefab only a program places, with what these need and what they load later', async () => {
     const { projectPath, templateRoot } = await makeProject();
-    const post = createEntity('Post', [samplesCore.relayType.create()]);
-    const scene = createStarterScene(registries);
+    const post = createEntity('Post', [samples.relayType.create()]);
+    const scene = createEmptyScene();
     insertEntity(scene, post);
     const prefab = await createPrefab(projectPath, prefabFromEntities('Post', scene, post.entity.id));
     await addProgram(projectPath, DOOR, 'x', { placed: prefab });
@@ -1624,7 +1598,7 @@ describe('a scene whose id is not a name', () => {
       registries,
       await readFile(join(projectPath, SCENES_DIR, 'main.scene.json'), 'utf8'),
     ), 'Scene file');
-    const evil = { ...JSON.parse(serializeScene(registries, createStarterScene(registries))), id: '../../escaped' };
+    const evil = { ...JSON.parse(serializeScene(registries, createEmptyScene())), id: '../../escaped' };
     await writeFile(join(projectPath, SCENES_DIR, 'evil.scene.json'), JSON.stringify(evil), 'utf8');
 
     const result = await exportInto(
@@ -1690,8 +1664,8 @@ describe('what the build weighs', () => {
     expect(size.assets['sample.signal']).toBeGreaterThan(0);
     // Nothing shipped of these, and the rows exist anyway: one per registered
     // kind, so a module's kind arrives here on its own. A program among them,
-    // whose row is its one file's; a material's stays empty, being in `build.json`.
-    expect(size.assets['model']).toBe(0);
+    // whose row is its one file's; a tuning's stays empty, being in `build.json`.
+    expect(size.assets['sample.tuning']).toBe(0);
     expect(size.assets['sample.program']).toBe(0);
 
     /*

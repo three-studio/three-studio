@@ -1,22 +1,17 @@
 import {
   createEntity,
   createPrefabInstance,
-  createMaterial,
-  modelType,
-  createMeshEntity,
   collectSceneAssets,
   findAssetUsage,
   expandPrefabs,
   findBrokenReferences,
   brokenReferencesOf,
-  createMeshComponent,
   findPrefabInstances,
   fixedId,
   instancedId,
   isUsed,
   totalUses,
   type AssetId,
-  materialKind,
   prefabKind,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
@@ -34,55 +29,51 @@ samples.activate(registries);
  * texture the other says nothing references.
  */
 
-const TEXTURE = fixedId('asset', 'tex-1');
-const SKY = fixedId('asset', 'tex-sky');
+const IMAGE = fixedId('asset', 'tex-1');
+const HORN = fixedId('asset', 'horn');
+const BELL = fixedId('asset', 'bell');
 const PREFAB = fixedId('asset', 'prefab-1');
 
 describe('who uses an asset', () => {
-  it('finds a texture in a mesh slot, in a material asset, and inside a prefab', () => {
-    const mat1 = fixedId('asset', 'mat-1');
-    const mat2 = fixedId('asset', 'mat-2');
-    const box = createMeshComponent('box');
-    box.material.normalMap = TEXTURE;
-    const mesh = createEntity('Box', [box]);
+  it('finds a signal in an object of a component, in a document, and inside a prefab', () => {
+    const calling = fixedId('asset', 'calling');
+    const silent = fixedId('asset', 'silent');
+    const relay = createEntity('Relay', [{ ...samples.relayType.create(), tuning: samples.tuningOf(HORN) }]);
 
-    const sphere = createMeshComponent('sphere');
-    sphere.material.colorMap = TEXTURE;
-    const inPrefab = createEntity('Sphere', [sphere]);
-    const prefab = prefabWith('Rock', [inPrefab], inPrefab.entity.id);
+    const inPrefab = createEntity('Beacon', [{ ...samples.beaconType.create(), signalId: HORN }]);
+    const prefab = prefabWith('Lamp', [inPrefab], inPrefab.entity.id);
 
     const usage = findAssetUsage(
       registries,
-      TEXTURE,
-      sceneWith([mesh]),
+      HORN,
+      sceneWith([relay]),
       new Map([
         held(
-          materialKind,
+          samples.tuningKind,
           new Map([
-            [mat1, { ...createMaterial(), aoMap: TEXTURE }],
-            [mat2, createMaterial()],
+            [calling, samples.tuningOf(HORN)],
+            [silent, samples.tuningOf(null)],
           ]),
         ),
         held(prefabKind, new Map([[PREFAB, prefab]])),
       ]),
     );
 
-    expect(usage.entities).toEqual([mesh.entity.id]);
+    expect(usage.entities).toEqual([relay.entity.id]);
     expect(usage.documents).toEqual([
-      { kind: 'material', assetId: mat1 },
+      { kind: 'sample.tuning', assetId: calling },
       { kind: 'prefab', assetId: PREFAB },
     ]);
     expect(totalUses(usage)).toBe(3);
   });
 
-  it('finds a model and a program by the id their component carries', () => {
-    const modelId = fixedId('asset', 'model-1');
+  it('finds an image and a program by the id their component carries', () => {
     const programId = fixedId('asset', 'program-1');
-    const model = createEntity('Tree', [{ ...modelType.create(), assetId: modelId }]);
+    const crate = createEntity('Crate', [{ ...samples.boxType.create(), imageId: IMAGE }]);
     const running = createEntity('Spinner', [{ ...samples.runnerType.create(), programId }]);
-    const scene = sceneWith([model, running]);
+    const scene = sceneWith([crate, running]);
 
-    expect(findAssetUsage(registries, modelId, scene, new Map()).entities).toEqual([model.entity.id]);
+    expect(findAssetUsage(registries, IMAGE, scene, new Map()).entities).toEqual([crate.entity.id]);
     expect(findAssetUsage(registries, programId, scene, new Map()).entities).toEqual([running.entity.id]);
     expect(isUsed(findAssetUsage(registries, fixedId('asset', 'audio-1'), scene, new Map()))).toBe(false);
   });
@@ -109,7 +100,7 @@ describe('who uses an asset', () => {
     ]);
     const libraries = new Map([held(samples.tuningKind, tunings)]);
 
-    const usage = findAssetUsage(registries, signal, sceneWith([createMeshEntity('box')]), libraries);
+    const usage = findAssetUsage(registries, signal, sceneWith([samples.boxEntity()]), libraries);
 
     expect(usage).toEqual({ entities: [], documents: [{ kind: 'sample.tuning', assetId: slow }], environment: false });
     expect(totalUses(usage)).toBe(1);
@@ -119,19 +110,20 @@ describe('who uses an asset', () => {
     const usage = findAssetUsage(
       registries,
       fixedId('asset', 'tex-spare'),
-      sceneWith([createMeshEntity('box')]),
+      sceneWith([samples.boxEntity()]),
       new Map(),
     );
     expect(isUsed(usage)).toBe(false);
   });
 
   it('is not matched by the slots nobody filled', () => {
-    // A model not yet given a file holds `''` and an unset texture slot holds
-    // `null`. Neither names an asset, and counting them as uses of one would
-    // report the whole scene.
-    const scene = sceneWith([createEntity('Blank', [modelType.create()]), createMeshEntity('box')]);
+    // An unset slot holds `null`, and an empty text names nothing either.
+    // Counting them as uses of an asset would report the whole scene.
+    const blank = samples.boxType.create();
+    Reflect.set(blank, 'imageId', '');
+    const scene = sceneWith([createEntity('Blank', [blank]), samples.boxEntity()]);
 
-    expect(isUsed(findAssetUsage(registries, TEXTURE, scene, new Map()))).toBe(false);
+    expect(isUsed(findAssetUsage(registries, IMAGE, scene, new Map()))).toBe(false);
   });
 });
 
@@ -159,22 +151,22 @@ describe('what one entity names that is gone', () => {
   const holds = (known: readonly AssetId[]) => (assetId: AssetId) => known.includes(assetId);
 
   it('names the assets the project lacks, once each, in the order its components name them', () => {
-    const box = createMeshComponent('box');
-    box.material.normalMap = TEXTURE;
-    box.material.colorMap = TEXTURE;
-    box.material.aoMap = SKY;
-    const mesh = createEntity('Box', [box]);
-    const scene = sceneWith([mesh]);
+    const mast = createEntity('Mast', [
+      { ...samples.beaconType.create(), signalId: HORN },
+      { ...samples.relayType.create(), tuning: samples.tuningOf(HORN) },
+      { ...samples.relayType.create(), tuning: samples.tuningOf(BELL) },
+    ]);
+    const scene = sceneWith([mast]);
 
-    expect(brokenReferencesOf(registries, scene, mesh.entity.id, holds([])).assets).toEqual(
+    expect(brokenReferencesOf(registries, scene, mast.entity.id, holds([])).assets).toEqual(
       findBrokenReferences(registries, scene, new Set()).map(({ assetId }) => assetId),
     );
-    expect(brokenReferencesOf(registries, scene, mesh.entity.id, holds([])).assets).toHaveLength(2);
-    expect(brokenReferencesOf(registries, scene, mesh.entity.id, holds([TEXTURE])).assets).toEqual([SKY]);
+    expect(brokenReferencesOf(registries, scene, mast.entity.id, holds([])).assets).toHaveLength(2);
+    expect(brokenReferencesOf(registries, scene, mast.entity.id, holds([HORN])).assets).toEqual([BELL]);
   });
 
   it('answers the one shared empty answer for an entity with nothing broken', () => {
-    const plain = createMeshEntity('box');
+    const plain = samples.boxEntity();
     const scene = sceneWith([plain]);
 
     const first = brokenReferencesOf(registries, scene, plain.entity.id, holds([]));

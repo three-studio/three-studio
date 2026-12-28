@@ -6,12 +6,12 @@ import {
   decodeAssetMeta,
   decodeAssetSettings,
   defineAssetKind,
-  modelKind,
   prefabKind,
   textureKind,
   type Decoded,
 } from '../src/index';
 import { createCoreRegistries } from '../src/registries';
+import * as samples from '../../../test/samples/core';
 import { builtInRegistries } from './registries';
 
 /*
@@ -49,7 +49,6 @@ describe('the kernel’s asset kinds', () => {
 
   it('hands out a new object each time', () => {
     expect(textureKind.create()).not.toBe(textureKind.create());
-    expect(modelKind.create().format).not.toBe(modelKind.create().format);
   });
 
   it('refuses a field missing, one extra, one of the wrong kind, and another kind’s settings, each at its path', () => {
@@ -61,7 +60,9 @@ describe('the kernel’s asset kinds', () => {
     expect(faults(textureKind.decode({ ...textureKind.create(), wrap: 'tile' }, ['settings']))).toEqual([
       'settings.wrap: expected one of "repeat", "clamp", "mirror", found "tile"',
     ]);
-    expect(faults(textureKind.decode(modelKind.create(), ['settings']))).toEqual(['settings.kind: expected "texture", found "model"']);
+    expect(faults(textureKind.decode(samples.signalKind.create(), ['settings']))).toEqual([
+      'settings.kind: expected "texture", found "sample.signal"',
+    ]);
   });
 
   it('refuses a second kind under an id the registry holds, by name', () => {
@@ -118,7 +119,9 @@ describe('a sidecar', () => {
   });
 
   it('refuses settings of another kind than its own, and fills nothing', () => {
-    expect(faults(decodeAssetMeta(registries, sidecar(modelKind.create())))).toEqual(['settings.kind: expected "texture", found "model"']);
+    expect(faults(decodeAssetMeta(registries, sidecar(samples.signalKind.create())))).toEqual([
+      'settings.kind: expected "texture", found "sample.signal"',
+    ]);
     expect(faults(decodeAssetMeta(registries, sidecar({ kind: 'texture' })))).toContain('settings.colorSpace: is missing');
   });
 
@@ -133,9 +136,11 @@ describe('a sidecar', () => {
   });
 });
 
-describe('the kernel’s library kinds', () => {
-  it('are two, and a prefab’s holds no values a component’s object may be filled by', () => {
-    expect(registries.assetKinds.values().flatMap(({ id, library }) => (library === undefined ? [] : [id]))).toEqual(['material', 'prefab']);
+describe('a kind whose assets are documents', () => {
+  it('says how a file holds one, and the values a component’s object may be filled by: a prefab’s holds none', () => {
+    expect(textureKind.library).toBeUndefined();
+    expect(samples.tuningKind.library?.suffix).toBe('.tuning.json');
+    expect(samples.tuningKind.library?.values).toBeDefined();
     expect(prefabKind.library?.suffix).toBe('.prefab.json');
     expect(prefabKind.library?.values).toBeUndefined();
   });

@@ -1,20 +1,16 @@
 import {
   BUILD_FORMAT_VERSION,
-  MATERIAL_ASSET_VERSION,
   activateCore,
   createCoreRegistries,
-  createMaterial,
-  createMeshEntity,
   createPrefabDoc,
   documentsOf,
   fixedId,
   jsonOf,
-  materialKind,
-  modelKind,
   prefabJsonOf,
   prefabKind,
   renderingExposure,
   textureKind,
+  writeDocument,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import * as samples from '../../../test/samples/core';
@@ -31,10 +27,11 @@ samples.activate(registries);
  * whichever field it read first.
  */
 
-const tree = fixedId('asset', 'tree');
+const horn = fixedId('asset', 'horn');
 const crate = fixedId('asset', 'crate');
-const stone = fixedId('asset', 'stone');
-const box = createMeshEntity('box');
+const slow = fixedId('asset', 'slow');
+const box = samples.boxEntity();
+const tuning = { ...samples.tuningOf(null), gain: 0.25 };
 const prefab = { ...createPrefabDoc('Crate', [box.entity], box.entity.id), id: crate };
 
 /** `build.json` as an export writes it, `changes` laid over it. */
@@ -46,10 +43,10 @@ const written = (changes: Readonly<Record<string, unknown>> = {}): string =>
     // One this build knows, and one whose module is not in it.
     settings: { 'rendering.exposure': 1.5, 'weather.wind': 3 },
     scenes: [{ id: 'main', name: 'Main', path: 'scenes/main.1a2b3c4d.json' }],
-    assets: { tree: 'assets/tree.1a2b3c4d.glb' },
-    assetSettings: { tree: { ...modelKind.create(), scale: 0.01 }, brick: textureKind.create() },
+    assets: { horn: 'assets/horn.1a2b3c4d.signal' },
+    assetSettings: { horn: { ...samples.signalKind.create(), level: 0.5 }, brick: textureKind.create() },
     libraries: {
-      material: { stone: { version: MATERIAL_ASSET_VERSION, material: createMaterial('#c08040') } },
+      'sample.tuning': { slow: JSON.parse(writeDocument(registries, samples.tuningKind, tuning)) },
       prefab: { crate: prefabJsonOf(registries, prefab) },
     },
     bundles: { 'sample.program': 'programs.1a2b3c4d.json' },
@@ -74,10 +71,12 @@ describe('build.json, as its player reads it', () => {
     expect(manifest.scenes).toEqual([{ id: 'main', name: 'Main', path: 'scenes/main.1a2b3c4d.json' }]);
     expect(manifest.bundles['sample.program']).toBe('programs.1a2b3c4d.json');
     expect(build.settings.get(renderingExposure)).toBe(1.5);
-    expect(build.assetSettings.get(tree)).toEqual({ ...modelKind.create(), scale: 0.01 });
-    expect(documentsOf(build.libraries, materialKind).get(stone)?.color).toBe('#c08040');
+    expect(build.assetSettings.get(horn)).toEqual({ ...samples.signalKind.create(), level: 0.5 });
+    expect(documentsOf(build.libraries, samples.tuningKind).get(slow)).toEqual(tuning);
     expect(documentsOf(build.libraries, prefabKind).get(crate)).toEqual(prefab);
-    expect(documentsOf(build.libraries, samples.tuningKind).size).toBe(0);
+
+    const without = readBuild(registries, readManifest(written({ libraries: {} })));
+    expect(documentsOf(without.libraries, samples.tuningKind).size).toBe(0);
   });
 
   it('passes by the documents of a kind this player does not hold: their module is not here to draw them', () => {
@@ -107,8 +106,8 @@ describe('build.json, as its player reads it', () => {
     expect(refusal(written({ libraries: { prefab: { crate: { ...prefabJsonOf(registries, prefab), entities: 3 } } } }))).toMatch(
       /^game\/build\.json[\s\S]*libraries\.prefab\.crate\.entities/,
     );
-    expect(refusal(written({ assetSettings: { tree: { ...modelKind.create(), scale: 'big' }, brick: { kind: 'video' } } }))).toMatch(
-      /^game\/build\.json[\s\S]*assetSettings\.tree\.scale[\s\S]*assetSettings\.brick\.kind/,
+    expect(refusal(written({ assetSettings: { horn: { ...samples.signalKind.create(), level: 'loud' }, brick: { kind: 'video' } } }))).toMatch(
+      /^game\/build\.json[\s\S]*assetSettings\.horn\.level[\s\S]*assetSettings\.brick\.kind/,
     );
     expect(refusal(written({ settings: { 'rendering.exposure': 'bright' } }))).toMatch(
       /^game\/build\.json[\s\S]*settings\.rendering\.exposure/,

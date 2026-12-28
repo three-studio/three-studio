@@ -3,7 +3,6 @@ import {
   collectDescendants,
   createComponentId,
   createEntity,
-  createMeshEntity,
   createPrefabInstance,
   createSceneId,
   deleteComponent,
@@ -44,10 +43,8 @@ const ROOM = fixedId('asset', 'room');
 
 /** A trunk with its leaves under it. */
 function treePrefab(): PrefabDoc {
-  const trunk = createMeshEntity('cylinder');
-  trunk.entity.name = 'Trunk';
-  const leaves = createMeshEntity('sphere');
-  leaves.entity.name = 'Leaves';
+  const trunk = samples.boxEntity('Trunk');
+  const leaves = samples.boxEntity('Leaves');
   leaves.entity.parent = trunk.entity.id;
   trunk.entity.children = [leaves.entity.id];
   return { ...prefabWith('Tree', [trunk, leaves], trunk.entity.id), id: TREE };
@@ -55,8 +52,7 @@ function treePrefab(): PrefabDoc {
 
 /** A floor with a door that names it and a tree planted on it: a reference to rename, and a prefab inside a prefab. */
 function roomPrefab(): { prefab: PrefabDoc; floor: EntityId; door: EntityId; planted: EntityId } {
-  const floor = createMeshEntity('plane');
-  floor.entity.name = 'Floor';
+  const floor = samples.boxEntity('Floor');
   const door = createEntity('Door', [{ ...samples.relayType.create(), targetId: floor.entity.id }]);
   const planted = createEntity('Planted tree', [createPrefabInstance(TREE)]);
   for (const child of [door, planted]) child.entity.parent = floor.entity.id;
@@ -75,8 +71,8 @@ const libraryOf = (...prefabs: readonly PrefabDoc[]) => ({
 
 describe("a running world's scene", () => {
   it('owns every record, list, table and Map an edit writes, and shares the components', () => {
-    const parent = createMeshEntity('box');
-    const child = createMeshEntity('sphere');
+    const parent = samples.boxEntity();
+    const child = samples.boxEntity();
     child.entity.parent = parent.entity.id;
     parent.entity.children = [child.entity.id];
     const scene = sceneWith([parent, child]);
@@ -106,8 +102,8 @@ describe("a running world's scene", () => {
   });
 
   it('leaves the scene it was made from as it was, whatever the graph does to the copy', () => {
-    const parent = createMeshEntity('box');
-    const child = createMeshEntity('sphere');
+    const parent = samples.boxEntity();
+    const child = samples.boxEntity();
     child.entity.parent = parent.entity.id;
     parent.entity.children = [child.entity.id];
     const scene = sceneWith([parent, child]);
@@ -116,14 +112,14 @@ describe("a running world's scene", () => {
       version: 1,
       components: new Map([[child.entity.id, new Map([[fixedId('component', 'sparkle-1'), { glow: 2 }]])]]),
     });
-    const mesh = assertDefined(findComponent(scene, parent.entity.id, 'mesh'), "the parent's mesh");
+    const box = assertDefined(findComponent(scene, parent.entity.id, 'sample.box'), "the parent's box");
     const before = structuredClone(scene);
 
     const live = liveScene(scene);
-    const spawned = createMeshEntity('cylinder');
+    const spawned = samples.boxEntity();
     expect(insertEntity(live, spawned, parent.entity.id)).toBe(true);
     putComponent(live, child.entity.id, { ...samples.relayType.create(), targetId: parent.entity.id });
-    expect(deleteComponent(live, parent.entity.id, mesh.id)).toBe(true);
+    expect(deleteComponent(live, parent.entity.id, box.id)).toBe(true);
     expect(removeSubtree(live, child.entity.id)).toEqual([child.entity.id]);
 
     expect(scene).toEqual(before);
@@ -274,11 +270,10 @@ describe('placing a prefab into a running scene', () => {
 });
 
 describe('merging a scene into a running world', () => {
-  /** A box with a sphere under it, and a component of a type this build lacks on the sphere. */
+  /** A box with another under it, and a component of a type this build lacks on that one. */
   function pair(name: string) {
-    const parent = createMeshEntity('box');
-    parent.entity.name = name;
-    const child = createMeshEntity('sphere');
+    const parent = samples.boxEntity(name);
+    const child = samples.boxEntity();
     child.entity.parent = parent.entity.id;
     parent.entity.children = [child.entity.id];
     const scene = { ...sceneWith([parent, child]), id: createSceneId(), name };
@@ -295,8 +290,8 @@ describe('merging a scene into a running world', () => {
     const live = liveScene(level.scene);
     const loaded = liveScene(hud.scene);
     const records = [...loaded.entities.values()];
-    const meshes = assertDefined(loaded.components.get('mesh'), "the HUD's meshes");
-    const held = [...meshes.values()];
+    const boxes = assertDefined(loaded.components.get('sample.box'), "the HUD's boxes");
+    const held = [...boxes.values()];
     const sparkles = [...(loaded.unknownComponents.get(fixedId('componentType', 'sparkle'))?.components.values() ?? [])];
 
     mergeScene(live, loaded);
@@ -306,7 +301,7 @@ describe('merging a scene into a running world', () => {
     expect(live.entities.get(hud.parent)).toBe(records[0]);
     expect(live.rootOrder).toEqual([level.parent, hud.parent]);
     // The same Maps, so the components in them are the same objects; after the document's, in their own order.
-    const table = assertDefined(live.components.get('mesh'), 'the meshes');
+    const table = assertDefined(live.components.get('sample.box'), 'the boxes');
     expect([...table.keys()]).toEqual([level.parent, level.child, hud.parent, hud.child]);
     expect([table.get(hud.parent), table.get(hud.child)]).toEqual(held);
     expect(table.get(hud.parent)).toBe(held[0]);

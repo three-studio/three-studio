@@ -1,30 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
-  SCENE_FORMAT_VERSION,
   Registry,
-  cameraType,
   combineDisposables,
   componentAssets,
   createComponent,
   createComponentForEntity,
   createCoreRegistries,
   createEntity,
-  createEnvironment,
-  createLight,
-  createMeshComponent,
-  createMeshEntity,
   decodeScene,
   fixedId,
-  lightType,
   serializeScene,
   typesWithoutRuntime,
   type ComponentDoc,
   type ComponentType,
-  type SceneDoc,
   unwrap,
 } from '../src/index';
-import { componentsOf, setComponentsOf } from '../src/scene/components';
+import { componentsOf } from '../src/scene/components';
 import * as samples from '../../../test/samples/core';
+import { sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
@@ -179,26 +172,26 @@ describe('component registry', () => {
    * root activated, and to no others. A built-in type is no exception, and
    * registries nobody activated answer for it what they answer for a plugin's.
    */
-  it('treats a type the registries do not hold as unknown, though the kernel defines it', () => {
+  it('treats a type the registries do not hold as unknown, whoever defines it', () => {
     const empty = createCoreRegistries();
-    const light = createLight('point');
+    const beacon = samples.beaconType.create();
 
-    expect(() => createComponent(empty, 'light')).toThrow(/Unknown component type/);
-    expect(empty.components.get(light.type)).toBeUndefined();
-    expect(componentAssets(empty, light)).toEqual([]);
+    expect(() => createComponent(empty, 'sample.beacon')).toThrow(/Unknown component type/);
+    expect(empty.components.get(beacon.type)).toBeUndefined();
+    expect(componentAssets(empty, beacon)).toEqual([]);
   });
 
   it('gives two components of a type distinct ids', () => {
-    expect(createComponent(registries, 'light').id).not.toBe(createComponent(registries, 'light').id);
+    expect(createComponent(registries, 'sample.beacon').id).not.toBe(createComponent(registries, 'sample.beacon').id);
   });
 });
 
 describe('a stored component', () => {
   it('is refused when written before a field of its type existed, naming the field', () => {
-    const { intensity: _intensity, ...older } = createLight('point');
-    const decoded = lightType.decode(older, []);
+    const { heading: _heading, ...older } = samples.beaconType.create();
+    const decoded = samples.beaconType.decode(older, []);
     expect(decoded.ok ? [] : decoded.diagnostics.map(({ code, path }) => `${code} ${path.join('.')}`)).toEqual([
-      'field.missing intensity',
+      'field.missing heading',
     ]);
   });
 
@@ -208,28 +201,17 @@ describe('a stored component', () => {
    * is deprecated, never lost.
    */
   it('of a type no module here defines is kept apart, and written back as found', () => {
-    const entity = createEntity('Thing', [createLight('point')]);
-    const scene: SceneDoc = {
-      version: SCENE_FORMAT_VERSION,
-      id: fixedId('scene', 's1'),
-      name: 'Main',
-      entities: new Map([[entity.entity.id, entity.entity]]),
-      components: new Map(),
-      unknownComponents: new Map(),
-      rootOrder: [entity.entity.id],
-      environment: createEnvironment(),
-    };
-    setComponentsOf(scene, entity.entity.id, entity.components);
+    const entity = createEntity('Thing', [samples.beaconType.create()]);
     // A type no module here defines cannot be filed by `putComponent`: it
     // arrives from a file's own table, so that is where this one is put.
-    const file = JSON.parse(serializeScene(registries, scene));
+    const file = JSON.parse(serializeScene(registries, sceneWith([entity])));
     const stored = { id: 'c2', type: 'teleporter', target: 'x' };
     file.components['teleporter'] = { [entity.entity.id]: { c2: stored } };
     file.componentVersions['teleporter'] = 1;
 
     const loaded = unwrap(decodeScene(registries, JSON.stringify(file)), 'Scene file');
-    const [light] = componentsOf(registries, loaded, entity.entity.id);
-    expect(light).toMatchObject({ type: 'light', intensity: expect.any(Number) });
+    const [beacon] = componentsOf(registries, loaded, entity.entity.id);
+    expect(beacon).toMatchObject({ type: 'sample.beacon', strength: expect.any(Number) });
 
     // Kept apart, since no type here claims it — and copied through byte for
     // byte, which is the rule that matters.
@@ -244,23 +226,19 @@ describe('a stored component', () => {
 });
 
 describe('assets', () => {
-  it('names the material and every texture slot of a mesh', () => {
-    const colour = fixedId('asset', 'tex-colour');
-    const normal = fixedId('asset', 'tex-normal');
-    const material = fixedId('asset', 'mat-1');
-    const mesh = createMeshComponent('box');
-    mesh.material.colorMap = colour;
-    mesh.material.normalMap = normal;
-    mesh.materialId = material;
+  it('names the asset in each slot: a box\'s image, a relay\'s tuning and the signal its own values name', () => {
+    const image = fixedId('asset', 'brick');
+    const tuningId = fixedId('asset', 'slow');
+    const signal = fixedId('asset', 'horn');
 
-    const named = componentAssets(registries, mesh);
-    expect(named).toContain(material);
-    expect(named).toContain(colour);
-    expect(named).toContain(normal);
+    expect(componentAssets(registries, { ...samples.boxType.create(), imageId: image })).toEqual([image]);
+    const named = componentAssets(registries, { ...samples.relayType.create(), tuningId, tuning: samples.tuningOf(signal) });
+    expect(named).toContain(tuningId);
+    expect(named).toContain(signal);
   });
 
   it('names nothing for a type that points at no asset', () => {
-    expect(componentAssets(registries, cameraType.create())).toEqual([]);
+    expect(componentAssets(registries, samples.eyeType.create())).toEqual([]);
   });
 
   it('names nothing for an unknown type rather than guessing', () => {
@@ -277,8 +255,8 @@ describe('createComponentForEntity', () => {
   });
 
   it('is the plain factory for every other type', () => {
-    const entity = createMeshEntity('box');
-    expect(createComponentForEntity(registries, 'light', entity.components).type).toBe('light');
+    const entity = samples.boxEntity();
+    expect(createComponentForEntity(registries, 'sample.beacon', entity.components).type).toBe('sample.beacon');
   });
 });
 

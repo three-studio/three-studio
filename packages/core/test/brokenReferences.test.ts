@@ -1,18 +1,11 @@
-import {
-  assertDefined,
-  createEntity,
-  createMeshEntity,
-  modelType,
-  findBrokenReferences,
-  findComponent,
-  fixedId,
-  type AssetId,
-} from '@three-studio/core';
+import { createEntity, findBrokenReferences, fixedId, type AssetId } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+samples.activate(registries);
 
 /*
  * A reference to an asset that is gone is an **ordinary state**, not a fault.
@@ -25,68 +18,61 @@ const registries = builtInRegistries();
  * only clue was a stack trace in the console.
  */
 
-const MODEL = fixedId('asset', 'model-1');
-const TEXTURE = fixedId('asset', 'tex-1');
+const HORN = fixedId('asset', 'horn');
+const SLOW = fixedId('asset', 'slow');
 const GONE = fixedId('asset', 'gone');
-const BURNT = fixedId('asset', 'burnt');
 
-const KNOWN: ReadonlySet<AssetId> = new Set([MODEL, TEXTURE]);
+const KNOWN: ReadonlySet<AssetId> = new Set([HORN, SLOW]);
+
+/** An entity whose beacon names this signal. */
+const calling = (name: string, signalId: AssetId) => createEntity(name, [{ ...samples.beaconType.create(), signalId }]);
 
 describe('what a scene names and the project does not have', () => {
   it('names the entity and the id, so both ends of the break are reachable', () => {
-    const tree = createEntity('Tree', [{ ...modelType.create(), assetId: GONE }]);
+    const tower = calling('Tower', GONE);
 
-    expect(findBrokenReferences(registries, sceneWith([tree]), KNOWN)).toEqual([
-      { entityId: tree.entity.id, assetId: GONE },
+    expect(findBrokenReferences(registries, sceneWith([tower]), KNOWN)).toEqual([
+      { entityId: tower.entity.id, assetId: GONE },
     ]);
   });
 
   it('says nothing about an id the project holds', () => {
-    const tree = createEntity('Tree', [{ ...modelType.create(), assetId: MODEL }]);
-
-    expect(findBrokenReferences(registries, sceneWith([tree]), KNOWN)).toEqual([]);
+    expect(findBrokenReferences(registries, sceneWith([calling('Tower', HORN)]), KNOWN)).toEqual([]);
   });
 
   it('leaves an empty slot alone, which is a field nobody filled', () => {
-    // A texture slot is `null` when it is empty, but a file can hold `''` there:
-    // the reader keeps any text a slot is given. Reporting it would put every
-    // unfilled slot in the project on the list.
-    const box = createMeshEntity('box');
-    const scene = sceneWith([box]);
-    const mesh = assertDefined(findComponent(scene, box.entity.id, 'mesh'), 'the box mesh');
-    // Written past the type, as a file does.
-    Reflect.set(mesh.material, 'normalMap', '');
+    // A slot is `null` when it is empty, and an empty text names nothing either.
+    // Reporting one would put every unfilled slot in the project on the list.
+    const box = samples.boxType.create();
+    // Written past the type.
+    Reflect.set(box, 'imageId', '');
+    const empty = createEntity('Box', [box, samples.beaconType.create()]);
 
-    expect(findBrokenReferences(registries, scene, KNOWN)).toEqual([]);
+    expect(findBrokenReferences(registries, sceneWith([empty]), KNOWN)).toEqual([]);
   });
 
-  it('reads texture slots inside a mesh material, not only whole-asset ids', () => {
-    const box = createMeshEntity('box');
-    const scene = sceneWith([box]);
-    const mesh = assertDefined(findComponent(scene, box.entity.id, 'mesh'), 'the box mesh');
-    mesh.material.colorMap = TEXTURE;
-    mesh.material.aoMap = BURNT;
+  it('reads the slots inside an object of a component, not only its own', () => {
+    const relay = createEntity('Relay', [{ ...samples.relayType.create(), tuningId: SLOW, tuning: samples.tuningOf(GONE) }]);
 
-    expect(findBrokenReferences(registries, scene, KNOWN)).toEqual([
-      { entityId: box.entity.id, assetId: BURNT },
+    expect(findBrokenReferences(registries, sceneWith([relay]), KNOWN)).toEqual([
+      { entityId: relay.entity.id, assetId: GONE },
     ]);
   });
 
   it('counts one entity naming one missing id once, however many slots name it', () => {
-    // A material reusing a single image as its colour and its ambient occlusion
-    // map is one broken reference to fix, not two to read past.
-    const box = createMeshEntity('box');
-    const scene = sceneWith([box]);
-    const mesh = assertDefined(findComponent(scene, box.entity.id, 'mesh'), 'the box mesh');
-    mesh.material.colorMap = BURNT;
-    mesh.material.aoMap = BURNT;
+    // A mast whose beacon and relay both call by one signal is one broken
+    // reference to fix, not two to read past.
+    const mast = createEntity('Mast', [
+      { ...samples.beaconType.create(), signalId: GONE },
+      { ...samples.relayType.create(), tuning: samples.tuningOf(GONE) },
+    ]);
 
-    expect(findBrokenReferences(registries, scene, KNOWN)).toHaveLength(1);
+    expect(findBrokenReferences(registries, sceneWith([mast]), KNOWN)).toHaveLength(1);
   });
 
   it('reports every entity separately when several name the same missing asset', () => {
-    const one = createEntity('A', [{ ...modelType.create(), assetId: GONE }]);
-    const two = createEntity('B', [{ ...modelType.create(), assetId: GONE }]);
+    const one = calling('A', GONE);
+    const two = calling('B', GONE);
 
     const broken = findBrokenReferences(registries, sceneWith([one, two]), KNOWN);
     expect(broken.map((entry) => entry.entityId).sort()).toEqual(

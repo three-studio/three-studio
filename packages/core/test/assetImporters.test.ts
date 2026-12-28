@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AssetImporter,
   assetDisplayName,
   assetKindForFile,
   assetKindInfo,
@@ -8,16 +9,35 @@ import {
   importPreviewUrl,
   parseImportPreviewUrl,
 } from '../src/assets/import';
-import { GltfImporter } from '../src/assets/import/importers/GltfImporter';
+import { TextureImporter } from '../src/assets/import/importers/TextureImporter';
 import { assertDefined } from '../src/assert';
 import { fixedId } from '../src/ids';
 import type { StagedFile } from '../src/assets/import';
-import { activateCore } from '../src/activate';
 import { createCoreRegistries } from '../src/registries';
 import * as samples from '../../../test/samples/core';
 import { builtInRegistries } from './registries';
 
+/** A second format of the signal's kind, silent as it starts, which takes any `.json` nobody claims by more of its name. */
+class SignalLogImporter extends AssetImporter<ReturnType<typeof samples.signalKind.create>> {
+  readonly id = fixedId('importer', 'test.signal-log');
+  protected readonly definition = samples.signalKind;
+  readonly directory = 'signals';
+  readonly extensions = ['siglog', 'json'];
+  override readonly suffixes = ['.signal.ts'];
+
+  override get label(): string {
+    return 'Signal log';
+  }
+
+  override defaultSettings(fileName: string) {
+    return { ...super.defaultSettings(fileName), level: 0 };
+  }
+}
+
 const registries = builtInRegistries();
+samples.activate(registries);
+registries.importers.register(new SignalLogImporter());
+
 /** The directory and extensions of one kind, which every built-in kind has. */
 const kindInfo = (kind: Parameters<typeof defaultSettings>[1]) =>
   assertDefined(assetKindInfo(registries).get(kind), `the ${kind} kind`);
@@ -28,27 +48,35 @@ describe('the importer registry', () => {
   });
 
   it('resolves the extensions that overlap by order rather than by luck', () => {
-    // `.prefab.json`, `.material.json` and a bare `.json` are all `.json`.
-    // Registration order is the whole answer.
-    expect(assetKindForFile(registries, 'Rock.prefab.json')).toBe('prefab');
-    expect(assetKindForFile(registries, 'Stone.material.json')).toBe('material');
-    expect(assetKindForFile(registries, 'Holo.material.ts')).toBe('material');
-  });
-
-  it('takes a module’s kind by the suffix it says, and every other .json is still a material', () => {
-    const own = builtInRegistries();
+    // `.prefab.json`, `.tuning.json` and a bare `.json` are all `.json`: a
+    // double extension wins, whoever registered first.
+    const own = createCoreRegistries();
+    own.importers.register(new SignalLogImporter());
     samples.activate(own);
     expect(assetKindForFile(own, 'Slow.tuning.json')).toBe('sample.tuning');
-    expect(assetKindForFile(own, 'Stone.material.json')).toBe('material');
-    expect(assetKindForFile(own, 'legacy.json')).toBe('material');
+    expect(assetKindForFile(own, 'legacy.json')).toBe('sample.signal');
 
-    expect(assetDisplayName(own, 'Slow.tuning.json')).toBe('Slow');
-    expect(assetKindInfo(own).get('sample.tuning')?.directory).toBe('tunings');
-    expect(defaultSettings(own, 'sample.tuning')).toEqual({ kind: 'sample.tuning' });
+    expect(assetKindForFile(registries, 'Rock.prefab.json')).toBe('prefab');
+    expect(assetKindForFile(registries, 'Slow.tuning.json')).toBe('sample.tuning');
+    expect(assetKindForFile(registries, 'Horn.signal.ts')).toBe('sample.signal');
+  });
+
+  it('takes a module’s kind by the suffix it says', () => {
+    expect(assetDisplayName(registries, 'Slow.tuning.json')).toBe('Slow');
+    expect(assetKindInfo(registries).get('sample.tuning')?.directory).toBe('tunings');
+    expect(defaultSettings(registries, 'sample.tuning')).toEqual({ kind: 'sample.tuning' });
+  });
+
+  it('is one per format, not one for the kind: each its label, its kind’s unless it says more', () => {
+    expect(importerForFile(registries, 'horn.signal')?.id).toBe('sample.signal');
+    expect(importerForFile(registries, 'horn.siglog')?.id).toBe('test.signal-log');
+    expect(importerForFile(registries, 'horn.signal')?.label).toBe('Signal');
+    expect(importerForFile(registries, 'horn.siglog')?.label).toBe('Signal log');
+    expect(kindInfo('sample.signal')).toMatchObject({ directory: 'signals', extensions: expect.arrayContaining(['signal', 'siglog']) });
   });
 
   it('takes nothing it has no importer for, sidecars included', () => {
-    expect(assetKindForFile(registries, 'tree.glb.meta.json')).toBeUndefined();
+    expect(assetKindForFile(registries, 'horn.signal.meta.json')).toBeUndefined();
     expect(assetKindForFile(registries, 'notes.txt')).toBeUndefined();
     expect(assetKindForFile(registries, 'README')).toBeUndefined();
   });
@@ -59,13 +87,11 @@ describe('the importer registry', () => {
   });
 
   it('lists the kinds in the order their first importer is registered', () => {
-    expect([...assetKindInfo(registries).keys()]).toEqual([
-      'prefab',
-      'material',
-      'model',
-      'texture',
-      'shader',
-    ]);
+    const own = createCoreRegistries();
+    samples.activate(own);
+    own.importers.register(new SignalLogImporter());
+    own.importers.register(new TextureImporter());
+    expect([...assetKindInfo(own).keys()]).toEqual(['sample.signal', 'sample.tuning', 'sample.program', 'texture']);
   });
 
   /*
@@ -75,24 +101,22 @@ describe('the importer registry', () => {
    */
   it('knows no format in registries nobody activated', () => {
     const empty = createCoreRegistries();
-    expect(importerForFile(empty, 'tree.glb')).toBeUndefined();
+    expect(importerForFile(empty, 'brick.png')).toBeUndefined();
     expect(assetKindInfo(empty).size).toBe(0);
-    expect(() => defaultSettings(empty, 'model')).toThrow(/No importer registered/);
+    expect(() => defaultSettings(empty, 'texture')).toThrow(/No importer registered/);
   });
 
   it('refuses a second importer under an id it holds, and keeps the first', () => {
-    const own = createCoreRegistries();
-    activateCore(own);
-    const first = importerForFile(own, 'tree.glb');
+    const first = importerForFile(registries, 'brick.png');
 
-    expect(() => own.importers.register(new GltfImporter())).toThrow('The importer "model.gltf" is already registered.');
-    expect(importerForFile(own, 'tree.glb')).toBe(first);
+    expect(() => registries.importers.register(new TextureImporter())).toThrow('The importer "texture" is already registered.');
+    expect(importerForFile(registries, 'brick.png')).toBe(first);
   });
 
   it('strips a whole compound extension from a display name', () => {
-    expect(assetDisplayName(registries, 'Stone.material.json')).toBe('Stone');
+    expect(assetDisplayName(registries, 'Horn.signal.ts')).toBe('Horn');
     expect(assetDisplayName(registries, 'Rock.prefab.json')).toBe('Rock');
-    expect(assetDisplayName(registries, 'tree.glb')).toBe('tree');
+    expect(assetDisplayName(registries, 'brick.png')).toBe('brick');
     expect(assetDisplayName(registries, 'README')).toBe('README');
   });
 });
@@ -106,6 +130,11 @@ describe('per-format defaults', () => {
     expect(defaultSettings(registries, 'texture', 'sky.hdr')).toMatchObject({ encoding: 'hdr' });
     expect(defaultSettings(registries, 'texture', 'sky.exr')).toMatchObject({ encoding: 'hdr' });
     expect(defaultSettings(registries, 'texture', 'brick.png')).toMatchObject({ encoding: 'sdr' });
+  });
+
+  it('falls back to the first importer of the kind when there is no file name', () => {
+    expect(defaultSettings(registries, 'sample.signal', 'horn.siglog')).toMatchObject({ level: 0 });
+    expect(defaultSettings(registries, 'sample.signal')).toEqual(samples.signalKind.create());
   });
 
   it('gives every registered importer defaults of the kind it claims', () => {
@@ -123,9 +152,9 @@ describe('the preview URL', () => {
     fileName,
     sourcePath: `/tmp/${fileName}`,
     sizeBytes: 0,
-    importerId: fixedId('importer', 'model.fbx'),
-    kind: 'model',
-    formatLabel: 'FBX',
+    importerId: fixedId('importer', 'sample.signal'),
+    kind: 'sample.signal',
+    formatLabel: 'Signal',
     settings: null,
     conflict: null,
     companions: [],

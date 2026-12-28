@@ -2,7 +2,6 @@ import {
   assertDefined,
   cloneSubtree,
   createEntity,
-  createMeshEntity,
   cycles,
   collectDescendants,
   decodeScene,
@@ -23,10 +22,12 @@ import {
   unwrap,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { nest, sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+samples.activate(registries);
 
 /*
  * The hierarchy is stored three times over — `child.entity.parent`, `parent.entity.children[]`
@@ -51,7 +52,7 @@ function pair(): { parent: EntityTemplate; child: EntityTemplate } {
 
 describe('refusing an edit rather than corrupting the tree', () => {
   it('refuses a parent the document does not contain', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const scene = sceneWith([cube]);
 
     // The hierarchy shows rows prefab expansion produced, and their ids
@@ -84,7 +85,7 @@ describe('refusing an edit rather than corrupting the tree', () => {
   });
 
   it('refuses to make an entity its own parent', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const scene = sceneWith([cube]);
 
     expect(reparentEntity(scene, cube.entity.id, cube.entity.id)).toBe(false);
@@ -103,7 +104,7 @@ describe('refusing an edit rather than corrupting the tree', () => {
   });
 
   it('refuses to insert an id the document already holds', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const scene = sceneWith([cube]);
 
     expect(insertEntity(scene, cube)).toBe(false);
@@ -111,7 +112,7 @@ describe('refusing an edit rather than corrupting the tree', () => {
   });
 
   it('refuses to insert under a parent that is not there, and adds nothing', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const scene = sceneWith([]);
 
     expect(insertEntity(scene, cube, fixedId('entity', 'gone'))).toBe(false);
@@ -190,7 +191,7 @@ describe('removing a subtree', () => {
   });
 
   it('refuses an id the document does not hold, and says so', () => {
-    const scene = sceneWith([createMeshEntity('box')]);
+    const scene = sceneWith([samples.boxEntity()]);
     expect(removeSubtree(scene, fixedId('entity', 'gone'))).toEqual([]);
     expect(removeSubtree(scene, fixedId('entity', 'someInstance/root'))).toEqual([]);
   });
@@ -287,7 +288,7 @@ describe('cloning a subtree', () => {
   });
 
   it('copies deeply, so editing the copy does not reach the original', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const scene = sceneWith([cube]);
 
     const copyId = cloneSubtree(scene, cube.entity.id, null, 'Copy');
@@ -311,7 +312,7 @@ describe('validating a document broken by hand', () => {
   });
 
   it('names an entity that is in no list at all', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const scene = sceneWith([cube]);
     scene.rootOrder = [];
 

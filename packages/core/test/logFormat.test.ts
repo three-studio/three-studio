@@ -62,7 +62,7 @@ describe('a console call’s arguments', () => {
     // drawn into a data URL — on each call of a script that logs a transform.
     let calls = 0;
     const heavy = {
-      name: 'mesh',
+      name: 'crate',
       toJSON() {
         calls += 1;
         return 'serialized';
@@ -72,7 +72,7 @@ describe('a console call’s arguments', () => {
     const written = formatLogArgs([heavy, { child: heavy }]);
 
     expect(calls).toBe(0);
-    expect(written).toContain('"name":"mesh"');
+    expect(written).toContain('"name":"crate"');
   });
 
   it('says where an object holds itself', () => {

@@ -6,16 +6,17 @@ import {
   ASSET_META_SUFFIX,
   ASSET_META_VERSION,
   assertDefined,
-  modelKind,
   textureKind,
   type AssetEntry,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { applyAssetSettings, readAssetMeta } from '../../../packages/project/src/assets/assetScan';
 import { scanAssets } from '../../../packages/project/test/scan';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+samples.activate(registries);
 
 /*
  * The asset sidecar. Format 2 added a texture's `encoding`, which is the one
@@ -127,10 +128,10 @@ describe('the asset sidecar', () => {
     const before = await readFile(`${file}${ASSET_META_SUFFIX}`, 'utf8');
 
     // What arrives over IPC is whatever the renderer sent. The kind is the
-    // sidecar's and not the payload's — a `.png` filed as a model would be built
-    // as a mesh on the next load —, and a field its kind refuses is named.
-    await expect(applyAssetSettings(registries, project, path, { ...modelKind.create(), evil: 'rm -rf' })).rejects.toThrow(
-      /settings\.kind: expected "texture", found "model"/,
+    // sidecar's and not the payload's — a `.png` filed as a signal would be read
+    // as one on the next load —, and a field its kind refuses is named.
+    await expect(applyAssetSettings(registries, project, path, { ...samples.signalKind.create(), evil: 'rm -rf' })).rejects.toThrow(
+      /settings\.kind: expected "texture", found "sample\.signal"/,
     );
     await expect(applyAssetSettings(registries, project, path, { ...textureKind.create(), anisotropy: 'lots' })).rejects.toThrow(
       /settings\.anisotropy/,
@@ -139,15 +140,5 @@ describe('the asset sidecar', () => {
 
     await applyAssetSettings(registries, project, path, { ...textureKind.create(), anisotropy: 8 });
     expect(assertDefined((await scanAssets(registries, project)).assets[0], 'the texture').settings).toMatchObject({ anisotropy: 8 });
-  });
-
-  it('gives an OBJ its own format rather than the FBX one', async () => {
-    const project = await mkdtemp(join(tmpdir(), 'studio-sidecar-'));
-    const models = join(project, ASSETS_DIR, 'models');
-    await mkdir(models, { recursive: true });
-    await writeFile(join(models, 'rock.obj'), 'o rock\n', 'utf8');
-
-    const asset = (await scanAssets(registries, project)).assets[0]!;
-    expect(asset.settings).toMatchObject({ kind: 'model', format: { kind: 'obj', computeNormals: true } });
   });
 });

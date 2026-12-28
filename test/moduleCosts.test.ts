@@ -1,4 +1,4 @@
-import { createMeshEntity, fixedId, type EntityId } from '@three-studio/core';
+import { fixedId, type EntityId } from '@three-studio/core';
 import type { RuntimeRegistries, SubsystemDefinition } from '@three-studio/runtime';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { standInForTheBrowser, takeTheBrowserBack } from '../packages/runtime/test/worldRig';
@@ -9,6 +9,7 @@ import { costOf, LINEAR, NOTHING, removalGrowth, type ModuleCost } from './bench
 import { bench as probe } from './probe/bench';
 import { activate as activateProbeCore } from './probe/core';
 import { activate as activateProbeRuntime } from './probe/runtime';
+import * as samples from './samples/core';
 
 /*
  * What each module costs a game, measured alone: the kernel, the module and
@@ -33,20 +34,21 @@ const FLAT = 20_000;
 const measured = await everythingMeasured();
 
 describe('the measure', () => {
-  const meshes: ModuleBench = {
-    unit: () => createMeshEntity('box'),
+  const boxes: ModuleBench = {
+    unit: () => samples.boxEntity(),
     count: { node: 100, app: 0 },
     settleFrames: 1,
     bytesPerFrame: 0,
   };
-  /** A module made of this subsystem alone, which is handed every mesh. */
+  /** A module made of a box and of this subsystem, which is handed every one. */
   const registriesWith = (create: SubsystemDefinition['create']): RuntimeRegistries => {
     const registries = registriesAlone(base.id, measured);
-    registries.subsystems.register({ id: fixedId('subsystem', 'test.made-up'), order: 100, mounts: ['mesh'], create });
+    registries.components.register(samples.boxType);
+    registries.subsystems.register({ id: fixedId('subsystem', 'test.made-up'), order: 100, mounts: ['sample.box'], create });
     return registries;
   };
   const costOfSubsystem = (create: SubsystemDefinition['create'], held?: () => number): Promise<ModuleCost> =>
-    costOf(registriesWith(create), { ...meshes, ...(held && { held }) });
+    costOf(registriesWith(create), { ...boxes, ...(held && { held }) });
 
   it('finds nothing in a quiet module', async () => {
     const kept = new Set<object>();
@@ -77,7 +79,7 @@ describe('the measure', () => {
   it('finds what a module keeps of what it is asked to give back', async () => {
     const kept: object[] = [];
     const cost = await costOfSubsystem(
-      () => ({ mount: (entityId) => void kept.push({ entityId }), dispose() {} }),
+      () => ({ mount: (_, component) => void kept.push(component), dispose() {} }),
       () => kept.length,
     );
     expect(cost.keptByRound).toBeGreaterThan(FLAT);
@@ -91,7 +93,7 @@ describe('the measure', () => {
       unmount: (entityId) => void (kept = kept.filter((other) => other !== entityId)),
       dispose() {},
     }));
-    expect(await removalGrowth(registries, meshes)).toBeGreaterThan(LINEAR);
+    expect(await removalGrowth(registries, boxes)).toBeGreaterThan(LINEAR);
   });
 });
 

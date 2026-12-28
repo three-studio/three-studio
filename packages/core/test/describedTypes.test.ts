@@ -2,12 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   componentAssets,
   createEntity,
-  createLight,
   createPrefabInstance,
   decodeScene,
   findComponent,
   fixedId,
-  modelType,
   prefabInstanceType,
   renameEntityReferences,
   serializeScene,
@@ -67,8 +65,8 @@ describe('a prefab instance', () => {
 });
 
 describe('the references of every type', () => {
-  it('read `null` as none in each of the three slots that held `\'\'`', () => {
-    for (const component of [modelType.create(), samples.runnerType.create(), prefabInstanceType.create()]) {
+  it('read `null` as none in a slot nothing fills', () => {
+    for (const component of [samples.beaconType.create(), samples.runnerType.create(), prefabInstanceType.create()]) {
       expect(componentAssets(registries, component)[0]).toBeNull();
     }
   });
@@ -84,7 +82,7 @@ describe('the references of every type', () => {
     const components: ComponentDoc[] = [
       { ...samples.relayType.create(), targetId: frame },
       { ...samples.runnerType.create(), values: { target: lamp, label: 'hello', speed: 2 } },
-      { ...createLight('point') },
+      samples.beaconType.create(),
     ];
 
     const renamed = renameEntityReferences(registries, components, rename);

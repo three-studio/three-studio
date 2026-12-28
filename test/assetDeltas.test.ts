@@ -1,11 +1,12 @@
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assertDefined, createAssetId, createMaterial, createMeshEntity, materialKind, prefabKind, textureKind } from '@three-studio/core';
+import { assertDefined, createAssetId, prefabKind, textureKind } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import { builtInRegistries } from '../apps/desktop/test/registries';
 import { prefabWith } from '../packages/core/test/fixtures';
 import { createAssetsService } from '../packages/editor/src/services/createAssetsService';
+import * as samples from './samples/core';
 import { openStudio } from './studio';
 
 /*
@@ -18,12 +19,19 @@ import { openStudio } from './studio';
  * the other's until it happened to do the same.
  */
 
+/** Registries of their own, for the project and for each window of it: the kernel's, and the samples'. */
+function registriesWithSamples() {
+  const registries = builtInRegistries();
+  samples.activate(registries);
+  return registries;
+}
+
 /** A new project, open, and as many windows on it as are asked for, each with its assets service over its own client. */
 async function studio() {
-  const { path, told, openBridge } = await openStudio(builtInRegistries());
+  const { path, told, openBridge } = await openStudio(registriesWithSamples());
   const openWindow = async () => {
     const { bridge, calls } = openBridge();
-    const assets = createAssetsService(builtInRegistries(), bridge);
+    const assets = createAssetsService(registriesWithSamples(), bridge);
     await assets.refresh();
     expect(assets.store.getState().error).toBeNull();
     return { assets, bridge, calls };
@@ -71,17 +79,17 @@ describe('two windows on one project', () => {
     expect(renamed.manifest.folders).toContain('textures/bricks');
     expect(second.assets.byId(brick)?.path).toBe('assets/textures/bricks/brick.png');
 
-    // A material and a prefab made, then written again — from the other window.
-    const stone = createAssetId();
-    await first.assets.createDocument(materialKind, 'Stone', createMaterial('#777777'), stone);
-    const box = createMeshEntity('box');
+    // A tuning and a prefab made, then written again — from the other window.
+    const slow = createAssetId();
+    await first.assets.createDocument(samples.tuningKind, 'Slow', samples.tuningOf(null), slow);
+    const box = samples.boxEntity();
     const crate = { ...prefabWith('Crate', [box], box.entity.id), id: createAssetId() };
     await first.assets.createDocument(prefabKind, 'Crate', crate, crate.id);
     await both();
     expect(second.assets.library(prefabKind).documents.get(crate.id)?.name).toBe('Crate');
-    await second.assets.saveDocument(materialKind, stone, createMaterial('#ff0000'));
+    await second.assets.saveDocument(samples.tuningKind, slow, { ...samples.tuningOf(null), gain: 0.25 });
     await first.assets.reached(assertDefined(told.at(-1), 'the save').number);
-    expect(first.assets.library(materialKind).documents.get(stone)?.color).toBe('#ff0000');
+    expect(first.assets.library(samples.tuningKind).documents.get(slow)?.gain).toBe(0.25);
 
     // Settings applied: both load the texture again.
     await first.assets.setSettings(brick, { ...textureKind.create(), anisotropy: 8 });
@@ -89,10 +97,10 @@ describe('two windows on one project', () => {
     expect(second.assets.byId(brick)?.settings).toMatchObject({ anisotropy: 8 });
 
     // An asset removed.
-    await first.assets.remove(assertDefined(first.assets.byId(stone), 'the material').path);
+    await first.assets.remove(assertDefined(first.assets.byId(slow), 'the tuning').path);
     const left = await both();
     expect(left.manifest.assets.map((asset) => asset.id).sort()).toEqual([brick, crate.id].sort());
-    expect(left.documents.get('material')?.size).toBe(0);
+    expect(left.documents.get('sample.tuning')?.size).toBe(0);
 
     for (const { assets, calls } of [first, second]) {
       expect(assets.store.getState().error).toBeNull();
@@ -105,7 +113,7 @@ describe('two windows on one project', () => {
   it('read a third opened later as they stand, whatever came before it', async () => {
     const { told, openWindow } = await studio();
     const first = await openWindow();
-    await first.assets.createDocument(materialKind, 'Stone', createMaterial('#777777'), createAssetId());
+    await first.assets.createDocument(samples.tuningKind, 'Slow', samples.tuningOf(null), createAssetId());
 
     const late = await openWindow();
     expect(late.assets.store.getState().manifest).toEqual(first.assets.store.getState().manifest);

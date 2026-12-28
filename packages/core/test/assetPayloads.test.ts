@@ -20,6 +20,7 @@ import {
   type Decoded,
   type ImportSessionState,
 } from '../src/index';
+import * as samples from '../../../test/samples/core';
 import { builtInRegistries } from './registries';
 
 /*
@@ -30,9 +31,10 @@ import { builtInRegistries } from './registries';
  */
 
 const registries = builtInRegistries();
+samples.activate(registries);
 
-/** Every importer's settings for a file it claims: a sample of each kind, and of each model format. */
-const samples: readonly AssetSettings[] = registries.importers
+/** Every importer's settings for a file it claims: some of each kind. */
+const imported: readonly AssetSettings[] = registries.importers
   .values()
   .map((importer) => defaultSettings(registries, importer.kind, `sample.${importer.suffixes[0] ?? importer.extensions[0] ?? ''}`));
 
@@ -59,26 +61,20 @@ function entry(settings: AssetSettings): AssetEntry {
 }
 
 describe('the asset settings', () => {
-  it('covers every kind and every model format', () => {
-    const formats = samples.flatMap((settings) => (settings.kind === 'model' ? [settings.format.kind] : []));
-    expect(new Set(samples.map((settings) => settings.kind)).size).toBe(5);
-    expect(new Set(formats)).toEqual(new Set(['fbx', 'gltf', 'obj']));
+  it('covers every kind', () => {
+    expect(new Set(imported.map((settings) => settings.kind))).toEqual(new Set(registries.assetKinds.values().map(({ id }) => id)));
   });
 
   it('reads back each importer\'s, as itself', () => {
-    for (const settings of samples) expect(decodeAssetSettings(registries, crossed(settings))).toEqual({ ok: true, value: settings });
+    for (const settings of imported) expect(decodeAssetSettings(registries, crossed(settings))).toEqual({ ok: true, value: settings });
   });
 
-  it('refuses a kind or a format it does not know in one line, and a field of another variant', () => {
+  it('refuses a kind it does not know in one line, and a field of another kind', () => {
     expect(faults(decodeAssetSettings(registries, { kind: 'video' }, ['settings']))).toEqual([
       'settings.kind: expected a registered asset kind, found "video"',
     ]);
-    const model = samples.find((settings) => settings.kind === 'model');
-    expect(faults(decodeAssetSettings(registries, { ...model, format: { kind: 'blend' } }))).toEqual([
-      'format.kind: expected one of "gltf", "fbx", "obj", found "blend"',
-    ]);
-    const texture = samples.find((settings) => settings.kind === 'texture');
-    expect(faults(decodeAssetSettings(registries, { ...texture, kind: 'shader', stage: 'render' }))).toContain(
+    const texture = imported.find((settings) => settings.kind === 'texture');
+    expect(faults(decodeAssetSettings(registries, { ...texture, ...samples.signalKind.create() }))).toContain(
       'colorSpace: is no field this build reads',
     );
   });
@@ -86,7 +82,7 @@ describe('the asset settings', () => {
 
 describe('the asset payloads', () => {
   it('reads back a manifest and an import result, as themselves', () => {
-    const assets = samples.map(entry);
+    const assets = imported.map(entry);
     const refused = [{ path: 'assets/a.png.meta.json', diagnostics: [{ code: 'field.invalid' as const, message: 'm', path: ['settings'] }] }];
     const manifest = { version: ASSET_MANIFEST_VERSION, assets, folders: ['models', 'models/props'], refused };
     const json = unwrap(decodeAssetManifestJson(crossed(manifest)), 'the manifest');
@@ -98,7 +94,7 @@ describe('the asset payloads', () => {
   });
 
   it('refuses a wrong value at its path', () => {
-    const asset = { ...entry(samples[0] ?? { kind: 'prefab' }), id: '', sizeBytes: 'big', settings: 3 };
+    const asset = { ...entry(imported[0] ?? { kind: 'prefab' }), id: '', sizeBytes: 'big', settings: 3 };
     expect(faults(decodeAssetManifestJson({ version: 1, assets: [asset], folders: [3], refused: [] }))).toEqual([
       'assets.0.id: expected an asset id, found ""',
       'assets.0.sizeBytes: expected a finite number, found "big"',
@@ -126,19 +122,19 @@ describe('the asset payloads', () => {
 describe('an import session', () => {
   const session: ImportSessionState = {
     sessionId: 's1',
-    folder: 'models',
+    folder: 'signals',
     files: [
       {
         id: 'f1',
-        fileName: 'crate.fbx',
-        sourcePath: '/in/crate.fbx',
+        fileName: 'horn.signal',
+        sourcePath: '/in/horn.signal',
         sizeBytes: 10,
-        importerId: fixedId('importer', 'fbx'),
-        kind: 'model',
-        formatLabel: 'FBX',
-        settings: defaultSettings(registries, 'model', 'crate.fbx'),
-        conflict: { kind: 'duplicate', existingPath: 'assets/crate.fbx', existingId: 'a1' },
-        companions: ['crate.png'],
+        importerId: fixedId('importer', 'sample.signal'),
+        kind: 'sample.signal',
+        formatLabel: 'Signal',
+        settings: defaultSettings(registries, 'sample.signal', 'horn.signal'),
+        conflict: { kind: 'duplicate', existingPath: 'assets/horn.signal', existingId: 'a1' },
+        companions: ['horn.png'],
       },
       {
         id: 'f2',
@@ -158,7 +154,7 @@ describe('an import session', () => {
   it('reads back as itself, and a plan item too', () => {
     const json = unwrap(decodeImportSessionState(crossed(session)), 'the session');
     expect(readImportSession(registries, json)).toEqual({ ok: true, value: session });
-    const item = { fileId: 'f1', folder: 'models', fileName: 'crate.fbx', settings: defaultSettings(registries, 'model', 'crate.fbx') };
+    const item = { fileId: 'f1', folder: 'signals', fileName: 'horn.signal', settings: defaultSettings(registries, 'sample.signal', 'horn.signal') };
     expect(decodeImportPlanItem(crossed(item))).toEqual({ ok: true, value: item });
   });
 
@@ -173,9 +169,9 @@ describe('an import session', () => {
 
   it("refuses a staged file's settings its kind refuses, where the registries are", () => {
     const json = unwrap(decodeImportSessionState(crossed(session)), 'the session');
-    const first = assertDefined(json.files[0], 'the staged model');
+    const first = assertDefined(json.files[0], 'the staged signal');
     const second = assertDefined(json.files[1], 'the staged text file');
-    const files = [second, { ...first, settings: { ...first.settings, scale: 'big' } }];
-    expect(faults(readImportSession(registries, { ...json, files }))).toEqual(['files.1.settings.scale: expected a finite number, found "big"']);
+    const files = [second, { ...first, settings: { ...first.settings, level: 'loud' } }];
+    expect(faults(readImportSession(registries, { ...json, files }))).toEqual(['files.1.settings.level: expected a finite number, found "loud"']);
   });
 });

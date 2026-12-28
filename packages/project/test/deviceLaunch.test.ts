@@ -5,7 +5,6 @@ import {
   ASSETS_DIR,
   LAUNCH_SNAPSHOT_VERSION,
   assertDefined,
-  createMeshEntity,
   decodeScene,
   encodeLaunchSnapshot,
   fixedId,
@@ -13,6 +12,7 @@ import {
   type ReceivedLaunch,
   unwrap,
   receiveLaunch,
+  writeDocument,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import * as samples from '../../../test/samples/core';
@@ -66,9 +66,7 @@ async function snapshot(target: Project): Promise<ReceivedLaunch> {
   const opened = await target.load(null);
   const entry = assertDefined(opened.scenes[0], 'the project’s scene');
   const scene = unwrap(decodeScene(registries, opened.sceneJson), 'Scene file');
-  const crate = createMeshEntity('box');
-  crate.entity.name = 'Unsaved Crate';
-  insertEntity(scene, crate);
+  insertEntity(scene, samples.boxEntity('Unsaved Crate'));
   return receiveLaunch(
     registries,
     encodeLaunchSnapshot(registries, {
@@ -112,7 +110,7 @@ describe('a launch', () => {
     expect(launch.manifest).toEqual(expected);
     expect(expected.title).toBe('Races');
     // From the window's memory: the project on disk has no such file.
-    expect(launch.manifest.libraries).toEqual({ 'sample.tuning': { slow: { version: 1, material: MUTED } } });
+    expect(launch.manifest.libraries).toEqual({ 'sample.tuning': { slow: JSON.parse(writeDocument(registries, samples.tuningKind, MUTED)) } });
     expect(launch.scenes).toEqual(scenes);
   });
 

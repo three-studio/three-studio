@@ -129,7 +129,7 @@ export function settingsWith(...overrides: readonly (readonly [Setting<unknown>,
   return overrides.reduce((values, [setting, value]) => unwrap(values.set(setting, value), setting.id), noOverrides());
 }
 
-/** One kind's documents as a table of libraries holds them: `new Map([held(materialKind, stones)])`. */
+/** One kind's documents as a table of libraries holds them: `new Map([held(tuningKind, tunings)])`. */
 export function held<D>(kind: LibraryKind<D>, documents: ReadonlyMap<AssetId, D>): readonly [AssetKind, HeldDocuments] {
   return [kind.id, { format: assertDefined(kind.library, `the "${kind.id}" kind's library`), documents }];
 }

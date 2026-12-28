@@ -4,11 +4,8 @@ import {
   assertDefined,
   componentsOf,
   componentsOfType,
-  createLight,
-  createLightEntity,
   insertEntity,
   createEntity,
-  createMeshEntity,
   createPrefabInstance,
   decodePrefab,
   expandPrefabs,
@@ -59,13 +56,13 @@ const AIM = fixedId('asset', 'aim');
 const TREE = fixedId('asset', 'tree');
 const LAMP = fixedId('asset', 'lamp');
 const ROOM = fixedId('asset', 'room');
+const HORN = fixedId('asset', 'horn');
+const BELL = fixedId('asset', 'bell');
 
 /** A trunk with one branch, so parenting inside the prefab is exercised. */
 function treePrefab(): PrefabDoc {
-  const trunk = createMeshEntity('cylinder');
-  trunk.entity.name = 'Trunk';
-  const leaves = createMeshEntity('sphere');
-  leaves.entity.name = 'Leaves';
+  const trunk = samples.boxEntity('Trunk');
+  const leaves = samples.boxEntity('Leaves');
   leaves.entity.parent = trunk.entity.id;
   leaves.entity.transform.position = [0, 2, 0];
   trunk.entity.children = [leaves.entity.id];
@@ -109,8 +106,8 @@ describe('a prefab as text', () => {
     // Sorting it again changes nothing, and it lists the types it holds a
     // component of, each with its version, as a scene's file does.
     expect(text).toBe(stableJson(JSON.parse(text)));
-    expect(JSON.parse(text).componentVersions).toEqual({ mesh: 1 });
-    expect(Object.keys(JSON.parse(text).components)).toEqual(['mesh']);
+    expect(JSON.parse(text).componentVersions).toEqual({ 'sample.box': 1 });
+    expect(Object.keys(JSON.parse(text).components)).toEqual(['sample.box']);
     expect(readPrefab(text)).toEqual(prefab);
     expect(writeDocument(registries, prefabKind, readPrefab(text))).toBe(text);
   });
@@ -158,15 +155,17 @@ describe('a prefab as text', () => {
   });
 
   it('refuses a type written at another version, as a scene does', () => {
-    const lamp = createLightEntity('point');
+    const lamp = samples.beaconEntity();
     const file = JSON.parse(writeDocument(registries, prefabKind, prefabWith('Lamp', [lamp], lamp.entity.id)));
-    file.componentVersions.light = 2;
+    file.componentVersions['sample.beacon'] = 2;
 
-    expect(where(readDocument(registries, prefabKind, JSON.stringify(file), LAMP))).toEqual(['type.version componentVersions.light']);
+    expect(where(readDocument(registries, prefabKind, JSON.stringify(file), LAMP))).toEqual([
+      'type.version componentVersions.sample.beacon',
+    ]);
   });
 
   it('keeps a type no module here defines, at its version, and writes both back byte for byte', () => {
-    const trunk = createMeshEntity('cylinder');
+    const trunk = samples.boxEntity();
     const file = JSON.parse(writeDocument(registries, prefabKind, prefabWith('Tree', [trunk], trunk.entity.id)));
     file.components['plugin.sway'] = { [trunk.entity.id]: { 'sway-1': { id: 'sway-1', type: 'plugin.sway', gust: 2 } } };
     file.componentVersions['plugin.sway'] = 4;
@@ -243,7 +242,7 @@ describe('prefab expansion', () => {
     const prefab = treePrefab();
     putComponent(prefab, prefab.root, samples.beaconType.create());
     const trunkParts = componentsOf(registries, prefab, prefab.root);
-    const mesh = assertDefined(trunkParts[0], 'the trunk\'s mesh');
+    const box = assertDefined(trunkParts[0], 'the trunk\'s box');
     const beacon = assertDefined(trunkParts[1], 'the trunk\'s beacon');
 
     const host = instanceOf(prefab);
@@ -256,10 +255,10 @@ describe('prefab expansion', () => {
 
     // By id, so this lands on the beacon however the prefab is reordered
     // later. Keyed by position, inserting anything before it moved the override
-    // onto the mesh.
+    // onto the box.
     const parts = componentsOf(registries, scene, built.id);
     expect(parts.find((c) => c.id === beacon.id)).toMatchObject({ type: 'sample.beacon', strength: 0.2 });
-    expect(parts.find((c) => c.id === mesh.id)?.type).toBe('mesh');
+    expect(parts.find((c) => c.id === box.id)?.type).toBe('sample.box');
   });
 
   it('does not apply an override that no longer fits its component, and keeps it as written', () => {
@@ -306,53 +305,54 @@ describe('prefab expansion', () => {
 
   it('changes a field by its path and follows the prefab around it, where one held whole, as they were before, follows nothing', () => {
     const prefab = treePrefab();
-    const trunk = assertDefined(findComponent(prefab, prefab.root, 'mesh'), "the trunk's mesh");
+    const relay = samples.relayType.create();
+    putComponent(prefab, prefab.root, relay);
     const placed = (said: Record<string, unknown>) => {
       const host = createEntity('Tree', [
-        { ...createPrefabInstance(PREFAB_1), overrides: { [prefab.root]: { components: { [trunk.id]: said } } } },
+        { ...createPrefabInstance(PREFAB_1), overrides: { [prefab.root]: { components: { [relay.id]: said } } } },
       ]);
       const { scene } = expandPrefabs(registries, sceneWith([host]), library(prefab));
-      return findComponent(scene, instancedId(host.entity.id, prefab.root), 'mesh');
+      return findComponent(scene, instancedId(host.entity.id, prefab.root), 'sample.relay');
     };
-    const whole = { ...trunk.material, color: '#ff0000' };
-    // The prefab's author polishes it, after both were recorded.
-    const polished = { ...trunk.material, roughness: 0.1 };
-    putComponent(prefab, prefab.root, { ...trunk, material: polished });
+    const whole = { ...relay.tuning, gain: 2 };
+    // The prefab's author gives it a signal, after both were recorded.
+    const signalled = { ...relay.tuning, signalId: HORN };
+    putComponent(prefab, prefab.root, { ...relay, tuning: signalled });
 
-    expect(placed({ 'material.color': '#ff0000' })).toEqual({ ...trunk, material: { ...polished, color: '#ff0000' } });
-    expect(placed({ material: whole })).toEqual({ ...trunk, material: whole });
+    expect(placed({ 'tuning.gain': 2 })).toEqual({ ...relay, tuning: { ...signalled, gain: 2 } });
+    expect(placed({ tuning: whole })).toEqual({ ...relay, tuning: whole });
     // Edited since, it is still whole, and the edit over it.
-    expect(placed({ material: whole, 'material.metalness': 1 })).toEqual({ ...trunk, material: { ...whole, metalness: 1 } });
+    expect(placed({ tuning: whole, 'tuning.signalId': BELL })).toEqual({ ...relay, tuning: { ...whole, signalId: BELL } });
   });
 
   it('follows the component it names when the prefab is reordered', () => {
     const prefab = treePrefab();
-    putComponent(prefab, prefab.root, samples.beaconType.create());
-    const beacon = assertDefined(componentsOf(registries, prefab, prefab.root)[1], 'the trunk\'s beacon');
+    putComponent(prefab, prefab.root, samples.relayType.create());
+    const relay = assertDefined(componentsOf(registries, prefab, prefab.root)[1], 'the trunk\'s relay');
 
     const host = instanceOf(prefab);
     (host.components[0] as PrefabInstanceComponent).overrides = {
-      [prefab.root]: { components: { [beacon.id]: { strength: 0.2 } } },
+      [prefab.root]: { components: { [relay.id]: { tuningId: HORN } } },
     };
 
     // The author adds another component before it, which used to slide every override of
     // every instance one place along when they were named by position.
-    putComponent(prefab, prefab.root, createLight('point'));
+    putComponent(prefab, prefab.root, samples.beaconType.create());
 
     const { scene } = expandPrefabs(registries, sceneWith([host]), library(prefab));
     const built = assertDefined(scene.entities.get(instancedId(host.entity.id, prefab.root)), 'the placed trunk');
 
     const parts = componentsOf(registries, scene, built.id);
-    expect(parts.find((c) => c.id === beacon.id)).toMatchObject({ strength: 0.2 });
-    expect(parts.find((c) => c.type === 'sample.beacon')).toBeDefined();
-    expect(parts.find((c) => c.type === 'mesh')).not.toMatchObject({ strength: 0.2 });
+    expect(parts.find((c) => c.id === relay.id)).toMatchObject({ tuningId: HORN });
+    expect(parts.find((c) => c.type === 'sample.relay')).toBeDefined();
+    expect(parts.find((c) => c.type === 'sample.box')).not.toMatchObject({ tuningId: HORN });
   });
 
   it('drops an override whose component no longer exists', () => {
     const prefab = treePrefab();
     const host = instanceOf(prefab);
     (host.components[0] as PrefabInstanceComponent).overrides = {
-      [prefab.root]: { components: { [fixedId('component', 'gone-long-ago')]: { castShadow: false } } },
+      [prefab.root]: { components: { [fixedId('component', 'gone-long-ago')]: { strength: 0.2 } } },
     };
 
     // The prefab was restructured after the override was recorded. Unity has
@@ -393,15 +393,15 @@ describe('prefab expansion', () => {
     const second = expandPrefabs(registries, scene, library(prefab), first);
 
     const id = instancedId(host.entity.id, prefab.root);
-    const placed = componentsOfType(first.scene, 'mesh').get(id);
+    const placed = componentsOfType(first.scene, 'sample.box').get(id);
     expect(placed?.size).toBe(1);
-    expect(componentsOfType(second.scene, 'mesh').get(id)).toBe(placed);
+    expect(componentsOfType(second.scene, 'sample.box').get(id)).toBe(placed);
   });
 
   it('writes into no table the scene owns', () => {
     const prefab = treePrefab();
     const host = instanceOf(prefab);
-    const own = createMeshEntity('box');
+    const own = samples.boxEntity();
     const scene = sceneWith([host, own]);
 
     const { scene: expanded } = expandPrefabs(registries, scene, library(prefab));
@@ -409,25 +409,25 @@ describe('prefab expansion', () => {
     // The expansion adds what the instance produced to a copy of each table. Added
     // to the scene's own, it would reach the document the author edits, and the
     // next save would write the placed copies out as if they had been drawn.
-    expect(componentsOfType(expanded, 'mesh').size).toBe(3);
-    expect([...componentsOfType(scene, 'mesh').keys()]).toEqual([own.entity.id]);
-    expect(componentsOfType(expanded, 'mesh')).not.toBe(componentsOfType(scene, 'mesh'));
+    expect(componentsOfType(expanded, 'sample.box').size).toBe(3);
+    expect([...componentsOfType(scene, 'sample.box').keys()]).toEqual([own.entity.id]);
+    expect(componentsOfType(expanded, 'sample.box')).not.toBe(componentsOfType(scene, 'sample.box'));
     // And what the scene holds is the very same inner table, not a copy.
-    expect(componentsOfType(expanded, 'mesh').get(own.entity.id)).toBe(componentsOfType(scene, 'mesh').get(own.entity.id));
+    expect(componentsOfType(expanded, 'sample.box').get(own.entity.id)).toBe(componentsOfType(scene, 'sample.box').get(own.entity.id));
   });
 
-  it('puts the lights a prefab places in the expanded scene\'s tables, where the editor looks for one', () => {
-    const lamp = createLightEntity('point');
+  it('puts what a prefab places in the expanded scene\'s tables, where whoever looks for a type finds it', () => {
+    const lamp = samples.beaconEntity();
     const prefab = prefabWith('Lamp', [lamp], lamp.entity.id);
     const host = createEntity('Lamp', [createPrefabInstance(PREFAB_1)]);
     const scene = sceneWith([host]);
 
     const { scene: expanded } = expandPrefabs(registries, scene, library(prefab));
 
-    // A level whose lights all come from instances has none in the document, and
-    // the editor's default pair is switched off by asking the expanded scene.
-    expect(componentsOfType(scene, 'light').size).toBe(0);
-    expect(componentsOfType(expanded, 'light').size).toBe(1);
+    // A level whose beacons all come from instances has none in the document:
+    // whether a scene has any is asked of the expanded one.
+    expect(componentsOfType(scene, 'sample.beacon').size).toBe(0);
+    expect(componentsOfType(expanded, 'sample.beacon').size).toBe(1);
   });
 
   it('rebuilds an instance whose overrides changed', () => {
@@ -451,48 +451,48 @@ describe('prefab expansion', () => {
  * function, so that the two cannot disagree about what an override means.
  */
 describe('folding one override into an entity', () => {
-  /** A copy of a prefab's root, and the mesh and the beacon it holds. */
+  /** A copy of a prefab's root, and the box and the beacon it holds. */
   function lit() {
     const prefab = treePrefab();
     putComponent(prefab, prefab.root, samples.beaconType.create());
-    const [mesh, beacon] = componentsOf(registries, prefab, prefab.root);
+    const [box, beacon] = componentsOf(registries, prefab, prefab.root);
     return {
       entity: structuredClone(assertDefined(prefab.entities.get(prefab.root), 'the prefab root')),
-      mesh: assertDefined(mesh, 'its mesh'),
+      box: assertDefined(box, 'its box'),
       beacon: assertDefined(beacon, 'its beacon'),
     };
   }
 
   it('reaches the component it names, and no other', () => {
-    const { entity, mesh, beacon } = lit();
+    const { entity, box, beacon } = lit();
 
-    const folded = applyPrefabOverride(registries, entity, [mesh, beacon], { components: { [beacon.id]: { strength: 0.2 } } });
+    const folded = applyPrefabOverride(registries, entity, [box, beacon], { components: { [beacon.id]: { strength: 0.2 } } });
 
     expect(folded.find((component) => component.id === beacon.id)).toMatchObject({ type: 'sample.beacon', strength: 0.2 });
     // The very same object: nothing named it.
-    expect(folded.find((component) => component.id === mesh.id)).toBe(mesh);
+    expect(folded.find((component) => component.id === box.id)).toBe(box);
   });
 
   it('drops an override that names a component the prefab lost', () => {
-    const { entity, mesh, beacon } = lit();
+    const { entity, box, beacon } = lit();
 
-    const folded = applyPrefabOverride(registries, entity, [mesh, beacon], {
+    const folded = applyPrefabOverride(registries, entity, [box, beacon], {
       components: { [fixedId('component', 'lost-long-ago')]: { strength: 0.2 } },
     });
 
     // Not an error and not a new component: the prefab was restructured after
     // the override was recorded, and forgetting it is the answer Unity gives.
-    expect(folded).toEqual([mesh, beacon]);
+    expect(folded).toEqual([box, beacon]);
   });
 
   it('never lets an override change the id it is looked up by', () => {
-    const { entity, mesh, beacon } = lit();
+    const { entity, box, beacon } = lit();
 
-    const folded = applyPrefabOverride(registries, entity, [mesh, beacon], {
+    const folded = applyPrefabOverride(registries, entity, [box, beacon], {
       components: { [beacon.id]: { id: 'somebody-else', strength: 0.2 } },
     });
 
-    expect(folded.map((component) => component.id)).toEqual([mesh.id, beacon.id]);
+    expect(folded.map((component) => component.id)).toEqual([box.id, beacon.id]);
   });
 });
 
@@ -503,8 +503,7 @@ describe('folding one override into an entity', () => {
 describe('nested prefabs', () => {
   /** A room holding one instance of the tree prefab. */
   function roomPrefab(): PrefabDoc {
-    const floor = createMeshEntity('plane');
-    floor.entity.name = 'Floor';
+    const floor = samples.boxEntity('Floor');
     const planted = createEntity('Planted tree', [
       createPrefabInstance(PREFAB_1),
     ]);
@@ -606,8 +605,7 @@ describe('nested prefabs', () => {
 describe('references inside a prefab', () => {
   /** A turret, and under it the brain whose program aims it. */
   function tankPrefab() {
-    const turret = createMeshEntity('box');
-    turret.entity.name = 'Turret';
+    const turret = samples.boxEntity('Turret');
     const runner = { ...samples.runnerType.create(), programId: AIM, values: { target: turret.entity.id, speed: 3 } };
     const brain = createEntity('Brain', [runner]);
     nest(turret, brain);
@@ -668,8 +666,7 @@ describe('references inside a prefab', () => {
   });
 
   it('a component in a prefab names the copy of the entity it names', () => {
-    const frame = createMeshEntity('box');
-    frame.entity.name = 'Frame';
+    const frame = samples.boxEntity('Frame');
     const door = createEntity('Door', [{ ...samples.relayType.create(), targetId: frame.entity.id }]);
     frame.entity.children = [door.entity.id];
     door.entity.parent = frame.entity.id;
@@ -691,8 +688,7 @@ describe('references inside a prefab', () => {
     // itself holds is a reference to one of its entities.
     const trunk = assertDefined(scene.entities.get(instancedId(host.entity.id, prefab.root)), 'the placed trunk');
     expect(trunk.name).toBe('Trunk');
-    const mesh = componentsOf(registries, scene, trunk.id)[0] as { material: { color: string } };
-    expect(mesh.material.color).toMatch(/^#/);
+    expect(findComponent(scene, trunk.id, 'sample.box')?.color).toMatch(/^#/);
   });
 });
 
@@ -751,9 +747,9 @@ describe('reading an expanded id', () => {
 
 describe('creating a prefab from a scene', () => {
   it('takes the sub-tree and resets the root transform', () => {
-    const trunk = createMeshEntity('cylinder');
+    const trunk = samples.boxEntity();
     trunk.entity.transform.position = [7, 0, 3];
-    const leaves = createMeshEntity('sphere');
+    const leaves = samples.boxEntity();
     leaves.entity.parent = trunk.entity.id;
     trunk.entity.children = [leaves.entity.id];
 
@@ -768,19 +764,19 @@ describe('creating a prefab from a scene', () => {
   });
 
   it('carries the components of the entities it takes, and nobody else\'s', () => {
-    const trunk = createMeshEntity('cylinder');
-    const leaves = createMeshEntity('sphere');
+    const trunk = samples.boxEntity();
+    const leaves = samples.boxEntity();
     leaves.entity.parent = trunk.entity.id;
     trunk.entity.children = [leaves.entity.id];
-    const outsider = createMeshEntity('box');
+    const outsider = samples.boxEntity();
     const scene = sceneWith([trunk, leaves, outsider]);
 
     const prefab = prefabFromEntities('Tree', scene, trunk.entity.id);
 
-    expect([...componentsOfType(prefab, 'mesh').keys()].sort()).toEqual([trunk.entity.id, leaves.entity.id].sort());
+    expect([...componentsOfType(prefab, 'sample.box').keys()].sort()).toEqual([trunk.entity.id, leaves.entity.id].sort());
     // Copies, so editing the prefab does not edit the scene it was made from.
-    expect(componentsOfType(prefab, 'mesh').get(trunk.entity.id)).not.toBe(componentsOfType(scene, 'mesh').get(trunk.entity.id));
-    expect(componentsOfType(prefab, 'mesh').get(trunk.entity.id)).toEqual(componentsOfType(scene, 'mesh').get(trunk.entity.id));
+    expect(componentsOfType(prefab, 'sample.box').get(trunk.entity.id)).not.toBe(componentsOfType(scene, 'sample.box').get(trunk.entity.id));
+    expect(componentsOfType(prefab, 'sample.box').get(trunk.entity.id)).toEqual(componentsOfType(scene, 'sample.box').get(trunk.entity.id));
   });
 });
 
@@ -858,7 +854,7 @@ describe('editing a prefab as a scene', () => {
     expect(back.name).toBe(prefab.name);
     expect(back.root).toBe(prefab.root);
     expect([...back.entities.keys()].sort()).toEqual([...prefab.entities.keys()].sort());
-    expect([...componentsOfType(back, 'mesh').keys()].sort()).toEqual([...componentsOfType(prefab, 'mesh').keys()].sort());
+    expect([...componentsOfType(back, 'sample.box').keys()].sort()).toEqual([...componentsOfType(prefab, 'sample.box').keys()].sort());
   });
 
   it('shares no table with the prefab it was lifted from', () => {
@@ -867,15 +863,15 @@ describe('editing a prefab as a scene', () => {
 
     // Prefab Mode edits the scene; the asset on disk and in the library is what
     // every instance expands from, and is replaced only when the session ends.
-    asScene.components.get('mesh')?.clear();
+    asScene.components.get('sample.box')?.clear();
 
-    expect(componentsOfType(prefab, 'mesh').size).toBe(2);
+    expect(componentsOfType(prefab, 'sample.box').size).toBe(2);
   });
 
   it('carries an entity added while editing', () => {
     const prefab = treePrefab();
     const asScene = prefabToScene(prefab);
-    const added = createMeshEntity('box');
+    const added = samples.boxEntity();
     added.entity.parent = prefab.root;
     insertEntity(asScene, added, prefab.root);
 
@@ -895,15 +891,13 @@ describe('editing a prefab as a scene', () => {
  */
 describe('overriding through nesting', () => {
   function lampPrefab(): PrefabDoc {
-    const lamp = createMeshEntity('sphere');
-    lamp.entity.name = 'Lamp';
+    const lamp = samples.boxEntity('Lamp');
     return prefabWith('Lamp', [lamp], lamp.entity.id);
   }
 
   /** A room whose only child is an instance of the lamp. */
   function roomPrefab(lampAssetId: AssetId): PrefabDoc {
-    const floor = createMeshEntity('plane');
-    floor.entity.name = 'Floor';
+    const floor = samples.boxEntity('Floor');
     const placed = createEntity('Placed lamp', [
       createPrefabInstance(lampAssetId),
     ]);
@@ -990,7 +984,7 @@ describe('leaving prefab mode', () => {
     // `Add ▸ Cube` in Prefab Mode puts the cube beside the root, because a
     // scene has many roots and a prefab has one. Written out as it stood, the
     // cube would be an entity nothing parents and nothing ever draws.
-    const added = createMeshEntity('box');
+    const added = samples.boxEntity();
     insertEntity(asScene, added);
 
     const back = sceneToPrefab(asScene, prefab);

@@ -1,20 +1,21 @@
-import { fixedId, modelKind, type AssetId, type AssetSettings } from '@three-studio/core';
+import { fixedId, type AssetId, type AssetSettings } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { buildResolver } from '../src/resolver';
 
 describe("the build's assets, for its cache", () => {
   it('are found by id, with what each was imported with, and an id the build does not list is no file', () => {
-    const tree = fixedId('asset', 'tree');
+    const horn = fixedId('asset', 'horn');
     const absent = fixedId('asset', 'absent');
-    const model: AssetSettings = { ...modelKind.create(), scale: 0.01 };
+    const quiet: AssetSettings = { ...samples.signalKind.create(), level: 0.5 };
     const resolver = buildResolver(
       (path) => `https://game.test/${path}`,
-      { tree: 'assets/tree.glb' },
-      new Map<AssetId, AssetSettings>([[tree, model]]),
+      { horn: 'assets/horn.signal' },
+      new Map<AssetId, AssetSettings>([[horn, quiet]]),
     );
 
-    expect(resolver.url(tree)).toBe('https://game.test/assets/tree.glb');
-    expect(resolver.settings?.(tree)).toEqual(model);
+    expect(resolver.url(horn)).toBe('https://game.test/assets/horn.signal');
+    expect(resolver.settings?.(horn)).toEqual(quiet);
     expect(resolver.url(absent)).toBeNull();
     expect(resolver.settings?.(absent)).toBeNull();
   });

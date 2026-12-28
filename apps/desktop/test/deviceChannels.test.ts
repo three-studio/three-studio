@@ -6,8 +6,8 @@ import {
   BUILD_LAYOUT,
   LAUNCH_SNAPSHOT_VERSION,
   assertDefined,
-  createMaterial,
   isRecord,
+  writeDocument,
   type DeviceServerStatus,
 } from '@three-studio/core';
 import {
@@ -21,6 +21,7 @@ import {
   type HostTransport,
 } from '@three-studio/host-api';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { createAppData } from '../src/main/appData';
 import { createAppSettings } from '../src/main/appSettings';
 import { createBackendHost, serveContributed } from '../src/main/backend';
@@ -39,6 +40,7 @@ import { playerTemplates } from './templates';
  */
 
 const registries = builtInRegistries();
+samples.activate(registries);
 
 /** A port nothing holds, below the range the system hands out to every other test's sockets. */
 async function freePort(): Promise<number> {
@@ -173,20 +175,20 @@ describe('the device server', () => {
 });
 
 describe('a launch', () => {
-  it('is refused with a material that is not one, before a phone is served anything', async () => {
+  it('is refused with a document that is not one, before a phone is served anything', async () => {
     const main = await desk();
     main.server();
     const snapshot = await launchOf(main);
     const launch = (libraries: unknown) =>
       main.window.contributed.invoke(DEVICE_CHANNELS.launch.name, [{ ...snapshot, libraries }]);
 
-    await expect(launch({ material: { stone: createMaterial() } })).rejects.toThrow(
-      /^devices\.launch: arguments refused\n\[0\]\.libraries\.material\.stone: expected a string/,
+    await expect(launch({ 'sample.tuning': { slow: samples.tuningOf(null) } })).rejects.toThrow(
+      /^devices\.launch: arguments refused\n\[0\]\.libraries\.sample\.tuning\.slow: expected a string/,
     );
-    // Text, and a material its kind refuses: named by the registries, where they are.
-    const sideways = JSON.stringify({ version: 1, material: { ...createMaterial(), side: 'sideways' } });
-    await expect(launch({ material: { stone: sideways } })).rejects.toThrow(
-      "The launch's documents\nmaterial.stone.material.side: expected one of",
+    // Text, and a tuning its kind refuses: named by the registries, where they are.
+    const loud = writeDocument(registries, samples.tuningKind, { ...samples.tuningOf(null), gain: 0.25 }).replace('0.25', '"loud"');
+    await expect(launch({ 'sample.tuning': { slow: loud } })).rejects.toThrow(
+      /^The launch's documents\nsample\.tuning\.slow\..*gain: expected a finite number/,
     );
     expect((await callHost(main.window, DEVICE_CHANNELS.status)).launch).toBeNull();
   });

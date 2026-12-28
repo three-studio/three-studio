@@ -228,4 +228,13 @@ describe('what the model imports as', () => {
     expect(assets.filter((asset) => asset.kind === 'model')).toHaveLength(1);
     expect(await readFile(join(target.path, model.path), 'utf8')).toContain('Tri.bin');
   });
+
+  it('is of its own format when it is dropped in the folder: an OBJ, not an FBX', async () => {
+    const target = await project();
+    await mkdir(join(target.path, ASSETS_DIR, 'models'), { recursive: true });
+    await writeFile(join(target.path, ASSETS_DIR, 'models', 'rock.obj'), 'o rock\n', 'utf8');
+
+    const { assets } = (await target.listAssets()).manifest;
+    expect(assets).toMatchObject([{ settings: { kind: 'model', format: { kind: 'obj', computeNormals: true } } }]);
+  });
 });

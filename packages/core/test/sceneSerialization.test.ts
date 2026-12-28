@@ -1,14 +1,10 @@
 import {
   assertDefined,
   componentsOfType,
-  createCameraEntity,
   createComponent,
   createEmptyScene,
   createEntity,
   createEnvironment,
-  createLightEntity,
-  createMeshComponent,
-  createMeshEntity,
   createPrefabInstance,
   decodeScene,
   fixedId,
@@ -66,8 +62,8 @@ const where = (file: unknown): string[] => faults(file).map((fault) => fault.sli
 function bothWays(): [SceneDoc, SceneDoc] {
   const alpha = createEntity('Alpha').entity;
   const beta = createEntity('Beta').entity;
-  const meshOnAlpha = createMeshComponent('box');
-  const meshOnBeta = createMeshComponent('box');
+  const boxOnAlpha = samples.boxType.create();
+  const boxOnBeta = samples.boxType.create();
   // Two of one type on one entity: the only object key order in this format
   // that anything ever read back.
   const relayOne = samples.relayType.create();
@@ -78,8 +74,8 @@ function bothWays(): [SceneDoc, SceneDoc] {
   const first: SceneDoc = { ...createEmptyScene(), id: fixedId('scene', 'scene'), rootOrder };
   first.entities.set(alpha.id, alpha);
   first.entities.set(beta.id, beta);
-  putComponent(first, alpha.id, meshOnAlpha);
-  putComponent(first, beta.id, meshOnBeta);
+  putComponent(first, alpha.id, boxOnAlpha);
+  putComponent(first, beta.id, boxOnBeta);
   putComponent(first, alpha.id, relayOne);
   putComponent(first, alpha.id, relayTwo);
 
@@ -88,8 +84,8 @@ function bothWays(): [SceneDoc, SceneDoc] {
   second.entities.set(alpha.id, alpha);
   putComponent(second, alpha.id, relayTwo);
   putComponent(second, alpha.id, relayOne);
-  putComponent(second, beta.id, meshOnBeta);
-  putComponent(second, alpha.id, meshOnAlpha);
+  putComponent(second, beta.id, boxOnBeta);
+  putComponent(second, alpha.id, boxOnAlpha);
 
   return [first, second];
 }
@@ -196,7 +192,7 @@ describe('a scene through a file', () => {
    * written as a file.
    */
   function written(): { json: string; unknownOn: string } {
-    const parent = createEntity('Parent', [createMeshComponent('box'), samples.relayType.create()]);
+    const parent = createEntity('Parent', [samples.boxType.create(), samples.relayType.create()]);
     const child = createEntity('Child', [samples.beaconType.create()]);
     const crate = createEntity('Crate', [createPrefabInstance(fixedId('asset', 'prefab-1'))]);
     const everything = createEntity(
@@ -283,7 +279,7 @@ describe('a scene through a file', () => {
   it('is not reshaped by a table a file names like a prototype', () => {
     const file = JSON.parse(serializeScene(registries, createEmptyScene()));
     // JSON.parse makes it an own key, which is what a hostile file would write.
-    file.components = JSON.parse('{"__proto__": {"mesh": {"x": {"y": {}}}}}');
+    file.components = JSON.parse('{"__proto__": {"sample.box": {"x": {"y": {}}}}}');
     file.componentVersions = JSON.parse('{"__proto__": 1}');
 
     const scene = read(JSON.stringify(file));
@@ -291,7 +287,7 @@ describe('a scene through a file', () => {
     // A table of a type nobody defines, kept under the name the file gave it:
     // a Map takes any key, and nothing is assigned to an object's prototype.
     expect(Object.getPrototypeOf(scene.components)).toBe(Map.prototype);
-    expect(componentsOfType(scene, 'mesh').size).toBe(0);
+    expect(componentsOfType(scene, 'sample.box').size).toBe(0);
     expect(scene.unknownComponents.has(fixedId('componentType', '__proto__'))).toBe(true);
     expect(Object.getPrototypeOf(JSON.parse(serializeScene(registries, scene)).components)).toBe(Object.prototype);
   });
@@ -325,54 +321,57 @@ describe('a scene of another format', () => {
  * component of: a type's fields move with its version, and a component written
  * with other fields is refused by name rather than read as if it were this
  * build's. Once per type, not per component — a ten-thousand-entity scene
- * would write the mesh's number ten thousand times.
+ * would write the same number ten thousand times.
  */
 describe('the versions a scene records of its types', () => {
   it('names each type it holds a component of, and no other, in id order', () => {
-    const file = fileOf(sceneWith([createMeshEntity('box'), createLightEntity('point'), createCameraEntity()]));
+    const file = fileOf(sceneWith([samples.relayAt([0, 0, 0]), samples.boxEntity(), samples.beaconEntity()]));
 
-    expect(file.componentVersions).toEqual({ camera: 1, light: 1, mesh: 1 });
-    expect(Object.keys(file.componentVersions)).toEqual(['camera', 'light', 'mesh']);
-    expect(Object.keys(file.components)).toEqual(['camera', 'light', 'mesh']);
+    expect(file.componentVersions).toEqual({ 'sample.beacon': 1, 'sample.box': 1, 'sample.relay': 1 });
+    expect(Object.keys(file.componentVersions)).toEqual(['sample.beacon', 'sample.box', 'sample.relay']);
+    expect(Object.keys(file.components)).toEqual(['sample.beacon', 'sample.box', 'sample.relay']);
   });
 
   it('writes no table and no version for a type it holds nothing of, though the document kept its table', () => {
-    const scene = sceneWith([createLightEntity('point')]);
+    const scene = sceneWith([samples.beaconEntity()]);
     // A table once made stays in the document, even emptied.
-    scene.components.set('mesh', new Map());
+    scene.components.set('sample.box', new Map());
 
-    expect(fileOf(scene)).toMatchObject({ componentVersions: { light: 1 }, components: { light: expect.any(Object) } });
-    expect(Object.keys(fileOf(scene).components)).toEqual(['light']);
+    expect(fileOf(scene)).toMatchObject({
+      componentVersions: { 'sample.beacon': 1 },
+      components: { 'sample.beacon': expect.any(Object) },
+    });
+    expect(Object.keys(fileOf(scene).components)).toEqual(['sample.beacon']);
     expect(fileOf(createEmptyScene())).toMatchObject({ componentVersions: {}, components: {} });
   });
 
   it('refuses a type written at another version, naming it and both versions, before reading its table', () => {
-    const lamp = createLightEntity('point');
+    const lamp = samples.beaconEntity();
     const file = fileOf(sceneWith([lamp]));
-    file.componentVersions.light = 2;
+    file.componentVersions['sample.beacon'] = 2;
     // Not read: a component of another version is no component of this one.
-    const lights = file.components.light[lamp.entity.id];
-    for (const key of Object.keys(lights)) lights[key].intensity = 'bright';
+    const beacons = file.components['sample.beacon'][lamp.entity.id];
+    for (const key of Object.keys(beacons)) beacons[key].strength = 'bright';
 
     expect(faults(file)).toEqual([
-      'type.version componentVersions.light: light written at version 2; this build reads version 1 and does not convert it',
+      'type.version componentVersions.sample.beacon: sample.beacon written at version 2; this build reads version 1 and does not convert it',
     ]);
   });
 
   it('refuses a table it records no version for, and a version it holds no table for', () => {
-    const file = fileOf(sceneWith([createLightEntity('point')]));
-    delete file.componentVersions.light;
-    file.componentVersions.camera = 1;
+    const file = fileOf(sceneWith([samples.beaconEntity()]));
+    delete file.componentVersions['sample.beacon'];
+    file.componentVersions['sample.relay'] = 1;
 
     expect(faults(file)).toEqual([
-      'table.unversioned components.light: has no version in componentVersions',
-      'table.unversioned componentVersions.camera: names no table in components',
+      'table.unversioned components.sample.beacon: has no version in componentVersions',
+      'table.unversioned componentVersions.sample.relay: names no table in components',
     ]);
   });
 
   it('keeps a type no module here defines at the version its file gives, and writes both back byte for byte', () => {
     const torch = createEntity('Torch');
-    const file = fileOf(sceneWith([torch, createLightEntity('point')]));
+    const file = fileOf(sceneWith([torch, samples.beaconEntity()]));
     const FLICKER = { id: 'flicker-1', type: 'plugin.flicker', rate: 3, nested: { kept: [1, 2] } };
     file.components['plugin.flicker'] = { [torch.entity.id]: { [FLICKER.id]: FLICKER } };
     file.componentVersions['plugin.flicker'] = 3;
@@ -393,7 +392,7 @@ describe('the versions a scene records of its types', () => {
  */
 describe('a scene decoded whole', () => {
   it('refuses an entity\'s malformed fields where they sit, one fault each', () => {
-    const box = createMeshEntity('box');
+    const box = samples.boxEntity();
     const file = fileOf(sceneWith([box]));
     const entity = file.entities[box.entity.id];
     entity.parent = 42;
@@ -413,19 +412,20 @@ describe('a scene decoded whole', () => {
   });
 
   it('refuses an entity whose id is not its key, and a component whose id or type is not its keys', () => {
-    const lamp = createLightEntity('point');
-    const box = createMeshEntity('box');
+    const lamp = samples.beaconEntity();
+    const box = samples.boxEntity();
     const file = fileOf(sceneWith([lamp, box]));
     file.entities[lamp.entity.id].id = 'elsewhere';
-    const [lightKey] = Object.keys(file.components.light[lamp.entity.id]);
-    file.components.light[lamp.entity.id][lightKey ?? ''].id = 'other';
-    const [meshKey] = Object.keys(file.components.mesh[box.entity.id]);
-    file.components.mesh[box.entity.id][meshKey ?? ''].type = 'light';
+    const { 'sample.beacon': beacons, 'sample.box': boxes } = file.components;
+    const [beaconKey] = Object.keys(beacons[lamp.entity.id]);
+    beacons[lamp.entity.id][beaconKey ?? ''].id = 'other';
+    const [boxKey] = Object.keys(boxes[box.entity.id]);
+    boxes[box.entity.id][boxKey ?? ''].type = 'sample.beacon';
 
     expect(faults(file)).toEqual([
       `key.mismatch entities.${lamp.entity.id}.id: is "elsewhere", where its key is "${lamp.entity.id}"`,
-      `key.mismatch components.light.${lamp.entity.id}.${lightKey}.id: is "other", where its key is "${lightKey}"`,
-      `field.invalid components.mesh.${box.entity.id}.${meshKey}.type: expected "mesh", found "light"`,
+      `key.mismatch components.sample.beacon.${lamp.entity.id}.${beaconKey}.id: is "other", where its key is "${beaconKey}"`,
+      `field.invalid components.sample.box.${box.entity.id}.${boxKey}.type: expected "sample.box", found "sample.beacon"`,
     ]);
   });
 

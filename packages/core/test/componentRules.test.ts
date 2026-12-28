@@ -1,16 +1,11 @@
 import {
-  cameraType,
   componentFits,
   componentsFollowingDrawing,
   createCoreRegistries,
   createEntity,
-  createModelEntity,
   createPrefabInstance,
   expandPrefabs,
   fixedId,
-  lightType,
-  meshType,
-  modelType,
   type ComponentDefinition,
   type ComponentTypeId,
   type CoreRegistries,
@@ -37,8 +32,24 @@ function registriesOf(...definitions: readonly ComponentDefinition[]): CoreRegis
   return made;
 }
 
+/** A box that says it shares its entity with no beacon, which says nothing back. */
+const loneBox = { ...samples.boxType, excludes: ['sample.beacon'] } satisfies ComponentDefinition;
+
 describe('componentFits', () => {
   const present = (...types: ComponentTypeId[]): ReadonlySet<ComponentTypeId> => new Set(types);
+
+  it('refuses one beside the other of two types, though only one of them says so', () => {
+    const using = registriesOf(loneBox, samples.beaconType);
+
+    expect(componentFits(using, 'sample.box', present('sample.beacon'))).toBe(false);
+    expect(componentFits(using, 'sample.beacon', present('sample.box'))).toBe(false);
+    expect(componentFits(using, 'sample.box', present('sample.relay', 'sample.runner'))).toBe(true);
+  });
+
+  it('refuses a second of a type that does not stack, a Beacon', () => {
+    expect(componentFits(registries, 'sample.beacon', present('sample.beacon'))).toBe(false);
+    expect(componentFits(registries, 'sample.beacon', present('sample.box'))).toBe(true);
+  });
 
   it('lets a second Relay and a second Runner join', () => {
     expect(componentFits(registries, 'sample.relay', present('sample.relay', 'sample.beacon'))).toBe(true);
@@ -46,7 +57,7 @@ describe('componentFits', () => {
   });
 
   it('refuses a type the registries do not hold: nothing could make one', () => {
-    expect(componentFits(registriesOf(meshType), 'camera', present())).toBe(false);
+    expect(componentFits(registriesOf(samples.boxType), 'sample.eye', present())).toBe(false);
   });
 });
 
@@ -80,40 +91,39 @@ describe('the companions a type brings', () => {
 
 describe('what is refused', () => {
   it('answers `null` for a type that does not fit, and adds nothing', () => {
-    expect(adding(registries, 'mesh', createModelEntity(fixedId('asset', 'chair'), 'Chair'))).toBeNull();
-    expect(adding(registries, 'camera', createEntity('Eye', [cameraType.create()]))).toBeNull();
+    expect(adding(registriesOf(loneBox, samples.beaconType), 'sample.box', samples.beaconEntity())).toBeNull();
+    expect(adding(registries, 'sample.eye', createEntity('Eye', [samples.eyeType.create()]))).toBeNull();
   });
 
   it('answers `null` when a companion does not fit, rather than bringing the others', () => {
-    const lamp = { ...lightType, requires: [{ type: 'mesh' }] } satisfies ComponentDefinition;
-    const using = registriesOf(meshType, modelType, lamp);
-    const chair = createModelEntity(fixedId('asset', 'chair'), 'Chair');
+    const eye = { ...samples.eyeType, requires: [{ type: 'sample.box' }] } satisfies ComponentDefinition;
+    const using = registriesOf(loneBox, samples.beaconType, eye);
 
-    expect(adding(using, 'light', chair)).toBeNull();
+    expect(adding(using, 'sample.eye', samples.beaconEntity())).toBeNull();
   });
 
   it('throws on a requirement no activation registered: the type is defined wrong for this build', () => {
-    const watcher = { ...cameraType, requires: [{ type: 'light' }] } satisfies ComponentDefinition;
+    const watcher = { ...samples.eyeType, requires: [{ type: 'sample.beacon' }] } satisfies ComponentDefinition;
 
-    expect(() => adding(registriesOf(watcher), 'camera', createEntity('Eye'))).toThrow('"light"');
+    expect(() => adding(registriesOf(watcher), 'sample.eye', createEntity('Eye'))).toThrow('"sample.beacon"');
   });
 });
 
 describe('a requirement any type declares', () => {
   it('brings the type it names, through that type\'s own factory', () => {
-    const watcher = { ...cameraType, requires: [{ type: 'light' }] } satisfies ComponentDefinition;
-    const using = registriesOf(watcher, lightType);
+    const watcher = { ...samples.eyeType, requires: [{ type: 'sample.beacon' }] } satisfies ComponentDefinition;
+    const using = registriesOf(watcher, samples.beaconType);
 
-    expect(typesAdding(using, 'camera', createEntity('Eye'))).toEqual(['camera', 'light']);
+    expect(typesAdding(using, 'sample.eye', createEntity('Eye'))).toEqual(['sample.eye', 'sample.beacon']);
   });
 
   it('stops where two types require each other: each brings the other once', () => {
     const using = registriesOf(
-      { ...samples.beaconType, requires: [{ type: 'camera' }] },
-      { ...cameraType, requires: [{ type: 'sample.beacon' }] },
+      { ...samples.beaconType, requires: [{ type: 'sample.eye' }] },
+      { ...samples.eyeType, requires: [{ type: 'sample.beacon' }] },
     );
 
-    expect(typesAdding(using, 'camera', createEntity('Lighthouse'))).toEqual(['camera', 'sample.beacon']);
+    expect(typesAdding(using, 'sample.eye', createEntity('Lighthouse'))).toEqual(['sample.eye', 'sample.beacon']);
   });
 });
 
@@ -132,7 +142,7 @@ describe('what follows the drawing', () => {
   });
 
   it('leaves a component whose type the registries do not hold where it is: nothing says it moves', () => {
-    expect(componentsFollowingDrawing(registriesOf(modelType), [asDrawn])).toEqual([]);
+    expect(componentsFollowingDrawing(registriesOf(samples.boxType), [asDrawn])).toEqual([]);
   });
 
   it('is any type\'s to declare', () => {

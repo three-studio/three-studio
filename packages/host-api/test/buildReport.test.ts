@@ -11,7 +11,7 @@ describe('the report of a build', () => {
   const registries = createCoreRegistries();
   activateCore(registries);
 
-  const size = { total: 6_204_321, player: 5_900_000, scenes: 4_321, assets: { model: 0, texture: 300_000 } };
+  const size = { total: 6_204_321, player: 5_900_000, scenes: 4_321, assets: { prefab: 0, texture: 300_000 } };
 
   it('is a row a kind that weighs something, the largest first, each figure under the other', () => {
     expect(buildReport(registries.assetKinds, { size, modules: [] }).split('\n')).toEqual([

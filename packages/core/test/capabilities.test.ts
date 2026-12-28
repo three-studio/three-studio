@@ -1,12 +1,12 @@
 import {
   capabilitiesOf,
   createEntity,
-  createMeshEntity,
   createPrefabInstance,
   fixedId,
   instancedId,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { sceneWith } from './fixtures';
 
 /*
@@ -18,7 +18,7 @@ import { sceneWith } from './fixtures';
 
 describe('an ordinary entity', () => {
   it('can do everything except be unpacked', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const can = capabilitiesOf(sceneWith([cube]), cube.entity.id);
 
     expect(can.has('translate')).toBe(true);
@@ -31,7 +31,7 @@ describe('an ordinary entity', () => {
 
 describe('a locked entity', () => {
   it('cannot be moved, deleted or reparented', () => {
-    const entity = createMeshEntity('box');
+    const entity = samples.boxEntity();
     entity.entity.locked = true;
     const can = capabilitiesOf(sceneWith([entity]), entity.entity.id);
 
@@ -43,7 +43,7 @@ describe('a locked entity', () => {
   });
 
   it('can still be renamed, hidden, and unlocked again', () => {
-    const entity = createMeshEntity('box');
+    const entity = samples.boxEntity();
     entity.entity.locked = true;
     const can = capabilitiesOf(sceneWith([entity]), entity.entity.id);
 
@@ -63,7 +63,7 @@ describe('an entity a prefab produced', () => {
    * is where every caller reads it from. `capabilitiesOf` takes the scene now,
    * so the id has to name something in it.
    */
-  const expandedWith = (template = createMeshEntity('box')) => {
+  const expandedWith = (template = samples.boxEntity()) => {
     template.entity.id = producedId;
     return sceneWith([template]);
   };
@@ -89,7 +89,7 @@ describe('an entity a prefab produced', () => {
   });
 
   it('is refused by both rules at once when it is also locked', () => {
-    const entity = createMeshEntity('box');
+    const entity = samples.boxEntity();
     entity.entity.locked = true;
     const can = capabilitiesOf(expandedWith(entity), producedId);
 

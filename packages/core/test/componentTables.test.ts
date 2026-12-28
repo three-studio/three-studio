@@ -6,8 +6,6 @@ import {
   createCoreRegistries,
   createEmptyScene,
   createEntity,
-  createLight,
-  createMeshEntity,
   createPrefabInstance,
   deleteComponent,
   decodeScene,
@@ -41,8 +39,6 @@ import {
   type ComponentId,
   type ComponentTypeId,
   type EntityId,
-  type LightComponent,
-  type MeshComponent,
   type SceneDoc,
   unwrap,
 } from '@three-studio/core';
@@ -66,12 +62,12 @@ samples.activate(registries);
  * entity that is not there is unreachable, still serialised, and still counted.
  */
 
-/** A scene of `count` cubes, one of which also carries a light. */
+/** A scene of `count` cubes, one of which also carries a beacon. */
 function lit(count: number): { scene: SceneDoc; ids: EntityId[]; litId: EntityId } {
-  const cubes = [...Array(count)].map(() => createMeshEntity('box'));
+  const cubes = [...Array(count)].map(() => samples.boxEntity());
   const scene = sceneWith(cubes);
   const litId = cubes[0]!.entity.id;
-  putComponent(scene, litId, createLight('point'));
+  putComponent(scene, litId, samples.beaconType.create());
   return { scene, ids: cubes.map((cube) => cube.entity.id), litId };
 }
 
@@ -89,61 +85,61 @@ describe('the tables themselves', () => {
     const scene = sceneWith([]);
     expect(scene.components.size).toBe(0);
 
-    insertEntity(scene, createMeshEntity('box'));
+    insertEntity(scene, samples.boxEntity());
 
-    expect([...scene.components.keys()]).toEqual(['mesh']);
+    expect([...scene.components.keys()]).toEqual(['sample.box']);
   });
 
   it('keep a table once made, emptied or not', () => {
     const { scene, litId } = lit(1);
-    const light = assertDefined(findComponent(scene, litId, 'light'), 'the light');
+    const beacon = assertDefined(findComponent(scene, litId, 'sample.beacon'), 'the beacon');
 
-    deleteComponent(scene, litId, light.id);
+    deleteComponent(scene, litId, beacon.id);
 
     // Taking the table out would be a change no entity names, which a reader of
     // the document could only answer by reading all of it again.
-    expect(scene.components.get('light')).toBeInstanceOf(Map);
-    expect(scene.components.get('light')?.size).toBe(0);
+    expect(scene.components.get('sample.beacon')).toBeInstanceOf(Map);
+    expect(scene.components.get('sample.beacon')?.size).toBe(0);
   });
 
   it('read a type the document holds no table of as one that holds nothing', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const scene = sceneWith([cube]);
 
-    expect(componentsOfType(scene, 'light').size).toBe(0);
-    expect(entitiesWith(scene, 'light')).toEqual([]);
-    expect(hasComponent(scene, cube.entity.id, 'light')).toBe(false);
-    expect(findComponent(scene, cube.entity.id, 'light')).toBeUndefined();
-    expect(findComponents(scene, cube.entity.id, 'light')).toEqual([]);
+    expect(componentsOfType(scene, 'sample.beacon').size).toBe(0);
+    expect(entitiesWith(scene, 'sample.beacon')).toEqual([]);
+    expect(hasComponent(scene, cube.entity.id, 'sample.beacon')).toBe(false);
+    expect(findComponent(scene, cube.entity.id, 'sample.beacon')).toBeUndefined();
+    expect(findComponents(scene, cube.entity.id, 'sample.beacon')).toEqual([]);
   });
 
   it('give a component read by its type the type that id names', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const scene = sceneWith([cube]);
 
     // The tables hold any component. What is read by a type is narrowed by the
     // `type` it was filed under, so no caller has to claim what it found.
-    expectTypeOf(findComponent(scene, cube.entity.id, 'mesh')).toEqualTypeOf<MeshComponent | undefined>();
-    expectTypeOf(findComponent(scene, cube.entity.id, 'light')).toEqualTypeOf<LightComponent | undefined>();
+    expectTypeOf(findComponent(scene, cube.entity.id, 'sample.box')).toEqualTypeOf<samples.BoxComponent | undefined>();
+    expectTypeOf(findComponent(scene, cube.entity.id, 'sample.beacon')).toEqualTypeOf<samples.BeaconComponent | undefined>();
     expectTypeOf(findComponents(scene, cube.entity.id, 'sample.relay')).toEqualTypeOf<samples.RelayComponent[]>();
-    expect(findComponent(scene, cube.entity.id, 'mesh')?.geometry.kind).toBe('box');
+    expect(findComponent(scene, cube.entity.id, 'sample.box')?.size).toEqual([1, 1, 1]);
   });
 
   it('hold an entity\'s components of a type in a Map keyed by their ids', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const scene = sceneWith([cube]);
-    const mesh = assertDefined(findComponent(scene, cube.entity.id, 'mesh'), 'the cube\'s mesh');
+    const box = assertDefined(findComponent(scene, cube.entity.id, 'sample.box'), 'the cube\'s box');
 
-    const held = componentsOfType(scene, 'mesh').get(cube.entity.id);
+    const held = componentsOfType(scene, 'sample.box').get(cube.entity.id);
 
     expect(held).toBeInstanceOf(Map);
-    expect(held?.get(mesh.id)).toBe(mesh);
+    expect(held?.get(box.id)).toBe(box);
   });
 });
 
 describe('listing the components of one type on an entity', () => {
   it('answers every one of them, in the order they were added', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const scene = sceneWith([cube]);
     const first = samples.relayType.create();
     const second = samples.relayType.create();
@@ -154,15 +150,15 @@ describe('listing the components of one type on an entity', () => {
   });
 
   it('answers none for a type the entity does not carry, and for an entity that is not there', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const scene = sceneWith([cube]);
 
-    expect(findComponents(scene, cube.entity.id, 'light')).toEqual([]);
-    expect(findComponents(scene, fixedId('entity', 'nobody'), 'mesh')).toEqual([]);
+    expect(findComponents(scene, cube.entity.id, 'sample.beacon')).toEqual([]);
+    expect(findComponents(scene, fixedId('entity', 'nobody'), 'sample.box')).toEqual([]);
   });
 
   it('answers a copy of the list, so a caller may delete while it walks', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const scene = sceneWith([cube]);
     putComponent(scene, cube.entity.id, samples.relayType.create());
     putComponent(scene, cube.entity.id, samples.relayType.create());
@@ -182,28 +178,28 @@ describe('asking which entities carry a type', () => {
 
     // The nine scans this replaced walked every entity and every component of
     // each. What the table costs is the number of *answers*.
-    expect(entitiesWith(scene, 'light')).toEqual([litId]);
-    expect(entitiesWith(scene, 'mesh')).toHaveLength(50);
-    expect(entitiesWith(scene, 'camera')).toEqual([]);
+    expect(entitiesWith(scene, 'sample.beacon')).toEqual([litId]);
+    expect(entitiesWith(scene, 'sample.box')).toHaveLength(50);
+    expect(entitiesWith(scene, 'sample.relay')).toEqual([]);
   });
 
   it('forgets an entity once its last component of a type goes', () => {
     const { scene, litId } = lit(2);
-    const light = assertDefined(findComponent(scene, litId, 'light'), 'the light');
+    const beacon = assertDefined(findComponent(scene, litId, 'sample.beacon'), 'the beacon');
 
-    deleteComponent(scene, litId, light.id);
+    deleteComponent(scene, litId, beacon.id);
 
     // The entry has to go with the component, or `entitiesWith` reports an
     // entity whose record is an empty object and every caller has to re-check.
-    expect(entitiesWith(scene, 'light')).toEqual([]);
-    expect(hasComponent(scene, litId, 'light')).toBe(false);
-    expect(hasComponent(scene, litId, 'mesh')).toBe(true);
+    expect(entitiesWith(scene, 'sample.beacon')).toEqual([]);
+    expect(hasComponent(scene, litId, 'sample.beacon')).toBe(false);
+    expect(hasComponent(scene, litId, 'sample.box')).toBe(true);
   });
 });
 
 describe('two components of one type on one entity', () => {
   it('keeps the second one intact when the first is removed', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const scene = sceneWith([cube]);
     const first = samples.relayType.create();
     const second = { ...samples.relayType.create(), reach: samples.reachOf('beam') };
@@ -223,7 +219,7 @@ describe('two components of one type on one entity', () => {
   });
 
   it('survives a round trip through the file', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const scene = sceneWith([cube]);
     const first = samples.runnerType.create();
     const second = samples.runnerType.create();
@@ -232,7 +228,7 @@ describe('two components of one type on one entity', () => {
 
     const loaded = componentsOf(registries, unwrap(decodeScene(registries, serializeScene(registries, scene)), 'Scene file'), cube.entity.id);
 
-    // Registry order across types still holds: the mesh comes before both
+    // Registry order across types still holds: the box comes before both
     // runners. Within one type it does not, and `componentsOf` says so — a
     // document read back from a file lists two runners in id order, because
     // `serializeScene` sorts keys, and ids are random. Asserting the order they
@@ -246,11 +242,11 @@ describe('two components of one type on one entity', () => {
 describe('the order an entity lists its components in', () => {
   /** A cube carrying four types, added in an order that is no registry's. */
   function crowded(): { scene: SceneDoc; id: EntityId } {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const scene = sceneWith([cube]);
     putComponent(scene, cube.entity.id, samples.runnerType.create());
-    putComponent(scene, cube.entity.id, createLight('point'));
     putComponent(scene, cube.entity.id, samples.beaconType.create());
+    putComponent(scene, cube.entity.id, samples.relayType.create());
     return { scene, id: cube.entity.id };
   }
 
@@ -260,7 +256,7 @@ describe('the order an entity lists its components in', () => {
     // The array carried the order the author added things in; a table by type
     // has none, so the order the types declare stands in. It is the same for
     // every entity, which the old one was not.
-    expect(componentsOf(registries, scene, id).map((c) => c.type)).toEqual(['mesh', 'light', 'sample.beacon', 'sample.runner']);
+    expect(componentsOf(registries, scene, id).map((c) => c.type)).toEqual(['sample.box', 'sample.beacon', 'sample.relay', 'sample.runner']);
   });
 
   it('is the same whichever type registered first, so a module’s stands where it says', () => {
@@ -268,7 +264,7 @@ describe('the order an entity lists its components in', () => {
     const reversed = createCoreRegistries();
     for (const definition of [...registries.components.values()].reverse()) reversed.components.register(definition);
 
-    expect(componentsOf(reversed, scene, id).map((c) => c.type)).toEqual(['mesh', 'light', 'sample.beacon', 'sample.runner']);
+    expect(componentsOf(reversed, scene, id).map((c) => c.type)).toEqual(['sample.box', 'sample.beacon', 'sample.relay', 'sample.runner']);
   });
 });
 
@@ -280,7 +276,7 @@ describe('a component of a type this build does not define', () => {
 
   /** A scene file whose one cube also carries a flicker, and the cube's id. */
   function written(): { json: string; cubeId: EntityId } {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const file = JSON.parse(serializeScene(registries, sceneWith([cube])));
     file.components['plugin.flicker'] = { [cube.entity.id]: { f1: flicker } };
     file.componentVersions['plugin.flicker'] = 1;
@@ -299,7 +295,7 @@ describe('a component of a type this build does not define', () => {
     // And handed to no reader of a component: there it would be read as a type
     // it is not.
     expect(scene.components.has(FLICKER)).toBe(false);
-    expect(componentsOf(registries, scene, cubeId).map((c) => c.type)).toEqual(['mesh']);
+    expect(componentsOf(registries, scene, cubeId).map((c) => c.type)).toEqual(['sample.box']);
     expect(findComponentById(scene, cubeId, F1)).toBeUndefined();
   });
 
@@ -325,7 +321,7 @@ describe('a component of a type this build does not define', () => {
     const { scene } = opened();
 
     expect(unknownComponentTypes(scene)).toEqual(['plugin.flicker']);
-    expect(unknownComponentTypes(sceneWith([createMeshEntity('box')]))).toEqual([]);
+    expect(unknownComponentTypes(sceneWith([samples.boxEntity()]))).toEqual([]);
   });
 
   it('goes with its entity, and leaves no line behind in the file', () => {
@@ -354,9 +350,9 @@ describe('a component of a type this build does not define', () => {
   it('stays when what its entity carries of the known types is replaced', () => {
     const { scene, cubeId } = opened();
 
-    setComponentsOf(scene, cubeId, [createLight('point')]);
+    setComponentsOf(scene, cubeId, [samples.beaconType.create()]);
 
-    expect(componentsOf(registries, scene, cubeId).map((c) => c.type)).toEqual(['light']);
+    expect(componentsOf(registries, scene, cubeId).map((c) => c.type)).toEqual(['sample.beacon']);
     expect(scene.unknownComponents.get(FLICKER)?.components.get(cubeId)?.get(F1)).toEqual(flicker);
   });
 
@@ -396,7 +392,7 @@ describe('a scene\'s file', () => {
     const file = JSON.parse(serializeScene(registries, createEmptyScene()));
 
     // A table for a type it holds nothing of would be a line that comes and
-    // goes with the first light and the last; where the document keeps the
+    // goes with the first beacon and the last; where the document keeps the
     // types this build does not define is no part of it either.
     expect(file).toMatchObject({ componentVersions: {}, components: {} });
     expect(Object.keys(file)).toEqual([
@@ -415,7 +411,7 @@ describe('a scene\'s file', () => {
 describe('an entity that comes and goes', () => {
   it('takes its components with it', () => {
     const parent = createEntity('Parent');
-    const child = createMeshEntity('box');
+    const child = samples.boxEntity();
     child.entity.parent = parent.entity.id;
     parent.entity.children = [child.entity.id];
     const scene = sceneWith([parent, child]);
@@ -424,25 +420,25 @@ describe('an entity that comes and goes', () => {
 
     // A component left behind is reachable from nothing, drawn by nothing, and
     // written to disk on the next save — the same family of silent leak.
-    expect(entitiesWith(scene, 'mesh')).toEqual([]);
+    expect(entitiesWith(scene, 'sample.box')).toEqual([]);
     expect(validateHierarchy(scene)).toEqual([]);
   });
 
   it('is reported by the hierarchy check when one is orphaned anyway', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const scene = sceneWith([cube]);
     scene.entities.delete(cube.entity.id);
     scene.rootOrder = [];
 
     // The DEV assertion after every mutation. Nothing else would say a word.
     expect(validateHierarchy(scene)).toEqual([
-      `components.mesh holds "${cube.entity.id}", which is not in the entity table`,
+      `components.sample.box holds "${cube.entity.id}", which is not in the entity table`,
     ]);
   });
 
   it('arrives with them, through the one door that inserts', () => {
     const scene = sceneWith([]);
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
 
     expect(insertEntity(scene, cube)).toBe(true);
     expect(componentsOf(registries, scene, cube.entity.id)).toHaveLength(1);
@@ -450,7 +446,7 @@ describe('an entity that comes and goes', () => {
   });
 
   it('is copied with them, ids and all', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const scene = sceneWith([cube]);
     const source = assertDefined(componentsOf(registries, scene, cube.entity.id)[0], 'the cube\'s component');
 

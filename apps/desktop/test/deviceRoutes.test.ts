@@ -14,7 +14,6 @@ import {
   devicesLaunchStats,
   noOverrides,
   createEmptyScene,
-  createMeshEntity,
   decodeBuildManifest,
   decodeScene,
   encodeLaunchSnapshot,
@@ -56,6 +55,7 @@ const PLAYER_MODULE = '<script type="module" src="./player/player.js"></script>'
 const TEMPLATE_HTML = `<!doctype html><html><head>${PLAYER_MODULE}</head><body>player</body></html>`;
 const CLIENT_JS = '/* the device client */';
 const TEX_BRICK = fixedId('asset', 'tex-brick');
+const SIGNAL_HORN = fixedId('asset', 'signal-horn');
 
 let server: Server;
 let port = 0;
@@ -68,7 +68,6 @@ let launchOptions: SettingsValues = noOverrides();
 let entryId = '';
 let otherSceneJson = '';
 let slashedId = '';
-let modelId = '';
 let programId = '';
 
 interface Answer {
@@ -184,7 +183,7 @@ async function writeAsset(path: string, id: string, kind: AssetKind, contents: s
   await writeFile(file, contents, 'utf8');
   await writeFile(
     `${file}.meta.json`,
-    sidecarText(id, kind),
+    sidecarText(id, kind, {}, registries),
     'utf8',
   );
 }
@@ -202,9 +201,7 @@ beforeAll(async () => {
 
   await writeAsset(`${ASSETS_DIR}/textures/brick.png`, TEX_BRICK, 'texture', 'source bytes');
 
-  const models = join(project.path, ASSETS_DIR, 'models');
-  await mkdir(models, { recursive: true });
-  await writeFile(join(models, 'Tri.gltf'), JSON.stringify({ asset: { version: '2.0' }, buffers: [{ uri: 'Tri.bin' }] }), 'utf8');
+  await writeAsset(`${ASSETS_DIR}/signals/horn.signal`, SIGNAL_HORN, 'sample.signal', 'a horn');
 
   await mkdir(join(project.path, ASSETS_DIR, 'programs'), { recursive: true });
   await writeFile(join(project.path, ASSETS_DIR, 'programs', 'Spin.program'), 'turn', 'utf8');
@@ -222,9 +219,7 @@ beforeAll(async () => {
   entryId = main.id;
   slashedId = (await sceneAt('Two.scene.json')).id;
   const scene = unwrap(decodeScene(registries, opened.sceneJson), 'Scene file');
-  const crate = createMeshEntity('box');
-  crate.entity.name = 'Unsaved Crate';
-  insertEntity(scene, crate);
+  insertEntity(scene, samplesCore.boxEntity('Unsaved Crate'));
   const snapshot: LaunchSnapshot = {
     version: LAUNCH_SNAPSHOT_VERSION,
     entry: { id: main.id, name: main.name, scene },
@@ -241,7 +236,6 @@ beforeAll(async () => {
   const assets = new Map(prepared.assets);
   assets.set(TEX_BRICK, { ...assertDefined(assets.get(TEX_BRICK), 'the brick texture'), importedPath: copy });
   launch = { ...prepared, assets };
-  modelId = [...assets.values()].find((asset) => asset.path.endsWith('Tri.gltf'))!.id;
   programId = (await project.listAssets()).manifest.assets.find((asset) => asset.kind === 'sample.program')!.id;
 
   templateDir = join(parent, 'player');
@@ -731,11 +725,12 @@ describe('the assets', () => {
   });
 
   it('serves the source when there is no copy', async () => {
-    const answer = await ask(under(`game/assets/${modelId}/Tri.gltf`));
+    const answer = await ask(under(`game/assets/${SIGNAL_HORN}/horn.signal`));
 
     expect(answer.status).toBe(200);
-    expect(answer.headers['content-type']).toBe('model/gltf+json');
-    expect(answer.body.toString()).toContain('Tri.bin');
+    // A file whose extension says nothing of its type.
+    expect(answer.headers['content-type']).toBe('application/octet-stream');
+    expect(answer.body.toString()).toBe('a horn');
   });
 
   it('answers 404 for a wrong name, an unknown id, and an asset that ships in its kind’s one file', async () => {

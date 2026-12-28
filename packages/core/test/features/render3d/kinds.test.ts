@@ -1,5 +1,21 @@
-import { isTslMaterial, materialKind, modelFormat, modelKind, type Decoded } from '@three-studio/core';
+import {
+  MATERIAL_ASSET_VERSION,
+  createMaterial,
+  decodeAssetSettings,
+  defaultSettings,
+  fixedId,
+  isTslMaterial,
+  materialKind,
+  modelFormat,
+  modelKind,
+  readDocument,
+  shaderKind,
+  stableJson,
+  writeDocument,
+  type Decoded,
+} from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import { builtInRegistries } from '../../registries';
 
 /* What a model's settings hold per format, and what a material's file and document are. */
 
@@ -16,12 +32,47 @@ describe('a model’s settings', () => {
       'format.importCameras: is no field this build reads',
     ]);
   });
+
+  it('are read back as each format’s importer made them, and refused in one line in a format nothing reads', () => {
+    const registries = builtInRegistries();
+    const made = registries.importers
+      .values()
+      .flatMap((importer) => (importer.kind === 'model' ? [defaultSettings(registries, 'model', `crate.${importer.extensions[0] ?? ''}`)] : []));
+    const formats = made.map((settings) => (settings.kind === 'model' ? settings.format.kind : undefined));
+    expect(new Set(formats)).toEqual(new Set(['fbx', 'gltf', 'obj']));
+
+    for (const settings of made) {
+      expect(decodeAssetSettings(registries, JSON.parse(JSON.stringify(settings)))).toEqual({ ok: true, value: settings });
+    }
+    expect(faults(decodeAssetSettings(registries, { ...modelKind.create(), format: { kind: 'blend' } }))).toEqual([
+      'format.kind: expected one of "gltf", "fbx", "obj", found "blend"',
+    ]);
+  });
+
+  it('are a new object each time, their format’s included', () => {
+    expect(modelKind.create().format).not.toBe(modelKind.create().format);
+  });
+});
+
+describe('the kinds that draw whose assets are documents', () => {
+  it('are the material alone', () => {
+    const documents = [modelKind, materialKind, shaderKind].flatMap(({ id, library }) => (library === undefined ? [] : [id]));
+    expect(documents).toEqual(['material']);
+  });
 });
 
 describe('a material', () => {
   it('is a document of its own, whose values a component’s object may be filled by', () => {
     expect(materialKind.library?.suffix).toBe('.material.json');
     expect(materialKind.library?.values).toBeDefined();
+  });
+
+  it('is filed as its version and its values, sorted for a diff, and reads back as itself', () => {
+    const registries = builtInRegistries();
+    const material = createMaterial('#c08040');
+    const text = writeDocument(registries, materialKind, material);
+    expect(text).toBe(stableJson({ version: MATERIAL_ASSET_VERSION, material }));
+    expect(readDocument(registries, materialKind, text, fixedId('asset', 'stone'))).toEqual({ ok: true, value: material });
   });
 
   it('is code in the module forms alone', () => {

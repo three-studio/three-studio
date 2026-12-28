@@ -1,31 +1,21 @@
 import {
-  SCENE_FORMAT_VERSION,
   assertDefined,
   collectSceneAssets,
   componentTypesIn,
-  createEmptyScene,
-  modelType,
   decodeScene,
   fixedId,
-  setComponentsOf,
   serializeScene,
   unknownComponentTypes,
   createEntity,
   createPrefabInstance,
-  createMaterial,
-  createMeshEntity,
-  findComponent,
   sceneName,
   type AssetId,
-  type EntityTemplate,
-  type SceneDoc,
   unwrap,
-  materialKind,
   prefabKind,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import * as samples from '../../../test/samples/core';
-import { held, prefabWith } from './fixtures';
+import { held, prefabWith, sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
@@ -37,60 +27,35 @@ samples.activate(registries);
  * that means something and one that jumps from nothing to done.
  */
 
-const MAT = fixedId('asset', 'mat-1');
-const MODEL = fixedId('asset', 'model-1');
-const TEX_INLINE = fixedId('asset', 'tex-inline');
-const TEX_SHARED = fixedId('asset', 'tex-shared');
-const MODEL_LAMP = fixedId('asset', 'model-lamp');
+const SLOW = fixedId('asset', 'slow');
+const BRICK = fixedId('asset', 'tex-brick');
+const HORN = fixedId('asset', 'horn');
+const BELL = fixedId('asset', 'bell');
+const GONG = fixedId('asset', 'gong');
 const PREFAB_LAMP = fixedId('asset', 'prefab-lamp');
 const PREFAB_ROOM = fixedId('asset', 'prefab-room');
 const PREFAB_LOOP = fixedId('asset', 'prefab-loop');
 const DOORMAN = fixedId('asset', 'doorman');
 const TEX_DOOR = fixedId('asset', 'tex-door');
-const MAT_DOOR = fixedId('asset', 'mat-door');
-const TEX_WOOD = fixedId('asset', 'tex-wood');
-
-function sceneWith(templates: EntityTemplate[]): SceneDoc {
-  const scene: SceneDoc = {
-    version: SCENE_FORMAT_VERSION,
-    id: fixedId('scene', 'scene'),
-    name: 'Main',
-    entities: new Map(templates.map(({ entity }) => [entity.id, entity])),
-    components: new Map(),
-    unknownComponents: new Map(),
-    rootOrder: templates.map(({ entity }) => entity.id),
-    // From the factory, not by hand: the environment is not what any of these
-    // exercise, and a literal here needs an edit every time it gains a field.
-    environment: createEmptyScene().environment,
-  };
-  for (const template of templates) {
-    setComponentsOf(scene, template.entity.id, template.components);
-  }
-  return scene;
-}
 
 describe('what a scene needs before it can be shown', () => {
-  it('collects models, textures and a linked material’s own maps', () => {
-    const mesh = createMeshEntity('box');
-    const model = createEntity('Tree', [{ ...modelType.create(), assetId: MODEL }]);
-    const scene = sceneWith([mesh, model]);
-    const component = assertDefined(findComponent(scene, mesh.entity.id, 'mesh'), 'the box mesh');
-    component.material.colorMap = TEX_INLINE;
-    component.materialId = MAT;
+  it('collects images, signals and what a linked tuning names itself', () => {
+    const crate = createEntity('Crate', [{ ...samples.boxType.create(), imageId: BRICK }]);
+    const relay = createEntity('Relay', [{ ...samples.relayType.create(), tuningId: SLOW, tuning: samples.tuningOf(HORN) }]);
 
     const ids = collectSceneAssets(
       registries,
-      scene,
-      new Map([held(materialKind, new Map([[MAT, { ...createMaterial(), normalMap: TEX_SHARED }]]))]),
+      sceneWith([crate, relay]),
+      new Map([held(samples.tuningKind, new Map([[SLOW, samples.tuningOf(BELL)]]))]),
     );
 
-    // The shared material's normal map is named by nothing in the scene; miss
-    // it and the level pops in a frame late, textureless.
-    expect(ids.sort()).toEqual([MAT, MODEL, TEX_INLINE, TEX_SHARED].sort());
+    // The shared tuning's signal is named by nothing in the scene; miss it and
+    // the level calls a frame late, without a sound.
+    expect(ids.sort()).toEqual([SLOW, BRICK, HORN, BELL].sort());
   });
 
   it('follows a prefab into its contents, and through a nested one', () => {
-    const inner = createEntity('Lamp', [{ ...modelType.create(), assetId: MODEL_LAMP }]);
+    const inner = createEntity('Lamp', [{ ...samples.beaconType.create(), signalId: GONG }]);
     const lamp = prefabWith('Lamp', [inner], inner.entity.id);
 
     const roomRoot = createEntity('Room', [
@@ -116,9 +81,9 @@ describe('what a scene needs before it can be shown', () => {
       ]),
     );
 
-    // One id in the scene, a model two prefabs down: the instance is what the
+    // One id in the scene, a signal two prefabs down: the instance is what the
     // author placed, and the wait is the lamp.
-    expect(ids).toContain(MODEL_LAMP);
+    expect(ids).toContain(GONG);
   });
 
   it('follows a prefab that contains itself once', () => {
@@ -179,15 +144,15 @@ describe('what a program is handed, in values no type here describes', () => {
     expect(collectSceneAssets(registries, scene, new Map())).toEqual([DOORMAN]);
   });
 
-  it('follows a material to the maps it uses', () => {
-    const scene = handed({ skin: 'mat-door' });
-    const known: ReadonlySet<AssetId> = new Set([DOORMAN, MAT_DOOR, TEX_WOOD]);
-    const materials = new Map([[MAT_DOOR, { ...createMaterial(), colorMap: TEX_WOOD }]]);
+  it('follows a tuning to the signal it uses', () => {
+    const scene = handed({ manner: 'slow' });
+    const known: ReadonlySet<AssetId> = new Set([DOORMAN, SLOW, HORN]);
+    const tunings = new Map([[SLOW, samples.tuningOf(HORN)]]);
 
-    expect(collectSceneAssets(registries, scene, new Map([held(materialKind, materials)]), known).sort()).toEqual([
+    expect(collectSceneAssets(registries, scene, new Map([held(samples.tuningKind, tunings)]), known).sort()).toEqual([
       DOORMAN,
-      MAT_DOOR,
-      TEX_WOOD,
+      HORN,
+      SLOW,
     ]);
   });
 });

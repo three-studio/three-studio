@@ -14,9 +14,7 @@ import {
   type Decoded,
   type Diagnostic,
   type EntityId,
-  type GeometryDef,
   type Infer,
-  type MaterialDef,
   type Schema,
   type SchemaField,
   type ShownWhen,
@@ -613,180 +611,6 @@ describe('the types of nested data', () => {
     expectTypeOf(lampPlan.createVariant('body', 'ball')).toEqualTypeOf<Lamp['body']>();
     expectTypeOf<Parameters<typeof lampPlan.createVariant<'body'>>[1]>().toEqualTypeOf<'box' | 'ball' | 'tether'>();
   });
-
-  /*
-   * A schema the size of a mesh's — thirteen primitives, a 26-field material —
-   * inferring exactly the types the mesh is written with today. It pins the
-   * compiler's cost on the largest schema the kernel types are expected to
-   * describe: `npm run typecheck` is timed with it.
-   */
-  const radiusDetail = {
-    radius: { type: 'number', label: 'Radius', default: 0.5, min: 0, step: 0.05 },
-    detail: { type: 'number', label: 'Detail', default: 0, min: 0, max: 5, step: 1 },
-  } as const;
-  const map = (label: string) => ({ type: 'asset', label, kind: 'texture' }) as const;
-  const meshLike = {
-    geometry: {
-      type: 'union',
-      label: 'Primitive',
-      default: 'box',
-      shown: false,
-      variants: {
-        box: {
-          label: 'Cube',
-          fields: {
-            width: { type: 'number', label: 'Width', default: 1 },
-            height: { type: 'number', label: 'Height', default: 1 },
-            depth: { type: 'number', label: 'Depth', default: 1 },
-            widthSegments: { type: 'number', label: 'Width segments', default: 1 },
-            heightSegments: { type: 'number', label: 'Height segments', default: 1 },
-            depthSegments: { type: 'number', label: 'Depth segments', default: 1 },
-          },
-        },
-        sphere: {
-          label: 'Sphere',
-          fields: {
-            radius: { type: 'number', label: 'Radius', default: 0.5 },
-            widthSegments: { type: 'number', label: 'Width segments', default: 32 },
-            heightSegments: { type: 'number', label: 'Height segments', default: 16 },
-          },
-        },
-        plane: {
-          label: 'Plane',
-          fields: {
-            width: { type: 'number', label: 'Width', default: 10 },
-            height: { type: 'number', label: 'Height', default: 10 },
-            widthSegments: { type: 'number', label: 'Width segments', default: 1 },
-            heightSegments: { type: 'number', label: 'Height segments', default: 1 },
-          },
-        },
-        capsule: {
-          label: 'Capsule',
-          fields: {
-            radius: { type: 'number', label: 'Radius', default: 0.5 },
-            height: { type: 'number', label: 'Height', default: 1 },
-            capSegments: { type: 'number', label: 'Cap segments', default: 8 },
-            radialSegments: { type: 'number', label: 'Radial segments', default: 16 },
-          },
-        },
-        cylinder: {
-          label: 'Cylinder',
-          fields: {
-            radiusTop: { type: 'number', label: 'Radius top', default: 0.5 },
-            radiusBottom: { type: 'number', label: 'Radius bottom', default: 0.5 },
-            height: { type: 'number', label: 'Height', default: 1 },
-            radialSegments: { type: 'number', label: 'Radial segments', default: 24 },
-          },
-        },
-        circle: {
-          label: 'Circle',
-          fields: {
-            radius: { type: 'number', label: 'Radius', default: 0.5 },
-            segments: { type: 'number', label: 'Segments', default: 32 },
-          },
-        },
-        ring: {
-          label: 'Ring',
-          fields: {
-            innerRadius: { type: 'number', label: 'Inner radius', default: 0.25 },
-            outerRadius: { type: 'number', label: 'Outer radius', default: 0.5 },
-            thetaSegments: { type: 'number', label: 'Segments', default: 32 },
-          },
-        },
-        torus: {
-          label: 'Torus',
-          fields: {
-            radius: { type: 'number', label: 'Radius', default: 0.4 },
-            tube: { type: 'number', label: 'Tube', default: 0.15 },
-            radialSegments: { type: 'number', label: 'Radial segments', default: 16 },
-            tubularSegments: { type: 'number', label: 'Tubular segments', default: 48 },
-          },
-        },
-        torusKnot: {
-          label: 'Torus Knot',
-          fields: {
-            radius: { type: 'number', label: 'Radius', default: 0.4 },
-            tube: { type: 'number', label: 'Tube', default: 0.12 },
-            tubularSegments: { type: 'number', label: 'Tubular segments', default: 96 },
-            radialSegments: { type: 'number', label: 'Radial segments', default: 16 },
-            p: { type: 'number', label: 'P', default: 2 },
-            q: { type: 'number', label: 'Q', default: 3 },
-          },
-        },
-        tetrahedron: { label: 'Tetrahedron', fields: radiusDetail },
-        octahedron: { label: 'Octahedron', fields: radiusDetail },
-        dodecahedron: { label: 'Dodecahedron', fields: radiusDetail },
-        icosahedron: { label: 'Icosahedron', fields: radiusDetail },
-      },
-    },
-    material: {
-      type: 'object',
-      label: 'Material',
-      fields: {
-        color: { type: 'color', label: 'Color', default: '#b7b7b7' },
-        roughness: { type: 'number', label: 'Roughness', default: 0.75, min: 0, max: 1 },
-        metalness: { type: 'number', label: 'Metalness', default: 0, min: 0, max: 1 },
-        emissive: { type: 'color', label: 'Emissive', default: '#000000' },
-        emissiveIntensity: { type: 'number', label: 'Emissive intensity', default: 1 },
-        opacity: { type: 'number', label: 'Opacity', default: 1, min: 0, max: 1 },
-        transparent: { type: 'boolean', label: 'Transparent', default: false },
-        wireframe: { type: 'boolean', label: 'Wireframe', default: false },
-        side: {
-          type: 'enum',
-          label: 'Side',
-          default: 'front',
-          options: [
-            { value: 'front', label: 'Front' },
-            { value: 'back', label: 'Back' },
-            { value: 'double', label: 'Double' },
-          ],
-        },
-        colorMap: map('Color map'),
-        normalMap: map('Normal map'),
-        normalScale: { type: 'number', label: 'Normal scale', default: 1, shownWhen: { field: 'normalMap', notEquals: null } },
-        bumpMap: map('Bump map'),
-        bumpScale: { type: 'number', label: 'Bump scale', default: 1, shownWhen: { field: 'bumpMap', notEquals: null } },
-        roughnessMap: map('Roughness map'),
-        metalnessMap: map('Metalness map'),
-        emissiveMap: map('Emissive map'),
-        aoMap: map('AO map'),
-        aoIntensity: { type: 'number', label: 'AO intensity', default: 1, shownWhen: { field: 'aoMap', notEquals: null } },
-        alphaMap: map('Alpha map'),
-        displacementMap: map('Displacement map'),
-        displacementScale: { type: 'number', label: 'Displacement scale', default: 0.1 },
-        displacementBias: { type: 'number', label: 'Displacement bias', default: 0 },
-        tiling: { type: 'vec2', label: 'Tiling', default: [1, 1] },
-        offset: { type: 'vec2', label: 'Offset', default: [0, 0] },
-        wrap: {
-          type: 'enum',
-          label: 'Wrap',
-          default: 'repeat',
-          options: [
-            { value: 'repeat', label: 'Repeat' },
-            { value: 'clamp', label: 'Clamp' },
-            { value: 'mirror', label: 'Mirror' },
-          ],
-        },
-      },
-    },
-  } as const satisfies Schema;
-
-  it('infer, for a schema the size of a mesh\'s, the types written by hand today', () => {
-    const meshPlan = planFields(meshLike);
-
-    expectTypeOf<Infer<typeof meshLike>['geometry']>().toEqualTypeOf<GeometryDef>();
-    expectTypeOf<Infer<typeof meshLike>['material']>().toEqualTypeOf<MaterialDef>();
-    expect(meshPlan.createVariant('geometry', 'torusKnot')).toEqual({
-      kind: 'torusKnot',
-      radius: 0.4,
-      tube: 0.12,
-      tubularSegments: 96,
-      radialSegments: 16,
-      p: 2,
-      q: 3,
-    });
-    expect(Object.keys(meshPlan.defaults.material)).toHaveLength(26);
-  });
 });
 
 // ------------------------------------------------ facts read beside the data
@@ -825,14 +649,14 @@ describe('a tunable field', () => {
 });
 
 describe('an object an asset fills', () => {
-  /** A material its material asset fills, and inside a trim a paint its tuning fills. */
+  /** A tone its signal fills, and inside a trim a paint its tuning fills. */
   const linked = {
-    materialId: { type: 'asset', label: 'Material asset', kind: 'material' },
-    material: {
+    toneId: { type: 'asset', label: 'Tone asset', kind: 'sample.signal' },
+    tone: {
       type: 'object',
-      label: 'Material',
-      linkedBy: 'materialId',
-      fields: { roughness: { type: 'number', label: 'Roughness', default: 1 } },
+      label: 'Tone',
+      linkedBy: 'toneId',
+      fields: { pitch: { type: 'number', label: 'Pitch', default: 1 } },
     },
     trim: {
       type: 'object',
@@ -851,7 +675,7 @@ describe('an object an asset fills', () => {
 
   it('is planned: where it sits, where the asset that fills it sits, that asset\'s kind and the object\'s label', () => {
     expect(planFields(linked).links).toEqual([
-      { object: ['material'], by: ['materialId'], kind: 'material', label: 'Material' },
+      { object: ['tone'], by: ['toneId'], kind: 'sample.signal', label: 'Tone' },
       { object: ['trim', 'paint'], by: ['trim', 'paintId'], kind: 'sample.tuning', label: 'Paint' },
     ]);
     expect(plan.links).toEqual([]);
@@ -878,27 +702,27 @@ describe('an object an asset fills', () => {
 
   it('keeps values of its own in the data, as any object does, for when no asset fills it', () => {
     expect(planFields(linked).defaults).toEqual({
-      materialId: null,
-      material: { roughness: 1 },
+      toneId: null,
+      tone: { pitch: 1 },
       trim: { paintId: null, paint: { friction: 0.5 } },
     });
-    expectTypeOf<Infer<typeof linked>['material']>().toEqualTypeOf<{ roughness: number }>();
+    expectTypeOf<Infer<typeof linked>['tone']>().toEqualTypeOf<{ pitch: number }>();
   });
 
   it.each([
-    ['names no field', { material: linked.material }, 'material: linked by "materialId", which is no field of its object'],
+    ['names no field', { tone: linked.tone }, 'tone: linked by "toneId", which is no field of its object'],
     [
       'names a field of an object around it, not of its own',
       {
-        materialId: linked.materialId,
-        trim: { ...linked.trim, fields: { paint: { ...linked.trim.fields.paint, linkedBy: 'materialId' } } },
+        toneId: linked.toneId,
+        trim: { ...linked.trim, fields: { paint: { ...linked.trim.fields.paint, linkedBy: 'toneId' } } },
       },
-      'trim.paint: linked by "materialId", which is no field of its object',
+      'trim.paint: linked by "toneId", which is no field of its object',
     ],
     [
       'names a field that is no asset',
-      { materialId: { type: 'string', label: 'Material asset', default: '' }, material: linked.material },
-      'material: linked by "materialId", which is no asset field',
+      { toneId: { type: 'string', label: 'Tone asset', default: '' }, tone: linked.tone },
+      'tone: linked by "toneId", which is no asset field',
     ],
   ] satisfies [string, Schema, string][])('is refused when its `linkedBy` %s', (_what, bad, message) => {
     expect(() => planFields(bad)).toThrow(message);
