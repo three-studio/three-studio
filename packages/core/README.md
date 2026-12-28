@@ -29,7 +29,7 @@ import {
 const registries = createCoreRegistries();
 activateCore(registries);
 
-const scene = createStarterScene();
+const scene = createStarterScene(registries);
 const json = serializeScene(registries, scene);
 
 // Takes the text, not a parsed object: reading is where the format is checked.
