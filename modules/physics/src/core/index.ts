@@ -63,7 +63,6 @@ export {
   type CollisionLayer,
 } from './layers';
 export {
-  conformPhysicsMaterial,
   createPhysicsMaterial,
   linkedPhysicsMaterial,
   type CombineRule,

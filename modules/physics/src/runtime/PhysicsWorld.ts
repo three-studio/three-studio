@@ -16,7 +16,6 @@ import {
 import {
   bodyOf,
   colliderGeometry,
-  conformPhysicsMaterial,
   createColliderShape,
   jointEnds,
   linkedPhysicsMaterial,
@@ -79,10 +78,8 @@ export interface PhysicsSource {
   readonly scene: SceneDoc;
   /** The entities' objects, whose world poses its bodies are made at. */
   readonly objects: Pick<SceneBinder, 'getObject'>;
-  /** The project's physics materials by asset id, which a collider linking one is built with. */
-  readonly materials?: ReadonlyMap<AssetId, PhysicsMaterialDef>;
-  /** The values an asset is played with in place of its file's, when given some (`World.setAssetValues`). */
-  readonly assetValues?: (assetId: AssetId) => object | undefined;
+  /** The physics materials by asset id, as they are played now (`World.setAssetValues`): asked as a collider linking one is built. */
+  readonly materials?: () => ReadonlyMap<AssetId, PhysicsMaterialDef>;
   /** The entity with this record and this container, as a query names it (`handleOf`). */
   readonly handleOf: (record: EntityDoc, object: Object3D) => Entity;
 }
@@ -135,10 +132,7 @@ export class PhysicsWorld implements PhysicsApi {
   private arrivedJoints: { readonly entityId: EntityId; readonly component: JointComponent }[] = [];
   /** A body was made or taken away since the joints last found their ends. */
   private bodiesMoved = false;
-  /** The project's physics materials by asset id. */
-  private readonly materials: ReadonlyMap<AssetId, PhysicsMaterialDef>;
-  /** The values an asset is played with in place of its file's, read as a collider linking it is built. */
-  private readonly assetValues: (assetId: AssetId) => object | undefined;
+  private readonly materials: () => ReadonlyMap<AssetId, PhysicsMaterialDef>;
   /** What touched when the world was built, for the first tick to hand out before its own. */
   private readonly atBuild: PhysicsEvent[] = [];
   /**
@@ -176,8 +170,7 @@ export class PhysicsWorld implements PhysicsApi {
     this.layers = Object.freeze(settings.layers.map(({ id, name }) => Object.freeze({ id, name })));
     this.scene = source.scene;
     this.objects = source.objects;
-    this.materials = source.materials ?? new Map();
-    this.assetValues = source.assetValues ?? (() => undefined);
+    this.materials = source.materials ?? (() => new Map());
     this.handleOf = source.handleOf;
   }
 
@@ -848,16 +841,12 @@ export class PhysicsWorld implements PhysicsApi {
   }
 
   /**
-   * The physics material a collider is built with: the one it links, as the
-   * running world plays it (`World.setAssetValues`) or as its file holds it, or
-   * the collider's own values where the project cannot answer the link, as an
+   * The physics material a collider is built with: the one it links, or the
+   * collider's own values where the project cannot answer the link, as an
    * unlinked collider plays them; the world says so.
    */
   private materialOf(collider: ColliderComponent): PhysicsMaterialDef {
-    const linked = linkedPhysicsMaterial(collider.materialId, this.materials);
-    if (linked === null || collider.materialId === null) return collider.material;
-    const played = this.assetValues(collider.materialId);
-    return played === undefined ? linked : conformPhysicsMaterial(played);
+    return linkedPhysicsMaterial(collider.materialId, this.materials()) ?? collider.material;
   }
 }
 

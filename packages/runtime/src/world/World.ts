@@ -19,6 +19,7 @@ import {
   simulationMaxSubsteps,
   sweepLists,
   unknownComponentTypes,
+  unwrap,
   type AssetId,
   type AssetKind,
   type ComponentDoc,
@@ -322,8 +323,6 @@ export class World {
   readonly mode: WorldMode;
   /** What it was built with, which its subsystems read: the asset cache, the element it listens on. */
   readonly options: WorldOptions;
-  /** The project's documents by kind, read by a kind's handle (`documentsOf`); empty when it was handed none. */
-  readonly libraries: Libraries;
   /** What each kind that ships as one file gives it, read by that kind's part; empty when it was handed none. */
   readonly bundles: ReadonlyMap<AssetKind, unknown>;
   /**
@@ -403,8 +402,6 @@ export class World {
   private readonly toSweep: ListsToSweep = new Map();
   /** The assets whose settings were applied since the last pass: what it mounts again. */
   private readonly reloading = new Set<AssetId>();
-  /** What `setAssetValues` gave each asset. */
-  private readonly assetValuesOf = new Map<AssetId, object>();
   /** What `instantiate` places. */
   private readonly prefabs: ReadonlyMap<AssetId, PrefabDoc>;
 
@@ -438,9 +435,7 @@ export class World {
     this.options = options;
     this.document = document;
     this.time = options.time;
-    this.libraries = options.libraries ?? new Map();
     this.bundles = options.bundles ?? new Map();
-    this.prefabs = documentsOf(this.libraries, prefabKind);
     // The renderer is handed over rather than owned: this world still neither
     // draws nor holds a frame loop. Capturing an analytic sky into a cubemap is
     // the one thing the binder cannot do as a transform over data, and it needs
@@ -451,7 +446,7 @@ export class World {
       registries: options.registries,
       assets: options.assets,
       settings: options.settings,
-      libraries: this.libraries,
+      libraries: options.libraries,
       renderer: options.renderer,
       cameras: this.cameras,
       slots: this.slots,
@@ -469,10 +464,20 @@ export class World {
       rootOf: mode === 'play' ? (entityId: EntityId) => this.topLevel.get(entityId)?.root : undefined,
     };
     this.binder = new SceneBinder(binderOptions);
+    this.prefabs = documentsOf(this.libraries, prefabKind);
     // In Play each scene is drawn under its own root, as it loads.
     if (mode === 'edit') this.binder.sync(this.document);
     this.fixedStep = fixedStepOf(options.settings.get(simulationFixedRate));
     this.maxSubsteps = options.settings.get(simulationMaxSubsteps);
+  }
+
+  /**
+   * The project's documents by kind, as this world plays them, read by a kind's
+   * handle (`documentsOf`); empty when it was handed none. Read each time one is
+   * needed: `setAssetValues` makes them others.
+   */
+  get libraries(): Libraries {
+    return this.binder.context.libraries;
   }
 
   /**
@@ -1143,21 +1148,32 @@ export class World {
   }
 
   /**
-   * The values this world plays an asset with from now on, in place of its
-   * file's: each component naming it is handed back to the subsystems mounting
-   * it at the next pass, to read them through `assetValues`.
+   * Plays an asset with these values from now on, in place of its file's: what
+   * draws by it is told at once, and each component naming it is handed back at
+   * the next pass to the subsystems mounting it. Nothing for an asset the
+   * project lacks; values its file could not hold are refused, by throwing.
    *
-   * Never the asset cache's, which holds what loading made and which no world
-   * writes: the values go with the world at Stop, and Keep writes the asset's
+   * In this world's own libraries, where whatever loads or is spawned later
+   * finds them too, and never in those it was handed: the edit view draws by
+   * the same. The values go with the world at Stop, and Keep writes the asset's
    * file, which every world then reads.
    */
   setAssetValues(assetId: AssetId, values: object): void {
     this.playing('setAssetValues');
-    this.assetValuesOf.set(assetId, values);
+    const { registries } = this.options;
+    const found = [...this.libraries].find(([, { documents }]) => documents.has(assetId));
+    if (found === undefined) return;
+    const [kind, library] = found;
+    // Through its file's form: what a library holds is what its format reads,
+    // which is what types it for whoever reads it by the kind's handle.
+    const { format } = library;
+    const document = unwrap(format.decode(registries, format.encode(registries, values), assetId), `asset "${assetId}"`);
+    const documents = new Map(library.documents).set(assetId, document);
+    this.binder.setLibraries(new Map(this.libraries).set(kind, { ...library, documents }));
     for (const type of this.mounts.types()) {
       for (const [entityId, held] of this.document.components.get(type) ?? []) {
         for (const component of held.values()) {
-          if (!componentAssets(this.options.registries, component).includes(assetId)) continue;
+          if (!componentAssets(registries, component).includes(assetId)) continue;
           this.dirty.add(entityId);
           this.reread.add(component);
         }
@@ -1177,11 +1193,6 @@ export class World {
   reloadAsset(assetId: AssetId): void {
     this.playing('reloadAsset');
     this.reloading.add(assetId);
-  }
-
-  /** What `setAssetValues` last gave an asset; `undefined` while its file's values stand. */
-  assetValues(assetId: AssetId): object | undefined {
-    return this.assetValuesOf.get(assetId);
   }
 
   /**

@@ -433,11 +433,11 @@ export class PlaySession {
     const play = this.services.play;
     this.world = world;
     play.setRunningScene(sceneId);
-    // The Inspector tunes the window's scene: another scene's world is handed
-    // nothing, and the window's, restarted or come back to, all of it.
-    play.setTuningWorld(
-      sceneId !== null && sceneId === entryId ? { world, scene: this.services.documents.expanded().scene } : null,
-    );
+    // The Inspector tunes the window's scene: while another runs, its world is
+    // handed none of its components, and the window's, restarted or come back
+    // to, all of them. An asset is played as tuned in every scene.
+    const scene = sceneId !== null && sceneId === entryId ? this.services.documents.expanded().scene : null;
+    play.setTuningWorld({ world, scene });
     // A copy, and a live subscription: warnings raised later must reach the
     // panel, and React only redraws on a new reference.
     world.onWarning = (warnings) => play.setWarnings(warnings);

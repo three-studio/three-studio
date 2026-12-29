@@ -175,9 +175,9 @@ export interface PlayService {
   /** At Stop, when something was tuned: the toast offering to keep it, which `keep` does. */
   offerTuning(keep: () => void): void;
   /**
-   * The world running the window's scene from now on, with that scene
-   * expanded, or `null`: handed everything tuned so far, which it takes before
-   * its next tick.
+   * The running game's world from now on, with the window's scene expanded while
+   * it runs that one, or `null` for no game: handed what was tuned so far, the
+   * components of that scene with it alone, which it takes before its next tick.
    */
-  setTuningWorld(tuning: { readonly world: World; readonly scene: SceneDoc } | null): void;
+  setTuningWorld(tuning: { readonly world: World; readonly scene: SceneDoc | null } | null): void;
 }

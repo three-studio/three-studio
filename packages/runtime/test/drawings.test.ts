@@ -8,6 +8,7 @@ import {
   type DrawingId,
   type EntityDoc,
   type EntityTemplate,
+  type Libraries,
   type SceneDoc,
 } from '@three-studio/core';
 import { Object3D } from 'three/webgpu';
@@ -84,8 +85,8 @@ const optionsFor = (registries: RuntimeRegistries, document: SceneDoc): EditWorl
   settings: noOverrides(),
 });
 
-async function playing(registries: RuntimeRegistries, document: SceneDoc): Promise<World> {
-  const world = await World.play(optionsFor(registries, document));
+async function playing(registries: RuntimeRegistries, document: SceneDoc, libraries?: Libraries): Promise<World> {
+  const world = await World.play({ ...optionsFor(registries, document), libraries });
   onTestFinished(() => world.dispose());
   return world;
 }
@@ -159,6 +160,18 @@ describe('a drawing', () => {
     ]);
     expect(contexts[0]?.libraries).toBe(tuned);
     expect(during(told, () => binder.setLibraries(tuned))).toEqual([]);
+  });
+
+  it('hears of the library of an asset a running game gives other values, at once', async () => {
+    const { registries, told } = telling();
+    const SLOW = fixedId('asset', 'slow');
+    const libraries = new Map([held(samples.tuningKind, new Map([[SLOW, samples.tuningOf(null)]])), held(prefabKind, new Map())]);
+    const world = await playing(registries, named('Level', []), libraries);
+
+    expect(during(told, () => world.setAssetValues(SLOW, { ...samples.tuningOf(null), gain: 0.25 }))).toEqual([
+      'early library sample.tuning',
+      'late library sample.tuning',
+    ]);
   });
 
   it('hears of the assets loaded again', () => {

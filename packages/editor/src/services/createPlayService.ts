@@ -69,11 +69,11 @@ export function createPlayService({
   /** The inputs of the game Play started; `null` while stopped. */
   let running: LaunchSnapshot | null = null;
   /**
-   * The world running the window's scene, which a tune reaches, and that scene
-   * expanded, where a tuned component is found by its ids; `null` while the
-   * game runs another scene, or none.
+   * The running game's world, which a tune reaches, and the window's scene
+   * expanded while it runs that one, where a tuned component is found by its
+   * ids; `null` while no game runs.
    */
-  let tuning: { readonly world: World; readonly scene: SceneDoc } | null = null;
+  let tuning: { readonly world: World; readonly scene: SceneDoc | null } | null = null;
 
   /** The component with what was tuned on it, the game running or not. */
   const withTuned = <C extends ComponentDoc>(entityId: EntityId, component: C): C => {
@@ -150,13 +150,14 @@ export function createPlayService({
         ],
         tuningRevision: state.tuningRevision + 1,
       }));
-      if (tuning) handTo(tuning.world, entityId, component);
+      if (tuning?.scene) handTo(tuning.world, entityId, component);
     },
 
     /*
      * Whatever the game built with the asset takes it — every collider linking
-     * a physics material —, as every one takes an edit of its file when
-     * stopped.
+     * a physics material, every mesh wearing a material —, as every one takes an
+     * edit of its file when stopped, whatever scene the game runs: an asset is
+     * the project's.
      */
     tuneLinkedAsset(kind, assetId, path, value) {
       const base = service.tunedAssetValues(kind, assetId);
@@ -228,17 +229,18 @@ export function createPlayService({
     setTuningWorld(next) {
       tuning = next;
       if (!next) return;
+      const { world, scene } = next;
       const { tuned, tunedAssets } = store.getState();
-      for (const [assetId, asset] of tunedAssets) next.world.setAssetValues(assetId, asset.values);
+      for (const [assetId, asset] of tunedAssets) world.setAssetValues(assetId, asset.values);
       const handed = new Set<string>();
       for (const { entityId, componentId } of tuned) {
         const key = JSON.stringify([entityId, componentId]);
         if (handed.has(key)) continue;
         handed.add(key);
-        const component = findComponentById(next.scene, entityId, componentId);
-        if (component) handTo(next.world, entityId, component);
+        const component = scene && findComponentById(scene, entityId, componentId);
+        if (component) handTo(world, entityId, component);
       }
-      next.world.reconcile();
+      world.reconcile();
     },
   };
   return service;

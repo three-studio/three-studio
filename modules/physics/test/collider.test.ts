@@ -25,7 +25,6 @@ import {
   PHYSICS_MATERIAL_ASSET_VERSION,
   colliderGeometry,
   colliderType,
-  conformPhysicsMaterial,
   createColliderShape,
   createPhysicsMaterial,
   fitColliderShape,
@@ -543,13 +542,6 @@ describe('a physics material', () => {
     const scene = sceneWith([createEntity('Puck', [{ ...colliderType.create(), materialId: ICE }])]);
 
     expect(collectSceneAssets(registries, scene, new Map())).toContain(ICE);
-  });
-
-  it('naming a rule this build does not know is read as Average', () => {
-    for (const rule of ['sum', 'constructor']) {
-      const stored = { friction: 0.3, frictionCombine: rule, restitutionCombine: rule };
-      expect(conformPhysicsMaterial(stored)).toEqual({ ...createPhysicsMaterial(), friction: 0.3 });
-    }
   });
 });
 

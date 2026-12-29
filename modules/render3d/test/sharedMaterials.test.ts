@@ -1,7 +1,9 @@
 import {
   assertDefined,
   createEntity,
+  documentsOf,
   fixedId,
+  noOverrides,
   type AssetId,
   type EntityId,
   type EntityTemplate,
@@ -13,7 +15,7 @@ import {
   modelType,
   type MaterialDef,
 } from '@three-studio/render3d/core';
-import { AssetCache, SceneBinder } from '@three-studio/runtime';
+import { AssetCache, NULL_ASSET_RESOLVER, SceneBinder, StudioTime, World } from '@three-studio/runtime';
 import { Color, Mesh, type Material } from 'three/webgpu';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { held, sceneWith } from '../../../packages/core/test/fixtures';
@@ -140,6 +142,31 @@ describe('a material of the project that is edited', () => {
     expect(boxes.map((template) => colourOf(binder, template))).toEqual(['#0000ff', '#0000ff']);
     expect(boxes.map(({ entity }) => wornBy(binder, entity.id))).toEqual([worn, worn]);
     expect(read).not.toHaveBeenCalled();
+  });
+
+  it('is drawn with the values a running game plays it with, by what already wears it and by what comes, and nowhere else', async () => {
+    const boxes = [box('#ff0000'), box('#00ff00')];
+    const libraries = project([STONE, ROUGH]);
+    const options = {
+      time: new StudioTime(),
+      document: sceneWith(boxes),
+      registries,
+      assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
+      settings: noOverrides(),
+      libraries,
+    };
+    const edited = World.edit(options);
+    onTestFinished(() => edited.dispose());
+    const world = await World.play(options);
+    onTestFinished(() => world.dispose());
+
+    world.setAssetValues(STONE, { ...ROUGH, color: '#0000ff' });
+    const late = box('#ffffff');
+    world.spawn(late);
+
+    expect([...boxes, late].map((template) => colourOf(world.binder, template))).toEqual(['#0000ff', '#0000ff', '#0000ff']);
+    expect(boxes.map((template) => colourOf(edited.binder, template))).toEqual(['#777777', '#777777']);
+    expect(documentsOf(libraries, materialKind).get(STONE)).toBe(ROUGH);
   });
 
   it('is built again for another map, once for all that wear it, and the one before freed a frame later', () => {

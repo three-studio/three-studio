@@ -182,7 +182,7 @@ export type {
  */
 export { fieldOptions } from './fields';
 /* What the renderer sends, made safe before it reaches the disk. */
-export { conform, isRecord } from './conform';
+export { isRecord } from './conform';
 export { assertDefined } from './assert';
 export { takeOut } from './takeOut';
 export { formatBytes, formatCount } from './format';

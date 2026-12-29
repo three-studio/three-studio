@@ -1207,6 +1207,20 @@ describe('a play session', () => {
       expect(save).not.toHaveBeenCalled();
     });
 
+    it('plays an asset with the values tuned on it whatever scene the game runs: it is the project’s, not the window’s scene’s', async () => {
+      const SLOW = fixedId('asset', 'slow');
+      seedDocuments(services.assets, samples.tuningKind, new Map([[SLOW, samples.tuningOf(null)]]));
+      directedToBoss();
+      const world = await playing();
+      const entry = world.activeScene;
+      world.frame(1 / 60);
+      await until(() => world.activeScene !== null && world.activeScene !== entry, 'Boss');
+
+      services.play.tuneLinkedAsset(samples.tuningKind.id, SLOW, ['gain'], 0);
+
+      expect(documentsOf(world.libraries, samples.tuningKind).get(SLOW)?.gain).toBe(0);
+    });
+
     it('puts a component whose field any type marks tunable into the running game', async () => {
       const lamp = createEntity('Lamp', [samples.beaconType.create()]);
       const beacon = componentOf(lamp, 'sample.beacon');

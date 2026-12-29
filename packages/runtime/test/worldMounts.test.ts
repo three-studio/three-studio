@@ -2,6 +2,7 @@ import {
   assertDefined,
   collectDescendants,
   createEntity,
+  documentsOf,
   findComponent,
   fixedId,
   noOverrides,
@@ -10,6 +11,7 @@ import {
   type ComponentTypeId,
   type EntityId,
   type EntityTemplate,
+  type Libraries,
   type SubsystemId,
   prefabKind,
 } from '@three-studio/core';
@@ -130,6 +132,13 @@ async function playing(
   return world;
 }
 
+const SLOW = fixedId('asset', 'slow');
+
+/** A project of one tuning, at a gain of 1. */
+const tunings = (): Libraries => new Map([held(samples.tuningKind, new Map([[SLOW, samples.tuningOf(null)]]))]);
+
+const gainIn = (libraries: Libraries) => documentsOf(libraries, samples.tuningKind).get(SLOW)?.gain;
+
 /** The top of the graph an object hangs in. */
 function topOf(object: Object3D | undefined): Object3D | undefined {
   let top = object;
@@ -229,21 +238,37 @@ describe('a subsystem mounting components', () => {
     expect(validateHierarchy(world.document)).toEqual([]);
   });
 
-  it('hands back as it is each component naming an asset given new values, and no other', async () => {
+  it('plays an asset given other values by them in libraries of its own, each component naming it handed back as it is', async () => {
     const log: string[] = [];
-    const slow = fixedId('asset', 'slow');
-    const linked = labelled({ ...samples.relayType.create(), tuningId: slow }, 'linked');
+    const linked = labelled({ ...samples.relayType.create(), tuningId: SLOW }, 'linked');
     const crate = named(createEntity('Crate', [linked, samples.beaconType.create()]), fixedId('entity', 'crate'));
     const plain = named(createEntity('Plain', [samples.relayType.create()]), fixedId('entity', 'plain'));
-    const world = await playing([recording(A, log, ['sample.relay', 'sample.beacon'])], [crate, plain]);
+    const libraries = tunings();
+    const world = await playing([recording(A, log, ['sample.relay', 'sample.beacon'])], [crate, plain], { libraries });
     log.length = 0;
-    const values = { gain: 0.25 };
 
-    world.setAssetValues(slow, values);
+    world.setAssetValues(SLOW, { ...samples.tuningOf(null), gain: 0.25 });
     world.frame(STEP);
 
     expect(handouts(log)).toEqual(['a patch crate:linked→itself']);
-    expect(world.assetValues(slow)).toBe(values);
+    expect(gainIn(world.libraries)).toBe(0.25);
+    // The window's own, which its edit view draws by.
+    expect(gainIn(libraries)).toBe(1);
+  });
+
+  it('refuses values an asset of its kind cannot have, and takes none for an asset the project lacks', async () => {
+    const log: string[] = [];
+    const lost = fixedId('asset', 'lost');
+    const relays = [SLOW, lost].map((tuningId) => createEntity('Mast', [{ ...samples.relayType.create(), tuningId }]));
+    const world = await playing([recording(A, log, ['sample.relay'])], relays, { libraries: tunings() });
+    log.length = 0;
+
+    expect(() => world.setAssetValues(SLOW, { ...samples.tuningOf(null), gain: 'loud' })).toThrow(/tuning\.gain: expected a/);
+    world.setAssetValues(lost, samples.tuningOf(null));
+    world.frame(STEP);
+
+    expect(handouts(log)).toEqual([]);
+    expect(gainIn(world.libraries)).toBe(1);
   });
 
   it('says at each settle which entities its pass was over: one it was asked to change, one a file landed on', async () => {
@@ -388,7 +413,7 @@ describe('a running world’s structural calls', () => {
     expect(() => world.destroy(lamp.entity.id)).toThrow(/an edit world's document/);
     expect(() => world.putComponent(lamp.entity.id, samples.beaconType.create())).toThrow(/an edit world's document/);
     expect(() => world.deleteComponent(lamp.entity.id, beacon.id)).toThrow(/an edit world's document/);
-    expect(() => world.setAssetValues(fixedId('asset', 'slow'), {})).toThrow(/an edit world's document/);
+    expect(() => world.setAssetValues(SLOW, {})).toThrow(/an edit world's document/);
   });
 });
 

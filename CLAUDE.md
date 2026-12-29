@@ -120,7 +120,9 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   `deleteComponent` et `setAssetValues` le changent et marquent ce qu'ils touchent ; une seule passe par
   frame, après `lateUpdate`, monte, rapièce et démonte le dessin et chaque sous-système, selon les types
   qu'il déclare (`mounts`). L'état chaud — poses, vitesses — n'y passe jamais, et un réglage en Play est
-  une écriture de ce document. Les behaviours d'une scène naissent quand elle est construite tout entière,
+  une écriture de ce document, ou, pour un asset, des bibliothèques du monde, à lui seul : ce qui dessine
+  par elles l'apprend aussitôt, et un sous-système les relit chaque fois qu'il en a besoin
+  (`world.libraries`). Les behaviours d'une scène naissent quand elle est construite tout entière,
   tous les `onAwake` puis tous les `onStart` ; ceux d'un spawn à la fin de sa passe, avant leur premier
   `onUpdate`.
 - **Un script passe par la façade.** Il tient une entité par un handle (`this.entity`, `this.world.entity(id)`, un par

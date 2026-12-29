@@ -526,23 +526,4 @@ describe('a tune the world cannot take', () => {
 
     expect(rig.solved(box.entity.id).position.distanceTo(rested)).toBeLessThan(1e-3);
   });
-
-  it('an asset’s values it cannot use are read as the factory’s, as a build reads them', async () => {
-    /** Where a box on the slope, gripping by GRIP, is a second after GRIP is tuned to `values`. */
-    const after = async (values: object): Promise<Vector3> => {
-      const box = boxOnSlope(0);
-      colliderOf(box).materialId = GRIP;
-      const rig = await physicsRig([slope(), box], undefined, new Map([[GRIP, grip]]));
-      rig.run(1);
-      tuneAsset(rig, GRIP, values);
-      rig.run(1);
-      return rig.solved(box.entity.id).position;
-    };
-
-    // The factory's 0.7, averaged with the slope's 0.2, holds nothing on a 30°
-    // slope (tan 30° is 0.58), where GRIP's 1 at its max held the box.
-    const unusable = await after({ friction: 'none', frictionCombine: 'sideways' });
-    expect(unusable.distanceTo(await after(createPhysicsMaterial()))).toBeLessThan(1e-6);
-    expect(unusable.distanceTo(await after(grip))).toBeGreaterThan(0.5);
-  });
 });

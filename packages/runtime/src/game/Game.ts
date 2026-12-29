@@ -113,13 +113,10 @@ export class Game implements Disposable {
   private readonly loadingScene: SceneId | null;
   /** Loaded beside the entry at the start, each once, in the project's order, and kept as additive scenes. */
   private readonly persistent: readonly SceneId[];
-  /** The project's documents, which its world is handed too; empty when the game was handed none. */
-  private readonly libraries: Libraries;
   /** Those a scene is expanded with, and what its scripts may instantiate. */
   private readonly prefabs: ReadonlyMap<AssetId, PrefabDoc>;
 
   constructor(private readonly options: GameOptions) {
-    this.libraries = options.libraries ?? new Map();
     this.prefabs = documentsOf(this.libraries, prefabKind);
     this.persistent = [...new Set(options.settings.get(scenesPersistent))];
     const loading = options.settings.get(scenesLoading);
@@ -127,6 +124,11 @@ export class Game implements Disposable {
     // place of the scene left, it would be loaded twice. The list wins, and
     // switches go straight to their scene; `start` says so.
     this.loadingScene = loading !== null && this.persistent.includes(loading) ? null : loading;
+  }
+
+  /** The project's documents as its world plays them, or as it will be handed them. */
+  private get libraries(): Libraries {
+    return this.made?.libraries ?? this.options.libraries ?? new Map();
   }
 
   /** The game's one world, from `start` until `dispose`. */

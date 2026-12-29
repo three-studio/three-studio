@@ -458,6 +458,23 @@ describe('what a document of a module’s kind names', () => {
     expect(assets.stats.held).toBe(0);
     game.dispose();
   });
+
+  it('is held as the game plays the document, by a scene loaded once it was given other values', async () => {
+    const TUNING = fixedId('asset', 'tuning');
+    const loads = stubFiles();
+    const assets = hornCache();
+    const relay = createEntity('Relay', [{ ...samples.relayType.create(), tuningId: TUNING }]);
+    const libraries = new Map([held(samples.tuningKind, new Map([[TUNING, samples.tuningOf(null)]]))]);
+    const game = gameOf({ Next: scene('Next', relay) }, { assets, libraries });
+    await game.start('Level', scene('Level'));
+
+    assertDefined(game.world, 'the world').setAssetValues(TUNING, samples.tuningOf(HORN));
+    await game.go('Next');
+
+    expect(loads.map(({ url }) => url)).toEqual(['file:///horn.signal']);
+    expect(assets.stats.held).toBe(1);
+    game.dispose();
+  });
 });
 
 /*

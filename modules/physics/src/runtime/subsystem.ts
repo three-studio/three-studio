@@ -44,7 +44,7 @@ export const physicsSubsystem: SubsystemDefinition = {
   create(world) {
     const { settings } = world.options;
     const layers = settings.get(physicsLayers);
-    const materials = documentsOf(world.libraries, physicsMaterialKind);
+    const materials = () => documentsOf(world.libraries, physicsMaterialKind);
     // Nothing is built at creation. A collider derived from a model is built
     // again when the model lands, and a scene starts only once every model it
     // draws has (`LoadedScene.ready`): built from the empty group a glTF hangs
@@ -54,7 +54,6 @@ export const physicsSubsystem: SubsystemDefinition = {
       scene: world.document,
       objects: world.binder,
       materials,
-      assetValues: (assetId) => world.assetValues(assetId),
       handleOf: (record, object) => handleOf(world, record, object),
     });
     return new PhysicsSubsystem(world, physics, layers, materials);
@@ -69,7 +68,7 @@ class PhysicsSubsystem implements Subsystem {
     private readonly world: World,
     private readonly physics: PhysicsWorld,
     private readonly layers: readonly CollisionLayer[],
-    private readonly materials: ReadonlyMap<AssetId, PhysicsMaterialDef>,
+    private readonly materials: () => ReadonlyMap<AssetId, PhysicsMaterialDef>,
   ) {
     this.provided = providePhysics(world, physics, this.collisions);
   }
@@ -121,7 +120,7 @@ class PhysicsSubsystem implements Subsystem {
     return physicsSetupProblems({
       scene: this.world.document,
       layers: this.layers,
-      materials: this.materials,
+      materials: this.materials(),
       binder: this.world.binder,
       // Asked once the world is built, so every listener has begun.
       listening: this.collisions.listenedEntities(),

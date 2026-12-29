@@ -1,4 +1,4 @@
-import { conform, planFields, type AssetId, type Infer, type Schema } from '@three-studio/core';
+import { planFields, type AssetId, type Infer, type Schema } from '@three-studio/core';
 
 /*
  * How a surface grips and bounces: a collider carries one inline, and a physics
@@ -40,23 +40,6 @@ const physicsMaterialPlan = planFields(physicsMaterialFields);
 /** A physics material at its defaults. */
 export function createPhysicsMaterial(): PhysicsMaterialDef {
   return { ...physicsMaterialPlan.defaults };
-}
-
-/**
- * A physics material sent by a window, each value kept where it fits and the
- * factory's where it does not; a rule this build does not know reads as the
- * factory's, one of the field's own options.
- */
-export function conformPhysicsMaterial(value: unknown): PhysicsMaterialDef {
-  const model = createPhysicsMaterial();
-  const kept = conform(value, model);
-  const rule = (stored: unknown, fallback: CombineRule): CombineRule =>
-    physicsMaterialFields.frictionCombine.options.find((option) => option.value === stored)?.value ?? fallback;
-  return {
-    ...kept,
-    frictionCombine: rule(kept.frictionCombine, model.frictionCombine),
-    restitutionCombine: rule(kept.restitutionCombine, model.restitutionCombine),
-  };
 }
 
 /**
