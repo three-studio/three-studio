@@ -836,6 +836,16 @@ describe('a module’s asset kind', () => {
     expect(rows.map((row) => ('path' in row ? row.path.join('.') : '|'))).toEqual(['level']);
   });
 
+  it('files its library under a key of its own, and refuses at its place what is filed otherwise', () => {
+    const registries = withProbe();
+    const format = assertDefined(probeNoteKind.library, 'its format');
+    expect(JSON.parse(writeDocument(registries, probeNoteKind, saying('hi')))).toEqual({ version: 1, note: saying('hi') });
+
+    expect(format.decode(registries, { version: 1, note: saying('hi') }, NOTE)).toEqual({ ok: true, value: saying('hi') });
+    const read = format.decode(registries, { version: 1, memo: saying('hi') }, NOTE);
+    expect(read.ok ? [] : read.diagnostics.map(({ path }) => path.join('.'))).toEqual(['note', 'memo']);
+  });
+
   it('has its library read, created and saved through the generic channels', async () => {
     const registries = withProbe();
     const host = assetsHost(

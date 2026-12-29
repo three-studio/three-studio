@@ -93,7 +93,10 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   `holdTexture`, `preload`) et se rend ; celui qui le tient ne le libère jamais : le cache le libère
   après la dernière prise, au-delà de son budget, à la frame suivante. Ce qu'un monde en cours de jeu
   peut changer d'un asset — les matériaux d'un modèle — est sa copie ; géométrie et images sont
-  partagées, en lecture seule.
+  partagées, en lecture seule. Une image n'a qu'une copie sur la carte graphique par façon d'en lire les pixels,
+  quels que soient les matériaux et les mondes qui la portent : le correctif de three la partage, chaque porteur
+  gardant sa répétition et son décalage. Écrire dans une image tenue l'écrit donc pour tous, et `needsUpdate` posé
+  sur la texture d'un porteur la fait renvoyer.
   Un type d'asset dit comment ses fichiers se chargent par un lecteur (`defineAssetLoader`, dans
   `RuntimeRegistries.assetLoaders`) : comment un fichier devient une valeur, ce qu'elle pèse, comment on la libère. Une
   valeur se tient avec lui, typée (`cache.hold(lecteur, id)`) — `holdModel` et `holdTexture` passent par là —, et `landed`
@@ -205,7 +208,10 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   (`tools/perf/`), qui génère des scènes de ce que l'app livre, écrit aussi l'id d'un type, sans importer aucun module.
   Ajouter ou retirer un module, c'est son dossier et ces lignes-là : `npm run typecheck` compile aussi le noyau seul
   (`tsconfig.kernel.json`), et un composant dont le module manque reste dans la scène tel qu'il a été
-  trouvé. `test/architecture.test.ts` vérifie ces règles, et aucune assertion de type n'est admise dans un
+  trouvé. Le noyau n'a plus qu'un type de composant, `prefabInstance`, et deux types d'assets, les images et les
+  prefabs : maillages, modèles, matériaux, lumières et caméras sont à `render3d`. Seul, il ouvre et réécrit à l'octet
+  près un projet fait avec tous les modules, ce que `test/kernelAlone.test.ts` vérifie.
+  `test/architecture.test.ts` vérifie ces règles, et aucune assertion de type n'est admise dans un
   module.
 - **Un module est un paquet.** Son `package.json` déclare tout ce que ses parties importent et rien d'autre, paquets
   du noyau compris, avec une entrée par partie ; ce que l'app apporte et que toutes ses parties ne demandent pas est une
@@ -326,12 +332,11 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
 - **Les paquets du noyau suivent un ordre, pas une pile.** `packages/core` n'importe rien d'autre que `.` et `node:` ;
   `packages/host-api` — le contrat entre l'app de bureau et ses fenêtres — n'importe que core ; `packages/project` —
   le projet ouvert, en Node — n'importe que core et host-api, et un paquet tiers dans son seul dossier : sharp dans
-  `src/images/`, meshoptimizer dans `src/copies/` ; Electron ne s'importe que dans
-  `apps/desktop` ; `packages/runtime` n'importe que core, jamais host-api ni l'éditeur ; `packages/ui` — le kit —
-  n'importe aucun paquet du dépôt ; l'éditeur importe core, host-api, runtime et ui ; aucun paquet n'importe une app.
-  `test/architecture.test.ts` vérifie cet ordre. Les paquets publiés portent la version de la racine, se nomment à cette
-  version exacte et se construisent dans l'ordre que disent leurs manifestes (`build:packages`), ce que
-  `test/packages.test.ts` vérifie.
+  `src/images/` ; Electron ne s'importe que dans `apps/desktop` ; `packages/runtime` n'importe que core, jamais
+  host-api ni l'éditeur ; `packages/ui` — le kit — n'importe aucun paquet du dépôt ; l'éditeur importe core,
+  host-api, runtime et ui ; aucun paquet n'importe une app. `test/architecture.test.ts` vérifie cet ordre. Les
+  paquets publiés portent la version de la racine, se nomment à cette version exacte et se construisent dans l'ordre
+  que disent leurs manifestes (`build:packages`), ce que `test/packages.test.ts` vérifie.
 - **Le kit ne connaît que ce qu'on lui donne.** `@three-studio/ui` dessine les fenêtres — dialogues, menus, popovers,
   tooltips, toasts, prompts — et n'importe que react, react-dom, lucide-react et qr, ce que
   `test/architecture.test.ts` vérifie : ce qu'une surface montre lui arrive en props, et l'éditeur branche ses stores
