@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import { readGlb, rewriteGlb, writeGlb } from '../copies/glb';
+import { readGlb, writeGlb } from '../copies/glb/container';
+import { rewriteGlb } from '../copies/glb/rewrite';
 import { encodeGeometry, geometryEncoderReady } from '../copies/meshopt';
 import { imageFormatOf, processTexture } from '../images/textureProcessing';
 import type { AssetKindBackend } from './kindBackend';

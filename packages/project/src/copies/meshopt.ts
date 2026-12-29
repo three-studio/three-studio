@@ -1,5 +1,5 @@
 import { MeshoptEncoder } from 'meshoptimizer/encoder';
-import type { EncodeMode } from './glb';
+import type { EncodeMode } from './glb/views';
 
 /*
  * The geometry encoder, and the one place that knows the decoder is already
