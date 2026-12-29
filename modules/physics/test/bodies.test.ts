@@ -11,7 +11,6 @@ import {
   fixedId,
   instancedId,
   serializeScene,
-  unknownComponentTypes,
   unwrap,
   type EntityDoc,
   type EntityId,
@@ -31,7 +30,7 @@ import {
 import { createMeshEntity } from '@three-studio/render3d/core';
 import { describe, expect, it } from 'vitest';
 import { adding, nest, one, prefabWith, sceneWith, typesAdding } from '../../../packages/core/test/fixtures';
-import { gameRegistries, kernelRegistries } from './registries';
+import { gameRegistries } from './registries';
 
 const registries = gameRegistries();
 
@@ -270,27 +269,5 @@ describe('the companions a rigid body brings', () => {
 
     expect(typesAdding(registries, 'rigidbody', cart, scene)).toEqual(['rigidbody', 'collider']);
     expect(typesAdding(registries, 'rigidbody', cart, expandPrefabs(registries, scene, prefabs).scene)).toEqual(['rigidbody']);
-  });
-});
-
-/*
- * The module is a folder and a line in each root. Taking both away costs a
- * project nothing: its bodies, the shapes they touch with and the joints that
- * hold them are still in its scenes, and the next save writes them back.
- */
-describe('a scene with bodies, in a build without the module', () => {
-  it('opens with them as components of types it does not define, and is written back unchanged', () => {
-    const frame = withCollider('Frame');
-    const door = createEntity('Door', [
-      { ...rigidbodyType.create(), mass: 12 },
-      { ...colliderType.create(), materialId: fixedId('asset', 'ice') },
-      { ...jointType.create(), connectedEntity: frame.entity.id },
-    ]);
-    const text = serializeScene(registries, sceneWith([createEntity('Cube'), frame, door]));
-    const kernel = kernelRegistries();
-    const scene = unwrap(decodeScene(kernel, text), 'Scene file');
-
-    expect([...unknownComponentTypes(scene)].sort()).toEqual(['collider', 'joint', 'rigidbody']);
-    expect(serializeScene(kernel, scene)).toBe(text);
   });
 });

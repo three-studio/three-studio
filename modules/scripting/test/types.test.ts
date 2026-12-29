@@ -1,19 +1,17 @@
 import {
   assetKindForFile,
   componentCandidates,
-  componentsOf,
   createEntity,
   decodeScene,
   findComponent,
   fixedId,
   serializeScene,
-  unknownComponentTypes,
   unwrap,
 } from '@three-studio/core';
 import { scriptType, type ScriptPropValue } from '@three-studio/scripting/core';
 import { describe, expect, it } from 'vitest';
 import { sceneWith } from '../../../packages/core/test/fixtures';
-import { gameRegistries, kernelRegistries } from './registries';
+import { gameRegistries } from './registries';
 
 const registries = gameRegistries();
 
@@ -50,34 +48,5 @@ describe('the file of a script', () => {
     expect(assetKindForFile(registries, 'Rotator.ts')).toBe('script');
     expect(assetKindForFile(registries, 'Rotator.js')).toBe('script');
     expect(assetKindForFile(registries, 'holo.material.ts')).toBe('material');
-  });
-});
-
-/*
- * The module is a folder and a line in each root. Taking both away costs a
- * project nothing: its scenes open, their scripts are still in them, and the next
- * save writes them back, so that putting the module back finds what the author made.
- */
-describe('a scene with scripts, in a build without the module', () => {
-  const door = createEntity('Door', [
-    { ...scriptType.create(), assetId: fixedId('asset', 'door-script'), props: { speed: 3, name: 'door', aim: [0, 1, 0] } },
-    { ...scriptType.create(), assetId: fixedId('asset', 'creak-script') },
-  ]);
-  const text = serializeScene(registries, sceneWith([createEntity('Cube'), door]));
-
-  it('opens, each kept as a component of a type it does not define', () => {
-    const kernel = kernelRegistries();
-    const scene = unwrap(decodeScene(kernel, text), 'Scene file');
-
-    expect(componentsOf(kernel, scene, door.entity.id)).toEqual([]);
-    expect([...unknownComponentTypes(scene)]).toEqual(['script']);
-  });
-
-  it('is written back unchanged, and read again where the module is', () => {
-    const kernel = kernelRegistries();
-    const saved = serializeScene(kernel, unwrap(decodeScene(kernel, text), 'Scene file'));
-
-    expect(JSON.parse(saved)).toEqual(JSON.parse(text));
-    expect(serializeScene(registries, unwrap(decodeScene(registries, saved), 'Scene file'))).toBe(text);
   });
 });

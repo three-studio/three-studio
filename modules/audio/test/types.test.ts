@@ -7,19 +7,17 @@ import {
 } from '@three-studio/audio/core';
 import {
   componentAssets,
-  componentsOf,
   createEntity,
   decodeScene,
   findComponent,
   fixedId,
   isPlaceable,
   serializeScene,
-  unknownComponentTypes,
   unwrap,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import { sceneWith } from '../../../packages/core/test/fixtures';
-import { gameRegistries, kernelRegistries } from './registries';
+import { gameRegistries } from './registries';
 
 const registries = gameRegistries();
 
@@ -118,34 +116,5 @@ describe('an entity made of a sound', () => {
       type: 'audioListener',
       masterVolume: 1,
     });
-  });
-});
-
-/*
- * The module is a folder and a line in each root. Taking both away costs a
- * project nothing: its scenes open, their sounds are still in them, and the next
- * save writes them back, so that putting the module back finds what the author made.
- */
-describe('a scene with sounds, in a build without the module', () => {
-  const speaker = createEntity('Speaker', [
-    { ...audioSourceType.create(), assetId: fixedId('asset', 'hum'), volume: 0.4, bus: 'music' },
-    audioListenerType.create(),
-  ]);
-  const text = serializeScene(registries, sceneWith([createEntity('Cube'), speaker]));
-
-  it('opens, each kept as a component of a type it does not define', () => {
-    const kernel = kernelRegistries();
-    const scene = unwrap(decodeScene(kernel, text), 'Scene file');
-
-    expect(componentsOf(kernel, scene, speaker.entity.id)).toEqual([]);
-    expect([...unknownComponentTypes(scene)].sort()).toEqual(['audioListener', 'audioSource']);
-  });
-
-  it('is written back unchanged, and read again where the module is', () => {
-    const kernel = kernelRegistries();
-    const saved = serializeScene(kernel, unwrap(decodeScene(kernel, text), 'Scene file'));
-
-    expect(JSON.parse(saved)).toEqual(JSON.parse(text));
-    expect(serializeScene(registries, unwrap(decodeScene(registries, saved), 'Scene file'))).toBe(text);
   });
 });

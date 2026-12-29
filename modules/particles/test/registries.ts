@@ -1,4 +1,4 @@
-import { activateCore, createCoreRegistries, type CoreRegistries } from '@three-studio/core';
+import { activateCore } from '@three-studio/core';
 import * as particlesCore from '@three-studio/particles/core';
 import * as particlesEditor from '@three-studio/particles/editor';
 import * as particlesRuntime from '@three-studio/particles/runtime';
@@ -22,12 +22,5 @@ export function registriesWithParticles(): EditorRegistries {
   activateEditor(registries);
   particlesEditor.activate(registries);
   render3dEditor.activate(registries);
-  return registries;
-}
-
-/** Core's registries as a build without this module makes them: the kernel alone. */
-export function kernelRegistries(): CoreRegistries {
-  const registries = createCoreRegistries();
-  activateCore(registries);
   return registries;
 }

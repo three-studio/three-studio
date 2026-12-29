@@ -1,4 +1,4 @@
-import { activateCore, createCoreRegistries, type CoreRegistries } from '@three-studio/core';
+import { activateCore } from '@three-studio/core';
 import * as physicsCore from '@three-studio/physics/core';
 import * as physicsRuntime from '@three-studio/physics/runtime';
 import * as render3dCore from '@three-studio/render3d/core';
@@ -19,12 +19,5 @@ export function gameRegistries(): RuntimeRegistries {
   activateRuntime(registries);
   render3dRuntime.activate(registries);
   physicsRuntime.activate(registries);
-  return registries;
-}
-
-/** Core's registries as a build without this module makes them: the kernel alone. */
-export function kernelRegistries(): CoreRegistries {
-  const registries = createCoreRegistries();
-  activateCore(registries);
   return registries;
 }
