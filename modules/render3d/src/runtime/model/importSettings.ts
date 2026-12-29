@@ -10,7 +10,7 @@ import {
   type AnimationClip,
   type Object3D,
 } from 'three/webgpu';
-import { disposeModel } from '../readers';
+import { disposeModel } from './resources';
 
 /** Unreal writes its collision hulls into an FBX under this prefix. */
 const COLLISION_PREFIX = 'UCX_';

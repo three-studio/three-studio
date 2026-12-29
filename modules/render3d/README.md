@@ -27,6 +27,10 @@ render3dRuntime.activate(registries);
 From four of them on, meshes of one geometry and one material are drawn as one, unless the project's *Batching* setting is
 off. What opens a project makes a smaller copy of a model past 2 MiB, its geometry compressed, and a game loads that one.
 
+What reads each format of model, and the tables three shades an area light with, are chunks of their own, asked for by the
+first such file and the first such light: a game with neither loads none of it. A `RectAreaLight` of three's made by hand,
+beside the project's own, needs its tables given first, with `RectAreaLightNode.setLTC`.
+
 Another module builds the geometry a mesh describes with `buildGeometry`, and holds a model of the project with
 `holdModel(cache, id, null)`: the cache reads the file once, whoever holds it.
 

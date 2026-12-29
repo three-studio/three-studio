@@ -6,45 +6,9 @@ import {
   renderingShadows,
   type SettingsValues,
 } from '@three-studio/core';
-import { RectAreaLightTexturesLib } from 'three/addons/lights/RectAreaLightTexturesLib.js';
-import {
-  ACESFilmicToneMapping,
-  PCFSoftShadowMap,
-  RectAreaLightNode,
-  WebGPURenderer,
-} from 'three/webgpu';
+import { ACESFilmicToneMapping, PCFSoftShadowMap, WebGPURenderer } from 'three/webgpu';
 
 export type RendererBackend = 'webgpu' | 'webgl';
-
-/** The library, once its tables are the renderer's. */
-const loaded = new WeakSet<typeof RectAreaLightTexturesLib>();
-
-/**
- * Hands the renderer the tables a `RectAreaLight` is shaded with.
- *
- * A rect area light is integrated with linearly transformed cosines, and three
- * ships the fitted coefficients as data textures rather than computing them.
- * Without this call an area light is not dim or wrong — it contributes nothing
- * at all, silently, which is the worst way to find out.
- *
- * Here rather than in `LightSystem` because it is a capability of the renderer,
- * not a resource of a light: doing it on first mount would mean a light can
- * exist before the thing that shades it, and the ordering question is exactly
- * the bug class this avoids. Once per process, since the tables are static and
- * `setLTC` writes a class field.
- *
- * The cost is ~300 kB of coefficients in the bundle, paid by every project
- * whether or not it has an area light. Deferring it behind a dynamic import
- * would make it a second chunk that `createRenderer` still always awaits — a
- * round trip, not a saving. Making it conditional means reintroducing the
- * ordering question. If the web player's size ever matters more than that, the
- * lever is a build profile, not this line.
- */
-function loadRectAreaTables(): void {
-  if (loaded.has(RectAreaLightTexturesLib)) return;
-  loaded.add(RectAreaLightTexturesLib);
-  RectAreaLightNode.setLTC(RectAreaLightTexturesLib.init());
-}
 
 export interface RendererHandle {
   renderer: WebGPURenderer;
@@ -128,7 +92,6 @@ export async function createRenderer({
 }: CreateRendererOptions = {}): Promise<RendererHandle> {
   const renderer = new WebGPURenderer({ canvas, antialias, forceWebGL });
   await renderer.init();
-  loadRectAreaTables();
 
   live += 1;
   const dispose = renderer.dispose.bind(renderer);

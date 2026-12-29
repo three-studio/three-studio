@@ -27,6 +27,7 @@ import {
   type Object3D,
 } from 'three/webgpu';
 import { batchesOf } from '../batches';
+import { areaLightTables } from './areaTables';
 
 export interface LightHandle extends SystemHandle {
   light: Light;
@@ -59,10 +60,13 @@ export interface LightHandle extends SystemHandle {
 export class LightSystem extends ComponentSystem<LightComponent, LightHandle> {
   /** How many lights it drew: none is a scene that renders black. */
   private lights = 0;
+  /** Settled once the last area light it built is drawn, or cannot be: those before it are by then. */
+  private shaded = Promise.resolve();
 
   mount(entityId: EntityId, component: LightComponent, ctx: SystemContext): LightHandle {
     this.lights += 1;
     const light = buildLight(component);
+    if (light instanceof RectAreaLight) this.showOnceShaded(light);
     applyShadow(light, component, ctx);
     const cookie = applyCookie(light, component, ctx, null);
     /*
@@ -143,6 +147,26 @@ export class LightSystem extends ComponentSystem<LightComponent, LightHandle> {
     batchesOf(ctx).castShadow(handle.light, false);
     ctx.arena.retire(handle.light);
     if (handle.cookie) ctx.arena.retire(handle.cookie);
+  }
+
+  /** Resolves once every area light has the tables it is shaded with, so that a scene starts lit. */
+  override whenLoaded(): Promise<void> {
+    return this.shaded;
+  }
+
+  /**
+   * Keeps an area light out of the draw until three has the tables it is shaded
+   * with: at once, but for the first ones of a page. Hidden rather than hung
+   * later, so that it is where its entity is all along, for its helper and for a
+   * water it lights.
+   */
+  private showOnceShaded(light: RectAreaLight): void {
+    const tables = areaLightTables();
+    if (tables === true) return;
+    light.visible = false;
+    this.shaded = tables.then((came) => {
+      light.visible = came;
+    });
   }
 
   /**

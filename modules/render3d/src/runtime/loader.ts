@@ -1,7 +1,8 @@
 import { defineAssetLoader, imageBytes } from '@three-studio/runtime';
 import type { Object3D, Source } from 'three/webgpu';
 import { applyModelSettings } from './model/importSettings';
-import { disposeModel, loadModelFromUrl, modelResources } from './readers';
+import { disposeModel, modelResources } from './model/resources';
+import { loadModelFromUrl } from './readers';
 
 /**
  * A model file as its import dressed it: the one every placement is a clone of.

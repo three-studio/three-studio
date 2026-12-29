@@ -213,9 +213,11 @@ describe('a model that arrives late', () => {
     onTestFinished(() => binder.dispose());
     binder.sync(sceneWith([entity]));
     const container = assertDefined(binder.getObject(entity.entity.id), 'the crate');
+    // Its format's reader comes first, then the file is asked for.
+    const load = await vi.waitFor(() => assertDefined(loads[0], 'the load'));
     binder.sync(sceneWith([]));
 
-    assertDefined(loads[0], 'the load').land();
+    load.land();
     await binder.whenLoaded();
 
     // Attached to a detached container, pushed into a `binding.objects` nobody

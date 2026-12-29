@@ -30,4 +30,6 @@ export function activate(registries: RuntimeRegistries): Disposable {
 export { buildGeometry, geometryKeyOf } from './geometry';
 export { holdModel, modelShape, type ModelHold, type ModelNodeRef } from './model/hold';
 export type { ModelShape } from './model/nodes';
-export { disposeModel, loadModelFromUrl, type LoadedModel } from './readers';
+export { disposeModel } from './model/resources';
+export { loadModelFromUrl } from './readers';
+export type { LoadedModel } from './readers/loaded';

@@ -456,7 +456,7 @@ describe('a mesh Collider of a model', () => {
     // Nothing to build it from yet, and nothing a metre and a half out.
     expect(physics.raycast({ x: 1.5, y: 5, z: 1.5 }, DOWN, 10)).toBeNull();
 
-    assertDefined(loads[0], 'the slab’s load').land();
+    (await vi.waitFor(() => assertDefined(loads[0], 'the slab’s load'))).land();
     await world.binder.whenLoaded();
     // The pass that hands it back, then a tick for the queries to see it.
     world.frame(STEP);
@@ -534,7 +534,7 @@ describe('a mesh Collider of a model', () => {
     // The pass mounts it again; the model lands; the next pass builds the
     // collider from it; the tick after makes it what a query finds.
     world.frame(STEP);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await world.binder.whenLoaded();
     world.frame(STEP);
     world.frame(STEP);
 
@@ -545,15 +545,15 @@ describe('a mesh Collider of a model', () => {
   /** A world with a slab of this model's meshes, whose loads land when the test says so. */
   const slabOf = async (meshes: () => readonly Mesh[], ...others: readonly EntityTemplate[]) => {
     const loads = stubModels(meshes, { manual: true });
-    const land = () => assertDefined(loads.at(-1), 'the slab’s load').land();
+    /** Lands the first load, or the second, once it is asked for. */
+    const land = async (at: 0 | 1) => (await vi.waitFor(() => assertDefined(loads[at], 'the slab’s load'))).land();
     const slab = createEntity('Slab', [
       { ...modelType.create(), assetId: fixedId('asset', 'slab') },
       { ...colliderType.create(), shape: { kind: 'mesh', build: 'triangles' } },
     ]);
     const options = onItsOwn();
     const playing = World.play({ ...options, document: sceneWith([slab, ...others]) });
-    await vi.waitFor(() => expect(loads).toHaveLength(1));
-    land();
+    await land(0);
     const world = await playing;
     onTestFinished(() => world.dispose());
     /** The model asked for again, and nothing drawn until it lands. */
@@ -563,7 +563,7 @@ describe('a mesh Collider of a model', () => {
       world.frame(STEP);
     };
     const landed = async () => {
-      land();
+      await land(1);
       await world.binder.whenLoaded();
       world.frame(STEP);
       world.frame(STEP);
