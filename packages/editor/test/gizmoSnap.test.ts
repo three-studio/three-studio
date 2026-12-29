@@ -1,7 +1,8 @@
-import { createEmptyScene, createMeshEntity } from '@three-studio/core';
+import { createEmptyScene } from '@three-studio/core';
 import { Box3, Object3D, PerspectiveCamera } from 'three/webgpu';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { builtInRegistries } from './registries';
+import * as samples from '../../../test/samples/core';
+import { sampledRegistries } from './registries';
 import { testHost, testServices } from './services';
 
 /*
@@ -10,7 +11,7 @@ import { testHost, testServices } from './services';
  * another window takes at once.
  */
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 
 // `RotationReadout` asks for a canvas in its constructor; see gizmoVisibility.test.ts.
 beforeAll(() => {
@@ -37,7 +38,7 @@ async function setUp() {
   const services = testServices({ registries, host: host.bridge });
   await services.settings.load();
   services.documents.load(createEmptyScene());
-  const cube = createMeshEntity('box');
+  const cube = samples.boxEntity();
   addEntity(services.documents, cube);
   const selection = Selection.of([cube.entity.id], services.documents.expanded().scene);
   const gizmo = new GizmoController(registries, services.documents, services.settings, new PerspectiveCamera(), null);

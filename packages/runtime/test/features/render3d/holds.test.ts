@@ -13,9 +13,10 @@ import { AssetCache } from '../../../src/assets/AssetCache';
 import { LightSystem } from '../../../src/components/light/LightSystem';
 import { MeshSystem } from '../../../src/components/mesh/MeshSystem';
 import { ModelSystem } from '../../../src/components/model/ModelSystem';
-import { filesOf, serveModels, stubImages } from '../../assetFixtures';
+import { filesOf, stubImages } from '../../assetFixtures';
 import { systemContext } from '../../binders';
 import { builtInRegistries } from '../../registries';
+import { serveModels } from './modelFiles';
 
 /*
  * A holder that forgets to give back pins its file for the life of the window:

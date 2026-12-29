@@ -1,16 +1,12 @@
 import {
   assertDefined,
   fixedId,
-  modelFormat,
-  modelKind,
   textureKind,
-  type ModelSettings,
   type StagedFile,
   type TextureSettings,
 } from '@three-studio/core';
 import { describe, expect, it, vi } from 'vitest';
 import type { PreviewFacts } from '../src/import/preview/facts';
-import { modelFacts } from '../src/import/preview/ModelPreview';
 import {
   applySettingsToKin,
   buildImportPlan,
@@ -20,37 +16,18 @@ import {
   updateRowSettings,
   type ImportRow,
 } from '../src/import/plan';
-import { deriveRows } from '../src/inspector/derivePane';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { testHost, testServices } from './services';
 import * as samples from '../../../test/samples/core';
 
-const kinds = builtInRegistries().assetKinds;
+const registries = sampledRegistries();
+const kinds = registries.assetKinds;
 
 /*
  * What the dialog sends to the main process, and what it does not. Pure on
  * purpose: this is the part of the import that decides, and it is testable
  * without a window because nothing in it is a widget.
  */
-
-const fbx = (over: Partial<Omit<ModelSettings, 'kind'>> = {}): ModelSettings => ({
-  ...modelKind.create(),
-  format: modelFormat('fbx'),
-  ...over,
-});
-
-const model = (id: string, fileName = `${id}.fbx`): StagedFile => ({
-  id,
-  fileName,
-  sourcePath: `/tmp/${fileName}`,
-  sizeBytes: 10,
-  importerId: fixedId('importer', 'model.fbx'),
-  kind: 'model',
-  formatLabel: 'FBX',
-  settings: fbx(),
-  conflict: null,
-  companions: [],
-});
 
 const texture = (id: string, encoding: 'sdr' | 'ultrahdr' = 'sdr'): StagedFile => ({
   id,
@@ -79,7 +56,7 @@ const unsupported = (id: string): StagedFile => ({
 });
 
 /** A file of the samples' kind, which says how many lines it has. */
-const signal = (id: string, level: number, lines: number): StagedFile => ({
+const signal = (id: string, level = 1, lines = 0): StagedFile => ({
   id,
   fileName: `${id}.signal`,
   sourcePath: `/tmp/${id}.signal`,
@@ -96,7 +73,7 @@ const ids = (rows: readonly ImportRow[]): string[] => rows.map((row) => row.file
 
 describe('what starts ticked', () => {
   it('takes everything an importer claims', () => {
-    const rows = createRows([model('a'), texture('b')]);
+    const rows = createRows([signal('a'), texture('b')]);
     expect(rows.every((row) => row.included)).toBe(true);
   });
 
@@ -110,8 +87,8 @@ describe('what starts ticked', () => {
     // A second copy is allowed — it is the author's project — but it mints a
     // second id for one asset, so it should be a decision rather than a default.
     const duplicate = {
-      ...model('a'),
-      conflict: { kind: 'duplicate' as const, existingPath: 'assets/models/a.fbx', existingId: 'x' },
+      ...signal('a'),
+      conflict: { kind: 'duplicate' as const, existingPath: 'assets/signals/a.signal', existingId: 'x' },
     };
     const rows = createRows([duplicate]);
     expect(rows[0]?.included).toBe(false);
@@ -120,8 +97,8 @@ describe('what starts ticked', () => {
 
   it('ticks a name collision, which renaming already handles', () => {
     const clash = {
-      ...model('a'),
-      conflict: { kind: 'name' as const, existingPath: 'assets/models/a.fbx' },
+      ...signal('a'),
+      conflict: { kind: 'name' as const, existingPath: 'assets/signals/a.signal' },
     };
     expect(createRows([clash])[0]?.included).toBe(true);
   });
@@ -129,54 +106,50 @@ describe('what starts ticked', () => {
 
 describe('the plan', () => {
   it('carries only what was ticked, at the folder that was chosen', () => {
-    const rows = createRows([model('a'), model('b'), unsupported('c')]);
+    const rows = createRows([signal('a'), signal('b'), unsupported('c')]);
     const without = rows.map((row) => (row.file.id === 'b' ? { ...row, included: false } : row));
 
     const plan = buildImportPlan(without, 'props/trees');
     expect(plan).toHaveLength(1);
-    expect(plan[0]).toMatchObject({ fileId: 'a', folder: 'props/trees', fileName: 'a.fbx' });
+    expect(plan[0]).toMatchObject({ fileId: 'a', folder: 'props/trees', fileName: 'a.signal' });
   });
 
   it('sends the settings as edited, not as staged', () => {
-    const rows = createRows([model('a')]);
-    const edited = updateRowSettings(rows, 'a', fbx({ scale: 0.01 }));
-    expect(buildImportPlan(edited, '')[0]?.settings).toMatchObject({ scale: 0.01 });
+    const rows = createRows([signal('a')]);
+    const edited = updateRowSettings(rows, 'a', { ...samples.signalKind.create(), level: 3 });
+    expect(buildImportPlan(edited, '')[0]?.settings).toMatchObject({ level: 3 });
   });
 });
 
 describe('the settings pane', () => {
   /*
    * What the pane hands back is a record its rows wrote into; the dialog decodes
-   * it by the kind, and that is what the plan carries. A row is at the path its
-   * field sits at — a format's own field inside `format`.
+   * it by the kind, and that is what the plan carries.
    */
-  it('carries what a derived row wrote, decoded by the kind', () => {
-    const rows = createRows([model('a')]);
+  it('carries what a row wrote, decoded by the kind', () => {
+    const rows = createRows([signal('a')]);
     const staged = assertDefined(rows[0]?.settings, 'the staged settings');
-    const derived = deriveRows(modelKind.settings, staged);
-    const paths = derived.entries.flatMap((row) => ('path' in row ? [row.path.join('.')] : []));
-    expect(paths).toContain('format.collisionMeshes');
 
-    const written = { ...staged, format: { ...modelFormat('fbx'), collisionMeshes: 'keep' } };
-    const decoded = modelKind.decode(written, []);
+    const decoded = samples.signalKind.decode({ ...staged, level: 3 }, []);
     if (!decoded.ok) throw new Error('the written settings did not decode');
     const plan = buildImportPlan(updateRowSettings(rows, 'a', decoded.value), '');
-    expect(plan[0]?.settings).toMatchObject({ format: { kind: 'fbx', collisionMeshes: 'keep' } });
+    expect(plan[0]?.settings).toMatchObject({ level: 3 });
 
     // A control that wrote what the kind refuses is no edit.
-    expect(modelKind.decode({ ...staged, scale: 'big' }, []).ok).toBe(false);
+    expect(samples.signalKind.decode({ ...staged, level: 'loud' }, []).ok).toBe(false);
   });
 });
 
 describe('apply to all', () => {
   it('reaches every file of the same format and no others', () => {
-    const rows = updateRowSettings(createRows([model('a'), model('b'), texture('c')]), 'a', fbx({ scale: 0.01 }));
+    const edited = { ...samples.signalKind.create(), level: 3 };
+    const rows = updateRowSettings(createRows([signal('a'), signal('b'), texture('c')]), 'a', edited);
 
     const applied = applySettingsToKin(kinds, rows, 'a');
-    expect(applied[1]?.settings).toMatchObject({ scale: 0.01 });
-    // A texture has none of a model's fields; copying across would be nonsense.
+    expect(applied[1]?.settings).toMatchObject({ level: 3 });
+    // A texture has none of a signal's fields; copying across would be nonsense.
     expect(applied[2]?.settings).toMatchObject({ kind: 'texture' });
-    expect(applied[2]?.settings).not.toHaveProperty('scale');
+    expect(applied[2]?.settings).not.toHaveProperty('level');
   });
 
   it("leaves alone what only a file's own bytes could say", () => {
@@ -192,10 +165,7 @@ describe('apply to all', () => {
   });
 
   it('asks a kind’s fields which only a file says, and names no kind', () => {
-    const own = builtInRegistries();
-    samples.activate(own);
-
-    const applied = applySettingsToKin(own.assetKinds, createRows([signal('long', 3, 900), signal('short', 1, 4)]), 'long');
+    const applied = applySettingsToKin(kinds, createRows([signal('long', 3, 900), signal('short', 1, 4)]), 'long');
 
     expect(applied.map((row) => row.settings)).toEqual([
       { kind: 'sample.signal', level: 3, lines: 900 },
@@ -204,7 +174,7 @@ describe('apply to all', () => {
   });
 
   it('does nothing when the row has nothing to give', () => {
-    const rows = createRows([unsupported('notes'), model('a')]);
+    const rows = createRows([unsupported('notes'), signal('a')]);
     expect(applySettingsToKin(kinds, rows, 'notes')).toEqual(rows);
   });
 });
@@ -226,8 +196,8 @@ describe('reset', () => {
 describe('the counts under the list', () => {
   it('separates what can be imported from what was chosen', () => {
     const rows = createRows([
-      model('a'),
-      { ...model('b'), conflict: { kind: 'duplicate', existingPath: 'p', existingId: 'x' } },
+      signal('a'),
+      { ...signal('b'), conflict: { kind: 'duplicate', existingPath: 'p', existingId: 'x' } },
       unsupported('c'),
     ]);
 
@@ -241,28 +211,8 @@ describe('the counts under the list', () => {
 });
 
 describe('what the preview read', () => {
-  const tree = modelFacts({ meshes: 2, triangles: 4800, materials: 1, animations: 0, size: [2746, 1000, 500] });
-
-  it('says a model’s counts, then its bounds at the draft’s scale', () => {
-    expect(tree.describe(fbx({ scale: 0.01 }))).toEqual([
-      '2 meshes · 4.8k tris · 1 material',
-      'bounds 2746 × 1000 × 500 → 27.5 m at ×0.01',
-    ]);
-  });
-
-  it('offers Fit to 1 m, from the model’s bounds whatever its scale', () => {
-    const [fit] = tree.actions ?? [];
-    expect(fit?.label).toBe('Fit to 1 m');
-    expect(fit?.apply(fbx({ scale: 3 }))).toMatchObject({ scale: 1 / 2746 });
-    // Another kind's settings are left as they are.
-    const png = { ...textureKind.create() };
-    expect(fit?.apply(png)).toBe(png);
-  });
-
   /** A window whose Import dialog holds one staged signal, and what a preview of it read: three lines. */
   async function previewing() {
-    const registries = builtInRegistries();
-    samples.activate(registries);
     const files = [signal('step', 1, 0)];
     const services = testServices({
       registries,

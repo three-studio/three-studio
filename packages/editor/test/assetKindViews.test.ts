@@ -8,7 +8,7 @@ import { RegistriesContext } from '../src/registriesContext';
 import { ServicesContext } from '../src/servicesContext';
 import { Contained } from '../src/shell/Contained';
 import { assetEntry } from './editRig';
-import { builtInRegistries } from './registries';
+import { builtInRegistries, sampledRegistries } from './registries';
 import { captureConsole, testServices } from './services';
 
 /*
@@ -17,10 +17,11 @@ import { captureConsole, testServices } from './services';
  * double-click its view's open. None of it names a kind.
  */
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 const services = testServices({ registries });
 
 const asset = (kind: AssetKind, path: string) => assetEntry(registries, createAssetId(), kind, path);
+const horn = () => asset('sample.signal', 'assets/signals/Horn.signal');
 
 const markup = (node: ReactNode) =>
   renderToStaticMarkup(
@@ -29,17 +30,12 @@ const markup = (node: ReactNode) =>
 
 describe('the kinds’ views', () => {
   it('offer the filters in the order the kinds declare, each by its plural', () => {
-    expect(registries.assetKinds.values().map((kind) => kind.plural)).toEqual([
-      'Models',
-      'Textures',
-      'Materials',
-      'Prefabs',
-      'Shaders',
-    ]);
+    const LISTED = ['Textures', 'Prefabs', 'Signals', 'Tunings', 'Programs'];
+    const plurals = registries.assetKinds.values().map((kind) => kind.plural);
+    expect(plurals.filter((plural) => LISTED.includes(plural))).toEqual(LISTED);
     // Every kernel kind has its view.
-    expect(registries.assetKindViews.values().map((view) => view.id).sort()).toEqual(
-      registries.assetKinds.values().map((kind) => kind.id).sort(),
-    );
+    const kernel = builtInRegistries();
+    expect(kernel.assetKindViews.values().map((view) => view.id).sort()).toEqual(kernel.assetKinds.values().map((kind) => kind.id).sort());
   });
 
   it('draw a texture’s image, and an `.hdr`’s icon', () => {
@@ -53,10 +49,10 @@ describe('the kinds’ views', () => {
 
   it('say the line of the view that gives one, and nothing for one that gives none', () => {
     const views = createEditorRegistries().assetKindViews;
-    views.register({ id: 'shader', icon: () => null, detail: ({ name }) => `${name}, 3 lines` });
+    views.register({ id: 'sample.signal', icon: () => null, detail: ({ name }) => `${name}, 3 lines` });
 
-    expect(assetFace(views, services.console, asset('shader', 'assets/shaders/Glow.wgsl')).detail).toBe('Glow, 3 lines');
-    expect(assetFace(registries.assetKindViews, services.console, asset('model', 'assets/models/Tree.glb')).detail).toBeNull();
+    expect(assetFace(views, services.console, horn()).detail).toBe('Horn, 3 lines');
+    expect(assetFace(registries.assetKindViews, services.console, horn()).detail).toBeNull();
   });
 
   it('open a prefab into Prefab Mode on a double-click, and nothing else', () => {
@@ -65,7 +61,7 @@ describe('the kinds’ views', () => {
     const crate = asset('prefab', 'assets/prefabs/Crate.prefab.json');
 
     openAsset(registries.assetKindViews, own, crate);
-    openAsset(registries.assetKindViews, own, asset('model', 'assets/models/Tree.glb'));
+    openAsset(registries.assetKindViews, own, horn());
 
     expect(openPrefab.mock.calls).toEqual([[crate.id]]);
   });
@@ -75,7 +71,7 @@ describe('a kind’s view that throws', () => {
   it('draws its thumbnail contained, its icon to fall back on, and loses its line, said once', () => {
     const views = createEditorRegistries().assetKindViews;
     views.register({
-      id: 'shader',
+      id: 'sample.signal',
       icon: () => null,
       thumbnail: () => {
         throw new Error('the thumbnail fails on purpose');
@@ -86,14 +82,14 @@ describe('a kind’s view that throws', () => {
     });
     const own = testServices({ registries });
     const lines = captureConsole(own.console);
-    const shader = asset('shader', 'assets/shaders/Glow.wgsl');
+    const signal = horn();
 
-    const face = assetFace(views, own.console, shader);
+    const face = assetFace(views, own.console, signal);
     expect(isValidElement(face.picture) && face.picture.type).toBe(Contained);
-    expect(isValidElement(face.picture) && face.picture.props).toMatchObject({ contribution: { kind: 'asset kind', id: 'shader' } });
+    expect(isValidElement(face.picture) && face.picture.props).toMatchObject({ contribution: { kind: 'asset kind', id: 'sample.signal' } });
 
     expect(face.detail).toBeNull();
-    expect(assetFace(views, own.console, shader).detail).toBeNull();
-    expect(lines().filter((line) => line.includes('asset kind shader'))).toHaveLength(1);
+    expect(assetFace(views, own.console, signal).detail).toBeNull();
+    expect(lines().filter((line) => line.includes('asset kind sample.signal'))).toHaveLength(1);
   });
 });

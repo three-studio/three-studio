@@ -37,9 +37,10 @@ import {
  * fields.
  *
  * A test activates them after the kernel's, in registries of its own: these, then
- * `runtime.ts` where a world runs, `project.ts` where a project is open. Each
- * file is named after the package whose tests take it, and imports no more than
- * that package may. What a feature does with its types is its own tests' to hold.
+ * `runtime.ts` where a world runs, `editor.ts` where a window shows them,
+ * `project.ts` where a project is open. Each file is named after the package whose
+ * tests take it, and imports no more than that package may. What a feature does
+ * with its types is its own tests' to hold.
  */
 
 /** A signal's settings: a level, and what only its file says. */
@@ -101,6 +102,8 @@ const reach = {
         aim: { type: 'vec3', label: 'Aim', default: [0, 0, 1], step: 0.1 },
       },
     },
+    /** As far as another entity, wherever it is. */
+    link: { label: 'Link', fields: { toId: { type: 'entity', label: 'To' } } },
     /** As far as what its entity draws. */
     drawing: { label: 'Drawing', fields: { margin: { type: 'number', label: 'Margin', default: 0, min: 0, step: 0.1 } } },
   },
@@ -303,6 +306,9 @@ export const boxEntity = (name = 'Box'): EntityTemplate => createEntity(name, [b
 
 /** An entity that holds a beacon alone. */
 export const beaconEntity = (name = 'Beacon'): EntityTemplate => createEntity(name, [beaconType.create()]);
+
+/** An entity that holds an eye alone, the scene's main one or not, at the origin. */
+export const eyeEntity = (isMain = false): EntityTemplate => createEntity('Eye', [{ ...eyeType.create(), isMain }]);
 
 /** An entity that holds a relay alone, placed here. */
 export function relayAt(position: Vec3): EntityTemplate {

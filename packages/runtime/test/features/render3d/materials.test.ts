@@ -1,0 +1,36 @@
+import { assertDefined, createMaterial, fixedId, textureKind } from '@three-studio/core';
+import { RepeatWrapping, SRGBColorSpace } from 'three/webgpu';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AssetCache } from '../../../src/assets/AssetCache';
+import { buildMaterial } from '../../../src/systems/material';
+import { stubImages } from '../../assetFixtures';
+import { builtInRegistries } from '../../registries';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const BRICKS = fixedId('asset', 'bricks');
+
+describe('an image a material wears', () => {
+  it('keeps the colour space and wrapping of the material built with it, and the rest of its import', async () => {
+    const loads = stubImages({ manual: true });
+    // Data, clamped: what the asset says, which a base colour map overrides.
+    const settings = { ...textureKind.create(), colorSpace: 'linear', wrap: 'clamp', generateMipmaps: false } as const;
+    const cache = new AssetCache(builtInRegistries(), {
+      resolver: { url: () => 'studio-asset://project/bricks.png', settings: () => settings },
+      idleBudgetBytes: 0,
+    });
+    const { material } = buildMaterial({ ...createMaterial(), colorMap: BRICKS, wrap: 'repeat' }, cache);
+    const map = assertDefined(material.map, 'the base colour map');
+
+    assertDefined(loads[0], 'the load').land();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // A material built after the image landed gets these, so one built before
+    // it must too: the slot decides colour or data, the material the tiling.
+    expect(map).toMatchObject({ colorSpace: SRGBColorSpace, wrapS: RepeatWrapping });
+    // What only the asset decides still comes from its settings.
+    expect(map.generateMipmaps).toBe(false);
+  });
+});

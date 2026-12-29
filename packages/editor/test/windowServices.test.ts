@@ -9,7 +9,7 @@ import { contributedStores, watchServices, type EditorServices } from '../src/se
 import type { ReadonlyStore } from '../src/services/store';
 import { buildMenu } from '../src/shell/menus';
 import { sceneWith } from '../../core/test/fixtures';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { testServices } from './services';
 
 /*
@@ -20,16 +20,16 @@ import { testServices } from './services';
 
 interface Lamp {
   readonly store: ReadonlyStore<{ readonly lit: boolean }>;
-  light(): void;
+  turnOn(): void;
 }
 
 /** A module's service, a menu row that says its state, and a decoration that marks every row while it is lit. */
-function lampIn(registries = builtInRegistries()) {
+function lampIn(registries = sampledRegistries()) {
   const lamp = defineWindowService<Lamp>({
     id: fixedId('windowService', 'lamp'),
     create() {
       const store = createStore<{ readonly lit: boolean }>(() => ({ lit: false }));
-      return { store, light: () => store.setState({ lit: true }) };
+      return { store, turnOn: () => store.setState({ lit: true }) };
     },
   });
   registries.windowServices.register(lamp);
@@ -53,7 +53,7 @@ function lampIn(registries = builtInRegistries()) {
 
 describe('a service a module gives the window', () => {
   it('is made once for each window, after every service of the kernel’s', () => {
-    const registries = builtInRegistries();
+    const registries = sampledRegistries();
     const seen: EditorServices[] = [];
     const counter = defineWindowService({
       id: fixedId('windowService', 'counter'),
@@ -78,7 +78,7 @@ describe('a service a module gives the window', () => {
   });
 
   it('is handed the registries its window runs, which say what every module gives', () => {
-    const registries = builtInRegistries();
+    const registries = sampledRegistries();
     let handed: unknown = null;
     registries.windowServices.register(
       defineWindowService({
@@ -125,12 +125,12 @@ describe('a service a module gives the window', () => {
     const close = watchServices(services, asked);
     expect(rows()).toEqual(['Out']);
 
-    lamp.of(services).light();
+    lamp.of(services).turnOn();
     expect(asked).toHaveBeenCalledTimes(1);
     expect(rows()).toEqual(['Lit']);
 
     close();
-    lamp.of(services).light();
+    lamp.of(services).turnOn();
     expect(asked).toHaveBeenCalledTimes(1);
   });
 
@@ -146,7 +146,7 @@ describe('a service a module gives the window', () => {
     for (const store of contributedStores(services)) store.subscribe(asked);
     expect(marks()).toBeNull();
 
-    lamp.of(services).light();
+    lamp.of(services).turnOn();
     expect(asked).toHaveBeenCalledTimes(1);
     expect(marks()?.problems).toEqual(['lit']);
   });

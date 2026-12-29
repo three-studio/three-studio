@@ -10,7 +10,8 @@ import {
 import { Color, Mesh } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sceneWith } from '../../../../core/test/fixtures';
-import { serveModels, stubImages } from '../../../../runtime/test/assetFixtures';
+import { stubImages } from '../../../../runtime/test/assetFixtures';
+import { serveModels } from '../../../../runtime/test/features/render3d/modelFiles';
 import { assetEntry, drawnTwice, editViewOf } from '../../editRig';
 import { builtInRegistries } from '../../registries';
 import { assetsHost, seedDocuments, testServices } from '../../services';

@@ -2,10 +2,8 @@ import {
   createEmptyScene,
   assertDefined,
   createEntity,
-  createLight,
   fixedId,
   type ComponentDoc,
-  type LightKind,
   type Schema,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
@@ -24,9 +22,9 @@ const services = testServices();
  * derivation cannot say, a type's editor part adds: rows drawn in place of a
  * field's own, entries after a field's last row, a key of its own.
  *
- * The schemas are written here, and read the fields real components hold — a
- * light, a relay — so that a condition or a variant is asked of the data the
- * Inspector would hand it.
+ * The schemas are written here, and read the fields a registered type's
+ * components hold — a beacon's, a relay's — so that a condition or a variant is
+ * asked of the data the Inspector would hand it.
  */
 
 /** A row's data, without its functions: what JSON keeps. */
@@ -49,7 +47,7 @@ function row(entries: readonly PaneRow[], label: string): FieldSpec {
   return assertDefined(found, `the row "${label}"`);
 }
 
-const light = (kind: LightKind, castShadow = true): ComponentDoc => ({ ...createLight(kind), castShadow });
+const beacon = (mode: samples.BeaconComponent['mode'], strength = 1): ComponentDoc => ({ ...samples.beaconType.create(), mode, strength });
 
 describe('a leaf', () => {
   const leaves = {
@@ -62,12 +60,12 @@ describe('a leaf', () => {
     aim: { type: 'vec3', label: 'Aim', default: [0, 1, 0] },
     turn: { type: 'vec3', label: 'Turn', default: [0, 0, 0], step: 1, unit: 'radians' },
     side: { type: 'enum', label: 'Side', default: 'front', options: [{ value: 'front', label: 'Front' }, { value: 'back', label: 'Back' }] },
-    material: { type: 'asset', label: 'Material', kind: 'material', emptyLabel: 'Embedded' },
+    tuning: { type: 'asset', label: 'Tuning', kind: 'sample.tuning', emptyLabel: 'Embedded' },
     body: { type: 'entity', label: 'Body', emptyLabel: 'World' },
     props: { type: 'custom', label: 'Properties', default: {}, decode: (value) => ({ ok: true, value }) },
     marks: { type: 'list', label: 'Marks', item: { type: 'string', label: 'Mark', default: '' }, default: [] },
   } as const satisfies Schema;
-  const { entries } = derivedPane('light', leaves, undefined, light('point'), services);
+  const { entries } = derivedPane('sample.beacon', leaves, undefined, beacon('steady'), services);
 
   it('is a row each, with only what its kind declares, and none for data shaped elsewhere or a list', () => {
     expect(written(entries)).toEqual([
@@ -80,7 +78,7 @@ describe('a leaf', () => {
       { path: ['aim'], label: 'Aim', type: 'vec3' },
       { path: ['turn'], label: 'Turn', type: 'vec3', step: 1 },
       { path: ['side'], label: 'Side', type: 'enum', options: [{ value: 'front', label: 'Front' }, { value: 'back', label: 'Back' }] },
-      { params: { view: 'asset', assetKind: 'material', emptyLabel: 'Embedded' }, path: ['material'], label: 'Material' },
+      { params: { view: 'asset', assetKind: 'sample.tuning', emptyLabel: 'Embedded' }, path: ['tuning'], label: 'Tuning' },
       { path: ['body'], label: 'Body', type: 'entity' },
     ]);
   });
@@ -107,45 +105,46 @@ describe('a leaf', () => {
 });
 
 describe('an object', () => {
-  /** A light's own fields, and its shadow's, as a schema could say them. */
+  /** A beacon's own fields, and its lamp's, as a schema could say them. */
   const lit = {
-    kind: { type: 'enum', label: 'Kind', default: 'spot', shown: false, options: [{ value: 'directional', label: 'Directional' }, { value: 'spot', label: 'Spot' }, { value: 'projector', label: 'Projector' }] },
-    castShadow: { type: 'boolean', label: 'Cast shadow', default: true },
-    shadow: {
+    mode: { type: 'enum', label: 'Mode', default: 'steady', shown: false, options: [{ value: 'steady', label: 'Steady' }, { value: 'blinking', label: 'Blinking' }, { value: 'dimmed', label: 'Dimmed' }] },
+    strength: { type: 'number', label: 'Strength', default: 1 },
+    lamp: {
       type: 'object',
-      label: 'Shadow',
+      label: 'Lamp',
       separatorBefore: true,
-      shownWhen: { field: 'castShadow', equals: true },
+      shownWhen: { field: 'strength', notEquals: 0 },
       fields: {
-        bias: { type: 'number', label: 'Bias', default: 0 },
-        // `kind` is no field of the shadow: it is the light's, around it.
-        orthoSize: { type: 'number', label: 'Ortho size', default: 20, shownWhen: { field: 'kind', equals: 'directional' } },
-        focus: { type: 'number', label: 'Focus', default: 1, shownWhen: { field: 'kind', oneOf: ['spot', 'projector'] } },
+        warmth: { type: 'number', label: 'Warmth', default: 0 },
+        // `mode` is no field of the lamp: it is the beacon's, around it.
+        rhythm: { type: 'number', label: 'Rhythm', default: 20, shownWhen: { field: 'mode', equals: 'blinking' } },
+        focus: { type: 'number', label: 'Focus', default: 1, shownWhen: { field: 'mode', oneOf: ['steady', 'dimmed'] } },
       },
     },
   } as const satisfies Schema;
-  const { entries } = derivedPane('light', lit, undefined, light('spot'), services);
+  const { entries } = derivedPane('sample.beacon', lit, undefined, beacon('steady'), services);
 
   it('gives its fields\' rows at their paths, a rule before the first', () => {
     expect(written(entries)).toEqual([
-      { path: ['castShadow'], label: 'Cast shadow' },
+      { path: ['strength'], label: 'Strength', type: 'number' },
       { kind: 'separator' },
-      { path: ['shadow', 'bias'], label: 'Bias', type: 'number' },
-      { path: ['shadow', 'orthoSize'], label: 'Ortho size', type: 'number' },
-      { path: ['shadow', 'focus'], label: 'Focus', type: 'number' },
+      { path: ['lamp', 'warmth'], label: 'Warmth', type: 'number' },
+      { path: ['lamp', 'rhythm'], label: 'Rhythm', type: 'number' },
+      { path: ['lamp', 'focus'], label: 'Focus', type: 'number' },
     ]);
   });
 
   it('shows each row under the object\'s condition and its own, read wherever the field sits', () => {
-    expect(shown(entries, light('directional'))).toEqual(['Cast shadow', '—', 'Bias', 'Ortho size']);
-    expect(shown(entries, light('spot'))).toEqual(['Cast shadow', '—', 'Bias', 'Focus']);
-    expect(shown(entries, light('spot', false))).toEqual(['Cast shadow', '—']);
+    expect(shown(entries, beacon('blinking'))).toEqual(['Strength', '—', 'Warmth', 'Rhythm']);
+    expect(shown(entries, beacon('steady'))).toEqual(['Strength', '—', 'Warmth', 'Focus']);
+    expect(shown(entries, beacon('steady', 0))).toEqual(['Strength', '—']);
   });
 
   it('draws none of its rows when it is not shown itself', () => {
-    const hidden = { ...lit, shadow: { ...lit.shadow, shown: false } } satisfies Schema;
+    const hidden = { ...lit, lamp: { ...lit.lamp, shown: false } } satisfies Schema;
+    const steady = beacon('steady');
 
-    expect(shown(derivedPane('light', hidden, undefined, light('spot'), services).entries, light('spot'))).toEqual(['Cast shadow']);
+    expect(shown(derivedPane('sample.beacon', hidden, undefined, steady, services).entries, steady)).toEqual(['Strength']);
   });
 });
 
@@ -196,7 +195,7 @@ describe('a union', () => {
   it('keys the pane by its type and the variant held, so another variant is another list', () => {
     expect(derivedPane('sample.relay', reaching, undefined, sphere, services).key).toBe('sample.relay:sphere');
     expect(derivedPane('sample.relay', reaching, undefined, beam, services).key).toBe('sample.relay:beam');
-    expect(derivedPane('light', { on: { type: 'boolean', label: 'On', default: true } }, undefined, light('spot'), services).key).toBe('light');
+    expect(derivedPane('sample.beacon', { on: { type: 'boolean', label: 'On', default: true } }, undefined, beacon('steady'), services).key).toBe('sample.beacon');
   });
 
   it('draws no selector when it is not shown, and still the rows of its variant', () => {
@@ -337,7 +336,7 @@ describe('a type\'s extension', () => {
   it('is asked of its own type alone', () => {
     const extension = extendPane('sample.relay', { paneKey: () => 'mine' });
 
-    expect(extension.paneKey?.(light('spot'), services)).toBe('');
+    expect(extension.paneKey?.(beacon('steady'), services)).toBe('');
     expect(extension.paneKey?.(beam, services)).toBe('mine');
   });
 });

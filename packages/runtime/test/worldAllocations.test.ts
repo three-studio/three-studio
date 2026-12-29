@@ -1,9 +1,9 @@
-import { createCameraEntity, createLightEntity, createMeshEntity } from '@three-studio/core';
 import type { HeapProfiler } from 'node:inspector';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { boxEntity, eyeEntity } from '../../../test/samples/core';
 import { Behaviour } from '../src/scripting/ScriptApi';
 import { nodesOf, withHeap } from './heap';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { standInForTheBrowser, takeTheBrowserBack, withScript, worldRigOn } from './worldRig';
 
 /*
@@ -93,22 +93,16 @@ describe('a running world', () => {
 
       override onMessage() {}
     }
-    const facade = withScript(createMeshEntity('sphere'), Facade);
+    const facade = withScript(boxEntity(), Facade);
     facade.entity.transform.position = [-6, 0.5, 0];
-    const scripted = withScript(createMeshEntity('sphere'), Busy);
-    // As a level's props are: drawn, batched, and still.
+    const scripted = withScript(boxEntity(), Busy);
+    // As a level's props are: drawn, and still.
     const boxes = Array.from({ length: 1000 }, (_, i) => {
-      const box = createMeshEntity('box');
+      const box = boxEntity();
       box.entity.transform.position = [(i % 32) * 1.5 - 23.25, 0.5, Math.floor(i / 32) * 1.5 - 23.25];
       return box;
     });
-    const rig = await worldRigOn(builtInRegistries(), { batching: true })([
-      scripted,
-      facade,
-      createCameraEntity(),
-      createLightEntity('directional'),
-      ...boxes,
-    ]);
+    const rig = await worldRigOn(sampledRegistries())([scripted, facade, eyeEntity(), ...boxes]);
     const { world } = rig;
     const frame = (): void => {
       world.frame(world.fixedStep);

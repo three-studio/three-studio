@@ -9,10 +9,10 @@ import {
   type RefusedFile,
 } from '@three-studio/core';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { assetsHost, opened, testHost, testServices, type HeldAssets } from './services';
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 
 describe('a project opened in the window', () => {
   it('asks for the project the window was opened for, on its scene, and names no folder', async () => {
@@ -51,14 +51,14 @@ describe('a project changed under the window', () => {
   const brick: AssetEntry = {
     id: fixedId('asset', 'brick'),
     name: 'brick',
-    kind: 'material',
-    path: 'assets/brick.material.json',
+    kind: 'sample.tuning',
+    path: 'assets/brick.tuning.json',
     folder: '',
     sizeBytes: 1,
     modifiedAt: 1,
     importedAt: 1,
     hash: '1',
-    settings: defaultSettings(registries, 'material'),
+    settings: defaultSettings(registries, 'sample.tuning'),
     importedPath: null,
   };
 
@@ -134,10 +134,10 @@ describe('a project changed under the window', () => {
   it('names a file it cannot read when it comes, once, wherever it comes from', async () => {
     const old = refusal('assets/old.png.meta.json');
     const { project, host, named, toasts } = await windowOn(
-      { assets: [brick], refused: [old], documents: { material: { brick: '{"version":99}' } } },
+      { assets: [brick], refused: [old], documents: { 'sample.tuning': { brick: '{"version":99}' } } },
       { ...base, refusedScenes: [refusal('scenes/Old.scene.json')] },
     );
-    expect(named()).toEqual(['scenes/Old.scene.json', 'assets/old.png.meta.json', 'assets/brick.material.json']);
+    expect(named()).toEqual(['scenes/Old.scene.json', 'assets/old.png.meta.json', 'assets/brick.tuning.json']);
     expect(toasts()).toEqual(['3 files could not be read']);
 
     // Nothing new in what each says again.

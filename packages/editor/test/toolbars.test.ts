@@ -1,5 +1,6 @@
-import { createMeshEntity, fixedId } from '@three-studio/core';
+import { fixedId } from '@three-studio/core';
 import { beforeEach, describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { currentContext, defineCommand } from '../src/commands/command';
 import { addEntity } from '../src/commands/sceneCommands';
 import { toggleGrid, toggleStats } from '../src/commands/viewCommands';
@@ -17,10 +18,10 @@ import { viewState } from '../src/viewport/viewState';
 import { RegistriesContext } from '../src/registriesContext';
 import type { EditorServices } from '../src/services/services';
 import { ServicesContext } from '../src/servicesContext';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { testServices } from './services';
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 const services = testServices({ registries });
 
 /*
@@ -108,7 +109,7 @@ describe('a command’s button', () => {
     // What a drag does each frame: the documents written, the view's toggles untouched.
     const snapshot = () => commandSnapshot(toggleStats, currentContext(registries, services));
     const before = snapshot();
-    addEntity(services.documents, createMeshEntity('box'));
+    addEntity(services.documents, samples.boxEntity());
     expect(snapshot()).toBe(before);
 
     services.viewport.toggleStats();
@@ -211,7 +212,7 @@ describe('an item over the stage', () => {
   });
 
   it('adds a line to the stats box after the kernel’s, while the scene is edited alone', () => {
-    const own = builtInRegistries();
+    const own = sampledRegistries();
     const Weather = () => createElement(StatsLine, { label: 'Weather', value: 'Rain' });
     own.toolbar.register({ id: fixedId('toolbarItem', 'sample.weather'), place: 'stage.stats', order: 20, show: { component: Weather } });
 

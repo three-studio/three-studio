@@ -18,9 +18,10 @@ import { AssetCache } from '../../../src/assets/AssetCache';
 import { MeshSystem } from '../../../src/components/mesh/MeshSystem';
 import { SceneBinder } from '../../../src/SceneBinder';
 import { materialsOf } from '../../../src/SharedMaterials';
-import { filesOf, serveModels, stubImages } from '../../assetFixtures';
+import { filesOf, stubImages } from '../../assetFixtures';
 import { binderOptions } from '../../binders';
 import { builtInRegistries } from '../../registries';
+import { serveModels } from './modelFiles';
 
 /*
  * A material of the project is built once, and what wears it holds it: told

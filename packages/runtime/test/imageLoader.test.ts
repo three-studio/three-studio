@@ -1,4 +1,4 @@
-import { assertDefined, createMaterial, fixedId, textureKind, type AssetId, type TextureSettings } from '@three-studio/core';
+import { assertDefined, fixedId, textureKind, type AssetId, type TextureSettings } from '@three-studio/core';
 import {
   ClampToEdgeWrapping,
   DataTexture,
@@ -15,9 +15,8 @@ import { AssetCache } from '../src/assets/AssetCache';
 import { holdTexture } from '../src/assets/holdTexture';
 import { lightFormatOf } from '../src/assets/imageLoader';
 import { applyTextureSettings } from '../src/assets/importSettings';
-import { buildMaterial } from '../src/systems/material';
 import { filesOf, serveFile, serveSkies, stubImages } from './assetFixtures';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 
 /*
  * An image, which is the project's, and each holder's texture of it, which is
@@ -26,18 +25,18 @@ import { builtInRegistries } from './registries';
  * through a stand-in for it; what stores light, through three's own readers.
  */
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 
 const BRICKS = fixedId('asset', 'bricks');
 const SKY = fixedId('asset', 'sky');
 const DUSK = fixedId('asset', 'dusk');
-const CRATE = fixedId('asset', 'crate');
+const HORN = fixedId('asset', 'horn');
 
 const URLS: ReadonlyMap<AssetId, string> = new Map([
   [BRICKS, 'studio-asset://project/bricks.png'],
   [SKY, 'studio-asset://project/sky.hdr'],
   [DUSK, 'studio-asset://project/dusk.hdr'],
-  [CRATE, 'studio-asset://project/crate.gltf'],
+  [HORN, 'studio-asset://project/horn.signal'],
 ]);
 
 afterEach(() => {
@@ -116,23 +115,6 @@ describe('a texture of an image', () => {
     }
   });
 
-  it('keeps the colour space and wrapping of the material built with it, and the rest of its import', async () => {
-    const loads = stubImages({ manual: true });
-    // Data, clamped: what the asset says, which a base colour map overrides.
-    const settings = { ...textureKind.create(), colorSpace: 'linear', wrap: 'clamp', generateMipmaps: false } as const;
-    const cache = images(new Map([[BRICKS, settings]]));
-    const { material } = buildMaterial({ ...createMaterial(), colorMap: BRICKS, wrap: 'repeat' }, cache);
-    const map = assertDefined(material.map, 'the base colour map');
-
-    assertDefined(loads[0], 'the load').land();
-    await settled();
-
-    // A material built after the image landed gets these, so one built before
-    // it must too: the slot decides colour or data, the material the tiling.
-    expect(map).toMatchObject({ colorSpace: SRGBColorSpace, wrapS: RepeatWrapping });
-    // What only the asset decides still comes from its settings.
-    expect(map.generateMipmaps).toBe(false);
-  });
 
   it('is never flagged for upload once given back, though its image lands after', async () => {
     const loads = stubImages({ manual: true });
@@ -168,7 +150,7 @@ describe('a texture of an image', () => {
 
   it('is none for a file the project does not have, or one that is no image', () => {
     expect(holdTexture(images(), fixedId('asset', 'gone'))).toBeNull();
-    expect(holdTexture(images(), CRATE)).toBeNull();
+    expect(holdTexture(images(), HORN)).toBeNull();
   });
 });
 

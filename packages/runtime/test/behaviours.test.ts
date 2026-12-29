@@ -1,17 +1,15 @@
 import {
   assertDefined,
   createEntity,
-  createLightEntity,
   findComponent,
   fixedId,
   instancedId,
   type ComponentType,
   type EntityId,
-  type EntityTemplate,
 } from '@three-studio/core';
 import { PerspectiveCamera, Vector3, type Object3D } from 'three/webgpu';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { beaconType, relayAt } from '../../../test/samples/core';
+import { beaconType, boxEntity, relayAt } from '../../../test/samples/core';
 import { callsOf, heightOf } from '../../../test/samples/runtime';
 import { nest, prefabWith } from '../../core/test/fixtures';
 import type { Behaviour, BehaviourDefinition } from '../src/behaviour/Behaviour';
@@ -152,13 +150,6 @@ function fail(): never {
   throw new Error('The world is not built yet.');
 }
 
-/** A light named for a log. */
-function lamp(name: string): EntityTemplate {
-  const template = createLightEntity('point');
-  template.entity.name = name;
-  return template;
-}
-
 /*
  * A behaviour is made for its component: those of the scene once the whole
  * scene is built, every `onAwake` then every `onStart`; those a running game
@@ -168,7 +159,7 @@ function lamp(name: string): EntityTemplate {
 describe('behaviours mounted per entity', () => {
   it('are all awake, then all started, once the scene is built, types in registry then entities in table order', async () => {
     const log: string[] = [];
-    const registries = registriesWith('light', ({ entity }) => {
+    const registries = registriesWith('sample.box', ({ entity }) => {
       log.push(`awake ${entity.name}`);
       return { start: () => void log.push(`start ${entity.name}`) };
     });
@@ -185,9 +176,9 @@ describe('behaviours mounted per entity', () => {
       }
     }
     const scene = [
-      lamp('Lamp A'),
+      boxEntity('Box A'),
       withScript(createEntity('First'), Logged),
-      lamp('Lamp B'),
+      boxEntity('Box B'),
       withScript(createEntity('Second'), Logged),
     ];
     ids = scene.map((template) => template.entity.id);
@@ -197,12 +188,12 @@ describe('behaviours mounted per entity', () => {
     expect(log).toEqual([
       'awake First',
       'awake Second',
-      'awake Lamp A',
-      'awake Lamp B',
+      'awake Box A',
+      'awake Box B',
       'start First',
       'start Second',
-      'start Lamp A',
-      'start Lamp B',
+      'start Box A',
+      'start Box B',
     ]);
     expect(resolved).toBe(4);
   });
@@ -267,7 +258,7 @@ describe('behaviours mounted per entity', () => {
 
   it('run a spawned behaviour’s hooks after those of its type there before it, before the next type’s', async () => {
     const log: string[] = [];
-    const registries = registriesWith('light', ({ entity }) => ({ update: () => void log.push(entity.name) }));
+    const registries = registriesWith('sample.box', ({ entity }) => ({ update: () => void log.push(entity.name) }));
     class Named extends ScriptBehaviour {
       override onUpdate() {
         log.push(this.entity.name);
@@ -275,7 +266,7 @@ describe('behaviours mounted per entity', () => {
     }
     const later = withScript(createEntity('Later'), Named);
     const rig = await worldRigOn(registries, { spawnable: [later] })([
-      lamp('Lamp'),
+      boxEntity('Box'),
       withScript(createEntity('First'), Named),
     ]);
 
@@ -284,12 +275,12 @@ describe('behaviours mounted per entity', () => {
     log.length = 0;
     rig.world.frame(rig.world.fixedStep);
 
-    expect(log).toEqual(['First', 'Later', 'Lamp']);
+    expect(log).toEqual(['First', 'Later', 'Box']);
   });
 
   it('take an entity’s behaviours down at the pass destroying it, still in place, claim and listener too', async () => {
     const camera = new PerspectiveCamera();
-    const registries = registriesWith('light', () => ({ camera }));
+    const registries = registriesWith('sample.box', () => ({ camera }));
     let parentAtDestroy: Object3D | null = null;
     class Leaving extends ScriptBehaviour {
       override onDestroy() {
@@ -297,7 +288,7 @@ describe('behaviours mounted per entity', () => {
       }
     }
     const holder = createEntity('Holder');
-    const child = withScript(lamp('Child'), Leaving);
+    const child = withScript(boxEntity('Child'), Leaving);
     // Whose own behaviour listens to what calls its entity.
     child.components.push(beaconType.create());
     const rig = await worldRigOn(registries)([nest(holder, child), child]);

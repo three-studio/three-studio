@@ -5,8 +5,6 @@ import {
   devicesLiveReload,
   createEmptyScene,
   createEntity,
-  createMaterial,
-  createMeshEntity,
   createPrefabInstance,
   createStarterScene,
   decodeLaunchSnapshotJson,
@@ -17,10 +15,10 @@ import {
   type DeviceServerStatus,
   type LaunchSnapshot,
   type LaunchSnapshotJson,
+  type PrefabDoc,
   type ProjectFile,
   unwrap,
   prefabKind,
-  materialKind,
 } from '@three-studio/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as samples from '../../../test/samples/core';
@@ -60,15 +58,21 @@ const services = testServices({ registries, host: host.bridge });
  * shows what was launched.
  */
 
-const STONE = fixedId('asset', 'stone');
 const SLOW = fixedId('asset', 'slow');
+const PREFAB_ID = fixedId('asset', 'prefab-under-test');
+
+/** A prefab filed under its own id, as the main process reads one. */
+function crate(): PrefabDoc {
+  const root = samples.boxEntity('Crate');
+  return { ...prefabWith('Crate', [root], root.entity.id), id: PREFAB_ID };
+}
 
 function snapshot(): LaunchSnapshot {
   return {
     version: LAUNCH_SNAPSHOT_VERSION,
     entry: { id: fixedId('scene', 'scene-1'), name: 'Level 1', scene: createStarterScene(registries) },
     libraries: new Map([
-      held(materialKind, new Map([[STONE, createMaterial('#808080')]])),
+      held(prefabKind, new Map([[PREFAB_ID, crate()]])),
       held(samples.tuningKind, new Map([[SLOW, samples.tuningOf(null)]])),
     ]),
     settings: { 'rendering.exposure': 1.5, 'scenes.persistent': ['hud', 'music'] },
@@ -308,18 +312,18 @@ describe('the same launch', () => {
     expect(sameLaunchInputs(a, keysTurned)).toBe(true);
   });
 
-  it('is not a moved entity, a new material, a changed document of another kind, another setting, or the scene renamed', () => {
+  it('is not a moved entity, a new document, a changed one, another setting, or the scene renamed', () => {
     const a = snapshot();
-    const stones = documentsOf(a.libraries, materialKind);
-    const sandToo = held(materialKind, new Map([...stones, [fixedId('asset', 'sand'), createMaterial('#c2b280')]]));
-    const withMaterial = { ...a, libraries: new Map([...a.libraries, sandToo]) };
+    const crates = documentsOf(a.libraries, prefabKind);
+    const barrelToo = held(prefabKind, new Map([...crates, [fixedId('asset', 'barrel'), crate()]]));
+    const withPrefab = { ...a, libraries: new Map([...a.libraries, barrelToo]) };
     const still = held(samples.tuningKind, new Map([[SLOW, { ...samples.tuningOf(null), gain: 0 }]]));
     const stiller = { ...a, libraries: new Map([...a.libraries, still]) };
     const quieter = { ...a, settings: { ...a.settings, 'scenes.persistent': ['hud'] } };
     const renamed = { ...a, entry: { ...a.entry, name: 'Level 2' } };
 
     expect(sameLaunchInputs(a, moved(a, 5))).toBe(false);
-    expect(sameLaunchInputs(a, withMaterial)).toBe(false);
+    expect(sameLaunchInputs(a, withPrefab)).toBe(false);
     expect(sameLaunchInputs(a, stiller)).toBe(false);
     expect(sameLaunchInputs(a, quieter)).toBe(false);
     expect(sameLaunchInputs(a, renamed)).toBe(false);
@@ -335,8 +339,6 @@ describe('the same launch', () => {
  */
 
 const SCENE_ID = fixedId('scene', 'window-scene');
-const PREFAB_ID = fixedId('asset', 'prefab-under-test');
-const MATERIAL_ID = fixedId('asset', 'material-under-test');
 
 const project: ProjectFile = {
   version: PROJECT_FORMAT_VERSION,
@@ -370,7 +372,7 @@ function running(launch: string, overrides: Partial<DeviceServerStatus> = {}): D
 }
 
 const { documents } = services;
-const materials = () => services.assets.library(materialKind).documents;
+const tunings = () => services.assets.library(samples.tuningKind).documents;
 
 /** Where this test's relaunches start among the host's calls. */
 let firstCall = 0;
@@ -434,11 +436,7 @@ describe('watching the window', () => {
       sceneId: SCENE_ID,
       scenes: [{ id: SCENE_ID, name: 'Level One', path: 'scenes/level-one.scene.json', shadowedBy: null }],
     });
-    const root = createMeshEntity('box');
-    root.entity.name = 'Crate';
-    // Filed under its own id, as the main process reads a prefab.
-    seedDocuments(services.assets, prefabKind, new Map([[PREFAB_ID, { ...prefabWith('Crate', [root], root.entity.id), id: PREFAB_ID }]]));
-    seedDocuments(services.assets, materialKind, new Map([[MATERIAL_ID, createMaterial()]]));
+    seedDocuments(services.assets, prefabKind, new Map([[PREFAB_ID, crate()]]));
     seedDocuments(services.assets, samples.tuningKind, new Map([[SLOW, samples.tuningOf(null)]]));
     // As the service's own does once the file is written: the table takes it.
     vi.spyOn(services.assets, 'saveDocument').mockImplementation(async (kind, assetId, document) => {
@@ -446,7 +444,7 @@ describe('watching the window', () => {
       seedDocuments(services.assets, kind, new Map(documents).set(assetId, document));
     });
     documents.load(createEmptyScene());
-    cube = addEntity(documents, createMeshEntity('box'));
+    cube = addEntity(documents, samples.boxEntity());
     addEntity(documents, createEntity('Crate', [createPrefabInstance(PREFAB_ID)]));
     documents.select([]);
   });
@@ -483,19 +481,10 @@ describe('watching the window', () => {
       expect(sentScene(0).entities.get(cube)?.transform.position[0]).toBe(0);
     });
 
-    it('a material changed', () => {
+    it('a document of a library changed', () => {
       watch();
 
-      seedDocuments(services.assets, materialKind, new Map(materials()).set(MATERIAL_ID, createMaterial('#ff0000')));
-      vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
-
-      expect(sent()).toHaveLength(1);
-    });
-
-    it('a document of another kind changed', () => {
-      watch();
-
-      seedDocuments(services.assets, samples.tuningKind, new Map([[SLOW, { ...samples.tuningOf(null), gain: 0 }]]));
+      seedDocuments(services.assets, samples.tuningKind, new Map(tunings()).set(SLOW, { ...samples.tuningOf(null), gain: 0 }));
       vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
 
       expect(sent()).toHaveLength(1);
@@ -520,9 +509,8 @@ describe('watching the window', () => {
       [
         'the asset tables made anew, as a refresh makes them',
         () => {
-          seedDocuments(services.assets, materialKind, structuredClone(materials()));
           seedDocuments(services.assets, prefabKind, structuredClone(services.assets.library(prefabKind).documents));
-          seedDocuments(services.assets, samples.tuningKind, structuredClone(services.assets.library(samples.tuningKind).documents));
+          seedDocuments(services.assets, samples.tuningKind, structuredClone(tunings()));
         },
       ],
       [
@@ -556,7 +544,7 @@ describe('watching the window', () => {
     watch();
 
     documents.openPrefab(PREFAB_ID);
-    const inside = addEntity(documents, createMeshEntity('sphere'));
+    const inside = addEntity(documents, samples.boxEntity());
     vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
 
     expect(sent()).toHaveLength(1);
@@ -632,9 +620,9 @@ describe('watching the window', () => {
       watch();
 
       services.play.play();
-      // A material, since the scene is locked during Play and the asset tables
+      // A tuning, since the scene is locked during Play and the asset tables
       // are not.
-      seedDocuments(services.assets, materialKind, new Map(materials()).set(MATERIAL_ID, createMaterial('#ff0000')));
+      seedDocuments(services.assets, samples.tuningKind, new Map(tunings()).set(SLOW, { ...samples.tuningOf(null), gain: 0 }));
       vi.advanceTimersByTime(3_000);
       expect(sent()).toEqual([]);
 

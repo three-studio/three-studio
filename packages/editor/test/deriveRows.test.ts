@@ -1,4 +1,4 @@
-import { modelFormat, modelKind, textureKind } from '@three-studio/core';
+import { textureKind } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import { deriveRows } from '../src/inspector/derivePane';
 import { isSeparator } from '../src/inspector/fields';
@@ -31,29 +31,8 @@ describe('the rows of a kind’s settings', () => {
     });
   });
 
-  it("gives a model its trunk, then under a rule its format's own rows, with no selector", () => {
-    const fbx = { ...modelKind.create(), format: modelFormat('fbx') };
-    const rows = deriveRows(modelKind.settings, fbx);
-    expect(layout(rows, fbx).all).toEqual([
-      'scale',
-      'upAxis',
-      'importMaterials',
-      'importAnimations',
-      'generateColliders',
-      'maxTextureSize',
-      'compressGeometry',
-      '---',
-      'format.collisionMeshes',
-    ]);
-
-    const gltf = modelKind.create();
-    const other = deriveRows(modelKind.settings, gltf);
-    expect(other.key).not.toBe(rows.key);
-    expect(layout(other, gltf).all.slice(-2)).toEqual(['format.importCameras', 'format.importLights']);
-  });
-
-  it('is the same list until the value holds another variant', () => {
-    const settings = modelKind.create();
-    expect(deriveRows(modelKind.settings, { ...settings, scale: 2 })).toBe(deriveRows(modelKind.settings, settings));
+  it('is the same list whatever the values', () => {
+    const settings = textureKind.create();
+    expect(deriveRows(textureKind.settings, { ...settings, maxSize: 512 })).toBe(deriveRows(textureKind.settings, settings));
   });
 });

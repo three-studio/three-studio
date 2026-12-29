@@ -35,15 +35,15 @@ describe('contained', () => {
   it('says each contribution once, apart from the others', () => {
     const service = createConsoleService();
     const lines = captureConsole(service);
-    service.fault({ kind: 'helper', id: 'light' }, new Error('one'));
-    service.fault({ kind: 'helper', id: 'camera' }, new Error('two'));
-    service.fault({ kind: 'command', id: 'light' }, new Error('three'));
-    service.fault({ kind: 'helper', id: 'light' }, new Error('again'));
+    service.fault({ kind: 'helper', id: 'sample.beacon' }, new Error('one'));
+    service.fault({ kind: 'helper', id: 'sample.eye' }, new Error('two'));
+    service.fault({ kind: 'command', id: 'sample.beacon' }, new Error('three'));
+    service.fault({ kind: 'helper', id: 'sample.beacon' }, new Error('again'));
 
     expect(lines().map((line) => line.split(' threw')[0])).toEqual([
-      'The helper light',
-      'The helper camera',
-      'The command light',
+      'The helper sample.beacon',
+      'The helper sample.eye',
+      'The command sample.beacon',
     ]);
   });
 });

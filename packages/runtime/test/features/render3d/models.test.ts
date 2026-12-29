@@ -18,9 +18,9 @@ import { ModelSystem } from '../../../src/components/model/ModelSystem';
 import { SceneBinder } from '../../../src/SceneBinder';
 import { materialsOf } from '../../../src/SharedMaterials';
 import { ENTITY_ID_KEY } from '../../../src/systems/identity';
-import { MODEL_FILES, stubModels } from '../../assetFixtures';
 import { binderOptions, systemContext } from '../../binders';
 import { builtInRegistries } from '../../registries';
+import { MODEL_FILES, stubModels } from './modelFiles';
 
 /*
  * What a model draws of its file, whole or one node of it: at the mount when

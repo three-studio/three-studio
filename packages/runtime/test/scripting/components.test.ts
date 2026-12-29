@@ -1,14 +1,12 @@
 import {
   assertDefined,
-  createCameraEntity,
   createEntity,
-  createLightEntity,
-  createMeshEntity,
   findComponent,
   type EntityId,
 } from '@three-studio/core';
-import { Light, type Object3D } from 'three/webgpu';
+import { Mesh, MeshBasicNodeMaterial, type Object3D } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import * as samples from '../../../../test/samples/core';
 import { heightOf } from '../../../../test/samples/runtime';
 import type { Entity } from '../../src/scripting/Entity';
 import { worldScriptsOf } from '../../src/scripting/ScriptWorld';
@@ -32,15 +30,11 @@ function handle(world: World, id: EntityId): Entity {
   return assertDefined(worldScriptsOf(world)?.entity(id), `the handle of ${id}`);
 }
 
-/** The three light a light component is drawn as, under the entity's container; `null` once it is gone. */
-function lightUnder(object: Object3D): Light | null {
-  const found = object.getObjectsByProperty('isLight', true)[0];
-  return found instanceof Light ? found : null;
-}
-
-function named<T extends { entity: { name: string } }>(template: T, name: string): T {
-  template.entity.name = name;
-  return template;
+/** The colour a box is drawn in, under the entity's container; `null` once it is gone. */
+function colourUnder(object: Object3D): string | null {
+  const found = object.children.find((child) => child instanceof Mesh);
+  const material = found instanceof Mesh ? found.material : null;
+  return material instanceof MeshBasicNodeMaterial ? `#${material.color.getHexString()}` : null;
 }
 
 /**
@@ -60,59 +54,59 @@ const LACKS = (entity: string, type: string): string =>
 
 describe('a component, through an entity’s handle', () => {
   it('is read as the running document holds it, frozen all through, and is none where the entity holds none', async () => {
-    const lamp = createLightEntity('point');
+    const crate = samples.boxEntity();
     const bare = createEntity('Bare');
-    const { world } = await worldRig([lamp, bare]);
+    const { world } = await worldRig([crate, bare]);
 
-    const light = assertDefined(handle(world, lamp.entity.id).getComponent('light'), 'the light');
+    const box = assertDefined(handle(world, crate.entity.id).getComponent('sample.box'), 'the box');
 
-    expect(light).toBe(findComponent(world.document, lamp.entity.id, 'light'));
-    expect(Object.isFrozen(light)).toBe(true);
-    expect(Object.isFrozen(light.shadow)).toBe(true);
-    expect(() => Object.assign(light, { intensity: 9 })).toThrow(TypeError);
-    expect(handle(world, bare.entity.id).getComponent('light')).toBeNull();
+    expect(box).toBe(findComponent(world.document, crate.entity.id, 'sample.box'));
+    expect(Object.isFrozen(box)).toBe(true);
+    expect(Object.isFrozen(box.size)).toBe(true);
+    expect(() => Object.assign(box, { color: '#000000' })).toThrow(TypeError);
+    expect(handle(world, bare.entity.id).getComponent('sample.box')).toBeNull();
   });
 
   it('is written whole, and the drawing takes it at the frame’s pass', async () => {
-    const lamp = createLightEntity('point');
-    const world = await running([lamp]);
-    const entity = handle(world, lamp.entity.id);
-    const light = assertDefined(entity.getComponent('light'), 'the light');
+    const crate = samples.boxEntity();
+    const world = await running([crate]);
+    const entity = handle(world, crate.entity.id);
+    const box = assertDefined(entity.getComponent('sample.box'), 'the box');
 
-    expect(entity.setComponent({ ...light, intensity: 3 })).toBe(true);
-    expect(lightUnder(entity.object3D)?.intensity).toBe(light.intensity);
+    expect(entity.setComponent({ ...box, color: '#ff0000' })).toBe(true);
+    expect(colourUnder(entity.object3D)).toBe(box.color);
 
     world.frame(world.fixedStep);
 
-    expect(lightUnder(entity.object3D)?.intensity).toBe(3);
-    expect(entity.getComponent('light')?.intensity).toBe(3);
-    expect(Object.isFrozen(entity.getComponent('light'))).toBe(true);
+    expect(colourUnder(entity.object3D)).toBe('#ff0000');
+    expect(entity.getComponent('sample.box')?.color).toBe('#ff0000');
+    expect(Object.isFrozen(entity.getComponent('sample.box'))).toBe(true);
     expect(world.warnings).toEqual([]);
   });
 
   it('is refused, and the script told, when its type is none this build defines, the entity holds none under its id, or a field does not read', async () => {
-    const lamp = named(createLightEntity('point'), 'Lamp');
-    const world = await running([lamp]);
-    const entity = handle(world, lamp.entity.id);
-    const light = assertDefined(entity.getComponent('light'), 'the light');
-    const stranger = createLightEntity('spot').components[0];
+    const crate = samples.boxEntity('Crate');
+    const world = await running([crate]);
+    const entity = handle(world, crate.entity.id);
+    const box = assertDefined(entity.getComponent('sample.box'), 'the box');
+    const stranger = samples.boxType.create();
 
-    expect(entity.setComponent({ ...light, type: 'acme.glow' })).toBe(false);
-    expect(entity.setComponent({ ...light, id: stranger?.id })).toBe(false);
-    expect(entity.setComponent({ ...light, intensity: 'bright' })).toBe(false);
-    expect(entity.setComponent('light')).toBe(false);
+    expect(entity.setComponent({ ...box, type: 'acme.glow' })).toBe(false);
+    expect(entity.setComponent({ ...box, id: stranger.id })).toBe(false);
+    expect(entity.setComponent({ ...box, size: 'large' })).toBe(false);
+    expect(entity.setComponent('sample.box')).toBe(false);
 
-    expect(entity.getComponent('light')).toBe(light);
+    expect(entity.getComponent('sample.box')).toBe(box);
     expect(world.warnings).toEqual([
-      LACKS('Lamp', 'acme.glow'),
-      `"Lamp": setComponent was handed a light under the id "${stranger?.id}", which the entity does not hold: addComponent adds one.`,
-      expect.stringMatching(/^"Lamp": setComponent was handed a light that does not read\nintensity: /),
-      '"Lamp": setComponent was handed no component.',
+      LACKS('Crate', 'acme.glow'),
+      `"Crate": setComponent was handed a sample.box under the id "${stranger.id}", which the entity does not hold: addComponent adds one.`,
+      expect.stringMatching(/^"Crate": setComponent was handed a sample\.box that does not read\nsize: /),
+      '"Crate": setComponent was handed no component.',
     ]);
   });
 
   it('is added with what its type requires, which the frame’s pass builds', async () => {
-    const crate = createMeshEntity('box');
+    const crate = samples.boxEntity();
     const { world } = await worldRig([crate]);
     const entity = handle(world, crate.entity.id);
 
@@ -130,28 +124,28 @@ describe('a component, through an entity’s handle', () => {
   });
 
   it('is not added beside what refuses it, and the script told', async () => {
-    const eye = named(createCameraEntity(), 'Eye');
-    const world = await running([eye]);
-    const entity = handle(world, eye.entity.id);
-    const camera = entity.getComponent('camera');
+    const template = samples.eyeEntity();
+    const world = await running([template]);
+    const entity = handle(world, template.entity.id);
+    const eye = entity.getComponent('sample.eye');
 
-    expect(entity.addComponent('camera')).toBeNull();
+    expect(entity.addComponent('sample.eye')).toBeNull();
 
-    expect(entity.getComponent('camera')).toBe(camera);
-    expect(world.warnings).toEqual(['"Eye": addComponent("camera") added nothing: it does not fit beside what the entity holds.']);
+    expect(entity.getComponent('sample.eye')).toBe(eye);
+    expect(world.warnings).toEqual(['"Eye": addComponent("sample.eye") added nothing: it does not fit beside what the entity holds.']);
   });
 
   it('of a type this game does not have is said once, by whichever call and entity asks for it, and never one that only is not held', async () => {
     // A build carries the modules its game uses: the samples' stand for one left out.
     const without = worldRigOn(builtInRegistries());
-    const [player, crate] = [named(createMeshEntity('box'), 'Player'), named(createMeshEntity('box'), 'Crate')];
+    const [player, crate] = [createEntity('Player'), createEntity('Crate')];
     const { world } = await without([player, crate]);
     world.warnings.length = 0;
     const asking = [player, crate].map(({ entity }) => handle(world, entity.id));
 
     for (const entity of asking) {
-      expect(entity.getComponent('light')).toBeNull();
-      expect(entity.find('light')).toBeNull();
+      expect(entity.getComponent('prefabInstance')).toBeNull();
+      expect(entity.find('prefabInstance')).toBeNull();
     }
     expect(world.warnings).toEqual([]);
 
@@ -166,33 +160,33 @@ describe('a component, through an entity’s handle', () => {
   });
 
   it('is taken off, and its drawing at the frame’s pass', async () => {
-    const lamp = createLightEntity('point');
-    const { world } = await worldRig([lamp]);
-    const entity = handle(world, lamp.entity.id);
-    const light = assertDefined(entity.getComponent('light'), 'the light');
+    const crate = samples.boxEntity();
+    const { world } = await worldRig([crate]);
+    const entity = handle(world, crate.entity.id);
+    const box = assertDefined(entity.getComponent('sample.box'), 'the box');
 
-    expect(entity.removeComponent(light)).toBe(true);
-    expect(entity.removeComponent(light)).toBe(false);
-    expect(entity.getComponent('light')).toBeNull();
-    expect(lightUnder(entity.object3D)).not.toBeNull();
+    expect(entity.removeComponent(box)).toBe(true);
+    expect(entity.removeComponent(box)).toBe(false);
+    expect(entity.getComponent('sample.box')).toBeNull();
+    expect(colourUnder(entity.object3D)).not.toBeNull();
 
     world.frame(world.fixedStep);
 
-    expect(lightUnder(entity.object3D)).toBeNull();
+    expect(colourUnder(entity.object3D)).toBeNull();
   });
 
   it('is none to read and none to write on an entity destroyed this frame', async () => {
-    const lamp = createLightEntity('point');
-    const world = await running([lamp]);
-    const entity = handle(world, lamp.entity.id);
-    const light = assertDefined(entity.getComponent('light'), 'the light');
+    const crate = samples.boxEntity();
+    const world = await running([crate]);
+    const entity = handle(world, crate.entity.id);
+    const box = assertDefined(entity.getComponent('sample.box'), 'the box');
 
-    world.destroy(lamp.entity.id);
+    world.destroy(crate.entity.id);
 
-    expect(entity.getComponent('light')).toBeNull();
-    expect(entity.setComponent({ ...light, intensity: 3 })).toBe(false);
+    expect(entity.getComponent('sample.box')).toBeNull();
+    expect(entity.setComponent({ ...box, color: '#ff0000' })).toBe(false);
     expect(entity.addComponent('sample.relay')).toBeNull();
-    expect(entity.removeComponent(light)).toBe(false);
+    expect(entity.removeComponent(box)).toBe(false);
     expect(world.warnings).toEqual([]);
   });
 });

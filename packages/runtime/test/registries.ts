@@ -19,7 +19,7 @@ export function builtInRegistries(): RuntimeRegistries {
   return registries;
 }
 
-/** The same with the samples in them: a beacon, a relay, and what runs both. */
+/** The same with the samples in them, and what draws, simulates and runs each. */
 export function sampledRegistries(): RuntimeRegistries {
   const registries = builtInRegistries();
   samplesCore.activate(registries);

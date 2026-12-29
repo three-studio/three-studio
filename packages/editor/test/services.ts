@@ -24,7 +24,7 @@ import { createEditorServices } from '../src/services/createEditorServices';
 import type { ConsoleService } from '../src/services/console';
 import type { EditorServices } from '../src/services/services';
 import type { ReadonlyStore } from '../src/services/store';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 
 /** The host a test window talks to, and what the window said to it. */
 export interface TestHost {
@@ -150,7 +150,7 @@ export function assetsHost(
  */
 export function savingInto(
   service: () => AssetsService,
-  registries: EditorRegistries = builtInRegistries(),
+  registries: EditorRegistries = sampledRegistries(),
 ): (kind: string, path: string, text: string) => number {
   return (kindId, path, text) => {
     const assets = service();
@@ -163,15 +163,15 @@ export function savingInto(
 }
 
 /**
- * A window's services as its root makes them: the built-in registries unless a
- * test hands its own, a host that answers nothing unless it hands one, and a
- * stack of its own. Each test makes its own, so nothing is reset between two.
+ * A window's services as its root makes them: the registries with the samples in
+ * them unless a test hands its own, a host that answers nothing unless it hands
+ * one, and a stack of its own. Each test makes its own, so nothing is reset between two.
  */
 export function testServices(
   options: { readonly registries?: EditorRegistries; readonly host?: StudioBridge } = {},
 ): EditorServices {
   return createEditorServices(
-    options.registries ?? builtInRegistries(),
+    options.registries ?? sampledRegistries(),
     options.host ?? testHost().bridge,
     createOverlayStack(),
   );
@@ -231,7 +231,7 @@ export function captureConsole(console: ConsoleService): () => string[] {
  * write of a kind nobody answers throws: the test saw more than it watched.
  */
 export function watchSaves(assets: AssetsService) {
-  const registries = builtInRegistries();
+  const registries = sampledRegistries();
   const answers = new Map<string, (assetId: AssetId, text: string) => unknown>();
   const spy = vi.spyOn(assets, 'saveDocument').mockImplementation(async (kind, assetId, document) => {
     const answer = answers.get(kind.id);

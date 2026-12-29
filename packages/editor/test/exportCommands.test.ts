@@ -1,6 +1,7 @@
-import { assertDefined, createMeshEntity } from '@three-studio/core';
+import { assertDefined } from '@three-studio/core';
 import type { ExportResult } from '@three-studio/host-api';
 import { describe, expect, it, vi } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { exportProject } from '../src/commands/exportCommands';
 import type { EditorServices } from '../src/services/services';
 import { addEntity } from '../src/commands/sceneCommands';
@@ -44,7 +45,7 @@ const editorWindow = () => testServices({ registries, host: testHost({ 'build:ex
 describe('packaging a window with unsaved edits', () => {
   it('says the build was made from the saved files', async () => {
     const services = editorWindow();
-    addEntity(services.documents, createMeshEntity('box'));
+    addEntity(services.documents, samples.boxEntity());
     exportProject(registries, services);
 
     await vi.waitFor(() => expect(toastOf(services).kind).toBe('warning'));

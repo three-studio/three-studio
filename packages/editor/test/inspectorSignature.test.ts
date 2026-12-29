@@ -1,20 +1,14 @@
-import {
-  createComponent,
-  createCoreRegistries,
-  createEntity,
-  createCamera,
-  createLight,
-  createMeshComponent,
-} from '@three-studio/core';
+import { createComponent, createCoreRegistries, createEntity } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { sceneWith } from '../../core/test/fixtures';
 import { inspectorSignature } from '../src/inspector/buildInspector';
 import { paneEntriesFor } from '../src/inspector/panes';
 import { shapeOf } from '../src/inspector/signature';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { testServices } from './services';
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 const services = testServices({ registries });
 /** Every type the window knows, in the order they declare. */
 const TYPES = registries.components.values().map((definition) => definition.id);
@@ -42,13 +36,15 @@ describe('every component type is measured, not defaulted', () => {
   });
 
   it('names the lists that are not fixed by the type, and only those', () => {
-    // A union's variant — a mesh's primitive, a water surface's sun — changes
-    // the list itself, which no arrangement of bits can express. Everything else
-    // does.
+    // A union's variant — how far a relay reaches — changes the list itself,
+    // which no arrangement of bits can express. Everything else does.
     const keys = TYPES.map((type) => paneEntriesFor(registries, services, createComponent(registries, type)).key);
-    expect(keys.filter((key) => key.includes(':')).sort()).toEqual([
-      'mesh:box',
-      'water:sky',
+    expect(keys.filter((key) => key.startsWith('sample.'))).toEqual([
+      'sample.box',
+      'sample.beacon',
+      'sample.relay:sphere',
+      'sample.runner',
+      'sample.eye',
     ]);
   });
 });
@@ -57,10 +53,10 @@ describe('an entity’s panes', () => {
   it('stand in the order their types declare, however late one registered', () => {
     const late = createCoreRegistries();
     for (const definition of [...registries.components.values()].reverse()) late.components.register(definition);
-    const crate = createEntity('Crate', [createCamera(), createLight('point'), createMeshComponent('box')]);
+    const crate = createEntity('Crate', [samples.eyeType.create(), samples.beaconType.create(), samples.boxType.create()]);
     services.documents.load(sceneWith([crate]));
 
     const signature = inspectorSignature({ ...registries, components: late.components }, services, crate.entity.id);
-    expect(signature.split('|')[1]?.split(',').map((pane) => pane.split(/[:/]/)[0])).toEqual(['mesh', 'light', 'camera']);
+    expect(signature.split('|')[1]?.split(',').map((pane) => pane.split(/[:/]/)[0])).toEqual(['sample.box', 'sample.beacon', 'sample.eye']);
   });
 });

@@ -2,7 +2,7 @@ import { defaultSettings, defineAssetKind, fixedId, type AssetEntry, type AssetI
 import { describe, expect, it } from 'vitest';
 import { assetKindMime } from '../src/assets/assetDrag';
 import { filterAndSortAssets } from '../src/services/assets';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 
 /*
  * A kind is matched against what a browser and a person type, and both lower
@@ -16,13 +16,13 @@ declare module '@three-studio/core' {
   }
 }
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 registries.assetKinds.register(
   defineAssetKind({ id: 'sample.cueSheet', version: 1, label: 'Cues', plural: 'Cues', order: 920, settings: {} }),
 );
 
 const INTRO = fixedId('asset', 'intro');
-const STONE = fixedId('asset', 'mat-stone');
+const SLOW = fixedId('asset', 'tuning-slow');
 
 function asset(id: AssetId, settings: AssetSettings, path: string): AssetEntry {
   return {
@@ -46,10 +46,10 @@ describe('an asset kind of two words', () => {
     expect(mime).toBe(mime.toLowerCase());
 
     const intro = asset(INTRO, { kind: 'sample.cueSheet' }, 'assets/cues/Intro.cues');
-    const stone = asset(STONE, defaultSettings(registries, 'material'), 'assets/materials/Stone.material.json');
+    const slow = asset(SLOW, defaultSettings(registries, 'sample.tuning'), 'assets/tunings/Slow.tuning.json');
     const found = filterAndSortAssets({
       kinds: registries.assetKinds,
-      manifest: { version: 1, assets: [intro, stone], folders: [], refused: [] },
+      manifest: { version: 1, assets: [intro, slow], folders: [], refused: [] },
       query: 't:sample.cuesheet',
       kindFilter: 'all',
       folder: '',

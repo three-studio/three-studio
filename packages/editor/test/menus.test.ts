@@ -3,7 +3,6 @@ import {
   assertDefined,
   createEmptyScene,
   createEntity,
-  createMeshEntity,
   createModelEntity,
   createPrefabInstance,
   fixedId,
@@ -17,6 +16,7 @@ import {
 } from '@three-studio/core';
 import type { MenuEntry, MenuItem } from '@three-studio/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
 import { contextFor, currentContext, defineCommand, type EditorContext } from '../src/commands/command';
 import { save, toggleVisibility, undo } from '../src/commands/editCommands';
@@ -46,7 +46,7 @@ import {
   WINDOW_MENU,
   buildMenu,
 } from '../src/shell/menus';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import {
   captureConsole,
   seed,
@@ -55,7 +55,7 @@ import {
   seedDocuments,
 } from './services';
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 const services = testServices({ registries });
 
 /*
@@ -204,7 +204,7 @@ describe('a row is its command', () => {
     expect(before.shortcut).toBe(services.shortcuts.hint(undo.id));
     expect(before.shortcut).toBeDefined();
 
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     addEntity(services.documents, cube);
 
     const after = commandEntry(undo, context());
@@ -219,7 +219,7 @@ describe('a row is its command', () => {
   });
 
   it('acts on the context it is given: the entity it names, with nothing selected', () => {
-    const id = addEntity(services.documents, createMeshEntity('box'));
+    const id = addEntity(services.documents, samples.boxEntity());
     // `addEntity` selects what it creates; the row has to work from its own
     // context, the way a right-click outside the selection does.
     services.documents.select([]);
@@ -299,7 +299,7 @@ describe('Edit', () => {
   });
 
   it('with a locked entity selected: what a lock refuses greyed, saying nothing', () => {
-    const id = addEntity(services.documents, createMeshEntity('box'));
+    const id = addEntity(services.documents, samples.boxEntity());
     services.documents.mutate('Lock', (draft) => {
       const entity = draft.entities.get(id);
       if (entity) entity.locked = true;
@@ -322,12 +322,12 @@ describe('Edit', () => {
   });
 
   it('during Play: every edit greyed, and why', () => {
-    services.documents.select([addEntity(services.documents, createMeshEntity('box'))]);
+    services.documents.select([addEntity(services.documents, samples.boxEntity())]);
     services.play.play();
     expect(read(menuOf(EDIT_MENU))).toEqual([
       'Command Palette… ⌘⇧P',
       '─',
-      'Undo Add Cube ⌘Z (greyed) · Stop to edit',
+      'Undo Add Box ⌘Z (greyed) · Stop to edit',
       'Redo ⌘⇧Z (greyed)',
       'Keep Tuned Values (greyed)',
       '─',
@@ -517,7 +517,7 @@ describe('Scene', () => {
   }
 
   /** Edits the document, so that it has something to save. */
-  const edit = (): void => void addEntity(services.documents, createMeshEntity('box'));
+  const edit = (): void => void addEntity(services.documents, samples.boxEntity());
 
   /** Each state the bar can build the menu in, set up from nothing. */
   const STATES: Record<string, () => () => MenuEntry[]> = {
@@ -813,9 +813,9 @@ describe('a Hierarchy row', () => {
   let produced: EntityId;
 
   beforeEach(() => {
-    const inside = createMeshEntity('box');
+    const inside = samples.boxEntity();
     seedDocuments(services.assets, prefabKind, new Map([[PREFAB, { ...prefabWith('Crate', [inside], inside.entity.id), id: PREFAB }]]));
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const model = createModelEntity(fixedId('asset', 'chair-model'), 'Chair');
     const instance = createEntity('Crate', [createPrefabInstance(PREFAB)]);
     plain = cube.entity.id;

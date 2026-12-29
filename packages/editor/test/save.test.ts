@@ -1,6 +1,5 @@
 import {
   createEmptyScene,
-  createMeshEntity,
   decodeScene,
   defaultSettings,
   emptyManifest,
@@ -12,11 +11,12 @@ import {
   prefabKind,
 } from '@three-studio/core';
 import { describe, expect, it, vi } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { prefabWith } from '../../core/test/fixtures';
 import { addEntity, renameEntity } from '../src/commands/sceneCommands';
 import { activeDocument, selectSceneUnsaved, selectWindowUnsaved } from '../src/services/documents';
 import type { EditorServices } from '../src/services/services';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { savingInto, seed, testHost, testServices, seedDocuments } from './services';
 
 /*
@@ -25,7 +25,7 @@ import { savingInto, seed, testHost, testServices, seedDocuments } from './servi
  * the scene, the prefab they were editing closed behind them.
  */
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 
 const MAIN = fixedId('scene', 'main');
 const CRATE = fixedId('asset', 'crate');
@@ -48,12 +48,6 @@ function prefabEntry(id: AssetId, name: string): AssetEntry {
   };
 }
 
-function named(name: string) {
-  const template = createMeshEntity('box');
-  template.entity.name = name;
-  return template;
-}
-
 /**
  * A window on a scene of its own with two prefabs in its project, and a host
  * that takes their saves. `holdSceneWrite` makes the next scene write answer
@@ -70,8 +64,8 @@ function windowOnMain() {
     'assets:saveDocument': savingInto(() => services.assets),
   });
   const services: EditorServices = testServices({ registries, host: host.bridge });
-  const crate = named('Crate');
-  const barrel = named('Barrel');
+  const crate = samples.boxEntity('Crate');
+  const barrel = samples.boxEntity('Barrel');
   seed(services.assets.store, { manifest: { ...emptyManifest(), assets: [prefabEntry(CRATE, 'Crate'), prefabEntry(BARREL, 'Barrel')] } });
   seedDocuments(
     services.assets,
@@ -114,7 +108,7 @@ const state = (services: EditorServices) => services.documents.store.getState();
 describe('Save', () => {
   it('writes the scene and each open prefab, cleans every marker, and stays in the prefab', async () => {
     const { services, crateRoot, barrelRoot, scenesWritten, prefabsWritten } = windowOnMain();
-    const wall: EntityId = addEntity(services.documents, named('Wall'));
+    const wall: EntityId = addEntity(services.documents, samples.boxEntity('Wall'));
     services.documents.openPrefab(CRATE);
     renameEntity(services.documents, registries, crateRoot, 'Edited crate');
     services.documents.openPrefab(BARREL);
@@ -139,12 +133,12 @@ describe('Save', () => {
 
   it('leaves an edit made while the scene’s write is awaited unsaved', async () => {
     const { services, holdSceneWrite } = windowOnMain();
-    addEntity(services.documents, named('Wall'));
+    addEntity(services.documents, samples.boxEntity('Wall'));
     const release = holdSceneWrite();
 
     const saving = services.project.save();
     await vi.waitFor(() => expect(services.project.store.getState().saving).toBe(true));
-    addEntity(services.documents, named('Late'));
+    addEntity(services.documents, samples.boxEntity('Late'));
     release();
     await saving;
 

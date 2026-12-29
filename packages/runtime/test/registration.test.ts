@@ -1,8 +1,6 @@
 import { activateCore, assertDefined } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import { MeshSystem } from '../src/components/mesh/MeshSystem';
 import { activateRuntime, createRuntimeRegistries } from '../src/registries';
-import { defineSystem } from '../src/systems/ComponentSystem';
 import { sampledRegistries } from './registries';
 
 /*
@@ -23,16 +21,11 @@ describe('built-in registrations', () => {
   });
 
   it('refuses to replace a registered component system', () => {
-    const registries = createRuntimeRegistries();
-    activateCore(registries);
-    activateRuntime(registries);
-    const mesh = registries.systems.get('mesh');
-    expect(mesh?.create()).toBeInstanceOf(MeshSystem);
+    const registries = sampledRegistries();
+    const box = assertDefined(registries.systems.get('sample.box'), 'the box’s system');
 
-    expect(() => registries.systems.register(defineSystem('mesh', () => new MeshSystem()))).toThrow(
-      /already registered/,
-    );
-    expect(registries.systems.get('mesh')).toBe(mesh);
+    expect(() => registries.systems.register({ id: 'sample.box', create: box.create })).toThrow(/already registered/);
+    expect(registries.systems.get('sample.box')).toBe(box);
   });
 
   it('leaves both registries empty once the activation is disposed', () => {

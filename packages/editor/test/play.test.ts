@@ -2,22 +2,17 @@ import {
   assertDefined,
   createEmptyScene,
   createEntity,
-  createMaterial,
-  createMeshEntity,
   createModelEntity,
   createPrefabInstance,
   findComponent,
   findComponentById,
   fixedId,
   instancedId,
-  meshType,
   type AssetId,
   type ComponentDoc,
   type EntityId,
   type EntityTemplate,
-  type MaterialDef,
   type SceneDoc,
-  materialKind,
   prefabKind,
 } from '@three-studio/core';
 import type { Toast } from '@three-studio/ui';
@@ -126,13 +121,14 @@ const registries = sampledRegistries();
 
 const PREFAB_ID = fixedId('asset', 'crate-prefab');
 const SLOW = fixedId('asset', 'slow');
-const STONE = fixedId('asset', 'stone');
-const stone = createMaterial('#777777');
-const rough: MaterialDef = { ...stone, roughness: 0.2 };
-const glossy: MaterialDef = { ...stone, roughness: 0.9 };
-/** The material writes riding the two entries, the one Undo would take back and the one Redo would make again. */
-const undoable: FileWrite = { kind: 'material', asset: STONE, name: 'Stone', before: stone, after: rough };
-const redoable: FileWrite = { kind: 'material', asset: STONE, name: 'Stone', before: rough, after: glossy };
+type Tuning = ReturnType<typeof samples.tuningOf>;
+const HUM = fixedId('asset', 'hum');
+const hum = samples.tuningOf(null);
+const quiet: Tuning = { ...hum, gain: 0.2 };
+const loud: Tuning = { ...hum, gain: 3 };
+/** The tuning writes riding the two entries, the one Undo would take back and the one Redo would make again. */
+const undoable: FileWrite = { kind: 'sample.tuning', asset: HUM, name: 'Hum', before: hum, after: quiet };
+const redoable: FileWrite = { kind: 'sample.tuning', asset: HUM, name: 'Hum', before: quiet, after: loud };
 
 /** Every promise already settled has run its callbacks: each file write asked has landed. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -170,9 +166,9 @@ describe('the play service', () => {
   /** The asset writes a scene-writing gesture can make before it reaches the document. */
   let recorded: {
     savePrefab: Mock<() => Promise<void>>;
-    saveMaterial: Mock<(assetId: AssetId, material: MaterialDef) => Promise<void>>;
+    saveTuning: Mock<(assetId: AssetId, tuning: Tuning) => Promise<void>>;
     createPrefab: Mock<() => Promise<AssetId>>;
-    createMaterial: Mock<() => Promise<AssetId>>;
+    createTuning: Mock<() => Promise<AssetId>>;
   };
   let consoleError: MockInstance<typeof console.error>;
   /** Every document write of the test's window, answered by kind. */
@@ -182,27 +178,27 @@ describe('the play service', () => {
     services = testServices({ registries });
     services.documents.select([]);
 
-    const inside = createMeshEntity('box');
+    const inside = samples.boxEntity();
     recorded = {
       savePrefab: vi.fn(async () => {}),
       // Into the table, as the service's own write does: an undo compares the
       // file with what its step left there.
-      saveMaterial: vi.fn(async (assetId: AssetId, material: MaterialDef) => {
-        seedDocuments(services.assets, materialKind, new Map(services.assets.library(materialKind).documents).set(assetId, material));
+      saveTuning: vi.fn(async (assetId: AssetId, tuning: Tuning) => {
+        seedDocuments(services.assets, samples.tuningKind, new Map(services.assets.library(samples.tuningKind).documents).set(assetId, tuning));
       }),
       createPrefab: vi.fn(async () => fixedId('asset', 'new-prefab')),
-      createMaterial: vi.fn(async () => fixedId('asset', 'new-material')),
+      createTuning: vi.fn(async () => fixedId('asset', 'new-tuning')),
     };
     // Filed under its own id, as the main process reads a prefab.
     seedDocuments(services.assets, prefabKind, new Map([[PREFAB_ID, { ...prefabWith('Crate', [inside], inside.entity.id), id: PREFAB_ID }]]));
-    seedDocuments(services.assets, materialKind, new Map([[STONE, stone]]));
-    saves = watchSaves(services.assets).on(prefabKind, recorded.savePrefab).on(materialKind, recorded.saveMaterial);
+    seedDocuments(services.assets, samples.tuningKind, new Map([[HUM, hum]]));
+    saves = watchSaves(services.assets).on(prefabKind, recorded.savePrefab).on(samples.tuningKind, recorded.saveTuning);
     vi.spyOn(services.assets, 'createDocument').mockImplementation((kind) =>
-      kind.id === prefabKind.id ? recorded.createPrefab() : recorded.createMaterial(),
+      kind.id === prefabKind.id ? recorded.createPrefab() : recorded.createTuning(),
     );
 
-    const a = createMeshEntity('box');
-    const b = createMeshEntity('sphere');
+    const a = samples.boxEntity();
+    const b = samples.boxEntity();
     const instance = createEntity('Crate', [
       { ...createPrefabInstance(PREFAB_ID), overrides: { [inside.entity.id]: { name: 'Renamed' } } },
     ]);
@@ -313,7 +309,7 @@ describe('the play service', () => {
       await settle();
 
       expect(recipe).not.toHaveBeenCalled();
-      expect(recorded.saveMaterial).not.toHaveBeenCalled();
+      expect(recorded.saveTuning).not.toHaveBeenCalled();
       expect(held()).toEqual(before);
       expect(services.documents.content()).toBe(before.scene);
       expect(services.documents.store.getState().scene.past).toBe(before.past);
@@ -353,7 +349,7 @@ describe('the play service', () => {
       expect(services.documents.content()).toBe(before.scene);
       expect(x(first)).toBe(1);
       expect(x(second)).toBe(0);
-      expect(recorded.saveMaterial).not.toHaveBeenCalled();
+      expect(recorded.saveTuning).not.toHaveBeenCalled();
       expect(toasts()).toHaveLength(1);
     });
 
@@ -366,14 +362,14 @@ describe('the play service', () => {
       services.documents.undo();
       await settle();
       expect(x(first)).toBe(0);
-      expect(recorded.saveMaterial.mock.calls).toEqual([[STONE, stone]]);
+      expect(recorded.saveTuning.mock.calls).toEqual([[HUM, hum]]);
 
       services.documents.redo();
       services.documents.redo();
       await settle();
       expect(x(first)).toBe(1);
       expect(x(second)).toBe(2);
-      expect(recorded.saveMaterial.mock.calls).toEqual([[STONE, stone], [STONE, rough], [STONE, glossy]]);
+      expect(recorded.saveTuning.mock.calls).toEqual([[HUM, hum], [HUM, quiet], [HUM, loud]]);
     });
   });
 
@@ -382,18 +378,18 @@ describe('the play service', () => {
       play();
       const revision = services.documents.store.getState().scene.revision;
 
-      services.documents.recordWrites('Edit material Stone', [redoable]);
+      services.documents.recordWrites('Edit tuning Hum', [redoable]);
       await settle();
 
-      expect(recorded.saveMaterial).toHaveBeenLastCalledWith(STONE, glossy);
-      expect(services.documents.store.getState().scene.past.at(-1)).toMatchObject({ label: 'Edit material Stone', writes: [redoable] });
+      expect(recorded.saveTuning).toHaveBeenLastCalledWith(HUM, loud);
+      expect(services.documents.store.getState().scene.past.at(-1)).toMatchObject({ label: 'Edit tuning Hum', writes: [redoable] });
       expect(services.documents.store.getState().scene.future).toEqual([]);
       expect(services.documents.store.getState().scene.revision).toBe(revision + 1);
       expect(toasts()).toEqual([]);
     });
 
     it('a load, an identity adopted and a save', () => {
-      const other = sceneWith([createMeshEntity('box')]);
+      const other = sceneWith([samples.boxEntity()]);
       play();
 
       services.documents.load(other);
@@ -555,7 +551,7 @@ describe('the play service', () => {
 
     // With something tuned to keep, for Keep Tuned Values to act on.
     beforeEach(() =>
-      services.play.tuneComponentField(first, { ...meshType.create(), id: fixedId('component', 'any') }, ['castShadow'], false),
+      services.play.tuneComponentField(first, { ...samples.boxType.create(), id: fixedId('component', 'any') }, ['color'], '#ff0000'),
     );
 
     it('are fifteen, and every other command is listed as one that does not', () => {

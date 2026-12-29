@@ -1,12 +1,14 @@
-import { assertDefined, createEntity, createLight, type EntityId } from '@three-studio/core';
+import { assertDefined, createEntity, type EntityId } from '@three-studio/core';
 import { Quaternion, Vector3, type Object3D } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { boxEntity } from '../../../../test/samples/core';
 import { Entity } from '../../src/scripting/Entity';
 import { Behaviour } from '../../src/scripting/ScriptApi';
 import { worldScriptsOf } from '../../src/scripting/ScriptWorld';
 import type { World } from '../../src/world/World';
 import { nest } from '../../../core/test/fixtures';
-import { standInForTheBrowser, takeTheBrowserBack, withScript, worldRig } from '../worldRig';
+import { sampledRegistries } from '../registries';
+import { standInForTheBrowser, takeTheBrowserBack, withScript, worldRig, worldRigOn } from '../worldRig';
 
 /*
  * A script reaches entities through handles: one per entity per world, the
@@ -93,21 +95,21 @@ describe('an entity’s handle', () => {
   });
 
   it('finds the first entity holding a type, itself or under it, in the Hierarchy’s order', async () => {
-    const [near, far] = [createEntity('Near', [createLight('point')]), createEntity('Far', [createLight('spot')])];
+    const [near, far] = [boxEntity('Near'), boxEntity('Far')];
     const arm = nest(createEntity('Arm'), near);
     const post = nest(createEntity('Post'), arm, far);
-    const { world } = await worldRig([post, arm, near, far, createEntity('Beside', [createLight('point')])]);
+    const { world } = await worldRigOn(sampledRegistries())([post, arm, near, far, boxEntity('Beside')]);
     const [root, last] = [handle(world, post.entity.id), handle(world, far.entity.id)];
 
-    expect(root.find('light')).toBe(handle(world, near.entity.id));
-    expect(last.find('light')).toBe(last);
-    expect(root.find('camera')).toBeNull();
+    expect(root.find('sample.box')).toBe(handle(world, near.entity.id));
+    expect(last.find('sample.box')).toBe(last);
+    expect(root.find('sample.eye')).toBeNull();
 
     // From the call: the list that held it still names it, until the frame's pass.
     world.destroy(near.entity.id);
-    expect(root.find('light')).toBe(last);
+    expect(root.find('sample.box')).toBe(last);
     world.destroy(post.entity.id);
-    expect([root.find('light'), last.find('light')]).toEqual([null, null]);
+    expect([root.find('sample.box'), last.find('sample.box')]).toEqual([null, null]);
   });
 });
 

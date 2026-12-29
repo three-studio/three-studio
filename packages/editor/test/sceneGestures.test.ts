@@ -2,8 +2,7 @@ import {
   PROJECT_FORMAT_VERSION,
   assertDefined,
   createEmptyScene,
-  createMeshEntity,
-  createModelEntity,
+  createEntity,
   decodeScene,
   fixedId,
   serializeScene,
@@ -16,6 +15,7 @@ import {
   prefabKind,
 } from '@three-studio/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { selectDirty, selectSceneUnsaved, selectSelection, selectUndoLabel, selectWindowUnsaved } from '../src/services/documents';
 import { prefabWith } from '../../core/test/fixtures';
 import { showAssetFile } from '../src/commands/assetCommands';
@@ -35,7 +35,7 @@ import {
 } from '../src/commands/sceneFiles';
 import { Selection } from '../src/state/selection';
 import { watchUnsaved } from '../src/state/unsaved';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import {
   seed,
   testHost,
@@ -117,7 +117,7 @@ const record =
     return answer(...args);
   };
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 // What these gestures ask the window's host, each call written into the log,
 // answered by its channel's wire name as the main process answers it.
 const services = testServices({
@@ -195,12 +195,6 @@ let crateRoot: EntityId;
 /** An entity of the scene's own, which no prefab holds. */
 let wall: EntityId;
 
-function named(name: string) {
-  const template = createMeshEntity('box');
-  template.entity.name = name;
-  return template;
-}
-
 async function openCrate(): Promise<void> {
   services.documents.openPrefab(CRATE);
 }
@@ -214,7 +208,7 @@ beforeEach(async () => {
 
   // The document carries the id of the file it was read from, as a loaded one does.
   services.documents.load({ ...createEmptyScene('Main'), id: MAIN.id });
-  wall = addEntity(services.documents, named('Wall'));
+  wall = addEntity(services.documents, samples.boxEntity('Wall'));
   services.documents.sceneSaved(services.documents.store.getState().scene.revision);
   file = serializeScene(registries, services.documents.content());
   services.documents.select([]);
@@ -227,7 +221,7 @@ beforeEach(async () => {
     scenePath: MAIN.path,
   });
 
-  const root = named('Crate');
+  const root = samples.boxEntity('Crate');
   crateRoot = root.entity.id;
   seedDocuments(services.assets, prefabKind, new Map([[CRATE, { ...prefabWith('Crate', [root], crateRoot), id: CRATE }]]));
   watchSaves(services.assets).on(prefabKind, (assetId, prefab) => {
@@ -699,7 +693,7 @@ describe('Revert Scene', () => {
 
   it('puts the document back the way its file has it, clean and with no history', async () => {
     renameEntity(services.documents, registries, wall, 'Edited wall');
-    const added = addEntity(services.documents, named('Barrel'));
+    const added = addEntity(services.documents, samples.boxEntity('Barrel'));
     services.documents.select([wall, added]);
     stops.push(watchUnsaved(services.host, services.documents));
     log.length = 0;
@@ -863,9 +857,12 @@ describe('Revert Scene', () => {
   });
 
   it('says again what the file points at and cannot find', async () => {
-    // An entity the session removed, whose model has gone since: the file still
+    // An entity the session removed, whose signal has gone since: the file still
     // holds it, and the revert brings it back.
-    const barrel = addEntity(services.documents, createModelEntity(fixedId('asset', 'gone-model'), 'Barrel'));
+    const barrel = addEntity(
+      services.documents,
+      createEntity('Barrel', [{ ...samples.beaconType.create(), signalId: fixedId('asset', 'gone-signal') }]),
+    );
     services.documents.sceneSaved(services.documents.store.getState().scene.revision);
     file = serializeScene(registries, services.documents.content());
     deleteSelection(services.documents, services.notifications, Selection.of([barrel], services.documents.content()));

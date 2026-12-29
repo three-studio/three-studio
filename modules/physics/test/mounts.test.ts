@@ -15,7 +15,7 @@ import { AssetCache, Behaviour, StudioTime, World } from '@three-studio/runtime'
 import { BoxGeometry, Mesh } from 'three/webgpu';
 import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { sceneWith, settingsWith } from '../../../packages/core/test/fixtures';
-import { MODEL_FILES, stubModels } from '../../../packages/runtime/test/assetFixtures';
+import { MODEL_FILES, stubModels } from '../../../packages/runtime/test/features/render3d/modelFiles';
 import { physicsStats } from '../src/runtime/physicsOf';
 import { Solver, SolverBody } from '../src/runtime/rapier';
 import { SolverCollider } from '../src/runtime/rapier/collider';

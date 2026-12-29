@@ -1,9 +1,5 @@
 import {
-  createCameraEntity,
   createEntity,
-  createLightEntity,
-  createMeshComponent,
-  createMeshEntity,
   putComponent,
   Registry,
   type ComponentTypeId,
@@ -11,17 +7,18 @@ import {
   type SceneDoc,
 } from '@three-studio/core';
 import { SceneBinder } from '@three-studio/runtime/SceneBinder';
-import { DirectionalLightHelper, Mesh, Object3D, Raycaster, Vector3, type Intersection } from 'three/webgpu';
+import { BoxHelper, Mesh, Object3D, Raycaster, Vector3, type Intersection } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { sceneWith } from '../../core/test/fixtures';
 import { createConsoleService, type ConsoleService } from '../src/services/console';
 import type { EntityOverlay } from '../src/components/registry';
 import type { ComponentHelper } from '../src/viewport/overlay/ComponentHelper';
 import { CAMERA_HEIGHT, annotations, mountOverlay } from './overlayRig';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { captureConsole } from './services';
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 
 /*
  * A light, a camera and a bare group build an `Object3D` with no geometry, so
@@ -35,16 +32,12 @@ const registries = builtInRegistries();
  * binder has already replaced.
  */
 
-/** The kernel's overlays on this scene, or a test's own. */
+/** The overlays registered, on this scene, or a test's own. */
 const mount = (scene: SceneDoc, overlays?: Registry<ComponentTypeId, EntityOverlay>, console?: ConsoleService) =>
   mountOverlay(registries, scene, overlays, console);
 
 /** An entity carrying both, which is what the "draws nothing" rule turns on. */
-function litCube(): EntityTemplate {
-  const light = createLightEntity('point').components[0];
-  if (!light) throw new Error('no light component');
-  return createEntity('Lamp', [createMeshComponent('box'), light]);
-}
+const boxedBeacon = (): EntityTemplate => createEntity('Lighthouse', [samples.boxType.create(), samples.beaconType.create()]);
 
 describe('who gets a marker', () => {
   it('gives none to an entity carrying nothing at all', () => {
@@ -61,33 +54,33 @@ describe('who gets a marker', () => {
   });
 
   it('gives none to anything that draws its own geometry', () => {
-    const { overlay } = mount(sceneWith([createMeshEntity('box')]));
+    const { overlay } = mount(sceneWith([samples.boxEntity()]));
 
     expect(overlay.markers.children).toHaveLength(0);
   });
 
-  it('gives none to a modelled lamp carrying a light', () => {
-    // The mesh is already the click target. A second one on top of it would
+  it('gives none to a beacon on what is drawn', () => {
+    // The box is already the click target. A second one on top of it would
     // fight the object it belongs to for every click.
-    const { overlay } = mount(sceneWith([litCube()]));
+    const { overlay } = mount(sceneWith([boxedBeacon()]));
 
     expect(overlay.markers.children).toHaveLength(0);
   });
 
   it('drops the marker when the entity gains geometry, and brings it back', () => {
-    const light = createLightEntity('point');
-    const scene = sceneWith([light]);
+    const beacon = samples.beaconEntity();
+    const scene = sceneWith([beacon]);
     const { overlay, frame } = mount(scene);
     expect(overlay.markers.children).toHaveLength(1);
 
-    putComponent(scene, light.entity.id, createMeshComponent('box'));
+    putComponent(scene, beacon.entity.id, samples.boxType.create());
     frame(scene);
     expect(overlay.markers.children).toHaveLength(0);
   });
 
   it('drops the marker with the entity', () => {
-    const light = createLightEntity('point');
-    const scene = sceneWith([light]);
+    const beacon = samples.beaconEntity();
+    const scene = sceneWith([beacon]);
     const { overlay, frame } = mount(scene);
 
     frame(sceneWith([]));
@@ -97,18 +90,18 @@ describe('who gets a marker', () => {
 
 describe('a marker as a click target', () => {
   it('carries the entity id the picker walks up to find', () => {
-    const light = createLightEntity('spot');
-    const { overlay } = mount(sceneWith([light]));
+    const beacon = samples.beaconEntity();
+    const { overlay } = mount(sceneWith([beacon]));
     const marker = overlay.markers.children[0];
 
     expect(marker).toBeDefined();
-    expect(SceneBinder.resolveEntityId(marker ?? null)).toBe(light.entity.id);
+    expect(SceneBinder.resolveEntityId(marker ?? null)).toBe(beacon.entity.id);
   });
 
   it('sits where the entity is, and scales with the distance to the camera', () => {
-    const light = createLightEntity('point');
-    light.entity.transform.position = [3, 0, 0];
-    const { overlay, camera, frame } = mount(sceneWith([light]));
+    const beacon = samples.beaconEntity();
+    beacon.entity.transform.position = [3, 0, 0];
+    const { overlay, camera, frame } = mount(sceneWith([beacon]));
     const marker = overlay.markers.children[0];
     if (!marker) throw new Error('no marker');
 
@@ -120,18 +113,18 @@ describe('a marker as a click target', () => {
     expect(marker.scale.x).toBeGreaterThan(near);
   });
 
-  it('goes invisible with its entity, so a hidden light cannot be clicked', () => {
+  it('goes invisible with its entity, so a hidden beacon cannot be clicked', () => {
     // Three does not inherit `visible` and its raycaster does not test it, so
     // this flag is the whole of what keeps a hidden entity unclickable — the
     // same rule as in `Picker`.
-    const light = createLightEntity('point');
-    const scene = sceneWith([light]);
+    const beacon = samples.beaconEntity();
+    const scene = sceneWith([beacon]);
     const { overlay, frame } = mount(scene);
     expect(overlay.markers.children[0]?.visible).toBe(true);
 
     const hidden: SceneDoc = {
       ...scene,
-      entities: new Map(scene.entities).set(light.entity.id, { ...light.entity, visible: false }),
+      entities: new Map(scene.entities).set(beacon.entity.id, { ...beacon.entity, visible: false }),
     };
     frame(hidden);
     expect(overlay.markers.children[0]?.visible).toBe(false);
@@ -139,21 +132,21 @@ describe('a marker as a click target', () => {
 
   it('goes invisible under a hidden parent too', () => {
     const parent = createEntity('Rig');
-    const light = createLightEntity('point');
-    light.entity.parent = parent.entity.id;
-    parent.entity.children = [light.entity.id];
+    const beacon = samples.beaconEntity();
+    beacon.entity.parent = parent.entity.id;
+    parent.entity.children = [beacon.entity.id];
     parent.entity.visible = false;
 
-    const { overlay } = mount(sceneWith([parent, light]));
+    const { overlay } = mount(sceneWith([parent, beacon]));
     const marker = overlay.markers.children.find(
-      (child) => SceneBinder.resolveEntityId(child) === light.entity.id,
+      (child) => SceneBinder.resolveEntityId(child) === beacon.entity.id,
     );
 
     expect(marker?.visible).toBe(false);
   });
 
   it('hides everything when the Gizmos toggle is off', () => {
-    const scene = sceneWith([createLightEntity('point')]);
+    const scene = sceneWith([samples.beaconEntity()]);
     const { overlay, camera } = mount(scene);
 
     overlay.update(scene, [], camera, CAMERA_HEIGHT, false);
@@ -168,14 +161,14 @@ describe('the marker as the selection mark', () => {
   it('takes a different material while selected, and gives it back', () => {
     // The only thing that says "selected" for an entity with no extent, now that
     // `SelectionOutline` draws no box around one.
-    const light = createLightEntity('point');
-    const scene = sceneWith([light]);
+    const beacon = samples.beaconEntity();
+    const scene = sceneWith([beacon]);
     const { overlay, frame } = mount(scene);
     const marker = overlay.markers.children[0];
     if (!(marker instanceof Mesh)) throw new Error('no marker');
     const idle = marker.material;
 
-    frame(scene, [light.entity.id]);
+    frame(scene, [beacon.entity.id]);
     expect(marker.material).not.toBe(idle);
 
     frame(scene, []);
@@ -185,8 +178,8 @@ describe('the marker as the selection mark', () => {
   it('shares one material across every selected marker', () => {
     // One material per state rather than per marker: tinting each would mean a
     // material and a uniform upload each, for two colours.
-    const a = createLightEntity('point');
-    const b = createCameraEntity();
+    const a = samples.beaconEntity();
+    const b = samples.eyeEntity();
     const scene = sceneWith([a, b]);
     const { overlay, frame } = mount(scene);
 
@@ -200,16 +193,16 @@ describe('the marker as the selection mark', () => {
 
 describe('helpers on the selection', () => {
   it('sets aside for the window a helper that throws: its annotations gone, the others drawn, said once', () => {
-    const camera = createCameraEntity();
-    const light = createLightEntity('directional');
-    const scene = sceneWith([camera, light]);
+    const eye = samples.eyeEntity();
+    const beacon = samples.beaconEntity();
+    const scene = sceneWith([eye, beacon]);
     const console = createConsoleService();
     const lines = captureConsole(console);
     let broken = false;
     let mounts = 0;
-    // The camera's helper, as a module's might: mounts, then throws at a later frame.
-    const throwing: ComponentHelper<'camera'> = {
-      type: 'camera',
+    // The eye's helper, as a module's might: mounts, then throws at a later frame.
+    const throwing: ComponentHelper<'sample.eye'> = {
+      type: 'sample.eye',
       mount: () => {
         mounts += 1;
         return {
@@ -223,10 +216,10 @@ describe('helpers on the selection', () => {
     };
     const overlays = new Registry<ComponentTypeId, EntityOverlay>('viewport overlay');
     for (const entry of registries.overlays.values()) {
-      overlays.register(entry.id === 'camera' ? { ...entry, helper: () => throwing } : entry);
+      overlays.register(entry.id === 'sample.eye' ? { ...entry, helper: () => throwing } : entry);
     }
     const { overlay, frame } = mount(scene, overlays, console);
-    const selected = [camera.entity.id, light.entity.id];
+    const selected = [eye.entity.id, beacon.entity.id];
 
     frame(scene, selected);
     expect(annotations(overlay)).toHaveLength(2);
@@ -235,20 +228,19 @@ describe('helpers on the selection', () => {
     frame(scene, selected);
     frame(scene, selected);
     expect(annotations(overlay)).toHaveLength(1);
-    expect(annotations(overlay)[0]).toBeInstanceOf(DirectionalLightHelper);
+    expect(annotations(overlay)[0]).toBeInstanceOf(BoxHelper);
     expect(mounts).toBe(1);
-    expect(lines()).toEqual([expect.stringContaining('The helper camera threw')]);
+    expect(lines()).toEqual([expect.stringContaining('The helper sample.eye threw')]);
   });
 
   it('never lets an annotation take a click', () => {
-    const camera = createCameraEntity();
+    const eye = samples.eyeEntity();
     // Lines are picked within a whole unit of them, so this ray, through the
-    // tip of a cone, would land on the lines that leave it.
-    const lamp = createLightEntity('spot');
-    lamp.entity.transform.position = [0, 0, 0];
-    const scene = sceneWith([camera, lamp]);
+    // tip of the eye's frustum, would land on the lines that leave it.
+    const beacon = samples.beaconEntity();
+    const scene = sceneWith([eye, beacon]);
     const { overlay, frame } = mount(scene);
-    frame(scene, [camera.entity.id, lamp.entity.id]);
+    frame(scene, [eye.entity.id, beacon.entity.id]);
     expect(annotations(overlay)).toHaveLength(2);
 
     // Asked of every object in the subtree, not of the group: three's helpers
@@ -266,7 +258,7 @@ describe('helpers on the selection', () => {
 
 describe('teardown', () => {
   it('leaves both groups empty', () => {
-    const scene = sceneWith([createLightEntity('spot'), createCameraEntity()]);
+    const scene = sceneWith([samples.beaconEntity(), samples.eyeEntity()]);
     const { overlay, frame } = mount(scene);
     frame(scene, [...scene.entities.keys()]);
     expect(overlay.markers.children.length).toBeGreaterThan(0);

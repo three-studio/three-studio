@@ -2,8 +2,6 @@ import {
   createAssetId,
   noOverrides,
   prefabKind,
-  renderingBatching,
-  unwrap,
   type AssetId,
   type AssetKind,
   type EntityId,
@@ -64,8 +62,7 @@ export type WorldRigMaker = (entities: readonly EntityTemplate[], settings?: Set
 export interface WorldRigOptions {
   /** The project's files, for a test of what loads; none otherwise. */
   readonly assets?: AssetCache;
-  /** Batching on, for a test of the batches; off otherwise, see below. */
-  readonly batching?: boolean;
+
   /**
    * Templates a test spawns, or places as a prefab's, once the world runs:
    * their classes are in the world's bundle, as a build compiles every script.
@@ -89,7 +86,7 @@ export const worldRig: WorldRigMaker = worldRigOn(builtInRegistries());
  */
 export function worldRigOn(
   registries: RuntimeRegistries,
-  { assets, batching = false, spawnable = [], bundles = new Map(), prefabs = new Map(), libraries = [] }: WorldRigOptions = {},
+  { assets, spawnable = [], bundles = new Map(), prefabs = new Map(), libraries = [] }: WorldRigOptions = {},
 ): WorldRigMaker {
   withRunner(registries);
   return async (entities, settings = noOverrides()) => {
@@ -101,9 +98,7 @@ export function worldRigOn(
       bundles: new Map([...bundleOf([...entities, ...spawnable]), ...bundles]),
       libraries: new Map([held(prefabKind, prefabs), ...libraries]),
       assets: assets ?? new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-      // Batching off unless asked: a batched mesh is drawn by the batch, and the
-      // object a test reads would be one the screen never shows.
-      settings: unwrap(settings.set(renderingBatching, batching), 'the rig'),
+      settings,
       element,
       // Heard on the canvas rather than on the window, which every test file
       // shares: two rigs alive in one test cannot hear each other's keys.

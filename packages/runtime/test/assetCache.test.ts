@@ -1,4 +1,4 @@
-import { fixedId, materialKind, modelKind, type AssetId, type AssetSettings } from '@three-studio/core';
+import { fixedId, textureKind, type AssetId, type AssetSettings } from '@three-studio/core';
 import { describe, expect, it, vi } from 'vitest';
 import * as samples from '../../../test/samples/core';
 import { AssetCache } from '../src/assets/AssetCache';
@@ -20,8 +20,8 @@ import { builtInRegistries } from './registries';
 const HORN = fixedId('asset', 'horn');
 const BELL = fixedId('asset', 'bell');
 const LAMP = fixedId('asset', 'lamp');
-const CRATE = fixedId('asset', 'crate');
-const STEEL = fixedId('asset', 'steel');
+const BRICK = fixedId('asset', 'brick');
+const SLOW = fixedId('asset', 'slow');
 
 /** More than any value here. */
 const ROOMY = 1000;
@@ -35,8 +35,8 @@ function signalsOf(
   const read: AssetId[] = [];
   /** Of another kind: one whose files something else reads, one whose files nothing does. */
   const others = new Map<AssetId, { create(): AssetSettings }>([
-    [CRATE, modelKind],
-    [STEEL, materialKind],
+    [BRICK, textureKind],
+    [SLOW, samples.tuningKind],
   ]);
   const loader = defineAssetLoader<string>({
     id: 'sample.signal',
@@ -250,7 +250,7 @@ describe('a kind that registers how it loads', () => {
 
   it('is nothing for an asset of another kind, or one the project does not hold', async () => {
     const { cache, loader, read } = signalsOf({}, ROOMY);
-    expect(await cache.hold(loader, CRATE).value).toBeNull();
+    expect(await cache.hold(loader, BRICK).value).toBeNull();
     expect(await cache.hold(loader, HORN).value).toBeNull();
     expect(read).toEqual([]);
     expect(cache.stats.entries).toBe(0);
@@ -278,7 +278,7 @@ describe('a kind that registers how it loads', () => {
     expect(said).toHaveBeenCalledTimes(1);
     said.mockRestore();
 
-    const none = cache.preload(STEEL);
+    const none = cache.preload(SLOW);
     await none.ready;
     none.dispose();
     expect(cache.stats).toEqual({ entries: 0, held: 0, idleBytes: 0 });

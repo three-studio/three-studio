@@ -8,9 +8,16 @@ import {
   type EntityId,
 } from '@three-studio/core';
 import {
+  CAMERA_PRIORITY,
+  ComponentSystem,
+  ENTITY_ID_KEY,
   EntityChannel,
+  defineAssetLoader,
+  defineSystem,
+  holdTexture,
   inputOf,
   worldScriptsOf,
+  type AssetHold,
   type Behaviour,
   type BehaviourDefinition,
   type ComponentBehaviour,
@@ -19,20 +26,152 @@ import {
   type ScriptClass,
   type ScriptSite,
   type SubsystemDefinition,
+  type SystemContext,
+  type SystemHandle,
+  type TextureHold,
   type World,
 } from '@three-studio/runtime';
-import { beaconType, programKind, relayType, runnerType, type RelayComponent } from './core';
+import { BoxGeometry, Mesh, MeshBasicNodeMaterial, PerspectiveCamera, type BufferGeometry } from 'three/webgpu';
+import {
+  beaconType,
+  boxType,
+  eyeType,
+  programKind,
+  relayType,
+  runnerType,
+  signalKind,
+  type BeaconComponent,
+  type BoxComponent,
+  type EyeComponent,
+  type RelayComponent,
+} from './core';
 
 /*
  * The samples where a world runs, a test reading each of the world.
  *
- * A beacon is lit once its behaviour starts, and out once it is taken down. A
- * relay is simulated: from where its entity is drawn when it is mounted it
- * comes down by its gain, in metres a second, a tick at a time, drawn there once
- * a frame, and calls the entity it targets at each tick. A beacon listens for
- * the calls to its own entity. A runner runs the class its program is, on what
- * the runtime gives every script.
+ * A box is drawn, its shape shared with every box of its size. An eye is a
+ * camera, which claims the view. A beacon draws its signal once the file has
+ * landed, a post as tall as the signal's level; it is lit once its behaviour
+ * starts, and out once it is taken down. A relay is simulated: from where its
+ * entity is drawn when it is mounted it comes down by its gain, in metres a
+ * second, a tick at a time, drawn there once a frame, and calls the entity it
+ * targets at each tick. A beacon listens for the calls to its own entity. A
+ * runner runs the class its program is, on what the runtime gives every script.
  */
+
+/** What a box is drawn with, and gives back. */
+interface BoxHandle extends SystemHandle {
+  /** What its shape is shared by. */
+  readonly shape: string;
+  readonly material: MeshBasicNodeMaterial;
+  readonly image: TextureHold | null;
+}
+
+class BoxSystem extends ComponentSystem<BoxComponent, BoxHandle> {
+  mount(entityId: EntityId, { size, color, imageId }: BoxComponent, ctx: SystemContext): BoxHandle {
+    const shape = `sample.box ${size.join(' ')}`;
+    const image = imageId === null ? null : holdTexture(ctx.assets, imageId);
+    const material = new MeshBasicNodeMaterial({ color, map: image?.texture ?? null });
+    const mesh = new Mesh(ctx.arena.geometry(shape, () => new BoxGeometry(...size)), material);
+    mesh.userData[ENTITY_ID_KEY] = entityId;
+    return { objects: [mesh], shape, material, image };
+  }
+
+  /** Its colour is written in place; another size or another image is another box. */
+  patch(handle: BoxHandle, previous: BoxComponent, next: BoxComponent): BoxHandle | 'remount' {
+    if (next.imageId !== previous.imageId || next.size.join() !== previous.size.join()) return 'remount';
+    handle.material.color.set(next.color);
+    return handle;
+  }
+
+  unmount({ shape, material, image }: BoxHandle, ctx: SystemContext): void {
+    ctx.arena.releaseGeometry(shape);
+    ctx.arena.retire(material);
+    if (image !== null) ctx.arena.retire(image);
+  }
+}
+
+/** The camera an eye is, and its claim on the view. */
+interface EyeHandle extends SystemHandle {
+  readonly claim: Disposable;
+}
+
+class EyeSystem extends ComponentSystem<EyeComponent, EyeHandle> {
+  mount(entityId: EntityId, { isMain }: EyeComponent, ctx: SystemContext): EyeHandle {
+    const camera = new PerspectiveCamera();
+    camera.userData[ENTITY_ID_KEY] = entityId;
+    return { objects: [camera], claim: ctx.cameras.claim(camera, isMain ? CAMERA_PRIORITY.main : CAMERA_PRIORITY.authored) };
+  }
+
+  patch(handle: EyeHandle, previous: EyeComponent, next: EyeComponent): EyeHandle | 'remount' {
+    return next.isMain === previous.isMain ? handle : 'remount';
+  }
+
+  unmount({ claim }: EyeHandle): void {
+    claim.dispose();
+  }
+}
+
+/** A signal, read: the post its beacons draw, as tall as its level. Its file is asked for, and holds nothing. */
+export const signalLoader = defineAssetLoader<BufferGeometry>({
+  id: signalKind.id,
+  async load({ url, settings }) {
+    const { ok, status } = await fetch(url);
+    if (!ok) throw new Error(`${url} answered ${status}`);
+    return new BoxGeometry(1, settings.kind === 'sample.signal' ? settings.level : 1, 1);
+  },
+  bytes: () => 1,
+  free: (post) => post.dispose(),
+});
+
+/** What a beacon draws once its signal has landed, and its hold on it. */
+interface BeaconHandle extends SystemHandle {
+  readonly objects: Mesh[];
+  readonly material: MeshBasicNodeMaterial;
+  readonly signal: AssetHold<BufferGeometry> | null;
+}
+
+class BeaconSystem extends ComponentSystem<BeaconComponent, BeaconHandle> {
+  private readonly landing = new Set<Promise<void>>();
+
+  mount(entityId: EntityId, { signalId }: BeaconComponent, ctx: SystemContext): BeaconHandle {
+    const signal = signalId === null ? null : ctx.assets.hold(signalLoader, signalId);
+    const material = new MeshBasicNodeMaterial();
+    const handle: BeaconHandle = { objects: [], material, signal };
+    const postOf = (geometry: BufferGeometry): Mesh => {
+      const post = new Mesh(geometry, material);
+      post.userData[ENTITY_ID_KEY] = entityId;
+      return post;
+    };
+    // Drawn by the mount itself where the file is there already.
+    const there = signal?.landed ?? null;
+    if (there !== null) handle.objects.push(postOf(there));
+    else if (signal !== null) {
+      const landing = signal.value
+        .then((geometry) => {
+          if (geometry === null) return;
+          const post = postOf(geometry);
+          if (ctx.attach(entityId, handle, post)) handle.objects.push(post);
+        })
+        .finally(() => this.landing.delete(landing));
+      this.landing.add(landing);
+    }
+    return handle;
+  }
+
+  patch(handle: BeaconHandle, previous: BeaconComponent, next: BeaconComponent): BeaconHandle | 'remount' {
+    return next.signalId === previous.signalId ? handle : 'remount';
+  }
+
+  unmount({ material, signal }: BeaconHandle, ctx: SystemContext): void {
+    ctx.arena.retire(material);
+    signal?.dispose();
+  }
+
+  override async whenLoaded(): Promise<void> {
+    while (this.landing.size > 0) await Promise.all(this.landing);
+  }
+}
 
 const lit = new WeakMap<World, Set<EntityId>>();
 
@@ -206,6 +345,10 @@ export function activateProgram(registries: RuntimeRegistries): Disposable {
 
 export function activate(registries: RuntimeRegistries): Disposable {
   return combineDisposables([
+    registries.systems.register(defineSystem(boxType.id, () => new BoxSystem())),
+    registries.systems.register(defineSystem(beaconType.id, () => new BeaconSystem())),
+    registries.systems.register(defineSystem(eyeType.id, () => new EyeSystem())),
+    registries.assetLoaders.register(signalLoader),
     registries.subsystems.register(relaySubsystem),
     registries.behaviours.register({
       id: beaconType.id,

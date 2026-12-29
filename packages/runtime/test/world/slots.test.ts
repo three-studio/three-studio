@@ -10,7 +10,7 @@ import {
 } from '@three-studio/core';
 import { Color, Fog, Group, Object3D, Scene, Texture } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
-import { beaconType, type BeaconComponent } from '../../../../test/samples/core';
+import { relayType, type RelayComponent } from '../../../../test/samples/core';
 import { sceneWith } from '../../../core/test/fixtures';
 import { AssetCache } from '../../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../../src/assets/AssetResolver';
@@ -133,16 +133,16 @@ describe('a slot', () => {
   });
 });
 
-/** What a beacon draws, and the fog it claims there. */
+/** What a relay draws, and the fog it claims there. */
 interface Misty extends SystemHandle {
   readonly claim: SlotClaim<Fog>;
 }
 
-/** A world whose beacons each claim the fog, and the fog of each. */
+/** A world whose relays, which nothing draws, each claim the fog, and the fog of each. */
 async function misty(): Promise<{ readonly world: World; readonly fogs: ReadonlyMap<EntityId, Fog> }> {
   const fogs = new Map<EntityId, Fog>();
-  class MistSystem extends ComponentSystem<BeaconComponent, Misty> {
-    mount(entityId: EntityId, _component: BeaconComponent, ctx: SystemContext): Misty {
+  class MistSystem extends ComponentSystem<RelayComponent, Misty> {
+    mount(entityId: EntityId, _component: RelayComponent, ctx: SystemContext): Misty {
       const fog = new Fog('#8899aa');
       fogs.set(entityId, fog);
       const at = new Object3D();
@@ -159,7 +159,7 @@ async function misty(): Promise<{ readonly world: World; readonly fogs: Readonly
   }
 
   const registries = sampledRegistries();
-  registries.systems.register(defineSystem(beaconType.id, () => new MistSystem()));
+  registries.systems.register(defineSystem(relayType.id, () => new MistSystem()));
   const world = await World.play({
     time: new StudioTime(),
     registries,
@@ -170,7 +170,7 @@ async function misty(): Promise<{ readonly world: World; readonly fogs: Readonly
   return { world, fogs };
 }
 
-const beacon = (name: string): EntityTemplate => createEntity(name, [beaconType.create()]);
+const misting = (name: string): EntityTemplate => createEntity(name, [relayType.create()]);
 
 const scene = (name: string, templates: readonly EntityTemplate[], environment: Partial<EnvironmentDef> = {}): SceneDoc => {
   const document = sceneWith(templates);
@@ -186,7 +186,7 @@ async function loaded(world: World, document: SceneDoc): Promise<LoadedScene> {
 describe('the slots of a world', () => {
   it('follow its scenes: hidden, started, made active, unloaded', async () => {
     const { world, fogs } = await misty();
-    const [near, far] = [beacon('Near'), beacon('Far')];
+    const [near, far] = [misting('Near'), misting('Far')];
     const drawn = () => {
       world.frame(STEP);
       world.prepareDraw();
@@ -220,13 +220,13 @@ describe('the slots of a world', () => {
   it('say once what is claimed and not drawn', async () => {
     const { world } = await misty();
     const said = () => world.warnings.filter((line) => line.includes('fog'));
-    const hall = await loaded(world, scene('Hall', [beacon('Near')]));
+    const hall = await loaded(world, scene('Hall', [misting('Near')]));
     world.setActiveScene(hall);
     world.startScene(hall);
     expect(said()).toEqual([]);
 
     // Hidden, it claims beside nothing.
-    const attic = await loaded(world, scene('Attic', [beacon('Far')]));
+    const attic = await loaded(world, scene('Attic', [misting('Far')]));
     world.prepareDraw();
     expect(said()).toEqual([]);
 

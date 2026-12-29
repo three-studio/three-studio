@@ -3,10 +3,12 @@ import { World } from '@three-studio/runtime';
 import type { AssetCache } from '@three-studio/runtime/assets/AssetCache';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
 import { onTestFinished } from 'vitest';
+import { digestProjection, type ProjectionDigest } from '../../runtime/test/sceneDigest';
 import type { EditorRegistries } from '../src/registries';
 import { reloadedSince } from '../src/services/assets';
+import { createConsoleService } from '../src/services/console';
 import type { EditorServices } from '../src/services/services';
-import { createEditorProjection } from '../src/viewport/editorProjection';
+import { createEditorProjection, type EditorProjection, type EditorProjectionOptions } from '../src/viewport/editorProjection';
 
 /** An asset as a window's manifest lists it, at its kind's defaults. */
 export function assetEntry(registries: EditorRegistries, id: AssetId, kind: AssetKind, path: string, hash = 'h'): AssetEntry {
@@ -41,6 +43,34 @@ export function editViewOf(registries: EditorRegistries, services: EditorService
     await projection.binder.whenLoaded();
   };
   return { projection, follow };
+}
+
+/** What a window hands its edit view and its game alike. */
+export type Shared = Pick<EditorProjectionOptions, 'registries' | 'assets' | 'settings' | 'libraries'>;
+
+/**
+ * The edit view of a scene, with no canvas and no device under it, what it
+ * loads landed: what `World.play` awaits on its own side. Read before it, one
+ * would compare a finished scene against one still waiting for a file.
+ */
+export async function edited(document: SceneDoc, shared: Shared): Promise<EditorProjection> {
+  const projection = createEditorProjection({ ...shared, document, time: new StudioTime(), console: createConsoleService() });
+  onTestFinished(() => projection.world.dispose());
+  await projection.binder.whenLoaded();
+  return projection;
+}
+
+/** The game Play runs of it: the real `World` rather than a stand-in for it. */
+export async function played(document: SceneDoc, shared: Shared): Promise<World> {
+  const world = await World.play({ ...shared, document, time: new StudioTime() });
+  onTestFinished(() => world.dispose());
+  return world;
+}
+
+/** What a world draws. */
+export function digestOf(world: World): ProjectionDigest {
+  world.prepareDraw();
+  return digestProjection(world.scene, world.binder);
 }
 
 /** A window's two views of a scene on its one cache: the edit view's, and a game's under way. */

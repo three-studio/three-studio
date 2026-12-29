@@ -1,6 +1,5 @@
 import {
   createEntity,
-  createMeshEntity,
   createPrefabInstance,
   expandPrefabs,
   fixedId,
@@ -9,11 +8,12 @@ import {
   type EntityTemplate,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
 import { buildRows } from '../src/panels/hierarchyRows';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 
 /*
  * The row model, testable now that it is not shut inside a component module.
@@ -76,8 +76,7 @@ describe('flattening the tree', () => {
 
 describe('rows a prefab produced', () => {
   it("shows an instance's contents under the entity that placed it", () => {
-    const trunk = createMeshEntity('cylinder');
-    trunk.entity.name = 'Trunk';
+    const trunk = samples.boxEntity('Trunk');
     const prefab = { ...prefabWith('Tree', [trunk], trunk.entity.id), id: TREE };
     const host = createEntity('Tree', [createPrefabInstance(TREE)]);
 
@@ -95,7 +94,7 @@ describe('rows a prefab produced', () => {
   });
 
   it("marks the scene's own entities as not produced", () => {
-    const rows = buildRows(plain([createMeshEntity('box')]), NONE, '');
+    const rows = buildRows(plain([samples.boxEntity()]), NONE, '');
     expect(rows[0]?.instance).toBeNull();
   });
 });

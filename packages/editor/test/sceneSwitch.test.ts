@@ -1,7 +1,6 @@
 import {
   PROJECT_FORMAT_VERSION,
   createEmptyScene,
-  createMeshEntity,
   defaultSettings,
   emptyManifest,
   fixedId,
@@ -13,12 +12,13 @@ import {
   prefabKind,
 } from '@three-studio/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { prefabWith } from '../../core/test/fixtures';
 import { deleteCurrentScene, duplicateCurrentScene, newSceneWithPrompt } from '../src/commands/sceneFiles';
 import { addEntity, renameEntity } from '../src/commands/sceneCommands';
 import { selectSceneUnsaved, selectWindowUnsaved } from '../src/services/documents';
 import type { EditorServices } from '../src/services/services';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { savingInto, seed, testHost, testServices, seedDocuments } from './services';
 
 /*
@@ -31,7 +31,7 @@ import { savingInto, seed, testHost, testServices, seedDocuments } from './servi
  * file or a refused claim leaves Play running and Prefab Mode open.
  */
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 
 const MAIN: SceneEntry = { id: fixedId('scene', 'a'), name: 'Main', path: 'scenes/Main.scene.json', shadowedBy: null };
 const BOSS: SceneEntry = { id: fixedId('scene', 'b'), name: 'Boss', path: 'scenes/Boss.scene.json', shadowedBy: null };
@@ -44,12 +44,6 @@ const startingOn = (startScene: SceneId): ProjectFile => ({
   startScene,
   settings: {},
 });
-
-function named(name: string) {
-  const template = createMeshEntity('box');
-  template.entity.name = name;
-  return template;
-}
 
 const crateEntry: AssetEntry = {
   id: CRATE,
@@ -68,7 +62,7 @@ const crateEntry: AssetEntry = {
 /** A scene's file as the main process reads it: the scene, under its own id, with one entity. */
 function fileOf(entry: SceneEntry, entity: string): string {
   const scene = { ...createEmptyScene(entry.name), id: entry.id };
-  const template = named(entity);
+  const template = samples.boxEntity(entity);
   scene.entities.set(template.entity.id, template.entity);
   return serializeScene(registries, scene);
 }
@@ -141,7 +135,7 @@ function windowOnMain() {
     history: { replaceState: (_state: unknown, _unused: string, url: URL | string) => void (address = String(url)) },
   });
 
-  const crate = named('Crate');
+  const crate = samples.boxEntity('Crate');
   seed(services.assets.store, { manifest: { ...emptyManifest(), assets: [crateEntry] } });
   seedDocuments(services.assets, prefabKind, new Map([[CRATE, { ...prefabWith('Crate', [crate], crate.entity.id), id: CRATE }]]));
   seed(services.project.store, {
@@ -153,7 +147,7 @@ function windowOnMain() {
   });
   const opening = host.invoked.length;
   services.documents.load({ ...createEmptyScene('Main'), id: MAIN.id });
-  const wall = addEntity(services.documents, named('Wall'));
+  const wall = addEntity(services.documents, samples.boxEntity('Wall'));
   services.documents.sceneSaved(services.documents.store.getState().scene.revision);
 
   const documents = () => services.documents.store.getState();

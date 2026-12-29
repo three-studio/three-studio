@@ -5,52 +5,34 @@ import {
   cameraType,
   createEmptyScene,
   createEntity,
-  createMeshEntity,
   createPrefabInstance,
-  createLight,
-  createMaterial,
   findComponent,
   instancedId,
-  lightType,
   Registry,
   documentsOf,
-  meshType,
-  type ComponentDefinition,
   type ComponentDoc,
-  type ComponentTypeId,
   type EntityTemplate,
-  type SchemaField,
   defaultSettings,
   decodeScene,
   fixedId,
-  modelType,
   serializeScene,
   type ProjectFile,
   type SceneDoc,
   type Vec3,
   unwrap,
   prefabKind,
-  materialKind,
   type AssetKind,
   type LaunchSnapshot,
   type WindowServiceId,
 } from '@three-studio/core';
-import {
-  AssetCache,
-  Behaviour,
-  Game,
-  NULL_ASSET_RESOLVER,
-  World,
-  holdModel,
-  inputOf,
-} from '@three-studio/runtime';
-import { Mesh, MeshStandardNodeMaterial, type WebGPURenderer } from 'three/webgpu';
+import { AssetCache, Behaviour, Game, NULL_ASSET_RESOLVER, World, inputOf } from '@three-studio/runtime';
+import { type WebGPURenderer } from 'three/webgpu';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import * as samples from '../../../test/samples/core';
-import { relayIn } from '../../../test/samples/runtime';
+import { relayIn, signalLoader } from '../../../test/samples/runtime';
 import { selectDirty, selectUndoLabel } from '../src/services/documents';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
-import { filesOf, serveModels, stubImages } from '../../runtime/test/assetFixtures';
+import { signalFiles, stubFiles } from '../../runtime/test/assetFixtures';
 import { bundleOf, withScript } from '../../runtime/test/worldRig';
 import { addEntityInView, placeAsset } from '../src/commands/placeEntity';
 import { currentContext } from '../src/commands/command';
@@ -58,7 +40,6 @@ import { deleteSelected, duplicate, save, undo } from '../src/commands/editComma
 import { keepTuning } from '../src/commands/playCommands';
 import { addEntity, reparentSelection } from '../src/commands/sceneCommands';
 import { linkedAsset } from '../src/inspector/buildInspector';
-import type { PaneExtension } from '../src/inspector/fields';
 import { paneEntriesFor } from '../src/inspector/panes';
 import { MultiTarget } from '../src/inspector/target';
 import { defineWindowService, type WindowServiceDefinition } from '../src/services/defineWindowService';
@@ -228,7 +209,7 @@ describe('a play session', () => {
       sceneId: SCENE_ID,
       scenes: [{ id: SCENE_ID, name: 'Level One', path: 'scenes/level-one.scene.json', shadowedBy: null }],
     });
-    const root = createMeshEntity('box');
+    const root = samples.boxEntity();
     seedDocuments(services.assets, prefabKind, new Map([[PREFAB_ID, { ...prefabWith('Crate', [root], root.entity.id), id: PREFAB_ID }]]));
     vi.spyOn(services.assets, 'saveDocument').mockResolvedValue(undefined);
     services.notifications.clear();
@@ -590,21 +571,17 @@ describe('a play session', () => {
       expect(facts().warnings).toEqual(boss.warnings);
     });
 
-    it('plays a mesh with the shared material it links', async () => {
-      const STONE = fixedId('asset', 'stone');
-      const cube = createEntity('Cube', [{ ...meshType.create(), materialId: STONE }]);
-      services.documents.load(sceneWith([cube]));
-      seedDocuments(services.assets, materialKind, new Map([[STONE, createMaterial('#c08040')]]));
+    it('plays with the library documents the window holds, which its scene links', async () => {
+      const SLOW = fixedId('asset', 'slow');
+      const slow = { ...samples.tuningOf(null), gain: 0.05 };
+      services.documents.load(sceneWith([createEntity('Relay', [{ ...samples.relayType.create(), tuningId: SLOW }])]));
+      seedDocuments(services.assets, samples.tuningKind, new Map([[SLOW, slow]]));
       watching();
 
       play();
       await until(() => live().playWorld !== null, 'the world');
 
-      const colours: string[] = [];
-      running().scene.traverse((object) => {
-        if (object instanceof Mesh && object.material instanceof MeshStandardNodeMaterial) colours.push(object.material.color.getHexString());
-      });
-      expect(colours).toEqual(['c08040']);
+      expect(documentsOf(running().libraries, samples.tuningKind).get(SLOW)).toEqual(slow);
     });
 
     it('takes a running game down once when the session goes', async () => {
@@ -824,7 +801,7 @@ describe('a play session', () => {
   describe('what a launch sends while the editor plays', () => {
     const launchSnapshot = () => snapshotOf(services);
     const readPlayInputs = () => inputsOf(services);
-    const materialsOf = ({ libraries }: LaunchSnapshot) => documentsOf(libraries, materialKind);
+    const tuningsOf = ({ libraries }: LaunchSnapshot) => documentsOf(libraries, samples.tuningKind);
 
     it('is what Play started from, until Stop', async () => {
       // Held open, so Play stays at the point where it has taken its inputs and
@@ -843,22 +820,22 @@ describe('a play session', () => {
       // The scene is locked during Play: an entity added now is refused, and the
       // document stays the one Play started from.
       const refused = vi.spyOn(console, 'error').mockImplementation(() => {});
-      addEntity(services.documents, createMeshEntity('box'));
+      addEntity(services.documents, samples.boxEntity());
       refused.mockRestore();
       expect(services.documents.content()).toBe(scene);
 
-      // What Play still lets change is the asset tables. A material written now
+      // What Play still lets change is the asset tables. A tuning written now
       // is in what Play would run, and not in what a launch sends, which keeps
       // the table from the press.
-      const LATER = fixedId('asset', 'material-written-during-play');
-      seedDocuments(services.assets, materialKind, new Map(services.assets.library(materialKind).documents).set(LATER, createMaterial('#ff0000')));
-      expect(materialsOf(readPlayInputs()).get(LATER)).toBeDefined();
-      expect(materialsOf(launchSnapshot()).get(LATER)).toBeUndefined();
+      const LATER = fixedId('asset', 'tuning-written-during-play');
+      seedDocuments(services.assets, samples.tuningKind, new Map(services.assets.library(samples.tuningKind).documents).set(LATER, samples.tuningOf(null)));
+      expect(tuningsOf(readPlayInputs()).get(LATER)).toBeDefined();
+      expect(tuningsOf(launchSnapshot()).get(LATER)).toBeUndefined();
       expect(launchSnapshot().libraries).toBe(atPress.libraries);
       expect(launchSnapshot().entry.scene).toBe(atPress.entry.scene);
 
       stop();
-      expect(materialsOf(launchSnapshot()).get(LATER)).toBeDefined();
+      expect(tuningsOf(launchSnapshot()).get(LATER)).toBeDefined();
       expect(launchSnapshot().entry.scene).toBe(services.documents.content());
 
       await answers.finish(0);
@@ -882,7 +859,7 @@ describe('a play session', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
 
       expect(services.documents.store.getState().prefabs).toHaveLength(0);
-      addEntity(services.documents, createMeshEntity('box'));
+      addEntity(services.documents, samples.boxEntity());
       expect(launchSnapshot().entry.scene).toBe(services.documents.content());
     });
   });
@@ -1018,8 +995,8 @@ describe('a play session', () => {
      */
     it('leaves the history, the revision and the unsaved state exactly as they were before Play', async () => {
       const answers = held();
-      const a = createMeshEntity('box');
-      const b = createMeshEntity('sphere');
+      const a = samples.boxEntity();
+      const b = samples.boxEntity();
       services.documents.load(sceneWith([a, b]));
       services.documents.mutate(
         'Move',
@@ -1057,7 +1034,7 @@ describe('a play session', () => {
       duplicate.run(currentContext(registries, services));
       undo.run(currentContext(registries, services));
       services.documents.mutate('Probe', (draft) => void (assertDefined(draft.entities.get(a.entity.id), 'the box').name = 'Probed'));
-      addEntityInView(registries, services, createMeshEntity('box'));
+      addEntityInView(registries, services, samples.boxEntity());
       placeAsset(registries.assetKindViews, currentContext(registries, services), PREFAB_ID, { point: [0, 0, 0] });
       const selected = Selection.of([b.entity.id], services.documents.expanded().scene);
       reparentSelection(services.documents, services.notifications, selected, a.entity.id);
@@ -1121,22 +1098,14 @@ describe('a play session', () => {
 
     afterAll(takeTheBrowserBack);
 
-    afterEach(() => {
-      vi.unstubAllGlobals();
-    });
-
-    it('are what Play draws: the game holds the edit view’s model while it runs, and gives it back at Stop', async () => {
-      stubImages();
-      const server = await serveModels();
-      const CHAIR = fixedId('asset', 'chair');
-      const assets = new AssetCache(registries, {
-        resolver: filesOf(registries, () => server.url('chair.gltf')),
-        idleBudgetBytes: 0,
-      });
+    it('are what Play draws: the game holds the edit view’s file while it runs, and gives it back at Stop', async () => {
+      const loads = stubFiles();
+      const HORN = fixedId('asset', 'horn');
+      const assets = new AssetCache(registries, { resolver: signalFiles(), idleBudgetBytes: 0 });
       // The edit view's hold, as the viewport's binder takes it.
-      const editView = holdModel(assets, CHAIR, null);
-      await editView.object;
-      services.documents.load(sceneWith([createEntity('Chair', [{ ...modelType.create(), assetId: CHAIR }])]));
+      const editView = assets.hold(signalLoader, HORN);
+      await editView.value;
+      services.documents.load(sceneWith([createEntity('Beacon', [{ ...samples.beaconType.create(), signalId: HORN }])]));
       const played = new PlaySession({ ...stubHost(), assets }, services);
       session = played;
       played.watch();
@@ -1146,7 +1115,7 @@ describe('a play session', () => {
       // Nothing parsed twice: the game draws the file the edit view holds. Held
       // three times: the edit view, the game's scene from its read to its
       // unload, and the object that draws it in the game.
-      expect(server.requests('chair.gltf')).toBe(1);
+      expect(loads).toHaveLength(1);
       expect(assets.stats).toEqual({ entries: 1, held: 3, idleBytes: 0 });
 
       stop();
@@ -1237,23 +1206,17 @@ describe('a play session', () => {
     });
 
     it('puts a component whose field any type marks tunable into the running game', async () => {
-      // A Light whose intensity tunes: nothing in the editor names it.
-      const intensity: SchemaField = { ...assertDefined(lightType.schema['intensity'], 'the light’s intensity'), tunable: true };
-      const tunedLight = { ...lightType, schema: { ...lightType.schema, intensity } };
-      const components = new Registry<ComponentTypeId, ComponentDefinition>('component type');
-      components.register(tunedLight satisfies ComponentDefinition);
-      const lamp = createEntity('Lamp', [createLight('point')]);
-      const light = componentOf(lamp, 'light');
+      const lamp = createEntity('Lamp', [samples.beaconType.create()]);
+      const beacon = componentOf(lamp, 'sample.beacon');
       services.documents.load(sceneWith([lamp]));
       const world = await playing();
       const put = vi.spyOn(world, 'putComponent');
 
-      const rows = paneEntriesFor({ components, panes: new Registry<ComponentTypeId, PaneExtension>('pane') }, services, light).entries;
-      expect(rows.find((entry) => 'path' in entry && entry.path.join('.') === 'intensity')).toMatchObject({ tunable: true });
-      expect(rows.filter((entry) => 'path' in entry && entry.tunable === true)).toHaveLength(1);
-      services.play.tuneComponentField(lamp.entity.id, light, ['intensity'], 3);
+      const rows = paneEntriesFor(registries, services, beacon).entries;
+      expect(rows.flatMap((entry) => ('path' in entry && entry.tunable === true ? [entry.path.join('.')] : []))).toEqual(['strength']);
+      services.play.tuneComponentField(lamp.entity.id, beacon, ['strength'], 0.3);
 
-      expect(put).toHaveBeenCalledWith(lamp.entity.id, { ...light, intensity: 3 });
+      expect(put).toHaveBeenCalledWith(lamp.entity.id, { ...beacon, strength: 0.3 });
     });
 
     it('tunes several selected relays together', async () => {

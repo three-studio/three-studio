@@ -2,8 +2,6 @@ import {
   assertDefined,
   createEmptyScene,
   createEntity,
-  createMeshComponent,
-  createMeshEntity,
   fixedId,
   textureKind,
   type AssetEntry,
@@ -13,13 +11,14 @@ import {
 } from '@three-studio/core';
 import type { ScriptProperties } from '@three-studio/runtime';
 import { beforeEach, describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { assetChoices, declaredControl, entityChoices, specFor } from '../src/inspector/declaredFields';
 import type { FieldSpec } from '../src/inspector/fields';
 import { paneEntriesFor } from '../src/inspector/panes';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { testServices } from './services';
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 const services = testServices({ registries });
 
 /*
@@ -116,8 +115,7 @@ describe('a script property, whichever variant it is', () => {
   });
 
   it('lists the entities in the scene, plus the empty choice', () => {
-    const crate = createMeshEntity('box');
-    crate.entity.name = 'Crate';
+    const crate = samples.boxEntity('Crate');
     const scene = createEmptyScene();
     scene.entities.set(crate.entity.id, crate.entity);
     expect(control('target').optionsProvider?.(scene)).toEqual({ None: '', Crate: crate.entity.id });
@@ -181,39 +179,44 @@ describe('a script property, whichever variant it is', () => {
 });
 
 describe('a component pane declares in the same words', () => {
-  /** A cube's rows, as its pane derives them. */
-  const CUBE = paneEntriesFor(registries, services, createMeshComponent('box')).entries.filter(
-    (entry): entry is FieldSpec => 'path' in entry,
-  );
+  /** The rows of a box, of a beacon and of an eye, as their panes derive them. */
+  const ROWS = [samples.boxType, samples.beaconType, samples.eyeType]
+    .flatMap((type) => paneEntriesFor(registries, services, type.create()).entries)
+    .filter((entry): entry is FieldSpec => 'path' in entry);
 
   it('narrows a number without naming Tweakpane', () => {
-    expect(declaredControl(row(CUBE, 'Segments X')).params).toEqual({
-      min: 1,
-      max: 256,
-      step: 1,
+    expect(declaredControl(row(ROWS, 'Period (s)')).params).toEqual({
+      min: 0.1,
+      max: 60,
+      step: 0.1,
     });
   });
 
   it('spreads one set of bounds over every axis of a pad', () => {
-    const tiling = row(CUBE, 'Tiling');
-    const { params, toModel, fromModel } = declaredControl(tiling);
-    expect(params).toEqual({ x: { step: 0.1 }, y: { step: 0.1 } });
-    expect(toModel?.([2, 3])).toEqual({ x: 2, y: 3 });
-    expect(fromModel?.({ x: 2, y: 3 })).toEqual([2, 3]);
+    const { params, toModel, fromModel } = declaredControl(row(ROWS, 'Size'));
+    const axis = { min: 0, step: 0.1 };
+    expect(params).toEqual({ x: axis, y: axis, z: axis });
+    expect(toModel?.([2, 3, 4])).toEqual({ x: 2, y: 3, z: 4 });
+    expect(fromModel?.({ x: 2, y: 3, z: 4 })).toEqual([2, 3, 4]);
+
+    const flat = declaredControl({ type: 'vec2', label: 'Tiling', step: 0.1 });
+    expect(flat.params).toEqual({ x: { step: 0.1 }, y: { step: 0.1 } });
+    expect(flat.toModel?.([2, 3])).toEqual({ x: 2, y: 3 });
+    expect(flat.fromModel?.({ x: 2, y: 3 })).toEqual([2, 3]);
   });
 
   it('leaves a row that has nothing to add alone, for Tweakpane to read the value', () => {
     // A colour, a checkbox and a text field all come from the bound value. A
     // declared type would be a restatement of what the document already says.
-    expect(declaredControl(row(CUBE, 'Colour'))).toEqual({});
-    expect(declaredControl(row(CUBE, 'Transparent'))).toEqual({});
+    expect(declaredControl(row(ROWS, 'Color'))).toEqual({});
+    expect(declaredControl(row(ROWS, 'Main'))).toEqual({});
   });
 
   it('does not fill a missing component value the way it fills a script one', () => {
     // The belt in `PaneBinder`: a field the document has no value for is
     // skipped and said out loud, rather than shown as a zero that would be
     // written back on the first drag.
-    expect(declaredControl(row(CUBE, 'Roughness')).toModel).toBeUndefined();
+    expect(declaredControl(row(ROWS, 'Strength')).toModel).toBeUndefined();
     expect(bind('speed').toModel?.(undefined)).toBe(5);
   });
 });

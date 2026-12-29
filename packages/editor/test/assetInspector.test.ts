@@ -1,16 +1,10 @@
-import {
-  assertDefined,
-  createMeshEntity,
-  fixedId,
-  type AssetEntry,
-  type AssetKind,
-  type AssetSettings,
-} from '@three-studio/core';
+import { assertDefined, fixedId, type AssetEntry, type AssetKind, type AssetSettings } from '@three-studio/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { sceneWith } from '../../core/test/fixtures';
 import { applyAssetSettings, settingsChanged, showsSettings } from '../src/inspector/AssetInspector';
 import { assetEntry } from './editRig';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { assetsHost, seed, testHost, testServices } from './services';
 
 /*
@@ -22,7 +16,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 const BRICK = fixedId('asset', 'tex-brick');
 
 function kindOf(kind: AssetKind) {
@@ -32,7 +26,7 @@ function kindOf(kind: AssetKind) {
 describe('the asset inspected', () => {
   it('is set by a click, which clears the selection, and cleared by a selection', () => {
     const { ui, documents } = testServices({ registries });
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     documents.load(sceneWith([cube]), [cube.entity.id]);
 
     ui.inspectAsset(BRICK);

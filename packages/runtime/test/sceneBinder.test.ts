@@ -1,10 +1,11 @@
-import { createEntity, createMeshEntity, renderingBatching, type EntityId } from '@three-studio/core';
+import { createEntity, type EntityId } from '@three-studio/core';
 import { Mesh } from 'three/webgpu';
 import { describe, expect, it, onTestFinished } from 'vitest';
-import { nest, sceneWith, settingsWith } from '../../core/test/fixtures';
+import * as samples from '../../../test/samples/core';
+import { nest, sceneWith } from '../../core/test/fixtures';
 import { SceneBinder } from '../src/SceneBinder';
 import { binderOptions } from './binders';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 
 /*
  * The binder had no tests at all, which is why five of the twelve bugs found
@@ -16,20 +17,15 @@ import { builtInRegistries } from './registries';
  * device.
  */
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 
-/**
- * Batching off, which is *not* what a project carries: these tests ask about
- * the object a mesh component built, and a batched mesh is hidden and drawn by
- * something else.
- */
 function binderWith(): SceneBinder {
-  const binder = new SceneBinder(binderOptions(registries, { settings: settingsWith([renderingBatching, false]) }));
+  const binder = new SceneBinder(binderOptions(registries));
   onTestFinished(() => binder.dispose());
   return binder;
 }
 
-/** The `Mesh` a mesh component produced, under the entity's container. */
+/** The `Mesh` a box is drawn as, under the entity's container. */
 function meshOf(binder: SceneBinder, entityId: EntityId): Mesh {
   const found = binder.getObject(entityId)?.children.find((child) => child instanceof Mesh);
   if (!(found instanceof Mesh)) throw new Error(`no mesh bound for ${entityId}`);
@@ -37,9 +33,9 @@ function meshOf(binder: SceneBinder, entityId: EntityId): Mesh {
 }
 
 describe('binding a scene', () => {
-  it('gives every entity a container, and every identical mesh one geometry', () => {
-    const one = createMeshEntity('box');
-    const two = createMeshEntity('box');
+  it('gives every entity a container, and every identical box one geometry', () => {
+    const one = samples.boxEntity();
+    const two = samples.boxEntity();
     const binder = binderWith();
 
     binder.sync(sceneWith([one, two]));
@@ -48,13 +44,12 @@ describe('binding a scene', () => {
     expect(binder.getObject(two.entity.id)).toBeDefined();
     expect(binder.root.children).toHaveLength(2);
     // Two boxes of the same size are one set of buffers — the pool is what
-    // makes a thousand instances of a prefab affordable. An embedded material
-    // is private to its mesh, so nothing is pooled on that side.
+    // makes a thousand instances of a prefab affordable.
     expect(binder.poolSizes).toEqual({ geometries: 1 });
   });
 
   it('rebuilds nothing when a sync brings the same components back', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const scene = sceneWith([cube]);
     const binder = binderWith();
 
@@ -72,7 +67,7 @@ describe('binding a scene', () => {
   });
 
   it('drops the binding of an entity the document no longer has', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const binder = binderWith();
 
     binder.sync(sceneWith([cube]));
@@ -86,7 +81,7 @@ describe('binding a scene', () => {
 
 describe('removing many at once', () => {
   it('takes them out of the graph and leaves what stays in its order', () => {
-    const crates = Array.from({ length: 6 }, () => createMeshEntity('box'));
+    const crates = Array.from({ length: 6 }, () => samples.boxEntity());
     const staying = crates.filter((_, index) => index % 2 === 1);
     const binder = binderWith();
     binder.sync(sceneWith(crates));
@@ -98,7 +93,7 @@ describe('removing many at once', () => {
   });
 
   it('hangs a child from where the document puts it when its parent goes', () => {
-    const [parent, child, sibling] = [createEntity('Parent'), createMeshEntity('box'), createMeshEntity('box')];
+    const [parent, child, sibling] = [createEntity('Parent'), samples.boxEntity(), samples.boxEntity()];
     const binder = binderWith();
     binder.sync(sceneWith([nest(parent, child, sibling), child, sibling]));
     const [container, orphan] = [binder.getObject(parent.entity.id), binder.getObject(child.entity.id)];
@@ -120,7 +115,7 @@ describe('removing many at once', () => {
  */
 describe('when retired objects are freed', () => {
   it('waits for a frame boundary rather than the next sync', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const binder = binderWith();
     binder.sync(sceneWith([cube]));
     expect(binder.poolSizes.geometries).toBe(1);

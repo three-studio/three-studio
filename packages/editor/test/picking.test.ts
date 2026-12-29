@@ -1,85 +1,42 @@
-import {
-  createCameraEntity,
-  createEntity,
-  createLightEntity,
-  createMeshEntity,
-  type SceneDoc,
-} from '@three-studio/core';
-import { SceneBinder } from '@three-studio/runtime/SceneBinder';
-import { BatchedMesh, PerspectiveCamera } from 'three/webgpu';
+import { createEntity, type SceneDoc } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { close, nest, sceneWith } from '../../core/test/fixtures';
-import { binderOptions } from '../../runtime/test/binders';
-import { Picker } from '../src/viewport/Picker';
-import { ViewportOverlay } from '../src/viewport/overlay/ViewportOverlay';
-import { createConsoleService } from '../src/services/console';
-import { builtInRegistries } from './registries';
+import { CENTRE, RECT, pickerOn } from './overlayRig';
+import { sampledRegistries } from './registries';
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 
 /*
  * A click on a light has to select the light.
  *
  * That is the whole of what this feature is for, and it is the one part no
  * screenshot proves: a marker drawn in the right place and unclickable looks
- * exactly like a marker that works.
+ * exactly like a marker that works. The beacon stands for whatever draws
+ * nothing where it is.
  */
 
-/** A canvas 800 by 600, since `pick` works in client coordinates. */
-const RECT: DOMRect = {
-  x: 0,
-  y: 0,
-  left: 0,
-  top: 0,
-  right: 800,
-  bottom: 600,
-  width: 800,
-  height: 600,
-  toJSON: () => ({}),
-};
-
-/** Dead centre of that canvas, which is where the camera is pointed. */
-const CENTRE = { x: 400, y: 300 };
-
-function stage(
-  scene: SceneDoc,
-  pickable: (entityId: string) => boolean = () => true,
-): { picker: Picker; overlay: ViewportOverlay; camera: PerspectiveCamera; binder: SceneBinder } {
-  const binder = new SceneBinder(binderOptions(registries, { mode: 'edit' }));
-  const overlay = new ViewportOverlay(binder, registries.overlays, createConsoleService());
-  const camera = new PerspectiveCamera(60, RECT.width / RECT.height, 0.1, 1000);
-  camera.position.set(0, 0, 10);
-  camera.updateMatrixWorld(true);
-
-  binder.sync(scene);
-  overlay.sync(scene, undefined);
-  overlay.update(scene, [], camera, RECT.height, true);
-  // As the frame that showed it left it, its batches formed.
-  binder.root.updateMatrixWorld();
-  binder.prepareDraw();
-
-  return { picker: new Picker(binder, pickable, overlay.markers), overlay, camera, binder };
-}
+const stage = (scene: SceneDoc, pickable?: (entityId: string) => boolean) => pickerOn(registries, scene, pickable);
 
 describe('picking a marker', () => {
-  it('names the light a click landed on', () => {
-    const light = createLightEntity('point');
-    const { picker, camera } = stage(sceneWith([light]));
+  it('names the beacon a click landed on', () => {
+    const beacon = samples.beaconEntity();
+    const { picker, camera } = stage(sceneWith([beacon]));
 
-    expect(picker.pick(CENTRE.x, CENTRE.y, RECT, camera)).toBe(light.entity.id);
+    expect(picker.pick(CENTRE.x, CENTRE.y, RECT, camera)).toBe(beacon.entity.id);
   });
 
-  it('names a camera, which has no geometry either', () => {
-    const camera = createCameraEntity();
-    const { picker, camera: view } = stage(sceneWith([camera]));
+  it('names an eye, which has no geometry either', () => {
+    const eye = samples.eyeEntity();
+    const { picker, camera } = stage(sceneWith([eye]));
 
-    expect(picker.pick(CENTRE.x, CENTRE.y, RECT, view)).toBe(camera.entity.id);
+    expect(picker.pick(CENTRE.x, CENTRE.y, RECT, camera)).toBe(eye.entity.id);
   });
 
   it('lets a click through an entity carrying nothing at all', () => {
     // A bare entity earns no marker, so there is nothing at its origin to catch
     // the click — the wall behind it takes it. See `markerStyleFor`.
-    const wall = createMeshEntity('box');
+    const wall = samples.boxEntity();
     wall.entity.transform.position = [0, 0, 5];
     wall.entity.transform.scale = [10, 10, 0.2];
     const { picker, camera } = stage(sceneWith([wall, createEntity('Rig')]));
@@ -93,33 +50,33 @@ describe('picking a marker', () => {
      * otherwise take the click, leaving an icon that plainly says "here I am"
      * and refuses to be selected.
      */
-    const wall = createMeshEntity('box');
+    const wall = samples.boxEntity();
     wall.entity.transform.position = [0, 0, 5];
     wall.entity.transform.scale = [10, 10, 0.2];
-    const light = createLightEntity('point');
-    const { picker, camera } = stage(sceneWith([wall, light]));
+    const beacon = samples.beaconEntity();
+    const { picker, camera } = stage(sceneWith([wall, beacon]));
 
-    expect(picker.pick(CENTRE.x, CENTRE.y, RECT, camera)).toBe(light.entity.id);
+    expect(picker.pick(CENTRE.x, CENTRE.y, RECT, camera)).toBe(beacon.entity.id);
   });
 
   it('is skipped when the entity refuses to be picked', () => {
     // Locked, in the editor. Skipped rather than refused: the click falls
     // through to whatever is behind, which is what `pickable` means everywhere
     // else in this class.
-    const wall = createMeshEntity('box');
+    const wall = samples.boxEntity();
     wall.entity.transform.position = [0, 0, 5];
     wall.entity.transform.scale = [10, 10, 0.2];
-    const light = createLightEntity('point');
+    const beacon = samples.beaconEntity();
     const { picker, camera } = stage(
-      sceneWith([wall, light]),
-      (id) => id !== light.entity.id,
+      sceneWith([wall, beacon]),
+      (id) => id !== beacon.entity.id,
     );
 
     expect(picker.pick(CENTRE.x, CENTRE.y, RECT, camera)).toBe(wall.entity.id);
   });
 
   it('is skipped once the Gizmos toggle hides the overlay', () => {
-    const scene = sceneWith([createLightEntity('point')]);
+    const scene = sceneWith([samples.beaconEntity()]);
     const { picker, overlay, camera } = stage(scene);
     expect(picker.pick(CENTRE.x, CENTRE.y, RECT, camera)).toBeDefined();
 
@@ -131,15 +88,15 @@ describe('picking a marker', () => {
 });
 
 describe('what the overlay did not change', () => {
-  it('still picks a mesh with nothing in front of it', () => {
-    const box = createMeshEntity('box');
+  it('still picks a box with nothing in front of it', () => {
+    const box = samples.boxEntity();
     const { picker, camera } = stage(sceneWith([box]));
 
     expect(picker.pick(CENTRE.x, CENTRE.y, RECT, camera)).toBe(box.entity.id);
   });
 
   it('still answers nothing on empty space', () => {
-    const { picker, camera } = stage(sceneWith([createMeshEntity('box')]));
+    const { picker, camera } = stage(sceneWith([samples.boxEntity()]));
 
     expect(picker.pick(0, 0, RECT, camera)).toBeUndefined();
   });
@@ -147,7 +104,7 @@ describe('what the overlay did not change', () => {
   it('keeps markers out of `surface`, which places dropped models', () => {
     // A marker is an annotation, not a surface: dropping a model onto a light's
     // icon would place it in mid-air for no reason the author could see.
-    const { picker, camera } = stage(sceneWith([createLightEntity('point')]));
+    const { picker, camera } = stage(sceneWith([samples.beaconEntity()]));
 
     expect(picker.surface(CENTRE.x, CENTRE.y, RECT, camera)).toBeNull();
   });
@@ -159,15 +116,8 @@ describe('what the overlay did not change', () => {
  * reads its point.
  */
 describe('the surface under the pointer', () => {
-  /** A box at the origin, facing the camera with its +Z face. */
-  const box = () => {
-    const template = createMeshEntity('box');
-    template.entity.transform.position = [0, 0, 0];
-    return template;
-  };
-
   it('says where it is, which way it faces and whose it is', () => {
-    const cube = box();
+    const cube = samples.boxEntity();
     const { picker, camera } = stage(sceneWith([cube]));
 
     const hit = picker.surface(CENTRE.x, CENTRE.y, RECT, camera);
@@ -176,28 +126,18 @@ describe('the surface under the pointer', () => {
     expect(hit?.normal.toArray().map((value) => Math.round(value))).toEqual([0, 0, 1]);
   });
 
-  it('faces as its mesh is turned, one that a batch draws as one that draws itself', () => {
-    const ramp = box();
+  it('faces as its mesh is turned', () => {
+    const ramp = samples.boxEntity();
     ramp.entity.transform.rotation = [Math.PI / 6, 0, 0];
-    // Off to the side, and enough of them to draw the ramp in a batch.
-    const others = [20, 22, 24, 26].map((x) => {
-      const other = box();
-      other.entity.transform.position = [x, 0, 0];
-      return other;
-    });
-    const alone = stage(sceneWith([ramp]));
-    const batched = stage(sceneWith([ramp, ...others]));
-    expect(batched.binder.root.children.some((child) => child instanceof BatchedMesh)).toBe(true);
+    const { picker, camera } = stage(sceneWith([ramp]));
 
-    for (const { picker, camera } of [alone, batched]) {
-      const hit = picker.surface(CENTRE.x, CENTRE.y, RECT, camera);
-      expect(hit?.entityId).toBe(ramp.entity.id);
-      close(hit?.normal.toArray() ?? [], [0, -0.5, Math.sqrt(3) / 2]);
-    }
+    const hit = picker.surface(CENTRE.x, CENTRE.y, RECT, camera);
+    expect(hit?.entityId).toBe(ramp.entity.id);
+    close(hit?.normal.toArray() ?? [], [0, -0.5, Math.sqrt(3) / 2]);
   });
 
   it('stays square to a slope that an unequal scale steepens', () => {
-    const ramp = box();
+    const ramp = samples.boxEntity();
     ramp.entity.transform.rotation = [Math.PI / 6, 0, 0];
     const stretched = createEntity('Stretched');
     stretched.entity.transform.scale = [1, 3, 1];
@@ -210,15 +150,15 @@ describe('the surface under the pointer', () => {
   });
 
   it('names no entity on a surface whose entity refuses to be picked, the point kept', () => {
-    const { picker, camera } = stage(sceneWith([box()]), () => false);
+    const { picker, camera } = stage(sceneWith([samples.boxEntity()]), () => false);
 
     const hit = picker.surface(CENTRE.x, CENTRE.y, RECT, camera);
     expect(hit?.entityId).toBeNull();
     expect(hit?.point.z).toBeGreaterThan(0);
   });
 
-  it('skips a hidden mesh', () => {
-    const cube = box();
+  it('skips a hidden box', () => {
+    const cube = samples.boxEntity();
     const scene = sceneWith([cube]);
     const hidden: SceneDoc = {
       ...scene,

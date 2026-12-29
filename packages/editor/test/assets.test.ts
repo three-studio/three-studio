@@ -1,7 +1,5 @@
 import {
   createEntity,
-  createMaterial,
-  createMeshEntity,
   defaultSettings,
   emptyManifest,
   fixedId,
@@ -11,7 +9,6 @@ import {
   type AssetKind,
   type PrefabDoc,
   prefabKind,
-  materialKind,
 } from '@three-studio/core';
 import { describe, expect, it, vi } from 'vitest';
 import * as samples from '../../../test/samples/core';
@@ -19,15 +16,14 @@ import { prefabWith } from '../../core/test/fixtures';
 import { deleteAsset, newFolder } from '../src/commands/assetCommands';
 import { contextForAsset, currentContext } from '../src/commands/command';
 import { reloadedSince, remapFolder } from '../src/services/assets';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { assetsHost, testHost, testServices, type HeldAssets } from './services';
 
-const registries = builtInRegistries();
-samples.activate(registries);
+const registries = sampledRegistries();
 
 const FAST = fixedId('asset', 'tuning-fast');
 const SLOW = fixedId('asset', 'tuning-slow');
-const STONE = fixedId('asset', 'mat-stone');
+const STONE = fixedId('asset', 'tex-stone');
 const CRATE = fixedId('asset', 'prefab-crate');
 
 function asset(id: AssetId, kind: AssetKind, path: string): AssetEntry {
@@ -48,22 +44,22 @@ function asset(id: AssetId, kind: AssetKind, path: string): AssetEntry {
 
 /** A prefab filed under `CRATE`, as the main process reads one: it carries the id it is filed under. */
 function crate(name = 'Crate'): PrefabDoc {
-  const root = createMeshEntity('box');
+  const root = samples.boxEntity();
   return { ...prefabWith(name, [root], root.entity.id), id: CRATE };
 }
 
 const crateEntry = asset(CRATE, 'prefab', 'assets/prefabs/Crate.prefab.json');
 
-const stoneText = () => writeDocument(registries, materialKind, createMaterial());
+const tuningText = (gain = 1) => writeDocument(registries, samples.tuningKind, { ...samples.tuningOf(null), gain });
 
 /** The text a prefab's file holds. */
 const crateText = (prefab: PrefabDoc) => writeDocument(registries, prefabKind, prefab);
 
-/** A project of one material and one prefab. */
-function stoneAndCrate() {
+/** A project of one tuning and one prefab. */
+function slowAndCrate() {
   return {
-    assets: [asset(STONE, 'material', 'assets/materials/Stone.material.json'), crateEntry],
-    documents: { material: { [STONE]: stoneText() }, prefab: { [CRATE]: crateText(crate()) } },
+    assets: [asset(SLOW, 'sample.tuning', 'assets/tunings/Slow.tuning.json'), crateEntry],
+    documents: { 'sample.tuning': { [SLOW]: tuningText(0.2) }, prefab: { [CRATE]: crateText(crate()) } },
   };
 }
 
@@ -193,20 +189,18 @@ describe('deleting an asset', () => {
   it('a deleted asset leaves the table it was read into, so nothing is built with it any more', async () => {
     const fast = asset(FAST, 'sample.tuning', 'assets/tunings/Fast.tuning.json');
     const slow = asset(SLOW, 'sample.tuning', 'assets/tunings/Slow.tuning.json');
-    const stone = asset(STONE, 'material', 'assets/materials/Stone.material.json');
-    const tuningText = writeDocument(registries, samples.tuningKind, samples.tuningOf(null));
     const { assets } = await windowOn({
-      assets: [fast, slow, stone],
-      folders: ['materials', 'tunings'],
-      documents: { material: { [STONE]: stoneText() }, 'sample.tuning': { [FAST]: tuningText, [SLOW]: tuningText } },
+      assets: [fast, slow, crateEntry],
+      folders: ['prefabs', 'tunings'],
+      documents: { prefab: { [CRATE]: crateText(crate()) }, 'sample.tuning': { [FAST]: tuningText(), [SLOW]: tuningText() } },
     });
 
     await assets.remove(fast.path);
     expect(assets.library(samples.tuningKind).documents).toEqual(new Map([[SLOW, samples.tuningOf(null)]]));
-    expect(assets.library(materialKind).documents).toEqual(new Map([[STONE, createMaterial()]]));
+    expect([...assets.library(prefabKind).documents.keys()]).toEqual([CRATE]);
 
-    await assets.remove(stone.path);
-    expect(assets.library(materialKind).documents).toEqual(new Map());
+    await assets.remove(crateEntry.path);
+    expect(assets.library(prefabKind).documents).toEqual(new Map());
     expect(assets.store.getState().manifest.assets.map((entry) => entry.id)).toEqual([SLOW]);
   });
 });
@@ -320,27 +314,26 @@ describe('the prefab table the documents read', () => {
  * Each library kind's documents, held by kind and read by the kind's handle.
  * The edit view and the documents' expansion compare a library by identity
  * every frame: a library replaced only when it changes is what lets a
- * material's edit redraw its meshes and leave the prefabs' expansion alone.
+ * shared material's edit redraw its meshes and leave the prefabs' expansion alone.
  */
 describe('the libraries, by kind', () => {
-  const project = () => windowOn(stoneAndCrate());
+  const project = () => windowOn(slowAndCrate());
 
   it('are read by the kind’s handle, typed as its documents', async () => {
     const { assets } = await project();
 
-    expect(assets.library(materialKind).documents.get(STONE)?.roughness).toBe(createMaterial().roughness);
+    expect(assets.library(samples.tuningKind).documents.get(SLOW)?.gain).toBe(0.2);
     expect(assets.library(prefabKind).documents.get(CRATE)?.name).toBe('Crate');
-    expect(assets.library(samples.tuningKind).documents.size).toBe(0);
   });
 
   it('replace only the kind a save changed', async () => {
     const { assets, host } = await project();
-    const materials = assets.library(materialKind);
+    const tunings = assets.library(samples.tuningKind);
     const prefabs = assets.library(prefabKind);
 
     host.tell({ documents: { prefab: { [CRATE]: crateText(crate('Barrel')) } } });
 
-    expect(assets.library(materialKind)).toBe(materials);
+    expect(assets.library(samples.tuningKind)).toBe(tunings);
     expect(assets.library(prefabKind)).not.toBe(prefabs);
     expect(assets.library(prefabKind).documents.get(CRATE)?.name).toBe('Barrel');
   });
@@ -349,21 +342,21 @@ describe('the libraries, by kind', () => {
     const { assets, host } = await project();
     const before = assets.store.getState().libraries;
 
-    host.tell({ documents: { material: { [STONE]: stoneText() } } });
+    host.tell({ documents: { 'sample.tuning': { [SLOW]: tuningText(0.2) } } });
 
     expect(assets.store.getState().libraries).toBe(before);
   });
 
   it('name a document this build refuses, until it is written as one it reads', async () => {
     const { assets, host } = await project();
-    const refused = () => [...assets.library(materialKind).refused.values()].map((file) => file.path);
+    const refused = () => [...assets.library(samples.tuningKind).refused.values()].map((file) => file.path);
 
-    host.tell({ documents: { material: { [STONE]: '{"version":99}' } } });
-    expect(assets.library(materialKind).documents.has(STONE)).toBe(false);
-    expect(refused()).toEqual(['assets/materials/Stone.material.json']);
+    host.tell({ documents: { 'sample.tuning': { [SLOW]: '{"version":99}' } } });
+    expect(assets.library(samples.tuningKind).documents.has(SLOW)).toBe(false);
+    expect(refused()).toEqual(['assets/tunings/Slow.tuning.json']);
 
-    host.tell({ documents: { material: { [STONE]: stoneText() } } });
-    expect(assets.library(materialKind).documents.has(STONE)).toBe(true);
+    host.tell({ documents: { 'sample.tuning': { [SLOW]: tuningText(0.2) } } });
+    expect(assets.library(samples.tuningKind).documents.has(SLOW)).toBe(true);
     expect(refused()).toEqual([]);
   });
 });
@@ -404,10 +397,10 @@ describe('the changes the project tells', () => {
 
   it('settle the call that made one whichever comes first, the reply or the delta', async () => {
     let late: () => void = () => undefined;
-    const host = assetsHost(stoneAndCrate, (tell) => ({
+    const host = assetsHost(slowAndCrate, (tell) => ({
       // Told after the reply has gone: the number is the next one.
       'assets:remove': () => {
-        late = () => void tell({ removed: [STONE] });
+        late = () => void tell({ removed: [SLOW] });
         return 2;
       },
     }));
@@ -415,20 +408,20 @@ describe('the changes the project tells', () => {
     await assets.refresh();
     let settled = false;
 
-    const removed = assets.remove('assets/materials/Stone.material.json').then(() => (settled = true));
+    const removed = assets.remove('assets/tunings/Slow.tuning.json').then(() => (settled = true));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(settled).toBe(false);
-    expect(assets.byId(STONE)).toBeDefined();
+    expect(assets.byId(SLOW)).toBeDefined();
 
     late();
     await removed;
-    expect(assets.byId(STONE)).toBeUndefined();
+    expect(assets.byId(SLOW)).toBeUndefined();
     // And one already reached waits for nothing.
     await assets.reached(1);
   });
 
   it('heard twice are applied once', async () => {
-    const { assets, host } = await windowOn(stoneAndCrate());
+    const { assets, host } = await windowOn(slowAndCrate());
     const number = host.tell({ entries: [crateEntry], reloaded: [CRATE] });
     const { reloads } = assets.store.getState();
 
@@ -438,10 +431,10 @@ describe('the changes the project tells', () => {
     expect(assets.byId(CRATE)).toEqual(crateEntry);
   });
 
-  // The edit view is built again on `revision`: a material saved at each stop of
+  // The edit view is built again on `revision`: a document saved at each stop of
   // a slider must not cost that, and a file that came, went or moved must.
   it('move the revision when a file came, went, moved or loads anew, not when a document was saved', async () => {
-    const { assets, host } = await windowOn(stoneAndCrate());
+    const { assets, host } = await windowOn(slowAndCrate());
     const revised = (change: Parameters<typeof host.tell>[0]): number => {
       const before = assets.store.getState().revision;
       host.tell(change);
@@ -450,8 +443,8 @@ describe('the changes the project tells', () => {
 
     expect(revised({ entries: [{ ...crateEntry, modifiedAt: 2, sizeBytes: 9 }], ...named('Barrel') })).toBe(0);
     expect(revised({ entries: [{ ...crateEntry, path: 'assets/Crate.prefab.json', folder: '' }] })).toBe(1);
-    expect(revised({ entries: [asset(SLOW, 'sample.tuning', 'assets/Slow.tuning.json')] })).toBe(1);
-    expect(revised({ removed: [SLOW] })).toBe(1);
+    expect(revised({ entries: [asset(FAST, 'sample.tuning', 'assets/Fast.tuning.json')] })).toBe(1);
+    expect(revised({ removed: [FAST] })).toBe(1);
     expect(revised({ folders: ['prefabs'] })).toBe(1);
     expect(revised({ reloaded: [CRATE] })).toBe(1);
   });

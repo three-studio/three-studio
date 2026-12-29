@@ -13,7 +13,6 @@ import {
   type SpotLight,
 } from 'three/webgpu';
 import type { SceneBinder } from '../src/SceneBinder';
-import { materialsOf } from '../src/SharedMaterials';
 import { resolveEntityId } from '../src/systems/identity';
 
 /*
@@ -23,8 +22,8 @@ import { resolveEntityId } from '../src/systems/identity';
  * A test helper, and deliberately not shipped: nothing in production has a
  * reason to summarise a scene graph, and a summary with one caller is a summary
  * that drifts from what it summarises. It reads only the binder's public
- * surface — `root`, `poolSizes`, `context` — plus `resolveEntityId`, which is
- * what the picker reads, so the digest cannot see anything a mode could not.
+ * surface — `root`, `poolSizes` — plus `resolveEntityId`, which is what the
+ * picker reads, so the digest cannot see anything a mode could not.
  *
  * **Nothing here reads a `uuid`.** Three hands out a fresh one per object, so a
  * digest carrying one would differ between two builds of the same document and
@@ -44,8 +43,8 @@ export interface ProjectionDigest {
   environment: EnvironmentDigest;
   lights: LightDigest[];
   draws: DrawDigest[];
-  /** How many geometries are shared, and how many of the project's materials are worn. */
-  pools: { geometries: number; materials: number };
+  /** How many geometries are shared. */
+  pools: { geometries: number };
 }
 
 export interface EnvironmentDigest {
@@ -125,7 +124,7 @@ export function digestProjection(scene: Scene, binder: SceneBinder): ProjectionD
     environment: digestEnvironment(scene),
     lights: sorted(lights),
     draws: sorted(draws),
-    pools: { ...binder.poolSizes, materials: materialsOf(binder.context).size },
+    pools: binder.poolSizes,
   };
 }
 
@@ -163,11 +162,12 @@ function digestLight(light: Light): LightDigest {
 }
 
 function digestDraw(mesh: Mesh): DrawDigest {
+  const [geometry, material] = [describeGeometry(mesh.geometry), describeMaterial(mesh.material)];
   return {
     entityId: resolveEntityId(mesh) ?? '',
     type: mesh.type,
-    geometry: describeGeometry(mesh.geometry),
-    material: describeMaterial(mesh.material),
+    geometry,
+    material,
     castShadow: mesh.castShadow,
     receiveShadow: mesh.receiveShadow,
     visible: mesh.visible,

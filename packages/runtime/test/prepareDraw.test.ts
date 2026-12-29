@@ -1,13 +1,14 @@
-import { createMeshEntity, noOverrides, type EntityTemplate } from '@three-studio/core';
+import { noOverrides, type EntityTemplate } from '@three-studio/core';
 import { Object3D, PerspectiveCamera } from 'three/webgpu';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { sceneWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../src/assets/AssetResolver';
 import { RenderHost } from '../src/render/RenderHost';
 import { StudioTime } from '../src/time/StudioTime';
 import { World, type EditWorldOptions } from '../src/world/World';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { rendererInNode } from './render/rendererInNode';
 
 /*
@@ -22,7 +23,7 @@ afterEach(() => {
 });
 
 function optionsFor(templates: readonly EntityTemplate[]): EditWorldOptions {
-  const registries = builtInRegistries();
+  const registries = sampledRegistries();
   return {
     time: new StudioTime(),
     document: sceneWith(templates),
@@ -38,10 +39,10 @@ async function playing(templates: readonly EntityTemplate[]): Promise<World> {
   return world;
 }
 
-/** Boxes a batch draws, a metre apart. */
+/** Boxes, a metre apart. */
 const crates = (count: number): EntityTemplate[] =>
   Array.from({ length: count }, (_, index) => {
-    const crate = createMeshEntity('box');
+    const crate = samples.boxEntity();
     crate.entity.transform.position = [index, 0, 0];
     return crate;
   });

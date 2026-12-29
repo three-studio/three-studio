@@ -99,9 +99,11 @@ describe('the light\'s pane', () => {
 });
 
 describe('the camera\'s and the light\'s panes', () => {
-  it('are derived: no pane is registered for them', () => {
+  it('are derived: no pane is registered for them, and each is one list whatever it holds', () => {
     const types = ['camera', 'light'] as const;
     expect(types.map((type) => registries.panes.get(type))).toEqual(types.map(() => undefined));
+    const keys = [createCamera(), createLight('point')].map((component) => paneEntriesFor(registries, services, component).key);
+    expect(keys).toEqual(types);
   });
 });
 

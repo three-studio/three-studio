@@ -3,7 +3,6 @@ import {
   PROJECT_FORMAT_VERSION,
   SCENE_FORMAT_VERSION,
   createEmptyScene,
-  createMeshEntity,
   defaultSettings,
   fixedId,
   formatDiagnostics,
@@ -16,17 +15,16 @@ import {
   type OpenProject,
   type RefusedFile,
   prefabKind,
-  materialKind,
-  createMaterial,
 } from '@three-studio/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { prefabWith } from '../../core/test/fixtures';
 import { reportRefusals } from '../src/state/refusalReport';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { assetsHost, testServices } from './services';
 import { createNotificationsService } from '../src/services/notifications';
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 
 /*
  * What a project holds that this build cannot read is said when it opens. A
@@ -134,7 +132,7 @@ describe('a prefab this build refuses', () => {
   it('is left out of the library, and its file and faults are kept to be reported', async () => {
     const TREE = fixedId('asset', 'tree');
     const OLD = fixedId('asset', 'old');
-    const trunk = createMeshEntity('cylinder');
+    const trunk = samples.boxEntity('Trunk');
     const tree = jsonOf(prefabJsonOf(registries, { ...prefabWith('Tree', [trunk], trunk.entity.id), id: TREE }));
     const old = JSON.stringify({ ...JSON.parse(tree), version: PREFAB_FORMAT_VERSION - 1 });
     const host = assetsHost(() => ({
@@ -160,22 +158,22 @@ describe('a prefab this build refuses', () => {
   });
 });
 
-describe('a material file this build refuses', () => {
+describe('a tuning file this build refuses', () => {
   it('is named when the project opens, as a refused prefab is, and what links it plays its own values', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const FUTURE = fixedId('asset', 'future');
-    const path = 'assets/materials/Future.material.json';
+    const path = 'assets/tunings/Future.tuning.json';
     const host = assetsHost(() => ({
-      assets: [{ ...prefabAsset(FUTURE, path), kind: 'material', settings: defaultSettings(registries, 'material', path) }],
-      documents: { material: { [FUTURE]: JSON.stringify({ version: 99, material: createMaterial() }) } },
+      assets: [{ ...prefabAsset(FUTURE, path), kind: 'sample.tuning', settings: defaultSettings(registries, 'sample.tuning', path) }],
+      documents: { 'sample.tuning': { [FUTURE]: JSON.stringify({ version: 99, tuning: samples.tuningOf(null) }) } },
     }));
     const { project, assets, notifications } = testServices({ registries, host: host.bridge });
 
     project.adopt(opened(serializeScene(registries, createEmptyScene())));
 
     await vi.waitFor(() => expect(notifications.store.getState().toasts.filter((toast) => toast.kind === 'warning')).toHaveLength(1));
-    expect(assets.library(materialKind).documents.size).toBe(0);
-    expect(assets.values('material', FUTURE)).toBeNull();
+    expect(assets.library(samples.tuningKind).documents.size).toBe(0);
+    expect(assets.values('sample.tuning', FUTURE)).toBeNull();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining(path));
   });
 });

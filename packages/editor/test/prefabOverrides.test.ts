@@ -9,7 +9,6 @@ import {
   fixedId,
   instancedId,
   instanceOwnerOf,
-  meshType,
   prefabInstanceOf,
   prefabKind,
   prefabVariantOf,
@@ -28,7 +27,7 @@ import { nest, prefabWith } from '../../core/test/fixtures';
 import { applyInstanceOverrides } from '../src/commands/prefabCommands';
 import { addEntity, setComponentNestedField, setTransform } from '../src/commands/sceneCommands';
 import type { EditorServices } from '../src/services/services';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { savingInto, seed, seedDocuments, testHost, testServices } from './services';
 
 /*
@@ -38,8 +37,7 @@ import { savingInto, seed, seedDocuments, testHost, testServices } from './servi
  * for each instance, what it meant for that one.
  */
 
-const registries = builtInRegistries();
-samples.activate(registries);
+const registries = sampledRegistries();
 
 const TANK = fixedId('asset', 'tank');
 const FAST = fixedId('asset', 'fast-tank');
@@ -118,36 +116,37 @@ function tank() {
 /*
  * An instance follows its prefab but for what was changed on it. Held whole, the
  * object a changed field is in kept every other field as it was that day: one
- * colour froze a material of twenty-six.
+ * colour froze a material of twenty-six fields.
  */
 describe('what an instance records of an edit', () => {
   it('is the field changed and no other: what its prefab says of the rest since still reaches it', () => {
     const { prefab, turret, brain, runner } = tank();
-    const paint = meshType.create();
-    putComponent(prefab, turret, paint);
+    const relay = samples.relayType.create();
+    putComponent(prefab, turret, relay);
     const { documents, place, set, said, rewrite } = windowOn(prefab);
     const one = place(TANK);
     const [turretOfOne, brainOfOne] = [instancedId(one, turret), instancedId(one, brain)];
 
-    // The colour it has: nothing is said, and no entry left empty.
-    set(turretOfOne, paint.id, ['material', 'color'], paint.material.color);
+    // The gain it has: nothing is said, and no entry left empty.
+    set(turretOfOne, relay.id, ['tuning', 'gain'], relay.tuning.gain);
     expect(said(one)).toEqual({});
 
-    set(turretOfOne, paint.id, ['material', 'color'], '#ff0000');
+    set(turretOfOne, relay.id, ['tuning', 'gain'], 0.25);
     set(brainOfOne, runner, ['values', 'target'], one);
     expect(said(one)).toEqual({
-      [turret]: { components: { [paint.id]: { 'material.color': '#ff0000' } } },
+      [turret]: { components: { [relay.id]: { 'tuning.gain': 0.25 } } },
       [brain]: { components: { [runner]: { 'values.target': one } } },
     });
 
+    const HORN = fixedId('asset', 'horn');
     const since = structuredClone(prefab);
-    putComponent(since, turret, { ...paint, material: { ...paint.material, roughness: 0.1 } });
+    putComponent(since, turret, { ...relay, tuning: samples.tuningOf(HORN) });
     const aiming = assertDefined(findComponent(prefab, brain, 'sample.runner'), 'the runner');
     putComponent(since, brain, { ...aiming, values: { ...aiming.values, speed: 9 } });
     rewrite(since);
 
     const { scene } = documents.expanded();
-    expect(findComponent(scene, turretOfOne, 'mesh')?.material).toEqual({ ...paint.material, roughness: 0.1, color: '#ff0000' });
+    expect(findComponent(scene, turretOfOne, 'sample.relay')?.tuning).toEqual({ signalId: HORN, gain: 0.25 });
     expect(findComponent(scene, brainOfOne, 'sample.runner')?.values).toEqual({ target: one, speed: 9 });
   });
 });

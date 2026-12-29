@@ -278,7 +278,7 @@ describe('a derived row', () => {
 
   it('draws nothing for what only a drawer draws', () => {
     expect(derived(scenesPersistent.field, [])).toBe('');
-    expect(derived({ type: 'asset', label: 'Model', kind: 'model' }, null)).toBe('');
+    expect(derived({ type: 'asset', label: 'Signal', kind: 'sample.signal' }, null)).toBe('');
     expect(derived({ type: 'entity', label: 'Target' }, null)).toBe('');
   });
 });

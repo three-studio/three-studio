@@ -1,5 +1,6 @@
-import { createEmptyScene, createMeshEntity, fixedId } from '@three-studio/core';
+import { createEmptyScene, fixedId } from '@three-studio/core';
 import { beforeEach, describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { addEntity, reparentEntity } from '../src/commands/sceneCommands';
 import { createNotificationsService } from '../src/services/notifications';
 import { testServices } from './services';
@@ -21,7 +22,7 @@ beforeEach(() => {
  */
 describe('the reparent command', () => {
   it('refuses a parent the document does not contain', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     addEntity(documents, cube);
     const history = record().past.length;
 
@@ -37,18 +38,20 @@ describe('the reparent command', () => {
   });
 
   it('keeps the world placement when the move is allowed', () => {
-    const parent = createMeshEntity('box');
+    const parent = samples.boxEntity();
+    parent.entity.transform.position = [0, 0.5, 0];
     addEntity(documents, parent);
     reparentEntity(documents, createNotificationsService(), parent.entity.id, null);
 
-    const child = createMeshEntity('sphere');
+    const child = samples.boxEntity();
+    child.entity.transform.position = [0, 0.5, 0];
     addEntity(documents, child);
     const before = scene().entities.get(child.entity.id)?.transform.position;
 
     reparentEntity(documents, createNotificationsService(), child.entity.id, parent.entity.id);
 
-    // Both sit at y=0.5 from the factory, so the local transform under a parent
-    // at the same height is what puts the child back where it was.
+    // Both sit at y=0.5, so the local transform under a parent at the same
+    // height is what puts the child back where it was.
     expect(scene().entities.get(child.entity.id)?.parent).toBe(parent.entity.id);
     expect(scene().entities.get(child.entity.id)?.transform.position[1]).toBeCloseTo(
       (before?.[1] ?? 0) - 0.5,

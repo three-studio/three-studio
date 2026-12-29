@@ -1,6 +1,5 @@
 import {
   createEntity,
-  createMeshComponent,
   createPrefabInstance,
   defaultSettings,
   emptyManifest,
@@ -111,10 +110,8 @@ describe('the kernel’s decorations', () => {
 
   it('say what one entity names that is gone, in order: missing assets, missing entities, a refused prefab', () => {
     const services = projectServices();
-    const mesh = createMeshComponent('box');
-    mesh.material.colorMap = GONE_TEXTURE;
     const broken = createEntity('Broken', [
-      mesh,
+      { ...samples.boxType.create(), imageId: GONE_TEXTURE },
       { ...samples.relayType.create(), targetId: fixedId('entity', 'gone') },
       createPrefabInstance(OLD),
     ]);

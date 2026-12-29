@@ -1,10 +1,7 @@
 import {
   createEntity,
   createSceneId,
-  createMaterial,
-  createMeshEntity,
   fixedId,
-  materialKind,
   noOverrides,
   prefabKind,
   type AssetKind,
@@ -15,6 +12,7 @@ import {
 } from '@three-studio/core';
 import { Object3D } from 'three/webgpu';
 import { describe, expect, it, onTestFinished } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { held, sceneWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../src/assets/AssetResolver';
@@ -25,7 +23,7 @@ import type { SystemContext } from '../src/systems/ComponentSystem';
 import { StudioTime } from '../src/time/StudioTime';
 import { World, type EditWorldOptions } from '../src/world/World';
 import { binderOptions } from './binders';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 
 /*
  * What draws beside the component systems is told of a world, and names nothing
@@ -37,7 +35,7 @@ const STEP = 1 / 60;
 
 /** Two drawings that write down what they are told, the second registered first. */
 function telling(): { readonly registries: RuntimeRegistries; readonly told: string[]; readonly contexts: SystemContext[] } {
-  const registries = builtInRegistries();
+  const registries = sampledRegistries();
   const told: string[] = [];
   const contexts: SystemContext[] = [];
   const drawing = (id: DrawingId, name: string, order: number): DrawingDefinition =>
@@ -95,7 +93,7 @@ async function playing(registries: RuntimeRegistries, document: SceneDoc): Promi
 describe('a drawing', () => {
   it('is told of an edit view in order, the lowest rank first, and of its end the last first', () => {
     const { registries, told, contexts } = telling();
-    const crate = createMeshEntity('box');
+    const crate = samples.boxEntity();
     const shown = named('Level', [crate]);
     const world = World.edit(optionsFor(registries, shown));
 
@@ -124,7 +122,7 @@ describe('a drawing', () => {
   it('hears of a visibility once, however many entities it changed for, and of no newcomer nor move', () => {
     const { registries, told } = telling();
     const shelf = createEntity('Shelf');
-    const crates = [0, 1, 2].map(() => createMeshEntity('box'));
+    const crates = [0, 1, 2].map(() => samples.boxEntity());
     const binder = new SceneBinder(binderOptions(registries));
     onTestFinished(() => binder.dispose());
     const changes = (templates: readonly EntityTemplate[]): number =>
@@ -143,24 +141,24 @@ describe('a drawing', () => {
 
   it('hears of the libraries whose documents changed, and reads them as they are now', () => {
     const { registries, told, contexts } = telling();
-    const STONE = fixedId('asset', 'stone');
-    const stones = held(materialKind, new Map([[STONE, createMaterial('#777777')]]));
-    const binder = new SceneBinder(binderOptions(registries, { libraries: new Map([stones]) }));
+    const SLOW = fixedId('asset', 'slow');
+    const tunings = held(samples.tuningKind, new Map([[SLOW, samples.tuningOf(null)]]));
+    const binder = new SceneBinder(binderOptions(registries, { libraries: new Map([tunings]) }));
     onTestFinished(() => binder.dispose());
 
-    expect(during(told, () => binder.setLibraries(new Map([stones, held(prefabKind, new Map())])))).toEqual([
+    expect(during(told, () => binder.setLibraries(new Map([tunings, held(prefabKind, new Map())])))).toEqual([
       'early library prefab',
       'late library prefab',
     ]);
-    const painted = new Map([held(materialKind, new Map([[STONE, createMaterial('#ff0000')]]))]);
-    expect(during(told, () => binder.setLibraries(painted))).toEqual([
-      'early library material',
-      'late library material',
+    const tuned = new Map([held(samples.tuningKind, new Map([[SLOW, { ...samples.tuningOf(null), gain: 0.25 }]]))]);
+    expect(during(told, () => binder.setLibraries(tuned))).toEqual([
+      'early library sample.tuning',
+      'late library sample.tuning',
       'early library prefab',
       'late library prefab',
     ]);
-    expect(contexts[0]?.libraries).toBe(painted);
-    expect(during(told, () => binder.setLibraries(painted))).toEqual([]);
+    expect(contexts[0]?.libraries).toBe(tuned);
+    expect(during(told, () => binder.setLibraries(tuned))).toEqual([]);
   });
 
   it('hears of the assets loaded again', () => {
@@ -179,7 +177,7 @@ describe('a drawing', () => {
     const world = await playing(registries, named('Level', []));
     told.length = 0;
 
-    const scene = world.loadScene(named('Hall', [createMeshEntity('box'), createMeshEntity('box')]));
+    const scene = world.loadScene(named('Hall', [samples.boxEntity(), samples.boxEntity()]));
     await scene.ready;
     expect(told).toEqual(['early before Hall', 'late before Hall']);
 
@@ -196,7 +194,7 @@ describe('a drawing', () => {
   });
 
   it('for the edit view alone is made there, and never in Play', async () => {
-    const registries = builtInRegistries();
+    const registries = sampledRegistries();
     const made: DrawingId[] = [];
     const drawing = (id: DrawingId, where: Pick<DrawingDefinition, 'only'> = {}): DrawingDefinition =>
       defineDrawing({
@@ -221,7 +219,7 @@ describe('a drawing', () => {
   });
 
   it('answers for what it drew where a ray hit, and the object hit stands otherwise', () => {
-    const registries = builtInRegistries();
+    const registries = sampledRegistries();
     const flock = new Object3D();
     const bird = new Object3D();
     registries.drawings.register(

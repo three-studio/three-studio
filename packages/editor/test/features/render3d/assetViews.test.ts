@@ -2,6 +2,7 @@ import {
   assertDefined,
   createAssetId,
   createMaterial,
+  findComponent,
   fixedId,
   materialKind,
   type AssetId,
@@ -13,21 +14,24 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { Mesh } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { stubModels } from '../../../../runtime/test/assetFixtures';
+import { stubModels } from '../../../../runtime/test/features/render3d/modelFiles';
+import { assetKindMime } from '../../../src/assets/assetDrag';
+import { currentContext } from '../../../src/commands/command';
+import { acceptsAssetDrag, placeAsset } from '../../../src/commands/placeEntity';
 import { previewModel } from '../../../src/import/preview/ModelPreview';
 import { documentValues, editAssetValue, showsSettings } from '../../../src/inspector/AssetInspector';
 import { deriveRows } from '../../../src/inspector/derivePane';
 import { isSeparator } from '../../../src/inspector/fields';
 import { assetFace } from '../../../src/panels/project/face';
-import { selectUndoLabel } from '../../../src/services/documents';
+import { selectSelection, selectUndoLabel } from '../../../src/services/documents';
 import { assetEntry } from '../../editRig';
 import { builtInRegistries } from '../../registries';
 import { seed, seedDocuments, testServices, watchSaves } from '../../services';
 
 /*
  * A model and a material as the Project panel and the Inspector show them: a
- * model by its icon and a preview held through the project's cache, a
- * material's values edited as a mesh's linked material is.
+ * model by its icon, what a drop of it places and a preview held through the
+ * project's cache, a material's values edited as a mesh's linked material is.
  */
 
 afterEach(() => {
@@ -50,6 +54,23 @@ describe('a model in the Project panel', () => {
     const tree = assetEntry(registries, createAssetId(), 'model', 'assets/models/Tree.glb');
     const { picture } = assetFace(registries.assetKindViews, testServices({ registries }).console, tree);
     expect(renderToStaticMarkup(createElement('div', null, picture))).toContain('lucide-box');
+  });
+
+  it('is placed by a drop as a model, where it was let go', () => {
+    const services = testServices({ registries });
+    const house = assetEntry(registries, HOUSE, 'model', 'assets/models/house.fbx');
+    seed(services.assets.store, { manifest: { ...services.assets.store.getState().manifest, assets: [house] } });
+
+    placeAsset(registries.assetKindViews, currentContext(registries, services), HOUSE, { point: [4, 0, 0] });
+
+    const id = assertDefined(selectSelection(services.documents.store.getState())[0], 'the model placed');
+    expect(findComponent(services.documents.content(), id, 'model')?.assetId).toBe(HOUSE);
+    expect(services.documents.content().entities.get(id)?.transform.position).toEqual([4, 0, 0]);
+  });
+
+  it('is the one of the three kinds a drop places', () => {
+    const accepted = (['model', 'material', 'shader'] as const).filter((kind) => acceptsAssetDrag(registries.assetKindViews, [assetKindMime(kind)]));
+    expect(accepted).toEqual(['model']);
   });
 });
 

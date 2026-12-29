@@ -1,0 +1,132 @@
+import { createServer } from 'node:http';
+import { modelKind } from '@three-studio/core';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { Group, type Object3D } from 'three/webgpu';
+import { onTestFinished, vi } from 'vitest';
+import type { AssetResolver } from '../../../src/assets/AssetResolver';
+import { ProgressEvent } from '../../assetFixtures';
+
+/*
+ * Model files for the asset cache to load in Node: a glTF read by three's own
+ * `GLTFLoader` over HTTP, and models a stand-in for its reader of FBX answers.
+ */
+
+/** A project whose every asset is a model in a file of its own, imported with its kind's defaults: for `stubModels`. */
+export const MODEL_FILES: AssetResolver = {
+  url: (assetId) => `file:///${assetId}.fbx`,
+  settings: () => modelKind.create(),
+};
+
+/** A triangle with a UV, a material and one image, placed off the origin, its buffer written inline. */
+function triangleGltf(): string {
+  const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+  const uvs = new Float32Array([0, 0, 1, 0, 0, 1]);
+  const indices = new Uint16Array([0, 1, 2]);
+  // 36 + 24 + 6 bytes, padded to a multiple of four as glTF asks.
+  const buffer = new Uint8Array(68);
+  buffer.set(new Uint8Array(positions.buffer), 0);
+  buffer.set(new Uint8Array(uvs.buffer), 36);
+  buffer.set(new Uint8Array(indices.buffer), 60);
+
+  return JSON.stringify({
+    asset: { version: '2.0' },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0, name: 'Triangle', translation: [1, 2, 3] }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 1 }, indices: 2, material: 0 }] }],
+    materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
+    textures: [{ source: 0 }],
+    images: [{ uri: 'triangle.png' }],
+    buffers: [{ byteLength: 68, uri: `data:application/octet-stream;base64,${Buffer.from(buffer).toString('base64')}` }],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: 36 },
+      { buffer: 0, byteOffset: 36, byteLength: 24 },
+      { buffer: 0, byteOffset: 60, byteLength: 6 },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] },
+      { bufferView: 1, componentType: 5126, count: 3, type: 'VEC2' },
+      { bufferView: 2, componentType: 5123, count: 3, type: 'SCALAR' },
+    ],
+  });
+}
+
+export interface ModelServer {
+  /** Where a file of that name is served: every name answers the same triangle. */
+  url(name: string): string;
+  /** How many times a file was asked for. */
+  requests(name: string): number;
+  /** The next request for this file answers 404. */
+  failNext(name: string): void;
+}
+
+/**
+ * Serves the triangle on 127.0.0.1 for the length of the test that asks.
+ *
+ * Also gives three the two globals its loaders reach for, which a browser has
+ * and Node does not: `ProgressEvent`, which `FileLoader` builds per chunk of a
+ * download, and `self.URL`, which `GLTFLoader` reads when it loads an image.
+ * Without them the download, or the parse, throws, and the model never lands.
+ */
+export async function serveModels(): Promise<ModelServer> {
+  vi.stubGlobal('ProgressEvent', ProgressEvent);
+  vi.stubGlobal('self', globalThis);
+  const body = triangleGltf();
+  const counts = new Map<string, number>();
+  const failing = new Set<string>();
+
+  const server = createServer((request, response) => {
+    const name = (request.url ?? '/').slice(1);
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+    if (failing.delete(name)) {
+      response.writeHead(404).end();
+      return;
+    }
+    response.writeHead(200, { 'content-type': 'model/gltf+json' }).end(body);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  onTestFinished(
+    () =>
+      new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      }),
+  );
+
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('the model server has no port');
+  return {
+    url: (name) => `http://127.0.0.1:${address.port}/${name}`,
+    requests: (name) => counts.get(name) ?? 0,
+    failNext: (name) => void failing.add(name),
+  };
+}
+
+/** One model asked of the stand-in reader. */
+export interface ModelLoad {
+  readonly url: string;
+  /** Lands the file, as its download and its parse would. Once. */
+  land(): void;
+}
+
+/**
+ * Models without a file: each one asked for is read as a group of what `made` gives for its URL,
+ * landing on the next task — or, with `manual`, when the test says.
+ *
+ * They are `.fbx`, whatever they stand for: three types what that reader gives as the group it is,
+ * where a glTF comes with the parser that made it.
+ */
+export function stubModels(
+  made: (url: string) => readonly Object3D[],
+  options: { readonly manual?: boolean } = {},
+): readonly ModelLoad[] {
+  const loads: ModelLoad[] = [];
+  vi.spyOn(FBXLoader.prototype, 'loadAsync').mockImplementation(
+    (url) =>
+      new Promise((resolve) => {
+        const land = (): void => resolve(new Group().add(...made(url)));
+        loads.push({ url, land });
+        if (options.manual !== true) setTimeout(land, 0);
+      }),
+  );
+  return loads;
+}

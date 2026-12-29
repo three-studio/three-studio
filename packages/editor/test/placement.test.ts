@@ -2,11 +2,8 @@ import {
   ASSET_MANIFEST_VERSION,
   assertDefined,
   componentsOf,
-  createCameraEntity,
   createEmptyScene,
   createEntity,
-  createLightEntity,
-  createMeshEntity,
   defaultSettings,
   emptyManifest,
   findComponent,
@@ -19,12 +16,11 @@ import {
   type EntityTemplate,
   prefabKind,
 } from '@three-studio/core';
-import { Radio } from 'lucide-react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as samples from '../../../test/samples/core';
 import { selectSelection } from '../src/services/documents';
 import { close, prefabWith } from '../../core/test/fixtures';
-import { acceptsAssetDrag, addEntityInView, placeAsset, placeTemplate, placedAt } from '../src/commands/placeEntity';
+import { acceptsAssetDrag, addEntityInView, placeAsset, placedAt } from '../src/commands/placeEntity';
 import { assetKindMime } from '../src/assets/assetDrag';
 import type { DropTarget } from '../src/assets/kindView';
 import { addEntity } from '../src/commands/sceneCommands';
@@ -33,10 +29,10 @@ import { currentContext } from '../src/commands/command';
 import { ADD_MENU, buildMenu } from '../src/shell/menus';
 import { STOP_TO_EDIT } from '../src/state/sceneLock';
 import type { MenuEntry, MenuItem } from '@three-studio/ui';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { seed, testServices, seedDocuments } from './services';
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 const services = testServices({ registries });
 
 /*
@@ -74,30 +70,39 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** A box resting on the ground, half of it above its own origin. */
+function resting(): EntityTemplate {
+  const box = samples.boxEntity();
+  box.entity.transform.position = [0, 0.5, 0];
+  return box;
+}
+
 describe('the transform a template needs to land on a point', () => {
   it('reads the default position as an offset from that point', () => {
-    const cube = createMeshEntity('box');
-    const placed = placedAt(cube.entity.transform, [10, 0, 5]);
+    const placed = placedAt(resting().entity.transform, [10, 0, 5]);
 
-    // The 0.5 is the cube resting on the surface, not a place it wanted to be.
+    // The 0.5 is the box resting on the surface, not a place it wanted to be.
     close(placed.position, [10, 0.5, 5]);
   });
 
-  it('keeps the offset a camera describes', () => {
-    const camera = createCameraEntity();
+  it('keeps an offset to the side as one', () => {
+    const eye = samples.eyeEntity();
+    eye.entity.transform.position = [0, 2, 8];
 
     // (0, 2, 8) means "two up and eight back from what I am looking at".
-    close(placedAt(camera.entity.transform, [0, 0, -20]).position, [0, 2, -12]);
+    close(placedAt(eye.entity.transform, [0, 0, -20]).position, [0, 2, -12]);
   });
 
   it('leaves rotation and scale alone', () => {
-    // A plane is flat and a sun light is angled wherever they are put; only the
+    // A slab is flat and a sun is angled wherever they are put; only the
     // position is a place.
-    const plane = createMeshEntity('plane');
-    const placed = placedAt(plane.entity.transform, [7, -3, 7]);
+    const slab = samples.boxEntity();
+    slab.entity.transform.rotation = [-Math.PI / 2, 0, 0];
+    slab.entity.transform.scale = [4, 4, 0.1];
+    const placed = placedAt(slab.entity.transform, [7, -3, 7]);
 
-    close(placed.rotation, plane.entity.transform.rotation);
-    close(placed.scale, [1, 1, 1]);
+    close(placed.rotation, [-Math.PI / 2, 0, 0]);
+    close(placed.scale, [4, 4, 0.1]);
     close(placed.position, [7, -3, 7]);
   });
 });
@@ -109,7 +114,7 @@ function addedInView(template: EntityTemplate): EntityId {
 
 describe('adding from the menu', () => {
   it('goes to the root', () => {
-    const id = addedInView(createMeshEntity('box'));
+    const id = addedInView(resting());
 
     expect(services.documents.content().rootOrder).toContain(id);
     expect(services.documents.content().entities.get(id)?.parent).toBeNull();
@@ -127,15 +132,15 @@ describe('adding from the menu', () => {
     const selected = addEntity(services.documents, createEntity('Parent'));
     services.documents.select([selected]);
 
-    const id = addedInView(createMeshEntity('box'));
+    const id = addedInView(samples.boxEntity());
 
     expect(services.documents.content().entities.get(id)?.parent).toBeNull();
     expect(services.documents.content().entities.get(selected)?.children).toEqual([]);
     expect(services.documents.content().rootOrder).toContain(id);
   });
 
-  it('leaves an ambient light at the origin', () => {
-    const id = addedInView(createLightEntity('ambient'));
+  it('leaves at the origin what asks for no offset', () => {
+    const id = addedInView(samples.beaconEntity());
 
     expect(services.documents.content().entities.get(id)?.transform.position).toEqual([0, 0, 0]);
   });
@@ -144,7 +149,7 @@ describe('adding from the menu', () => {
     const selected = addEntity(services.documents, createEntity('Parent'));
     services.documents.select([selected]);
 
-    const id = addedInView(createMeshEntity('box'));
+    const id = addedInView(samples.boxEntity());
     expect(selectSelection(services.documents.store.getState())).toEqual([id]);
 
     services.documents.undo();
@@ -159,8 +164,8 @@ describe('adding from the menu while the game runs', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     play();
 
-    expect(addEntityInView(registries, services, createMeshEntity('box'))).toBeNull();
-    expect(addEntityInView(registries, services, createMeshEntity('sphere'))).toBeNull();
+    expect(addEntityInView(registries, services, samples.boxEntity())).toBeNull();
+    expect(addEntityInView(registries, services, samples.boxEntity())).toBeNull();
 
     expect(services.documents.content().rootOrder).toEqual([]);
     expect(toasts()).toHaveLength(1);
@@ -169,19 +174,19 @@ describe('adding from the menu while the game runs', () => {
     expect(error).not.toHaveBeenCalled();
 
     stop();
-    expect(addEntityInView(registries, services, createMeshEntity('box'))).toEqual(expect.any(String));
+    expect(addEntityInView(registries, services, samples.boxEntity())).toEqual(expect.any(String));
   });
 
   it('greys every row that places, Group included, saying why', () => {
     // Something selected, so Group would act: greyed only for the game's sake.
-    services.documents.select([addEntity(services.documents, createMeshEntity('box'))]);
+    services.documents.select([addEntity(services.documents, samples.boxEntity())]);
     const menu = () => buildMenu(registries, ADD_MENU, currentContext(registries, services));
     /** The rows that place something: the leaves, under their headings. */
     const placing = (entries: readonly MenuEntry[]): MenuItem[] =>
       entries.flatMap((entry) => (entry === null ? [] : entry.submenu ? placing(entry.submenu) : [entry]));
     const headings = (entries: readonly MenuEntry[]): MenuItem[] =>
       entries.filter((entry): entry is MenuItem => entry !== null && entry.submenu !== undefined);
-    expect(placing(menu()).length).toBeGreaterThan(10);
+    expect(placing(menu()).map(({ label }) => label)).toEqual(expect.arrayContaining(['Box', 'Beacon', 'Eye', 'Group Selection']));
 
     for (const row of placing(menu())) {
       expect(row.disabled ?? false, row.label).toBe(false);
@@ -199,7 +204,7 @@ describe('adding from the menu while the game runs', () => {
 });
 
 const CRATE = fixedId('asset', 'crate');
-const CHAIR = fixedId('asset', 'chair');
+const HORN = fixedId('asset', 'horn');
 const BRICK = fixedId('asset', 'brick');
 
 describe('a drop of an asset', () => {
@@ -218,14 +223,14 @@ describe('a drop of an asset', () => {
   });
 
   beforeEach(() => {
-    const inside = createMeshEntity('box');
+    const inside = samples.boxEntity();
     seed(services.assets.store, {
       manifest: {
         version: ASSET_MANIFEST_VERSION,
         refused: [],
         assets: [
           entry(CRATE, 'prefab', 'Crate'),
-          entry(CHAIR, 'model', 'Chair'),
+          entry(HORN, 'sample.signal', 'Horn'),
           entry(BRICK, 'texture', 'Brick'),
         ],
         folders: [],
@@ -254,44 +259,32 @@ describe('a drop of an asset', () => {
     expect(selection()).toEqual([id]);
   });
 
-  it('places a model as a model, where it was let go', () => {
-    drop(CHAIR, { point: [4, 0, 0] });
-    const model = placed();
+  it('places what its kind’s view makes of it, where it was let go', () => {
+    drop(HORN, { point: [4, 0, 0] });
+    const beacon = placed();
 
-    expect(findComponent(services.documents.content(), model, 'model')?.assetId).toBe(CHAIR);
-    expect(assertDefined(services.documents.content().entities.get(model), 'the model').transform.position).toEqual([4, 0, 0]);
+    expect(findComponent(services.documents.content(), beacon, 'sample.beacon')?.signalId).toBe(HORN);
+    expect(assertDefined(services.documents.content().entities.get(beacon), 'the beacon').transform.position).toEqual([4, 0, 0]);
   });
 
   it('places with an asset whatever type says it comes with it, shaped from what it joins, undone with it', () => {
-    const own = builtInRegistries();
-    samples.activate(own);
-    // As a module's view places its kind.
-    own.assetKindViews.register({
-      id: 'sample.signal',
-      icon: Radio,
-      place: (asset, at, ctx) =>
-        void placeTemplate(ctx, asset, createEntity(asset.name, [{ ...samples.beaconType.create(), signalId: asset.id, strength: 0.25 }]), at),
-    });
-    const window = testServices({ registries: own });
     const [QUIET, LOUD] = [fixedId('asset', 'quiet'), fixedId('asset', 'loud')];
-    const signal = (id: AssetId, level: number): AssetEntry => {
-      const settings = defaultSettings(own, 'sample.signal');
-      if (settings.kind !== 'sample.signal') throw new Error('not a signal’s settings');
-      return { ...entry(BRICK, 'texture', id), id, kind: 'sample.signal', settings: { ...settings, level } };
-    };
-    seed(window.assets.store, { manifest: { ...emptyManifest(), assets: [signal(QUIET, 1), signal(LOUD, 2)] } });
+    const signal = (id: AssetId, level: number): AssetEntry => ({
+      ...entry(id, 'sample.signal', id),
+      settings: { ...samples.signalKind.create(), level },
+    });
+    seed(services.assets.store, { manifest: { ...emptyManifest(), assets: [signal(QUIET, 1), signal(LOUD, 2)] } });
     const placedBy = (asset: AssetId) => {
-      placeAsset(own.assetKindViews, currentContext(own, window), asset, { parent: null });
-      const id = assertDefined(selectSelection(window.documents.store.getState())[0], 'the entity the drop selected');
-      return componentsOf(own, window.documents.content(), id);
+      drop(asset, { parent: null });
+      return componentsOf(registries, services.documents.content(), placed());
     };
 
     expect(placedBy(QUIET)).toMatchObject([{ type: 'sample.beacon' }]);
-    expect(placedBy(LOUD)).toMatchObject([{ type: 'sample.beacon' }, { type: 'sample.relay', tuning: { gain: 0.25 } }]);
+    expect(placedBy(LOUD)).toMatchObject([{ type: 'sample.beacon' }, { type: 'sample.relay', tuning: { gain: 0.5 } }]);
 
     // One step takes both back: the entity, and what came with it.
-    window.documents.undo();
-    expect(window.documents.content().rootOrder).toHaveLength(1);
+    services.documents.undo();
+    expect(services.documents.content().rootOrder).toHaveLength(1);
   });
 
   it('places nothing for an asset that is not placed, and says nothing', () => {
@@ -314,14 +307,14 @@ describe('a drop of an asset', () => {
 
     drop(CRATE, { parent });
     const crate = placed();
-    drop(CHAIR, { parent });
-    const chair = placed();
-    drop(CHAIR, { parent: null });
+    drop(HORN, { parent });
+    const beacon = placed();
+    drop(HORN, { parent: null });
     const loose = placed();
 
     const content = services.documents.content();
-    expect(assertDefined(content.entities.get(parent), 'the shelf').children).toEqual([crate, chair]);
-    for (const id of [crate, chair]) {
+    expect(assertDefined(content.entities.get(parent), 'the shelf').children).toEqual([crate, beacon]);
+    for (const id of [crate, beacon]) {
       expect(assertDefined(content.entities.get(id), 'a child').transform.position).toEqual([0, 0, 0]);
     }
     expect(content.rootOrder).toEqual([parent, loose]);
@@ -329,14 +322,14 @@ describe('a drop of an asset', () => {
 
     services.documents.undo();
     expect(services.documents.content().entities.get(loose)).toBeUndefined();
-    expect(selection()).toEqual([chair]);
+    expect(selection()).toEqual([beacon]);
   });
 
   it('is refused under an entity a prefab produced, as a reparent there is', () => {
     const inside = instancedId(fixedId('entity', 'instance'), fixedId('entity', 'node'));
     const revision = services.documents.store.getState().scene.revision;
 
-    drop(CHAIR, { parent: inside });
+    drop(HORN, { parent: inside });
 
     expect(services.documents.store.getState().scene.revision).toBe(revision);
     expect(toasts().map((toast) => toast.title)).toEqual(['Part of a prefab']);
@@ -344,10 +337,8 @@ describe('a drop of an asset', () => {
 
   it('is promised only by a drag of a kind whose view places it', () => {
     const views = registries.assetKindViews;
-    for (const kind of ['prefab', 'model'] as const) expect(acceptsAssetDrag(views, [assetKindMime(kind)])).toBe(true);
-    for (const kind of ['texture', 'material', 'sample.tuning', 'shader'] as const) {
-      expect(acceptsAssetDrag(views, [assetKindMime(kind)])).toBe(false);
-    }
+    for (const kind of ['prefab', 'sample.signal'] as const) expect(acceptsAssetDrag(views, [assetKindMime(kind)])).toBe(true);
+    for (const kind of ['texture', 'sample.tuning'] as const) expect(acceptsAssetDrag(views, [assetKindMime(kind)])).toBe(false);
   });
 
   it('is refused while the game runs, said once', () => {
@@ -355,7 +346,7 @@ describe('a drop of an asset', () => {
     play();
 
     drop(CRATE, { point: [1, 2, 3] });
-    drop(CHAIR, { point: [1, 2, 3] });
+    drop(HORN, { point: [1, 2, 3] });
 
     expect(services.documents.content().rootOrder).toEqual([]);
     expect(toasts()).toHaveLength(1);

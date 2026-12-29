@@ -2,7 +2,6 @@ import {
   PROJECT_FORMAT_VERSION,
   createEmptyScene,
   createEntity,
-  createMeshEntity,
   createPrefabInstance,
   defaultSettings,
   emptyManifest,
@@ -19,11 +18,12 @@ import {
   prefabKind,
 } from '@three-studio/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
 import { addEntity, groupSelection } from '../src/commands/sceneCommands';
 import { contextFor, contextForAsset, contextForScene, currentContext, defineCommand } from '../src/commands/command';
 import { paletteEntries } from '../src/shell/palette';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { captureConsole, seed, testServices, seedDocuments } from './services';
 import { deleteAsset, revealAsset } from '../src/commands/assetCommands';
 import {
@@ -75,7 +75,7 @@ import {
   setStartScene,
 } from '../src/commands/sceneFileCommands';
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 const services = testServices({ registries });
 
 /*
@@ -107,7 +107,7 @@ beforeEach(() => {
 
 /** A locked cube, selected. Everything below is a question about it. */
 function lockedAndSelected(): EntityId {
-  const cube = createMeshEntity('box');
+  const cube = samples.boxEntity();
   const id = addEntity(services.documents, cube);
   services.documents.mutate('Lock', (draft) => {
     const entity = draft.entities.get(id);
@@ -133,8 +133,8 @@ describe('one answer per gesture, whoever asks', () => {
   });
 
   it('groups an unlocked selection, so the refusal is about the lock', () => {
-    const first = addEntity(services.documents, createMeshEntity('box'));
-    const second = addEntity(services.documents, createMeshEntity('sphere'));
+    const first = addEntity(services.documents, samples.boxEntity());
+    const second = addEntity(services.documents, samples.boxEntity());
     services.documents.select([first, second]);
 
     expect(group.can(context())).toBe(true);
@@ -182,7 +182,7 @@ describe('the registry itself', () => {
     expect(undo.can(context())).toBe(false);
     expect(undo.label(context())).toBe('Undo');
 
-    addEntity(services.documents, createMeshEntity('box'));
+    addEntity(services.documents, samples.boxEntity());
     expect(undo.can(context())).toBe(true);
     // The label names the gesture it would take back, as every editor does.
     expect(undo.label(context())).toContain('Add');
@@ -315,7 +315,7 @@ describe('a gesture aimed at an asset', () => {
 describe('the two prefab menus ask one question', () => {
   /** A cube that is an instance of prefab `p1`, selected, with no overrides yet. */
   async function instanceOfAPrefab(): Promise<EntityId> {
-    const id = addEntity(services.documents, createMeshEntity('box'));
+    const id = addEntity(services.documents, samples.boxEntity());
     services.documents.mutate('Instance', (draft) => {
       putComponent(draft, id, createPrefabInstance(PREFAB));
     });
@@ -369,7 +369,7 @@ describe('the two prefab menus ask one question', () => {
   });
 
   it('offers nothing on an entity that is not an instance', () => {
-    services.documents.select([addEntity(services.documents, createMeshEntity('box'))]);
+    services.documents.select([addEntity(services.documents, samples.boxEntity())]);
 
     for (const command of [
       applyPrefabOverrides,
@@ -393,7 +393,7 @@ describe('hiding is a target and nothing else, which is what makes it a command'
     // is added, because `addEntity` selects what it creates.
     expect(toggleVisibility.can(context())).toBe(false);
 
-    const id = addEntity(services.documents, createMeshEntity('box'));
+    const id = addEntity(services.documents, samples.boxEntity());
     const ctx = contextFor(registries, services, [id]);
     expect(toggleVisibility.can(ctx)).toBe(true);
     expect(toggleVisibility.label(ctx)).toBe('Hide');
@@ -408,8 +408,8 @@ describe('hiding is a target and nothing else, which is what makes it a command'
   });
 
   it('refuses a selection of several, because the gesture is one row', () => {
-    const first = addEntity(services.documents, createMeshEntity('box'));
-    const second = addEntity(services.documents, createMeshEntity('sphere'));
+    const first = addEntity(services.documents, samples.boxEntity());
+    const second = addEntity(services.documents, samples.boxEntity());
 
     // Hiding a whole selection would need one `mutate` over all of it; looping
     // would write an undo entry per object. No caller asks for it yet.
@@ -526,8 +526,8 @@ describe('Set as Start Scene', () => {
 
 describe('rename is a command that finishes', () => {
   it('puts the entity into edit, and the one the context names', () => {
-    const selected = addEntity(services.documents, createMeshEntity('box'));
-    const clicked = addEntity(services.documents, createMeshEntity('sphere'));
+    const selected = addEntity(services.documents, samples.boxEntity());
+    const clicked = addEntity(services.documents, samples.boxEntity());
     services.documents.select([selected]);
 
     // The old `run` read the window's selection and ignored the context it was
@@ -542,8 +542,8 @@ describe('rename is a command that finishes', () => {
   });
 
   it('refuses a selection of several, because one field edits one name', () => {
-    const first = addEntity(services.documents, createMeshEntity('box'));
-    const second = addEntity(services.documents, createMeshEntity('sphere'));
+    const first = addEntity(services.documents, samples.boxEntity());
+    const second = addEntity(services.documents, samples.boxEntity());
 
     expect(rename.can(contextFor(registries, services, [first, second]))).toBe(false);
     expect(rename.can(contextFor(registries, services, [first]))).toBe(true);
@@ -613,7 +613,7 @@ describe('the palette is a view over the registry, not a feature', () => {
   it('never lists two rows that read alike, so a row says which gesture it runs', () => {
     // A project open and an entity selected: the state where the most commands act.
     seed(services.project.store, { summary: { name: 'Palette', path: '/projects/palette', lastOpenedAt: 1 } });
-    services.documents.select([addEntity(services.documents, createMeshEntity('box'))]);
+    services.documents.select([addEntity(services.documents, samples.boxEntity())]);
 
     const labels = paletteEntries(registries, context()).map((entry) => entry.label);
     expect(labels).toContain('Package…');
@@ -718,9 +718,9 @@ describe('transport', () => {
 describe('the gestures that were rows of the menus', () => {
   /** A cube, an instance of a prefab the project holds, and what the instance produces. */
   function placed(): { cube: EntityId; crate: EntityId; produced: EntityId } {
-    const inside = createMeshEntity('box');
+    const inside = samples.boxEntity();
     seedDocuments(services.assets, prefabKind, new Map([[PREFAB, { ...prefabWith('Crate', [inside], inside.entity.id), id: PREFAB }]]));
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const instance = createEntity('Crate', [createPrefabInstance(PREFAB)]);
     services.documents.load(sceneWith([cube, instance]));
     return { cube: cube.entity.id, crate: instance.entity.id, produced: instancedId(instance.entity.id, inside.entity.id) };
