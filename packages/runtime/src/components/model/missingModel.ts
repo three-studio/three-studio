@@ -1,4 +1,5 @@
 import { BoxGeometry, Mesh, MeshBasicMaterial, type Object3D } from 'three/webgpu';
+import type { ResourceArena } from '../../systems/ResourceArena';
 
 /*
  * What is drawn where a model used to be.
@@ -21,23 +22,33 @@ import { BoxGeometry, Mesh, MeshBasicMaterial, type Object3D } from 'three/webgp
  */
 
 /**
- * One geometry and one material for every missing model in the project.
- *
- * Shared, and never disposed, so that `ModelSystem.unmount` goes on freeing
- * nothing it did not take — the invariant that keeps it from disposing buffers
- * other clones of a model are still drawing. A hundred broken references cost a
- * hundred `Mesh` objects and one of each of these.
+ * One geometry and one material for every missing model of a world, there for
+ * as long as it draws one. A hundred broken references cost a hundred `Mesh`
+ * objects and one of each of these.
  */
-let geometry: BoxGeometry | null = null;
-let material: MeshBasicMaterial | null = null;
+export class MissingModels {
+  private drawn = 0;
+  private box: { readonly geometry: BoxGeometry; readonly material: MeshBasicMaterial } | null = null;
 
-export function createMissingModel(): Object3D {
-  geometry ??= new BoxGeometry(1, 1, 1);
-  // Wireframe rather than solid: it has to read as "there is supposed to be
-  // something here", not as a box somebody modelled.
-  material ??= new MeshBasicMaterial({ color: 0xff5555, wireframe: true });
+  /** One more, given back by `release`. */
+  draw(): Object3D {
+    this.drawn += 1;
+    this.box ??= {
+      geometry: new BoxGeometry(1, 1, 1),
+      // Wireframe rather than solid: it has to read as "there is supposed to be
+      // something here", not as a box somebody modelled.
+      material: new MeshBasicMaterial({ color: 0xff5555, wireframe: true }),
+    };
+    const mesh = new Mesh(this.box.geometry, this.box.material);
+    mesh.name = 'Missing model';
+    return mesh;
+  }
 
-  const mesh = new Mesh(geometry, material);
-  mesh.name = 'Missing model';
-  return mesh;
+  release(arena: ResourceArena): void {
+    this.drawn -= 1;
+    if (this.drawn > 0 || this.box === null) return;
+    arena.retire(this.box.geometry);
+    arena.retire(this.box.material);
+    this.box = null;
+  }
 }

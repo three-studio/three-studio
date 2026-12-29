@@ -16,7 +16,8 @@ import {
 
 export type RendererBackend = 'webgpu' | 'webgl';
 
-let ltcLoaded = false;
+/** The library, once its tables are the renderer's. */
+const loaded = new WeakSet<typeof RectAreaLightTexturesLib>();
 
 /**
  * Hands the renderer the tables a `RectAreaLight` is shaded with.
@@ -40,8 +41,8 @@ let ltcLoaded = false;
  * lever is a build profile, not this line.
  */
 function loadRectAreaTables(): void {
-  if (ltcLoaded) return;
-  ltcLoaded = true;
+  if (loaded.has(RectAreaLightTexturesLib)) return;
+  loaded.add(RectAreaLightTexturesLib);
   RectAreaLightNode.setLTC(RectAreaLightTexturesLib.init());
 }
 

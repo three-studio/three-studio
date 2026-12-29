@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { held, sceneWith } from '../../../../core/test/fixtures';
 import { AssetCache } from '../../../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../../../src/assets/AssetResolver';
-import { ModelSystem } from '../../../src/components/model/ModelSystem';
+import { ModelSystem, type ModelHandle } from '../../../src/components/model/ModelSystem';
 import { SceneBinder } from '../../../src/SceneBinder';
 import { materialsOf } from '../../../src/SharedMaterials';
 import { ENTITY_ID_KEY } from '../../../src/systems/identity';
@@ -123,6 +123,33 @@ describe('the model system', () => {
     expect(handle.objects[0]?.userData[ENTITY_ID_KEY]).toBe('chair');
     // Nothing was asked for: an id nothing answers to is not a load that failed.
     expect(ctx.assets.stats.held).toBe(0);
+  });
+
+  it('draws every such placeholder of a world with one box, freed after the last', () => {
+    const boxOf = ({ objects: [object] }: ModelHandle) => {
+      if (!(object instanceof Mesh)) throw new Error('no placeholder is drawn');
+      return object;
+    };
+    const { ctx } = context(new Map(), chairs(false));
+    const system = new ModelSystem();
+    const chair = system.mount(CHAIR_ENTITY, modelComponent(), ctx);
+    const stool = system.mount(STOOL_ENTITY, modelComponent(), ctx);
+    const { geometry, material } = boxOf(chair);
+    expect(boxOf(stool)).toMatchObject({ geometry, material });
+
+    // Another world's is another box: it goes with its world.
+    const elsewhere = new ModelSystem().mount(CHAIR_ENTITY, modelComponent(), ctx);
+    expect(boxOf(elsewhere).geometry).not.toBe(geometry);
+
+    const freed = vi.fn();
+    geometry.addEventListener('dispose', freed);
+    material.addEventListener('dispose', freed);
+    system.unmount(chair, ctx);
+    ctx.arena.flush();
+    expect(freed).not.toHaveBeenCalled();
+    system.unmount(stool, ctx);
+    ctx.arena.flush();
+    expect(freed).toHaveBeenCalledTimes(2);
   });
 
   it('remounts for a different node, and not for a shadow flag', () => {

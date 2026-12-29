@@ -82,7 +82,14 @@ describe('the water system', () => {
 
     // `null` on the handle is what says "not mine to retire".
     expect(first.normalMap).toBeNull();
-    expect(first.water.waterNormals.value).toBe(second.water.waterNormals.value);
+    const map = first.water.waterNormals.value;
+    expect(second.water.waterNormals.value).toBe(map);
+
+    // One for the project's files, whichever world draws them: Play makes no
+    // second one, and another project has its own.
+    const inPlay = systemContext(registries, { assets: ctx.assets });
+    expect(new WaterSystem().mount(ENTITY_A, waterType.create(), inPlay).water.waterNormals.value).toBe(map);
+    expect(new WaterSystem().mount(ENTITY_A, waterType.create(), context().ctx).water.waterNormals.value).not.toBe(map);
   });
 
   it('writes every uniform in place, keeping the mesh and its shader', () => {

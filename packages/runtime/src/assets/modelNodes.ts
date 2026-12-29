@@ -1,5 +1,5 @@
 import type { Transform } from '@three-studio/core';
-import { Bone, SkinnedMesh, type Mesh, type Object3D } from 'three/webgpu';
+import { Bone, SkinnedMesh, type Object3D } from 'three/webgpu';
 
 /*
  * Reading the shape of a loaded model, and finding one node of it again.
@@ -73,7 +73,7 @@ function transformOf(node: Object3D): Transform {
 
 /** True for a node that has geometry of its own to draw. */
 function draws(node: Object3D): boolean {
-  return (node as Partial<Mesh>).geometry !== undefined;
+  return 'geometry' in node && node.geometry !== undefined;
 }
 
 /**

@@ -8,22 +8,19 @@ import type { AddMenuGroup } from '../registry';
  * scene-wide kinds sit last because they are the ones that ignore where they
  * are put.
  */
-const LABELS: Record<LightKind, string> = {
-  directional: 'Directional',
-  point: 'Point',
-  spot: 'Spot',
-  rectArea: 'Area',
-  projector: 'Projector',
-  ambient: 'Ambient',
-  hemisphere: 'Hemisphere',
-};
+const KINDS: readonly { readonly kind: LightKind; readonly label: string }[] = [
+  { kind: 'directional', label: 'Directional' },
+  { kind: 'point', label: 'Point' },
+  { kind: 'spot', label: 'Spot' },
+  { kind: 'rectArea', label: 'Area' },
+  { kind: 'projector', label: 'Projector' },
+  { kind: 'ambient', label: 'Ambient' },
+  { kind: 'hemisphere', label: 'Hemisphere' },
+];
 
 export const menu: AddMenuGroup = {
   id: 'light',
   label: 'Light',
   order: 2,
-  entries: (Object.keys(LABELS) as LightKind[]).map((kind) => ({
-    label: LABELS[kind],
-    create: () => createLightEntity(kind),
-  })),
+  entries: KINDS.map(({ kind, label }) => ({ label, create: () => createLightEntity(kind) })),
 };

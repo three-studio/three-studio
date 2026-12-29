@@ -33,16 +33,13 @@ import {
  * not mean two different things.
  */
 export function stableKey(value: object): string {
-  return JSON.stringify(
-    Object.entries(value as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1)),
-  );
+  return JSON.stringify(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 
 /** Two meshes described the same way are the same buffers. */
 export function geometryKeyOf(def: GeometryDef): string {
   return stableKey(def);
 }
-
 
 export function buildGeometry(def: GeometryDef): BufferGeometry {
   switch (def.kind) {

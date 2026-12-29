@@ -1,4 +1,4 @@
-import { PlaneGeometry, Texture } from 'three/webgpu';
+import { PerspectiveCamera, PlaneGeometry, ReflectorNode, Texture, UniformNode } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { StudioTime } from '../../../src/time/StudioTime';
 import { WaterSurface } from '../../../src/systems/WaterSurface';
@@ -18,23 +18,26 @@ function surface(time = new StudioTime()) {
 /**
  * The reflector the surface keeps private.
  *
- * Reached by assertion rather than by a method on the class: "how many render
+ * Read by its name rather than by a method on the class: "how many render
  * targets are you holding" is a question only a test asks, and widening the
  * class to answer it would be the test leaking into the design.
  */
 function reflectorOf(water: WaterSurface) {
-  return (water as unknown as { reflection: { reflector: ReflectorLike } }).reflection.reflector;
+  const held: unknown = Reflect.get(water, 'reflection');
+  if (!(held instanceof ReflectorNode)) throw new Error('the surface holds no reflector');
+  return held.reflector;
 }
 
-interface ReflectorLike {
-  resolutionScale: number;
-  renderTargets: Map<unknown, unknown>;
+/** What a uniform the surface keeps private holds, read the same way. */
+function uniformOf(water: WaterSurface, name: 'rate' | 'phase' | 'flow'): unknown {
+  const held: unknown = Reflect.get(water, name);
+  if (!(held instanceof UniformNode)) throw new Error(`the surface has no uniform ${name}`);
+  return held.value;
 }
 
 /** What the shader computes: `time · rate + phase`, read from the two uniforms. */
 function offsetAt(water: WaterSurface, elapsed: number): number {
-  const inner = water as unknown as { rate: { value: number }; phase: { value: number } };
-  return elapsed * inner.rate.value + inner.phase.value;
+  return elapsed * Number(uniformOf(water, 'rate')) + Number(uniformOf(water, 'phase'));
 }
 
 describe('a water surface', () => {
@@ -108,16 +111,14 @@ describe('a water surface', () => {
 
   it('turns the flow, and leaves it alone at zero', () => {
     const water = surface();
-    const flow = (water as unknown as { flow: { value: { x: number; y: number } } }).flow;
+    const flow = uniformOf(water, 'flow');
 
     // The identity, which is what makes the default look the addon's exactly.
-    expect(flow.value.x).toBeCloseTo(1);
-    expect(flow.value.y).toBeCloseTo(0);
+    expect(flow).toMatchObject({ x: expect.closeTo(1), y: expect.closeTo(0) });
 
     water.direction = Math.PI / 2;
     expect(water.direction).toBeCloseTo(Math.PI / 2);
-    expect(flow.value.x).toBeCloseTo(0);
-    expect(flow.value.y).toBeCloseTo(1);
+    expect(flow).toMatchObject({ x: expect.closeTo(0), y: expect.closeTo(1) });
   });
 
   it('writes the reflection resolution straight through', () => {
@@ -132,12 +133,14 @@ describe('a water surface', () => {
 
   it('frees the reflection targets, which disposing the material does not', () => {
     const water = surface();
-    let materialDisposed = 0;
-    water.material.addEventListener('dispose', () => (materialDisposed += 1));
+    const freed: string[] = [];
+    water.material.addEventListener('dispose', () => void freed.push('material'));
+    // One per camera it is seen by, made as that camera first draws it.
+    const target = reflectorOf(water).getRenderTarget(new PerspectiveCamera());
+    target.addEventListener('dispose', () => void freed.push('target'));
 
     water.dispose();
 
-    expect(materialDisposed).toBe(1);
-    expect(reflectorOf(water).renderTargets.size).toBe(0);
+    expect(freed.sort()).toEqual(['material', 'target']);
   });
 });

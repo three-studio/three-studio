@@ -175,7 +175,7 @@ export class WaterSystem extends ComponentSystem<WaterComponent, WaterHandle> {
   ): { hold: TextureHold | null; map: Texture } {
     const assetId = component.normalMapId;
     const hold = assetId === null ? null : holdTexture(ctx.assets, assetId);
-    if (!hold) return { hold: null, map: defaultWaterNormals() };
+    if (!hold) return { hold: null, map: defaultWaterNormals(ctx.assets) };
     const { texture } = hold;
 
     // Tiled and linear, both of which the shader depends on: it samples the map

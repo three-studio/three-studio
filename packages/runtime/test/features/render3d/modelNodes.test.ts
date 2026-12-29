@@ -1,3 +1,4 @@
+import { assertDefined } from '@three-studio/core';
 import { Group, Mesh, BoxGeometry, MeshBasicNodeMaterial, SkinnedMesh } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { describeNodes, resolveNode } from '../../../src/assets/modelNodes';
@@ -80,10 +81,10 @@ describe('resolveNode', () => {
 
   it('falls back to the name when the tree has moved under the path', () => {
     const wrapper = chair();
-    const scene = wrapper.children[0]!;
+    const scene = assertDefined(wrapper.children[0], 'the scene');
     // What turning glTF lights back on after the scene was written does: a node
     // is inserted and every index after it slides along.
-    scene.add(scene.children.shift()!);
+    scene.add(assertDefined(scene.children.shift(), 'the seat'));
 
     // The index now lands on `Leg`, so the stored path alone would silently
     // draw the wrong piece. The name is checked, not trusted.

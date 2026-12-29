@@ -31,7 +31,6 @@ import {
   type ColorRepresentation,
   type Texture,
 } from 'three/webgpu';
-import type { Node } from 'three/webgpu';
 import type { StudioTime } from '../time/StudioTime';
 
 /*
@@ -193,15 +192,12 @@ export class WaterSurface extends Mesh<BufferGeometry, NodeMaterial> {
     // turns a normal map into a swell; raising them makes it a chop.
     const surfaceNormal = normalize(noise.xzy.mul(vec3(this.choppiness, 1.0, this.choppiness)));
 
-    // Read as vectors once.
-    //
-    // `uniform(new Color())` is a `color` node, and `ColorExtensions` in
-    // `@types/three` is empty — a colour there has no arithmetic at all, though
-    // the runtime treats it as the `vec3` it is. An assertion rather than a
-    // conversion because there is nothing to convert; this is the same wall
-    // `systems/sky.ts` documents hitting on `colorNode`, and the same answer.
-    const sunColor = this.sunColor as unknown as Node<'vec3'>;
-    const waterColor = this.waterColor as unknown as Node<'vec3'>;
+    // Read as vectors once: `uniform(new Color())` is a `color` node, which has
+    // no arithmetic in `@types/three`, and its `rgb` is the `vec3` it is. It
+    // costs the shader nothing: a swizzle that takes every component in its
+    // order writes no code.
+    const sunColor = this.sunColor.rgb;
+    const waterColor = this.waterColor.rgb;
 
     const worldToEye = cameraPosition.sub(positionWorld);
     const eyeDirection = normalize(worldToEye);

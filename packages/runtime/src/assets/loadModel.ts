@@ -1,3 +1,4 @@
+import { isRecord } from '@three-studio/core';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -19,14 +20,11 @@ import {
 } from 'three/webgpu';
 import { extensionOf } from './AssetResolver';
 
-/**
- * The subset of the glTF document this file reads. Written out rather than
- * imported: `GLTFLoader` ships no types for its parser, and what is needed here
- * is two fields.
- */
-interface GltfDocument {
-  textures?: { source?: number }[];
-  images?: { bufferView?: number; uri?: string }[];
+/** The entry `index` of the list a glTF document holds under `name`, or `null` when it has none there. */
+function entryOf(document: unknown, name: string, index: number): Record<string, unknown> | null {
+  const list = isRecord(document) ? document[name] : null;
+  const entry: unknown = Array.isArray(list) ? list[index] : null;
+  return isRecord(entry) ? entry : null;
 }
 
 /**
@@ -36,13 +34,14 @@ interface GltfDocument {
  * image has a `uri` and is therefore fetched from its own URL. Separated from
  * the plugin below because it is the whole of the decision, and a decision
  * inside a loader callback is one nothing can run.
+ *
+ * `json` is the file's own document, which `GLTFLoader` types as nothing and
+ * checks no more: each field is checked as it is read.
  */
-export function embeddedImageSource(json: GltfDocument, textureIndex: number): number | null {
-  const sourceIndex = json.textures?.[textureIndex]?.source;
-  if (sourceIndex === undefined) return null;
-
-  const image = json.images?.[sourceIndex];
-  return image !== undefined && image.bufferView !== undefined ? sourceIndex : null;
+export function embeddedImageSource(json: unknown, textureIndex: number): number | null {
+  const source = entryOf(json, 'textures', textureIndex)?.['source'];
+  if (typeof source !== 'number') return null;
+  return typeof entryOf(json, 'images', source)?.['bufferView'] === 'number' ? source : null;
 }
 
 /**
@@ -80,7 +79,7 @@ function withoutBlobFetch(loader: GLTFLoader): GLTFLoader {
   loader.register((parser) => ({
     name: 'STUDIO_embedded_images_without_fetch',
     loadTexture(textureIndex: number) {
-      const sourceIndex = embeddedImageSource(parser.json as GltfDocument, textureIndex);
+      const sourceIndex = embeddedImageSource(parser.json, textureIndex);
       if (sourceIndex === null) return null;
 
       // three's own path from here: the samplers, the colour space and the
@@ -144,7 +143,8 @@ export async function loadModelFromUrl(url: string): Promise<LoadedModel> {
     }
 
     case 'obj': {
-      const text = (await new FileLoader().loadAsync(url)) as string;
+      const text = await new FileLoader().loadAsync(url);
+      if (typeof text !== 'string') throw new Error(`${path} was not read as text`);
       const loader = new OBJLoader();
 
       const library = /^\s*mtllib\s+(.+)$/m.exec(text)?.[1]?.trim();

@@ -6,6 +6,7 @@ import {
   RGBAFormat,
   RepeatWrapping,
 } from 'three/webgpu';
+import type { AssetCache } from '../assets/AssetCache';
 
 /*
  * The normal map a water surface uses until an author gives it one.
@@ -47,17 +48,19 @@ const WAVES: readonly [fx: number, fy: number, amplitude: number, phase: number]
  */
 const STEEPNESS = 0.35;
 
-let generated: DataTexture | null = null;
+/** Each project's map, one for all the worlds that draw its files. */
+const generated = new WeakMap<AssetCache, DataTexture>();
 
 /**
- * The built-in normal map, generated once per document.
+ * The built-in normal map, generated once for a project's files.
  *
  * Shared by every water surface and never retired — it is one 256 KB buffer
  * with no owner, and handing it to the arena would let the last surface to be
  * deleted dispose something the next one is about to ask for.
  */
-export function defaultWaterNormals(): DataTexture {
-  if (generated) return generated;
+export function defaultWaterNormals(assets: AssetCache): DataTexture {
+  const found = generated.get(assets);
+  if (found !== undefined) return found;
 
   const data = new Uint8Array(SIZE * SIZE * 4);
   const step = (2 * Math.PI) / SIZE;
@@ -101,6 +104,6 @@ export function defaultWaterNormals(): DataTexture {
   texture.colorSpace = LinearSRGBColorSpace;
   texture.needsUpdate = true;
 
-  generated = texture;
+  generated.set(assets, texture);
   return texture;
 }

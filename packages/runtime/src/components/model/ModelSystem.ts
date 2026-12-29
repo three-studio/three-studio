@@ -4,7 +4,7 @@ import { holdModel, type ModelHold } from '../../assets/holdModel';
 import { materialsOf, type MaterialHold } from '../../SharedMaterials';
 import { ComponentSystem, type SystemContext, type SystemHandle } from '../../systems/ComponentSystem';
 import { ENTITY_ID_KEY } from '../../systems/identity';
-import { createMissingModel } from './missingModel';
+import { MissingModels } from './missingModel';
 
 export interface ModelHandle extends SystemHandle {
   assetId: AssetId | null;
@@ -35,6 +35,8 @@ export interface ModelHandle extends SystemHandle {
   hold: ModelHold | null;
   /** This world's copies of the file's materials, which it draws; `null` whenever `hold` is. */
   copies: WorldCopies | null;
+  /** Whether it draws the box of a model the project lacks. */
+  missing: boolean;
   /** What the file gave. Empty until it lands, and empty forever if it fails. */
   readonly objects: Object3D[];
 }
@@ -87,6 +89,7 @@ export class ModelSystem extends ComponentSystem<ModelComponent, ModelHandle> {
    * share these, as two clones of one file always shared their materials.
    */
   private readonly own = new Map<AssetId, WorldCopies>();
+  private readonly missing = new MissingModels();
 
   mount(entityId: EntityId, component: ModelComponent, ctx: SystemContext): ModelHandle {
     const handle: ModelHandle = {
@@ -99,6 +102,7 @@ export class ModelSystem extends ComponentSystem<ModelComponent, ModelHandle> {
       sourceMaterials: new Map(),
       hold: null,
       copies: null,
+      missing: false,
       objects: [],
     };
     this.name(handle, component.materialId, ctx);
@@ -146,6 +150,8 @@ export class ModelSystem extends ComponentSystem<ModelComponent, ModelHandle> {
    * of the materials are this system's, and the last placement retires them.
    */
   unmount(handle: ModelHandle, ctx: SystemContext): void {
+    if (handle.missing) this.missing.release(ctx.arena);
+    handle.missing = false;
     if (handle.copies !== null) this.letGoOfCopies(handle.copies, ctx);
     handle.copies = null;
     handle.hold?.dispose();
@@ -216,7 +222,8 @@ export class ModelSystem extends ComponentSystem<ModelComponent, ModelHandle> {
     // Nothing is the one thing that cannot be fixed: it is invisible and it
     // cannot be clicked. See `missingModel.ts`.
     if (!ctx.assets.knows(assetId)) {
-      this.draw(entityId, handle, createMissingModel());
+      handle.missing = true;
+      this.draw(entityId, handle, this.missing.draw());
       return;
     }
 

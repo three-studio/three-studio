@@ -20,7 +20,7 @@ import { ENTITY_ID_KEY } from '../../systems/identity';
 import { sunOf, type Sun, type SunSource } from '../../world/sun';
 
 export interface LightHandle extends SystemHandle {
-  light: Object3D;
+  light: Light;
   kind: LightComponent['kind'];
   /**
    * The projector's cookie: its own texture, held by this handle — the asset
@@ -118,24 +118,13 @@ export class LightSystem extends ComponentSystem<LightComponent, LightHandle> {
   ): LightHandle | 'remount' {
     if (handle.kind !== next.kind) return 'remount';
 
-    const light = handle.light as Light &
-      Partial<SpotLight & PointLight & HemisphereLight & RectAreaLight & ProjectorLight>;
-    light.color.set(next.color);
-    light.intensity = next.intensity;
-    if (light.groundColor) light.groundColor.set(next.groundColor);
-    if (typeof light.distance === 'number') light.distance = next.distance;
-    if (typeof light.decay === 'number') light.decay = next.decay;
-    if (typeof light.angle === 'number') light.angle = next.angle;
-    if (typeof light.penumbra === 'number') light.penumbra = next.penumbra;
-    if (typeof light.width === 'number') light.width = next.width;
-    if (typeof light.height === 'number') light.height = next.height;
-    if ('castShadow' in light) light.castShadow = next.castShadow;
-
-    applyShadow(handle.light, next, ctx);
+    const { light } = handle;
+    applyScalars(light, next);
+    applyShadow(light, next, ctx);
     handle.sun.color = next.color;
 
     if (handle.mapId === next.mapId) return handle;
-    const cookie = applyCookie(handle.light, next, ctx, handle.cookie);
+    const cookie = applyCookie(light, next, ctx, handle.cookie);
     return { ...handle, cookie, mapId: next.mapId };
   }
 
@@ -143,7 +132,7 @@ export class LightSystem extends ComponentSystem<LightComponent, LightHandle> {
     this.lights -= 1;
     handle.provided.dispose();
     batchesOf(ctx).castShadow(handle.light, false);
-    ctx.arena.retire(handle.light as unknown as { dispose(): void });
+    ctx.arena.retire(handle.light);
     if (handle.cookie) ctx.arena.retire(handle.cookie);
   }
 
@@ -164,6 +153,25 @@ export class LightSystem extends ComponentSystem<LightComponent, LightHandle> {
   }
 }
 
+/** What a light already built takes from its component as it is, each class what it has. A projector is a spot. */
+function applyScalars(light: Light, def: LightComponent): void {
+  light.color.set(def.color);
+  light.intensity = def.intensity;
+  if (light instanceof HemisphereLight) light.groundColor.set(def.groundColor);
+  if (light instanceof PointLight || light instanceof SpotLight) {
+    light.distance = def.distance;
+    light.decay = def.decay;
+  }
+  if (light instanceof SpotLight) {
+    light.angle = def.angle;
+    light.penumbra = def.penumbra;
+  }
+  if (light instanceof RectAreaLight) {
+    light.width = def.width;
+    light.height = def.height;
+  }
+}
+
 /**
  * The class, and nothing that can be written after construction.
  *
@@ -171,7 +179,7 @@ export class LightSystem extends ComponentSystem<LightComponent, LightHandle> {
  * reaches them too — the shadow settings used to be set here alone, which meant
  * they existed only for as long as nobody edited the light.
  */
-function buildLight(def: LightComponent): Object3D {
+function buildLight(def: LightComponent): Light {
   const color = new Color(def.color);
   switch (def.kind) {
     case 'ambient':
@@ -212,16 +220,15 @@ function buildLight(def: LightComponent): Object3D {
  * so. And nothing re-applied any of it on an edit, so a shadow setting would
  * have taken effect only on a remount, which `patch` exists to avoid.
  *
- * A rect area light has no `shadow` at all; the property test is what skips it
- * rather than a list of kinds, so this stays true if another kind gains one.
+ * An ambient, a hemisphere and a rect area light have no `shadow` at all, and
+ * are never told to cast: three would build the shadow of one that says it does.
  */
-function applyShadow(light: Object3D, def: LightComponent, ctx: SystemContext): void {
-  const casting = light as Object3D & Partial<SpotLight & DirectionalLight>;
-  const shadow = casting.shadow;
-  if (!shadow) return;
+function applyShadow(light: Light, def: LightComponent, ctx: SystemContext): void {
+  if (!(light instanceof DirectionalLight || light instanceof PointLight || light instanceof SpotLight)) return;
 
-  casting.castShadow = def.castShadow;
+  light.castShadow = def.castShadow;
   batchesOf(ctx).castShadow(light, def.castShadow);
+  const { shadow } = light;
   const size = Number(ctx.settings.get(renderingShadowMapSize));
   shadow.mapSize.set(size, size);
   shadow.bias = def.shadow.bias;
@@ -242,9 +249,7 @@ function applyShadow(light: Object3D, def: LightComponent, ctx: SystemContext): 
     camera.top = half;
     camera.bottom = -half;
   }
-  if (typeof casting.shadow?.focus === 'number') {
-    (casting.shadow as { focus: number }).focus = def.shadow.focus;
-  }
+  if (light instanceof SpotLight) light.shadow.focus = def.shadow.focus;
   // Near, far and the extents are all read off the projection matrix, which
   // three does not rebuild on its own.
   camera.updateProjectionMatrix();
@@ -260,7 +265,7 @@ function applyShadow(light: Object3D, def: LightComponent, ctx: SystemContext): 
  * safe.
  */
 function applyCookie(
-  light: Object3D,
+  light: Light,
   def: LightComponent,
   ctx: SystemContext,
   previous: TextureHold | null,

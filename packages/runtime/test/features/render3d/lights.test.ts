@@ -185,10 +185,17 @@ describe('the light system', () => {
     // it no shadow path at all. `applyShadow` tests for the object rather than
     // listing kinds, so this is what stops it writing onto `undefined`.
     const { ctx } = context();
-    const handle = new LightSystem().mount(WINDOW, createLight('rectArea'), ctx);
+    const system = new LightSystem();
+    const component = { ...createLight('rectArea'), castShadow: true };
+    const handle = system.mount(WINDOW, component, ctx);
 
     expect(handle.light).toBeInstanceOf(RectAreaLight);
     expect(Reflect.get(handle.light, 'shadow')).toBeUndefined();
+
+    // Nor when it is edited: three builds the shadow of any light that says it
+    // casts, and found none on this one.
+    system.patch(handle, component, { ...component, intensity: 9 }, ctx);
+    expect(handle.light.castShadow).toBe(false);
   });
 
   it('carries the rectangle onto an area light, and edits it in place', () => {
