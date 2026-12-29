@@ -187,7 +187,8 @@ Three Studio runs three 0.185.1 with a patch, which this package ships. Without 
 
 - an FBX that declares a normal layer and leaves it empty, as an Unreal `UCX_` collision hull does, does not
   load, and takes the rest of its file with it;
-- the memory of a light that is removed is not given back.
+- the memory of a light that is removed is not given back;
+- on WebGPU, a batch is drawn in one call per member, where members side by side that share a geometry take one.
 
 [patch-package](https://www.npmjs.com/package/patch-package) applies it, after each install:
 

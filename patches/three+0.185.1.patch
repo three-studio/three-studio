@@ -13,6 +13,11 @@ an editor switching scenes in place kept every departed light, its shadow and
 its camera through them. Not checked against three's dev branch.
 packages/runtime/test/bindGroupsPatch.test.ts says the rest.
 
+The WebGPUBackend hunk (2026-12-29, three 0.185.1): the members of a BatchedMesh
+side by side that draw one geometry are the instances of one call, where three
+made a call for each. Three does it from r187 on, by lists its BatchedMesh keeps:
+drop the hunk with that version. packages/runtime/test/batchPatch.test.ts.
+
 diff --git a/node_modules/three/examples/jsm/loaders/FBXLoader.js b/node_modules/three/examples/jsm/loaders/FBXLoader.js
 index 7a78f38..ea83a2f 100644
 --- a/node_modules/three/examples/jsm/loaders/FBXLoader.js
@@ -27,7 +32,7 @@ index 7a78f38..ea83a2f 100644
  			geoInfo.normal = this.parseNormals( geoNode.LayerElementNormal[ 0 ] );
  
 diff --git a/node_modules/three/build/three.webgpu.js b/node_modules/three/build/three.webgpu.js
-index 2e49079..2643d62 100644
+index 2e49079..763ce2c 100644
 --- a/node_modules/three/build/three.webgpu.js
 +++ b/node_modules/three/build/three.webgpu.js
 @@ -32897,6 +32897,13 @@ class Bindings extends DataMap {
@@ -60,6 +65,34 @@ index 2e49079..2643d62 100644
  
  				bindingGroupsCache.set( cacheKey, bindGroup );
 +				bindGroup.sharedIn = { groups: bindingGroupsCache, key: cacheKey }; // patched: see Bindings._destroyBindings
+ 
+ 			}
+ 
+@@ -85529,19 +85541,23 @@ class WebGPUBackend extends Backend {
+ 
+ 			}
+ 
+-			for ( let i = 0; i < drawCount; i ++ ) {
++			for ( let i = 0, n; i < drawCount; i += n ) {
++
++				// patched: members side by side that draw one geometry are the instances of one call, as from r187
++				n = 1;
++				while ( i + n < drawCount && starts[ i + n ] === starts[ i ] && counts[ i + n ] === counts[ i ] ) n ++;
+ 
+ 				if ( hasIndex === true ) {
+ 
+-					passEncoderGPU.drawIndexed( counts[ i ], 1, starts[ i ] / bytesPerElement, 0, i );
++					passEncoderGPU.drawIndexed( counts[ i ], n, starts[ i ] / bytesPerElement, 0, i );
+ 
+ 				} else {
+ 
+-					passEncoderGPU.draw( counts[ i ], 1, starts[ i ], i );
++					passEncoderGPU.draw( counts[ i ], n, starts[ i ], i );
+ 
+ 				}
+ 
+-				info.update( object, counts[ i ], 1 );
++				info.update( object, counts[ i ], n );
  
  			}
  
