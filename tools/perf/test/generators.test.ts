@@ -21,14 +21,16 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readLibraries } from '../../../packages/project/src/assets/assetLibraries';
 import { readAssetMeta } from '../../../packages/project/src/assets/assetScan';
-import { readGlb } from '../../../packages/project/src/copies/glb';
 import { scanAssets } from '../../../packages/project/test/scan';
 import { openProject } from '@three-studio/project';
+import { writeGlb } from '../../../test/samples/glb';
 import {
   GEOMETRY,
   TEXTURES,
   geometryCounts,
+  geometryGlb,
   texturesCounts,
+  texturesGlb,
   type GeometryRecipe,
   type TexturesRecipe,
 } from '../generate/glb';
@@ -248,14 +250,12 @@ describe('each recipe at a reduced size, opened by the app', () => {
         expect.stringMatching(/\.glb\.none$/),
       ]);
 
-      const glb = readGlb(await readFile(join(path, model.path)));
-      if (!glb) throw new Error('readGlb could not read the model back');
+      const glb = geometryGlb(recipe);
+      expect((await readFile(join(path, model.path))).equals(writeGlb(glb))).toBe(true);
       expect(glb.json.meshes).toHaveLength(geometryCounts(recipe).meshes);
       expect(glb.bin.length).toBe(geometryCounts(recipe).binBytes);
-      const indices = (glb.json.meshes ?? []).map((mesh) => mesh.primitives?.[0]?.indices);
-      expect(indices.map((at) => (at === undefined ? undefined : glb.json.accessors?.[at]?.componentType))).toEqual(
-        indices.map(() => UNSIGNED_SHORT),
-      );
+      const indices = glb.json.meshes.flatMap(({ primitives }) => primitives.map((primitive) => primitive.indices));
+      expect(indices.map((at) => glb.json.accessors[at]?.componentType)).toEqual(indices.map(() => UNSIGNED_SHORT));
     },
     30_000,
   );
@@ -268,16 +268,14 @@ describe('each recipe at a reduced size, opened by the app', () => {
 
     const model = (await scanAssets(registries, path)).assets.find((asset) => asset.kind === 'model');
     if (!model) throw new Error('the model is not in the manifest');
-    const glb = readGlb(await readFile(join(path, model.path)));
-    if (!glb) throw new Error('readGlb could not read the model back');
-    const images = glb.json.images ?? [];
-    expect(images).toHaveLength(texturesCounts(recipe).images);
-    for (const image of images) {
-      const view = image.bufferView === undefined ? undefined : glb.json.bufferViews?.[image.bufferView];
+    const glb = texturesGlb(recipe);
+    expect((await readFile(join(path, model.path))).equals(writeGlb(glb))).toBe(true);
+    expect(glb.json.images).toHaveLength(texturesCounts(recipe).images);
+    for (const image of glb.json.images) {
+      const view = glb.json.bufferViews[image.bufferView];
       if (!view) throw new Error('an image without its view');
-      const at = view.byteOffset ?? 0;
       expect(image.mimeType).toBe('image/png');
-      expect(glb.bin.subarray(at, at + PNG_SIGNATURE.length)).toEqual(PNG_SIGNATURE);
+      expect(glb.bin.subarray(view.byteOffset, view.byteOffset + PNG_SIGNATURE.length)).toEqual(PNG_SIGNATURE);
     }
   });
 

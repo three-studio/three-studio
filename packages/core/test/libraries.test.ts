@@ -46,7 +46,7 @@ const faults = (decoded: Decoded<unknown>): string[] =>
 describe('a document’s file', () => {
   it('is its kind’s version and its values, sorted for a diff, and reads back as the document', () => {
     const text = writeDocument(registries, samples.tuningKind, slow);
-    expect(text).toBe(stableJson({ version: 1, material: slow }));
+    expect(text).toBe(stableJson({ version: 1, tuning: slow }));
     expect(readDocument(registries, samples.tuningKind, text, SLOW)).toEqual({ ok: true, value: slow });
   });
 
@@ -59,14 +59,14 @@ describe('a document’s file', () => {
 
   it('is refused at another version in one line, and at the path of a field missing or unknown', () => {
     const read = (text: string) => faults(readDocument(registries, samples.tuningKind, text, createAssetId()));
-    expect(read(JSON.stringify({ version: 7, material: { gain: 'none' } }))).toEqual([
+    expect(read(JSON.stringify({ version: 7, tuning: { gain: 'none' } }))).toEqual([
       'version: written in format 7; this build reads format 1 and does not convert it',
     ]);
-    expect(read(JSON.stringify({ version: 1, material: { ...slow, gain: undefined, size: 3 } }))).toEqual([
-      'material.gain: is missing',
-      'material.size: is no field this build reads',
+    expect(read(JSON.stringify({ version: 1, tuning: { ...slow, gain: undefined, size: 3 } }))).toEqual([
+      'tuning.gain: is missing',
+      'tuning.size: is no field this build reads',
     ]);
-    expect(read(JSON.stringify({ version: 1 }))).toEqual(['material: is missing']);
+    expect(read(JSON.stringify({ version: 1 }))).toEqual(['tuning: is missing']);
     expect(read('{ not json')[0]).toContain('is not JSON');
   });
 });
@@ -74,7 +74,7 @@ describe('a document’s file', () => {
 describe('documents held by kind', () => {
   /** What a manifest holds: the JSON of each document's file, by kind then by asset id. */
   const values = () => ({
-    'sample.tuning': { [SLOW]: { version: 1, material: slow } },
+    'sample.tuning': { [SLOW]: { version: 1, tuning: slow } },
     prefab: { [CRATE]: JSON.parse(jsonOf(prefabJsonOf(registries, crate))) },
   });
 
@@ -92,7 +92,7 @@ describe('documents held by kind', () => {
   });
 
   it('are none for a kind another format read: a library is its own handle’s alone', () => {
-    const format = valueLibrary({ suffix: '.tuning.json', version: 1, values: {} });
+    const format = valueLibrary({ suffix: '.tuning.json', version: 1, key: 'tuning', values: {} });
     const foreign: Libraries = new Map([['sample.tuning', { format, documents: new Map([[SLOW, {}]]) }]]);
     expect(documentsOf(foreign, samples.tuningKind).size).toBe(0);
     expect(documentsOf(foreign, textureKind).size).toBe(0);
@@ -103,14 +103,14 @@ describe('documents held by kind', () => {
     const read = decodeLibraries(
       registries,
       {
-        'sample.tuning': { ...tunings, [FAST]: { version: 1, material: { ...slow, gain: 'loud' } } },
+        'sample.tuning': { ...tunings, [FAST]: { version: 1, tuning: { ...slow, gain: 'loud' } } },
         prefab: { [CRATE]: { ...prefab[CRATE], version: 1 } },
       },
       ['libraries'],
     );
     expect(faults(read)).toEqual([
       expect.stringMatching(/^libraries\.prefab\.crate\.version: written in format 1/),
-      expect.stringMatching(/^libraries\.sample\.tuning\.fast\.material\.gain: expected a finite number, found "loud"$/),
+      expect.stringMatching(/^libraries\.sample\.tuning\.fast\.tuning\.gain: expected a finite number, found "loud"$/),
     ]);
 
     const unknown = unwrap(decodeLibraries(registries, { 'probe.note': { n1: { version: 9 } } }, []), 'the libraries');

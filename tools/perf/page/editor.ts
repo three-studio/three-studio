@@ -4,7 +4,7 @@
  * handles `devtools.ts` declares on `window`.
  */
 
-import type { AssetId, EntityId, MaterialDef, SceneId } from '@three-studio/core';
+import type { AssetId, ComponentOfType, EntityId, SceneId } from '@three-studio/core';
 
 /** Which of the editor's handles the window has, and whether it believes it has the focus: 1 or 0 each. */
 export function editorHandles(): Record<string, number> {
@@ -625,7 +625,7 @@ export async function assetAction(
     | { kind: 'move'; path: string; folder: string }
     | { kind: 'renameFolder'; folder: string; name: string }
     | { kind: 'remove'; path: string }
-    | { kind: 'createMaterial'; name: string; id: AssetId; material: MaterialDef },
+    | { kind: 'createMaterial'; name: string; id: AssetId; material: ComponentOfType<'mesh'>['material'] },
 ): Promise<Record<string, number>> {
   const assets = window.__studioServices?.assets;
   if (!assets) throw new Error('no services');

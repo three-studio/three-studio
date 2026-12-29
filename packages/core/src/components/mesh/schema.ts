@@ -15,7 +15,7 @@ export const meshSchema = {
    * and it draws with its own, below. Linked, the rows below show and edit the
    * asset's values.
    */
-  materialId: { type: 'asset', label: 'Material', kind: 'material', separatorBefore: true },
+  materialId: { type: 'asset', label: 'Material', kind: 'material', emptyLabel: 'Embedded', separatorBefore: true },
   material: { type: 'object', label: 'Material', linkedBy: 'materialId', fields: materialFields },
 } as const satisfies Schema;
 

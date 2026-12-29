@@ -1,7 +1,8 @@
-import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import {
+  CACHE_DIR,
   assertDefined,
   createEntity,
   decodeScene,
@@ -50,6 +51,18 @@ export async function commandLine(registries: BackendRegistries = builtInRegistr
   const playerRoots = [root];
   const project = await createProject({ registries, playerRoots, onAssetsChanged: () => undefined }, 'Races', root);
 
+  async function runCommand(...args: string[]) {
+    const printed: string[] = [];
+    const said: string[] = [];
+    const status = await run(args, {
+      registries,
+      playerRoots,
+      print: (text) => void printed.push(text),
+      say: (text) => void said.push(text),
+    });
+    return { status, printed, said };
+  }
+
   return {
     registries,
     playerRoots,
@@ -59,16 +72,18 @@ export async function commandLine(registries: BackendRegistries = builtInRegistr
     /** Where a build goes: a folder beside the project, not made yet. */
     out: join(root, 'out'),
     /** Runs one command, and answers its status with each text it printed and each it said. */
-    async run(...args: string[]) {
-      const printed: string[] = [];
-      const said: string[] = [];
-      const status = await run(args, {
-        registries,
-        playerRoots,
-        print: (text) => void printed.push(text),
-        say: (text) => void said.push(text),
-      });
-      return { status, printed, said };
+    run: runCommand,
+    /**
+     * The build it makes of what git keeps of the project, in another place, as
+     * a CI does: where it is, and the copies made on the way.
+     */
+    async buildCheckout(...options: string[]) {
+      const checkout = join(root, 'runner', 'work');
+      await cp(project.path, checkout, { recursive: true, filter: (path) => basename(path) !== CACHE_DIR });
+      const built = join(root, 'runner', 'out');
+      const { status, said } = await runCommand('build', checkout, '--out', built, ...options);
+      if (status !== 0) throw new Error(`the checkout did not build: ${said.join('\n')}`);
+      return { built, copies: Object.keys(await contentsOf(join(checkout, CACHE_DIR, 'imported'))) };
     },
     /** Puts one more entity in the project's scene, holding these components. */
     async place(...components: ComponentDoc[]): Promise<void> {
@@ -96,4 +111,9 @@ export async function contentsOf(folder: string): Promise<Record<string, string>
   const entries = await readdir(folder, { recursive: true, withFileTypes: true }).catch(() => []);
   const files = entries.filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name));
   return Object.fromEntries(await Promise.all(files.map(async (file) => [relative(folder, file), await readFile(file, 'latin1')] as const)));
+}
+
+/** What a build ships, by path, less the hash in each file's name. */
+export async function shippedIn(built: string): Promise<string[]> {
+  return Object.keys(await contentsOf(built)).map((path) => path.replace(/\.[0-9a-f]{8}(?=[./])/, '')).sort();
 }

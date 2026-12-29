@@ -76,7 +76,7 @@ export const materialKind = defineAssetKind({
   plural: 'Materials',
   order: 30,
   settings: materialSettings,
-  library: valueLibrary({ suffix: '.material.json', version: MATERIAL_ASSET_VERSION, values: materialFields }),
+  library: valueLibrary({ suffix: '.material.json', version: MATERIAL_ASSET_VERSION, key: 'material', values: materialFields }),
 });
 
 export const prefabKind = defineAssetKind({

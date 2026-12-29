@@ -5,12 +5,11 @@ import { promisify } from 'node:util';
 import {
   ASSETS_DIR,
   CACHE_DIR,
+  assertDefined,
   createAssetId,
-  createMaterial,
   decodeAssetSnapshot,
   formatDiagnostics,
   isRecord,
-  materialKind,
   readAssetManifest,
   writeDocument,
   type AssetDelta,
@@ -20,6 +19,7 @@ import {
   ASSETS,
   SECOND_SCENE,
   assetTextures,
+  plainMaterial,
   repaintAssetTexture,
   writeAssetTexture,
   writeAssetsProject,
@@ -177,8 +177,10 @@ export async function ipcBytes(path: string, subject: Subject): Promise<Bytes> {
   const renamedTo = `${basename(subject.folder)}-renamed`;
   const renameFolder = await toldBy(() => project.renameAssetFolder(subject.folder, renamedTo));
   await project.renameAssetFolder(posix.join(posix.dirname(subject.folder), renamedTo), basename(subject.folder));
-  const text = writeDocument(builtInRegistries(), materialKind, createMaterial());
-  const created = await toldBy(() => project.createDocument(materialKind.id, MATERIAL, text, createAssetId()));
+  const registries = builtInRegistries();
+  const kind = assertDefined(registries.assetKinds.get('material'), 'the material kind');
+  const text = writeDocument(registries, kind, plainMaterial());
+  const created = await toldBy(() => project.createDocument(kind.id, MATERIAL, text, createAssetId()));
   await project.removeAsset(MATERIAL_PATH);
   return { list, move, renameFolder, createMaterial: created };
 }
@@ -391,7 +393,7 @@ async function measureEditor(
       moves.push(await ms({ kind: 'move', path: landedAt(subject), folder: folderOf(subject.asset) }));
       renames.push(await ms({ kind: 'renameFolder', folder: subject.folder, name: basename(renamedTo) }));
       renames.push(await ms({ kind: 'renameFolder', folder: renamedTo, name: basename(subject.folder) }));
-      creations.push(await ms({ kind: 'createMaterial', name: MATERIAL, id: createAssetId(), material: createMaterial() }));
+      creations.push(await ms({ kind: 'createMaterial', name: MATERIAL, id: createAssetId(), material: plainMaterial() }));
       await ms({ kind: 'remove', path: MATERIAL_PATH });
     }
     const imports: TimedImport[] = [];

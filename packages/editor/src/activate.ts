@@ -21,7 +21,7 @@ import type { Command } from './commands/command';
 import { DEVICE_COMMANDS } from './commands/deviceCommands';
 import { EDIT_COMMANDS } from './commands/editCommands';
 import { EXPORT_COMMANDS } from './commands/exportCommands';
-import { MODEL_COMMANDS } from './commands/modelCommands';
+import { MODEL_COMMANDS, unpackModelSection } from './commands/modelCommands';
 import { PLAY_COMMANDS } from './commands/playCommands';
 import { PREFAB_COMMANDS } from './commands/prefabCommands';
 import { PROJECT_COMMANDS } from './commands/projectCommands';
@@ -151,7 +151,7 @@ export function activateEditor(registries: EditorRegistries): Disposable {
   return combineDisposables([
     ...COMMANDS.map((command) => registries.commands.register(command)),
     ...MENU_BAR.map((menu) => registries.menuBar.register(menu)),
-    ...MENU_SECTIONS.map((section) => registries.menuSections.register(section)),
+    ...[...MENU_SECTIONS, unpackModelSection].map((section) => registries.menuSections.register(section)),
     ...TOOLBAR_ITEMS.map((item) => registries.toolbar.register(item)),
     ...KERNEL_SETTINGS_CATEGORIES.map((category) => registries.settingsCategories.register(category)),
     ...KERNEL_PANELS.map((panel) => registries.panels.register(panel)),

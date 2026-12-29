@@ -531,8 +531,7 @@ function assetFieldPlugin(
       value: args.value,
       viewProps: args.viewProps,
       kind: args.params.assetKind,
-      emptyLabel:
-        args.params.emptyLabel ?? (args.params.assetKind === 'material' ? 'Embedded' : 'None'),
+      emptyLabel: args.params.emptyLabel ?? 'None',
     }),
   };
 }

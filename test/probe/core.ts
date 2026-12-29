@@ -94,7 +94,7 @@ export const probeNoteKind = defineAssetKind({
   plural: 'Probe notes',
   order: 1000,
   settings: noteSettings,
-  library: valueLibrary({ suffix: '.probe-note.json', version: 1, values: noteValues }),
+  library: valueLibrary({ suffix: '.probe-note.json', version: 1, key: 'note', values: noteValues }),
 });
 
 /** Claims its double extension, which wins over the material importer's `.json`. */

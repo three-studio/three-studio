@@ -225,7 +225,7 @@ describe('the mesh\'s pane', () => {
         step,
       })),
       { kind: 'separator' },
-      { params: { view: 'asset', assetKind: 'material' }, path: ['materialId'], label: 'Material' },
+      { params: { view: 'asset', assetKind: 'material', emptyLabel: 'Embedded' }, path: ['materialId'], label: 'Material' },
       { kind: 'action', title: 'Save as Asset…' },
       { kind: 'action', title: 'Make Unique' },
       ...MATERIAL_ROWS,

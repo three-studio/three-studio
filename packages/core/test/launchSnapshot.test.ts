@@ -82,7 +82,7 @@ describe('a launch snapshot, as it is sent', () => {
       serializeScene(registries, original.entry.scene),
     );
     expect(wire.libraries).toEqual({
-      'sample.tuning': { [SLOW]: JSON.stringify({ version: 1, material: MUTED }) },
+      'sample.tuning': { [SLOW]: JSON.stringify({ version: 1, tuning: MUTED }) },
       prefab: { [CRATE]: expect.any(String) },
     });
     expect(wire.settings).toEqual(original.settings);
@@ -148,11 +148,11 @@ describe('a launch snapshot, decoded where it arrives and received with its docu
     const { entry, libraries } = sent();
     expect(() => received({ ...sent(), entry: { ...entry, sceneJson: '[]' } })).toThrow('Scene Level');
 
-    const loud = JSON.stringify({ version: 1, material: { ...MUTED, gain: 'loud' } });
+    const loud = JSON.stringify({ version: 1, tuning: { ...MUTED, gain: 'loud' } });
     const older = JSON.stringify({ ...JSON.parse(libraries['prefab']?.[CRATE] ?? '{}'), version: PREFAB_FORMAT_VERSION - 1 });
     const both = () => received({ ...sent(), libraries: { 'sample.tuning': { slow: loud }, prefab: { tree: older } } });
     expect(both).toThrow(`The launch's documents\nprefab.tree.version: written in format ${PREFAB_FORMAT_VERSION - 1}`);
-    expect(both).toThrow('\nsample.tuning.slow.material.gain: expected a finite number');
+    expect(both).toThrow('\nsample.tuning.slow.tuning.gain: expected a finite number');
     expect(() => received({ ...sent(), libraries: { prefab: { tree: '{ not json' } } })).toThrow(
       /^The launch's documents\nprefab\.tree: is not JSON/,
     );

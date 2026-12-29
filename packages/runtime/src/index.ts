@@ -6,10 +6,10 @@
  * this barrel: the package exports one entry point, so anything a consumer is meant
  * to reach has to be named here.
  *
- * Re-exports are explicit rather than `export *` on purpose. Two names collide
- * across modules — `Behaviour` (the script base class in `scripting/ScriptApi`, the
- * component-behaviour interface in `behaviour/Behaviour`) and `isVisibleInHierarchy` —
- * and a star re-export would silently drop one side of each.
+ * Re-exports are explicit rather than `export *` on purpose. One name collides
+ * across modules — `Behaviour`, the script base class in `scripting/ScriptApi` and
+ * the component-behaviour interface in `behaviour/Behaviour` — and a star re-export
+ * would silently drop one side of it.
  */
 
 import { ENGINE_VERSION } from '@three-studio/core';
@@ -58,7 +58,7 @@ export { Game } from './game/Game';
 export type { GameOptions, GameView, SceneLoad, SceneSource } from './game/Game';
 export { ENTITY_ID_KEY, SceneBinder } from './SceneBinder';
 export type { SceneBinderOptions } from './SceneBinder';
-export { isVisibleInHierarchy } from './MeshBatcher';
+export { isVisibleInHierarchy } from './systems/identity';
 export { Reconciler } from './Reconciler';
 export type { EntityView } from './Reconciler';
 

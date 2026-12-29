@@ -22,7 +22,7 @@ describe('check', () => {
     for (const checkout of checkouts) await cp(project.path, checkout, { recursive: true, filter: (path) => !path.endsWith(CACHE_DIR) });
     const [checked = '', unchecked = ''] = checkouts;
 
-    expect(await run('check', checked)).toEqual({ status: 0, printed: ['4 scenes, 13 assets, 2 programs: no error.'], said: [] });
+    expect(await run('check', checked)).toEqual({ status: 0, printed: ['4 scenes, 10 assets, 2 programs: no error.'], said: [] });
     expect(await contentsOf(join(checked, CACHE_DIR, 'imported'))).toEqual({});
 
     for (const checkout of checkouts) expect((await run('build', checkout, '--out', join(checkout, '..', `${checkout}-out`))).status).toBe(0);
@@ -32,8 +32,8 @@ describe('check', () => {
   it.each<[what: string, broken: (cli: Whole) => Promise<unknown>, found: readonly (string | RegExp)[]]>([
     [
       'a scene it cannot read whole, which opening the project would not say',
-      ({ at }) => edited(at('scenes/Yard.scene.json'), '"castShadow": true', '"castShadow": "yes"'),
-      [/^Error: scenes\/Yard\.scene\.json could not be read:\n {2}components\.\S+castShadow: expected true or false/],
+      ({ at }) => edited(at('scenes/Yard.scene.json'), '"strength": 1', '"strength": "loud"'),
+      [/^Error: scenes\/Yard\.scene\.json could not be read:\n {2}components\.\S+strength: expected a finite number/],
     ],
     [
       'a scene file that is no scene',
@@ -52,11 +52,11 @@ describe('check', () => {
     ],
     [
       'a document it cannot read',
-      ({ at }) => edited(at('assets/materials/Brickwork.material.json'), /"roughness": [\d.]+/, '"roughness": "shiny"'),
-      [/^Error: assets\/materials\/Brickwork\.material\.json could not be read:\n {2}\S*roughness: /],
+      ({ at }) => edited(at('assets/tunings/Slow.tuning.json'), '"gain": 1', '"gain": "loud"'),
+      [/^Error: assets\/tunings\/Slow\.tuning\.json could not be read:\n {2}\S*gain: /],
     ],
     [
-      'an asset a scene names through a prefab and its material, that is not there',
+      'an asset a scene names through a prefab, that is not there',
       async ({ at }) => {
         await rm(at('assets/textures/brick.png'));
         await rm(at('assets/textures/brick.png.meta.json'));
@@ -64,7 +64,7 @@ describe('check', () => {
       [/^Error: scenes\/main\.scene\.json names the asset \S+, which is not in the project\.$/],
     ],
     [
-      'the asset a document of a module’s kind names, that is not there',
+      'the asset a scene names through a prefab and the document it links, that is not there',
       async ({ at }) => {
         await rm(at('assets/signals/drone.signal'));
         await rm(at('assets/signals/drone.signal.meta.json'));
@@ -136,7 +136,7 @@ describe('check', () => {
         'Warning: scenes/Yard.scene.json uses sparks.emitter, which this version does not know: nothing of it is checked.',
         'Warning: assets/textures/spare.png had no sidecar and was given a new id: commit its .meta.json.',
         'Warning: assets/programs/Bob.program:2 — odd step',
-        '4 scenes, 13 assets, 2 programs: no error, 3 warnings.',
+        '4 scenes, 10 assets, 2 programs: no error, 3 warnings.',
       ],
       said: [],
     });

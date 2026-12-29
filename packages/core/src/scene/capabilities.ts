@@ -1,4 +1,3 @@
-import { hasComponent } from './components';
 import type { EntityId } from '../ids';
 import { prefabInstanceOf, splitInstancedId } from './prefab';
 import type { SceneDoc } from './schema';
@@ -32,9 +31,7 @@ export type EntityCapability =
   | 'toggleLock'
   | 'group'
   | 'makePrefab'
-  | 'unpackPrefab'
-  /** Turn an imported model into one entity per node of its file. */
-  | 'unpackModel';
+  | 'unpackPrefab';
 
 const ALL: readonly EntityCapability[] = [
   'translate',
@@ -49,7 +46,6 @@ const ALL: readonly EntityCapability[] = [
   'group',
   'makePrefab',
   'unpackPrefab',
-  'unpackModel',
 ];
 
 /** Refused to a locked entity: everything that moves it or makes it go away. */
@@ -60,7 +56,6 @@ const LOCKED_DENIES: readonly EntityCapability[] = [
   'delete',
   'reparent',
   'group',
-  'unpackModel',
 ];
 
 /**
@@ -78,9 +73,6 @@ const PRODUCED_DENIES: readonly EntityCapability[] = [
   'group',
   'makePrefab',
   'toggleLock',
-  // Unpacking writes a dozen entities where the prefab produces one. The next
-  // expansion rebuilds the instance from the asset and they are simply gone.
-  'unpackModel',
 ];
 
 /**
@@ -105,9 +97,6 @@ export function capabilitiesOf(scene: SceneDoc, id: EntityId): ReadonlySet<Entit
   // it inside itself.
   if (prefabInstanceOf(scene, id) === undefined) allowed.delete('unpackPrefab');
   else allowed.delete('makePrefab');
-
-  // There is nothing to take apart without a file to take apart.
-  if (!hasComponent(scene, id, 'model')) allowed.delete('unpackModel');
 
   return allowed;
 }

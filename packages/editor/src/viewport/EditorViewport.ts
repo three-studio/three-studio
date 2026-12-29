@@ -245,12 +245,13 @@ export class EditorViewport {
     // to, and an object outside the graph never gets one.
     projection.transformGizmo.add(this.gizmo.helper, this.gizmo.pivotObject, this.gizmo.readoutObject);
 
+    const { camera } = this;
     const canvas = this.view.editView.canvas;
     this.surface = {
-      camera: this.camera,
+      camera,
       setGizmo: (mode) => state.setGizmo(mode),
       pick: (pointer) =>
-        this.picker.pick(pointer.clientX, pointer.clientY, canvas.getBoundingClientRect(), this.camera) ?? null,
+        this.picker.pick(pointer.clientX, pointer.clientY, canvas.getBoundingClientRect(), camera) ?? null,
       hit: (pointer) => this.hit(pointer),
       drawing: projection.toolDrawing,
     };

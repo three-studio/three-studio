@@ -12,8 +12,10 @@ import {
   type ModelNode,
 } from '@three-studio/core';
 import { modelShape } from '@three-studio/runtime';
-import { defineCommand, type Command } from './command';
+import type { MenuSection } from '../registries';
 import type { EditorServices } from '../services/services';
+import { HIERARCHY_ROW_MENU } from '../shell/menus';
+import { defineCommand, type Command } from './command';
 
 /*
  * Taking an imported model apart.
@@ -148,14 +150,17 @@ export const unpackModel = defineCommand({
   label: () => 'Unpack Model',
   writesScene: true,
   /**
-   * Three conditions the hierarchy was computing for itself, under the name
-   * `unpackable`. The last one is the one nobody would guess: a piece of an
+   * Refused where deleting is, for the same reasons: a locked entity keeps what
+   * it draws, and what this wrote in place of one a prefab produced would be
+   * gone at the next expansion, which builds the instance from the asset again.
+   *
+   * The last condition is the one nobody would guess: a piece of an
    * already-unpacked model carries a `model` component too, and there is
    * nothing left inside it to take apart — `nodePath` is what tells them apart.
    */
   can: (ctx) => {
     const entityId = ctx.selection.isSingle ? ctx.selection.primary : null;
-    if (entityId === null || !ctx.selection.can('unpackModel')) return false;
+    if (entityId === null || !ctx.selection.can('delete')) return false;
     return findComponent(ctx.services.documents.content(), entityId, 'model')?.nodePath === '';
   },
   run: async (ctx) => {
@@ -167,3 +172,17 @@ export const unpackModel = defineCommand({
 export const MODEL_COMMANDS: readonly Command[] = [
   unpackModel,
 ];
+
+/**
+ * Its row in the Hierarchy's menu, between an instance's overrides and Create
+ * Prefab. Left out rather than greyed, because it applies to almost nothing: an
+ * entity that still draws a whole file. Kept, greyed, while it only waits for
+ * Stop: a row that vanished at Play would say nothing about why.
+ */
+export const unpackModelSection: MenuSection = {
+  id: fixedId('menuSection', 'hierarchy.model'),
+  menu: HIERARCHY_ROW_MENU,
+  order: 40,
+  when: (ctx) => unpackModel.can(ctx) || unpackModel.waitsForStop(ctx),
+  entries: [unpackModel.id],
+};

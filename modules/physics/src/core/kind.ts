@@ -22,6 +22,7 @@ export const physicsMaterialKind = defineAssetKind({
   library: valueLibrary({
     suffix: '.physics-material.json',
     version: PHYSICS_MATERIAL_ASSET_VERSION,
+    key: 'material',
     values: physicsMaterialFields,
   }),
 });

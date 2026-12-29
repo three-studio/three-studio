@@ -10,6 +10,7 @@ import {
 import { defineDrawing, type Drawing } from './drawings';
 import { EntityObject } from './EntityObject';
 import type { SystemContext } from './systems/ComponentSystem';
+import { isVisibleInHierarchy } from './systems/identity';
 
 /**
  * Fewer than this and the bookkeeping costs more than the draw calls it saves.
@@ -78,32 +79,6 @@ interface Member {
 
 /** What no `placed` is: a slot just handed out holds the identity until the next draw writes it. */
 const UNWRITTEN = -1;
-
-/**
- * Whether the author wants this mesh drawn — which is a different question from
- * whether its own `visible` flag is set.
- *
- * The mesh's own flag is ours: joining a batch hides it, because the batch
- * draws it instead. Asking about it here is a loop — the batch hides its
- * members, the next regroup sees them hidden and drops the group, disposing the
- * batch, which unhides them, and the one after that builds it again. That ran
- * twice a frame while a slider was dragged, and freeing GPU buffers under a
- * frame still being encoded is what surfaced as `setIndexBuffer: parameter 1 is
- * not of type GPUBuffer`.
- *
- * The entity's own visibility lives on the container above it, so the walk
- * starts there. Three does not inherit `visible` into `matrixWorld`, so a mesh
- * under a hidden parent still reports one — the question has to be asked all
- * the way up rather than one level.
- */
-export function isVisibleInHierarchy(mesh: Object3D): boolean {
-  let current: Object3D | null = mesh.parent;
-  while (current) {
-    if (!current.visible) return false;
-    current = current.parent;
-  }
-  return true;
-}
 
 /**
  * Draws meshes that share a geometry and a material in one call.

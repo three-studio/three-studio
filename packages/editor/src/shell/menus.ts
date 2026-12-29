@@ -2,7 +2,6 @@ import { fixedId, splitInstancedId, type MenuId } from '@three-studio/core';
 import type { MenuEntry } from '@three-studio/ui';
 import type { EditorContext } from '../commands/command';
 import { addEmpty, deleteSelected, duplicate, group, openCommandPalette, redo, rename, save, undo } from '../commands/editCommands';
-import { unpackModel } from '../commands/modelCommands';
 import { keepTuning } from '../commands/playCommands';
 import {
   applyPrefabOverrides,
@@ -222,16 +221,6 @@ export const MENU_SECTIONS: readonly MenuSection[] = [
     order: 30,
     when: prefabHost,
     entries: [applyPrefabOverrides.id, revertPrefabOverrides.id, unpackPrefab.id, createPrefab.id],
-  },
-  {
-    // Left out rather than greyed, because it applies to almost nothing: an
-    // entity that still draws a whole file. Kept, greyed, while it only waits
-    // for Stop: a row that vanished at Play would say nothing about why.
-    id: fixedId('menuSection', 'hierarchy.model'),
-    menu: HIERARCHY_ROW_MENU,
-    order: 40,
-    when: (ctx) => unpackModel.can(ctx) || unpackModel.waitsForStop(ctx),
-    entries: [unpackModel.id],
   },
   {
     id: fixedId('menuSection', 'hierarchy.prefab'),

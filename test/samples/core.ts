@@ -268,7 +268,7 @@ export const tuningKind = defineAssetKind({
   plural: 'Tunings',
   order: 910,
   settings: {},
-  library: valueLibrary({ suffix: '.tuning.json', version: 1, values: tuningValues }),
+  library: valueLibrary({ suffix: '.tuning.json', version: 1, key: 'tuning', values: tuningValues }),
 });
 
 class TuningImporter extends AssetImporter<TuningSettings> {
