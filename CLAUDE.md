@@ -95,18 +95,23 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   peut changer d'un asset — les matériaux d'un modèle — est sa copie ; géométrie et images sont
   partagées, en lecture seule.
   Un type d'asset dit comment ses fichiers se chargent par un lecteur (`defineAssetLoader`, dans
-  `RuntimeRegistries.assetLoaders`), avec lequel une valeur se tient, typée (`cache.hold(lecteur, id)`) ; un type de
+  `RuntimeRegistries.assetLoaders`) : comment un fichier devient une valeur, ce qu'elle pèse, comment on la libère. Une
+  valeur se tient avec lui, typée (`cache.hold(lecteur, id)`) — `holdModel` et `holdTexture` passent par là —, et `landed`
+  la donne aussitôt si elle est déjà là. Ce qui ne lit qu'un format rare est un `import()` du lecteur. Un type de
   bibliothèque n'en a pas : ses assets partent en documents, et un build n'a pas leur fichier.
 - **Une scène tourne dans un monde.** La vue d'édition est un `World` qui ne simule rien ; Play, un device et
-  le player font tourner un `World` en jeu. Ses phases sont fixes (`update`, `fixed`, `lateUpdate`,
-  `renderPrep`) et le noyau tient le pas fixe ; ce qui simule est un sous-système enregistré
+  le player font tourner un `World` en jeu. Ses phases sont fixes (`update`, `fixed`, `lateUpdate`)
+  et le noyau tient le pas fixe ; ce qui simule est un sous-système enregistré
   (`RuntimeRegistries.subsystems`), avec ses diagnostics et son accesseur (`physicsOf(world)`), jamais un
   champ du monde ni un contexte fourre-tout. Il déclare son rang (`order`), dans lequel les sous-systèmes se
   construisent, montent et démarrent — un module s'enregistre après le noyau, l'ordre d'enregistrement ne dit
   donc rien —, et sa place dans chaque phase où elle compte (`phases` ; à égalité, le rang décide).
   Ce qu'un sous-système doit démarrer avant son premier composant se dit par `prepare` : la scène qui en tient un
   l'attend en se chargeant, et un composant que rien n'annonçait retient les frames du monde jusque-là.
-  `runtime/src/world/` ne nomme aucun type de composant, ce que `test/architecture.test.ts` vérifie, et ce que
+  Un monde se dessine par `RenderHost.drawWorld`, qui le parcourt une seule fois par frame : l'objet d'une entité
+  (`EntityObject`) garde la pose de son dernier parcours et passe ce qui n'a pas bougé.
+  `runtime/src/world/` et ce qui dessine un document — le binder, le reconciler, l'arène, le cache d'assets — ne nomment
+  aucun type de composant ni d'asset, ce que `test/architecture.test.ts` vérifie, et ce que
   le code du runtime alloue par frame tient dans un budget, ce que `worldAllocations.test.ts` vérifie.
 - **Un monde en jeu tient son propre document.** `spawn`, `instantiate`, `destroy`, `putComponent`,
   `deleteComponent` et `setAssetValues` le changent et marquent ce qu'ils touchent ; une seule passe par
@@ -139,6 +144,15 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   un diagnostic, et un switch l'est avant de quitter la scène active.
   Son hôte le tient suspendu (`setSuspended`) quand Play est en pause ou que personne ne regarde la page, et chaque
   sous-système l'apprend : ce qui continue entre deux frames, un son, s'arrête avec elles.
+- **Ce qui dessine à côté des systèmes s'enregistre.** Un dessin (`defineDrawing`, `RuntimeRegistries.drawings`) est fait
+  avec chaque monde, la vue d'édition comprise : il entend un document synchronisé, une visibilité qui change, une
+  bibliothèque, un asset rechargé, la préparation d'une frame, et dit quel objet un rayon a touché. Systèmes et dessins
+  reçoivent le même contexte (`SystemContext`), fait une fois par monde ; ce qui est à une fonctionnalité s'y lit par son
+  accesseur (`materialsOf(ctx)`, `batchesOf(ctx)`, `sunOf(ctx)`), et une fonctionnalité de plus n'y ajoute aucun champ. Le
+  fond, la lumière d'environnement et le brouillard se prennent (`ctx.slots.fog.claim`), comme la vue d'une caméra
+  (`ctx.cameras.claim`) : une prise est dessinée, celle de la scène active d'abord, et les autres sont dites une fois. La
+  première scène d'un projet vient des parties core (`CoreRegistries.starters`). Un module dessine sans toucher au noyau,
+  ce que `test/probe.test.ts` vérifie.
 - **Une frame se dessine en couches.** Chaque vue — la vue d'édition, le jeu, l'aperçu d'import, le player, le launcher —
   dessine par son `RenderHost` : la passe 3D d'une scène par une caméra, par la pile de post-traitement quand elle porte un
   effet et sinon par `renderer.render` comme avant ; puis la scène posée par-dessus ; puis les couches d'écran du monde montré

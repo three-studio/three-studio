@@ -2,31 +2,44 @@ import {
   checked,
   checks,
   combineDisposables,
+  assertDefined,
   decodeJson,
   documentsOf,
+  fixedId,
   idMapOf,
   isAssetId,
   recordDecoder,
   unwrap,
   type AssetId,
   type Disposable,
+  type EntityId,
 } from '@three-studio/core';
 import {
+  ComponentSystem,
+  ENTITY_ID_KEY,
   defineAssetLoader,
+  defineDrawing,
+  defineSystem,
+  isVisibleInHierarchy,
   type AssetHold,
   type BehaviourDefinition,
   type BundleLoaderDefinition,
   type ComponentBehaviour,
+  type Drawing,
   type RuntimeRegistries,
+  type SlotClaim,
+  type SystemContext,
+  type SystemHandle,
   type World,
 } from '@three-studio/runtime';
-import type { Object3D } from 'three/webgpu';
+import { FogExp2, Mesh, MeshBasicNodeMaterial, RingGeometry, SphereGeometry, type Fog, type Intersection, type Object3D } from 'three/webgpu';
 // Its own core part, as a module imports `@three-studio/<id>/core`.
-import { probeCueKind, probeNoteKind, probeSignType, probeTapeKind, type ProbeSign } from './core';
+import { probeBuoyType, probeCueKind, probeNoteKind, probeSignType, probeTapeKind, type ProbeBuoy, type ProbeSign } from './core';
 
 /*
- * The probe's runtime part, as a module writes it: how its files load, and what
- * its component does in a world, against the runtime's entry point alone.
+ * The probe's runtime part, as a module writes it: how its files load, what its
+ * components draw and do in a world, and what it draws beside them, against the
+ * runtime's entry point alone.
  */
 
 /** The text of the file at `url`. */
@@ -96,8 +109,91 @@ const signBehaviour: BehaviourDefinition = {
   create: ({ component, object }, world) => (component.type === 'probeSign' ? new Sign(component, object, world) : null),
 };
 
+/** What a buoy draws, and the fog it brings while it brings one. */
+interface BuoyHandle extends SystemHandle {
+  readonly ball: Mesh<SphereGeometry, MeshBasicNodeMaterial>;
+  readonly fog: SlotClaim<Fog | FogExp2> | null;
+}
+
+class BuoySystem extends ComponentSystem<ProbeBuoy, BuoyHandle> {
+  mount(entityId: EntityId, { color, haze }: ProbeBuoy, ctx: SystemContext): BuoyHandle {
+    const ball = new Mesh(new SphereGeometry(0.5, 8, 4), new MeshBasicNodeMaterial({ color }));
+    ball.userData[ENTITY_ID_KEY] = entityId;
+    wavesOf(ctx).add(ball);
+    return { objects: [ball], ball, fog: haze === 0 ? null : ctx.slots.fog.claim(ball, new FogExp2(color, haze)) };
+  }
+
+  patch(): 'remount' {
+    return 'remount';
+  }
+
+  unmount({ ball, fog }: BuoyHandle, ctx: SystemContext): void {
+    wavesOf(ctx).delete(ball);
+    fog?.dispose();
+    ctx.arena.retire(ball.geometry);
+    ctx.arena.retire(ball.material);
+  }
+}
+
+/** A ring on the ground under each buoy, wherever it is drawn: no entity's, and a click on one is on its buoy. */
+class Waves implements Drawing {
+  private readonly rings = new Map<Object3D, Mesh>();
+  private readonly shape = new RingGeometry(0.6, 0.8).rotateX(-Math.PI / 2);
+  private readonly look = new MeshBasicNodeMaterial();
+
+  constructor(private readonly ctx: SystemContext) {}
+
+  add(ball: Object3D): void {
+    const ring = new Mesh(this.shape, this.look);
+    ring.name = 'Probe wave';
+    this.rings.set(ball, ring);
+    this.ctx.root.add(ring);
+  }
+
+  delete(ball: Object3D): void {
+    this.rings.get(ball)?.removeFromParent();
+    this.rings.delete(ball);
+  }
+
+  /** After the world was walked: each ball is where it will be drawn, and a ring moved now is composed now. */
+  renderPrep(): void {
+    for (const [ball, ring] of this.rings) {
+      ring.visible = isVisibleInHierarchy(ball);
+      ring.position.setFromMatrixPosition(ball.matrixWorld).setY(0);
+      ring.updateMatrixWorld();
+    }
+  }
+
+  objectAt({ object }: Intersection): Object3D | undefined {
+    return [...this.rings].find(([, ring]) => ring === object)?.[0];
+  }
+
+  dispose(): void {
+    for (const ball of [...this.rings.keys()]) this.delete(ball);
+    this.shape.dispose();
+    this.look.dispose();
+  }
+}
+
+/** Each world's waves, by what its systems are handed. */
+const made = new WeakMap<SystemContext, Waves>();
+
+const wavesOf = (ctx: SystemContext): Waves => assertDefined(made.get(ctx), 'the probe\'s waves of this world');
+
+const waves = defineDrawing({
+  id: fixedId('drawing', 'probe.waves'),
+  order: 100,
+  create: (ctx) => {
+    const drawn = new Waves(ctx);
+    made.set(ctx, drawn);
+    return drawn;
+  },
+});
+
 export function activate(registries: RuntimeRegistries): Disposable {
   return combineDisposables([
+    registries.systems.register(defineSystem(probeBuoyType.id, () => new BuoySystem())),
+    registries.drawings.register(waves),
     registries.assetLoaders.register(tapeLoader),
     registries.bundleLoaders.register(cueLoader),
     registries.behaviours.register(signBehaviour),

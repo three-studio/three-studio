@@ -28,11 +28,12 @@ import {
   type BuildProfile,
   type EntityTemplate,
   type Libraries,
+  type SceneDoc,
   createEntity,
-
   fixedId,
   noOverrides,
   readSettings,
+  removeSubtree,
   renderingShadows,
   writeSettings,
 } from '@three-studio/core';
@@ -52,7 +53,7 @@ import { createProject, type BackendRegistries } from '@three-studio/project';
 import type { MenuEntry } from '@three-studio/ui';
 import { AssetCache, Game, NULL_ASSET_RESOLVER, StudioTime, World, activateRuntime, loadBundles } from '@three-studio/runtime';
 import { createElement, isValidElement, type ReactNode } from 'react';
-import { Group, PerspectiveCamera, Vector3 } from 'three/webgpu';
+import { Color, Group, PerspectiveCamera, Vector3 } from 'three/webgpu';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { builtInRegistries as backendRegistries } from '../apps/desktop/test/registries';
@@ -64,6 +65,9 @@ import { paletteEntries } from '../packages/editor/src/shell/palette';
 import { PanelContext, panelOptions } from '../packages/editor/src/shell/panel';
 import { commandSnapshot, toolbarItems } from '../packages/editor/src/shell/toolbars';
 import { builtInRegistries, sampledRegistries } from '../packages/editor/test/registries';
+import { editViewOf, played } from '../packages/editor/test/editRig';
+import { CENTRE, RECT } from '../packages/editor/test/overlayRig';
+import { Picker } from '../packages/editor/src/viewport/Picker';
 import { GameOverlays } from '../packages/editor/src/viewport/worldOverlays';
 import { viewState } from '../packages/editor/src/viewport/viewState';
 import { StageContext } from '../packages/editor/src/panels/stage';
@@ -98,6 +102,7 @@ import { noteWritten, writeNote } from './probe/host-api';
 import {
   activate as activateProbeCore,
   probeCueKind,
+  probeBuoyType,
   probeLevel,
   probeMarks,
   probeNoteKind,
@@ -683,6 +688,72 @@ describe('a module where a world runs', () => {
     activateProbeCore(registries);
     activateProbeRuntime(registries);
     expect(registries.behaviours.values().map(({ id }) => id)).toEqual(['probeSign', 'sample.runner', 'sample.beacon']);
+  });
+});
+
+describe('a module that draws', () => {
+  const buoy = createEntity('Buoy', [{ ...probeBuoyType.create(), color: '#0088ff', haze: 0.2 }]);
+  buoy.entity.transform.position = [3, 2, 0];
+  const scene = sceneWith([buoy]);
+
+  /** The scene in a world of the window's, its edit view's or the game's, and how each is moved, emptied and drawn. */
+  const VIEWS = {
+    async 'the edit view'() {
+      const registries = withProbe();
+      const services = testServices({ registries });
+      services.documents.load(scene);
+      const { projection, follow } = editViewOf(registries, services);
+      onTestFinished(() => projection.world.dispose());
+      const edit = async (change: (draft: SceneDoc) => void) => {
+        services.documents.mutate('Change', change);
+        await follow();
+      };
+      return {
+        world: projection.world,
+        move: (x: number) => edit((draft) => void (assertDefined(draft.entities.get(buoy.entity.id), 'the buoy').transform.position = [x, 2, 0])),
+        remove: () => edit((draft) => void removeSubtree(draft, buoy.entity.id)),
+      };
+    },
+    async Play() {
+      const registries = withProbe();
+      const assets = new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 });
+      const world = await played(scene, { registries, assets, libraries: new Map(), settings: noOverrides() });
+      return {
+        world,
+        // As a script does: the object itself, never the document.
+        move: async (x: number) => void assertDefined(world.binder.getObject(buoy.entity.id), 'the buoy').position.setX(x),
+        remove: async () => {
+          world.destroy(buoy.entity.id);
+          world.frame(1 / 60);
+        },
+      };
+    },
+  };
+
+  it.each(['the edit view', 'Play'] as const)('is drawn in %s with the ring that follows it and the fog it claims, all three gone with it', async (view) => {
+    const { world, move, remove } = await VIEWS[view]();
+    const ring = () => world.binder.root.getObjectByName('Probe wave');
+    const under = () => ring()?.getWorldPosition(new Vector3()).toArray();
+
+    world.prepareDraw();
+    expect(world.scene.fog).toMatchObject({ density: 0.2, color: new Color('#0088ff') });
+    expect(under()).toEqual([3, 0, 0]);
+
+    await move(5);
+    world.prepareDraw();
+    expect(under()).toEqual([5, 0, 0]);
+
+    // A click on the ring, seen from right above its edge, is one on the buoy.
+    const above = new PerspectiveCamera();
+    above.position.set(5.7, 1, 0);
+    above.lookAt(5.7, 0, 0);
+    above.updateMatrixWorld();
+    expect(new Picker(world.binder).pick(CENTRE.x, CENTRE.y, RECT, above)).toBe(buoy.entity.id);
+
+    await remove();
+    world.prepareDraw();
+    expect(ring()).toBeUndefined();
+    expect(world.scene.fog).toBeNull();
   });
 });
 

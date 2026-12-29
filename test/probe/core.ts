@@ -16,8 +16,8 @@ import {
 /*
  * The probe's core part, as a module writes it — against core's entry point
  * alone —: two settings of its own, in a category of its own, three asset kinds
- * with their importers and a component type, which the kernel reads, writes and
- * shows without naming any of them. `test/probe.test.ts` checks each.
+ * with their importers and two component types, which the kernel reads, writes
+ * and shows without naming any of them. `test/probe.test.ts` checks each.
  */
 
 export const PROBE_CATEGORY = fixedId('settingsCategory', 'probe');
@@ -65,6 +65,14 @@ const signSchema = {
 
 export type ProbeSign = Component<'probeSign', Infer<typeof signSchema>>;
 
+/** A buoy's fields: its colour, and how thick a fog of that colour it brings, none at 0. */
+const buoySchema = {
+  color: { type: 'color', label: 'Colour', default: '#ff8800' },
+  haze: { type: 'number', label: 'Haze', default: 0, min: 0, max: 1, step: 0.01 },
+} as const satisfies Schema;
+
+export type ProbeBuoy = Component<'probeBuoy', Infer<typeof buoySchema>>;
+
 // Its lines of the asset kinds and of the component types, written where each is defined.
 declare module '@three-studio/core' {
   interface AssetKinds {
@@ -74,6 +82,7 @@ declare module '@three-studio/core' {
   }
   interface ComponentTypes {
     probeSign: ProbeSign;
+    probeBuoy: ProbeBuoy;
   }
 }
 
@@ -145,6 +154,17 @@ export const probeSignType = defineComponent({
   addable: true,
 });
 
+/** A buoy, which draws, where a sign only speaks. */
+export const probeBuoyType = defineComponent({
+  id: 'probeBuoy',
+  label: 'Probe Buoy',
+  order: 1010,
+  version: 1,
+  schema: buoySchema,
+  runtime: true,
+  addable: true,
+});
+
 export function activate(registries: CoreRegistries): Disposable {
   return combineDisposables([
     registries.settings.register(probeLevel),
@@ -157,5 +177,6 @@ export function activate(registries: CoreRegistries): Disposable {
     registries.assetKinds.register(probeCueKind),
     registries.importers.register(new ProbeCueImporter()),
     registries.components.register(probeSignType),
+    registries.components.register(probeBuoyType),
   ]);
 }
