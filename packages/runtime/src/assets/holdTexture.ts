@@ -36,8 +36,9 @@ export function holdTexture(cache: AssetCache, assetId: AssetId): TextureHold | 
   const image = cache.hold(imageLoader, assetId);
   const there = image.landed;
   // Of its class from the start: three picks how it sends a texture by it.
-  const texture = there?.clone() ?? (lightFormatOf(url, settings) === null ? new Texture() : new DataTexture());
-  if (there === null) applyTextureBaseline(texture, settings);
+  const texture = lightFormatOf(url, settings) === null ? new Texture() : new DataTexture();
+  applyTextureBaseline(texture, settings);
+  if (there !== null) takePixels(texture, there);
 
   let held = true;
   let landed = there !== null;
@@ -88,5 +89,8 @@ function takePixels(texture: Texture, master: Texture): void {
   texture.generateMipmaps = master.generateMipmaps;
   texture.flipY = master.flipY;
   texture.unpackAlignment = master.unpackAlignment;
-  texture.needsUpdate = true;
+  // Never `needsUpdate`, nor a clone, which sets it: it says the image changed
+  // too, and three would send it again to the copy every texture of it shares —
+  // each image of a scene at every Play.
+  texture.version++;
 }

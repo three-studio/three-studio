@@ -18,6 +18,13 @@ side by side that draw one geometry are the instances of one call, where three
 made a call for each. Three does it from r187 on, by lists its BatchedMesh keeps:
 drop the hunk with that version. packages/runtime/test/batchPatch.test.ts.
 
+The Textures, Info and getTextureCacheKey hunks (2026-12-29, three 0.185.1): the
+textures of one image share its copy on the GPU, freed with the last of them,
+where three sent and kept one for each. They are mrdoob/three.js#36168, merged
+the same day for r189, on r185's lines: drop them with that version. The fix it
+makes to batches and morphs is for code r185 does not have.
+packages/runtime/test/texturesPatch.test.ts.
+
 diff --git a/node_modules/three/examples/jsm/loaders/FBXLoader.js b/node_modules/three/examples/jsm/loaders/FBXLoader.js
 index 7a78f38..ea83a2f 100644
 --- a/node_modules/three/examples/jsm/loaders/FBXLoader.js
@@ -32,9 +39,22 @@ index 7a78f38..ea83a2f 100644
  			geoInfo.normal = this.parseNormals( geoNode.LayerElementNormal[ 0 ] );
  
 diff --git a/node_modules/three/build/three.webgpu.js b/node_modules/three/build/three.webgpu.js
-index 2e49079..763ce2c 100644
+index 2e49079..6826ff6 100644
 --- a/node_modules/three/build/three.webgpu.js
 +++ b/node_modules/three/build/three.webgpu.js
+@@ -31638,10 +31638,10 @@ class Info {
+ 	 *
+ 	 * @param {Texture} texture
+ 	 */
+-	createTexture( texture ) {
++	createTexture( texture, resource = texture ) { // patched: see Textures.updateTexture
+ 
+ 		const size = this._getTextureMemorySize( texture );
+-		this.memoryMap.set( texture, size );
++		this.memoryMap.set( resource, size );
+ 
+ 		this.memory.textures ++;
+ 		this.memory.total += size;
 @@ -32897,6 +32897,13 @@ class Bindings extends DataMap {
  
  							this.backend.destroySampler( binding );
@@ -60,7 +80,133 @@ index 2e49079..763ce2c 100644
  				this.backend.deleteBindGroupData( bindGroup );
  				this.delete( bindGroup );
  
-@@ -51101,6 +51112,7 @@ class NodeBuilder {
+@@ -34309,22 +34320,53 @@ class Textures extends DataMap {
+ 
+ 					}
+ 
+-					if ( textureData.isDefaultTexture === undefined || textureData.isDefaultTexture === true ) {
++					// patched: the textures of one image share its copy on the GPU, as from r189
++					const source = texture.source;
++					const nativeTextures = this.get( source );
++					const cacheKey = backend.getTextureCacheKey( texture, options );
++
++					let nativeTexture = nativeTextures[ cacheKey ];
++
++					if ( textureData.cacheKey !== cacheKey || textureData.sourceUuid !== source.uuid ) {
++
++						if ( textureData.initialized === true ) this._releaseTexture( texture );
++
++						if ( nativeTexture === undefined ) {
++
++							backend.createTexture( texture, options );
++
++							nativeTexture = { data: backend.get( texture ), version: - 1, usedTimes: 0 };
++							nativeTextures[ cacheKey ] = nativeTexture;
+ 
+-						backend.createTexture( texture, options );
++							this.info.createTexture( texture, nativeTexture );
+ 
++						} else {
++
++							backend.set( texture, nativeTexture.data );
++
++						}
++
++						nativeTexture.usedTimes ++;
++
++						textureData.sourceUuid = source.uuid;
++						textureData.nativeTextures = nativeTextures;
++						textureData.cacheKey = cacheKey;
+ 						textureData.isDefaultTexture = false;
+ 						textureData.generation = texture.version;
+ 
+ 					}
+ 
+-					if ( texture.source.dataReady === true ) backend.updateTexture( texture, options );
++					if ( nativeTexture.version !== source.version ) {
+ 
+-					const skipAutoGeneration = texture.isStorageTexture === true && texture.mipmapsAutoUpdate === false;
++						if ( source.dataReady === true ) {
+ 
+-					if ( options.needsMipmaps && texture.mipmaps.length === 0 && ! skipAutoGeneration ) {
++							backend.updateTexture( texture, options );
+ 
+-						backend.generateMipmaps( texture );
++							nativeTexture.version = source.version;
++
++						}
++
++						if ( options.needsMipmaps && texture.mipmaps.length === 0 ) backend.generateMipmaps( texture );
+ 
+ 					}
+ 
+@@ -34355,7 +34397,7 @@ class Textures extends DataMap {
+ 
+ 			//
+ 
+-			this.info.createTexture( texture );
++			if ( textureData.nativeTextures === undefined ) this.info.createTexture( texture );
+ 
+ 			//
+ 
+@@ -34565,13 +34607,7 @@ class Textures extends DataMap {
+ 
+ 			texture.removeEventListener( 'dispose', textureData.onDispose );
+ 
+-			// if a texture is not ready for use, it falls back to a default texture so it's possible
+-			// to use it for rendering. If a texture in this state is disposed, it's important to
+-			// not destroy/delete the underlying GPU texture object since it is cached and shared with
+-			// other textures.
+-
+-			const isDefaultTexture = textureData.isDefaultTexture;
+-			this.backend.destroyTexture( texture, isDefaultTexture );
++			this._releaseTexture( texture ); // patched
+ 
+ 			// delete cached bind groups so they don't point to destroyed textures
+ 
+@@ -34611,7 +34647,41 @@ class Textures extends DataMap {
+ 
+ 			this.delete( texture );
+ 
++		}
++
++	}
++
++	/**
++	 * patched: takes a texture off the copy it shows, which goes with the last of them.
++	 */
++	_releaseTexture( texture ) {
++
++		const { nativeTextures, cacheKey, isDefaultTexture } = this.get( texture );
++
++		if ( nativeTextures === undefined ) {
++
++			// if a texture is not ready for use, it falls back to a default texture so it's possible
++			// to use it for rendering. If a texture in this state is disposed, it's important to
++			// not destroy/delete the underlying GPU texture object since it is cached and shared with
++			// other textures.
++
++			this.backend.destroyTexture( texture, isDefaultTexture );
+ 			this.info.destroyTexture( texture );
++			return;
++
++		}
++
++		const nativeTexture = nativeTextures[ cacheKey ];
++
++		if ( -- nativeTexture.usedTimes > 0 ) {
++
++			this.backend.delete( texture );
++
++		} else {
++
++			this.backend.destroyTexture( texture );
++			this.info.destroyTexture( nativeTexture );
++			delete nativeTextures[ cacheKey ];
+ 
+ 		}
+ 
+@@ -51101,6 +51171,7 @@ class NodeBuilder {
  				bindGroup = new BindGroup( groupName, bindings );
  
  				bindingGroupsCache.set( cacheKey, bindGroup );
@@ -68,7 +214,30 @@ index 2e49079..763ce2c 100644
  
  			}
  
-@@ -85529,19 +85541,23 @@ class WebGPUBackend extends Backend {
+@@ -72431,6 +72502,22 @@ class WebGLBackend extends Backend {
+ 
+ 	// textures
+ 
++	/**
++	 * patched: what a texture must have in common with another of its image to share its copy on the GPU, as from r189.
++	 */
++	getTextureCacheKey( texture, options ) {
++
++		return [
++			options.width, options.height, options.depth,
++			texture.internalFormat, texture.format, texture.type, texture.normalized, texture.colorSpace,
++			texture.mipmaps.length, texture.generateMipmaps,
++			texture.premultiplyAlpha, texture.flipY,
++			texture.unpackAlignment, texture.wrapS, texture.wrapT, texture.wrapR,
++			texture.magFilter, texture.minFilter, texture.anisotropy, texture.compareFunction
++		].join();
++
++	}
++
+ 	/**
+ 	 * Creates a default texture for the given texture that can be used
+ 	 * as a placeholder until the actual texture is ready for usage.
+@@ -85529,19 +85616,23 @@ class WebGPUBackend extends Backend {
  
  			}
  
@@ -96,3 +265,24 @@ index 2e49079..763ce2c 100644
  
  			}
  
+@@ -85879,6 +85970,20 @@ class WebGPUBackend extends Backend {
+ 
+ 	}
+ 
++	/**
++	 * patched: what a texture must have in common with another of its image to share its copy on the GPU, as from r189.
++	 */
++	getTextureCacheKey( texture, options ) {
++
++		return [
++			options.width, options.height, options.depth,
++			texture.internalFormat, texture.format, texture.type, texture.normalized, texture.colorSpace,
++			texture.mipmaps.length, texture.generateMipmaps,
++			texture.premultiplyAlpha, texture.flipY
++		].join();
++
++	}
++
+ 	/**
+ 	 * Creates a default texture for the given texture that can be used
+ 	 * as a placeholder until the actual texture is ready for usage.
