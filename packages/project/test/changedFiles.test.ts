@@ -11,10 +11,12 @@ import {
 } from '@three-studio/core';
 import sharp from 'sharp';
 import { describe, expect, it, vi } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { hashFile } from '../src/assets/assetFiles';
 import { renameAssetFolder } from '../src/assets/assetMutations';
 import { applyAssetSettings } from '../src/assets/assetScan';
 import { assetsFolder, openAssets, sidecarOf, touch, write, writeAsset, type Opened } from './assetsFolder';
+import { ChordImporter } from './chords';
 import { builtInRegistries, sidecarText } from './registries';
 
 /*
@@ -26,6 +28,8 @@ import { builtInRegistries, sidecarText } from './registries';
  */
 
 const registries = builtInRegistries();
+samples.activate(registries);
+registries.importers.register(new ChordImporter());
 
 const open = (root: string): Promise<Opened> => openAssets(registries, root);
 
@@ -161,23 +165,24 @@ describe('a file changed on disk', () => {
 });
 
 /*
- * A glTF and an OBJ load the images beside them by their own references: a
- * texture repainted there changes nothing of the model's file, and the model
- * went on drawing the old one.
+ * A file may load others beside it by its own references, as a glTF does its
+ * images: a texture repainted there changes nothing of that file, and what is
+ * made of it went on drawing the old one.
  */
-describe('a texture repainted beside a model', () => {
-  const TEXTURE = 'models/pack/maps/wood.png';
+describe('a texture repainted beside an asset that names it', () => {
+  const TEXTURE = 'signals/pack/maps/wood.png';
+  const RISE = 'signals/pack/Rise.chord';
+  const FALL = 'signals/pack/Fall.chord';
 
-  /** A glTF, an OBJ and a GLB, the first two drawing one image, each asset by its path. */
+  /** Two chords made of one image, and one of none. */
   async function pack(root: string): Promise<Opened> {
     await write(root, TEXTURE, 'planks');
-    await write(root, 'models/pack/other.png', 'other');
-    await write(root, 'models/pack/Chair.gltf', JSON.stringify({ asset: { version: '2.0' }, images: [{ uri: 'maps/wood.png' }] }));
-    await write(root, 'models/pack/Table.obj', 'mtllib Table.mtl\n');
-    await write(root, 'models/pack/Table.mtl', 'newmtl wood\nmap_Kd maps/wood.png\n');
-    await write(root, 'models/pack/Lamp.glb', 'whole');
+    await write(root, 'signals/pack/other.png', 'other');
+    await write(root, RISE, 'maps/wood.png');
+    await write(root, FALL, 'other.png\nmaps/wood.png');
+    await write(root, 'signals/pack/Rest.chord', '');
     // One that names it from a folder it is not under cannot: nothing is asked of it.
-    await write(root, 'props/Far.gltf', JSON.stringify({ asset: { version: '2.0' }, images: [{ uri: 'wood.png' }] }));
+    await write(root, 'props/Far.chord', 'wood.png');
     return open(root);
   }
 
@@ -190,7 +195,7 @@ describe('a texture repainted beside a model', () => {
 
     const reloaded = new Set(assertDefined(told[0], 'the delta').reloaded);
     expect(reloaded).toEqual(
-      new Set(await Promise.all([TEXTURE, 'models/pack/Chair.gltf', 'models/pack/Table.obj'].map(async (path) => (await at(path)).id))),
+      new Set(await Promise.all([TEXTURE, RISE, FALL].map(async (path) => (await at(path)).id))),
     );
     // Told with nothing of theirs but that: their files are as they were.
     expect(told[0]?.entries.map((entry) => entry.path)).toEqual([`${ASSETS_DIR}/${TEXTURE}`]);
@@ -202,7 +207,7 @@ describe('a texture repainted beside a model', () => {
   it('is drawn once, however many looks its own copy takes to be made', async () => {
     const root = await assetsFolder();
     const { index, told, at } = await pack(root);
-    const chair = (await at('models/pack/Chair.gltf')).id;
+    const rise = (await at(RISE)).id;
     await index.change(() =>
       applyAssetSettings(registries, root, `${ASSETS_DIR}/${TEXTURE}`, { ...textureKind.create(), ...CAPPED }),
     );
@@ -213,7 +218,7 @@ describe('a texture repainted beside a model', () => {
     await Promise.all([index.rescan(), index.rescan().then(() => index.rescan())]);
     await index.settled();
 
-    expect(told.filter(({ reloaded }) => reloaded.includes(chair))).toHaveLength(1);
+    expect(told.filter(({ reloaded }) => reloaded.includes(rise))).toHaveLength(1);
     expect(told.filter(({ entries }) => entries.length > 0)).toHaveLength(1);
   });
 
@@ -225,7 +230,7 @@ describe('a texture repainted beside a model', () => {
   it('is drawn once when a look finds its copy made, and its asset not held yet', async () => {
     const root = await assetsFolder();
     const { index, told, at } = await pack(root);
-    const [texture, chair] = [(await at(TEXTURE)).id, (await at('models/pack/Chair.gltf')).id];
+    const [texture, rise] = [(await at(TEXTURE)).id, (await at(RISE)).id];
     await index.change(() =>
       applyAssetSettings(registries, root, `${ASSETS_DIR}/${TEXTURE}`, { ...textureKind.create(), ...CAPPED }),
     );
@@ -238,19 +243,19 @@ describe('a texture repainted beside a model', () => {
     await Promise.all([index.write(() => vi.waitFor(() => stat(copy), { timeout: 4_000 })), index.rescan()]);
     await index.settled();
 
-    expect(told.filter(({ reloaded }) => reloaded.includes(chair))).toHaveLength(1);
+    expect(told.filter(({ reloaded }) => reloaded.includes(rise))).toHaveLength(1);
     expect(told.filter(({ entries }) => entries.length > 0)).toHaveLength(1);
   });
 
-  it('that appears is drawn by the model that was missing it', async () => {
+  it('that appears is drawn by the one that was missing it', async () => {
     const root = await assetsFolder();
-    await write(root, 'models/Chair.gltf', JSON.stringify({ asset: { version: '2.0' }, images: [{ uri: 'wood.png' }] }));
+    await write(root, 'signals/Rise.chord', 'wood.png');
     const { index, told, at } = await open(root);
 
-    await write(root, 'models/wood.png', 'planks');
+    await write(root, 'signals/wood.png', 'planks');
     await index.rescan();
 
     // The texture is new: nothing has loaded it that could load it again.
-    expect(told[0]?.reloaded).toEqual([(await at('models/Chair.gltf')).id]);
+    expect(told[0]?.reloaded).toEqual([(await at('signals/Rise.chord')).id]);
   });
 });

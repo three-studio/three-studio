@@ -1,25 +1,9 @@
 import type { AssetKindDefinition } from '../kindDefinition';
-import { materialKind, prefabKind, shaderKind } from './data';
-import { modelKind } from './model';
+import { prefabKind } from './prefab';
 import { textureKind } from './texture';
 
-export {
-  MATERIAL_ASSET_VERSION,
-  materialKind,
-  prefabKind,
-  shaderKind,
-  type MaterialSettings,
-  type PrefabSettings,
-  type ShaderSettings,
-} from './data';
-export { modelFormat, modelKind, type ModelFormat, type ModelSettings } from './model';
+export { prefabKind, type PrefabSettings } from './prefab';
 export { textureKind, type TextureEncoding, type TextureSettings } from './texture';
 
 /** The kernel's kinds. Where each stands among the others is its own `order`. */
-export const KERNEL_ASSET_KINDS: readonly AssetKindDefinition[] = [
-  modelKind,
-  textureKind,
-  materialKind,
-  prefabKind,
-  shaderKind,
-];
+export const KERNEL_ASSET_KINDS: readonly AssetKindDefinition[] = [textureKind, prefabKind];

@@ -1,4 +1,5 @@
-import { createEntity, createLight, createLightEntity } from '@three-studio/core';
+import { createEntity } from '@three-studio/core';
+import { createLight, createLightEntity } from '@three-studio/render3d/core';
 import { waterType, type WaterComponent, type WaterSun } from '@three-studio/water/core';
 import { describe, expect, it } from 'vitest';
 import { nest, sceneWith } from '../../../packages/core/test/fixtures';

@@ -1,5 +1,6 @@
-import { createEntity, createMeshEntity, type EntityTemplate } from '@three-studio/core';
+import { createEntity, type EntityTemplate } from '@three-studio/core';
 import { colliderType, createColliderShape, rigidbodyType } from '@three-studio/physics/core';
+import { createMeshEntity } from '@three-studio/render3d/core';
 import type { World } from '@three-studio/runtime';
 import { onGrid, type ModuleBench } from '../../../test/bench/moduleBench';
 import { physicsStats } from '../src/runtime/physicsOf';

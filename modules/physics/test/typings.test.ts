@@ -13,7 +13,11 @@ const typings = scriptTypings(registries);
 
 /** The typings' module under a name of its own: physics' sources, compiled beside it, import the runtime under its real one. */
 const PUBLISHED = typings.replace("declare module '@three-studio/runtime'", "declare module 'published'");
-const SOURCES = { '@three-studio/runtime': 'packages/runtime/src', '@three-studio/physics': 'modules/physics/src' };
+const SOURCES = {
+  '@three-studio/runtime': 'packages/runtime/src',
+  '@three-studio/physics': 'modules/physics/src',
+  '@three-studio/render3d': 'modules/render3d/src',
+};
 
 const PROBE = `import type {
   StudioBody,

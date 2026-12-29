@@ -59,7 +59,9 @@ export type { GameOptions, GameView, SceneLoad, SceneSource } from './game/Game'
 export { ENTITY_ID_KEY, SceneBinder } from './SceneBinder';
 export type { SceneBinderOptions } from './SceneBinder';
 export { isVisibleInHierarchy } from './systems/identity';
-export { buildGeometry, geometryKeyOf } from './systems/geometry';
+/* What an entity's objects hang from, which says when they are placed again, and what a system lends and frees. */
+export { EntityObject } from './EntityObject';
+export type { ResourceArena } from './systems/ResourceArena';
 export { Reconciler } from './Reconciler';
 export type { EntityView } from './Reconciler';
 
@@ -84,17 +86,10 @@ export { defineAssetLoader } from './assets/assetLoader';
 export type { AssetLoader, AssetLoaderDefinition, AssetSource } from './assets/assetLoader';
 export { loadBundles } from './assets/bundleLoader';
 export type { BundleLoaderDefinition } from './assets/bundleLoader';
-export { holdModel, modelShape } from './assets/holdModel';
-export type { ModelHold, ModelNodeRef } from './assets/holdModel';
 export { holdTexture } from './assets/holdTexture';
 export type { TextureHold } from './assets/holdTexture';
-export { imageLoader } from './assets/imageLoader';
-export { disposeModel, loadModelFromUrl } from './assets/loadModel';
-export type { LoadedModel } from './assets/loadModel';
-export { modelLoader } from './assets/modelLoader';
-export { applyModelSettings, applyTextureSettings } from './assets/importSettings';
-export { describeNodes, resolveNode } from './assets/modelNodes';
-export type { ModelNodeDesc, ModelShape } from './assets/modelNodes';
+export { imageBytes, imageLoader } from './assets/imageLoader';
+export { applyTextureSettings } from './assets/importSettings';
 
 /*
  * Scripting: the base class a script extends, and what it acts through. What a

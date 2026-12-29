@@ -40,7 +40,8 @@
     "prepack": "node ../../tools/packages/build.ts"
   },
   "dependencies": {
-    "@dimforge/rapier3d-compat": "0.21.0"
+    "@dimforge/rapier3d-compat": "0.21.0",
+    "@three-studio/render3d": "0.6.0"
   },
   "//peerDependencies": "What its parts import, the kernel's packages included, and nothing else: an app holds one copy of each, and brings it. All but core are optional, since one part alone needs each: a game takes the core and runtime parts, and installs neither React nor the editor.",
   "peerDependencies": {

@@ -2,7 +2,6 @@ import {
   ASSET_MANIFEST_VERSION,
   assertDefined,
   createEntity,
-  createMeshEntity,
   defaultSettings,
   findComponent,
   fixedId,
@@ -10,13 +9,14 @@ import {
   type AssetId,
 } from '@three-studio/core';
 import { colliderType, createPhysicsMaterial, physicsMaterialKind } from '@three-studio/physics/core';
+import { createMeshEntity } from '@three-studio/render3d/core';
 import { Box } from 'lucide-react';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { sceneWith } from '../../../packages/core/test/fixtures';
 import { currentContext } from '../../../packages/editor/src/commands/command';
 import { placeAsset } from '../../../packages/editor/src/commands/placeEntity';
-import { selectSelection } from '../../../packages/editor/src/services/documents';
 import type { ToolbarPlace } from '../../../packages/editor/src/registries';
+import { selectSelection } from '../../../packages/editor/src/services/documents';
 import { settingsPages } from '../../../packages/editor/src/settings/pages';
 import { toolbarItems } from '../../../packages/editor/src/shell/toolbars';
 import { readPlayInputs } from '../../../packages/editor/src/viewport/PlaySession';

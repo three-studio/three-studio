@@ -6,10 +6,14 @@ editor built on Three.js, React and Electron.
 It takes a scene document from [`@three-studio/core`](https://www.npmjs.com/package/@three-studio/core)
 and runs it: three.js (WebGPU with a WebGL fallback) for rendering, and what a script acts through.
 It is what an exported web build ships, and what the editor plays a scene with. It never imports the editor.
-What else a game does — its scripts, its physics, its sound — comes from modules, each a package of its own.
+
+**Installed alone, it draws a scene's sky and its fog, and no mesh.** What a game shows and does comes from modules, each a
+package of its own: its meshes, models, lights and cameras from
+[`@three-studio/render3d`](https://www.npmjs.com/package/@three-studio/render3d), its scripts, its physics and its sound from
+others.
 
 ```bash
-npm install @three-studio/runtime @three-studio/core three
+npm install @three-studio/runtime @three-studio/render3d @three-studio/core three
 ```
 
 With TypeScript, `@types/three` too.
@@ -25,12 +29,16 @@ registers by being imported.
 ```ts
 // registries.ts
 import { activateCore } from '@three-studio/core';
+import * as render3dCore from '@three-studio/render3d/core';
+import * as render3dRuntime from '@three-studio/render3d/runtime';
 import { activateRuntime, createRuntimeRegistries } from '@three-studio/runtime';
 
 // A module's part goes after the kernel's part of its layer: its README has the lines.
 export const registries = createRuntimeRegistries();
 activateCore(registries);
+render3dCore.activate(registries);
 activateRuntime(registries);
+render3dRuntime.activate(registries);
 ```
 
 A component whose type is in none of them is left out of the game, and a warning names the type.
@@ -191,11 +199,11 @@ Three Studio runs three 0.185.1 with a patch, which this package ships. Without 
 
 | | |
 | --- | --- |
-| **World** | fixed-step loop, the phases of a frame, subsystems, component systems and what draws beside them, mesh batching |
+| **World** | fixed-step loop, the phases of a frame, subsystems, component systems and what draws beside them |
 | **Scenes** | `Game` (one world per game; load, loading scene, activate, cancel), `SceneBinder` (document → three objects) |
 | **Rendering** | `createRenderer` — WebGPU, falling back to WebGL —, `RenderHost` — the world, its post-processing, the layers over it |
 | **Scripting** | `Behaviour` and the lifecycle hooks (`onAwake` / `onStart` / `onUpdate` / `onFixedUpdate` / `onLateUpdate` / `onDestroy`), declared editable properties, entities reached through handles (`this.entity`, `this.world.entity(id)`, `find(type)` under one) and moved through the transform the world draws, and what each feature gives scripts by contribution (`scriptMembers`) |
-| **Assets** | model loading for glTF / GLB / FBX / OBJ, import settings applied the same way the editor applies them, one cache for the files a game holds |
+| **Assets** | images — PNG, JPEG, WebP, HDR, EXR, Ultra HDR —, their import settings applied the same way the editor applies them, one cache for the files a game holds, whichever module reads them |
 
 ## Status
 

@@ -2,7 +2,7 @@ import {
   ASSET_MANIFEST_VERSION,
   PROJECT_FORMAT_VERSION,
   assertDefined,
-  cameraType,
+  createComponentId,
   createEmptyScene,
   createEntity,
   createPrefabInstance,
@@ -121,11 +121,13 @@ function stubHost(): StubHost {
 // The window answers the one scene a script reads from its file.
 const BOSS = { id: fixedId('scene', 'boss-scene'), name: 'Boss', path: 'scenes/boss.scene.json', shadowedBy: null };
 
-/** Two main cameras: its own problem, which the first scene does not have. */
+/** A component of a type no part defines: its own problem, which the first scene does not have. */
 function bossScene() {
-  const eye = () => createEntity('Eye', [{ ...cameraType.create(), isMain: true }]);
-  const scene = sceneWith([eye(), eye()]);
+  const torch = createEntity('Torch');
+  const scene = sceneWith([torch]);
   scene.name = 'Boss';
+  const type = fixedId('componentType', 'sparkEmitter');
+  scene.unknownComponents.set(type, { version: 1, components: new Map([[torch.entity.id, new Map([[createComponentId(), { type }]])]]) });
   return scene;
 }
 
@@ -565,7 +567,7 @@ describe('a play session', () => {
       const boss = first;
 
       expect(reads()).toEqual([BOSS.path]);
-      expect(boss.warnings.some((warning) => warning.includes('2 cameras are marked main'))).toBe(true);
+      expect(boss.warnings.some((warning) => warning.includes('"sparkEmitter" is a component type nothing here knows'))).toBe(true);
       // What Boss found while it was built, which its `onWarning` never hears —
       // and none of the first scene's.
       expect(facts().warnings).toEqual(boss.warnings);

@@ -1,32 +1,19 @@
 import { combineDisposables, fixedId, type Disposable } from '@three-studio/core';
 import { Axis3d, ChartNoAxesColumn, FolderPlus, Grid3x3, Timer } from 'lucide-react';
-import { menu as cameraMenu } from './components/camera/menu';
-import { overlay as cameraOverlay } from './components/camera/overlay';
-import { menu as lightMenu } from './components/light/menu';
-import { overlay as lightOverlay } from './components/light/overlay';
-import { pane as meshPane } from './components/mesh/pane';
-import { menu as meshMenu } from './components/mesh/menu';
-import { overlay as meshOverlay } from './components/mesh/overlay';
-import { pane as modelPane } from './components/model/pane';
-import { overlay as modelOverlay } from './components/model/overlay';
-import { pane as prefabInstancePane } from './components/prefabInstance/pane';
+import { icon as prefabInstanceIcon } from './components/prefabInstance/icon';
 import { overlay as prefabInstanceOverlay } from './components/prefabInstance/overlay';
-import { HIERARCHY_ICONS } from './components/icons';
+import { pane as prefabInstancePane } from './components/prefabInstance/pane';
 import { KERNEL_ASSET_KIND_VIEWS } from './assets/kindViews';
 import { ASSET_COMMANDS, newFolder } from './commands/assetCommands';
 import type { Command } from './commands/command';
 import { DEVICE_COMMANDS } from './commands/deviceCommands';
 import { EDIT_COMMANDS } from './commands/editCommands';
 import { EXPORT_COMMANDS } from './commands/exportCommands';
-import { MODEL_COMMANDS, unpackModelSection } from './commands/modelCommands';
 import { PLAY_COMMANDS } from './commands/playCommands';
 import { PREFAB_COMMANDS } from './commands/prefabCommands';
 import { PROJECT_COMMANDS } from './commands/projectCommands';
 import { SCENE_FILE_COMMANDS } from './commands/sceneFileCommands';
 import { VIEW_COMMANDS, toggleAnimated, toggleGizmos, toggleGrid, toggleStats } from './commands/viewCommands';
-import type { AddMenuGroup, EntityOverlay } from './components/registry';
-import type { PaneExtension } from './inspector/fields';
-import { DefaultLightsLine } from './panels/DefaultLightsLine';
 import { ToolGroup } from './panels/EditToolbar';
 import { KERNEL_PANELS } from './panels';
 import { KERNEL_DECORATIONS, KERNEL_ROW_BUTTONS } from './panels/hierarchyContributions';
@@ -48,15 +35,8 @@ import { KERNEL_SETTINGS_CATEGORIES } from './settings/categories';
 import { EngineVersion, SelectionCount } from './shell/StatusBar';
 import { Transport } from './shell/Transport';
 import { TRANSFORM_TOOLS } from './tools/transformTools';
-import { defaultLights } from './viewport/defaultLights';
 
-/*
- * The kernel's editor parts, listed, and the one function that registers them.
- *
- * Each list is in the order core registers the types, which is the order an
- * entity's components are read in. Only the Add menu's shows, where two types
- * name one submenu: it lists them in this order.
- */
+/* The kernel's editor parts, listed, and the one function that registers them. */
 
 /**
  * The kernel's gestures, family by family. Their order is the palette's: the
@@ -69,7 +49,6 @@ const COMMANDS: readonly Command[] = [
   ...SCENE_FILE_COMMANDS,
   ...ASSET_COMMANDS,
   ...PREFAB_COMMANDS,
-  ...MODEL_COMMANDS,
   ...EXPORT_COMMANDS,
   ...PLAY_COMMANDS,
   ...DEVICE_COMMANDS,
@@ -105,58 +84,30 @@ const TOOLBAR_ITEMS: readonly ToolbarItem[] = [
   { id: fixedId('toolbarItem', 'stage.stats'), place: 'stage.topRight', order: 10, show: { component: ViewportStats } },
   { id: fixedId('toolbarItem', 'starting'), place: 'stage.centre', order: 10, show: { component: StartingPill } },
   { id: fixedId('toolbarItem', 'captureHint'), place: 'stage.bottom', order: 10, show: { component: CaptureHint } },
-  { id: fixedId('toolbarItem', 'defaultLights'), place: 'stage.stats', order: 10, show: { component: DefaultLightsLine } },
-];
-
-/**
- * What each kernel type adds to the pane derived from its fields. A type that
- * needs nothing more registers nothing.
- */
-const PANES: readonly PaneExtension[] = [
-  meshPane,
-  modelPane,
-  prefabInstancePane,
-];
-
-/** What "Add" creates. A type that is only ever attached to an entity offers nothing. */
-const ADD_MENUS: readonly AddMenuGroup[] = [
-  meshMenu,
-  lightMenu,
-  cameraMenu,
-];
-
-/** What each type draws in the viewport. Every type answers: whether it draws geometry decides its marker. */
-const OVERLAYS: readonly EntityOverlay[] = [
-  meshOverlay,
-  modelOverlay,
-  lightOverlay,
-  cameraOverlay,
-  prefabInstanceOverlay,
 ];
 
 /**
  * Registers the kernel's commands, menus, toolbar items, panels, viewport
- * tools, panes, Add menu groups, viewport overlays, the Hierarchy's icons,
- * decorations and row buttons, the asset kinds' views, and the lights of the
- * edit view. Disposing takes them out again. It lays nothing over the running
- * game, and makes no service by registration: a module does.
+ * tools, the Hierarchy's decorations and row buttons, its asset kinds' views,
+ * and what a window shows of a prefab's instance: its pane, its overlay and its
+ * row's icon. Disposing takes them out again. It adds nothing to a scene, draws
+ * nothing in the edit view, lays nothing over the running game, and makes no
+ * service by registration: a module does.
  */
 export function activateEditor(registries: EditorRegistries): Disposable {
   return combineDisposables([
     ...COMMANDS.map((command) => registries.commands.register(command)),
     ...MENU_BAR.map((menu) => registries.menuBar.register(menu)),
-    ...[...MENU_SECTIONS, unpackModelSection].map((section) => registries.menuSections.register(section)),
+    ...MENU_SECTIONS.map((section) => registries.menuSections.register(section)),
     ...TOOLBAR_ITEMS.map((item) => registries.toolbar.register(item)),
     ...KERNEL_SETTINGS_CATEGORIES.map((category) => registries.settingsCategories.register(category)),
     ...KERNEL_PANELS.map((panel) => registries.panels.register(panel)),
     ...TRANSFORM_TOOLS.map((tool) => registries.tools.register(tool)),
-    ...PANES.map((pane) => registries.panes.register(pane)),
-    ...ADD_MENUS.map((group) => registries.addMenu.register(group)),
-    ...OVERLAYS.map((overlay) => registries.overlays.register(overlay)),
-    ...HIERARCHY_ICONS.map((icon) => registries.icons.register(icon)),
+    registries.panes.register(prefabInstancePane),
+    registries.overlays.register(prefabInstanceOverlay),
+    registries.icons.register(prefabInstanceIcon),
     ...KERNEL_DECORATIONS.map((decoration) => registries.hierarchyDecorations.register(decoration)),
     ...KERNEL_ROW_BUTTONS.map((button) => registries.rowButtons.register(button)),
     ...KERNEL_ASSET_KIND_VIEWS.map((view) => registries.assetKindViews.register(view)),
-    registries.drawings.register(defaultLights),
   ]);
 }

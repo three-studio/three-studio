@@ -2,7 +2,6 @@ import {
   LAUNCH_SNAPSHOT_VERSION,
   PROJECT_FORMAT_VERSION,
   createEmptyScene,
-  createStarterScene,
   documentsOf,
   fixedId,
   serializeScene,
@@ -122,7 +121,7 @@ describe('the scenes a running game reaches', () => {
       ],
     });
     const reads: string[] = [];
-    const boss = createStarterScene(registries);
+    const boss = createEmptyScene();
     boss.name = 'Boss';
     return {
       reads,

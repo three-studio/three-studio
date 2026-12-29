@@ -1,7 +1,6 @@
 import {
   assertDefined,
   createEntity,
-  createMeshEntity,
   deleteComponent,
   findComponent,
   putComponent,
@@ -25,6 +24,7 @@ import {
   type MeshBuild,
 } from '@three-studio/physics/core';
 import { worldPose } from '@three-studio/physics/runtime';
+import { createMeshEntity } from '@three-studio/render3d/core';
 import type { SceneBinder } from '@three-studio/runtime';
 import {
   Box3,

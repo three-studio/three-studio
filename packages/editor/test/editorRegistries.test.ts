@@ -46,7 +46,7 @@ describe('activating the editor', () => {
   });
 
   /*
-   * The 48 gestures the editor had as a closed table, now registered, family by
+   * The gestures the editor had as a closed table, now registered, family by
    * family, in the order the palette lists them, then the nine rows of the menus
    * and the five toggles of the view's bars that became commands, and the Project
    * panel's New Folder. The registry refuses an id taken twice — `delete` and
@@ -66,8 +66,8 @@ describe('activating the editor', () => {
       // prefab
       'createPrefab', 'createPrefabVariant', 'selectPrefabInstances', 'applyPrefabOverrides', 'revertPrefabOverrides',
       'unpackPrefab', 'revertEntityOverride', 'revealPrefab', 'selectInstanceOwner',
-      // model, export
-      'unpackModel', 'runExport',
+      // export
+      'runExport',
       // play
       'play', 'playFullScreen', 'stop', 'togglePause', 'stepFrame', 'keepTuning',
       // device
@@ -83,14 +83,15 @@ describe('activating the editor', () => {
     const own = createEditorRegistries();
     const activation = activateEditor(own);
 
-    expect(own.commands.values()).toHaveLength(64);
+    expect(own.commands.values()).toHaveLength(63);
     expect(own.menuBar.values()).toHaveLength(5);
-    expect(own.toolbar.values()).toHaveLength(21);
+    expect(own.toolbar.values()).toHaveLength(20);
     expect(own.panels.values()).toHaveLength(5);
     expect(own.tools.values()).toHaveLength(4);
     expect(own.worldOverlays.values()).toEqual([]);
-    expect(own.drawings.values().map(({ id }) => id)).toEqual(['defaultLights']);
-    expect(own.panes.values()).toHaveLength(3);
+    expect(own.drawings.values()).toEqual([]);
+    expect(own.addMenu.values()).toEqual([]);
+    expect(own.panes.values()).toHaveLength(1);
     expect(own.windowServices.values()).toEqual([]);
     expect(() => activateEditor(own)).toThrow('The command "undo" is already registered.');
 

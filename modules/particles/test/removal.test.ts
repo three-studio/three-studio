@@ -2,7 +2,6 @@ import {
   collectSceneAssets,
   componentsOf,
   createEntity,
-  createMeshEntity,
   decodeScene,
   fixedId,
   serializeScene,
@@ -32,7 +31,7 @@ function written(): { text: string; emitterId: ReturnType<typeof createEntity>['
   const registries = registriesWithParticles();
   const emitter = createEntity('Embers', [{ ...particleEmitterType.create(), spriteId: SPRITE, count: 750 }]);
   return {
-    text: serializeScene(registries, sceneWith([createMeshEntity('box'), emitter])),
+    text: serializeScene(registries, sceneWith([createEntity('Cube'), emitter])),
     emitterId: emitter.entity.id,
   };
 }

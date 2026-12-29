@@ -5,7 +5,6 @@ import {
   assertDefined,
   buildProfiles,
   assetKindInfo,
-  createComponent,
   createComponentForEntity,
   createEmptyScene,
   createEntity,
@@ -27,6 +26,7 @@ import {
   writeDocument,
 } from '@three-studio/core';
 import { createProject, type Project } from '@three-studio/project';
+import { componentOf } from '../../../test/bench/moduleBench';
 import { writeGlb } from '../../../test/samples/glb';
 import { projectHost } from '../registries';
 import { GEOMETRY, TEXTURES, baseColorPng, geometryGlb, texturesGlb, type GeometryRecipe, type TexturesRecipe } from './glb';
@@ -57,19 +57,8 @@ function directoryOf(kind: AssetKind): string {
   return assertDefined(assetKindInfo(registries).get(kind), `the ${kind} kind`).directory;
 }
 
-/** A component of this type at its defaults. The registries hand back the union. */
-function make<T extends ComponentDoc['type']>(type: T): ComponentOfType<T> {
-  const component = createComponent(registries, type);
-  if (!isOfType(component, type)) throw new Error(`the ${type} type makes no ${type}`);
-  return component;
-}
-
-function isOfType<T extends ComponentDoc['type']>(
-  component: ComponentDoc,
-  type: T,
-): component is ComponentOfType<T> {
-  return component.type === type;
-}
+/** A component of this type at its defaults. */
+const make = <T extends ComponentDoc['type']>(type: T): ComponentOfType<T> => componentOf(registries, type);
 
 type Mesh = ComponentOfType<'mesh'>;
 

@@ -44,7 +44,6 @@
   "dependencies": {
     "@three-studio/core": "0.6.0",
     "@three-studio/host-api": "0.6.0",
-    "meshoptimizer": "1.1.1",
     "sharp": "0.35.6"
   }
 }

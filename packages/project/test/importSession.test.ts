@@ -4,31 +4,17 @@ import { join } from 'node:path';
 import {
   ASSETS_DIR,
   ASSET_META_SUFFIX,
-  AssetImporter,
   assertDefined,
-  fixedId,
   type ImportPlanItem,
   type ImportSessionState,
   type StagedFile,
-  type TextReader,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import * as samples from '../../../test/samples/core';
 import type { ProjectHost } from '../src/host';
 import { createProject, type Project } from '../src/project';
+import { ChordImporter } from './chords';
 import { builtInRegistries } from './registries';
-
-/** A chord: a signal made of the files it names, one a line, which come with it. */
-class ChordImporter extends AssetImporter<ReturnType<typeof samples.signalKind.create>> {
-  readonly id = fixedId('importer', 'test.chord');
-  protected readonly definition = samples.signalKind;
-  readonly directory = 'signals';
-  readonly extensions = ['chord'];
-
-  override async companions(fileName: string, read: TextReader): Promise<readonly string[]> {
-    return ((await read(fileName)) ?? '').split('\n').filter((line) => line !== '');
-  }
-}
 
 const registries = builtInRegistries();
 samples.activate(registries);

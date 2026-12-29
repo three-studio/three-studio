@@ -2,8 +2,6 @@ import {
   assertDefined,
   componentAssets,
   createEntity,
-  createMeshEntity,
-  createModelEntity,
   decodeScene,
   findComponent,
   fixedId,
@@ -12,6 +10,7 @@ import {
   unwrap,
 } from '@three-studio/core';
 import { playerControllerType, type PlayerControllerComponent } from '@three-studio/player-controller/core';
+import { createMeshEntity, createModelEntity } from '@three-studio/render3d/core';
 import { describe, expect, it } from 'vitest';
 import { adding, one, sceneWith } from '../../../packages/core/test/fixtures';
 import { gameRegistries, kernelRegistries } from './registries';
@@ -95,7 +94,7 @@ describe('the companions a player controller brings', () => {
 describe('a scene with a player, in a build without the module', () => {
   it('opens with it as a component of a type it does not define, and is written back unchanged', () => {
     const hero = createEntity('Hero', [{ ...playerControllerType.create(), mode: 'tps' }]);
-    const text = serializeScene(registries, sceneWith([createMeshEntity('box'), hero]));
+    const text = serializeScene(registries, sceneWith([createEntity('Cube'), hero]));
     const kernel = kernelRegistries();
     const scene = unwrap(decodeScene(kernel, text), 'Scene file');
 

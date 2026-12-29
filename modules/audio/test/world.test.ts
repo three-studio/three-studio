@@ -2,7 +2,6 @@ import { audioSourceType, createAudioListenerEntity } from '@three-studio/audio/
 import { audioOf } from '@three-studio/audio/runtime';
 import {
   assertDefined,
-  createCameraEntity,
   createEntity,
   createSceneId,
   fixedId,
@@ -11,6 +10,7 @@ import {
   type EntityTemplate,
   type SceneDoc,
 } from '@three-studio/core';
+import { createCameraEntity } from '@three-studio/render3d/core';
 import {
   Behaviour,
   Game,

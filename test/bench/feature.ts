@@ -8,8 +8,6 @@ import type { ModuleBench } from './moduleBench';
 export interface Feature {
   /** The module's, once it is one. */
   readonly id: string;
-  /** The ids the kernel registers for it, whatever the registry: a feature measured without it is refused these. */
-  readonly registers: readonly string[];
   /** What weighs: its files and folders, and the packages it alone imports, from the root. */
   readonly sources: readonly string[];
   /** The features it runs on, by id. */

@@ -83,7 +83,6 @@ export {
   decodeAssetManifestJson,
   emptyManifest,
   hasImagePreview,
-  isTslMaterial,
 } from './assets/schema';
 export type {
   AssetEntry,
@@ -126,7 +125,7 @@ export {
   readImportSession,
   type SidecarRead,
 } from './assets/sidecar';
-/* What an asset is: a kind defined by its settings' schema, and the kernel's six. */
+/* What an asset is: a kind defined by its settings' schema, and the kernel's two. */
 export { defineAssetKind, type AssetKindDefinition } from './assets/kindDefinition';
 export { valueLibrary, type LibraryFormat } from './assets/library';
 /* The library kinds' documents, read, written and held by kind. */
@@ -143,22 +142,7 @@ export {
   type LibraryTexts,
   type LibraryValues,
 } from './assets/libraries';
-export {
-  MATERIAL_ASSET_VERSION,
-  materialKind,
-  modelFormat,
-  modelKind,
-  prefabKind,
-  shaderKind,
-  textureKind,
-  type MaterialSettings,
-  type ModelFormat,
-  type ModelSettings,
-  type PrefabSettings,
-  type ShaderSettings,
-  type TextureEncoding,
-  type TextureSettings,
-} from './assets/kinds';
+export { prefabKind, textureKind, type PrefabSettings, type TextureEncoding, type TextureSettings } from './assets/kinds';
 
 /* How a file in the project is addressed from a page. */
 export { ASSET_HOST, ASSET_SCHEME, assetUrl, encodePath, importedAssetPath } from './assets/url';
@@ -167,7 +151,6 @@ export {
   AssetImporter,
   IMPORT_HOST,
   IMPORT_SCHEME,
-  ModelImporter,
   assetDisplayName,
   assetKindForFile,
   assetKindInfo,
@@ -255,7 +238,6 @@ export type {
 } from './project/schema';
 
 export type {
-  CameraComponent,
   ComponentDoc,
   ComponentOfType,
   ComponentTable,
@@ -265,19 +247,10 @@ export type {
   ComponentTypes,
   EntityDoc,
   EnvironmentDef,
-  GeometryDef,
-  GeometryKind,
   Hex,
-  LightComponent,
-  LightKind,
-  MaterialDef,
-  MaterialSide,
-  MeshComponent,
   PrefabInstanceComponent,
   PrefabOverride,
-  ModelComponent,
   SceneDoc,
-  ShadowSettings,
   SkySettings,
   Transform,
   UnknownComponentTable,
@@ -305,24 +278,9 @@ export {
   skySunDirection,
 } from './scene/environment';
 export { createEntity, createTransform } from './scene/entity';
-/* The two shared vocabularies a component is built out of. */
-export { createGeometry, geometryField, restingOffsetY } from './scene/geometry';
-export { createMaterial, materialFields } from './scene/material';
 export type { EntityTemplate } from './scene/entity';
-/*
- * Each type described by its fields, whose `create()` is its blank component;
- * then each slice's own factories, from the slice that owns them, for what
- * knows more than a type's defaults.
- */
-export { cameraType } from './components/camera';
-export { lightType } from './components/light';
-export { meshType } from './components/mesh';
-export { modelType } from './components/model';
+/* The kernel's own type, and what makes an instance of a prefab. */
 export { prefabInstanceType } from './components/prefabInstance';
-export { createCamera, createCameraEntity } from './components/camera/defaults';
-export { createLight, createLightEntity } from './components/light/defaults';
-export { createMeshComponent, createMeshEntity } from './components/mesh/defaults';
-export { createModelEntity } from './components/model/defaults';
 export { createPrefabInstance } from './components/prefabInstance/defaults';
 
 /* The component tables: every read and write of `scene.components`. */
@@ -378,11 +336,9 @@ export {
   buildProfiles,
   fixedStepOf,
   renderingAntialias,
-  renderingBatching,
   renderingExposure,
   renderingForceWebGL,
   renderingMaxPixelRatio,
-  renderingShadowMapSize,
   renderingShadows,
   scenesLoading,
   scenesPersistent,
@@ -443,9 +399,6 @@ export type { EntityCapability } from './scene/capabilities';
 
 /* What the types on one entity allow each other, as each declares it. */
 export { componentFits, componentsFollowingDrawing, componentsToAdd } from './scene/componentRules';
-
-export { entitiesFromNodes } from './scene/modelUnpack';
-export type { ModelNode, UnpackedEntity } from './scene/modelUnpack';
 
 export {
   collectDescendants,

@@ -3,7 +3,6 @@ import {
   componentAssets,
   componentEntities,
   createEntity,
-  createLightEntity,
   createPrefabInstance,
   decodeScene,
   expandPrefabs,
@@ -15,6 +14,7 @@ import {
   unwrap,
   type ComponentDoc,
 } from '@three-studio/core';
+import { createLightEntity } from '@three-studio/render3d/core';
 import { waterType, type WaterSun } from '@three-studio/water/core';
 import { describe, expect, it } from 'vitest';
 import { prefabWith, sceneWith } from '../../../packages/core/test/fixtures';

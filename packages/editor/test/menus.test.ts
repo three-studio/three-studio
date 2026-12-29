@@ -3,7 +3,6 @@ import {
   assertDefined,
   createEmptyScene,
   createEntity,
-  createModelEntity,
   createPrefabInstance,
   fixedId,
   instancedId,
@@ -808,7 +807,6 @@ describe('Scene', () => {
 describe('a Hierarchy row', () => {
   const PREFAB = fixedId('asset', 'crate');
   let plain: EntityId;
-  let chair: EntityId;
   let crate: EntityId;
   let produced: EntityId;
 
@@ -816,13 +814,11 @@ describe('a Hierarchy row', () => {
     const inside = samples.boxEntity();
     seedDocuments(services.assets, prefabKind, new Map([[PREFAB, { ...prefabWith('Crate', [inside], inside.entity.id), id: PREFAB }]]));
     const cube = samples.boxEntity();
-    const model = createModelEntity(fixedId('asset', 'chair-model'), 'Chair');
     const instance = createEntity('Crate', [createPrefabInstance(PREFAB)]);
     plain = cube.entity.id;
-    chair = model.entity.id;
     crate = instance.entity.id;
     produced = instancedId(crate, inside.entity.id);
-    services.documents.load(sceneWith([cube, model, instance]));
+    services.documents.load(sceneWith([cube, instance]));
   });
 
   /** The menu a right-click on `row` opens, with `selected` selected: the row last, as the panel builds it. */
@@ -833,10 +829,6 @@ describe('a Hierarchy row', () => {
 
   it('on a plain entity', () => {
     expect(read(rightClick(plain))).toEqual(['Rename', 'Duplicate ⌘D', 'Delete ⌫', '─', 'Create Prefab…']);
-  });
-
-  it('on a model that still draws its whole file', () => {
-    expect(read(rightClick(chair))).toEqual(['Rename', 'Duplicate ⌘D', 'Delete ⌫', '─', 'Unpack Model', '─', 'Create Prefab…']);
   });
 
   it('on a prefab instance', () => {
@@ -865,14 +857,12 @@ describe('a Hierarchy row', () => {
     ]);
   });
 
-  it('during Play: the model row kept, greyed, saying why', () => {
+  it('during Play: every edit greyed, saying why', () => {
     services.play.play();
-    expect(read(rightClick(chair))).toEqual([
+    expect(read(rightClick(plain))).toEqual([
       'Rename (greyed) · Stop to edit',
       'Duplicate ⌘D (greyed) · Stop to edit',
       'Delete ⌫ (greyed) · Stop to edit',
-      '─',
-      'Unpack Model (greyed) · Stop to edit',
       '─',
       'Create Prefab… (greyed) · Stop to edit',
     ]);

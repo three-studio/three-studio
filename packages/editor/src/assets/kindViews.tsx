@@ -1,11 +1,6 @@
-import {
-  assetUrl,
-  createModelEntity,
-  hasImagePreview,
-  type AssetEntry,
-} from '@three-studio/core';
-import { Box, Boxes, Image, Palette, Sparkles } from 'lucide-react';
-import { dropParent, dropPosition, placeTemplate } from '../commands/placeEntity';
+import { assetUrl, hasImagePreview, type AssetEntry } from '@three-studio/core';
+import { Boxes, Image } from 'lucide-react';
+import { dropParent, dropPosition } from '../commands/placeEntity';
 import { instantiatePrefab } from '../commands/prefabCommands';
 import type { AssetKindView } from './kindView';
 
@@ -21,11 +16,7 @@ function TextureThumbnail({ asset }: { asset: AssetEntry }) {
   );
 }
 
-/**
- * The kernel's kinds as the editor shows them. The previews are imported
- * when first asked for: the model's pulls in the loaders, which a dialog of
- * PNGs should not pay for, and is a chunk of its own in the build.
- */
+/** The kernel's kinds as the editor shows them. A preview is imported when first asked for, a chunk of its own in the build. */
 export const KERNEL_ASSET_KIND_VIEWS: readonly AssetKindView[] = [
   {
     id: 'texture',
@@ -34,19 +25,10 @@ export const KERNEL_ASSET_KIND_VIEWS: readonly AssetKindView[] = [
     preview: async () => new (await import('../import/preview/ImagePreview')).ImagePreview(),
   },
   {
-    id: 'model',
-    icon: Box,
-    preview: async () => new (await import('../import/preview/ModelPreview')).ModelPreview(),
-    place: (asset, at, ctx) => placeTemplate(ctx, asset, createModelEntity(asset.id, asset.name), at),
-  },
-  {
     id: 'prefab',
     icon: Boxes,
-    // Unity opens a prefab on double-click; the other kernel kinds have no
-    // second action worth guessing at.
+    // As Unity does on a double-click; an image has no second action worth guessing at.
     open: (asset, services) => services.documents.openPrefab(asset.id),
     place: (asset, at, ctx) => instantiatePrefab(ctx.services, asset.id, dropPosition(at), dropParent(at)),
   },
-  { id: 'material', icon: Palette },
-  { id: 'shader', icon: Sparkles },
 ];

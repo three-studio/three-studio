@@ -1,5 +1,5 @@
 import { defineComponent, type ComponentDoc } from '@three-studio/core';
-import { colliderType, createColliderShape, rigidbodyType, type ColliderComponent } from '@three-studio/physics/core';
+import { colliderType, createColliderShape, rigidbodyType, shapeDrawnBy, type ColliderComponent } from '@three-studio/physics/core';
 import { playerControllerSchema } from './schema';
 
 /** A character the player drives: see `playerControllerSchema`. */
@@ -24,9 +24,9 @@ export const playerControllerType = defineComponent({
 });
 
 /**
- * The collider a player stands in: the one guessed from a mesh or a model the
- * author can see, which is about the object on screen; with neither, a person,
- * 0.3 m wide and 1.70 m standing.
+ * The collider a player stands in: shaped from what its entity draws, which the
+ * author can see; where it draws nothing, a person, 0.3 m wide and 1.70 m
+ * standing.
  *
  * Not the 1 m box a bare entity would otherwise get. That box made the default
  * player incoherent: centred on the origin, it put a 1.6 m eye at 2.1 m above
@@ -35,7 +35,6 @@ export const playerControllerType = defineComponent({
  * against.
  */
 function playerCollider(siblings: readonly ComponentDoc[]): ColliderComponent {
-  const collider = colliderType.createFor(siblings);
-  if (siblings.some((sibling) => sibling.type === 'mesh' || sibling.type === 'model')) return collider;
-  return { ...collider, shape: { ...createColliderShape('capsule'), radius: 0.3, height: 1.7 } };
+  const person = { ...createColliderShape('capsule'), radius: 0.3, height: 1.7 };
+  return { ...colliderType.create(), shape: shapeDrawnBy(siblings) ?? person };
 }

@@ -6,6 +6,8 @@ import * as particlesCore from '@three-studio/particles/core';
 import * as physicsCore from '@three-studio/physics/core';
 import * as playerControllerCore from '@three-studio/player-controller/core';
 import { activateBackend, createBackendRegistries } from '@three-studio/project';
+import * as render3dBackend from '@three-studio/render3d/backend';
+import * as render3dCore from '@three-studio/render3d/core';
 import * as scriptingBackend from '@three-studio/scripting/backend';
 import * as scriptingCore from '@three-studio/scripting/core';
 import * as waterCore from '@three-studio/water/core';
@@ -60,12 +62,14 @@ void app.whenReady().then(async () => {
   // which assets each component names for an export.
   audioCore.activate(registries);
   particlesCore.activate(registries);
+  render3dCore.activate(registries);
   physicsCore.activate(registries);
   playerControllerCore.activate(registries);
   scriptingCore.activate(registries);
   waterCore.activate(registries);
   activateBackend(registries);
   audioBackend.activate(registries);
+  render3dBackend.activate(registries);
   scriptingBackend.activate(registries);
   // The devices' channels are the app's own: their server lives here.
   activateDevices(registries);

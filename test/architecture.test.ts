@@ -335,6 +335,8 @@ describe('the layers keep the kernel order', () => {
         ...['AppData', 'AppDataFile', 'AskingWindow', 'BackendCall', 'BackendHost'],
         // What an asset kind adds where projects are opened.
         ...['AssetKindBackend', 'BundleRefused', 'CopySource', 'KindBundle', 'ProjectRegistries'],
+        // What a kind's copy makes the images inside a file smaller with.
+        ...['imageFormatOf', 'processTexture'],
         // The app's own files, and the paths a window names.
         ...['MissingFileError', 'PathEscapeError', 'atomicWrite', 'isNotFound', 'resolveInside'],
         // Whether a folder still holds the build an export wrote there: of a build, with no project at hand.
@@ -402,7 +404,7 @@ const LIBRARIES: ReadonlyMap<string, readonly string[]> = new Map([
   // Each brings a native binary or a WASM module, for one thing the project does.
   ['sharp', ['packages/project/src/images/**']],
   ['esbuild', ['modules/scripting/src/backend/**']],
-  ['meshoptimizer', ['packages/project/src/copies/**']],
+  ['meshoptimizer', ['modules/render3d/src/backend/**']],
   ['electron', ['apps/desktop/**']],
   ['@fontsource-variable/inter', [RENDERER]],
 ]);
@@ -450,7 +452,7 @@ describe('the outside libraries', () => {
     ).toEqual([
       'packages/project/src/project.ts -> chokidar: chokidar is not in the table of libraries',
       'packages/project/src/assets/x.ts -> sharp: sharp is for packages/project/src/images/**',
-      'packages/project/src/import/x.ts -> meshoptimizer/encoder: meshoptimizer is for packages/project/src/copies/**',
+      'packages/project/src/import/x.ts -> meshoptimizer/encoder: meshoptimizer is for modules/render3d/src/backend/**',
       'packages/editor/src/panels/x.tsx -> dockview-react: dockview-react is for packages/editor/src/shell/**, packages/editor/src/services/layout.ts',
       'packages/editor/src/services/scene.ts -> dockview-react: dockview-react is for packages/editor/src/shell/**, packages/editor/src/services/layout.ts',
       'packages/runtime/src/input/x.ts -> nipplejs: nipplejs is for modules/player-controller/src/runtime/**',
@@ -657,8 +659,9 @@ describe('import cycles', () => {
  *    part;
  *  - nothing outside the modules imports one, but the roots;
  *  - no file outside a module names it, or a component type or an asset kind it
- *    defines, but the roots and the performance harness: a kernel that named one
- *    would need an edit the day the module goes;
+ *    defines, but the roots and what measures the app: a kernel that named one
+ *    would need an edit the day the module goes; and another module does only if
+ *    it declares it;
  *  - and a part that runs in a game comes with what weighs it, `test/bench.ts`,
  *    since what each module costs is measured alone.
  *
@@ -722,26 +725,37 @@ function moduleImportProblems(
 }
 
 /**
- * The performance harness generates scenes of what the app ships, and so names a
- * body and its collider, by their ids, to the registries it is handed. It is no
- * exception to the imports: it activates the modules it finds on disk.
+ * What measures the app names what it measures, by its id, to the registries it
+ * is handed: the performance harness generates scenes of what the app ships, and
+ * each module is weighed on one base scene, a box, a sun and a camera. Neither
+ * is an exception to the imports: both activate the modules they find on disk.
  */
-const HARNESS = 'tools/perf/';
+const MEASURES: readonly string[] = ['tools/perf/', 'test/bench/'];
 
 /**
  * The files that name what belongs to a module, a line each: its id, or that of
  * a component type or an asset kind it defines, held as a value.
+ *
+ * A module names its own, and what the modules it declares define. Another's
+ * type compiles here, where every module is in one program, and no longer in
+ * the package it is built into; its tests may name any.
  */
 function moduleNameProblems(
-  names: ReadonlySet<string>,
+  owners: ReadonlyMap<string, string>,
+  modules: readonly Module[],
   roots: ReadonlySet<string>,
   sources: readonly (readonly [path: string, source: string])[],
 ): string[] {
   const problems: string[] = [];
   for (const [path, source] of sources) {
-    if (path.startsWith('modules/') || path.startsWith(HARNESS) || roots.has(path)) continue;
-    const named = [...valuesIn(path, source)].filter((value) => names.has(value));
-    for (const name of named.sort()) problems.push(`${path}: names ${name}, which belongs to a module`);
+    const [, id, folder] = /^modules\/([^/]+)\/([^/]+)/.exec(path) ?? [];
+    if ((id !== undefined && folder !== 'src') || MEASURES.some((measures) => path.startsWith(measures)) || roots.has(path)) continue;
+    const module = modules.find((it) => it.id === id);
+    for (const name of [...valuesIn(path, source)].sort()) {
+      const owner = owners.get(name);
+      if (owner === undefined || owner === id || module?.needs.has(`${SCOPE}${owner}`)) continue;
+      problems.push(`${path}: names ${name}, which belongs to ${module === undefined ? 'a module' : `${owner}, which it does not declare`}`);
+    }
   }
   return problems;
 }
@@ -753,64 +767,11 @@ function benchProblems(modules: readonly Module[], paths: ReadonlySet<string>): 
     .map(({ id }) => `modules/${id}: has a runtime part, and no test/bench.ts that weighs it`);
 }
 
-// ---------------------------------------- the frameworks that read the types
-
 /*
- * The kernel's frameworks name no component type. What a type requires,
- * excludes or stacks, what goes with its entity's drawing, which of its fields
- * tune the running game and which of its objects an asset fills are each
- * type's to declare, and these files read them through the registries. A type
- * named here would be a rule kept on its behalf: the next type, or a module's,
- * could not have one without an edit of the kernel.
- *
- * What counts is what holds a name as a value — a string, an object's key —
- * and not an identifier: a variable called `model` names no type, nor does the
+ * What counts is what holds a name as a value — a string, an object's key — and
+ * not an identifier: a variable called `model` names no type, nor does the
  * shorthand that passes it on, and a comment may say "light".
- *
- * Those of the runtime name no asset kind either: how a kind's files become
- * what is drawn, what that weighs and how it is freed are its loader's to say.
  */
-
-/** The files besides the Inspector's own folder that read the types' rules, and name none. */
-const TYPE_BLIND: ReadonlySet<string> = new Set([
-  'packages/editor/src/panels/InspectorPanel.tsx',
-  'packages/editor/src/commands/sceneCommands.ts',
-  'packages/editor/src/state/tuning.ts',
-  'packages/core/src/scene/componentRules.ts',
-  // What a first scene holds is what each part gives it.
-  'packages/core/src/scene/defaults.ts',
-  // What draws a document mounts each type by its system and tells each drawing, whatever they are.
-  'packages/runtime/src/SceneBinder.ts',
-  'packages/runtime/src/Reconciler.ts',
-  'packages/runtime/src/EntityObject.ts',
-  'packages/runtime/src/drawings.ts',
-  'packages/runtime/src/systems/ComponentSystem.ts',
-  'packages/runtime/src/systems/ResourceArena.ts',
-  'packages/runtime/src/assets/AssetCache.ts',
-]);
-
-/** Unpack Model's files: the model's own operation, which names the model and moves the rest as each type declares. */
-const UNPACK_MODEL: ReadonlySet<string> = new Set([
-  'packages/core/src/scene/modelUnpack.ts',
-  'packages/editor/src/commands/modelCommands.ts',
-]);
-
-/** A prefab instance is the kernel's own, as prefabs are, and any of these files may name it. */
-const KERNEL_OWN_TYPE = 'prefabInstance';
-
-/** The types a file that reads the types' rules may still name; `null` for a file the rule leaves alone. */
-function typesItMayName(path: string): readonly string[] | null {
-  if (path.startsWith('packages/editor/src/inspector/') || TYPE_BLIND.has(path)) return [];
-  // The world runs what is registered — systems, subsystems — and its loop
-  // names none of it: a feature it named would be one a module could not add.
-  if (path.startsWith('packages/runtime/src/world/')) return [];
-  // The game moves its world between scenes, whatever they hold.
-  if (path.startsWith('packages/runtime/src/game/')) return [];
-  // Input hears the keyboard, the mouse and virtual axes and keys, whoever sets them.
-  if (path.startsWith('packages/runtime/src/input/')) return [];
-  if (UNPACK_MODEL.has(path)) return ['model'];
-  return null;
-}
 
 /** What a source holds as a value — its strings, its templates' text, its objects' keys written out — and no identifier, no comment. */
 function valuesIn(path: string, source: string): ReadonlySet<string> {
@@ -827,26 +788,7 @@ function valuesIn(path: string, source: string): ReadonlySet<string> {
   return values;
 }
 
-/** The files that name a component type whose rules are its own, or in the runtime an asset kind, a line each. */
-function typeNameProblems(
-  types: ReadonlySet<string>,
-  kinds: ReadonlySet<string>,
-  sources: readonly (readonly [path: string, source: string])[],
-): string[] {
-  const problems: string[] = [];
-  for (const [path, source] of sources) {
-    const allowed = typesItMayName(path);
-    if (allowed === null) continue;
-    const named = [...valuesIn(path, source)].filter((value) => value !== KERNEL_OWN_TYPE && !allowed.includes(value)).sort();
-    for (const name of named) {
-      if (types.has(name)) problems.push(`${path}: names the component type ${name}, whose rules are its own`);
-      else if (kinds.has(name) && path.startsWith('packages/runtime/')) problems.push(`${path}: names the asset kind ${name}, whose loader reads it`);
-    }
-  }
-  return problems;
-}
-
-// --------------------------------------- the project, which knows no asset kind
+// ----------------------------- the project and the runtime, which know no kind
 
 /*
  * What the backend knows of an asset kind beyond its definition — what its
@@ -855,18 +797,30 @@ function typeNameProblems(
  * the build held it in switches on the kind, and a module's kind had no way
  * into any of them. A document the export reads of a kind, it reads by the
  * kind's handle, which an import shows.
+ *
+ * Likewise in the runtime: how a kind's files become what is drawn, what that
+ * weighs and how it is freed are its loader's to say, and what draws a document
+ * or holds its files names none. The kernel's own kinds are held to it, as the
+ * rule above holds what is a module's.
  */
 
-/** The files of the project package that name an asset kind and are no kind's part, a line each. */
+/** The files of the two packages that may name a kernel's kind: its parts, and the environment, one of whose modes is called as the kind is. */
+const KIND_PARTS: readonly string[] = [
+  'packages/project/src/kinds/**',
+  'packages/runtime/src/assets/{holdTexture,imageLoader}.ts',
+  'packages/runtime/src/EnvironmentBinder.ts',
+];
+
+/** The files of the project and of the runtime that name an asset kind and are no kind's part, a line each. */
 function kindNameProblems(
   kinds: ReadonlySet<string>,
   sources: readonly (readonly [path: string, source: string])[],
 ): string[] {
   const problems: string[] = [];
   for (const [path, source] of sources) {
-    if (!path.startsWith('packages/project/src/') || path.startsWith('packages/project/src/kinds/')) continue;
+    if (!/^packages\/(project|runtime)\/src\//.test(path) || KIND_PARTS.some((part) => matchesGlob(path, part))) continue;
     const named = [...valuesIn(path, source)].filter((value) => kinds.has(value));
-    for (const name of named.sort()) problems.push(`${path}: names the asset kind ${name}, whose backend part is in kinds/`);
+    for (const name of named.sort()) problems.push(`${path}: names the asset kind ${name}, which is its own parts' to name`);
   }
   return problems;
 }
@@ -878,21 +832,20 @@ function modulesOnDisk(): Module[] {
 }
 
 /**
- * Every name that belongs to a module: its id, and the ids of what its core part
- * registers beside the kernel's own component types and asset kinds. Asked of
- * the modules themselves, so that no list here has to know them.
+ * Every name that belongs to a module, with the module: its id, and the ids of
+ * the component types and the asset kinds its core part registers. Asked of the
+ * modules themselves, so that no list here has to know them.
  */
-async function namesOf(modules: readonly Module[]): Promise<ReadonlySet<string>> {
-  const registries = createCoreRegistries();
-  const defined = (): string[] => [...registries.components.values(), ...registries.assetKinds.values()].map(({ id }) => id);
-  activateCore(registries);
-  const kernel = new Set(defined());
-  for (const { id } of inOrder(modules).filter(({ parts }) => parts.includes('core'))) {
+async function namesOf(modules: readonly Module[]): Promise<ReadonlyMap<string, string>> {
+  const owners = new Map(modules.map(({ id }) => [id, id]));
+  for (const { id } of modules.filter(({ parts }) => parts.includes('core'))) {
+    const registries = createCoreRegistries();
     const part: unknown = await import(join(repoRoot, 'modules', id, 'src/core/index.ts'));
     const activate = isRecord(part) ? part['activate'] : undefined;
     if (typeof activate === 'function') activate(registries);
+    for (const defined of [...registries.components.values(), ...registries.assetKinds.values()]) owners.set(defined.id, id);
   }
-  return new Set([...modules.map(({ id }) => id), ...defined().filter((id) => !kernel.has(id))]);
+  return owners;
 }
 
 // ------------------------------------------------------- the composition roots
@@ -1210,8 +1163,8 @@ describe('the modules', () => {
   });
 
   it('reports a file that names a module, or what one defines, as a value, and is neither the module nor a root', () => {
-    const names: ReadonlySet<string> = new Set(['sparks', 'sparkEmitter']);
-    const named = (path: string, source: string): string[] => moduleNameProblems(names, roots, [[path, source]]);
+    const owners: ReadonlyMap<string, string> = new Map([['sparks', 'sparks'], ['sparkEmitter', 'sparks'], ['trail', 'trails']]);
+    const named = (path: string, source: string): string[] => moduleNameProblems(owners, [sparks, trails], roots, [[path, source]]);
 
     expect(named('packages/editor/src/icons.ts', "const ICONS = { sparkEmitter: Sparkles };\nrank('sparks');")).toEqual([
       'packages/editor/src/icons.ts: names sparkEmitter, which belongs to a module',
@@ -1222,9 +1175,15 @@ describe('the modules', () => {
     expect(
       named('packages/runtime/src/world/World.ts', '// GPU culling, sparks and trails\nconst sparks = 3;\ndraw({ sparks, sparksPerFrame: sparks });'),
     ).toEqual([]);
-    expect(named('modules/sparks/src/core/index.ts', "const id = 'sparkEmitter';")).toEqual([]);
+    // Its own, and what a module it declares defines; not the other way round, but in a test.
+    expect(named('modules/sparks/src/core/index.ts', "const ids = ['sparkEmitter', 'trail'];")).toEqual([]);
+    expect(named('modules/trails/src/core/index.ts', "const ids = ['sparkEmitter', 'trail'];")).toEqual([
+      'modules/trails/src/core/index.ts: names sparkEmitter, which belongs to sparks, which it does not declare',
+    ]);
+    expect(named('modules/trails/test/trail.test.ts', "const id = 'sparkEmitter';")).toEqual([]);
     expect(named('apps/player/src/modules.ts', "const line = { id: 'sparks' };")).toEqual([]);
     expect(named('tools/perf/generate/projects.ts', "create(registries, 'sparkEmitter');")).toEqual([]);
+    expect(named('test/bench/moduleBench.ts', "componentOf(registries, 'sparkEmitter');")).toEqual([]);
   });
 
   it('reports a module that runs in a game and says nothing of what it weighs', () => {
@@ -1243,81 +1202,23 @@ describe('the modules', () => {
     const rootTests = sourceFiles(join(repoRoot, 'test')).map((file) => [show(file), readFileSync(file, 'utf8')] as const);
 
     expect(moduleImportProblems(modules, IMPORTERS, sources)).toEqual([]);
-    expect(moduleNameProblems(await namesOf(modules), IMPORTERS, [...sources, ...rootTests])).toEqual([]);
+    expect(moduleNameProblems(await namesOf(modules), modules, IMPORTERS, [...sources, ...rootTests])).toEqual([]);
     expect(benchProblems(modules, new Set(files.map(show)))).toEqual([]);
   });
 });
 
-describe('the frameworks that read the types', () => {
-  const names: ReadonlySet<string> = new Set(['model', 'light', 'prefabInstance']);
-  const kinds: ReadonlySet<string> = new Set(['texture']);
-  const named = (path: string, source: string): string[] => typeNameProblems(names, kinds, [[path, source]]);
-
-  it('reports a type named as a value — a string, an object\'s key — where the types\' rules are read', () => {
-    expect(named('packages/editor/src/commands/sceneCommands.ts', "if (component.type === 'light') fit();")).toEqual([
-      'packages/editor/src/commands/sceneCommands.ts: names the component type light, whose rules are its own',
-    ]);
-    expect(named('packages/editor/src/inspector/rows.ts', 'const SPECIAL = { light: true };')).toEqual([
-      'packages/editor/src/inspector/rows.ts: names the component type light, whose rules are its own',
-    ]);
-  });
-
-  it('reads no identifier, shorthand or comment, lets the kernel\'s prefab instance be named, and leaves a type\'s own part alone', () => {
-    expect(named('packages/editor/src/state/tuning.ts', "const model = load(); // a light's rows\nshow({ model });\nfind('prefabInstance');")).toEqual([]);
-    expect(named('packages/editor/src/components/light/pane.ts', "extendPane('light', {});")).toEqual([]);
-  });
-
-  it('reports a type named in the world\'s files, whose loop runs what is registered and names none of it', () => {
-    expect(named('packages/runtime/src/world/World.ts', "if (entitiesWith(document, 'light').length === 0) warn();")).toEqual([
-      'packages/runtime/src/world/World.ts: names the component type light, whose rules are its own',
-    ]);
-  });
-
-  it("reports a type named in the game's files, which moves its world between scenes whatever they hold", () => {
-    expect(named('packages/runtime/src/game/Game.ts', "if (entitiesWith(scene, 'model').length > 0) hold();")).toEqual([
-      'packages/runtime/src/game/Game.ts: names the component type model, whose rules are its own',
-    ]);
-  });
-
-  it('reports a type or a kind named where a document is drawn and its files are held, and leaves a kind\'s loader alone', () => {
-    expect(named('packages/runtime/src/SceneBinder.ts', "if (component.type === 'light') relight();")).toEqual([
-      'packages/runtime/src/SceneBinder.ts: names the component type light, whose rules are its own',
-    ]);
-    expect(named('packages/runtime/src/systems/ResourceArena.ts', 'const SHARED = { model: true };')).toEqual([
-      'packages/runtime/src/systems/ResourceArena.ts: names the component type model, whose rules are its own',
-    ]);
-    expect(named('packages/runtime/src/assets/AssetCache.ts', 'const COSTS = { texture: bytesOf };')).toEqual([
-      'packages/runtime/src/assets/AssetCache.ts: names the asset kind texture, whose loader reads it',
-    ]);
-    expect(named('packages/runtime/src/assets/imageLoader.ts', "defineAssetLoader({ id: 'texture', load });")).toEqual([]);
-  });
-
-  it('lets Unpack Model name the model it unpacks, and no other type', () => {
-    expect(named('packages/core/src/scene/modelUnpack.ts', "findComponent(scene, id, 'model'); keep('light');")).toEqual([
-      'packages/core/src/scene/modelUnpack.ts: names the component type light, whose rules are its own',
-    ]);
-  });
-
-  it('finds none in the tree: the Inspector, the scene commands, the tuning state, the rules, the world and what draws it', () => {
-    const registries = createCoreRegistries();
-    activateCore(registries);
-    const kernelTypes = new Set<string>(registries.components.values().map(({ id }) => id));
-    const kernelKinds = new Set<string>(registries.assetKinds.values().map(({ id }) => id));
-    const sources = files.map((file) => [show(file), readFileSync(file, 'utf8')] as const);
-
-    expect(typeNameProblems(kernelTypes, kernelKinds, sources)).toEqual([]);
-  });
-});
-
-describe('the project, which knows no asset kind', () => {
+describe('the project and the runtime, which know no asset kind', () => {
   const kinds: ReadonlySet<string> = new Set(['texture', 'prefab']);
 
-  it('reports a kind named as a value where projects are scanned, copied and built', () => {
+  it('reports a kind named as a value where projects are scanned, copied and built, and where a document is drawn and its files are held', () => {
     expect(kindNameProblems(kinds, [['packages/project/src/build/exportBuild.ts', "if (asset.kind === 'prefab') skip();"]])).toEqual([
-      'packages/project/src/build/exportBuild.ts: names the asset kind prefab, whose backend part is in kinds/',
+      'packages/project/src/build/exportBuild.ts: names the asset kind prefab, which is its own parts\' to name',
     ]);
     expect(kindNameProblems(kinds, [['packages/project/src/assets/assetScan.ts', 'const VARIANTS = { texture: capOf };']])).toEqual([
-      'packages/project/src/assets/assetScan.ts: names the asset kind texture, whose backend part is in kinds/',
+      'packages/project/src/assets/assetScan.ts: names the asset kind texture, which is its own parts\' to name',
+    ]);
+    expect(kindNameProblems(kinds, [['packages/runtime/src/assets/AssetCache.ts', 'const COSTS = { texture: bytesOf };']])).toEqual([
+      'packages/runtime/src/assets/AssetCache.ts: names the asset kind texture, which is its own parts\' to name',
     ]);
   });
 
@@ -1325,6 +1226,7 @@ describe('the project, which knows no asset kind', () => {
     expect(
       kindNameProblems(kinds, [
         ['packages/project/src/kinds/texture.ts', "export const textureBackend = { id: 'texture' };"],
+        ['packages/runtime/src/assets/imageLoader.ts', "defineAssetLoader({ id: 'texture', load });"],
         ['packages/project/src/build/exportBuild.ts', 'const prefabs = documentsOf(libraries, prefabKind); // a prefab'],
         ['packages/editor/src/panels/project/face.tsx', "if (asset.kind === 'prefab') draw();"],
       ]),
@@ -1337,7 +1239,7 @@ describe('the project, which knows no asset kind', () => {
     const kernelKinds = new Set<string>(registries.assetKinds.values().map(({ id }) => id));
     const sources = files.map((file) => [show(file), readFileSync(file, 'utf8')] as const);
 
-    expect(kernelKinds.size).toBe(5);
+    expect(kernelKinds.size).toBe(2);
     expect(kindNameProblems(kernelKinds, sources)).toEqual([]);
   });
 });

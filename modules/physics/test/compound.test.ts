@@ -1,6 +1,7 @@
-import { createEntity, createMeshEntity } from '@three-studio/core';
+import { createEntity } from '@three-studio/core';
 import { colliderType, createColliderShape, rigidbodyType, type ColliderComponent } from '@three-studio/physics/core';
 import { physicsOf } from '@three-studio/physics/runtime';
+import { createMeshEntity } from '@three-studio/render3d/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   colliderOf,

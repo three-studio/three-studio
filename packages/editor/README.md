@@ -32,7 +32,8 @@ import { activateCore } from '@three-studio/core';
 import { activateEditor, createEditorRegistries } from '@three-studio/editor';
 import { activateRuntime } from '@three-studio/runtime';
 
-// Layer by layer; a module's part goes after the kernel's part of its own: its README has the lines.
+// Layer by layer; a module's part goes after the kernel's part of its own: its README has the lines. With none, a scene is
+// made of empty entities and prefabs: meshes, models, lights and cameras are `@three-studio/render3d`'s.
 export const registries = createEditorRegistries();
 activateCore(registries);
 activateRuntime(registries);

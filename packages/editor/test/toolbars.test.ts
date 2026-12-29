@@ -79,7 +79,7 @@ describe('the kernel’s places', () => {
     ['stage.topRight', ['ViewportStats']],
     ['stage.centre', ['StartingPill']],
     ['stage.bottom', ['CaptureHint']],
-    ['stage.stats', ['DefaultLightsLine']],
+    ['stage.stats', []],
   ])('%s holds today’s controls in today’s order', (place, controls) => {
     expect(shown(registries, place)).toEqual(controls);
   });
@@ -217,7 +217,7 @@ describe('an item over the stage', () => {
     own.toolbar.register({ id: fixedId('toolbarItem', 'sample.weather'), place: 'stage.stats', order: 20, show: { component: Weather } });
 
     const labels = [...over(editing, ViewportStats, own).matchAll(/<span>([^<]+)<\/span>/g)].map(([, label]) => label);
-    expect(labels).toEqual(['Backend', 'FPS', 'Draw calls', 'Tris', 'Fly', 'Lighting', 'Weather']);
+    expect(labels).toEqual(['Backend', 'FPS', 'Draw calls', 'Tris', 'Fly', 'Weather']);
     expect(over(paused, ViewportStats, own)).not.toContain('Weather');
   });
 });

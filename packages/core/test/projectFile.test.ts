@@ -159,7 +159,7 @@ describe('a project\'s settings, read by their registered settings', () => {
       ['field.unexpected', 'settings', 'build.profiles', 1, 'solid'],
     ]);
     expect(faults(read({ 'scenes.loading': '' }))).toEqual([['field.invalid', 'settings', 'scenes.loading']]);
-    expect(faults(read({ 'rendering.shadowMapSize': 2048 }))).toEqual([['field.invalid', 'settings', 'rendering.shadowMapSize']]);
+    expect(faults(read({ 'physics.fixedRate': 60 }))).toEqual([['field.invalid', 'settings', 'physics.fixedRate']]);
   });
 
   it.each([

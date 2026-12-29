@@ -1,15 +1,13 @@
 import {
   assertDefined,
-  createLightEntity,
-  createMeshComponent,
   findComponent,
   fixedId,
-  renderingBatching,
   skySunDirection,
   type EntityTemplate,
   type SceneDoc,
   type Vec3,
 } from '@three-studio/core';
+import { createLightEntity, createMeshComponent, renderingBatching } from '@three-studio/render3d/core';
 import {
   AssetCache,
   NULL_ASSET_RESOLVER,
@@ -22,8 +20,8 @@ import {
 import { createWaterEntity } from '@three-studio/water/core';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { sceneWith, settingsWith } from '../../../packages/core/test/fixtures';
-import { MeshSystem } from '../../../packages/runtime/src/components/mesh/MeshSystem';
 import { subsystemsOf } from '../../../packages/runtime/test/registries';
+import { MeshSystem } from '../../render3d/src/runtime/mesh/system';
 import { WaterSurface } from '../src/runtime/surface';
 import { gameRegistries } from './registries';
 

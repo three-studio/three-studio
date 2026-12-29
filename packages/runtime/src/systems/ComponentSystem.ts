@@ -175,10 +175,9 @@ export interface SystemDefinition {
 /**
  * The definition of the system that draws `id`.
  *
- * A type that has something to show is its own folder under `components/`,
- * whose `index.ts` exports this, and nothing in the reconciler learns that it
- * exists: the runtime's activation registers it, and each reconciler builds one
- * from the registry.
+ * A type that has something to show has one, in its module's runtime part, and
+ * nothing in the reconciler learns that it exists: the part's activation
+ * registers it, and each reconciler builds one from the registry.
  */
 export function defineSystem<T extends ComponentType, H extends SystemHandle>(
   id: T,

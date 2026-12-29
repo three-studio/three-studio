@@ -1,21 +1,12 @@
-import {
-  assertDefined,
-  createEntity,
-  createGeometry,
-  createMeshComponent,
-  fixedId,
-  modelType,
-  renderingBatching,
-  type EntityId,
-  type EntityTemplate,
-} from '@three-studio/core';
+import { assertDefined, createEntity, fixedId, type EntityId, type EntityTemplate } from '@three-studio/core';
 import { colliderType, createJointMotion, rigidbodyType } from '@three-studio/physics/core';
 import { physicsOf, type Collision } from '@three-studio/physics/runtime';
+import { createGeometry, createMeshComponent, modelType, renderingBatching } from '@three-studio/render3d/core';
 import { AssetCache, Behaviour, StudioTime, World } from '@three-studio/runtime';
 import { BoxGeometry, Mesh } from 'three/webgpu';
 import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { sceneWith, settingsWith } from '../../../packages/core/test/fixtures';
-import { MODEL_FILES, stubModels } from '../../../packages/runtime/test/features/render3d/modelFiles';
+import { MODEL_FILES, stubModels } from '../../render3d/test/modelFiles';
 import { physicsStats } from '../src/runtime/physicsOf';
 import { Solver, SolverBody } from '../src/runtime/rapier';
 import { SolverCollider } from '../src/runtime/rapier/collider';

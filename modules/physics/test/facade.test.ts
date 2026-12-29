@@ -1,12 +1,6 @@
-import {
-  createEntity,
-  createMeshEntity,
-  createPrefabDoc,
-  fixedId,
-  prefabKind,
-  setComponentsOf,
-} from '@three-studio/core';
+import { createEntity, createPrefabDoc, fixedId, prefabKind, setComponentsOf } from '@three-studio/core';
 import { colliderType, createColliderShape, rigidbodyType } from '@three-studio/physics/core';
+import { createMeshEntity } from '@three-studio/render3d/core';
 import * as scriptingCore from '@three-studio/scripting/core';
 import * as scriptingRuntime from '@three-studio/scripting/runtime';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

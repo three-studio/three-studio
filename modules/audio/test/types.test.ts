@@ -9,7 +9,6 @@ import {
   componentAssets,
   componentsOf,
   createEntity,
-  createMeshEntity,
   decodeScene,
   findComponent,
   fixedId,
@@ -132,7 +131,7 @@ describe('a scene with sounds, in a build without the module', () => {
     { ...audioSourceType.create(), assetId: fixedId('asset', 'hum'), volume: 0.4, bus: 'music' },
     audioListenerType.create(),
   ]);
-  const text = serializeScene(registries, sceneWith([createMeshEntity('box'), speaker]));
+  const text = serializeScene(registries, sceneWith([createEntity('Cube'), speaker]));
 
   it('opens, each kept as a component of a type it does not define', () => {
     const kernel = kernelRegistries();

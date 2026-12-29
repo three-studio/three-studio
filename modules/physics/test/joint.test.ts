@@ -2,7 +2,6 @@ import {
   assertDefined,
   componentEntities,
   createEntity,
-  createMeshEntity,
   decodeScene,
   findComponent,
   fixedId,
@@ -19,6 +18,7 @@ import {
   type JointComponent,
   type JointKind,
 } from '@three-studio/physics/core';
+import { createMeshEntity } from '@three-studio/render3d/core';
 import { describe, expect, it } from 'vitest';
 import { adding, close, nest, one, sceneWith, typesAdding } from '../../../packages/core/test/fixtures';
 import { gameRegistries } from './registries';

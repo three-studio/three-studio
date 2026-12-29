@@ -2,7 +2,6 @@ import {
   componentsOf,
   createEmptyScene,
   createEntity,
-  createMeshEntity,
   createPrefabInstance,
   findComponent,
   fixedId,
@@ -10,6 +9,7 @@ import {
   type EntityId,
 } from '@three-studio/core';
 import { colliderType, rigidbodyType } from '@three-studio/physics/core';
+import { createMeshEntity } from '@three-studio/render3d/core';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prefabWith } from '../../../packages/core/test/fixtures';
 import { addComponentWithDependencies, addEntity } from '../../../packages/editor/src/commands/sceneCommands';

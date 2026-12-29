@@ -1,5 +1,6 @@
-import { assertDefined, createEntity, createLight, createMeshEntity, type ComponentDoc } from '@three-studio/core';
+import { assertDefined, createEntity, type ComponentDoc } from '@three-studio/core';
 import { particleEmitterType } from '@three-studio/particles/core';
+import { createLight, createMeshEntity } from '@three-studio/render3d/core';
 import { Sparkles } from 'lucide-react';
 import { describe, expect, it } from 'vitest';
 import { sceneWith } from '../../../packages/core/test/fixtures';
@@ -7,8 +8,8 @@ import { isSeparator } from '../../../packages/editor/src/inspector/fields';
 import { paneEntriesFor } from '../../../packages/editor/src/inspector/panes';
 import { addMenuGroups } from '../../../packages/editor/src/shell/addMenu';
 import { markerRules } from '../../../packages/editor/src/viewport/overlay/markerStyles';
-import { registriesWithParticles } from './registries';
 import { testServices } from '../../../packages/editor/test/services';
+import { registriesWithParticles } from './registries';
 
 const registries = registriesWithParticles();
 const services = testServices({ registries });

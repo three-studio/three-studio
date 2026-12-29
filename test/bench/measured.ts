@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { activateCore, isRecord, type Registry } from '@three-studio/core';
+import { activateCore, isRecord } from '@three-studio/core';
 import { activateRuntime, createRuntimeRegistries, type RuntimeRegistries } from '@three-studio/runtime';
 import { manifestsIn, type Manifest } from '../../tools/packages/manifests.ts';
 import { MODULES } from '../../workspace-aliases';
@@ -45,7 +45,6 @@ async function moduleOnDisk(id: string): Promise<Measured> {
   const own = declared.filter((name) => !name.startsWith('@three-studio/') && !others.includes(name));
   return {
     id,
-    registers: [],
     sources: [`${folder}/src`, ...own.map((name) => `node_modules/${name}`)],
     needs: MODULES.map((module) => module.id).filter((need) => declared.includes(`@three-studio/${need}`)),
     ...(isBench(bench) && { bench }),
@@ -63,10 +62,7 @@ function isBench(value: unknown): value is ModuleBench {
   );
 }
 
-/**
- * The registries of a game with this feature alone: the kernel, less the
- * features it does not run on, and the modules it does.
- */
+/** The registries of a game with this feature alone: the kernel, the modules the base scene is made of, and those it runs on. */
 export function registriesAlone(id: string, all: readonly Measured[]): RuntimeRegistries {
   const kept = new Set<Measured>();
   const keep = (wanted: string): void => {
@@ -78,28 +74,10 @@ export function registriesAlone(id: string, all: readonly Measured[]): RuntimeRe
   keep(base.id);
   keep(id);
 
-  const refused = new Set(all.filter((feature) => !kept.has(feature)).flatMap(({ registers }) => registers));
   const registries = createRuntimeRegistries();
-  refuse(registries.components, refused);
-  refuse(registries.assetKinds, refused);
-  refuse(registries.importers, refused);
-  refuse(registries.systems, refused);
-  refuse(registries.behaviours, refused);
-  refuse(registries.subsystems, refused);
-  refuse(registries.scriptMembers, refused);
-
   activateCore(registries);
   for (const { parts } of kept) parts?.get('core')?.(registries);
   activateRuntime(registries);
   for (const { parts } of kept) parts?.get('runtime')?.(registries);
   return registries;
-}
-
-/** Has a registry pass over the ids refused: the kernel's activation registers all of its features. */
-function refuse<Id extends string, Entry extends { readonly id: Id }>(
-  registry: Registry<Id, Entry>,
-  refused: ReadonlySet<string>,
-): void {
-  const register = registry.register.bind(registry);
-  registry.register = (entry) => (refused.has(entry.id) ? { dispose: () => {} } : register(entry));
 }

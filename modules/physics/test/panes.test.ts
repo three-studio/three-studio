@@ -1,7 +1,6 @@
 import {
   PROJECT_FORMAT_VERSION,
   assertDefined,
-  createCamera,
   createEmptyScene,
   createEntity,
   findComponent,
@@ -23,6 +22,7 @@ import {
   type ColliderShapeKind,
   type JointKind,
 } from '@three-studio/physics/core';
+import { createCamera } from '@three-studio/render3d/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sceneWith } from '../../../packages/core/test/fixtures';
 import type { FieldSpec } from '../../../packages/editor/src/inspector/fields';

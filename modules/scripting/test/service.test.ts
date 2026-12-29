@@ -1,7 +1,6 @@
 import {
   createEmptyScene,
   createEntity,
-  createMeshComponent,
   defaultSettings,
   fixedId,
   serializeScene,
@@ -9,6 +8,7 @@ import {
   type AssetId,
 } from '@three-studio/core';
 import type { StudioBridge } from '@three-studio/host-api';
+import { createMeshComponent } from '@three-studio/render3d/core';
 import { scriptType } from '@three-studio/scripting/core';
 import type { ScriptBuildResult } from '@three-studio/scripting/host-api';
 import { ScriptBundle, scriptTypings } from '@three-studio/scripting/runtime';

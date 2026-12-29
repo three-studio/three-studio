@@ -1,4 +1,7 @@
 import { activateCore } from '@three-studio/core';
+import * as render3dCore from '@three-studio/render3d/core';
+import * as render3dEditor from '@three-studio/render3d/editor';
+import * as render3dRuntime from '@three-studio/render3d/runtime';
 import { activateRuntime } from '@three-studio/runtime';
 import * as waterCore from '@three-studio/water/core';
 import * as waterEditor from '@three-studio/water/editor';
@@ -11,10 +14,13 @@ import { createEditorRegistries, type EditorRegistries } from '../../../packages
 export function windowRegistries(): EditorRegistries {
   const registries = createEditorRegistries();
   activateCore(registries);
+  render3dCore.activate(registries);
   waterCore.activate(registries);
   activateRuntime(registries);
+  render3dRuntime.activate(registries);
   waterRuntime.activate(registries);
   activateEditor(registries);
+  render3dEditor.activate(registries);
   waterEditor.activate(registries);
   return registries;
 }

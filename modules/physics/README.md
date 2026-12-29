@@ -5,21 +5,26 @@ colliders that ride them and the joints between them, `this.body`, `this.physics
 what the editor draws of it all.
 
 ```bash
-npm install @three-studio/physics @three-studio/core @three-studio/runtime three
+npm install @three-studio/physics @three-studio/render3d @three-studio/core @three-studio/runtime three
 ```
 
-An app takes a part per layer it builds, each after the kernel's own. A game takes two:
+An app takes a part per layer it builds, each after the kernel's own and after render3d's, whose meshes and models a collider
+fits. A game takes two:
 
 ```ts
 import { activateCore } from '@three-studio/core';
 import * as physicsCore from '@three-studio/physics/core';
 import * as physicsRuntime from '@three-studio/physics/runtime';
+import * as render3dCore from '@three-studio/render3d/core';
+import * as render3dRuntime from '@three-studio/render3d/runtime';
 import { activateRuntime, createRuntimeRegistries } from '@three-studio/runtime';
 
 const registries = createRuntimeRegistries();
 activateCore(registries);
+render3dCore.activate(registries);
 physicsCore.activate(registries);
 activateRuntime(registries);
+render3dRuntime.activate(registries);
 physicsRuntime.activate(registries);
 ```
 

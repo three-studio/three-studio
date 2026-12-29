@@ -2,9 +2,7 @@ import { noOverrides } from '@three-studio/core';
 import { Group, Scene } from 'three/webgpu';
 import { AssetCache, type LoaderRegistries } from '../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../src/assets/AssetResolver';
-import { batches } from '../src/MeshBatcher';
 import type { SceneBinderOptions } from '../src/SceneBinder';
-import { materials } from '../src/SharedMaterials';
 import type { SystemContext } from '../src/systems/ComponentSystem';
 import { ResourceArena } from '../src/systems/ResourceArena';
 import { StudioTime } from '../src/time/StudioTime';
@@ -48,7 +46,7 @@ export function binderOptions(
  */
 export function systemContext(registries: LoaderRegistries, own: Partial<SystemContext> = {}): SystemContext {
   const scene = own.scene ?? new Scene();
-  const ctx: SystemContext = {
+  return {
     scene,
     root: new Group(),
     renderer: null,
@@ -62,7 +60,4 @@ export function systemContext(registries: LoaderRegistries, own: Partial<SystemC
     attach: () => true,
     ...own,
   };
-  // What the kernel's systems ask of its drawings.
-  for (const drawing of [materials, batches]) drawing.create(ctx);
-  return ctx;
 }

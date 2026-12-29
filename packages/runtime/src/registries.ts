@@ -13,20 +13,13 @@ import {
 import type { AssetLoader } from './assets/assetLoader';
 import type { BundleLoaderDefinition } from './assets/bundleLoader';
 import { imageLoader } from './assets/imageLoader';
-import { modelLoader } from './assets/modelLoader';
 import { inputSubsystem } from './input/inputSubsystem';
 import type { BehaviourDefinition } from './behaviour/Behaviour';
 import { behaviourSubsystem } from './behaviour/behaviours';
-import { cameraSystem } from './components/camera';
-import { lightSystem } from './components/light';
-import { meshSystem } from './components/mesh';
-import { modelSystem } from './components/model';
 import type { DrawingDefinition } from './drawings';
 import { environment } from './EnvironmentBinder';
-import { batches } from './MeshBatcher';
 import type { ScriptMembersDefinition } from './scripting/members';
 import { scriptsSubsystem } from './scripting/ScriptWorld';
-import { materials } from './SharedMaterials';
 import type { SystemDefinition } from './systems/ComponentSystem';
 import type { SubsystemDefinition } from './world/World';
 
@@ -52,23 +45,6 @@ export interface RuntimeRegistries extends CoreRegistries {
   readonly subsystems: Registry<SubsystemId, SubsystemDefinition>;
   readonly scriptMembers: Registry<ScriptMembersId, ScriptMembersDefinition>;
 }
-
-/*
- * The kernel's own systems, in the order the slices were imported in. It has no
- * behaviour: what acts in a game is a module's.
- */
-const SYSTEMS: readonly SystemDefinition[] = [
-  meshSystem,
-  modelSystem,
-  lightSystem,
-  cameraSystem,
-];
-
-/** How the files of the kernel's kinds load. */
-const ASSET_LOADERS: readonly AssetLoader<unknown>[] = [imageLoader, modelLoader];
-
-/** What the kernel draws beside its systems, each at the rank it declares. */
-const DRAWINGS: readonly DrawingDefinition[] = [materials, environment, batches];
 
 /**
  * The kernel's subsystems, each at the rank it declares. The scripts' and the
@@ -101,15 +77,15 @@ export function createRuntimeRegistries(): RuntimeRegistries {
 }
 
 /**
- * Registers the kernel's asset loaders, systems, drawings and subsystems.
- * Disposing takes them out again. It has nothing to give scripts beyond the
- * façade.
+ * Registers what the kernel loads, draws and runs by itself: the images, what
+ * surrounds a scene, and its subsystems. Disposing takes them out again. It has
+ * no system and no behaviour — what an entity shows and what acts in a game are
+ * a module's — and nothing to give scripts beyond the façade.
  */
 export function activateRuntime(registries: RuntimeRegistries): Disposable {
   return combineDisposables([
-    ...ASSET_LOADERS.map((loader) => registries.assetLoaders.register(loader)),
-    ...SYSTEMS.map((system) => registries.systems.register(system)),
-    ...DRAWINGS.map((drawing) => registries.drawings.register(drawing)),
+    registries.assetLoaders.register(imageLoader),
+    registries.drawings.register(environment),
     ...kernelSubsystems(registries).map((subsystem) => registries.subsystems.register(subsystem)),
   ]);
 }

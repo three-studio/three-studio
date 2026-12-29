@@ -1,6 +1,5 @@
 import {
   assertDefined,
-  createLightEntity,
   createSceneId,
   fixedId,
   noOverrides,
@@ -9,6 +8,7 @@ import {
   type EntityTemplate,
   type SceneDoc,
 } from '@three-studio/core';
+import { createLightEntity } from '@three-studio/render3d/core';
 import {
   AssetCache,
   ENTITY_ID_KEY,

@@ -1,10 +1,6 @@
-import {
-  createEmptyScene,
-  createEntity,
-  createMeshEntity,
-  findComponent,
-} from '@three-studio/core';
+import { createEmptyScene, createEntity, findComponent } from '@three-studio/core';
 import { playerControllerType } from '@three-studio/player-controller/core';
+import { createMeshEntity } from '@three-studio/render3d/core';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { addComponentWithDependencies, addEntity } from '../../../packages/editor/src/commands/sceneCommands';
 import { panesIn } from '../../../packages/editor/test/panes';

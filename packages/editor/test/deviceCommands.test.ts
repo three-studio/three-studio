@@ -1,7 +1,7 @@
 import {
   PROJECT_FORMAT_VERSION,
   assertDefined,
-  createStarterScene,
+  createEmptyScene,
   devicesLaunchForceWebGL,
   devicesLaunchMaxPixelRatio,
   devicesLaunchStats,
@@ -213,7 +213,7 @@ beforeEach(() => {
   seed(services.settings.store, { application: noOverrides() });
   install({});
   services.dialogs.cancel();
-  services.documents.load(createStarterScene(registries));
+  services.documents.load(createEmptyScene());
   openProject(services);
 });
 

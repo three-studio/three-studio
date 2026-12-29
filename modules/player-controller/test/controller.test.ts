@@ -1,4 +1,4 @@
-import { createEntity, fixedId, renderingBatching, type SceneDoc, type Vec3 } from '@three-studio/core';
+import { createEntity, fixedId, type SceneDoc, type Vec3 } from '@three-studio/core';
 import {
   colliderType,
   createColliderShape,
@@ -8,12 +8,18 @@ import {
 } from '@three-studio/physics/core';
 import { PhysicsWorld } from '@three-studio/physics/runtime';
 import { playerControllerType } from '@three-studio/player-controller/core';
+import { renderingBatching } from '@three-studio/render3d/core';
 import { Input, SceneBinder } from '@three-studio/runtime';
 import { Euler, Object3D } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { sceneWith, settingsWith } from '../../../packages/core/test/fixtures';
 import { binderOptions } from '../../../packages/runtime/test/binders';
-import { keyEvent, standInCanvas, standInForTheBrowser, takeTheBrowserBack } from '../../../packages/runtime/test/worldRig';
+import {
+  keyEvent,
+  standInCanvas,
+  standInForTheBrowser,
+  takeTheBrowserBack,
+} from '../../../packages/runtime/test/worldRig';
 import { PlayerController } from '../src/runtime/PlayerController';
 import { LOOK_AXIS, MOVE_AXIS, type TouchHold } from '../src/runtime/touch';
 import { gameRegistries } from './registries';

@@ -1,21 +1,15 @@
-import { createComponentForEntity, createMeshEntity, type EntityTemplate, type Vec3 } from '@three-studio/core';
+import { createComponentForEntity, type EntityTemplate, type Vec3 } from '@three-studio/core';
 import {
   createColliderShape,
-  rigidbodyType,
   originAboveFeet,
+  rigidbodyType,
   type ColliderShape,
   type CombineRule,
 } from '@three-studio/physics/core';
+import { createMeshEntity } from '@three-studio/render3d/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { gameRegistries } from './registries';
-import {
-  colliderOf,
-  ground,
-  physicsRig,
-  standInForTheBrowser,
-  takeTheBrowserBack,
-  withBody,
-} from './rig';
+import { colliderOf, ground, physicsRig, standInForTheBrowser, takeTheBrowserBack, withBody } from './rig';
 
 const registries = gameRegistries();
 

@@ -1,4 +1,5 @@
-import { defineComponent, type ComponentDoc, type GeometryDef } from '@three-studio/core';
+import { defineComponent, type ComponentDoc } from '@three-studio/core';
+import type { GeometryDef } from '@three-studio/render3d/core';
 import { colliderSchema, createColliderShape, type ColliderComponent, type ColliderShape } from './schema';
 
 /** What a collider is: see `colliderSchema`. */
@@ -24,9 +25,15 @@ export const colliderType = defineComponent({
   comesWith: (settings) => settings.kind === 'model' && settings.generateColliders,
 });
 
+/** A collider shaped from what the entity it joins draws, else the box any new one is. */
+function createColliderFor(siblings: readonly ComponentDoc[]): ColliderComponent {
+  const collider = colliderType.create();
+  return { ...collider, shape: shapeDrawnBy(siblings) ?? collider.shape };
+}
+
 /**
- * A collider shaped from what the entity it joins already has — added to a
- * capsule mesh, it comes out as a matching capsule.
+ * The shape of what an entity holding these draws — a capsule mesh gives a
+ * matching capsule —, or `null` where it draws nothing.
  *
  * A collider whose size has nothing to do with the object it belongs to is the
  * kind of thing an author only notices once the physics behaves oddly, so the
@@ -34,20 +41,12 @@ export const colliderType = defineComponent({
  * from: a collider guessed from a mesh depends on the mesh, and that is the
  * coupling, not an accident of it.
  */
-function createColliderFor(siblings: readonly ComponentDoc[]): ColliderComponent {
+export function shapeDrawnBy(siblings: readonly ComponentDoc[]): ColliderShape | null {
   const mesh = siblings.find((sibling) => sibling.type === 'mesh');
-  const collider = colliderType.create();
-
-  if (mesh?.type !== 'mesh') {
-    // A model's real shape is only known once it has loaded, so fall back to
-    // the mesh it renders rather than an arbitrary box.
-    const hasModel = siblings.some((sibling) => sibling.type === 'model');
-    if (hasModel) collider.shape = createColliderShape('mesh');
-    return collider;
-  }
-
-  collider.shape = shapeOfGeometry(mesh.geometry);
-  return collider;
+  if (mesh?.type === 'mesh') return shapeOfGeometry(mesh.geometry);
+  // A model's real shape is only known once it has loaded, so fall back to
+  // the mesh it renders rather than an arbitrary box.
+  return siblings.some((sibling) => sibling.type === 'model') ? createColliderShape('mesh') : null;
 }
 
 /** The collider a primitive is drawn as, measured as it is drawn. */

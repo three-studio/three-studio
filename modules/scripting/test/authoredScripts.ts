@@ -8,13 +8,13 @@ import {
   ASSETS_DIR,
   assertDefined,
   createEmptyScene,
-  renderingBatching,
   setComponentsOf,
   type AssetId,
   type EntityTemplate,
   type Libraries,
   type SceneDoc,
 } from '@three-studio/core';
+import { renderingBatching } from '@three-studio/render3d/core';
 import { AssetCache, NULL_ASSET_RESOLVER, StudioTime, World, type RuntimeRegistries } from '@three-studio/runtime';
 import { scriptKind } from '@three-studio/scripting/core';
 import { ScriptBundle, scriptTypings, type ScriptClasses } from '@three-studio/scripting/runtime';

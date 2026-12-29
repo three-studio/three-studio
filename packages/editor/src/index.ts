@@ -81,6 +81,8 @@ export { createEditorServices } from './services/createEditorServices';
 export type { EditorServices } from './services/services';
 export type { ReadonlyStore } from './services/store';
 export { reloadedSince } from './services/assets';
+/* Moves with the structure of the document shown, never with a value: what a component follows a scene by. */
+export { selectStructureRevision } from './services/documents';
 export { useServices } from './servicesContext';
 /* What a module makes once for each window, beside the kernel's services. */
 export { defineWindowService } from './services/defineWindowService';
@@ -96,6 +98,6 @@ export { assetChoices, entityChoices, specFor } from './inspector/declaredFields
 export { setComponentNestedField } from './commands/sceneCommands';
 export { annotation } from './viewport/overlay/ComponentHelper';
 export type { ComponentHelper, HelperHandle } from './viewport/overlay/ComponentHelper';
-/* What a module's editor part declares a gesture with, and reads it against. */
-export { defineCommand } from './commands/command';
+/* What a module's editor part declares a gesture with, reads it against, and runs one on the entities a pane is of. */
+export { contextFor, defineCommand } from './commands/command';
 export type { Command, EditorContext } from './commands/command';

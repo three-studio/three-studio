@@ -38,6 +38,7 @@ export function activate(registries: CoreRegistries): Disposable {
 
 export { colliderType, jointType, physicsGravity, physicsLayers, physicsMaterialKind, rigidbodyType };
 export { bodyOf, collidersOfBody, jointEnds, physicsBodies, type JointEnds } from './bodies';
+export { shapeDrawnBy } from './collider';
 export {
   colliderGeometry,
   fitColliderShape,

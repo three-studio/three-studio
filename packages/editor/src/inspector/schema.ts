@@ -7,8 +7,8 @@ import { shapeOf } from './signature';
  * The scene pane, and the door onto the field vocabulary.
  *
  * A component's pane is derived from its type's fields (`derivePane.ts`), with
- * what the type's `components/<type>/pane.ts` adds. What stays here is what is
- * not per-type: the environment's own pane, and a re-export of `fields.ts` so
+ * what the type's own extension of it adds. What stays here is what is not
+ * per-type: the environment's own pane, and a re-export of `fields.ts` so
  * that nothing which writes a field has to know where the vocabulary lives.
  */
 export {

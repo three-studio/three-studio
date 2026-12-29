@@ -2,7 +2,6 @@ import {
   assertDefined,
   createEmptyScene,
   createEntity,
-  createModelEntity,
   createPrefabInstance,
   findComponent,
   findComponentById,
@@ -58,7 +57,6 @@ import {
   toggleLiveReload,
 } from '../src/commands/deviceCommands';
 import { runExport } from '../src/commands/exportCommands';
-import { unpackModel } from '../src/commands/modelCommands';
 import {
   keepTuning,
   play as playCommand,
@@ -161,8 +159,6 @@ describe('the play service', () => {
   let crate: EntityId;
   /** The entity that instance produces, by its expanded id. */
   let produced: EntityId;
-  /** A model entity that still draws its whole file. */
-  let chair: EntityId;
   /** The asset writes a scene-writing gesture can make before it reaches the document. */
   let recorded: {
     savePrefab: Mock<() => Promise<void>>;
@@ -202,13 +198,11 @@ describe('the play service', () => {
     const instance = createEntity('Crate', [
       { ...createPrefabInstance(PREFAB_ID), overrides: { [inside.entity.id]: { name: 'Renamed' } } },
     ]);
-    const model = createModelEntity(fixedId('asset', 'chair-model'), 'Chair');
     first = a.entity.id;
     second = b.entity.id;
     crate = instance.entity.id;
     produced = instancedId(crate, inside.entity.id);
-    chair = model.entity.id;
-    services.documents.load(sceneWith([a, b, instance, model]));
+    services.documents.load(sceneWith([a, b, instance]));
     // Two edits, the second undone: Undo and Redo both have something to act on.
     services.documents.mutate('Move first', (scene) => void (entityIn(scene, first).transform.position[0] = 1), { writes: [undoable] });
     services.documents.mutate('Move second', (scene) => void (entityIn(scene, second).transform.position[0] = 2), { writes: [redoable] });
@@ -469,9 +463,8 @@ describe('the play service', () => {
   /*
    * The commands. A gesture that writes the scene is refused by its `can()`,
    * before anything is asked or written: Create Prefab asks for a name and
-   * writes the prefab, Apply Overrides writes the prefab, Unpack Model loads the
-   * file and may ask to confirm — all before they reach the document, whose
-   * refusal would come too late for any of it.
+   * writes the prefab, Apply Overrides writes the prefab — both before they reach
+   * the document, whose refusal would come too late for either.
    */
   describe('the commands that write the scene', () => {
     /** Each command that writes the scene, in a context of the fixture where it acts. */
@@ -488,7 +481,6 @@ describe('the play service', () => {
       [revertPrefabOverrides, contextFor(registries, services, [crate])],
       [unpackPrefab, contextFor(registries, services, [crate])],
       [revertEntityOverride, contextFor(registries, services, [produced])],
-      [unpackModel, contextFor(registries, services, [chair])],
       [keepTuning, currentContext(registries, services)],
       [addEmpty, currentContext(registries, services)],
     ];
@@ -554,9 +546,9 @@ describe('the play service', () => {
       services.play.tuneComponentField(first, { ...samples.boxType.create(), id: fixedId('component', 'any') }, ['color'], '#ff0000'),
     );
 
-    it('are fifteen, and every other command is listed as one that does not', () => {
+    it('are fourteen, and every other command is listed as one that does not', () => {
       const ids = writers().map(([command]) => command.id);
-      expect(ids).toHaveLength(15);
+      expect(ids).toHaveLength(14);
       expect(OTHERS).toHaveLength(49);
       const all = registries.commands.values().map((command) => command.id);
       expect([...ids, ...OTHERS.map((command) => command.id)].sort()).toEqual(all.sort());

@@ -1,21 +1,7 @@
-import type { AssetImporter } from './assets/import/AssetImporter';
-import { KERNEL_ASSET_KINDS } from './assets/kinds';
-import {
-  MaterialImporter,
-  PrefabImporter,
-  ShaderImporter,
-} from './assets/import/importers/dataImporters';
-import { FbxImporter } from './assets/import/importers/FbxImporter';
-import { GltfImporter } from './assets/import/importers/GltfImporter';
-import { ObjImporter } from './assets/import/importers/ObjImporter';
+import { PrefabImporter } from './assets/import/importers/PrefabImporter';
 import { TextureImporter } from './assets/import/importers/TextureImporter';
-import { cameraType } from './components/camera';
-import { lightType } from './components/light';
-import { meshType } from './components/mesh';
-import { modelType } from './components/model';
+import { KERNEL_ASSET_KINDS } from './assets/kinds';
 import { prefabInstanceType } from './components/prefabInstance';
-import type { ComponentDefinition } from './components/registry';
-import { basicsStarter } from './components/starter';
 import { combineDisposables, type Disposable } from './disposable';
 import { PROJECT_SETTINGS } from './project/settings';
 import { DEVICE_SETTINGS } from './devices/settings';
@@ -23,43 +9,13 @@ import { EDITOR_SETTINGS } from './settings/editor';
 import { shortcutsBindings } from './settings/shortcuts';
 import type { CoreRegistries } from './registries';
 
-/** The kernel's component types. Where each stands among the others is its own `order`. */
-const COMPONENTS: readonly ComponentDefinition[] = [
-  meshType,
-  modelType,
-  lightType,
-  cameraType,
-  prefabInstanceType,
-];
-
-/**
- * The kernel's importers, in the order ties are resolved: the first that claims
- * a file takes it.
- *
- * Ambiguity lives entirely at the top of this list, so it is worth reading as
- * an ordering rather than as a set:
- *
- *   * `.prefab.json` before `.material.*`, or a prefab would be a material.
- *   * a bare `.json` falls through to the material importer, which is where it
- *     landed before this list existed and where it must keep landing.
- */
-const IMPORTERS: readonly AssetImporter[] = [
-  new PrefabImporter(),
-  new MaterialImporter(),
-  new GltfImporter(),
-  new FbxImporter(),
-  new ObjImporter(),
-  new TextureImporter(),
-  new ShaderImporter(),
-];
-
-/** Registers the kernel's component types, asset kinds, importers, settings and starter. Disposing takes them out again. */
+/** Registers the kernel's component type, asset kinds, importers and settings. Disposing takes them out again. */
 export function activateCore(registries: CoreRegistries): Disposable {
   return combineDisposables([
-    ...COMPONENTS.map((definition) => registries.components.register(definition)),
+    registries.components.register(prefabInstanceType),
     ...KERNEL_ASSET_KINDS.map((kind) => registries.assetKinds.register(kind)),
-    ...IMPORTERS.map((importer) => registries.importers.register(importer)),
+    registries.importers.register(new PrefabImporter()),
+    registries.importers.register(new TextureImporter()),
     ...[...PROJECT_SETTINGS, ...EDITOR_SETTINGS, ...DEVICE_SETTINGS, shortcutsBindings].map((setting) => registries.settings.register(setting)),
-    registries.starters.register(basicsStarter),
   ]);
 }

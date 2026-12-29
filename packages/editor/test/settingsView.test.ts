@@ -99,9 +99,7 @@ describe('the pages', () => {
       'rendering.antialias',
       'rendering.maxPixelRatio',
       'rendering.shadows',
-      'rendering.shadowMapSize',
       'rendering.exposure',
-      'rendering.batching',
     ]);
     expect(rowsOf(pageOf(pages, 'Editor'))).toEqual([
       '§ Snapping',
@@ -147,7 +145,7 @@ describe('the pages', () => {
     const draft = draftOf({ project: noOverrides(), application: noOverrides() });
     const body = (label: string) => within(createElement(SettingsPageBody, { page: pageOf(settingsPages(registries), label), draft, put: nothing }));
     expect(body('Project')).toContain('Simulation');
-    expect(body('Rendering')).toContain('Batching');
+    expect(body('Rendering')).toContain('Exposure');
     // The Project page's own top, which the fresh window has no project for, then the loading scene's drawer.
     expect(body('Project')).toContain('None — swap straight over');
     expect(body('Project')).toContain('Persistent scenes');

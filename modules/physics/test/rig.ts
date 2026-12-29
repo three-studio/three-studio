@@ -1,13 +1,11 @@
 import {
   createComponentForEntity,
   createEntity,
-  createMeshEntity,
   type AssetId,
   type ComponentOfType,
   type ComponentType,
   type EntityId,
   type EntityTemplate,
-  type GeometryKind,
   type SettingsValues,
   type Vec3,
 } from '@three-studio/core';
@@ -30,10 +28,17 @@ import {
   type Collision,
   type Touch,
 } from '@three-studio/physics/runtime';
+import { createMeshEntity, type GeometryKind } from '@three-studio/render3d/core';
 import { Behaviour, type Entity, type RuntimeRegistries, type ScriptClass, type World } from '@three-studio/runtime';
 import { Quaternion, Vector3 } from 'three/webgpu';
 import { held } from '../../../packages/core/test/fixtures';
-import { withScript, worldRigOn, type Pose, type WorldRig, type WorldRigOptions } from '../../../packages/runtime/test/worldRig';
+import {
+  withScript,
+  worldRigOn,
+  type Pose,
+  type WorldRig,
+  type WorldRigOptions,
+} from '../../../packages/runtime/test/worldRig';
 import { gameRegistries } from './registries';
 
 export { nest } from '../../../packages/core/test/fixtures';

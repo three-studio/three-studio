@@ -6,23 +6,18 @@
  *
  * What is declared here is the document: the map of every component type,
  * the entity, and the tables the two are stored in. What a *particular*
- * component is lives in `components/<type>/schema.ts` and arrives below — a
- * slice cannot import this file, because this file imports every slice, so the
- * shared vocabulary they are written in sits lower again, in `primitives.ts`,
- * `geometry.ts` and `material.ts`; the environment around them, in
- * `environment.ts`.
+ * component is, its own folder says, and each module's adds its line to the map
+ * from there. The kernel's one type arrives below: its schema cannot import this
+ * file, which imports it, so the vocabulary it is written in sits lower again,
+ * in `primitives.ts`; the environment around it, in `environment.ts`.
  *
  * All of it is re-exported, so that everything which reads a scene goes on
- * importing from one place and none of the twelve moves cost a single call
- * site. This is the door; the files behind it are an arrangement, not an API.
+ * importing from one place. This is the door; the files behind it are an
+ * arrangement, not an API.
  *
  * Everything here must stay JSON-serialisable and structurally cloneable.
  */
 
-import type { CameraComponent } from '../components/camera/schema';
-import type { LightComponent } from '../components/light/schema';
-import type { MeshComponent } from '../components/mesh/schema';
-import type { ModelComponent } from '../components/model/schema';
 import type { PrefabInstanceComponent } from '../components/prefabInstance/schema';
 import type { ComponentId, EntityId, Id, SceneId } from '../ids';
 import type { EnvironmentDef } from './environment';
@@ -31,20 +26,9 @@ import type { Transform } from './primitives';
 // --- the shared vocabulary --------------------------------------------------
 
 export type { BackgroundMode, EnvironmentDef, EnvironmentMode, FogMode, SkySettings } from './environment';
-export type { GeometryDef, GeometryKind } from './geometry';
-export type { MaterialDef, MaterialSide, TextureWrap } from './material';
 export type { ComponentBase, Hex, Transform, Vec2, Vec3 } from './primitives';
 
-/*
- * One slice per component type, each inferred from its schema: the choices a
- * control offers are its fields' options, which the editor reads rather than
- * re-listing them.
- */
-
-export type { CameraComponent, CameraProjection } from '../components/camera/schema';
-export type { LightComponent, LightKind, ShadowSettings } from '../components/light/schema';
-export type { MeshComponent } from '../components/mesh/schema';
-export type { ModelComponent } from '../components/model/schema';
+/* The kernel's one component type, inferred from its schema. */
 export type {
   PrefabInstanceComponent,
   PrefabOverride,
@@ -67,10 +51,6 @@ export type {
  * extended by editing it.
  */
 export interface ComponentTypes {
-  mesh: MeshComponent;
-  model: ModelComponent;
-  light: LightComponent;
-  camera: CameraComponent;
   prefabInstance: PrefabInstanceComponent;
 }
 

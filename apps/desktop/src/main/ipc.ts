@@ -275,15 +275,17 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
 
     browseAndOpenImport: async (event, folder: string): Promise<ImportSessionState> => {
       const project = session.requireProject();
+      const importable = assetKindInfo(registries);
       const picked = await windows.pickPaths(event.sender.id, {
         title: 'Import Assets',
         // Folders too: dropping one onto the panel already works, and a picker
         // that refused what a drop accepts would be the odd one out.
         properties: ['openFile', 'multiSelections', 'openDirectory'],
-        filters: [...assetKindInfo(registries)].map(([kind, info]) => ({
-          name: registries.assetKinds.get(kind)?.plural ?? kind,
-          extensions: [...info.extensions],
-        })),
+        // In the kinds' own order, whichever module brings each: the first one is the filter the picker opens on.
+        filters: registries.assetKinds.values().flatMap(({ id, plural }) => {
+          const info = importable.get(id);
+          return info === undefined ? [] : [{ name: plural, extensions: [...info.extensions] }];
+        }),
       });
 
       if (picked.length === 0) return { sessionId: '', files: [], folder };

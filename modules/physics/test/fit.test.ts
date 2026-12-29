@@ -2,19 +2,19 @@ import {
   componentsOf,
   createEmptyScene,
   createEntity,
-  createMeshEntity,
   type ComponentId,
   type EntityId,
   type EntityTemplate,
 } from '@three-studio/core';
 import { colliderType, createColliderShape, type ColliderComponent } from '@three-studio/physics/core';
+import { createMeshEntity } from '@three-studio/render3d/core';
 import { SceneBinder } from '@three-studio/runtime';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { addEntity } from '../../../packages/editor/src/commands/sceneCommands';
-import { fitColliderToMesh } from '../src/editor/collider/fit';
 import { createNotificationsService } from '../../../packages/editor/src/services/notifications';
 import { testServices } from '../../../packages/editor/test/services';
 import { binderOptions } from '../../../packages/runtime/test/binders';
+import { fitColliderToMesh } from '../src/editor/collider/fit';
 import { windowRegistries } from './windowRegistries';
 
 const registries = windowRegistries();

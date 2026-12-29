@@ -6,7 +6,7 @@ exports.
 
 It is Node and nothing of Electron: the desktop app runs it in its main process, and its tests run it as it is.
 It depends on `@three-studio/core`, for the formats, and on `@three-studio/host-api`, for the payloads a window
-gets; and on `sharp` and `meshoptimizer`, which scale the images and compress the geometry.
+gets; and on `sharp`, which scales the images. A kind of asset a module brings has its copies made by the module.
 
 ```bash
 npm install @three-studio/project

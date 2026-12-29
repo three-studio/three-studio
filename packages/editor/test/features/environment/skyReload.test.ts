@@ -1,4 +1,4 @@
-import { createMeshEntity, fixedId } from '@three-studio/core';
+import { fixedId } from '@three-studio/core';
 import { Color, Texture } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sceneWith } from '../../../../core/test/fixtures';
@@ -22,7 +22,7 @@ const urlOf = (path: string, hash: string): string => `studio-asset://project/${
 describe('the environment of the scene in the edit view', () => {
   it('is drawn as it is edited', async () => {
     const services = testServices({ registries });
-    services.documents.load(sceneWith([createMeshEntity('box')]));
+    services.documents.load(sceneWith([]));
     const { projection, follow } = editViewOf(registries, services);
     await follow();
     const drawn = () => {

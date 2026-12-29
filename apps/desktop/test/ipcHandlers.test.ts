@@ -69,6 +69,7 @@ interface FakeEditor extends Sender {
  */
 function windowTable() {
   const timeline: unknown[][] = [];
+  const offered: string[] = [];
   const shown: string[] = [];
   const editors: FakeEditor[] = [];
   const answers: {
@@ -94,7 +95,10 @@ function windowTable() {
     isSceneOpenElsewhere: () => answers.sceneOpenElsewhere,
     editorContents: () => editors,
     projectOf: () => answers.project,
-    pickPaths: () => Promise.resolve(answers.picked),
+    pickPaths: (_from, { filters = [] }) => {
+      offered.push(...filters.map(({ name }) => name));
+      return Promise.resolve(answers.picked);
+    },
     showItemInFolder: (path) => void shown.push(path),
     openPath: (path) => void shown.push(path),
   };
@@ -112,7 +116,7 @@ function windowTable() {
     editors.push(editor);
     return editor;
   };
-  return { windows, timeline, shown, answers, openEditor };
+  return { windows, timeline, offered, shown, answers, openEditor };
 }
 
 /** A file of the app's data, written as a run before this one left it. */
@@ -504,6 +508,12 @@ describe('the assets a window asks for', () => {
 
     await invoke(CHANNELS.assets.remove, 1, 'assets/rooms/brick.png');
     expect(await listed({ invoke })).toEqual([]);
+  });
+
+  it('are picked by kind, each by its plural, in the order the kinds declare and not the one they register in', async () => {
+    const { invoke, offered } = await desk();
+    await invoke(CHANNELS.assets.browseAndOpenImport, 1, '');
+    expect(offered).toEqual(['Textures', 'Prefabs', 'Signals', 'Tunings', 'Programs']);
   });
 
   it('are refused to an import that was cancelled, and a picker dismissed opens none', async () => {

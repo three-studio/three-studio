@@ -1,6 +1,5 @@
 import {
   assertDefined,
-  createLight,
   fixedId,
   noOverrides,
   type AssetId,
@@ -21,6 +20,7 @@ import {
   type PhysicsMaterialDef,
 } from '@three-studio/physics/core';
 import { physicsDebugLines, physicsOf, type JointHandle } from '@three-studio/physics/runtime';
+import { createLight } from '@three-studio/render3d/core';
 import { AssetCache, Behaviour, NULL_ASSET_RESOLVER, StudioTime, World } from '@three-studio/runtime';
 import { Vector3 } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';

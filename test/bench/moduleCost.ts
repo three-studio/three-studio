@@ -130,7 +130,7 @@ async function inWorld<T>(
   try {
     world = await World.play({
       time: new StudioTime(),
-      document: sceneWith(baseScene()),
+      document: sceneWith(baseScene(registries)),
       registries,
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
       settings: noOverrides(),

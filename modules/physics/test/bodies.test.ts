@@ -2,7 +2,6 @@ import {
   assertDefined,
   componentAssets,
   createEntity,
-  createMeshEntity,
   createPrefabInstance,
   decodeScene,
   entitiesWith,
@@ -20,8 +19,8 @@ import {
 } from '@three-studio/core';
 import {
   bodyOf,
-  collidersOfBody,
   colliderType,
+  collidersOfBody,
   jointEnds,
   jointType,
   physicsBodies,
@@ -29,6 +28,7 @@ import {
   type JointComponent,
   type RigidBodyComponent,
 } from '@three-studio/physics/core';
+import { createMeshEntity } from '@three-studio/render3d/core';
 import { describe, expect, it } from 'vitest';
 import { adding, nest, one, prefabWith, sceneWith, typesAdding } from '../../../packages/core/test/fixtures';
 import { gameRegistries, kernelRegistries } from './registries';
@@ -286,7 +286,7 @@ describe('a scene with bodies, in a build without the module', () => {
       { ...colliderType.create(), materialId: fixedId('asset', 'ice') },
       { ...jointType.create(), connectedEntity: frame.entity.id },
     ]);
-    const text = serializeScene(registries, sceneWith([createMeshEntity('box'), frame, door]));
+    const text = serializeScene(registries, sceneWith([createEntity('Cube'), frame, door]));
     const kernel = kernelRegistries();
     const scene = unwrap(decodeScene(kernel, text), 'Scene file');
 

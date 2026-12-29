@@ -119,7 +119,7 @@ async function weigh(repo: string, player: string, measured: readonly Measured[]
 
 /** Where the base scene's camera stands, which the edit view's takes too: both views draw one shot. */
 function shot(): Parameters<typeof poseEditorCamera>[0] {
-  for (const { entity, components } of baseScene()) {
+  for (const { entity, components } of baseScene(projectHost().registries)) {
     for (const component of components) {
       if (component.type !== 'camera') continue;
       return { position: entity.transform.position, rotation: entity.transform.rotation, fov: component.fov };

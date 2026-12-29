@@ -9,9 +9,8 @@ import { basePathProblem } from './schema';
  * The project's settings the runtime reads: what a build, a device and Play
  * all answer the same way, read from `project.json` by everyone who opens it.
  *
- * A number offered as a fixed set — the shadow map's size, the fixed rate —
- * is an enum of strings its reader converts: the schema has no number field
- * that offers only some values.
+ * A number offered as a fixed set — the fixed rate — is an enum of strings its
+ * reader converts: the schema has no number field that offers only some values.
  */
 
 /** A scene, by id: an item of a list of scenes. A scene is no field kind. */
@@ -124,25 +123,6 @@ export const renderingShadows = defineSetting({
   field: { type: 'boolean', label: 'Shadows', default: true },
 });
 
-/** Per light. Square, powers of two; 4096 is four times the memory of 2048. */
-export const renderingShadowMapSize = defineSetting({
-  id: fixedId('setting', 'rendering.shadowMapSize'),
-  scope: 'project',
-  category: RENDERING_CATEGORY,
-  hint: 'Per light. 4096 is four times the memory of 2048.',
-  field: {
-    type: 'enum',
-    label: 'Shadow map size',
-    default: '2048',
-    options: [
-      { value: '512', label: '512 × 512' },
-      { value: '1024', label: '1024 × 1024' },
-      { value: '2048', label: '2048 × 2048' },
-      { value: '4096', label: '4096 × 4096' },
-    ],
-  },
-});
-
 /** Cap on `devicePixelRatio`. The cheapest knob there is on a retina display. */
 export const renderingMaxPixelRatio = defineSetting({
   id: fixedId('setting', 'rendering.maxPixelRatio'),
@@ -158,25 +138,6 @@ export const renderingExposure = defineSetting({
   scope: 'project',
   category: RENDERING_CATEGORY,
   field: { type: 'number', label: 'Exposure', default: 1, min: 0, max: 4, step: 0.05 },
-});
-
-/**
- * Draw what a scene holds still as one `BatchedMesh` per material.
- *
- * A project setting rather than a flag each view sets for itself: the editor
- * viewport and the running game have to answer this the same way. They used to
- * hold two defaults instead, and agreed by accident. Worth agreeing about,
- * because a batch is not only a draw call saved: it gives up whole-object
- * frustum culling, sorting, and per-instance culling as soon as anything casts
- * a shadow — see `MeshBatcher`. A viewport that batches while the game does not
- * shows something the game will not do.
- */
-export const renderingBatching = defineSetting({
-  id: fixedId('setting', 'rendering.batching'),
-  scope: 'project',
-  category: RENDERING_CATEGORY,
-  hint: 'Draws what stays still as one mesh per material.',
-  field: { type: 'boolean', label: 'Batching', default: true },
 });
 
 /** Seconds per fixed step, from *Fixed rate*: what the world's clock and everything that simulates step by. */
@@ -276,9 +237,7 @@ export const PROJECT_SETTINGS: readonly Setting<unknown>[] = [
   renderingAntialias,
   renderingMaxPixelRatio,
   renderingShadows,
-  renderingShadowMapSize,
   renderingExposure,
-  renderingBatching,
   buildProfiles,
   buildActiveProfile,
 ];

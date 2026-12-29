@@ -60,7 +60,7 @@ export abstract class AssetImporter<S extends AssetSettings = AssetSettings> {
    * Whether this importer takes the file.
    *
    * Order decides ties, and the order the importers are registered in is
-   * explicit — see the core's activation list, in `registries.ts`.
+   * explicit: the kernel's activation, then each module's, as the root lists them.
    */
   claims(fileName: string): boolean {
     const lower = fileName.toLowerCase();

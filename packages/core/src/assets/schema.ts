@@ -136,12 +136,6 @@ export interface AssetImportResult {
   unsupported: string[];
 }
 
-/** True for material assets authored as a TSL module rather than a preset. */
-export function isTslMaterial(fileName: string): boolean {
-  const lower = fileName.toLowerCase();
-  return lower.endsWith('.material.ts') || lower.endsWith('.material.js');
-}
-
 /**
  * What an `<img>` can decode, which is not the same as what we can import.
  *

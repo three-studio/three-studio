@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import {
   Registry,
+  activateCore,
   combineDisposables,
   componentAssets,
   createComponent,
@@ -11,12 +13,11 @@ import {
   fixedId,
   serializeScene,
   typesWithoutRuntime,
+  unwrap,
   type ComponentDoc,
   type ComponentType,
-  unwrap,
 } from '../src/index';
 import { componentsOf } from '../src/scene/components';
-import * as samples from '../../../test/samples/core';
 import { sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';
 
@@ -266,17 +267,19 @@ describe('createComponentForEntity', () => {
  * `audioSource` and `audioListener` were in the schema, in the defaults, in the
  * inspector and in reference extraction — and nothing played a sound. The
  * components were editable and did nothing. Eight separate files cannot show
- * that; a value can, and this test is what makes the list impossible to grow
- * quietly: a type added with no system either arrives here or arrives claiming a
- * system it does not have, and `componentCoverage.test.ts` catches that.
- *
- * Audio was that gap, and it is closed: both types now build a voice
- * through a behaviour of their own. The list is empty, and the test stays — it is
- * what will name the next type someone adds to the schema and forgets to give a
- * runtime, which is the failure this whole registry exists to make visible.
+ * that; a value can. A type that says it has a runtime and has none is caught by
+ * `componentRegistration.test.ts`, over every module on disk.
  */
 describe('types with no runtime', () => {
   it('is empty: every authorable component builds something', () => {
     expect([...typesWithoutRuntime(registries)].sort()).toEqual([]);
+  });
+});
+
+describe('the kernel’s activation', () => {
+  it('takes all it registered out again once disposed', () => {
+    const own = createCoreRegistries();
+    activateCore(own).dispose();
+    expect(Object.entries(own).filter(([, registry]) => registry.values().length > 0).map(([name]) => name)).toEqual([]);
   });
 });

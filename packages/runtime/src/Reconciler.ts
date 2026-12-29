@@ -17,8 +17,8 @@ import { ENTITY_ID_KEY } from './systems/identity';
  *
  * It knows nothing about any component type: it pairs what is mounted against
  * what the document now holds, **by component id**, and hands each pair to the
- * system that claims its type. Adding a renderable type is a folder under
- * `components/`, and this file does not change.
+ * system that claims its type. Adding a renderable type is a system its module
+ * registers, and this file does not change.
  *
  * The pairing key is the id every component carries, which is also the key it
  * is stored under. Before it, builds were keyed by *position* in an array, so
@@ -58,9 +58,9 @@ export class Reconciler {
    *
    * A `switch` returning `null` for nine of eleven used to stand here; a table
    * of five `new XSystem()` replaced it, and this replaces that. The names are
-   * gone: each type's system is defined in `components/<type>/` and arrives
-   * through the registry, and the only thing this file still knows is that
-   * some types have a system and most do not.
+   * gone: each type's system is its module's and arrives through the registry,
+   * and the only thing this file still knows is that some types have a system
+   * and most do not.
    */
   private readonly systems: ReadonlyMap<ComponentType, AnySystem>;
 
@@ -85,7 +85,7 @@ export class Reconciler {
    * What one component contributed to the graph, by its own id.
    *
    * The per-component sibling of `view()`, and it exists for the editor's
-   * overlay: a `CameraHelper` needs *the* camera `CameraSystem` built, and a
+   * overlay: a `CameraHelper` needs *the* camera the camera's system built, and a
    * light helper needs *the* light — which is a different class per `kind`, so
    * a `children.find(instanceof …)` over the entity's container does not
    * generalise. It also misses one of two components of the same type on an

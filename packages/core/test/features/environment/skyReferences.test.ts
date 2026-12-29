@@ -1,7 +1,7 @@
 import {
   collectSceneAssets,
+  createEntity,
   createEnvironment,
-  createMeshEntity,
   findAssetUsage,
   findBrokenReferences,
   fixedId,
@@ -27,7 +27,7 @@ const SKY_GONE = fixedId('asset', 'sky-gone');
 
 describe('the images of an environment', () => {
   it('finds the scene environment, which is not an entity and holds no component', () => {
-    const scene = sceneWith([createMeshEntity('box')]);
+    const scene = sceneWith([createEntity('Ground')]);
     scene.environment.backgroundMode = 'texture';
     scene.environment.backgroundTexture = SKY;
 
@@ -41,7 +41,7 @@ describe('the images of an environment', () => {
   });
 
   it('counts one image used as both the sky and the light once', () => {
-    const scene = sceneWith([createMeshEntity('box')]);
+    const scene = sceneWith([createEntity('Ground')]);
     scene.environment.backgroundMode = 'texture';
     scene.environment.backgroundTexture = SKY;
     scene.environment.environmentTexture = SKY;
@@ -52,7 +52,7 @@ describe('the images of an environment', () => {
   });
 
   it('collects the sky and the light it casts, which belong to no entity', () => {
-    const scene = sceneWith([createMeshEntity('box')]);
+    const scene = sceneWith([createEntity('Ground')]);
     scene.environment.backgroundMode = 'texture';
     scene.environment.backgroundTexture = SKY;
     scene.environment.environmentTexture = TEX_IBL;
@@ -69,7 +69,7 @@ describe('the images of an environment', () => {
   });
 
   it('leaves out a background texture the scene is not showing', () => {
-    const scene = sceneWith([createMeshEntity('box')]);
+    const scene = sceneWith([createEntity('Ground')]);
     // `background` keeps its texture when the mode goes back to colour, so that
     // switching back does not lose the choice. It still has to ship: switching
     // the mode in a built game is a supported thing to do, and an id that
@@ -83,7 +83,7 @@ describe('the images of an environment', () => {
   it('finds the environment, which is not an entity and carries no component', () => {
     // The blind spot that once shipped a build with no sky: the component walk
     // cannot reach the environment, so it is asked separately.
-    const scene = sceneWith([createMeshEntity('box')]);
+    const scene = sceneWith([createEntity('Ground')]);
     scene.environment = { ...scene.environment, backgroundTexture: SKY_GONE };
 
     expect(findBrokenReferences(registries, scene, new Set())).toEqual([

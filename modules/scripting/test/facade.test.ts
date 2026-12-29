@@ -1,11 +1,5 @@
-import {
-  createLightEntity,
-  createMeshEntity,
-  createPrefabDoc,
-  fixedId,
-  prefabKind,
-  setComponentsOf,
-} from '@three-studio/core';
+import { createPrefabDoc, fixedId, prefabKind, setComponentsOf } from '@three-studio/core';
+import { createLightEntity, createMeshEntity } from '@three-studio/render3d/core';
 import { scriptType } from '@three-studio/scripting/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { held } from '../../../packages/core/test/fixtures';

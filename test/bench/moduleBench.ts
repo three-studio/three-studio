@@ -1,9 +1,10 @@
 import {
-  cameraType,
+  createComponent,
   createEntity,
-  createLightEntity,
-  createMeshEntity,
   type AssetId,
+  type ComponentDoc,
+  type ComponentOfType,
+  type CoreRegistries,
   type EntityTemplate,
 } from '@three-studio/core';
 import type { World, WorldOptions } from '@three-studio/runtime';
@@ -49,12 +50,36 @@ export interface NodeHalf {
   dispose?(): void;
 }
 
-/** The scene every module is measured on, its camera over the grid the units stand on. */
-export function baseScene(): EntityTemplate[] {
-  const camera = createEntity('Camera', [{ ...cameraType.create(), isMain: true }]);
+/**
+ * A component of this type at its defaults, made by its id through the
+ * registries: what the scenes measured are of is the measures' to say, whichever
+ * module each type belongs to.
+ */
+export function componentOf<T extends ComponentDoc['type']>(registries: CoreRegistries, type: T): ComponentOfType<T> {
+  const component = createComponent(registries, type);
+  if (!isOfType(component, type)) throw new Error(`the ${type} type makes no ${type}`);
+  return component;
+}
+
+function isOfType<T extends ComponentDoc['type']>(component: ComponentDoc, type: T): component is ComponentOfType<T> {
+  return component.type === type;
+}
+
+/** The scene every module is measured on: a box, a shadowed sun, and a camera over the grid the units stand on. */
+export function baseScene(registries: CoreRegistries): EntityTemplate[] {
+  const box = createEntity('Box', [componentOf(registries, 'mesh')]);
+  box.entity.transform.position = [0, 0.5, 0];
+
+  const sun = createEntity('Directional Light', [
+    { ...componentOf(registries, 'light'), kind: 'directional', intensity: 2, castShadow: true },
+  ]);
+  sun.entity.transform.position = [8, 12, 6];
+  sun.entity.transform.rotation = [(-50 * Math.PI) / 180, (-30 * Math.PI) / 180, 0];
+
+  const camera = createEntity('Camera', [{ ...componentOf(registries, 'camera'), isMain: true }]);
   camera.entity.transform.position = [0, 25, 30];
   camera.entity.transform.rotation = [-0.6, 0, 0];
-  return [createMeshEntity('box'), createLightEntity('directional'), camera];
+  return [box, sun, camera];
 }
 
 /** Units to a row of the grid. */

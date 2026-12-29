@@ -8,15 +8,10 @@ import {
   componentsFollowingDrawing,
   createComponentForEntity,
   createEntity,
-  createGeometry,
-  createMeshComponent,
-  createMeshEntity,
-  createModelEntity,
   decodeScene,
   defaultSettings,
   findComponent,
   fixedId,
-  geometryField,
   importerForFile,
   readDocument,
   serializeScene,
@@ -24,10 +19,10 @@ import {
   unwrap,
   writeDocument,
   type ComponentDoc,
-  type GeometryKind,
   type Vec3,
 } from '@three-studio/core';
 import {
+  PHYSICS_MATERIAL_ASSET_VERSION,
   colliderGeometry,
   colliderType,
   conformPhysicsMaterial,
@@ -37,12 +32,19 @@ import {
   linkedPhysicsMaterial,
   originAboveFeet,
   physicsMaterialKind,
-  PHYSICS_MATERIAL_ASSET_VERSION,
   type BodyType,
   type ColliderShape,
   type ColliderShapeKind,
   type MeshBuild,
 } from '@three-studio/physics/core';
+import {
+  createGeometry,
+  createMeshComponent,
+  createMeshEntity,
+  createModelEntity,
+  geometryField,
+  type GeometryKind,
+} from '@three-studio/render3d/core';
 import { describe, expect, it } from 'vitest';
 import { sceneWith } from '../../../packages/core/test/fixtures';
 import { gameRegistries } from './registries';

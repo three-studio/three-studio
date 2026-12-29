@@ -1,6 +1,6 @@
 import {
   assertDefined,
-  createMeshEntity,
+  createEntity,
   createSceneId,
   fixedId,
   noOverrides,
@@ -46,7 +46,7 @@ function binderOn(assets = new AssetCache(registries, { resolver: NULL_ASSET_RES
 
 describe('the environment', () => {
   it('is written again when another one comes, and by no other sync', () => {
-    const cube = createMeshEntity('box');
+    const cube = createEntity('Cube');
     const day = sceneWith([cube]);
     const binder = binderOn();
     const { scene, slots } = binder.context;

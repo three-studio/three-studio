@@ -99,8 +99,8 @@ export function defaultWaterNormals(assets: AssetCache): DataTexture {
   texture.minFilter = LinearMipmapLinearFilter;
   texture.generateMipmaps = true;
   // A normal map carries directions, not colour, and the same slot on a
-  // material asset is set the same way — see `TEXTURE_SLOTS` in `material.ts`.
-  // Left in sRGB the slopes come back through the transfer function.
+  // material asset is set the same way, where render3d dresses a material. Left
+  // in sRGB the slopes come back through the transfer function.
   texture.colorSpace = LinearSRGBColorSpace;
   texture.needsUpdate = true;
 

@@ -1,14 +1,19 @@
-import { audioSourceType, createAudioListenerEntity, createAudioSourceEntity, type AudioSettings } from '@three-studio/audio/core';
+import {
+  audioSourceType,
+  createAudioListenerEntity,
+  createAudioSourceEntity,
+  type AudioSettings,
+} from '@three-studio/audio/core';
 import {
   ASSET_MANIFEST_VERSION,
   assertDefined,
   createAssetId,
   createEntity,
-  createLight,
   findComponent,
   type AssetEntry,
   type AssetSettings,
 } from '@three-studio/core';
+import { createLight } from '@three-studio/render3d/core';
 import { Volume2 } from 'lucide-react';
 import { createElement, isValidElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';

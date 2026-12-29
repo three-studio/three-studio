@@ -3,6 +3,8 @@ import * as physicsCore from '@three-studio/physics/core';
 import * as physicsRuntime from '@three-studio/physics/runtime';
 import * as playerControllerCore from '@three-studio/player-controller/core';
 import * as playerControllerRuntime from '@three-studio/player-controller/runtime';
+import * as render3dCore from '@three-studio/render3d/core';
+import * as render3dRuntime from '@three-studio/render3d/runtime';
 import { activateRuntime, createRuntimeRegistries, type RuntimeRegistries } from '@three-studio/runtime';
 
 /**
@@ -14,9 +16,11 @@ import { activateRuntime, createRuntimeRegistries, type RuntimeRegistries } from
 export function gameRegistries(): RuntimeRegistries {
   const registries = createRuntimeRegistries();
   activateCore(registries);
+  render3dCore.activate(registries);
   physicsCore.activate(registries);
   playerControllerCore.activate(registries);
   activateRuntime(registries);
+  render3dRuntime.activate(registries);
   physicsRuntime.activate(registries);
   playerControllerRuntime.activate(registries);
   return registries;

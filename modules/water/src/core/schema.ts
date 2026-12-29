@@ -1,4 +1,5 @@
-import { materialFields, type Component, type Infer, type Schema } from '@three-studio/core';
+import type { Component, Infer, Schema } from '@three-studio/core';
+import { materialFields } from '@three-studio/render3d/core';
 
 /** A water surface, as its fields. The order is the pane's. */
 export const waterSchema = {

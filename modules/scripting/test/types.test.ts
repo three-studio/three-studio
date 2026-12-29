@@ -3,7 +3,6 @@ import {
   componentCandidates,
   componentsOf,
   createEntity,
-  createMeshEntity,
   decodeScene,
   findComponent,
   fixedId,
@@ -64,7 +63,7 @@ describe('a scene with scripts, in a build without the module', () => {
     { ...scriptType.create(), assetId: fixedId('asset', 'door-script'), props: { speed: 3, name: 'door', aim: [0, 1, 0] } },
     { ...scriptType.create(), assetId: fixedId('asset', 'creak-script') },
   ]);
-  const text = serializeScene(registries, sceneWith([createMeshEntity('box'), door]));
+  const text = serializeScene(registries, sceneWith([createEntity('Cube'), door]));
 
   it('opens, each kept as a component of a type it does not define', () => {
     const kernel = kernelRegistries();

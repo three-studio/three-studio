@@ -6,7 +6,6 @@ import {
   createEmptyScene,
   createEntity,
   createPrefabInstance,
-  createStarterScene,
   decodeLaunchSnapshotJson,
   decodeScene,
   documentsOf,
@@ -22,7 +21,7 @@ import {
 } from '@three-studio/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as samples from '../../../test/samples/core';
-import { held, prefabWith } from '../../core/test/fixtures';
+import { held, prefabWith, sceneWith, settingsWith } from '../../core/test/fixtures';
 import { addEntity } from '../src/commands/sceneCommands';
 import {
   LIVE_RELOAD_PAUSE_MS,
@@ -33,7 +32,6 @@ import {
 } from '../src/shell/liveReload';
 import { launchSnapshot } from '../src/viewport/PlaySession';
 import { sampledRegistries } from './registries';
-import { settingsWith } from '../../core/test/fixtures';
 import { seed, testHost, testServices, seedDocuments } from './services';
 
 const registries = sampledRegistries();
@@ -70,7 +68,7 @@ function crate(): PrefabDoc {
 function snapshot(): LaunchSnapshot {
   return {
     version: LAUNCH_SNAPSHOT_VERSION,
-    entry: { id: fixedId('scene', 'scene-1'), name: 'Level 1', scene: createStarterScene(registries) },
+    entry: { id: fixedId('scene', 'scene-1'), name: 'Level 1', scene: sceneWith([samples.boxEntity()]) },
     libraries: new Map([
       held(prefabKind, new Map([[PREFAB_ID, crate()]])),
       held(samples.tuningKind, new Map([[SLOW, samples.tuningOf(null)]])),

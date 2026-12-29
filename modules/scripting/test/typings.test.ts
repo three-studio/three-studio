@@ -24,7 +24,7 @@ import { importable, refusedBy } from './typingsProbe';
  * compiler (`typingsProbe.ts`).
  */
 
-/** The kernel's half of what the editor window runs, and scripts: the typings are theirs. */
+/** What the kernel, a 3D scene's module and this one give a script: the typings are theirs. */
 const registries = gameRegistries();
 
 /**
@@ -61,7 +61,8 @@ import type { Input } from ${importable('packages/runtime/src/input/Input')};
 import type { QuatLike, Vec3Like } from ${importable('packages/runtime/src/vectors')};
 import type { FieldDef } from ${importable('packages/core/src/fields')};
 import type { ComponentTypes } from ${importable('packages/core/src/index')};
-// The script's own line among the build's types, beside the kernel's.
+// The two modules' lines among the build's types, beside the kernel's.
+import type {} from ${importable('modules/render3d/src/core/index')};
 import type {} from ${importable('modules/scripting/src/core/index')};
 
 // The public half of a type. A class carrying a protected member is assignable

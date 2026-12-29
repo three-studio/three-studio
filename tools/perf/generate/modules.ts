@@ -56,7 +56,7 @@ export async function writeModulesProject(
     const scene = createEmptyScene();
     Object.assign(scene.environment, environment);
     const place = (template: EntityTemplate): void => void insertEntity(scene, template, null);
-    for (const template of [...baseScene(), ...(bench?.around?.() ?? [])]) place(template);
+    for (const template of [...baseScene(host.registries), ...(bench?.around?.() ?? [])]) place(template);
     const stays = [...scene.entities.keys()];
     const units = bench?.count.app ?? 0;
     for (let index = 0; index < units; index += 1) if (bench) place(bench.unit(index));
