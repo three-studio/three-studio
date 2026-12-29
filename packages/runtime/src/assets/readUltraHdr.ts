@@ -105,6 +105,8 @@ export async function readUltraHdr(url: string): Promise<DataTexture> {
   const texture = new DataTexture(light, width, height, RGBAFormat, HalfFloatType);
   texture.magFilter = LinearFilter;
   texture.minFilter = LinearMipmapLinearFilter;
+  // Its top row first: what stands upright once flipped, as an `<img>` does.
+  texture.flipY = true;
   return texture;
 }
 

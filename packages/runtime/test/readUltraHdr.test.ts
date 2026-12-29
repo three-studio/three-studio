@@ -165,7 +165,7 @@ describe('an Ultra HDR image', () => {
     // Four times brighter where the map is white. A sixty-fourth is what the format adds to both lights unless it says otherwise.
     expect(lightOf(sky)).toEqual([lit(4 + 3 / 64), lit(0.503), lit(3 / 64)]);
     expect(sky.image).toMatchObject({ width: 3, height: 1 });
-    expect(sky).toMatchObject({ type: HalfFloatType, magFilter: LinearFilter, minFilter: LinearMipmapLinearFilter });
+    expect(sky).toMatchObject({ type: HalfFloatType, magFilter: LinearFilter, minFilter: LinearMipmapLinearFilter, flipY: true });
     // Each takes four bytes per pixel until it is given back.
     expect(decoded.map(({ open }) => open)).toEqual([false, false]);
   });

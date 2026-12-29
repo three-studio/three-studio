@@ -121,3 +121,25 @@ export function serveSkies(): void {
   const header = Buffer.from('#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 2\n');
   serveFile(Buffer.concat([header, Buffer.from([128, 64, 32, 130, 255, 255, 255, 128])]));
 }
+
+/**
+ * An OpenEXR image one pixel wide, a grey per row from the top, which three's own reader reads.
+ *
+ * With no more of a header than that reader needs: the channels, no compression, the size. It skips the table of where
+ * each row starts, so the table is left empty.
+ */
+export function openExr(greys: readonly number[]): Buffer<ArrayBuffer> {
+  const ints = (...values: number[]) => Buffer.from(new Int32Array(values).buffer);
+  const attribute = (name: string, type: string, value: Buffer) => [Buffer.from(`${name}\0${type}\0`), ints(value.length), value];
+  const float = 2;
+  const channels = ['B', 'G', 'R'].flatMap((name) => [Buffer.from(`${name}\0`), ints(float, 0, 1, 1)]);
+  return Buffer.concat([
+    ints(20000630, 2),
+    ...attribute('channels', 'chlist', Buffer.concat([...channels, Buffer.alloc(1)])),
+    ...attribute('compression', 'compression', Buffer.alloc(1)),
+    ...attribute('dataWindow', 'box2i', ints(0, 0, 0, greys.length - 1)),
+    Buffer.alloc(1),
+    Buffer.alloc(greys.length * 8),
+    ...greys.flatMap((grey, row) => [ints(row, 12), Buffer.from(new Float32Array([grey, grey, grey]).buffer)]),
+  ]);
+}

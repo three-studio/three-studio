@@ -2,6 +2,7 @@ import { assertDefined, fixedId, textureKind, type AssetId, type TextureSettings
 import {
   ClampToEdgeWrapping,
   DataTexture,
+  DataUtils,
   EquirectangularReflectionMapping,
   HalfFloatType,
   LinearFilter,
@@ -15,7 +16,7 @@ import { AssetCache } from '../src/assets/AssetCache';
 import { holdTexture } from '../src/assets/holdTexture';
 import { lightFormatOf } from '../src/assets/imageLoader';
 import { applyTextureSettings } from '../src/assets/importSettings';
-import { filesOf, serveFile, serveSkies, stubImages } from './assetFixtures';
+import { filesOf, openExr, serveFile, serveSkies, stubImages } from './assetFixtures';
 import { sampledRegistries } from './registries';
 
 /*
@@ -30,12 +31,14 @@ const registries = sampledRegistries();
 const BRICKS = fixedId('asset', 'bricks');
 const SKY = fixedId('asset', 'sky');
 const DUSK = fixedId('asset', 'dusk');
+const DAWN = fixedId('asset', 'dawn');
 const HORN = fixedId('asset', 'horn');
 
 const URLS: ReadonlyMap<AssetId, string> = new Map([
   [BRICKS, 'studio-asset://project/bricks.png'],
   [SKY, 'studio-asset://project/sky.hdr'],
   [DUSK, 'studio-asset://project/dusk.hdr'],
+  [DAWN, 'studio-asset://project/dawn.exr'],
   [HORN, 'studio-asset://project/horn.signal'],
 ]);
 
@@ -227,6 +230,32 @@ describe('an image that stores light', () => {
       expect(hold.landed).toBe(true);
     }
     expect(asked).toBe(2);
+  });
+
+  // Three's reader of OpenEXR gives the bottom row first, and every other the top one: flipped like theirs, each sky of
+  // that format was drawn with its ground above.
+  it('stands upright whichever row its reader gives first, and is turned over with Flip Y off', async () => {
+    const radiance = Buffer.from('#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 1\n');
+    const files = new Map([
+      [SKY, Buffer.concat([radiance, Buffer.from([255, 255, 255, 130, 255, 255, 255, 128])])],
+      [DAWN, openExr([4, 1])],
+    ]);
+    /** Its light from the top down, as a sky or a surface shows it. */
+    const shown = ({ image, flipY }: DataTexture): number[] => {
+      const { data, width, height } = image;
+      const rows = Array.from({ length: height }, (_, row) => DataUtils.fromHalfFloat(data?.[row * width * 4] ?? 0));
+      return flipY ? rows : rows.reverse();
+    };
+
+    for (const [assetId, file] of files) {
+      serveFile(file);
+      for (const flipY of [true, false]) {
+        const { texture, ready } = held(images(new Map([[assetId, { ...textureKind.create(), encoding: 'hdr', flipY }]])), assetId);
+        await ready;
+        if (!(texture instanceof DataTexture)) throw new Error('no light');
+        expect(shown(texture)).toEqual(flipY ? [4, 1] : [1, 4]);
+      }
+    }
   });
 
   // One was waited for without end, and a scene waits for each image it names: three's reader of Ultra HDR threw this
