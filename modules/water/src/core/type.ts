@@ -1,4 +1,4 @@
-import { defineComponent } from '../registry';
+import { defineComponent } from '@three-studio/core';
 import { waterSchema } from './schema';
 
 /** A water surface: see `waterSchema`. */

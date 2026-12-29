@@ -81,7 +81,7 @@ describe('particles among the types the editor knows', () => {
   it('is the last submenu of Add: Effects, holding Particles', () => {
     const groups = addMenuGroups(registries.addMenu);
 
-    expect(groups.map((group) => group.label)).toEqual(['Mesh', 'Light', 'Camera', 'Environment', 'Effects']);
+    expect(groups.map((group) => group.label)).toEqual(['Mesh', 'Light', 'Camera', 'Effects']);
     expect(groups.at(-1)?.entries.map((entry) => entry?.label)).toEqual(['Particles']);
     const [placed] = assertDefined(groups.at(-1)?.entries[0], 'the Particles entry').create().components;
     expect(placed).toMatchObject({ type: 'particleEmitter', count: 200 });
@@ -111,7 +111,6 @@ describe('particles among the types the editor knows', () => {
       'prefabInstance',
       'light',
       'camera',
-      'water',
       'particleEmitter',
     ]);
   });

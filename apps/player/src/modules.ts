@@ -44,6 +44,11 @@ export const MODULES: readonly GameModule[] = [
     core: () => import('@three-studio/scripting/core').then(({ activate }) => activate),
     runtime: () => import('@three-studio/scripting/runtime').then(({ activate }) => activate),
   },
+  {
+    id: 'water',
+    core: () => import('@three-studio/water/core').then(({ activate }) => activate),
+    runtime: () => import('@three-studio/water/runtime').then(({ activate }) => activate),
+  },
 ];
 
 /**

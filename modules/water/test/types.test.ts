@@ -13,15 +13,14 @@ import {
   renameEntityReferences,
   serializeScene,
   unwrap,
-  waterType,
   type ComponentDoc,
-  type WaterSun,
 } from '@three-studio/core';
+import { waterType, type WaterSun } from '@three-studio/water/core';
 import { describe, expect, it } from 'vitest';
-import { prefabWith, sceneWith } from '../../fixtures';
-import { builtInRegistries } from '../../registries';
+import { prefabWith, sceneWith } from '../../../packages/core/test/fixtures';
+import { gameRegistries } from './registries';
 
-const registries = builtInRegistries();
+const registries = gameRegistries();
 
 /* A water's fields, and the sun it is lit by: the sky's, a light's — an entity it names — or its own. */
 

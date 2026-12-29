@@ -1,6 +1,6 @@
-import { entitiesWith, isRecord, variantDefaults, waterSchema } from '@three-studio/core';
-import { entityChoices } from '../../inspector/declaredFields';
-import { extendPane } from '../../inspector/fields';
+import { entitiesWith, isRecord, variantDefaults } from '@three-studio/core';
+import { entityChoices, extendPane } from '@three-studio/editor';
+import { waterSchema } from '@three-studio/water/core';
 
 /** What the sky and a sun of the surface's own are offered as, beside the lights by name. */
 const SKY = 'sky';

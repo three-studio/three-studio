@@ -2,7 +2,6 @@ import {
   assertDefined,
   createLightEntity,
   createMeshComponent,
-  createWaterEntity,
   findComponent,
   fixedId,
   renderingBatching,
@@ -11,16 +10,22 @@ import {
   type SceneDoc,
   type Vec3,
 } from '@three-studio/core';
+import {
+  AssetCache,
+  NULL_ASSET_RESOLVER,
+  StudioTime,
+  World,
+  type EditWorldOptions,
+  type SceneBinder,
+  type SubsystemDefinition,
+} from '@three-studio/runtime';
+import { createWaterEntity } from '@three-studio/water/core';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { sceneWith, settingsWith } from '../../../../core/test/fixtures';
-import { AssetCache } from '../../../src/assets/AssetCache';
-import { NULL_ASSET_RESOLVER } from '../../../src/assets/AssetResolver';
-import { MeshSystem } from '../../../src/components/mesh/MeshSystem';
-import type { SceneBinder } from '../../../src/SceneBinder';
-import { WaterSurface } from '../../../src/systems/WaterSurface';
-import { StudioTime } from '../../../src/time/StudioTime';
-import { World, type EditWorldOptions, type SubsystemDefinition } from '../../../src/world/World';
-import { builtInRegistries, subsystemsOf } from '../../registries';
+import { sceneWith, settingsWith } from '../../../packages/core/test/fixtures';
+import { MeshSystem } from '../../../packages/runtime/src/components/mesh/MeshSystem';
+import { subsystemsOf } from '../../../packages/runtime/test/registries';
+import { WaterSurface } from '../src/runtime/surface';
+import { gameRegistries } from './registries';
 
 /*
  * A component naming an entity — a water lit by a light — is read again when
@@ -62,7 +67,7 @@ function edited(lamp: EntityTemplate, rotation: Vec3, color: string): EntityTemp
 }
 
 function options(document: SceneDoc, definitions: readonly SubsystemDefinition[] = []): EditWorldOptions {
-  const registries = builtInRegistries();
+  const registries = gameRegistries();
   return {
     time: new StudioTime(),
     document,

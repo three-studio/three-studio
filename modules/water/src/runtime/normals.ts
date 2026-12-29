@@ -1,3 +1,4 @@
+import type { AssetCache } from '@three-studio/runtime';
 import {
   DataTexture,
   LinearFilter,
@@ -6,7 +7,6 @@ import {
   RGBAFormat,
   RepeatWrapping,
 } from 'three/webgpu';
-import type { AssetCache } from '../assets/AssetCache';
 
 /*
  * The normal map a water surface uses until an author gives it one.

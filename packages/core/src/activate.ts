@@ -16,7 +16,6 @@ import { modelType } from './components/model';
 import { prefabInstanceType } from './components/prefabInstance';
 import type { ComponentDefinition } from './components/registry';
 import { basicsStarter } from './components/starter';
-import { waterType } from './components/water';
 import { combineDisposables, type Disposable } from './disposable';
 import { PROJECT_SETTINGS } from './project/settings';
 import { DEVICE_SETTINGS } from './devices/settings';
@@ -31,7 +30,6 @@ const COMPONENTS: readonly ComponentDefinition[] = [
   lightType,
   cameraType,
   prefabInstanceType,
-  waterType,
 ];
 
 /**

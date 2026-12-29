@@ -1,19 +1,13 @@
-import {
-  createEntity,
-  createLight,
-  createLightEntity,
-  waterType,
-  type WaterComponent,
-  type WaterSun,
-} from '@three-studio/core';
+import { createEntity, createLight, createLightEntity } from '@three-studio/core';
+import { waterType, type WaterComponent, type WaterSun } from '@three-studio/water/core';
 import { describe, expect, it } from 'vitest';
-import { nest, sceneWith } from '../../../../core/test/fixtures';
-import { paneEntriesFor } from '../../../src/inspector/panes';
-import { panesIn } from '../../panes';
-import { builtInRegistries } from '../../registries';
-import { testServices } from '../../services';
+import { nest, sceneWith } from '../../../packages/core/test/fixtures';
+import { paneEntriesFor } from '../../../packages/editor/src/inspector/panes';
+import { panesIn } from '../../../packages/editor/test/panes';
+import { testServices } from '../../../packages/editor/test/services';
+import { windowRegistries } from './windowRegistries';
 
-const registries = builtInRegistries();
+const registries = windowRegistries();
 const services = testServices({ registries });
 const { rows, shown, row, shape } = panesIn(registries, services);
 

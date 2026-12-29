@@ -1,5 +1,6 @@
 import { planFields, type Infer, type Schema } from '../fieldSchema';
 import type { AssetId } from '../ids';
+import type { Vec3 } from './primitives';
 
 /**
  * An analytic sky, in place of a photographed one.
@@ -181,4 +182,23 @@ export const decodeEnvironment = environmentPlan.decode;
  */
 export function environmentAssets(environment: EnvironmentDef): readonly (AssetId | null)[] {
   return environmentPlan.assets(environment);
+}
+
+/**
+ * The analytic sky's sun, as a unit vector pointing from the ground at it.
+ *
+ * The same conversion `ProceduralSky` does for the sky mesh, and it has to be
+ * the same or what the sun lights and the sun in the sky would sit in different
+ * places. Elevation is measured from the horizon and three's spherical phi from
+ * straight up, which is the one conversion every sky example gets to write.
+ *
+ * The only trigonometry in this package. It stays here rather than moving to
+ * the runtime because it is a fact about `SkySettings`, and the runtime is not
+ * the only thing that wants it.
+ */
+export function skySunDirection(sky: SkySettings): Vec3 {
+  const phi = ((90 - sky.elevation) * Math.PI) / 180;
+  const theta = (sky.azimuth * Math.PI) / 180;
+  const sinPhi = Math.sin(phi);
+  return [sinPhi * Math.sin(theta), Math.cos(phi), sinPhi * Math.cos(theta)];
 }

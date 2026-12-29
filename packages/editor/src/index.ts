@@ -90,8 +90,8 @@ export type { PlayAnswer, WindowService } from './services/windowService';
 export type { AddMenuEntry, AddMenuGroup, EntityMarker, EntityOverlay, HierarchyIcon } from './components/registry';
 export { extendPane } from './inspector/fields';
 export type { PaneExtension } from './inspector/fields';
-/* A row of a pane for a field declared outside its type's schema: its control, and what an asset one offers. */
-export { assetChoices, specFor } from './inspector/declaredFields';
+/* A row of a pane for a field declared outside its type's schema: its control, and what an asset or an entity one offers. */
+export { assetChoices, entityChoices, specFor } from './inspector/declaredFields';
 /* What a pane's action writes a component with: one undo step, on the document the window shows. */
 export { setComponentNestedField } from './commands/sceneCommands';
 export { annotation } from './viewport/overlay/ComponentHelper';

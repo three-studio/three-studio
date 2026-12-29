@@ -1,7 +1,7 @@
+import { StudioTime } from '@three-studio/runtime';
 import { PerspectiveCamera, PlaneGeometry, ReflectorNode, Texture, UniformNode } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
-import { StudioTime } from '../../../src/time/StudioTime';
-import { WaterSurface } from '../../../src/systems/WaterSurface';
+import { WaterSurface } from '../src/runtime/surface';
 
 /*
  * The fork of three's `WaterMesh`, on its own.

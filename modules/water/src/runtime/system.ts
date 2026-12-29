@@ -1,4 +1,18 @@
-import { type EntityId, type GeometryDef, type WaterComponent } from '@three-studio/core';
+import type { EntityId, GeometryDef } from '@three-studio/core';
+import {
+  ComponentSystem,
+  ENTITY_ID_KEY,
+  buildGeometry,
+  defineSystem,
+  geometryKeyOf,
+  holdTexture,
+  sunOf,
+  type Sun,
+  type SystemContext,
+  type SystemHandle,
+  type TextureHold,
+} from '@three-studio/runtime';
+import type { WaterComponent } from '@three-studio/water/core';
 import {
   BackSide,
   DoubleSide,
@@ -9,13 +23,8 @@ import {
   type BufferGeometry,
   type Texture,
 } from 'three/webgpu';
-import { holdTexture, type TextureHold } from '../../assets/holdTexture';
-import { ComponentSystem, type SystemContext, type SystemHandle } from '../../systems/ComponentSystem';
-import { sunOf, type Sun } from '../../world/sun';
-import { buildGeometry, geometryKeyOf } from '../../systems/geometry';
-import { ENTITY_ID_KEY } from '../../systems/identity';
-import { WaterSurface } from '../../systems/WaterSurface';
-import { defaultWaterNormals } from '../../systems/waterNormals';
+import { defaultWaterNormals } from './normals';
+import { WaterSurface } from './surface';
 
 /*
  * Flat reflective water.
@@ -220,3 +229,5 @@ export class WaterSystem extends ComponentSystem<WaterComponent, WaterHandle> {
     }
   }
 }
+
+export const waterSystem = defineSystem('water', () => new WaterSystem());

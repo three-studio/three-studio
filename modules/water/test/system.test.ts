@@ -2,38 +2,40 @@ import {
   assertDefined,
   createLightEntity,
   createSceneId,
-  createWaterEntity,
   fixedId,
   noOverrides,
   skySunDirection,
-  waterType,
   type EntityId,
   type EntityTemplate,
   type SceneDoc,
 } from '@three-studio/core';
+import {
+  AssetCache,
+  ENTITY_ID_KEY,
+  NULL_ASSET_RESOLVER,
+  SceneBinder,
+  StudioTime,
+  World,
+  sunOf,
+  type LoadedScene,
+  type Sun,
+} from '@three-studio/runtime';
+import { createWaterEntity, waterType } from '@three-studio/water/core';
 import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { sceneWith } from '../../../../core/test/fixtures';
-import { AssetCache } from '../../../src/assets/AssetCache';
-import { NULL_ASSET_RESOLVER } from '../../../src/assets/AssetResolver';
-import { WaterSystem, type WaterHandle } from '../../../src/components/water/WaterSystem';
-import { SceneBinder } from '../../../src/SceneBinder';
-import { ENTITY_ID_KEY } from '../../../src/systems/identity';
-import { WaterSurface } from '../../../src/systems/WaterSurface';
-import { StudioTime } from '../../../src/time/StudioTime';
-import type { LoadedScene } from '../../../src/world/scenes';
-import { sunOf, type Sun } from '../../../src/world/sun';
-import { World } from '../../../src/world/World';
-import { filesOf, stubImages } from '../../assetFixtures';
-import { binderOptions, systemContext } from '../../binders';
-import { builtInRegistries } from '../../registries';
-import { standInForTheBrowser, takeTheBrowserBack } from '../../worldRig';
+import { sceneWith } from '../../../packages/core/test/fixtures';
+import { filesOf, stubImages } from '../../../packages/runtime/test/assetFixtures';
+import { binderOptions, systemContext } from '../../../packages/runtime/test/binders';
+import { standInForTheBrowser, takeTheBrowserBack } from '../../../packages/runtime/test/worldRig';
+import { WaterSurface } from '../src/runtime/surface';
+import { WaterSystem, type WaterHandle } from '../src/runtime/system';
+import { gameRegistries } from './registries';
 
 /*
  * What a water component draws: one surface, which every edit writes in place,
  * and the sun it is lit by — its own, a light's, or the sky's of its scene.
  */
 
-const registries = builtInRegistries();
+const registries = gameRegistries();
 
 beforeAll(standInForTheBrowser);
 afterAll(takeTheBrowserBack);

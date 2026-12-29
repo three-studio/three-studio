@@ -21,7 +21,6 @@ import { cameraSystem } from './components/camera';
 import { lightSystem } from './components/light';
 import { meshSystem } from './components/mesh';
 import { modelSystem } from './components/model';
-import { waterSystem } from './components/water';
 import type { DrawingDefinition } from './drawings';
 import { environment } from './EnvironmentBinder';
 import { batches } from './MeshBatcher';
@@ -63,7 +62,6 @@ const SYSTEMS: readonly SystemDefinition[] = [
   modelSystem,
   lightSystem,
   cameraSystem,
-  waterSystem,
 ];
 
 /** How the files of the kernel's kinds load. */

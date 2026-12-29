@@ -284,12 +284,7 @@ export type {
   UnknownComponentTables,
   Vec2,
   Vec3,
-  WaterComponent,
-  WaterSun,
 } from './scene/schema';
-
-/* Water's sun: which one, and where the sky's is. */
-export { skySunDirection } from './scene/water';
 
 export type {
   BackgroundMode,
@@ -301,8 +296,14 @@ export { createEmptyScene, createStarterScene } from './scene/defaults';
 /* What a core part puts in a project's first scene. */
 export { defineStarter } from './scene/starter';
 export type { StarterDefinition } from './scene/starter';
-/* What a scene looks like before anything is placed in it, as its fields. */
-export { createEnvironment, decodeEnvironment, environmentAssets, environmentSchema } from './scene/environment';
+/* What a scene looks like before anything is placed in it, as its fields, and where its sky's sun is. */
+export {
+  createEnvironment,
+  decodeEnvironment,
+  environmentAssets,
+  environmentSchema,
+  skySunDirection,
+} from './scene/environment';
 export { createEntity, createTransform } from './scene/entity';
 /* The two shared vocabularies a component is built out of. */
 export { createGeometry, geometryField, restingOffsetY } from './scene/geometry';
@@ -318,14 +319,11 @@ export { lightType } from './components/light';
 export { meshType } from './components/mesh';
 export { modelType } from './components/model';
 export { prefabInstanceType } from './components/prefabInstance';
-export { waterType } from './components/water';
-export { waterSchema } from './components/water/schema';
 export { createCamera, createCameraEntity } from './components/camera/defaults';
 export { createLight, createLightEntity } from './components/light/defaults';
 export { createMeshComponent, createMeshEntity } from './components/mesh/defaults';
 export { createModelEntity } from './components/model/defaults';
 export { createPrefabInstance } from './components/prefabInstance/defaults';
-export { createWaterEntity } from './components/water/defaults';
 
 /* The component tables: every read and write of `scene.components`. */
 export {

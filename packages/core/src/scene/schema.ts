@@ -24,7 +24,6 @@ import type { LightComponent } from '../components/light/schema';
 import type { MeshComponent } from '../components/mesh/schema';
 import type { ModelComponent } from '../components/model/schema';
 import type { PrefabInstanceComponent } from '../components/prefabInstance/schema';
-import type { WaterComponent } from '../components/water/schema';
 import type { ComponentId, EntityId, Id, SceneId } from '../ids';
 import type { EnvironmentDef } from './environment';
 import type { Transform } from './primitives';
@@ -50,7 +49,6 @@ export type {
   PrefabInstanceComponent,
   PrefabOverride,
 } from '../components/prefabInstance/schema';
-export type { WaterComponent, WaterSun } from '../components/water/schema';
 
 // --- the document -----------------------------------------------------------
 
@@ -74,7 +72,6 @@ export interface ComponentTypes {
   light: LightComponent;
   camera: CameraComponent;
   prefabInstance: PrefabInstanceComponent;
-  water: WaterComponent;
 }
 
 export type ComponentType = keyof ComponentTypes;

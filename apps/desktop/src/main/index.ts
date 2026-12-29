@@ -8,6 +8,7 @@ import * as playerControllerCore from '@three-studio/player-controller/core';
 import { activateBackend, createBackendRegistries } from '@three-studio/project';
 import * as scriptingBackend from '@three-studio/scripting/backend';
 import * as scriptingCore from '@three-studio/scripting/core';
+import * as waterCore from '@three-studio/water/core';
 import { BrowserWindow, app, session as webSession, ipcMain, type IpcMainEvent } from 'electron';
 import { createAppData } from './appData';
 import { createAppSettings } from './appSettings';
@@ -62,6 +63,7 @@ void app.whenReady().then(async () => {
   physicsCore.activate(registries);
   playerControllerCore.activate(registries);
   scriptingCore.activate(registries);
+  waterCore.activate(registries);
   activateBackend(registries);
   audioBackend.activate(registries);
   scriptingBackend.activate(registries);

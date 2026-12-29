@@ -314,6 +314,7 @@ modules/player-controller
                      @three-studio/player-controller — The character a person plays, a module: its walk, its camera, its
                      on-screen sticks.
 modules/scripting    @three-studio/scripting — A project's own TypeScript, a module: compiled by esbuild, typed, run on an entity.
+modules/water        @three-studio/water — Flat reflective water, a module.
                      Each module is a package with an entry per layer, activated by the apps' roots alone.
 apps/desktop         Electron main / preload / renderer, the device server, packaging.
 apps/player          The player an exported game ships with.
@@ -347,8 +348,8 @@ Three Studio is published under the `@three-studio` npm scope, as ESM with type 
 - the kernel — [`core`](packages/core), [`host-api`](packages/host-api), [`project`](packages/project),
   [`runtime`](packages/runtime), [`ui`](packages/ui) and [`editor`](packages/editor);
 - the modules, one package each — [`audio`](modules/audio), [`particles`](modules/particles),
-  [`physics`](modules/physics), [`player-controller`](modules/player-controller), [`scripting`](modules/scripting) —,
-  which an app takes one by one, a line for each layer it builds;
+  [`physics`](modules/physics), [`player-controller`](modules/player-controller), [`scripting`](modules/scripting),
+  [`water`](modules/water) —, which an app takes one by one, a line for each layer it builds;
 - the [command line](#-command-line), [`cli`](apps/cli).
 
 **One number for all of them, always the same.** They are published together and pinned to each other: install

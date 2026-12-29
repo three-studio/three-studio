@@ -1,9 +1,9 @@
 import { Waves } from 'lucide-react';
 import { expect, it } from 'vitest';
-import { addMenuGroups } from '../../../src/shell/addMenu';
-import { builtInRegistries } from '../../registries';
+import { addMenuGroups } from '../../../packages/editor/src/shell/addMenu';
+import { windowRegistries } from './windowRegistries';
 
-const registries = builtInRegistries();
+const registries = windowRegistries();
 
 /* What a water surface shows in the editor, but for its pane, which `pane.test.ts` holds. */
 

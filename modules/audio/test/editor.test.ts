@@ -50,7 +50,7 @@ describe('audio among the types the editor knows', () => {
   it('is one submenu of Add for its two types, the source above the listener', () => {
     const groups = addMenuGroups(registries.addMenu);
 
-    expect(groups.map((group) => group.label)).toEqual(['Mesh', 'Light', 'Camera', 'Audio', 'Environment']);
+    expect(groups.map((group) => group.label)).toEqual(['Mesh', 'Light', 'Camera', 'Audio']);
     expect(groups[3]?.entries.map((entry) => entry?.label)).toEqual(['Audio Source', 'Audio Listener']);
   });
 
@@ -68,10 +68,10 @@ describe('audio among the types the editor knows', () => {
     expect(rules.drawsNothing(scene, speaker.entity.id)).toBe(true);
   });
 
-  it('gives their rows a speaker, ranked between the camera’s and the water’s', () => {
+  it('gives their rows a speaker, ranked after the camera’s', () => {
     const ranked = [...registries.icons.values()].sort((a, b) => a.order - b.order);
 
-    expect(ranked.map(({ id }) => id)).toEqual(['prefabInstance', 'light', 'camera', 'audioSource', 'audioListener', 'water']);
+    expect(ranked.map(({ id }) => id)).toEqual(['prefabInstance', 'light', 'camera', 'audioSource', 'audioListener']);
     expect(ranked.filter(({ icon }) => icon === Volume2).map(({ id }) => id)).toEqual(['audioSource', 'audioListener']);
   });
 

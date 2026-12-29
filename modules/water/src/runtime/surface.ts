@@ -1,3 +1,4 @@
+import type { StudioTime } from '@three-studio/runtime';
 import {
   Fn,
   add,
@@ -31,7 +32,6 @@ import {
   type ColorRepresentation,
   type Texture,
 } from 'three/webgpu';
-import type { StudioTime } from '../time/StudioTime';
 
 /*
  * Flat reflective water. A fork of `three/addons/objects/WaterMesh.js` (MIT),

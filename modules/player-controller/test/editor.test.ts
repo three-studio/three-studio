@@ -21,14 +21,13 @@ const { rows, shown, row } = panesIn(registries, services);
 beforeEach(() => documents.load(createEmptyScene()));
 
 describe('a player controller among the types the editor knows', () => {
-  it('stands where it did, after the prefab and before the water, under its name, and draws nothing', () => {
+  it('stands where it did, after the prefab, under its name, and draws nothing', () => {
     const types = registries.components.values().map(({ id, label }) => [id, label]);
     const at = types.findIndex(([id]) => id === 'playerController');
 
-    expect(types.slice(at - 1, at + 2)).toEqual([
+    expect(types.slice(at - 1)).toEqual([
       ['prefabInstance', 'Prefab'],
       ['playerController', 'Player Controller'],
-      ['water', 'Water'],
     ]);
     expect(registries.overlays.get('playerController')).toMatchObject({ drawsGeometry: false, marker: null, helper: null });
   });

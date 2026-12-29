@@ -11,9 +11,6 @@ import { pane as modelPane } from './components/model/pane';
 import { overlay as modelOverlay } from './components/model/overlay';
 import { pane as prefabInstancePane } from './components/prefabInstance/pane';
 import { overlay as prefabInstanceOverlay } from './components/prefabInstance/overlay';
-import { pane as waterPane } from './components/water/pane';
-import { menu as waterMenu } from './components/water/menu';
-import { overlay as waterOverlay } from './components/water/overlay';
 import { HIERARCHY_ICONS } from './components/icons';
 import { KERNEL_ASSET_KIND_VIEWS } from './assets/kindViews';
 import { ASSET_COMMANDS, newFolder } from './commands/assetCommands';
@@ -119,7 +116,6 @@ const PANES: readonly PaneExtension[] = [
   meshPane,
   modelPane,
   prefabInstancePane,
-  waterPane,
 ];
 
 /** What "Add" creates. A type that is only ever attached to an entity offers nothing. */
@@ -127,7 +123,6 @@ const ADD_MENUS: readonly AddMenuGroup[] = [
   meshMenu,
   lightMenu,
   cameraMenu,
-  waterMenu,
 ];
 
 /** What each type draws in the viewport. Every type answers: whether it draws geometry decides its marker. */
@@ -137,7 +132,6 @@ const OVERLAYS: readonly EntityOverlay[] = [
   lightOverlay,
   cameraOverlay,
   prefabInstanceOverlay,
-  waterOverlay,
 ];
 
 /**

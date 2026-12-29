@@ -1,4 +1,4 @@
-import type { EntityMarker, EntityOverlay } from '../registry';
+import type { EntityMarker, EntityOverlay } from '@three-studio/editor';
 
 /** A surface is a plane with a shader on it: geometry, and clickable as itself. */
 const drawsGeometry = true;

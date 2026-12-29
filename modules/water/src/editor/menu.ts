@@ -1,5 +1,5 @@
-import { createWaterEntity } from '@three-studio/core';
-import type { AddMenuGroup } from '../registry';
+import type { AddMenuGroup } from '@three-studio/editor';
+import { createWaterEntity } from '@three-studio/water/core';
 
 /**
  * A submenu for one entry, on purpose: this is where the things that are the

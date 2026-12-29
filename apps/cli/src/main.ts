@@ -10,6 +10,7 @@ import * as playerControllerCore from '@three-studio/player-controller/core';
 import { activateBackend, createBackendRegistries } from '@three-studio/project';
 import * as scriptingBackend from '@three-studio/scripting/backend';
 import * as scriptingCore from '@three-studio/scripting/core';
+import * as waterCore from '@three-studio/water/core';
 import { run } from './run';
 
 /*
@@ -28,6 +29,7 @@ particlesCore.activate(registries);
 physicsCore.activate(registries);
 playerControllerCore.activate(registries);
 scriptingCore.activate(registries);
+waterCore.activate(registries);
 activateBackend(registries);
 audioBackend.activate(registries);
 scriptingBackend.activate(registries);

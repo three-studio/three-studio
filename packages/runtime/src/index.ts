@@ -59,6 +59,7 @@ export type { GameOptions, GameView, SceneLoad, SceneSource } from './game/Game'
 export { ENTITY_ID_KEY, SceneBinder } from './SceneBinder';
 export type { SceneBinderOptions } from './SceneBinder';
 export { isVisibleInHierarchy } from './systems/identity';
+export { buildGeometry, geometryKeyOf } from './systems/geometry';
 export { Reconciler } from './Reconciler';
 export type { EntityView } from './Reconciler';
 

@@ -24,6 +24,9 @@ import * as scriptingCore from '@three-studio/scripting/core';
 import * as scriptingEditor from '@three-studio/scripting/editor';
 import * as scriptingRuntime from '@three-studio/scripting/runtime';
 import { OverlayProvider, createOverlayStack } from '@three-studio/ui';
+import * as waterCore from '@three-studio/water/core';
+import * as waterEditor from '@three-studio/water/editor';
+import * as waterRuntime from '@three-studio/water/runtime';
 import '@fontsource-variable/inter';
 import './styles.css';
 import type { ReactNode } from 'react';
@@ -60,18 +63,21 @@ function editorRegistries(): EditorRegistries {
   physicsCore.activate(registries);
   playerControllerCore.activate(registries);
   scriptingCore.activate(registries);
+  waterCore.activate(registries);
   activateRuntime(registries);
   audioRuntime.activate(registries);
   particlesRuntime.activate(registries);
   physicsRuntime.activate(registries);
   playerControllerRuntime.activate(registries);
   scriptingRuntime.activate(registries);
+  waterRuntime.activate(registries);
   activateEditor(registries);
   audioEditor.activate(registries);
   particlesEditor.activate(registries);
   physicsEditor.activate(registries);
   playerControllerEditor.activate(registries);
   scriptingEditor.activate(registries);
+  waterEditor.activate(registries);
   return registries;
 }
 
