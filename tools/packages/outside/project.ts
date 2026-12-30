@@ -91,7 +91,9 @@ for (const { id, requires } of types) if (required.has(id) && requires.length ==
 
 // In a ring, each facing the middle and the golden angle from the one before it: whatever the game is seen from, a
 // camera or a player, has those that come right after it in view, not at its sides.
-for (const [index, { id, label }] of types.entries()) {
+for (const [index, { id, label, onePerScene }] of types.entries()) {
+  // What a new scene starts with already: a second one is not drawn, and the game says so.
+  if (onePerScene && [...scene.entities.keys()].some((entityId) => componentsOf(registries, scene, entityId).some(({ type }) => type === id))) continue;
   const template = createEntity(label);
   const angle = index * Math.PI * (3 - Math.sqrt(5));
   template.entity.transform.position = [6 * Math.sin(angle), 1, 6 * Math.cos(angle)];
