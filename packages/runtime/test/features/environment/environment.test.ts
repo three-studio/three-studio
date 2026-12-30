@@ -23,6 +23,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, v
 import { sceneWith } from '../../../../core/test/fixtures';
 import { AssetCache } from '../../../src/assets/AssetCache';
 import { NULL_ASSET_RESOLVER } from '../../../src/assets/AssetResolver';
+import { imageLoader } from '../../../src/assets/imageLoader';
 import { environment } from '../../../src/EnvironmentBinder';
 import { SceneBinder } from '../../../src/SceneBinder';
 import { StudioTime } from '../../../src/time/StudioTime';
@@ -135,9 +136,11 @@ describe('the image of a sky', () => {
       const its = settings(assetId);
       return its?.kind === 'texture' ? { ...its, colorSpace: imported, wrap: 'clamp', generateMipmaps: false } : its;
     };
-    const binder = binderOn(new AssetCache(registries, { resolver: { url, settings: importedOtherwise }, idleBudgetBytes: 0 }));
+    const assets = new AssetCache(registries, { resolver: { url, settings: importedOtherwise }, idleBudgetBytes: 0 });
+    const binder = binderOn(assets);
     binder.sync(skyScene(SKY_1));
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await assets.hold(imageLoader, SKY_1).value;
+    await new Promise((resolve) => setTimeout(resolve, 0));
     binder.context.slots.apply();
     expect(behind(binder.context.scene)).toMatchObject({
       colorSpace,

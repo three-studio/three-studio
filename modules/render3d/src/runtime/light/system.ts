@@ -1,4 +1,4 @@
-import type { Disposable, EntityId, Hex } from '@three-studio/core';
+import type { Disposable, EntityId } from '@three-studio/core';
 import { render3dShadowMapSize, type LightComponent } from '@three-studio/render3d/core';
 import {
   ComponentSystem,
@@ -6,7 +6,6 @@ import {
   defineSystem,
   holdTexture,
   sunOf,
-  type Sun,
   type SunSource,
   type SystemContext,
   type SystemHandle,
@@ -23,7 +22,6 @@ import {
   ProjectorLight,
   RectAreaLight,
   SpotLight,
-  Vector3,
   type Object3D,
 } from 'three/webgpu';
 import { batchesOf } from '../batches';
@@ -40,8 +38,6 @@ export interface LightHandle extends SystemHandle {
   cookie: TextureHold | null;
   /** What `cookie` was taken from, so `patch` can tell a swap from a no-op. */
   mapId: string | null;
-  /** The light as a sun, in the colour `patch` keeps current. */
-  readonly sun: LightSun;
   /** Its place in the sun service, given back at unmount. */
   readonly provided: Disposable;
   readonly objects: readonly Object3D[];
@@ -98,15 +94,13 @@ export class LightSystem extends ComponentSystem<LightComponent, LightHandle> {
      */
     if (component.kind !== 'hemisphere') light.position.set(0, 0, 0);
     light.userData[ENTITY_ID_KEY] = entityId;
-    // What a water linked to this light is lit by.
-    const sun = new LightSun(light, component.color);
     return {
       light,
       kind: component.kind,
       cookie,
       mapId: component.mapId,
-      sun,
-      provided: sunOf(ctx).provide(entityId, sun),
+      // What a water linked to this light is lit by.
+      provided: sunOf(ctx).provide(entityId, sunFrom(light)),
       objects: [light],
     };
   }
@@ -134,7 +128,6 @@ export class LightSystem extends ComponentSystem<LightComponent, LightHandle> {
     const { light } = handle;
     applyScalars(light, next);
     applyShadow(light, next, ctx);
-    handle.sun.color = next.color;
 
     if (handle.mapId === next.mapId) return handle;
     const cookie = applyCookie(light, next, ctx, handle.cookie);
@@ -323,28 +316,18 @@ function aimAlongLocalForward(light: DirectionalLight | SpotLight): void {
   light.add(light.target);
 }
 
-/** Scratch for a light's world basis. Module-scope so it allocates once. */
-const _x = new Vector3();
-const _y = new Vector3();
-const _z = new Vector3();
-
-/** A light as a sun: where its entity points it, in its colour, read when it is asked. */
-class LightSun implements SunSource {
-  constructor(
-    private readonly light: Object3D,
-    public color: Hex,
-  ) {}
-
-  sun(): Sun {
-    // +Z, because the light shines along -Z and the sun's direction points
-    // back at it. The light sits on its entity unrotated — its target is a
-    // child — so its world basis is its entity's; normalised, since the matrix
-    // carries the scale too.
-    this.light.updateWorldMatrix(true, false);
-    this.light.matrixWorld.extractBasis(_x, _y, _z);
-    _z.normalize();
-    return { direction: [_z.x, _z.y, _z.z], color: this.color };
-  }
+/** A light as a sun: where its entity points it, in its colour. */
+function sunFrom(light: Light): SunSource {
+  return {
+    read: (direction, color) => {
+      // +Z, because the light shines along -Z and the sun's direction points
+      // back at it. The light sits on its entity unrotated — its target is a
+      // child — so its world axes are its entity's; normalised, since the matrix
+      // carries the scale too.
+      direction.setFromMatrixColumn(light.matrixWorld, 2).normalize();
+      color.copy(light.color);
+    },
+  };
 }
 
 export const lightSystem = defineSystem('light', () => new LightSystem());

@@ -42,7 +42,7 @@ export { CAMERA_PRIORITY, CameraClaims } from './world/cameras';
 export { SceneSlots } from './world/slots';
 export type { Backdrop, EnvironmentLight, ImageLight, SceneSlot, SlotClaim, Surroundings } from './world/slots';
 export { SunService, sunOf } from './world/sun';
-export type { Sun, SunSource } from './world/sun';
+export type { SunSource } from './world/sun';
 /* What a game is built from, made and filled by each app's composition root. */
 export { activateRuntime, createRuntimeRegistries } from './registries';
 export type { RuntimeRegistries } from './registries';

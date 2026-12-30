@@ -47,7 +47,6 @@ function telling(): { readonly registries: RuntimeRegistries; readonly told: str
         contexts.push(ctx);
         const tell = (what: string): void => void told.push(`${name} ${what}`);
         return {
-          beforeSync: (document: SceneDoc) => tell(`before ${document.name}`),
           afterSync: (document: SceneDoc) => tell(`after ${document.name}`),
           visibilityChanged: () => tell('visibility'),
           libraryChanged: (kind: AssetKind) => tell(`library ${kind}`),
@@ -98,7 +97,7 @@ describe('a drawing', () => {
     const shown = named('Level', [crate]);
     const world = World.edit(optionsFor(registries, shown));
 
-    expect(told).toEqual(['early before Level', 'late before Level', 'early after Level', 'late after Level']);
+    expect(told).toEqual(['early after Level', 'late after Level']);
     // One context, the systems' own.
     expect(new Set([...contexts, world.binder.context]).size).toBe(1);
 
@@ -109,8 +108,6 @@ describe('a drawing', () => {
       entities: new Map([[crate.entity.id, { ...crate.entity, visible: false }]]),
     };
     expect(during(told, () => world.binder.sync(hidden, new Set([crate.entity.id])))).toEqual([
-      'early before Level',
-      'late before Level',
       'early visibility',
       'late visibility',
       'early after Level',
@@ -185,21 +182,19 @@ describe('a drawing', () => {
     ]);
   });
 
-  it('hears of a scene that builds hidden before each of its entities, and of nothing else until it starts', async () => {
+  it('hears nothing of a scene that builds hidden, until it starts', async () => {
     const { registries, told } = telling();
     const world = await playing(registries, named('Level', []));
     told.length = 0;
 
     const scene = world.loadScene(named('Hall', [samples.boxEntity(), samples.boxEntity()]));
     await scene.ready;
-    expect(told).toEqual(['early before Hall', 'late before Hall']);
+    expect(told).toEqual([]);
 
     // Shown, then in the world's document like the rest of it.
     expect(during(told, () => world.startScene(scene))).toEqual([
       'early visibility',
       'late visibility',
-      'early before World',
-      'late before World',
       'early after World',
       'late after World',
     ]);

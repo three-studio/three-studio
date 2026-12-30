@@ -165,19 +165,6 @@ export class Reconciler {
   }
 
   /**
-   * Hands one mounted component back to its system as it is, for what it was
-   * built with outside itself to be read again: the light a water is lit by,
-   * which changed while the water did not.
-   */
-  reread(entityId: EntityId, componentId: ComponentId, ctx: SystemContext): void {
-    const view = this.views.get(entityId);
-    const mounted = view?.mounted.get(componentId);
-    if (view === undefined || mounted === undefined) return;
-    if (this.patchInPlace(view, mounted, mounted.doc, ctx)) return;
-    this.mount(view, entityId, mounted.system, mounted.doc, ctx);
-  }
-
-  /**
    * Drops one mounted component and mounts it again as it is: what it loaded
    * changed under it — an asset's settings applied —, and its system takes
    * new holds, which load afresh from a cache that forgot the asset.

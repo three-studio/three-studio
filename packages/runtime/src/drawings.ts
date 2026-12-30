@@ -26,8 +26,6 @@ export interface DrawingDefinition {
 
 /** One world's. Each hook is one that a drawing needs, told once however much changed. */
 export interface Drawing extends Disposable {
-  /** Before the entities of `document` are drawn: the world's, or a scene's still building, hidden and drawn from its own. */
-  beforeSync?(document: SceneDoc): void;
   /** Once the world's document is drawn. Never for a building scene's, which nobody sees. */
   afterSync?(document: SceneDoc): void;
   /** An entity was shown, hidden, removed or given another parent, or a scene was started. */

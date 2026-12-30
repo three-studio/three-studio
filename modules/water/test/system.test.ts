@@ -4,7 +4,6 @@ import {
   fixedId,
   noOverrides,
   skySunDirection,
-  type EntityId,
   type EntityTemplate,
   type SceneDoc,
 } from '@three-studio/core';
@@ -18,7 +17,6 @@ import {
   World,
   sunOf,
   type LoadedScene,
-  type Sun,
 } from '@three-studio/runtime';
 import { createWaterEntity, waterType } from '@three-studio/water/core';
 import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -26,13 +24,13 @@ import { sceneWith } from '../../../packages/core/test/fixtures';
 import { filesOf, stubImages } from '../../../packages/runtime/test/assetFixtures';
 import { binderOptions, systemContext } from '../../../packages/runtime/test/binders';
 import { standInForTheBrowser, takeTheBrowserBack } from '../../../packages/runtime/test/worldRig';
-import { WaterSurface } from '../src/runtime/surface';
 import { WaterSystem, type WaterHandle } from '../src/runtime/system';
+import { litBy, rounded, surfaceOf } from './drawn';
 import { gameRegistries } from './registries';
 
 /*
  * What a water component draws: one surface, which every edit writes in place,
- * and the sun it is lit by — its own, a light's, or the sky's of its scene.
+ * and the sun it is lit by as it is drawn — its own, a light's, or the sky's.
  */
 
 const registries = gameRegistries();
@@ -154,27 +152,34 @@ describe('the water system', () => {
   });
 
   it('takes the sun the scene resolves — the sky\'s, a light\'s, else the sky\'s — or its own', () => {
-    const sun: Sun = { direction: [0, 1, 0], color: '#ff0000' };
     const { ctx } = context();
-    sunOf(ctx).provide(null, { sun: () => sun });
     const system = new WaterSystem();
-
     const linked = system.mount(LAKE, waterType.create(), ctx);
-    expect(linked.water.sunColor.value.getHexString()).toBe('ff0000');
-    expect(linked.water.sunDirection.value.y).toBeCloseTo(1);
+    const aslant = { direction: [0.707107, 0.707107, 0], color: 'ffffff' };
+    expect(litBy(linked.water)).toEqual(aslant);
+
+    const sky = sunOf(ctx).provide(null, { read: (direction, color) => void (direction.set(0, 1, 0), color.set('#ff0000')) });
+    const overhead = { direction: [0, 1, 0], color: 'ff0000' };
+    expect(litBy(linked.water)).toEqual(overhead);
 
     const own = system.mount(
       POND,
       { ...waterType.create(), sun: { kind: 'custom', direction: [1, 0, 0], color: '#00ff00' } },
       ctx,
     );
-    expect(own.water.sunColor.value.getHexString()).toBe('00ff00');
-    expect(own.water.sunDirection.value.x).toBeCloseTo(1);
+    const itself = { direction: [1, 0, 0], color: '00ff00' };
+    expect(litBy(own.water)).toEqual(itself);
+    const turned = system.mount(POND, waterType.create(), ctx);
+    system.patch(turned, waterType.create(), { ...waterType.create(), sun: { kind: 'custom', direction: [2, 0, 0], color: '#00ff00' } }, ctx);
+    expect(litBy(turned.water)).toEqual(itself);
 
     // A light the scene no longer holds lights it as the sky does.
     const gone = system.mount(POND, { ...waterType.create(), sun: { kind: 'light', entityId: fixedId('entity', 'gone') } }, ctx);
-    expect(gone.water.sunColor.value.getHexString()).toBe('ff0000');
-    expect(gone.water.sunDirection.value.y).toBeCloseTo(1);
+    expect(litBy(gone.water)).toEqual(overhead);
+
+    // With no sky any more, as by default.
+    sky.dispose();
+    expect([linked, own, gone].map(({ water }) => litBy(water))).toEqual([aslant, itself, aslant]);
   });
 
   it('gives back the geometry, the material and the reflection targets', () => {
@@ -199,15 +204,6 @@ describe('the water system', () => {
   });
 });
 
-/** The surface drawn for an entity. */
-function surfaceOf({ binder }: { readonly binder: SceneBinder }, entityId: EntityId): WaterSurface {
-  const surface = binder.getObject(entityId)?.children.find((child) => child instanceof WaterSurface);
-  if (!(surface instanceof WaterSurface)) throw new Error('The water drew no surface.');
-  return surface;
-}
-
-const rounded = (direction: readonly number[]) => direction.map((value) => +value.toFixed(6));
-
 describe('the sun of a water', () => {
   it('is the light it is linked to, or the sky', () => {
     const lamp = createLightEntity('directional');
@@ -222,16 +218,13 @@ describe('the sun of a water', () => {
     const binder = new SceneBinder(binderOptions(registries));
     onTestFinished(() => binder.dispose());
     binder.sync(document);
+    binder.context.scene.updateMatrixWorld();
 
-    expect(surfaceOf({ binder }, lit.entity.id).sunDirection.value.x).toBeCloseTo(1);
-    expect(surfaceOf({ binder }, lit.entity.id).sunColor.value.getHexString()).toBe('ff8800');
-    // Mounted before the environment is claimed, and still lit by the sky.
-    expect(rounded(surfaceOf({ binder }, skyLit.entity.id).sunDirection.value.toArray())).toEqual(
-      rounded(skySunDirection(document.environment.sky)),
-    );
+    expect(litBy(surfaceOf(binder, lit.entity.id))).toEqual({ direction: [1, 0, 0], color: 'ff8800' });
+    expect(litBy(surfaceOf(binder, skyLit.entity.id)).direction).toEqual(rounded(skySunDirection(document.environment.sky)));
   });
 
-  it('is the sky of its own scene, one that is building included, whatever the active one', async () => {
+  it('is the sky that is drawn, whichever scene the water is in', async () => {
     const world = await World.play({
       time: new StudioTime(),
       registries,
@@ -255,18 +248,18 @@ describe('the sun of a water', () => {
     world.startScene(first);
 
     const second = await loaded(sea);
-    const sunOn = ({ entity }: EntityTemplate) => rounded(surfaceOf(world, entity.id).sunDirection.value.toArray());
-    expect(sunOn(water)).toEqual(rounded(skySunDirection(sea.environment.sky)));
-    // One of the scene playing, changed meanwhile, reads its own sky.
-    for (const component of pond.components) world.putComponent(pond.entity.id, { ...component });
-    world.frame(1 / 60);
-    expect(sunOn(pond)).toEqual(rounded(skySunDirection(plain.environment.sky)));
-    expect(world.document.environment).toBe(plain.environment);
+    const suns = () => {
+      world.prepareDraw();
+      return [pond, water].map(({ entity }) => litBy(surfaceOf(world.binder, entity.id)).direction);
+    };
+    const over = ({ environment }: SceneDoc) => Array(2).fill(rounded(skySunDirection(environment.sky)));
+    expect(suns()).toEqual(over(plain));
 
+    // Laid over the other, then in its place.
     world.startScene(second);
+    expect(suns()).toEqual(over(plain));
     world.setActiveScene(second);
-    expect(world.activeScene).toBe(second);
-    expect(world.document.environment).toBe(sea.environment);
+    expect(suns()).toEqual(over(sea));
   });
 });
 

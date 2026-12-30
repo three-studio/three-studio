@@ -1,5 +1,5 @@
 import { fixedId, skySunDirection, type AssetId, type Disposable, type EnvironmentDef, type SceneDoc } from '@three-studio/core';
-import { Color, Fog, FogExp2 } from 'three/webgpu';
+import { Color, Fog, FogExp2, Vector3 } from 'three/webgpu';
 import { defineDrawing, type Drawing } from './drawings';
 import { ImageDome, ProceduralDome } from './environment/dome';
 import { EquirectImage } from './environment/equirectImage';
@@ -19,25 +19,10 @@ export class EnvironmentBinder implements Drawing {
   private light: SlotClaim<EnvironmentLight> | null = null;
   private fog: SlotClaim<Fog | FogExp2> | null = null;
 
-  /** The sky the scene's sun comes from, as the last document read says; `null` before the first. */
-  private skySettings: EnvironmentDef['sky'] | null = null;
-  /** The sky's place in the sun service, taken at the first read and given back on `dispose`. */
-  private skySun: Disposable | null = null;
-
-  /**
-   * Reads the sky the scene's sun comes from: white, from the sky's own sun.
-   * Before any entity, since a water lit by the sky reads its sun as it mounts,
-   * in a scene that builds hidden too, whose environment is not the one shown.
-   */
-  beforeSync({ environment }: SceneDoc): void {
-    this.skySettings = environment.sky;
-    this.skySun ??= sunOf(this.ctx).provide(null, {
-      sun: () => ({
-        direction: this.skySettings === null ? [0, 1, 0] : skySunDirection(this.skySettings),
-        color: '#ffffff',
-      }),
-    });
-  }
+  /** Where the drawn sky's sun is. */
+  private readonly sunDirection = new Vector3(0, 1, 0);
+  /** Its place in the sun service: white, as the sky's own disc. */
+  private readonly sun: Disposable;
 
   /** By identity: an edit, or another scene made active, hands over another environment. */
   afterSync({ environment }: SceneDoc): void {
@@ -71,6 +56,12 @@ export class EnvironmentBinder implements Drawing {
     this.lighting = new EquirectImage(ctx, landed);
     this.behindLight = new Radiance(ctx);
     this.ownLight = new Radiance(ctx);
+    this.sun = sunOf(ctx).provide(null, {
+      read: (direction, color) => {
+        direction.copy(this.sunDirection);
+        color.setHex(0xffffff);
+      },
+    });
   }
 
   private landed(): void {
@@ -79,6 +70,7 @@ export class EnvironmentBinder implements Drawing {
 
   private apply(environment: EnvironmentDef): void {
     this.applied = environment;
+    this.sunDirection.set(...skySunDirection(environment.sky));
     this.behind.name(environment.backgroundMode === 'texture' ? environment.backgroundTexture : null);
     this.lighting.name(environment.environmentMode === 'texture' ? environment.environmentTexture : null);
     this.show(environment);
@@ -172,7 +164,7 @@ export class EnvironmentBinder implements Drawing {
   }
 
   dispose(): void {
-    for (const claim of [this.background, this.light, this.fog, this.skySun]) claim?.dispose();
+    for (const claim of [this.background, this.light, this.fog, this.sun]) claim?.dispose();
     this.behind.dispose();
     this.lighting.dispose();
     // After the frame in flight, which may still be reading them: a buffer freed under it is a crash, not a dropped frame.
@@ -180,7 +172,6 @@ export class EnvironmentBinder implements Drawing {
       if (held !== null) this.ctx.arena.retire(held);
     }
     this.applied = null;
-    this.skySun = null;
   }
 }
 

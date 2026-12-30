@@ -48,6 +48,46 @@ const WAVES: readonly [fx: number, fy: number, amplitude: number, phase: number]
  */
 const STEEPNESS = 0.35;
 
+/** The map's bytes, four a texel. */
+export function waterNormals(): Uint8Array<ArrayBuffer> {
+  const data = new Uint8Array(SIZE * SIZE * 4);
+  const step = (2 * Math.PI) / SIZE;
+  // The slope of each wave, summed analytically: the derivative of `A sin(f·u + p)`
+  // is `A f cos(f·u + p)`, so no neighbouring texel is ever read. Its frequencies
+  // being whole, a wave takes 256 values over the tile: a cosine for each, where
+  // one a texel took the first surface of a project 25 ms.
+  const waves = WAVES.map(([fx, fy, amplitude, phase]) => ({
+    fx,
+    fy,
+    slopes: Float64Array.from({ length: SIZE }, (_, at) => amplitude * Math.cos(at * step + phase)),
+  }));
+
+  for (let y = 0; y < SIZE; y += 1) {
+    for (let x = 0; x < SIZE; x += 1) {
+      let dx = 0;
+      let dy = 0;
+      for (const { fx, fy, slopes } of waves) {
+        const slope = slopes[(fx * x + fy * y) % SIZE] ?? 0;
+        dx += slope * fx;
+        dy += slope * fy;
+      }
+
+      // The surface normal is the height field's gradient, negated, with the
+      // vertical component at 1 — then normalised into a tangent-space normal.
+      const nx = -dx * STEEPNESS;
+      const ny = -dy * STEEPNESS;
+      const length = Math.sqrt(nx * nx + ny * ny + 1);
+
+      const i = (y * SIZE + x) * 4;
+      data[i] = Math.round(((nx / length) * 0.5 + 0.5) * 255);
+      data[i + 1] = Math.round(((ny / length) * 0.5 + 0.5) * 255);
+      data[i + 2] = Math.round((1 / length) * 255);
+      data[i + 3] = 255;
+    }
+  }
+  return data;
+}
+
 /** Each project's map, one for all the worlds that draw its files. */
 const generated = new WeakMap<AssetCache, DataTexture>();
 
@@ -62,37 +102,7 @@ export function defaultWaterNormals(assets: AssetCache): DataTexture {
   const found = generated.get(assets);
   if (found !== undefined) return found;
 
-  const data = new Uint8Array(SIZE * SIZE * 4);
-  const step = (2 * Math.PI) / SIZE;
-
-  for (let y = 0; y < SIZE; y += 1) {
-    for (let x = 0; x < SIZE; x += 1) {
-      // Slope, summed analytically: the derivative of `A sin(f·u + p)` is
-      // `A f cos(f·u + p)`, so no neighbouring texel is ever read.
-      let dx = 0;
-      let dy = 0;
-      for (const [fx, fy, amplitude, phase] of WAVES) {
-        const angle = (fx * x + fy * y) * step + phase;
-        const slope = amplitude * Math.cos(angle);
-        dx += slope * fx;
-        dy += slope * fy;
-      }
-
-      // The surface normal is the height field's gradient, negated, with the
-      // vertical component at 1 — then normalised into a tangent-space normal.
-      const nx = -dx * STEEPNESS;
-      const ny = -dy * STEEPNESS;
-      const length = Math.hypot(nx, ny, 1);
-
-      const i = (y * SIZE + x) * 4;
-      data[i] = Math.round(((nx / length) * 0.5 + 0.5) * 255);
-      data[i + 1] = Math.round(((ny / length) * 0.5 + 0.5) * 255);
-      data[i + 2] = Math.round((1 / length) * 255);
-      data[i + 3] = 255;
-    }
-  }
-
-  const texture = new DataTexture(data, SIZE, SIZE, RGBAFormat);
+  const texture = new DataTexture(waterNormals(), SIZE, SIZE, RGBAFormat);
   texture.wrapS = RepeatWrapping;
   texture.wrapT = RepeatWrapping;
   texture.magFilter = LinearFilter;

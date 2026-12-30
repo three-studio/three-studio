@@ -7,7 +7,6 @@ import {
   defineSystem,
   holdTexture,
   sunOf,
-  type Sun,
   type SystemContext,
   type SystemHandle,
   type TextureHold,
@@ -15,6 +14,7 @@ import {
 import type { WaterComponent } from '@three-studio/water/core';
 import {
   BackSide,
+  Color,
   DoubleSide,
   FrontSide,
   LinearSRGBColorSpace,
@@ -47,7 +47,7 @@ const SIDES = { front: FrontSide, back: BackSide, double: DoubleSide } as const;
  * up and to one side, white — what `WaterMesh` lights with by default, and what
  * a sun of the surface's own starts at.
  */
-const DEFAULT_SUN: Sun = { direction: [0.70707, 0.70707, 0], color: '#ffffff' };
+const DEFAULT_SUN = { direction: new Vector3(1, 1, 0).normalize(), color: new Color('#ffffff') };
 
 export interface WaterHandle extends SystemHandle {
   water: WaterSurface;
@@ -62,13 +62,10 @@ export interface WaterHandle extends SystemHandle {
 }
 
 export class WaterSystem extends ComponentSystem<WaterComponent, WaterHandle> {
-  private readonly direction = new Vector3();
-
   mount(entityId: EntityId, component: WaterComponent, ctx: SystemContext): WaterHandle {
     const geometryKey = geometryKeyOf(component.geometry);
     const geometry = ctx.arena.geometry(geometryKey, () => buildGeometry(component.geometry));
     const { hold, map } = this.normalMap(component, ctx);
-    const sun = this.sunFor(component, ctx);
 
     const water = new WaterSurface(geometry, {
       waterNormals: map,
@@ -81,10 +78,9 @@ export class WaterSystem extends ComponentSystem<WaterComponent, WaterHandle> {
       choppiness: component.choppiness,
       distortionScale: component.distortionScale,
       waterColor: component.color,
-      sunColor: sun.color,
-      sunDirection: this.direction.fromArray(sun.direction).normalize(),
     });
     water.userData[ENTITY_ID_KEY] = entityId;
+    this.applySun(water, component, ctx);
     this.applyMaterial(water, component);
 
     return {
@@ -124,10 +120,7 @@ export class WaterSystem extends ComponentSystem<WaterComponent, WaterHandle> {
     water.direction = next.direction;
     water.resolutionScale = next.resolutionScale;
 
-    const sun = this.sunFor(next, ctx);
-    water.sunColor.value.set(sun.color);
-    water.sunDirection.value.fromArray(sun.direction).normalize();
-
+    this.applySun(water, next, ctx);
     this.applyMaterial(water, next);
 
     let { geometry, geometryKey, normalMap } = handle;
@@ -197,21 +190,28 @@ export class WaterSystem extends ComponentSystem<WaterComponent, WaterHandle> {
   }
 
   /**
-   * What the glint is lit by. A light that has gone lights it as the sky does,
-   * rather than leaving the water lit from nowhere; and a scene that cannot
-   * answer for its sky lights it from the default a sun of its own starts at.
-   *
-   * Read when the water mounts or is patched: when its own component changes,
-   * and when the light it names does, the binder handing the water back as it
-   * is (`SceneBinder.namersOf`). A light turned by turning its parent did not
-   * change, and leaves the water lit as it was.
+   * What the glint is lit by, read each time the surface is drawn: a light turned
+   * by its parent, or a sky a script moves, is no edit of the water's. A light
+   * that has gone lights it as the sky does, rather than leaving the water lit
+   * from nowhere, and with no sky that has a sun it is lit as by default.
    */
-  private sunFor(component: WaterComponent, ctx: SystemContext): Sun {
-    const { sun } = component;
-    if (sun.kind === 'custom') return sun;
+  private applySun(water: WaterSurface, { sun }: WaterComponent, ctx: SystemContext): void {
+    const direction = water.sunDirection.value;
+    const color = water.sunColor.value;
+    if (sun.kind === 'custom') {
+      direction.fromArray(sun.direction).normalize();
+      color.set(sun.color);
+      water.onBeforeRender = () => {};
+      return;
+    }
     const suns = sunOf(ctx);
-    const sky = suns.of(null) ?? DEFAULT_SUN;
-    return sun.kind === 'light' && sun.entityId !== null ? (suns.of(sun.entityId) ?? sky) : sky;
+    const light = sun.kind === 'light' ? sun.entityId : null;
+    water.onBeforeRender = () => {
+      if (light !== null && suns.read(light, direction, color)) return;
+      if (suns.read(null, direction, color)) return;
+      direction.copy(DEFAULT_SUN.direction);
+      color.copy(DEFAULT_SUN.color);
+    };
   }
 
   /**

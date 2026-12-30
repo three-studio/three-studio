@@ -164,17 +164,12 @@ export class SceneBinder {
   /** What removals took from each parent, its list still naming it: see `detach`. */
   private readonly thinned = new Map<Object3D, Object3D[]>();
   /**
-   * Which entities hold a component naming each entity, by the entity named —
-   * a water lit by a light —, and what each entity's components name: kept
-   * from the components each sync reads, so that a change to the one is read
-   * again by the other (`rereadNamers`). Its own change only: a light turned by
-   * turning its parent changed nothing the document says of the light, and a
-   * water lit by it is lit as it was.
+   * Which entities hold a component naming each entity, by the entity named — a
+   * joint its other body —, and what each entity's components name: kept from
+   * the components each sync reads, for a running world's subsystems (`namersOf`).
    */
   private readonly namers = new Map<EntityId, Set<EntityId>>();
   private readonly named = new Map<EntityId, readonly EntityId[]>();
-  /** The namers one sync reads again, gathered once each. */
-  private readonly rereading = new Set<EntityId>();
 
   private readonly rootOf: ((entityId: EntityId) => Object3D | undefined) | undefined;
 
@@ -283,8 +278,6 @@ export class SceneBinder {
    * from that scene's own document.
    */
   draw(scene: SceneDoc, ids: ReadonlySet<EntityId>): void {
-    for (const drawing of this.drawings) drawing.beforeSync?.(scene);
-
     for (const id of ids) {
       const entity = scene.entities.get(id);
       if (!entity) {
@@ -311,10 +304,6 @@ export class SceneBinder {
       if (entity) this.attachToParent(entity);
     }
     this.orphaned.clear();
-
-    // After the entities and their parents, so that what is read is where it
-    // is now.
-    this.rereadNamers(ids);
 
     if (this.visibilityMoved) this.visibilityChanged();
   }
@@ -348,44 +337,15 @@ export class SceneBinder {
   }
 
   /**
-   * The entities whose components name `entityId` — the waters lit by a light —,
-   * as the last sync read them.
+   * The entities whose components name `entityId`, as the last sync read them: a
+   * running world hands those components back to its subsystems when it changes.
+   * No system is: what draws by another entity reads it as it draws.
    */
   namersOf(entityId: EntityId): ReadonlySet<EntityId> {
     return this.namers.get(entityId) ?? NO_ENTITIES;
   }
 
-  /**
-   * Hands back as it is each drawn component naming an entity in `changed`: a
-   * water reads its light's sun when it is built or patched, and a light that
-   * turned, changed colour, went or came back changed nothing of the water's.
-   * Within one sync too: a scene read from its file holds its entities by id,
-   * and a water whose id sorts first is built before its light is there to
-   * answer.
-   */
-  private rereadNamers(changed: ReadonlySet<EntityId>): void {
-    for (const id of changed) {
-      for (const namer of this.namers.get(id) ?? NO_ENTITIES) this.rereading.add(namer);
-    }
-    if (this.rereading.size === 0) return;
-
-    for (const namer of this.rereading) {
-      // A snapshot: a component its system remounts is filed again under its id.
-      const mounted = [...(this.reconciler.view(namer)?.mounted ?? [])];
-      for (const [componentId, { doc }] of mounted) {
-        const names = componentEntities(this.registries, doc);
-        if (!names.some((named) => named !== null && changed.has(named))) continue;
-        this.reconciler.reread(namer, componentId, this.ctx);
-      }
-    }
-    this.rereading.clear();
-  }
-
-  /**
-   * Files what `entityId`'s components name, in place of what they named: of
-   * every type, drawn or not, so that a running world can hand them to its
-   * subsystems as the binder hands its own to their systems.
-   */
+  /** Files what `entityId`'s components name, in place of what they named: of every type, drawn or not. */
   private index(entityId: EntityId, components: readonly ComponentDoc[]): void {
     for (const named of this.named.get(entityId) ?? []) {
       const namers = this.namers.get(named);

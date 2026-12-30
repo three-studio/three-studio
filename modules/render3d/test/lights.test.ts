@@ -8,6 +8,7 @@ import {
 } from '@three-studio/render3d/core';
 import { AssetCache, NULL_ASSET_RESOLVER, SceneBinder, SunService, sunOf } from '@three-studio/runtime';
 import {
+  Color,
   DirectionalLight,
   HemisphereLight,
   Light,
@@ -15,6 +16,7 @@ import {
   ProjectorLight,
   RectAreaLight,
   SpotLight,
+  Vector3,
   type Object3D,
 } from 'three/webgpu';
 import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -380,18 +382,21 @@ describe('the sun', () => {
   it('is what the sky and each light provide, until they stop', () => {
     const sun = new SunService();
     const lamp = fixedId('entity', 'lamp');
-    expect(sun.of(null)).toBeNull();
+    const [direction, color] = [new Vector3(), new Color()];
+    expect(sun.read(null, direction, color)).toBe(false);
 
-    const sky = sun.provide(null, { sun: () => ({ direction: [0, 1, 0], color: '#ffffff' }) });
-    const light = sun.provide(lamp, { sun: () => ({ direction: [1, 0, 0], color: '#ff0000' }) });
-    expect(sun.of(null)?.direction).toEqual([0, 1, 0]);
-    expect(sun.of(lamp)?.color).toBe('#ff0000');
+    const sky = sun.provide(null, { read: (to) => void to.set(0, 1, 0) });
+    const light = sun.provide(lamp, { read: (to, its) => void (to.set(1, 0, 0), its.set('#ff0000')) });
+    expect(sun.read(null, direction, color)).toBe(true);
+    expect(direction.toArray()).toEqual([0, 1, 0]);
+    expect(sun.read(lamp, direction, color)).toBe(true);
+    expect([...direction.toArray(), color.getHexString()]).toEqual([1, 0, 0, 'ff0000']);
 
     light.dispose();
     light.dispose();
     sky.dispose();
-    expect(sun.of(lamp)).toBeNull();
-    expect(sun.of(null)).toBeNull();
+    expect(sun.read(lamp, direction, color)).toBe(false);
+    expect(sun.read(null, direction, color)).toBe(false);
   });
 
   it('follows a light that turns and changes colour, until it goes', () => {
@@ -399,21 +404,22 @@ describe('the sun', () => {
     /** The lamp as an edit makes it: new objects, which is what the binder patches by. */
     const turnedTo = (y: number, fields: Partial<LightComponent> = {}): EntityTemplate => {
       const { entity, components } = edited(lamp, fields);
-      return { entity: { ...entity, transform: { ...entity.transform, rotation: [0, y, 0] } }, components };
+      return { entity: { ...entity, transform: { ...entity.transform, rotation: [0, y, 0], scale: [3, 3, 3] } }, components };
     };
     const binder = bound(turnedTo(Math.PI / 2));
-    const sun = sunOf(binder.context);
-
-    const turned = sun.of(lamp.entity.id);
-    expect(turned?.direction.map((value) => Math.round(value * 1e6) / 1e6 + 0)).toEqual([1, 0, 0]);
-    expect(turned?.color).toBe('#ff8800');
+    /** As the next frame reads it, or nothing where there is none. */
+    const read = () => {
+      const [direction, color] = [new Vector3(), new Color()];
+      binder.context.scene.updateMatrixWorld();
+      const there = sunOf(binder.context).read(lamp.entity.id, direction, color);
+      return there && [...direction.toArray().map((value) => Math.round(value * 1e6) / 1e6 + 0), color.getHexString()];
+    };
+    expect(read()).toEqual([1, 0, 0, 'ff8800']);
 
     binder.sync(sceneWith([turnedTo(-Math.PI / 2, { color: '#00ff00' })]));
-    const moved = sun.of(lamp.entity.id);
-    expect(moved?.direction.map((value) => Math.round(value * 1e6) / 1e6 + 0)).toEqual([-1, 0, 0]);
-    expect(moved?.color).toBe('#00ff00');
+    expect(read()).toEqual([-1, 0, 0, '00ff00']);
 
     binder.sync(sceneWith([]));
-    expect(sun.of(lamp.entity.id)).toBeNull();
+    expect(read()).toBe(false);
   });
 });

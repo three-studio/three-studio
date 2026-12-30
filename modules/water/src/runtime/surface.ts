@@ -92,8 +92,6 @@ export interface WaterSurfaceOptions {
   direction?: number;
   choppiness?: number;
   waterColor?: ColorRepresentation;
-  sunColor?: ColorRepresentation;
-  sunDirection?: Vector3;
 }
 
 export class WaterSurface extends Mesh<BufferGeometry, NodeMaterial> {
@@ -107,6 +105,7 @@ export class WaterSurface extends Mesh<BufferGeometry, NodeMaterial> {
   readonly distortionScale = uniform(20);
   readonly choppiness = uniform(1.5);
   readonly waterColor = uniform(new Color(0x7f7f7f));
+  /** What the glint is lit by, and from where: written by whoever knows, as the surface is drawn. */
   readonly sunColor = uniform(new Color(0xffffff));
   readonly sunDirection = uniform(new Vector3(0.70707, 0.70707, 0));
 
@@ -136,8 +135,6 @@ export class WaterSurface extends Mesh<BufferGeometry, NodeMaterial> {
     if (options.distortionScale !== undefined) this.distortionScale.value = options.distortionScale;
     if (options.choppiness !== undefined) this.choppiness.value = options.choppiness;
     if (options.waterColor !== undefined) this.waterColor.value.set(options.waterColor);
-    if (options.sunColor !== undefined) this.sunColor.value.set(options.sunColor);
-    if (options.sunDirection !== undefined) this.sunDirection.value.copy(options.sunDirection);
     if (options.speed !== undefined) this.rate.value = options.speed;
     if (options.direction !== undefined) this.direction = options.direction;
 

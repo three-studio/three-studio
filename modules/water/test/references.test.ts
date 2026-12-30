@@ -1,5 +1,6 @@
 import {
   assertDefined,
+  createEntity,
   findComponent,
   fixedId,
   skySunDirection,
@@ -14,23 +15,21 @@ import {
   StudioTime,
   World,
   type EditWorldOptions,
-  type SceneBinder,
   type SubsystemDefinition,
 } from '@three-studio/runtime';
 import { createWaterEntity } from '@three-studio/water/core';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { sceneWith, settingsWith } from '../../../packages/core/test/fixtures';
 import { subsystemsOf } from '../../../packages/runtime/test/registries';
-import { MeshSystem } from '../../render3d/src/runtime/mesh/system';
-import { WaterSurface } from '../src/runtime/surface';
+import { WaterSystem } from '../src/runtime/system';
+import { litBy, rounded, surfaceOf } from './drawn';
 import { gameRegistries } from './registries';
 
 /*
- * A component naming an entity — a water lit by a light — is read again when
- * that entity changes: the water reads its sun when it is built or patched,
- * and a light that turns, changes colour, goes or comes back is a change of
- * the light's, not the water's. Before, a water whose id sorted before its
- * light's in a scene's file was built first, took the sky's sun, and kept it.
+ * A water lit by a light reads it as it is drawn: a light that turns, changes
+ * colour, goes or comes back is a change of the light's, not the water's, and
+ * one turned by its parent is a change of neither. A subsystem that follows
+ * waters is handed one again when the light it names changes.
  */
 
 afterEach(() => {
@@ -75,20 +74,14 @@ function options(document: SceneDoc, definitions: readonly SubsystemDefinition[]
   };
 }
 
-/** Where the pond's surface takes its light from, rounded, and the colour of it. */
-function litBy(binder: SceneBinder): { direction: number[]; color: string } {
-  const surface = binder.getObject(POND)?.children.find((child) => child instanceof WaterSurface);
-  if (!(surface instanceof WaterSurface)) throw new Error('The pond drew no surface.');
-  return {
-    direction: surface.sunDirection.value.toArray().map((value) => Math.round(value * 1e6) / 1e6 + 0),
-    color: surface.sunColor.value.getHexString(),
-  };
+/** What the pond's glint comes from in the next frame of a world. */
+function pondIn(world: World): ReturnType<typeof litBy> {
+  world.prepareDraw();
+  return litBy(surfaceOf(world.binder, POND));
 }
 
-/** The sky's sun of a document, rounded as `litBy` rounds. */
-function skyOf(document: SceneDoc): number[] {
-  return skySunDirection(document.environment.sky).map((value) => Math.round(value * 1e6) / 1e6 + 0);
-}
+/** The sky's sun of a document. */
+const skyOf = (document: SceneDoc): number[] => rounded(skySunDirection(document.environment.sky));
 
 describe('a water lit by a light, in the edit view', () => {
   it('is lit by its light when built, though it comes first in the document', () => {
@@ -96,26 +89,42 @@ describe('a water lit by a light, in the edit view', () => {
     const world = World.edit(options(document));
     onTestFinished(() => world.dispose());
 
-    expect(litBy(world.binder)).toEqual({ direction: [1, 0, 0], color: 'ff8800' });
+    expect(pondIn(world)).toEqual({ direction: [1, 0, 0], color: 'ff8800' });
   });
 
-  it('follows its light as it turns, changes colour, goes and comes back, the light alone synced', () => {
+  it('follows its light as it turns, changes colour, goes and comes back, itself read again by none of it', () => {
     const { lamp, pond, document } = lampAndPond();
     const world = World.edit(options(document));
     onTestFinished(() => world.dispose());
-    const meshPatches = vi.spyOn(MeshSystem.prototype, 'patch');
+    const patched = vi.spyOn(WaterSystem.prototype, 'patch');
     const changed = new Set([LAMP]);
 
     world.binder.sync(sceneWith([pond, edited(lamp, [0, -Math.PI / 2, 0], '#00ff00')]), changed);
-    expect(litBy(world.binder)).toEqual({ direction: [-1, 0, 0], color: '00ff00' });
+    expect(pondIn(world)).toEqual({ direction: [-1, 0, 0], color: '00ff00' });
 
     world.binder.sync(sceneWith([pond]), changed);
-    expect(litBy(world.binder).direction).toEqual(skyOf(document));
+    expect(pondIn(world).direction).toEqual(skyOf(document));
 
     world.binder.sync(sceneWith([pond, lamp]), changed);
-    expect(litBy(world.binder)).toEqual({ direction: [1, 0, 0], color: 'ff8800' });
-    // The pond's mesh names no entity, and was read again by none of it.
-    expect(meshPatches).not.toHaveBeenCalled();
+    expect(pondIn(world)).toEqual({ direction: [1, 0, 0], color: 'ff8800' });
+    expect(patched).not.toHaveBeenCalled();
+  });
+
+  it('follows its light as a parent turns it', () => {
+    const { lamp, pond } = lampAndPond();
+    const crane = createEntity('Crane');
+    crane.entity.children = [LAMP];
+    const hung = { ...lamp, entity: { ...lamp.entity, parent: crane.entity.id } };
+    const world = World.edit(options(sceneWith([pond, crane, hung])));
+    onTestFinished(() => world.dispose());
+    expect(pondIn(world).direction).toEqual([1, 0, 0]);
+
+    const turned: EntityTemplate = {
+      ...crane,
+      entity: { ...crane.entity, transform: { ...crane.entity.transform, rotation: [0, Math.PI / 2, 0] } },
+    };
+    world.binder.sync(sceneWith([pond, turned, hung]), new Set([crane.entity.id]));
+    expect(pondIn(world).direction).toEqual([0, 0, -1]);
   });
 });
 
@@ -139,15 +148,15 @@ describe('a water lit by a light, in a running world', () => {
 
     world.putComponent(LAMP, { ...light, color: '#00ff00' });
     world.frame(STEP);
-    expect(litBy(world.binder)).toEqual({ direction: [1, 0, 0], color: '00ff00' });
+    expect(pondIn(world)).toEqual({ direction: [1, 0, 0], color: '00ff00' });
 
     world.deleteComponent(LAMP, light.id);
     world.frame(STEP);
-    expect(litBy(world.binder).direction).toEqual(skyOf(document));
+    expect(pondIn(world).direction).toEqual(skyOf(document));
 
     world.putComponent(LAMP, light);
     world.frame(STEP);
-    expect(litBy(world.binder)).toEqual({ direction: [1, 0, 0], color: 'ff8800' });
+    expect(pondIn(world)).toEqual({ direction: [1, 0, 0], color: 'ff8800' });
 
     expect(handed).toEqual(['pond:water as it is', 'pond:water as it is', 'pond:water as it is']);
   });

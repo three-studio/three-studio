@@ -4,6 +4,7 @@ import { Color, PerspectiveCamera, Scene, Texture } from 'three/webgpu';
 import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { sceneWith } from '../../../../core/test/fixtures';
 import { AssetCache } from '../../../src/assets/AssetCache';
+import { imageLoader } from '../../../src/assets/imageLoader';
 import { Radiance, type LightSource } from '../../../src/environment/radiance';
 import { StudioTime } from '../../../src/time/StudioTime';
 import { World } from '../../../src/world/World';
@@ -72,13 +73,17 @@ async function openWindow() {
     gpu,
     /** What the GPU holds, but for what three draws into, as wide as the canvas there is not. */
     held: () => [...gpu.copies].filter(({ width }) => width > 1),
+    /** Lets the image land for whoever asked for it before. */
+    landed: async () => {
+      const image = assets.hold(imageLoader, SKY);
+      await image.value;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      image.dispose();
+    },
     edit: (environment: Partial<EnvironmentDef>) => drawing(World.edit(options(environment))),
     play: async (environment: Partial<EnvironmentDef>) => drawing(await World.play(options(environment))),
   };
 }
-
-/** Lets the images asked for land. */
-const landed = () => new Promise((resolve) => setTimeout(resolve, 10));
 
 const sky = (own: Partial<EnvironmentDef['sky']> = {}): Partial<EnvironmentDef> => ({
   backgroundMode: 'sky',
@@ -182,7 +187,7 @@ describe('the light of an image', () => {
 
   it('is captured from the image that is drawn, sent once, for the light and for the blur', async () => {
     const captured = watchCaptures(behind);
-    const { gpu, held, edit } = await openWindow();
+    const { gpu, held, landed, edit } = await openWindow();
     const image = { backgroundMode: 'texture', backgroundTexture: SKY } as const;
     const { world, draw } = edit(image);
     await landed();
@@ -200,7 +205,7 @@ describe('the light of an image', () => {
 
   it('is all that stays on the GPU of one that only lights', async () => {
     const captured = watchCaptures(behind);
-    const { held, edit } = await openWindow();
+    const { held, landed, edit } = await openWindow();
     const { world, draw } = edit({ environmentTexture: SKY });
     await landed();
     draw();

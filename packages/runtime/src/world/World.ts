@@ -1034,10 +1034,10 @@ export class World {
 
   /**
    * Adds to a pass each mounted component naming an entity it changes, handed
-   * back as it is: a subsystem is told of a water's light as the binder tells
-   * the water's system (`SceneBinder.namersOf`). From what is changed when the
-   * pass begins, not from what this adds: a namer is not changed by being read
-   * again. One the pass set aside is over is left to it, not mounted yet.
+   * back as it is: a joint is made again with the body it holds on to
+   * (`SceneBinder.namersOf`). From what is changed when the pass begins, not
+   * from what this adds: a namer is not changed by being read again. One the
+   * pass set aside is over is left to it, not mounted yet.
    */
   private handBackNamers(dirty: Set<EntityId>, reread: Set<ComponentDoc>): void {
     for (const entityId of dirty) this.changed.push(entityId);
