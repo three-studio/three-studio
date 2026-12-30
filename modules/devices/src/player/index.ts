@@ -235,7 +235,7 @@ function run(): void {
       stats: (view) => whenParsed(() => overlay.show(view)),
       visible: () => document.visibilityState === 'visible',
       // Called in the client's frame callback, and nowhere else: see `capture` in
-      // `client.ts`. `toBlob` copies the canvas as it is called, then encodes it
+      // `frames.ts`. `toBlob` copies the canvas as it is called, then encodes it
       // off the frame — where `toDataURL` would encode on the spot, and add a
       // third in base64.
       capture: (renderer) =>
