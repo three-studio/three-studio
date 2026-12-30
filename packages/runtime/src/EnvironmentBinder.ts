@@ -1,56 +1,19 @@
-import {
-  fixedId,
-  skySunDirection,
-  type AssetId,
-  type Disposable,
-  type EnvironmentDef,
-  type SceneDoc,
-} from '@three-studio/core';
-import {
-  Color,
-  DataTexture,
-  EquirectangularReflectionMapping,
-  Fog,
-  FogExp2,
-  LinearSRGBColorSpace,
-  SRGBColorSpace,
-} from 'three/webgpu';
-import { holdTexture, type TextureHold } from './assets/holdTexture';
+import { fixedId, skySunDirection, type AssetId, type Disposable, type EnvironmentDef, type SceneDoc } from '@three-studio/core';
+import { Color, Fog, FogExp2 } from 'three/webgpu';
 import { defineDrawing, type Drawing } from './drawings';
+import { ImageDome, ProceduralDome } from './environment/dome';
+import { EquirectImage } from './environment/equirectImage';
+import { capturesOf, colourLight, imageLight, ProceduralLight, Radiance, type LightSource } from './environment/radiance';
 import type { SystemContext } from './systems/ComponentSystem';
-import { ProceduralSky } from './systems/sky';
 import type { Backdrop, EnvironmentLight, ImageLight, SceneSlot, SlotClaim } from './world/slots';
 import { sunOf } from './world/sun';
-
-/** The two slots an equirectangular image can fill: what is behind the scene, or what lights it. */
-type ImageSlot = 'background' | 'environment';
-
-/** An equirectangular image, held, and how many slots are showing it. */
-interface EnvironmentMap {
-  readonly assetId: AssetId;
-  readonly hold: TextureHold;
-  /** The asset cache has forgotten it: up until its new load has landed, and taken by no slot again. */
-  forgotten: boolean;
-  /**
-   * Zero while the image is loading and no slot has swapped to it yet — see
-   * `want`. An entry that reaches zero, or that no slot ever shows, is retired
-   * by `dropUnclaimed`.
-   */
-  users: number;
-}
 
 /**
  * The background, the image-based lighting, the analytic sky and the fog of the
  * world's document, which are no entity's: claimed for the active scene, whose
  * environment the document's is.
- *
- * Whatever this lets go of goes to the world's one retire queue: a buffer freed
- * while the previous frame may still be reading it is a crash, not a dropped
- * frame.
  */
 export class EnvironmentBinder implements Drawing {
-  constructor(private readonly ctx: SystemContext) {}
-
   /** What it claims: the background from the first document on, the light and the fog while the document has one. */
   private background: SlotClaim<Backdrop> | null = null;
   private light: SlotClaim<EnvironmentLight> | null = null;
@@ -81,52 +44,43 @@ export class EnvironmentBinder implements Drawing {
     if (environment !== this.applied) this.apply(environment);
   }
 
-  /** Every equirectangular image held, shared between the two slots. */
-  private readonly maps = new Set<EnvironmentMap>();
-  /** What each slot is showing right now. */
-  private readonly shown = new Map<ImageSlot, EnvironmentMap>();
-  /**
-   * What each slot is waiting to show.
-   *
-   * A slot keeps its old image up while the new one decodes, so a change made
-   * during that wait has to win: the arrival checks this before swapping
-   * anything, and drops what it loaded if nothing wants it any more.
-   */
-  private readonly pending = new Map<ImageSlot, EnvironmentMap>();
-  /** The environment last applied: what an image that lands later is shown with, and what one loaded again is applied with. */
+  /** The environment last applied: what an image that lands later is shown with. */
   private applied: EnvironmentDef | null = null;
-  /**
-   * Reused rather than rebuilt, and this is not micro-optimisation.
-   *
-   * The WebGPU backend keys its background and fog nodes on **object identity**
-   * — `NodeManager.updateFog` compares `sceneData.fog !== sceneFog`, and
-   * `updateBackground` does the same — so a fresh `Color` or `Fog` per sync
-   * rebuilds that node and recompiles every material program behind it. The
-   * editor calls this on each notch of a slider, which made dragging the fog
-   * density recompile the whole scene, per notch, for the length of the drag.
-   *
-   * Mutating instead is free: both nodes read their values through `reference`
-   * uniforms bound to the object, so a written field arrives without a rebuild.
+  private readonly behind: EquirectImage;
+  private readonly lighting: EquirectImage;
+  /** The light cast by what is behind the scene, and the one of an image that lights it alone. */
+  private readonly behindLight: Radiance;
+  private readonly ownLight: Radiance;
+
+  /*
+   * Each made at the first scene that asks for one, and kept once it asks for
+   * another: they compile fair-sized node programs, and switching back and forth
+   * is something an author does while deciding. A colour and a fog are written in
+   * place for the same reason, three building every material again for another.
    */
+  private image: ImageDome | null = null;
+  private sky: ProceduralDome | null = null;
+  private skyLight: ProceduralLight | null = null;
   private readonly backgroundColor = new Color();
   private linearFog: Fog | null = null;
   private exponentialFog: FogExp2 | null = null;
-  /**
-   * Built at the first scene that asks for an analytic sky, and kept once it
-   * asks for another background: it compiles a fair-sized node program, and
-   * switching back and forth is something an author does while deciding.
-   */
-  private sky: ProceduralSky | null = null;
+
+  constructor(private readonly ctx: SystemContext) {
+    const landed = () => this.landed();
+    this.behind = new EquirectImage(ctx, landed);
+    this.lighting = new EquirectImage(ctx, landed);
+    this.behindLight = new Radiance(ctx);
+    this.ownLight = new Radiance(ctx);
+  }
+
+  private landed(): void {
+    if (this.applied !== null) this.show(this.applied);
+  }
 
   private apply(environment: EnvironmentDef): void {
     this.applied = environment;
-
-    // Each slot's image is resolved whichever mode is on, so that switching to
-    // the analytic sky and back does not leave an image held by a slot nothing
-    // reads. Naming the same asset in both is what gets them one shared texture
-    // and one prefiltered radiance map instead of two. See `want`.
-    this.want('background', environment.backgroundMode === 'texture' ? environment.backgroundTexture : null);
-    this.want('environment', environment.environmentMode === 'texture' ? environment.environmentTexture : null);
+    this.behind.name(environment.backgroundMode === 'texture' ? environment.backgroundTexture : null);
+    this.lighting.name(environment.environmentMode === 'texture' ? environment.environmentTexture : null);
     this.show(environment);
   }
 
@@ -134,46 +88,41 @@ export class EnvironmentBinder implements Drawing {
   private show(environment: EnvironmentDef): void {
     const { slots } = this.ctx;
     const { rotation, environmentMode } = environment;
-    const image = this.shown.get('background')?.hold.texture;
-    const light = this.shown.get('environment')?.hold.texture;
-
-    // One angle turns what is seen and the light it casts, because a sky facing
-    // one way and reflections facing another is a bug that reads as a lighting
-    // mistake — three keeps them apart and this deliberately does not.
-    //
-    // But only what is actually an image. The analytic sky is turned by its own
-    // `azimuth`, which moves the sun with it; turning the capture as well would
-    // spin the whole sky underneath the sun, from a control labelled for
-    // textures. So a scene lit by an HDRI in front of a procedural sky — which is
-    // a real arrangement — turns the HDRI and leaves the sky alone.
-    this.background = this.put(slots.background, this.background, {
-      blur: environment.backgroundBlur,
-      intensity: environment.backgroundIntensity,
-      rotation,
-      ...(environment.backgroundMode === 'sky'
-        ? {
-            shown: (this.sky ??= new ProceduralSky()).display(environment.sky, environment.backgroundIntensity),
-            casts: () => this.skyLight(environment),
-          }
-        : image
-          ? { shown: image, casts: () => ({ image, rotation }) }
-          : // `Color.set` hands back the same instance, which is the point: see
-            // `backgroundColor`.
-            { shown: this.backgroundColor.set(environment.background) }),
-    });
-
-    this.light = this.put(
-      slots.environment,
-      this.light,
-      environmentMode === 'none'
-        ? null
-        : {
-            from: environmentMode === 'background' ? 'background' : light ? { image: light, rotation } : null,
-            intensity: environment.environmentIntensity,
-          },
-    );
-
+    this.background = this.put(slots.background, this.background, this.backdropOf(environment));
+    const image = this.lighting.texture;
+    const from = environmentMode === 'background' ? environmentMode : () => image && this.lit(this.ownLight, imageLight(image, false), rotation);
+    const light = environmentMode === 'none' ? null : { from, intensity: environment.environmentIntensity };
+    this.light = this.put(slots.environment, this.light, light);
     this.fog = this.put(slots.fog, this.fog, this.fogFor(environment));
+  }
+
+  /**
+   * One angle turns an image and the light it casts, because a sky facing one way
+   * and reflections facing another is a bug that reads as a lighting mistake. The
+   * analytic sky is turned by its own `azimuth`, which moves the sun with it.
+   */
+  private backdropOf(environment: EnvironmentDef): Backdrop {
+    const { backgroundBlur: blur, backgroundIntensity: intensity, rotation, sky } = environment;
+    const casts = (source: LightSource, turned = 0) => ({ casts: () => this.lit(this.behindLight, source, turned) });
+
+    if (environment.backgroundMode === 'sky') {
+      const dome = (this.sky ??= new ProceduralDome());
+      dome.show(sky, intensity);
+      return { shown: dome.mesh, casts: () => this.lit(this.behindLight, (this.skyLight ??= new ProceduralLight()).of(sky), 0) };
+    }
+    const image = this.behind.texture;
+    if (image !== null) {
+      const dome = (this.image ??= new ImageDome());
+      const source = imageLight(image, true);
+      dome.show(image, blur > 0 ? this.behindLight.of(source) : null, { blur, intensity, rotation });
+      return { shown: dome.mesh, ...casts(source, rotation) };
+    }
+    return { shown: this.backgroundColor.set(environment.background), ...casts(colourLight(environment.background)) };
+  }
+
+  private lit(radiance: Radiance, source: LightSource, rotation: number): ImageLight | null {
+    const image = radiance.of(source);
+    return image && { image, rotation };
   }
 
   /** Claims `slot` for `value`, or writes it on the claim already held, which `null` gives back. */
@@ -187,25 +136,15 @@ export class EnvironmentBinder implements Drawing {
     return claim;
   }
 
-  /**
-   * Loads again the images among `assetIds`, which the asset cache has
-   * forgotten — their file or their settings changed —, as a change of image
-   * does: each slot keeps the one it shows until the new one has landed.
-   *
-   * Here rather than with the components naming one: the sky is none, and
-   * nothing else would ask for it before its scene is opened again. One that
-   * could not be read is no map, and is asked again too.
-   */
+  /** Here rather than with the components naming one: a sky is none, and nothing else would ask for its image again. */
   reloaded(assetIds: ReadonlySet<AssetId>): void {
-    for (const map of this.maps) if (assetIds.has(map.assetId)) map.forgotten = true;
-    if (this.applied !== null) this.apply(this.applied);
+    this.behind.reloaded(assetIds);
+    this.lighting.reloaded(assetIds);
+    this.landed();
   }
 
-  /** The light the analytic sky casts, captured once per change of its settings. */
-  private skyLight(environment: EnvironmentDef): ImageLight | null {
-    const { renderer } = this.ctx;
-    const image = renderer === null ? null : (this.sky?.radiance(environment.sky, renderer) ?? null);
-    return image === null ? null : { image, rotation: 0 };
+  renderPrep(): void {
+    if (this.ctx.renderer !== null) capturesOf(this.ctx.renderer).refresh();
   }
 
   /**
@@ -232,154 +171,15 @@ export class EnvironmentBinder implements Drawing {
     return fog;
   }
 
-  /**
-   * Has a slot show the image `assetId` names: at once when it is there, else
-   * once it lands, the one the slot shows staying up until then.
-   *
-   * Two things here that a plain load would not do.
-   *
-   * It is keyed by **asset**, not by slot, so a scene using one image as both
-   * its sky and its light holds one texture rather than two. three caches the
-   * prefiltered radiance map against the texture object
-   * (`nodes/pmrem/PMREMNode.js`), so two clones of one image is two full cubemap
-   * bakes and two render targets for the same sky — and using one image for
-   * both is the common case, not an edge one.
-   *
-   * And **nothing is handed over until its pixels have landed.** Not as a
-   * nicety — a half-shown sky would only be ugly — but because an equirectangular
-   * texture that is not ready poisons itself permanently.
-   *
-   * `holdTexture` gives a texture at once and its pixels later, and until then
-   * a `DataTexture`, which an HDR sky is, holds an image of 1×1. three tests
-   * readiness with `image.height > 0` — `CubeMapNode` before converting an
-   * equirect to a cubemap for the background, `PMREMNode` before prefiltering
-   * one for the lighting — so 1×1 reads as **ready**. Each of them then builds
-   * from a one-pixel image and caches the result against the texture object: a
-   * black cubemap and a degenerate radiance map. The real pixels arrive a
-   * moment later, `needsUpdate` fires, and neither cache is keyed on anything
-   * that moved, so both stay black for the life of the texture.
-   *
-   * Waiting means the background falls back to its colour for as long as the
-   * file takes to parse, and the sky then appears at full quality. It is also
-   * why the slot is only released once the replacement is up: switching images
-   * must not flash the clear colour.
-   */
-  private want(slot: ImageSlot, assetId: AssetId | null): void {
-    if (assetId === null) {
-      this.pending.delete(slot);
-      this.releaseSlot(slot);
-      return;
-    }
-
-    const map = this.mapOf(assetId) ?? this.load(assetId);
-    // An id the resolver does not know — a scene naming a deleted file. Leave
-    // whatever is up rather than blanking the sky over a reference that a
-    // re-import will fix.
-    if (map === null) return;
-
-    const isShown = map === this.shown.get(slot);
-    if (!isShown && !map.hold.landed) {
-      this.defer(slot, map);
-      return;
-    }
-
-    this.pending.delete(slot);
-    if (!isShown) this.fill(slot, map);
-  }
-
-  /** The image an asset is drawn from, or `null` when it is still to load. */
-  private mapOf(assetId: AssetId): EnvironmentMap | null {
-    for (const map of this.maps) if (map.assetId === assetId && !map.forgotten) return map;
-    return null;
-  }
-
-  /**
-   * Starts a load and registers the image, with no slot showing it yet.
-   *
-   * Mapped as a reflection probe rather than a flat image: an equirectangular
-   * texture assigned without it is drawn as a rectangle across the screen,
-   * which looks like a broken background rather than like a sky.
-   */
-  private load(assetId: AssetId): EnvironmentMap | null {
-    const hold = holdTexture(this.ctx.assets, assetId);
-    if (hold === null) return null;
-
-    const { texture } = hold;
-    texture.mapping = EquirectangularReflectionMapping;
-    // A file that stores light holds it linear, and comes as data; a PNG or a
-    // JPEG holds sRGB pixels, and renders visibly washed out unless it is said so.
-    texture.colorSpace = texture instanceof DataTexture ? LinearSRGBColorSpace : SRGBColorSpace;
-
-    const map: EnvironmentMap = { assetId, hold, forgotten: false, users: 0 };
-    this.maps.add(map);
-    return map;
-  }
-
-  /** Moves a slot onto an image, letting go of whatever it was showing. */
-  private fill(slot: ImageSlot, map: EnvironmentMap): void {
-    this.releaseSlot(slot);
-    map.users += 1;
-    this.shown.set(slot, map);
-  }
-
-  /**
-   * Swaps a slot onto its pending image once that image has decoded. One that
-   * could not be read takes nothing down: what is up stays up, and the next
-   * change of the environment asks for it again.
-   */
-  private defer(slot: ImageSlot, map: EnvironmentMap): void {
-    if (this.pending.get(slot) === map) return;
-    this.pending.set(slot, map);
-
-    void map.hold.ready.then(() => {
-      const wanted = this.pending.get(slot) === map;
-      if (wanted) this.pending.delete(slot);
-      // Superseded while it decoded, or never there: it goes back out if
-      // nothing else took it.
-      if (!wanted || !map.hold.landed) {
-        this.dropUnclaimed(map);
-        return;
-      }
-      this.fill(slot, map);
-      if (this.applied !== null) this.show(this.applied);
-    });
-  }
-
-  /**
-   * Lets a slot go of what it is showing.
-   *
-   * Retired rather than disposed, like everything else the binder lets go of:
-   * the frame in flight may still be sampling this sky.
-   */
-  private releaseSlot(slot: ImageSlot): void {
-    const map = this.shown.get(slot);
-    if (map === undefined) return;
-    this.shown.delete(slot);
-    map.users -= 1;
-    this.dropUnclaimed(map);
-  }
-
-  /** Frees an image no slot is showing and none is still waiting for, once. */
-  private dropUnclaimed(map: EnvironmentMap): void {
-    if (map.users > 0) return;
-    for (const pending of this.pending.values()) {
-      if (pending === map) return;
-    }
-
-    if (this.maps.delete(map)) this.ctx.arena.retire(map.hold);
-  }
-
-  /** Every image both slots hold, one still waiting on a decode included, its claims and the sky. */
   dispose(): void {
-    for (const claim of [this.background, this.light, this.fog]) claim?.dispose();
-    this.pending.clear();
-    this.shown.clear();
-    for (const map of this.maps) this.ctx.arena.retire(map.hold);
-    this.maps.clear();
+    for (const claim of [this.background, this.light, this.fog, this.skySun]) claim?.dispose();
+    this.behind.dispose();
+    this.lighting.dispose();
+    // After the frame in flight, which may still be reading them: a buffer freed under it is a crash, not a dropped frame.
+    for (const held of [this.behindLight, this.ownLight, this.image, this.sky, this.skyLight]) {
+      if (held !== null) this.ctx.arena.retire(held);
+    }
     this.applied = null;
-    this.sky?.dispose();
-    this.sky = null;
-    this.skySun?.dispose();
     this.skySun = null;
   }
 }

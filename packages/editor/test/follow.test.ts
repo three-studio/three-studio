@@ -63,7 +63,7 @@ async function viewOf(scene: SceneDoc): Promise<{
   const services: EditorServices = testServices({ registries, host: host.bridge });
   const cache = new AssetCache(registries, { resolver: signalFiles(), idleBudgetBytes: IDLE_BUDGET });
   services.documents.load(scene);
-  const { projection, follow } = editViewOf(registries, services, cache);
+  const { projection, follow } = editViewOf(registries, services, { assets: cache });
   await follow();
   return { services, cache, projection, follow };
 }

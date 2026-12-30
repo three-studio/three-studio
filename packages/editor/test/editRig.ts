@@ -2,6 +2,7 @@ import { defaultSettings, noOverrides, type AssetEntry, type AssetId, type Asset
 import { World } from '@three-studio/runtime';
 import type { AssetCache } from '@three-studio/runtime/assets/AssetCache';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
+import type { Renderer } from 'three/webgpu';
 import { onTestFinished } from 'vitest';
 import { digestProjection, type ProjectionDigest } from '../../runtime/test/sceneDigest';
 import type { EditorRegistries } from '../src/registries';
@@ -28,7 +29,11 @@ export function assetEntry(registries: EditorRegistries, id: AssetId, kind: Asse
 }
 
 /** The edit view of a window's document, and a frame of it as the viewport runs one, with what it loads landed. */
-export function editViewOf(registries: EditorRegistries, services: EditorServices, assets: AssetCache = services.project.cache) {
+export function editViewOf(
+  registries: EditorRegistries,
+  services: EditorServices,
+  { assets = services.project.cache, renderer = null }: { readonly assets?: AssetCache; readonly renderer?: Renderer | null } = {},
+) {
   const { libraries, reloads } = services.assets.store.getState();
   const projection = createEditorProjection({
     document: services.documents.expanded().scene,
@@ -39,6 +44,7 @@ export function editViewOf(registries: EditorRegistries, services: EditorService
     reloads,
     time: new StudioTime(),
     console: services.console,
+    renderer,
   });
   const follow = async () => {
     projection.follow(services.documents, services.assets);
@@ -76,12 +82,12 @@ export function digestOf(world: World): ProjectionDigest {
 }
 
 /** A window's two views of a scene on its one cache: the edit view's, and a game's under way. */
-export async function drawnTwice(registries: EditorRegistries, services: EditorServices, scene: SceneDoc) {
+export async function drawnTwice(registries: EditorRegistries, services: EditorServices, scene: SceneDoc, renderer: Renderer | null = null) {
   const { cache } = services.project;
   services.documents.load(scene);
-  const { projection, follow } = editViewOf(registries, services);
+  const { projection, follow } = editViewOf(registries, services, { renderer });
   const { libraries } = services.assets.store.getState();
-  const world = await World.play({ registries, time: new StudioTime(), assets: cache, libraries, document: scene, settings: noOverrides() });
+  const world = await World.play({ registries, time: new StudioTime(), assets: cache, libraries, document: scene, settings: noOverrides(), renderer });
   onTestFinished(() => world.dispose());
   let seen = 0;
   return {

@@ -3,6 +3,8 @@ import { Color, Texture } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sceneWith } from '../../../../core/test/fixtures';
 import { stubImages } from '../../../../runtime/test/assetFixtures';
+import { behind, watchCaptures } from '../../../../runtime/test/features/environment/behind';
+import { rendererInNode } from '../../../../runtime/test/render/rendererInNode';
 import { assetEntry, drawnTwice, editViewOf } from '../../editRig';
 import { builtInRegistries } from '../../registries';
 import { assetsHost, testServices } from '../../services';
@@ -51,7 +53,7 @@ describe('the image of a sky', () => {
       await follow();
       await new Promise((resolve) => setTimeout(resolve, 0));
       projection.world.prepareDraw();
-      return projection.scene.background;
+      return behind(projection.scene);
     };
     expect(await drawn()).toBeInstanceOf(Color);
 
@@ -63,23 +65,27 @@ describe('the image of a sky', () => {
 
   it('changed on disk, is loaded again once, for the sky and the light it casts, in the edit view and in the game', async () => {
     const loads = stubImages();
+    const captured = watchCaptures(behind);
     const fileOf = (image: unknown) => loads.find(({ texture }) => image instanceof Texture && image.source === texture.source)?.url;
     const host = assetsHost(() => ({ assets: [sky] }));
     const services = testServices({ registries, host: host.bridge });
     await services.assets.refresh();
     const scene = sceneWith([]);
     scene.environment = { ...scene.environment, backgroundMode: 'texture', backgroundTexture: SKY, environmentMode: 'background' };
-    const { edit, game, frame } = await drawnTwice(registries, services, scene);
-    const drawn = () => [edit.background, edit.environment, game.background, game.environment].map(fileOf);
+    const { edit, game, frame } = await drawnTwice(registries, services, scene, rendererInNode());
+    const drawn = () => [behind(edit), behind(game), captured.at(-1)].map(fileOf);
     await frame();
     const before = urlOf(sky.path, 'd1');
-    expect(drawn()).toEqual([before, before, before, before]);
+    expect(drawn()).toEqual([before, before, before]);
+    expect(game.environment).toBe(edit.environment);
 
     host.tell({ entries: [{ ...sky, hash: 'd2', modifiedAt: 2 }], reloaded: [SKY] });
     for (let more = 0; more < 4; more += 1) await frame();
 
     const after = urlOf(sky.path, 'd2');
-    expect(drawn()).toEqual([after, after, after, after]);
+    expect(drawn()).toEqual([after, after, after]);
+    // Captured once for both views, of each file.
+    expect(captured).toHaveLength(2);
     // Loaded once for both views, and the file it was let go of by both.
     expect(loads.map(({ url }) => url)).toEqual([before, after]);
     expect(services.project.cache.stats.entries).toBe(1);

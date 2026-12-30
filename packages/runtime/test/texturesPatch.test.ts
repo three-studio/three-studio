@@ -5,7 +5,7 @@ import { AssetCache } from '../src/assets/AssetCache';
 import { holdTexture } from '../src/assets/holdTexture';
 import { filesOf, serveSkies } from './assetFixtures';
 import { sampledRegistries } from './registries';
-import { rendererInNode } from './render/rendererInNode';
+import { countingRenderer } from './render/rendererInNode';
 
 /**
  * three 0.185 sends an image to the GPU for each texture made of it, and a
@@ -23,41 +23,9 @@ describe.each([
   ['WebGPU', false],
   ['WebGL', true],
 ])('the textures patch, on %s', (_name, forceWebGL) => {
-  /** three's renderer and its own backend, over a GPU that only counts: the images sent to it, and the copies it holds. */
+  /** three's renderer over a GPU that counts, and these textures sent to it, as drawing them would. */
   async function counting() {
-    const renderer = rendererInNode({ forceWebGL });
-    const { backend } = renderer;
-    const own = (name: string, ...given: readonly unknown[]): unknown => {
-      const method: unknown = Reflect.get(backend, name);
-      if (typeof method !== 'function') throw new Error(`three's backend has no \`${name}\` any more`);
-      return Reflect.apply(method, backend, given);
-    };
-    /** The copy a texture shows, or nothing. */
-    const shown = (texture: Texture): unknown => {
-      const data: unknown = own('get', texture);
-      return typeof data === 'object' && data !== null ? Reflect.get(data, 'copy') : undefined;
-    };
-    const copies = new Set<unknown>();
-    const gpu = { made: 0, sent: 0, mipped: 0, copies, shown };
-    const does = {
-      init: () => Promise.resolve(),
-      createDefaultTexture: () => undefined,
-      createTexture: (texture: Texture) => {
-        const copy = { number: (gpu.made += 1) };
-        copies.add(copy);
-        own('set', texture, { copy });
-      },
-      updateTexture: () => void (gpu.sent += 1),
-      generateMipmaps: () => void (gpu.mipped += 1),
-      destroyTexture: (texture: Texture, isDefault = false) => {
-        if (!isDefault && !copies.delete(shown(texture))) throw new Error('A copy freed twice, or while another texture shows it');
-        own('delete', texture);
-      },
-    };
-    for (const [name, stand] of Object.entries(does)) Reflect.set(backend, name, stand);
-    // three asks for frames as it starts.
-    vi.stubGlobal('self', { requestAnimationFrame: () => 0 });
-    await renderer.init();
+    const { renderer, gpu } = await countingRenderer({ forceWebGL });
     return { renderer, gpu, draw: (...textures: readonly Texture[]) => textures.forEach((texture) => renderer.initTexture(texture)) };
   }
 

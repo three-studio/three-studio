@@ -48,13 +48,7 @@ function inScene(name: string): { readonly scene: LoadedScene; readonly at: Obje
   return { scene, at };
 }
 
-const behind = (shown: Backdrop['shown'], casts?: Backdrop['casts']): Backdrop => ({
-  shown,
-  blur: 0,
-  intensity: 1,
-  rotation: 0,
-  ...(casts && { casts }),
-});
+const behind = (shown: Backdrop['shown'], casts?: Backdrop['casts']): Backdrop => ({ shown, ...(casts && { casts }) });
 
 describe('a slot', () => {
   it('draws one claim, and the next once it is given back', () => {
@@ -83,11 +77,10 @@ describe('a slot', () => {
     slots.apply();
     expect(scene.background).toBe(colour);
 
-    const sky = new Texture();
-    claim.set({ shown: sky, blur: 0.25, intensity: 0.5, rotation: 2 });
+    const other = new Color('#996633');
+    claim.set(behind(other));
     slots.apply();
-    expect(scene).toMatchObject({ background: sky, backgroundBlurriness: 0.25, backgroundIntensity: 0.5 });
-    expect(scene.backgroundRotation.y).toBe(2);
+    expect(scene.background).toBe(other);
 
     // Nothing was claimed since: three's scene is left as it is, whoever wrote on it.
     scene.background = null;
@@ -99,16 +92,20 @@ describe('a slot', () => {
     const scene = new Scene();
     const slots = new SceneSlots(scene);
     const claims: readonly Disposable[] = [
-      slots.background.claim(scene, { shown: new Texture(), blur: 1, intensity: 3, rotation: 1 }),
-      slots.environment.claim(scene, { from: { image: new Texture(), rotation: 1 }, intensity: 3 }),
+      slots.background.claim(scene, behind(new Color('#ffffff'))),
+      slots.environment.claim(scene, { from: () => ({ image: new Texture(), rotation: 1 }), intensity: 3 }),
       slots.fog.claim(scene, new Fog('#ffffff')),
     ];
     slots.apply();
     for (const claim of claims) claim.dispose();
     slots.apply();
 
-    const read = ({ backgroundBlurriness, backgroundIntensity, backgroundRotation, environment, environmentIntensity, environmentRotation, fog }: Scene) =>
-      ({ backgroundBlurriness, backgroundIntensity, turned: backgroundRotation.y, environment, environmentIntensity, lit: environmentRotation.y, fog });
+    const read = ({ environment, environmentIntensity, environmentRotation, fog }: Scene) => ({
+      environment,
+      environmentIntensity,
+      turned: environmentRotation.y,
+      fog,
+    });
     expect(read(scene)).toEqual(read(new Scene()));
     // Where three clears to black.
     expect(scene.background).toEqual(new Color('#2b2f33'));
@@ -186,7 +183,7 @@ describe('a slot', () => {
 
     casts.mockClear();
     const [own, turned] = [new Texture(), 1];
-    lamp.set({ from: { image: own, rotation: turned }, intensity: 1 });
+    lamp.set({ from: () => ({ image: own, rotation: turned }), intensity: 1 });
     slots.apply();
     expect(scene.environment).toBe(own);
     expect(scene.environmentRotation.y).toBe(turned);

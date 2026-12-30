@@ -1,6 +1,6 @@
 import { HemisphereLight, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, ProjectorLight, Scene, Texture } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { rendererInNode } from '../../../packages/runtime/test/render/rendererInNode';
+import { countingRenderer } from '../../../packages/runtime/test/render/rendererInNode';
 
 /**
  * three 0.185 chooses by a branch between a projector's colour with its image
@@ -26,24 +26,6 @@ describe.each([
   ['WebGPU', false],
   ['WebGL', true],
 ])('the projector patch, on %s', (_name, forceWebGL) => {
-  /** three's renderer, whose backend does nothing it is asked but write shaders. */
-  function writing() {
-    const renderer = rendererInNode({ forceWebGL });
-    const { backend } = renderer;
-    const kept = new Set(['constructor', 'createNodeBuilder', 'get', 'set', 'has', 'delete']);
-    for (let at = Reflect.getPrototypeOf(backend); at !== null && at !== Object.prototype; at = Reflect.getPrototypeOf(at)) {
-      for (const [name, { value }] of Object.entries(Object.getOwnPropertyDescriptors(at))) {
-        if (typeof value === 'function' && !kept.has(name)) Reflect.set(backend, name, () => undefined);
-      }
-    }
-    renderer.shadowMap.enabled = true;
-    // three asks for frames as it starts, and between two shaders.
-    vi.stubGlobal('self', { requestAnimationFrame: () => 0 });
-    vi.stubGlobal('requestAnimationFrame', (next: () => void) => setTimeout(next));
-    vi.stubGlobal('ImageBitmap', class {});
-    return renderer;
-  }
-
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -56,7 +38,9 @@ describe.each([
     const floor = new Mesh(new PlaneGeometry(), new MeshStandardMaterial());
     floor.receiveShadow = true;
     const scene = new Scene().add(projector, new HemisphereLight(), floor);
-    return (await writing().debug.getShaderAsync(scene, new PerspectiveCamera(), floor)).fragmentShader;
+    const { renderer } = await countingRenderer({ forceWebGL });
+    renderer.shadowMap.enabled = true;
+    return (await renderer.debug.getShaderAsync(scene, new PerspectiveCamera(), floor)).fragmentShader;
   }
 
   it('computes for every fragment the normal that the lights made after a projector read', async () => {
