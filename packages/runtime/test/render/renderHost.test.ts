@@ -223,6 +223,19 @@ describe('compileHidden', () => {
     expect(off.gpu.drawn).toEqual([]);
   });
 
+  it('draws that mesh into what the view is drawn into, so that no pipeline is made for it alone', async () => {
+    const { renderer, gpu, scene, world, view } = await built({ shadows: true });
+    await compileHidden(renderer, scene, surroundings(scene), view);
+    scene.root.visible = true;
+    renderer.render(world, view);
+
+    const into = gpu.drawn
+      .filter(({ object, camera }) => camera.type === 'PerspectiveCamera' && object.receiveShadow)
+      .map(({ context: { textures, sampleCount } }) => textures?.map(({ type, format, colorSpace }) => ({ type, format, colorSpace, sampleCount })));
+    expect(into.length).toBeGreaterThan(1);
+    expect(new Set(into.map((it) => JSON.stringify(it))).size).toBe(1);
+  });
+
   it('draws nothing of a scene that was unloaded meanwhile', async () => {
     const { renderer, gpu, scene, view } = await built({ shadows: true });
     const compiled = compileHidden(renderer, scene, surroundings(scene), view);

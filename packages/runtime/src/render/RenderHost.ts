@@ -2,6 +2,7 @@ import type { Disposable } from '@three-studio/core';
 import { pass } from 'three/tsl';
 import {
   Light,
+  LinearSRGBColorSpace,
   Object3D,
   OrthographicCamera,
   PerspectiveCamera,
@@ -124,8 +125,12 @@ function castsShadow(object: Object3D): boolean {
  * falls on. So that mesh is drawn, where nobody sees it, and nothing after it.
  */
 function drawShadows(renderer: WebGPURenderer, stage: Scene, camera: Camera): void {
-  // Of the format three draws a view in, for which the mesh is compiled already.
-  const target = new RenderTarget(4, 4, { type: renderer.getOutputBufferType(), samples: renderer.samples });
+  // Of the format and the colour space three draws a view in, for which the mesh is compiled already: a pipeline is kept by both.
+  const target = new RenderTarget(4, 4, {
+    type: renderer.getOutputBufferType(),
+    colorSpace: LinearSRGBColorSpace,
+    samples: renderer.samples,
+  });
   let drawn = false;
   renderer.setRenderTarget(target);
   // Not called for what a shadow is drawn from, which three draws by a function of its own.

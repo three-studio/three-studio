@@ -21,6 +21,8 @@ export function rendererInNode(parameters?: WebGPURendererParameters): WebGPURen
 interface Drawn {
   readonly object: Object3D;
   readonly camera: Camera;
+  /** What it is drawn into; its textures are `null` for the canvas. */
+  readonly context: { readonly textures: readonly Texture[] | null; readonly sampleCount: number };
 }
 
 /** What three makes a pipeline for, and keeps under it what its backend made. */
@@ -95,7 +97,8 @@ export async function countingRenderer(parameters?: WebGPURendererParameters) {
     },
     // three draws nothing whose pipeline is not there.
     createRenderPipeline: ({ pipeline }: Piped) => void own.set(pipeline, { pipeline: {} }),
-    draw: ({ object, camera }: Drawn) => void drawn.push({ object, camera }),
+    draw: ({ object, camera, context: { textures, sampleCount } }: Drawn) =>
+      void drawn.push({ object, camera, context: { textures, sampleCount } }),
     createBindings: bind,
     updateBindings: bind,
     // What WebGL is asked before a shader is written for a batch.
