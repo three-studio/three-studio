@@ -34,6 +34,15 @@ came without the image. Checked against three's dev branch the same day: still
 so upstream, both. No issue on mrdoob/three.js reports it, and none was filed
 from here. modules/render3d/test/projectorPatch.test.ts.
 
+The Batch, RenderObject and NodeMaterialObserver hunks (2026-12-30, three
+0.185.1): batches of a kind share their shader, each lending it its textures as
+it is drawn, where three wrote it again for every batch and every pass, 3 to 5 ms
+each: 500 of a first frame of 36 batches. They are mrdoob/three.js#35981, merged
+on 2026-12-15 for r188, on r185's lines: drop them with that version. r185's
+observer compares nothing of a batch, so a batch is refreshed at each draw, as
+each was when it had an observer of its own.
+packages/runtime/test/batchPatch.test.ts.
+
 diff --git a/node_modules/three/examples/jsm/loaders/FBXLoader.js b/node_modules/three/examples/jsm/loaders/FBXLoader.js
 index 7a78f38..ea83a2f 100644
 --- a/node_modules/three/examples/jsm/loaders/FBXLoader.js
@@ -48,10 +57,68 @@ index 7a78f38..ea83a2f 100644
  			geoInfo.normal = this.parseNormals( geoNode.LayerElementNormal[ 0 ] );
  
 diff --git a/node_modules/three/build/three.webgpu.js b/node_modules/three/build/three.webgpu.js
-index 2e49079..2fdff71 100644
+index 2e49079..40300c7 100644
 --- a/node_modules/three/build/three.webgpu.js
 +++ b/node_modules/three/build/three.webgpu.js
-@@ -31638,10 +31638,10 @@ class Info {
+@@ -724,7 +724,8 @@ class NodeMaterialObserver {
+ 	 */
+ 	needsRefresh( renderObject, nodeFrame ) {
+ 
+-		if ( this.hasNode || this.hasAnimation || this.firstInitialization( renderObject ) || this.needsVelocity( nodeFrame.renderer ) )
++		// patched: batches share this monitor, which compares nothing that says a member moved
++		if ( this.hasNode || this.hasAnimation || renderObject.object.isBatchedMesh === true || this.firstInitialization( renderObject ) || this.needsVelocity( nodeFrame.renderer ) )
+ 			return true;
+ 
+ 		const { renderId } = nodeFrame;
+@@ -18596,9 +18597,20 @@ const batch = /*@__PURE__*/ Fn( ( [ batchMesh ], builder ) => {
+ 
+ 	const batchingIdNode = builder.getDrawIndex() === null ? instanceIndex : drawIndex;
+ 
+-	const indirectId = getIndirectIndex( batchMesh._indirectTexture, int( batchingIdNode ) );
++	// patched: the textures of the batch drawn, not of the first one, so that all of a kind share this
++	const indirectTexture = texture( batchMesh._indirectTexture );
++	const matricesTexture = texture( batchMesh._matricesTexture );
++	const colorsTexture = batchMesh._colorsTexture !== null ? texture( batchMesh._colorsTexture ) : null;
+ 
+-	const matricesTexture = batchMesh._matricesTexture;
++	OnObjectUpdate( ( { object } ) => {
++
++		indirectTexture.value = object._indirectTexture;
++		matricesTexture.value = object._matricesTexture;
++		if ( colorsTexture !== null ) colorsTexture.value = object._colorsTexture;
++
++	} );
++
++	const indirectId = getIndirectIndex( indirectTexture, int( batchingIdNode ) );
+ 
+ 	const size = int( textureSize( textureLoad( matricesTexture ), 0 ).x ).toConst();
+ 	const j = float( indirectId ).mul( 4 ).toInt().toConst();
+@@ -18612,8 +18624,6 @@ const batch = /*@__PURE__*/ Fn( ( [ batchMesh ], builder ) => {
+ 		textureLoad( matricesTexture, ivec2( x.add( 3 ), y ) )
+ 	);
+ 
+-	const colorsTexture = batchMesh._colorsTexture;
+-
+ 	if ( colorsTexture !== null ) {
+ 
+ 		const color = getBatchingColor( colorsTexture, indirectId );
+@@ -30432,13 +30442,8 @@ class RenderObject {
+ 
+ 		if ( object.isBatchedMesh ) {
+ 
+-			cacheKey += object._matricesTexture.uuid + ',';
+-
+-			if ( object._colorsTexture !== null ) {
+-
+-				cacheKey += object._colorsTexture.uuid + ',';
+-
+-			}
++			// patched: `batch` reads the textures of the one drawn
++			cacheKey += ( object._colorsTexture !== null ) + ',';
+ 
+ 		}
+ 
+@@ -31638,10 +31643,10 @@ class Info {
  	 *
  	 * @param {Texture} texture
  	 */
@@ -64,7 +131,7 @@ index 2e49079..2fdff71 100644
  
  		this.memory.textures ++;
  		this.memory.total += size;
-@@ -32897,6 +32897,13 @@ class Bindings extends DataMap {
+@@ -32897,6 +32902,13 @@ class Bindings extends DataMap {
  
  							this.backend.destroySampler( binding );
  
@@ -78,7 +145,7 @@ index 2e49079..2fdff71 100644
  						}
  
  						binding.release();
-@@ -32905,6 +32912,10 @@ class Bindings extends DataMap {
+@@ -32905,6 +32917,10 @@ class Bindings extends DataMap {
  
  				}
  
@@ -89,7 +156,7 @@ index 2e49079..2fdff71 100644
  				this.backend.deleteBindGroupData( bindGroup );
  				this.delete( bindGroup );
  
-@@ -34309,22 +34320,53 @@ class Textures extends DataMap {
+@@ -34309,22 +34325,53 @@ class Textures extends DataMap {
  
  					}
  
@@ -133,23 +200,23 @@ index 2e49079..2fdff71 100644
  
 -					if ( texture.source.dataReady === true ) backend.updateTexture( texture, options );
 +					if ( nativeTexture.version !== source.version ) {
- 
--					const skipAutoGeneration = texture.isStorageTexture === true && texture.mipmapsAutoUpdate === false;
++
 +						if ( source.dataReady === true ) {
  
--					if ( options.needsMipmaps && texture.mipmaps.length === 0 && ! skipAutoGeneration ) {
+-					const skipAutoGeneration = texture.isStorageTexture === true && texture.mipmapsAutoUpdate === false;
 +							backend.updateTexture( texture, options );
  
--						backend.generateMipmaps( texture );
+-					if ( options.needsMipmaps && texture.mipmaps.length === 0 && ! skipAutoGeneration ) {
 +							nativeTexture.version = source.version;
-+
+ 
+-						backend.generateMipmaps( texture );
 +						}
 +
 +						if ( options.needsMipmaps && texture.mipmaps.length === 0 ) backend.generateMipmaps( texture );
  
  					}
  
-@@ -34355,7 +34397,7 @@ class Textures extends DataMap {
+@@ -34355,7 +34402,7 @@ class Textures extends DataMap {
  
  			//
  
@@ -158,7 +225,7 @@ index 2e49079..2fdff71 100644
  
  			//
  
-@@ -34565,13 +34607,7 @@ class Textures extends DataMap {
+@@ -34565,13 +34612,7 @@ class Textures extends DataMap {
  
  			texture.removeEventListener( 'dispose', textureData.onDispose );
  
@@ -173,7 +240,7 @@ index 2e49079..2fdff71 100644
  
  			// delete cached bind groups so they don't point to destroyed textures
  
-@@ -34611,7 +34647,41 @@ class Textures extends DataMap {
+@@ -34611,7 +34652,41 @@ class Textures extends DataMap {
  
  			this.delete( texture );
  
@@ -215,7 +282,7 @@ index 2e49079..2fdff71 100644
  
  		}
  
-@@ -51101,6 +51171,7 @@ class NodeBuilder {
+@@ -51101,6 +51176,7 @@ class NodeBuilder {
  				bindGroup = new BindGroup( groupName, bindings );
  
  				bindingGroupsCache.set( cacheKey, bindGroup );
@@ -223,7 +290,7 @@ index 2e49079..2fdff71 100644
  
  			}
  
-@@ -54509,9 +54580,12 @@ class SpotLightNode extends AnalyticLightNode {
+@@ -54509,9 +54585,12 @@ class SpotLightNode extends AnalyticLightNode {
  
  		if ( projected ) {
  
@@ -238,7 +305,7 @@ index 2e49079..2fdff71 100644
  
  		}
  
-@@ -72431,6 +72505,22 @@ class WebGLBackend extends Backend {
+@@ -72431,6 +72510,22 @@ class WebGLBackend extends Backend {
  
  	// textures
  
@@ -261,7 +328,7 @@ index 2e49079..2fdff71 100644
  	/**
  	 * Creates a default texture for the given texture that can be used
  	 * as a placeholder until the actual texture is ready for usage.
-@@ -85529,19 +85619,23 @@ class WebGPUBackend extends Backend {
+@@ -85529,19 +85624,23 @@ class WebGPUBackend extends Backend {
  
  			}
  
@@ -289,7 +356,7 @@ index 2e49079..2fdff71 100644
  
  			}
  
-@@ -85879,6 +85973,20 @@ class WebGPUBackend extends Backend {
+@@ -85879,6 +85978,20 @@ class WebGPUBackend extends Backend {
  
  	}
  

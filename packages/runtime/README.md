@@ -191,6 +191,8 @@ Three Studio runs three 0.185.1 with a patch, which this package ships. Without 
 - a projector that throws an image spoils the lights made after it, wherever the image is not: a hemisphere light
   loses its direction, a shadow its normal bias. Closer to it than its *Shadow near*, its image is not thrown;
 - on WebGPU, a batch is drawn in one call per member, where members side by side that share a geometry take one;
+- a batch has its shader written for itself, and again for each pass that draws it, at 3 to 5 ms each and all in the
+  first frame that shows it, where batches of a kind share one;
 - an image is sent to the GPU, and kept there, for each texture made of it: a material's, in the edit view and again in Play.
 
 [patch-package](https://www.npmjs.com/package/patch-package) applies it, after each install:

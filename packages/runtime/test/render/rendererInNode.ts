@@ -1,4 +1,4 @@
-import { WebGPURenderer, type Texture, type WebGPURendererParameters } from 'three/webgpu';
+import { WebGPURenderer, type Object3D, type Texture, type WebGPURendererParameters } from 'three/webgpu';
 import { vi } from 'vitest';
 
 /**
@@ -17,6 +17,11 @@ export function rendererInNode(parameters?: WebGPURendererParameters): WebGPURen
   }
 }
 
+/** What an object is drawn with, as three hands it to its backend. */
+interface BindGroup {
+  readonly bindings: readonly { readonly texture?: Texture }[];
+}
+
 /** One texture on the GPU. */
 export interface GpuCopy {
   readonly width: number;
@@ -33,19 +38,27 @@ export interface GpuCopy {
 export async function countingRenderer(parameters?: WebGPURendererParameters) {
   const renderer = rendererInNode(parameters);
   const { backend } = renderer;
-  const own = (name: string, ...given: readonly unknown[]): unknown => {
-    const method: unknown = Reflect.get(backend, name);
-    if (typeof method !== 'function') throw new Error(`three's backend has no \`${name}\` any more`);
-    return Reflect.apply(method, backend, given);
+  const method = (name: string) => {
+    const found: unknown = Reflect.get(backend, name);
+    if (typeof found !== 'function') throw new Error(`three's backend has no \`${name}\` any more`);
+    return (...given: readonly unknown[]): unknown => Reflect.apply(found, backend, given);
   };
+  const own = { get: method('get'), set: method('set'), delete: method('delete'), createNodeBuilder: method('createNodeBuilder') };
   const copies = new Set<GpuCopy>();
   /** The copy a texture shows, or nothing. */
   const shown = (texture: Texture): GpuCopy | undefined => {
-    const data: unknown = own('get', texture);
+    const data = own.get(texture);
     return typeof data === 'object' && data !== null ? [...copies].find((copy) => copy === Reflect.get(data, 'copy')) : undefined;
   };
-  /** What was asked of the GPU: the copies made, the images sent, those given their smaller levels; and the copies it holds. */
-  const gpu = { made: 0, sent: 0, mipped: 0, copies, shown };
+  const written: Object3D[] = [];
+  const bound = new Map<BindGroup, readonly Texture[]>();
+  const bind = (group: BindGroup): void => void bound.set(group, group.bindings.flatMap(({ texture }) => texture ?? []));
+  /**
+   * What was asked of the GPU: the copies made, the images sent, those given
+   * their smaller levels; the copies it holds; the objects a shader was written
+   * for; and the textures of each group bound, as they last were.
+   */
+  const gpu = { made: 0, sent: 0, mipped: 0, copies, shown, written, bound };
   const does = {
     init: () => Promise.resolve(),
     getClearColor: () => ({ r: 0, g: 0, b: 0, a: 1 }),
@@ -53,7 +66,7 @@ export async function countingRenderer(parameters?: WebGPURendererParameters) {
       gpu.made += 1;
       const copy: GpuCopy = { width, height, levels };
       copies.add(copy);
-      own('set', texture, { copy });
+      own.set(texture, { copy });
     },
     updateTexture: () => void (gpu.sent += 1),
     generateMipmaps: () => void (gpu.mipped += 1),
@@ -61,8 +74,16 @@ export async function countingRenderer(parameters?: WebGPURendererParameters) {
       const copy = shown(texture);
       if (copy !== undefined) copies.delete(copy);
       else if (!isDefault) throw new Error('A copy freed twice, or while another texture shows it');
-      own('delete', texture);
+      own.delete(texture);
     },
+    createNodeBuilder: (object: Object3D, ...given: readonly unknown[]) => {
+      written.push(object);
+      return own.createNodeBuilder(object, ...given);
+    },
+    createBindings: bind,
+    updateBindings: bind,
+    // What WebGL is asked before a shader is written for a batch.
+    extensions: { has: () => true },
   };
 
   // What a backend knows of each object, which textures share a copy, and the shaders it writes stay three's.
