@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { BUILD_LAYOUT, encodePath } from '@three-studio/core';
 import { AssetError } from '../../assets/assetFiles';
-import { escapeAttribute, insertIntoHead, setTitle } from '../html';
+import { insertIntoHead } from '../../game/insertIntoHead';
+import { escapeAttribute, setTitle } from '../html';
 import type { BuildPlan } from '../buildPlan';
 import { PLAYER_MODULES, type PlayerModule } from '../playerModules';
 import { walkFiles } from '../walk';

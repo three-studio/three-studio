@@ -24,7 +24,7 @@ asarUnpack:
 # The device client beside it, never inside it: the device server adds it to
 # the pages it serves a phone, and an export copies the player's folder whole —
 # a published game must not carry a script that reports to an editor.
-# `findDeviceClient` looks here first.
+# The device server looks here first.
 extraResources:
   - from: ../player/dist
     to: player

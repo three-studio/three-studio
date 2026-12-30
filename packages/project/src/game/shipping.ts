@@ -4,7 +4,7 @@ import type { KindBundle, ProjectRegistries } from '../kinds/kindBackend';
 import { inPathOrder } from '../paths';
 
 /*
- * How an asset reaches a game, decided once for an export and a launch: they
+ * How an asset reaches a game, decided once for whoever delivers one: they
  * choose which assets ship, and never how one does.
  */
 

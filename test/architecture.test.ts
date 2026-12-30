@@ -349,8 +349,9 @@ describe('the layers keep the kernel order', () => {
         ...['MissingFileError', 'PathEscapeError', 'atomicWrite', 'isNotFound', 'resolveInside'],
         // Whether a folder still holds the build an export wrote there: of a build, with no project at hand.
         ...['BuildVerification', 'verifyBuild'],
-        // What the device server serves a launch from.
-        ...['Launch', 'companionsOf', 'escapeAttribute', 'findDeviceClient', 'findPlayer', 'insertIntoHead', 'launchAssetPath'],
+        // What a game holds, in parts, and what whoever delivers one works with.
+        ...['GameAsset', 'GameBundle', 'GameContent', 'GameContents', 'GamePlaces', 'GameScene', 'GameSource', 'SideFile'],
+        ...['Prebuilt', 'findPlayer', 'findPrebuilt', 'insertIntoHead'],
       ].sort(),
     );
   });

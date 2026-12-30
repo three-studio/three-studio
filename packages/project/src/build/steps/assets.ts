@@ -5,7 +5,7 @@ import { resolveInside } from '../../paths';
 import { toPosix } from '../../assets/assetFiles';
 import { companionsOf } from '../../assets/assetScan';
 import { digestOfFile, type BuildPlan, type Digest, type FileRole } from '../buildPlan';
-import type { ShippedAsset } from '../manifest';
+import type { ShippedAsset } from '../../game/manifest';
 
 export interface PlannedAssets {
   /** What the manifest says about each: where the player finds it, relative to `build.json`. */

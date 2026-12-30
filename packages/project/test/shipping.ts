@@ -7,16 +7,13 @@ import {
   assertDefined,
   decodeBuildManifest,
   decodeJson,
-  decodeScene,
-  encodeLaunchSnapshot,
-  receiveLaunch,
   unwrap,
   type AssetKind,
 } from '@three-studio/core';
 import type { BackendRegistries } from '../src/backend/registries';
 import { createProject } from '../src/project';
 
-/** An open project that holds these files, by their path in `assets/`, and what an export and a launch make of it. */
+/** An open project that holds these files, by their path in `assets/`, and what an export makes of it and what its game holds. */
 export async function projectWith(registries: BackendRegistries, files: Readonly<Record<string, string>>) {
   const root = await mkdtemp(join(tmpdir(), 'studio-shipping-'));
   await mkdir(join(root, 'player', 'player'), { recursive: true });
@@ -48,12 +45,11 @@ export async function projectWith(registries: BackendRegistries, files: Readonly
       };
       return { ...report, out, page: await readFile(join(out, BUILD_LAYOUT.page), 'utf8'), build, bundleOf };
     },
-    async launched() {
+    /** What its game holds, started on its scene as the file has it. */
+    async game() {
       const { scenes, sceneJson, project: file } = await project.load(null);
       const { id, name } = assertDefined(scenes[0], 'the project’s scene');
-      const scene = unwrap(decodeScene(registries, sceneJson), 'Scene file');
-      const snapshot = { entry: { id, name, scene }, libraries: new Map(), settings: file.settings } as const;
-      return project.prepareLaunch(receiveLaunch(registries, encodeLaunchSnapshot(registries, snapshot)));
+      return project.gameContents({ entry: { id, name, sceneJson }, libraries: {}, settings: file.settings });
     },
   };
 }

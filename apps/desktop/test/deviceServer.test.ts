@@ -198,7 +198,6 @@ function server(
   const appData = createAppData(dirname(file), () => undefined);
   const settings = createAppSettings(appData, registries, () => undefined);
   const made = new DeviceServer({
-    registries,
     appData,
     settings,
     certificateFile,
@@ -1049,7 +1048,6 @@ describe('a device’s lines', () => {
     const handed: DeviceLogs[] = [];
     const appData = createAppData(dirname(file), () => undefined);
     const devices = new DeviceServer({
-      registries,
       appData,
       settings: createAppSettings(appData, registries, () => undefined),
       certificateFile: certificateFileOf(file),

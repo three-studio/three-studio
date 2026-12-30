@@ -9,19 +9,26 @@ import {
   devicesLaunchStats,
   devicesPort,
   devicesTransport,
-  type CoreRegistries,
   type DeviceInfo,
   type DeviceLogs,
   type DeviceScreenshot,
   type DeviceServerState,
   type DeviceServerStatus,
   type PortHolder,
-  type ReceivedLaunch,
   type Setting,
   type SettingId,
   type SettingsValues,
 } from '@three-studio/core';
-import { atomicWrite, findDeviceClient, findPlayer, type AppData, type BackendHost, type Launch, type Project } from '@three-studio/project';
+import {
+  atomicWrite,
+  findPlayer,
+  findPrebuilt,
+  type AppData,
+  type BackendHost,
+  type GameSource,
+  type Prebuilt,
+  type Project,
+} from '@three-studio/project';
 import {
   deviceUrls,
   isFromOutside,
@@ -34,6 +41,7 @@ import {
 } from './addresses';
 import { ensureDeviceCertificate, type ServerCertificate } from './certificateFile';
 import { DeviceLink, type DeviceFrame } from './deviceLink';
+import { createLaunch, type Launch } from './launch';
 import { portHolderOf } from './portHolder';
 import { createDeviceHandler, type DeviceRequestHandler } from './routes';
 import { ensureDevicesFile, rememberScreenshotFolder, renewDeviceToken, screenshotFolderOf } from './devicesFile';
@@ -41,11 +49,6 @@ import { screenshotFileName, screenshotFolder, withPngExtension } from './screen
 import { createDeviceListener } from './transport';
 
 export interface DeviceServerOptions {
-  /**
-   * The process's: what a launch scans the project through, and a model's side
-   * files are read through.
-   */
-  registries: CoreRegistries;
   /** The app's data, where `devices.json` keeps the token and the screenshot folders. */
   appData: AppData;
   /**
@@ -79,6 +82,14 @@ export interface DeviceServerOptions {
  * follows is a browser held at the warning.
  */
 const REFUSAL_GRACE_MS = 1_000;
+
+/** The device client, which the server adds to every page it serves: apart from the player's folder, which an export copies. */
+const DEVICE_CLIENT: Prebuilt = {
+  packaged: 'device-client',
+  workspace: join('apps', 'player', 'dist-device'),
+  marker: 'client.js',
+  missing: 'The device client has not been built. Run `npm run build:web`.',
+};
 
 /** How many ports above the kept one a start tries, when that one is held. */
 const SLIDE = 9;
@@ -268,10 +279,10 @@ export class DeviceServer {
    * the launch it made, to know whether the devices still run its scene,
    * would take another window's for its own.
    */
-  async launch(project: Pick<Project, 'prepareLaunch'>, received: ReceivedLaunch): Promise<DeviceServerStatus | null> {
+  async launch(project: Pick<Project, 'path' | 'gameContents'>, source: GameSource): Promise<DeviceServerStatus | null> {
     const ticket = (this.ticket += 1);
     this.overtakenBy = 'launch';
-    const prepared = await project.prepareLaunch(received);
+    const prepared = await createLaunch(project, source);
     if (ticket !== this.ticket) return this.dropped();
     await this.start();
     if (ticket !== this.ticket) return this.dropped();
@@ -405,7 +416,7 @@ export class DeviceServer {
       const templateDir = await findPlayer(this.options.templateRoots);
       // Refused like a missing player: every page served carries the client,
       // and a page without it is a phone the editor can never restart.
-      const clientDir = await findDeviceClient(this.options.templateRoots);
+      const clientDir = await findPrebuilt(this.options.templateRoots, DEVICE_CLIENT);
       // Before listening: a certificate that cannot be made is a start that
       // failed, never a server on a port no browser can use.
       const certificate =
@@ -420,7 +431,6 @@ export class DeviceServer {
         trace: this.options.trace,
       });
       const handler = createDeviceHandler({
-        registries: this.options.registries,
         token: () => this.listening?.token ?? token,
         templateDir,
         clientDir,

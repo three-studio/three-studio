@@ -1,7 +1,7 @@
 /*
  * The open project, and what the desktop app cannot take from it: helpers that
  * hold nothing of a project's state, for the files the app keeps of its own and
- * for what its device server sends a phone.
+ * for whoever delivers a game.
  */
 export { ProjectError } from './projectFile';
 export { createProject, openProject, type Project } from './project';
@@ -24,9 +24,7 @@ export { MissingFileError, PathEscapeError, isNotFound, resolveInside } from './
 // Whether a folder still holds the build an export wrote there.
 export { verifyBuild, type BuildVerification } from './build/buildFiles';
 
-// What the device server serves a launch from.
-export { companionsOf } from './assets/assetScan';
-export { escapeAttribute, insertIntoHead } from './build/html';
-export { findDeviceClient, findPlayer } from './build/prebuilt';
-export type { Launch } from './launch/launch';
-export { launchAssetPath } from './launch/launchManifest';
+// What a game holds, and what whoever delivers one works with: the player, what a module built, a page to add a tag to.
+export type { GameAsset, GameBundle, GameContent, GameContents, GamePlaces, GameScene, GameSource, SideFile } from './game/contents';
+export { insertIntoHead } from './game/insertIntoHead';
+export { findPlayer, findPrebuilt, type Prebuilt } from './game/prebuilt';

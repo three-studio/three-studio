@@ -28,7 +28,6 @@ export function deviceServerOf(host: BackendHost, listenHost?: string): DeviceSe
   const made = servers.get(host);
   if (made !== undefined) return made;
   const server = new DeviceServer({
-    registries: host.registries,
     appData: host.appData,
     settings: host.settings,
     certificateFile: join(host.appData.folder, 'device-certificate.json'),

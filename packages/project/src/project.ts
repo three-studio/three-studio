@@ -26,7 +26,6 @@ import {
   type ImportPlanItem,
   type ImportSessionState,
   type OpenProject,
-  type ReceivedLaunch,
   type ProjectContents,
   type ProjectFile,
   type SceneId,
@@ -41,9 +40,9 @@ import { createAssetFolder, moveAsset, removeAsset, removeAssetFolder, renameAss
 import { applyAssetSettings } from './assets/assetScan';
 import { atomicWrite } from './atomicWrite';
 import { buildProfileOf, exportBuild } from './build/exportBuild';
+import { gameContents, type GameContents, type GameSource } from './game/contents';
 import type { ProjectHost } from './host';
 import { ImportSession } from './import/ImportSession';
-import { prepareLaunch, type Launch } from './launch/launch';
 import { MissingFileError, inPathOrder, isNotFound, resolveInside } from './paths';
 import { ProjectError, projectSettings, readProject, updateQueue } from './projectFile';
 import { createScene, deleteScene, duplicateScene, renameScene, setStartScene } from './scenes';
@@ -198,11 +197,11 @@ export interface Project {
     onProgress: (progress: ExportProgress) => void,
   ): Promise<ExportResult>;
   /**
-   * What a device runs, from the scene a window holds in memory and this
-   * project's files for the rest. Saves nothing, and is served as it is made
-   * here: what changes in the project after it is the next launch's.
+   * What a game holds, from what a window holds in memory and this project's
+   * files for the rest: its parts and how each ships, never where one goes.
+   * Saves nothing. A part that is a file is read when it is delivered.
    */
-  prepareLaunch(received: ReceivedLaunch): Promise<Launch>;
+  gameContents(source: GameSource): Promise<GameContents>;
 }
 
 /** Lays a new project out on disk, in a folder of its own inside `directory`, and opens it. */
@@ -410,7 +409,7 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
     buildProfile: async (id) => buildProfileOf(projectSettings(registries, path, await readProject(path)), id),
     exportBuild: (profile, outputDir, onProgress) =>
       exportBuild(host, path, profile, outputDir, { exporting, assets: async () => (await assets.settled()).manifest }, onProgress),
-    prepareLaunch: async (received) => prepareLaunch(registries, path, (await assets.settled()).manifest.assets, received),
+    gameContents: async (source) => gameContents(registries, path, (await assets.settled()).manifest.assets, source),
   };
 }
 

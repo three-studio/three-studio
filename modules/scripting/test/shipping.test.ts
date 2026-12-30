@@ -37,22 +37,22 @@ describe('what a published script bundle carries', () => {
   });
 });
 
-describe('the scripts of a launch', () => {
-  it('are one classic script, under a name a device asks for', async () => {
-    const { launched } = await projectWith(registries, {
+describe('the scripts of a game a window launches', () => {
+  it('are one classic script, under a name of their own', async () => {
+    const { game } = await projectWith(registries, {
       'scripts/Spin.ts': "import { Behaviour } from '@three-studio/runtime';\nexport default class Spin extends Behaviour {}\n",
     });
-    const { manifest, bundles } = await launched();
+    const { bundles } = await game();
 
-    expect(manifest.bundles).toEqual({ script: 'scripts.js' });
-    expect(bundles.get('scripts.js')).toMatch(/^bundle\.scripts = \[/m);
+    expect(bundles).toEqual([expect.objectContaining({ kind: 'script', fileName: 'scripts.js' })]);
+    expect(bundles[0]?.text).toMatch(/^bundle\.scripts = \[/m);
   });
 });
 
 describe('a script that does not compile', () => {
   it('refuses an export and a launch, in the compiler’s words', async () => {
-    const { exported, launched } = await projectWith(registries, BROKEN);
+    const { exported, game } = await projectWith(registries, BROKEN);
 
-    for (const refused of [exported, launched]) await expect(refused()).rejects.toThrow(/^Scripts did not compile:\n.*Spin\.ts.*\n?/s);
+    for (const refused of [exported, game]) await expect(refused()).rejects.toThrow(/^Scripts did not compile:\n.*Spin\.ts.*\n?/s);
   });
 });

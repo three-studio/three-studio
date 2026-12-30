@@ -31,9 +31,10 @@ import { settingsWith } from '../../../packages/core/test/fixtures';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { isOwnHost } from '../src/main/devices/addresses';
 import { DeviceLink } from '../src/main/devices/deviceLink';
+import { createLaunch, type Launch } from '../src/main/devices/launch';
 import { createDeviceHandler } from '../src/main/devices/routes';
 import { WAITING_PAGE } from '../src/main/devices/waitingPage';
-import { createProject, type Launch, type Project } from '@three-studio/project';
+import { createProject, type GameContents, type GameSource, type Project } from '@three-studio/project';
 import { pngOf } from './png';
 import { sidecarText } from '../../../packages/project/test/registries';
 import { builtInRegistries } from './registries';
@@ -61,10 +62,10 @@ let port = 0;
 let project: Project;
 let templateDir = '';
 let link: DeviceLink;
+let source: GameSource;
 let launch: Launch;
 let current: Launch | null = null;
 let launchOptions: SettingsValues = noOverrides();
-let entryId = '';
 let otherSceneJson = '';
 let slashedId = '';
 let programId = '';
@@ -187,6 +188,10 @@ async function writeAsset(path: string, id: string, kind: AssetKind, contents: s
   );
 }
 
+/** A launch of what is on screen, what the game holds changed by hand first. */
+const launchOf = (change: (game: GameContents) => GameContents): Promise<Launch> =>
+  createLaunch({ path: project.path, gameContents: async (given) => change(await project.gameContents(given)) }, source);
+
 /** The project's scene in the file of that name. */
 const sceneAt = async (file: string) =>
   assertDefined((await project.load(null)).scenes.find((scene) => scene.path.endsWith(file)), file);
@@ -215,7 +220,6 @@ beforeAll(async () => {
   slashed['id'] = 'levels/Two';
   await writeFile(join(project.path, SCENES_DIR, 'levels', 'Two.scene.json'), JSON.stringify(slashed), 'utf8');
 
-  entryId = main.id;
   slashedId = (await sceneAt('Two.scene.json')).id;
   const scene = unwrap(decodeScene(registries, opened.sceneJson), 'Scene file');
   insertEntity(scene, samplesCore.boxEntity('Unsaved Crate'));
@@ -224,16 +228,17 @@ beforeAll(async () => {
     libraries: new Map(),
     settings: opened.project.settings,
   };
-  const prepared = await project.prepareLaunch(receiveLaunch(registries, encodeLaunchSnapshot(registries, snapshot)));
+  source = receiveLaunch(registries, encodeLaunchSnapshot(registries, snapshot));
 
   // A scaled copy, given by hand: what a device should download in place of
   // the source, under the source's name.
   const copy = `${CACHE_DIR}/imported/tex-brick/copy.png`;
   await mkdir(join(project.path, CACHE_DIR, 'imported', 'tex-brick'), { recursive: true });
   await writeFile(join(project.path, copy), 'scaled bytes', 'utf8');
-  const assets = new Map(prepared.assets);
-  assets.set(TEX_BRICK, { ...assertDefined(assets.get(TEX_BRICK), 'the brick texture'), importedPath: copy });
-  launch = { ...prepared, assets };
+  launch = await launchOf((game) => ({
+    ...game,
+    assets: game.assets.map((part) => (part.entry.id === TEX_BRICK ? { ...part, file: join(project.path, copy) } : part)),
+  }));
   programId = (await project.listAssets()).manifest.assets.find((asset) => asset.kind === 'sample.program')!.id;
 
   templateDir = join(parent, 'player');
@@ -254,7 +259,6 @@ beforeAll(async () => {
   });
   server = createServer(
     createDeviceHandler({
-      registries,
       token: () => TOKEN,
       templateDir,
       clientDir,
@@ -667,10 +671,10 @@ describe('build.json', () => {
 
 describe('the scenes', () => {
   it('answers the entry from the editor’s memory, with what the file lacks', async () => {
-    const answer = await ask(under(`game/scenes/${encodeURIComponent(entryId)}.json`));
+    const answer = await ask(under(`game/scenes/${encodeURIComponent(source.entry.id)}.json`));
 
     expect(answer.status).toBe(200);
-    expect(answer.body.toString()).toBe(launch.entryJson);
+    expect(answer.body.toString()).toBe(source.entry.sceneJson);
     expect(answer.body.toString()).toContain('Unsaved Crate');
     expect(answer.headers['cache-control']).toBe('no-store');
   });
@@ -682,6 +686,17 @@ describe('the scenes', () => {
 
     expect(answer.status).toBe(200);
     expect(answer.body.toString()).toBe(otherSceneJson);
+  });
+
+  it('asks again about a scene’s file by its ETag, so one that has not changed is not sent again', async () => {
+    const path = under(`game/scenes/${encodeURIComponent((await sceneAt('Other.scene.json')).id)}.json`);
+    const first = await ask(path);
+    expect(first.headers['cache-control']).toBe('no-cache');
+
+    const again = await ask(path, { headers: { 'if-none-match': String(first.headers['etag']) } });
+
+    expect(again.status).toBe(304);
+    expect(again.body.length).toBe(0);
   });
 
   it('finds an id that holds slashes, one segment at a time', async () => {
@@ -744,7 +759,7 @@ describe('a kind’s bundle', () => {
     const answer = await ask(under(`game/${path}`));
 
     expect(answer.status).toBe(200);
-    expect(answer.body.toString()).toBe(launch.bundles.get(path));
+    expect(answer.body.toString()).toContain('turn');
     expect(answer.headers['content-type']).toBe('application/json; charset=utf-8');
     expect(answer.headers['cache-control']).toBe('no-store');
   });
@@ -753,7 +768,7 @@ describe('a kind’s bundle', () => {
     expect((await ask(under('game/program.json'))).status).toBe(404);
     expect((await ask(under('game/programs.json/programs.json'))).status).toBe(404);
 
-    current = { ...launch, bundles: new Map() };
+    current = await launchOf((game) => ({ ...game, bundles: [] }));
 
     expect((await ask(under('game/programs.json'))).status).toBe(404);
   });

@@ -2,33 +2,22 @@ import { timingSafeEqual } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { dirname, extname, join } from 'node:path';
+import { extname, join } from 'node:path';
 import {
   BUILD_LAYOUT,
   DEVICE_BODY_LIMIT,
   DEVICE_SCREENSHOT_LIMIT,
   DEVICE_SCREENSHOT_WAIT_MS,
-  findScene,
   isDeviceId,
   isRequestId,
-  isAssetId,
-  isSceneId,
   jsonOf,
-  type AssetEntry,
-  type CoreRegistries,
   type DeviceTransport,
   type SettingsValues,
 } from '@three-studio/core';
-import {
-  companionsOf,
-  escapeAttribute,
-  insertIntoHead,
-  launchAssetPath,
-  resolveInside,
-  type Launch,
-} from '@three-studio/project';
+import { insertIntoHead, resolveInside } from '@three-studio/project';
 import { plainAddress } from './addresses';
 import type { DeviceLink } from './deviceLink';
+import type { Launch } from './launch';
 import { applyLaunchOptions } from './launchOptions';
 import { readPngSize } from './screenshots';
 import { WAITING_PAGE } from './waitingPage';
@@ -48,9 +37,9 @@ import { WAITING_PAGE } from './waitingPage';
  *   __studio/<type>            a device's message, POSTed as JSON: the one thing answered to POST
  *   __studio/screenshot?request=…   a device's frame, POSTed as the PNG itself, when asked for
  *
- * **Nothing in the project is opened from a request path.** A scene and an
- * asset are found by id, in what the launch read from disk; a model's side
- * files come from the model's own list of them. The only path taken from a
+ * **Nothing in the project is opened from a request path.** What is under
+ * `game/` is found in the launch's own table of what it named, and a model's
+ * side files in the model's own list of them. The only path taken from a
  * request is under `player/`, which is the public build output of the player,
  * and it is resolved inside that directory. The client's folder gives out
  * `client.js` and nothing else.
@@ -58,8 +47,6 @@ import { WAITING_PAGE } from './waitingPage';
 
 /** What the handler answers from, read on every request. */
 export interface DeviceRoutes {
-  /** What a model's side files are read through: the process's registries. */
-  registries: CoreRegistries;
   /**
    * The first segment of every URL answered. Read on every request rather than
    * once, so that a new link refuses the old one at once — on a connection a
@@ -91,6 +78,12 @@ export interface DeviceRoutes {
 
 export type DeviceRequestHandler = (request: IncomingMessage, response: ServerResponse) => void;
 
+/**
+ * The types a browser reads by itself: a page, a script, JSON, an image, a
+ * sound, WebAssembly. Every other file is bytes to it, and to the loaders that
+ * ask for one, which know what they asked for: no format of a module's is named
+ * here.
+ */
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -102,15 +95,6 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.webp': 'image/webp',
   '.avif': 'image/avif',
   '.gif': 'image/gif',
-  '.ktx2': 'image/ktx2',
-  '.hdr': 'image/vnd.radiance',
-  '.exr': 'image/x-exr',
-  '.glb': 'model/gltf-binary',
-  '.gltf': 'model/gltf+json',
-  '.bin': 'application/octet-stream',
-  '.obj': 'model/obj',
-  '.mtl': 'model/mtl',
-  '.fbx': 'application/octet-stream',
   '.wav': 'audio/wav',
   '.mp3': 'audio/mpeg',
   '.ogg': 'audio/ogg',
@@ -127,8 +111,8 @@ function contentType(file: string): string {
  *
  *  - `immutable`: the player's own bundle, whose file names carry their hash.
  *  - `revalidate`: a file that may change between launches but usually does
- *    not — an asset, the icon. Kept, and asked about with its ETag, so the
- *    next launch costs a 304 each rather than the whole project again.
+ *    not — a scene, an asset, the icon. Kept, and asked about with its ETag, so
+ *    the next launch costs a 304 each rather than the whole project again.
  *  - `no-store`: what a launch makes, and the page. A phone that restarts on
  *    the next launch must never be handed the last one's from its cache.
  */
@@ -244,31 +228,8 @@ function isFresh(request: IncomingMessage, etag: string): boolean {
  * nothing about the connection but its remote address.
  */
 export function createDeviceHandler(routes: DeviceRoutes): DeviceRequestHandler {
-  /*
-   * A model's side files, read once per model per launch rather than once per
-   * request: three's loader asks for each of them, and each answer would
-   * otherwise parse the whole `.gltf` again.
-   */
-  const companionLists = new WeakMap<Launch, Map<string, Promise<readonly string[]>>>();
-
-  const companionsFor = (launch: Launch, entry: AssetEntry): Promise<readonly string[]> => {
-    let lists = companionLists.get(launch);
-    if (lists === undefined) {
-      lists = new Map();
-      companionLists.set(launch, lists);
-    }
-    let list = lists.get(entry.id);
-    if (list === undefined) {
-      // A model that cannot be read names nothing, rather than failing every
-      // request for its side files.
-      list = companionsOf(routes.registries, resolveInside(launch.projectPath, entry.path)).catch(() => []);
-      lists.set(entry.id, list);
-    }
-    return list;
-  };
-
   return (request, response) => {
-    void answer(routes, companionsFor, request, response).catch((cause: unknown) => {
+    void answer(routes, request, response).catch((cause: unknown) => {
       routes.trace?.(`${request.method ?? '?'} failed: ${String(cause)}`);
       if (!response.headersSent) {
         send(request, response, 500, 'no-store', 'text/plain; charset=utf-8', 'Internal error');
@@ -281,7 +242,6 @@ export function createDeviceHandler(routes: DeviceRoutes): DeviceRequestHandler 
 
 async function answer(
   routes: DeviceRoutes,
-  companionsFor: (launch: Launch, entry: AssetEntry) => Promise<readonly string[]>,
   request: IncomingMessage,
   response: ServerResponse,
 ): Promise<void> {
@@ -359,8 +319,9 @@ async function answer(
       ? await readFile(join(routes.templateDir, 'index.html'), 'utf8')
       : WAITING_PAGE;
     // In memory, on every page: the template on disk stays the one an export
-    // copies, and a game someone publishes never carries the client.
-    const client = `<script src="__studio/client.js" data-launch="${escapeAttribute(launch?.id ?? '')}"></script>`;
+    // copies, and a game someone publishes never carries the client. A launch's
+    // id is made here, of letters and digits: nothing in it to escape.
+    const client = `<script src="__studio/client.js" data-launch="${launch?.id ?? ''}"></script>`;
     const tagged = insertIntoHead(page, client);
     if (tagged === null) throw new Error('The player page has no <head> to put the device client in.');
     trace(200);
@@ -396,48 +357,21 @@ async function answer(
   // Under `game/`, where an export puts the project, so a device runs the
   // layout a build has and the player resolves every path one way.
   if (head !== BUILD_LAYOUT.game) return notFound();
-  const [part = '', ...within] = tail;
+  const wanted = tail.join('/');
 
-  if (`${head}/${part}` === BUILD_LAYOUT.manifest && within.length === 0) {
+  if (`${head}/${wanted}` === BUILD_LAYOUT.manifest) {
     trace(200);
     const manifest = applyLaunchOptions(launch.manifest, routes.launchOptions());
     send(request, response, 200, 'no-store', 'application/json; charset=utf-8', jsonOf(manifest));
     return;
   }
-  const bundle = launch.bundles.get(tail.join('/'));
-  if (bundle !== undefined) {
-    send(request, response, 200, 'no-store', contentType(tail.join('/')), bundle);
-    return;
-  }
-  if (part === 'scenes' && within.length > 0) {
-    const name = within.join('/');
-    if (!name.endsWith('.json')) return notFound();
-    const id = name.slice(0, -'.json'.length);
-    // A name out of a URL: it is a scene's id, or it is nothing this serves.
-    if (!isSceneId(id)) return notFound();
-    // The entry is the scene on screen, unsaved edits and all, every time it
-    // is asked for: the first load, and a script that restarts the level.
-    if (id === launch.entryId) {
-      send(request, response, 200, 'no-store', 'application/json; charset=utf-8', launch.entryJson);
-      return;
-    }
-    const scene = findScene(launch.scenes, id);
-    const file = scene === undefined ? null : inside(launch.projectPath, scene.path);
-    if (file === null || !(await sendFile(request, response, file, 'no-store'))) notFound();
-    return;
-  }
-  if (part === 'assets' && within.length > 1) {
-    const [assetId, ...named] = within;
-    // A name out of a URL: it is an asset's id, or it is nothing this serves.
-    if (!isAssetId(assetId)) return notFound();
-    const entry = launch.assets.get(assetId);
-    if (entry === undefined) return notFound();
-    const wanted = named.join('/');
-    const file = await assetFile(launch, entry, wanted, companionsFor);
-    if (file === null || !(await sendFile(request, response, file, 'revalidate'))) notFound();
-    return;
-  }
-  notFound();
+  const found = await launch.find(wanted);
+  if (found === null) return notFound();
+  // From memory: the scene on screen, unsaved edits and all, every time it is
+  // asked for — the first load, and a script that restarts the level —, and
+  // what this launch compiled.
+  if ('text' in found) send(request, response, 200, 'no-store', contentType(wanted), found.text);
+  else if (!(await sendFile(request, response, found.file, 'revalidate'))) notFound();
 }
 
 /**
@@ -609,28 +543,6 @@ async function receiveScreenshot(
   response.statusCode = 204;
   response.setHeader('Cache-Control', CACHE_CONTROL['no-store']);
   response.end();
-}
-
-/**
- * The file behind `assets/<id>/<name>`, or `null`.
- *
- * The asset itself under its source's name — the scaled copy when there is
- * one, since that is what a device should download. Otherwise a side file
- * the model names, found beside the source the model was written next to,
- * never beside the copy.
- */
-async function assetFile(
-  launch: Launch,
-  entry: AssetEntry,
-  wanted: string,
-  companionsFor: (launch: Launch, entry: AssetEntry) => Promise<readonly string[]>,
-): Promise<string | null> {
-  if (`assets/${entry.id}/${wanted}` === launchAssetPath(entry)) {
-    return inside(launch.projectPath, entry.importedPath ?? entry.path);
-  }
-  if (!(await companionsFor(launch, entry)).includes(wanted)) return null;
-  const source = inside(launch.projectPath, entry.path);
-  return source === null ? null : inside(dirname(source), wanted);
 }
 
 /** `resolveInside`, with `null` for a path that would leave the directory. */

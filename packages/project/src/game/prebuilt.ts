@@ -3,13 +3,12 @@ import { dirname, join, resolve } from 'node:path';
 import { AssetError } from '../assets/assetFiles';
 
 /*
- * What `npm run build:web` makes, as the app finds it: the player an export
- * copies and the device server serves, and the client the device server adds
- * to its pages. Two folders, never one: the player's is what an export copies,
- * and a published game must not carry the client.
+ * What `npm run build:web` makes, as the app finds it: the player every game
+ * runs on, and whatever a module builds for itself.
  */
 
-interface Prebuilt {
+/** Something built before the app runs, and where to look for it. */
+export interface Prebuilt {
   /** Its folder in the app's resources, as `electron-builder.yml` ships it. */
   packaged: string;
   /** Its folder in the workspace, from the repository's root. */
@@ -48,7 +47,7 @@ export async function findPrebuilt(
   throw new AssetError(missing);
 }
 
-/** The prebuilt player. The device server serves this same player, so it finds it the same way. */
+/** The prebuilt player, which whoever delivers a game finds the same way. */
 export function findPlayer(searchRoots: readonly string[]): Promise<string> {
   return findPrebuilt(searchRoots, {
     packaged: 'player',
@@ -56,16 +55,6 @@ export function findPlayer(searchRoots: readonly string[]): Promise<string> {
     marker: 'index.html',
     missing:
       'The web player has not been built. Run `npm run build --workspace @three-studio/player`.',
-  });
-}
-
-/** The device client, which the device server adds to every page it serves. */
-export function findDeviceClient(searchRoots: readonly string[]): Promise<string> {
-  return findPrebuilt(searchRoots, {
-    packaged: 'device-client',
-    workspace: join('apps', 'player', 'dist-device'),
-    marker: 'client.js',
-    missing: 'The device client has not been built. Run `npm run build:web`.',
   });
 }
 

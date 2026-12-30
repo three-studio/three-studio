@@ -1,7 +1,7 @@
 import { BUILD_LAYOUT, type AssetEntry, type AssetKind } from '@three-studio/core';
 import type { ProjectRegistries } from '../../kinds/kindBackend';
 import { digestOf, type BuildPlan } from '../buildPlan';
-import { bundleKinds } from '../shipping';
+import { bundleKinds } from '../../game/shipping';
 import { hashedName } from './assets';
 
 export interface PlannedBundles {

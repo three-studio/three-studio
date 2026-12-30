@@ -12,7 +12,7 @@ import {
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import * as samples from '../../../test/samples/core';
-import { assembleManifest, type ManifestContents, type ShippedAsset } from '../src/build/manifest';
+import { assembleManifest, type ManifestContents, type ShippedAsset } from '../src/game/manifest';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
