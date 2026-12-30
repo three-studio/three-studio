@@ -105,7 +105,7 @@ export class ProceduralSky {
    */
   private readonly intensity = uniform(1);
 
-  private display: SkyMesh | null = null;
+  private displayed: SkyMesh | null = null;
   private captureMesh: SkyMesh | null = null;
   private generator: PMREMGenerator | null = null;
   private target: RenderTarget | null = null;
@@ -120,23 +120,19 @@ export class ProceduralSky {
   private captured: SkySettings | null = null;
 
   /**
-   * Puts the sky on this scene and writes its uniforms.
+   * The mesh the sky is seen as, with these settings: the same one each time,
+   * for whoever draws it to hang in the scene.
    *
    * @param intensity What `scene.backgroundIntensity` would have scaled. Only
    *   what is seen: the light this sky casts is scaled by
    *   `environmentIntensity`, on a capture this never touches, and applying
    *   both would count one setting twice.
    */
-  attach(scene: Scene, settings: SkySettings, intensity: number): void {
-    const mesh = (this.display ??= this.createDisplay());
+  display(settings: SkySettings, intensity: number): SkyMesh {
+    const mesh = (this.displayed ??= this.createDisplay());
     this.apply(mesh, settings);
     this.intensity.value = intensity;
-    if (mesh.parent !== scene) scene.add(mesh);
-  }
-
-  /** Takes it back off, for a scene that has stopped asking for one. */
-  detach(): void {
-    this.display?.removeFromParent();
+    return mesh;
   }
 
   /**
@@ -226,7 +222,7 @@ export class ProceduralSky {
       // `World.writeListenerFromCamera` has the same question and gives the
       // same answer; `getWorldPosition` does its `updateWorldMatrix` for us.
       // Writing into `position` is still the world position because the sky is
-      // added straight to the `Scene` — see `syncSky`.
+      // added straight to the `Scene` — see `Backdrop`.
       camera.getWorldPosition(mesh.position);
       // The scene's matrices were built at the top of `render()`, so this needs
       // saying again. It lands on this frame rather than the next because the
@@ -279,15 +275,15 @@ export class ProceduralSky {
    * binder is being torn down and nothing is rendering any more.
    */
   dispose(): void {
-    this.display?.removeFromParent();
-    this.display?.geometry.dispose();
+    this.displayed?.removeFromParent();
+    this.displayed?.geometry.dispose();
     this.captureMesh?.geometry.dispose();
-    this.display?.material.dispose();
+    this.displayed?.material.dispose();
     this.captureMesh?.material.dispose();
     this.target?.dispose();
     this.generator?.dispose();
 
-    this.display = null;
+    this.displayed = null;
     this.captureMesh = null;
     this.target = null;
     this.generator = null;

@@ -6,7 +6,9 @@ import {
   collectDescendants,
   decodeScene,
   dropSubtree,
+  firstShown,
   fixedId,
+  hierarchyOrder,
   insertEntity,
   isAncestorOf,
   linkEntity,
@@ -305,6 +307,61 @@ describe('cloning a subtree', () => {
  * hand: writing them in the shape a bug produces is the only way to know the
  * check would have caught it.
  */
+describe('the order of the Hierarchy', () => {
+  /** A hall with a lamp, itself with a bulb, and a chair; a yard with a tree. Held in another order, as a file read by id holds them. */
+  function rooms() {
+    const [hall, lamp, bulb, chair, yard, tree] = [
+      samples.boxEntity('Hall'),
+      samples.boxEntity('Lamp'),
+      samples.boxEntity('Bulb'),
+      createEntity('Chair'),
+      createEntity('Yard'),
+      samples.boxEntity('Tree'),
+    ];
+    nest(hall, nest(lamp, bulb), chair);
+    nest(yard, tree);
+    const scene = sceneWith([tree, bulb, yard, chair, lamp, hall]);
+    scene.rootOrder = [hall.entity.id, yard.entity.id];
+    return { scene, hall, lamp, bulb, chair, yard, tree };
+  }
+
+  it('is each root in turn, its children under it, whatever order the table is in', () => {
+    const { scene } = rooms();
+    const names = hierarchyOrder(scene).map((id) => scene.entities.get(id)?.name);
+    expect(names).toEqual(['Hall', 'Lamp', 'Bulb', 'Chair', 'Yard', 'Tree']);
+  });
+
+  it('ends with what no root reaches, and passes over an id the table lacks', () => {
+    const { scene, yard, tree } = rooms();
+    scene.rootOrder = [fixedId('entity', 'gone'), tree.entity.id];
+    const order = hierarchyOrder(scene);
+    expect(order[0]).toBe(tree.entity.id);
+    expect(new Set(order)).toEqual(new Set(scene.entities.keys()));
+    expect(order.indexOf(yard.entity.id)).toBeGreaterThan(0);
+  });
+
+  it('says which entity shown holds a type first', () => {
+    const { scene, hall, lamp, bulb, tree } = rooms();
+    const first = () => firstShown(scene, samples.boxType.id);
+    expect(first()).toBe(hall.entity.id);
+
+    // Another one of the type above it, and the same one once it is hidden.
+    reparentEntity(scene, tree.entity.id, null, 0);
+    expect(first()).toBe(tree.entity.id);
+    tree.entity.visible = false;
+    expect(first()).toBe(hall.entity.id);
+
+    // Everything under what is hidden is hidden with it.
+    hall.entity.visible = false;
+    expect(first()).toBeNull();
+    reparentEntity(scene, bulb.entity.id, null);
+    expect(first()).toBe(bulb.entity.id);
+    expect(lamp.entity.visible).toBe(true);
+
+    expect(firstShown(scene, samples.relayType.id)).toBeNull();
+  });
+});
+
 describe('validating a document broken by hand', () => {
   it('is silent on a sound one', () => {
     const { parent, child } = pair();

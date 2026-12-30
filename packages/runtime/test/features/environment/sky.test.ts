@@ -1,5 +1,5 @@
 import { createEnvironment } from '@three-studio/core';
-import { Group, Mesh, PerspectiveCamera, Scene } from 'three/webgpu';
+import { Group, PerspectiveCamera, Scene, type Mesh } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { ProceduralSky } from '../../../src/systems/sky';
 
@@ -12,12 +12,11 @@ import { ProceduralSky } from '../../../src/systems/sky';
  * real one, and nothing below asks for it.
  */
 
-/** The sky as it is attached: one mesh, directly on the scene. */
-function attached(): { scene: Scene; mesh: Mesh } {
+/** The sky as it is drawn: one mesh, directly in the scene. */
+function hung(): { scene: Scene; mesh: Mesh } {
   const scene = new Scene();
-  new ProceduralSky().attach(scene, createEnvironment().sky, 1);
-  const mesh = scene.children[0];
-  if (!(mesh instanceof Mesh)) throw new Error('the sky did not attach');
+  const mesh = new ProceduralSky().display(createEnvironment().sky, 1);
+  scene.add(mesh);
   return { scene, mesh };
 }
 
@@ -29,7 +28,7 @@ function draw(mesh: Mesh, scene: Scene, camera: PerspectiveCamera): void {
 
 describe('the analytic sky', () => {
   it('follows a camera sitting at the root, which is the editor’s', () => {
-    const { scene, mesh } = attached();
+    const { scene, mesh } = hung();
     const camera = new PerspectiveCamera();
     camera.position.set(8, 6, 12);
     scene.add(camera);
@@ -48,7 +47,7 @@ describe('the analytic sky', () => {
    * went on reflecting one.
    */
   it('follows a camera parented under its entity, which is play mode’s', () => {
-    const { scene, mesh } = attached();
+    const { scene, mesh } = hung();
     const container = new Group();
     container.position.set(120, 0, -45);
     const camera = new PerspectiveCamera();
@@ -63,7 +62,7 @@ describe('the analytic sky', () => {
   });
 
   it('follows a rotated rig, not just a moved one', () => {
-    const { scene, mesh } = attached();
+    const { scene, mesh } = hung();
     const container = new Group();
     container.position.set(0, 0, 50);
     container.rotation.y = Math.PI / 2;

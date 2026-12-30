@@ -273,6 +273,7 @@ export class SceneBinder {
   sync(scene: SceneDoc, dirty?: ReadonlySet<EntityId>): void {
     const ids = dirty ?? new Set([...scene.entities.keys(), ...this.reconciler.all().keys()]);
     this.draw(scene, ids);
+    this.ctx.slots.synced(scene);
     for (const drawing of this.drawings) drawing.afterSync?.(scene);
   }
 
@@ -319,11 +320,13 @@ export class SceneBinder {
   }
 
   /**
-   * Tells the drawings that what is shown changed: here for its entities, and by
-   * its world for what is above them all, a scene's root shown as it starts.
+   * Tells the slots and the drawings that what is shown changed: here for its
+   * entities, and by its world for what is above them all, a scene's root shown
+   * as it starts.
    */
   visibilityChanged(): void {
     this.visibilityMoved = false;
+    this.ctx.slots.changed();
     for (const drawing of this.drawings) drawing.visibilityChanged?.();
   }
 

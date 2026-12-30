@@ -51,16 +51,18 @@ describe('the environment', () => {
     const binder = binderOn();
     const { scene, slots } = binder.context;
     const behind = (document: SceneDoc) => {
-      scene.background = null;
+      // Spoiled in place, so that only an environment written again puts it right.
+      if (scene.background instanceof Color) scene.background.set('#ff0000');
       binder.sync(document);
       slots.apply();
       return scene.background;
     };
 
-    expect(behind(day)).toMatchObject({ isColor: true });
+    expect(behind(day)).toEqual(new Color(day.environment.background));
     // An entity edited, in the document whose environment is the same object.
-    expect(behind({ ...day, entities: new Map([[cube.entity.id, { ...cube.entity, name: 'Crate' }]]) })).toBeNull();
-    expect(behind({ ...day, environment: { ...day.environment, background: '#000011' } })).toMatchObject(new Color('#000011'));
+    const edited = { ...day, entities: new Map([[cube.entity.id, { ...cube.entity, name: 'Crate' }]]) };
+    expect(behind(edited)).toEqual(new Color('#ff0000'));
+    expect(behind({ ...day, environment: { ...day.environment, background: '#000011' } })).toEqual(new Color('#000011'));
   });
 });
 
@@ -183,6 +185,26 @@ function skies() {
     stats: () => cache.stats,
   };
 }
+
+describe('a scene lit by what is behind it', () => {
+  it('is lit by the image shown there, turned with it', async () => {
+    const { binder, land, drawn } = skies();
+    const document = skyScene(SKY_1);
+    document.environment.environmentMode = 'background';
+    document.environment.environmentTexture = null;
+    document.environment.rotation = 1;
+    binder.sync(document);
+    expect(drawn()).toEqual([expect.any(Color), null]);
+
+    await land(0);
+    const [behind, light] = drawn();
+    expect(behind).toBeInstanceOf(Texture);
+    // That very texture, not a copy of it: three prefilters a light again for each.
+    expect(light).toBe(behind);
+    const { scene } = binder.context;
+    expect([scene.backgroundRotation.y, scene.environmentRotation.y]).toEqual([1, 1]);
+  });
+});
 
 /** The same, a sky up from its first load. */
 async function underSky() {

@@ -1,5 +1,6 @@
 import type { EntityId } from '../ids';
-import type { SceneDoc } from './schema';
+import { entitiesWith } from './components';
+import type { ComponentTypeId, SceneDoc } from './schema';
 
 /*
  * `findComponent` was here, taking an `EntityDoc`. It lives in `components.ts`
@@ -8,17 +9,13 @@ import type { SceneDoc } from './schema';
  */
 
 /*
- * `visitEntities` was here, a depth-first walk from the scene roots, and it was
- * removed with no caller it ever had.
- *
- * It looked like the canonical traversal the four hand-written walks should have
- * used, and it fitted none of them: `buildRows` descends conditionally and over
+ * `hierarchyOrder`, below, looks like the one traversal every walk should use,
+ * and fits none of the others: `buildRows` descends conditionally and over
  * children *derived* from prefab expansion rather than the ones in the document,
  * `collectDescendants` starts from an id instead of the roots, `expandedChildren`
- * builds an index. Fitting all three would have meant passing in both the
- * children and the descent test, which is more ceremony than the twenty-line
- * `walk` each of them already has. Written down so it is not re-added as an
- * obvious missing piece.
+ * builds an index. Fitting all three would mean passing in both the children and
+ * the descent test, which is more ceremony than the twenty-line `walk` each of
+ * them already has.
  */
 
 /** Every descendant of `id`, excluding `id` itself, in depth-first order. */
@@ -116,4 +113,52 @@ export function entityWorldMatrixPath(scene: SceneDoc, id: EntityId): EntityId[]
     current = scene.entities.get(current)?.parent ?? null;
   }
   return path;
+}
+
+/**
+ * The scene's entities as the Hierarchy lists them, each after its parent: the
+ * roots in their order, each followed by its subtree, then whatever no root
+ * reaches, in table order. What a list still names and the scene no longer
+ * holds is passed over: see `dropSubtree`.
+ */
+export function hierarchyOrder(scene: SceneDoc): EntityId[] {
+  const order: EntityId[] = [];
+  const seen = new Set<EntityId>();
+  const stack: EntityId[] = [];
+  const from = (start: EntityId): void => {
+    stack.push(start);
+    while (stack.length > 0) {
+      const entityId = stack.pop();
+      const entity = entityId === undefined ? undefined : scene.entities.get(entityId);
+      if (entityId === undefined || entity === undefined || seen.has(entityId)) continue;
+      seen.add(entityId);
+      order.push(entityId);
+      // Reversed onto the stack, so that the first child comes off first.
+      for (let i = entity.children.length - 1; i >= 0; i -= 1) {
+        const child = entity.children[i];
+        if (child !== undefined) stack.push(child);
+      }
+    }
+  };
+  for (const root of scene.rootOrder) from(root);
+  for (const entityId of scene.entities.keys()) from(entityId);
+  return order;
+}
+
+/**
+ * The entity whose component of `type` is the one drawn, for a type a scene
+ * draws one of: the first in the Hierarchy that is shown, everything above it
+ * too. `null` when no entity shown holds one.
+ *
+ * By its place in the Hierarchy, which the person sees and sets, and which a
+ * file keeps: by age, a sky added to an entity made before the other's would
+ * take over at the next opening.
+ */
+export function firstShown(scene: SceneDoc, type: ComponentTypeId): EntityId | null {
+  const shown = entitiesWith(scene, type).filter((id) =>
+    entityWorldMatrixPath(scene, id).every((above) => scene.entities.get(above)?.visible),
+  );
+  // One, nearly always, and then nothing is walked.
+  if (shown.length < 2) return shown[0] ?? null;
+  return hierarchyOrder(scene).find((id) => shown.includes(id)) ?? null;
 }

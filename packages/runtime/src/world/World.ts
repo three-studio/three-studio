@@ -8,6 +8,7 @@ import {
   deleteComponent,
   documentsOf,
   dropSubtree,
+  hierarchyOrder,
   insertEntity,
   liveScene,
   mergeScene,
@@ -636,7 +637,7 @@ export class World {
     }
     // Each entity after its parent: a child synced before its parent's
     // container exists is hung from the root, and nothing hangs it again.
-    scene.order = treeOrder(scene.document);
+    scene.order = hierarchyOrder(scene.document);
     // Before the build, beside which it goes on, and beside what the build loads.
     scene.prepared = this.prepare(scene.document);
     scene.prepared.catch((cause: unknown) => this.giveUp(scene, cause));
@@ -730,10 +731,7 @@ export class World {
   /** The view and the slots chosen again: a scene came up, went, or was made the active one. */
   private rankScenes(): void {
     this.cameras.refresh();
-    const up = this.loaded.filter(({ started }) => started);
-    // Stable: the others stay in the order they were loaded.
-    up.sort((a, b) => Number(b === this.active) - Number(a === this.active));
-    this.slots.refresh(up.map(({ root }) => root));
+    this.slots.refresh(this.loaded, this.active);
   }
 
   /**
@@ -1240,34 +1238,6 @@ export class World {
 /** Narrow a camera the binder produced, for hosts that need the concrete type. */
 export function isPerspective(camera: Camera): camera is PerspectiveCamera {
   return camera instanceof PerspectiveCamera;
-}
-
-/**
- * The document's entities, each after its parent: the roots in their order,
- * each followed by its subtree, then whatever no root reaches, in table order.
- */
-function treeOrder(document: SceneDoc): EntityId[] {
-  const order: EntityId[] = [];
-  const seen = new Set<EntityId>();
-  const stack: EntityId[] = [];
-  const from = (start: EntityId): void => {
-    stack.push(start);
-    while (stack.length > 0) {
-      const entityId = stack.pop();
-      const entity = entityId === undefined ? undefined : document.entities.get(entityId);
-      if (entityId === undefined || entity === undefined || seen.has(entityId)) continue;
-      seen.add(entityId);
-      order.push(entityId);
-      // Reversed onto the stack, so that the first child comes off first.
-      for (let i = entity.children.length - 1; i >= 0; i -= 1) {
-        const child = entity.children[i];
-        if (child !== undefined) stack.push(child);
-      }
-    }
-  };
-  for (const root of document.rootOrder) from(root);
-  for (const entityId of document.entities.keys()) from(entityId);
-  return order;
 }
 
 export type { Object3D, OrthographicCamera };

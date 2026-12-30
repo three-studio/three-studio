@@ -14,13 +14,12 @@ import {
   FogExp2,
   LinearSRGBColorSpace,
   SRGBColorSpace,
-  type Texture,
 } from 'three/webgpu';
 import { holdTexture, type TextureHold } from './assets/holdTexture';
 import { defineDrawing, type Drawing } from './drawings';
 import type { SystemContext } from './systems/ComponentSystem';
 import { ProceduralSky } from './systems/sky';
-import type { Backdrop, ImageLight, SceneSlot, SlotClaim } from './world/slots';
+import type { Backdrop, EnvironmentLight, ImageLight, SceneSlot, SlotClaim } from './world/slots';
 import { sunOf } from './world/sun';
 
 /** The two slots an equirectangular image can fill: what is behind the scene, or what lights it. */
@@ -54,7 +53,7 @@ export class EnvironmentBinder implements Drawing {
 
   /** What it claims: the background from the first document on, the light and the fog while the document has one. */
   private background: SlotClaim<Backdrop> | null = null;
-  private light: SlotClaim<ImageLight> | null = null;
+  private light: SlotClaim<EnvironmentLight> | null = null;
   private fog: SlotClaim<Fog | FogExp2> | null = null;
 
   /** The sky the scene's sun comes from, as the last document read says; `null` before the first. */
@@ -112,77 +111,66 @@ export class EnvironmentBinder implements Drawing {
   private readonly backgroundColor = new Color();
   private linearFog: Fog | null = null;
   private exponentialFog: FogExp2 | null = null;
-  /** Built only for a scene that asks for an analytic sky; see `systems/sky`. */
+  /**
+   * Built at the first scene that asks for an analytic sky, and kept once it
+   * asks for another background: it compiles a fair-sized node program, and
+   * switching back and forth is something an author does while deciding.
+   */
   private sky: ProceduralSky | null = null;
 
   private apply(environment: EnvironmentDef): void {
     this.applied = environment;
 
-    // Which image each of the two slots wants, resolved before either is
-    // loaded: `environmentMode: 'background'` names the same asset as the sky,
-    // and naming the same asset is what gets them one shared texture and one
-    // prefiltered radiance map instead of two. See `want`.
-    const skyImage =
-      environment.backgroundMode === 'texture' ? environment.backgroundTexture : null;
-    const lightImage =
-      environment.environmentMode === 'none'
-        ? null
-        : environment.environmentMode === 'background'
-          ? skyImage
-          : environment.environmentTexture;
-
-    // Both slots are resolved whichever mode is on, so that switching to the
-    // analytic sky and back does not leave an image held by a slot nothing
-    // reads. The captures decide what is *shown*, not what is loaded.
-    this.want('background', skyImage);
-    this.want('environment', lightImage);
+    // Each slot's image is resolved whichever mode is on, so that switching to
+    // the analytic sky and back does not leave an image held by a slot nothing
+    // reads. Naming the same asset in both is what gets them one shared texture
+    // and one prefiltered radiance map instead of two. See `want`.
+    this.want('background', environment.backgroundMode === 'texture' ? environment.backgroundTexture : null);
+    this.want('environment', environment.environmentMode === 'texture' ? environment.environmentTexture : null);
     this.show(environment);
   }
 
   /** Claims the scene's slots for what is there now: at each change, and as an image lands. */
   private show(environment: EnvironmentDef): void {
     const { slots } = this.ctx;
-    const showsSky = this.syncSky(environment);
+    const { rotation, environmentMode } = environment;
+    const image = this.shown.get('background')?.hold.texture;
+    const light = this.shown.get('environment')?.hold.texture;
 
-    // One angle written into both, because a sky facing one way and reflections
-    // facing another is a bug that reads as a lighting mistake — three keeps
-    // them apart and this deliberately does not.
+    // One angle turns what is seen and the light it casts, because a sky facing
+    // one way and reflections facing another is a bug that reads as a lighting
+    // mistake — three keeps them apart and this deliberately does not.
     //
-    // But only into what is actually an image. The analytic sky is turned by
-    // its own `azimuth`, which moves the sun with it; turning the capture as
-    // well would spin the whole sky underneath the sun, from a control labelled
-    // for textures. So a scene lit by an HDRI in front of a procedural sky —
-    // which is a real arrangement — turns the HDRI and leaves the sky alone.
-    const turnsBackground = environment.backgroundMode === 'texture';
-    const turnsEnvironment =
-      environment.environmentMode === 'texture' ||
-      (environment.environmentMode === 'background' && turnsBackground);
-
+    // But only what is actually an image. The analytic sky is turned by its own
+    // `azimuth`, which moves the sun with it; turning the capture as well would
+    // spin the whole sky underneath the sun, from a control labelled for
+    // textures. So a scene lit by an HDRI in front of a procedural sky — which is
+    // a real arrangement — turns the HDRI and leaves the sky alone.
     this.background = this.put(slots.background, this.background, {
-      shown: showsSky
-        ? // Nothing to draw here: the sky is a mesh in the scene, and it covers
-          // whatever the renderer cleared to. Its blur and its intensity are
-          // properties of `scene.background`, so both go with it — see the
-          // Inspector, which stops offering them.
-          null
-        : // `Color.set` hands back the same instance, which is the point: see
-          // `backgroundColor`.
-          (this.shown.get('background')?.hold.texture ?? this.backgroundColor.set(environment.background)),
       blur: environment.backgroundBlur,
       intensity: environment.backgroundIntensity,
-      rotation: turnsBackground ? environment.rotation : 0,
+      rotation,
+      ...(environment.backgroundMode === 'sky'
+        ? {
+            shown: (this.sky ??= new ProceduralSky()).display(environment.sky, environment.backgroundIntensity),
+            casts: () => this.skyLight(environment),
+          }
+        : image
+          ? { shown: image, casts: () => ({ image, rotation }) }
+          : // `Color.set` hands back the same instance, which is the point: see
+            // `backgroundColor`.
+            { shown: this.backgroundColor.set(environment.background) }),
     });
 
-    const image =
-      environment.environmentMode === 'background' && showsSky
-        ? this.skyRadiance(environment)
-        : (this.shown.get('environment')?.hold.texture ?? null);
     this.light = this.put(
       slots.environment,
       this.light,
-      environment.environmentMode === 'none'
+      environmentMode === 'none'
         ? null
-        : { image, intensity: environment.environmentIntensity, rotation: turnsEnvironment ? environment.rotation : 0 },
+        : {
+            from: environmentMode === 'background' ? 'background' : light ? { image: light, rotation } : null,
+            intensity: environment.environmentIntensity,
+          },
     );
 
     this.fog = this.put(slots.fog, this.fog, this.fogFor(environment));
@@ -213,34 +201,11 @@ export class EnvironmentBinder implements Drawing {
     if (this.applied !== null) this.apply(this.applied);
   }
 
-  /**
-   * Puts the analytic sky on the scene, or takes it off.
-   *
-   * Built on first use rather than with the binder: a `SkyMesh` compiles a
-   * fair-sized node program, and most scenes are lit by a photograph or by
-   * nothing at all.
-   *
-   * @returns Whether the scene is showing one.
-   */
-  private syncSky(environment: EnvironmentDef): boolean {
-    if (environment.backgroundMode !== 'sky') {
-      // Detached, not freed: switching modes back and forth is something an
-      // author does while deciding, and rebuilding the mesh each time would
-      // recompile its node program. `dispose` is what actually lets it go.
-      this.sky?.detach();
-      return false;
-    }
-
-    const sky = (this.sky ??= new ProceduralSky());
-    sky.attach(this.ctx.scene, environment.sky, environment.backgroundIntensity);
-    return true;
-  }
-
-  /** The light this sky casts, captured once per change of its settings. */
-  private skyRadiance(environment: EnvironmentDef): Texture | null {
+  /** The light the analytic sky casts, captured once per change of its settings. */
+  private skyLight(environment: EnvironmentDef): ImageLight | null {
     const { renderer } = this.ctx;
-    if (renderer === null || this.sky === null) return null;
-    return this.sky.radiance(environment.sky, renderer);
+    const image = renderer === null ? null : (this.sky?.radiance(environment.sky, renderer) ?? null);
+    return image === null ? null : { image, rotation: 0 };
   }
 
   /**

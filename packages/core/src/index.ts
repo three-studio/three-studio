@@ -404,6 +404,8 @@ export {
   collectDescendants,
   cycles,
   entityWorldMatrixPath,
+  firstShown,
+  hierarchyOrder,
   isAncestorOf,
 } from './scene/query';
 
