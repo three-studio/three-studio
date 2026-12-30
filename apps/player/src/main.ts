@@ -8,11 +8,11 @@ import {
   type CoreRegistries,
   type SceneDoc,
 } from '@three-studio/core';
+import { announcePlayer } from '@three-studio/runtime/game/announce';
 import { Game } from '@three-studio/runtime/game/Game';
 import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
 import { loadBundles } from '@three-studio/runtime/assets/bundleLoader';
 import { activateRuntime, createRuntimeRegistries } from '@three-studio/runtime/registries';
-import { announce } from './announce';
 import { readBuild, readManifest } from './manifest';
 import { MODULES, loadModules } from './modules';
 import { buildResolver } from './resolver';
@@ -238,13 +238,13 @@ async function boot(): Promise<void> {
   }
 
   // Last, once the page is whole: whoever hears this may start the game at
-  // once. See `announce.ts` for who does.
-  announce({ state: 'running', backend, renderer, game, start });
+  // once. See the runtime's `announce.ts` for who does.
+  announcePlayer({ state: 'running', backend, renderer, game, start });
 }
 
 boot().catch((cause: unknown) => {
   const text = cause instanceof Error ? cause.message : String(cause);
   if (message) message.textContent = `Could not start: ${text}`;
   console.error('[studio] boot failed:', cause);
-  announce({ state: 'failed', error: text });
+  announcePlayer({ state: 'failed', error: text });
 });

@@ -1,7 +1,7 @@
 import type { Game } from '@three-studio/runtime/game/Game';
 import type { WebGPURenderer } from 'three/webgpu';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PlayerAnnouncement } from '../src/announce';
+import type { PlayerAnnouncement } from '@three-studio/runtime';
 import {
   startDeviceClient,
   type DeviceIo,

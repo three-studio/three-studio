@@ -8,9 +8,8 @@
  * tunnel, HTTPS — and reconnects on its own.
  *
  * Both ends read this one file: the main process, and the client a phone
- * runs. That is why it imports nothing — the client's bundle carries this
- * file and no other part of core, where the barrel would bring the scene
- * model, the guards and every component with it.
+ * runs. That is why it imports nothing: a bundle takes from core what it uses
+ * and all that reaches, and the client is loaded before every page.
  */
 
 export const DEVICE_PROTOCOL_VERSION = 1;

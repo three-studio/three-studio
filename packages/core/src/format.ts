@@ -1,8 +1,8 @@
 /*
  * How a size and a count are written, everywhere one is shown.
  *
- * Imports nothing: `devices/stats.ts` writes with it, and the client a phone
- * runs takes that file by its path.
+ * A leaf, as what it is written from must stay: `devices/stats.ts` writes with
+ * it, so the script a phone runs carries it.
  */
 
 const SIZES = ['kB', 'MB', 'GB'] as const;

@@ -455,11 +455,7 @@ export {
   isDeviceAddress,
   isPort,
 } from './devices/settings';
-/*
- * What a device and the server say to each other. The client a phone runs
- * imports `./devices/protocol` itself rather than this barrel, so that its
- * bundle carries that one file.
- */
+/* What a device and the server say to each other. */
 export {
   DEVICE_BODY_LIMIT,
   DEVICE_FORGET_MS,

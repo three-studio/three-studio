@@ -4,6 +4,7 @@ import {
   DEVICE_PING_MS,
   DEVICE_PROTOCOL_VERSION,
   DEVICE_STREAM_TIMEOUT_MS,
+  describeDeviceStats,
   parseServerMessage,
   type DeviceBackend,
   type DeviceHello,
@@ -15,9 +16,8 @@ import {
   type DeviceStatusReport,
   type DeviceTransport,
   type ServerMessage,
-} from '@three-studio/core/devices/protocol';
-import { describeDeviceStats } from '@three-studio/core/devices/stats';
-import type { PlayerAnnouncement } from '../announce';
+} from '@three-studio/core';
+import type { PlayerAnnouncement } from '@three-studio/runtime';
 import type { LogBatch, LogQueue } from './logQueue';
 import type { StatsView } from './overlay';
 import { createFrameWindow, readRenderer, type FrameWindow } from './stats';

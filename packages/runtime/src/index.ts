@@ -54,6 +54,9 @@ export { defineDrawing } from './drawings';
 export type { Drawing, DrawingDefinition } from './drawings';
 export { Game } from './game/Game';
 export type { GameOptions, GameView, SceneLoad, SceneSource } from './game/Game';
+/* What the page a game runs in is told: that it runs, and on what. */
+export { announcePlayer } from './game/announce';
+export type { PlayerAnnouncement } from './game/announce';
 export { ENTITY_ID_KEY, SceneBinder } from './SceneBinder';
 export type { SceneBinderOptions } from './SceneBinder';
 export { isVisibleInHierarchy } from './systems/identity';

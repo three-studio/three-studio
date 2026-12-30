@@ -233,6 +233,17 @@ function strayImports(folder: string, allowed: RegExp, imports: readonly (readon
   return imports.filter(([file, spec]) => file.startsWith(folder) && !allowed.test(spec)).map(([file, spec]) => `${file} -> ${spec}`);
 }
 
+/** The imports that take no name, and so are made for what the file does, a line each. */
+function effectImports(sources: readonly (readonly [file: string, source: string])[]): string[] {
+  return sources.flatMap(([file, source]) =>
+    parse(source, { sourceType: 'module', plugins: ['typescript'] }).program.body.flatMap((statement) =>
+      statement.type === 'ImportDeclaration' && statement.specifiers.length === 0 && statement.importKind !== 'type'
+        ? [`${file} -> ${statement.source.value}`]
+        : [],
+    ),
+  );
+}
+
 /** Every name a module's source exports, types included, in the order it does. */
 function exportedNames(source: string): string[] {
   return parse(source, { sourceType: 'module', plugins: ['typescript'] }).program.body.flatMap((statement) => {
@@ -304,6 +315,25 @@ describe('the layers keep the kernel order', () => {
     // through node_modules like any consumer's would, so a third-party import
     // here is a dependency someone else has to install.
     expect(strayImports('packages/core/src/', /^(\.|node:)/, imported)).toEqual([]);
+  });
+
+  it('reports an import made for its effect, however it is written', () => {
+    expect(
+      effectImports([
+        ['packages/core/src/a.ts', "import './register';"],
+        ['packages/core/src/b.ts', "import {} from './register';"],
+        ['packages/core/src/c.ts', "import { register } from './register';\nimport type {} from './types';\n// import './told';"],
+      ]),
+    ).toEqual(["packages/core/src/a.ts -> ./register", "packages/core/src/b.ts -> ./register"]);
+  });
+
+  it('makes no import for its effect in core, which says it has none', () => {
+    // `sideEffects: false` lets a bundler drop what a script does not use of
+    // core: a file imported for what it does would be dropped with it, unsaid.
+    const manifest: unknown = JSON.parse(readFileSync(join(repoRoot, 'packages/core/package.json'), 'utf8'));
+    expect(manifest).toMatchObject({ sideEffects: false });
+    const sources = files.map((file) => [show(file), readFileSync(file, 'utf8')] as const).filter(([file]) => file.startsWith('packages/core/src/'));
+    expect(effectImports(sources)).toEqual([]);
   });
 
   it('keeps host-api to core: its sources import nothing else', () => {

@@ -5,7 +5,7 @@ import {
   cutLogText,
   type DeviceLogLevel,
   type DeviceLogLine,
-} from '@three-studio/core/devices/protocol';
+} from '@three-studio/core';
 
 /*
  * The lines a page logged and has not sent yet, from its very first: they

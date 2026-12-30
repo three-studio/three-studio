@@ -18,8 +18,8 @@
  * read. What JSON has no word for is written out rather than lost: `undefined`,
  * `NaN`, an object's class, a cycle.
  *
- * It imports nothing, so that the device client takes this one file and not
- * the barrel, which would bring the scene model with it.
+ * It imports nothing: the script a phone runs carries it, and all it would
+ * reach.
  */
 
 /** Levels opened: an object in an object in an object. Deeper ones read `{…}`. */

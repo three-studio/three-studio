@@ -37,7 +37,6 @@ export const RECORD: ReadonlyMap<string, Counts> = new Map([
   ['apps/player/src/device/capture.ts', { as: 3 }],
   ['apps/player/src/device/main.ts', { as: 1, state: 1 }],
   ['apps/player/src/pageZoom.ts', { as: 2 }],
-  ['apps/player/test/announce.test.ts', { as: 5 }],
   ['apps/player/test/deviceClient.test.ts', { as: 4, nonNull: 1 }],
   ['apps/player/test/deviceLogQueue.test.ts', { nonNull: 4 }],
   ['apps/player/test/deviceStats.test.ts', { as: 4, nonNull: 12 }],

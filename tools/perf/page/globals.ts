@@ -1,6 +1,6 @@
 import type { EntityId } from '@three-studio/core';
+import type { PlayerAnnouncement } from '@three-studio/runtime';
 import type { SceneApi } from '@three-studio/runtime/sceneApi';
-import type { PlayerAnnouncement } from '../../../apps/player/src/announce';
 
 /*
  * The harness's own globals in the pages it drives, declared like the

@@ -7,8 +7,8 @@ import type { DeviceStats } from './protocol';
  * never disagree on what a phone just measured.
  *
  * Imports nothing but a type and `format.ts`, which imports nothing, for the
- * reason `protocol.ts` gives: the client a phone runs takes this file by its
- * path, and must not bring the rest of core with it.
+ * reason `protocol.ts` gives: the client a phone runs carries what this file
+ * reaches.
  */
 
 /** What a row and the device's overlay say, a line each. */

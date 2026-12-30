@@ -1,5 +1,4 @@
-import type { DeviceLogLevel } from '@three-studio/core/devices/protocol';
-import { formatLogArgs } from '@three-studio/core/logFormat';
+import { formatLogArgs, type DeviceLogLevel } from '@three-studio/core';
 
 /*
  * The page's console, taken as the editor's Console will show it: what the

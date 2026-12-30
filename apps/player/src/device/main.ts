@@ -1,6 +1,4 @@
-import { createId } from '@three-studio/core/ids';
-import { isDeviceId } from '@three-studio/core/devices/protocol';
-import { PLAYER_EVENT } from '../announce';
+import { createId, isDeviceId } from '@three-studio/core';
 import { captureLogs } from './capture';
 import {
   startDeviceClient,
@@ -266,7 +264,7 @@ const client = startDeviceClient(
 );
 started = client;
 
-window.addEventListener(PLAYER_EVENT, (event) => client.playerAnnounced(event.detail));
+window.addEventListener('three-studio:player', (event) => client.playerAnnounced(event.detail));
 // A phone that locked, a tab in the background, a page restored from the
 // back-forward cache, a network back: each may have left a stream that looks
 // open and is not. A page turning hidden may never run again — a phone ends

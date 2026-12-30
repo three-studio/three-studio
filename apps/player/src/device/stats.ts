@@ -2,8 +2,8 @@ import {
   DEVICE_STATS_MS,
   DEVICE_STATS_WARMUP_MS,
   type DeviceStats,
-} from '@three-studio/core/devices/protocol';
-import type { PlayerAnnouncement } from '../announce';
+} from '@three-studio/core';
+import type { PlayerAnnouncement } from '@three-studio/runtime';
 
 /*
  * What a page measures of its own frames, without the page around it: frame
