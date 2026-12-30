@@ -1,6 +1,9 @@
 import * as audioBackend from '@three-studio/audio/backend';
 import * as audioCore from '@three-studio/audio/core';
 import { activateCore } from '@three-studio/core';
+import * as devicesBackend from '@three-studio/devices/backend';
+import * as devicesCore from '@three-studio/devices/core';
+import { DEVICE_EVENTS } from '@three-studio/devices/host-api';
 import * as environmentCore from '@three-studio/environment/core';
 import { EVENTS, hearEvent, sendEvent, serveChannels, type HostEvent, type HostHandle } from '@three-studio/host-api';
 import * as particlesCore from '@three-studio/particles/core';
@@ -16,7 +19,6 @@ import { BrowserWindow, app, session as webSession, ipcMain, type IpcMainEvent }
 import { createAppData } from './appData';
 import { createAppSettings } from './appSettings';
 import { createBackendHost, serveContributed } from './backend';
-import { activateDevices } from './devices/channels';
 import { createHandlers, type CallEvent } from './ipc';
 import { handleAssetProtocol, handleImportProtocol, registerAssetScheme } from './protocol';
 import { applyContentSecurityPolicy } from './security';
@@ -62,6 +64,7 @@ void app.whenReady().then(async () => {
   // The modules' core parts too: the main process decodes scenes, and reads
   // which assets each component names for an export.
   audioCore.activate(registries);
+  devicesCore.activate(registries);
   particlesCore.activate(registries);
   render3dCore.activate(registries);
   environmentCore.activate(registries);
@@ -71,10 +74,9 @@ void app.whenReady().then(async () => {
   waterCore.activate(registries);
   activateBackend(registries);
   audioBackend.activate(registries);
+  devicesBackend.activate(registries);
   render3dBackend.activate(registries);
   scriptingBackend.activate(registries);
-  // The devices' channels are the app's own: their server lives here.
-  activateDevices(registries);
 
   // What the process remembers and the windows it shows: made here, once, and
   // handed to whatever reads them, so that no module holds either.
@@ -112,7 +114,7 @@ void app.whenReady().then(async () => {
 
   // A hidden window standing in for a phone, for the smoke harness. See
   // `followWithSmokeDevice`.
-  const smokeDevice = process.env['STUDIO_SMOKE_DEVICE'] ? followWithSmokeDevice() : null;
+  const smokeDevice = process.env['STUDIO_SMOKE_DEVICE'] ? followWithSmokeDevice(DEVICE_EVENTS.changed) : null;
 
   // Every editor window alike, by a message's wire name: the kernel's events,
   // and those the features tell.

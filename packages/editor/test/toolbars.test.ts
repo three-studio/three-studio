@@ -63,7 +63,7 @@ describe('a place', () => {
 describe('the kernel’s places', () => {
   it.each<[ToolbarPlace, string[]]>([
     ['main.centre', ['Transport']],
-    ['main.beside', ['DeviceButton']],
+    ['main.beside', []],
     ['main.end', ['BackendChip', 'LayoutButton']],
     ['edit.tools', ['ToolGroup']],
     ['edit.view', ['Gizmos', 'Grid', 'Animate in viewport', 'Stats']],

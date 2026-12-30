@@ -1,17 +1,14 @@
 import {
-  DEVICES_CATEGORY,
   EDITOR_CATEGORY,
   PROJECT_CATEGORY,
   RENDERING_CATEGORY,
   SHORTCUTS_CATEGORY,
-  devicesAddress,
   scenesLoading,
   scenesPersistent,
   shortcutsBindings,
 } from '@three-studio/core';
 import type { SettingsCategory } from '../registries';
 import { settingDrawer } from './drawer';
-import { AddressDrawer } from './drawers/AddressDrawer';
 import { LoadingSceneDrawer } from './drawers/LoadingSceneDrawer';
 import { PersistentScenesDrawer } from './drawers/PersistentScenesDrawer';
 import { ProjectPage } from './drawers/ProjectPage';
@@ -29,6 +26,5 @@ export const KERNEL_SETTINGS_CATEGORIES: readonly SettingsCategory[] = [
   },
   { id: RENDERING_CATEGORY, label: 'Rendering', scope: 'project', order: 20 },
   { id: EDITOR_CATEGORY, label: 'Editor', scope: 'application', order: 10 },
-  { id: DEVICES_CATEGORY, label: 'Devices', scope: 'application', order: 20, drawers: [settingDrawer(devicesAddress, AddressDrawer)] },
   { id: SHORTCUTS_CATEGORY, label: 'Shortcuts', scope: 'application', order: 30, drawers: [settingDrawer(shortcutsBindings, ShortcutsPage)] },
 ];

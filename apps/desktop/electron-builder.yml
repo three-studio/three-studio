@@ -28,8 +28,9 @@ asarUnpack:
 extraResources:
   - from: ../player/dist
     to: player
-  - from: ../player/dist-device
+  - from: ../../modules/devices/dist
     to: device-client
+    filter: client.js
 # Icons are generated from build/icon.svg by `npm run icons`; see the header of
 # scripts/make-icons.sh for why macOS gets its own square-cornered artwork.
 # `win` names nothing because electron-builder finds `build/icons/` by itself —

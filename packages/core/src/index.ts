@@ -131,6 +131,7 @@ export { valueLibrary, type LibraryFormat } from './assets/library';
 /* The library kinds' documents, read, written and held by kind. */
 export {
   decodeLibraries,
+  decodeLibraryTexts,
   documentsOf,
   encodeLibraries,
   heldFor,
@@ -308,7 +309,6 @@ export type { Setting, SettingScope } from './settings/setting';
 export { decodeProjectSettings, decodeSettingsJson, noOverrides, readSettings, withSetting, writeSettings } from './settings/values';
 export type { SettingsJson, SettingsValues } from './settings/values';
 export {
-  DEVICES_CATEGORY,
   EDITOR_CATEGORY,
   PROJECT_CATEGORY,
   RENDERING_CATEGORY,
@@ -413,99 +413,3 @@ export {
 export type { ListsToSweep } from './scene/graph';
 /* A running world's scene: its own copy, which its game edits through the functions above. */
 export { liveScene, mergeScene } from './scene/live';
-
-/* What a device launch runs: the editor's in-memory state, as Play would run it. */
-export {
-  decodeLaunchSnapshotJson,
-  encodeLaunchSnapshot,
-  receiveLaunch,
-} from './devices/schema';
-export type { LaunchSnapshot, LaunchSnapshotJson, ReceivedLaunch } from './devices/schema';
-/* What the main keeps of the devices, and what the device server tells a window. */
-export {
-  createDeviceToken,
-  decodeDeviceLogs,
-  decodeDeviceScreenshot,
-  decodeDeviceServerStatus,
-  decodeDevicesFile,
-  isUsableDeviceToken,
-} from './devices/schema';
-export type {
-  DeviceCertificateStatus,
-  DeviceInfo,
-  DeviceLogs,
-  DeviceScreenshot,
-  DeviceServerState,
-  DeviceServerStatus,
-  DevicesFile,
-  DeviceTransport,
-  DeviceUrl,
-  PortHolder,
-} from './devices/schema';
-/* The device server's settings: this person's, never a project's. */
-export {
-  DEFAULT_DEVICE_PORT,
-  devicesAddress,
-  devicesLaunchForceWebGL,
-  devicesLaunchMaxPixelRatio,
-  devicesLaunchStats,
-  devicesLiveReload,
-  devicesPort,
-  devicesTransport,
-  isDeviceAddress,
-  isPort,
-} from './devices/settings';
-/* What a device and the server say to each other. */
-export {
-  DEVICE_BODY_LIMIT,
-  DEVICE_FORGET_MS,
-  DEVICE_HEARTBEAT_MS,
-  DEVICE_LIMIT,
-  DEVICE_LOG_BYTES,
-  DEVICE_LOG_FLUSH_MS,
-  DEVICE_LOG_LINES,
-  DEVICE_LOG_PENDING,
-  DEVICE_LOG_RATE,
-  DEVICE_LOG_TEXT,
-  DEVICE_PING_MS,
-  DEVICE_PROTOCOL_VERSION,
-  DEVICE_RATE,
-  DEVICE_RETRY_MS,
-  DEVICE_SCREENSHOT_LIMIT,
-  DEVICE_SCREENSHOT_RATE,
-  DEVICE_SCREENSHOT_WAIT_MS,
-  DEVICE_SILENCE_MS,
-  DEVICE_STATS_MS,
-  DEVICE_STATS_RATE,
-  DEVICE_STATS_WARMUP_MS,
-  DEVICE_STREAMS_PER_DEVICE,
-  DEVICE_STREAM_TIMEOUT_MS,
-  DEVICE_TRANSPORTS,
-  conformHello,
-  conformLogMessage,
-  conformStatsReport,
-  conformStatusReport,
-  cutLogText,
-  isDeviceId,
-  isDeviceTransport,
-  isRequestId,
-  parseServerMessage,
-} from './devices/protocol';
-export type {
-  DeviceBackend,
-  DeviceHello,
-  DeviceLogLevel,
-  DeviceLogLine,
-  DeviceLogMessage,
-  DeviceMessageType,
-  DeviceState,
-  DeviceStats,
-  DeviceStatsReport,
-  DeviceStatusReport,
-  ServerMessage,
-} from './devices/protocol';
-export { describeUserAgent, deviceLabel } from './devices/userAgent';
-export type { DescribedUserAgent } from './devices/userAgent';
-/* A device's numbers in words, as its row and its own overlay both write them. */
-export { describeDeviceStats } from './devices/stats';
-export type { DescribedDeviceStats } from './devices/stats';

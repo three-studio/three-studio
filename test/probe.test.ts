@@ -833,7 +833,7 @@ describe('a module’s settings', () => {
 
   it('get a page after the kernel’s Rendering: the level a derived row, the marks the probe’s drawer, contained', () => {
     const pages = settingsPages(withProbe());
-    expect(pages.map((page) => page.label)).toEqual(['Project', 'Rendering', 'Probe', 'Editor', 'Devices', 'Shortcuts']);
+    expect(pages.map((page) => page.label)).toEqual(['Project', 'Rendering', 'Probe', 'Editor', 'Shortcuts']);
 
     const probe = pages.find((page) => page.label === 'Probe');
     const draft = draftOf({ project: noOverrides(), application: noOverrides() });

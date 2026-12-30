@@ -1,8 +1,8 @@
 /*
  * How a size and a count are written, everywhere one is shown.
  *
- * A leaf, as what it is written from must stay: `devices/stats.ts` writes with
- * it, so the script a phone runs carries it.
+ * A leaf, and to stay one: a script a page runs beside the game may write with
+ * it, and carries whatever this imports.
  */
 
 const SIZES = ['kB', 'MB', 'GB'] as const;

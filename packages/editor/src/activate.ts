@@ -6,7 +6,6 @@ import { pane as prefabInstancePane } from './components/prefabInstance/pane';
 import { KERNEL_ASSET_KIND_VIEWS } from './assets/kindViews';
 import { ASSET_COMMANDS, newFolder } from './commands/assetCommands';
 import type { Command } from './commands/command';
-import { DEVICE_COMMANDS } from './commands/deviceCommands';
 import { EDIT_COMMANDS } from './commands/editCommands';
 import { EXPORT_COMMANDS } from './commands/exportCommands';
 import { PLAY_COMMANDS } from './commands/playCommands';
@@ -28,10 +27,7 @@ import {
 } from './panels/stageItems';
 import type { EditorRegistries, ToolbarItem } from './registries';
 import { BackendChip } from './shell/BackendChip';
-import { devices } from './services/devices';
-import { DeviceButton } from './shell/DeviceButton';
 import { LayoutButton } from './shell/LayoutButton';
-import { liveReload } from './shell/liveReload';
 import { MENU_BAR, MENU_SECTIONS } from './shell/menus';
 import { KERNEL_SETTINGS_CATEGORIES } from './settings/categories';
 import { EngineVersion, SelectionCount } from './shell/StatusBar';
@@ -53,7 +49,6 @@ const COMMANDS: readonly Command[] = [
   ...PREFAB_COMMANDS,
   ...EXPORT_COMMANDS,
   ...PLAY_COMMANDS,
-  ...DEVICE_COMMANDS,
   ...PROJECT_COMMANDS,
   ...VIEW_COMMANDS,
 ];
@@ -64,7 +59,6 @@ const COMMANDS: readonly Command[] = [
  */
 const TOOLBAR_ITEMS: readonly ToolbarItem[] = [
   { id: fixedId('toolbarItem', 'transport'), place: 'main.centre', order: 10, show: { component: Transport } },
-  { id: fixedId('toolbarItem', 'devices'), place: 'main.beside', order: 10, show: { component: DeviceButton } },
   { id: fixedId('toolbarItem', 'backend'), place: 'main.end', order: 10, show: { component: BackendChip } },
   { id: fixedId('toolbarItem', 'layouts'), place: 'main.end', order: 20, show: { component: LayoutButton } },
   { id: fixedId('toolbarItem', 'tools'), place: 'edit.tools', order: 10, show: { component: ToolGroup } },
@@ -104,8 +98,6 @@ export function activateEditor(registries: EditorRegistries): Disposable {
     ...KERNEL_SETTINGS_CATEGORIES.map((category) => registries.settingsCategories.register(category)),
     ...KERNEL_PANELS.map((panel) => registries.panels.register(panel)),
     ...TRANSFORM_TOOLS.map((tool) => registries.tools.register(tool)),
-    registries.windowServices.register(devices),
-    registries.windowServices.register(liveReload),
     registries.panes.register(prefabInstancePane),
     registries.overlays.register(prefabInstanceOverlay),
     registries.icons.register(prefabInstanceIcon),

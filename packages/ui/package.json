@@ -39,8 +39,7 @@
     "prepack": "node ../../tools/packages/build.ts"
   },
   "dependencies": {
-    "lucide-react": "1.28.0",
-    "qr": "0.7.0"
+    "lucide-react": "1.28.0"
   },
   "//peerDependencies": "A second React makes hooks throw: react and react-dom are the consumer's. So is Tailwind, for who compiles the stylesheet: `styles.css` is its source, and imports it.",
   "peerDependencies": {

@@ -42,7 +42,8 @@
       "@three-studio/*/host-api": ["./modules/*/src/host-api/index.ts"],
       "@three-studio/*/runtime": ["./modules/*/src/runtime/index.ts"],
       "@three-studio/*/editor": ["./modules/*/src/editor/index.ts"],
-      "@three-studio/*/backend": ["./modules/*/src/backend/index.ts"]
+      "@three-studio/*/backend": ["./modules/*/src/backend/index.ts"],
+      "@three-studio/*/player": ["./modules/*/src/player/index.ts"]
     }
   }
 }

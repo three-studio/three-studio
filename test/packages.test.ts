@@ -81,9 +81,14 @@ function peerProblems({ folder, needs }: Manifest): string[] {
   });
 }
 
-/** What a package's `exports` leave out of its entries, or give besides them, a line each. */
-function entryProblems({ folder, exports }: Manifest, files: Files): string[] {
-  const parts = files.has('src/index.ts') ? [''] : MODULE_PARTS.filter((part) => files.has(`src/${part}/index.ts`)).map((part) => `/${part}`);
+/**
+ * What a package's `exports` leave out of its entries, or give besides them, a
+ * line each. A module's `player` part has none: it is a script a page runs, not
+ * something to import, and the module's own `build` makes it.
+ */
+function entryProblems({ folder, exports, build }: Manifest, files: Files): string[] {
+  const own = MODULE_PARTS.filter((part) => files.has(`src/${part}/index.ts`));
+  const parts = files.has('src/index.ts') ? [''] : own.filter((part) => part !== 'player').map((part) => `/${part}`);
   const wanted = new Map(parts.map((part) => [`.${part}`, { types: `./dist${part}/index.d.ts`, file: `./dist${part}/index.js` }]));
   const besides = ['./package.json', ...(files.has('src/styles.css') ? ['./styles.css'] : [])];
   return [
@@ -92,6 +97,7 @@ function entryProblems({ folder, exports }: Manifest, files: Files): string[] {
       if (given === undefined) return [`${folder}: has no entry ${entry}`];
       return given.types === types && given.file === file ? [] : [`${folder}: ${entry} gives ${given.types} and ${given.file}, not ${types} and ${file}`];
     }),
+    ...(own.includes('player') && build === undefined ? [`${folder}: has a player part, and no build script that makes it`] : []),
     ...besides.filter((entry) => !exports.has(entry)).map((entry) => `${folder}: has no entry ${entry}`),
     ...[...exports.keys()].filter((entry) => !wanted.has(entry) && !besides.includes(entry)).map((entry) => `${folder}: gives ${entry}, which it does not have`),
   ];
@@ -195,6 +201,18 @@ describe("a package's manifest", () => {
     expect(entryProblems(kit, files({ 'src/index.ts': '', 'src/menu/index.ts': '', 'src/styles.css': '' }))).toEqual([
       'packages/kit: has no entry ./styles.css',
     ]);
+  });
+
+  it('is reported when a player part has an entry, or nothing that builds it', () => {
+    const player = { types: './dist/player/index.d.ts', import: './dist/player/index.js' };
+    const parts = files({ 'src/player/index.ts': '' });
+
+    expect(entryProblems(manifest('modules/lanterns', { exports: { './player': player, './package.json': './package.json' } }), parts)).toEqual([
+      'modules/lanterns: has a player part, and no build script that makes it',
+      'modules/lanterns: gives ./player, which it does not have',
+    ]);
+    const built = { exports: { './package.json': './package.json' }, scripts: { build: 'vite build' } };
+    expect(entryProblems(manifest('modules/lanterns', built), parts)).toEqual([]);
   });
 
   it('is reported when a module brings what the app holds once, or has it bring what is its own', () => {

@@ -1,7 +1,7 @@
 import { X509Certificate } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
-import { DEVICE_EVENTS, contributedName, hearEvent, type EventTarget } from '@three-studio/host-api';
+import { contributedName, hearEvent, type ContributedEvent, type EventTarget } from '@three-studio/host-api';
 import { BrowserWindow, app } from 'electron';
 import type { Windows } from './windows';
 
@@ -107,6 +107,14 @@ async function run(win: BrowserWindow, windows: Pick<Windows, 'beginQuit'>, erro
   }
 }
 
+/** What the smoke device reads of the device server's status. */
+interface ServerStatus {
+  readonly state: string;
+  readonly urls: readonly { readonly address: string; readonly url: string }[];
+  readonly certificate: { readonly fingerprint: string } | null;
+  readonly devices: readonly { readonly state: string }[];
+}
+
 /**
  * A device of the harness's own: with `STUDIO_SMOKE_DEVICE=1`, a hidden window
  * opens on the device server's `localhost` link as soon as the server runs, so
@@ -136,9 +144,9 @@ async function run(win: BrowserWindow, windows: Pick<Windows, 'beginQuit'>, erro
  * nobody asked for from end to end.
  *
  * Told what every editor window is, and it reads the server's status there as
- * one does, through the event's decoder.
+ * one does, through the decoder of the event the root hands it.
  */
-export function followWithSmokeDevice(): EventTarget {
+export function followWithSmokeDevice(changed: ContributedEvent<ServerStatus>): EventTarget {
   let device: BrowserWindow | null = null;
   let fingerprint: string | null = null;
   const crash = process.env['STUDIO_SMOKE_DEVICE_CRASH'] === '1';
@@ -162,7 +170,7 @@ export function followWithSmokeDevice(): EventTarget {
     accepted = fingerprint;
     console.log(`[smoke device] accepted the certificate ${fingerprint.slice(0, 23)}…`);
   });
-  const follow = hearEvent(DEVICE_EVENTS.changed, (_sender: null, status) => {
+  const follow = hearEvent(changed, (_sender: null, status) => {
     fingerprint = status.certificate?.fingerprint ?? null;
     if (status.state === 'stopped') {
       if (device !== null && !device.isDestroyed()) device.destroy();
@@ -216,7 +224,7 @@ export function followWithSmokeDevice(): EventTarget {
   });
   return {
     send(name, value) {
-      if (name === contributedName(DEVICE_EVENTS.changed.name)) follow(null, value);
+      if (name === contributedName(changed.name)) follow(null, value);
     },
   };
 }

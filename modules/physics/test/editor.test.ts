@@ -64,7 +64,6 @@ describe('physics in the editor', () => {
       'Rendering',
       'Physics',
       'Editor',
-      'Devices',
       'Shortcuts',
     ]);
     expect(items('play.view')).toEqual(['physics.debug', 'play.stats']);

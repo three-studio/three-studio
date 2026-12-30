@@ -1,7 +1,6 @@
 import {
   activateCore,
   defineSetting,
-  devicesPort,
   editorSnapMove,
   editorSnapRotate,
   fixedId,
@@ -78,7 +77,6 @@ describe('the pages', () => {
       'project Project',
       'project Rendering',
       'application Editor',
-      'application Devices',
       'application Shortcuts',
     ]);
   });
@@ -109,17 +107,6 @@ describe('the pages', () => {
       '§ Memory',
       'editor.assetCache.idleBudget',
     ]);
-    expect(rowsOf(pageOf(pages, 'Devices'))).toEqual([
-      '§ Connection',
-      'devices.port',
-      'devices.transport',
-      'devices.address (drawer)',
-      '§ Launch',
-      'devices.liveReload',
-      'devices.launch.forceWebGL',
-      'devices.launch.maxPixelRatio',
-      'devices.launch.stats',
-    ]);
   });
 
   it('show a setting whose category no part registered on a page named by its id, after its group’s', () => {
@@ -135,7 +122,6 @@ describe('the pages', () => {
       'Rendering',
       'absent',
       'Editor',
-      'Devices',
       'Shortcuts',
     ]);
     expect(rowsOf(pageOf(settingsPages(own), 'absent'))).toEqual(['absent.depth']);
@@ -341,17 +327,17 @@ describe('the draft', () => {
   const fresh = () => draftOf({ project: noOverrides(), application: noOverrides() });
 
   it('keeps a refused value where it was typed, says why under its row, and holds Save', () => {
-    const draft = fresh().put(devicesPort, 70000);
-    expect(draft.shown(devicesPort)).toBe(70000);
-    expect(draft.value(devicesPort)).toBe(7700);
-    expect(draft.problem(devicesPort)).toBe('must be a whole number from 1 to 65535');
-    expect(draft.blocked).toBe('Port: must be a whole number from 1 to 65535');
-    expect(derived(devicesPort.field, draft.shown(devicesPort), draft.problem(devicesPort))).toContain(
-      'must be a whole number from 1 to 65535',
+    const draft = fresh().put(editorSnapMove, -1);
+    expect(draft.shown(editorSnapMove)).toBe(-1);
+    expect(draft.value(editorSnapMove)).toBe(0.5);
+    expect(draft.problem(editorSnapMove)).toBe('must be more than zero');
+    expect(draft.blocked).toBe('Move: must be more than zero');
+    expect(derived(editorSnapMove.field, draft.shown(editorSnapMove), draft.problem(editorSnapMove))).toContain(
+      'must be more than zero',
     );
-    const fixed = draft.put(devicesPort, 8080);
+    const fixed = draft.put(editorSnapMove, 2);
     expect(fixed.blocked).toBeNull();
-    expect(fixed.value(devicesPort)).toBe(8080);
+    expect(fixed.value(editorSnapMove)).toBe(2);
   });
 
   it('names where in a list a refusal is', () => {

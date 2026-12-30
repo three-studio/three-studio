@@ -70,9 +70,6 @@ describe('activating the editor', () => {
       'runExport',
       // play
       'play', 'playFullScreen', 'stop', 'togglePause', 'stepFrame', 'keepTuning',
-      // device
-      'launchOnDevices', 'stopDeviceServer', 'deviceServerPort', 'reclaimDevicePort', 'copyDeviceLink', 'openDevicePage',
-      'newDeviceLink', 'toggleLiveReload', 'toggleDeviceStats', 'captureDevices', 'toggleForceWebGL',
       // project, view: rows of the menus until they became commands
       'openProject', 'closeProject', 'packageProject', 'projectSettings', 'studioSettings', 'resetLayout', 'saveLayout',
       'toggleSnap', 'toggleGizmos', 'toggleGrid', 'toggleAnimated', 'toggleStats',
@@ -83,16 +80,16 @@ describe('activating the editor', () => {
     const own = createEditorRegistries();
     const activation = activateEditor(own);
 
-    expect(own.commands.values()).toHaveLength(63);
+    expect(own.commands.values()).toHaveLength(52);
     expect(own.menuBar.values()).toHaveLength(5);
-    expect(own.toolbar.values()).toHaveLength(20);
+    expect(own.toolbar.values()).toHaveLength(19);
     expect(own.panels.values()).toHaveLength(5);
     expect(own.tools.values()).toHaveLength(4);
     expect(own.worldOverlays.values()).toEqual([]);
     expect(own.drawings.values()).toEqual([]);
     expect(own.addMenu.values()).toEqual([]);
     expect(own.panes.values()).toHaveLength(1);
-    expect(own.windowServices.values()).toHaveLength(2);
+    expect(own.windowServices.values()).toEqual([]);
     expect(() => activateEditor(own)).toThrow('The command "undo" is already registered.');
 
     activation.dispose();

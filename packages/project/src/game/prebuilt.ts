@@ -1,5 +1,6 @@
-import { readdir } from 'node:fs/promises';
+import { access, readdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { AssetError } from '../assets/assetFiles';
 
 /*
@@ -15,6 +16,12 @@ export interface Prebuilt {
   workspace: string;
   /** The file that says the folder holds a build. */
   marker: string;
+  /**
+   * The file that asks, by its `import.meta.url`, when its package builds the
+   * thing for itself: installed from npm, there is neither an app's resources
+   * nor a workspace above, and what was built is in the package's own `dist/`.
+   */
+  askedFrom?: string;
   /** What to say when no folder does. */
   missing: string;
 }
@@ -24,16 +31,17 @@ export interface Prebuilt {
  *
  * Packaged it sits in the app's resources; in development it is the workspace
  * build, found by walking up from the app path so the answer does not depend on
- * which directory the dev server was started from.
+ * which directory the dev server was started from. A package that builds it for
+ * itself holds it wherever that package is.
  */
 export async function findPrebuilt(
   searchRoots: readonly string[],
-  { packaged, workspace, marker, missing }: Prebuilt,
+  { packaged, workspace, marker, askedFrom, missing }: Prebuilt,
 ): Promise<string> {
-  const candidates = searchRoots.flatMap((root) => [
-    join(root, packaged),
-    ...ancestors(root).map((dir) => join(dir, workspace)),
-  ]);
+  const candidates = [
+    ...searchRoots.flatMap((root) => [join(root, packaged), ...ancestors(root).map((dir) => join(dir, workspace))]),
+    ...(askedFrom === undefined ? [] : await ownBuild(dirname(fileURLToPath(askedFrom)))),
+  ];
 
   for (const candidate of candidates) {
     try {
@@ -56,6 +64,15 @@ export function findPlayer(searchRoots: readonly string[]): Promise<string> {
     missing:
       'The web player has not been built. Run `npm run build --workspace @three-studio/player`.',
   });
+}
+
+/** The `dist/` of the package a folder is in: beside the first `package.json` above it. */
+async function ownBuild(from: string): Promise<string[]> {
+  for (const dir of ancestors(from)) {
+    const manifest = join(dir, 'package.json');
+    if (await access(manifest).then(() => true, () => false)) return [join(dir, 'dist')];
+  }
+  return [];
 }
 
 function ancestors(from: string): string[] {

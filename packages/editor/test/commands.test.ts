@@ -27,16 +27,6 @@ import { sampledRegistries } from './registries';
 import { captureConsole, seed, testServices, seedDocuments } from './services';
 import { deleteAsset, revealAsset } from '../src/commands/assetCommands';
 import {
-  captureDevices,
-  copyDeviceLink,
-  launchOnDevices,
-  openDevicePage,
-  stopDeviceServer,
-  toggleDeviceStats,
-  toggleForceWebGL,
-  toggleLiveReload,
-} from '../src/commands/deviceCommands';
-import {
   addEmpty,
   deleteSelected,
   duplicate,
@@ -579,11 +569,6 @@ describe('the palette is a view over the registry, not a feature', () => {
     // The palette itself always can, and it is the only one here that does not
     // need a document, a project or a selection.
     expect(offered).toContain('openCommandPalette');
-    // Live reload and the launch options are settings of Three Studio's,
-    // known before the server has said anything: each toggle always acts.
-    for (const command of [toggleLiveReload, toggleDeviceStats, toggleForceWebGL]) {
-      expect(offered, command.id).toContain(command.id);
-    }
     for (const command of [
       undo,
       deleteSelected,
@@ -594,14 +579,6 @@ describe('the palette is a view over the registry, not a feature', () => {
       revealScene,
       runExport,
       deleteAsset,
-      // A launch serves the open project, and a server stops with it.
-      launchOnDevices,
-      stopDeviceServer,
-      // A link exists only while the server runs.
-      copyDeviceLink,
-      openDevicePage,
-      // A frame is a running device's, which only the server can name.
-      captureDevices,
     ]) {
       expect(offered, command.id).not.toContain(command.id);
     }

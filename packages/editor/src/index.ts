@@ -52,7 +52,7 @@ export type {
 } from './panels/hierarchyContributions';
 export type { ViewState } from './viewport/viewState';
 /* What a module's code is contained under, and the icon it hands the editor. */
-export type { Contribution, LogLine } from './services/console';
+export type { Contribution, LogLevel, LogLine } from './services/console';
 export type { Icon } from '@three-studio/ui';
 /* How an asset kind shows in the editor. */
 export type { AssetKindView, DropTarget } from './assets/kindView';

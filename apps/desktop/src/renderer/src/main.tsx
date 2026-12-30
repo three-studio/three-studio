@@ -2,6 +2,8 @@ import * as audioCore from '@three-studio/audio/core';
 import * as audioEditor from '@three-studio/audio/editor';
 import * as audioRuntime from '@three-studio/audio/runtime';
 import { activateCore } from '@three-studio/core';
+import * as devicesCore from '@three-studio/devices/core';
+import * as devicesEditor from '@three-studio/devices/editor';
 import {
   Root,
   activateEditor,
@@ -65,6 +67,7 @@ function editorRegistries(): EditorRegistries {
   const registries = createEditorRegistries();
   activateCore(registries);
   audioCore.activate(registries);
+  devicesCore.activate(registries);
   particlesCore.activate(registries);
   render3dCore.activate(registries);
   environmentCore.activate(registries);
@@ -83,6 +86,7 @@ function editorRegistries(): EditorRegistries {
   waterRuntime.activate(registries);
   activateEditor(registries);
   audioEditor.activate(registries);
+  devicesEditor.activate(registries);
   particlesEditor.activate(registries);
   render3dEditor.activate(registries);
   environmentEditor.activate(registries);

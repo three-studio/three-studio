@@ -3,12 +3,11 @@ import {
   PROJECT_FORMAT_VERSION,
   fixedId,
   type AssetEntry,
-  type DeviceServerStatus,
   type OpenProject,
   type ProjectContents,
   type ProjectFile,
 } from '@three-studio/core';
-import { DEVICE_CHANNELS, type Call, type Calls, type Channel, type HostCalls, type SceneChange } from '../src/index';
+import type { Call, Calls, Channel, HostCalls, SceneChange } from '../src/index';
 
 /*
  * One call of each channel, its arguments and its reply, as the window and the
@@ -67,21 +66,6 @@ const asset: AssetEntry = {
 };
 
 const staged = { sessionId: 's', files: [], folder: '' };
-
-export const status: DeviceServerStatus = {
-  state: 'stopped',
-  transport: 'http',
-  port: 7700,
-  requestedPort: 7700,
-  portHolder: null,
-  urls: [],
-  selectedUrl: null,
-  launch: null,
-  reachedFromNetwork: false,
-  address: null,
-  devices: [],
-  certificate: null,
-};
 
 const nothing = undefined;
 
@@ -171,25 +155,3 @@ export const samples: { readonly [G in keyof HostCalls]: SamplesOf<HostCalls[G]>
 
 /** A channel, with one call of it. */
 export type Visit = <A extends readonly unknown[], R>(channel: Channel<A, R>, sample: Call<A, R>) => void;
-
-/** One call of each channel the app contributes. Written out, since no table of the kernel's types them: a test holds that none is left out. */
-export function eachContributed(visit: Visit): void {
-  visit(DEVICE_CHANNELS.status, { args: [], reply: status });
-  visit(DEVICE_CHANNELS.start, { args: [], reply: { ...status, state: 'running' } });
-  visit(DEVICE_CHANNELS.stop, { args: [], reply: status });
-  visit(DEVICE_CHANNELS.launch, {
-    args: [
-      {
-        entry: { id: SCENE, name: 'Main', sceneJson: '{}' },
-        libraries: { 'sample.tuning': { [ASSET]: '{}' } },
-        settings: { 'rendering.shadows': false },
-      },
-    ],
-    reply: null,
-  });
-  visit(DEVICE_CHANNELS.reclaimPort, { args: [], reply: status });
-  visit(DEVICE_CHANNELS.regenerateToken, { args: [], reply: status });
-  visit(DEVICE_CHANNELS.restart, { args: ['abc12345'], reply: status });
-  visit(DEVICE_CHANNELS.screenshot, { args: ['abc12345'], reply: { path: '/shots/a.png', width: 1, height: 1, bytes: 1 } });
-  visit(DEVICE_CHANNELS.revealScreenshot, { args: ['/shots/a.png'], reply: nothing });
-}

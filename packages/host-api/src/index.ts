@@ -30,5 +30,4 @@ export type { ArgumentsDecoder, BridgeHandlers, Channel, Channels, ChannelsOf, H
 export { CHANNELS, EVENTS, noArguments, nothing, oneArgument, threeArguments, twoArguments } from './channels';
 export { createStudioBridge, type HostTransport } from './client';
 export { callHost, contributedName, listenHost, type ContributedChannel, type ContributedEvent } from './contributed';
-export { DEVICE_CHANNELS, DEVICE_EVENTS } from './devices';
 export { handleOf, hearEvent, sendEvent, serveChannels, type EventTarget, type HostHandle } from './host';

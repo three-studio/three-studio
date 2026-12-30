@@ -43,19 +43,6 @@ import { keepTunedValues, readPlayInputs } from '../src/viewport/PlaySession';
 import { sampledRegistries } from './registries';
 import { testServices, seedDocuments, watchSaves } from './services';
 import { deleteAsset, newFolder, revealAsset } from '../src/commands/assetCommands';
-import {
-  captureDevices,
-  copyDeviceLink,
-  deviceServerPort,
-  launchOnDevices,
-  newDeviceLink,
-  openDevicePage,
-  reclaimDevicePort,
-  stopDeviceServer,
-  toggleDeviceStats,
-  toggleForceWebGL,
-  toggleLiveReload,
-} from '../src/commands/deviceCommands';
 import { runExport } from '../src/commands/exportCommands';
 import {
   keepTuning,
@@ -513,17 +500,6 @@ describe('the play service', () => {
       stopCommand,
       togglePause,
       stepFrame,
-      launchOnDevices,
-      stopDeviceServer,
-      deviceServerPort,
-      reclaimDevicePort,
-      copyDeviceLink,
-      openDevicePage,
-      newDeviceLink,
-      toggleLiveReload,
-      toggleDeviceStats,
-      captureDevices,
-      toggleForceWebGL,
       revealPrefab,
       selectInstanceOwner,
       openProject,
@@ -548,7 +524,7 @@ describe('the play service', () => {
     it('are fourteen, and every other command is listed as one that does not', () => {
       const ids = writers().map(([command]) => command.id);
       expect(ids).toHaveLength(14);
-      expect(OTHERS).toHaveLength(49);
+      expect(OTHERS).toHaveLength(38);
       const all = registries.commands.values().map((command) => command.id);
       expect([...ids, ...OTHERS.map((command) => command.id)].sort()).toEqual(all.sort());
     });

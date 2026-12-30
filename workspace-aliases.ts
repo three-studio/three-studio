@@ -31,8 +31,10 @@ export const WORKSPACE_PACKAGE_NAMES = ['core', 'host-api', 'project', 'runtime'
  * A module's parts, each imported as `@three-studio/<id>/<part>`, and none
  * before one it may import. `host-api` is what the module's window and its
  * backend say to each other; `backend`, what it does in the main process.
+ * `player` is a script the player's page runs beside the game, which the module
+ * builds by itself: nothing imports it.
  */
-export const MODULE_PARTS = ['core', 'host-api', 'runtime', 'editor', 'backend'] as const;
+export const MODULE_PARTS = ['core', 'host-api', 'runtime', 'editor', 'backend', 'player'] as const;
 
 const modulesDir = fileURLToPath(new URL('./modules/', import.meta.url));
 

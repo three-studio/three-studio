@@ -54,7 +54,7 @@ samples.activate(registries);
  * Electron is why it went untested, so the handlers name none of it: the window
  * table is what they are given, and a plain one stands in for it here. Nothing
  * else is faked — these run against a real project on disk and a real session,
- * and the real writes. The devices' channels have a file of their own.
+ * and the real writes. A module's channels are its own tests' to call.
  */
 
 /** An editor window as the handlers see one: an id, a mailbox, and a grave. */
@@ -132,8 +132,7 @@ async function appFile(userData: string, name: string, content: unknown): Promis
  */
 async function desk() {
   const userData = await mkdtemp(join(tmpdir(), 'studio-ipc-prefs-'));
-  const devicesFile = await appFile(userData, 'devices.json', { version: 2, token: 'abcdefghijKLMNOPQRST01', screenshotFolders: {} });
-  const settingsFile = await appFile(userData, 'settings.json', { version: 1, settings: { 'devices.port': 7701 } });
+  const settingsFile = await appFile(userData, 'settings.json', { version: 1, settings: { 'editor.snap.scale': 0.2 } });
   const appData = createAppData(userData, () => undefined);
   const appSettings = createAppSettings(appData, registries, () => undefined);
   const playerRoots = [await playerTemplates()];
@@ -172,7 +171,7 @@ async function desk() {
 
   const { path: root } = await session.create('Races', await mkdtemp(join(tmpdir(), 'studio-ipc-')));
   table.answers.project = root;
-  return { root, invoke, served, session, userData, devicesFile, settingsFile, ...table };
+  return { root, invoke, served, session, userData, settingsFile, ...table };
 }
 
 /** The one scene the desk's project starts with. */
@@ -430,32 +429,23 @@ describe('what a window sends is refused before anything is written', () => {
     expect(readDocument(registries, prefabKind, edited, crates.id).ok).toBe(false);
   });
 
-  it('never lets a window choose the token: it is no setting, and nothing is written', async () => {
-    // The token is the one secret a phone's link carries; a script that could
-    // set it would hold a link it already knows.
-    const { invoke, devicesFile, settingsFile } = await desk();
+  it('takes no setting no part registers, nor a value its own refuses, and writes nothing then', async () => {
+    const { invoke, settingsFile } = await desk();
     await expect(
-      invoke(CHANNELS.settings.setApplication, 1, { 'devices.token': 'ZYXWVUTSRQPONMLKJIHGFEDCBA', 'devices.port': 70000 }),
-    ).rejects.toThrow(/devices\.token: is no application setting this build registers[\s\S]*devices\.port: must be a whole number from 1 to 65535/);
-    expect(await readFile(devicesFile.path, 'utf8')).toBe(devicesFile.contents);
+      invoke(CHANNELS.settings.setApplication, 1, { 'editor.secret': 'ZYXWVUTSRQ', 'editor.snap.move': -1 }),
+    ).rejects.toThrow(/editor\.secret: is no application setting this build registers[\s\S]*editor\.snap\.move: must be more than zero/);
     expect(await readFile(settingsFile.path, 'utf8')).toBe(settingsFile.contents);
   });
 
-  it('lets a window choose an address, a transport and live reload, as settings', async () => {
-    const { invoke, devicesFile, settingsFile } = await desk();
-    await invoke(CHANNELS.settings.setApplication, 1, {
-      'devices.address': '192.168.1.42',
-      'devices.transport': 'https',
-      'devices.liveReload': true,
-    });
+  it('lets a window choose settings, those it did not name kept', async () => {
+    const { invoke, settingsFile } = await desk();
+    await invoke(CHANNELS.settings.setApplication, 1, { 'editor.snap.move': 0.25, 'editor.assetCache.idleBudget': 512 });
 
     expect(JSON.parse(await readFile(settingsFile.path, 'utf8')).settings).toEqual({
       ...JSON.parse(settingsFile.contents).settings,
-      'devices.address': '192.168.1.42',
-      'devices.transport': 'https',
-      'devices.liveReload': true,
+      'editor.snap.move': 0.25,
+      'editor.assetCache.idleBudget': 512,
     });
-    expect(await readFile(devicesFile.path, 'utf8')).toBe(devicesFile.contents);
   });
 
   it('refuses layout preferences dockview could not read back, and writes nothing', async () => {

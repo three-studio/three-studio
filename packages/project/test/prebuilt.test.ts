@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { findPlayer, findPrebuilt, type Prebuilt } from '../src/game/prebuilt';
 
@@ -61,6 +62,30 @@ describe('in the workspace', () => {
 
     await expect(findPrebuilt([app], CLIENT)).rejects.toThrow('The client has not been built.');
     expect(await findPlayer([app])).toBe(join(root, 'apps', 'player', 'dist'));
+  });
+});
+
+describe('in the package that builds it', () => {
+  it('finds it beside the package’s manifest, wherever in it the file that asks is', async () => {
+    const own = join(root, 'node_modules', '@studio', 'sparks');
+    await touch(join(own, 'package.json'));
+    await touch(join(own, 'dist', 'client.js'));
+    const asking = (...below: string[]): Prebuilt => ({ ...CLIENT, askedFrom: pathToFileURL(join(own, 'dist', ...below)).href });
+
+    expect(await findPrebuilt([], asking('backend', 'index.js'))).toBe(join(own, 'dist'));
+    expect(await findPrebuilt([root], asking('chunks', 'server-1a2b.js'))).toBe(join(own, 'dist'));
+    // What the app ships comes first.
+    await touch(join(root, 'client', 'client.js'));
+    expect(await findPrebuilt([root], asking('backend', 'index.js'))).toBe(join(root, 'client'));
+  });
+
+  it('looks no further than that package', async () => {
+    await touch(join(root, 'dist', 'client.js'));
+    await touch(join(root, 'package.json'));
+    await touch(join(root, 'inner', 'package.json'));
+
+    const askedFrom = pathToFileURL(join(root, 'inner', 'src', 'server.ts')).href;
+    await expect(findPrebuilt([], { ...CLIENT, askedFrom })).rejects.toThrow('The client has not been built.');
   });
 });
 

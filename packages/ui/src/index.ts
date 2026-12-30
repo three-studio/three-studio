@@ -25,7 +25,6 @@ export {
 } from './overlays';
 export { Popover } from './Popover';
 export { ConfirmPrompt, TextPrompt, type ConfirmOptions, type TextPromptOptions } from './Prompts';
-export { QrCode } from './QrCode';
 export { Toasts, defaultDuration, type Toast, type ToastInput } from './Toasts';
 export { ToolButton, ToolSplitToggle, ToolToggle, ToolbarSeparator, toolTone } from './ToolButton';
 export { TooltipHost, tooltip, type TooltipAttributes } from './Tooltip';

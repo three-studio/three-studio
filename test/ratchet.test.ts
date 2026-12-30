@@ -53,7 +53,7 @@ const SOURCE_FILE = /\.(?:ts|tsx|mts|cts)$/;
 const DECLARATION_FILE = /\.d\.[mc]?ts$/;
 
 /** Folders a build writes, at any depth. */
-const BUILD_OUTPUTS: ReadonlySet<string> = new Set(['node_modules', 'dist', 'dist-device', 'out', 'release']);
+const BUILD_OUTPUTS: ReadonlySet<string> = new Set(['node_modules', 'dist', 'out', 'release']);
 
 /**
  * Every TypeScript file under `dir`, as its repository path and its text.
