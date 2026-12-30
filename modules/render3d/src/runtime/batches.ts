@@ -1,5 +1,5 @@
 import { assertDefined, fixedId } from '@three-studio/core';
-import { renderingBatching } from '@three-studio/render3d/core';
+import { render3dBatching } from '@three-studio/render3d/core';
 import {
   EntityObject,
   defineDrawing,
@@ -125,7 +125,7 @@ export class MeshBatcher implements Drawing {
   private dirty = false;
 
   constructor(private readonly ctx: SystemContext) {
-    this.enabled = ctx.settings.get(renderingBatching);
+    this.enabled = ctx.settings.get(render3dBatching);
   }
 
   /** Has `handle` drawn in a batch where others are like it, in place of what its mesh was built as before. */

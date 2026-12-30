@@ -640,9 +640,9 @@ describe('web export', () => {
      * register rides along, for a player that does.
      */
     const settings = {
-      'rendering.shadowMapSize': '4096',
+      'render3d.shadowMapSize': '4096',
       'rendering.antialias': false,
-      'physics.fixedRate': '120',
+      'simulation.fixedRate': '120',
       'weather.wind': { speed: 3 },
       'weather.fronts': [{ id: 'cold', name: 'Cold', ignores: ['warm'] }],
     };

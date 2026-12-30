@@ -311,12 +311,12 @@ describe('what a window sends is refused before anything is written', () => {
       'Project settings\nevil: is no project setting this build registers',
     );
     await expect(
-      invoke(CHANNELS.project.setSettings, 1, { 'build.profiles': [...buildProfiles.default, { ...buildProfiles.default[0], id: 'itch', name: 3 }] }),
-    ).rejects.toThrow('build.profiles.1.name: expected a string, found 3');
+      invoke(CHANNELS.project.setSettings, 1, { 'project-build.profiles': [...buildProfiles.default, { ...buildProfiles.default[0], id: 'itch', name: 3 }] }),
+    ).rejects.toThrow('project-build.profiles.1.name: expected a string, found 3');
     // `Object.entries` walks a string one character at a time: unchecked, this
     // once wrote four profiles into `project.json` under the ids `0`…`3`.
-    await expect(invoke(CHANNELS.project.setSettings, 1, { 'build.profiles': 'oops' })).rejects.toThrow(
-      'build.profiles: expected an array',
+    await expect(invoke(CHANNELS.project.setSettings, 1, { 'project-build.profiles': 'oops' })).rejects.toThrow(
+      'project-build.profiles: expected an array',
     );
     await expect(invoke(CHANNELS.project.setSettings, 1, 'oops')).rejects.toThrow(
       refusal(CHANNELS.project.setSettings, '[0]: expected an object of settings'),

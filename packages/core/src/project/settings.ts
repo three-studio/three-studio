@@ -59,11 +59,10 @@ export const scenesPersistent = defineSetting({
  * `onFixedUpdate` and whatever simulates. Faster is more stable and more
  * expensive.
  *
- * The world's own, though its id says physics: a game without physics steps
- * too. The id is what each project saved, and stays.
+ * The world's own, not physics': a game without physics steps too.
  */
 export const simulationFixedRate = defineSetting({
-  id: fixedId('setting', 'physics.fixedRate'),
+  id: fixedId('setting', 'simulation.fixedRate'),
   scope: 'project',
   category: PROJECT_CATEGORY,
   section: 'Simulation',
@@ -87,7 +86,7 @@ export const simulationFixedRate = defineSetting({
  * catches up.
  */
 export const simulationMaxSubsteps = defineSetting({
-  id: fixedId('setting', 'physics.maxSubsteps'),
+  id: fixedId('setting', 'simulation.maxSubsteps'),
   scope: 'project',
   category: PROJECT_CATEGORY,
   section: 'Simulation',
@@ -150,7 +149,7 @@ export function fixedStepOf(rate: (typeof simulationFixedRate)['default']): numb
  * dialog filled in from scratch each time. Kept in the project so that what a
  * build contains is reviewable in a diff and identical on another machine.
  *
- * - `id`: what `build.activeProfile` and this computer's output folders name.
+ * - `id`: what `project-build.activeProfile` and this computer's output folders name.
  * - `target`: what the build is produced for. One today; an enum rather than a
  *   boolean because both engines make the target the axis everything else
  *   hangs off — Unity switches an active platform, Unreal cooks per target.
@@ -204,7 +203,7 @@ function buildProfilesProblem(profiles: readonly BuildProfile[]): string | null 
 
 /** The project's build profiles, edited and built in Package…: no row of Project Settings. */
 export const buildProfiles = defineSetting({
-  id: fixedId('setting', 'build.profiles'),
+  id: fixedId('setting', 'project-build.profiles'),
   scope: 'project',
   category: PROJECT_CATEGORY,
   field: {
@@ -221,7 +220,7 @@ export const buildProfiles = defineSetting({
 
 /** The profile Package… opens on and an export runs. */
 export const buildActiveProfile = defineSetting({
-  id: fixedId('setting', 'build.activeProfile'),
+  id: fixedId('setting', 'project-build.activeProfile'),
   scope: 'project',
   category: PROJECT_CATEGORY,
   field: { type: 'string', label: 'Active profile', shown: false, default: DEFAULT_BUILD_PROFILE_ID },

@@ -92,7 +92,7 @@ async function documentAt(project: Project, scenePath: string): Promise<SceneDoc
 
 /** The default profile's scenes as the file holds them, read as written. */
 function profileScenes(file: ProjectFile): unknown {
-  return file.settings['build.profiles'];
+  return file.settings['project-build.profiles'];
 }
 
 describe('a scene is addressed by id, never by name or path', () => {

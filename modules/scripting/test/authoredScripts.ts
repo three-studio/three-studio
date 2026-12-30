@@ -14,7 +14,7 @@ import {
   type Libraries,
   type SceneDoc,
 } from '@three-studio/core';
-import { renderingBatching } from '@three-studio/render3d/core';
+import { render3dBatching } from '@three-studio/render3d/core';
 import { AssetCache, NULL_ASSET_RESOLVER, StudioTime, World, type RuntimeRegistries } from '@three-studio/runtime';
 import { scriptKind } from '@three-studio/scripting/core';
 import { ScriptBundle, scriptTypings, type ScriptClasses } from '@three-studio/scripting/runtime';
@@ -91,7 +91,7 @@ export async function playedLog(
     bundles: new Map([[scriptKind.id, new ScriptBundle(classes)]]),
     libraries,
     assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-    settings: settingsWith([renderingBatching, false]),
+    settings: settingsWith([render3dBatching, false]),
     element: standInCanvas().element,
   });
   try {

@@ -3,7 +3,7 @@ import {
   createCameraEntity,
   createLight,
   createLightEntity,
-  renderingShadowMapSize,
+  render3dShadowMapSize,
   type LightComponent,
 } from '@three-studio/render3d/core';
 import { AssetCache, NULL_ASSET_RESOLVER, SceneBinder, SunService, sunOf } from '@three-studio/runtime';
@@ -48,7 +48,7 @@ const PROJECTOR = fixedId('entity', 'projector');
 
 /** What a light is mounted with: a map of 1024 for each shadow, and no file unless a test gives it one. */
 function context(assets = new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 })) {
-  const ctx = drawnContext(registries, { assets, settings: settingsWith([renderingShadowMapSize, '1024']) });
+  const ctx = drawnContext(registries, { assets, settings: settingsWith([render3dShadowMapSize, '1024']) });
   return { ctx, arena: ctx.arena };
 }
 
@@ -280,7 +280,7 @@ describe('the light system', () => {
 
 /** A binder with this scene synced, gone with the test. */
 function bound(...templates: readonly EntityTemplate[]): SceneBinder {
-  const binder = new SceneBinder(binderOptions(registries, { settings: settingsWith([renderingShadowMapSize, '1024']) }));
+  const binder = new SceneBinder(binderOptions(registries, { settings: settingsWith([render3dShadowMapSize, '1024']) }));
   onTestFinished(() => binder.dispose());
   binder.sync(sceneWith(templates));
   return binder;

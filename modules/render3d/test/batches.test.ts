@@ -13,7 +13,7 @@ import {
   createMeshComponent,
   createMeshEntity,
   materialKind,
-  renderingBatching,
+  render3dBatching,
   type MaterialDef,
 } from '@three-studio/render3d/core';
 import {
@@ -47,7 +47,7 @@ const STEP = 1 / 60;
 
 /** A binder for a project that batches, which is what the setting defaults to, or for one that does not. */
 function batching(on = true): SceneBinder {
-  const binder = new SceneBinder(binderOptions(registries, { settings: settingsWith([renderingBatching, on]) }));
+  const binder = new SceneBinder(binderOptions(registries, { settings: settingsWith([render3dBatching, on]) }));
   onTestFinished(() => binder.dispose());
   return binder;
 }
@@ -552,7 +552,7 @@ function optionsFor(templates: readonly EntityTemplate[]): EditWorldOptions {
     document: sceneWith(templates),
     registries,
     assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-    settings: settingsWith([renderingBatching, true]),
+    settings: settingsWith([render3dBatching, true]),
   };
 }
 

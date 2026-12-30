@@ -3,8 +3,8 @@ import { RENDERING_CATEGORY, defineSetting, fixedId } from '@three-studio/core';
 /* What a project says of its shadows and its batches: the last rows of the Rendering page, under the kernel's own. */
 
 /** Per light. Square, powers of two; 4096 is four times the memory of 2048. */
-export const renderingShadowMapSize = defineSetting({
-  id: fixedId('setting', 'rendering.shadowMapSize'),
+export const render3dShadowMapSize = defineSetting({
+  id: fixedId('setting', 'render3d.shadowMapSize'),
   scope: 'project',
   category: RENDERING_CATEGORY,
   hint: 'Per light. 4096 is four times the memory of 2048.',
@@ -32,8 +32,8 @@ export const renderingShadowMapSize = defineSetting({
  * a shadow — see `MeshBatcher`. A viewport that batches while the game does not
  * shows something the game will not do.
  */
-export const renderingBatching = defineSetting({
-  id: fixedId('setting', 'rendering.batching'),
+export const render3dBatching = defineSetting({
+  id: fixedId('setting', 'render3d.batching'),
   scope: 'project',
   category: RENDERING_CATEGORY,
   hint: 'Draws what stays still as one mesh per material.',

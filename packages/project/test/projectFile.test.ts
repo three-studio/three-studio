@@ -103,11 +103,11 @@ describe('a project file', () => {
   it('is refused at open for a setting its registered setting refuses, naming where it sits', async () => {
     const { root, file } = await created();
     await rewritten(file, (project) => {
-      project['settings'] = { 'build.profiles': [...buildProfiles.default, { ...buildProfiles.default[0], id: 'itch', name: 3 }] };
+      project['settings'] = { 'project-build.profiles': [...buildProfiles.default, { ...buildProfiles.default[0], id: 'itch', name: 3 }] };
     });
 
     await expect(openProject(host, root)).rejects.toThrow(
-      [file, 'settings.build.profiles.1.name: expected a string, found 3'].join('\n'),
+      [file, 'settings.project-build.profiles.1.name: expected a string, found 3'].join('\n'),
     );
   });
 

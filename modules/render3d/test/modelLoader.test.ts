@@ -1,5 +1,5 @@
 import { assertDefined, createEntity, fixedId, type AssetId, type EntityId, type SceneDoc } from '@three-studio/core';
-import { modelKind, modelType, renderingBatching } from '@three-studio/render3d/core';
+import { modelKind, modelType, render3dBatching } from '@three-studio/render3d/core';
 import { holdModel, modelShape } from '@three-studio/render3d/runtime';
 import { AssetCache, SceneBinder } from '@three-studio/runtime';
 import { Mesh, MeshStandardMaterial, type BufferGeometry, type Object3D, type Texture } from 'three/webgpu';
@@ -233,7 +233,7 @@ describe('two worlds on one cache', () => {
   /** A world drawing a scene, as the edit view's binder or Play's would. */
   async function world(cache: AssetCache, scene: SceneDoc): Promise<SceneBinder> {
     const binder = new SceneBinder(
-      binderOptions(registries, { assets: cache, settings: settingsWith([renderingBatching, false]) }),
+      binderOptions(registries, { assets: cache, settings: settingsWith([render3dBatching, false]) }),
     );
     binder.sync(scene);
     await binder.whenLoaded();

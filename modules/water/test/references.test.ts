@@ -7,7 +7,7 @@ import {
   type SceneDoc,
   type Vec3,
 } from '@three-studio/core';
-import { createLightEntity, createMeshComponent, renderingBatching } from '@three-studio/render3d/core';
+import { createLightEntity, createMeshComponent, render3dBatching } from '@three-studio/render3d/core';
 import {
   AssetCache,
   NULL_ASSET_RESOLVER,
@@ -71,7 +71,7 @@ function options(document: SceneDoc, definitions: readonly SubsystemDefinition[]
     document,
     registries: { ...registries, subsystems: subsystemsOf(definitions) },
     assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-    settings: settingsWith([renderingBatching, false]),
+    settings: settingsWith([render3dBatching, false]),
   };
 }
 

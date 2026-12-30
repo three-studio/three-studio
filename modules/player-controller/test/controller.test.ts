@@ -8,7 +8,7 @@ import {
 } from '@three-studio/physics/core';
 import { PhysicsWorld } from '@three-studio/physics/runtime';
 import { playerControllerType } from '@three-studio/player-controller/core';
-import { renderingBatching } from '@three-studio/render3d/core';
+import { render3dBatching } from '@three-studio/render3d/core';
 import { Input, SceneBinder } from '@three-studio/runtime';
 import { Euler, Object3D } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
@@ -126,7 +126,7 @@ async function rigWith(gravity: Vec3, startY: number): Promise<Rig> {
 
   const scene: SceneDoc = sceneWith([ground, player]);
   const registries = gameRegistries();
-  const binder = new SceneBinder(binderOptions(registries, { settings: settingsWith([renderingBatching, false]) }));
+  const binder = new SceneBinder(binderOptions(registries, { settings: settingsWith([render3dBatching, false]) }));
   binder.sync(scene);
   onTestFinished(() => binder.dispose());
 

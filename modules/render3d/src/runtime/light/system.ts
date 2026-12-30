@@ -1,5 +1,5 @@
 import type { Disposable, EntityId, Hex } from '@three-studio/core';
-import { renderingShadowMapSize, type LightComponent } from '@three-studio/render3d/core';
+import { render3dShadowMapSize, type LightComponent } from '@three-studio/render3d/core';
 import {
   ComponentSystem,
   ENTITY_ID_KEY,
@@ -262,7 +262,7 @@ function applyShadow(light: Light, def: LightComponent, ctx: SystemContext): voi
   light.castShadow = def.castShadow;
   batchesOf(ctx).castShadow(light, def.castShadow);
   const { shadow } = light;
-  const size = Number(ctx.settings.get(renderingShadowMapSize));
+  const size = Number(ctx.settings.get(render3dShadowMapSize));
   shadow.mapSize.set(size, size);
   shadow.bias = def.shadow.bias;
   shadow.normalBias = def.shadow.normalBias;

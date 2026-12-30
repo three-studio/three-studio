@@ -1322,6 +1322,21 @@ describe("the names in a project's files", () => {
       ...registries.settings.values().flatMap(({ id, field }) => referenceNameProblems('settings', { [id]: field })),
     ]).toEqual([]);
   });
+
+  /*
+   * A setting is saved under its id, so its owner's name is in the project's
+   * file for good. One that changed hands kept the id of whoever had it first,
+   * and nothing in the file told which module to install.
+   */
+  it("finds a module's settings under its own name", async () => {
+    const strays: string[] = [];
+    for (const { id } of modulesOnDisk().filter(({ parts }) => parts.includes('core'))) {
+      const registries = createCoreRegistries();
+      await activateCoreOf(id, registries);
+      strays.push(...registries.settings.values().flatMap((setting) => (setting.id.startsWith(`${id}.`) ? [] : [`${id}: ${setting.id}`])));
+    }
+    expect(strays).toEqual([]);
+  });
 });
 
 // ------------------------------------------------------------ the editor's stores

@@ -1,6 +1,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   activateCore,
+  buildActiveProfile,
   buildProfiles,
   createCoreRegistries,
   defineSetting,
@@ -88,17 +89,23 @@ describe('the settings a file holds', () => {
   it('reads a value by what its setting says of it whole, past its field', () => {
     const core = createCoreRegistries();
     activateCore(core);
-    const { refused } = readSettings(core, 'project', { 'build.profiles': [] }, []);
-    expect(refused).toMatchObject([{ path: ['build.profiles'], message: 'expected at least one profile, found none' }]);
+    const { refused } = readSettings(core, 'project', { 'project-build.profiles': [] }, []);
+    expect(refused).toMatchObject([{ path: ['project-build.profiles'], message: 'expected at least one profile, found none' }]);
   });
 
-  it('reads the fixed step under the ids projects saved it by, though it is the kernel’s', () => {
+  it('reads the fixed step and the build under their owners’ names', () => {
     const core = createCoreRegistries();
     activateCore(core);
-    const saved = { 'physics.fixedRate': '120', 'physics.maxSubsteps': 8 };
+    const saved = {
+      'simulation.fixedRate': '120',
+      'simulation.maxSubsteps': 8,
+      'project-build.profiles': [{ ...buildProfiles.default[0], id: 'itch' }],
+      'project-build.activeProfile': 'itch',
+    };
     const { values, refused } = readSettings(core, 'project', saved, ['settings']);
     expect(refused).toEqual([]);
     expect([values.get(simulationFixedRate), values.get(simulationMaxSubsteps)]).toEqual(['120', 8]);
+    expect([values.get(buildProfiles).map(({ id }) => id), values.get(buildActiveProfile)]).toEqual([['itch'], 'itch']);
   });
 
   it('reads the persistent scenes as scene ids, in order, refusing an item that is none at its index', () => {

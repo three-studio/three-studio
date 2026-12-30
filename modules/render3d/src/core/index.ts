@@ -9,7 +9,7 @@ import { meshType } from './mesh';
 import type { MeshComponent } from './mesh/schema';
 import { modelType } from './model';
 import type { ModelComponent } from './model/schema';
-import { renderingBatching, renderingShadowMapSize } from './settings';
+import { render3dBatching, render3dShadowMapSize } from './settings';
 import { starter } from './starter';
 
 /*
@@ -43,13 +43,13 @@ export function activate(registries: CoreRegistries): Disposable {
     registries.importers.register(new ObjImporter()),
     registries.importers.register(new MaterialImporter()),
     registries.importers.register(new ShaderImporter()),
-    registries.settings.register(renderingShadowMapSize),
-    registries.settings.register(renderingBatching),
+    registries.settings.register(render3dShadowMapSize),
+    registries.settings.register(render3dBatching),
     registries.starters.register(starter),
   ]);
 }
 
-export { cameraType, lightType, materialKind, meshType, modelKind, modelType, renderingBatching, renderingShadowMapSize, shaderKind };
+export { cameraType, lightType, materialKind, meshType, modelKind, modelType, render3dBatching, render3dShadowMapSize, shaderKind };
 export { createCamera, createCameraEntity } from './camera/defaults';
 export type { CameraComponent, CameraProjection } from './camera/schema';
 export { createGeometry, geometryField, restingOffsetY, type GeometryDef, type GeometryKind } from './geometry';

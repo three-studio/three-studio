@@ -1,7 +1,7 @@
 import { assertDefined, createEntity, fixedId, type EntityId, type EntityTemplate } from '@three-studio/core';
 import { colliderType, createJointMotion, rigidBodyType } from '@three-studio/physics/core';
 import { physicsOf, type Collision } from '@three-studio/physics/runtime';
-import { createGeometry, createMeshComponent, modelType, renderingBatching } from '@three-studio/render3d/core';
+import { createGeometry, createMeshComponent, modelType, render3dBatching } from '@three-studio/render3d/core';
 import { AssetCache, Behaviour, StudioTime, World } from '@three-studio/runtime';
 import { BoxGeometry, Mesh } from 'three/webgpu';
 import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -437,7 +437,7 @@ describe('a mesh Collider of a model', () => {
     time: new StudioTime(),
     registries,
     assets: new AssetCache(registries, { resolver: MODEL_FILES, idleBudgetBytes: 0 }),
-    settings: settingsWith([renderingBatching, false]),
+    settings: settingsWith([render3dBatching, false]),
   });
 
   it('is built again from the model’s meshes when they land after it was mounted', async () => {

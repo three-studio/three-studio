@@ -6,8 +6,8 @@ import {
   createMeshEntity,
   materialKind,
   modelType,
-  renderingBatching,
-  renderingShadowMapSize,
+  render3dBatching,
+  render3dShadowMapSize,
 } from '@three-studio/render3d/core';
 import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
 import { NULL_ASSET_RESOLVER, type AssetResolver } from '@three-studio/runtime/assets/AssetResolver';
@@ -66,7 +66,7 @@ function shared(resolver: AssetResolver = NULL_ASSET_RESOLVER, ...overrides: rea
   return {
     registries,
     assets: new AssetCache(registries, { resolver, idleBudgetBytes: 0 }),
-    settings: settingsWith([renderingShadowMapSize, '4096'], ...overrides),
+    settings: settingsWith([render3dShadowMapSize, '4096'], ...overrides),
     libraries: new Map([held(materialKind, new Map([[BRASS, createMaterial('#b58a3c')]]))]),
   };
 }
@@ -121,8 +121,8 @@ describe('the edit view and Play project a scene the same way', () => {
     // written separately in two files, one of them commented as the opposite of
     // what it did — they agreed by accident, and nothing would have said so
     // when they stopped.
-    const view = digestOf((await edited(scene, shared(undefined, [renderingBatching, true]))).world);
-    const running = digestOf(await played(scene, shared(undefined, [renderingBatching, false])));
+    const view = digestOf((await edited(scene, shared(undefined, [render3dBatching, true]))).world);
+    const running = digestOf(await played(scene, shared(undefined, [render3dBatching, false])));
 
     expect({ ...view, overlays: [] }).not.toEqual(running);
 
