@@ -57,8 +57,8 @@ const newGesture = (): string => crypto.randomUUID();
 export class PaneBinder {
   readonly pane: Pane;
   private readonly fields: BoundField[] = [];
-  /** The rows that tune the running game, which `setReadOnly` leaves enabled. */
-  private readonly tunable = new Set<BladeApi>();
+  /** The rows `setReadOnly` leaves enabled: see `leaveEnabled`. */
+  private readonly leftEnabled = new Set<BladeApi>();
   /** Moved on when a gesture ends so the next one opens a new undo entry. */
   private gestures = newGesture();
   /** True while a change originates from this pane, to suppress self-refresh. */
@@ -167,7 +167,7 @@ export class PaneBinder {
     };
 
     const blade = folder.addBinding(holder, 'value', params);
-    if (spec.tunable === true) this.tunable.add(blade);
+    if (spec.tunable === true) this.leaveEnabled(blade);
     blade.on('change', (event) => {
       // A change raised by `refresh()` is the source talking back, not the
       // user; acting on it would also bump the coalescing generation.
@@ -187,6 +187,15 @@ export class PaneBinder {
     });
 
     this.track(holder, read);
+  }
+
+  /**
+   * Leaves a row in use while the game runs, when `setReadOnly` greys the
+   * others: one that writes nothing of the document, which the lock is about.
+   * A tunable field's, which tunes the running game, or a button that selects.
+   */
+  leaveEnabled(blade: BladeApi): void {
+    this.leftEnabled.add(blade);
   }
 
   /**
@@ -220,15 +229,12 @@ export class PaneBinder {
    * asset slots, buttons, monitors. And a disabled blade takes no pointer at all
    * (`.tp-v-disabled { pointer-events: none }`), so a greyed slider cannot be
    * dragged by its knob either.
-   *
-   * But a tunable row: it tunes the running game, and the document is not what
-   * it writes (the play service tunes it).
    */
   setReadOnly(readOnly: boolean): void {
     const walk = (blades: readonly BladeApi[]): void => {
       for (const blade of blades) {
         if (blade instanceof FolderApi) walk(blade.children);
-        else blade.disabled = readOnly && !this.tunable.has(blade);
+        else blade.disabled = readOnly && !this.leftEnabled.has(blade);
       }
     };
     walk(this.pane.children);

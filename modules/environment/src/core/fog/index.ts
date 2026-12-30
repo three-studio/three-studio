@@ -11,4 +11,5 @@ export const fogType = defineComponent({
   runtime: true,
   addable: true,
   placeable: () => false,
+  onePerScene: true,
 });

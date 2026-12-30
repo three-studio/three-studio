@@ -11,4 +11,5 @@ export const environmentLightType = defineComponent({
   runtime: true,
   addable: true,
   placeable: () => false,
+  onePerScene: true,
 });

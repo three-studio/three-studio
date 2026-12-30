@@ -16,13 +16,14 @@ import { revertEntityOverride } from '../commands/prefabCommands';
 import { addComponentWithDependencies } from '../commands/sceneCommands';
 import { InspectorBinding, inspectorSignature } from '../inspector/buildInspector';
 import type { AssetFieldActions } from '../inspector/assetField';
+import { sceneSignature } from '../inspector/scenePane';
 import { selectLibraries } from '../services/assets';
 import { selectSceneName } from '../services/project';
 import {
   selectComponentRevision,
   selectContent,
-  selectPrefabOpen,
   selectSelection,
+  selectStructureRevision,
 } from '../services/documents';
 import { useRegistries } from '../registriesContext';
 import { useContributedStores, useServices } from '../servicesContext';
@@ -77,10 +78,11 @@ function EntityInspector({ actions }: { actions: AssetFieldActions }) {
   const services = useServices();
   const { documents } = services;
   const selection = useStore(documents.store, selectSelection);
-  // The scene pane leaves out the scene's Name while a prefab is open, so
-  // opening or leaving one changes its shape. It was rebuilt then only because
-  // the selection happened to change identity on the way.
-  const prefabOpen = useStore(documents.store, selectPrefabOpen);
+  // With nothing selected, the pane names the entities that hold what the scene
+  // draws one of, and goes while a prefab is open. Nothing else here moves when
+  // one of them is renamed, hidden or moved in the Hierarchy, nor when a prefab
+  // is opened or left.
+  const structureRevision = useStore(documents.store, selectStructureRevision);
   // The scene pane's Name reads the window's entry in the scene list, not the
   // document — the file name is the name — so nothing else here moves when Save
   // As or Rename Scene… changes it, and the field went on naming the scene the
@@ -166,7 +168,7 @@ function EntityInspector({ actions }: { actions: AssetFieldActions }) {
   // With nothing selected the pane is the scene's own — Blender's Scene tab —
   // so what decides a rebuild is the scene's, not an entity's.
   const signature = useMemo(() => {
-    if (selection.length === 0) return prefabOpen ? 'prefab' : 'scene';
+    if (selection.length === 0) return sceneSignature(registries, documents);
     if (entityId !== undefined) {
       return `${inspectorSignature(registries, services, entityId)}#${assetRevision}`;
     }
@@ -189,7 +191,7 @@ function EntityInspector({ actions }: { actions: AssetFieldActions }) {
     services,
     selection,
     entityId,
-    prefabOpen,
+    structureRevision,
     entity,
     contributed,
     assetRevision,

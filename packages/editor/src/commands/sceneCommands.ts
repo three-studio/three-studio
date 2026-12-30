@@ -6,6 +6,7 @@ import {
   createEntity,
   deleteComponent,
   findComponentById,
+  firstShown,
   insertEntity,
   putComponent,
   removeSubtrees,
@@ -13,6 +14,7 @@ import {
   renameEntityReferences,
   reparentEntity as reparentInScene,
   setComponentsOf,
+  type ComponentDefinition,
   type ComponentDoc,
   type ComponentId,
   type ComponentTypeId,
@@ -424,6 +426,36 @@ export function addComponentWithDependencies(documents: DocumentsService, regist
     if (!draft.entities.has(id)) return;
     for (const component of components) putComponent(draft, id, component);
   });
+}
+
+/**
+ * Adds one of a type a scene draws one of, to a scene that draws none, and
+ * selects its entity: the one that already holds another such type, so that
+ * what surrounds a scene stands in one place, its fog with its sky. An entity
+ * of its own where there is none, or where that one is locked, a prefab's, or
+ * holds what the type cannot sit beside.
+ */
+export function addOnePerScene(documents: DocumentsService, registries: CoreRegistries, { id: type, label }: ComponentDefinition): void {
+  const { scene } = documents.expanded();
+  const toAdd = (entityId: EntityId): readonly ComponentDoc[] | null =>
+    componentsToAdd(registries, { scene, entityId, type, held: componentsOf(registries, documents.content(), entityId) });
+
+  const beside = registries.components
+    .values()
+    .flatMap((other) => (other.onePerScene ? (firstShown(scene, other.id) ?? []) : []))
+    .find((id) => scene.entities.get(id)?.locked === false && splitInstancedId(id) === null && toAdd(id) !== null);
+  const apart = createEntity(label);
+  const id = beside ?? apart.entity.id;
+  const components = toAdd(id);
+  if (components === null) return;
+  documents.mutate(
+    `Add ${label}`,
+    (draft) => {
+      if (beside === undefined) insertEntity(draft, apart);
+      for (const component of components) putComponent(draft, id, component);
+    },
+    { select: [id] },
+  );
 }
 
 export function removeComponent(documents: DocumentsService, id: EntityId, componentId: ComponentId): void {

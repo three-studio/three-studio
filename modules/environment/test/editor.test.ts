@@ -1,6 +1,10 @@
 import { skyType } from '@three-studio/environment/core';
 import { expect, it } from 'vitest';
+import { sceneRows } from '../../../packages/editor/src/inspector/scenePane';
 import { addMenuGroups } from '../../../packages/editor/src/shell/addMenu';
+import { sceneWith } from '../../../packages/core/test/fixtures';
+import { testServices } from '../../../packages/editor/test/services';
+import { surrounding } from './scenes';
 import { windowRegistries } from './windowRegistries';
 
 const registries = windowRegistries();
@@ -15,6 +19,24 @@ it('is offered under one Environment, an entity of its name for each of the thre
     ['Sky', ['sky']],
     ['Environment Light', ['environmentLight']],
     ['Fog', ['fog']],
+  ]);
+});
+
+it('is what the Inspector shows of a scene, one of each, and nothing else', () => {
+  const { documents } = testServices({ registries });
+  documents.load(sceneWith([surrounding('Outside', { sky: skyType.create().source })]));
+  const shown = () => sceneRows(registries, documents).map(({ label, title }) => [label, title]);
+  expect(shown()).toEqual([
+    ['Sky', 'Outside'],
+    ['Environment Light', 'Add'],
+    ['Fog', 'Add'],
+  ]);
+
+  sceneRows(registries, documents).at(-1)?.run();
+  expect(shown()).toEqual([
+    ['Sky', 'Outside'],
+    ['Environment Light', 'Add'],
+    ['Fog', 'Outside'],
   ]);
 });
 

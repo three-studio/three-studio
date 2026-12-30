@@ -11,4 +11,5 @@ export const skyType = defineComponent({
   runtime: true,
   addable: true,
   placeable: () => false,
+  onePerScene: true,
 });

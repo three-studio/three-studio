@@ -113,6 +113,12 @@ export interface ComponentDefinition<C extends Component<string, object> = Compo
   /** Whether an entity may hold several: a body's colliders, an entity's scripts. Else one at most. */
   readonly multiple: boolean;
   /**
+   * Whether a scene draws one of them, however many it holds: the first in the
+   * Hierarchy that is shown (`firstShown`), which is what the type's system
+   * claims a slot by. The Inspector then says which, with nothing selected.
+   */
+  readonly onePerScene: boolean;
+  /**
    * Whether this component goes with the drawing when its entity's drawing
    * passes to other entities — Unpack Model's pieces — a copy to each piece
    * that draws, rather than staying with the entity. A fact about the
@@ -241,6 +247,8 @@ export function defineComponent<const Id extends string, const S extends Schema>
   readonly excludes?: readonly ComponentTypeId[];
   /** Left out, an entity holds one at most. */
   readonly multiple?: boolean;
+  /** Left out, a scene draws every one it holds. */
+  readonly onePerScene?: boolean;
   /** Left out, a component of the type stays with its entity. */
   readonly followsDrawing?: (component: Component<Id, Infer<S>>) => boolean;
   /** Left out, it comes with no asset. */
@@ -281,6 +289,7 @@ export function defineComponent<const Id extends string, const S extends Schema>
     requires: description.requires ?? [],
     excludes: description.excludes ?? [],
     multiple: description.multiple ?? false,
+    onePerScene: description.onePerScene ?? false,
     followsDrawing: description.followsDrawing ?? (() => false),
     comesWith: description.comesWith ?? (() => false),
     decode,

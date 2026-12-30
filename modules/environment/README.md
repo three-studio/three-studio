@@ -31,8 +31,8 @@ environmentRuntime.activate(registries);
 - **Environment Light** — what every surface reflects and is lit by: the sky that is drawn, or an image of its own.
 - **Fog** — linear, between two distances, or exponential.
 
-A world draws one of each: the active scene's, the first in its Hierarchy. The light of a sky is captured once for all the views
-it lights, in 6.3 MB of the GPU's memory.
+A world draws one of each: the active scene's, the first in its Hierarchy. With nothing selected, the editor's Inspector says which
+entity holds it, or adds one. The light of a sky is captured once for all the views it lights, in 6.3 MB of the GPU's memory.
 
 | Entry | For | Beside `@three-studio/core` |
 | --- | --- | --- |

@@ -29,12 +29,13 @@ import {
   type ComponentTarget,
   type EntityTarget,
 } from './target';
-import { selectPrefabOpen, type DocumentsService } from '../services/documents';
+import type { DocumentsService } from '../services/documents';
 import type { EditorRegistries } from '../registries';
 import type { PlayService } from '../services/play';
 import type { EditorServices } from '../services/services';
 import { isAction, isSeparator, type FieldSpec } from './fields';
 import { paneEntriesFor, unknownTypesOn } from './panes';
+import { sceneRows } from './scenePane';
 import { shapeOf } from './signature';
 
 /**
@@ -163,16 +164,10 @@ export class InspectorBinding {
     }
   }
 
-  /**
-   * The scene's own, shown when nothing is selected.
-   *
-   * Nothing while a prefab is open: the scene is not on screen then, and leaving
-   * the field renamed its file, from a blur, with nothing asked. Scene ▸ Rename
-   * Scene… does that, after asking.
-   */
+  /** The scene's own, shown when nothing is selected: its name, then what it draws one of. */
   private buildScene(): void {
-    if (selectPrefabOpen(this.services.documents.store.getState())) return;
-    this.binder.bind(this.binder.pane.addFolder({ title: 'Scene' }), { path: ['name'], label: 'Name' }, {
+    const folder = this.binder.pane.addFolder({ title: 'Scene' });
+    this.binder.bind(folder, { path: ['name'], label: 'Name' }, {
       // Its file's name, not the label inside the document.
       read: () => currentSceneName(this.services.project),
       write: (value, { last }) => {
@@ -183,6 +178,10 @@ export class InspectorBinding {
         if (last) void renameCurrentScene(this.services, String(value)).then(() => this.refresh());
       },
     });
+    for (const { label, title, edits, run } of sceneRows(this.registries, this.services.documents)) {
+      const button = folder.addButton({ label, title }).on('click', run);
+      if (!edits) this.binder.leaveEnabled(button);
+    }
   }
 
   private buildHeader(entity: EntityDoc): void {
