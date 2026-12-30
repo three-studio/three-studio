@@ -188,6 +188,8 @@ Three Studio runs three 0.185.1 with a patch, which this package ships. Without 
 - an FBX that declares a normal layer and leaves it empty, as an Unreal `UCX_` collision hull does, does not
   load, and takes the rest of its file with it;
 - the memory of a light that is removed is not given back;
+- a projector that throws an image spoils the lights made after it, wherever the image is not: a hemisphere light
+  loses its direction, a shadow its normal bias. Closer to it than its *Shadow near*, its image is not thrown;
 - on WebGPU, a batch is drawn in one call per member, where members side by side that share a geometry take one;
 - an image is sent to the GPU, and kept there, for each texture made of it: a material's, in the edit view and again in Play.
 

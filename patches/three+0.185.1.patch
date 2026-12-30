@@ -25,6 +25,15 @@ the same day for r189, on r185's lines: drop them with that version. The fix it
 makes to batches and morphs is for code r185 does not have.
 packages/runtime/test/texturesPatch.test.ts.
 
+The SpotLightNode hunk (2026-12-30, three 0.185.1): a projector's image is
+chosen by a branch, which held the light's colour too, and so what that colour
+is the first to compute, the normal its shadow is biased along. Every light made
+after the projector read zero for it wherever the image is not. The branch also
+held the image to its shadow's depth, and closer than its near plane the light
+came without the image. Checked against three's dev branch the same day: still
+so upstream, both. No issue on mrdoob/three.js reports it, and none was filed
+from here. modules/render3d/test/projectorPatch.test.ts.
+
 diff --git a/node_modules/three/examples/jsm/loaders/FBXLoader.js b/node_modules/three/examples/jsm/loaders/FBXLoader.js
 index 7a78f38..ea83a2f 100644
 --- a/node_modules/three/examples/jsm/loaders/FBXLoader.js
@@ -39,7 +48,7 @@ index 7a78f38..ea83a2f 100644
  			geoInfo.normal = this.parseNormals( geoNode.LayerElementNormal[ 0 ] );
  
 diff --git a/node_modules/three/build/three.webgpu.js b/node_modules/three/build/three.webgpu.js
-index 2e49079..6826ff6 100644
+index 2e49079..2fdff71 100644
 --- a/node_modules/three/build/three.webgpu.js
 +++ b/node_modules/three/build/three.webgpu.js
 @@ -31638,10 +31638,10 @@ class Info {
@@ -214,7 +223,22 @@ index 2e49079..6826ff6 100644
  
  			}
  
-@@ -72431,6 +72502,22 @@ class WebGLBackend extends Backend {
+@@ -54509,9 +54580,12 @@ class SpotLightNode extends AnalyticLightNode {
+ 
+ 		if ( projected ) {
+ 
+-			const inSpotLightMap = lightCoord.mul( 2. ).sub( 1. ).abs().lessThan( 1. ).all();
++			// patched: the branch chooses the image alone. It held the light's colour, and with it what that colour
++			// is the first to compute: the normal, which the lights made after this one then read as zero.
++			// And an image is thrown at any depth: closer than the shadow's near plane, the light came without it
++			const inSpotLightMap = lightCoord.xy.mul( 2. ).sub( 1. ).abs().lessThan( 1. ).all();
+ 
+-			lightColor = inSpotLightMap.select( lightColor.mul( projected ), lightColor );
++			lightColor = lightColor.mul( inSpotLightMap.select( projected, vec4( 1 ) ) );
+ 
+ 		}
+ 
+@@ -72431,6 +72505,22 @@ class WebGLBackend extends Backend {
  
  	// textures
  
@@ -237,7 +261,7 @@ index 2e49079..6826ff6 100644
  	/**
  	 * Creates a default texture for the given texture that can be used
  	 * as a placeholder until the actual texture is ready for usage.
-@@ -85529,19 +85616,23 @@ class WebGPUBackend extends Backend {
+@@ -85529,19 +85619,23 @@ class WebGPUBackend extends Backend {
  
  			}
  
@@ -265,7 +289,7 @@ index 2e49079..6826ff6 100644
  
  			}
  
-@@ -85879,6 +85970,20 @@ class WebGPUBackend extends Backend {
+@@ -85879,6 +85973,20 @@ class WebGPUBackend extends Backend {
  
  	}
  
