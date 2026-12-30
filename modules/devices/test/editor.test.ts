@@ -1,10 +1,14 @@
 import { noOverrides } from '@three-studio/core';
 import { devicesPort } from '@three-studio/devices/core';
-import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
 import { currentContext } from '../../../packages/editor/src/commands/command';
 import { draftOf } from '../../../packages/editor/src/settings/draft';
 import { settingsPages } from '../../../packages/editor/src/settings/pages';
 import { paletteEntries } from '../../../packages/editor/src/shell/palette';
+import { RegistriesContext } from '../../../packages/editor/src/registriesContext';
+import { ServicesContext } from '../../../packages/editor/src/servicesContext';
 import { toolbarItems } from '../../../packages/editor/src/shell/toolbars';
 import { seed, testServices } from '../../../packages/editor/test/services';
 import { DEVICE_COMMANDS } from '../src/editor/commands';
@@ -14,6 +18,12 @@ import { builtInRegistries } from './windowRegistries';
 /* What the devices give an editor window: their commands, their button and their page of the settings. */
 
 const registries = builtInRegistries();
+
+/** What the button reads only once it is opened, by name, as it is loaded. */
+const loaded = vi.hoisted((): string[] => []);
+vi.mock('../src/editor/popover', (original) => (loaded.push('the popover'), original()));
+vi.mock('../src/editor/view', (original) => (loaded.push('its view'), original()));
+vi.mock('../src/editor/qrCode', (original) => (loaded.push('the QR code'), original()));
 
 describe("the devices' commands", () => {
   it('are named under the module', () => {
@@ -52,6 +62,23 @@ describe("the devices' commands", () => {
 describe("the devices' button", () => {
   it('stands beside Play', () => {
     expect(toolbarItems(registries, 'main.beside').map(({ show }) => show)).toEqual([{ component: DeviceButton }]);
+  });
+
+  it('is drawn with its popover not loaded, which its first opening does', async () => {
+    const services = testServices({ registries });
+    const drawn = renderToStaticMarkup(
+      createElement(
+        RegistriesContext.Provider,
+        { value: registries },
+        createElement(ServicesContext.Provider, { value: services }, createElement(DeviceButton)),
+      ),
+    );
+
+    expect([...drawn.matchAll(/aria-label="([^"]*)"/g)].map(([, label]) => label)).toEqual(['Launch on Devices', 'Devices']);
+    expect(loaded).toEqual([]);
+
+    await import('../src/editor/popover');
+    expect(loaded.sort()).toEqual(['its view', 'the QR code', 'the popover']);
   });
 });
 

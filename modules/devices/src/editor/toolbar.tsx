@@ -1,13 +1,15 @@
-import { renderingForceWebGL, renderingMaxPixelRatio } from '@three-studio/core';
 import { useServices, useEditorContext } from '@three-studio/editor';
 import { tooltip, toolTone } from '@three-studio/ui';
 import { ChevronDown, Smartphone } from 'lucide-react';
-import { useRef } from 'react';
+import { lazy, Suspense, useRef } from 'react';
 import { useStore } from 'zustand';
+import { buttonView } from './buttonView';
 import { launchOnDevices } from './commands';
-import { DevicePopover, StateCount, StateDot } from './popover';
 import { devices as devicesService } from './service';
-import { deviceView } from './view';
+import { StateCount, StateDot } from './stateDot';
+
+/** Read the first time it opens, with the QR code's encoder: a window that serves no device starts without them. */
+const DevicePopover = lazy(async () => ({ default: (await import('./popover')).DevicePopover }));
 
 /**
  * Runs what is on screen on every device, beside the transport.
@@ -25,29 +27,13 @@ export function DeviceButton({ className = '' }: { className?: string }) {
   const devices = devicesService.of(services);
   const status = useStore(devices.store, (s) => s.status);
   const open = useStore(devices.store, (s) => s.popoverOpen);
-  const ownLaunch = useStore(devices.store, (s) => s.ownLaunch);
-  const liveReloadRefused = useStore(devices.store, (s) => s.liveReloadRefused);
-  const capturing = useStore(devices.store, (s) => s.capturing);
   // Read so that the button re-renders when it changes: whether a launch can
   // run is the open project's question.
   useStore(services.project.store, (s) => s.summary);
-  // Whether the project forces WebGL2 itself, and its own cap, which rows say.
-  const opened = useStore(services.project.store, (s) => s.project !== null);
-  const forceWebGL = useStore(services.settings.store, (s) => s.project.get(renderingForceWebGL));
-  const maxPixelRatio = useStore(services.settings.store, (s) => s.project.get(renderingMaxPixelRatio));
-  // Live reload and the launch options: this person's settings.
   const application = useStore(services.settings.store, (s) => s.application);
 
   const launch = launchOnDevices;
-  const view = deviceView(status, {
-    platform: services.host.platform,
-    dev: import.meta.env.DEV,
-    ownLaunch,
-    liveReloadRefused,
-    application,
-    projectRendering: opened ? { forceWebGL, maxPixelRatio } : null,
-    capturing,
-  });
+  const view = buttonView(status, application);
 
   return (
     // The popover anchors to the whole button, so a click on the body launches
@@ -70,8 +56,8 @@ export function DeviceButton({ className = '' }: { className?: string }) {
       </button>
       <button
         type="button"
-        {...tooltip('Run on Devices')}
-        aria-label="Run on Devices"
+        {...tooltip('Devices')}
+        aria-label="Devices"
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => devices.setPopoverOpen(!open)}
@@ -80,7 +66,9 @@ export function DeviceButton({ className = '' }: { className?: string }) {
         <ChevronDown size={11} strokeWidth={2} />
       </button>
       {open && (
-        <DevicePopover anchor={anchor} view={view} onClose={() => devices.setPopoverOpen(false)} />
+        <Suspense fallback={null}>
+          <DevicePopover anchor={anchor} onClose={() => devices.setPopoverOpen(false)} />
+        </Suspense>
       )}
     </div>
   );

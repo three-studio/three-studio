@@ -1,8 +1,10 @@
+import { renderingForceWebGL, renderingMaxPixelRatio } from '@three-studio/core';
 import { devicesLaunchForceWebGL, devicesLaunchMaxPixelRatio, devicesLaunchStats, type DeviceTransport } from '@three-studio/devices/core';
 import { useServices, useEditorContext, type Command } from '@three-studio/editor';
 import { Popover, tooltip, type Icon as IconComponent } from '@three-studio/ui';
 import { Camera, ChevronRight, CircleX, Copy, ExternalLink, RotateCw, TriangleAlert } from 'lucide-react';
 import { Fragment, useEffect, useState, type ReactNode, type RefObject } from 'react';
+import { useStore } from 'zustand';
 import {
   captureDevice,
   chooseDeviceAddress,
@@ -18,9 +20,11 @@ import {
   setLiveReload,
   stopDeviceServer,
 } from './commands';
+import type { DeviceDot } from './buttonView';
 import { QrCode } from './qrCode';
 import { devices } from './service';
-import type { CertificateView, DeviceDot, DeviceRow, DeviceView } from './view';
+import { StateDot } from './stateDot';
+import { deviceView, type CertificateView, type DeviceRow, type DeviceView } from './view';
 
 /**
  * Wide enough for the link to fit on one line beside the code, and for each
@@ -83,24 +87,7 @@ const LIST =
   'flex flex-col divide-y divide-line-soft/60 rounded-sm border border-line-soft bg-surface-1';
 const LIST_ROW = 'px-2 py-1.5';
 
-const DOT_CLASSES: Readonly<Record<DeviceDot, string>> = {
-  none: 'bg-ink-dim',
-  starting: 'animate-pulse bg-accent',
-  running: 'bg-ok',
-  slid: 'bg-warn',
-  error: 'bg-error',
-};
-
-/** The same tones, for a number standing where the dot would. */
-const COUNT_CLASSES: Readonly<Record<DeviceDot, string>> = {
-  none: 'text-ink-dim',
-  starting: 'animate-pulse text-accent',
-  running: 'text-ok',
-  slid: 'text-warn',
-  error: 'text-error',
-};
-
-/** The same tones again, as the ground of the popover's state. */
+/** The dot's tones, as the ground of the popover's state. */
 const BADGE_CLASSES: Readonly<Record<DeviceDot, string>> = {
   none: 'bg-surface-3 text-ink-muted',
   starting: 'bg-accent/15 text-accent',
@@ -113,31 +100,6 @@ const CALLOUT_TONES = {
   warning: { icon: TriangleAlert, box: 'border-warn/40 bg-warn/10', mark: 'text-warn' },
   error: { icon: CircleX, box: 'border-error/50 bg-error/10', mark: 'text-error' },
 } as const;
-
-/** The server's state as a coloured dot: on the button's icon, and beside the popover's state. */
-export function StateDot({ dot, className = '' }: { dot: DeviceDot; className?: string }) {
-  return <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT_CLASSES[dot]} ${className}`} />;
-}
-
-/** How many devices are connected, in the dot's place and tone. */
-export function StateCount({
-  dot,
-  count,
-  className = '',
-}: {
-  dot: DeviceDot;
-  count: number;
-  className?: string;
-}) {
-  return (
-    <span
-      aria-hidden
-      className={`text-[9px] font-semibold leading-none tabular-nums ${COUNT_CLASSES[dot]} ${className}`}
-    >
-      {count}
-    </span>
-  );
-}
 
 /**
  * The server's state as a badge: the dot and its words on a ground of their
@@ -647,6 +609,31 @@ function Devices({ view }: { view: DeviceView }) {
   );
 }
 
+/** What the popover says now: the server's status, with what this window and the settings add to it. */
+function useDeviceView(): DeviceView {
+  const services = useServices();
+  const service = devices.of(services);
+  const status = useStore(service.store, (s) => s.status);
+  const ownLaunch = useStore(service.store, (s) => s.ownLaunch);
+  const liveReloadRefused = useStore(service.store, (s) => s.liveReloadRefused);
+  const capturing = useStore(service.store, (s) => s.capturing);
+  // Whether the project forces WebGL2 itself, and its own cap, which rows say.
+  const opened = useStore(services.project.store, (s) => s.project !== null);
+  const forceWebGL = useStore(services.settings.store, (s) => s.project.get(renderingForceWebGL));
+  const maxPixelRatio = useStore(services.settings.store, (s) => s.project.get(renderingMaxPixelRatio));
+  // Live reload and the launch options: this person's settings.
+  const application = useStore(services.settings.store, (s) => s.application);
+  return deviceView(status, {
+    platform: services.host.platform,
+    dev: import.meta.env.DEV,
+    ownLaunch,
+    liveReloadRefused,
+    application,
+    projectRendering: opened ? { forceWebGL, maxPixelRatio } : null,
+    capturing,
+  });
+}
+
 /**
  * Where devices are served, and how to change it, in the order a first launch
  * goes through it: the code a phone scans and its link; under them, what the
@@ -657,14 +644,13 @@ function Devices({ view }: { view: DeviceView }) {
  */
 export function DevicePopover({
   anchor,
-  view,
   onClose,
 }: {
   anchor: RefObject<HTMLElement | null>;
-  view: DeviceView;
   onClose: () => void;
 }) {
   const services = useServices();
+  const view = useDeviceView();
   // The status reads the addresses anew, and nothing else says that this
   // computer joined another Wi-Fi while the server ran.
   useEffect(() => {
@@ -691,12 +677,12 @@ export function DevicePopover({
   }
 
   return (
-    <Popover anchor={anchor} label="Run on Devices" width={WIDTH} onClose={onClose}>
+    <Popover anchor={anchor} label="Devices" width={WIDTH} onClose={onClose}>
       <div className="text-2xs">
         <div className="flex flex-col gap-3 p-3">
           <header className="flex flex-col gap-0.5">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-medium text-ink">Run on Devices</h2>
+              <h2 className="font-medium text-ink">Devices</h2>
               <StatusBadge dot={view.dot} label={view.stateLabel} />
             </div>
             {running && (

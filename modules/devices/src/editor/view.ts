@@ -14,11 +14,11 @@ import {
 import type { DeviceInfo, DeviceServerState, DeviceServerStatus } from '@three-studio/devices/host-api';
 import type { Platform } from '@three-studio/host-api';
 import { addressOptions, type AddressOption } from './addresses';
+import { buttonView, type ButtonView, type DeviceDot } from './buttonView';
 import {
   canCapture,
   deviceLink,
   hasSlid,
-  holderName,
   liveReloadState,
   localDeviceUrl,
   type LiveReloadState,
@@ -26,14 +26,11 @@ import {
 } from './service';
 
 /*
- * What the device button and its popover say, read from the status alone.
+ * What the devices' popover says, read from the status alone.
  *
  * Pure, so that every state the server can be in is checked without a DOM:
  * the components only draw what this returns.
  */
-
-/** The dot on the button's icon: nothing while stopped. */
-export type DeviceDot = 'none' | 'starting' | 'running' | 'slid' | 'error';
 
 /** One device, as its row in the popover says it. */
 export interface DeviceRow {
@@ -126,10 +123,8 @@ export interface LaunchOptionsView {
   summary: string | null;
 }
 
-export interface DeviceView {
-  dot: DeviceDot;
-  /** The button's tooltip: what it does, then where devices are served or what is wrong. */
-  title: string;
+/** What the popover says, over what its button does. */
+export interface DeviceView extends ButtonView {
   stateLabel: string;
   /** The current launch's scene; `null` while devices are shown the waiting page. */
   sceneName: string | null;
@@ -157,8 +152,6 @@ export interface DeviceView {
   port: number;
   /** The settings' port, which *Take Back* moves the server onto. */
   requestedPort: number;
-  /** Why the server is not on the port it asked for, after a slide. */
-  note: string | null;
   /**
    * Whether *Take Back* is offered: whenever the port slid, since it also
    * moves back to a port that has come free since.
@@ -166,8 +159,6 @@ export interface DeviceView {
   takeBack: boolean;
   /** What to check when a phone cannot open the link: a lead, then one item each. */
   help: { lead: string; items: string[] };
-  /** The devices connected: the number the button shows. */
-  count: number;
   /** Every device that said hello since the server started, connected or not. */
   devices: DeviceRow[];
   /** What the list says while the server runs with no device in it. */
@@ -199,8 +190,6 @@ export interface DeviceViewContext {
   /** The devices this window is taking a screenshot of, read by the caller as the rendering is. */
   capturing: readonly string[];
 }
-
-const LAUNCH = 'Launch on Devices';
 
 const BACKEND_LABELS: Readonly<Record<DeviceBackend, string>> = {
   webgpu: 'WebGPU',
@@ -311,20 +300,6 @@ const STATE_LABELS: Readonly<Record<DeviceServerState, string>> = {
   error: 'Could not start',
 };
 
-function dotOf(status: DeviceServerStatus | null): DeviceDot {
-  if (status === null || status.state === 'stopped') return 'none';
-  if (status.state === 'running') return hasSlid(status) ? 'slid' : 'running';
-  return status.state;
-}
-
-/** After a slide, what holds the port asked for. */
-function slidNote(status: DeviceServerStatus): string {
-  const holder = status.portHolder;
-  return holder === null
-    ? `${status.requestedPort} is in use by another program.`
-    : `${status.requestedPort} is held by ${holderName(holder)}.`;
-}
-
 /** `393×852 @3x`, the ratio to two decimals at most: an Android phone's is often `2.625`. */
 function screenOf({ width, height, dpr }: DeviceInfo['screen']): string {
   return `${width}×${height} @${Number(dpr.toFixed(2))}x`;
@@ -376,41 +351,6 @@ function rowOf(
     measuring: running && device.stats === null && current !== null && device.launch === current,
     warnings: warningsOf(device),
   };
-}
-
-/** The first line of the button's tooltip: what it does, and to how many devices. */
-function launchLine(count: number): string {
-  if (count === 0) return LAUNCH;
-  return `${LAUNCH} — ${count} ${count === 1 ? 'device' : 'devices'}`;
-}
-
-/**
- * What the button does, its first line naming live reload while it is on: a
- * click then launches, and every change after it relaunches.
- */
-function titleOf(
-  status: DeviceServerStatus | null,
-  { served, note, count, liveReload }: { served: string | null; note: string | null; count: number; liveReload: boolean },
-): string {
-  const live = liveReload ? ' — live reload' : '';
-  switch (status?.state) {
-    case 'starting':
-      return `${LAUNCH}${live}\nThe device server is starting…`;
-    case 'error':
-      return status.error === undefined
-        ? `${LAUNCH}${live}\nThe device server could not start.`
-        : `${LAUNCH}${live}\nThe device server could not start: ${status.error}`;
-    case 'running':
-      return [
-        `${launchLine(count)}${live}`,
-        served,
-        note === null ? null : `Served on port ${status.port}: ${note}`,
-      ]
-        .filter((line) => line !== null)
-        .join('\n');
-    default:
-      return `${LAUNCH}${live}`;
-  }
 }
 
 function addressNoteOf(status: DeviceServerStatus | null, link: string | null): string | null {
@@ -554,8 +494,6 @@ export function deviceView(
   const running = status?.state === 'running';
   const link = deviceLink(status);
   const localUrl = localDeviceUrl(status);
-  const slid = hasSlid(status);
-  const note = slid ? slidNote(status) : null;
   const port = status?.port ?? DEFAULT_DEVICE_PORT;
   const error =
     status?.state === 'error' ? (status.error ?? 'The device server could not start.') : null;
@@ -577,15 +515,13 @@ export function deviceView(
       capturing: context.capturing,
     }),
   );
-  const count = listed.filter((device) => device.connected).length;
+  const button = buttonView(status, context.application);
   const transport = status?.transport ?? 'http';
   const waiting = waitingOf(status);
-  const liveReload = context.application.get(devicesLiveReload);
-  const live = liveReloadState(liveReload, status, context.ownLaunch, context.liveReloadRefused);
+  const live = liveReloadState(context.application.get(devicesLiveReload), status, context.ownLaunch, context.liveReloadRefused);
 
   return {
-    dot: dotOf(status),
-    title: titleOf(status, { served: link ?? localUrl, note, count, liveReload }),
+    ...button,
     stateLabel: STATE_LABELS[status?.state ?? 'stopped'],
     sceneName: running ? (status?.launch?.sceneName ?? null) : null,
     error,
@@ -602,17 +538,15 @@ export function deviceView(
         ? certificateOf(status, {
             host: warningHost(status, link ?? localUrl),
             running,
-            count,
+            count: button.count,
             waiting: waiting.length,
           })
         : null,
     waiting,
     port,
     requestedPort: status?.requestedPort ?? port,
-    note,
-    takeBack: slid,
+    takeBack: hasSlid(status),
     help: helpOf(status, context, port),
-    count,
     devices,
     devicesNote: running && devices.length === 0 ? DEVICES_NOTE : null,
     insecureNote:
