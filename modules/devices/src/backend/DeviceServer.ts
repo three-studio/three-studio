@@ -1,9 +1,7 @@
-import type { Server } from 'node:http';
 import { hostname, networkInterfaces } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { join } from 'node:path';
 import type { Setting, SettingId, SettingsValues } from '@three-studio/core';
 import {
-  deviceLabel,
   devicesAddress,
   devicesLaunchForceWebGL,
   devicesLaunchMaxPixelRatio,
@@ -12,7 +10,6 @@ import {
   devicesTransport,
 } from '@three-studio/devices/core';
 import type {
-  DeviceInfo,
   DeviceLogs,
   DeviceScreenshot,
   DeviceServerState,
@@ -20,7 +17,6 @@ import type {
   PortHolder,
 } from '@three-studio/devices/host-api';
 import {
-  atomicWrite,
   findPlayer,
   findPrebuilt,
   type AppData,
@@ -29,24 +25,18 @@ import {
   type Prebuilt,
   type Project,
 } from '@three-studio/project';
-import {
-  deviceUrls,
-  isFromOutside,
-  isOwnHost,
-  listAddresses,
-  plainAddress,
-  selectedUrl,
-  serverNames,
-  type ListedAddress,
-} from './addresses';
+import { isFromOutside, isOwnHost, listAddresses, plainAddress, serverNames, type ListedAddress } from './addresses';
 import { ensureDeviceCertificate, type ServerCertificate } from './certificateFile';
-import { DeviceLink, type DeviceFrame } from './deviceLink';
-import { ensureDevicesFile, rememberScreenshotFolder, renewDeviceToken, screenshotFolderOf } from './devicesFile';
+import { DeviceLink } from './deviceLink';
+import { ensureDevicesFile, renewDeviceToken } from './devicesFile';
 import { createLaunch, type Launch } from './launch';
-import { portHolderOf } from './portHolder';
-import { createDeviceHandler, type DeviceRequestHandler } from './routes';
-import { screenshotFileName, screenshotFolder, withPngExtension } from './screenshots';
-import { createDeviceListener } from './transport';
+import { describeRendererOptions } from './launchOptions';
+import { closeServer, listenFrom, tryListen, type Answering, type Listened, type ListenOptions } from './listening';
+import { describeHolder, portHolderOf, takePortBack, type ConfirmQuit } from './portHolder';
+import { Refusals } from './refusals';
+import { createDeviceHandler } from './routes';
+import { Screenshots, type ChooseScreenshotPath } from './screenshots';
+import { chosenAddress, serverStatus, type ServerView } from './serverStatus';
 
 export interface DeviceServerOptions {
   /** The app's data, where `devices.json` keeps the token and the screenshot folders. */
@@ -76,15 +66,6 @@ export interface DeviceServerOptions {
   trace?: ((line: string) => void) | undefined;
 }
 
-/**
- * How long a refused certificate waits for that address to get through before
- * the address is listed as waiting. A browser that has accepted the
- * certificate may still refuse it on each new connection, then connect again
- * at once past the error — Electron's does — so only a refusal that nothing
- * follows is a browser held at the warning.
- */
-const REFUSAL_GRACE_MS = 1_000;
-
 /** The device client, which the server adds to every page it serves: apart from the player's folder, which an export copies. */
 export const DEVICE_CLIENT: Prebuilt = {
   packaged: 'device-client',
@@ -93,16 +74,6 @@ export const DEVICE_CLIENT: Prebuilt = {
   askedFrom: import.meta.url,
   missing: 'The device client has not been built. Run `npm run build --workspace @three-studio/devices`.',
 };
-
-/** How many ports above the kept one a start tries, when that one is held. */
-const SLIDE = 9;
-
-/** How often taking the port back tries it, once its holder was asked to quit. */
-const RETRY_MS = 200;
-/** How long a holder has to quit when asked, before it is made to. */
-const GRACE_MS = 3000;
-/** How long the port may stay held after that, before taking it back gives up. */
-const GIVE_UP_MS = 2000;
 
 /** The settings the server serves under: a change to one of them is heard; to any other, not. */
 const SERVED: readonly Setting<unknown>[] = [
@@ -114,24 +85,8 @@ const SERVED: readonly Setting<unknown>[] = [
   devicesLaunchStats,
 ];
 
-/** The address a link is made of, `null` when the server picks it. */
-function chosenAddress(settings: SettingsValues): string | null {
-  const address = settings.get(devicesAddress);
-  return address === '' ? null : address;
-}
-
-/** Asks the person whether another Three Studio, holding that port, may be quit. */
-export type ConfirmQuit = (holder: PortHolder, port: number) => Promise<boolean>;
-
-/**
- * Asks the person where to save a screenshot, the dialog opened on the path
- * given: the path chosen, or `null` when the person cancelled.
- */
-export type ChooseScreenshotPath = (defaultPath: string) => Promise<string | null>;
-
-interface Listening {
-  server: Server;
-  port: number;
+/** A running server: a move to another port keeps its handler, so that it answers exactly as before. */
+interface Listening extends Listened, Answering {
   /**
    * What it serves under — the port asked for, the transport, the address its
    * link is made of, the launch options —, as last heard: the transport is the
@@ -140,24 +95,8 @@ interface Listening {
   settings: SettingsValues;
   /** The first segment of every URL it answers. */
   token: string;
-  /** Kept so that a server moved to another port answers exactly as before. */
-  handler: DeviceRequestHandler;
   /** The link with each device, for as long as this server runs: a stop forgets them all. */
   link: DeviceLink;
-  /** What it answers HTTPS with; `null` under plain HTTP. A move keeps it. */
-  certificate: ServerCertificate | null;
-}
-
-/** What a status is made of, read at the moment it changed. */
-interface View {
-  state: DeviceServerState;
-  error: string | undefined;
-  listening: Listening | null;
-  holder: PortHolder | null;
-  launch: Launch | null;
-  reached: boolean;
-  devices: DeviceInfo[];
-  refusedBy: string[];
 }
 
 /**
@@ -186,30 +125,17 @@ export class DeviceServer {
   /** What took the last ticket, for the trace of a launch it dropped. */
   private overtakenBy: 'launch' | 'stop' = 'stop';
   private reached = false;
-  /**
-   * Addresses whose browser refused the certificate, until a request from one
-   * is answered — which is that browser having accepted it. For this run
-   * alone: a start, a stop or a change of transport begins it again.
-   */
-  private refusedBy = new Set<string>();
-  /** Refusals waiting out `REFUSAL_GRACE_MS`, by address. */
-  private refusing = new Map<string, ReturnType<typeof setTimeout>>();
   private addresses: ListedAddress[] = [];
   private changes: Promise<void> = Promise.resolve();
-  /** Screenshots under way, by device: asked again meanwhile, a device gives the same one. */
-  private readonly screenshots = new Map<string, Promise<DeviceScreenshot | null>>();
-  /**
-   * The screenshots this run saved, and the whole of what makes *Show in
-   * Finder* safe: the renderer may have a file it was just handed back shown,
-   * and nothing beside it.
-   */
-  private readonly saved = new Set<string>();
-  /** The last Save dialog in line: one at a time, whichever device its frame came from. */
-  private dialogs: Promise<unknown> = Promise.resolve();
+  private readonly refusals: Refusals;
+  private readonly screenshots: Screenshots;
 
   constructor(private readonly options: DeviceServerOptions) {
     // For the process's life, as the server is: the settings are its own.
     options.settings.onChange((ids) => this.settingsChanged(ids));
+    const trace = (line: string): void => this.trace(line);
+    this.refusals = new Refusals(() => this.emit(), trace);
+    this.screenshots = new Screenshots(options.appData, trace);
   }
 
   /** What the server is doing now. The addresses are read again: a network can change at any time. */
@@ -257,7 +183,7 @@ export class DeviceServer {
     this.current = null;
     this.state = 'stopped';
     this.error = undefined;
-    this.forgetRefusals();
+    this.refusals.forget();
     if (listening !== null) {
       listening.link.stop();
       await closeServer(listening.server);
@@ -323,90 +249,23 @@ export class DeviceServer {
     return this.status();
   }
 
-  /**
-   * Takes a device's next frame, asks the person where to save it, and saves
-   * it there. Resolves what was written, or `null` when the person cancelled:
-   * then nothing is written, and nothing remembered.
-   *
-   * The frame first, the dialog once it has arrived: asked the other way
-   * round, the phone would be captured after the dialog closed, showing
-   * whatever it showed by then. The name is taken as the person asks, which is
-   * the moment it shows. Dialogs open one after the other, in the order the
-   * frames arrive, each in the folder the one before it left remembered.
-   */
+  /** Takes a device's next frame and saves it where the person says; `null` when they cancelled. */
   screenshot(device: string, choose: ChooseScreenshotPath): Promise<DeviceScreenshot | null> {
-    const taking = this.screenshots.get(device);
-    if (taking !== undefined) return taking;
-    const taken = this.takeScreenshot(device, choose).finally(() => {
-      this.screenshots.delete(device);
-    });
-    this.screenshots.set(device, taken);
-    return taken;
+    return this.screenshots.take(device, () => this.playing(), choose);
   }
 
   /** Whether that file is a screenshot this run saved, which it may then show. */
   hasSaved(path: string): boolean {
-    return this.saved.has(path);
+    return this.screenshots.hasSaved(path);
   }
 
-  private async takeScreenshot(
-    device: string,
-    choose: ChooseScreenshotPath,
-  ): Promise<DeviceScreenshot | null> {
+  /** The current launch and the devices on it, once a start under way is over. */
+  private async playing(): Promise<{ link: DeviceLink; launch: Launch }> {
     if (this.starting !== null) await this.starting;
     const { listening, current } = this;
     if (listening === null) throw new Error('The device server is not running.');
     if (current === null) throw new Error('Nothing has been launched yet.');
-    const info = listening.link.list().find((listed) => listed.id === device);
-    if (info === undefined || !info.connected) throw new Error('That device is not connected.');
-    // Its page draws the game it was launched on, or no frame comes: a page
-    // still booting, failed, on the waiting page, or left on a launch before.
-    if (info.state !== 'running' || info.launch !== current.id) {
-      throw new Error('That device is not running the game.');
-    }
-    const label = deviceLabel(info);
-    const name = screenshotFileName({ scene: current.sceneName, device: label, at: new Date() });
-    const frame = await listening.link.requestScreenshot(device);
-    return this.inTurn(() => this.saveScreenshot(current.projectPath, name, label, frame, choose));
-  }
-
-  /** Runs a step once the one before it is over, whatever became of that one. */
-  private inTurn<T>(step: () => Promise<T>): Promise<T> {
-    const turn = this.dialogs.then(step);
-    this.dialogs = turn.catch(() => undefined);
-    return turn;
-  }
-
-  /**
-   * The Save dialog for a frame that has arrived, then the file.
-   *
-   * The folder is read from the file, which only this process writes it to,
-   * rather than from the settings a running server holds: those are what it
-   * serves under, and a screenshot's dialog may still be open after a stop.
-   * The folder chosen is remembered for the project only when it changed, so
-   * that a screenshot saved where the dialog opened writes the file once.
-   */
-  private async saveScreenshot(
-    projectPath: string,
-    name: string,
-    label: string,
-    frame: DeviceFrame,
-    choose: ChooseScreenshotPath,
-  ): Promise<DeviceScreenshot | null> {
-    const { appData } = this.options;
-    const remembered = await screenshotFolderOf(appData, projectPath);
-    const folder = await screenshotFolder(remembered, projectPath);
-    const chosen = await choose(join(folder, name));
-    if (chosen === null) {
-      this.trace(`screenshot from ${label} not saved: the dialog was cancelled`);
-      return null;
-    }
-    const path = withPngExtension(chosen);
-    await atomicWrite(path, frame.bytes);
-    this.saved.add(path);
-    if (dirname(path) !== remembered) await rememberScreenshotFolder(appData, projectPath, dirname(path));
-    this.trace(`screenshot from ${label} saved as ${basename(path)}`);
-    return { path, width: frame.width, height: frame.height, bytes: frame.bytes.length };
+    return { link: listening.link, launch: current };
   }
 
   private async listen(): Promise<void> {
@@ -445,11 +304,11 @@ export class DeviceServer {
         onRequest: (remote) => this.noteRequest(remote),
         trace: this.options.trace,
       });
-      this.forgetRefusals();
+      this.refusals.forget();
       const kept = settings.get(devicesPort);
-      let listened: { server: Server; port: number };
+      let listened: Listened;
       try {
-        listened = await this.listenFrom(kept, handler, certificate);
+        listened = await listenFrom(kept, this.listenOptions({ handler, certificate }));
       } catch (cause) {
         link.stop();
         throw cause;
@@ -589,10 +448,10 @@ export class DeviceServer {
     const certificate = transport === 'https' ? await this.certificateFor(settings) : null;
     listening.link.reopen(transport);
     await closeServer(listening.server);
-    this.forgetRefusals();
-    let moved: { server: Server; port: number };
+    this.refusals.forget();
+    let moved: Listened;
     try {
-      moved = await this.listenFrom(listening.port, listening.handler, certificate);
+      moved = await listenFrom(listening.port, this.listenOptions({ handler: listening.handler, certificate }));
     } catch (cause) {
       // Nowhere left to listen: what a start that failed leaves.
       listening.link.stop();
@@ -638,73 +497,27 @@ export class DeviceServer {
   }
 
   /**
-   * Moves a server that slid back onto the port the settings keep.
-   *
-   * When that port came free meanwhile, at once. When another Three Studio —
-   * this very executable — holds it, after `confirm`: it is asked to quit,
-   * then made to if it has not within a few seconds, and the server moves
-   * back once the port is free. Any other holder is named and left alone:
-   * this never quits a program it cannot tell is this one.
-   *
-   * The process id is never taken from the caller, and it is looked up again
-   * before each signal: a holder that quit while the dialog was open may have
-   * left its id to something else.
+   * Moves a server that slid back onto the port the settings keep, asking the
+   * Three Studio that holds it to quit once `confirm` says so: see
+   * `takePortBack`.
    */
   async reclaimPort(confirm: ConfirmQuit): Promise<DeviceServerStatus> {
     if (this.starting !== null) await this.starting;
     const listening = this.listening;
-    if (listening === null || listening.port === listening.settings.get(devicesPort)) return this.status();
-    const kept = listening.settings.get(devicesPort);
-    if (await this.moveTo(kept)) return this.status();
-
-    const holder = await portHolderOf(kept);
-    this.holder = holder;
-    this.emit();
-    if (holder === null || !holder.sameApp) {
-      throw new Error(
-        `Port ${kept} is held by ${describeHolder(holder)}, which Three Studio will not quit.`,
-      );
+    const kept = listening?.settings.get(devicesPort);
+    if (listening !== null && kept !== undefined && listening.port !== kept) {
+      await takePortBack(kept, {
+        confirm,
+        // A server stopped meanwhile wants no port any more.
+        move: async () => this.listening === null || (await this.moveTo(kept)),
+        found: (holder) => {
+          this.holder = holder;
+          this.emit();
+        },
+        trace: (line) => this.trace(line),
+      });
     }
-    if (!(await confirm(holder, kept))) return this.status();
-
-    if (!(await this.signalIfHolding(kept, holder.pid, 'SIGTERM'))) {
-      // It went while the dialog was open, or something else took its place,
-      // which nobody agreed to quit.
-      if (await this.moveTo(kept)) return this.status();
-      throw new Error(`Port ${kept} is now held by ${describeHolder(await portHolderOf(kept))}.`);
-    }
-    if (await this.retryMove(kept, GRACE_MS)) return this.status();
-    await this.signalIfHolding(kept, holder.pid, 'SIGKILL');
-    if (await this.retryMove(kept, GIVE_UP_MS)) return this.status();
-    throw new Error(`Port ${kept} is still in use.`);
-  }
-
-  /** Sends a signal, only if that same process still holds the port. */
-  private async signalIfHolding(
-    port: number,
-    pid: number,
-    signal: NodeJS.Signals,
-  ): Promise<boolean> {
-    if ((await portHolderOf(port))?.pid !== pid) return false;
-    try {
-      process.kill(pid, signal);
-      this.trace(`sent ${signal} to process ${pid}, which held port ${port}`);
-      return true;
-    } catch {
-      // Gone between the look and the signal: what matters is the port.
-      return false;
-    }
-  }
-
-  /** Tries to move onto a port until it is free, or the time is up. */
-  private async retryMove(port: number, during: number): Promise<boolean> {
-    const until = Date.now() + during;
-    while (Date.now() < until) {
-      await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
-      if (this.listening === null) return true;
-      if (await this.moveTo(port)) return true;
-    }
-    return false;
+    return this.status();
   }
 
   /**
@@ -718,14 +531,8 @@ export class DeviceServer {
   ): Promise<boolean> {
     const listening = this.listening;
     if (listening === null) return false;
-    let moved: { server: Server; port: number };
-    if (slide) {
-      moved = await this.listenFrom(target, listening.handler, listening.certificate);
-    } else {
-      const server = await this.tryListen(target, listening.handler, listening.certificate);
-      if (server === null) return false;
-      moved = { server, port: target };
-    }
+    const moved = await (slide ? listenFrom : tryListen)(target, this.listenOptions(listening));
+    if (moved === null) return false;
     this.listening = { ...listening, ...moved, settings: settings ?? listening.settings };
     await closeServer(listening.server);
     this.trace(`moved to port ${moved.port}`);
@@ -733,6 +540,16 @@ export class DeviceServer {
     this.emit();
     await this.findHolder();
     return true;
+  }
+
+  private listenOptions({ handler, certificate }: Answering): ListenOptions {
+    return {
+      handler,
+      certificate,
+      host: this.options.listenHost,
+      onRefused: (address, code) => this.refusals.refused(address, code),
+      trace: (line) => this.trace(line),
+    };
   }
 
   /** After a slide, who holds the kept port: what the editor names, and may offer to quit. */
@@ -750,48 +567,6 @@ export class DeviceServer {
     }
   }
 
-  /** The first of the kept port and the nine above it that is free. */
-  private async listenFrom(
-    port: number,
-    handler: DeviceRequestHandler,
-    certificate: ServerCertificate | null,
-  ): Promise<{ server: Server; port: number }> {
-    const last = Math.min(port + SLIDE, 65535);
-    for (let candidate = port; candidate <= last; candidate += 1) {
-      const server = await this.tryListen(candidate, handler, certificate);
-      if (server !== null) return { server, port: candidate };
-    }
-    throw new Error(`Ports ${port} to ${last} are all in use.`);
-  }
-
-  /**
-   * A server listening on that port, or `null` when something else holds it:
-   * under HTTPS with a certificate, under plain HTTP without one.
-   */
-  private async tryListen(
-    port: number,
-    handler: DeviceRequestHandler,
-    certificate: ServerCertificate | null,
-  ): Promise<Server | null> {
-    const server =
-      certificate === null
-        ? createDeviceListener('http', handler)
-        : createDeviceListener('https', handler, {
-            credentials: certificate,
-            onRefused: (address, code) => this.noteRefusal(address, code),
-          });
-    try {
-      await listenOn(server, port, this.options.listenHost);
-    } catch (cause) {
-      if (cause instanceof Error && 'code' in cause && cause.code === 'EADDRINUSE') return null;
-      throw cause;
-    }
-    // Once listening, an error is a broken socket rather than a refusal, and
-    // an `error` event nobody listens to would take the main process down.
-    server.on('error', (error) => this.trace(`server error: ${error.message}`));
-    return server;
-  }
-
   /**
    * Whether a request's `Host` names this machine. The addresses are read
    * again before saying no: a new Wi-Fi or a new lease changes them under a
@@ -803,41 +578,8 @@ export class DeviceServer {
     return isOwnHost(host, this.addresses, hostname());
   }
 
-  /**
-   * A browser refused the certificate. Unless that address gets through within
-   * the grace, it waits in the status until a request from it is answered, so
-   * that the editor can say which device is held at the warning, waiting for
-   * someone to accept.
-   */
-  private noteRefusal(address: string, code: string): void {
-    if (this.refusedBy.has(address) || this.refusing.has(address)) return;
-    const timer = setTimeout(() => {
-      this.refusing.delete(address);
-      this.refusedBy.add(address);
-      this.trace(`${address} refused the certificate (${code})`);
-      this.emit();
-    }, REFUSAL_GRACE_MS);
-    // Never what keeps the app alive.
-    timer.unref();
-    this.refusing.set(address, timer);
-  }
-
-  /** The refusals of the run before are nobody's: a start, a stop, a change of transport. */
-  private forgetRefusals(): void {
-    for (const timer of this.refusing.values()) clearTimeout(timer);
-    this.refusing.clear();
-    this.refusedBy.clear();
-  }
-
   private noteRequest(remote: string | undefined): void {
-    if (remote !== undefined) {
-      // A request at all, from an address that refused the certificate: its
-      // handshake went through this time, so its browser has accepted it.
-      const address = plainAddress(remote);
-      clearTimeout(this.refusing.get(address));
-      this.refusing.delete(address);
-      if (this.refusedBy.delete(address)) this.emit();
-    }
+    if (remote !== undefined) this.refusals.accepted(plainAddress(remote));
     if (this.reached || !isFromOutside(remote, this.addresses)) return;
     // This machine's address on a network it has just joined is not outside.
     this.addresses = listAddresses(networkInterfaces());
@@ -847,7 +589,7 @@ export class DeviceServer {
     this.emit();
   }
 
-  private view(): View {
+  private view(): ServerView {
     return {
       state: this.state,
       error: this.error,
@@ -856,57 +598,14 @@ export class DeviceServer {
       launch: this.current,
       reached: this.reached,
       devices: this.listening?.link.list() ?? [],
-      refusedBy: [...this.refusedBy],
+      refusedBy: this.refusals.list(),
     };
   }
 
-  private async statusOf(view: View): Promise<DeviceServerStatus> {
+  private async statusOf(view: ServerView): Promise<DeviceServerStatus> {
     this.addresses = listAddresses(networkInterfaces());
-    const launch =
-      view.launch === null
-        ? null
-        : { id: view.launch.id, at: view.launch.at, sceneName: view.launch.sceneName };
-    const common = {
-      state: view.state,
-      ...(view.error === undefined ? {} : { error: view.error }),
-      portHolder: view.holder,
-      launch,
-      reachedFromNetwork: view.reached,
-      devices: view.devices,
-    };
-    if (view.listening === null) {
-      const settings = await this.options.settings.values();
-      return {
-        ...common,
-        transport: settings.get(devicesTransport),
-        port: settings.get(devicesPort),
-        requestedPort: settings.get(devicesPort),
-        urls: [],
-        selectedUrl: null,
-        address: chosenAddress(settings),
-        certificate: null,
-      };
-    }
-    const { port, settings, token, certificate } = view.listening;
-    const urls = deviceUrls(this.addresses, settings.get(devicesTransport), port, token);
-    const address = chosenAddress(settings);
-    return {
-      ...common,
-      transport: settings.get(devicesTransport),
-      port,
-      requestedPort: settings.get(devicesPort),
-      urls,
-      selectedUrl: selectedUrl(urls, address),
-      address,
-      certificate:
-        certificate === null
-          ? null
-          : {
-              fingerprint: certificate.fingerprint,
-              renewed: certificate.renewed,
-              refusedBy: view.refusedBy,
-            },
-    };
+    const settings = view.listening?.settings ?? (await this.options.settings.values());
+    return serverStatus(view, settings, this.addresses);
   }
 
   /**
@@ -933,48 +632,4 @@ export class DeviceServer {
 /** `1 device`, `2 devices`. */
 function count(devices: number): string {
   return `${devices} ${devices === 1 ? 'device' : 'devices'}`;
-}
-
-/** What changed of the options the renderer reads, as the trace says it; `null` when nothing did. */
-function describeRendererOptions(before: SettingsValues, after: SettingsValues): string | null {
-  const changed: string[] = [];
-  const forced = after.get(devicesLaunchForceWebGL);
-  if (before.get(devicesLaunchForceWebGL) !== forced) {
-    changed.push(forced ? 'WebGL2 forced' : 'WebGL2 no longer forced');
-  }
-  const cap = after.get(devicesLaunchMaxPixelRatio);
-  if (before.get(devicesLaunchMaxPixelRatio) !== cap) {
-    changed.push(cap === 'project' ? 'the project’s pixel ratio' : `pixel ratio ${cap}×`);
-  }
-  return changed.length === 0 ? null : changed.join(', ');
-}
-
-/** A holder as a sentence names it: `node (process 4242)`. */
-function describeHolder(holder: PortHolder | null): string {
-  if (holder === null) return 'another program';
-  const name = holder.program === null ? 'a program' : basename(holder.program);
-  return `${name} (process ${holder.pid})`;
-}
-
-function listenOn(server: Server, port: number, host: string | undefined): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const failed = (error: Error): void => {
-      server.off('listening', listening);
-      reject(error);
-    };
-    const listening = (): void => {
-      server.off('error', failed);
-      resolve();
-    };
-    server.once('error', failed);
-    server.once('listening', listening);
-    server.listen({ port, host });
-  });
-}
-
-function closeServer(server: Server): Promise<void> {
-  return new Promise((resolve) => {
-    server.close(() => resolve());
-    server.closeAllConnections();
-  });
 }

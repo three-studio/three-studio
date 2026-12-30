@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { readlink, realpath } from 'node:fs/promises';
-import { posix, win32 } from 'node:path';
+import { basename, posix, win32 } from 'node:path';
 import type { PortHolder } from '@three-studio/devices/host-api';
 
 /*
@@ -12,6 +12,13 @@ import type { PortHolder } from '@three-studio/devices/host-api';
  * can only offer to quit it if it knows which process that is, and whether it
  * is this same program.
  */
+
+/** How often taking the port back tries it, once its holder was asked to quit. */
+const RETRY_MS = 200;
+/** How long a holder has to quit when asked, before it is made to. */
+const GRACE_MS = 3000;
+/** How long the port may stay held after that, before taking it back gives up. */
+const GIVE_UP_MS = 2000;
 
 /** Long enough for `lsof` on a busy machine; short enough that a start never hangs on it. */
 const TIMEOUT = 3000;
@@ -145,4 +152,81 @@ export async function portHolderOf(port: number): Promise<PortHolder | null> {
       process.platform,
     );
   return { ...found, sameApp };
+}
+
+/** A holder as a sentence names it: `node (process 4242)`. */
+export function describeHolder(holder: PortHolder | null): string {
+  if (holder === null) return 'another program';
+  const name = holder.program === null ? 'a program' : basename(holder.program);
+  return `${name} (process ${holder.pid})`;
+}
+
+/** Asks the person whether another Three Studio, holding that port, may be quit. */
+export type ConfirmQuit = (holder: PortHolder, port: number) => Promise<boolean>;
+
+export interface TakingBack {
+  readonly confirm: ConfirmQuit;
+  /** Moves the server onto the port: `false` while something holds it. */
+  readonly move: () => Promise<boolean>;
+  /** Told who holds it, before the person is asked. */
+  readonly found: (holder: PortHolder | null) => void;
+  readonly trace: (line: string) => void;
+}
+
+/**
+ * Moves a server back onto a port something else took.
+ *
+ * When that port came free meanwhile, at once. When another Three Studio —
+ * this very executable — holds it, after `confirm`: it is asked to quit,
+ * then made to if it has not within a few seconds, and the server moves
+ * back once the port is free. Any other holder is named and left alone:
+ * this never quits a program it cannot tell is this one.
+ *
+ * The process id is never taken from the caller, and it is looked up again
+ * before each signal: a holder that quit while the dialog was open may have
+ * left its id to something else.
+ */
+export async function takePortBack(port: number, { confirm, move, found, trace }: TakingBack): Promise<void> {
+  if (await move()) return;
+
+  const holder = await portHolderOf(port);
+  found(holder);
+  if (holder === null || !holder.sameApp) {
+    throw new Error(`Port ${port} is held by ${describeHolder(holder)}, which Three Studio will not quit.`);
+  }
+  if (!(await confirm(holder, port))) return;
+
+  if (!(await signalIfHolding(port, holder.pid, 'SIGTERM', trace))) {
+    // It went while the dialog was open, or something else took its place,
+    // which nobody agreed to quit.
+    if (await move()) return;
+    throw new Error(`Port ${port} is now held by ${describeHolder(await portHolderOf(port))}.`);
+  }
+  if (await retry(move, GRACE_MS)) return;
+  await signalIfHolding(port, holder.pid, 'SIGKILL', trace);
+  if (await retry(move, GIVE_UP_MS)) return;
+  throw new Error(`Port ${port} is still in use.`);
+}
+
+/** Sends a signal, only if that same process still holds the port. */
+async function signalIfHolding(port: number, pid: number, signal: NodeJS.Signals, trace: (line: string) => void): Promise<boolean> {
+  if ((await portHolderOf(port))?.pid !== pid) return false;
+  try {
+    process.kill(pid, signal);
+    trace(`sent ${signal} to process ${pid}, which held port ${port}`);
+    return true;
+  } catch {
+    // Gone between the look and the signal: what matters is the port.
+    return false;
+  }
+}
+
+/** Tries to move until the port is free, or the time is up. */
+async function retry(move: () => Promise<boolean>, during: number): Promise<boolean> {
+  const until = Date.now() + during;
+  while (Date.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+    if (await move()) return true;
+  }
+  return false;
 }

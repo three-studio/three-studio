@@ -25,3 +25,17 @@ export function applyLaunchOptions(manifest: BuildManifest, options: SettingsVal
   if (cap !== 'project') settings = withSetting(settings, renderingMaxPixelRatio, Number(cap));
   return { ...manifest, settings };
 }
+
+/** What changed of the options the renderer reads, as the trace says it; `null` when nothing did. */
+export function describeRendererOptions(before: SettingsValues, after: SettingsValues): string | null {
+  const changed: string[] = [];
+  const forced = after.get(devicesLaunchForceWebGL);
+  if (before.get(devicesLaunchForceWebGL) !== forced) {
+    changed.push(forced ? 'WebGL2 forced' : 'WebGL2 no longer forced');
+  }
+  const cap = after.get(devicesLaunchMaxPixelRatio);
+  if (before.get(devicesLaunchMaxPixelRatio) !== cap) {
+    changed.push(cap === 'project' ? 'the project’s pixel ratio' : `pixel ratio ${cap}×`);
+  }
+  return changed.length === 0 ? null : changed.join(', ');
+}

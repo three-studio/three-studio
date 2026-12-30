@@ -1,9 +1,15 @@
 import { mkdir, stat } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
+import { deviceLabel } from '@three-studio/devices/core';
+import type { DeviceScreenshot } from '@three-studio/devices/host-api';
+import { atomicWrite, type AppData } from '@three-studio/project';
+import type { DeviceFrame, DeviceLink } from './deviceLink';
+import { rememberScreenshotFolder, screenshotFolderOf } from './devicesFile';
+import type { Launch } from './launch';
 
 /*
- * A device's screenshot, before the Save dialog opens: its size, its name, and
- * the folder the dialog opens in.
+ * A device's screenshot: asked of its page, awaited, and saved where the person
+ * says, under a name and in a folder the dialog opens on.
  *
  * The bytes came from the network, so they are checked as a PNG by their
  * header alone and never decoded here. A decoder is the part of an image path
@@ -114,4 +120,115 @@ export async function screenshotFolder(
  */
 export function withPngExtension(path: string): string {
   return extname(path).toLowerCase() === '.png' ? path : `${path}.png`;
+}
+
+/**
+ * Asks the person where to save a screenshot, the dialog opened on the path
+ * given: the path chosen, or `null` when the person cancelled.
+ */
+export type ChooseScreenshotPath = (defaultPath: string) => Promise<string | null>;
+
+/** The screenshots of the device server: those under way, and those this run saved. */
+export class Screenshots {
+  /** Those under way, by device: asked again meanwhile, a device gives the same one. */
+  private readonly taking = new Map<string, Promise<DeviceScreenshot | null>>();
+  /**
+   * The files this run saved, and the whole of what makes *Show in Finder*
+   * safe: the renderer may have a file it was just handed back shown, and
+   * nothing beside it.
+   */
+  private readonly saved = new Set<string>();
+  /** The last Save dialog in line: one at a time, whichever device its frame came from. */
+  private dialogs: Promise<unknown> = Promise.resolve();
+
+  constructor(
+    private readonly appData: AppData,
+    private readonly trace: (line: string) => void,
+  ) {}
+
+  /**
+   * Takes a device's next frame, asks the person where to save it, and saves
+   * it there. Resolves what was written, or `null` when the person cancelled:
+   * then nothing is written, and nothing remembered.
+   *
+   * The frame first, the dialog once it has arrived: asked the other way
+   * round, the phone would be captured after the dialog closed, showing
+   * whatever it showed by then. The name is taken as the person asks, which is
+   * the moment it shows. Dialogs open one after the other, in the order the
+   * frames arrive, each in the folder the one before it left remembered.
+   */
+  take(
+    device: string,
+    playing: () => Promise<{ link: DeviceLink; launch: Launch }>,
+    choose: ChooseScreenshotPath,
+  ): Promise<DeviceScreenshot | null> {
+    const underWay = this.taking.get(device);
+    if (underWay !== undefined) return underWay;
+    const taken = this.ask(device, playing, choose).finally(() => {
+      this.taking.delete(device);
+    });
+    this.taking.set(device, taken);
+    return taken;
+  }
+
+  hasSaved(path: string): boolean {
+    return this.saved.has(path);
+  }
+
+  private async ask(
+    device: string,
+    playing: () => Promise<{ link: DeviceLink; launch: Launch }>,
+    choose: ChooseScreenshotPath,
+  ): Promise<DeviceScreenshot | null> {
+    const { link, launch } = await playing();
+    const info = link.list().find((listed) => listed.id === device);
+    if (info === undefined || !info.connected) throw new Error('That device is not connected.');
+    // Its page draws the game it was launched on, or no frame comes: a page
+    // still booting, failed, on the waiting page, or left on a launch before.
+    if (info.state !== 'running' || info.launch !== launch.id) {
+      throw new Error('That device is not running the game.');
+    }
+    const label = deviceLabel(info);
+    const name = screenshotFileName({ scene: launch.sceneName, device: label, at: new Date() });
+    const frame = await link.requestScreenshot(device);
+    return this.inTurn(() => this.save(launch.projectPath, name, label, frame, choose));
+  }
+
+  /** Runs a step once the one before it is over, whatever became of that one. */
+  private inTurn<T>(step: () => Promise<T>): Promise<T> {
+    const turn = this.dialogs.then(step);
+    this.dialogs = turn.catch(() => undefined);
+    return turn;
+  }
+
+  /**
+   * The Save dialog for a frame that has arrived, then the file.
+   *
+   * The folder is read from the file, which only this process writes it to,
+   * rather than from the settings a running server holds: those are what it
+   * serves under, and a screenshot's dialog may still be open after a stop.
+   * The folder chosen is remembered for the project only when it changed, so
+   * that a screenshot saved where the dialog opened writes the file once.
+   */
+  private async save(
+    projectPath: string,
+    name: string,
+    label: string,
+    frame: DeviceFrame,
+    choose: ChooseScreenshotPath,
+  ): Promise<DeviceScreenshot | null> {
+    const remembered = await screenshotFolderOf(this.appData, projectPath);
+    const folder = await screenshotFolder(remembered, projectPath);
+    const chosen = await choose(join(folder, name));
+    if (chosen === null) {
+      this.trace(`screenshot from ${label} not saved: the dialog was cancelled`);
+      return null;
+    }
+    const path = withPngExtension(chosen);
+    await atomicWrite(path, frame.bytes);
+    this.saved.add(path);
+    if (dirname(path) !== remembered) await rememberScreenshotFolder(this.appData, projectPath, dirname(path));
+    this.trace(`screenshot from ${label} saved as ${basename(path)}`);
+    return { path, width: frame.width, height: frame.height, bytes: frame.bytes.length };
+  }
 }
