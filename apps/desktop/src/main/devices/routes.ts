@@ -142,7 +142,7 @@ function decodeSegments(segments: readonly string[]): string[] | null {
 
 /** The query a request's URL carries, which the path's checks never read. */
 function queryOf(request: IncomingMessage): URLSearchParams {
-  return new URLSearchParams((request.url ?? '').split('#', 1)[0]!.split('?')[1] ?? '');
+  return new URLSearchParams((request.url ?? '').split('#', 1)[0]?.split('?')[1] ?? '');
 }
 
 /** A weak validator, from what changes when the file does. */
@@ -150,9 +150,10 @@ function etagOf(size: number, mtimeMs: number): string {
   return `W/"${size.toString(16)}-${Math.floor(mtimeMs).toString(16)}"`;
 }
 
-/** `__studio/<type>`, still encoded: the one path a POST may name. */
-function isMessagePath(segments: readonly string[]): boolean {
-  return segments.length === 2 && segments[0] === '__studio' && /^[A-Za-z]{1,32}$/.test(segments[1]!);
+/** The type `__studio/<type>` names, still encoded: the one path a POST may name. `null` for any other. */
+function messageTypeOf(segments: readonly string[]): string | null {
+  const [folder, type = '', ...more] = segments;
+  return folder === '__studio' && more.length === 0 && /^[A-Za-z]{1,32}$/.test(type) ? type : null;
 }
 
 /**
@@ -276,8 +277,8 @@ async function answer(
     send(request, response, 404, 'no-store', 'text/plain; charset=utf-8', 'Not found');
   };
 
-  const isMessage = request.method === 'POST' && isMessagePath(rest);
-  if (request.method !== 'GET' && request.method !== 'HEAD' && !isMessage) {
+  const messageType = request.method === 'POST' ? messageTypeOf(rest) : null;
+  if (request.method !== 'GET' && request.method !== 'HEAD' && messageType === null) {
     // Answered without reading what was sent, and the connection closed
     // behind it so that an unread body cannot be taken for the next request.
     response.setHeader('Connection', 'close');
@@ -303,8 +304,8 @@ async function answer(
     send(request, response, 308, 'no-store', 'text/plain; charset=utf-8', '');
     return;
   }
-  if (isMessage) {
-    await receive(routes, request, response, rest[1]!, shown, trace);
+  if (messageType !== null) {
+    await receive(routes, request, response, messageType, shown, trace);
     return;
   }
 
@@ -508,7 +509,7 @@ async function receiveScreenshot(
   const tooLarge =
     `The frame from ${label} is over ${SCREENSHOT_LIMIT_MB} MB. ` +
     'Lower the pixel ratio under Launch options.';
-  const mediaType = (request.headers['content-type'] ?? '').split(';', 1)[0]!.trim().toLowerCase();
+  const mediaType = (request.headers['content-type'] ?? '').replace(/;.*/s, '').trim().toLowerCase();
   if (mediaType !== 'image/png') {
     upload.refuse(notPng);
     return refuse(415, 'Not a PNG');

@@ -1,4 +1,5 @@
 import { X509Certificate, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { isRecord } from '@three-studio/core';
 
 /*
  * The device server's own certificate, for HTTPS on the local network.
@@ -220,9 +221,8 @@ const REFUSED = new RegExp(
  * certificate do not depend on it.
  */
 export function refusesCertificate(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) return false;
-  const { code, message } = error as { code?: unknown; message?: unknown };
-  return [code, message].some(
+  if (!isRecord(error)) return false;
+  return [error['code'], error['message']].some(
     (text) => typeof text === 'string' && REFUSED.test(text.toUpperCase().replace(/ /g, '_')),
   );
 }

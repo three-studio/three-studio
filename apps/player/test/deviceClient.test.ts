@@ -1,17 +1,17 @@
-import type { Game } from '@three-studio/runtime/game/Game';
-import type { WebGPURenderer } from 'three/webgpu';
+import { assertDefined } from '@three-studio/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PlayerAnnouncement } from '@three-studio/runtime';
 import {
   startDeviceClient,
   type DeviceIo,
   type DeviceNotice,
   type DevicePage,
+  type HeardAnnouncement,
   type ProbeAnswer,
   type StreamHandlers,
 } from '../src/device/client';
 import { createLogQueue } from '../src/device/logQueue';
 import type { StatsView } from '../src/device/overlay';
+import type { PlayerRenderer } from '../src/device/stats';
 
 /*
  * The client a served page runs, with everything around it faked: the stream,
@@ -131,7 +131,7 @@ function fakeIo() {
       return Promise.resolve(answer.upload);
     },
   };
-  const last = (): Stream => streams.at(-1)!;
+  const last = (): Stream => assertDefined(streams.at(-1), 'the last stream');
   /** Frames at 60 Hz, from `from` to `to`, in milliseconds. */
   const frames = (from: number, to: number): void => {
     for (let time = from; time <= to; time += 1000 / 60) {
@@ -167,21 +167,20 @@ function fakeIo() {
 }
 
 /** What three counts, as a player's renderer would hold it. */
-const RENDERER = {
+const RENDERER: PlayerRenderer = {
   info: {
     render: { drawCalls: 142, triangles: 85_210 },
     memory: { textures: 31, total: 180 * 1024 * 1024 },
   },
   getPixelRatio: () => 3,
-  domElement: { width: 1179, height: 2556 },
+  domElement: { width: 1179, height: 2556, toBlob: () => undefined },
 };
 
-function running(start = vi.fn(), renderer: object = RENDERER): PlayerAnnouncement {
+function running(start = vi.fn(), renderer: PlayerRenderer = RENDERER): HeardAnnouncement {
   return {
     state: 'running',
     backend: 'webgl',
-    renderer: renderer as unknown as WebGPURenderer,
-    game: {} as unknown as Game,
+    renderer,
     start,
   };
 }

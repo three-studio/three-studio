@@ -21,22 +21,6 @@ import { clearAlive, markAlive, readReload, type MarkStorage } from './reloadMar
  * it was opened on.
  */
 
-/*
- * The page's console, from its first line: this is the first statement of the
- * first script the page runs, before the device id, the launch or anything
- * else is read. Any later line — the player failing to boot, a script throwing
- * in its first frame — may be the one that explains a failure, and a line
- * logged before the capture would be gone for good. The lines wait here until
- * the server knows this device.
- */
-const logs = createLogQueue();
-/** Set once the client starts, below: what is logged before then waits in the queue. */
-let started: DeviceClient | null = null;
-const captured = captureLogs(window, (level, text) => {
-  logs.push(level, text);
-  started?.logged();
-});
-
 /** Where a browser keeps its device id, so that a reload — and every tab — is the same device. */
 const DEVICE_KEY = 'three-studio.device';
 
@@ -49,12 +33,6 @@ const NOTICES: Readonly<Record<DeviceNotice, string>> = {
   unreachable: 'Three Studio cannot be reached. Trying again…',
   gone: 'This link no longer works: Three Studio made a new one. Scan its code again.',
 };
-
-/**
- * Read now: `currentScript` is this tag only while the script first runs.
- * Empty on the waiting page, which runs no launch.
- */
-const launch = (document.currentScript as HTMLScriptElement | null)?.dataset['launch'] || null;
 
 /**
  * This browser's id. `createId` rather than `crypto.randomUUID`, which only a
@@ -148,143 +126,170 @@ async function probe(): Promise<ProbeAnswer> {
   }
 }
 
-const overlay = createStatsOverlay(document);
+/** Once, as the script loads: the console first, then the client on what the page is. */
+function run(): void {
+  /*
+   * The page's console, from its first line: taken by the first script the
+   * page runs, before the device id, the launch or anything else is read. Any
+   * later line — the player failing to boot, a script throwing in its first
+   * frame — may be the one that explains a failure, and a line logged before
+   * the capture would be gone for good. The lines wait here until the server
+   * knows this device.
+   */
+  const logs = createLogQueue();
+  /** Set once the client starts, below: what is logged before then waits in the queue. */
+  let started: DeviceClient | null = null;
+  const captured = captureLogs(window, (level, text) => {
+    logs.push(level, text);
+    started?.logged();
+  });
 
-const device = deviceId();
-const asked = takeAsked();
-/** A player page: the waiting page runs no game, so it neither dies of one nor marks itself. */
-const playing = launch !== null;
-// Read before this page marks itself: a mark found now is the page before's.
-const reloaded = playing && readReload(session, asked);
-const markSeen = (): void => {
-  if (playing) markAlive(session, document.visibilityState === 'visible');
-};
-markSeen();
+  /**
+   * Read now: `currentScript` is this tag only while the script first runs.
+   * Empty on the waiting page, which runs no launch.
+   */
+  const launch = document.currentScript?.dataset['launch'] || null;
 
-const client = startDeviceClient(
-  {
-    device,
-    launch,
-    asked,
-    reloaded,
-    identity: {
-      userAgent: navigator.userAgent,
-      screen: { width: screen.width, height: screen.height, dpr: devicePixelRatio },
-      secureContext: isSecureContext,
-    },
-  },
-  {
-    openStream: ({ onOpen, onMessage, onError }) => {
-      const source = new EventSource(`__studio/events?device=${device}`);
-      source.onopen = () => onOpen();
-      source.onmessage = (event: MessageEvent<string>) => onMessage(event.data);
-      // `CLOSED` once the browser gave up: the server answered with an error.
-      // Otherwise it is already retrying, after the delay the server set.
-      source.onerror = () => onError(source.readyState === EventSource.CLOSED);
-      return { close: () => source.close() };
-    },
-    post: (type, message, options) =>
-      // `fetch`, never `sendBeacon` nor a form: those post in no-cors mode,
-      // with an `Origin` of `null` the server cannot tell from another site's.
-      // The referrer policy lets the browser name this page's origin even
-      // though the server asks for no referrer on everything it sends. Still
-      // a `fetch` with `keepalive`, so a request that outlives the page
-      // carries its origin like any other.
-      fetch(`__studio/${type}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(message),
-        referrerPolicy: 'same-origin',
-        cache: 'no-store',
-        keepalive: options?.keepalive === true,
-      }).then(
-        (response) => response.status,
-        () => 0,
-      ),
-    probe,
-    reload: () => {
-      try {
-        sessionStorage.setItem(ASKED_KEY, '1');
-      } catch {
-        // The page restarts on its Play screen instead.
-      }
-      location.reload();
-    },
-    reopen: (transport) => {
-      // Only the scheme comes from the server; everything else is this page's
-      // own. No mark for the next load: it lands on another origin, whose
-      // storage cannot read this one's, so it shows its Play screen once.
-      const url = new URL('./', location.href);
-      url.protocol = `${transport}:`;
-      location.replace(url.href);
-    },
-    show,
-    // Through the console as it was, so that the client's own lines stay on
-    // the device: the row already says what they say.
-    log: (line) => captured.original.log(`[device] ${line}`),
-    // A loop of its own beside the player's, which is `requestAnimationFrame`
-    // too: both run in the same frames, and the player's, begun first, runs
-    // first in each — so the renderer's counters read here are this frame's.
-    onFrame: (listener) => {
-      let frame = requestAnimationFrame(function next(time) {
-        listener(time);
-        frame = requestAnimationFrame(next);
-      });
-      return () => cancelAnimationFrame(frame);
-    },
-    // The options arrive as the stream opens, which may be before the body is.
-    stats: (view) => whenParsed(() => overlay.show(view)),
-    visible: () => document.visibilityState === 'visible',
-    // Called in the client's frame callback, and nowhere else: see `capture` in
-    // `client.ts`. `toBlob` copies the canvas as it is called, then encodes it
-    // off the frame — where `toDataURL` would encode on the spot, and add a
-    // third in base64.
-    capture: (renderer) =>
-      new Promise((resolve) => {
-        try {
-          renderer.domElement.toBlob(resolve, 'image/png');
-        } catch {
-          resolve(null);
-        }
-      }),
-    // Never `keepalive`: a request that outlives the page carries 64 KB at most.
-    upload: (request, image) =>
-      fetch(`__studio/screenshot?request=${request}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'image/png' },
-        body: image,
-        referrerPolicy: 'same-origin',
-        cache: 'no-store',
-      }).then(
-        (response) => response.status,
-        () => 0,
-      ),
-  },
-  logs,
-);
-started = client;
+  const overlay = createStatsOverlay(document);
 
-window.addEventListener('three-studio:player', (event) => client.playerAnnounced(event.detail));
-// A phone that locked, a tab in the background, a page restored from the
-// back-forward cache, a network back: each may have left a stream that looks
-// open and is not. A page turning hidden may never run again — a phone ends
-// pages in the background without a word — so the lines that wait leave then,
-// as they do when the page goes: a launch reloads it, and the lines just
-// before a restart are often the ones that explain it.
-document.addEventListener('visibilitychange', () => {
+  const device = deviceId();
+  const asked = takeAsked();
+  /** A player page: the waiting page runs no game, so it neither dies of one nor marks itself. */
+  const playing = launch !== null;
+  // Read before this page marks itself: a mark found now is the page before's.
+  const reloaded = playing && readReload(session, asked);
+  const markSeen = (): void => {
+    if (playing) markAlive(session, document.visibilityState === 'visible');
+  };
   markSeen();
-  if (document.visibilityState === 'visible') client.wake();
-  else client.pageHidden();
-});
-window.addEventListener('pagehide', () => {
-  // Gone the way a page goes — a navigation, a reload, a restart the editor
-  // asked for: the next page must not take it for one ended in the foreground.
-  if (playing) clearAlive(session);
-  client.pageHidden();
-});
-window.addEventListener('pageshow', (event) => {
-  // Back from the back-forward cache, which went through `pagehide`.
-  if (event.persisted) markSeen();
-  client.wake();
-});
-window.addEventListener('online', () => client.wake());
+
+  const client = startDeviceClient(
+    {
+      device,
+      launch,
+      asked,
+      reloaded,
+      identity: {
+        userAgent: navigator.userAgent,
+        screen: { width: screen.width, height: screen.height, dpr: devicePixelRatio },
+        secureContext: isSecureContext,
+      },
+    },
+    {
+      openStream: ({ onOpen, onMessage, onError }) => {
+        const source = new EventSource(`__studio/events?device=${device}`);
+        source.onopen = () => onOpen();
+        source.onmessage = (event: MessageEvent<string>) => onMessage(event.data);
+        // `CLOSED` once the browser gave up: the server answered with an error.
+        // Otherwise it is already retrying, after the delay the server set.
+        source.onerror = () => onError(source.readyState === EventSource.CLOSED);
+        return { close: () => source.close() };
+      },
+      post: (type, message, options) =>
+        // `fetch`, never `sendBeacon` nor a form: those post in no-cors mode,
+        // with an `Origin` of `null` the server cannot tell from another site's.
+        // The referrer policy lets the browser name this page's origin even
+        // though the server asks for no referrer on everything it sends. Still
+        // a `fetch` with `keepalive`, so a request that outlives the page
+        // carries its origin like any other.
+        fetch(`__studio/${type}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(message),
+          referrerPolicy: 'same-origin',
+          cache: 'no-store',
+          keepalive: options?.keepalive === true,
+        }).then(
+          (response) => response.status,
+          () => 0,
+        ),
+      probe,
+      reload: () => {
+        try {
+          sessionStorage.setItem(ASKED_KEY, '1');
+        } catch {
+          // The page restarts on its Play screen instead.
+        }
+        location.reload();
+      },
+      reopen: (transport) => {
+        // Only the scheme comes from the server; everything else is this page's
+        // own. No mark for the next load: it lands on another origin, whose
+        // storage cannot read this one's, so it shows its Play screen once.
+        const url = new URL('./', location.href);
+        url.protocol = `${transport}:`;
+        location.replace(url.href);
+      },
+      show,
+      // Through the console as it was, so that the client's own lines stay on
+      // the device: the row already says what they say.
+      log: (line) => captured.original.log(`[device] ${line}`),
+      // A loop of its own beside the player's, which is `requestAnimationFrame`
+      // too: both run in the same frames, and the player's, begun first, runs
+      // first in each — so the renderer's counters read here are this frame's.
+      onFrame: (listener) => {
+        let frame = requestAnimationFrame(function next(time) {
+          listener(time);
+          frame = requestAnimationFrame(next);
+        });
+        return () => cancelAnimationFrame(frame);
+      },
+      // The options arrive as the stream opens, which may be before the body is.
+      stats: (view) => whenParsed(() => overlay.show(view)),
+      visible: () => document.visibilityState === 'visible',
+      // Called in the client's frame callback, and nowhere else: see `capture` in
+      // `client.ts`. `toBlob` copies the canvas as it is called, then encodes it
+      // off the frame — where `toDataURL` would encode on the spot, and add a
+      // third in base64.
+      capture: (renderer) =>
+        new Promise((resolve) => {
+          try {
+            renderer.domElement.toBlob(resolve, 'image/png');
+          } catch {
+            resolve(null);
+          }
+        }),
+      // Never `keepalive`: a request that outlives the page carries 64 KB at most.
+      upload: (request, image) =>
+        fetch(`__studio/screenshot?request=${request}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'image/png' },
+          body: image,
+          referrerPolicy: 'same-origin',
+          cache: 'no-store',
+        }).then(
+          (response) => response.status,
+          () => 0,
+        ),
+    },
+    logs,
+  );
+  started = client;
+
+  window.addEventListener('three-studio:player', (event) => client.playerAnnounced(event.detail));
+  // A phone that locked, a tab in the background, a page restored from the
+  // back-forward cache, a network back: each may have left a stream that looks
+  // open and is not. A page turning hidden may never run again — a phone ends
+  // pages in the background without a word — so the lines that wait leave then,
+  // as they do when the page goes: a launch reloads it, and the lines just
+  // before a restart are often the ones that explain it.
+  document.addEventListener('visibilitychange', () => {
+    markSeen();
+    if (document.visibilityState === 'visible') client.wake();
+    else client.pageHidden();
+  });
+  window.addEventListener('pagehide', () => {
+    // Gone the way a page goes — a navigation, a reload, a restart the editor
+    // asked for: the next page must not take it for one ended in the foreground.
+    if (playing) clearAlive(session);
+    client.pageHidden();
+  });
+  window.addEventListener('pageshow', (event) => {
+    // Back from the back-forward cache, which went through `pagehide`.
+    if (event.persisted) markSeen();
+    client.wake();
+  });
+  window.addEventListener('online', () => client.wake());
+}
+
+run();

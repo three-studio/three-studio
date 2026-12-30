@@ -1,6 +1,5 @@
 import { X509Certificate, createPrivateKey } from 'node:crypto';
 import { createServer, get, type Server } from 'node:https';
-import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   certificateFingerprint,
@@ -8,6 +7,7 @@ import {
   createCertificate,
   refusesCertificate,
 } from '../src/main/devices/certificate';
+import { portOf } from './portOf';
 
 /*
  * The device server's certificate, written by hand around what `node:crypto`
@@ -20,9 +20,10 @@ const NOW = Date.UTC(2026, 9, 15, 9, 30, 0);
 const NAMES = ['localhost', 'mac.local', '127.0.0.1', '192.168.1.42'];
 
 const made = createCertificate(NAMES, NOW);
-const x509 = new X509Certificate(made.certificate);
 
 describe('the certificate', () => {
+  const x509 = new X509Certificate(made.certificate);
+
   it('names every name, in order, DNS names and IP addresses each as such', () => {
     expect(x509.subjectAltName).toBe(
       'DNS:localhost, DNS:mac.local, IP Address:127.0.0.1, IP Address:192.168.1.42',
@@ -127,7 +128,7 @@ describe('in a handshake', () => {
     );
     server = listening;
     await new Promise<void>((resolve) => listening.listen(0, '127.0.0.1', resolve));
-    const { port } = listening.address() as AddressInfo;
+    const port = portOf(listening);
 
     expect(await status(port)).toBe(200);
     expect(await status(port, 'localhost')).toBe(200);

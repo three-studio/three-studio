@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { Agent, request as httpRequest, type OutgoingHttpHeaders } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -6,11 +7,12 @@ import { connect, createServer as createNetServer, type Server as NetServer } fr
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { Duplex } from 'node:stream';
-import { connect as tlsConnect, type TLSSocket } from 'node:tls';
+import { connect as tlsConnect, TLSSocket } from 'node:tls';
 import {
   ASSETS_DIR,
   DEVICE_BODY_LIMIT,
   assertDefined,
+  decodeBuildManifest,
   decodeScene,
   devicesAddress,
   devicesLaunchForceWebGL,
@@ -31,7 +33,7 @@ import {
   renderingExposure,
   withSetting,
 } from '@three-studio/core';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createAppData } from '../src/main/appData';
 import { createAppSettings, type AppSettings } from '../src/main/appSettings';
 import { DeviceServer } from '../src/main/devices/DeviceServer';
@@ -53,18 +55,6 @@ samplesProject.activate(registries);
 
 const TOKEN = 'abcdefghijKLMNOPQRST01';
 const TEMPLATE_HTML = '<!doctype html><html><head></head><body>player</body></html>';
-
-const servers: DeviceServer[] = [];
-const holders: NetServer[] = [];
-const children: ChildProcess[] = [];
-
-afterEach(async () => {
-  for (const child of children.splice(0)) child.kill('SIGKILL');
-  await Promise.all(servers.splice(0).map((server) => server.stop()));
-  await Promise.all(
-    holders.splice(0).map((holder) => new Promise((resolve) => holder.close(resolve))),
-  );
-});
 
 function listenOn(port: number): Promise<NetServer | null> {
   return new Promise((resolve) => {
@@ -95,11 +85,22 @@ async function freePort(): Promise<number> {
   }
 }
 
-/** Holds a port the way another program would. */
-async function hold(port: number): Promise<void> {
+const closed = (holder: NetServer): Promise<void> => new Promise((resolve) => holder.close(() => resolve()));
+
+/** Whether nothing holds a port now. */
+async function isFree(port: number): Promise<boolean> {
+  const holder = await listenOn(port);
+  if (holder !== null) await closed(holder);
+  return holder !== null;
+}
+
+/** Holds a port the way another program would, until the test ends or lets it go with what this returns. */
+async function hold(port: number): Promise<() => Promise<void>> {
   const holder = await listenOn(port);
   if (holder === null) throw new Error(`port ${port} is taken already`);
-  holders.push(holder);
+  const release = () => closed(holder);
+  onTestFinished(release);
+  return release;
 }
 
 /** The app's resources, as packaged: the player, and the device client beside it. */
@@ -179,6 +180,14 @@ async function saveSettings(devices: DeviceServer, patch: Readonly<Record<string
   return devices.status();
 }
 
+/** What a JSON file holds under a name, which is text. */
+async function textIn(file: string, name: string): Promise<string> {
+  const json: unknown = JSON.parse(await readFile(file, 'utf8'));
+  const text = isRecord(json) ? json[name] : undefined;
+  if (typeof text !== 'string') throw new Error(`${basename(file)} holds no ${name}`);
+  return text;
+}
+
 /** What `settings.json` holds now, beside `devices.json`. */
 async function settingsOnDisk(file: string): Promise<SettingsJson> {
   const found: unknown = JSON.parse(await readFile(join(dirname(file), 'settings.json'), 'utf8'));
@@ -187,6 +196,13 @@ async function settingsOnDisk(file: string): Promise<SettingsJson> {
 
 /** Where a server keeps its certificate: beside its settings, as in the app's data directory. */
 const certificateFileOf = (file: string): string => join(dirname(file), 'device-certificate.json');
+
+/** Stops a server with the test that made it. */
+function stopAtTheEnd(devices: DeviceServer): void {
+  onTestFinished(async () => {
+    await devices.stop();
+  });
+}
 
 function server(
   file: string,
@@ -206,7 +222,7 @@ function server(
     onChange,
     trace,
   });
-  servers.push(made);
+  stopAtTheEnd(made);
   settingsOfServer.set(made, settings);
   return made;
 }
@@ -242,7 +258,7 @@ interface Listening {
 async function listen(port: number, device: string, token = TOKEN): Promise<Listening> {
   const response = await fetch(`http://127.0.0.1:${port}/${token}/__studio/events?device=${device}`);
   if (response.status !== 200) throw new Error(`the stream answered ${response.status}`);
-  const reader = response.body!.getReader();
+  const reader = assertDefined(response.body, 'the stream').getReader();
   const decoder = new TextDecoder();
   let text = '';
   let ended = false;
@@ -319,6 +335,9 @@ async function device(port: number, id: string): Promise<Listening> {
 }
 
 const launchLine = (id: string | undefined): string => `"type":"launch","launch":"${id}"`;
+
+/** The launch a status names. */
+const launchId = ({ launch }: DeviceServerStatus): string => assertDefined(launch, 'the launch').id;
 
 /** A launch nothing overtakes: the status in which it is current, never `null`. */
 async function launchOn(
@@ -470,9 +489,7 @@ describe('starting', () => {
 
     expect(failed.state).toBe('error');
     expect(failed.error).toContain('npm run build:web');
-    const free = await listenOn(port);
-    expect(free).not.toBeNull();
-    holders.push(free!);
+    expect(await isFree(port)).toBe(true);
   });
 });
 
@@ -489,9 +506,7 @@ describe('stopping', () => {
 
     expect(stopped.state).toBe('stopped');
     expect(stopped.urls).toEqual([]);
-    const again = await listenOn(port);
-    expect(again).not.toBeNull();
-    holders.push(again!);
+    expect(await isFree(port)).toBe(true);
     agent.destroy();
   });
 });
@@ -535,9 +550,7 @@ describe('launching', () => {
     );
 
     expect((await devices.status()).state).toBe('stopped');
-    const free = await listenOn(port);
-    expect(free).not.toBeNull();
-    holders.push(free!);
+    expect(await isFree(port)).toBe(true);
   });
 
   it('drops a launch a stop overtook while it was prepared, and says it did not happen', async () => {
@@ -612,9 +625,9 @@ describe('what the editor is told', () => {
       'running',
       'stopped',
     ]);
-    expect(heard[1]!.launch).toBeNull();
-    expect(heard[2]!.launch?.sceneName).toBeDefined();
-    expect(heard[3]!.urls).toEqual([]);
+    expect(heard[1]?.launch).toBeNull();
+    expect(heard[2]?.launch?.sceneName).toBeDefined();
+    expect(heard[3]?.urls).toEqual([]);
   });
 
   it('is told nothing by a stop that had nothing to stop', async () => {
@@ -638,9 +651,9 @@ async function holdFromChild(port: number, ignoreTerm = false): Promise<ChildPro
     `require('net').createServer().listen(${port}, '127.0.0.1', () => process.stdout.write('ready'));`,
   ].join('\n');
   const child = spawn(process.execPath, ['-e', script]);
-  children.push(child);
+  onTestFinished(() => void child.kill('SIGKILL'));
   await new Promise((resolve, reject) => {
-    child.stdout!.once('data', resolve);
+    child.stdout.once('data', resolve);
     child.once('exit', () => reject(new Error('the holder exited before it held the port')));
   });
   return child;
@@ -670,7 +683,7 @@ describe('a kept port held by another Three Studio', () => {
     expect(status.port).toBe(port + 1);
     expect(status.requestedPort).toBe(port);
     expect(status.portHolder).toMatchObject({ pid: child.pid, sameApp: true });
-    expect(await realpath(status.portHolder!.program!)).toBe(await realpath(process.execPath));
+    expect(await realpath(assertDefined(status.portHolder?.program, 'the holder’s program'))).toBe(await realpath(process.execPath));
   });
 
   it('is left alone when the person declines', async () => {
@@ -706,9 +719,7 @@ describe('a kept port held by another Three Studio', () => {
     expect(status.launch?.id).toBe(launched.launch?.id);
     expect(isPlayer((await get(port, `/${TOKEN}/`)).body)).toBe(true);
     // The port it slid to is let go.
-    const slid = await listenOn(port + 1);
-    expect(slid).not.toBeNull();
-    holders.push(slid!);
+    expect(await isFree(port + 1)).toBe(true);
   });
 
   it('is killed when it ignores being asked to quit', { timeout: 15_000 }, async () => {
@@ -728,10 +739,10 @@ describe('a kept port held by another Three Studio', () => {
 describe('a kept port that came free', () => {
   it('is taken back without asking anyone', async () => {
     const port = await freePort();
-    await hold(port);
+    const release = await hold(port);
     const { devices } = await keptPortServer(port);
     await devices.start();
-    await new Promise((resolve) => holders.pop()!.close(resolve));
+    await release();
 
     const status = await devices.reclaimPort(async () => {
       throw new Error('nobody should have been asked');
@@ -755,9 +766,7 @@ describe('choosing another port', () => {
     expect(status.requestedPort).toBe(target);
     expect(await settingsOnDisk(file)).toEqual({ 'devices.port': target, 'devices.transport': 'http' });
     expect((await get(target, `/${TOKEN}/`)).status).toBe(200);
-    const old = await listenOn(port);
-    expect(old).not.toBeNull();
-    holders.push(old!);
+    expect(await isFree(port)).toBe(true);
   });
 
   it('slides from a busy port, as a start does', async () => {
@@ -821,9 +830,7 @@ describe('choosing the address a link is made of', () => {
 
     expect(status.state).toBe('stopped');
     expect(status.address).toBe('10.9.9.9');
-    const free = await listenOn(port);
-    expect(free).not.toBeNull();
-    holders.push(free!);
+    expect(await isFree(port)).toBe(true);
   });
 });
 
@@ -873,7 +880,7 @@ describe('the launch options', () => {
     const traced: string[] = [];
     const devices = server(file, await template(), undefined, (line) => traced.push(line));
     const launched = await launchOn(devices, await project());
-    const id = launched.launch!.id;
+    const id = launchId(launched);
     const phone = await running(port, 'phoneDevice00001', id);
 
     const status = await saveSettings(devices, { launchOptions: { forceWebGL: true } });
@@ -881,9 +888,7 @@ describe('the launch options', () => {
     // No new launch: the devices fetch the same one again, served otherwise.
     expect(await phone.until((text) => text.includes(launchLine(id)))).toContain(launchLine(id));
     expect(status.launch?.id).toBe(id);
-    const build = (await (
-      await fetch(`http://127.0.0.1:${port}/${TOKEN}/game/build.json`)
-    ).json()) as { settings: Record<string, unknown> };
+    const build = unwrap(decodeBuildManifest(JSON.parse((await get(port, `/${TOKEN}/game/build.json`)).body)), 'build.json');
     expect(build.settings['rendering.forceWebGL']).toBe(true);
     expect(traced).toContain('launch options: WebGL2 forced — 1 device restarts');
     await phone.close();
@@ -895,7 +900,7 @@ describe('the launch options', () => {
     const traced: string[] = [];
     const devices = server(file, await template(), undefined, (line) => traced.push(line));
     const launched = await launchOn(devices, await project());
-    const phone = await running(port, 'phoneDevice00001', launched.launch!.id);
+    const phone = await running(port, 'phoneDevice00001', launchId(launched));
 
     await saveSettings(devices, { launchOptions: { stats: true } });
 
@@ -914,9 +919,7 @@ describe('the launch options', () => {
 
     expect(status.state).toBe('stopped');
     expect(await settingsOnDisk(file)).toMatchObject({ 'devices.launch.forceWebGL': true, 'devices.launch.stats': true });
-    const free = await listenOn(port);
-    expect(free).not.toBeNull();
-    holders.push(free!);
+    expect(await isFree(port)).toBe(true);
   });
 });
 
@@ -931,7 +934,7 @@ describe('a device’s stats', () => {
     const answer = await post(port, 'stats', {
       v: 1,
       device: 'phoneDevice00001',
-      launch: launched.launch!.id,
+      launch: launchId(launched),
       fps: 58,
       p95: 21.4,
       frames: 116,
@@ -965,7 +968,7 @@ describe('a new link', () => {
 
     const status = await devices.regenerateToken();
 
-    const token = JSON.parse(await readFile(file, 'utf8')).token as string;
+    const token = await textIn(file, 'token');
     expect(token).not.toBe(TOKEN);
     // A phone keeps its connection open between requests: the token is
     // checked on each request, not once for the connection.
@@ -990,9 +993,7 @@ describe('a new link', () => {
     expect(written.token).not.toBe(TOKEN);
     expect(written).toEqual({ version: 2, token: written.token, screenshotFolders: {} });
     expect(status.state).toBe('stopped');
-    const free = await listenOn(port);
-    expect(free).not.toBeNull();
-    holders.push(free!);
+    expect(await isFree(port)).toBe(true);
   });
 });
 
@@ -1057,7 +1058,7 @@ describe('a device’s lines', () => {
         handed.push(logs);
       },
     });
-    servers.push(devices);
+    stopAtTheEnd(devices);
     await devices.start();
     const phone = await device(port, 'phoneDevice00012');
     const lines = [{ level: 'warn', text: 'careful', count: 1 }];
@@ -1142,9 +1143,7 @@ describe('what ends a device’s stream', () => {
     expect(said).toContain('"type":"stopped"');
     expect(phone.ended()).toBe(true);
     expect(status.devices).toEqual([]);
-    const free = await listenOn(port);
-    expect(free).not.toBeNull();
-    holders.push(free!);
+    expect(await isFree(port)).toBe(true);
   });
 
   it('a new link, after which the old token opens no stream and the new one does', async () => {
@@ -1160,7 +1159,7 @@ describe('what ends a device’s stream', () => {
     expect(phone.ended()).toBe(true);
     expect(status.devices).toEqual([]);
     await expect(listen(port, 'phoneDevice00007')).rejects.toThrow('answered 404');
-    const token = JSON.parse(await readFile(file, 'utf8')).token as string;
+    const token = await textIn(file, 'token');
     const again = await listen(port, 'phoneDevice00007', token);
     expect(await again.until((text) => text.includes('retry'))).toContain('retry: 2000');
     await again.close();
@@ -1178,9 +1177,7 @@ describe('what ends a device’s stream', () => {
 
     await phone.until(() => false);
     expect(phone.ended()).toBe(true);
-    const old = await listenOn(port);
-    expect(old).not.toBeNull();
-    holders.push(old!);
+    expect(await isFree(port)).toBe(true);
   });
 });
 
@@ -1192,8 +1189,7 @@ describe('what ends a device’s stream', () => {
 
 /** The certificate a server under HTTPS wrote beside its settings. */
 async function certificateOf(file: string): Promise<string> {
-  return (JSON.parse(await readFile(certificateFileOf(file), 'utf8')) as { certificate: string })
-    .certificate;
+  return textIn(certificateFileOf(file), 'certificate');
 }
 
 interface TlsAnswer {
@@ -1216,8 +1212,8 @@ function overTls(
     const sent = httpsRequest(
       { host: '127.0.0.1', port, path, method, headers, ca, agent: false },
       (response) => {
-        const socket = response.socket as TLSSocket;
-        const fingerprint = socket.getPeerX509Certificate()?.fingerprint256 ?? '';
+        const { socket } = response;
+        const fingerprint = socket instanceof TLSSocket ? (socket.getPeerX509Certificate()?.fingerprint256 ?? '') : '';
         let text = '';
         response.setEncoding('utf8');
         response.on('data', (chunk: string) => (text += chunk));
@@ -1604,9 +1600,7 @@ describe('switching transport', () => {
     expect(status).toMatchObject({ state: 'stopped', transport: 'https', certificate: null });
     expect((await settingsOnDisk(file))['devices.transport']).toBe('https');
     await expect(stat(certificateFileOf(file))).rejects.toThrow();
-    const free = await listenOn(port);
-    expect(free).not.toBeNull();
-    holders.push(free!);
+    expect(await isFree(port)).toBe(true);
   });
 });
 
@@ -1655,15 +1649,13 @@ describe('a screenshot', () => {
    */
   async function camera(port: number, id: string, launch: string): Promise<Camera> {
     const response = await fetch(`http://127.0.0.1:${port}/${TOKEN}/__studio/events?device=${id}`);
-    const reader = response.body!.getReader();
+    const reader = assertDefined(response.body, 'the stream').getReader();
     const decoder = new TextDecoder();
     const asked: string[] = [];
     const answered: number[] = [];
     let buffered = '';
-    let opened!: () => void;
-    const open = new Promise<void>((resolve) => {
-      opened = resolve;
-    });
+    const opening = new EventEmitter();
+    const open = once(opening, 'open');
     const reading = (async () => {
       for (;;) {
         const read = await reader.read().catch(() => ({ done: true, value: undefined }) as const);
@@ -1672,10 +1664,10 @@ describe('a screenshot', () => {
         const events = buffered.split('\n\n');
         buffered = events.pop() ?? '';
         for (const event of events) {
-          if (event.startsWith('retry')) opened();
+          if (event.startsWith('retry')) opening.emit('open');
           if (!event.startsWith('data: ')) continue;
-          const message = JSON.parse(event.slice('data: '.length)) as Record<string, unknown>;
-          if (message['type'] !== 'screenshot') continue;
+          const message: unknown = JSON.parse(event.slice('data: '.length));
+          if (!isRecord(message) || message['type'] !== 'screenshot') continue;
           const request = String(message['request']);
           asked.push(request);
           postFrame(port, request).then(
@@ -1715,7 +1707,7 @@ describe('a screenshot', () => {
     const devices = server(file, await template(), undefined, trace);
     const target = await project();
     const launched = await launchOn(devices, target);
-    return { port, file, devices, root: target.path, launch: launched.launch! };
+    return { port, file, devices, root: target.path, launch: assertDefined(launched.launch, 'the launch') };
   }
 
   it('is saved where the person says, first in the project’s Screenshots/, which is remembered', async () => {

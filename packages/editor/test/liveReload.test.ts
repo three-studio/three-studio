@@ -1,4 +1,6 @@
 import {
+  type EntityId,
+  type SettingsJson,
   PROJECT_FORMAT_VERSION,
   assertDefined,
   devicesLiveReload,
@@ -18,7 +20,7 @@ import {
   unwrap,
   prefabKind,
 } from '@three-studio/core';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it as base, vi } from 'vitest';
 import * as samples from '../../../test/samples/core';
 import { held, prefabWith, sceneWith, settingsWith } from '../../core/test/fixtures';
 import { addEntity } from '../src/commands/sceneCommands';
@@ -41,7 +43,9 @@ const registries = sampledRegistries();
  */
 const host = testHost({
   'contributed:devices.launch': () => {
-    const status = running(`L${sent().length + 1}`);
+    // The one after what is current: `L2` after `L1`.
+    const before = devicesService.of(services).store.getState().status?.launch?.id ?? 'L0';
+    const status = running(`L${Number(before.slice(1)) + 1}`);
     seed(devicesService.of(services).store, { status });
     return status;
   },
@@ -91,8 +95,8 @@ function moved(from: LaunchSnapshot, x: number): LaunchSnapshot {
 }
 
 /** An object with its keys the other way round, as another path to the same state could build it. */
-function reversed<T extends object>(value: T): T {
-  return Object.fromEntries(Object.entries(value).reverse()) as T;
+function reversed(settings: SettingsJson): SettingsJson {
+  return Object.fromEntries(Object.entries(settings).reverse());
 }
 
 /**
@@ -101,14 +105,22 @@ function reversed<T extends object>(value: T): T {
  * was launched — as a status naming it would make it.
  */
 function harness(launched: LaunchSnapshot = snapshot()) {
-  const state = {
+  const state: {
+    active: boolean;
+    held: boolean;
+    playing: boolean;
+    screen: LaunchSnapshot;
+    launched: LaunchSnapshot;
+    readonly relaunched: LaunchSnapshot[];
+    readonly pending: (() => void)[];
+  } = {
     active: true,
     held: false,
     playing: false,
     screen: moved(launched, 5),
     launched,
-    relaunched: [] as LaunchSnapshot[],
-    pending: [] as (() => void)[],
+    relaunched: [],
+    pending: [],
   };
   const env: LiveReloadEnv = {
     active: () => state.active,
@@ -143,7 +155,7 @@ afterEach(() => {
 });
 
 describe('the pause', () => {
-  it('relaunches once, a second after a change, with what is on screen then', () => {
+  base('relaunches once, a second after a change, with what is on screen then', () => {
     const { state, env } = harness();
     const live = createLiveReload(env);
 
@@ -156,7 +168,7 @@ describe('the pause', () => {
     expect(state.relaunched[0]).toBe(state.screen);
   });
 
-  it('starts again with each change, and relaunches once, after the last', () => {
+  base('starts again with each change, and relaunches once, after the last', () => {
     const { state, env } = harness();
     const live = createLiveReload(env);
 
@@ -174,7 +186,7 @@ describe('the pause', () => {
 });
 
 describe('a pause that ends and does nothing', () => {
-  it('while live reload is not active', () => {
+  base('while live reload is not active', () => {
     const { state, env } = harness();
     state.active = false;
     const live = createLiveReload(env);
@@ -185,7 +197,7 @@ describe('a pause that ends and does nothing', () => {
     expect(state.relaunched).toEqual([]);
   });
 
-  it('during a gesture, whose release starts the pause again', () => {
+  base('during a gesture, whose release starts the pause again', () => {
     const { state, env } = harness();
     const live = createLiveReload(env);
 
@@ -202,7 +214,7 @@ describe('a pause that ends and does nothing', () => {
     expect(state.relaunched).toHaveLength(1);
   });
 
-  it('during Play, whose Stop starts the pause again', () => {
+  base('during Play, whose Stop starts the pause again', () => {
     const { state, env } = harness();
     const live = createLiveReload(env);
 
@@ -217,7 +229,7 @@ describe('a pause that ends and does nothing', () => {
     expect(state.relaunched).toHaveLength(1);
   });
 
-  it('when the screen holds what was launched, under new objects', () => {
+  base('when the screen holds what was launched, under new objects', () => {
     const { state, env } = harness();
     state.screen = remade(state.launched);
     const live = createLiveReload(env);
@@ -230,7 +242,7 @@ describe('a pause that ends and does nothing', () => {
 });
 
 describe('one relaunch at a time', () => {
-  it('leaves a check for when the relaunch in flight settles, which relaunches at once', async () => {
+  base('leaves a check for when the relaunch in flight settles, which relaunches at once', async () => {
     const { state, env } = harness();
     const live = createLiveReload(env);
     live.poke();
@@ -242,13 +254,13 @@ describe('one relaunch at a time', () => {
     vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
     expect(state.relaunched).toHaveLength(1);
 
-    state.pending.shift()!();
+    assertDefined(state.pending.shift(), 'the relaunch in flight')();
     await flush();
     expect(state.relaunched).toHaveLength(2);
     expect(state.relaunched[1]).toBe(later);
   });
 
-  it('relaunches nothing then, when the screen is back to what the first one sent', async () => {
+  base('relaunches nothing then, when the screen is back to what the first one sent', async () => {
     const { state, env } = harness();
     const live = createLiveReload(env);
     live.poke();
@@ -259,7 +271,7 @@ describe('one relaunch at a time', () => {
     vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
 
     state.screen = remade(first);
-    state.pending.shift()!();
+    assertDefined(state.pending.shift(), 'the relaunch in flight')();
     await flush();
 
     expect(state.relaunched).toEqual([first]);
@@ -267,7 +279,7 @@ describe('one relaunch at a time', () => {
 });
 
 describe('disposing of it', () => {
-  it('ends the pause under way', () => {
+  base('ends the pause under way', () => {
     const { state, env } = harness();
     const live = createLiveReload(env);
 
@@ -278,7 +290,7 @@ describe('disposing of it', () => {
     expect(state.relaunched).toEqual([]);
   });
 
-  it('checks nothing when a relaunch in flight settles afterwards', async () => {
+  base('checks nothing when a relaunch in flight settles afterwards', async () => {
     const { state, env } = harness();
     const live = createLiveReload(env);
     live.poke();
@@ -288,7 +300,7 @@ describe('disposing of it', () => {
     vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
 
     live.dispose();
-    state.pending.shift()!();
+    assertDefined(state.pending.shift(), 'the relaunch in flight')();
     await flush();
 
     expect(state.relaunched).toHaveLength(1);
@@ -296,7 +308,7 @@ describe('disposing of it', () => {
 });
 
 describe('the same launch', () => {
-  it('is a snapshot and itself, a copy of it, and the same data in another key order', () => {
+  base('is a snapshot and itself, a copy of it, and the same data in another key order', () => {
     const a = snapshot();
     const keysTurned = {
       ...a,
@@ -309,7 +321,7 @@ describe('the same launch', () => {
     expect(sameLaunchInputs(a, keysTurned)).toBe(true);
   });
 
-  it('is not a moved entity, a new document, a changed one, another setting, or the scene renamed', () => {
+  base('is not a moved entity, a new document, a changed one, another setting, or the scene renamed', () => {
     const a = snapshot();
     const crates = documentsOf(a.libraries, prefabKind);
     const barrelToo = held(prefabKind, new Map([...crates, [fixedId('asset', 'barrel'), crate()]]));
@@ -371,34 +383,9 @@ function running(launch: string, overrides: Partial<DeviceServerStatus> = {}): D
 const { documents } = services;
 const tunings = () => services.assets.library(samples.tuningKind).documents;
 
-/** Where this test's relaunches start among the host's calls. */
-let firstCall = 0;
-/**
- * What each relaunch of this test sent, in order, as it crossed the bridge:
- * its documents are text. Read from the calls, which the host hears as they
- * are made, before it answers.
- */
-const sent = (): LaunchSnapshotJson[] =>
-  host.invoked
-    .slice(firstCall)
-    .filter(([name]) => name === 'contributed:devices.launch')
-    .map(([, args]) => unwrap(decodeLaunchSnapshotJson(args[0]), 'Launch'));
-const stops: (() => void)[] = [];
-let cube = fixedId('entity', 'cube');
-
-/** The entry scene a relaunch sent, read back from its text. */
-const sentScene = (index: number) =>
-  unwrap(decodeScene(registries, assertDefined(sent()[index], `relaunch ${index}`).entry.sceneJson), 'Scene file');
-
 /** Every relaunch's callbacks, run. */
 async function settle(): Promise<void> {
   for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
-}
-
-function moveCube(x: number): void {
-  documents.mutate('Move Cube', (scene) => {
-    assertDefined(scene.entities.get(cube), 'the cube').transform.position[0] = x;
-  });
 }
 
 /** Turns the setting on or off, as a Save in any window does. */
@@ -406,54 +393,82 @@ function liveReload(on: boolean): void {
   seed(services.settings.store, { application: settingsWith([devicesLiveReload, on]) });
 }
 
-/**
- * Starts watching, with live reload on and the current launch this window's,
- * made from what is on screen now.
- */
-function watch(target: EventTarget = new EventTarget()): EventTarget {
-  liveReload(true);
-  seed(devicesService.of(services).store, {
-    status: running('L1'),
-    ownLaunch: { id: 'L1', snapshot: launchSnapshot(services) },
-    liveReloadRefused: null,
-  });
-  stops.push(watchLiveReload(registries, services, target));
-  return target;
-}
-
 const pointer = (type: string, pointerId = 1): Event => Object.assign(new Event(type), { pointerId });
 
-describe('watching the window', () => {
-  beforeEach(async () => {
-    firstCall = host.invoked.length;
-    await documents.closePrefabs();
-    services.play.stop();
-    seed(services.project.store, {
-      project,
-      sceneId: SCENE_ID,
-      scenes: [{ id: SCENE_ID, name: 'Level One', path: 'scenes/level-one.scene.json', shadowedBy: null }],
-    });
-    seedDocuments(services.assets, prefabKind, new Map([[PREFAB_ID, crate()]]));
-    seedDocuments(services.assets, samples.tuningKind, new Map([[SLOW, samples.tuningOf(null)]]));
-    // As the service's own does once the file is written: the table takes it.
-    vi.spyOn(services.assets, 'saveDocument').mockImplementation(async (kind, assetId, document) => {
-      const { documents } = services.assets.library(kind);
-      seedDocuments(services.assets, kind, new Map(documents).set(assetId, document));
-    });
-    documents.load(createEmptyScene());
-    cube = addEntity(documents, samples.boxEntity());
-    addEntity(documents, createEntity('Crate', [createPrefabInstance(PREFAB_ID)]));
-    documents.select([]);
+/** The window on its scene, a cube and a prefab's instance in it, and what a test does there and hears of it. */
+const it = base.extend('seen', async ({}, { onCleanup }) => {
+  const firstCall = host.invoked.length;
+  await documents.closePrefabs();
+  services.play.stop();
+  seed(services.project.store, {
+    project,
+    sceneId: SCENE_ID,
+    scenes: [{ id: SCENE_ID, name: 'Level One', path: 'scenes/level-one.scene.json', shadowedBy: null }],
   });
+  seedDocuments(services.assets, prefabKind, new Map([[PREFAB_ID, crate()]]));
+  seedDocuments(services.assets, samples.tuningKind, new Map([[SLOW, samples.tuningOf(null)]]));
+  // As the service's own does once the file is written: the table takes it.
+  vi.spyOn(services.assets, 'saveDocument').mockImplementation(async (kind, assetId, document) => {
+    const { documents } = services.assets.library(kind);
+    seedDocuments(services.assets, kind, new Map(documents).set(assetId, document));
+  });
+  documents.load(createEmptyScene());
+  const cube = addEntity(documents, samples.boxEntity());
+  addEntity(documents, createEntity('Crate', [createPrefabInstance(PREFAB_ID)]));
+  documents.select([]);
 
-  afterEach(async () => {
-    for (const stop of stops.splice(0)) stop();
+  /**
+   * What each relaunch of this test sent, in order, as it crossed the bridge:
+   * its documents are text. Read from the calls, which the host hears as they
+   * are made, before it answers.
+   */
+  const sent = (): LaunchSnapshotJson[] =>
+    host.invoked
+      .slice(firstCall)
+      .filter(([name]) => name === 'contributed:devices.launch')
+      .map(([, args]) => unwrap(decodeLaunchSnapshotJson(args[0]), 'Launch'));
+
+  /** The entry scene a relaunch sent, read back from its text. */
+  const sentScene = (index: number) =>
+    unwrap(decodeScene(registries, assertDefined(sent()[index], `relaunch ${index}`).entry.sceneJson), 'Scene file');
+
+  const moveCube = (x: number): void => {
+    documents.mutate('Move Cube', (scene) => {
+      assertDefined(scene.entities.get(cube), 'the cube').transform.position[0] = x;
+    });
+  };
+
+  const stops: (() => void)[] = [];
+  /**
+   * Starts watching, with live reload on and the current launch this window's,
+   * made from what is on screen now.
+   */
+  const watch = (target: EventTarget = new EventTarget()): EventTarget => {
+    liveReload(true);
+    seed(devicesService.of(services).store, {
+      status: running('L1'),
+      ownLaunch: { id: 'L1', snapshot: launchSnapshot(services) },
+      liveReloadRefused: null,
+    });
+    stops.push(watchLiveReload(registries, services, target));
+    return target;
+  };
+
+  const stop = (): void => {
+    for (const each of stops.splice(0)) each();
+  };
+  onCleanup(async () => {
+    stop();
     await documents.closePrefabs();
     vi.restoreAllMocks();
   });
 
+  return { cube, sent, sentScene, moveCube, watch, stop };
+});
+
+describe('watching the window', () => {
   describe('relaunches, a second after', () => {
-    it('an entity moved', async () => {
+    it('an entity moved', async ({ seen: { cube, sent, sentScene, moveCube, watch } }) => {
       watch();
 
       moveCube(4);
@@ -467,7 +482,7 @@ describe('watching the window', () => {
       expect(devicesService.of(services).store.getState().ownLaunch?.id).toBe('L2');
     });
 
-    it('an undo', () => {
+    it('an undo', ({ seen: { cube, sent, sentScene, moveCube, watch } }) => {
       moveCube(4);
       watch();
 
@@ -478,7 +493,7 @@ describe('watching the window', () => {
       expect(sentScene(0).entities.get(cube)?.transform.position[0]).toBe(0);
     });
 
-    it('a document of a library changed', () => {
+    it('a document of a library changed', ({ seen: { sent, watch } }) => {
       watch();
 
       seedDocuments(services.assets, samples.tuningKind, new Map(tunings()).set(SLOW, { ...samples.tuningOf(null), gain: 0 }));
@@ -487,7 +502,7 @@ describe('watching the window', () => {
       expect(sent()).toHaveLength(1);
     });
 
-    it('the project adopted again with another setting', () => {
+    it('the project adopted again with another setting', ({ seen: { sent, watch } }) => {
       watch();
 
       adopted({ ...project, settings: { ...project.settings, 'rendering.exposure': 2 } });
@@ -499,8 +514,8 @@ describe('watching the window', () => {
   });
 
   describe('relaunches nothing after', () => {
-    it.each([
-      ['a selection', () => documents.select([cube])],
+    it.for<[string, (cube: EntityId) => unknown]>([
+      ['a selection', (cube) => documents.select([cube])],
       ['a save', () => documents.sceneSaved(documents.store.getState().scene.revision)],
       ['the scene loaded again, an equal copy', () => documents.load(structuredClone(documents.content()))],
       [
@@ -514,16 +529,16 @@ describe('watching the window', () => {
         'the project adopted again unchanged',
         () => adopted(structuredClone(project)),
       ],
-    ])('%s', (_what, change) => {
+    ])('%s', ([, change], { seen: { cube, sent, watch } }) => {
       watch();
 
-      change();
+      change(cube);
       vi.advanceTimersByTime(5_000);
 
       expect(sent()).toEqual([]);
     });
 
-    it('a prefab opened, then left without an edit', async () => {
+    it('a prefab opened, then left without an edit', async ({ seen: { sent, watch } }) => {
       watch();
 
       documents.openPrefab(PREFAB_ID);
@@ -536,7 +551,7 @@ describe('watching the window', () => {
     });
   });
 
-  it('relaunches an edit made in Prefab Mode, the prefab composed, the scene the one it was opened from', async () => {
+  it('relaunches an edit made in Prefab Mode, the prefab composed, the scene the one it was opened from', async ({ seen: { sent, sentScene, watch } }) => {
     const scene = documents.content();
     watch();
 
@@ -554,7 +569,7 @@ describe('watching the window', () => {
   });
 
   describe('holds while', () => {
-    it('a pointer is down, and relaunches a second after it is let go', () => {
+    it('a pointer is down, and relaunches a second after it is let go', ({ seen: { sent, moveCube, watch } }) => {
       const target = watch();
 
       target.dispatchEvent(pointer('pointerdown'));
@@ -569,7 +584,7 @@ describe('watching the window', () => {
       expect(sent()).toHaveLength(1);
     });
 
-    it('two pointers are down, until the last is let go', () => {
+    it('two pointers are down, until the last is let go', ({ seen: { sent, moveCube, watch } }) => {
       const target = watch();
 
       target.dispatchEvent(pointer('pointerdown', 1));
@@ -584,7 +599,7 @@ describe('watching the window', () => {
       expect(sent()).toHaveLength(1);
     });
 
-    it('something is dragged, and relaunches a second after the drop', () => {
+    it('something is dragged, and relaunches a second after the drop', ({ seen: { sent, moveCube, watch } }) => {
       const target = watch();
 
       target.dispatchEvent(new Event('dragstart'));
@@ -597,7 +612,7 @@ describe('watching the window', () => {
       expect(sent()).toHaveLength(1);
     });
 
-    it('a pointer is down, until the window loses the focus', () => {
+    it('a pointer is down, until the window loses the focus', ({ seen: { sent, moveCube, watch } }) => {
       // A release outside the window is not always seen.
       const target = watch();
 
@@ -613,7 +628,7 @@ describe('watching the window', () => {
   });
 
   describe('Play', () => {
-    it('holds a change made during it, until a second after Stop', () => {
+    it('holds a change made during it, until a second after Stop', ({ seen: { sent, watch } }) => {
       watch();
 
       services.play.play();
@@ -630,7 +645,7 @@ describe('watching the window', () => {
       expect(sent()).toHaveLength(1);
     });
 
-    it('holds a change made just before it, until Stop', () => {
+    it('holds a change made just before it, until Stop', ({ seen: { sent, moveCube, watch } }) => {
       watch();
 
       moveCube(4);
@@ -646,11 +661,11 @@ describe('watching the window', () => {
   });
 
   describe('relaunches nothing while it is not active', () => {
-    it.each([
+    it.for<[string, DeviceServerStatus, boolean]>([
       ['live reload off', running('L1'), false],
       ['the devices on another window’s launch', running('L9'), true],
       ['the server stopped', running('L1', { state: 'stopped', launch: null }), true],
-    ])('%s', (_what, status, on) => {
+    ])('%s', ([, status, on], { seen: { sent, moveCube, watch } }) => {
       watch();
       seed(devicesService.of(services).store, { status });
       liveReload(on);
@@ -662,7 +677,7 @@ describe('watching the window', () => {
     });
   });
 
-  it('arms no timer for an edit while it is off, or while the devices run another window’s launch', () => {
+  it('arms no timer for an edit while it is off, or while the devices run another window’s launch', ({ seen: { moveCube, watch } }) => {
     watch();
     liveReload(false);
     moveCube(4);
@@ -675,7 +690,7 @@ describe('watching the window', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('relaunches a second after being turned on, when the screen already differs', () => {
+  it('relaunches a second after being turned on, when the screen already differs', ({ seen: { sent, moveCube, watch } }) => {
     watch();
     liveReload(false);
     moveCube(4);
@@ -689,13 +704,13 @@ describe('watching the window', () => {
     expect(sent()).toHaveLength(1);
   });
 
-  it('lets go of every listener and every store once stopped', () => {
+  it('lets go of every listener and every store once stopped', ({ seen: { sent, moveCube, watch, stop } }) => {
     const target = new EventTarget();
     const added = vi.spyOn(target, 'addEventListener');
     const removed = vi.spyOn(target, 'removeEventListener');
     watch(target);
 
-    stops.pop()!();
+    stop();
     moveCube(4);
     vi.advanceTimersByTime(5_000);
 

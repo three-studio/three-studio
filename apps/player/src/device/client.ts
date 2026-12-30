@@ -17,10 +17,9 @@ import {
   type DeviceTransport,
   type ServerMessage,
 } from '@three-studio/core';
-import type { PlayerAnnouncement } from '@three-studio/runtime';
 import type { LogBatch, LogQueue } from './logQueue';
 import type { StatsView } from './overlay';
-import { createFrameWindow, readRenderer, type FrameWindow } from './stats';
+import { createFrameWindow, readRenderer, type FrameWindow, type PlayerRenderer } from './stats';
 
 /*
  * The link a served page keeps with the editor, without the page around it.
@@ -69,8 +68,15 @@ export interface PostOptions {
   keepalive?: boolean;
 }
 
-/** The renderer the player announced: its counters, and the canvas it draws into. */
-export type PlayerRenderer = Extract<PlayerAnnouncement, { state: 'running' }>['renderer'];
+/** What the client hears of the runtime's `PlayerAnnouncement`: all of it but the game. */
+export type HeardAnnouncement =
+  | {
+      readonly state: 'running';
+      readonly backend: DeviceBackend;
+      readonly renderer: PlayerRenderer;
+      readonly start: () => void;
+    }
+  | { readonly state: 'failed'; readonly error: string };
 
 export interface DeviceIo {
   openStream: (handlers: StreamHandlers) => { close: () => void };
@@ -103,7 +109,7 @@ export interface DeviceIo {
 }
 
 export interface DeviceClient {
-  playerAnnounced: (detail: PlayerAnnouncement) => void;
+  playerAnnounced: (detail: HeardAnnouncement) => void;
   /** The page is back — visible again, restored, online — and its stream may have died meanwhile. */
   wake: () => void;
   /** A line joined the queue: it leaves with the next batch, a moment from now. */

@@ -100,7 +100,7 @@ export function captureLogs(
     if (text !== null) take('error', () => text);
   };
   const onRejection: Listener = (event) => {
-    const { reason } = event as Event & { reason?: unknown };
+    const reason = fieldOf(event, 'reason');
     take('error', () => `Unhandled rejection: ${formatLogArgs([reason])}`);
   };
   scope.addEventListener('error', onError, CAPTURE);
@@ -121,6 +121,11 @@ export function captureLogs(
   };
 }
 
+/** What an event, or an element, holds under a name only some kinds of it have. */
+function fieldOf(from: object, name: string): unknown {
+  return Reflect.get(from, name);
+}
+
 /**
  * An uncaught error as one line, with where it was thrown; a resource that
  * failed, by its element and its address; `null` for anything else.
@@ -129,9 +134,11 @@ export function captureLogs(
  * inspector, and it would point into the compiled bundle anyway.
  */
 function errorText(event: Event, page: string): string | null {
-  const { message, filename, lineno, colno } = event as Event &
-    Partial<Record<'message' | 'filename' | 'lineno' | 'colno', unknown>>;
+  const message = fieldOf(event, 'message');
   if (typeof message === 'string') {
+    const filename = fieldOf(event, 'filename');
+    const lineno = fieldOf(event, 'lineno');
+    const colno = fieldOf(event, 'colno');
     if (typeof filename !== 'string' || filename === '') return message;
     let where = relativeToPage(filename, page);
     if (typeof lineno === 'number' && lineno > 0) {
@@ -140,10 +147,12 @@ function errorText(event: Event, page: string): string | null {
     }
     return `${message} (${where})`;
   }
-  const element = event.target as { tagName?: unknown; src?: unknown; href?: unknown } | null;
-  if (typeof element?.tagName !== 'string') return null;
-  const tag = element.tagName.toLowerCase();
-  const address = [element.src, element.href].find(
+  const { target } = event;
+  if (target === null) return null;
+  const tagName = fieldOf(target, 'tagName');
+  if (typeof tagName !== 'string') return null;
+  const tag = tagName.toLowerCase();
+  const address = [fieldOf(target, 'src'), fieldOf(target, 'href')].find(
     (value): value is string => typeof value === 'string' && value !== '',
   );
   return address === undefined

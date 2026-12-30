@@ -6,11 +6,11 @@ import {
   type Server,
 } from 'node:http';
 import { get as httpsGet } from 'node:https';
-import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createCertificate } from '../src/main/devices/certificate';
 import type { DeviceRequestHandler } from '../src/main/devices/routes';
 import { createDeviceListener } from '../src/main/devices/transport';
+import { portOf } from './portOf';
 
 /*
  * The one handler under either transport, for real on loopback, and what the
@@ -20,20 +20,14 @@ import { createDeviceListener } from '../src/main/devices/transport';
 const credentials = createCertificate(['localhost', '127.0.0.1'], Date.now());
 const answerOk: DeviceRequestHandler = (_, response) => response.end('ok');
 
-const servers: Server[] = [];
-
-afterEach(async () => {
-  for (const server of servers.splice(0)) {
+async function listening(server: Server): Promise<number> {
+  onTestFinished(async () => {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
-  }
-});
-
-async function listening(server: Server): Promise<number> {
-  servers.push(server);
+  });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  return (server.address() as AddressInfo).port;
+  return portOf(server);
 }
 
 interface Answer {

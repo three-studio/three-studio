@@ -1,11 +1,12 @@
 import {
+  assertDefined,
   DEVICE_LOG_BYTES,
   DEVICE_LOG_LINES,
   DEVICE_LOG_PENDING,
   DEVICE_LOG_TEXT,
-} from '@three-studio/core/devices/protocol';
+} from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import { createLogQueue } from '../src/device/logQueue';
+import { createLogQueue, type LogQueue } from '../src/device/logQueue';
 
 /*
  * The lines a page logged and has not sent yet: folded, bounded, and taken a
@@ -14,6 +15,8 @@ import { createLogQueue } from '../src/device/logQueue';
 
 const texts = (count: number, prefix = 'line'): string[] =>
   Array.from({ length: count }, (_, i) => `${prefix} ${i}`);
+
+const taken = (queue: LogQueue) => assertDefined(queue.take(), 'the batch that waits');
 
 describe('the lines waiting', () => {
   it('fold a line logged again right after itself', () => {
@@ -41,12 +44,12 @@ describe('the lines waiting', () => {
     expect(first?.dropped).toBe(1);
     expect(first?.lines[0]?.text).toBe('line 0');
 
-    const taken = [...(first?.lines ?? [])];
+    const lines = [...(first?.lines ?? [])];
     for (let batch = queue.take(); batch !== null; batch = queue.take()) {
       expect(batch.dropped).toBe(0);
-      taken.push(...batch.lines);
+      lines.push(...batch.lines);
     }
-    expect(taken.map((line) => line.text)).toEqual(texts(DEVICE_LOG_PENDING));
+    expect(lines.map((line) => line.text)).toEqual(texts(DEVICE_LOG_PENDING));
   });
 
   it('still fold into the last one kept once full', () => {
@@ -106,7 +109,7 @@ describe('a batch', () => {
     queue.push('log', 'a');
     queue.push('log', 'a');
     queue.push('warn', 'b');
-    const refused = queue.take()!;
+    const refused = taken(queue);
 
     queue.lose({ ...refused, dropped: 4 });
     queue.push('log', 'c');
@@ -117,12 +120,12 @@ describe('a batch', () => {
   it('goes back in front when it was lost on the way, with its count', () => {
     const queue = createLogQueue();
     for (const text of texts(DEVICE_LOG_PENDING + 2)) queue.push('log', text);
-    const lost = queue.take()!;
+    const lost = taken(queue);
     queue.push('error', 'after');
 
     queue.putBack(lost);
 
-    const again = queue.take()!;
+    const again = taken(queue);
     expect(again.dropped).toBe(2);
     expect(again.lines).toEqual(lost.lines);
   });
@@ -130,7 +133,7 @@ describe('a batch', () => {
   it('carries the dropped count alone when no line waits', () => {
     const queue = createLogQueue();
     queue.push('log', 'a');
-    queue.lose(queue.take()!);
+    queue.lose(taken(queue));
 
     expect(queue.take()).toEqual({ lines: [], dropped: 1 });
     expect(queue.take()).toBeNull();

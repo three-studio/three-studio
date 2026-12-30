@@ -3,7 +3,6 @@ import {
   DEVICE_STATS_WARMUP_MS,
   type DeviceStats,
 } from '@three-studio/core';
-import type { PlayerAnnouncement } from '@three-studio/runtime';
 
 /*
  * What a page measures of its own frames, without the page around it: frame
@@ -134,8 +133,15 @@ export function createFrameWindow({
   };
 }
 
-/** The player's renderer, as its announcement hands it: a type only, so the bundle carries no three. */
-type PlayerRenderer = Extract<PlayerAnnouncement, { state: 'running' }>['renderer'];
+/** What the client reads of the player's renderer: what it counts, and the canvas it draws into. */
+export interface PlayerRenderer {
+  readonly info: {
+    readonly render: { readonly drawCalls: number; readonly triangles: number };
+    readonly memory: { readonly textures: number; readonly total: number };
+  };
+  getPixelRatio(): number;
+  readonly domElement: Pick<HTMLCanvasElement, 'width' | 'height' | 'toBlob'>;
+}
 
 export type RendererCounts = Pick<
   DeviceStats,

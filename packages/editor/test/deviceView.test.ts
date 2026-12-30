@@ -1,4 +1,5 @@
 import {
+  assertDefined,
   devicesLaunchForceWebGL,
   devicesLaunchMaxPixelRatio,
   devicesLaunchStats,
@@ -152,7 +153,7 @@ describe('a chosen address', () => {
 
 describe('a server only this computer can reach', () => {
   it('has no link for a phone, and says so', () => {
-    const local = [URLS[2]!];
+    const local = [assertDefined(URLS[2], 'this computer’s link')];
     const view = deviceView(status({ urls: local, selectedUrl: LOCAL }), ON_MAC);
 
     expect(view.link).toBeNull();
@@ -261,7 +262,7 @@ describe('the help for a phone that cannot connect', () => {
 describe('the links a window reads from the status', () => {
   it('give a phone the selected link, never this computer’s', () => {
     expect(deviceLink(status())).toBe(EN0);
-    expect(deviceLink(status({ urls: [URLS[2]!], selectedUrl: LOCAL }))).toBeNull();
+    expect(deviceLink(status({ urls: [assertDefined(URLS[2], 'this computer’s link')], selectedUrl: LOCAL }))).toBeNull();
     expect(deviceLink(STOPPED)).toBeNull();
     expect(deviceLink(null)).toBeNull();
   });
@@ -311,7 +312,7 @@ describe('the devices', () => {
       canRestart: true,
       error: null,
     });
-    expect(row!.tooltip).toBe(`Connected from 192.168.1.20\n${IPHONE_UA}`);
+    expect(assertDefined(row, 'the device’s row').tooltip).toBe(`Connected from 192.168.1.20\n${IPHONE_UA}`);
   });
 
   it('marks nothing for a page in a secure context', () => {
@@ -351,7 +352,7 @@ describe('the devices', () => {
       ON_MAC,
     ).devices;
 
-    expect(row!.screen).toBe('412×915 @2.63x');
+    expect(assertDefined(row, 'the device’s row').screen).toBe('412×915 @2.63x');
   });
 
   it('says what each page is doing, and Offline for one with no stream', () => {
@@ -376,14 +377,13 @@ describe('the devices', () => {
       ['Offline', 'none'],
     ]);
     expect(rows.map((row) => row.backend)).toEqual([null, null, 'WebGL2', null, null]);
-    expect(rows[3]!.error).toBe('WebGL2 is not available.');
+    expect(assertDefined(rows[3], 'the fourth row').error).toBe('WebGL2 is not available.');
   });
 
   it('restarts only a connected device, and only once something is launched', () => {
-    expect(deviceView(status({ devices: [device({ connected: false })] }), ON_MAC).devices[0]!
-      .canRestart).toBe(false);
-    expect(deviceView(status({ devices: [device()], launch: null }), ON_MAC).devices[0]!
-      .canRestart).toBe(false);
+    const firstOf = (given: DeviceServerStatus) => deviceView(given, ON_MAC).devices[0];
+    expect(firstOf(status({ devices: [device({ connected: false })] }))?.canRestart).toBe(false);
+    expect(firstOf(status({ devices: [device()], launch: null }))?.canRestart).toBe(false);
   });
 
   it('counts the connected devices, and the tooltip says how many', () => {
@@ -446,7 +446,7 @@ describe('a device’s camera', () => {
   ])('takes nothing of a device %s', (_name, overrides) => {
     const [row] = deviceView(status({ devices: [device(overrides)] }), ON_MAC).devices;
 
-    expect(row!.canCapture).toBe(false);
+    expect(assertDefined(row, 'the device’s row').canCapture).toBe(false);
   });
 
   it('says which devices this window is taking a screenshot of', () => {
@@ -497,7 +497,7 @@ describe('a device’s numbers', () => {
       measuring: false,
       warnings: [],
     });
-    expect(row!.statsTitle).toBe(
+    expect(assertDefined(row, 'the device’s row').statsTitle).toBe(
       '58 fps · p95 21 ms\n142 draws · 85.2k tris · 31 textures · 189 MB\ndrawn at 3× · 1179×2556',
     );
   });
@@ -620,9 +620,8 @@ describe('WebGL2, forced', () => {
     ]);
     // A page still on WebGPU while the option arrives: its restart is on its way.
     const onWebGpu = device({ secureContext: true, backend: 'webgpu' });
-    expect(
-      deviceView(status({ devices: [onWebGpu] }), FORCING).devices[0]!.forced,
-    ).toBeNull();
+    const [row] = deviceView(status({ devices: [onWebGpu] }), FORCING).devices;
+    expect(assertDefined(row, 'the device’s row').forced).toBeNull();
   });
 });
 

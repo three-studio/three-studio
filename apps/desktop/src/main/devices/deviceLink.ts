@@ -15,6 +15,7 @@ import {
   conformLogMessage,
   conformStatsReport,
   conformStatusReport,
+  assertDefined,
   createId,
   describeUserAgent,
   deviceLabel,
@@ -98,6 +99,14 @@ const RATES = {
 } as const;
 
 type RateKind = keyof typeof RATES;
+
+/** A frame promised now and settled by whoever reads its upload. */
+function answerLater(): Pick<PendingScreenshot, 'promise' | 'resolve' | 'reject'> {
+  const settles: Pick<PendingScreenshot, 'resolve' | 'reject'>[] = [];
+  const promise = new Promise<DeviceFrame>((resolve, reject) => settles.push({ resolve, reject }));
+  // A promise runs what it is made with before it is handed back.
+  return { promise, ...assertDefined(settles[0], 'what settles the frame') };
+}
 
 interface OpenStream {
   stream: DeviceStream;
@@ -316,19 +325,11 @@ export class DeviceLink {
     if (!this.withinRate(entry, 'screenshot')) {
       return Promise.reject(new Error(`Too many screenshots from ${label}: wait a few seconds.`));
     }
-    let resolve!: (frame: DeviceFrame) => void;
-    let reject!: (error: Error) => void;
-    const promise = new Promise<DeviceFrame>((resolved, rejected) => {
-      resolve = resolved;
-      reject = rejected;
-    });
     const screenshot: PendingScreenshot = {
       request: createId(16),
       device,
       label,
-      promise,
-      resolve,
-      reject,
+      ...answerLater(),
       timer: null,
       receiving: false,
     };
@@ -350,7 +351,7 @@ export class DeviceLink {
     });
     for (const { stream } of entry.streams) stream.write(message);
     this.trace(`screenshot asked of ${label}`);
-    return promise;
+    return screenshot.promise;
   }
 
   /**

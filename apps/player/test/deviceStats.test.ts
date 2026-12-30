@@ -1,10 +1,11 @@
-import type { WebGPURenderer } from 'three/webgpu';
+import { assertDefined } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import {
   createFrameWindow,
   readRenderer,
   type FrameSample,
   type FrameWindow,
+  type PlayerRenderer,
 } from '../src/device/stats';
 
 /*
@@ -18,10 +19,13 @@ const HZ30 = 1000 / 30;
 
 const repeat = (interval: number, count: number): number[] => Array<number>(count).fill(interval);
 
+const nth = <T>(list: readonly T[], index: number) => assertDefined(list[index], `item ${index}`);
+const lastOf = <T>(list: readonly T[]) => assertDefined(list.at(-1), 'the last item');
+
 /** Frame times, one interval after another, from `start`. */
 function timeline(intervals: number[], start = 0): number[] {
   const times = [start];
-  for (const interval of intervals) times.push(times.at(-1)! + interval);
+  for (const interval of intervals) times.push(lastOf(times) + interval);
   return times;
 }
 
@@ -48,10 +52,10 @@ describe('a window of frames', () => {
     // The first second is the boot's — shaders compiling as they are first
     // needed — and the window that follows it lasts two. A frame or two late,
     // as times that add up sixtieths of a second land on either side of it.
-    expect(samples[0]!.at).toBeGreaterThanOrEqual(3000);
-    expect(samples[0]!.at).toBeLessThan(3000 + 3 * HZ60);
-    expect(samples[0]!.sample).toMatchObject({ fps: 60, p95: 16.7, pinned30: false });
-    expect(Math.abs(samples[0]!.sample.frames - 120)).toBeLessThanOrEqual(1);
+    expect(nth(samples, 0).at).toBeGreaterThanOrEqual(3000);
+    expect(nth(samples, 0).at).toBeLessThan(3000 + 3 * HZ60);
+    expect(nth(samples, 0).sample).toMatchObject({ fps: 60, p95: 16.7, pinned30: false });
+    expect(Math.abs(nth(samples, 0).sample.frames - 120)).toBeLessThanOrEqual(1);
     expect(samples).toHaveLength(2);
   });
 
@@ -64,15 +68,15 @@ describe('a window of frames', () => {
       timeline([...repeat(HZ60, 61), ...stutter, ...repeat(HZ60, 30)]),
     );
 
-    expect(samples[0]!.sample.p95).toBe(50);
-    expect(samples[0]!.sample.fps).toBe(60);
+    expect(nth(samples, 0).sample.p95).toBe(50);
+    expect(nth(samples, 0).sample.fps).toBe(60);
   });
 
   it('is held at 30 fps only for the second window in a row that is', () => {
     const samples = feed(createFrameWindow(), timeline(repeat(HZ30, 180)));
 
     expect(samples.map(({ sample }) => sample.pinned30)).toEqual([false, true]);
-    expect(samples[1]!.sample.fps).toBe(30);
+    expect(nth(samples, 1).sample.fps).toBe(30);
   });
 
   it.each([
@@ -90,13 +94,13 @@ describe('a window of frames', () => {
 
   it('ends a window at a gap of 3 s, and warms up again', () => {
     const before = timeline(repeat(HZ60, 120));
-    const resumed = before.at(-1)! + 3000;
+    const resumed = lastOf(before) + 3000;
 
     const samples = feed(createFrameWindow(), [...before, ...timeline(repeat(HZ60, 300), resumed)]);
 
     // The window the gap ended gives nothing; a second of warm-up and a whole
     // window come first.
-    expect(samples[0]!.at).toBeGreaterThanOrEqual(resumed + 3000);
+    expect(nth(samples, 0).at).toBeGreaterThanOrEqual(resumed + 3000);
   });
 
   it('starts over when told, warm-up included', () => {
@@ -107,12 +111,12 @@ describe('a window of frames', () => {
     const restarted = 2500 + HZ60;
     const samples = feed(window, timeline(repeat(HZ60, 300), restarted));
 
-    expect(samples[0]!.at).toBeGreaterThanOrEqual(restarted + 3000);
+    expect(nth(samples, 0).at).toBeGreaterThanOrEqual(restarted + 3000);
   });
 
   it('forgets being held at 30 fps once it starts over', () => {
     const window = createFrameWindow();
-    expect(feed(window, timeline(repeat(HZ30, 180))).at(-1)!.sample.pinned30).toBe(true);
+    expect(lastOf(feed(window, timeline(repeat(HZ30, 180)))).sample.pinned30).toBe(true);
 
     window.restart();
     const samples = feed(window, timeline(repeat(HZ30, 120), 7000));
@@ -123,16 +127,16 @@ describe('a window of frames', () => {
 
 describe('the renderer’s counters', () => {
   it('are read from what three counts, with the ratio and the size it draws at', () => {
-    const renderer = {
+    const renderer: PlayerRenderer = {
       info: {
         render: { drawCalls: 142, triangles: 85_210 },
         memory: { textures: 31, total: 188_743_680 },
       },
       getPixelRatio: () => 3,
-      domElement: { width: 1179, height: 2556 },
+      domElement: { width: 1179, height: 2556, toBlob: () => undefined },
     };
 
-    expect(readRenderer(renderer as unknown as WebGPURenderer)).toEqual({
+    expect(readRenderer(renderer)).toEqual({
       drawCalls: 142,
       triangles: 85_210,
       textures: 31,
@@ -144,14 +148,18 @@ describe('the renderer’s counters', () => {
   });
 
   it('read 0 for what a renderer does not have, and never throw', () => {
-    const renderer = {
+    const renderer: PlayerRenderer = {
+      // As reading a counter of an `info` that is not there throws.
+      get info(): never {
+        throw new TypeError('not there');
+      },
       getPixelRatio: () => {
         throw new Error('disposed');
       },
-      domElement: { width: 393, height: 'x' },
+      domElement: { width: 393, height: Number.NaN, toBlob: () => undefined },
     };
 
-    expect(readRenderer(renderer as unknown as WebGPURenderer)).toEqual({
+    expect(readRenderer(renderer)).toEqual({
       drawCalls: 0,
       triangles: 0,
       textures: 0,

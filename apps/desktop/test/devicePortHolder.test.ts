@@ -1,6 +1,7 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { realpath } from 'node:fs/promises';
-import { afterEach, describe, expect, it } from 'vitest';
+import { assertDefined } from '@three-studio/core';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import {
   findPortHolder,
   isSameProgram,
@@ -12,12 +13,6 @@ import {
  * Who holds a port: what the system answers, read apart from asking it, then
  * asked for real about a child process that holds one.
  */
-
-const children: ChildProcess[] = [];
-
-afterEach(() => {
-  for (const child of children.splice(0)) child.kill('SIGKILL');
-});
 
 describe('what lsof answers', () => {
   it('names the first process that is not this one', () => {
@@ -75,14 +70,14 @@ describe.skipIf(!hasLsof)('a real holder', () => {
       '-e',
       "const s = require('net').createServer().listen(0, '127.0.0.1', () => process.stdout.write(String(s.address().port)))",
     ]);
-    children.push(child);
+    onTestFinished(() => void child.kill('SIGKILL'));
     const port = await new Promise<number>((resolve) => {
-      child.stdout!.once('data', (data: Buffer) => resolve(Number(data.toString())));
+      child.stdout.once('data', (data: Buffer) => resolve(Number(data.toString())));
     });
 
     const holder = await findPortHolder(port);
 
     expect(holder?.pid).toBe(child.pid);
-    expect(await realpath(holder!.program!)).toBe(await realpath(process.execPath));
+    expect(await realpath(assertDefined(holder?.program, 'the holder’s program'))).toBe(await realpath(process.execPath));
   });
 });

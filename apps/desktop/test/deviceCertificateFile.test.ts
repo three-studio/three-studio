@@ -2,6 +2,7 @@ import { X509Certificate, createPrivateKey } from 'node:crypto';
 import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { isRecord } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import { certificateNames, createCertificate } from '../src/main/devices/certificate';
 import {
@@ -26,8 +27,19 @@ async function certificateFile(contents?: string): Promise<string> {
   return file;
 }
 
-async function written(file: string): Promise<Record<string, unknown>> {
-  return JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
+function read(contents: string): Record<string, unknown> {
+  const json: unknown = JSON.parse(contents);
+  if (!isRecord(json)) throw new Error('the file holds no object');
+  return json;
+}
+
+const written = async (file: string): Promise<Record<string, unknown>> => read(await readFile(file, 'utf8'));
+
+/** The certificate in the text of a file. */
+function certificateIn(contents: string): string {
+  const { certificate } = read(contents);
+  if (typeof certificate !== 'string') throw new Error('the file holds no certificate');
+  return certificate;
 }
 
 /** A file as this build writes one, with a certificate made at `NOW`. */
@@ -37,7 +49,7 @@ function saved(names: readonly string[], fields: Record<string, unknown> = {}): 
 }
 
 const fingerprintOf = (contents: string): string =>
-  new X509Certificate(JSON.parse(contents).certificate as string).fingerprint256;
+  new X509Certificate(certificateIn(contents)).fingerprint256;
 
 describe('with no certificate yet', () => {
   it('makes one for the names, and keeps it', async () => {
@@ -97,7 +109,7 @@ describe('a certificate kept', () => {
 
   it('serves a month and a day before its end', async () => {
     const contents = saved(NAMES);
-    const end = new X509Certificate(JSON.parse(contents).certificate as string).validToDate;
+    const end = new X509Certificate(certificateIn(contents)).validToDate;
     const file = await certificateFile(contents);
 
     const kept = await ensureDeviceCertificate(file, NAMES, end.getTime() - 31 * DAY);
@@ -131,7 +143,7 @@ describe('a certificate made again', () => {
     expect(made.renewed).toBe(true);
     expect(made.fingerprint).not.toBe(fingerprintOf(contents));
     expect(made.names).toEqual([...needed, '192.168.1.42']);
-    expect(certificateNames((await written(file))['certificate'] as string)).toEqual(made.names);
+    expect(certificateNames(certificateIn(await readFile(file, 'utf8')))).toEqual(made.names);
   });
 
   it('keeps 32 names, letting the oldest go', async () => {
@@ -146,7 +158,7 @@ describe('a certificate made again', () => {
 
   it('is made a month before the end of the last one', async () => {
     const contents = saved(NAMES);
-    const end = new X509Certificate(JSON.parse(contents).certificate as string).validToDate;
+    const end = new X509Certificate(certificateIn(contents)).validToDate;
     const file = await certificateFile(contents);
 
     const made = await ensureDeviceCertificate(file, NAMES, end.getTime() - 29 * DAY);
