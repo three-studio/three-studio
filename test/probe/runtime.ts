@@ -22,6 +22,7 @@ import {
   defineSystem,
   isVisibleInHierarchy,
   type AssetHold,
+  type Backdrop,
   type BehaviourDefinition,
   type BundleLoaderDefinition,
   type ComponentBehaviour,
@@ -32,9 +33,19 @@ import {
   type SystemHandle,
   type World,
 } from '@three-studio/runtime';
-import { FogExp2, Mesh, MeshBasicNodeMaterial, RingGeometry, SphereGeometry, type Fog, type Intersection, type Object3D } from 'three/webgpu';
+import { Color, FogExp2, Mesh, MeshBasicNodeMaterial, Object3D, RingGeometry, SphereGeometry, type Fog, type Intersection } from 'three/webgpu';
 // Its own core part, as a module imports `@three-studio/<id>/core`.
-import { probeBuoyType, probeCueKind, probeNoteKind, probeSignType, probeTapeKind, type ProbeBuoy, type ProbeSign } from './core';
+import {
+  probeBuoyType,
+  probeCueKind,
+  probeDuskType,
+  probeNoteKind,
+  probeSignType,
+  probeTapeKind,
+  type ProbeBuoy,
+  type ProbeDusk,
+  type ProbeSign,
+} from './core';
 
 /*
  * The probe's runtime part, as a module writes it: how its files load, what its
@@ -176,6 +187,27 @@ class Waves implements Drawing {
   }
 }
 
+interface DuskHandle extends SystemHandle {
+  readonly claim: SlotClaim<Backdrop>;
+}
+
+/** A colour behind the scene. What hangs from its entity is told while it is the one drawn. */
+class DuskSystem extends ComponentSystem<ProbeDusk, DuskHandle> {
+  mount(_entityId: EntityId, { color }: ProbeDusk, ctx: SystemContext): DuskHandle {
+    const at = new Object3D();
+    const claim = ctx.slots.background.claim(at, { shown: new Color(color) }, (drawn) => void (at.userData['behind'] = drawn));
+    return { objects: [at], claim };
+  }
+
+  patch(): 'remount' {
+    return 'remount';
+  }
+
+  unmount({ claim }: DuskHandle): void {
+    claim.dispose();
+  }
+}
+
 /** Each world's waves, by what its systems are handed. */
 const made = new WeakMap<SystemContext, Waves>();
 
@@ -194,6 +226,7 @@ const waves = defineDrawing({
 export function activate(registries: RuntimeRegistries): Disposable {
   return combineDisposables([
     registries.systems.register(defineSystem(probeBuoyType.id, () => new BuoySystem())),
+    registries.systems.register(defineSystem(probeDuskType.id, () => new DuskSystem())),
     registries.drawings.register(waves),
     registries.assetLoaders.register(tapeLoader),
     registries.bundleLoaders.register(cueLoader),

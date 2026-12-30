@@ -47,7 +47,8 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   (`followsDrawing`), les champs qui se règlent pendant Play (`tunable`), l'objet qu'un asset remplit
   (`linkedBy`) et l'asset posé dans la vue avec lequel il vient (`comesWith` : le Collider d'un modèle) se
   déclarent sur le type, jamais dans une table du noyau : l'Inspector, les commandes de scène et le réglage en Play ne nomment aucun type de composant, ce que `test/architecture.test.ts`
-  vérifie. Chaque type porte sa `version`, et chaque fichier de scène ou de prefab enregistre dans
+  vérifie. `onePerScene` y marque ce dont une scène ne dessine qu'un, comme un ciel : sans sélection, l'Inspector montre
+  l'entité qui le porte, ou propose de l'ajouter. Chaque type porte sa `version`, et chaque fichier de scène ou de prefab enregistre dans
   `componentVersions` celle de chaque type dont il tient un composant : un type connu à une autre version
   fait refuser le fichier, un type inconnu garde la sienne telle qu'elle a été trouvée. Changer les
   champs d'un type du noyau incrémente sa version et `PROJECT_FORMAT_VERSION` ; un module n'incrémente
@@ -146,7 +147,8 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   `this.scenes.data`. Les scènes persistantes du projet (`scenes.persistent`) se chargent en additif, dans l'ordre, et
   démarrent avant l'entrée — dans le Play, sur un device et dans un build, qui les embarque. Une scène tient chaque asset qu'elle nomme, prefabs instanciables compris, de sa lecture à son
   déchargement. Deux scènes d'un monde n'ont jamais un id d'entité en commun : un chargement en conflit est refusé avec
-  un diagnostic, et un switch l'est avant de quitter la scène active.
+  un diagnostic, et un switch l'est avant de quitter la scène active. Une scène construite derrière une autre est compilée
+  sous ce qu'elle dessinera, ses ombres comprises : ce qu'elle dessine est donc là avant qu'elle démarre, accroché à sa racine.
   Son hôte le tient suspendu (`setSuspended`) quand Play est en pause ou que personne ne regarde la page, et chaque
   sous-système l'apprend : ce qui continue entre deux frames, un son, s'arrête avec elles.
 - **Ce qui dessine à côté des systèmes s'enregistre.** Un dessin (`defineDrawing`, `RuntimeRegistries.drawings`) est fait
@@ -155,9 +157,11 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   reçoivent le même contexte (`SystemContext`), fait une fois par monde ; ce qui est à une fonctionnalité s'y lit par son
   accesseur (`materialsOf(ctx)`, `batchesOf(ctx)`, `sunOf(ctx)`), et une fonctionnalité de plus n'y ajoute aucun champ. Le
   fond, la lumière d'environnement et le brouillard se prennent (`ctx.slots.fog.claim`), comme la vue d'une caméra
-  (`ctx.cameras.claim`) : une prise est dessinée, celle de la scène active d'abord, et les autres sont dites une fois. La
-  première scène d'un projet vient des parties core (`CoreRegistries.starters`). Un module dessine sans toucher au noyau,
-  ce que `test/probe.test.ts` vérifie.
+  (`ctx.cameras.claim`) : une prise est dessinée. Pour les trois premiers, c'est celle de la scène active d'abord, puis de la
+  première entité dans la Hiérarchie, jamais d'une entité cachée ; deux dans une scène sont dites une fois, et `follow` dit à
+  une prise qu'elle est dessinée : ce qui coûte, un ciel, son image, sa lumière, ne se fait qu'alors. Ce par quoi une scène
+  commence vient des parties core (`CoreRegistries.starters`), et un starter dit s'il va dans chaque nouvelle scène ou dans la
+  première d'un projet. Un module dessine sans toucher au noyau, ce que `test/probe.test.ts` vérifie.
 - **Une frame se dessine en couches.** Chaque vue — la vue d'édition, le jeu, l'aperçu d'import, le player, le launcher —
   dessine par son `RenderHost` : la passe 3D d'une scène par une caméra, par la pile de post-traitement quand elle porte un
   effet et sinon par `renderer.render` comme avant ; puis la scène posée par-dessus ; puis les couches d'écran du monde montré
@@ -182,7 +186,8 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   constante écrite en dur. En mémoire, une collection dont on relit les clés comme des ids est une `Map`.
   Un record indexé par des ids ne vit que dans une forme JSON (un fichier, un message, les données d'un
   composant) : on y cherche par id, et ses clés ne redeviennent des ids qu'à travers `idMapOf`. Le test
-  du ratchet refuse une vérification d'id écrite ailleurs que dans `ids.ts`.
+  du ratchet refuse une vérification d'id écrite ailleurs que dans `ids.ts`. Un champ de schéma qui tient un asset ou une
+  entité finit par `Id` (une liste, par `Ids`), ce que `test/architecture.test.ts` vérifie.
 - **Rien ne s'enregistre à l'import.** Un type de composant, un système, un behaviour ou un importer est
   une définition exportée. Il n'entre dans un registre — un `Registry` de `@three-studio/core`, qui refuse
   un id déjà pris — que par l'`activate…` de sa couche, et seule la racine de composition de chaque app
@@ -211,7 +216,8 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   Ajouter ou retirer un module, c'est son dossier et ces lignes-là : `npm run typecheck` compile aussi le noyau seul
   (`tsconfig.kernel.json`), et un composant dont le module manque reste dans la scène tel qu'il a été
   trouvé. Le noyau n'a plus qu'un type de composant, `prefabInstance`, et deux types d'assets, les images et les
-  prefabs : maillages, modèles, matériaux, lumières et caméras sont à `render3d`. Seul, il ouvre et réécrit à l'octet
+  prefabs : maillages, modèles, matériaux, lumières et caméras sont à `render3d`, le ciel, la lumière d'environnement et le
+  brouillard à `environment`. Seul, il ouvre et réécrit à l'octet
   près un projet fait avec tous les modules, ce que `test/kernelAlone.test.ts` vérifie.
   `test/architecture.test.ts` vérifie ces règles, et aucune assertion de type n'est admise dans un
   module.

@@ -1,9 +1,11 @@
 import {
   AssetImporter,
   combineDisposables,
+  createEntity,
   defineAssetKind,
   defineComponent,
   defineSetting,
+  defineStarter,
   fixedId,
   valueLibrary,
   type Component,
@@ -16,8 +18,9 @@ import {
 /*
  * The probe's core part, as a module writes it — against core's entry point
  * alone —: two settings of its own, in a category of its own, three asset kinds
- * with their importers and two component types, which the kernel reads, writes
- * and shows without naming any of them. `test/probe.test.ts` checks each.
+ * with their importers, three component types and what every new scene starts
+ * with, which the kernel reads, writes and shows without naming any of them.
+ * `test/probe.test.ts` checks each.
  */
 
 export const PROBE_CATEGORY = fixedId('settingsCategory', 'probe');
@@ -73,6 +76,12 @@ const buoySchema = {
 
 export type ProbeBuoy = Component<'probeBuoy', Infer<typeof buoySchema>>;
 
+const duskSchema = {
+  color: { type: 'color', label: 'Colour', default: '#ff4400' },
+} as const satisfies Schema;
+
+export type ProbeDusk = Component<'probeDusk', Infer<typeof duskSchema>>;
+
 // Its lines of the asset kinds and of the component types, written where each is defined.
 declare module '@three-studio/core' {
   interface AssetKinds {
@@ -83,6 +92,7 @@ declare module '@three-studio/core' {
   interface ComponentTypes {
     probeSign: ProbeSign;
     probeBuoy: ProbeBuoy;
+    probeDusk: ProbeDusk;
   }
 }
 
@@ -165,6 +175,26 @@ export const probeBuoyType = defineComponent({
   addable: true,
 });
 
+/** A colour behind everything: a scene draws one, however many it holds. */
+export const probeDuskType = defineComponent({
+  id: 'probeDusk',
+  label: 'Probe Dusk',
+  order: 1020,
+  version: 1,
+  schema: duskSchema,
+  runtime: true,
+  addable: true,
+  onePerScene: true,
+});
+
+/** A dusk in every new scene. */
+const probeStarter = defineStarter({
+  id: fixedId('starter', 'probe'),
+  order: 1000,
+  scenes: 'every',
+  entities: () => [createEntity('Dusk', [probeDuskType.create()])],
+});
+
 export function activate(registries: CoreRegistries): Disposable {
   return combineDisposables([
     registries.settings.register(probeLevel),
@@ -178,5 +208,7 @@ export function activate(registries: CoreRegistries): Disposable {
     registries.importers.register(new ProbeCueImporter()),
     registries.components.register(probeSignType),
     registries.components.register(probeBuoyType),
+    registries.components.register(probeDuskType),
+    registries.starters.register(probeStarter),
   ]);
 }

@@ -7,10 +7,10 @@ It takes a scene document from [`@three-studio/core`](https://www.npmjs.com/pack
 and runs it: three.js (WebGPU with a WebGL fallback) for rendering, and what a script acts through.
 It is what an exported web build ships, and what the editor plays a scene with. It never imports the editor.
 
-**Installed alone, it draws a scene's sky and its fog, and no mesh.** What a game shows and does comes from modules, each a
-package of its own: its meshes, models, lights and cameras from
-[`@three-studio/render3d`](https://www.npmjs.com/package/@three-studio/render3d), its scripts, its physics and its sound from
-others.
+**Installed alone, it draws nothing of a scene.** What a game shows and does comes from modules, each a package of its own: its
+meshes, models, lights and cameras from [`@three-studio/render3d`](https://www.npmjs.com/package/@three-studio/render3d), its
+sky and its fog from [`@three-studio/environment`](https://www.npmjs.com/package/@three-studio/environment), its scripts, its
+physics and its sound from others.
 
 ```bash
 npm install @three-studio/runtime @three-studio/render3d @three-studio/core three

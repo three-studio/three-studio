@@ -12,6 +12,8 @@ import {
   buildProfiles,
   createAssetId,
   createEmptyScene,
+  createNewScene,
+  createStarterScene,
   decodeAssetMeta,
   decodeScene,
   defaultSettings,
@@ -31,6 +33,7 @@ import {
   type SceneDoc,
   createEntity,
   fixedId,
+  hasComponent,
   noOverrides,
   readSettings,
   removeSubtree,
@@ -73,6 +76,7 @@ import { viewState } from '../packages/editor/src/viewport/viewState';
 import { StageContext } from '../packages/editor/src/panels/stage';
 import { assetsHost, captureConsole, testHost, testServices } from '../packages/editor/test/services';
 import { held, sceneWith } from '../packages/core/test/fixtures';
+import { sceneRows } from '../packages/editor/src/inspector/scenePane';
 import { buildRows } from '../packages/editor/src/panels/hierarchyRows';
 import {
   decorateRow,
@@ -103,6 +107,7 @@ import {
   activate as activateProbeCore,
   probeCueKind,
   probeBuoyType,
+  probeDuskType,
   probeLevel,
   probeMarks,
   probeNoteKind,
@@ -754,6 +759,52 @@ describe('a module that draws', () => {
     world.prepareDraw();
     expect(ring()).toBeUndefined();
     expect(world.scene.fog).toBeNull();
+  });
+});
+
+describe('a module’s type of which a scene draws one', () => {
+  const dusk = (name: string, color: string): EntityTemplate => createEntity(name, [{ ...probeDuskType.create(), color }]);
+
+  it('comes with every new scene, a project’s first and the others, after what the kernel’s parts start them with', () => {
+    const registries = withProbe();
+    for (const scene of [createStarterScene(registries), createNewScene(registries, 'Level')]) {
+      expect(scene.rootOrder.map((id) => scene.entities.get(id)?.name).at(-1)).toBe('Dusk');
+      expect(hasComponent(scene, assertDefined(scene.rootOrder.at(-1), 'its last entity'), probeDuskType.id)).toBe(true);
+    }
+    // A prefab's stage and a world start empty all the same.
+    expect(createEmptyScene().entities.size).toBe(0);
+  });
+
+  it('is named by the Inspector with nothing selected, by the entity that holds the one drawn, or offered', () => {
+    const registries = withProbe();
+    const { documents } = testServices({ registries });
+    const row = () => assertDefined(sceneRows(registries, documents).find(({ label }) => label === 'Probe Dusk'), 'its row');
+    documents.load(sceneWith([createEntity('Hill')]));
+    expect(row().title).toBe('Add');
+
+    row().run();
+    expect(row().title).toBe('Probe Dusk');
+    documents.select([]);
+    row().run();
+    expect(documents.selection().entities().map(({ name }) => name)).toEqual(['Probe Dusk']);
+  });
+
+  it('is drawn behind the scene: the first of the Hierarchy that is shown, told when it is', async () => {
+    const registries = withProbe();
+    const [near, far] = [dusk('Near', '#ff0000'), dusk('Far', '#0000ff')];
+    const assets = new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 });
+    const world = await played(sceneWith([near, far]), { registries, assets, libraries: new Map(), settings: noOverrides() });
+    /** The colour behind, and which of the two was told that it is there. */
+    const behind = () => {
+      world.prepareDraw();
+      const told = [near, far].filter(({ entity: { id } }) => world.binder.getObject(id)?.children.some(({ userData }) => userData['behind']));
+      return [world.scene.background, ...told.map(({ entity }) => entity.name)];
+    };
+    expect(behind()).toEqual([new Color('#ff0000'), 'Near']);
+
+    world.destroy(near.entity.id);
+    world.frame(1 / 60);
+    expect(behind()).toEqual([new Color('#0000ff'), 'Far']);
   });
 });
 
