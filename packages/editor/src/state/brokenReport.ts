@@ -4,6 +4,7 @@ import {
   type AssetManifest,
   type CoreRegistries,
 } from '@three-studio/core';
+import type { AssetsService } from '../services/assets';
 import type { DocumentsService } from '../services/documents';
 
 /** Every asset id the project holds — materials and prefabs included. */
@@ -31,16 +32,21 @@ const SHOWN = 5;
  * in the Console panel, and this belongs beside the rest of what a scene said as
  * it loaded.
  *
- * Called with the manifest once it has landed, never before: `refresh()` is what
- * fills it, and asking first would report every asset in the project as missing.
+ * Once the project's assets are listed, never before: every one of them would be
+ * reported as missing. A scene left meanwhile says nothing: the one opened over it
+ * says its own.
  */
-export function reportBrokenReferences(
+export async function reportBrokenReferences(
   registries: CoreRegistries,
-  documents: DocumentsService,
-  manifest: AssetManifest,
-): void {
+  { documents, assets }: { readonly documents: DocumentsService; readonly assets: AssetsService },
+): Promise<void> {
+  const shown = () => documents.store.getState().scene.content.id;
+  const opened = shown();
+  await assets.listing;
+  if (shown() !== opened) return;
+
   const scene = documents.expanded().scene;
-  const broken = findBrokenReferences(registries, scene, knownAssetIds(manifest));
+  const broken = findBrokenReferences(registries, scene, knownAssetIds(assets.store.getState().manifest));
   if (broken.length === 0) return;
 
   const named = broken

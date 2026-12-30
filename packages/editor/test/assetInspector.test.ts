@@ -64,13 +64,14 @@ describe("a texture's settings", () => {
     );
     const services = testServices({ registries, host: host.bridge });
     await services.assets.refresh();
+    const { count } = services.assets.store.getState().reloads;
 
     // Whether it was applied: what lets the pane drop its draft.
     expect(await applyAssetSettings(services, brick, sharper.settings)).toBe(true);
 
     expect(host.invoked).toContainEqual(['assets:setSettings', [brick.path, sharper.settings]]);
     expect(services.assets.byId(BRICK)).toEqual(sharper);
-    expect(services.assets.store.getState().reloads.at.get(BRICK)).toBe(1);
+    expect(services.assets.store.getState().reloads.at.get(BRICK)).toBe(count + 1);
     expect(services.notifications.store.getState().toasts.map((toast) => [toast.kind, toast.title])).toEqual([
       ['success', 'Applied settings to brick'],
     ]);

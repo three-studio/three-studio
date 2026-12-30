@@ -73,7 +73,7 @@ export interface AssetsState {
    * material's change and not a prefab's.
    */
   readonly libraries: ReadonlyMap<AssetKind, HeldLibrary>;
-  /** Each asset whose file, copy or settings changed, at the count it changed at: what its followers load again. */
+  /** Each asset that came, or whose file, copy or settings changed, at the count it did: what its followers load again. */
   readonly reloads: AssetReloads;
   readonly loading: boolean;
   readonly error: string | null;
@@ -92,10 +92,16 @@ export interface AssetsState {
 
 /**
  * The assets to load again, by count — new settings applied in any window, a
- * file changed on disk —: a follower — the asset cache, the edit view, Play, the
- * audio — keeps the count it last saw and loads again each asset counted past
- * it (`reloadedSince`). A count rather than a list of
- * events: two followers read it each at its own pace, and nothing is drained.
+ * file changed on disk, one this window did not know —: a follower — the asset
+ * cache, the edit view, Play, the audio — keeps the count it last saw and loads
+ * again each asset counted past it (`reloadedSince`). A count rather than a list
+ * of events: two followers read it each at its own pace, and nothing is drained.
+ *
+ * One that comes too, since a scene may have been drawn without it: the first
+ * list lands after the edit view when the copies of a project's large files are
+ * still to be made, and a file pulled in or put back is told later still. A model
+ * kept the box drawn in its place, and a light went without its image, until the
+ * scene was opened again.
  */
 export interface AssetReloads {
   readonly count: number;
@@ -139,6 +145,13 @@ export interface AssetsService {
 
   /** Reads the manifest and the libraries whole: as the window opens, and never after. */
   refresh(): Promise<void>;
+  /**
+   * The read `refresh` has under way, `null` when it has none: what has to know
+   * everything the project holds — what a scene cannot find, what Play runs —
+   * waits for it. As long as the copies of the project's large files take, the
+   * first time it is opened. Never rejects: what stopped it is in `error`.
+   */
+  readonly listing: Promise<void> | null;
   /** Resolves once this window has applied the delta of this number: what a call that changes assets answers. */
   reached(number: number): Promise<void>;
   /** `kind`'s library: the same object until that kind's library changes. */

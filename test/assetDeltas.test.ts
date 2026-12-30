@@ -5,6 +5,7 @@ import { assertDefined, createAssetId, prefabKind, textureKind } from '@three-st
 import { describe, expect, it } from 'vitest';
 import { builtInRegistries } from '../apps/desktop/test/registries';
 import { prefabWith } from '../packages/core/test/fixtures';
+import { reloadedSince } from '../packages/editor/src/services/assets';
 import { createAssetsService } from '../packages/editor/src/services/createAssetsService';
 import * as samples from './samples/core';
 import { openStudio } from './studio';
@@ -92,8 +93,9 @@ describe('two windows on one project', () => {
     expect(first.assets.library(samples.tuningKind).documents.get(slow)?.gain).toBe(0.25);
 
     // Settings applied: both load the texture again.
+    const { count } = first.assets.store.getState().reloads;
     await first.assets.setSettings(brick, { ...textureKind.create(), anisotropy: 8 });
-    expect([...(await both()).reloads.at.keys()]).toEqual([brick]);
+    expect([...reloadedSince((await both()).reloads, count)]).toEqual([brick]);
     expect(second.assets.byId(brick)?.settings).toMatchObject({ anisotropy: 8 });
 
     // An asset removed.

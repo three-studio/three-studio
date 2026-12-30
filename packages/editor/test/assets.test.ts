@@ -17,7 +17,7 @@ import { deleteAsset, newFolder } from '../src/commands/assetCommands';
 import { contextForAsset, currentContext } from '../src/commands/command';
 import { reloadedSince, remapFolder } from '../src/services/assets';
 import { sampledRegistries } from './registries';
-import { assetsHost, testHost, testServices, type HeldAssets } from './services';
+import { assetsHost, lateAssets, testHost, testServices, type HeldAssets } from './services';
 
 const registries = sampledRegistries();
 
@@ -125,6 +125,7 @@ describe('settings applied to an asset', () => {
     const { assets, project } = testServices({ registries, host: host.bridge });
     await assets.refresh();
     const unmoved = assets.byId(CRATE);
+    const { count } = assets.store.getState().reloads;
     const invalidate = vi.spyOn(project.cache, 'invalidate');
 
     await assets.setSettings(BRICK, sharper.settings);
@@ -134,9 +135,37 @@ describe('settings applied to an asset', () => {
     expect(assets.byId(CRATE)).toBe(unmoved);
     expect(invalidate.mock.calls).toEqual([[BRICK]]);
     const { reloads } = assets.store.getState();
-    expect(reloads.count).toBe(1);
-    expect([...reloadedSince(reloads, 0)]).toEqual([BRICK]);
-    expect(reloadedSince(reloads, 1).size).toBe(0);
+    expect(reloads.count).toBe(count + 1);
+    expect([...reloadedSince(reloads, count)]).toEqual([BRICK]);
+    expect(reloadedSince(reloads, reloads.count).size).toBe(0);
+  });
+});
+
+/*
+ * A scene may be drawn before the window knows an asset it names: while a
+ * project opened for the first time makes the copies of its large files, after a
+ * pull whose model is told once its copy is made, until a file taken away comes
+ * back. What was drawn without it is what loads it then.
+ */
+describe('an asset that comes', () => {
+  it('is one to load again, in the first list or later; a document is not, which its library tells', async () => {
+    const [BRICK, SAND] = [fixedId('asset', 'tex-brick'), fixedId('asset', 'tex-sand')];
+    const sand = asset(SAND, 'texture', 'assets/textures/sand.png');
+    const { assets, host } = await windowOn({ ...slowAndCrate(), assets: [crateEntry, asset(BRICK, 'texture', 'assets/textures/brick.png')] });
+    const loadedAgain = (change: Parameters<typeof host.tell>[0]): AssetId[] => {
+      const { count } = assets.store.getState().reloads;
+      host.tell(change);
+      return [...reloadedSince(assets.store.getState().reloads, count)];
+    };
+
+    expect([...reloadedSince(assets.store.getState().reloads, 0)]).toEqual([BRICK]);
+    expect(loadedAgain({ entries: [sand] })).toEqual([SAND]);
+    expect(loadedAgain({ entries: [{ ...sand, path: 'assets/dunes/sand.png', folder: 'dunes' }] })).toEqual([]);
+    expect(loadedAgain({ removed: [SAND] })).toEqual([]);
+    expect(loadedAgain({ entries: [sand] })).toEqual([SAND]);
+    expect(
+      loadedAgain({ entries: [asset(FAST, 'sample.tuning', 'assets/Fast.tuning.json')], documents: { 'sample.tuning': { [FAST]: tuningText() } } }),
+    ).toEqual([]);
   });
 });
 
@@ -369,6 +398,26 @@ describe('the libraries, by kind', () => {
  */
 describe('the changes the project tells', () => {
   const named = (name: string) => ({ documents: { prefab: { [CRATE]: crateText(crate(name)) } } });
+
+  it('follow the list, which is said to be on its way until it has landed, or could not be read', async () => {
+    const late = lateAssets(slowAndCrate());
+    const { assets } = testServices({ registries, host: assetsHost(late.held).bridge });
+    expect(assets.listing).toBeNull();
+
+    void assets.refresh();
+    const { listing } = assets;
+    expect(listing).not.toBeNull();
+    late.land();
+    await listing;
+    expect(assets.byId(CRATE)).toEqual(crateEntry);
+    expect(assets.listing).toBeNull();
+
+    const refused = testServices({ registries, host: assetsHost(() => Promise.reject(new Error('EACCES'))).bridge }).assets;
+    void refused.refresh();
+    await refused.listing;
+    expect(refused.store.getState().error).toContain('EACCES');
+    expect(refused.listing).toBeNull();
+  });
 
   it('before the snapshot is read wait for it, and the one it already holds is left', async () => {
     let answer: () => void = () => undefined;

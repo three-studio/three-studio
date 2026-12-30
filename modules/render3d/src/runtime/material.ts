@@ -65,9 +65,12 @@ export function sameTextureSlots(a: MaterialDef, b: MaterialDef): boolean {
   return TEXTURE_SLOTS.every((slot) => a[slot] === b[slot]);
 }
 
-/** Whether a material draws `assetId` in one of its texture slots. */
-export function drawsTexture(material: MaterialDef, assetId: AssetId): boolean {
-  return TEXTURE_SLOTS.some((slot) => material[slot] === assetId);
+/** Whether a material draws one of `assetIds` in its texture slots. */
+export function drawsTexture(material: MaterialDef, assetIds: ReadonlySet<AssetId>): boolean {
+  return TEXTURE_SLOTS.some((slot) => {
+    const drawn = material[slot];
+    return drawn !== null && assetIds.has(drawn);
+  });
 }
 
 /** A material built from a definition, and a hold on the image of each slot it fills: freed together. */

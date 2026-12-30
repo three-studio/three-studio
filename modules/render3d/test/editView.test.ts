@@ -1,15 +1,17 @@
-import { createEntity, fixedId } from '@three-studio/core';
+import { createEntity, fixedId, type EntityId } from '@three-studio/core';
 import {
+  createLight,
   createMaterial,
   createMeshComponent,
   createMeshEntity,
   materialKind,
   modelType,
 } from '@three-studio/render3d/core';
-import { Color, Mesh } from 'three/webgpu';
+import { Color, Mesh, MeshStandardNodeMaterial, SpotLight, Texture } from 'three/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sceneWith } from '../../../packages/core/test/fixtures';
 import { assetEntry, drawnTwice, editViewOf } from '../../../packages/editor/test/editRig';
+import type { EditorProjection } from '../../../packages/editor/src/viewport/editorProjection';
 import { assetsHost, seedDocuments, testServices } from '../../../packages/editor/test/services';
 import { stubImages } from '../../../packages/runtime/test/assetFixtures';
 import { serveModels } from './modelFiles';
@@ -101,6 +103,84 @@ describe('a model and a texture changed on disk', () => {
     expect(hold.mock.calls.map(([, id]) => id).sort()).toEqual([BRICKS, BRICKS, CHAIR, CHAIR]);
     // What the files were before is let go of: one entry each, freed nowhere else.
     expect(cache.stats.entries).toBe(3);
+  });
+});
+
+/*
+ * A scene drawn before the window knows an asset it names: a project opened for
+ * the first time lists its assets once the copies of its large files are made,
+ * and a file put back or pulled in is told later still. The box drawn for the
+ * model, and the light without its image, stayed until the scene was opened again.
+ */
+describe('an asset that comes once what names it is drawn', () => {
+  const placed = createEntity('Chair', [{ ...modelType.create(), assetId: CHAIR }]);
+  const projector = createEntity('Projector', [{ ...createLight('projector'), mapId: BRICKS }]);
+  const plain = createMeshComponent('box');
+  const wall = createEntity('Wall', [{ ...plain, material: { ...plain.material, colorMap: BRICKS } }]);
+  const scene = () => sceneWith([placed, projector, wall]);
+
+  /** What an entity draws: its meshes, by name, and the image its light throws or its material wears. */
+  const drawnOf = (entityId: EntityId, { binder }: Pick<EditorProjection, 'binder'>) => {
+    const meshes: string[] = [];
+    const images: (Texture | null)[] = [];
+    binder.getObject(entityId)?.traverse((object) => {
+      if (object instanceof SpotLight) images.push(object.map);
+      if (!(object instanceof Mesh)) return;
+      meshes.push(object.name);
+      if (object.material instanceof MeshStandardNodeMaterial) images.push(object.material.map);
+    });
+    return { meshes, images };
+  };
+
+  it('is drawn when the first list lands after the view was made', async () => {
+    const { models, images } = await protocol();
+    const services = testServices({ registries, host: assetsHost(() => ({ assets: [chair, bricks] })).bridge });
+    services.documents.load(scene());
+    const { projection, follow } = editViewOf(registries, services);
+    await follow();
+    expect(drawnOf(placed.entity.id, projection).meshes).toEqual(['Missing model']);
+    expect(drawnOf(projector.entity.id, projection).images).toEqual([null]);
+    expect(drawnOf(wall.entity.id, projection).images).toEqual([null]);
+
+    await services.assets.refresh();
+    await follow();
+
+    expect(drawnOf(placed.entity.id, projection).meshes).toEqual(['Triangle']);
+    expect(drawnOf(projector.entity.id, projection).images).toEqual([expect.any(Texture)]);
+    expect(drawnOf(wall.entity.id, projection).images).toEqual([expect.any(Texture)]);
+    expect(models).toEqual([urlOf(chair.path, 'a1')]);
+    expect(images()).toEqual([urlOf(bricks.path, 'b1')]);
+  });
+
+  it('is drawn when it is told later, in the edit view and in a game under way', async () => {
+    const { models } = await protocol();
+    const host = assetsHost(() => ({ assets: [bricks] }));
+    const services = testServices({ registries, host: host.bridge });
+    await services.assets.refresh();
+    const { edit, game, frame } = await drawnTwice(registries, services, scene());
+    const drawn = () => [edit, game].map((view) => view.getObjectByName('Missing model') === undefined);
+    await frame();
+    expect(drawn()).toEqual([false, false]);
+
+    host.tell({ entries: [chair] });
+    for (let more = 0; more < 4; more += 1) await frame();
+
+    expect(drawn()).toEqual([true, true]);
+    expect([edit, game].map((view) => view.getObjectByName('Triangle') !== undefined)).toEqual([true, true]);
+    expect(models).toEqual([urlOf(chair.path, 'a1')]);
+  });
+
+  it('is mounted once by a view made after the list', async () => {
+    await protocol();
+    const services = testServices({ registries, host: assetsHost(() => ({ assets: [chair, bricks] })).bridge });
+    await services.assets.refresh();
+    const hold = vi.spyOn(services.project.cache, 'hold');
+    services.documents.load(scene());
+
+    const { follow } = editViewOf(registries, services);
+    await follow();
+
+    expect(hold.mock.calls.map(([, id]) => id).sort()).toEqual([BRICKS, BRICKS, CHAIR]);
   });
 });
 

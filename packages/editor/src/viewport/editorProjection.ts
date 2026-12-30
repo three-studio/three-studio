@@ -9,7 +9,7 @@ import {
 } from '@three-studio/core';
 import { World, forgetRenderLists, type SceneBinder, type WorldOptions } from '@three-studio/runtime';
 import { GridHelper, Group, type Scene } from 'three/webgpu';
-import { reloadedSince, type AssetsService } from '../services/assets';
+import { reloadedSince, type AssetReloads, type AssetsService } from '../services/assets';
 import type { ConsoleService } from '../services/console';
 import type { DocumentsService } from '../services/documents';
 import type { ViewportRegistries } from './viewportRegistries';
@@ -54,6 +54,8 @@ export interface EditorProjectionOptions extends WorldOptions {
   registries: WorldOptions['registries'] & Pick<ViewportRegistries, 'overlays'>;
   /** Where a helper that throws is said. */
   console: ConsoleService;
+  /** The assets loaded again when `libraries` was read: `follow` mounts again what names one counted since. */
+  reloads: AssetReloads;
 }
 
 /**
@@ -143,13 +145,12 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
 
   /** This consumer's own place in the documents' revision log. */
   let seen = 0;
-  /** The libraries as the last call read them; the prefabs unread, so the first call makes a full pass. */
-  let held = world.libraries;
+  /** The prefabs as the last call read them: unread, so the first call makes a full pass. */
   let prefabs: ReadonlyMap<AssetId, PrefabDoc> | null = null;
   /** What the last expansion produced; see `expandDirty`. */
   let sources: ExpandedScene['sources'] = new Map();
   /** The assets' reload count this view has followed to. */
-  let reloadsSeen = 0;
+  let reloadsSeen = options.reloads.count;
 
   const follow = (documents: DocumentsService, assets: AssetsService): void => {
     // Its own place in the log, asked for and never cleared. The old channel was
@@ -159,12 +160,11 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
     seen = changes.revision;
     // An identity, a map lookup and a count compared, every frame.
     const { libraries, reloads } = assets.store.getState();
-    const librariesMoved = libraries !== held;
-    held = libraries;
+    const librariesMoved = libraries !== world.libraries;
     const placed = documentsOf(libraries, prefabKind);
     const prefabsMoved = placed !== prefabs;
     prefabs = placed;
-    // Assets applied with new settings.
+    // Assets that came, or applied with new settings.
     const reloaded = reloads.count === reloadsSeen ? null : reloadedSince(reloads, reloadsSeen);
     reloadsSeen = reloads.count;
 
@@ -191,8 +191,8 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
      * is why the prefabs are compared apart.
      */
     if (librariesMoved) binder.setLibraries(libraries);
-    // What names an asset applied anew, mounted again — the cache forgot it
-    // when it was applied, so it loads afresh —, and synced with the rest.
+    // What names one, mounted again — the cache forgot what it had of it, so it
+    // loads afresh —, and synced with the rest.
     const remounted = reloaded === null ? [] : binder.remountNaming(reloaded);
 
     const dirty = prefabsMoved ? undefined : expandDirty(entities, sources, expanded.sources);

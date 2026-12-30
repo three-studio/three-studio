@@ -307,7 +307,7 @@ export async function revertCurrentScene(registries: CoreRegistries, services: V
     services.documents.load(saved, services.documents.store.getState().scene.selection);
     // Said again: the file can point at what the session had dealt with — an
     // entity removed since, whose asset is gone, comes back with it.
-    reportBrokenReferences(registries, services.documents, services.assets.store.getState().manifest);
+    void reportBrokenReferences(registries, services);
   } catch (cause) {
     report(services, cause, 'Could not revert the scene');
   }

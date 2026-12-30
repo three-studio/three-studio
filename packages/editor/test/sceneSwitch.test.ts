@@ -1,6 +1,8 @@
 import {
   PROJECT_FORMAT_VERSION,
   createEmptyScene,
+  createEntity,
+  createPrefabInstance,
   defaultSettings,
   emptyManifest,
   fixedId,
@@ -11,15 +13,15 @@ import {
   type SceneId,
   prefabKind,
 } from '@three-studio/core';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import * as samples from '../../../test/samples/core';
-import { prefabWith } from '../../core/test/fixtures';
+import { prefabWith, sceneWith } from '../../core/test/fixtures';
 import { deleteCurrentScene, duplicateCurrentScene, newSceneWithPrompt } from '../src/commands/sceneFiles';
 import { addEntity, renameEntity } from '../src/commands/sceneCommands';
 import { selectSceneUnsaved, selectWindowUnsaved } from '../src/services/documents';
 import type { EditorServices } from '../src/services/services';
 import { sampledRegistries } from './registries';
-import { savingInto, seed, testHost, testServices, seedDocuments } from './services';
+import { assetsHost, lateAssets, savingInto, seed, testServices, seedDocuments, type HeldAssets } from './services';
 
 /*
  * A window shows another scene in place: no reload. It brings forward the
@@ -77,6 +79,8 @@ interface Main {
   saveFails: boolean;
   /** Each scene file by its path. */
   files: Map<string, string>;
+  /** The project's assets, as it lists them. */
+  assets: () => HeldAssets | Promise<HeldAssets>;
 }
 
 function sceneChange(entry: SceneEntry) {
@@ -97,8 +101,9 @@ function windowOnMain() {
       [MAIN.path, fileOf(MAIN, 'Wall')],
       [BOSS.path, fileOf(BOSS, 'Boss')],
     ]),
+    assets: () => ({ assets: [crateEntry] }),
   };
-  const host = testHost({
+  const host = assetsHost(() => main.assets(), () => ({
     'project:focusScene': () => main.shownElsewhere,
     'project:switchScene': () => main.claims,
     'project:readScene': (path: string) => {
@@ -122,7 +127,7 @@ function windowOnMain() {
     },
     'project:deleteScene': () => ({ project: startingOn(BOSS.id), scenes: [BOSS], refusedScenes: [] }),
     'assets:saveDocument': savingInto(() => services.assets),
-  });
+  }));
   const services: EditorServices = testServices({ registries, host: host.bridge });
 
   let address = `file:///index.html?scene=${MAIN.id}`;
@@ -341,6 +346,47 @@ describe('after a switch', () => {
     // with the scene id, which the Play session follows.
     expect(services.project.store.getState()).toMatchObject({ sceneId: BOSS.id, scenePath: BOSS.path });
     expect(sceneInAddress()).toBe(BOSS.id);
+  });
+});
+
+/*
+ * A project opened for the first time lists its assets once the copies of its
+ * large files are made. Asked before that, what a scene points at and cannot
+ * find was everything it names.
+ */
+describe('a scene shown before the assets are listed', () => {
+  it('says what it cannot find once they are, and the scene left meanwhile says nothing', async () => {
+    const { main, services } = windowOnMain();
+    const late = lateAssets({ assets: [crateEntry] });
+    main.assets = late.held;
+    seed(services.assets.store, { manifest: emptyManifest() });
+    /** A scene's file, its one entity naming the crate, which the project holds, and a signal it does not. */
+    const naming = (entry: SceneEntry, entity: string): string => {
+      const beacon = { ...samples.beaconType.create(), signalId: fixedId('asset', 'gone-signal') };
+      const scene = sceneWith([createEntity(entity, [beacon, createPrefabInstance(CRATE)])]);
+      return serializeScene(registries, { ...scene, id: entry.id, name: entry.name });
+    };
+    main.files.set(BOSS.path, naming(BOSS, 'Boss'));
+    const said: unknown[] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation((line) => void said.push(line));
+    onTestFinished(() => warn.mockRestore());
+
+    services.project.adopt({
+      summary: { name: 'Races', path: '/projects/Races', lastOpenedAt: 1 },
+      project: startingOn(MAIN.id),
+      scenes: [BOSS, MAIN],
+      refusedScenes: [],
+      sceneId: MAIN.id,
+      scenePath: MAIN.path,
+      sceneJson: naming(MAIN, 'Wall'),
+    });
+    await services.project.openScene(BOSS.id);
+    expect(said).toEqual([]);
+
+    late.land();
+    await vi.waitFor(() => expect(services.assets.byId(CRATE)).toBeDefined());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(said).toEqual([expect.stringContaining('1 reference to assets this project does not have: Boss → gone-signal')]);
   });
 });
 

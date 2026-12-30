@@ -39,8 +39,29 @@ describe('the environment of the scene in the edit view', () => {
   });
 });
 
-describe('the image of a sky changed on disk', () => {
-  it('is loaded again once, for the sky and the light it casts, in the edit view and in the game', async () => {
+describe('the image of a sky', () => {
+  it('is drawn once the window learns of it, the scene shown before its assets were listed', async () => {
+    const loads = stubImages();
+    const services = testServices({ registries, host: assetsHost(() => ({ assets: [sky] })).bridge });
+    const scene = sceneWith([]);
+    scene.environment = { ...scene.environment, backgroundMode: 'texture', backgroundTexture: SKY };
+    services.documents.load(scene);
+    const { projection, follow } = editViewOf(registries, services);
+    const drawn = async () => {
+      await follow();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      projection.world.prepareDraw();
+      return projection.scene.background;
+    };
+    expect(await drawn()).toBeInstanceOf(Color);
+
+    await services.assets.refresh();
+
+    expect(await drawn()).toBeInstanceOf(Texture);
+    expect(loads.map(({ url }) => url)).toEqual([urlOf(sky.path, 'd1')]);
+  });
+
+  it('changed on disk, is loaded again once, for the sky and the light it casts, in the edit view and in the game', async () => {
     const loads = stubImages();
     const fileOf = (image: unknown) => loads.find(({ texture }) => image instanceof Texture && image.source === texture.source)?.url;
     const host = assetsHost(() => ({ assets: [sky] }));

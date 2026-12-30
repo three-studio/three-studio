@@ -52,7 +52,8 @@ function addedLights({ scene, binder }: World): string[] {
 function windowOn(scene: SceneDoc) {
   const services = testServices({ registries });
   services.documents.load(scene);
-  const projection = createEditorProjection({ ...optionsFor(scene), registries, console: services.console });
+  const { reloads } = services.assets.store.getState();
+  const projection = createEditorProjection({ ...optionsFor(scene), registries, reloads, console: services.console });
   onTestFinished(() => projection.world.dispose());
   return {
     services,

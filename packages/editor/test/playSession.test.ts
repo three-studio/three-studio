@@ -24,6 +24,7 @@ import {
   type AssetKind,
   type LaunchSnapshot,
   type WindowServiceId,
+  writeDocument,
 } from '@three-studio/core';
 import { AssetCache, Behaviour, Game, NULL_ASSET_RESOLVER, World, inputOf } from '@three-studio/runtime';
 import { type WebGPURenderer } from 'three/webgpu';
@@ -54,12 +55,15 @@ import {
   type PlayHost,
 } from '../src/viewport/PlaySession';
 import type { Presentation } from '../src/viewport/Presentation';
+import { assetEntry } from './editRig';
 import { sampledRegistries } from './registries';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
 import {
+  assetsHost,
+  lateAssets,
   seed,
-  testHost,
   testServices,
+  type HeldAssets,
   type TestHost,
   seedDocuments,
   watchSaves,
@@ -161,6 +165,8 @@ describe('a play session', () => {
 
   /** What the window's module answers Play: the game may start, with nothing of its own to run, unless a test says otherwise. */
   let beforePlay: () => Promise<PlayAnswer>;
+  /** What the project lists of its assets, for a test whose window asks. */
+  let listed: () => HeldAssets | Promise<HeldAssets>;
 
   /** It may, and is handed what runs the classes of these entities. */
   const runs =
@@ -200,10 +206,10 @@ describe('a play session', () => {
       const id = assertDefined(SERVICES[index], 'the id of its service');
       windowServices.register(defineWindowService({ id, create: () => ({ beforePlay: answer }) }));
     });
-    windowHost = testHost({
-      'project:readScene': serializeScene(registries, bossScene()),
-      'project:saveScene': undefined,
-    });
+    windowHost = assetsHost(
+      () => listed(),
+      () => ({ 'project:readScene': serializeScene(registries, bossScene()), 'project:saveScene': undefined }),
+    );
     services = testServices({ registries: { ...registries, windowServices }, host: windowHost.bridge });
     services.documents.load(createEmptyScene());
     seed(services.project.store, {
@@ -341,6 +347,55 @@ describe('a play session', () => {
       firstAction().onClick();
 
       expect(services.ui.store.getState().consoleRequests).toBe(before + 1);
+    });
+  });
+
+  /*
+   * A project opened for the first time lists its assets once the copies of its
+   * large files are made. Pressed meanwhile, Play ran with no prefab and no
+   * material in it.
+   */
+  describe('pressed before the assets are listed', () => {
+    const LATE = fixedId('asset', 'late-prefab');
+    let late: ReturnType<typeof lateAssets>;
+    /** Asked once Play has read what it runs; never answers. */
+    const asked = vi.fn(() => new Promise<PlayAnswer>(() => {}));
+
+    beforeEach(() => {
+      const root = samples.boxEntity();
+      const prefab = { ...prefabWith('Late', [root], root.entity.id), id: LATE };
+      late = lateAssets({
+        assets: [assetEntry(registries, LATE, 'prefab', 'assets/prefabs/Late.prefab.json')],
+        documents: { prefab: { [LATE]: writeDocument(registries, prefabKind, prefab) } },
+      });
+      listed = late.held;
+      asked.mockClear();
+      beforePlay = asked;
+      void services.assets.refresh();
+      watching();
+    });
+
+    it('waits for them, and runs what they hold', async () => {
+      play();
+      await settle();
+      expect(services.play.running()).toBeNull();
+      expect(playState()).toBe('playing');
+
+      late.land();
+      await until(() => asked.mock.calls.length > 0, 'the start');
+      const { libraries } = assertDefined(services.play.running() ?? undefined, 'what Play runs');
+      expect([...documentsOf(libraries, prefabKind).keys()]).toEqual([LATE]);
+    });
+
+    it('starts nothing once stopped', async () => {
+      play();
+      stop();
+      late.land();
+      await until(() => services.assets.byId(LATE) !== undefined, 'the list');
+      await settle();
+
+      expect(asked).not.toHaveBeenCalled();
+      expect(services.play.running()).toBeNull();
     });
   });
 

@@ -191,6 +191,7 @@ export class EditorViewport {
      * same: that pass is what records what each prefab instance produced, and
      * skipping it would leave those ids unknown to the very next edit.
      */
+    const { libraries, reloads } = services.assets.store.getState();
     const projection = createEditorProjection({
       document: services.documents.expanded().scene,
       registries,
@@ -200,7 +201,8 @@ export class EditorViewport {
       renderer: view.renderer,
       // The documents are pushed in rather than pulled: the binder builds a
       // mesh synchronously, so it cannot await its material.
-      libraries: services.assets.store.getState().libraries,
+      libraries,
+      reloads,
       time: this.time,
       console: services.console,
     });

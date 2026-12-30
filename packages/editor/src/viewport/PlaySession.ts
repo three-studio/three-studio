@@ -181,9 +181,9 @@ export class PlaySession {
     const world = this.world;
     if (game === null || world === null) return;
     const play = this.services.play;
-    // An asset applied with new settings during Play: the running game loads
-    // it again too, its next pass mounting again what names it. A count
-    // compared, each frame, and nothing more while nothing was applied.
+    // An asset that came during Play, or was applied with new settings: the
+    // running game loads it too, its next pass mounting again what names it. A
+    // count compared, each frame, and nothing more while there is none.
     const { reloads } = this.services.assets.store.getState();
     if (reloads.count !== this.reloadsSeen) {
       for (const assetId of reloadedSince(reloads, this.reloadsSeen)) game.reloadAsset(assetId);
@@ -270,11 +270,14 @@ export class PlaySession {
       // Closing saves the prefab, so nothing is lost by leaving on the way.
       // Awaited only when one is open: the press reads its inputs and starts
       // the compile in the same turn otherwise, as it always has.
-      const { documents } = this.services;
+      const { documents, assets } = this.services;
       if (selectPrefabOpen(documents.store.getState())) await documents.closePrefabs();
-      // Stopped while Prefab Mode was being left: `endPlay` has run already, and
-      // nothing after it would clear what is taken below — every launch would
-      // send a scene the person has since gone on editing.
+      // The assets of a project opened a moment ago may still be on their way:
+      // read before they land, what Play runs has no prefab and no material.
+      if (assets.listing !== null) await assets.listing;
+      // Stopped meanwhile: `endPlay` has run already, and nothing after it would
+      // clear what is taken below — every launch would send a scene the person
+      // has since gone on editing.
       if (!current()) return;
 
       // Read at the press, before anything runs. The materials, prefabs and

@@ -21,7 +21,15 @@ import {
 } from '@three-studio/core';
 import type { StudioBridge } from '@three-studio/host-api';
 import { createStore } from 'zustand';
-import { libraryIn, NO_RELOADS, remapFolder, type AssetsService, type AssetsState, type HeldLibrary } from './assets';
+import {
+  libraryIn,
+  NO_RELOADS,
+  remapFolder,
+  type AssetReloads,
+  type AssetsService,
+  type AssetsState,
+  type HeldLibrary,
+} from './assets';
 
 /**
  * The libraries as a snapshot or a delta leaves them: each of `texts` read into
@@ -74,6 +82,13 @@ function librariesAfter(
   return changed.size === 0 ? previous : new Map([...previous, ...changed]);
 }
 
+/** `reloads` with these counted once more; itself when there are none. */
+function countedAgain(reloads: AssetReloads, assetIds: readonly AssetId[]): AssetReloads {
+  if (assetIds.length === 0) return reloads;
+  const count = reloads.count + 1;
+  return { count, at: new Map([...reloads.at, ...assetIds.map((id) => [id, count] as const)]) };
+}
+
 /** The folder browsed, or the nearest one above it left in the project: another window may have renamed or removed it. */
 function folderLeft(folders: readonly string[], browsed: string): string {
   let folder = browsed;
@@ -118,6 +133,13 @@ export function createAssetsService(registries: CoreRegistries, host: StudioBrid
     }
     return index.entries;
   };
+  /** Those of `entries` this window does not hold yet and something may load; a library's documents come by their texts. */
+  const arrivalsIn = (entries: readonly AssetEntry[]): AssetId[] => {
+    const held = indexed();
+    return entries
+      .filter(({ id, kind }) => !held.has(id) && registries.assetKinds.get(kind)?.library === undefined)
+      .map(({ id }) => id);
+  };
 
   /** `guard`, for an action whose result the caller needs. `null` means it failed. */
   const guardValue = async <T>(action: () => Promise<T>): Promise<T | null> => {
@@ -144,6 +166,7 @@ export function createAssetsService(registries: CoreRegistries, host: StudioBrid
    * reply to the call that made it.
    */
   let current = 0;
+  let listing: Promise<void> | null = null;
   /** The deltas heard before the snapshot; `null` once it is in. */
   let early: AssetDeltaJson[] | null = [];
   let waiting: readonly { readonly number: number; readonly arrived: () => void }[] = [];
@@ -182,7 +205,6 @@ export function createAssetsService(registries: CoreRegistries, host: StudioBrid
       refused: unread.length === 0 ? delta.refused : [...(delta.refused ?? before.manifest.refused), ...unread],
     });
     const pathOf = (id: AssetId): string => manifest.assets.find((asset) => asset.id === id)?.path ?? id;
-    const count = before.reloads.count + 1;
     const listed =
       delta.folders !== null ||
       removed.size > 0 ||
@@ -191,10 +213,7 @@ export function createAssetsService(registries: CoreRegistries, host: StudioBrid
     set({
       manifest,
       libraries: librariesAfter(registries, before.libraries, delta.documents, removed, pathOf),
-      reloads:
-        delta.reloaded.length === 0
-          ? before.reloads
-          : { count, at: new Map([...before.reloads.at, ...delta.reloaded.map((id) => [id, count] as const)]) },
+      reloads: countedAgain(before.reloads, [...delta.reloaded, ...arrivalsIn(entries)]),
       revision: listed ? before.revision + 1 : before.revision,
       folder: delta.folders === null ? before.folder : folderLeft(delta.folders, before.folder),
     });
@@ -225,8 +244,12 @@ export function createAssetsService(registries: CoreRegistries, host: StudioBrid
       settings: (assetId) => service.byId(assetId)?.settings ?? null,
     },
 
-    refresh: () =>
-      guard(async () => {
+    get listing() {
+      return listing;
+    },
+
+    refresh: () => {
+      listing = guard(async () => {
         const snapshot = await host.assets.list();
         // What this window holds is already past it.
         if (snapshot.number < current) return;
@@ -238,13 +261,16 @@ export function createAssetsService(registries: CoreRegistries, host: StudioBrid
         set({
           manifest,
           libraries: librariesAfter(registries, new Map(), snapshot.documents, new Set(), (id) => paths.get(id) ?? id),
+          reloads: countedAgain(get().reloads, arrivalsIn(manifest.assets)),
           revision: get().revision + 1,
         });
         arriveAt(snapshot.number);
         const heard = early ?? [];
         early = null;
         for (const delta of heard) follow(delta);
-      }),
+      }).finally(() => (listing = null));
+      return listing;
+    },
     reached,
 
     library: (kind) => libraryIn(get(), kind),

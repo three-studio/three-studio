@@ -284,7 +284,10 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   que le numéro où il a mené, que la fenêtre attend d'avoir atteint, et un manifeste entier ne passe qu'à l'ouverture.
   Une copie réduite se fait hors de la file, et un asset n'est dit qu'avec sa copie. Un fichier changé hors de l'éditeur
   se reconnaît à sa date et à sa taille : son sidecar en reprend le hash, sa copie est refaite, et l'URL d'un asset porte
-  ce hash, sans quoi une page redessine l'image qu'elle tient déjà.
+  ce hash, sans quoi une page redessine l'image qu'elle tient déjà. Un asset que la fenêtre ne connaissait pas compte
+  parmi ceux à charger de nouveau : ce qui a été dessiné sans lui le dessine quand il arrive. Ce qui doit savoir tout ce
+  que tient le projet — ce que jouent Play et un device, ce qu'une scène nomme et ne trouve pas — attend sa première liste
+  (`assets.listing`), longue des copies des gros fichiers à la première ouverture.
 - **La ligne de commande construit ce que l'éditeur exporte, à l'octet près.** `apps/cli` (`@three-studio/cli`, commande
   `three-studio-cli`) est une racine sans Electron : les parties core et backend, sur le même projet ouvert. `build`
   exporte un profil dans un dossier, `check` lit tout un projet et compile ses scripts sans rien construire, `verify`

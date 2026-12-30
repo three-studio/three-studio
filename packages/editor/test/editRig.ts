@@ -5,7 +5,7 @@ import { StudioTime } from '@three-studio/runtime/time/StudioTime';
 import { onTestFinished } from 'vitest';
 import { digestProjection, type ProjectionDigest } from '../../runtime/test/sceneDigest';
 import type { EditorRegistries } from '../src/registries';
-import { reloadedSince } from '../src/services/assets';
+import { NO_RELOADS, reloadedSince } from '../src/services/assets';
 import { createConsoleService } from '../src/services/console';
 import type { EditorServices } from '../src/services/services';
 import { createEditorProjection, type EditorProjection, type EditorProjectionOptions } from '../src/viewport/editorProjection';
@@ -29,12 +29,14 @@ export function assetEntry(registries: EditorRegistries, id: AssetId, kind: Asse
 
 /** The edit view of a window's document, and a frame of it as the viewport runs one, with what it loads landed. */
 export function editViewOf(registries: EditorRegistries, services: EditorServices, assets: AssetCache = services.project.cache) {
+  const { libraries, reloads } = services.assets.store.getState();
   const projection = createEditorProjection({
     document: services.documents.expanded().scene,
     registries,
     assets,
     settings: noOverrides(),
-    libraries: services.assets.store.getState().libraries,
+    libraries,
+    reloads,
     time: new StudioTime(),
     console: services.console,
   });
@@ -54,7 +56,7 @@ export type Shared = Pick<EditorProjectionOptions, 'registries' | 'assets' | 'se
  * would compare a finished scene against one still waiting for a file.
  */
 export async function edited(document: SceneDoc, shared: Shared): Promise<EditorProjection> {
-  const projection = createEditorProjection({ ...shared, document, time: new StudioTime(), console: createConsoleService() });
+  const projection = createEditorProjection({ ...shared, document, reloads: NO_RELOADS, time: new StudioTime(), console: createConsoleService() });
   onTestFinished(() => projection.world.dispose());
   await projection.binder.whenLoaded();
   return projection;

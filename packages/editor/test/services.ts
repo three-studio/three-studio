@@ -115,6 +115,13 @@ export interface HeldAssets {
 /** Tells the window a change, as the next delta: what it leaves out did not move. Its number, which is what the call that made it answers. */
 export type Tell = (change: Partial<AssetDeltaJson>) => number;
 
+/** Assets a project lists once `land` is called, and not before: it makes the copies of its large files first. */
+export function lateAssets(held: HeldAssets): { readonly held: () => Promise<HeldAssets>; readonly land: () => void } {
+  let answer: (assets: HeldAssets) => void = () => undefined;
+  const listed = new Promise<HeldAssets>((resolve) => (answer = resolve));
+  return { held: () => listed, land: () => answer(held) };
+}
+
 /**
  * A host whose project holds these assets: the window reads them whole by
  * `assets.refresh()`, then hears each change it is told. `held` is asked at
@@ -122,7 +129,7 @@ export type Tell = (change: Partial<AssetDeltaJson>) => number;
  * made with `tell` for those that change the assets.
  */
 export function assetsHost(
-  held: () => HeldAssets,
+  held: () => HeldAssets | Promise<HeldAssets>,
   answers: (tell: Tell) => Readonly<Record<string, unknown>> = () => ({}),
 ): TestHost & { readonly tell: Tell } {
   let number = 1;
@@ -132,8 +139,8 @@ export function assetsHost(
     return number;
   };
   const host = testHost({
-    'assets:list': () => {
-      const { assets = [], folders = [], refused = [], documents = {} } = held();
+    'assets:list': async () => {
+      const { assets = [], folders = [], refused = [], documents = {} } = await held();
       return { number, manifest: { ...emptyManifest(), assets, folders, refused }, documents };
     },
     ...answers(tell),

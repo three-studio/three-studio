@@ -77,7 +77,7 @@ export class SharedMaterials implements Drawing {
   reloaded(assetIds: ReadonlySet<AssetId>): void {
     for (const shared of this.shared.values()) {
       const { definition } = shared;
-      if (definition !== undefined && [...assetIds].some((id) => drawsTexture(definition, id))) this.rebuild(shared);
+      if (definition !== undefined && drawsTexture(definition, assetIds)) this.rebuild(shared);
     }
   }
 

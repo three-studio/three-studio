@@ -218,6 +218,8 @@ async function sendLaunch(
 export async function launchProject(registries: CoreRegistries, services: ViewportServices): Promise<void> {
   const id = services.notifications.push({ kind: 'progress', title: 'Launching on devices…', progress: null });
   try {
+    // As Play waits for them: a launch read before they land has no prefab and no material.
+    await services.assets.listing;
     const status = await sendLaunch(registries, services, launchSnapshot(services));
     if (status === null) {
       // Dropped: the newer launch reports for itself, and a stop was asked

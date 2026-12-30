@@ -2,6 +2,7 @@ import {
   PROJECT_FORMAT_VERSION,
   assertDefined,
   createEmptyScene,
+  createEntity,
   devicesLaunchForceWebGL,
   devicesLaunchMaxPixelRatio,
   devicesLaunchStats,
@@ -9,6 +10,8 @@ import {
   noOverrides,
   encodeLaunchSnapshot,
   fixedId,
+  prefabKind,
+  writeDocument,
   type DeviceInfo,
   type DeviceServerStatus,
   type ProjectFile,
@@ -47,9 +50,10 @@ import { currentContext } from '../src/commands/command';
 import { liveReloadState } from '../src/services/devices';
 import type { EditorServices } from '../src/services/services';
 import { launchSnapshot } from '../src/viewport/PlaySession';
+import { assetEntry } from './editRig';
 import { builtInRegistries } from './registries';
-import { settingsWith } from '../../core/test/fixtures';
-import { seed, testHost, testServices } from './services';
+import { prefabWith, settingsWith } from '../../core/test/fixtures';
+import { assetsHost, lateAssets, seed, testHost, testServices } from './services';
 
 const registries = builtInRegistries();
 
@@ -229,6 +233,35 @@ describe('Launch on Devices', () => {
 
     expect(bridge.calls.map((call) => call.method)).toEqual(['launch']);
     expect(bridge.calls[0]?.args[0]).toEqual(encodeLaunchSnapshot(registries, launchSnapshot(services)));
+  });
+
+  // A project opened for the first time lists its assets once the copies of its
+  // large files are made: sent before that, a launch held no prefab.
+  it('waits for the assets that are not listed yet', async () => {
+    const CRATE = fixedId('asset', 'crate');
+    const root = createEntity('Crate');
+    const crate = { ...prefabWith('Crate', [root], root.entity.id), id: CRATE };
+    const late = lateAssets({
+      assets: [assetEntry(registries, CRATE, 'prefab', 'assets/prefabs/Crate.prefab.json')],
+      documents: { prefab: { [CRATE]: writeDocument(registries, prefabKind, crate) } },
+    });
+    const sent: unknown[] = [];
+    const launch = (snapshot: unknown) => {
+      sent.push(snapshot);
+      return status();
+    };
+    const window = testServices({ registries, host: assetsHost(late.held, () => ({ [contributedName(DEVICE_CHANNELS.launch.name)]: launch })).bridge });
+    openProject(window);
+    void window.assets.refresh();
+
+    const launched = launchProject(registries, window);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sent).toEqual([]);
+
+    late.land();
+    await launched;
+    expect(window.assets.library(prefabKind).documents.size).toBe(1);
+    expect(sent).toEqual([encodeLaunchSnapshot(registries, launchSnapshot(window))]);
   });
 
   it('keeps the launch it made, with the snapshot it sent, once it is current', async () => {

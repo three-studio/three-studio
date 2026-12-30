@@ -172,14 +172,12 @@ export function createProjectService(
         return;
       }
       documents.load(decoded.value);
-      // Chained rather than fired and forgotten: the reports ask what the
-      // project holds, and asking before the manifest lands calls every asset
-      // missing — and knows of no prefab it refused.
+      // Chained rather than fired and forgotten: asked before the manifest
+      // lands, nothing is known of a prefab the project refused.
       refusedScenes = opened.refusedScenes;
-      void assets.refresh().then(() => {
-        reportBrokenReferences(registries, documents, assets.store.getState().manifest);
-        followAssets();
-      });
+      const listed = assets.refresh();
+      void reportBrokenReferences(registries, { documents, assets });
+      void listed.then(followAssets);
       settings.adoptProject(opened.project.settings);
       set({
         summary: opened.summary,
@@ -250,7 +248,7 @@ export function createProjectService(
         documents.load(decoded.value);
         showInAddress(sceneId);
         set({ sceneId, scenePath: target.path });
-        reportBrokenReferences(registries, documents, assets.store.getState().manifest);
+        void reportBrokenReferences(registries, { documents, assets });
       } catch (cause) {
         notifications.push({ kind: 'error', title: 'Could not open the scene', description: ipcErrorMessage(cause) });
       }
