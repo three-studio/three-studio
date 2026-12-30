@@ -52,13 +52,17 @@ export interface ProbeState {
   readonly erasing: boolean;
   /** The entities its lock button has locked: a state of the probe's own, which the row shows at rest. */
   readonly locked: ReadonlySet<EntityId>;
+  /** The window is mounted, and what the probe would hear of it reaches it. */
+  readonly listening: boolean;
 }
 
 /**
  * The probe's service, made once for each window and reached by its definition.
  * The kernel knows it by its store alone, which is what has a button, an open
  * menu and a Hierarchy row ask the probe's code again when its state moves —,
- * and by what it answers Play: every cue of the project, read as it stands.
+ * and by what it answers Play: every cue of the project, read as it stands. It
+ * listens to the window from the moment that window is mounted, not from its
+ * making, which a test does with no window at all.
  */
 interface ProbeService extends WindowService {
   readonly store: StoreApi<ProbeState>;
@@ -67,9 +71,13 @@ interface ProbeService extends WindowService {
 export const probeService = defineWindowService<ProbeService>({
   id: fixedId('windowService', 'probe'),
   create({ assets }) {
-    const store = createStore<ProbeState>(() => ({ pings: 0, flagged: false, strokes: [], erasing: false, locked: new Set() }));
+    const store = createStore<ProbeState>(() => ({ pings: 0, flagged: false, strokes: [], erasing: false, locked: new Set(), listening: false }));
     return {
       store,
+      start() {
+        store.setState({ listening: true });
+        return () => store.setState({ listening: false });
+      },
       async beforePlay() {
         if (store.getState().flagged) return { ok: false, title: 'The probe is flagged', description: 'Take its flag off to play.' };
         const says = assets.byKind(probeCueKind.id).map(async ({ id }): Promise<[AssetId, string]> => {

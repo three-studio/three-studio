@@ -63,6 +63,7 @@ import { builtInRegistries as backendRegistries } from '../apps/desktop/test/reg
 import { readBuild, readManifest } from '../apps/player/src/manifest';
 import { contextFor, currentContext } from '../packages/editor/src/commands/command';
 import { addEntity } from '../packages/editor/src/commands/sceneCommands';
+import { startServices } from '../packages/editor/src/services/startServices';
 import { contributedStores, watchServices } from '../packages/editor/src/services/services';
 import { paletteEntries } from '../packages/editor/src/shell/palette';
 import { PanelContext, panelOptions } from '../packages/editor/src/shell/panel';
@@ -349,6 +350,19 @@ describe('a module’s toolbar items', () => {
     expect(toolbarItems(registries, 'project.create').map((item) => item.id)).toEqual(makes);
     const listed = paletteEntries(registries, currentContext(registries, testServices({ registries }))).map((entry) => entry.id);
     expect(listed).toEqual(expect.arrayContaining(makes));
+  });
+
+  it('has its service listen to the window while it is mounted, and no longer', () => {
+    const registries = sampledRegistries();
+    activateProbeCore(registries);
+    activate(registries);
+    const services = testServices({ registries });
+    expect(probeIn(services).listening).toBe(false);
+
+    const stop = startServices(registries, services);
+    expect(probeIn(services).listening).toBe(true);
+    stop();
+    expect(probeIn(services).listening).toBe(false);
   });
 
   it('shows its command’s answers on its button, which move when the command runs', () => {

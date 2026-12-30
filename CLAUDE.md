@@ -203,7 +203,8 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   par couche où il a quelque chose, `src/core`, `src/runtime`, `src/editor`, `src/backend` — ce qu'il fait
   côté projet, dans le main —, chacune avec un `index.ts` qui exporte son `activate` et s'importe par
   `@three-studio/<id>/<partie>` ; `src/host-api` définit ce que sa fenêtre et son backend se disent, et
-  n'active rien. Une partie n'atteint le noyau
+  n'active rien. `src/player` est un script que la page du player exécute à part : le module le bâtit dans son `dist/`,
+  aucune racine ne l'active, aucun export ne l'emporte. Une partie n'atteint le noyau
   que par les points d'entrée de ses paquets (`@three-studio/core`, jamais un chemin profond), à sa couche
   ou en dessous ; ses propres parties plus basses et celles d'un module déclaré par leur chemin de paquet ;
   un import relatif ne sort pas de sa partie. Un type de composant s'ajoute au document depuis le module
@@ -211,7 +212,10 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   (`defineComponent`), d'où viennent son type, sa fabrique, son décodeur, ses références et sa pane. Aucun
   fichier hors du module ne l'importe ni n'écrit comme valeur — une chaîne, une clé d'objet — son id ou celui d'un de
   ses types, sauf les racines de composition, qui activent chaque partie de leurs couches après celle du noyau, les
-  modules partout dans le même ordre : une dépendance avant qui en dépend, puis par id. Le harnais de mesure
+  modules partout dans le même ordre : une dépendance avant qui en dépend, puis par id. Une racine passe un module qui ne lui
+  apporte rien : le player veut une partie runtime, un type de composant ou un type d'asset ; la ligne de commande, un type
+  de composant, un type d'asset, sa partie backend ou un réglage de projet. `packages/core` se déclare sans effet à
+  l'import (`sideEffects: false`) : un script bâti n'en prend que ce qu'il utilise. Le harnais de mesure
   (`tools/perf/`), qui génère des scènes de ce que l'app livre, écrit aussi l'id d'un type, sans importer aucun module.
   Ajouter ou retirer un module, c'est son dossier et ces lignes-là : `npm run typecheck` compile aussi le noyau seul
   (`tsconfig.kernel.json`), et un composant dont le module manque reste dans la scène tel qu'il a été
@@ -273,14 +277,15 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   `@three-studio/project`) est un par processus : `createProject` ou `openProject` le fait avec ce que l'hôte lui
   donne (`ProjectHost` : ses registres, l'emplacement du player), la session le tient — ouvrir son dossier le reprend,
   un autre dossier le remplace — et la dernière fenêtre du projet le rend. Ses méthodes sont ses portes — ses scènes,
-  sa base d'assets et ses bibliothèques, ses imports, son export, un lancement sur un device —, sa file
+  sa base d'assets et ses bibliothèques, ses imports, son export, ce que contient un jeu —, sa file
   est la seule à écrire `project.json`, et le disque reste la vérité ; ses sessions d'import et les dossiers que ses
   exports occupent partent avec lui, et une progression se passe à l'appel qu'elle suit. Une fenêtre ne nomme jamais
   la racine d'un projet : le main lui ouvre celui pour lequel il l'a construite, et chaque chemin qu'elle nomme se
-  résout dedans. Le main est une coquille — fenêtres et dialogues, protocoles `studio-*`, données de l'application,
-  serveur de devices — qui lit le projet ouvert : `index.ts` fait la session et la table des fenêtres et les passe en
+  résout dedans. Le main est une coquille — fenêtres et dialogues, protocoles `studio-*`, données de l'application —
+  qui lit le projet ouvert : `index.ts` fait la session et la table des fenêtres et les passe en
   paramètre, le main ne tient aucun état de module, ce que le ratchet compte, et `ipc.ts` n'importe pas Electron : ses
-  tests tournent en Node.
+  tests tournent en Node. `gameContents` dit ce que contient un jeu — ses scènes, ses assets et comment chacun part, ses
+  fichiers uniques —, jamais où va chacun : qui livre un jeu nomme ses fichiers, et en reçoit le `build.json`.
 - **Un changement d'asset est dit par le projet, en delta, à chaque fenêtre.** Le projet ouvert tient l'index de ses
   assets en mémoire : il parcourt `assets/` une fois, puis chaque changement — une de ses méthodes, un import, ce qu'un
   nouveau parcours trouve quand une fenêtre de l'éditeur reprend le focus — passe par une seule file et donne un delta :
@@ -312,7 +317,8 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   définition (`defineWindowService`, dans `EditorRegistries.windowServices`), fait une fois par fenêtre après ceux du
   noyau et lu par `definition.of(services)` ; le noyau n'en connaît que le store, qu'il suit partout où il demande une
   réponse au code d'un module, et ce qu'il répond à Play avant qu'il y ait un monde (`beforePlay`) : un bundle, ou un
-  refus montré à la personne. Une fenêtre tient ses documents
+  refus montré à la personne. Le service d'un module qui écoute la fenêtre elle-même a un `start`, appelé une fois la
+  fenêtre montée ; ce qu'il rend l'arrête. Une fenêtre tient ses documents
   (`services.documents`) : la scène et les prefabs ouverts dessus, chacun avec son contenu, son historique et sa
   sélection ; la vue d'édition et les panneaux montrent le plus profond. Une entrée d'historique peut porter des
   écritures d'autres fichiers, reprises avec elle mais jamais par-dessus un changement fait depuis. Changer de scène
@@ -349,7 +355,7 @@ toute façon là qu'il est le plus utile, juste à côté du code qu'il explique
   paquets publiés portent la version de la racine, se nomment à cette version exacte et se construisent dans l'ordre
   que disent leurs manifestes (`build:packages`), ce que `test/packages.test.ts` vérifie.
 - **Le kit ne connaît que ce qu'on lui donne.** `@three-studio/ui` dessine les fenêtres — dialogues, menus, popovers,
-  tooltips, toasts, prompts — et n'importe que react, react-dom, lucide-react et qr, ce que
+  tooltips, toasts, prompts — et n'importe que react, react-dom et lucide-react, ce que
   `test/architecture.test.ts` vérifie : ce qu'une surface montre lui arrive en props, et l'éditeur branche ses stores
   dans `shell/` (`ToastHost`, `PromptHost`). Chaque surface qui couvre la fenêtre rejoint sa pile d'overlays, une par
   fenêtre, faite par sa racine (`createOverlayStack`, `OverlayProvider`) et passée en paramètre à ce qui vit hors de
