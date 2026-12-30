@@ -17,7 +17,7 @@ import {
   type SceneDoc,
   type SceneId,
 } from '@three-studio/core';
-import { Box3, Vector3, type Object3D } from 'three/webgpu';
+import { Box3, Vector3 } from 'three/webgpu';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as samples from '../../../test/samples/core';
 import { held, prefabWith, sceneWith, settingsWith } from '../../core/test/fixtures';
@@ -30,6 +30,7 @@ import { worldScriptsOf } from '../src/scripting/ScriptWorld';
 import { Behaviour, type ScriptClass } from '../src/scripting/ScriptApi';
 import type { SystemDefinition } from '../src/systems/ComponentSystem';
 import { StudioTime } from '../src/time/StudioTime';
+import type { LoadedScene } from '../src/world/scenes';
 import type { World } from '../src/world/World';
 import { filesOf, signalFiles, stubFiles } from './assetFixtures';
 import { sampledRegistries } from './registries';
@@ -596,12 +597,12 @@ describe('a switch behind the loading scene', () => {
     const log: string[] = [];
     const scripts = new Map<AssetId, ScriptClass>();
     let finish = (): void => {};
-    const compiled: Object3D[] = [];
+    const compiled: LoadedScene[] = [];
     const view = {
       show: () => {},
-      compile: (root: Object3D) => {
-        compiled.push(root);
-        log.push(`compile (shown ${String(root.visible)})`);
+      compile: (scene: LoadedScene, active: boolean) => {
+        compiled.push(scene);
+        log.push(`compile (shown ${String(scene.root.visible)}, active ${String(active)})`);
         return new Promise<void>((resolve) => (finish = resolve));
       },
     };
@@ -619,11 +620,11 @@ describe('a switch behind the loading scene', () => {
     for (let frame = 0; frame < 5; frame += 1) game.update(STEP);
     await Promise.resolve();
     expect(ready).toBe(false);
-    expect(compiled[0]).toBe(assertDefined(game.world, 'the world').scenes.find(({ name }) => name === 'level')?.root);
+    expect(compiled[0]).toBe(assertDefined(game.world, 'the world').scenes.find(({ name }) => name === 'level'));
 
     finish();
     await framed(game, load.activate());
-    expect(log).toContain('compile (shown false)');
+    expect(log).toContain('compile (shown false, active true)');
     expect(game.current).toBe('Level');
     game.dispose();
   });
@@ -724,14 +725,9 @@ describe('an additive scene', () => {
     game.dispose();
   });
 
-  it('is compiled before it is ready; a switch with no loading scene and the entry are not', async () => {
-    const compiled: string[] = [];
-    const view = {
-      show: () => {},
-      compile: async (root: Object3D) => {
-        compiled.push(game.world?.scenes.find((loaded) => loaded.root === root)?.name ?? 'unknown');
-      },
-    };
+  it('is compiled before it is ready, to be drawn beside the active one; a switch with no loading scene and the entry are not', async () => {
+    const compiled: [string, boolean][] = [];
+    const view = { show: () => {}, compile: async ({ name }: LoadedScene, active: boolean) => void compiled.push([name, active]) };
     const game = gameOf({ HUD: scene('hud'), B: scene('B') }, { view });
     await game.start('A', scene('A'));
     await game.go('B');
@@ -739,7 +735,7 @@ describe('an additive scene', () => {
 
     const hud = game.load('HUD', { additive: true });
     await framed(game, hud.ready);
-    expect(compiled).toEqual(['hud']);
+    expect(compiled).toEqual([['hud', false]]);
     game.dispose();
   });
 

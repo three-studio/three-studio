@@ -196,13 +196,7 @@ export class SceneSlots {
       if (cover !== null) scene.add(cover);
       this.cover = cover;
     }
-    scene.background = background instanceof Color ? background : GREY;
-
-    scene.environment = light?.image ?? null;
-    scene.environmentIntensity = light?.intensity ?? 1;
-    scene.environmentRotation.set(0, light?.rotation ?? 0, 0);
-
-    scene.fog = fog;
+    surround(scene, { background, light, fog });
   }
 
   /**
@@ -263,6 +257,17 @@ export class SceneSlots {
       return claims.length < 2 || document === null ? claims : inHierarchy(claims, document);
     });
   }
+}
+
+/** Writes these on `scene`, but for an object drawn behind it, which whoever draws the scene hangs. */
+export function surround(scene: Scene, { background, light, fog }: Surroundings): void {
+  scene.background = background instanceof Color ? background : GREY;
+
+  scene.environment = light?.image ?? null;
+  scene.environmentIntensity = light?.intensity ?? 1;
+  scene.environmentRotation.set(0, light?.rotation ?? 0, 0);
+
+  scene.fog = fog;
 }
 
 function surroundings(background: Backdrop | null, environment: EnvironmentLight | null, fog: Fog | FogExp2 | null): Surroundings {

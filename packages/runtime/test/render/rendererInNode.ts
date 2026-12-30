@@ -1,4 +1,4 @@
-import { WebGPURenderer, type Object3D, type Texture, type WebGPURendererParameters } from 'three/webgpu';
+import { WebGPURenderer, type Camera, type Object3D, type Texture, type WebGPURendererParameters } from 'three/webgpu';
 import { vi } from 'vitest';
 
 /**
@@ -15,6 +15,17 @@ export function rendererInNode(parameters?: WebGPURendererParameters): WebGPURen
     if (document === undefined) Reflect.deleteProperty(globalThis, 'document');
     else Reflect.set(globalThis, 'document', document);
   }
+}
+
+/** A draw, as three hands it to its backend. */
+interface Drawn {
+  readonly object: Object3D;
+  readonly camera: Camera;
+}
+
+/** What three makes a pipeline for, and keeps under it what its backend made. */
+interface Piped {
+  readonly pipeline: object;
 }
 
 /** What an object is drawn with, as three hands it to its backend. */
@@ -51,14 +62,16 @@ export async function countingRenderer(parameters?: WebGPURendererParameters) {
     return typeof data === 'object' && data !== null ? [...copies].find((copy) => copy === Reflect.get(data, 'copy')) : undefined;
   };
   const written: Object3D[] = [];
+  const drawn: Drawn[] = [];
   const bound = new Map<BindGroup, readonly Texture[]>();
   const bind = (group: BindGroup): void => void bound.set(group, group.bindings.flatMap(({ texture }) => texture ?? []));
   /**
    * What was asked of the GPU: the copies made, the images sent, those given
    * their smaller levels; the copies it holds; the objects a shader was written
-   * for; and the textures of each group bound, as they last were.
+   * for; what was drawn, and through which camera; and the textures of each group
+   * bound, as they last were.
    */
-  const gpu = { made: 0, sent: 0, mipped: 0, copies, shown, written, bound };
+  const gpu = { made: 0, sent: 0, mipped: 0, copies, shown, written, drawn, bound };
   const does = {
     init: () => Promise.resolve(),
     getClearColor: () => ({ r: 0, g: 0, b: 0, a: 1 }),
@@ -80,6 +93,9 @@ export async function countingRenderer(parameters?: WebGPURendererParameters) {
       written.push(object);
       return own.createNodeBuilder(object, ...given);
     },
+    // three draws nothing whose pipeline is not there.
+    createRenderPipeline: ({ pipeline }: Piped) => void own.set(pipeline, { pipeline: {} }),
+    draw: ({ object, camera }: Drawn) => void drawn.push({ object, camera }),
     createBindings: bind,
     updateBindings: bind,
     // What WebGL is asked before a shader is written for a batch.

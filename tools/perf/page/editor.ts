@@ -802,10 +802,9 @@ export function switchScenes(args: {
  * frames were drawn, the shader programs its first frame created, and 1 when
  * the loading scene did run in between.
  *
- * The programs say what a compile ahead left to the start frame. Measured on
- * scenario 6's Heavy: its environment's PMREM, generated as it is first drawn;
- * the shadow pass's; and its materials again, keyed by an environment that was
- * the loading scene's when they were compiled.
+ * The programs say what a compile ahead left to the start frame: none of
+ * scenario 6's Heavy. They were 14 while it was compiled under what surrounds the
+ * loading scene: its light's capture, its shadows', and its materials' again.
  *
  * The target's first frame counts: the frame after the store names the target
  * is the one that draws it, and it is the longest of all — its pipelines and

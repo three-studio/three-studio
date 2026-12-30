@@ -571,7 +571,13 @@ const crates = (count: number): EntityTemplate[] =>
   });
 
 /** The batches a world draws, as its last draw left them. */
-const batchesIn = ({ binder }: World): BatchedMesh[] => binder.root.children.filter((child) => child instanceof BatchedMesh);
+function batchesIn({ binder }: World): BatchedMesh[] {
+  const found: BatchedMesh[] = [];
+  binder.root.traverseVisible((object) => {
+    if (object instanceof BatchedMesh) found.push(object);
+  });
+  return found;
+}
 
 /** The one batch a world draws. */
 function batchIn(world: World): BatchedMesh {
@@ -691,7 +697,7 @@ describe('a batch of a world', () => {
     expect(batches()).toEqual(['Batch(7)']);
   });
 
-  it('draws nothing of a scene while it builds, and everything in one go once it starts', async () => {
+  it('draws nothing of a scene while it builds, and is there whole for what compiles it ahead, then for its start', async () => {
     const boxes = Array.from({ length: 40 }, () => createMeshEntity('box'));
     const world = await playing(optionsFor([]));
     const scene = world.loadScene({ ...sceneWith(boxes), id: fixedId('scene', 'warehouse') }, { buildBudgetMs: 0 });
@@ -709,9 +715,43 @@ describe('a batch of a world', () => {
     await scene.ready;
     world.frame(STEP);
     early += batches().length;
-    world.startScene(scene);
-
     expect(early).toBe(0);
-    expect(batches().map((batch) => batch.name)).toEqual(['Batch(40)']);
+
+    const ahead = scene.root.children.filter((child) => child instanceof BatchedMesh);
+    expect(ahead.map((batch) => batch.name)).toEqual(['Batch(40)']);
+    world.startScene(scene);
+    expect(batches()).toEqual(ahead);
+  });
+
+  it('is of one scene: it goes with it, and leaves another’s as it was', async () => {
+    const world = await playing(optionsFor(crates(4)));
+    const scene = world.loadScene({ ...sceneWith(crates(5)), id: fixedId('scene', 'warehouse') });
+    await scene.ready;
+    world.prepareDraw();
+    const own = batchIn(world);
+    expect(own.name).toBe('Batch(4)');
+
+    world.startScene(scene);
+    world.prepareDraw();
+    expect(batchesIn(world).map((batch) => batch.name)).toEqual(['Batch(4)', 'Batch(5)']);
+
+    world.unloadScene(scene);
+    expect(batchesIn(world)).toEqual([own]);
+    world.prepareDraw();
+    expect(batchesIn(world)).toEqual([own]);
+    expect(own.name).toBe('Batch(4)');
+  });
+
+  it('leaves out what is hidden in a scene that builds, as in one that is up', async () => {
+    const field = crates(6);
+    const { entity } = assertDefined(field[2], 'a crate');
+    entity.visible = false;
+    const world = await playing(optionsFor([]));
+    const scene = world.loadScene({ ...sceneWith(field), id: fixedId('scene', 'warehouse') });
+    await scene.ready;
+    world.prepareDraw();
+    const [batch, ...others] = scene.root.children.filter((child) => child instanceof BatchedMesh);
+    expect(batch?.name).toBe('Batch(5)');
+    expect(others).toEqual([]);
   });
 });

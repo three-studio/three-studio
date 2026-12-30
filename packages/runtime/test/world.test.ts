@@ -17,6 +17,7 @@ import { Input } from '../src/input/Input';
 import { inputOf } from '../src/input/inputOf';
 import { Behaviour } from '../src/scripting/ScriptApi';
 import { CAMERA_PRIORITY, CameraClaims } from '../src/world/cameras';
+import { SceneRoot } from '../src/world/scenes';
 import { StudioTime } from '../src/time/StudioTime';
 import { EntityChannel } from '../src/world/channel';
 import { World, type Phase, type Subsystem, type SubsystemDefinition } from '../src/world/World';
@@ -427,15 +428,35 @@ describe('camera claims', () => {
     expect(claims.active).toBe(fallback);
   });
 
+  it('say which will be drawn through once a scene that is built is up, in place of another or beside it', () => {
+    const claims = new CameraClaims();
+    const [hall, attic, yard] = [new SceneRoot('Hall'), new SceneRoot('Attic'), new SceneRoot('Yard')];
+    const [inHall, inAttic] = [new PerspectiveCamera(), new OrthographicCamera()];
+    hall.add(inHall);
+    attic.add(inAttic);
+    hall.visible = true;
+    claims.claim(inHall, CAMERA_PRIORITY.main);
+    claims.claim(inAttic, CAMERA_PRIORITY.main);
+    expect(claims.active).toBe(inHall);
+
+    expect(claims.drawnIn(attic, hall)).toBe(inAttic);
+    expect(claims.drawnIn(attic, null)).toBe(inHall);
+    // Neither has one of its own.
+    expect(claims.drawnIn(yard, hall)).not.toBe(inHall);
+    expect(claims.drawnIn(yard, hall)).not.toBe(inAttic);
+    expect(claims.active).toBe(inHall);
+  });
+
   it('are walked when the view is asked for, once for all that came or went since', () => {
     const claims = new CameraClaims();
     let walked = 0;
+    let scene: SceneRoot | null = null;
     // Whether a scene above hides it is asked of each claim as they are walked.
     const cameras = Array.from({ length: 10 }, () =>
       Object.defineProperty(new PerspectiveCamera(), 'parent', {
         get: () => {
           walked += 1;
-          return null;
+          return scene;
         },
       }),
     );
@@ -448,6 +469,13 @@ describe('camera claims', () => {
     for (const claim of held.slice(0, 6)) claim.dispose();
     expect(claims.active).toBe(cameras[6]);
     expect(walked).toBe(14);
+
+    // None counts, which is an answer too.
+    scene = new SceneRoot('Attic');
+    claims.refresh();
+    expect(cameras).not.toContain(claims.active);
+    expect(cameras).not.toContain(claims.active);
+    expect(walked).toBe(18);
   });
 
   it('fit a perspective camera by its aspect and an orthographic one by its width, then each that claims later', () => {

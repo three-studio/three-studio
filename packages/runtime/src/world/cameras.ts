@@ -1,6 +1,6 @@
 import type { Disposable } from '@three-studio/core';
 import { OrthographicCamera, PerspectiveCamera, type Camera } from 'three/webgpu';
-import { sceneRootOf } from './scenes';
+import { sceneRootOf, type SceneRoot } from './scenes';
 
 /**
  * How strongly each kind of camera claims the view. Something driving the view
@@ -86,15 +86,24 @@ export class CameraClaims {
     return this.chosen() ? [] : ['No camera; using a default view.'];
   }
 
+  /** The camera to draw through once the scene of `coming`, built and not started, is up, and that of `leaving` gone. */
+  drawnIn(coming: SceneRoot, leaving: SceneRoot | null): Camera {
+    return this.first((root) => root === coming || (root !== leaving && root?.visible !== false))?.viewpoint ?? this.fallback;
+  }
+
   private chosen(): Claim | null {
-    if (this.winner !== undefined) return this.winner;
+    // One whose scene is built and not started does not count.
+    if (this.winner === undefined) this.winner = this.first((root) => root?.visible !== false);
+    return this.winner;
+  }
+
+  /** The claim that wins among those of the scenes that count, `null` being that of a camera in none. */
+  private first(counts: (root: SceneRoot | null) => boolean): Claim | null {
     let winner: Claim | null = null;
     for (const claim of this.claims) {
-      // Its scene is built and not started.
-      if (sceneRootOf(claim.viewpoint)?.visible === false) continue;
+      if (!counts(sceneRootOf(claim.viewpoint))) continue;
       if (winner === null || claim.priority > winner.priority) winner = claim;
     }
-    this.winner = winner;
     return winner;
   }
 }

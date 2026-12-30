@@ -2,8 +2,8 @@ import { assertDefined, fixedId } from '@three-studio/core';
 import { render3dBatching } from '@three-studio/render3d/core';
 import {
   EntityObject,
+  SceneRoot,
   defineDrawing,
-  isVisibleInHierarchy,
   type Drawing,
   type SystemContext,
 } from '@three-studio/runtime';
@@ -62,6 +62,10 @@ export interface BatchableHandle {
 }
 
 interface BatchGroup {
+  /** What the batch hangs from: a scene's root, or the world's. */
+  readonly home: Object3D;
+  /** What its members share. */
+  readonly key: string;
   readonly mesh: BatchedMesh;
   /** What every instance draws; kept so a new member can be added in place. */
   readonly geometryId: number;
@@ -85,7 +89,7 @@ interface Member {
 const UNWRITTEN = -1;
 
 /**
- * Draws meshes that share a geometry and a material in one call.
+ * Draws meshes of one scene that share a geometry and a material in one call.
  *
  * On or off by the project's settings, the same answer in the editor as in the
  * game: a click on a batch resolves through `objectAt` to the instance it landed
@@ -111,7 +115,7 @@ export class MeshBatcher implements Drawing {
   private readonly handles = new Map<Mesh, BatchableHandle>();
   /** The lights that cast a shadow. None means per-instance culling is safe; see `createBatch`. */
   private readonly casters = new Set<Object3D>();
-  private readonly batches = new Map<string, BatchGroup>();
+  private readonly batches = new Set<BatchGroup>();
   /** Which batch draws each batched mesh. */
   private readonly drawnBy = new Map<Mesh, BatchGroup>();
   /**
@@ -154,7 +158,7 @@ export class MeshBatcher implements Drawing {
     else this.casters.delete(light);
 
     const cull = this.casters.size === 0;
-    for (const group of this.batches.values()) {
+    for (const group of this.batches) {
       if (group.mesh.perObjectFrustumCulled === cull) continue;
       group.mesh.perObjectFrustumCulled = cull;
       // Giving culling up is not enough to get the culled instances back: with
@@ -170,7 +174,7 @@ export class MeshBatcher implements Drawing {
    * Groups again what changed, once however many meshes a frame placed, then
    * has each batch draw its members where the world's walk has just put them.
    *
-   * Through `forEach` and a function made once: a `Map`'s iterator would be made
+   * Through `forEach` and a function made once: a `Set`'s iterator would be made
    * for it each frame.
    */
   renderPrep(): void {
@@ -190,31 +194,51 @@ export class MeshBatcher implements Drawing {
   private regroup(): void {
     this.dirty = false;
 
-    const groups = new Map<string, BatchableHandle[]>();
+    const groups = new Map<Object3D, Map<string, BatchableHandle[]>>();
     for (const handle of this.handles.values()) {
+      const home = this.homeOf(handle.mesh);
       // Anything hidden is left out rather than given a zero matrix: three's
       // per-instance visibility would need its own bookkeeping, and a batch
       // is regrouped whenever the document changes anyway.
-      if (!isVisibleInHierarchy(handle.mesh)) continue;
+      if (home === null) continue;
 
-      const members = groups.get(handle.batchKey);
+      const kinds = groups.get(home);
+      const members = kinds?.get(handle.batchKey);
       if (members) members.push(handle);
-      else groups.set(handle.batchKey, [handle]);
+      else if (kinds) kinds.set(handle.batchKey, [handle]);
+      else groups.set(home, new Map([[handle.batchKey, [handle]]]));
     }
 
-    for (const [key, group] of [...this.batches]) {
-      const members = groups.get(key);
-      if (members && this.refit(group, members)) continue;
-      this.disposeBatch(key);
+    for (const group of [...this.batches]) {
+      const kinds = groups.get(group.home);
+      const members = kinds?.get(group.key);
+      if (members && this.refit(group, members)) kinds?.delete(group.key);
+      else this.disposeBatch(group);
     }
 
-    for (const [key, members] of groups) {
-      if (this.batches.has(key)) continue;
-      // Below the threshold the bookkeeping costs more than the draw calls it
-      // saves, and a batch of one is strictly worse than the mesh it replaces.
-      if (members.length < MIN_BATCH_SIZE) continue;
-      this.createBatch(key, members);
+    for (const [home, kinds] of groups) {
+      for (const [key, members] of kinds) {
+        // Below the threshold the bookkeeping costs more than the draw calls it
+        // saves, and a batch of one is strictly worse than the mesh it replaces.
+        if (members.length >= MIN_BATCH_SIZE) this.createBatch(home, key, members);
+      }
     }
+  }
+
+  /**
+   * What the batch of a mesh hangs from: the root of its scene, else the world's;
+   * `null` for one hidden there.
+   *
+   * A scene's own, so that its batches are shown and go with it, and so that one
+   * that builds behind another has them for what compiles it ahead: made as it
+   * starts, they left S6's first frame four programs to build, and 40 ms.
+   */
+  private homeOf(mesh: Mesh): Object3D | null {
+    for (let at = mesh.parent; at !== null; at = at.parent) {
+      if (at instanceof SceneRoot) return at;
+      if (!at.visible) return null;
+    }
+    return this.ctx.root;
   }
 
   /**
@@ -361,7 +385,7 @@ export class MeshBatcher implements Drawing {
     return kept.length > 0;
   }
 
-  private createBatch(key: string, members: BatchableHandle[]): void {
+  private createBatch(home: Object3D, key: string, members: BatchableHandle[]): void {
     const [first] = members;
     if (first === undefined) return;
     const position = first.geometry.getAttribute('position');
@@ -463,20 +487,19 @@ export class MeshBatcher implements Drawing {
     batched.name = `Batch(${members.length})`;
 
     const group: BatchGroup = {
+      home,
+      key,
       mesh: batched,
       geometryId: batched.addGeometry(first.geometry),
       members: [],
       bySlot: new Map(),
     };
     for (const { mesh } of members) this.join(group, mesh);
-    this.ctx.root.add(batched);
-    this.batches.set(key, group);
+    home.add(batched);
+    this.batches.add(group);
   }
 
-  private disposeBatch(key: string): void {
-    const group = this.batches.get(key);
-    if (!group) return;
-
+  private disposeBatch(group: BatchGroup): void {
     // Off screen now, freed later. `WebGPURenderer.render` returns a promise
     // the loop does not await, so a frame can still be encoding this object
     // when the next one decides to drop it — and a destroyed index buffer
@@ -488,7 +511,7 @@ export class MeshBatcher implements Drawing {
     // Guarded for the same reason a refit's departures are: another group may
     // already have taken this mesh over in this very regroup.
     for (const member of group.members) this.handBack(group, member.mesh);
-    this.batches.delete(key);
+    this.batches.delete(group);
   }
 
   /**
@@ -498,12 +521,12 @@ export class MeshBatcher implements Drawing {
    */
   objectAt({ object, batchId }: Intersection): Object3D | undefined {
     if (batchId === undefined) return undefined;
-    for (const group of this.batches.values()) if (group.mesh === object) return group.bySlot.get(batchId);
+    for (const group of this.batches) if (group.mesh === object) return group.bySlot.get(batchId);
     return undefined;
   }
 
   dispose(): void {
-    for (const key of [...this.batches.keys()]) this.disposeBatch(key);
+    for (const group of [...this.batches]) this.disposeBatch(group);
   }
 }
 

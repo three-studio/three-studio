@@ -12,7 +12,6 @@ import {
   type SceneDoc,
   type SceneId,
 } from '@three-studio/core';
-import type { Object3D } from 'three/webgpu';
 import type { PreloadHold } from '../assets/AssetCache';
 import type { SceneApi, SceneLoadHandle, SceneLoadOptions } from '../sceneApi';
 import type { LoadedScene } from '../world/scenes';
@@ -63,8 +62,8 @@ const BUILD_BUDGET_MS = 12;
 export interface GameView {
   /** Lays this world's screen layers over the view; `null` takes them off. */
   show(world: World | null): void;
-  /** Builds ahead what drawing a built, hidden scene root takes. */
-  compile(root: Object3D): Promise<void>;
+  /** Builds ahead what drawing `scene`, built and hidden, takes once it is up: in the active one's place with `active`, else beside it. */
+  compile(scene: LoadedScene, active: boolean): Promise<void>;
 }
 
 /** Everything a game's scenes need, other than the documents themselves. */
@@ -375,7 +374,7 @@ export class Game implements Disposable {
       // One built only once the scene left has gone asks for what it needs
       // started while that one still plays.
       await Promise.all([next.scene === null ? world?.prepare(document) : next.scene.ready, next.whenLanded()]);
-      if (next.scene !== null && !next.cancelled) await this.compile(next.scene);
+      if (next.scene !== null && !next.cancelled) await this.compile(next.scene, true);
       if (next.cancelled) return;
       next.settle();
     } catch (cause) {
@@ -413,7 +412,7 @@ export class Game implements Disposable {
         scenes: this.apiFor(next.path),
       });
       await Promise.all([next.scene.ready, next.whenLanded()]);
-      if (!next.cancelled) await this.compile(next.scene);
+      if (!next.cancelled) await this.compile(next.scene, false);
       if (next.cancelled) return;
       next.settle();
     } catch (cause) {
@@ -556,11 +555,11 @@ export class Game implements Disposable {
    * nothing is drawn meanwhile, so nothing is kept moving. A compile that
    * fails is said, and the scene is ready anyway: its first frame builds it.
    */
-  private async compile(scene: LoadedScene): Promise<void> {
+  private async compile(scene: LoadedScene, active: boolean): Promise<void> {
     const view = this.options.view;
     if (view === undefined) return;
     try {
-      await view.compile(scene.root);
+      await view.compile(scene, active);
     } catch (cause) {
       this.made?.warn(`The scene "${scene.name}" could not be compiled ahead: ${cause instanceof Error ? cause.message : String(cause)}`);
     }

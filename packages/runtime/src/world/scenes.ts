@@ -10,8 +10,7 @@ import type { SceneApi } from '../sceneApi';
 /**
  * A loaded scene's own root under the binder's: hidden until its scene starts,
  * so that three draws nothing of it — meshes, lights, shadows, water's
- * reflection — and the batcher, which leaves out what is hidden in the
- * hierarchy, groups none of it.
+ * reflection, and the batches, which hang from it for that.
  */
 export class SceneRoot extends Group {
   constructor(name: string) {
