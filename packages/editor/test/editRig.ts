@@ -54,7 +54,7 @@ export function editViewOf(
 }
 
 /** What a window hands its edit view and its game alike. */
-export type Shared = Pick<EditorProjectionOptions, 'registries' | 'assets' | 'settings' | 'libraries'>;
+export type Shared = Pick<EditorProjectionOptions, 'registries' | 'assets' | 'settings' | 'libraries' | 'renderer'>;
 
 /**
  * The edit view of a scene, with no canvas and no device under it, what it

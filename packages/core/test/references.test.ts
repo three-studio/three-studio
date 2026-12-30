@@ -102,7 +102,7 @@ describe('who uses an asset', () => {
 
     const usage = findAssetUsage(registries, signal, sceneWith([samples.boxEntity()]), libraries);
 
-    expect(usage).toEqual({ entities: [], documents: [{ kind: 'sample.tuning', assetId: slow }], environment: false });
+    expect(usage).toEqual({ entities: [], documents: [{ kind: 'sample.tuning', assetId: slow }] });
     expect(totalUses(usage)).toBe(1);
   });
 

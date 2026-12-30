@@ -68,10 +68,10 @@ function givenBack(units: number): readonly [string, MetricSpec][] {
 /** Every metric, `modules.<id>.*`: what a feature is read for depends on what it puts in a scene. */
 export function moduleMetrics(measured: readonly Measured[]): ReadonlyMap<string, MetricSpec> {
   return new Map(
-    measured.flatMap(({ id, bench, environment }) =>
+    measured.flatMap(({ id, bench }) =>
       [
         ...WEIGHTS,
-        ...(bench ?? environment ? FRAME : []),
+        ...(bench ? FRAME : []),
         ...givenBack(bench?.count.app ?? 0),
       ].map(([name, spec]): [string, MetricSpec] => [`modules.${id}.${name}`, spec]),
     ),

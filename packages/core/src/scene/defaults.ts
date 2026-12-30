@@ -1,12 +1,13 @@
 import { SCENE_FORMAT_VERSION } from '../constants';
 import { createSceneId } from '../ids';
 import type { CoreRegistries } from '../registries';
-import { createEnvironment } from './environment';
 import { insertEntity } from './graph';
 import type { SceneDoc } from './schema';
+import type { StarterDefinition } from './starter';
 
 /**
- * A scene as the editor creates one: nothing in it but its environment.
+ * A scene with nothing in it: what Prefab Mode, a world and a test start from.
+ * A person's starts from what each core part gives it (`createNewScene`).
  *
  * New scenes used to start with an empty entity called `Scene` at the root,
  * where scripts that belong to the level rather than to a thing in it were
@@ -33,14 +34,21 @@ export function createEmptyScene(name = 'Main'): SceneDoc {
     components: new Map(),
     unknownComponents: new Map(),
     rootOrder: [],
-    environment: createEnvironment(),
   };
 }
 
-/** The scene a brand new project opens with: what each core part has it start with. */
+/** The scene a brand new project opens with: what each core part has it start with, every scene or that one alone. */
 export function createStarterScene({ starters }: Pick<CoreRegistries, 'starters'>): SceneDoc {
-  const scene = createEmptyScene();
-  for (const starter of starters.values()) {
+  return startedWith(createEmptyScene(), starters.values());
+}
+
+/** Any other new scene: what each core part has every scene start with. */
+export function createNewScene({ starters }: Pick<CoreRegistries, 'starters'>, name: string): SceneDoc {
+  return startedWith(createEmptyScene(name), starters.values().filter(({ scenes }) => scenes === 'every'));
+}
+
+function startedWith(scene: SceneDoc, starters: readonly StarterDefinition[]): SceneDoc {
+  for (const starter of starters) {
     for (const template of starter.entities()) insertEntity(scene, template);
   }
   return scene;

@@ -18,8 +18,8 @@ import { sampledRegistries } from './registries';
  * — and until this file nothing compared any two of them. That is how a project
  * asking for 4096 shadow maps got 4096 in the viewport, 2048 the moment Play was
  * pressed, and 2048 in the build: three answers, no test that could hold them up
- * against each other. That one is fixed; this is what stops the next. What
- * lights and batches are drawn as in both is `features/render3d/parity.test.ts`.
+ * against each other. That one is fixed; this is what stops the next. What a
+ * module draws in both is compared by its own `parity.test.ts`.
  *
  * **What it does not cover, and cannot:**
  *
@@ -36,9 +36,9 @@ import { sampledRegistries } from './registries';
  *   covers the half that can be checked without a browser: that `build.json`
  *   carries `rendering` at all, so the player has the same numbers to read.
  *
- * It runs under `environment: 'node'` like every other test in the repo:
- * `three/webgpu` imports and its objects construct, and neither side asks for a
- * device. What must never appear is a `WebGPURenderer`.
+ * It runs in Node like every other test in the repo: `three/webgpu` imports and
+ * its objects construct, and neither side asks for a device. What must never
+ * appear is a `WebGPURenderer`.
  */
 
 afterEach(() => {
@@ -53,21 +53,10 @@ const registries = sampledRegistries();
 /** A beacon whose signal both modes load. */
 const beacon = createEntity('Beacon', [{ ...beaconType.create(), signalId: HORN }]);
 
-/** One of everything the two modes could disagree about: two shapes, two colours, a file, an eye, and what is behind them. */
+/** One of everything the two modes could disagree about: two shapes, two colours, a file and an eye. */
 function fixture(): SceneDoc {
   const slab = createEntity('Slab', [{ ...boxType.create(), size: [4, 0.5, 4], color: '#b58a3c' }]);
-  const scene = sceneWith([eyeEntity(true), boxEntity('Crate'), boxEntity('Crate'), slab, beacon]);
-  scene.environment = {
-    ...scene.environment,
-    background: '#101418',
-    backgroundIntensity: 0.8,
-    environmentIntensity: 1.4,
-    fogEnabled: true,
-    fogMode: 'exponential',
-    fogColor: '#223344',
-    fogDensity: 0.02,
-  };
-  return scene;
+  return sceneWith([eyeEntity(true), boxEntity('Crate'), boxEntity('Crate'), slab, beacon]);
 }
 
 /** What a window hands both, its one cache among it: the viewport hands Play the files it draws from itself. */

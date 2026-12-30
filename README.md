@@ -65,7 +65,7 @@ thing as a static web build** that runs in any browser.
 - **Prefabs**: make, instance, override per-instance, unpack.
 
 ### Components
-`mesh` · `model` · `water` · `camera` · `light` · `collider` · `rigidBody` · `script` ·
+`mesh` · `model` · `water` · `camera` · `light` · `sky` · `environmentLight` · `fog` · `collider` · `rigidBody` · `script` ·
 `audioSource` · `audioListener` · `playerController` · `prefabInstance` · material assets
 
 The Inspector is generated from a component's declared schema (Tweakpane), including asset pickers
@@ -307,6 +307,7 @@ packages/ui          @three-studio/ui — The kit the windows are drawn with: di
                      the overlay stack, the tokens and the stylesheet. Imports no workspace package.
 packages/editor      @three-studio/editor — Editor UI: React shell, dock layout, viewport tooling, inspector, commands.
 modules/audio        @three-studio/audio — Sound, a module: clips, sources and the ear, the mix a game plays, the editor's audition.
+modules/environment  @three-studio/environment — What surrounds a scene, a module: a sky, the light all around it, a fog.
 modules/particles    @three-studio/particles — Particle emitters, a module.
 modules/physics      @three-studio/physics — Physics, a module on Rapier: bodies, colliders, joints, characters, and what a script
                      asks of them.
@@ -349,9 +350,10 @@ Three Studio is published under the `@three-studio` npm scope, as ESM with type 
 
 - the kernel — [`core`](packages/core), [`host-api`](packages/host-api), [`project`](packages/project),
   [`runtime`](packages/runtime), [`ui`](packages/ui) and [`editor`](packages/editor);
-- the modules, one package each — [`audio`](modules/audio), [`particles`](modules/particles),
-  [`physics`](modules/physics), [`player-controller`](modules/player-controller), [`render3d`](modules/render3d),
-  [`scripting`](modules/scripting), [`water`](modules/water) —, which an app takes one by one, a line for each layer it builds;
+- the modules, one package each — [`audio`](modules/audio), [`environment`](modules/environment),
+  [`particles`](modules/particles), [`physics`](modules/physics), [`player-controller`](modules/player-controller),
+  [`render3d`](modules/render3d), [`scripting`](modules/scripting), [`water`](modules/water) —, which an app takes one by one, a
+  line for each layer it builds;
 - the [command line](#-command-line), [`cli`](apps/cli).
 
 **One number for all of them, always the same.** They are published together and pinned to each other: install

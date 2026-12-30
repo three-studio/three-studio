@@ -29,14 +29,14 @@ import { sampledRegistries } from './registries';
 const registries = sampledRegistries();
 
 const BRICKS = fixedId('asset', 'bricks');
-const SKY = fixedId('asset', 'sky');
+const NOON = fixedId('asset', 'noon');
 const DUSK = fixedId('asset', 'dusk');
 const DAWN = fixedId('asset', 'dawn');
 const HORN = fixedId('asset', 'horn');
 
 const URLS: ReadonlyMap<AssetId, string> = new Map([
   [BRICKS, 'studio-asset://project/bricks.png'],
-  [SKY, 'studio-asset://project/sky.hdr'],
+  [NOON, 'studio-asset://project/noon.hdr'],
   [DUSK, 'studio-asset://project/dusk.hdr'],
   [DAWN, 'studio-asset://project/dawn.exr'],
   [HORN, 'studio-asset://project/horn.signal'],
@@ -92,7 +92,7 @@ describe('a texture of an image', () => {
   it('keeps what its holder made of it before the image came, and takes what the file says of its pixels', async () => {
     serveSkies();
     const cache = images();
-    const early = held(cache, SKY);
+    const early = held(cache, NOON);
     early.texture.mapping = EquirectangularReflectionMapping;
     early.texture.colorSpace = LinearSRGBColorSpace;
     early.texture.wrapS = RepeatWrapping;
@@ -112,7 +112,7 @@ describe('a texture of an image', () => {
       image: { width: 2, height: 1 },
     });
     // As one that came after the image does.
-    const late = held(cache, SKY).texture;
+    const late = held(cache, NOON).texture;
     for (const field of ['source', 'type', 'format', 'minFilter', 'magFilter', 'generateMipmaps', 'flipY'] as const) {
       expect(early.texture[field]).toBe(late[field]);
     }
@@ -217,14 +217,14 @@ describe('an image that stores light', () => {
     expect(asked).toBe(0);
 
     // It does not come: the image is said and forgotten, and nothing of it is drawn …
-    const missed = held(cache, SKY);
+    const missed = held(cache, NOON);
     await missed.ready;
     expect([missed.landed, missed.texture.version]).toEqual([false, 0]);
-    expect(said.mock.calls.map(([line]) => line)).toEqual(['[assets] could not load sky']);
+    expect(said.mock.calls.map(([line]) => line)).toEqual(['[assets] could not load noon']);
     expect(cache.stats).toMatchObject({ entries: 1, held: 1 });
 
     // … until the next hold, which asks for both again. Every other image is read by the one that came.
-    for (const assetId of [SKY, DUSK]) {
+    for (const assetId of [NOON, DUSK]) {
       const hold = held(cache, assetId);
       await hold.ready;
       expect(hold.landed).toBe(true);
@@ -237,7 +237,7 @@ describe('an image that stores light', () => {
   it('stands upright whichever row its reader gives first, and is turned over with Flip Y off', async () => {
     const radiance = Buffer.from('#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 1\n');
     const files = new Map([
-      [SKY, Buffer.concat([radiance, Buffer.from([255, 255, 255, 130, 255, 255, 255, 128])])],
+      [NOON, Buffer.concat([radiance, Buffer.from([255, 255, 255, 130, 255, 255, 255, 128])])],
       [DAWN, openExr([4, 1])],
     ]);
     /** Its light from the top down, as a sky or a surface shows it. */

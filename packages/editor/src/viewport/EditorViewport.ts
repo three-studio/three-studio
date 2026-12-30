@@ -197,7 +197,7 @@ export class EditorViewport {
       registries,
       assets: this.assets,
       settings,
-      // The one thing the binder cannot do without a device; see `EnvironmentBinder`.
+      // For what is drawn ahead of the frame, as a sky captures its light.
       renderer: view.renderer,
       // The documents are pushed in rather than pulled: the binder builds a
       // mesh synchronously, so it cannot await its material.

@@ -33,3 +33,5 @@ export type { ModelShape } from './model/nodes';
 export { disposeModel } from './model/resources';
 export { loadModelFromUrl } from './readers';
 export type { LoadedModel } from './readers/loaded';
+export { sunOf } from './sun';
+export type { SunService, SunSource } from './sun';

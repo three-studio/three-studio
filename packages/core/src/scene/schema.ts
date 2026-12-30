@@ -9,7 +9,7 @@
  * component is, its own folder says, and each module's adds its line to the map
  * from there. The kernel's one type arrives below: its schema cannot import this
  * file, which imports it, so the vocabulary it is written in sits lower again,
- * in `primitives.ts`; the environment around it, in `environment.ts`.
+ * in `primitives.ts`.
  *
  * All of it is re-exported, so that everything which reads a scene goes on
  * importing from one place. This is the door; the files behind it are an
@@ -20,12 +20,10 @@
 
 import type { PrefabInstanceComponent } from '../components/prefabInstance/schema';
 import type { ComponentId, EntityId, Id, SceneId } from '../ids';
-import type { EnvironmentDef } from './environment';
 import type { Transform } from './primitives';
 
 // --- the shared vocabulary --------------------------------------------------
 
-export type { BackgroundMode, EnvironmentDef, EnvironmentMode, FogMode, SkySettings } from './environment';
 export type { ComponentBase, Hex, Transform, Vec2, Vec3 } from './primitives';
 
 /* The kernel's one component type, inferred from its schema. */
@@ -173,5 +171,4 @@ export interface SceneDoc {
   /** See `UnknownComponentTables`. A file writes these beside the others, in its one `components` block. */
   unknownComponents: UnknownComponentTables;
   rootOrder: EntityId[];
-  environment: EnvironmentDef;
 }

@@ -17,7 +17,6 @@ import { isComponentId, isComponentTypeId, isEntityId, type ComponentId, type En
 import { stableJson } from '../json';
 import type { CoreRegistries } from '../registries';
 import type { ComponentHost } from './components';
-import { createEnvironment, decodeEnvironment } from './environment';
 import { cycles } from './query';
 import type { ComponentDoc, ComponentTables, EntityDoc, SceneDoc, UnknownComponentTables } from './schema';
 
@@ -114,9 +113,9 @@ function holdsAny(table: ReadonlyMap<EntityId, ReadonlyMap<ComponentId, unknown>
  * A file of any other format is refused before anything else in it is read:
  * until 1.0.0 nothing converts an older scene, and a newer one holds fields
  * whose meaning this build cannot know (`SCENE_FORMAT_VERSION`). Then the whole
- * of it is read, strictly — the shell, each entity, each component by its
- * type, the environment by its schema: a field missing, of the wrong kind or
- * that no reader names refuses the scene, and nothing is filled in.
+ * of it is read, strictly — the shell, each entity, each component by its type:
+ * a field missing, of the wrong kind or that no reader names refuses the scene,
+ * and nothing is filled in.
  *
  * A broken hierarchy that reads is healed (`repairHierarchy`).
  */
@@ -136,7 +135,6 @@ export function decodeScene(registries: CoreRegistries, text: string): Decoded<S
     name: file.read('name', checks.string),
     ...readHeld(registries, file),
     rootOrder: file.read('rootOrder', ENTITY_LIST),
-    environment: file.decode('environment', decodeEnvironment) ?? createEnvironment(),
   });
   if (decoded.ok) repairHierarchy(decoded.value);
   return decoded;

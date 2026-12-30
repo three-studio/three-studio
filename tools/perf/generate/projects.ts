@@ -101,8 +101,8 @@ export interface RenderRecipe {
 /**
  * September's render scene, again: 3 000 props on a 60 × 50 grid, a ground, a
  * shadowed sun, water, a main camera, and the analytic sky seen and lighting.
- * 3 004 entities: September's 3 005 counted the root `Scene` entity a new scene
- * no longer has.
+ * 3 005 entities, as many as September's, whose sky was the scene's own and
+ * whose root was an entity called `Scene`.
  */
 export const RENDER: RenderRecipe = { props: 3000, columns: 60 };
 
@@ -175,6 +175,27 @@ function placeCamera(scene: SceneDoc, half: { x: number; z: number }): void {
   placeCameraAt(scene, [0, 30, half.z + 40], [-Math.atan2(30, half.z + 40), 0, 0]);
 }
 
+/** The analytic sky in the morning, seen and lighting, so there is no texture to load. */
+function placeSky(scene: SceneDoc): void {
+  const source: ComponentOfType<'sky'>['source'] = {
+    kind: 'procedural',
+    intensity: 1,
+    elevation: (24 * Math.PI) / 180,
+    azimuth: (135 * Math.PI) / 180,
+    turbidity: 2,
+    rayleigh: 1,
+    mieCoefficient: 0.005,
+    mieDirectionalG: 0.8,
+    sunDisc: true,
+    cloudCoverage: 0.4,
+    cloudDensity: 0.4,
+    cloudScale: 0.0002,
+    cloudElevation: 0.5,
+    cloudSpeed: 0.0001,
+  };
+  place(scene, createEntity('Environment', [{ ...make('sky'), source }, make('environmentLight')]));
+}
+
 function placeGround(scene: SceneDoc, half: { x: number; z: number }, solid = false): void {
   const mesh = { ...meshOf(boxOf(half.x * 2 + 20, 1, half.z * 2 + 20), '#55595e'), castShadow: false };
   // Solid where bodies rest on it: the box Collider its mesh measures.
@@ -200,12 +221,7 @@ export function renderScene(recipe: RenderRecipe = RENDER): SceneDoc {
 
   placeCamera(scene, half);
   placeProps(scene, recipe);
-
-  // The sky, seen and lighting, so there is no texture to load.
-  scene.environment.backgroundMode = 'sky';
-  scene.environment.environmentMode = 'background';
-  scene.environment.sky.elevation = 24;
-  scene.environment.sky.azimuth = 135;
+  placeSky(scene);
   return scene;
 }
 

@@ -131,13 +131,13 @@ export const SCRIPT_API_VERSION = 6;
  * source's clip, a script's script, a prefab instance's prefab — say it with
  * `null`, as every other slot does.
  *
- * And the rest of the file is decoded whole as well — each entity, the
- * environment, the shell — so that nothing in it is filled any more. Beside
- * `components`, `componentVersions` records the version of each type the file
- * holds a component of: a type this build defines at another version refuses
- * the file, and a table with no version, or a version with no table, refuses
- * it too. Only the tables that hold a component are written, where every type
- * of the build that wrote it had one.
+ * And the rest of the file is decoded whole as well — each entity, the shell —
+ * so that nothing in it is filled any more. Beside `components`,
+ * `componentVersions` records the version of each type the file holds a
+ * component of: a type this build defines at another version refuses the file,
+ * and a table with no version, or a version with no table, refuses it too. Only
+ * the tables that hold a component are written, where every type of the build
+ * that wrote it had one.
  *
  * And its names are put right, once, since from 1.0.0 none changes. A field
  * that takes an asset or an entity ends in `Id`: a material's nine image slots
@@ -146,6 +146,10 @@ export const SCRIPT_API_VERSION = 6;
  * camera's `main`, a collider's `sensor`. A water surface has a `color` and an
  * `opacity`, as a material has. A rigid body is a `rigidBody`, and its
  * `kinematic` type no longer names an engine's.
+ *
+ * And it holds entities and nothing beside them: what surrounds a scene — a
+ * sky, the light all around it, a fog — is the components of one, where the
+ * file had an `environment` of its own.
  */
 export const SCENE_FORMAT_VERSION = 12;
 

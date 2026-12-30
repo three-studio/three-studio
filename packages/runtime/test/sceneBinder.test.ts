@@ -1,9 +1,10 @@
-import { createEntity, type EntityId } from '@three-studio/core';
-import { Mesh } from 'three/webgpu';
+import { createEntity, fixedId, type AssetId, type EntityId } from '@three-studio/core';
+import { Mesh, Object3D } from 'three/webgpu';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import * as samples from '../../../test/samples/core';
 import { nest, sceneWith } from '../../core/test/fixtures';
 import { SceneBinder } from '../src/SceneBinder';
+import { ComponentSystem, defineSystem, type SystemHandle } from '../src/systems/ComponentSystem';
 import { binderOptions } from './binders';
 import { sampledRegistries } from './registries';
 
@@ -106,6 +107,59 @@ describe('removing many at once', () => {
     expect(orphan?.parent).toBe(binder.root);
     expect(container?.parent).toBeNull();
     expect(container?.children).toEqual([]);
+  });
+});
+
+describe('a component whose asset is loaded again', () => {
+  const [CHORUS, VERSE] = [fixedId('asset', 'chorus'), fixedId('asset', 'verse')];
+
+  /** Draws a runner, which nothing else does, and writes down what it is asked. */
+  class RunnerSystem extends ComponentSystem<samples.RunnerComponent, SystemHandle> {
+    constructor(protected readonly told: string[]) {
+      super();
+    }
+
+    mount(_entityId: EntityId, { programId }: samples.RunnerComponent): SystemHandle {
+      this.told.push(`mount ${programId}`);
+      return { objects: [new Object3D()] };
+    }
+
+    patch(handle: SystemHandle): SystemHandle {
+      return handle;
+    }
+
+    unmount(): void {
+      this.told.push('unmount');
+    }
+  }
+
+  class ReloadingSystem extends RunnerSystem {
+    override reload(): void {
+      this.told.push('reload');
+    }
+  }
+
+  it.each([
+    ['is mounted again, as it is', RunnerSystem, ['unmount', 'mount chorus'], false],
+    ['is told to its system, where that one says how it takes it again: what it draws stays up', ReloadingSystem, ['reload'], true],
+  ])('%s', (_name, System, asked, stays) => {
+    const told: string[] = [];
+    const own = sampledRegistries();
+    own.systems.register(defineSystem(samples.runnerType.id, () => new System(told)));
+    const binder = new SceneBinder(binderOptions(own));
+    onTestFinished(() => binder.dispose());
+    const running = (programId: AssetId) => createEntity('Runner', [{ ...samples.runnerType.create(), programId }]);
+    const [runner, other] = [running(CHORUS), running(VERSE)];
+    binder.sync(sceneWith([runner, other]));
+    const drawn = () => binder.getObject(runner.entity.id)?.children[0];
+    const before = drawn();
+    told.length = 0;
+
+    expect([...binder.reloadNaming(new Set([CHORUS]))]).toEqual([runner.entity.id]);
+
+    expect(told).toEqual(asked);
+    expect(before).toBeInstanceOf(Object3D);
+    expect(drawn() === before).toBe(stays);
   });
 });
 

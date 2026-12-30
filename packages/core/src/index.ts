@@ -246,12 +246,10 @@ export type {
   ComponentTypeId,
   ComponentTypes,
   EntityDoc,
-  EnvironmentDef,
   Hex,
   PrefabInstanceComponent,
   PrefabOverride,
   SceneDoc,
-  SkySettings,
   Transform,
   UnknownComponentTable,
   UnknownComponentTables,
@@ -259,24 +257,10 @@ export type {
   Vec3,
 } from './scene/schema';
 
-export type {
-  BackgroundMode,
-  EnvironmentMode,
-  FogMode,
-} from './scene/schema';
-
-export { createEmptyScene, createStarterScene } from './scene/defaults';
-/* What a core part puts in a project's first scene. */
+export { createEmptyScene, createNewScene, createStarterScene } from './scene/defaults';
+/* What a core part puts in a new scene. */
 export { defineStarter } from './scene/starter';
 export type { StarterDefinition } from './scene/starter';
-/* What a scene looks like before anything is placed in it, as its fields, and where its sky's sun is. */
-export {
-  createEnvironment,
-  decodeEnvironment,
-  environmentAssets,
-  environmentSchema,
-  skySunDirection,
-} from './scene/environment';
 export { createEntity, createTransform } from './scene/entity';
 export type { EntityTemplate } from './scene/entity';
 /* The kernel's own type, and what makes an instance of a prefab. */

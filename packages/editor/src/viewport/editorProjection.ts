@@ -67,9 +67,9 @@ export interface EditorProjectionOptions extends WorldOptions {
  * therefore cannot be built in a test — while everything worth comparing
  * against a running `World` is right here, and builds under bare Node.
  *
- * `renderer` stays optional, which is the type saying the same thing: the one
- * job that needs a device is capturing an analytic sky, and a projection built
- * without one is left on its background colour rather than failing.
+ * `renderer` stays optional, which is the type saying the same thing: what needs
+ * a device draws ahead of the frame, as a sky captures its light, and a
+ * projection built without one goes without rather than failing.
  */
 export interface EditorProjection {
   /** The edit view's world: the document drawn, nothing simulated. */
@@ -170,7 +170,7 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
 
     const entities = changes.entities === '*' ? undefined : changes.entities;
     const touchedEntities = entities === undefined || entities.size > 0;
-    if (!touchedEntities && !changes.environment && !librariesMoved && !prefabsMoved && reloaded === null) return;
+    if (!touchedEntities && !librariesMoved && !prefabsMoved && reloaded === null) return;
 
     // The binder, the picker and the physics world all take a plain `SceneDoc`.
     // Expanding here is what keeps them from each needing to know what a prefab
@@ -191,12 +191,12 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
      * is why the prefabs are compared apart.
      */
     if (librariesMoved) binder.setLibraries(libraries);
-    // What names one, mounted again — the cache forgot what it had of it, so it
-    // loads afresh —, and synced with the rest.
-    const remounted = reloaded === null ? [] : binder.remountNaming(reloaded);
+    // What names one loads it again — the cache forgot what it had of it —, and
+    // is synced with the rest.
+    const reloading = reloaded === null ? [] : binder.reloadNaming(reloaded);
 
     const dirty = prefabsMoved ? undefined : expandDirty(entities, sources, expanded.sources);
-    const merged = dirty === undefined ? undefined : new Set([...dirty, ...remounted]);
+    const merged = dirty === undefined ? undefined : new Set([...dirty, ...reloading]);
     // Recorded after the dirty set is built: a deleted instance is only in the
     // previous expansion, and that is where its contents are named.
     sources = expanded.sources;

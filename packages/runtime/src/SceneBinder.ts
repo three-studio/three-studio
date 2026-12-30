@@ -56,10 +56,9 @@ const NO_ENTITIES: ReadonlySet<EntityId> = new Set();
  * This is a **coordinator**, not the whole layer. What a component draws
  * belongs to its system (`systems/`), what it holds on the GPU belongs to the
  * arena, pairing the two against the document belongs to the `Reconciler`, and
- * what draws beside the systems — the environment, which is no entity's, the
- * batches, which read every mesh at once — to its drawing (`drawings.ts`). What
- * is left here is what none of them can answer alone: the hierarchy of
- * containers, and when each of them is told what.
+ * what draws beside the systems — the batches, which read every mesh at once —
+ * to its drawing (`drawings.ts`). What is left here is what none of them can
+ * answer alone: the hierarchy of containers, and when each of them is told what.
  *
  * Change detection is by object identity: immer preserves the identity of
  * anything a mutation did not touch, so a moved entity re-reads its transform
@@ -225,14 +224,12 @@ export class SceneBinder {
 
   /**
    * Builds again what `assetIds` loaded, once the asset cache has forgotten
-   * them — their file or their settings changed: the drawings are told, a sky or
-   * a light made of one is taken again once it has landed, and each mounted
-   * component naming one is dropped and mounted again, its system taking new
-   * holds.
+   * them — their file or their settings changed: the drawings are told, and each
+   * mounted component naming one loads it again, its system taking new holds.
    *
-   * @returns The entities whose components were mounted again.
+   * @returns The entities whose components did.
    */
-  remountNaming(assetIds: ReadonlySet<AssetId>): ReadonlySet<EntityId> {
+  reloadNaming(assetIds: ReadonlySet<AssetId>): ReadonlySet<EntityId> {
     for (const drawing of this.drawings) drawing.reloaded?.(assetIds);
 
     const touched = new Set<EntityId>();
@@ -240,7 +237,7 @@ export class SceneBinder {
       // A snapshot: a component mounted again is filed again under its id.
       for (const [componentId, { doc }] of [...view.mounted]) {
         if (!componentAssets(this.registries, doc).some((id) => id !== null && assetIds.has(id))) continue;
-        this.reconciler.remount(entityId, componentId, this.ctx);
+        this.reconciler.reload(entityId, componentId, this.ctx);
         touched.add(entityId);
       }
     }

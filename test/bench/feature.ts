@@ -1,4 +1,3 @@
-import type { SceneDoc } from '@three-studio/core';
 import type { ModuleBench } from './moduleBench';
 
 /**
@@ -14,6 +13,4 @@ export interface Feature {
   readonly needs: readonly string[];
   /** Absent for one that puts nothing in a scene. */
   readonly bench?: ModuleBench;
-  /** What it makes of a scene's environment, while that is the only place it is set. */
-  readonly environment?: Partial<SceneDoc['environment']>;
 }

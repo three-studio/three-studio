@@ -9,6 +9,7 @@ import { createMeshComponent } from './mesh/defaults';
 export const starter = defineStarter({
   id: fixedId('starter', 'render3d'),
   order: 10,
+  scenes: 'first',
   entities() {
     // A slab rather than a rotated plane. A plane would look the same, but its
     // entity carries a -90° rotation, and a rotated static body makes the

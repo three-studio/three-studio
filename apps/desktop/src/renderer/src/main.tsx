@@ -9,6 +9,9 @@ import {
   createEditorServices,
   type EditorRegistries,
 } from '@three-studio/editor';
+import * as environmentCore from '@three-studio/environment/core';
+import * as environmentEditor from '@three-studio/environment/editor';
+import * as environmentRuntime from '@three-studio/environment/runtime';
 import type { StudioBridge } from '@three-studio/host-api';
 import * as particlesCore from '@three-studio/particles/core';
 import * as particlesEditor from '@three-studio/particles/editor';
@@ -64,6 +67,7 @@ function editorRegistries(): EditorRegistries {
   audioCore.activate(registries);
   particlesCore.activate(registries);
   render3dCore.activate(registries);
+  environmentCore.activate(registries);
   physicsCore.activate(registries);
   playerControllerCore.activate(registries);
   scriptingCore.activate(registries);
@@ -72,6 +76,7 @@ function editorRegistries(): EditorRegistries {
   audioRuntime.activate(registries);
   particlesRuntime.activate(registries);
   render3dRuntime.activate(registries);
+  environmentRuntime.activate(registries);
   physicsRuntime.activate(registries);
   playerControllerRuntime.activate(registries);
   scriptingRuntime.activate(registries);
@@ -80,6 +85,7 @@ function editorRegistries(): EditorRegistries {
   audioEditor.activate(registries);
   particlesEditor.activate(registries);
   render3dEditor.activate(registries);
+  environmentEditor.activate(registries);
   physicsEditor.activate(registries);
   playerControllerEditor.activate(registries);
   scriptingEditor.activate(registries);

@@ -1,12 +1,11 @@
 import type { EntityId } from '@three-studio/core';
 import type { GeometryDef } from '@three-studio/render3d/core';
-import { buildGeometry, geometryKeyOf } from '@three-studio/render3d/runtime';
+import { buildGeometry, geometryKeyOf, sunOf } from '@three-studio/render3d/runtime';
 import {
   ComponentSystem,
   ENTITY_ID_KEY,
   defineSystem,
   holdTexture,
-  sunOf,
   type SystemContext,
   type SystemHandle,
   type TextureHold,

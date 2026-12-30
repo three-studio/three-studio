@@ -17,7 +17,6 @@ import { inputSubsystem } from './input/inputSubsystem';
 import type { BehaviourDefinition } from './behaviour/Behaviour';
 import { behaviourSubsystem } from './behaviour/behaviours';
 import type { DrawingDefinition } from './drawings';
-import { environment } from './EnvironmentBinder';
 import type { ScriptMembersDefinition } from './scripting/members';
 import { scriptsSubsystem } from './scripting/ScriptWorld';
 import type { SystemDefinition } from './systems/ComponentSystem';
@@ -77,15 +76,14 @@ export function createRuntimeRegistries(): RuntimeRegistries {
 }
 
 /**
- * Registers what the kernel loads, draws and runs by itself: the images, what
- * surrounds a scene, and its subsystems. Disposing takes them out again. It has
- * no system and no behaviour — what an entity shows and what acts in a game are
- * a module's — and nothing to give scripts beyond the façade.
+ * Registers what the kernel loads and runs by itself: the images and its
+ * subsystems. Disposing takes them out again. It has no system, no drawing and
+ * no behaviour — what a scene shows and what acts in a game are a module's — and
+ * nothing to give scripts beyond the façade.
  */
 export function activateRuntime(registries: RuntimeRegistries): Disposable {
   return combineDisposables([
     registries.assetLoaders.register(imageLoader),
-    registries.drawings.register(environment),
     ...kernelSubsystems(registries).map((subsystem) => registries.subsystems.register(subsystem)),
   ]);
 }

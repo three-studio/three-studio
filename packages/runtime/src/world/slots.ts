@@ -14,11 +14,12 @@ export interface ImageLight {
 export interface Backdrop {
   /**
    * A colour, an object that covers everything, or `null` for the grey of a
-   * scene with nothing behind it. An object hangs in three's `Scene` itself, for
-   * as long as it is the one drawn: under what claims it, it would be picked,
-   * outlined and framed with its entity.
+   * scene with nothing behind it. An object is asked for only when it is the one
+   * drawn: what it takes to draw one is a program, and an image on the GPU. It
+   * then hangs in three's `Scene` itself: under what claims it, it would be
+   * picked, outlined and framed with its entity.
    */
-  readonly shown: Color | Object3D | null;
+  readonly shown: Color | (() => Object3D) | null;
   /** The light it casts, `null` while it has none to give. Asked for only when a light takes it: a sky's is a capture. */
   readonly casts?: () => ImageLight | null;
 }
@@ -32,7 +33,7 @@ export interface EnvironmentLight {
 
 /** What is drawn of the three. */
 export interface Surroundings {
-  readonly background: Backdrop;
+  readonly background: Color | Object3D;
   readonly light: (ImageLight & Pick<EnvironmentLight, 'intensity'>) | null;
   readonly fog: Fog | FogExp2 | null;
 }
@@ -54,8 +55,6 @@ interface Claim<T> {
 
 /** Behind a scene that has nothing there. three clears to black, in which nothing unlit is seen. */
 const GREY = new Color('#2b2f33');
-
-const NOTHING_BEHIND: Backdrop = { shown: null };
 
 /** One thing a world draws one of, and who claims it. */
 export class SceneSlot<T> {
@@ -191,13 +190,13 @@ export class SceneSlots {
       this.fog.draw(this.first(this.fog, order)),
     );
 
-    const cover = background.shown instanceof Object3D ? background.shown : null;
+    const cover = background instanceof Object3D ? background : null;
     if (cover !== this.cover) {
       this.cover?.removeFromParent();
       if (cover !== null) scene.add(cover);
       this.cover = cover;
     }
-    scene.background = background.shown instanceof Color ? background.shown : GREY;
+    scene.background = background instanceof Color ? background : GREY;
 
     scene.environment = light?.image ?? null;
     scene.environmentIntensity = light?.intensity ?? 1;
@@ -269,5 +268,6 @@ export class SceneSlots {
 function surroundings(background: Backdrop | null, environment: EnvironmentLight | null, fog: Fog | FogExp2 | null): Surroundings {
   const from = environment?.from === 'background' ? background?.casts?.() : environment?.from();
   const light = environment && from ? { ...from, intensity: environment.intensity } : null;
-  return { background: background ?? NOTHING_BEHIND, light, fog };
+  const shown = background?.shown ?? GREY;
+  return { background: typeof shown === 'function' ? shown() : shown, light, fog };
 }

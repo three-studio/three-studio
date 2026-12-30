@@ -156,9 +156,9 @@ describe('apply to all', () => {
     // The encoding was sniffed per file. Copying an Ultra HDR image's onto an
     // ordinary JPEG would tell a photograph it carries a gainmap, and the
     // loader would then refuse it.
-    const rows = createRows([texture('sky', 'ultrahdr'), texture('brick', 'sdr')]);
-    const sky: TextureSettings = { ...textureKind.create(), encoding: 'ultrahdr', colorSpace: 'linear' };
-    const applied = applySettingsToKin(kinds, updateRowSettings(rows, 'sky', sky), 'sky');
+    const rows = createRows([texture('dusk', 'ultrahdr'), texture('brick', 'sdr')]);
+    const dusk: TextureSettings = { ...textureKind.create(), encoding: 'ultrahdr', colorSpace: 'linear' };
+    const applied = applySettingsToKin(kinds, updateRowSettings(rows, 'dusk', dusk), 'dusk');
 
     expect(applied[1]?.settings).toMatchObject({ colorSpace: 'linear', encoding: 'sdr' });
     expect(applied[0]?.settings).toMatchObject({ encoding: 'ultrahdr' });
@@ -183,10 +183,10 @@ describe('reset', () => {
   it('goes back to what the session staged, not to a fresh factory', () => {
     // The staged settings are the only ones that ever saw the file: a texture's
     // encoding was read out of its bytes, and a factory cannot know it.
-    const staged = texture('sky', 'ultrahdr');
-    const rows = updateRowSettings(createRows([staged]), 'sky', { ...textureKind.create(), encoding: 'ultrahdr', colorSpace: 'linear' });
+    const staged = texture('dusk', 'ultrahdr');
+    const rows = updateRowSettings(createRows([staged]), 'dusk', { ...textureKind.create(), encoding: 'ultrahdr', colorSpace: 'linear' });
 
-    expect(resetRow(rows, 'sky')[0]?.settings).toMatchObject({
+    expect(resetRow(rows, 'dusk')[0]?.settings).toMatchObject({
       colorSpace: 'srgb',
       encoding: 'ultrahdr',
     });

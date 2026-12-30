@@ -188,8 +188,7 @@ export const setStartScene = defineCommand({
 });
 
 /**
- * The scene's own settings — its name, background, environment, sky and fog —
- * in the Inspector.
+ * The scene's own settings, in the Inspector.
  *
  * A command although it ends with a panel coming forward: it has a refusal to
  * state, no scene open, and what it does is editor state — Prefab Mode left,

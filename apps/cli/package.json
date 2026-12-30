@@ -45,6 +45,7 @@
   "devDependencies": {
     "@three-studio/audio": "0.6.0",
     "@three-studio/core": "0.6.0",
+    "@three-studio/environment": "0.6.0",
     "@three-studio/host-api": "0.6.0",
     "@three-studio/particles": "0.6.0",
     "@three-studio/physics": "0.6.0",

@@ -96,22 +96,13 @@ async function writeAsset(
   );
 }
 
-/**
- * A project with a texture used by a box, an HDR used by the environment,
- * one unused texture, and a template to copy.
- *
- * The HDR earns its place in the shared fixture rather than a test of its own:
- * it is named by `scene.environment` and by nothing else, and the collector
- * used to walk only the component tables. So it shipped in no build, and a
- * scene that was right in the editor came up with no sky and every surface
- * unlit — with no warning, because the exporter only reports the opposite case.
- */
 /** A prefab written into the project as a window's would be, under its own id. */
 async function createPrefab(projectPath: string, prefab: PrefabDoc): Promise<AssetId> {
   await createDocument(registries, projectPath, prefabKind.id, prefab.name, writeDocument(registries, prefabKind, prefab), prefab.id);
   return prefab.id;
 }
 
+/** A project with two textures its boxes use, one of them an HDR, an unused one, a signal a beacon plays, and a template to copy. */
 async function makeProject(settings: SettingsJson = {}): Promise<{ projectPath: string; templateRoot: string }> {
   const root = await mkdtemp(join(tmpdir(), 'studio-export-'));
   const projectPath = join(root, 'project');
@@ -127,10 +118,7 @@ async function makeProject(settings: SettingsJson = {}): Promise<{ projectPath: 
 
   const scene = createEmptyScene();
   insertEntity(scene, createEntity('Cube', [{ ...samples.boxType.create(), imageId: TEX_USED }]));
-  // One image in both slots, which is the usual way a scene is lit.
-  scene.environment.backgroundMode = 'texture';
-  scene.environment.backgroundTexture = TEX_SKY;
-  scene.environment.environmentTexture = TEX_SKY;
+  insertEntity(scene, createEntity('Dome', [{ ...samples.boxType.create(), imageId: TEX_SKY }]));
   insertEntity(scene, createEntity('Beep', [{ ...samples.beaconType.create(), signalId: SIGNAL_BEEP }]));
   await writeFile(join(projectPath, SCENES_DIR, 'main.scene.json'), serializeScene(registries, scene), 'utf8');
 
@@ -397,8 +385,6 @@ describe('web export', () => {
      */
     const paths = build.assets;
     expect(paths['tex-used']).toMatch(/^assets\/textures\/used\.[0-9a-f]{8}\.png$/);
-    // Named by `scene.environment` and by no component. It is also the largest
-    // file a scene usually carries, so it is the one whose absence is loudest.
     expect(paths['tex-sky']).toMatch(/^assets\/textures\/sky\.[0-9a-f]{8}\.hdr$/);
     expect(paths['tex-spare']).toBeUndefined();
     expect((await readdir(join(outputDir, 'game', 'assets', 'textures'))).sort()).toEqual(
@@ -421,8 +407,7 @@ describe('web export', () => {
     // through `componentAssets`, which follows the asset fields of any schema.
     expect(paths['signal-beep']).toMatch(/^assets\/signals\/beep\.[0-9a-f]{8}\.signal$/);
 
-    // Three, not four: the spare texture is not referenced. And three rather
-    // than one is the whole point — the sky counts, and so does the signal.
+    // Three, not four: the spare texture is not referenced.
     expect(result).toMatchObject({ sceneCount: 1, assetCount: 3, warnings: [] });
   });
 

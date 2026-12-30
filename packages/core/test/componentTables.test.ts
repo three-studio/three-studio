@@ -399,7 +399,6 @@ describe('a scene\'s file', () => {
       'componentVersions',
       'components',
       'entities',
-      'environment',
       'id',
       'name',
       'rootOrder',

@@ -60,8 +60,7 @@ import {
  * By that line: `addEntity`, `renameEntity`, `reparentSelection` and
  * `addComponentWithDependencies` stay functions, as does everything the gizmo
  * and the Tweakpane Inspector drive — `setTransform`, `transformSelection`,
- * `setComponentNestedField`, `setEnvironmentField` and `setSkyField`, several
- * of them sixty times a second during a drag.
+ * `setComponentNestedField`, sixty times a second during a drag.
  * `setEntityVisible` is the exception, because "hide it" needs a target and
  * nothing else, and it is behind `toggleVisibility` in `editCommands.ts`.
  */
@@ -553,63 +552,6 @@ export function writePath(target: object, path: readonly string[], value: unknow
   if (last !== undefined && typeof current === 'object' && current !== null) {
     Reflect.set(current, last, structuredClone(value));
   }
-}
-
-/*
- * The two setters below take `unknown` and write it, and the cast each of them
- * needs is the whole of what used to be `sameShape` — a per-keystroke
- * `typeof` comparison against the value already in the document.
- *
- * It was there because "the Inspector schema pairing a field with a control
- * that fits it is a promise the compiler cannot check". Most of that promise is
- * checked now, once, in `inspectorSchema.test.ts`: every declared control is
- * held against the value the document actually keeps at its path, and a
- * dropdown's choices come from the union they show rather than from a literal
- * beside it. What a guard on every drag was standing in for, a test states.
- *
- * The entity panes never had the guard at all — `setComponentNestedField`
- * writes through `Record<string, unknown>` and needs no cast — so this was one
- * pane's belt, not a boundary. The boundary that does matter, a file written by
- * an older version, is the format migration's, and that has not moved.
- */
-
-export function setEnvironmentField<K extends keyof SceneDoc['environment']>(
-  documents: DocumentsService,
-  field: K,
-  value: unknown,
-  options?: { coalesceKey?: string },
-): void {
-  documents.mutate(
-    'Edit environment',
-    (scene) => {
-      // Under its key, by a spread: the Inspector hands over what its control
-      // holds, unknown here, and the environment's pane is what knows the field.
-      scene.environment = { ...scene.environment, [field]: value };
-    },
-    options?.coalesceKey === undefined ? undefined : { coalesceKey: options.coalesceKey },
-  );
-}
-
-/**
- * The same, one level down.
- *
- * Its own function rather than a path walk, because a walk would have to write
- * through `Record<string, unknown>` and lose the typing this exists to keep:
- * `field` names a real uniform of the sky, and the compiler says so.
- */
-export function setSkyField<K extends keyof SceneDoc['environment']['sky']>(
-  documents: DocumentsService,
-  field: K,
-  value: unknown,
-  options?: { coalesceKey?: string },
-): void {
-  documents.mutate(
-    'Edit sky',
-    (scene) => {
-      scene.environment.sky = { ...scene.environment.sky, [field]: value };
-    },
-    options?.coalesceKey === undefined ? undefined : { coalesceKey: options.coalesceKey },
-  );
 }
 
 /**

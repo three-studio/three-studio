@@ -24,7 +24,7 @@ const SHOWN = 5;
  * printed it with a stack, once per entity, as an error. Three barrels from a
  * deleted prop filled the console with three stack traces for a state the delete
  * dialog had announced in advance — and said nothing at all about a missing
- * texture or a missing sky, which throw nothing.
+ * texture, which throws nothing.
  *
  * One line, at the moment the author can act on it, naming the entities rather
  * than the ids: an id is what the file holds, a name is what the hierarchy
@@ -51,11 +51,7 @@ export async function reportBrokenReferences(
 
   const named = broken
     .slice(0, SHOWN)
-    .map(({ entityId, assetId }) =>
-      entityId === null
-        ? `the environment → ${assetId}`
-        : `${scene.entities.get(entityId)?.name ?? entityId} → ${assetId}`,
-    )
+    .map(({ entityId, assetId }) => `${scene.entities.get(entityId)?.name ?? entityId} → ${assetId}`)
     .join('; ');
   const rest = broken.length > SHOWN ? `, and ${broken.length - SHOWN} more` : '';
 

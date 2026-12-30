@@ -150,20 +150,22 @@ describe('a slot', () => {
     const slots = new SceneSlots(scene);
     const [near, far] = [new Object3D(), new Object3D()];
     scene.add(near, far);
-    const [dome, other] = [new Mesh(), new Mesh()];
-    const claim = slots.background.claim(near, behind(dome));
+    const dome = new Mesh();
+    // Not asked for before it is the one drawn: it is compiled, and its image sent to the GPU.
+    const other = vi.fn(() => new Mesh());
+    const claim = slots.background.claim(near, behind(() => dome));
     slots.background.claim(far, behind(other));
     slots.apply();
     // Not under what claims it, where it would be picked, outlined and framed with its entity.
     expect(dome.parent).toBe(scene);
-    expect(other.parent).toBeNull();
 
     claim.set(behind(new Color('#336699')));
     slots.apply();
     expect(dome.parent).toBeNull();
+    expect(other).not.toHaveBeenCalled();
     claim.dispose();
     slots.apply();
-    expect(other.parent).toBe(scene);
+    expect(other.mock.results.map(({ value }) => value)).toEqual([expect.objectContaining({ parent: scene })]);
   });
 
   it('lights with what is behind the scene, whose light is asked for only then', () => {
@@ -171,15 +173,15 @@ describe('a slot', () => {
     const slots = new SceneSlots(scene);
     const image = new Texture();
     const casts = vi.fn(() => ({ image, rotation: 0.5 }));
-    slots.background.claim(scene, behind(new Mesh(), casts));
+    slots.background.claim(scene, behind(() => new Mesh(), casts));
     slots.apply();
     expect(casts).not.toHaveBeenCalled();
     expect(scene.environment).toBeNull();
 
     const lamp = slots.environment.claim(scene, { from: 'background', intensity: 2 });
     slots.apply();
-    expect(scene).toMatchObject({ environment: image, environmentIntensity: 2 });
-    expect(scene.environmentRotation.y).toBe(0.5);
+    expect(scene.environment).toBe(image);
+    expect([scene.environmentIntensity, scene.environmentRotation.y]).toEqual([2, 0.5]);
 
     casts.mockClear();
     const [own, turned] = [new Texture(), 1];
@@ -399,7 +401,7 @@ describe('the slots of a world', () => {
 
   it('say once two of one scene, naming both, and nothing of another scene’s that is not drawn', async () => {
     const { world, start, drawn } = await game();
-    const said = () => world.warnings.filter((line) => line.includes('fog'));
+    const said = () => world.warnings.filter((line) => line.includes('one fog'));
     await start(scene('Hall', [misting('Near')]), true);
     await start(scene('Attic', [misting('Far')]));
     drawn();

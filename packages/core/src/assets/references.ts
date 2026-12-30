@@ -1,5 +1,4 @@
 import { componentAssets, componentCandidates, componentEntities } from '../components';
-import { environmentAssets } from '../scene/environment';
 import { isAssetId, type AssetId, type EntityId } from '../ids';
 import type { CoreRegistries } from '../registries';
 import { componentsOfType, type ComponentHost } from '../scene/components';
@@ -21,20 +20,14 @@ export interface AssetUsage {
   entities: EntityId[];
   /** Documents that name it, each with its kind: a material's texture, what a prefab holds. */
   documents: { readonly kind: AssetKind; readonly assetId: AssetId }[];
-  /**
-   * The scene's own environment names it, as the background or as the light
-   * that comes off it. Not a list: there is one environment, and it is not
-   * addressable by id the way an entity or a material is.
-   */
-  environment: boolean;
 }
 
 export function isUsed(usage: AssetUsage): boolean {
-  return usage.entities.length > 0 || usage.documents.length > 0 || usage.environment;
+  return totalUses(usage) > 0;
 }
 
 export function totalUses(usage: AssetUsage): number {
-  return usage.entities.length + usage.documents.length + (usage.environment ? 1 : 0);
+  return usage.entities.length + usage.documents.length;
 }
 
 /**
@@ -69,15 +62,13 @@ export function findAssetUsage(
   scene: SceneDoc,
   libraries: Libraries,
 ): AssetUsage {
-  const usage: AssetUsage = { entities: [], documents: [], environment: false };
+  const usage: AssetUsage = { entities: [], documents: [] };
 
   const named = new Set<EntityId>();
   for (const [entityId, component] of eachComponent(scene)) {
     if (componentAssets(registries, component).includes(assetId)) named.add(entityId);
   }
   usage.entities.push(...named);
-
-  usage.environment = environmentAssets(scene.environment).includes(assetId);
 
   for (const [kind, held] of libraries) {
     for (const [id, document] of held.documents) {
@@ -129,8 +120,8 @@ export function unknownComponentTypes(host: Required<ComponentHost>): string[] {
 
 /** An id a document names that nothing in the project answers to. */
 export interface BrokenReference {
-  /** The entity whose component names it; `null` for the scene's environment. */
-  entityId: EntityId | null;
+  /** The entity whose component names it. */
+  entityId: EntityId;
   assetId: AssetId;
 }
 
@@ -161,7 +152,7 @@ export function findBrokenReferences(
   const broken: BrokenReference[] = [];
   const seen = new Set<string>();
 
-  const note = (entityId: EntityId | null, assetId: AssetId | null): void => {
+  const note = (entityId: EntityId, assetId: AssetId | null): void => {
     // `null` is a slot the author has not filled, which is not the same thing
     // as one pointing at something gone: an empty Texture field is how a
     // material says it has no normal map.
@@ -169,7 +160,7 @@ export function findBrokenReferences(
 
     // One entity can name the same missing id from several slots — a material
     // reusing one texture — and that is one broken reference, not four.
-    const key = `${entityId ?? ''}\u0000${assetId}`;
+    const key = `${entityId}\u0000${assetId}`;
     if (seen.has(key)) return;
     seen.add(key);
     broken.push({ entityId, assetId });
@@ -178,10 +169,6 @@ export function findBrokenReferences(
   for (const [entityId, component] of eachComponent(scene)) {
     for (const assetId of componentAssets(registries, component)) note(entityId, assetId);
   }
-
-  // Not a component, so the walk cannot reach it — the same blind spot that
-  // once shipped a build with no sky.
-  for (const assetId of environmentAssets(scene.environment)) note(null, assetId);
 
   return broken;
 }
@@ -316,12 +303,6 @@ function reach(
   };
 
   for (const [, component] of eachComponent(scene)) add(namesOf(component));
-
-  // The environment is not a component, so the walk above cannot reach it. It is
-  // also the heaviest single file a scene names — an equirectangular HDR is
-  // megabytes where a prop is kilobytes — which makes it the one asset a loading
-  // bar most needs to be counting, and the one an export most obviously misses.
-  add(environmentAssets(scene.environment));
 
   return { assets, types };
 }

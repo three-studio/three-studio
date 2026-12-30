@@ -5,8 +5,6 @@ import {
   ENTITY_ID_KEY,
   defineSystem,
   holdTexture,
-  sunOf,
-  type SunSource,
   type SystemContext,
   type SystemHandle,
   type TextureHold,
@@ -25,6 +23,7 @@ import {
   type Object3D,
 } from 'three/webgpu';
 import { batchesOf } from '../batches';
+import { sunOf, type SunSource } from '../sun';
 import { areaLightTables } from './areaTables';
 
 export interface LightHandle extends SystemHandle {
@@ -326,6 +325,7 @@ function sunFrom(light: Light): SunSource {
       // carries the scale too.
       direction.setFromMatrixColumn(light.matrixWorld, 2).normalize();
       color.copy(light.color);
+      return true;
     },
   };
 }

@@ -31,7 +31,7 @@ import { type ScenarioContext, finished, prepared } from './context';
 import { allocationsOver, captureView, checkExit, frameCost, heapReading, oneWindow } from './readings';
 
 /*
- * S3 — Render: September's field of 3 004 entities, in the edit view and in
+ * S3 — Render: September's field of 3 005 entities, in the edit view and in
  * Play, uncapped so a frame's time is its work. The editor camera takes the
  * main camera's pose, so both draw the same shot.
  */

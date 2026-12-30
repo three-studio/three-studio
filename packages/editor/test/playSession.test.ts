@@ -943,7 +943,6 @@ describe('a play session', () => {
       const changes = services.documents.changesSince(since);
       expect(changes.entities).not.toBe('*');
       expect(changes.entities).toEqual(new Set());
-      expect(changes.environment).toBe(false);
       expect(services.documents.store.getState().structureRevision).toBe(structure);
       expect(consoleError).not.toHaveBeenCalled();
     });

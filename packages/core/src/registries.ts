@@ -18,8 +18,8 @@ import type { Setting } from './settings/setting';
 
 /**
  * What the core knows by registration: the component types, the asset kinds,
- * the formats a file is imported from, the settings, and what a project's
- * first scene holds.
+ * the formats a file is imported from, the settings, and what a new scene
+ * holds.
  *
  * Made by a composition root, filled by activating, and handed to every
  * function that reads one — decoding a scene, expanding prefabs, walking
@@ -34,7 +34,7 @@ export interface CoreRegistries {
   readonly importers: Registry<ImporterId, AssetImporter>;
   /** Every setting of both scopes, in the order their pages show them. */
   readonly settings: Registry<SettingId, Setting<unknown>>;
-  /** What a brand new project opens with, each at the rank it declares. */
+  /** What a new scene opens with, each at the rank it declares. */
   readonly starters: Registry<StarterId, StarterDefinition>;
 }
 

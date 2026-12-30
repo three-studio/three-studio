@@ -18,8 +18,6 @@ import type { ComponentTables, EntityDoc, SceneDoc, UnknownComponentTables } fro
  * immer here: a game edits every frame, and would pay a copy per edit, and the
  * player a dependency, for a history nothing undoes.
  *
- * The environment is shared too: no edit of a running game reaches it.
- *
  * Every entity is listed in its parent's `children`, an instance's contents
  * under their placement (see `listContents`): a game destroys a placement with
  * everything it placed, and parents under what a prefab made.

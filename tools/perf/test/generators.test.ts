@@ -112,13 +112,13 @@ function bodyOf(components: readonly ComponentDoc[]): string {
 }
 
 describe('the full-size recipes, counted without encoding a byte', () => {
-  it('render has 3 004 entities', () => {
-    expect(entityCount(renderScene(RENDER))).toBe(3004);
+  it('render has 3 005 entities', () => {
+    expect(entityCount(renderScene(RENDER))).toBe(3005);
   });
 
   it('body is render and one more entity, the only one with a body', () => {
     const scene = bodyScene(RENDER);
-    expect(entityCount(scene)).toBe(3005);
+    expect(entityCount(scene)).toBe(3006);
     const held = [...scene.entities.values()].map((entity) => bodyOf(componentsOf(registries, scene, entity.id)));
     expect(held.filter((types) => /rigidBody|collider/.test(types))).toEqual(['collider box, mesh, rigidBody dynamic']);
   });
@@ -172,13 +172,13 @@ describe('each recipe at a reduced size, opened by the app', () => {
   it('render', async () => {
     const path = await writeRenderProject(parent, { props: 60, columns: 10 });
     const scene = await startScene(path);
-    expect(entityCount(scene)).toBe(64);
+    expect(entityCount(scene)).toBe(65);
     expect(await references(path, [scene])).toEqual({ resolved: 0, unresolved: [] });
   });
 
   it('body', async () => {
     const path = await writeBodyProject(parent, { props: 60, columns: 10 });
-    expect(entityCount(await startScene(path))).toBe(65);
+    expect(entityCount(await startScene(path))).toBe(66);
   });
 
   it('large', async () => {
@@ -302,7 +302,7 @@ describe('each recipe at a reduced size, opened by the app', () => {
     // A: the props, a sun, a camera, the Director and one entity per ballast
     // script; B the same without the ballast; Loading a cube, a sun and a camera;
     // Heavy the field and its model; Persistent its Keeper.
-    expect(counts).toEqual({ A: 16, B: 13, Loading: 3, Heavy: 25, Persistent: 1 });
+    expect(counts).toEqual({ A: 16, B: 13, Loading: 3, Heavy: 26, Persistent: 1 });
 
     const manifest = await scanAssets(registries, path);
     expect(manifest.assets.filter((asset) => asset.kind === 'script')).toHaveLength(3 + recipe.ballast);

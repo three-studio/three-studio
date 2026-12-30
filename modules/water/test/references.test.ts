@@ -3,7 +3,6 @@ import {
   createEntity,
   findComponent,
   fixedId,
-  skySunDirection,
   type EntityTemplate,
   type SceneDoc,
   type Vec3,
@@ -22,7 +21,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { sceneWith, settingsWith } from '../../../packages/core/test/fixtures';
 import { subsystemsOf } from '../../../packages/runtime/test/registries';
 import { WaterSystem } from '../src/runtime/system';
-import { litBy, rounded, surfaceOf } from './drawn';
+import { ASLANT, litBy, surfaceOf } from './drawn';
 import { gameRegistries } from './registries';
 
 /*
@@ -80,9 +79,6 @@ function pondIn(world: World): ReturnType<typeof litBy> {
   return litBy(surfaceOf(world.binder, POND));
 }
 
-/** The sky's sun of a document. */
-const skyOf = (document: SceneDoc): number[] => rounded(skySunDirection(document.environment.sky));
-
 describe('a water lit by a light, in the edit view', () => {
   it('is lit by its light when built, though it comes first in the document', () => {
     const { document } = lampAndPond();
@@ -103,7 +99,7 @@ describe('a water lit by a light, in the edit view', () => {
     expect(pondIn(world)).toEqual({ direction: [-1, 0, 0], color: '00ff00' });
 
     world.binder.sync(sceneWith([pond]), changed);
-    expect(pondIn(world).direction).toEqual(skyOf(document));
+    expect(pondIn(world)).toEqual(ASLANT);
 
     world.binder.sync(sceneWith([pond, lamp]), changed);
     expect(pondIn(world)).toEqual({ direction: [1, 0, 0], color: 'ff8800' });
@@ -152,7 +148,7 @@ describe('a water lit by a light, in a running world', () => {
 
     world.deleteComponent(LAMP, light.id);
     world.frame(STEP);
-    expect(pondIn(world).direction).toEqual(skyOf(document));
+    expect(pondIn(world)).toEqual(ASLANT);
 
     world.putComponent(LAMP, light);
     world.frame(STEP);

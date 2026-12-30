@@ -119,9 +119,9 @@ export abstract class ComponentSystem<T extends ComponentDoc, H extends SystemHa
   abstract unmount(handle: H, ctx: SystemContext): void;
 
   /*
-   * The two capabilities below, and no third "in case".
+   * The three capabilities below, and no fourth "in case".
    *
-   * Each replaces a place that named a type: `whenLoaded` a walk in
+   * Two replace a place that named a type: `whenLoaded` a walk in
    * `Reconciler`, the one file written to know about no type in particular,
    * that asked `doc.type === 'model'` and cast the handle it found; `diagnose`
    * the world's own checks, which asked the document for its cameras and its
@@ -130,6 +130,14 @@ export abstract class ComponentSystem<T extends ComponentDoc, H extends SystemHa
    * **Optional, and declaring one is what claims it**: a system that does not
    * implement `whenLoaded` does not load, which is what the reconciler waits on.
    */
+
+  /**
+   * Takes again what the component loaded, which the asset cache has forgotten:
+   * its file or its settings changed. Without it, the component is unmounted and
+   * mounted again: nothing is drawn of it until its file has landed, which for a
+   * sky is a flash of the whole view.
+   */
+  reload?(handle: H, ctx: SystemContext): void;
 
   /** Resolves once everything this system has in flight has landed or failed. */
   whenLoaded?(): Promise<void>;

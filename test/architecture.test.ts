@@ -746,10 +746,11 @@ const MEASURES: readonly string[] = ['tools/perf/', 'test/bench/'];
  *
  * A module names its own, and what the modules it declares define. Another's
  * type compiles here, where every module is in one program, and no longer in
- * the package it is built into; its tests may name any.
+ * the package it is built into; its tests may name any. The words of its own
+ * schemas are its own, another's type bearing one or not.
  */
 function moduleNameProblems(
-  owners: ReadonlyMap<string, string>,
+  { owners, words }: Names,
   modules: readonly Module[],
   roots: ReadonlySet<string>,
   sources: readonly (readonly [path: string, source: string])[],
@@ -762,6 +763,7 @@ function moduleNameProblems(
     for (const name of [...valuesIn(path, source)].sort()) {
       const owner = owners.get(name);
       if (owner === undefined || owner === id || module?.needs.has(`${SCOPE}${owner}`)) continue;
+      if (id !== undefined && words.get(id)?.has(name)) continue;
       problems.push(`${path}: names ${name}, which belongs to ${module === undefined ? 'a module' : `${owner}, which it does not declare`}`);
     }
   }
@@ -778,18 +780,24 @@ function benchProblems(modules: readonly Module[], paths: ReadonlySet<string>): 
 /*
  * What counts is what holds a name as a value — a string, an object's key — and
  * not an identifier: a variable called `model` names no type, nor does the
- * shorthand that passes it on, and a comment may say "light".
+ * shorthand that passes it on, and a comment may say "light". Nor do the options
+ * a class is made with, whose names are the class's: a material of three's takes
+ * a `fog`.
  */
 
 /** What a source holds as a value — its strings, its templates' text, its objects' keys written out — and no identifier, no comment. */
 function valuesIn(path: string, source: string): ReadonlySet<string> {
   const values = new Set<string>();
+  /** Reached after the `new` they are handed to. */
+  const options = new Set<object>();
   const ast = parse(source, { sourceType: 'module', plugins: path.endsWith('.tsx') ? ['typescript', 'jsx'] : ['typescript'] });
   traverseFast(ast, (node) => {
     if (node.type === 'StringLiteral') values.add(node.value);
     else if (node.type === 'TemplateElement') values.add(node.value.raw);
-    else if (node.type === 'ObjectProperty' || node.type === 'ObjectMethod') {
-      const written = !node.computed && !(node.type === 'ObjectProperty' && node.shorthand);
+    else if (node.type === 'NewExpression') {
+      for (const given of node.arguments) if (given.type === 'ObjectExpression') for (const option of given.properties) options.add(option);
+    } else if (node.type === 'ObjectProperty' || node.type === 'ObjectMethod') {
+      const written = !node.computed && !(node.type === 'ObjectProperty' && node.shorthand) && !options.has(node);
       if (written && node.key.type === 'Identifier') values.add(node.key.name);
     }
   });
@@ -812,12 +820,8 @@ function valuesIn(path: string, source: string): ReadonlySet<string> {
  * rule above holds what is a module's.
  */
 
-/** The files of the two packages that may name a kernel's kind: its parts, and the environment, one of whose modes is called as the kind is. */
-const KIND_PARTS: readonly string[] = [
-  'packages/project/src/kinds/**',
-  'packages/runtime/src/assets/{holdTexture,imageLoader}.ts',
-  'packages/runtime/src/EnvironmentBinder.ts',
-];
+/** The files of the two packages that may name a kernel's kind: its parts. */
+const KIND_PARTS: readonly string[] = ['packages/project/src/kinds/**', 'packages/runtime/src/assets/{holdTexture,imageLoader}.ts'];
 
 /** The files of the project and of the runtime that name an asset kind and are no kind's part, a line each. */
 function kindNameProblems(
@@ -846,19 +850,37 @@ async function activateCoreOf(id: string, registries: CoreRegistries): Promise<v
   if (typeof activate === 'function') activate(registries);
 }
 
-/**
- * Every name that belongs to a module, with the module: its id, and the ids of
- * the component types and the asset kinds its core part registers. Asked of the
- * modules themselves, so that no list here has to know them.
- */
-async function namesOf(modules: readonly Module[]): Promise<ReadonlyMap<string, string>> {
+/** What the modules are written in, asked of them, so that no list here has to know it. */
+interface Names {
+  /** Every name that belongs to a module, with the module: its id, and those of the component types and the asset kinds it registers. */
+  readonly owners: ReadonlyMap<string, string>;
+  /** By module, the names its schemas give their fields and their variants. */
+  readonly words: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+async function namesOf(modules: readonly Module[]): Promise<Names> {
   const owners = new Map(modules.map(({ id }) => [id, id]));
+  const words = new Map<string, ReadonlySet<string>>();
   for (const { id } of modules.filter(({ parts }) => parts.includes('core'))) {
     const registries = createCoreRegistries();
     await activateCoreOf(id, registries);
-    for (const defined of [...registries.components.values(), ...registries.assetKinds.values()]) owners.set(defined.id, id);
+    const [types, kinds] = [registries.components.values(), registries.assetKinds.values()];
+    for (const defined of [...types, ...kinds]) owners.set(defined.id, id);
+    words.set(id, new Set([...types.map(({ schema }) => schema), ...kinds.map(({ settings }) => settings)].flatMap(wordsIn)));
   }
-  return owners;
+  return { owners, words };
+}
+
+/** The names a schema gives, however deep. */
+function wordsIn(schema: Schema): readonly string[] {
+  return Object.entries(schema).flatMap(([name, field]) => [name, ...wordsOf(field)]);
+}
+
+function wordsOf(field: SchemaField): readonly string[] {
+  if (field.type === 'list') return wordsOf(field.item);
+  if (field.type === 'object') return wordsIn(field.fields);
+  if (field.type === 'union') return Object.entries(field.variants).flatMap(([kind, { fields }]) => [kind, ...wordsIn(fields)]);
+  return [];
 }
 
 // ------------------------------------------------------- the composition roots
@@ -1176,8 +1198,11 @@ describe('the modules', () => {
   });
 
   it('reports a file that names a module, or what one defines, as a value, and is neither the module nor a root', () => {
-    const owners: ReadonlyMap<string, string> = new Map([['sparks', 'sparks'], ['sparkEmitter', 'sparks'], ['trail', 'trails']]);
-    const named = (path: string, source: string): string[] => moduleNameProblems(owners, [sparks, trails], roots, [[path, source]]);
+    const names: Names = {
+      owners: new Map([['sparks', 'sparks'], ['sparkEmitter', 'sparks'], ['trail', 'trails']]),
+      words: new Map([['trails', new Set(wordsIn({ shape: { type: 'union', label: 'Shape', default: 'sparks', variants: { sparks: { label: 'Sparks', fields: {} } } } }))]]),
+    };
+    const named = (path: string, source: string): string[] => moduleNameProblems(names, [sparks, trails], roots, [[path, source]]);
 
     expect(named('packages/editor/src/icons.ts', "const ICONS = { sparkEmitter: Sparkles };\nrank('sparks');")).toEqual([
       'packages/editor/src/icons.ts: names sparkEmitter, which belongs to a module',
@@ -1188,11 +1213,20 @@ describe('the modules', () => {
     expect(
       named('packages/runtime/src/world/World.ts', '// GPU culling, sparks and trails\nconst sparks = 3;\ndraw({ sparks, sparksPerFrame: sparks });'),
     ).toEqual([]);
+    // Nor do the options a class is made with, but what is written of one.
+    expect(named('packages/editor/src/lines.ts', 'new Lines({ sparks: false, trail() {} });')).toEqual([]);
+    expect(named('packages/editor/src/lines.ts', "new Lines({ of: 'sparks', at: { trail: 1 } });\nlines({ sparkEmitter: 1 });")).toEqual([
+      'packages/editor/src/lines.ts: names sparkEmitter, which belongs to a module',
+      'packages/editor/src/lines.ts: names sparks, which belongs to a module',
+      'packages/editor/src/lines.ts: names trail, which belongs to a module',
+    ]);
     // Its own, and what a module it declares defines; not the other way round, but in a test.
     expect(named('modules/sparks/src/core/index.ts', "const ids = ['sparkEmitter', 'trail'];")).toEqual([]);
     expect(named('modules/trails/src/core/index.ts', "const ids = ['sparkEmitter', 'trail'];")).toEqual([
       'modules/trails/src/core/index.ts: names sparkEmitter, which belongs to sparks, which it does not declare',
     ]);
+    // A word of its own schemas is its own.
+    expect(named('modules/trails/src/editor/pane.ts', "const SPARKS = 'sparks';")).toEqual([]);
     expect(named('modules/trails/test/trail.test.ts', "const id = 'sparkEmitter';")).toEqual([]);
     expect(named('apps/player/src/modules.ts', "const line = { id: 'sparks' };")).toEqual([]);
     expect(named('tools/perf/generate/projects.ts', "create(registries, 'sparkEmitter');")).toEqual([]);

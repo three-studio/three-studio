@@ -165,14 +165,18 @@ export class Reconciler {
   }
 
   /**
-   * Drops one mounted component and mounts it again as it is: what it loaded
-   * changed under it — an asset's settings applied —, and its system takes
-   * new holds, which load afresh from a cache that forgot the asset.
+   * Has one mounted component load again what changed under it — an asset's
+   * settings applied —, its cache having forgotten the asset: by its system's
+   * own `reload`, or dropped and mounted again as it is.
    */
-  remount(entityId: EntityId, componentId: ComponentId, ctx: SystemContext): void {
+  reload(entityId: EntityId, componentId: ComponentId, ctx: SystemContext): void {
     const view = this.views.get(entityId);
     const mounted = view?.mounted.get(componentId);
     if (view === undefined || mounted === undefined) return;
+    if (mounted.system.reload !== undefined) {
+      mounted.system.reload(mounted.handle, ctx);
+      return;
+    }
     this.drop(view, componentId, ctx);
     this.mount(view, entityId, mounted.system, mounted.doc, ctx);
   }

@@ -1,19 +1,9 @@
-import {
-  createComponent,
-  createEmptyScene,
-  fieldOptions,
-  type ComponentDoc,
-} from '@three-studio/core';
+import { createComponent, fieldOptions, type ComponentDoc } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import * as samples from '../../../test/samples/core';
 import { paneEntriesFor } from '../src/inspector/panes';
 import { declaredControl } from '../src/inspector/declaredFields';
-import {
-  SCENE_SCHEMA,
-  sceneFieldPath,
-  type BoundSpec,
-  type FieldSpec,
-} from '../src/inspector/schema';
+import type { BoundSpec, FieldSpec } from '../src/inspector/fields';
 import { readPath } from '../src/inspector/target';
 import { sampledRegistries } from './registries';
 import { testServices } from './services';
@@ -89,18 +79,6 @@ describe('every row that reads a tuple says so', () => {
   it.each(REACHES)('a relay that reaches as a %s', (kind) => {
     checkTuples(`relay:${kind}`, relayReaching(kind));
   });
-
-  it('holds for the scene pane too', () => {
-    const scene = createEmptyScene();
-    for (const section of SCENE_SCHEMA) {
-      for (const field of section.fields) {
-        const value = readPath(scene, sceneFieldPath(field));
-        if (Array.isArray(value) && field.toModel === undefined) {
-          expect(`${field.on}.${field.key}`).toBe('never reached');
-        }
-      }
-    }
-  });
 });
 
 /*
@@ -141,19 +119,6 @@ describe('a declaration reaches Tweakpane only as parameters it knows', () => {
         row: `${type}.${spec.path.join('.')}`,
         unknown: [],
       });
-    }
-  });
-
-  it('holds for the scene pane too', () => {
-    for (const section of SCENE_SCHEMA) {
-      for (const field of section.fields) {
-        const spec = { ...field, path: sceneFieldPath(field) } as FieldSpec<never>;
-        const unknown = Object.keys(paramsOf(spec)).filter((key) => !KNOWN.has(key));
-        expect({ row: `${field.on}.${field.key}`, unknown }).toEqual({
-          row: `${field.on}.${field.key}`,
-          unknown: [],
-        });
-      }
     }
   });
 });
@@ -211,16 +176,6 @@ describe('a declared control fits the value it is bound to', () => {
     for (const spec of paneEntriesFor(registries, services, component).entries) {
       if (!('path' in spec)) continue;
       check(`relay:${kind}`, spec, readPath(component, spec.path));
-    }
-  });
-
-  it('holds for the scene pane too', () => {
-    const scene = createEmptyScene();
-    for (const section of SCENE_SCHEMA) {
-      for (const field of section.fields) {
-        const spec = { ...field, path: sceneFieldPath(field) };
-        check(field.on, spec, readPath(scene, spec.path));
-      }
     }
   });
 });

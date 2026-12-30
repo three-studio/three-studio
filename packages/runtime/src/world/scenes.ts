@@ -1,4 +1,4 @@
-import type { Disposable, EntityId, EnvironmentDef, SceneDoc, SceneId } from '@three-studio/core';
+import type { Disposable, EntityId, SceneDoc, SceneId } from '@three-studio/core';
 import { Group, type Object3D } from 'three/webgpu';
 import type { SceneApi } from '../sceneApi';
 
@@ -49,8 +49,6 @@ export class LoadedScene {
    * world disposed first.
    */
   readonly ready: Promise<void>;
-  /** Its environment, which the world's document takes while it is the active scene. */
-  readonly environment: EnvironmentDef;
 
   /** Its own document while it builds, the world's to write; empty once it has started. */
   readonly document: SceneDoc;
@@ -78,7 +76,6 @@ export class LoadedScene {
     holds: readonly Disposable[],
   ) {
     this.document = document;
-    this.environment = document.environment;
     this.root = new SceneRoot(document.name);
     this.budgetMs = budgetMs;
     this.holds = holds;

@@ -49,10 +49,9 @@ export interface ProjectionDigest {
 
 export interface EnvironmentDigest {
   background: string | null;
-  backgroundIntensity: number;
-  backgroundRotationY: number;
   environment: string | null;
   environmentIntensity: number;
+  environmentRotationY: number;
   fog: FogDigest | null;
 }
 
@@ -119,9 +118,10 @@ export function digestProjection(scene: Scene, binder: SceneBinder): ProjectionD
     else if (object instanceof Mesh) draws.push(digestDraw(object));
   });
 
+  const environment = digestEnvironment(scene);
   return {
     overlays: scene.children.filter((child) => child !== binder.root).map((child) => child.name),
-    environment: digestEnvironment(scene),
+    environment,
     lights: sorted(lights),
     draws: sorted(draws),
     pools: binder.poolSizes,
@@ -184,16 +184,11 @@ function digestDraw(mesh: Mesh): DrawDigest {
 }
 
 function digestEnvironment(scene: Scene): EnvironmentDigest {
-  return {
-    background: describeValue(scene.background),
-    backgroundIntensity: scene.backgroundIntensity,
-    // The `y` alone: the binder writes one angle into `(0, y, 0)` and never
-    // touches the other two — see `SceneSlots.apply`.
-    backgroundRotationY: scene.backgroundRotation.y,
-    environment: describeValue(scene.environment),
-    environmentIntensity: scene.environmentIntensity,
-    fog: digestFog(scene),
-  };
+  const [background, environment, fog] = [describeValue(scene.background), describeValue(scene.environment), digestFog(scene)];
+  const { environmentIntensity } = scene;
+  // The `y` alone: one angle is written into `(0, y, 0)`, and the other two are
+  // never touched — see `SceneSlots.apply`.
+  return { background, environment, environmentIntensity, environmentRotationY: scene.environmentRotation.y, fog };
 }
 
 function digestFog(scene: Scene): FogDigest | null {
@@ -202,7 +197,7 @@ function digestFog(scene: Scene): FogDigest | null {
   if (fog instanceof FogExp2) {
     return { mode: 'exponential', color: `#${fog.color.getHexString()}`, density: fog.density };
   }
-  // The only other thing `fogFor` builds, and three has no third kind.
+  // The only other thing a world draws, and three has no third kind.
   const linear = fog as { color: Color; near: number; far: number };
   return {
     mode: 'linear',

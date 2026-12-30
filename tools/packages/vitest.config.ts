@@ -10,7 +10,6 @@ export default defineConfig({
   resolve: { alias: workspaceAliases },
   test: {
     include: ['tools/packages/check.ts'],
-    environment: 'node',
     globalSetup: './test/temporaryFolder.ts',
     // The first install downloads three, sharp and the rest: more than a minute.
     hookTimeout: 10 * 60_000,

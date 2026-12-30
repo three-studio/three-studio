@@ -16,7 +16,6 @@ import { revertEntityOverride } from '../commands/prefabCommands';
 import { addComponentWithDependencies } from '../commands/sceneCommands';
 import { InspectorBinding, inspectorSignature } from '../inspector/buildInspector';
 import type { AssetFieldActions } from '../inspector/assetField';
-import { sceneSignature } from '../inspector/schema';
 import { selectLibraries } from '../services/assets';
 import { selectSceneName } from '../services/project';
 import {
@@ -78,9 +77,6 @@ function EntityInspector({ actions }: { actions: AssetFieldActions }) {
   const services = useServices();
   const { documents } = services;
   const selection = useStore(documents.store, selectSelection);
-  // The environment alone, not the document: immer keeps the identity of what a
-  // mutation did not touch, so moving an entity does not re-key the scene pane.
-  const environment = useStore(documents.store, (s) => selectContent(s).environment);
   // The scene pane leaves out the scene's Name while a prefab is open, so
   // opening or leaving one changes its shape. It was rebuilt then only because
   // the selection happened to change identity on the way.
@@ -168,12 +164,9 @@ function EntityInspector({ actions }: { actions: AssetFieldActions }) {
   // until something else rebuilt the pane.
   const settings = useStore(services.project.store, (s) => s.project?.settings);
   // With nothing selected the pane is the scene's own — Blender's Scene tab —
-  // so the shape that decides a rebuild is the scene's, not an entity's. Both
-  // signatures carry what they identify, so one key serves both panes.
+  // so what decides a rebuild is the scene's, not an entity's.
   const signature = useMemo(() => {
-    if (selection.length === 0) {
-      return `${sceneSignature(environment, prefabOpen)}#${assetRevision}`;
-    }
+    if (selection.length === 0) return prefabOpen ? 'prefab' : 'scene';
     if (entityId !== undefined) {
       return `${inspectorSignature(registries, services, entityId)}#${assetRevision}`;
     }
@@ -196,7 +189,6 @@ function EntityInspector({ actions }: { actions: AssetFieldActions }) {
     services,
     selection,
     entityId,
-    environment,
     prefabOpen,
     entity,
     contributed,
@@ -240,14 +232,6 @@ function EntityInspector({ actions }: { actions: AssetFieldActions }) {
   // linked asset changes no entity, so without them the panel kept showing the
   // value that had just been taken back.
   //
-  // And the environment for exactly the same reason. `watched` is the selected
-  // entity, and the scene pane is what shows when nothing is selected — so
-  // there was no dependency in this list that a background or a sky edit could
-  // move, and nothing here rebuilds the pane either: `sceneSignature` carries
-  // the modes, which decide the *rows*, not their values. Undo therefore took
-  // the change back in the viewport and left every slider reading what had just
-  // been undone.
-  //
   // And `componentRevision`, for the half of the same problem that was not the
   // pane's shape but its values: every field the panel shows below the transform
   // reads a component, and no dependency here could move when one changed.
@@ -255,7 +239,7 @@ function EntityInspector({ actions }: { actions: AssetFieldActions }) {
   // And the scene's name, which the scene pane reads from the scene list.
   useEffect(() => {
     bindingRef.current?.refresh();
-  }, [watched, environment, libraries, componentRevision, sceneName, tuningRevision, locked]);
+  }, [watched, libraries, componentRevision, sceneName, tuningRevision, locked]);
 
   useEffect(() => {
     bindingRef.current?.setReadOnly(locked);

@@ -1,4 +1,4 @@
-import { componentsOf, createStarterScene } from '@three-studio/core';
+import { componentsOf, createNewScene, createStarterScene } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import { gameRegistries } from './registries';
 
@@ -31,5 +31,9 @@ describe("a project's first scene", () => {
       { name: 'Camera', components: [{ type: 'camera', main: true }] },
     ]);
     expect(scene.entities.size).toBe(4);
+  });
+
+  it('is the only one that does: a ground is in the way of whoever makes a second level', () => {
+    expect(createNewScene(gameRegistries(), 'Level 2').entities.size).toBe(0);
   });
 });

@@ -1,6 +1,7 @@
 import * as audioBackend from '@three-studio/audio/backend';
 import * as audioCore from '@three-studio/audio/core';
 import { activateCore } from '@three-studio/core';
+import * as environmentCore from '@three-studio/environment/core';
 import { EVENTS, hearEvent, sendEvent, serveChannels, type HostEvent, type HostHandle } from '@three-studio/host-api';
 import * as particlesCore from '@three-studio/particles/core';
 import * as physicsCore from '@three-studio/physics/core';
@@ -63,6 +64,7 @@ void app.whenReady().then(async () => {
   audioCore.activate(registries);
   particlesCore.activate(registries);
   render3dCore.activate(registries);
+  environmentCore.activate(registries);
   physicsCore.activate(registries);
   playerControllerCore.activate(registries);
   scriptingCore.activate(registries);

@@ -6,7 +6,7 @@ import {
   render3dShadowMapSize,
   type LightComponent,
 } from '@three-studio/render3d/core';
-import { AssetCache, NULL_ASSET_RESOLVER, SceneBinder, SunService, sunOf } from '@three-studio/runtime';
+import { AssetCache, NULL_ASSET_RESOLVER, SceneBinder } from '@three-studio/runtime';
 import {
   Color,
   DirectionalLight,
@@ -25,6 +25,7 @@ import { filesOf, stubImages } from '../../../packages/runtime/test/assetFixture
 import { binderOptions } from '../../../packages/runtime/test/binders';
 import { standInForTheBrowser, takeTheBrowserBack, worldRigOn } from '../../../packages/runtime/test/worldRig';
 import { LightSystem } from '../src/runtime/light/system';
+import { SunService, sunOf } from '../src/runtime/sun';
 import { drawnContext } from './context';
 import { gameRegistries } from './registries';
 
@@ -385,8 +386,19 @@ describe('the sun', () => {
     const [direction, color] = [new Vector3(), new Color()];
     expect(sun.read(null, direction, color)).toBe(false);
 
-    const sky = sun.provide(null, { read: (to) => void to.set(0, 1, 0) });
-    const light = sun.provide(lamp, { read: (to, its) => void (to.set(1, 0, 0), its.set('#ff0000')) });
+    const sky = sun.provide(null, {
+      read(to) {
+        to.set(0, 1, 0);
+        return true;
+      },
+    });
+    const light = sun.provide(lamp, {
+      read(to, its) {
+        to.set(1, 0, 0);
+        its.set('#ff0000');
+        return true;
+      },
+    });
     expect(sun.read(null, direction, color)).toBe(true);
     expect(direction.toArray()).toEqual([0, 1, 0]);
     expect(sun.read(lamp, direction, color)).toBe(true);
@@ -396,6 +408,9 @@ describe('the sun', () => {
     light.dispose();
     sky.dispose();
     expect(sun.read(lamp, direction, color)).toBe(false);
+    expect(sun.read(null, direction, color)).toBe(false);
+    // A sky may have none itself, as one that is an image.
+    sun.provide(null, { read: () => false });
     expect(sun.read(null, direction, color)).toBe(false);
   });
 

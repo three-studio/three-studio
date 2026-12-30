@@ -51,15 +51,14 @@ export async function writeModulesProject(
     }, text);
 
   const scenes: ModuleScene[] = [];
-  for (const { id, bench, environment } of measured) {
-    if (bench === undefined && environment === undefined) continue;
+  for (const { id, bench } of measured) {
+    if (bench === undefined) continue;
     const scene = createEmptyScene();
-    Object.assign(scene.environment, environment);
     const place = (template: EntityTemplate): void => void insertEntity(scene, template, null);
-    for (const template of [...baseScene(host.registries), ...(bench?.around?.() ?? [])]) place(template);
+    for (const template of [...baseScene(host.registries), ...(bench.around?.() ?? [])]) place(template);
     const stays = [...scene.entities.keys()];
-    const units = bench?.count.app ?? 0;
-    for (let index = 0; index < units; index += 1) if (bench) place(bench.unit(index));
+    const units = bench.count.app;
+    for (let index = 0; index < units; index += 1) place(bench.unit(index));
     const made = await project.createScene(id, named(serializeScene(host.registries, scene)));
     scenes.push({ id, sceneId: made.scene.id, stays, units });
   }

@@ -120,7 +120,8 @@ class BuoySystem extends ComponentSystem<ProbeBuoy, BuoyHandle> {
     const ball = new Mesh(new SphereGeometry(0.5, 8, 4), new MeshBasicNodeMaterial({ color }));
     ball.userData[ENTITY_ID_KEY] = entityId;
     wavesOf(ctx).add(ball);
-    return { objects: [ball], ball, fog: haze === 0 ? null : ctx.slots.fog.claim(ball, new FogExp2(color, haze)) };
+    const fog = haze === 0 ? null : ctx.slots.fog.claim(ball, new FogExp2(color, haze));
+    return { objects: [ball], ball, fog };
   }
 
   patch(): 'remount' {

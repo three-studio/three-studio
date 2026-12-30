@@ -35,6 +35,11 @@ export const MODULES: readonly GameModule[] = [
     runtime: () => import('@three-studio/render3d/runtime').then(({ activate }) => activate),
   },
   {
+    id: 'environment',
+    core: () => import('@three-studio/environment/core').then(({ activate }) => activate),
+    runtime: () => import('@three-studio/environment/runtime').then(({ activate }) => activate),
+  },
+  {
     id: 'physics',
     core: () => import('@three-studio/physics/core').then(({ activate }) => activate),
     runtime: () => import('@three-studio/physics/runtime').then(({ activate }) => activate),

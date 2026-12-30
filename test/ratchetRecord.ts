@@ -56,7 +56,7 @@ export const RECORD: ReadonlyMap<string, Counts> = new Map([
   ['packages/editor/test/dropPlane.test.ts', { nonNull: 6 }],
   ['packages/editor/test/fullScreen.test.ts', { as: 1 }],
   ['packages/editor/test/hierarchyGestures.test.ts', { nonNull: 27 }],
-  ['packages/editor/test/inspectorSchema.test.ts', { as: 3 }],
+  ['packages/editor/test/inspectorSchema.test.ts', { as: 2 }],
   ['packages/editor/test/liveReload.test.ts', { as: 3, nonNull: 4, state: 3 }],
   ['packages/editor/test/placement.test.ts', { nonNull: 2 }],
   ['packages/editor/test/playSession.test.ts', { as: 4 }],

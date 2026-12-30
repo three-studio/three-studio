@@ -332,9 +332,9 @@ export class World {
    * In Play, the running game's own: every started scene merged into it, and
    * changed through the calls below alone — `spawn`, `instantiate`, `destroy`,
    * `putComponent`, `deleteComponent` — and never by what moves: a pose a body
-   * or a script gives an object stays on the object. Its environment is the
-   * active scene's. In the edit view, the editor's as it was when the world was
-   * made: the editor syncs the binder from its store.
+   * or a script gives an object stays on the object. In the edit view, the
+   * editor's as it was when the world was made: the editor syncs the binder from
+   * its store.
    */
   readonly document: SceneDoc;
   /** The window's clock, shared with every other world of the window and with every node material. */
@@ -408,7 +408,7 @@ export class World {
 
   /** Its scenes, in the order they were loaded: building, ready or started. */
   private readonly loaded: LoadedScene[] = [];
-  /** The scene whose environment is drawn, and which a spawn with no parent joins. */
+  /** The scene whose own sky, light and fog are drawn before another's, and which a spawn with no parent joins. */
   private active: LoadedScene | null = null;
   /**
    * The scene of each top-level entity, a building scene's included: where the
@@ -597,7 +597,7 @@ export class World {
     return this.loaded;
   }
 
-  /** The scene whose environment is drawn, and which a spawn with no parent joins. */
+  /** The scene whose own sky, light and fog are drawn before another's, and which a spawn with no parent joins. */
   get activeScene(): LoadedScene | null {
     return this.active;
   }
@@ -715,16 +715,10 @@ export class World {
     if (!scene.unloaded) this.drop(scene);
   }
 
-  /**
-   * Makes `scene` the active one: its environment is the document's, drawn
-   * and lit — the sky captured —, and a spawn with no parent joins it.
-   */
+  /** Makes `scene` the active one: its sky, its light and its fog come before another scene's, and a spawn with no parent joins it. */
   setActiveScene(scene: LoadedScene): void {
     if (!this.loaded.includes(scene)) throw new Error(`setActiveScene: scene "${scene.name}" is not loaded`);
     this.active = scene;
-    this.document.environment = scene.environment;
-    // No entity of it changed.
-    this.binder.sync(this.document, new Set());
     this.rankScenes();
   }
 
@@ -975,7 +969,7 @@ export class World {
    */
   reconcile(): void {
     if (this.disposed) return;
-    if (this.reloading.size > 0) this.remountReloaded();
+    if (this.reloading.size > 0) this.reloadNaming();
     if (this.dirty.size === 0) return;
     this.aside = this.waits();
     if (this.aside) return;
@@ -1183,7 +1177,7 @@ export class World {
    * Loads an asset again, its settings applied, once the asset cache has
    * forgotten it (`AssetCache.invalidate`): at the next pass, each drawn
    * component naming it — in every loaded scene, one still building included —
-   * is mounted again, and what a subsystem built from its entity's objects — a
+   * takes it again, and what a subsystem built from its entity's objects — a
    * mesh collider — is built again when the new model lands.
    *
    * A running world's: the edit view's binder is the editor's projection's.
@@ -1194,14 +1188,14 @@ export class World {
   }
 
   /**
-   * Mounts again what names an asset reloaded, in every loaded scene: a
+   * Has what names an asset reloaded take it again, in every loaded scene: a
    * started one's entities are the document's, handed to the pass; a scene
    * still building drew from its own document, which the pass does not read —
    * handed to it, what it built was taken down as an entity the document
    * lacks —, so what it built is synced again from there.
    */
-  private remountReloaded(): void {
-    const touched = this.binder.remountNaming(this.reloading);
+  private reloadNaming(): void {
+    const touched = this.binder.reloadNaming(this.reloading);
     this.reloading.clear();
     for (const entityId of touched) if (this.document.entities.has(entityId)) this.dirty.add(entityId);
     for (const scene of this.loaded) {

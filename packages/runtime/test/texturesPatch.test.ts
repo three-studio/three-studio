@@ -153,10 +153,10 @@ describe.each([
     const { gpu, draw } = await counting();
     const registries = sampledRegistries();
     const cache = new AssetCache(registries, {
-      resolver: filesOf(registries, () => 'studio-asset://project/sky.hdr'),
+      resolver: filesOf(registries, () => 'studio-asset://project/dusk.hdr'),
       idleBudgetBytes: 0,
     });
-    const hold = () => assertDefined(holdTexture(cache, fixedId('asset', 'sky')), 'a hold');
+    const hold = () => assertDefined(holdTexture(cache, fixedId('asset', 'dusk')), 'a hold');
     const edited = [hold(), hold()];
     await Promise.all(edited.map((each) => each.ready));
     draw(...edited.map((each) => each.texture));

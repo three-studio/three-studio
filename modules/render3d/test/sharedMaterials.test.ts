@@ -197,12 +197,12 @@ describe('a material of the project that is edited', () => {
     expect(assets.stats.held).toBe(1);
 
     // An image loaded again is another one.
-    binder.remountNaming(new Set([TILES]));
+    binder.reloadNaming(new Set([TILES]));
     expect(worn().size).toBe(1);
     expect(worn()).not.toContain(after);
     // One it does not draw is none of its business.
     const [current] = worn();
-    binder.remountNaming(new Set([BRICKS]));
+    binder.reloadNaming(new Set([BRICKS]));
     expect(worn()).toEqual(new Set([current]));
   });
 });

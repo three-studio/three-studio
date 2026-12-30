@@ -85,7 +85,7 @@ describe('on disk', () => {
         }),
       );
       const { path, scenes } = await writeModulesProject(folder, small);
-      expect(scenes.map(({ id }) => id)).toEqual(small.filter(({ bench, environment }) => bench ?? environment).map(({ id }) => id));
+      expect(scenes.map(({ id }) => id)).toEqual(small.filter(({ bench }) => bench).map(({ id }) => id));
 
       const registries = builtInRegistries();
       const project = await openProject(projectHost(), path);
@@ -113,7 +113,6 @@ describe('scenario 8’s metrics', () => {
     const frame = ['start.firstFrameMs', ...costs, 'drawCalls', 'heapBytes', 'gpuBytes', 'allocBytesPerFrame'];
     expect(names('devices')).toEqual(weights);
     expect(names('base')).toEqual([...weights, ...frame]);
-    expect(names('environment')).toEqual([...weights, ...frame]);
     expect(names('physics')).toEqual([...weights, ...frame, 'givenBack.ms', 'givenBack.heapBytes', 'givenBack.gpuBytes']);
   });
 

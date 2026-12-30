@@ -36,9 +36,9 @@ import { expect } from 'vitest';
  * A throwaway scene holding exactly these entities.
  *
  * Parents are read from the entities themselves, so callers set `parent` and
- * `children` and the roots follow. Everything the caller does not care about —
- * the environment block above all — comes from the factory rather than a
- * literal, which is what keeps these tests out of the way of a new field.
+ * `children` and the roots follow. Everything the caller does not care about
+ * comes from the factory rather than a literal, which is what keeps these tests
+ * out of the way of a new field.
  */
 export function sceneWith(templates: readonly EntityTemplate[]): SceneDoc {
   const entities = templates.map((template) => template.entity);

@@ -490,7 +490,6 @@ describe('knowing whether the work is saved', () => {
     expect(dirty()).toBe(true);
     const changes = documents.changesSince(seen);
     expect(named(changes).size).toBe(0);
-    expect(changes.environment).toBe(false);
     expect(changes.revision).toBe(seen);
 
     documents.undo();
@@ -656,7 +655,6 @@ describe('asking what changed since', () => {
 
     const again = documents.changesSince(seen);
     expect(named(again).size).toBe(0);
-    expect(again.environment).toBe(false);
     expect(again.revision).toBe(seen);
   });
 
@@ -670,19 +668,6 @@ describe('asking what changed since', () => {
     for (let step = 0; step < 300; step++) renameEntity(documents, registries, cube.entity.id, `Name ${step}`);
 
     expect(documents.changesSince(stale).entities).toBe('*');
-  });
-
-  it('reports the environment apart from the entities', () => {
-    addEntity(documents, samples.boxEntity());
-    const seen = documents.changesSince(0).revision;
-
-    documents.mutate('Fog', (draft) => {
-      draft.environment.fogEnabled = true;
-    });
-
-    const changes = documents.changesSince(seen);
-    expect(changes.environment).toBe(true);
-    expect(named(changes).size).toBe(0);
   });
 
   it('tells everyone to re-read when a document is loaded', () => {

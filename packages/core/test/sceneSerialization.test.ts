@@ -4,7 +4,6 @@ import {
   createComponent,
   createEmptyScene,
   createEntity,
-  createEnvironment,
   createPrefabInstance,
   decodeScene,
   fixedId,
@@ -385,10 +384,9 @@ describe('the versions a scene records of its types', () => {
 });
 
 /*
- * A scene is read whole: its shell, every entity, every component and its
- * environment, each field checked, and every fault named where it sits. A file
- * this build cannot read is refused rather than mended, so that what opens is
- * what the file says.
+ * A scene is read whole: its shell, every entity and every component, each
+ * field checked, and every fault named where it sits. A file this build cannot
+ * read is refused rather than mended, so that what opens is what the file says.
  */
 describe('a scene decoded whole', () => {
   it('refuses an entity\'s malformed fields where they sit, one fault each', () => {
@@ -429,26 +427,11 @@ describe('a scene decoded whole', () => {
     ]);
   });
 
-  it.each(Object.keys(createEnvironment()))('refuses an environment whose %s is not one', (key) => {
+  it('refuses what its shell holds and no reader names, as what surrounds a scene was once held', () => {
     const file = fileOf(createEmptyScene());
-    file.environment[key] = [];
+    file.environment = { background: '#2b2f33' };
 
-    expect(where(file)).toEqual([`field.invalid environment.${key}`]);
-  });
-
-  it.each(Object.keys(createEnvironment().sky))('refuses a sky whose %s is not one', (key) => {
-    const file = fileOf(createEmptyScene());
-    file.environment.sky[key] = [];
-
-    expect(where(file)).toEqual([`field.invalid environment.sky.${key}`]);
-  });
-
-  it('refuses an environment missing a field, or holding one this build does not read', () => {
-    const file = fileOf(createEmptyScene());
-    delete file.environment.fogDensity;
-    file.environment.sky.rain = 1;
-
-    expect(where(file).sort()).toEqual(['field.missing environment.fogDensity', 'field.unexpected environment.sky.rain']);
+    expect(where(file)).toEqual(['field.unexpected environment']);
   });
 
   it('is refused in one line when it is not JSON, or not an object', () => {

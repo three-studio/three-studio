@@ -25,9 +25,8 @@ import {
 import { createCamera } from '@three-studio/render3d/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sceneWith } from '../../../packages/core/test/fixtures';
-import type { FieldSpec } from '../../../packages/editor/src/inspector/fields';
+import { isAction, type ActionSpec, type FieldSpec } from '../../../packages/editor/src/inspector/fields';
 import { paneEntriesFor } from '../../../packages/editor/src/inspector/panes';
-import { isAction, type ActionSpec } from '../../../packages/editor/src/inspector/schema';
 import { panesIn } from '../../../packages/editor/test/panes';
 import { seed, seedDocuments, testServices } from '../../../packages/editor/test/services';
 import { windowRegistries } from './windowRegistries';

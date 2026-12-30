@@ -37,8 +37,8 @@ import type {
  * It reuses `EntityDoc` rather than inventing a shape of its own, which is the
  * whole reason this is cheap — one schema, one binder, one serialiser, one
  * reader. Godot goes further and makes a prefab just another scene; we stop
- * short of that only because our scenes carry an environment block a prefab has
- * no use for.
+ * short of that because a scene has as many roots as it likes, and a prefab the
+ * one its instances stand for.
  */
 export interface PrefabDoc {
   version: number;
@@ -699,9 +699,9 @@ export function applyPrefabOverride(
  * disagree with the first, and the asset's is the one every instance names.
  *
  * Read as a scene's file is, by the same reader of entities and tables: a
- * prefab is a scene without an environment, and two walks are how the two
- * would drift apart. A file of any other format is refused before anything
- * else in it is read (`PREFAB_FORMAT_VERSION`).
+ * prefab is a scene of one root, and two walks are how the two would drift
+ * apart. A file of any other format is refused before anything else in it is
+ * read (`PREFAB_FORMAT_VERSION`).
  */
 export function decodePrefab(registries: CoreRegistries, value: unknown, assetId: AssetId): Decoded<PrefabDoc> {
   if (isRecord(value) && value['version'] !== PREFAB_FORMAT_VERSION) {

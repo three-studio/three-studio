@@ -176,7 +176,7 @@ describe('a drawing', () => {
     const binder = new SceneBinder(binderOptions(registries));
     onTestFinished(() => binder.dispose());
 
-    expect(during(told, () => binder.remountNaming(new Set([fixedId('asset', 'brick')])))).toEqual([
+    expect(during(told, () => binder.reloadNaming(new Set([fixedId('asset', 'brick')])))).toEqual([
       'early reloaded brick',
       'late reloaded brick',
     ]);

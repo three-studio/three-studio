@@ -216,11 +216,6 @@ function describe(registries: CoreRegistries, assets: AssetsService, scene: Scen
     const ofKind = usage.documents.filter((document) => document.kind === kind);
     lines.push(...ofKind.slice(0, 6).map(({ assetId }) => `${label} · ${assets.byId(assetId)?.name ?? assetId}`));
   }
-  // Never truncated, because there is only ever one of it — and because it is
-  // the use nothing in the viewport points at: an entity that loses a texture
-  // looks wrong, a scene that loses its sky looks like a different scene.
-  if (usage.environment) lines.push(`Environment · ${scene.name}`);
-
   // A line each, so what the lines do not say is what was left out.
   const hidden = totalUses(usage) - lines.length;
   if (hidden > 0) lines.push(`…and ${hidden} more`);
