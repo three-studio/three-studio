@@ -6,7 +6,6 @@ import {
   type LibraryTexts,
   type LibraryValues,
 } from '../assets/libraries';
-import { isRecord } from '../conform';
 import {
   checked,
   checks,
@@ -20,7 +19,6 @@ import {
   RecordReader,
   recordDecoder,
   unwrap,
-  versionRefusal,
   type DecodePath,
   type Decoded,
   type Decoder,
@@ -43,14 +41,6 @@ import {
 export type { DeviceTransport } from './protocol';
 
 /**
- * 2 — the settings are `settings`, the project's overrides by id, read with
- * the main process's registries, in place of `rendering`, `physics` and
- * `loadingScene`; and the documents are `libraries`, by kind, in place of
- * `materials`, `physicsMaterials` and `prefabs`.
- */
-export const LAUNCH_SNAPSHOT_VERSION = 2;
-
-/**
  * What a device launch runs: the editor's in-memory state, as Play would run it.
  *
  * Read from memory rather than from disk, because the point of launching on a
@@ -58,9 +48,11 @@ export const LAUNCH_SNAPSHOT_VERSION = 2;
  * may not save. Scripts are not in it: the main process compiles them from
  * disk, as Play does. Every other scene is read from disk when asked for, as
  * Play does too.
+ *
+ * It bears no version: it goes from a window to the main process of the same
+ * build and is never saved, so no other build can read it.
  */
 export interface LaunchSnapshot {
-  version: typeof LAUNCH_SNAPSHOT_VERSION;
   /**
    * The scene on screen — in Prefab Mode, the scene the prefab was opened from.
    *
@@ -68,14 +60,14 @@ export interface LaunchSnapshot {
    * window's id is what the project's scene list and every reference use, and
    * the entry is always answered from here, so it needs no file on disk.
    */
-  entry: { id: SceneId; name: string; scene: SceneDoc };
+  readonly entry: { readonly id: SceneId; readonly name: string; readonly scene: SceneDoc };
   /**
    * Every library kind's documents, a module's with the kernel's: the asset
    * store's, the prefabs with Prefab Mode's unsaved edits composed in.
    */
-  libraries: Libraries;
+  readonly libraries: Libraries;
   /** The project's settings as the window holds them: overrides by id, as `project.json` does. */
-  settings: SettingsJson;
+  readonly settings: SettingsJson;
 }
 
 /**
@@ -88,7 +80,6 @@ export interface LaunchSnapshot {
  * the window, keeps its documents as they are and encodes nothing.
  */
 export interface LaunchSnapshotJson {
-  version: typeof LAUNCH_SNAPSHOT_VERSION;
   entry: { id: SceneId; name: string; sceneJson: string };
   libraries: LibraryTexts;
   settings: SettingsJson;
@@ -108,13 +99,12 @@ export interface ReceivedLaunch {
 }
 
 export function encodeLaunchSnapshot(registries: CoreRegistries, snapshot: LaunchSnapshot): LaunchSnapshotJson {
-  const { version, entry, settings } = snapshot;
+  const { entry, settings } = snapshot;
   const libraries = Object.entries(encodeLibraries(registries, snapshot.libraries)).map(([kind, documents]) => [
     kind,
     Object.fromEntries(Object.entries(documents).map(([id, value]) => [id, jsonOf(value)])),
   ]);
   return {
-    version,
     entry: { id: entry.id, name: entry.name, sceneJson: jsonOf(sceneJsonOf(registries, entry.scene)) },
     libraries: Object.fromEntries(libraries),
     settings,
@@ -137,18 +127,14 @@ const entryJsonOf = (value: unknown, path: DecodePath): Decoded<LaunchSnapshotJs
 };
 
 /**
- * A launch as a window sends it, decoded where it arrives: its version first,
- * alone, then every part strict — the documents as text, by kind and by asset
- * id, the settings an object of JSON values. The documents and the settings are
- * decoded with the registries, by `receiveLaunch`.
+ * A launch as a window sends it, decoded where it arrives, every part strict —
+ * the documents as text, by kind and by asset id, the settings an object of
+ * JSON values. The documents and the settings are decoded with the registries,
+ * by `receiveLaunch`.
  */
 export function decodeLaunchSnapshotJson(value: unknown, path: DecodePath = []): Decoded<LaunchSnapshotJson> {
-  if (isRecord(value) && value['version'] !== LAUNCH_SNAPSHOT_VERSION) {
-    return versionRefusal(value['version'], LAUNCH_SNAPSHOT_VERSION, path);
-  }
   const launch = new RecordReader(value, path);
   return launch.done({
-    version: launch.read('version', oneOf([LAUNCH_SNAPSHOT_VERSION])),
     entry: launch.decode('entry', entryJsonOf) ?? { id: checks.sceneId.standIn, name: '', sceneJson: '' },
     libraries: launch.decode('libraries', decodeLibraryTexts) ?? {},
     settings: launch.decode('settings', decodeSettingsJson) ?? {},

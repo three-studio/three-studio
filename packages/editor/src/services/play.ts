@@ -4,9 +4,10 @@ import type {
   ComponentDoc,
   ComponentId,
   EntityId,
-  LaunchSnapshot,
+  Libraries,
   SceneDoc,
   SceneId,
+  SettingsJson,
 } from '@three-studio/core';
 import type { World } from '@three-studio/runtime';
 import type { ReadonlyStore } from './store';
@@ -45,6 +46,18 @@ export interface Tuned {
 export interface TunedAsset {
   readonly kind: AssetKind;
   readonly values: object;
+}
+
+/**
+ * What Play runs, read once at the press: the scene under the window's id and
+ * name for it, every library's documents, the project's settings as overrides
+ * by id. Whoever runs the game somewhere else runs this, or shows something
+ * Play would not.
+ */
+export interface PlayInputs {
+  readonly entry: { readonly id: SceneId; readonly name: string; readonly scene: SceneDoc };
+  readonly libraries: Libraries;
+  readonly settings: SettingsJson;
 }
 
 export interface PlayFacts {
@@ -142,8 +155,8 @@ export interface PlayService {
   setGameHasMouse(has: boolean): void;
 
   /** The inputs of the game Play started, from its start until Stop; `null` otherwise. */
-  running(): LaunchSnapshot | null;
-  setRunning(inputs: LaunchSnapshot | null): void;
+  running(): PlayInputs | null;
+  setRunning(inputs: PlayInputs | null): void;
 
   /**
    * Says a gesture refused while the game runs: one warning, never stacked,

@@ -14,6 +14,13 @@ export interface WindowService {
    */
   readonly store?: ReadonlyStore<unknown>;
   /**
+   * Called once the window is mounted; what it answers is called when the
+   * window goes. For what listens to the window itself — a pointer held down, a
+   * drag —, which a service cannot do as it is made, before there is one. What
+   * follows a store alone subscribes as the service is made.
+   */
+  start?(): () => void;
+  /**
    * What the game about to start is handed of its module's, or why there must be
    * none: asked at each press of Play, of every service at once, and waited for
    * before there is a world.

@@ -3,11 +3,13 @@ import {
   type DeviceInfo,
   type DeviceLogs,
   type DeviceServerStatus,
+  fixedId,
   type LaunchSnapshot,
   type PortHolder,
 } from '@three-studio/core';
 import { DEVICE_CHANNELS, DEVICE_EVENTS, callHost, listenHost, type StudioBridge } from '@three-studio/host-api';
 import { createStore } from 'zustand';
+import { defineWindowService } from './defineWindowService';
 import type { ConsoleService, LogLine } from './console';
 import type { ReadonlyStore } from './store';
 
@@ -67,9 +69,11 @@ export interface DevicesService {
   readonly store: ReadonlyStore<DevicesState>;
   /**
    * Follows the server: every change, one reading to start from, and every
-   * line a device logs. Returns what ends all three.
+   * line a device logs. Returns what ends all three. The server is the app's,
+   * not this window's: another window, or a project's script, may start or stop
+   * it at any moment.
    */
-  watch(): () => void;
+  start(): () => void;
   /**
    * Reads the server again. Its addresses are read anew on every status, and
    * nothing else announces that this computer joined another Wi-Fi while the
@@ -90,7 +94,7 @@ export interface DevicesService {
   setPopoverOpen(open: boolean): void;
 }
 
-export function createDevicesService(host: StudioBridge, log: ConsoleService): DevicesService {
+function createDevicesService(host: StudioBridge, log: ConsoleService): DevicesService {
   const store = createStore<DevicesState>()(() => ({
     status: null,
     popoverOpen: false,
@@ -126,7 +130,7 @@ export function createDevicesService(host: StudioBridge, log: ConsoleService): D
     const id = status.launch?.id ?? null;
     if (id === null || id === notedLaunch) return;
     notedLaunch = id;
-    log.clearDeviceEntries();
+    log.clearSourced();
   };
 
   /**
@@ -182,7 +186,7 @@ export function createDevicesService(host: StudioBridge, log: ConsoleService): D
   return {
     store,
 
-    watch: () => {
+    start: () => {
       const unsubscribe = listenHost(host, DEVICE_EVENTS.changed, (status) => {
         heard += 1;
         hear(status);
@@ -215,6 +219,12 @@ export function createDevicesService(host: StudioBridge, log: ConsoleService): D
     setPopoverOpen: (open) => set({ popoverOpen: open }),
   };
 }
+
+/** The device server as each window follows it. */
+export const devices = defineWindowService({
+  id: fixedId('windowService', 'devices'),
+  create: ({ host, console: log }) => createDevicesService(host, log),
+});
 
 /**
  * A device's batch of lines, into the Console under the device's label, with

@@ -1,11 +1,11 @@
 import type { CommandId } from '@three-studio/core';
 import { ToolButton, type Icon } from '@three-studio/ui';
 import { useCallback, useSyncExternalStore } from 'react';
-import { currentContext } from '../commands/command';
 import { useRegistries } from '../registriesContext';
 import { watchServices } from '../services/services';
 import { useServices } from '../servicesContext';
 import { STOP_TO_EDIT } from '../state/sceneLock';
+import { useEditorContext } from '../useEditorContext';
 import { commandSnapshot } from './toolbars';
 
 interface CommandButtonProps {
@@ -33,14 +33,15 @@ interface CommandButtonProps {
 export function CommandButton({ command: id, icon, hint, takesNoFocus = false, small = false, active, activeClassName }: CommandButtonProps) {
   const registries = useRegistries();
   const services = useServices();
+  const read = useEditorContext();
   const command = registries.commands.get(id);
   const subscribe = useCallback((onChange: () => void) => watchServices(services, onChange), [services]);
   useSyncExternalStore(subscribe, () =>
-    command === undefined ? '' : commandSnapshot(command, currentContext(registries, services)),
+    command === undefined ? '' : commandSnapshot(command, read()),
   );
   if (command === undefined) return null;
 
-  const context = currentContext(registries, services);
+  const context = read();
   const waits = command.waitsForStop(context);
   return (
     <ToolButton
@@ -54,7 +55,7 @@ export function CommandButton({ command: id, icon, hint, takesNoFocus = false, s
       takesNoFocus={takesNoFocus}
       small={small}
       // A click reads its own context, as a gesture is read at the moment it is made.
-      onClick={() => command.run(currentContext(registries, services))}
+      onClick={() => command.run(read())}
     />
   );
 }

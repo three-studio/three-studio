@@ -92,7 +92,7 @@ describe('activating the editor', () => {
     expect(own.drawings.values()).toEqual([]);
     expect(own.addMenu.values()).toEqual([]);
     expect(own.panes.values()).toHaveLength(1);
-    expect(own.windowServices.values()).toEqual([]);
+    expect(own.windowServices.values()).toHaveLength(2);
     expect(() => activateEditor(own)).toThrow('The command "undo" is already registered.');
 
     activation.dispose();

@@ -22,11 +22,11 @@ import { showInFileManagerLabel } from '../platform';
 import type { LogLevel } from '../services/console';
 import { DEVICE_CHANNELS, callHost, type Platform } from '@three-studio/host-api';
 import type { ToastInput } from '@three-studio/ui';
-import type { ViewportServices } from '../viewport/viewportServices';
-import { canCapture, deviceLink, hasSlid, holderName, localDeviceUrl } from '../services/devices';
+import type { EditorServices } from '../services/services';
+import { canCapture, deviceLink, devices, hasSlid, holderName, localDeviceUrl } from '../services/devices';
 import { defineCommand, type Command } from './command';
 import { ipcErrorMessage } from './ipcError';
-import { launchSnapshot } from '../viewport/PlaySession';
+import { readPlayInputs } from '../viewport/PlaySession';
 
 /*
  * Running what is on screen on a phone: the device server, from the palette.
@@ -50,8 +50,8 @@ function isRunning(status: DeviceServerStatus | null): boolean {
 }
 
 /** The server as this window last heard of it. */
-function statusOf(services: ViewportServices): DeviceServerStatus | null {
-  return services.devices.store.getState().status;
+function statusOf(services: EditorServices): DeviceServerStatus | null {
+  return devices.of(services).store.getState().status;
 }
 
 /** What a person types to see what holds a port, the system's own way. */
@@ -91,7 +91,7 @@ function urlLines(status: DeviceServerStatus): string[] {
  * `notes` go after the links: what a launch did with the devices.
  */
 function servedToast(
-  services: ViewportServices,
+  services: EditorServices,
   status: DeviceServerStatus,
   title: string,
   notes: readonly string[],
@@ -115,7 +115,7 @@ function servedToast(
       ...(quit ? [{ label: 'Quit the Other Three Studio', primary: true, onClick: reclaim }] : []),
       ...(deviceLink(status) === null
         ? []
-        : [{ label: 'Show QR Code', primary: !quit, onClick: () => services.devices.showPopover() }]),
+        : [{ label: 'Show QR Code', primary: !quit, onClick: () => devices.of(services).showPopover() }]),
     ],
   };
 }
@@ -126,7 +126,7 @@ function servedToast(
  * this editor will not quit, the command that names it.
  */
 function showServed(
-  services: ViewportServices,
+  services: EditorServices,
   status: DeviceServerStatus,
   title: string,
   notes: readonly string[],
@@ -147,7 +147,7 @@ function showServed(
 }
 
 /** A refusal from the main process: its first line in the toast, the whole of it behind the details and in the Console. */
-function showFailure(services: ViewportServices, title: string, cause: unknown, toastId?: string): void {
+function showFailure(services: EditorServices, title: string, cause: unknown, toastId?: string): void {
   const message = ipcErrorMessage(cause);
   const toast: ToastInput = {
     kind: 'error',
@@ -189,6 +189,15 @@ function launchedNotes(status: DeviceServerStatus): string[] {
 }
 
 /**
+ * What a launch sends: while the editor plays, what Play started from — never
+ * a world the running game has mutated, nor an edit made since; otherwise what
+ * Play would run now.
+ */
+export function launchSnapshot(services: Pick<EditorServices, 'play' | 'documents' | 'project' | 'assets'>): LaunchSnapshot {
+  return services.play.running() ?? readPlayInputs(services);
+}
+
+/**
  * The one call that launches, by hand or for live reload. The snapshot crosses
  * the bridge encoded, its documents as text; what the window keeps is the
  * snapshot itself, which live reload compares the next one with. A launch that
@@ -200,11 +209,11 @@ function launchedNotes(status: DeviceServerStatus): string[] {
  */
 async function sendLaunch(
   registries: CoreRegistries,
-  services: ViewportServices,
+  services: EditorServices,
   snapshot: LaunchSnapshot,
 ): Promise<DeviceServerStatus | null> {
   const status = await callHost(services.host, DEVICE_CHANNELS.launch, encodeLaunchSnapshot(registries, snapshot));
-  if (status !== null) services.devices.launched(status, snapshot);
+  if (status !== null) devices.of(services).launched(status, snapshot);
   return status;
 }
 
@@ -215,7 +224,7 @@ async function sendLaunch(
  * One toast for the whole of it, as an export has: the launch takes a compile
  * and a scan, and the running message becomes the result.
  */
-export async function launchProject(registries: CoreRegistries, services: ViewportServices): Promise<void> {
+export async function launchProject(registries: CoreRegistries, services: EditorServices): Promise<void> {
   const id = services.notifications.push({ kind: 'progress', title: 'Launching on devices…', progress: null });
   try {
     // As Play waits for them: a launch read before they land has no prefab and no material.
@@ -247,7 +256,7 @@ export async function launchProject(registries: CoreRegistries, services: Viewpo
  */
 export async function relaunchOnDevices(
   registries: CoreRegistries,
-  services: ViewportServices,
+  services: EditorServices,
   snapshot: LaunchSnapshot,
 ): Promise<void> {
   let status: DeviceServerStatus | null;
@@ -255,7 +264,7 @@ export async function relaunchOnDevices(
     status = await sendLaunch(registries, services, snapshot);
   } catch (cause) {
     const message = ipcErrorMessage(cause);
-    services.devices.refuseLiveReload(message);
+    devices.of(services).refuseLiveReload(message);
     services.notifications.push({
       kind: 'error',
       title: 'Live reload paused',
@@ -276,7 +285,7 @@ export async function relaunchOnDevices(
  * its argument is a row's, and only a row can dispatch it. Says nothing
  * when it works — the row already shows the device starting.
  */
-export async function restartDevice(services: ViewportServices, id: string): Promise<void> {
+export async function restartDevice(services: EditorServices, id: string): Promise<void> {
   try {
     await callHost(services.host, DEVICE_CHANNELS.restart, id);
   } catch (cause) {
@@ -294,7 +303,7 @@ export async function restartDevice(services: ViewportServices, id: string): Pro
  * A cancelled dialog leaves nothing to say, so the toast goes. The path goes
  * to the Console too, where it can be copied after the toast has gone.
  */
-export async function captureDevice(services: ViewportServices, id: string): Promise<void> {
+export async function captureDevice(services: EditorServices, id: string): Promise<void> {
   const known = statusOf(services)?.devices.find((device) => device.id === id);
   const label = known === undefined ? 'the device' : deviceLabel(known);
   const toastId = services.notifications.push({
@@ -303,7 +312,7 @@ export async function captureDevice(services: ViewportServices, id: string): Pro
     description: 'Waiting for its frame, then for where to save it…',
     progress: null,
   });
-  services.devices.setCapturing(id, true);
+  devices.of(services).setCapturing(id, true);
   try {
     const shot = await callHost(services.host, DEVICE_CHANNELS.screenshot, id);
     if (shot === null) {
@@ -334,7 +343,7 @@ export async function captureDevice(services: ViewportServices, id: string): Pro
   } catch (cause) {
     showFailure(services, `No screenshot from ${label}`, cause, toastId);
   } finally {
-    services.devices.setCapturing(id, false);
+    devices.of(services).setCapturing(id, false);
   }
 }
 
@@ -343,15 +352,15 @@ export async function captureDevice(services: ViewportServices, id: string): Pro
  * frames are taken at the same moment, and their Save dialogs open one after
  * the other. A device this window is already taking one of is not asked again.
  */
-export async function captureFrames(services: ViewportServices): Promise<void> {
-  const { status, capturing } = services.devices.store.getState();
-  const devices = (status?.devices ?? []).filter(
+export async function captureFrames(services: EditorServices): Promise<void> {
+  const { status, capturing } = devices.of(services).store.getState();
+  const ready = (status?.devices ?? []).filter(
     (device) => canCapture(device, status) && !capturing.includes(device.id),
   );
-  await Promise.all(devices.map((device) => captureDevice(services, device.id)));
+  await Promise.all(ready.map((device) => captureDevice(services, device.id)));
 }
 
-export async function stopServer(services: ViewportServices): Promise<void> {
+export async function stopServer(services: EditorServices): Promise<void> {
   try {
     await callHost(services.host, DEVICE_CHANNELS.stop);
     services.notifications.push({ kind: 'info', title: 'Device server stopped' });
@@ -382,7 +391,7 @@ function portProblem(value: string): string | null {
  * is decoded there, by its setting, as a page's would be.
  */
 async function writeDeviceSetting(
-  services: Pick<ViewportServices, 'settings' | 'host'>,
+  services: Pick<EditorServices, 'settings' | 'host'>,
   setting: Setting<unknown>,
   value: unknown,
 ): Promise<DeviceServerStatus> {
@@ -394,7 +403,7 @@ async function writeDeviceSetting(
  * Chooses the port a phone's link names. Kept for every project and every run;
  * a running server moves onto it at once.
  */
-export async function chooseDevicePort(services: ViewportServices): Promise<void> {
+export async function chooseDevicePort(services: EditorServices): Promise<void> {
   let current: DeviceServerStatus;
   try {
     current = statusOf(services) ?? (await callHost(services.host, DEVICE_CHANNELS.status));
@@ -433,7 +442,7 @@ export async function chooseDevicePort(services: ViewportServices): Promise<void
  * nothing more when the answer is no — nor does this. From the launch's toast,
  * that toast becomes the launch's success at the kept port.
  */
-export async function takeBackPort(services: ViewportServices, toastId?: string): Promise<void> {
+export async function takeBackPort(services: EditorServices, toastId?: string): Promise<void> {
   const kept = statusOf(services)?.requestedPort;
   try {
     const status = await callHost(services.host, DEVICE_CHANNELS.reclaimPort);
@@ -451,7 +460,7 @@ export async function takeBackPort(services: ViewportServices, toastId?: string)
 }
 
 /** Puts the link a phone opens on the clipboard: for a message, a note, a phone the code cannot reach. */
-export async function copyLink(services: ViewportServices): Promise<void> {
+export async function copyLink(services: EditorServices): Promise<void> {
   const link = deviceLink(statusOf(services));
   if (link === null) return;
   try {
@@ -470,7 +479,7 @@ export async function copyLink(services: ViewportServices): Promise<void> {
  * follows, and that browser asks once to accept the certificate, as a phone
  * does.
  */
-export function openPage(services: ViewportServices): void {
+export function openPage(services: EditorServices): void {
   const url = localDeviceUrl(statusOf(services));
   if (url !== null) window.open(url, '_blank', 'noopener');
 }
@@ -479,7 +488,7 @@ export function openPage(services: ViewportServices): void {
  * Replaces the link with a new one, once the person agrees: the way to take
  * back a link that leaked — a screenshot of the code is enough.
  */
-export async function makeNewLink(services: ViewportServices): Promise<void> {
+export async function makeNewLink(services: EditorServices): Promise<void> {
   const confirmed = await services.dialogs.askToConfirm({
     title: 'Make a new device link?',
     message:
@@ -517,7 +526,7 @@ export async function makeNewLink(services: ViewportServices): Promise<void> {
  * server. Not a command: its argument is a value the address picker
  * produced, and only the picker can dispatch it.
  */
-export async function chooseDeviceAddress(services: ViewportServices, address: string | null): Promise<void> {
+export async function chooseDeviceAddress(services: EditorServices, address: string | null): Promise<void> {
   try {
     // `''` is the setting's "the server's choice".
     await writeDeviceSetting(services, devicesAddress, address ?? '');
@@ -539,7 +548,7 @@ const TRANSPORT_NAMES: Readonly<Record<DeviceTransport, string>> = { http: 'HTTP
  * which the port no longer speaks: it needs the new code. The new links go to
  * the Console, as every link does.
  */
-export async function chooseDeviceTransport(services: ViewportServices, transport: DeviceTransport): Promise<void> {
+export async function chooseDeviceTransport(services: EditorServices, transport: DeviceTransport): Promise<void> {
   const name = TRANSPORT_NAMES[transport];
   let status: DeviceServerStatus;
   try {
@@ -575,14 +584,14 @@ export async function chooseDeviceTransport(services: ViewportServices, transpor
  *
  * Turning it on lifts a pause: someone who turns it on again means it to run.
  */
-export async function setLiveReload(services: ViewportServices, on: boolean): Promise<void> {
+export async function setLiveReload(services: EditorServices, on: boolean): Promise<void> {
   try {
     await services.settings.setApplication({ [devicesLiveReload.id]: on });
   } catch (cause) {
     showFailure(services, 'Could not change live reload', cause);
     return;
   }
-  if (on) services.devices.refuseLiveReload(null);
+  if (on) devices.of(services).refuseLiveReload(null);
   services.notifications.push(
     on
       ? {
@@ -599,7 +608,7 @@ export async function setLiveReload(services: ViewportServices, on: boolean): Pr
 export type LaunchOption = typeof devicesLaunchForceWebGL | typeof devicesLaunchMaxPixelRatio | typeof devicesLaunchStats;
 
 /** What a toast calls the option changed, as it is now. */
-function launchOptionTitle(services: Pick<ViewportServices, 'project' | 'settings'>, option: LaunchOption, value: unknown): string {
+function launchOptionTitle(services: Pick<EditorServices, 'project' | 'settings'>, option: LaunchOption, value: unknown): string {
   if (option === devicesLaunchForceWebGL) return value === true ? 'WebGL2 forced on devices' : 'WebGL2 no longer forced';
   if (option === devicesLaunchMaxPixelRatio) {
     if (value !== 'project') return `Pixel ratio on devices: ${String(value)}×`;
@@ -619,7 +628,7 @@ function launchOptionTitle(services: Pick<ViewportServices, 'project' | 'setting
  * launch at once, in the main process; stats on screen reach each page with
  * no restart. The toast says which, and how many devices it touched.
  */
-export async function setLaunchOption(services: ViewportServices, option: LaunchOption, value: unknown): Promise<void> {
+export async function setLaunchOption(services: EditorServices, option: LaunchOption, value: unknown): Promise<void> {
   let status: DeviceServerStatus;
   try {
     status = await writeDeviceSetting(services, option, value);

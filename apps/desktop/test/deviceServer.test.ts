@@ -10,7 +10,6 @@ import { connect as tlsConnect, type TLSSocket } from 'node:tls';
 import {
   ASSETS_DIR,
   DEVICE_BODY_LIMIT,
-  LAUNCH_SNAPSHOT_VERSION,
   assertDefined,
   decodeScene,
   devicesAddress,
@@ -350,7 +349,6 @@ async function snapshot(target: Project, exposure = 1): Promise<ReceivedLaunch> 
   return receiveLaunch(
     registries,
     encodeLaunchSnapshot(registries, {
-      version: LAUNCH_SNAPSHOT_VERSION,
       entry: {
         id: entry.id,
         name: entry.name,

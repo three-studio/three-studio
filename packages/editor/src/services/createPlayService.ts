@@ -2,7 +2,6 @@ import {
   findComponentById,
   type ComponentDoc,
   type EntityId,
-  type LaunchSnapshot,
   type SceneDoc,
 } from '@three-studio/core';
 import type { World } from '@three-studio/runtime';
@@ -11,7 +10,7 @@ import { createStore } from 'zustand';
 import { writePath } from '../commands/sceneCommands';
 import type { AssetsService } from './assets';
 import type { NotificationsService } from './notifications';
-import { sceneLocked, type PlayFacts, type PlayService } from './play';
+import { sceneLocked, type PlayFacts, type PlayInputs, type PlayService } from './play';
 
 /*
  * What a Play tunes: the rows the Inspector leaves enabled while the game runs,
@@ -67,7 +66,7 @@ export function createPlayService({
   /** The offer at Stop: one toast, replaced where it stands. */
   const offer = notifications.slot();
   /** The inputs of the game Play started; `null` while stopped. */
-  let running: LaunchSnapshot | null = null;
+  let running: PlayInputs | null = null;
   /**
    * The running game's world, which a tune reaches, and the window's scene
    * expanded while it runs that one, where a tuned component is found by its

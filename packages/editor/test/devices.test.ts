@@ -1,6 +1,6 @@
 import type { DeviceInfo, DeviceServerStatus } from '@three-studio/core';
 import { describe, expect, it, vi } from 'vitest';
-import { liveReloadState } from '../src/services/devices';
+import { devices as devicesService, liveReloadState } from '../src/services/devices';
 import type { EditorServices } from '../src/services/services';
 import { seed, testHost, testServices, type TestHost } from './services';
 
@@ -70,14 +70,14 @@ interface Following {
 function follow(reading: unknown): Following {
   const host = testHost({ 'contributed:devices.status': reading });
   const services = testServices({ host: host.bridge });
-  return { host, services, stop: services.devices.watch() };
+  return { host, services, stop: devicesService.of(services).start() };
 }
 
 /** A window following a server it could not read: only what it hears counts. */
 function followUnread(): Following {
   const host = testHost();
   const services = testServices({ host: host.bridge });
-  return { host, services, stop: services.devices.watch() };
+  return { host, services, stop: devicesService.of(services).start() };
 }
 
 /**
@@ -96,7 +96,7 @@ function pendingReadings() {
 /** Every promise already settled has run its callbacks: a reading answered has landed, or been dropped. */
 const settle = () => new Promise((resolve) => setTimeout(resolve));
 
-const stateOf = ({ services }: Following) => services.devices.store.getState().status?.state;
+const stateOf = ({ services }: Following) => devicesService.of(services).store.getState().status?.state;
 const texts = ({ services }: Following) => services.console.store.getState().entries.map((entry) => entry.text);
 
 describe('following the server', () => {
@@ -139,7 +139,7 @@ describe('reading the server again', () => {
     readings.reply(STOPPED);
     await vi.waitFor(() => expect(stateOf(editor)).toBe('stopped'));
 
-    const refreshing = editor.services.devices.refresh();
+    const refreshing = devicesService.of(editor.services).refresh();
     await vi.waitFor(() => expect(readings.asked()).toBe(2));
     editor.host.fire('contributed:devices.changed', status());
     readings.reply(STOPPED);
@@ -150,7 +150,7 @@ describe('reading the server again', () => {
 
   it('takes the reading when nothing changed meanwhile', async () => {
     const host = testHost({ 'contributed:devices.status': status({ address: '100.101.102.103' }) });
-    const { devices } = testServices({ host: host.bridge });
+    const devices = devicesService.of(testServices({ host: host.bridge }));
     seed(devices.store, { status: STOPPED });
 
     await devices.refresh();

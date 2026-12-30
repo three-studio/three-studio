@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   ASSETS_DIR,
-  LAUNCH_SNAPSHOT_VERSION,
   assertDefined,
   decodeScene,
   encodeLaunchSnapshot,
@@ -70,7 +69,6 @@ async function snapshot(target: Project): Promise<ReceivedLaunch> {
   return receiveLaunch(
     registries,
     encodeLaunchSnapshot(registries, {
-      version: LAUNCH_SNAPSHOT_VERSION,
       entry: { id: entry.id, name: entry.name, scene },
       libraries: new Map([held(samples.tuningKind, new Map([[SLOW, MUTED]]))]),
       settings: opened.project.settings,

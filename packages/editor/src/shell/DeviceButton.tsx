@@ -1,10 +1,10 @@
 import { renderingForceWebGL, renderingMaxPixelRatio } from '@three-studio/core';
 import { ChevronDown, Smartphone } from 'lucide-react';
 import { useRef } from 'react';
-import { currentContext } from '../commands/command';
 import { launchOnDevices } from '../commands/deviceCommands';
-import { useRegistries } from '../registriesContext';
+import { devices as devicesService } from '../services/devices';
 import { useServices } from '../servicesContext';
+import { useEditorContext } from '../useEditorContext';
 import { useStore } from 'zustand';
 import { tooltip, toolTone } from '@three-studio/ui';
 import { DevicePopover, StateCount, StateDot } from './DevicePopover';
@@ -20,10 +20,10 @@ import { deviceView } from './deviceView';
  * are some, in the same tone — and the tooltip the link it serves.
  */
 export function DeviceButton({ className = '' }: { className?: string }) {
-  const registries = useRegistries();
+  const context = useEditorContext();
   const services = useServices();
   const anchor = useRef<HTMLDivElement>(null);
-  const { devices } = services;
+  const devices = devicesService.of(services);
   const status = useStore(devices.store, (s) => s.status);
   const open = useStore(devices.store, (s) => s.popoverOpen);
   const ownLaunch = useStore(devices.store, (s) => s.ownLaunch);
@@ -58,8 +58,8 @@ export function DeviceButton({ className = '' }: { className?: string }) {
         type="button"
         aria-label="Launch on Devices"
         {...tooltip(view.title)}
-        disabled={!launch.can(currentContext(registries, services))}
-        onClick={() => launch.run(currentContext(registries, services))}
+        disabled={!launch.can(context())}
+        onClick={() => launch.run(context())}
         className={`relative flex h-7 w-7 items-center justify-center rounded-l-sm transition-colors ${toolTone(false)} disabled:text-ink-dim disabled:hover:bg-transparent`}
       >
         <Smartphone size={15} strokeWidth={1.75} />

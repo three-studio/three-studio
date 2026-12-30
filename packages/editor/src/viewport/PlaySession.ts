@@ -1,5 +1,4 @@
 import {
-  LAUNCH_SNAPSHOT_VERSION,
   decodeScene,
   findComponentById,
   formatLogArgs,
@@ -9,7 +8,6 @@ import {
   type ComponentId,
   type CoreRegistries,
   type EntityId,
-  type LaunchSnapshot,
   type Libraries,
   type SceneEntry,
   type SceneId,
@@ -29,6 +27,7 @@ import { writeComponentPath } from '../commands/sceneCommands';
 import { currentSceneName } from '../commands/sceneFiles';
 import { reloadedSince } from '../services/assets';
 import { selectPrefabOpen } from '../services/documents';
+import type { PlayInputs } from '../services/play';
 import type { ProjectService } from '../services/project';
 import type { ToastSlot } from '../services/notifications';
 import type { FileWrite } from '../state/history';
@@ -84,7 +83,7 @@ export interface PlayHost {
 export function playSceneSource(
   registries: CoreRegistries,
   project: ProjectService,
-  entry: LaunchSnapshot['entry'],
+  entry: PlayInputs['entry'],
   readFile: (path: string) => Promise<string>,
 ): SceneSource {
   return {
@@ -109,7 +108,7 @@ export function playSceneSource(
  * name finds the entry even where another folder holds a file of that name.
  */
 export function playSceneId(
-  entry: LaunchSnapshot['entry'],
+  entry: PlayInputs['entry'],
   scenes: readonly SceneEntry[],
   idOrName: string,
 ): SceneId | null {
@@ -118,7 +117,7 @@ export function playSceneId(
 }
 
 /** Whether a game asking for `idOrName` asks for the scene Play started from. */
-function namesEntry(entry: LaunchSnapshot['entry'], idOrName: string): boolean {
+function namesEntry(entry: PlayInputs['entry'], idOrName: string): boolean {
   return idOrName === entry.id || idOrName === entry.name;
 }
 
@@ -526,7 +525,7 @@ export function readPlayInputs({
   documents,
   project,
   assets,
-}: Pick<ViewportServices, 'documents' | 'project' | 'assets'>): LaunchSnapshot {
+}: Pick<ViewportServices, 'documents' | 'project' | 'assets'>): PlayInputs {
   const { project: file, sceneId } = project.store.getState();
   const { scene, prefabs } = documents.composed();
   // Every library kind's, a module's included: what of them a world runs is its
@@ -538,7 +537,6 @@ export function readPlayInputs({
     ]),
   );
   return {
-    version: LAUNCH_SNAPSHOT_VERSION,
     // The window's id, never the document's: the window's is the one the
     // project's scene list and every reference use. The document's own is
     // only a fallback for a window with no project, which a test alone reaches.
@@ -546,15 +544,6 @@ export function readPlayInputs({
     libraries,
     settings: file?.settings ?? {},
   };
-}
-
-/**
- * What a device launch sends: while the editor plays, what Play started from —
- * never a world the running game has mutated, nor an edit made since;
- * otherwise what Play would run now.
- */
-export function launchSnapshot(services: Pick<ViewportServices, 'play' | 'documents' | 'project' | 'assets'>): LaunchSnapshot {
-  return services.play.running() ?? readPlayInputs(services);
 }
 
 /**

@@ -1,5 +1,4 @@
 import {
-  LAUNCH_SNAPSHOT_VERSION,
   PROJECT_FORMAT_VERSION,
   createEmptyScene,
   documentsOf,
@@ -74,7 +73,6 @@ describe('what Play runs, read in one place', () => {
   it('reads the scene on screen under the window’s id and name, with the project’s settings', () => {
     const inputs = readPlayInputs();
 
-    expect(inputs.version).toBe(LAUNCH_SNAPSHOT_VERSION);
     expect(inputs.entry.id).toBe(SCENE_ID);
     expect(inputs.entry.id).not.toBe(services.documents.content().id);
     expect(inputs.entry.name).toBe('Level One');

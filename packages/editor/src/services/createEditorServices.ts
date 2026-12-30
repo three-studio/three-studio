@@ -10,7 +10,6 @@ import { contained } from './contained';
 import { createPlayService } from './createPlayService';
 import { createProjectService } from './createProjectService';
 import type { WindowServiceDefinition } from './defineWindowService';
-import { createDevicesService } from './devices';
 import { createDialogsService } from './dialogs';
 import { createDocumentsService } from './documents';
 import { createImportService } from './import';
@@ -72,7 +71,6 @@ export function createEditorServices(
     documents,
     project,
     import: createImportService(registries, host, assets, notifications, console),
-    devices: createDevicesService(host, console),
     layout: createLayoutService(host, registries.panels),
     shortcuts: createShortcutsService(host, settings, registries.commands.values(), registries.tools.values()),
     ui: createUiService(documents),

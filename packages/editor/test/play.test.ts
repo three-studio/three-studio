@@ -39,7 +39,7 @@ import type { FileWrite } from '../src/state/history';
 import { commandEntry } from '../src/shell/commandEntry';
 import { paletteEntries } from '../src/shell/palette';
 import { STOP_TO_EDIT } from '../src/state/sceneLock';
-import { keepTunedValues, launchSnapshot, readPlayInputs } from '../src/viewport/PlaySession';
+import { keepTunedValues, readPlayInputs } from '../src/viewport/PlaySession';
 import { sampledRegistries } from './registries';
 import { testServices, seedDocuments, watchSaves } from './services';
 import { deleteAsset, newFolder, revealAsset } from '../src/commands/assetCommands';
@@ -279,14 +279,13 @@ describe('the play service', () => {
       other.play.stop();
     });
 
-    it('sends the inputs the press read while running, and what Play would run otherwise', () => {
+    it('gives the inputs the press read while running, and none otherwise', () => {
       const pressed = readPlayInputs(services);
       services.play.setRunning(pressed);
-      expect(launchSnapshot(services)).toBe(pressed);
+      expect(services.play.running()).toBe(pressed);
 
       services.play.setRunning(null);
-      expect(launchSnapshot(services)).not.toBe(pressed);
-      expect(launchSnapshot(services).entry.scene).toBe(services.documents.content());
+      expect(services.play.running()).toBeNull();
     });
   });
 

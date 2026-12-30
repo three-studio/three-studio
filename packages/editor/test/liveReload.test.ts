@@ -1,5 +1,4 @@
 import {
-  LAUNCH_SNAPSHOT_VERSION,
   PROJECT_FORMAT_VERSION,
   assertDefined,
   devicesLiveReload,
@@ -30,7 +29,8 @@ import {
   watchLiveReload,
   type LiveReloadEnv,
 } from '../src/shell/liveReload';
-import { launchSnapshot } from '../src/viewport/PlaySession';
+import { launchSnapshot } from '../src/commands/deviceCommands';
+import { devices as devicesService } from '../src/services/devices';
 import { sampledRegistries } from './registries';
 import { seed, testHost, testServices, seedDocuments } from './services';
 
@@ -42,7 +42,7 @@ const registries = sampledRegistries();
 const host = testHost({
   'contributed:devices.launch': () => {
     const status = running(`L${sent().length + 1}`);
-    seed(services.devices.store, { status });
+    seed(devicesService.of(services).store, { status });
     return status;
   },
 });
@@ -67,7 +67,6 @@ function crate(): PrefabDoc {
 
 function snapshot(): LaunchSnapshot {
   return {
-    version: LAUNCH_SNAPSHOT_VERSION,
     entry: { id: fixedId('scene', 'scene-1'), name: 'Level 1', scene: sceneWith([samples.boxEntity()]) },
     libraries: new Map([
       held(prefabKind, new Map([[PREFAB_ID, crate()]])),
@@ -413,7 +412,7 @@ function liveReload(on: boolean): void {
  */
 function watch(target: EventTarget = new EventTarget()): EventTarget {
   liveReload(true);
-  seed(services.devices.store, {
+  seed(devicesService.of(services).store, {
     status: running('L1'),
     ownLaunch: { id: 'L1', snapshot: launchSnapshot(services) },
     liveReloadRefused: null,
@@ -465,7 +464,7 @@ describe('watching the window', () => {
 
       expect(sent()).toHaveLength(1);
       expect(sentScene(0).entities.get(cube)?.transform.position[0]).toBe(4);
-      expect(services.devices.store.getState().ownLaunch?.id).toBe('L2');
+      expect(devicesService.of(services).store.getState().ownLaunch?.id).toBe('L2');
     });
 
     it('an undo', () => {
@@ -653,7 +652,7 @@ describe('watching the window', () => {
       ['the server stopped', running('L1', { state: 'stopped', launch: null }), true],
     ])('%s', (_what, status, on) => {
       watch();
-      seed(services.devices.store, { status });
+      seed(devicesService.of(services).store, { status });
       liveReload(on);
 
       moveCube(4);
@@ -661,6 +660,19 @@ describe('watching the window', () => {
 
       expect(sent()).toEqual([]);
     });
+  });
+
+  it('arms no timer for an edit while it is off, or while the devices run another window’s launch', () => {
+    watch();
+    liveReload(false);
+    moveCube(4);
+    expect(vi.getTimerCount()).toBe(0);
+
+    liveReload(true);
+    vi.advanceTimersByTime(LIVE_RELOAD_PAUSE_MS);
+    seed(devicesService.of(services).store, { status: running('L9') });
+    moveCube(5);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('relaunches a second after being turned on, when the screen already differs', () => {

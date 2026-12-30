@@ -15,10 +15,9 @@ declare global {
      * The window's services: the viewport (`viewport.current()`) and its clock
      * through it, the edit view's state and counters (`viewport.store`), Play,
      * the documents — the scene and the prefabs open over it —, the project,
-     * the assets, the import dialog, the device server as the window follows
-     * it, the dock (`layout.dock()`, null until it has mounted), the window's
-     * chrome (`ui`), its toasts, its prompts and its Console, then what each
-     * module makes for the window (`contributed`).
+     * the assets, the import dialog, the dock (`layout.dock()`, null until it
+     * has mounted), the window's chrome (`ui`), its toasts, its prompts and its
+     * Console, then what each module makes for the window (`contributed`).
      */
     __studioServices?: EditorServices;
   }
@@ -44,10 +43,9 @@ export function installDevtools(registries: EditorRegistries, services: EditorSe
   // The viewport among them, read through `viewport.current()`, which never
   // creates it — creation asks for a GPU device — and answers null until
   // something has; and the clock every node material reads, as its `time`.
-  // Play too: pressed and stopped, its facts read, and what a device launch
-  // would send (`play.running()`, or what `launchSnapshot` reads) — nothing else can say whether a
-  // launch from Prefab Mode or during Play carries the unsaved edits it should,
-  // short of a phone. The import dialog's `open`, the one path assets take into
+  // Play too: pressed and stopped, its facts read, and the inputs it runs
+  // (`play.running()`) — nothing else can say whether a Play from Prefab Mode
+  // carries the unsaved edits it should. The import dialog's `open`, the one path assets take into
   // a project, so the headless check can start one; and what the modules
   // registered (`contributed`), whose audition's store is the only way to ask
   // "is the editor making a noise, and about which asset". And the dock (`layout.dock()`): dockview owns the

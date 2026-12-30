@@ -2,7 +2,6 @@ import type { StudioBridge } from '@three-studio/host-api';
 import type { OverlayStack } from '@three-studio/ui';
 import type { AssetsService } from '../services/assets';
 import type { ConsoleService } from '../services/console';
-import type { DevicesService } from '../services/devices';
 import type { DialogsService } from '../services/dialogs';
 import type { DocumentsService } from '../services/documents';
 import type { ImportService } from '../services/import';
@@ -40,8 +39,6 @@ export interface ViewportServices {
   readonly assets: AssetsService;
   /** The import dialog. */
   readonly import: ImportService;
-  /** The device server as this window follows it, and its own launches. */
-  readonly devices: DevicesService;
   /** The dock and its arrangements: the one in use, the ones saved under a name. */
   readonly layout: LayoutService;
   /** Which key runs which command, and the platform's and the keyboard's names for keys. */
@@ -52,7 +49,7 @@ export interface ViewportServices {
   readonly notifications: NotificationsService;
   /** The one text prompt and the one confirmation the window may be asking. */
   readonly dialogs: DialogsService;
-  /** The Console's lines, this window's and the devices'. */
+  /** The Console's lines, this window's and those a module relays. */
   readonly console: ConsoleService;
   /** The project's settings and this person's, read by their handles. */
   readonly settings: SettingsService;

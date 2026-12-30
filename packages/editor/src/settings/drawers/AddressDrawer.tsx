@@ -1,5 +1,6 @@
 import { Field } from '@three-studio/ui';
 import { useStore } from 'zustand';
+import { devices } from '../../services/devices';
 import { useServices } from '../../servicesContext';
 import { addressOptions } from '../../shell/deviceView';
 import type { DrawerProps } from '../drawer';
@@ -11,7 +12,7 @@ import { INPUT } from '../DerivedRow';
  * which no field knows; `''` is the server's own choice.
  */
 export function AddressDrawer({ value, onChange, problem }: DrawerProps<string>) {
-  const status = useStore(useServices().devices.store, (s) => s.status);
+  const status = useStore(devices.of(useServices()).store, (s) => s.status);
   return (
     <Field label="Address" hint="What the link and its code are made of. Automatic puts the Wi-Fi first.">
       <select value={value} onChange={(event) => onChange(event.target.value)} className={INPUT}>

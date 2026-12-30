@@ -63,8 +63,8 @@ export interface ConsoleService {
    */
   appendMany(source: LogSource | null, lines: readonly LogLine[]): void;
   clear(): void;
-  /** Every device's lines, in one change; this window's own stay, in order. */
-  clearDeviceEntries(): void;
+  /** Every line that names a source, in one change; this window's own stay, in order. */
+  clearSourced(): void;
   toggleLevel(level: LogLevel): void;
   /**
    * Mirrors the page's console into the Console panel until the function it
@@ -139,7 +139,7 @@ export function createConsoleService(): ConsoleService {
     append,
     appendMany,
     clear: () => set({ entries: [] }),
-    clearDeviceEntries: () => {
+    clearSourced: () => {
       const { entries } = get();
       if (entries.some((entry) => entry.source !== null)) {
         set({ entries: entries.filter((entry) => entry.source === null) });

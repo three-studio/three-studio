@@ -416,7 +416,6 @@ export { liveScene, mergeScene } from './scene/live';
 
 /* What a device launch runs: the editor's in-memory state, as Play would run it. */
 export {
-  LAUNCH_SNAPSHOT_VERSION,
   decodeLaunchSnapshotJson,
   encodeLaunchSnapshot,
   receiveLaunch,

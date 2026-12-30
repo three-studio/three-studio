@@ -1,5 +1,4 @@
 import {
-  LAUNCH_SNAPSHOT_VERSION,
   PREFAB_FORMAT_VERSION,
   createEntity,
   createPrefabDoc,
@@ -49,7 +48,6 @@ function crate(): PrefabDoc {
 
 function snapshot(): LaunchSnapshot {
   return {
-    version: LAUNCH_SNAPSHOT_VERSION,
     entry: { id: fixedId('scene', 'scene-1'), name: 'Level', scene: sceneWith([samples.boxEntity(), samples.beaconEntity()]) },
     libraries: new Map([
       held(samples.tuningKind, new Map([[SLOW, MUTED]])),
@@ -74,7 +72,6 @@ describe('a launch snapshot, as it is sent', () => {
 
     const wire = encodeLaunchSnapshot(registries, original);
 
-    expect(wire.version).toBe(LAUNCH_SNAPSHOT_VERSION);
     expect(wire.entry).toEqual({ id: 'scene-1', name: 'Level', sceneJson: expect.any(String) });
     // A message, not a file: what the main process reads back from it is the
     // scene that was sent.
@@ -105,10 +102,9 @@ describe('a launch snapshot, decoded where it arrives and received with its docu
     expect(unwrap(decodeLibraries(registries, back.libraries), 'the documents')).toEqual(original.libraries);
   });
 
-  it('refuses a snapshot of another version in one line, before anything else in it', () => {
-    expect(faults(decodeLaunchSnapshotJson({ ...sent(), version: 1, entry: null }))).toEqual([
-      `version: written in format 1; this build reads format ${LAUNCH_SNAPSHOT_VERSION} and does not convert it`,
-    ]);
+  it('refuses a part that is not one at its place, with no number to say which build wrote it', () => {
+    expect(faults(decodeLaunchSnapshotJson({ ...sent(), version: 2 }))).toEqual(['version: is no field this build reads']);
+    expect(faults(decodeLaunchSnapshotJson({ ...sent(), libraries: [] }))[0]).toMatch(/^libraries: expected/);
   });
 
   it('refuses an entry without an id or a name, and an entry scene that is not text, at their paths', () => {

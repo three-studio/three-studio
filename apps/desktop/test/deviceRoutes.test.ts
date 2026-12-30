@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import {
   ASSETS_DIR,
   CACHE_DIR,
-  LAUNCH_SNAPSHOT_VERSION,
   SCENES_DIR,
   assertDefined,
   devicesLaunchForceWebGL,
@@ -221,7 +220,6 @@ beforeAll(async () => {
   const scene = unwrap(decodeScene(registries, opened.sceneJson), 'Scene file');
   insertEntity(scene, samplesCore.boxEntity('Unsaved Crate'));
   const snapshot: LaunchSnapshot = {
-    version: LAUNCH_SNAPSHOT_VERSION,
     entry: { id: main.id, name: main.name, scene },
     libraries: new Map(),
     settings: opened.project.settings,

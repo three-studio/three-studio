@@ -22,7 +22,6 @@ import {
   unwrap,
   prefabKind,
   type AssetKind,
-  type LaunchSnapshot,
   type WindowServiceId,
   writeDocument,
 } from '@three-studio/core';
@@ -44,12 +43,12 @@ import { linkedAsset } from '../src/inspector/buildInspector';
 import { paneEntriesFor } from '../src/inspector/panes';
 import { MultiTarget } from '../src/inspector/target';
 import { defineWindowService, type WindowServiceDefinition } from '../src/services/defineWindowService';
+import type { PlayInputs } from '../src/services/play';
 import type { EditorServices } from '../src/services/services';
 import type { PlayAnswer, WindowService } from '../src/services/windowService';
 import { Selection } from '../src/state/selection';
 import {
   PlaySession,
-  launchSnapshot as snapshotOf,
   playSceneId,
   readPlayInputs as inputsOf,
   type PlayHost,
@@ -855,12 +854,12 @@ describe('a play session', () => {
   });
 
   
-  describe('what a launch sends while the editor plays', () => {
-    const launchSnapshot = () => snapshotOf(services);
+  describe('the inputs of the running game, which whoever shows it elsewhere runs too', () => {
+    const running = () => assertDefined(services.play.running() ?? undefined, 'what Play runs');
     const readPlayInputs = () => inputsOf(services);
-    const tuningsOf = ({ libraries }: LaunchSnapshot) => documentsOf(libraries, samples.tuningKind);
+    const tuningsOf = ({ libraries }: PlayInputs) => documentsOf(libraries, samples.tuningKind);
 
-    it('is what Play started from, until Stop', async () => {
+    it('are what Play started from, until Stop', async () => {
       // Held open, so Play stays at the point where it has taken its inputs and
       // nothing has run yet: no renderer is needed to get there.
       const answers = held();
@@ -868,7 +867,7 @@ describe('a play session', () => {
 
       play();
       await Promise.resolve();
-      const atPress = launchSnapshot();
+      const atPress = running();
       // The document itself, with no copy taken at the press: the scene lock
       // holds it still until Stop.
       const scene = services.documents.content();
@@ -882,23 +881,21 @@ describe('a play session', () => {
       expect(services.documents.content()).toBe(scene);
 
       // What Play still lets change is the asset tables. A tuning written now
-      // is in what Play would run, and not in what a launch sends, which keeps
-      // the table from the press.
+      // is in what Play would run, and not in what it runs, which keeps the
+      // table from the press.
       const LATER = fixedId('asset', 'tuning-written-during-play');
       seedDocuments(services.assets, samples.tuningKind, new Map(services.assets.library(samples.tuningKind).documents).set(LATER, samples.tuningOf(null)));
       expect(tuningsOf(readPlayInputs()).get(LATER)).toBeDefined();
-      expect(tuningsOf(launchSnapshot()).get(LATER)).toBeUndefined();
-      expect(launchSnapshot().libraries).toBe(atPress.libraries);
-      expect(launchSnapshot().entry.scene).toBe(atPress.entry.scene);
+      expect(tuningsOf(running()).get(LATER)).toBeUndefined();
+      expect(running()).toBe(atPress);
 
       stop();
-      expect(tuningsOf(launchSnapshot()).get(LATER)).toBeDefined();
-      expect(launchSnapshot().entry.scene).toBe(services.documents.content());
+      expect(services.play.running()).toBeNull();
 
       await answers.finish(0);
     });
 
-    it('is the document again when Stop comes while Prefab Mode is being left', async () => {
+    it('are none when Stop comes while Prefab Mode is being left', async () => {
       // Play leaves Prefab Mode before it reads anything, and leaving saves. A
       // Stop pressed during that save is handled before Play has taken its
       // inputs, so nothing after it would clear what Play then takes.
@@ -917,7 +914,7 @@ describe('a play session', () => {
 
       expect(services.documents.store.getState().prefabs).toHaveLength(0);
       addEntity(services.documents, samples.boxEntity());
-      expect(launchSnapshot().entry.scene).toBe(services.documents.content());
+      expect(services.play.running()).toBeNull();
     });
   });
 

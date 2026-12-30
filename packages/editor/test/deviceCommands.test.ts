@@ -31,6 +31,7 @@ import {
   deviceServerPort,
   launchOnDevices,
   launchProject,
+  launchSnapshot,
   makeNewLink,
   newDeviceLink,
   openDevicePage,
@@ -47,9 +48,9 @@ import {
   toggleLiveReload,
 } from '../src/commands/deviceCommands';
 import { currentContext } from '../src/commands/command';
-import { liveReloadState } from '../src/services/devices';
+import { devices as devicesService, liveReloadState } from '../src/services/devices';
 import type { EditorServices } from '../src/services/services';
-import { launchSnapshot } from '../src/viewport/PlaySession';
+import { readPlayInputs } from '../src/viewport/PlaySession';
 import { assetEntry } from './editRig';
 import { builtInRegistries } from './registries';
 import { prefabWith, settingsWith } from '../../core/test/fixtures';
@@ -213,7 +214,7 @@ const context = () => currentContext(registries, services);
 beforeEach(() => {
   services.notifications.clear();
   services.console.clear();
-  seed(services.devices.store, services.devices.store.getInitialState());
+  seed(devicesService.of(services).store, devicesService.of(services).store.getInitialState());
   seed(services.settings.store, { application: noOverrides() });
   install({});
   services.dialogs.cancel();
@@ -226,6 +227,16 @@ afterEach(() => {
 });
 
 describe('Launch on Devices', () => {
+  it('sends what Play started from while it runs, and what Play would run now otherwise', () => {
+    const pressed = readPlayInputs(services);
+    services.play.setRunning(pressed);
+    expect(launchSnapshot(services)).toBe(pressed);
+
+    services.play.setRunning(null);
+    expect(launchSnapshot(services)).not.toBe(pressed);
+    expect(launchSnapshot(services).entry.scene).toBe(services.documents.content());
+  });
+
   it('sends what Play would run, read the way a launch reads it', async () => {
     const bridge = install({ launch: async () => status() });
 
@@ -271,7 +282,7 @@ describe('Launch on Devices', () => {
 
     await launchProject(registries, services);
 
-    const own = services.devices.store.getState().ownLaunch;
+    const own = devicesService.of(services).store.getState().ownLaunch;
     expect(own?.id).toBe('launch-7');
     // Kept as the window has it, though it crossed the bridge written as text.
     expect(own && encodeLaunchSnapshot(registries, own.snapshot)).toEqual(bridge.calls[0]?.args[0]);
@@ -285,7 +296,7 @@ describe('Launch on Devices', () => {
 
     expect(toasts()).toEqual([]);
     expect(services.console.store.getState().entries).toEqual([]);
-    expect(services.devices.store.getState().ownLaunch).toBeNull();
+    expect(devicesService.of(services).store.getState().ownLaunch).toBeNull();
   });
 
   it('shows the link to type, and keeps every link in the Console', async () => {
@@ -365,7 +376,7 @@ describe('Launch on Devices', () => {
       portHolder: { pid: 4242, program: '/Applications/Three Studio.app/Contents/MacOS/Three Studio', sameApp: true },
     });
     const bridge = install({ launch: async () => slid, reclaimPort: async () => status() });
-    seed(services.devices.store, { status: slid });
+    seed(devicesService.of(services).store, { status: slid });
 
     await launchProject(registries, services);
 
@@ -485,8 +496,8 @@ describe('relaunching, for live reload', () => {
 
     expect(services.console.store.getState().entries).toHaveLength(1);
     expect(lastEntry().count).toBe(2);
-    expect(services.devices.store.getState().ownLaunch?.id).toBe('launch-3');
-    expect(services.devices.store.getState().ownLaunch?.snapshot).toBe(second);
+    expect(devicesService.of(services).store.getState().ownLaunch?.id).toBe('launch-3');
+    expect(devicesService.of(services).store.getState().ownLaunch?.snapshot).toBe(second);
   });
 
   it('names no count when no device was there to restart', async () => {
@@ -499,14 +510,14 @@ describe('relaunching, for live reload', () => {
 
   it('says nothing, and keeps the launch it had, when a newer launch or a stop dropped it', async () => {
     const mine = { id: 'launch-1', snapshot: launchSnapshot(services) };
-    seed(services.devices.store, { ownLaunch: mine });
+    seed(devicesService.of(services).store, { ownLaunch: mine });
     install({ launch: async () => null });
 
     await relaunchOnDevices(registries, services, launchSnapshot(services));
 
     expect(toasts()).toEqual([]);
     expect(services.console.store.getState().entries).toEqual([]);
-    expect(services.devices.store.getState().ownLaunch).toBe(mine);
+    expect(devicesService.of(services).store.getState().ownLaunch).toBe(mine);
   });
 
   it('pauses on a refusal, said once, until a launch from this window succeeds', async () => {
@@ -517,7 +528,7 @@ describe('relaunching, for live reload', () => {
         return current(2, PHONES);
       },
     });
-    seed(services.devices.store, {
+    seed(devicesService.of(services).store, {
       status: current(1, PHONES),
       ownLaunch: { id: 'launch-1', snapshot: launchSnapshot(services) },
     });
@@ -536,15 +547,15 @@ describe('relaunching, for live reload', () => {
       level: 'error',
       text: 'Live reload paused — the launch was refused: Scripts did not compile:\nShout.ts:3:1: Expected ";"',
     });
-    const paused = services.devices.store.getState();
+    const paused = devicesService.of(services).store.getState();
     expect(paused.liveReloadRefused).toBe('Scripts did not compile:\nShout.ts:3:1: Expected ";"');
     expect(liveReloadState(true, paused.status, paused.ownLaunch, paused.liveReloadRefused)).toBe('paused');
 
     refuse = false;
     firstAction().onClick();
 
-    await vi.waitFor(() => expect(services.devices.store.getState().ownLaunch?.id).toBe('launch-2'));
-    expect(services.devices.store.getState().liveReloadRefused).toBeNull();
+    await vi.waitFor(() => expect(devicesService.of(services).store.getState().ownLaunch?.id).toBe('launch-2'));
+    expect(devicesService.of(services).store.getState().liveReloadRefused).toBeNull();
   });
 });
 
@@ -579,7 +590,7 @@ describe('the Console, one launch at a time', () => {
 describe('turning live reload on and off', () => {
   it('writes the setting, says so, and lifts a pause', async () => {
     const bridge = install(saved(async () => status()));
-    seed(services.devices.store, { liveReloadRefused: 'Scripts did not compile:' });
+    seed(devicesService.of(services).store, { liveReloadRefused: 'Scripts did not compile:' });
 
     await setLiveReload(services, true);
 
@@ -590,18 +601,18 @@ describe('turning live reload on and off', () => {
       title: 'Live reload on',
       description: 'Devices relaunch a second after each change, from the window that launched them.',
     });
-    expect(services.devices.store.getState().liveReloadRefused).toBeNull();
+    expect(devicesService.of(services).store.getState().liveReloadRefused).toBeNull();
   });
 
   it('turns it off, which leaves a pause where it was', async () => {
     const bridge = install(saved(async () => status()));
-    seed(services.devices.store, { liveReloadRefused: 'Scripts did not compile:' });
+    seed(devicesService.of(services).store, { liveReloadRefused: 'Scripts did not compile:' });
 
     await setLiveReload(services, false);
 
     expect(bridge.calls).toEqual([{ method: 'setApplication', args: [{ 'devices.liveReload': false }] }]);
     expect(lastToast()).toMatchObject({ kind: 'info', title: 'Live reload off' });
-    expect(services.devices.store.getState().liveReloadRefused).toBe('Scripts did not compile:');
+    expect(devicesService.of(services).store.getState().liveReloadRefused).toBe('Scripts did not compile:');
   });
 
   it('says why it could not, without the wrapper IPC puts around it', async () => {
@@ -796,7 +807,7 @@ describe('a screenshot on one device', () => {
   };
 
   beforeEach(() => {
-    seed(services.devices.store, {
+    seed(devicesService.of(services).store, {
       status: status({ devices: [device({ id: 'abc12345', state: 'running', backend: 'webgl' })] }),
     });
   });
@@ -805,7 +816,7 @@ describe('a screenshot on one device', () => {
     let meanwhile: readonly string[] = [];
     const bridge = install({
       screenshot: async () => {
-        meanwhile = services.devices.store.getState().capturing;
+        meanwhile = devicesService.of(services).store.getState().capturing;
         return shot;
       },
     });
@@ -814,7 +825,7 @@ describe('a screenshot on one device', () => {
 
     expect(bridge.calls).toEqual([{ method: 'screenshot', args: ['abc12345'] }]);
     expect(meanwhile).toEqual(['abc12345']);
-    expect(services.devices.store.getState().capturing).toEqual([]);
+    expect(devicesService.of(services).store.getState().capturing).toEqual([]);
   });
 
   it('waits in one toast, for the frame and then for where to save it', async () => {
@@ -860,7 +871,7 @@ describe('a screenshot on one device', () => {
     // The same toast on Windows: the label follows the platform rather than a
     // literal that said Finder everywhere.
     const windows = onWindows({ 'contributed:devices.screenshot': shot });
-    seed(windows.devices.store, { status: services.devices.store.getState().status });
+    seed(devicesService.of(windows).store, { status: devicesService.of(services).store.getState().status });
 
     await captureDevice(windows, 'abc12345');
 
@@ -874,7 +885,7 @@ describe('a screenshot on one device', () => {
 
     expect(toasts()).toEqual([]);
     expect(services.console.store.getState().entries).toEqual([]);
-    expect(services.devices.store.getState().capturing).toEqual([]);
+    expect(devicesService.of(services).store.getState().capturing).toEqual([]);
   });
 
   it('says why no frame came, without the wrapper IPC puts around it', async () => {
@@ -897,7 +908,7 @@ describe('a screenshot on one device', () => {
         'No frame came back from iPhone · Safari within 10 s. Is the game in front on the device?',
     });
     expect(lastEntry().level).toBe('error');
-    expect(services.devices.store.getState().capturing).toEqual([]);
+    expect(devicesService.of(services).store.getState().capturing).toEqual([]);
   });
 });
 
@@ -910,7 +921,7 @@ describe('Take Screenshots on Devices', () => {
   ];
 
   it('asks every device that can give a frame, all at once', async () => {
-    seed(services.devices.store, { status: status({ devices }) });
+    seed(devicesService.of(services).store, { status: status({ devices }) });
     const answers: ((value: unknown) => void)[] = [];
     const bridge = install({ screenshot: () => new Promise((resolve) => answers.push(resolve)) });
 
@@ -926,7 +937,7 @@ describe('Take Screenshots on Devices', () => {
   });
 
   it('does not ask again a device this window is already taking one of', async () => {
-    seed(services.devices.store, { status: status({ devices }), capturing: ['aaaa0000'] });
+    seed(devicesService.of(services).store, { status: status({ devices }), capturing: ['aaaa0000'] });
     const bridge = install({ screenshot: async () => shot });
 
     await captureFrames(services);
@@ -936,9 +947,9 @@ describe('Take Screenshots on Devices', () => {
 
   it('is offered once a status has been read, while a device can give a frame', () => {
     expect(captureDevices.can(context())).toBe(false);
-    seed(services.devices.store, { status: status({ devices: devices.slice(2) }) });
+    seed(devicesService.of(services).store, { status: status({ devices: devices.slice(2) }) });
     expect(captureDevices.can(context())).toBe(false);
-    seed(services.devices.store, { status: status({ devices }) });
+    seed(devicesService.of(services).store, { status: status({ devices }) });
     expect(captureDevices.can(context())).toBe(true);
     expect(captureDevices.label(context())).toBe('Take Screenshots on Devices');
   });
@@ -946,7 +957,7 @@ describe('Take Screenshots on Devices', () => {
 
 describe('Device Server Port…', () => {
   it('refuses what cannot be listened on, and saves a port that can', async () => {
-    seed(services.devices.store, { status: status() });
+    seed(devicesService.of(services).store, { status: status() });
     const bridge = install(saved(async () => status({ port: 7800, requestedPort: 7800 })));
 
     const choosing = chooseDevicePort(services);
@@ -973,7 +984,7 @@ describe('Device Server Port…', () => {
 describe('Take Back Port', () => {
   it('says nothing when the person declines', async () => {
     const slid = status({ port: 7701, portHolder: { pid: 4242, program: null, sameApp: true } });
-    seed(services.devices.store, { status: slid });
+    seed(devicesService.of(services).store, { status: slid });
     install({ reclaimPort: async () => slid });
 
     await takeBackPort(services);
@@ -982,7 +993,7 @@ describe('Take Back Port', () => {
   });
 
   it('says why not when the main process refuses', async () => {
-    seed(services.devices.store, { status: status({ port: 7701 }) });
+    seed(devicesService.of(services).store, { status: status({ port: 7701 }) });
     install({
       reclaimPort: async () => {
         throw new Error(
@@ -1010,18 +1021,18 @@ describe('what each gesture can do', () => {
 
   it('stops only a server that runs, or is starting', () => {
     expect(stopDeviceServer.can(context())).toBe(false);
-    seed(services.devices.store, { status: status({ state: 'stopped', urls: [], selectedUrl: null }) });
+    seed(devicesService.of(services).store, { status: status({ state: 'stopped', urls: [], selectedUrl: null }) });
     expect(stopDeviceServer.can(context())).toBe(false);
-    seed(services.devices.store, { status: status({ state: 'starting', urls: [], selectedUrl: null }) });
+    seed(devicesService.of(services).store, { status: status({ state: 'starting', urls: [], selectedUrl: null }) });
     expect(stopDeviceServer.can(context())).toBe(true);
-    seed(services.devices.store, { status: status() });
+    seed(devicesService.of(services).store, { status: status() });
     expect(stopDeviceServer.can(context())).toBe(true);
   });
 
   it('takes back only a port the server slid away from, and names it', () => {
-    seed(services.devices.store, { status: status() });
+    seed(devicesService.of(services).store, { status: status() });
     expect(reclaimDevicePort.can(context())).toBe(false);
-    seed(services.devices.store, { status: status({ port: 7701 }) });
+    seed(devicesService.of(services).store, { status: status({ port: 7701 }) });
     expect(reclaimDevicePort.can(context())).toBe(true);
     expect(reclaimDevicePort.label(context())).toBe('Take Back Port 7700');
   });
@@ -1052,7 +1063,7 @@ function clipboard(refuse = false): string[] {
 
 describe('Copy Device Link', () => {
   it('copies the link a phone opens, and shows it', async () => {
-    seed(services.devices.store, { status: status() });
+    seed(devicesService.of(services).store, { status: status() });
     install({});
     const written = clipboard();
 
@@ -1066,16 +1077,16 @@ describe('Copy Device Link', () => {
   });
 
   it('cannot run while the server is stopped, nor while only this computer can reach it', () => {
-    seed(services.devices.store, { status: status({ state: 'stopped', urls: [], selectedUrl: null }) });
+    seed(devicesService.of(services).store, { status: status({ state: 'stopped', urls: [], selectedUrl: null }) });
     expect(copyDeviceLink.can(context())).toBe(false);
-    seed(services.devices.store, { status: status(LOCAL_ONLY) });
+    seed(devicesService.of(services).store, { status: status(LOCAL_ONLY) });
     expect(copyDeviceLink.can(context())).toBe(false);
-    seed(services.devices.store, { status: status() });
+    seed(devicesService.of(services).store, { status: status() });
     expect(copyDeviceLink.can(context())).toBe(true);
   });
 
   it('says so when the clipboard refuses', async () => {
-    seed(services.devices.store, { status: status() });
+    seed(devicesService.of(services).store, { status: status() });
     install({});
     clipboard(true);
 
@@ -1091,7 +1102,7 @@ describe('Copy Device Link', () => {
 
 describe('Open Device Page in Browser', () => {
   it('opens this computer’s link, not the network’s', () => {
-    seed(services.devices.store, { status: status() });
+    seed(devicesService.of(services).store, { status: status() });
     const bridge = install({});
 
     openPage(services);
@@ -1102,9 +1113,9 @@ describe('Open Device Page in Browser', () => {
 
   it('can run while the server runs, network or not', () => {
     expect(openDevicePage.can(context())).toBe(false);
-    seed(services.devices.store, { status: status({ state: 'stopped', urls: [], selectedUrl: null }) });
+    seed(devicesService.of(services).store, { status: status({ state: 'stopped', urls: [], selectedUrl: null }) });
     expect(openDevicePage.can(context())).toBe(false);
-    seed(services.devices.store, { status: status(LOCAL_ONLY) });
+    seed(devicesService.of(services).store, { status: status(LOCAL_ONLY) });
     expect(openDevicePage.can(context())).toBe(true);
   });
 });
@@ -1301,7 +1312,7 @@ describe('the code, from the launch toast', () => {
 
     expect(labels()).toEqual(['Show QR Code']);
     firstAction().onClick();
-    expect(services.devices.store.getState().popoverOpen).toBe(true);
+    expect(devicesService.of(services).store.getState().popoverOpen).toBe(true);
   });
 
   it('is not offered when only this computer can open the page', async () => {

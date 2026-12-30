@@ -675,7 +675,9 @@ describe('a module where a world runs', () => {
     seed(services.assets.store, { manifest: { ...emptyManifest(), assets: [cue] } });
     const served = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('on stage'));
     onTestFinished(() => served.mockRestore());
-    const asked = () => Promise.all(services.contributed.map((service) => service.beforePlay?.()));
+    // The probe's answer alone: the window's other services have none to give Play here.
+    const asked = async () =>
+      (await Promise.all(services.contributed.map((service) => service.beforePlay?.()))).filter((given) => given !== undefined);
 
     const [answer] = await asked();
     if (answer?.ok !== true) throw new Error('the probe refused');

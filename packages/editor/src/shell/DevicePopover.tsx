@@ -24,9 +24,10 @@ import {
   setLiveReload,
   stopDeviceServer,
 } from '../commands/deviceCommands';
-import { currentContext, type Command } from '../commands/command';
-import { useRegistries } from '../registriesContext';
+import type { Command } from '../commands/command';
+import { devices } from '../services/devices';
 import { useServices } from '../servicesContext';
+import { useEditorContext } from '../useEditorContext';
 import { Popover, QrCode, tooltip, type Icon as IconComponent } from '@three-studio/ui';
 import type { CertificateView, DeviceDot, DeviceRow, DeviceView } from './deviceView';
 
@@ -178,14 +179,13 @@ function Action({
   icon?: IconComponent;
   className?: string;
 }) {
-  const registries = useRegistries();
-  const services = useServices();
+  const context = useEditorContext();
   return (
     <button
       type="button"
       {...tooltip(title)}
-      disabled={!command.can(currentContext(registries, services))}
-      onClick={() => command.run(currentContext(registries, services))}
+      disabled={!command.can(context())}
+      onClick={() => command.run(context())}
       className={`${BUTTON_TONES[tone]} ${className}`}
     >
       {Icon !== undefined && <Icon size={11} aria-hidden />}
@@ -673,12 +673,12 @@ export function DevicePopover({
   view: DeviceView;
   onClose: () => void;
 }) {
-  const { devices } = useServices();
+  const services = useServices();
   // The status reads the addresses anew, and nothing else says that this
   // computer joined another Wi-Fi while the server ran.
   useEffect(() => {
-    void devices.refresh();
-  }, [devices]);
+    void devices.of(services).refresh();
+  }, [services]);
 
   const running = view.dot === 'running' || view.dot === 'slid';
 

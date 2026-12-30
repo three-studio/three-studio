@@ -52,7 +52,7 @@ export type {
 } from './panels/hierarchyContributions';
 export type { ViewState } from './viewport/viewState';
 /* What a module's code is contained under, and the icon it hands the editor. */
-export type { Contribution } from './services/console';
+export type { Contribution, LogLine } from './services/console';
 export type { Icon } from '@three-studio/ui';
 /* How an asset kind shows in the editor. */
 export type { AssetKindView, DropTarget } from './assets/kindView';
@@ -76,6 +76,12 @@ export {
   WINDOW_MENU,
   buildMenu,
 } from './shell/menus';
+/* What Play runs, and so what a game shown elsewhere must. */
+export { readPlayInputs } from './viewport/PlaySession';
+export type { PlayInputs } from './services/play';
+/* What a call to the host said when it failed, and the system's words for its file manager. */
+export { ipcErrorMessage } from './commands/ipcError';
+export { showInFileManagerLabel } from './platform';
 /* What the root makes from them for an editor window, and hands `Root`. */
 export { createEditorServices } from './services/createEditorServices';
 export type { EditorServices } from './services/services';
@@ -84,6 +90,8 @@ export { reloadedSince } from './services/assets';
 /* Moves with the structure of the document shown, never with a value: what a component follows a scene by. */
 export { selectStructureRevision } from './services/documents';
 export { useServices } from './servicesContext';
+/* What a module's own toolbar component asks a command and runs it against. */
+export { useEditorContext } from './useEditorContext';
 /* What a module makes once for each window, beside the kernel's services. */
 export { defineWindowService } from './services/defineWindowService';
 export type { WindowServiceDefinition } from './services/defineWindowService';

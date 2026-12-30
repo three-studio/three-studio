@@ -4,7 +4,6 @@ import { dirname, join } from 'node:path';
 import {
   ASSETS_DIR,
   BUILD_LAYOUT,
-  LAUNCH_SNAPSHOT_VERSION,
   assertDefined,
   decodeBuildManifest,
   decodeJson,
@@ -53,7 +52,7 @@ export async function projectWith(registries: BackendRegistries, files: Readonly
       const { scenes, sceneJson, project: file } = await project.load(null);
       const { id, name } = assertDefined(scenes[0], 'the project’s scene');
       const scene = unwrap(decodeScene(registries, sceneJson), 'Scene file');
-      const snapshot = { version: LAUNCH_SNAPSHOT_VERSION, entry: { id, name, scene }, libraries: new Map(), settings: file.settings } as const;
+      const snapshot = { entry: { id, name, scene }, libraries: new Map(), settings: file.settings } as const;
       return project.prepareLaunch(receiveLaunch(registries, encodeLaunchSnapshot(registries, snapshot)));
     },
   };

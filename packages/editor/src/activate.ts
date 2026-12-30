@@ -28,8 +28,10 @@ import {
 } from './panels/stageItems';
 import type { EditorRegistries, ToolbarItem } from './registries';
 import { BackendChip } from './shell/BackendChip';
+import { devices } from './services/devices';
 import { DeviceButton } from './shell/DeviceButton';
 import { LayoutButton } from './shell/LayoutButton';
+import { liveReload } from './shell/liveReload';
 import { MENU_BAR, MENU_SECTIONS } from './shell/menus';
 import { KERNEL_SETTINGS_CATEGORIES } from './settings/categories';
 import { EngineVersion, SelectionCount } from './shell/StatusBar';
@@ -91,8 +93,7 @@ const TOOLBAR_ITEMS: readonly ToolbarItem[] = [
  * tools, the Hierarchy's decorations and row buttons, its asset kinds' views,
  * and what a window shows of a prefab's instance: its pane, its overlay and its
  * row's icon. Disposing takes them out again. It adds nothing to a scene, draws
- * nothing in the edit view, lays nothing over the running game, and makes no
- * service by registration: a module does.
+ * nothing in the edit view and lays nothing over the running game: a module does.
  */
 export function activateEditor(registries: EditorRegistries): Disposable {
   return combineDisposables([
@@ -103,6 +104,8 @@ export function activateEditor(registries: EditorRegistries): Disposable {
     ...KERNEL_SETTINGS_CATEGORIES.map((category) => registries.settingsCategories.register(category)),
     ...KERNEL_PANELS.map((panel) => registries.panels.register(panel)),
     ...TRANSFORM_TOOLS.map((tool) => registries.tools.register(tool)),
+    registries.windowServices.register(devices),
+    registries.windowServices.register(liveReload),
     registries.panes.register(prefabInstancePane),
     registries.overlays.register(prefabInstanceOverlay),
     registries.icons.register(prefabInstanceIcon),

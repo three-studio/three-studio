@@ -1,6 +1,5 @@
 import {
   ASSET_MANIFEST_VERSION,
-  LAUNCH_SNAPSHOT_VERSION,
   PROJECT_FORMAT_VERSION,
   fixedId,
   type AssetEntry,
@@ -181,7 +180,6 @@ export function eachContributed(visit: Visit): void {
   visit(DEVICE_CHANNELS.launch, {
     args: [
       {
-        version: LAUNCH_SNAPSHOT_VERSION,
         entry: { id: SCENE, name: 'Main', sceneJson: '{}' },
         libraries: { 'sample.tuning': { [ASSET]: '{}' } },
         settings: { 'rendering.shadows': false },

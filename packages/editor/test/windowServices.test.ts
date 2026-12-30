@@ -1,16 +1,17 @@
-import { createEntity, expandPrefabs, fixedId } from '@three-studio/core';
+import { createEntity, expandPrefabs, fixedId, type WindowServiceId } from '@three-studio/core';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createStore } from 'zustand';
 import { currentContext, defineCommand } from '../src/commands/command';
 import { decorateRow, type HierarchyDecoration } from '../src/panels/hierarchyContributions';
 import { buildRows } from '../src/panels/hierarchyRows';
 import { defineWindowService } from '../src/services/defineWindowService';
+import { startServices } from '../src/services/startServices';
 import { contributedStores, watchServices, type EditorServices } from '../src/services/services';
 import type { ReadonlyStore } from '../src/services/store';
 import { buildMenu } from '../src/shell/menus';
 import { sceneWith } from '../../core/test/fixtures';
 import { sampledRegistries } from './registries';
-import { testServices } from './services';
+import { captureConsole, testServices } from './services';
 
 /*
  * What a module gives the window beside the kernel's services: made once per
@@ -115,6 +116,54 @@ describe('a service a module gives the window', () => {
     expect(said).toEqual([expect.stringMatching(/^The window service broken threw.*no lamp oil/s)]);
     expect(() => broken.of(services)).toThrow('broken');
     expect(lamp.of(services).store.getState().lit).toBe(false);
+  });
+
+  it('is started once its window is mounted, and stopped with it', () => {
+    const registries = sampledRegistries();
+    const calls: string[] = [];
+    registries.windowServices.register(
+      defineWindowService({
+        id: fixedId('windowService', 'watcher'),
+        create: () => ({
+          start() {
+            calls.push('start');
+            return () => void calls.push('stop');
+          },
+        }),
+      }),
+    );
+
+    const services = testServices({ registries });
+    expect(calls).toEqual([]);
+    const stop = startServices(registries, services);
+    expect(calls).toEqual(['start']);
+    stop();
+    expect(calls).toEqual(['start', 'stop']);
+  });
+
+  it('starts though another throws as it starts or stops, each said once', () => {
+    const registries = sampledRegistries();
+    const starting = (id: WindowServiceId, start: () => () => void) =>
+      registries.windowServices.register(defineWindowService({ id, create: () => ({ start }) }));
+    starting(fixedId('windowService', 'unstarted'), () => {
+      throw new Error('no window');
+    });
+    starting(fixedId('windowService', 'unstopped'), () => () => {
+      throw new Error('still held');
+    });
+    const last = vi.fn(() => () => {});
+    starting(fixedId('windowService', 'last'), last);
+
+    const services = testServices({ registries });
+    const said = captureConsole(services.console);
+    startServices(registries, services)();
+    startServices(registries, services)();
+
+    expect(last).toHaveBeenCalledTimes(2);
+    expect(said().filter((text) => text.startsWith('The window service'))).toEqual([
+      expect.stringMatching(/^The window service unstarted threw.*no window/s),
+      expect.stringMatching(/^The window service unstopped threw.*still held/s),
+    ]);
   });
 
   it('is followed by an open menu, until it closes', () => {

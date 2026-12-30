@@ -1,8 +1,8 @@
-import { devicesLiveReload, sameData, type CoreRegistries, type LaunchSnapshot } from '@three-studio/core';
-import { relaunchOnDevices } from '../commands/deviceCommands';
-import { launchSnapshot } from '../viewport/PlaySession';
-import { liveReloadState, type DevicesState } from '../services/devices';
-import type { ViewportServices } from '../viewport/viewportServices';
+import { devicesLiveReload, fixedId, sameData, type CoreRegistries, type LaunchSnapshot } from '@three-studio/core';
+import { launchSnapshot, relaunchOnDevices } from '../commands/deviceCommands';
+import { defineWindowService } from '../services/defineWindowService';
+import { devices, liveReloadState, type DevicesState } from '../services/devices';
+import type { EditorServices } from '../services/services';
 
 /*
  * Live reload: every device relaunched a second after the last change made in
@@ -31,7 +31,6 @@ export const LIVE_RELOAD_PAUSE_MS = 1_000;
  */
 export function sameLaunchInputs(a: LaunchSnapshot, b: LaunchSnapshot): boolean {
   return (
-    a.version === b.version &&
     a.entry.id === b.entry.id &&
     a.entry.name === b.entry.name &&
     sameData(a.entry.scene, b.entry.scene) &&
@@ -57,7 +56,7 @@ export interface LiveReloadEnv {
 }
 
 export interface LiveReload {
-  /** Something changed: the pause starts again. */
+  /** Something changed: the pause starts again, while live reload is active. */
   poke: () => void;
   dispose: () => void;
 }
@@ -74,6 +73,10 @@ export interface LiveReload {
  * one sent meanwhile would drop the first; a pause that ends while one is in
  * flight leaves a check for when it settles instead, which relaunches at once
  * if the screen still differs from what was launched.
+ *
+ * No timer is armed while live reload is not active, which is nearly always:
+ * every edit pokes, and a drag pokes at every move. What makes it active pokes
+ * too, so nothing changed meanwhile is missed.
  *
  * Timers are the globals', so that a test can fake them.
  */
@@ -106,7 +109,7 @@ export function createLiveReload(
 
   return {
     poke: () => {
-      if (disposed) return;
+      if (disposed || !env.active()) return;
       if (timer !== null) clearTimeout(timer);
       timer = setTimeout(() => {
         timer = null;
@@ -148,21 +151,22 @@ function isActive(on: boolean, { status, ownLaunch, liveReloadRefused }: Devices
  */
 export function watchLiveReload(
   registries: CoreRegistries,
-  services: ViewportServices,
+  services: EditorServices,
   target: EventTarget = window,
 ): () => void {
-  const { play, devices, settings } = services;
+  const { play, settings } = services;
+  const { store: server } = devices.of(services);
   const on = (): boolean => settings.get(devicesLiveReload);
   const pointers = new Set<number>();
   let dragging = false;
   const held = (): boolean => pointers.size > 0 || dragging;
 
   const live = createLiveReload({
-    active: () => isActive(on(), devices.store.getState()),
+    active: () => isActive(on(), server.getState()),
     held,
     playing: () => play.store.getState().playState !== 'stopped',
     read: () => launchSnapshot(services),
-    launched: () => devices.store.getState().ownLaunch?.snapshot ?? null,
+    launched: () => server.getState().ownLaunch?.snapshot ?? null,
     relaunch: (snapshot) => relaunchOnDevices(registries, services, snapshot),
   });
 
@@ -224,7 +228,7 @@ export function watchLiveReload(
     play.store.subscribe((state, before) => {
       if (state.playState === 'stopped' && before.playState !== 'stopped') poke();
     }),
-    devices.store.subscribe((state, before) => {
+    server.subscribe((state, before) => {
       // A launch from this window become current, a refusal cleared: what is
       // on screen may already differ from what was sent.
       if (isActive(on(), state) && !isActive(on(), before)) poke();
@@ -232,7 +236,7 @@ export function watchLiveReload(
     settings.store.subscribe((state, before) => {
       // Turned on, here or in another window.
       const now = state.application.get(devicesLiveReload);
-      if (now && !before.application.get(devicesLiveReload) && isActive(now, devices.store.getState())) poke();
+      if (now && !before.application.get(devicesLiveReload) && isActive(now, server.getState())) poke();
     }),
   ];
 
@@ -242,6 +246,12 @@ export function watchLiveReload(
     live.dispose();
   };
 }
+
+/** Live reload in each window, from its first render to its last: it listens to the window itself. */
+export const liveReload = defineWindowService({
+  id: fixedId('windowService', 'devices.liveReload'),
+  create: (services, registries) => ({ start: () => watchLiveReload(registries, services) }),
+});
 
 /** A pointer event's id; `0` for an event that carries none. */
 function pointerIdOf(event: Event): number {

@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   BUILD_LAYOUT,
-  LAUNCH_SNAPSHOT_VERSION,
   assertDefined,
   isRecord,
   writeDocument,
@@ -121,7 +120,6 @@ async function launchOf({ project }: Awaited<ReturnType<typeof desk>>) {
   const { scenes, sceneJson } = await project.load(null);
   const { id, name } = assertDefined(scenes[0], 'the project’s scene');
   return {
-    version: LAUNCH_SNAPSHOT_VERSION,
     // Read and written again as JSON, not as a document, whose Maps
     // `JSON.stringify` would write as `{}`.
     entry: { id, name, sceneJson: JSON.stringify(JSON.parse(sceneJson)) },
@@ -193,7 +191,7 @@ describe('a launch', () => {
     expect((await callHost(main.window, DEVICE_CHANNELS.status)).launch).toBeNull();
   });
 
-  it('serves the entry scene exactly as the window wrote it, and refuses a snapshot from before documents were text', async () => {
+  it('serves the entry scene exactly as the window wrote it, and refuses an entry scene that is not text, at its place', async () => {
     const main = await desk();
     main.server();
     const snapshot = await launchOf(main);
@@ -209,9 +207,9 @@ describe('a launch', () => {
     const served = await (await fetch(new URL(build.scenes[0].path, manifestUrl))).text();
     expect(served).toBe(snapshot.entry.sceneJson);
 
-    const before = { ...snapshot, version: 1, entry: { id: snapshot.entry.id, name: snapshot.entry.name, scene: {} } };
+    const before = { ...snapshot, entry: { id: snapshot.entry.id, name: snapshot.entry.name, scene: {} } };
     await expect(main.window.contributed.invoke(DEVICE_CHANNELS.launch.name, [before])).rejects.toThrow(
-      'devices.launch: arguments refused\n[0].version: written in format 1',
+      'devices.launch: arguments refused\n[0].entry.sceneJson: is missing',
     );
   });
 });
