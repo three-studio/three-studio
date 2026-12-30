@@ -2,7 +2,7 @@ import { createComponentForEntity, type EntityTemplate, type Vec3 } from '@three
 import {
   createColliderShape,
   originAboveFeet,
-  rigidbodyType,
+  rigidBodyType,
   type ColliderShape,
   type CombineRule,
 } from '@three-studio/physics/core';
@@ -227,7 +227,7 @@ function coneBody(position: Vec3): EntityTemplate {
   if (mesh?.type !== 'mesh' || mesh.geometry.kind !== 'cylinder') throw new Error('not a cylinder');
   mesh.geometry = { ...mesh.geometry, radiusTop: 0 };
   template.components.push(
-    { ...rigidbodyType.create(), lockRotation: { x: true, y: true, z: true } },
+    { ...rigidBodyType.create(), lockRotation: { x: true, y: true, z: true } },
     createComponentForEntity(registries, 'collider', template.components),
   );
   template.entity.transform.position = position;

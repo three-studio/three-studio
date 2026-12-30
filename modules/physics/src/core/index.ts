@@ -5,8 +5,8 @@ import { PhysicsMaterialImporter } from './importer';
 import { jointType } from './joint';
 import type { JointComponent } from './joint/schema';
 import { physicsMaterialKind } from './kind';
-import { rigidbodyType } from './rigidbody';
-import type { RigidBodyComponent } from './rigidbody/schema';
+import { rigidBodyType } from './rigidBody';
+import type { RigidBodyComponent } from './rigidBody/schema';
 import { physicsGravity, physicsLayers } from './settings';
 
 /*
@@ -17,7 +17,7 @@ import { physicsGravity, physicsLayers } from './settings';
 
 declare module '@three-studio/core' {
   interface ComponentTypes {
-    rigidbody: RigidBodyComponent;
+    rigidBody: RigidBodyComponent;
     collider: ColliderComponent;
     joint: JointComponent;
   }
@@ -26,7 +26,7 @@ declare module '@three-studio/core' {
 /** Registers physics' component types, asset kind, importer and settings. Disposing takes them out again. */
 export function activate(registries: CoreRegistries): Disposable {
   return combineDisposables([
-    registries.components.register(rigidbodyType),
+    registries.components.register(rigidBodyType),
     registries.components.register(colliderType),
     registries.components.register(jointType),
     registries.assetKinds.register(physicsMaterialKind),
@@ -36,7 +36,7 @@ export function activate(registries: CoreRegistries): Disposable {
   ]);
 }
 
-export { colliderType, jointType, physicsGravity, physicsLayers, physicsMaterialKind, rigidbodyType };
+export { colliderType, jointType, physicsGravity, physicsLayers, physicsMaterialKind, rigidBodyType };
 export { bodyOf, collidersOfBody, jointEnds, physicsBodies, type JointEnds } from './bodies';
 export { shapeDrawnBy } from './collider';
 export {
@@ -68,5 +68,5 @@ export {
   type CombineRule,
   type PhysicsMaterialDef,
 } from './physicsMaterial';
-export type { BodyType, RigidBodyComponent } from './rigidbody/schema';
+export type { BodyType, RigidBodyComponent } from './rigidBody/schema';
 export { PHYSICS_CATEGORY } from './settings';

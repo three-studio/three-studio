@@ -17,7 +17,7 @@ const { rows, shown, row, shape } = panesIn(registries, services);
 describe('the water\'s pane', () => {
   const custom: WaterComponent = { ...waterType.create(), sun: { kind: 'custom', direction: [0.70707, 0.70707, 0], color: '#ffffff' } };
   const lamp = createLightEntity('directional');
-  const lit: WaterComponent = { ...waterType.create(), sun: { kind: 'light', entity: lamp.entity.id } };
+  const lit: WaterComponent = { ...waterType.create(), sun: { kind: 'light', entityId: lamp.entity.id } };
 
   it('is what was written by hand, its sun one dropdown and the rows of the sun it holds', () => {
     expect(rows(custom)).toEqual([
@@ -25,8 +25,8 @@ describe('the water\'s pane', () => {
       { path: ['geometry', 'height'], label: 'Height', type: 'number', min: 0.01, step: 0.5 },
       { kind: 'separator' },
       { params: { view: 'asset', assetKind: 'texture' }, path: ['normalMapId'], label: 'Normal map' },
-      { path: ['waterColor'], label: 'Colour' },
-      { path: ['alpha'], label: 'Opacity', type: 'number', min: 0, max: 1, step: 0.01 },
+      { path: ['color'], label: 'Colour' },
+      { path: ['opacity'], label: 'Opacity', type: 'number', min: 0, max: 1, step: 0.01 },
       { path: ['size'], label: 'Ripple scale', type: 'number', min: 0.01, max: 20, step: 0.01 },
       { path: ['speed'], label: 'Speed', type: 'number', min: 0, max: 5, step: 0.05 },
       { path: ['direction'], label: 'Direction', type: 'number', min: 0, max: 360, step: 1 },
@@ -67,7 +67,7 @@ describe('the water\'s pane', () => {
       'custom',
     ]);
     expect(sun.fromModel?.('sky')).toEqual({ kind: 'sky' });
-    expect(sun.fromModel?.(lamp.entity.id)).toEqual({ kind: 'light', entity: lamp.entity.id });
+    expect(sun.fromModel?.(lamp.entity.id)).toEqual({ kind: 'light', entityId: lamp.entity.id });
     // A sun of its own starts from its defaults, whatever it was before.
     expect(sun.fromModel?.('custom')).toEqual({ kind: 'custom', direction: [0.70707, 0.70707, 0], color: '#ffffff' });
   });

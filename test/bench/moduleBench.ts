@@ -76,7 +76,7 @@ export function baseScene(registries: CoreRegistries): EntityTemplate[] {
   sun.entity.transform.position = [8, 12, 6];
   sun.entity.transform.rotation = [(-50 * Math.PI) / 180, (-30 * Math.PI) / 180, 0];
 
-  const camera = createEntity('Camera', [{ ...componentOf(registries, 'camera'), isMain: true }]);
+  const camera = createEntity('Camera', [{ ...componentOf(registries, 'camera'), main: true }]);
   camera.entity.transform.position = [0, 25, 30];
   camera.entity.transform.rotation = [-0.6, 0, 0];
   return [box, sun, camera];

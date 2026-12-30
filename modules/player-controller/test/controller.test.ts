@@ -3,7 +3,7 @@ import {
   colliderType,
   createColliderShape,
   physicsLayers,
-  rigidbodyType,
+  rigidBodyType,
   type ColliderComponent,
 } from '@three-studio/physics/core';
 import { PhysicsWorld } from '@three-studio/physics/runtime';
@@ -120,7 +120,7 @@ async function rigWith(gravity: Vec3, startY: number): Promise<Rig> {
     personCapsule(),
     // What `addComponentWithDependencies` gives a player: the controller writes
     // the transform, so the body must not be solved for.
-    { ...rigidbodyType.create(), bodyType: 'kinematicPosition' as const },
+    { ...rigidBodyType.create(), bodyType: 'kinematic' as const },
   ]);
   player.entity.transform.position = [0, startY, 0];
 

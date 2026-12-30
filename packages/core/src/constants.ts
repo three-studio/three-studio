@@ -90,7 +90,10 @@ export const ENGINE_VERSION = '0.6.0';
  * `this.physics.body`, `joint` and `createCharacterController` take the entity
  * or its id. And `wait` and `repeat` count the seconds of the game, handed
  * first: `this.wait(0.5, () => …)`, where they took the page's milliseconds
- * after what to do. The old call throws, and says so.
+ * after what to do. The old call throws, and says so. A component is read under
+ * the names scenes 12 give it: `getComponent('rigidbody')` finds nothing, and
+ * is told so once; a field's old name reads `undefined`, which only the
+ * typings mark.
  */
 export const SCRIPT_API_VERSION = 6;
 
@@ -135,6 +138,14 @@ export const SCRIPT_API_VERSION = 6;
  * the file, and a table with no version, or a version with no table, refuses
  * it too. Only the tables that hold a component are written, where every type
  * of the build that wrote it had one.
+ *
+ * And its names are put right, once, since from 1.0.0 none changes. A field
+ * that takes an asset or an entity ends in `Id`: a material's nine image slots
+ * (`colorMapId`), the body a joint is held to (`connectedEntityId`), the light
+ * a water surface is lit by (`sun.entityId`). A flag no longer says *is*: a
+ * camera's `main`, a collider's `sensor`. A water surface has a `color` and an
+ * `opacity`, as a material has. A rigid body is a `rigidBody`, and its
+ * `kinematic` type no longer names an engine's.
  */
 export const SCENE_FORMAT_VERSION = 12;
 
@@ -178,5 +189,6 @@ export const PREFAB_FORMAT_VERSION = 9;
  *
  * And the asset sidecars are format 4 (`ASSET_META_VERSION`): each records its
  * kind's version, and its settings are read by their kind's schema, strictly.
+ * A material's file is at 2, its image slots named as a scene's are.
  */
 export const PROJECT_FORMAT_VERSION = 4;

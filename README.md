@@ -65,7 +65,7 @@ thing as a static web build** that runs in any browser.
 - **Prefabs**: make, instance, override per-instance, unpack.
 
 ### Components
-`mesh` · `model` · `water` · `camera` · `light` · `collider` · `rigidbody` · `script` ·
+`mesh` · `model` · `water` · `camera` · `light` · `collider` · `rigidBody` · `script` ·
 `audioSource` · `audioListener` · `playerController` · `prefabInstance` · material assets
 
 The Inspector is generated from a component's declared schema (Tweakpane), including asset pickers

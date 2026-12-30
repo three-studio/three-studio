@@ -77,7 +77,7 @@ describe('the cameras of a scene', () => {
     for (const camera of [first, second]) {
       const component = camera.components[0];
       if (component?.type !== 'camera') throw new Error('A camera entity holds a camera.');
-      component.isMain = true;
+      component.main = true;
     }
     const rig = await worldRigOn(gameRegistries())([plain, first, second, createLightEntity('directional')]);
 

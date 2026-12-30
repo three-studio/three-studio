@@ -20,8 +20,8 @@ export const waterSchema = {
     },
   },
   normalMapId: { type: 'asset', label: 'Normal map', kind: 'texture', separatorBefore: true },
-  waterColor: { type: 'color', label: 'Colour', default: '#7f7f7f' },
-  alpha: { type: 'number', label: 'Opacity', default: 1, min: 0, max: 1, step: 0.01 },
+  color: { type: 'color', label: 'Colour', default: '#7f7f7f' },
+  opacity: { type: 'number', label: 'Opacity', default: 1, min: 0, max: 1, step: 0.01 },
   /*
    * Spatial, not temporal: it scales the world position the noise is read at,
    * so larger is choppier rather than faster. Labelled for what it does, since
@@ -53,7 +53,7 @@ export const waterSchema = {
     variants: {
       sky: { label: 'Sky (scene sun)', fields: {} },
       // The light is picked in the one dropdown the type's pane draws for the sun.
-      light: { label: 'Light', fields: { entity: { type: 'entity', label: 'Light', shown: false } } },
+      light: { label: 'Light', fields: { entityId: { type: 'entity', label: 'Light', shown: false } } },
       custom: {
         label: 'Custom',
         fields: {

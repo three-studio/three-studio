@@ -115,7 +115,7 @@ describe('a joint', () => {
     const anchor = new Vector3(-1, 0, 0).applyQuaternion(unturn);
     const axis = new Vector3(0, 0, 1).applyQuaternion(unturn);
     withJoint(ball, {
-      connectedEntity: frame.entity.id,
+      connectedEntityId: frame.entity.id,
       anchor: anchor.toArray(),
       motion: hinge(axis.toArray()),
     });
@@ -135,7 +135,7 @@ describe('a joint', () => {
     const rail = block([0, 3, 0], [0.5, 0.5, 0.5]);
     rail.entity.transform.rotation = [(20 * Math.PI) / 180, 0, 0];
     const box = withJoint(withBody('box', [2, 3, 1], { interpolate: false }), {
-      connectedEntity: rail.entity.id,
+      connectedEntityId: rail.entity.id,
       motion: slider([1, 1, 0]),
     });
     const rig = await physicsRig([rail, box]);
@@ -156,7 +156,7 @@ describe('a joint', () => {
   it('a fixed joint holds two bodies as one', async () => {
     const first = withBody('box', [0, 2, 0], { gravityScale: 0, interpolate: false });
     const second = withJoint(withBody('box', [1.5, 2, 0], { gravityScale: 0, interpolate: false }), {
-      connectedEntity: first.entity.id,
+      connectedEntityId: first.entity.id,
       motion: createJointMotion('fixed'),
     });
     const rig = await physicsRig([first, second]);
@@ -229,7 +229,7 @@ describe('a joint', () => {
     // these two drifted 1.7 cm apart each, and were heard touching.
     const first = withBody('box', [0, 2, 0], { gravityScale: 0, interpolate: false });
     const second = withJoint(withBody('box', [0.6, 2, 0], { gravityScale: 0, interpolate: false }), {
-      connectedEntity: first.entity.id,
+      connectedEntityId: first.entity.id,
       motion: createJointMotion('fixed'),
     });
     const rig = await physicsRig([first, second]);
@@ -260,7 +260,7 @@ describe('a joint', () => {
     const rail = block([0, 3, 0], [0.5, 0.5, 0.5]);
     rail.entity.transform.rotation = [(20 * Math.PI) / 180, 0, 0];
     const box = withJoint(withBody('box', [2, 3, 1], { interpolate: false }), {
-      connectedEntity: rail.entity.id,
+      connectedEntityId: rail.entity.id,
       motion: slider([1, 1, 0], { enabled: true, min: -1, max: 0.5 }),
     });
     const rig = await physicsRig([rail, box]);
@@ -314,7 +314,7 @@ describe('a joint', () => {
   it('two bodies whose joint enables collision push each other apart', async () => {
     const first = withBody('box', [0, 2, 0], { gravityScale: 0, interpolate: false });
     const second = withJoint(withBody('box', [0.6, 2, 0], { gravityScale: 0, interpolate: false }), {
-      connectedEntity: first.entity.id,
+      connectedEntityId: first.entity.id,
       motion: createJointMotion('fixed'),
       enableCollision: true,
     });
@@ -358,7 +358,7 @@ describe('a joint', () => {
     const rail = block([0, 3, 0], [0.5, 0.5, 0.5]);
     rail.entity.transform.rotation = [(20 * Math.PI) / 180, 0, 0];
     const box = withJoint(withBody('box', [2, 3, 1], { interpolate: false }), {
-      connectedEntity: rail.entity.id,
+      connectedEntityId: rail.entity.id,
       motion: slider([1, 1, 0], { enabled: true, min: -1, max: 0.5 }),
     });
     const rig = await physicsRig([rail, box]);
@@ -402,7 +402,7 @@ describe('a joint', () => {
   it('a Fixed joint has no motor', async () => {
     const first = withBody('box', [0, 2, 0]);
     const second = withJoint(withBody('box', [1.5, 2, 0]), {
-      connectedEntity: first.entity.id,
+      connectedEntityId: first.entity.id,
       motion: createJointMotion('fixed'),
     });
     const rig = await physicsRig([first, second]);
@@ -436,13 +436,13 @@ describe('a joint', () => {
     const rail = block([0, 3, 0], [0.5, 0.5, 0.5]);
     rail.entity.transform.rotation = [0.25, 0, 0];
     const sliding = withJoint(withBody('box', [2, 3, 1]), {
-      connectedEntity: rail.entity.id,
+      connectedEntityId: rail.entity.id,
       motion: slider([1, 1, 0]),
     });
     const first = withBody('box', [0, 6, 0]);
     first.entity.transform.rotation = [0, 0.5, 0];
     const welded = withJoint(withBody('box', [1.5, 6, 0]), {
-      connectedEntity: first.entity.id,
+      connectedEntityId: first.entity.id,
       motion: createJointMotion('fixed'),
     });
     const bag = withJoint(withBody('sphere', [-3, 3, 0]), { motion: spring(100, 5) });

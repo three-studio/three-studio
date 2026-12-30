@@ -13,6 +13,7 @@ import {
   findComponent,
   fixedId,
   importerForFile,
+  prefabKind,
   readDocument,
   serializeScene,
   stableJson,
@@ -45,7 +46,7 @@ import {
   type GeometryKind,
 } from '@three-studio/render3d/core';
 import { describe, expect, it } from 'vitest';
-import { sceneWith } from '../../../packages/core/test/fixtures';
+import { prefabWith, sceneWith } from '../../../packages/core/test/fixtures';
 import { gameRegistries } from './registries';
 
 const registries = gameRegistries();
@@ -276,7 +277,7 @@ describe('colliderGeometry', () => {
     expect(build('hull', 'dynamic')).toBe('hull');
     expect(build('parts', 'dynamic')).toBe('parts');
     expect(build('triangles', 'fixed')).toBe('triangles');
-    expect(build('triangles', 'kinematicPosition')).toBe('triangles');
+    expect(build('triangles', 'kinematic')).toBe('triangles');
     expect(build('triangles')).toBe('triangles');
   });
 
@@ -451,7 +452,7 @@ describe('a collider', () => {
       id: expect.any(String),
       type: 'collider',
       shape: { kind: 'box', ...SHAPES.box },
-      isSensor: false,
+      sensor: false,
       layer: 'default',
       materialId: null,
       material: { friction: 0.7, frictionCombine: 'average', restitution: 0, restitutionCombine: 'average' },
@@ -473,7 +474,7 @@ describe('a collider', () => {
       shape: { ...createColliderShape('capsule'), rotation: [0.5, 0, 0] },
       materialId: ice,
       layer: 'ghost',
-      isSensor: true,
+      sensor: true,
     } satisfies ComponentDoc;
     const template = createEntity('Pill', [collider]);
     const json = serializeScene(registries, sceneWith([template]));
@@ -497,6 +498,21 @@ describe('a collider', () => {
 
     stored.shape = { kind: 'mesh', build: 'voxels' };
     expect(refusal).toThrow(`${where}.shape.build: expected one of "triangles", "hull", "parts"`);
+  });
+
+  it('refuses a prefab whose collider says sensor under the name it no longer has, naming both', () => {
+    const gate = createEntity('Gate', [colliderType.create()]);
+    const file = JSON.parse(writeDocument(registries, prefabKind, prefabWith('Gate', [gate], gate.entity.id)));
+    const [id] = Object.keys(file.components.collider[gate.entity.id]);
+    const { sensor, ...older } = file.components.collider[gate.entity.id][id ?? ''];
+    file.components.collider[gate.entity.id][id ?? ''] = { ...older, isSensor: sensor };
+
+    const read = readDocument(registries, prefabKind, JSON.stringify(file), fixedId('asset', 'gate'));
+    const where = `components.collider.${gate.entity.id}.${id}`;
+    expect(read.ok ? [] : read.diagnostics.map(({ path, message }) => `${path.join('.')}: ${message}`)).toEqual([
+      `${where}.sensor: is missing`,
+      `${where}.isSensor: is no field this build reads`,
+    ]);
   });
 
   it('is guessed from the primitive it joins, as it was', () => {

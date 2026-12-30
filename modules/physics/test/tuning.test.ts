@@ -136,7 +136,7 @@ describe('a body tuned while running', () => {
     const ball = withBody('sphere', [0, 2, 0], { mass: 2, gravityScale: 0 });
     const rig = await physicsRig([ball]);
 
-    tune(rig, ball.entity.id, { ...componentOf(ball, 'rigidbody'), mass: 4 });
+    tune(rig, ball.entity.id, { ...componentOf(ball, 'rigidBody'), mass: 4 });
 
     const body = rig.body(ball.entity.id);
     expect(Math.abs(body.mass - 4)).toBeLessThan(1e-6);
@@ -146,10 +146,10 @@ describe('a body tuned while running', () => {
 
   it('a body whose only collider was a sensor weighs its mass once that collider is tuned solid', async () => {
     const ball = withBody('sphere', [0, 2, 0], { mass: 2, gravityScale: 0 });
-    colliderOf(ball).isSensor = true;
+    colliderOf(ball).sensor = true;
     const rig = await physicsRig([ball]);
 
-    tune(rig, ball.entity.id, { ...colliderOf(ball), isSensor: false });
+    tune(rig, ball.entity.id, { ...colliderOf(ball), sensor: false });
 
     // Not its colliders' share on top of the mass a sensor alone carried whole.
     expect(Math.abs(rig.body(ball.entity.id).mass - 2)).toBeLessThan(1e-6);
@@ -161,20 +161,20 @@ describe('a body tuned while running', () => {
     rig.run(3);
     const rested = rig.solved(ball.entity.id).position.y;
 
-    tune(rig, ball.entity.id, { ...componentOf(ball, 'rigidbody'), gravityScale: -1 });
+    tune(rig, ball.entity.id, { ...componentOf(ball, 'rigidBody'), gravityScale: -1 });
     rig.run(1);
 
     expect(rig.solved(ball.entity.id).position.y - rested).toBeGreaterThan(4);
   });
 
   it('a body tuned from Kinematic to Dynamic falls, and one tuned to Fixed stops where it is', async () => {
-    const crate = withBody('box', [3, 3, 0], { bodyType: 'kinematicPosition' });
+    const crate = withBody('box', [3, 3, 0], { bodyType: 'kinematic' });
     const ball = withBody('sphere', [0, 10, 0]);
     const rig = await physicsRig([ground(), crate, ball]);
 
-    tune(rig, crate.entity.id, { ...componentOf(crate, 'rigidbody'), bodyType: 'dynamic' });
+    tune(rig, crate.entity.id, { ...componentOf(crate, 'rigidBody'), bodyType: 'dynamic' });
     rig.run(0.5);
-    tune(rig, ball.entity.id, { ...componentOf(ball, 'rigidbody'), bodyType: 'fixed' });
+    tune(rig, ball.entity.id, { ...componentOf(ball, 'rigidBody'), bodyType: 'fixed' });
     const stopped = rig.solved(ball.entity.id).position;
     rig.run(1);
 
@@ -194,8 +194,8 @@ describe('a body tuned while running', () => {
     ball.entity.transform.scale = [0.2, 0.2, 0.2];
     const rig = await physicsRig([ground(), torus, ball]);
 
-    tune(rig, torus.entity.id, { ...componentOf(torus, 'rigidbody'), bodyType: 'dynamic' });
-    tune(rig, ball.entity.id, { ...componentOf(ball, 'rigidbody'), gravityScale: 1 });
+    tune(rig, torus.entity.id, { ...componentOf(torus, 'rigidBody'), bodyType: 'dynamic' });
+    tune(rig, ball.entity.id, { ...componentOf(ball, 'rigidBody'), gravityScale: 1 });
     rig.run(2);
 
     // The hull's top is at 0.3; through the triangles it reached the ground, at 0.1.
@@ -207,7 +207,7 @@ describe('a body tuned while running', () => {
     const rig = await physicsRig([ball]);
     rig.run(0.5);
 
-    tune(rig, ball.entity.id, { ...componentOf(ball, 'rigidbody'), lockPosition: { x: false, y: true, z: false } });
+    tune(rig, ball.entity.id, { ...componentOf(ball, 'rigidBody'), lockPosition: { x: false, y: true, z: false } });
     const held = rig.solved(ball.entity.id).position.y;
     rig.run(1);
 
@@ -254,7 +254,7 @@ describe('a collider tuned while running', () => {
     rig.run(2);
     heard(rig, ball).length = 0;
 
-    tune(rig, floor.entity.id, { ...colliderOf(floor), isSensor: true });
+    tune(rig, floor.entity.id, { ...colliderOf(floor), sensor: true });
     rig.run(1);
 
     expect(rig.solved(ball.entity.id).position.y).toBeLessThan(-1);
@@ -387,10 +387,10 @@ describe('a joint tuned while running', () => {
       anchor: [0, 0.5, 0],
       motion: hinge([0, 0, 1]),
     });
-    const sled = withScript(withBody('box', [2, 2, 0], { bodyType: 'kinematicPosition' }), Glide);
+    const sled = withScript(withBody('box', [2, 2, 0], { bodyType: 'kinematic' }), Glide);
     const rig = await physicsRig([box, sled]);
 
-    tune(rig, box.entity.id, { ...componentOf(box, 'joint'), connectedEntity: sled.entity.id });
+    tune(rig, box.entity.id, { ...componentOf(box, 'joint'), connectedEntityId: sled.entity.id });
     rig.run(1);
 
     expect(rig.solved(box.entity.id).position.x).toBeGreaterThan(1.5);
@@ -400,7 +400,7 @@ describe('a joint tuned while running', () => {
     const hook = block([0, 3, 0], [0.2, 0.2, 0.2]);
     const box = withJoint(withBody('box', [0, 2, 0], { interpolate: false, linearDamping: 2 }), {
       anchor: [0, 1, 0],
-      connectedEntity: fixedId('entity', 'gone'),
+      connectedEntityId: fixedId('entity', 'gone'),
       motion: hinge([0, 0, 1]),
     });
     const rig = await physicsRig([hook, box]);
@@ -408,7 +408,7 @@ describe('a joint tuned while running', () => {
     rig.run(0.5);
     expect(rig.solved(box.entity.id).position.y).toBeLessThan(1.5);
 
-    tune(rig, box.entity.id, { ...componentOf(box, 'joint'), connectedEntity: hook.entity.id });
+    tune(rig, box.entity.id, { ...componentOf(box, 'joint'), connectedEntityId: hook.entity.id });
     expect(jointOf(rig, box)).not.toBeNull();
     rig.run(3);
 
@@ -459,7 +459,7 @@ describe('a joint tuned while running', () => {
     const rail = block([0, 3, 0], [0.5, 0.5, 0.5]);
     rail.entity.transform.rotation = [degrees(20), 0, 0];
     const box = withJoint(withBody('box', [2, 3, 1], { interpolate: false }), {
-      connectedEntity: rail.entity.id,
+      connectedEntityId: rail.entity.id,
       motion: hinge([1, 1, 0]),
     });
     const rig = await physicsRig([rail, box]);
@@ -487,7 +487,7 @@ describe('a tune the world cannot take', () => {
     rig.run(1);
     const rested = rig.solved(ball.entity.id).position;
 
-    expect(rig.world.putComponent(fixedId('entity', 'nobody'), { ...colliderOf(floor), isSensor: true })).toBe(false);
+    expect(rig.world.putComponent(fixedId('entity', 'nobody'), { ...colliderOf(floor), sensor: true })).toBe(false);
     rig.world.reconcile();
     rig.run(1);
 
@@ -505,7 +505,7 @@ describe('a tune the world cannot take', () => {
     });
     onTestFinished(() => off.dispose());
 
-    expect(off.putComponent(ball.entity.id, { ...componentOf(ball, 'rigidbody'), mass: 4 })).toBe(true);
+    expect(off.putComponent(ball.entity.id, { ...componentOf(ball, 'rigidBody'), mass: 4 })).toBe(true);
     off.setAssetValues(GRIP, ice);
     off.reconcile();
 

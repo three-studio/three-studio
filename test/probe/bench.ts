@@ -8,7 +8,7 @@ const TAPE = fixedId('asset', 'tape');
 
 /** Signs that turn, each holding the one tape: read once, and given back by the last. */
 export const bench: ModuleBench = {
-  unit: (index) => onGrid(createEntity('Sign', [{ ...probeSignType.create(), tape: TAPE }]), index, 1.5),
+  unit: (index) => onGrid(createEntity('Sign', [{ ...probeSignType.create(), tapeId: TAPE }]), index, 1.5),
   count: { node: 1000, app: 100 },
   settleFrames: 1,
   bytesPerFrame: 64,

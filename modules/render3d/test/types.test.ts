@@ -45,7 +45,7 @@ samples.activate(registries);
  */
 
 /** What every new camera held before its type was a schema, but its id. */
-const CAMERA = { type: 'camera', projection: 'perspective', fov: 60, near: 0.1, far: 2000, frustumSize: 10, isMain: false } as const;
+const CAMERA = { type: 'camera', projection: 'perspective', fov: 60, near: 0.1, far: 2000, frustumSize: 10, main: false } as const;
 
 /** A light of each kind, as `createLight` made it: the kind decides its intensity and whether it casts. */
 const LIGHTS: readonly [LightKind, number, boolean][] = [
@@ -106,7 +106,7 @@ describe('a new component of a type described by its fields', () => {
 /** A scene holding a camera and a light, every field away from its default. */
 function heldScene(): { json: string; held: ComponentDoc[]; entityId: EntityId } {
   const held: ComponentDoc[] = [
-    { ...createCamera('orthographic'), fov: 45, frustumSize: 7, isMain: true },
+    { ...createCamera('orthographic'), fov: 45, frustumSize: 7, main: true },
     {
       ...createLight('projector'),
       mapId: fixedId('asset', 'cookie'),
@@ -145,6 +145,18 @@ describe('a component of a type described by its fields, through a file', () => 
       );
     },
   );
+
+  it('refuses its scene when a camera says main under the name it no longer has, naming both', () => {
+    const { json, entityId } = heldScene();
+    const file = JSON.parse(json);
+    const [cameraId] = Object.keys(file.components.camera[entityId]);
+    const { main, ...older } = file.components.camera[entityId][cameraId ?? ''];
+    file.components.camera[entityId][cameraId ?? ''] = { ...older, isMain: main };
+
+    const refusal = (): unknown => unwrap(decodeScene(registries, JSON.stringify(file)), 'Scene file');
+    expect(refusal).toThrow(`components.camera.${entityId}.${cameraId}.main: is missing`);
+    expect(refusal).toThrow(`components.camera.${entityId}.${cameraId}.isMain: is no field this build reads`);
+  });
 
   it('refuses a nested field where it sits: a light\'s shadow', () => {
     const { json, entityId } = heldScene();
@@ -205,18 +217,18 @@ const MATERIAL = {
   transparent: false,
   wireframe: false,
   side: 'front',
-  colorMap: null,
-  normalMap: null,
+  colorMapId: null,
+  normalMapId: null,
   normalScale: 1,
-  bumpMap: null,
+  bumpMapId: null,
   bumpScale: 1,
-  roughnessMap: null,
-  metalnessMap: null,
-  emissiveMap: null,
-  aoMap: null,
+  roughnessMapId: null,
+  metalnessMapId: null,
+  emissiveMapId: null,
+  aoMapId: null,
   aoIntensity: 1,
-  alphaMap: null,
-  displacementMap: null,
+  alphaMapId: null,
+  displacementMapId: null,
   displacementScale: 0.1,
   displacementBias: 0,
   tiling: [1, 1],
@@ -256,7 +268,7 @@ describe('a mesh', () => {
     const mesh = {
       ...meshType.create(),
       materialId: shared,
-      material: { ...createMaterial(), colorMap: color, aoMap: ao, displacementMap: height },
+      material: { ...createMaterial(), colorMapId: color, aoMapId: ao, displacementMapId: height },
     };
 
     expect(componentAssets(registries, mesh)).toEqual([shared, color, null, null, null, null, null, ao, null, height]);

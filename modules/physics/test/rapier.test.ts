@@ -32,7 +32,7 @@ afterAll(takeTheBrowserBack);
 function hanging(hook: EntityTemplate): EntityTemplate {
   return withJoint(withBody('box', [0, 2, 0]), {
     anchor: [0, 1, 0],
-    connectedEntity: hook.entity.id,
+    connectedEntityId: hook.entity.id,
     motion: { ...createJointMotion('hinge'), axis: [0, 0, 1] },
   });
 }

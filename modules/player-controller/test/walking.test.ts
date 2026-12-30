@@ -1,5 +1,5 @@
 import { createComponentId } from '@three-studio/core';
-import { createDefaultLayer, physicsLayers, rigidbodyType, type CollisionLayer } from '@three-studio/physics/core';
+import { createDefaultLayer, physicsLayers, rigidBodyType, type CollisionLayer } from '@three-studio/physics/core';
 import { physicsOf } from '@three-studio/physics/runtime';
 import { Behaviour } from '@three-studio/runtime';
 import { Vector3 } from 'three/webgpu';
@@ -92,7 +92,7 @@ describe('a player walking', () => {
     const rig = await physicsRig([ground(), walker]);
     rig.run(0.5);
 
-    rig.world.putComponent(walker.entity.id, { ...componentOf(walker, 'rigidbody'), bodyType: 'dynamic' });
+    rig.world.putComponent(walker.entity.id, { ...componentOf(walker, 'rigidBody'), bodyType: 'dynamic' });
     rig.world.reconcile();
     const from = rig.drawn(walker.entity.id).position;
     rig.press('KeyW');
@@ -106,7 +106,7 @@ describe('a player walking', () => {
     // and again, then gave up: a player walked 0.4 m of the 9 it walked on a
     // fixed floor, and sank into it.
     const floor = block([0, -0.25, 0], [40, 0.5, 40]);
-    floor.components.push({ ...rigidbodyType.create(), bodyType: 'kinematicPosition' });
+    floor.components.push({ ...rigidBodyType.create(), bodyType: 'kinematic' });
     const walker = player([0, 1, 0]);
     const rig = await physicsRig([floor, walker]);
 

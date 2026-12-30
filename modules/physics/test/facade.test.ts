@@ -1,5 +1,5 @@
 import { createEntity, createPrefabDoc, fixedId, prefabKind, setComponentsOf } from '@three-studio/core';
-import { colliderType, createColliderShape, rigidbodyType } from '@three-studio/physics/core';
+import { colliderType, createColliderShape, rigidBodyType } from '@three-studio/physics/core';
 import { createMeshEntity } from '@three-studio/render3d/core';
 import * as scriptingCore from '@three-studio/scripting/core';
 import * as scriptingRuntime from '@three-studio/scripting/runtime';
@@ -36,7 +36,7 @@ export default class Falls extends Behaviour {
   onUpdate(): void {
     this.frames += 1;
     this.transform.getWorldPosition(this.where);
-    if (this.frames === 1) this.log('rigidbody', this.entity.getComponent('rigidbody')?.bodyType);
+    if (this.frames === 1) this.log('rigidBody', this.entity.getComponent('rigidBody')?.bodyType);
     if (this.frames === 5) this.placed = this.world.instantiate(this.crate, { position: { x: 4, y: 5, z: 0 } });
     if (this.frames === 120) this.log('landed', this.where.y < 1, this.placed?.alive);
   }
@@ -53,7 +53,7 @@ describe('a script on physics’ part of the façade', () => {
 
     const CRATE = fixedId('asset', 'crate');
     const crate = createMeshEntity('box');
-    crate.components.push(rigidbodyType.create(), colliderType.createFor(crate.components));
+    crate.components.push(rigidBodyType.create(), colliderType.createFor(crate.components));
     const prefab = { ...createPrefabDoc('Crate', [crate.entity], crate.entity.id), id: CRATE };
     setComponentsOf(prefab, crate.entity.id, crate.components);
 
@@ -65,7 +65,7 @@ describe('a script on physics’ part of the façade', () => {
     hero.entity.name = 'Hero';
     hero.entity.transform.position = [0, 3, 0];
     hero.components.push(
-      rigidbodyType.create(),
+      rigidBodyType.create(),
       colliderType.createFor(hero.components),
       { ...scriptingCore.scriptType.create(), assetId: idOf('Falls'), props: { crate: CRATE } },
     );
@@ -76,7 +76,7 @@ describe('a script on physics’ part of the façade', () => {
       libraries: new Map([held(prefabKind, new Map([[CRATE, prefab]]))]),
     });
 
-    expect(logged).toEqual(['[Hero] start Hero true', '[Hero] rigidbody dynamic', '[Hero] landed true true']);
+    expect(logged).toEqual(['[Hero] start Hero true', '[Hero] rigidBody dynamic', '[Hero] landed true true']);
     expect(warnings).toEqual([]);
   });
 });

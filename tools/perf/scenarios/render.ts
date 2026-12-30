@@ -75,7 +75,7 @@ async function mainCameraPose(projectPath: string): Promise<CameraPose> {
   for (const entityId of entitiesWith(scene, 'camera')) {
     const camera = findComponent(scene, entityId, 'camera');
     const entity = scene.entities.get(entityId);
-    if (camera?.isMain === true && entity) {
+    if (camera?.main === true && entity) {
       return { position: entity.transform.position, rotation: entity.transform.rotation, fov: camera.fov };
     }
   }

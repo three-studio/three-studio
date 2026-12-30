@@ -75,7 +75,7 @@ export function activate(registries: BackendRegistries): Disposable {
         const project = host.project();
         const path = `assets/${folder === '' ? 'probe-notes' : folder}/${name}.probe-note.json`;
         const file = resolveInside(project.path, path);
-        const contents = writeDocument(host.registries, probeNoteKind, { text, tape: null });
+        const contents = writeDocument(host.registries, probeNoteKind, { text, tapeId: null });
         // In its turn among whatever writes there: every window hears of the note.
         await project.writeAssets(async () => {
           await mkdir(dirname(file), { recursive: true });

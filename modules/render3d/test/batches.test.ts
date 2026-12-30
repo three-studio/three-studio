@@ -242,7 +242,7 @@ describe('what a batch has to notice', () => {
     // The asset id does not change, so neither does `batchKey` — and the meshes
     // survive every patch, so the group looks identical. Nothing in the regroup
     // could see this but the material itself.
-    const textured: MaterialDef = { ...flat, colorMap: fixedId('asset', 'gravel') };
+    const textured: MaterialDef = { ...flat, colorMapId: fixedId('asset', 'gravel') };
     binder.setLibraries(materials([[ROCK, textured]]));
 
     // The old material is in the retire queue by now, and `beginFrame` will free

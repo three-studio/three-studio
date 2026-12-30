@@ -1,5 +1,5 @@
 import { createEntity } from '@three-studio/core';
-import { rigidbodyType } from '@three-studio/physics/core';
+import { rigidBodyType } from '@three-studio/physics/core';
 import { physicsOf } from '@three-studio/physics/runtime';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ground, physicsRig, standInForTheBrowser, takeTheBrowserBack, withBody } from './rig';
@@ -35,7 +35,7 @@ describe('a body’s mass', () => {
   });
 
   it('makes a Rigid Body with nothing to weigh fall all the same', async () => {
-    const empty = createEntity('Empty', [rigidbodyType.create()]);
+    const empty = createEntity('Empty', [rigidBodyType.create()]);
     empty.entity.transform.position = [0, 3, 0];
     const rig = await physicsRig([empty]);
 

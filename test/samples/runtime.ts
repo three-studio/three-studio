@@ -97,14 +97,14 @@ interface EyeHandle extends SystemHandle {
 }
 
 class EyeSystem extends ComponentSystem<EyeComponent, EyeHandle> {
-  mount(entityId: EntityId, { isMain }: EyeComponent, ctx: SystemContext): EyeHandle {
+  mount(entityId: EntityId, { main }: EyeComponent, ctx: SystemContext): EyeHandle {
     const camera = new PerspectiveCamera();
     camera.userData[ENTITY_ID_KEY] = entityId;
-    return { objects: [camera], claim: ctx.cameras.claim(camera, isMain ? CAMERA_PRIORITY.main : CAMERA_PRIORITY.authored) };
+    return { objects: [camera], claim: ctx.cameras.claim(camera, main ? CAMERA_PRIORITY.main : CAMERA_PRIORITY.authored) };
   }
 
   patch(handle: EyeHandle, previous: EyeComponent, next: EyeComponent): EyeHandle | 'remount' {
-    return next.isMain === previous.isMain ? handle : 'remount';
+    return next.main === previous.main ? handle : 'remount';
   }
 
   unmount({ claim }: EyeHandle): void {

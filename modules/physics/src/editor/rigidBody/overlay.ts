@@ -11,4 +11,4 @@ const marker: EntityMarker | null = null;
 
 const helper = null;
 
-export const overlay: EntityOverlay = { id: 'rigidbody', drawsGeometry, marker, helper };
+export const overlay: EntityOverlay = { id: 'rigidBody', drawsGeometry, marker, helper };

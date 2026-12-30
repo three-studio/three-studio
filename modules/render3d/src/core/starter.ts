@@ -28,7 +28,7 @@ export const starter = defineStarter({
 
     const camera = createCameraEntity();
     for (const component of camera.components) {
-      if (component.type === 'camera') component.isMain = true;
+      if (component.type === 'camera') component.main = true;
     }
     return [ground, createLightEntity('directional'), createLightEntity('hemisphere'), camera];
   },

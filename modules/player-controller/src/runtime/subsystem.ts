@@ -51,7 +51,7 @@ function playerProblems(world: World): readonly string[] {
   const solid = bodies.flatMap(([bodyId, carried]) =>
     carried
       .flatMap((entityId) => findComponents(scene, entityId, 'collider'))
-      .filter((collider) => !collider.isSensor)
+      .filter((collider) => !collider.sensor)
       .map(({ layer }) => ({ bodyId, layer })),
   );
   for (const entityId of players) {

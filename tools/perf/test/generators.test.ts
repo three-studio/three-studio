@@ -103,7 +103,7 @@ async function startScene(projectPath: string): Promise<SceneDoc> {
 function bodyOf(components: readonly ComponentDoc[]): string {
   return components
     .map((component) => {
-      if (component.type === 'rigidbody') return `rigidbody ${component.bodyType}`;
+      if (component.type === 'rigidBody') return `rigidBody ${component.bodyType}`;
       if (component.type === 'collider') return `collider ${component.shape.kind}`;
       return component.type;
     })
@@ -120,7 +120,7 @@ describe('the full-size recipes, counted without encoding a byte', () => {
     const scene = bodyScene(RENDER);
     expect(entityCount(scene)).toBe(3005);
     const held = [...scene.entities.values()].map((entity) => bodyOf(componentsOf(registries, scene, entity.id)));
-    expect(held.filter((types) => /rigidbody|collider/.test(types))).toEqual(['collider box, mesh, rigidbody dynamic']);
+    expect(held.filter((types) => /rigidBody|collider/.test(types))).toEqual(['collider box, mesh, rigidBody dynamic']);
   });
 
   it('large has 10 003 entities', () => {
@@ -152,7 +152,7 @@ describe('the full-size recipes, counted without encoding a byte', () => {
     const boxes = [...scene.entities.values()].filter((entity) => entity.name.startsWith('Box '));
     expect(boxes).toHaveLength(1000);
     expect(new Set(boxes.map((box) => bodyOf(componentsOf(registries, scene, box.id))))).toEqual(
-      new Set(['collider box, mesh, rigidbody dynamic, script']),
+      new Set(['collider box, mesh, rigidBody dynamic, script']),
     );
     const spawner = [...scene.entities.values()].find((entity) => entity.name === 'Spawner');
     const script = spawner && findComponent(scene, spawner.id, 'script');
@@ -337,6 +337,6 @@ describe('each recipe at a reduced size, opened by the app', () => {
     if (!crate) throw new Error('the Crate prefab is not the one the project lists');
     expect(crate.name).toBe('Crate');
     expect(crate.entities.size).toBe(1);
-    expect(bodyOf(componentsOf(registries, crate, crate.root))).toBe('collider box, mesh, rigidbody dynamic');
+    expect(bodyOf(componentsOf(registries, crate, crate.root))).toBe('collider box, mesh, rigidBody dynamic');
   });
 });

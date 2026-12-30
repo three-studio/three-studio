@@ -23,7 +23,7 @@ import {
   jointEnds,
   jointType,
   physicsBodies,
-  rigidbodyType,
+  rigidBodyType,
   type JointComponent,
   type RigidBodyComponent,
 } from '@three-studio/physics/core';
@@ -39,7 +39,7 @@ const registries = gameRegistries();
  * none above it, a fixed body of its own entity.
  */
 
-const withRigidBody = (name: string) => createEntity(name, [rigidbodyType.create()]);
+const withRigidBody = (name: string) => createEntity(name, [rigidBodyType.create()]);
 const withCollider = (name: string) => createEntity(name, [colliderType.create()]);
 const PREFAB = fixedId('asset', 'prefab-1');
 
@@ -52,7 +52,7 @@ function tree(): Record<'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G', EntityTemplate>
     A: withRigidBody('A'),
     B: withCollider('B'),
     C: withCollider('C'),
-    D: createEntity('D', [rigidbodyType.create(), colliderType.create()]),
+    D: createEntity('D', [rigidBodyType.create(), colliderType.create()]),
     E: withCollider('E'),
     F: withCollider('F'),
     G: withRigidBody('G'),
@@ -170,7 +170,7 @@ describe('jointEnds', () => {
     nest(a, b, c);
     const scene = sceneWith([a, b, c, d, e]);
     const id = (template: EntityTemplate) => template.entity.id;
-    const joint = (connectedEntity: EntityId | null): JointComponent => ({ ...jointType.create(), connectedEntity });
+    const joint = (connectedEntityId: EntityId | null): JointComponent => ({ ...jointType.create(), connectedEntityId });
 
     expect(jointEnds(scene, id(c), joint(null))).toEqual({ holds: true, own: id(a), other: null });
     expect(jointEnds(scene, id(c), joint(id(d)))).toEqual({ holds: true, own: id(a), other: id(d) });
@@ -183,9 +183,9 @@ describe('jointEnds', () => {
 
 describe('a rigid body', () => {
   it('starts as its factory made it, its locks named axes, at version 1', () => {
-    expect(rigidbodyType.create()).toEqual({
+    expect(rigidBodyType.create()).toEqual({
       id: expect.any(String),
-      type: 'rigidbody',
+      type: 'rigidBody',
       bodyType: 'dynamic',
       mass: 1,
       linearDamping: 0,
@@ -196,16 +196,16 @@ describe('a rigid body', () => {
       lockPosition: { x: false, y: false, z: false },
       lockRotation: { x: false, y: false, z: false },
     });
-    expect(rigidbodyType.version).toBe(1);
+    expect(rigidBodyType.version).toBe(1);
   });
 
   it('is a fresh value each time: no two share their locks', () => {
-    expect(rigidbodyType.create().lockPosition).not.toBe(rigidbodyType.create().lockPosition);
+    expect(rigidBodyType.create().lockPosition).not.toBe(rigidBodyType.create().lockPosition);
   });
 
   const heavy: RigidBodyComponent = {
-    ...rigidbodyType.create(),
-    bodyType: 'kinematicPosition',
+    ...rigidBodyType.create(),
+    bodyType: 'kinematic',
     mass: 3,
     lockPosition: { x: true, y: false, z: true },
     lockRotation: { x: false, y: true, z: false },
@@ -215,15 +215,15 @@ describe('a rigid body', () => {
     const template = createEntity('Crate', [heavy]);
     const json = serializeScene(registries, sceneWith([template]));
 
-    expect(findComponent(unwrap(decodeScene(registries, json), 'Scene file'), template.entity.id, 'rigidbody')).toEqual(heavy);
+    expect(findComponent(unwrap(decodeScene(registries, json), 'Scene file'), template.entity.id, 'rigidBody')).toEqual(heavy);
     expect(componentAssets(registries, heavy)).toEqual([]);
   });
 
   it('is refused for a lock that names no axes, or misses one, naming where', () => {
     const template = createEntity('Crate', [heavy]);
     const file = JSON.parse(serializeScene(registries, sceneWith([template])));
-    const where = `components.rigidbody.${template.entity.id}.${heavy.id}`;
-    const stored = assertDefined(file.components.rigidbody[template.entity.id][heavy.id], 'the stored body');
+    const where = `components.rigidBody.${template.entity.id}.${heavy.id}`;
+    const stored = assertDefined(file.components.rigidBody[template.entity.id][heavy.id], 'the stored body');
     stored.lockPosition = [true, false, true];
     delete stored.lockRotation.y;
 
@@ -238,25 +238,25 @@ describe('the companions a rigid body brings', () => {
 
   it('brings a Collider guessed from the entity\'s mesh', () => {
     const cube = createMeshEntity('box');
-    const components = adding(registries, 'rigidbody', cube);
+    const components = adding(registries, 'rigidBody', cube);
 
-    expect(components?.map((component) => component.type)).toEqual(['rigidbody', 'collider']);
+    expect(components?.map((component) => component.type)).toEqual(['rigidBody', 'collider']);
     expect(one(components, 'collider')).toMatchObject({ shape: { kind: 'box', size: [1, 1, 1] } });
-    expect(one(components, 'rigidbody')).toMatchObject({ bodyType: 'dynamic' });
+    expect(one(components, 'rigidBody')).toMatchObject({ bodyType: 'dynamic' });
   });
 
   it('brings none to an entity whose children carry colliders, which ride it', () => {
     const wheels = [withCollider('Wheel'), withCollider('Wheel')];
     const cart = nest(createEntity('Cart'), ...wheels);
 
-    expect(typesAdding(registries, 'rigidbody', cart, sceneWith([cart, ...wheels]))).toEqual(['rigidbody']);
+    expect(typesAdding(registries, 'rigidBody', cart, sceneWith([cart, ...wheels]))).toEqual(['rigidBody']);
   });
 
   it('counts no child that has a body of its own', () => {
-    const trailer = createEntity('Trailer', [rigidbodyType.create(), colliderType.create()]);
+    const trailer = createEntity('Trailer', [rigidBodyType.create(), colliderType.create()]);
     const cart = nest(createEntity('Cart'), trailer);
 
-    expect(typesAdding(registries, 'rigidbody', cart, sceneWith([cart, trailer]))).toEqual(['rigidbody', 'collider']);
+    expect(typesAdding(registries, 'rigidBody', cart, sceneWith([cart, trailer]))).toEqual(['rigidBody', 'collider']);
   });
 
   it('counts the colliders of a prefab placed under it, in the expanded scene', () => {
@@ -267,7 +267,7 @@ describe('the companions a rigid body brings', () => {
     const cart = nest(createEntity('Cart'), placed);
     const scene = sceneWith([cart, placed]);
 
-    expect(typesAdding(registries, 'rigidbody', cart, scene)).toEqual(['rigidbody', 'collider']);
-    expect(typesAdding(registries, 'rigidbody', cart, expandPrefabs(registries, scene, prefabs).scene)).toEqual(['rigidbody']);
+    expect(typesAdding(registries, 'rigidBody', cart, scene)).toEqual(['rigidBody', 'collider']);
+    expect(typesAdding(registries, 'rigidBody', cart, expandPrefabs(registries, scene, prefabs).scene)).toEqual(['rigidBody']);
   });
 });

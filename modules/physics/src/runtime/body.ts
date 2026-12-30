@@ -21,7 +21,7 @@ type Driver = 'solver' | 'transform' | 'controller' | 'none';
 /** Who drives a body of each type, until a character controller takes it. */
 const DRIVER_OF: Record<RigidBodyComponent['bodyType'], Driver> = {
   dynamic: 'solver',
-  kinematicPosition: 'transform',
+  kinematic: 'transform',
   fixed: 'none',
 };
 
@@ -86,7 +86,7 @@ export class Body extends SolverBody implements BodyHandle {
      * Its Rigid Body as last applied, when made and by each patch since; `null`
      * on level geometry, a collider with no Rigid Body above it.
      */
-    public rigidbody: RigidBodyComponent | null,
+    public rigidBody: RigidBodyComponent | null,
     at: Frame,
     /** The entity it sits on, whose Rigid Body it is, or whose colliders are level geometry. */
     readonly entityId: EntityId,
@@ -98,9 +98,9 @@ export class Body extends SolverBody implements BodyHandle {
     /** How deep its entity is, 1 at the root: bodies are drawn shallowest first. */
     readonly depth: number,
   ) {
-    super(solver, rigidbody, at.position, at.quaternion);
+    super(solver, rigidBody, at.position, at.quaternion);
     // A collider with no rigid body is level geometry: static, and free.
-    this.driver = DRIVER_OF[rigidbody?.bodyType ?? 'fixed'];
+    this.driver = DRIVER_OF[rigidBody?.bodyType ?? 'fixed'];
     this.beginHere();
     copyFrame(this.written, this.object);
   }
@@ -140,13 +140,13 @@ export class Body extends SolverBody implements BodyHandle {
    * where the body is, and its object's pose taken as the world's own write,
    * so the change reads as no script's.
    */
-  tune(rigidbody: RigidBodyComponent): void {
-    const driver = this.isCharacter ? this.driver : DRIVER_OF[rigidbody.bodyType];
+  tune(rigidBody: RigidBodyComponent): void {
+    const driver = this.isCharacter ? this.driver : DRIVER_OF[rigidBody.bodyType];
     const wasSmooth = this.smooth;
-    this.adjust(rigidbody, this.isCharacter);
+    this.adjust(rigidBody, this.isCharacter);
 
     if (driver === this.driver) {
-      this.rigidbody = rigidbody;
+      this.rigidBody = rigidBody;
       // Not sweeping in from where it was last drawn at its tick.
       if (this.smooth && !wasSmooth) copyFrame(this.previous, this.current);
       return;
@@ -156,7 +156,7 @@ export class Body extends SolverBody implements BodyHandle {
     // pulled back that far, flinging what rests on it.
     if (this.driver === 'solver') this.draw(1);
     this.driver = driver;
-    this.rigidbody = rigidbody;
+    this.rigidBody = rigidBody;
     this.beginHere();
     copyFrame(this.written, this.object);
   }
@@ -247,7 +247,7 @@ export class Body extends SolverBody implements BodyHandle {
    * body, which always is.
    */
   private get smooth(): boolean {
-    return this.isCharacter || (this.rigidbody?.interpolate ?? false);
+    return this.isCharacter || (this.rigidBody?.interpolate ?? false);
   }
 
   /**

@@ -73,7 +73,7 @@ describe('a model and a texture changed on disk', () => {
     const { cache } = services.project;
 
     const textured = createMeshComponent('box');
-    textured.material = { ...textured.material, colorMap: BRICKS };
+    textured.material = { ...textured.material, colorMapId: BRICKS };
     const scene = sceneWith([
       createEntity('Chair', [{ ...modelType.create(), assetId: CHAIR }]),
       createEntity('Wall', [textured]),
@@ -116,7 +116,7 @@ describe('an asset that comes once what names it is drawn', () => {
   const placed = createEntity('Chair', [{ ...modelType.create(), assetId: CHAIR }]);
   const projector = createEntity('Projector', [{ ...createLight('projector'), mapId: BRICKS }]);
   const plain = createMeshComponent('box');
-  const wall = createEntity('Wall', [{ ...plain, material: { ...plain.material, colorMap: BRICKS } }]);
+  const wall = createEntity('Wall', [{ ...plain, material: { ...plain.material, colorMapId: BRICKS } }]);
   const scene = () => sceneWith([placed, projector, wall]);
 
   /** What an entity draws: its meshes, by name, and the image its light throws or its material wears. */

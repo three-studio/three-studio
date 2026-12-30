@@ -86,9 +86,9 @@ class Sign implements ComponentBehaviour {
     private readonly object: Object3D,
     world: World,
   ) {
-    object.userData['says'] = cueIn(world, sign.cue);
-    const note = sign.note === null ? undefined : documentsOf(world.libraries, probeNoteKind).get(sign.note);
-    const tape = sign.tape ?? note?.tape ?? null;
+    object.userData['says'] = cueIn(world, sign.cueId);
+    const note = sign.noteId === null ? undefined : documentsOf(world.libraries, probeNoteKind).get(sign.noteId);
+    const tape = sign.tapeId ?? note?.tapeId ?? null;
     this.tape = tape === null ? null : world.options.assets.hold(tapeLoader, tape);
     void this.tape?.value.then((text) => void (object.userData['says'] = text));
   }

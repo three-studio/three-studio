@@ -74,13 +74,13 @@ export class WaterSystem extends ComponentSystem<WaterComponent, WaterHandle> {
       waterNormals: map,
       time: ctx.time,
       resolutionScale: component.resolutionScale,
-      alpha: component.alpha,
+      alpha: component.opacity,
       size: component.size,
       speed: component.speed,
       direction: component.direction,
       choppiness: component.choppiness,
       distortionScale: component.distortionScale,
-      waterColor: component.waterColor,
+      waterColor: component.color,
       sunColor: sun.color,
       sunDirection: this.direction.fromArray(sun.direction).normalize(),
     });
@@ -115,11 +115,11 @@ export class WaterSystem extends ComponentSystem<WaterComponent, WaterHandle> {
   ): WaterHandle {
     const { water } = handle;
 
-    water.alpha.value = next.alpha;
+    water.alpha.value = next.opacity;
     water.size.value = next.size;
     water.choppiness.value = next.choppiness;
     water.distortionScale.value = next.distortionScale;
-    water.waterColor.value.set(next.waterColor);
+    water.waterColor.value.set(next.color);
     water.speed = next.speed;
     water.direction = next.direction;
     water.resolutionScale = next.resolutionScale;
@@ -211,7 +211,7 @@ export class WaterSystem extends ComponentSystem<WaterComponent, WaterHandle> {
     if (sun.kind === 'custom') return sun;
     const suns = sunOf(ctx);
     const sky = suns.of(null) ?? DEFAULT_SUN;
-    return sun.kind === 'light' && sun.entity !== null ? (suns.of(sun.entity) ?? sky) : sky;
+    return sun.kind === 'light' && sun.entityId !== null ? (suns.of(sun.entityId) ?? sky) : sky;
   }
 
   /**

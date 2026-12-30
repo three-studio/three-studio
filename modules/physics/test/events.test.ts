@@ -127,7 +127,7 @@ describe('collision and trigger events', () => {
     const zone = sensor([0, 1, 0], [2, 2, 2]);
     const overlapping = block([0, 1, 1.25], [1, 2, 1]);
     const further = block([3, 1, 0], [1, 2, 1]);
-    const box = withScript(withBody('box', [-3, 1, 0], { bodyType: 'kinematicPosition' }), Glide);
+    const box = withScript(withBody('box', [-3, 1, 0], { bodyType: 'kinematic' }), Glide);
     const rig = await physicsRig([zone, overlapping, further, box]);
 
     rig.run(4);

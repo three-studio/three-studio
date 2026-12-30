@@ -8,7 +8,7 @@ import {
   prefabKind,
   type EntityId,
 } from '@three-studio/core';
-import { colliderType, rigidbodyType } from '@three-studio/physics/core';
+import { colliderType, rigidBodyType } from '@three-studio/physics/core';
 import { createMeshEntity } from '@three-studio/render3d/core';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prefabWith } from '../../../packages/core/test/fixtures';
@@ -48,27 +48,27 @@ describe('the companions a rigid body brings', () => {
   it('brings no Collider to an entity whose children carry them', () => {
     const cart = cartOver(withCollider(), withCollider());
 
-    addComponentWithDependencies(documents, registries, cart, 'rigidbody');
+    addComponentWithDependencies(documents, registries, cart, 'rigidBody');
 
-    expect(componentsOf(registries, scene(), cart).map((c) => c.type)).toEqual(['rigidbody']);
+    expect(componentsOf(registries, scene(), cart).map((c) => c.type)).toEqual(['rigidBody']);
   });
 
   it('still brings one to an entity with nothing to collide with', () => {
     const cart = cartOver(createMeshEntity('sphere'));
 
-    addComponentWithDependencies(documents, registries, cart, 'rigidbody');
+    addComponentWithDependencies(documents, registries, cart, 'rigidBody');
 
-    expect(componentsOf(registries, scene(), cart).map((c) => c.type)).toEqual(['rigidbody', 'collider']);
+    expect(componentsOf(registries, scene(), cart).map((c) => c.type)).toEqual(['rigidBody', 'collider']);
   });
 
   it('counts no child that has a body of its own', () => {
     const trailer = withCollider();
-    trailer.components.push(rigidbodyType.create());
+    trailer.components.push(rigidBodyType.create());
     const cart = cartOver(trailer);
 
-    addComponentWithDependencies(documents, registries, cart, 'rigidbody');
+    addComponentWithDependencies(documents, registries, cart, 'rigidBody');
 
-    expect(componentsOf(registries, scene(), cart).map((c) => c.type)).toEqual(['rigidbody', 'collider']);
+    expect(componentsOf(registries, scene(), cart).map((c) => c.type)).toEqual(['rigidBody', 'collider']);
   });
 
   it('sees the colliders inside a prefab placed under it', () => {
@@ -77,9 +77,9 @@ describe('the companions a rigid body brings', () => {
     seedDocuments(services.assets, prefabKind, new Map([[CRATE, { ...prefabWith('Crate', [crate], crate.entity.id), id: CRATE }]]));
     const cart = cartOver(createEntity('Crate', [createPrefabInstance(CRATE)]));
 
-    addComponentWithDependencies(documents, registries, cart, 'rigidbody');
+    addComponentWithDependencies(documents, registries, cart, 'rigidBody');
 
-    expect(componentsOf(registries, scene(), cart).map((c) => c.type)).toEqual(['rigidbody']);
+    expect(componentsOf(registries, scene(), cart).map((c) => c.type)).toEqual(['rigidBody']);
   });
 });
 
@@ -94,13 +94,13 @@ describe('the companions a joint brings', () => {
 
     addComponentWithDependencies(documents, registries, cube, 'joint');
 
-    expect(componentsOf(registries, scene(), cube).map((c) => c.type)).toEqual(['mesh', 'rigidbody', 'collider', 'joint']);
-    expect(findComponent(scene(), cube, 'rigidbody')?.bodyType).toBe('dynamic');
+    expect(componentsOf(registries, scene(), cube).map((c) => c.type)).toEqual(['mesh', 'rigidBody', 'collider', 'joint']);
+    expect(findComponent(scene(), cube, 'rigidBody')?.bodyType).toBe('dynamic');
   });
 
   it('brings none to a child of a body', () => {
     const door = createMeshEntity('box');
-    door.components.push(rigidbodyType.create(), colliderType.create());
+    door.components.push(rigidBodyType.create(), colliderType.create());
     const hinge = addEntity(documents, createEntity('Hinge'), addEntity(documents, door));
 
     addComponentWithDependencies(documents, registries, hinge, 'joint');
@@ -109,10 +109,10 @@ describe('the companions a joint brings', () => {
   });
 
   it('brings none to an entity that has a Rigid Body', () => {
-    const cart = addEntity(documents, createEntity('Cart', [rigidbodyType.create()]));
+    const cart = addEntity(documents, createEntity('Cart', [rigidBodyType.create()]));
 
     addComponentWithDependencies(documents, registries, cart, 'joint');
 
-    expect(componentsOf(registries, scene(), cart).map((c) => c.type)).toEqual(['rigidbody', 'joint']);
+    expect(componentsOf(registries, scene(), cart).map((c) => c.type)).toEqual(['rigidBody', 'joint']);
   });
 });

@@ -13,7 +13,7 @@ import { OrthographicCamera, PerspectiveCamera, type Object3D } from 'three/webg
 export interface CameraHandle extends SystemHandle {
   camera: PerspectiveCamera | OrthographicCamera;
   projection: CameraComponent['projection'];
-  isMain: boolean;
+  main: boolean;
   /** Its claim on the view, given back when it goes or when it is marked main or no longer. */
   claim: Disposable;
   readonly objects: readonly Object3D[];
@@ -37,11 +37,11 @@ export class CameraSystem extends ComponentSystem<CameraComponent, CameraHandle>
   mount(entityId: EntityId, component: CameraComponent, ctx: SystemContext): CameraHandle {
     const camera = buildCamera(component);
     camera.userData[ENTITY_ID_KEY] = entityId;
-    if (component.isMain) this.mains += 1;
+    if (component.main) this.mains += 1;
     return {
       camera,
       projection: component.projection,
-      isMain: component.isMain,
+      main: component.main,
       claim: ctx.cameras.claim(camera, priorityOf(component)),
       objects: [camera],
     };
@@ -56,9 +56,9 @@ export class CameraSystem extends ComponentSystem<CameraComponent, CameraHandle>
     // A perspective and an orthographic camera are different classes.
     if (handle.projection !== next.projection) return 'remount';
 
-    if (handle.isMain !== next.isMain) {
-      this.mains += next.isMain ? 1 : -1;
-      handle.isMain = next.isMain;
+    if (handle.main !== next.main) {
+      this.mains += next.main ? 1 : -1;
+      handle.main = next.main;
       handle.claim.dispose();
       handle.claim = ctx.cameras.claim(handle.camera, priorityOf(next));
     }
@@ -88,7 +88,7 @@ export class CameraSystem extends ComponentSystem<CameraComponent, CameraHandle>
    * nothing to free.
    */
   unmount(handle: CameraHandle, _ctx: SystemContext): void {
-    if (handle.isMain) this.mains -= 1;
+    if (handle.main) this.mains -= 1;
     handle.claim.dispose();
   }
 
@@ -98,7 +98,7 @@ export class CameraSystem extends ComponentSystem<CameraComponent, CameraHandle>
 }
 
 function priorityOf(component: CameraComponent): number {
-  return component.isMain ? CAMERA_PRIORITY.main : CAMERA_PRIORITY.authored;
+  return component.main ? CAMERA_PRIORITY.main : CAMERA_PRIORITY.authored;
 }
 
 function buildCamera(def: CameraComponent): PerspectiveCamera | OrthographicCamera {

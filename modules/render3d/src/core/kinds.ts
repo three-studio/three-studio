@@ -148,8 +148,11 @@ export const modelFormat = variantFactory(formatField);
  * conversion. Another version is refused, named, and what links it plays its
  * own values: a newer build may have given the material something this one
  * would drop.
+ *
+ * 2 — the nine image slots are named for the id each holds, `colorMapId` where
+ * 1 said `colorMap`.
  */
-export const MATERIAL_ASSET_VERSION = 1;
+export const MATERIAL_ASSET_VERSION = 2;
 
 export const materialSettings = {
   /**

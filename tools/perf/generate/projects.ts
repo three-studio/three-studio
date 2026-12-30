@@ -165,7 +165,7 @@ function placeSun(scene: SceneDoc, half: { x: number; z: number }): void {
 
 /** The main camera, which Play starts on: there, and level unless it is told. */
 function placeCameraAt(scene: SceneDoc, position: Vec3, rotation: Vec3 = [0, 0, 0]): void {
-  const { transform } = place(scene, createEntity('Camera', [{ ...make('camera'), isMain: true }])).entity;
+  const { transform } = place(scene, createEntity('Camera', [{ ...make('camera'), main: true }])).entity;
   transform.position = position;
   transform.rotation = rotation;
 }
@@ -755,7 +755,7 @@ const SPAWNER = [
 /** A unit box that falls: its mesh, a dynamic Rigid Body, and the box Collider the mesh measures. */
 function fallingBox(color: string): ComponentDoc[] {
   const mesh = meshOf(boxOf(1, 1, 1), color);
-  return [mesh, make('rigidbody'), createComponentForEntity(registries, 'collider', [mesh])];
+  return [mesh, make('rigidBody'), createComponentForEntity(registries, 'collider', [mesh])];
 }
 
 /**

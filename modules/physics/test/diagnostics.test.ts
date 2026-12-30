@@ -1,5 +1,5 @@
 import { createEntity, fixedId, noOverrides, type EntityTemplate } from '@three-studio/core';
-import { rigidbodyType } from '@three-studio/physics/core';
+import { rigidBodyType } from '@three-studio/physics/core';
 import { World, AssetCache, NULL_ASSET_RESOLVER, StudioTime } from '@three-studio/runtime';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { sceneWith } from '../../../packages/core/test/fixtures';
@@ -27,7 +27,7 @@ afterAll(takeTheBrowserBack);
 
 describe('the physics set-up', () => {
   it('says nothing of a Rigid Body whose colliders are on its children', async () => {
-    const cart = createEntity('Cart', [rigidbodyType.create()]);
+    const cart = createEntity('Cart', [rigidBodyType.create()]);
     const wheel = withCollider('sphere', [0.5, 0, 0]);
     nest(cart, wheel);
     const rig = await physicsRig([ground(), cart, wheel]);
@@ -36,7 +36,7 @@ describe('the physics set-up', () => {
   });
 
   it('says where a Collider may go for a Rigid Body with none anywhere', async () => {
-    const rig = await physicsRig([ground(), createEntity('Cart', [rigidbodyType.create()])]);
+    const rig = await physicsRig([ground(), createEntity('Cart', [rigidBodyType.create()])]);
 
     expect(rig.world.warnings).toContain(
       '"Cart" has a Rigid Body but no Collider, on it or on a child without a body of its own, so nothing can touch it. Add a Collider.',
@@ -90,7 +90,7 @@ describe('the physics set-up, with joints', () => {
   };
 
   it('says so of a joint whose Connected Body is gone', async () => {
-    const door = named(withJoint(withBody('box', [0, 1, 0]), { connectedEntity: fixedId('entity', 'gone') }), 'Door');
+    const door = named(withJoint(withBody('box', [0, 1, 0]), { connectedEntityId: fixedId('entity', 'gone') }), 'Door');
     await saidOf('Door', [door], 'Connected body');
   });
 
@@ -100,26 +100,26 @@ describe('the physics set-up, with joints', () => {
 
   it('says so of a joint connected to an entity that moves with no body', async () => {
     const frame = createEntity('Frame');
-    const door = named(withJoint(withBody('box', [0, 1, 0]), { connectedEntity: frame.entity.id }), 'Door');
+    const door = named(withJoint(withBody('box', [0, 1, 0]), { connectedEntityId: frame.entity.id }), 'Door');
     await saidOf('Door', [frame, door], '"Door"', '"Frame"');
   });
 
   it('says so of a joint on a child naming its parent', async () => {
     const door = named(withBody('box', [0, 1, 0]), 'Door');
-    const handle = withJoint(createEntity('Handle'), { connectedEntity: door.entity.id });
+    const handle = withJoint(createEntity('Handle'), { connectedEntityId: door.entity.id });
     nest(door, handle);
     await saidOf('Handle', [door, handle], 'same body');
   });
 
   it('says so of a joint that holds no Dynamic body', async () => {
-    const gate = named(withJoint(withBody('box', [0, 1, 0], { bodyType: 'kinematicPosition' })), 'Gate');
+    const gate = named(withJoint(withBody('box', [0, 1, 0], { bodyType: 'kinematic' })), 'Gate');
     await saidOf('Gate', [gate], 'Dynamic');
   });
 
   it('says nothing of a working door, nor anything with physics off', async () => {
     const frame = named(block([0, 1, 0], [0.1, 2, 0.1]), 'Frame');
     const door = named(
-      withJoint(withBody('box', [0.55, 1, 0]), { connectedEntity: frame.entity.id, anchor: [-0.5, 0, 0] }),
+      withJoint(withBody('box', [0.55, 1, 0]), { connectedEntityId: frame.entity.id, anchor: [-0.5, 0, 0] }),
       'Door',
     );
     const rig = await physicsRig([ground(), frame, door]);

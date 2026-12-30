@@ -34,7 +34,7 @@ describe('a mesh, a model and a light', () => {
       [CHAIR, server.url('chair.gltf')],
     ]);
     const assets = new AssetCache(registries, { resolver: filesOf(registries, (id) => urls.get(id) ?? null), idleBudgetBytes: 0 });
-    const textured = { ...createMaterial(), colorMap: STONE, normalMap: STONE };
+    const textured = { ...createMaterial(), colorMapId: STONE, normalMapId: STONE };
     const ctx = drawnContext(registries, { assets, libraries: new Map([held(materialKind, new Map([[SHARED, textured]]))]) });
 
     // A private material's slots, a material asset's, a model and a cookie.

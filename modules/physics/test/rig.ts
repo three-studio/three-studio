@@ -14,7 +14,7 @@ import {
   createColliderShape,
   jointType,
   physicsMaterialKind,
-  rigidbodyType,
+  rigidBodyType,
   type ColliderComponent,
   type JointComponent,
   type PhysicsMaterialDef,
@@ -236,7 +236,7 @@ export function withBody(
 ): EntityTemplate {
   const template = createMeshEntity(kind);
   template.components.push(
-    { ...rigidbodyType.create(), ...body },
+    { ...rigidBodyType.create(), ...body },
     createComponentForEntity(registries, 'collider', template.components),
   );
   template.entity.transform.position = position;
@@ -282,7 +282,7 @@ export class Slide extends Behaviour {
 /** An 8 × 0.5 × 8 kinematic platform, its top through the origin, slid by its script. */
 export function platform(script: ScriptClass = Slide): EntityTemplate {
   const template = block([0, -0.25, 0], [8, 0.5, 8]);
-  template.components.push({ ...rigidbodyType.create(), bodyType: 'kinematicPosition' });
+  template.components.push({ ...rigidBodyType.create(), bodyType: 'kinematic' });
   return withScript(template, script);
 }
 
@@ -298,7 +298,7 @@ export const CHARACTER: CharacterSettings = {
 /** `block`'s sibling that touches nothing: a box of this full size, its Collider *Is sensor*. */
 export function sensor(position: Vec3, size: Vec3): EntityTemplate {
   const template = createEntity('Sensor', [
-    { ...colliderType.create(), shape: { ...createColliderShape('box'), size }, isSensor: true },
+    { ...colliderType.create(), shape: { ...createColliderShape('box'), size }, sensor: true },
   ]);
   template.entity.transform.position = position;
   return template;

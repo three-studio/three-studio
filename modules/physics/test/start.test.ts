@@ -87,7 +87,7 @@ describe('the solver', () => {
 
       override onUpdate() {
         this.frames += 1;
-        const thrown = this.frames === 1 ? this.world.instantiate(CRATE)?.find('rigidbody') : undefined;
+        const thrown = this.frames === 1 ? this.world.instantiate(CRATE)?.find('rigidBody') : undefined;
         if (thrown) crates.push(thrown);
         if (this.frames !== 2) return;
         for (const crate of crates) this.physics.body(crate)?.applyImpulse({ x: 5, y: 0, z: 0 });

@@ -144,7 +144,7 @@ function withProbe(): EditorRegistries {
 }
 
 /** A note that says this, and names no tape. */
-const saying = (text: string) => ({ text, tape: null });
+const saying = (text: string) => ({ text, tapeId: null });
 
 /** An asset as the project lists it, its file at this path. */
 function entryOf(id: AssetId, path: string, settings: AssetSettings): AssetEntry {
@@ -625,7 +625,7 @@ describe('a module where a world runs', () => {
   }
 
   it('has its files read by its own loader, held by its behaviour, and forgotten once nothing names them', async () => {
-    const sign = createEntity('Sign', [{ ...probeSignType.create(), tape: TAPE }]);
+    const sign = createEntity('Sign', [{ ...probeSignType.create(), tapeId: TAPE }]);
     const { game, world, assets, fetched, object } = await playing(sign);
 
     await vi.waitFor(() => expect(object.userData['says']).toBe('two words'));
@@ -644,8 +644,8 @@ describe('a module where a world runs', () => {
 
   it('reads its documents from the libraries its world was handed, and has the file one names held with the scene', async () => {
     const NOTE = createAssetId();
-    const notes = new Map([held(probeNoteKind, new Map([[NOTE, { text: 'Listen', tape: TAPE }]]))]);
-    const { assets, object } = await playing(createEntity('Sign', [{ ...probeSignType.create(), note: NOTE }]), notes);
+    const notes = new Map([held(probeNoteKind, new Map([[NOTE, { text: 'Listen', tapeId: TAPE }]]))]);
+    const { assets, object } = await playing(createEntity('Sign', [{ ...probeSignType.create(), noteId: NOTE }]), notes);
 
     await vi.waitFor(() => expect(object.userData['says']).toBe('two words'));
     // The scene, which reaches the tape through the note, and the sign.
@@ -657,7 +657,7 @@ describe('a module where a world runs', () => {
     const cues = `data:,${encodeURIComponent(JSON.stringify({ [CUE]: 'on stage' }))}`;
     const bundles = await loadBundles(withProbe(), { 'probe.cue': 'probe-cues.json' }, () => cues);
 
-    const { object } = await playing(createEntity('Sign', [{ ...probeSignType.create(), cue: CUE }]), new Map(), bundles);
+    const { object } = await playing(createEntity('Sign', [{ ...probeSignType.create(), cueId: CUE }]), new Map(), bundles);
 
     expect(object.userData['says']).toBe('on stage');
   });
@@ -675,7 +675,7 @@ describe('a module where a world runs', () => {
     const [answer] = await asked();
     if (answer?.ok !== true) throw new Error('the probe refused');
     served.mockRestore();
-    const sign = createEntity('Sign', [{ ...probeSignType.create(), cue: CUE }]);
+    const sign = createEntity('Sign', [{ ...probeSignType.create(), cueId: CUE }]);
     const { object } = await playing(sign, new Map(), new Map([[answer.kind, answer.bundle]]));
     expect(object.userData['says']).toBe('on stage');
 
@@ -1005,9 +1005,9 @@ describe('a module where projects are opened', () => {
     const { manifest } = await project.listAssets();
     const voice = assertDefined(manifest.assets.find(({ name }) => name === 'Voice'), 'the tape').id;
     const NOTE = createAssetId();
-    const listen = { text: 'Listen', tape: voice };
+    const listen = { text: 'Listen', tapeId: voice };
     await project.createDocument(probeNoteKind.id, 'Listen', writeDocument(registries, probeNoteKind, listen), NOTE);
-    await sign({ note: NOTE });
+    await sign({ noteId: NOTE });
 
     const { build } = await exported();
 
@@ -1022,7 +1022,7 @@ describe('a module where projects are opened', () => {
     await writeFile(join(cues, 'Entrance.cue'), 'on stage\n');
     const { manifest } = await project.listAssets();
     const idOf = (name: string) => assertDefined(manifest.assets.find((asset) => asset.name === name), name).id;
-    await sign({ cue: idOf('Entrance') });
+    await sign({ cueId: idOf('Entrance') });
 
     const { warnings, build, game } = await exported();
 

@@ -38,9 +38,9 @@ export const materialFields = {
     ],
   },
   /* Base colour. sRGB. */
-  colorMap: map('Base colour map'),
+  colorMapId: map('Base colour map'),
   /* Tangent-space normals. Linear. */
-  normalMap: map('Normal map'),
+  normalMapId: map('Normal map'),
   normalScale: {
     type: 'number',
     label: 'Normal strength',
@@ -48,15 +48,15 @@ export const materialFields = {
     min: 0,
     max: 4,
     step: 0.05,
-    shownWhen: { field: 'normalMap', notEquals: null },
+    shownWhen: { field: 'normalMapId', notEquals: null },
   },
   /*
    * Height in the red channel, turned into a normal perturbation. Linear. An
-   * alternative to `normalMap`, not a companion: three takes the normal map
+   * alternative to `normalMapId`, not a companion: three takes the normal map
    * when both are set and never mixes them. Cheaper to author, and it is also
    * what a displacement map usually looks like, so one file often serves both.
    */
-  bumpMap: map('Bump map'),
+  bumpMapId: map('Bump map'),
   /*
    * Tied to the bump slot alone. It has no effect while a normal map is also
    * set — three picks one — but hiding the strength of a map that is visibly
@@ -69,16 +69,16 @@ export const materialFields = {
     min: 0,
     max: 4,
     step: 0.05,
-    shownWhen: { field: 'bumpMap', notEquals: null },
+    shownWhen: { field: 'bumpMapId', notEquals: null },
   },
   /* Read from the green channel, as in glTF. Linear. */
-  roughnessMap: map('Roughness map'),
+  roughnessMapId: map('Roughness map'),
   /* Read from the blue channel, as in glTF. Linear. */
-  metalnessMap: map('Metalness map'),
+  metalnessMapId: map('Metalness map'),
   /* sRGB. */
-  emissiveMap: map('Emissive map'),
+  emissiveMapId: map('Emissive map'),
   /* Ambient occlusion, read from red. Linear. */
-  aoMap: map('Occlusion map'),
+  aoMapId: map('Occlusion map'),
   aoIntensity: {
     type: 'number',
     label: 'Occlusion strength',
@@ -86,10 +86,10 @@ export const materialFields = {
     min: 0,
     max: 1,
     step: 0.01,
-    shownWhen: { field: 'aoMap', notEquals: null },
+    shownWhen: { field: 'aoMapId', notEquals: null },
   },
   /* Opacity from the red channel; needs `transparent`. Linear. */
-  alphaMap: map('Alpha map'),
+  alphaMapId: map('Alpha map'),
   /*
    * Real geometry displacement: each vertex moves along its normal by the red
    * channel. Linear. Per vertex, not per pixel, so it shows on a subdivided
@@ -97,7 +97,7 @@ export const materialFields = {
    * normal map fakes the lighting of detail without moving anything;
    * displacement changes the silhouette and the shadow.
    */
-  displacementMap: map('Displacement map'),
+  displacementMapId: map('Displacement map'),
   displacementScale: {
     type: 'number',
     label: 'Displacement',
@@ -105,7 +105,7 @@ export const materialFields = {
     min: -2,
     max: 2,
     step: 0.01,
-    shownWhen: { field: 'displacementMap', notEquals: null },
+    shownWhen: { field: 'displacementMapId', notEquals: null },
   },
   /* Shifts the whole surface, so a mid-grey map can push in as well as out. */
   displacementBias: {
@@ -115,7 +115,7 @@ export const materialFields = {
     min: -1,
     max: 1,
     step: 0.01,
-    shownWhen: { field: 'displacementMap', notEquals: null },
+    shownWhen: { field: 'displacementMapId', notEquals: null },
   },
   /*
    * The UV transform, applied to every slot of this material. It lives on the

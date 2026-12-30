@@ -37,12 +37,12 @@ export class SolverBody implements Omit<BodyHandle, 'teleport'> {
    */
   constructor(
     world: RapierWorld,
-    rigidbody: RigidBodyComponent | null,
+    rigidBody: RigidBodyComponent | null,
     position: Readonly<Vec3Like>,
     rotation: Readonly<QuatLike>,
   ) {
     const body = RapierWorld.rapierOf(world).createRigidBody(
-      describeBody(rigidbody)
+      describeBody(rigidBody)
         .setTranslation(position.x, position.y, position.z)
         .setRotation({ x: rotation.x, y: rotation.y, z: rotation.z, w: rotation.w }),
     );
@@ -233,10 +233,10 @@ export class SolverBody implements Omit<BodyHandle, 'teleport'> {
    * type, its dampings, its gravity scale, its continuous detection and the axes
    * it leaves free. `keepType` leaves it of the kind it is.
    */
-  protected adjust(rigidbody: RigidBodyComponent, keepType: boolean): void {
+  protected adjust(rigidBody: RigidBodyComponent, keepType: boolean): void {
     const body = this.#body;
     if (!body) return;
-    const desc = describeBody(rigidbody);
+    const desc = describeBody(rigidBody);
     if (!keepType && body.bodyType() !== desc.status) body.setBodyType(desc.status, true);
     body.setLinearDamping(desc.linearDamping);
     body.setAngularDamping(desc.angularDamping);
@@ -273,7 +273,7 @@ export class SolverBody implements Omit<BodyHandle, 'teleport'> {
 /** Each body type as Rapier names it. */
 const BODY_TYPES: Record<RigidBodyComponent['bodyType'], RAPIER.RigidBodyType> = {
   dynamic: RAPIER.RigidBodyType.Dynamic,
-  kinematicPosition: RAPIER.RigidBodyType.KinematicPositionBased,
+  kinematic: RAPIER.RigidBodyType.KinematicPositionBased,
   fixed: RAPIER.RigidBodyType.Fixed,
 };
 
@@ -283,18 +283,18 @@ const BODY_TYPES: Record<RigidBodyComponent['bodyType'], RAPIER.RigidBodyType> =
  * detection and the axes it leaves free. Level geometry, with no Rigid Body,
  * is fixed.
  */
-function describeBody(rigidbody: RigidBodyComponent | null): RAPIER.RigidBodyDesc {
-  if (!rigidbody) return RAPIER.RigidBodyDesc.fixed();
-  const desc = new RAPIER.RigidBodyDesc(BODY_TYPES[rigidbody.bodyType])
-    .setLinearDamping(rigidbody.linearDamping)
-    .setAngularDamping(rigidbody.angularDamping)
-    .setGravityScale(rigidbody.gravityScale)
-    .setCcdEnabled(rigidbody.ccd);
+function describeBody(rigidBody: RigidBodyComponent | null): RAPIER.RigidBodyDesc {
+  if (!rigidBody) return RAPIER.RigidBodyDesc.fixed();
+  const desc = new RAPIER.RigidBodyDesc(BODY_TYPES[rigidBody.bodyType])
+    .setLinearDamping(rigidBody.linearDamping)
+    .setAngularDamping(rigidBody.angularDamping)
+    .setGravityScale(rigidBody.gravityScale)
+    .setCcdEnabled(rigidBody.ccd);
   // The solver's alone, as the Inspector shows them: a kinematic body never
   // takes a lock hidden since it stopped being dynamic. Rapier names the axes
   // left free, where the document names those locked.
-  if (rigidbody.bodyType === 'dynamic') {
-    const { lockPosition: position, lockRotation: rotation } = rigidbody;
+  if (rigidBody.bodyType === 'dynamic') {
+    const { lockPosition: position, lockRotation: rotation } = rigidBody;
     desc.enabledTranslations(!position.x, !position.y, !position.z);
     desc.enabledRotations(!rotation.x, !rotation.y, !rotation.z);
   }

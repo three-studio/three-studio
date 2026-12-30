@@ -67,11 +67,11 @@ describe('the companions a player controller brings', () => {
   it('brings a person-sized capsule and a kinematic body to an entity with nothing to measure', () => {
     const components = adding(registries, 'playerController', createEntity('Player'));
 
-    expect(components?.map((component) => component.type)).toEqual(['playerController', 'collider', 'rigidbody']);
+    expect(components?.map((component) => component.type)).toEqual(['playerController', 'collider', 'rigidBody']);
     // 1.70 m standing, which the controller's eye height is chosen against.
     expect(one(components, 'collider')).toMatchObject({ shape: { kind: 'capsule', radius: 0.3, height: 1.7 } });
     // Moved by the controller, not by forces, which would fight the input.
-    expect(one(components, 'rigidbody')).toMatchObject({ bodyType: 'kinematicPosition' });
+    expect(one(components, 'rigidBody')).toMatchObject({ bodyType: 'kinematic' });
   });
 
   it('keeps the shape guessed from a mesh or a model the author can see', () => {

@@ -1,5 +1,5 @@
 import { assertDefined, createEntity, fixedId, type EntityId, type EntityTemplate } from '@three-studio/core';
-import { colliderType, createJointMotion, rigidbodyType } from '@three-studio/physics/core';
+import { colliderType, createJointMotion, rigidBodyType } from '@three-studio/physics/core';
 import { physicsOf, type Collision } from '@three-studio/physics/runtime';
 import { createGeometry, createMeshComponent, modelType, renderingBatching } from '@three-studio/render3d/core';
 import { AssetCache, Behaviour, StudioTime, World } from '@three-studio/runtime';
@@ -178,8 +178,8 @@ describe('what a running game spawns, puts, deletes and destroys', () => {
     expect(physics.body(left.entity.id)).not.toBeNull();
     expect(physics.body(frame.entity.id)).toBeNull();
 
-    const rigidbody = { ...rigidbodyType.create(), interpolate: false };
-    rig.world.putComponent(frame.entity.id, rigidbody);
+    const rigidBody = { ...rigidBodyType.create(), interpolate: false };
+    rig.world.putComponent(frame.entity.id, rigidBody);
     rig.run(0.5);
 
     expect(physics.body(left.entity.id)).toBeNull();
@@ -188,7 +188,7 @@ describe('what a running game spawns, puts, deletes and destroys', () => {
     expect(rig.solved(frame.entity.id).position.y).toBeLessThan(2);
     expect(rig.drawn(left.entity.id).position.y).toBeLessThan(2);
 
-    rig.world.deleteComponent(frame.entity.id, rigidbody.id);
+    rig.world.deleteComponent(frame.entity.id, rigidBody.id);
     rig.world.reconcile();
     const stopped = rig.drawn(left.entity.id).position;
     rig.run(0.5);
@@ -237,7 +237,7 @@ describe('what a running game spawns, puts, deletes and destroys', () => {
     const hook = block([0, 3, 0], [0.2, 0.2, 0.2]);
     const box = withJoint(withBody('box', [0, 2, 0], { interpolate: false }), {
       anchor: [0, 1, 0],
-      connectedEntity: hook.entity.id,
+      connectedEntityId: hook.entity.id,
       motion: { ...createJointMotion('hinge'), axis: [0, 0, 1] },
     });
     const rig = await physicsRig([hook, box]);
@@ -261,7 +261,7 @@ describe('what a running game spawns, puts, deletes and destroys', () => {
     const rig = await physicsRig([nest(arm, hand), hand]);
     rig.run(0.5);
 
-    rig.world.putComponent(arm.entity.id, { ...rigidbodyType.create(), interpolate: false });
+    rig.world.putComponent(arm.entity.id, { ...rigidBodyType.create(), interpolate: false });
     rig.run(1);
 
     // The arm falls; the hand, on a body nothing moves, stays where it is.
@@ -270,7 +270,7 @@ describe('what a running game spawns, puts, deletes and destroys', () => {
   });
 
   it('a parent and its child, each given another Rigid Body in one pass, are drawn parent first on their new ones', async () => {
-    const weightless = () => ({ ...rigidbodyType.create(), gravityScale: 0, interpolate: false });
+    const weightless = () => ({ ...rigidBodyType.create(), gravityScale: 0, interpolate: false });
     const arm = withBody('box', [0, 5, 0], { interpolate: false });
     const lid = withCollider('box', [0, 2, 0]);
     const hand = withBody('box', [2, 0, 0], { gravityScale: 0, interpolate: false });
@@ -279,10 +279,10 @@ describe('what a running game spawns, puts, deletes and destroys', () => {
     const old = [arm, hand].map((each) => rig.body(each.entity.id));
 
     // The child first, so that the parent's new body is made after it.
-    const [falling, still] = [{ ...rigidbodyType.create(), interpolate: false }, weightless()];
-    rig.world.deleteComponent(hand.entity.id, componentOf(hand, 'rigidbody').id);
+    const [falling, still] = [{ ...rigidBodyType.create(), interpolate: false }, weightless()];
+    rig.world.deleteComponent(hand.entity.id, componentOf(hand, 'rigidBody').id);
     rig.world.putComponent(hand.entity.id, still);
-    rig.world.deleteComponent(arm.entity.id, componentOf(arm, 'rigidbody').id);
+    rig.world.deleteComponent(arm.entity.id, componentOf(arm, 'rigidBody').id);
     rig.world.putComponent(arm.entity.id, falling);
     rig.world.reconcile();
 
@@ -301,7 +301,7 @@ describe('what a running game spawns, puts, deletes and destroys', () => {
       const hook = block([x, 3, 0], [0.2, 0.2, 0.2]);
       const box = withJoint(withBody('box', [x, 2, 0], { interpolate: false }), {
         anchor: [0, 1, 0],
-        connectedEntity: hook.entity.id,
+        connectedEntityId: hook.entity.id,
         motion: { ...createJointMotion('hinge'), axis: [0, 0, 1] },
       });
       return { hook, box };
@@ -355,7 +355,7 @@ describe('a world whose last body leaves', () => {
     // The entities stay, and their scripts with them.
     for (const { entity, components } of [zone, ball]) {
       for (const { id, type } of components) {
-        if (type === 'collider' || type === 'rigidbody') rig.world.deleteComponent(entity.id, id);
+        if (type === 'collider' || type === 'rigidBody') rig.world.deleteComponent(entity.id, id);
       }
     }
     rig.world.reconcile();

@@ -102,7 +102,7 @@ export const colliderSchema = {
    * `onTriggerExit`, to the scripts of its entity, of the body it rides, and of
    * what entered it. It sees anything that moves, never another Fixed collider.
    */
-  isSensor: { type: 'boolean', label: 'Is sensor', tunable: true, default: false },
+  sensor: { type: 'boolean', label: 'Is sensor', tunable: true, default: false },
   /*
    * The collision layer it is on, by id: one of Project Settings ▸ Physics's.
    * Its layer decides what it meets — bodies, sensors and characters alike. A

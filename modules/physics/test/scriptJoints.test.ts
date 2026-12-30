@@ -52,7 +52,7 @@ describe('a script and a joint', () => {
     const post = withBody('box', [0, 1, 0], { bodyType: 'fixed' });
     const door = withJoint(withBody('box', [1, 1, 0]), {
       anchor: [-0.5, 0, 0],
-      connectedEntity: post.entity.id,
+      connectedEntityId: post.entity.id,
       motion: createJointMotion('hinge'),
     });
     const rig = await physicsRig([post, door]);

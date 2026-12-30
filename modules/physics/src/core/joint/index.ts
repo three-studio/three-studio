@@ -18,7 +18,7 @@ export const jointType = defineComponent({
       // and the body brings its Collider; on a child of a body it brings
       // neither. On level geometry meant to stay put, set the new body to
       // Fixed, or put the joint on the side that moves.
-      type: 'rigidbody',
+      type: 'rigidBody',
       metElsewhere: (scene, entityId) => bodyOf(scene, entityId) !== null,
     },
   ],

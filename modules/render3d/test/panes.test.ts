@@ -34,7 +34,7 @@ describe('the camera\'s pane', () => {
       { path: ['frustumSize'], label: 'Size', type: 'number', min: 0.1, step: 0.5 },
       { path: ['near'], label: 'Near', type: 'number', min: 0.001, step: 0.01 },
       { path: ['far'], label: 'Far', type: 'number', min: 1, step: 10 },
-      { path: ['isMain'], label: 'Main camera' },
+      { path: ['main'], label: 'Main camera' },
     ]);
   });
 
@@ -117,18 +117,18 @@ describe('the mesh\'s pane', () => {
     { path: ['material', 'transparent'], label: 'Transparent' },
     { path: ['material', 'wireframe'], label: 'Wireframe' },
     { path: ['material', 'side'], label: 'Side', type: 'enum', options: [{ value: 'front', label: 'Front' }, { value: 'back', label: 'Back' }, { value: 'double', label: 'Double' }] },
-    { params: { view: 'asset', assetKind: 'texture' }, path: ['material', 'colorMap'], label: 'Base colour map' },
-    { params: { view: 'asset', assetKind: 'texture' }, path: ['material', 'normalMap'], label: 'Normal map' },
+    { params: { view: 'asset', assetKind: 'texture' }, path: ['material', 'colorMapId'], label: 'Base colour map' },
+    { params: { view: 'asset', assetKind: 'texture' }, path: ['material', 'normalMapId'], label: 'Normal map' },
     { path: ['material', 'normalScale'], label: 'Normal strength', type: 'number', min: 0, max: 4, step: 0.05 },
-    { params: { view: 'asset', assetKind: 'texture' }, path: ['material', 'bumpMap'], label: 'Bump map' },
+    { params: { view: 'asset', assetKind: 'texture' }, path: ['material', 'bumpMapId'], label: 'Bump map' },
     { path: ['material', 'bumpScale'], label: 'Bump strength', type: 'number', min: 0, max: 4, step: 0.05 },
-    { params: { view: 'asset', assetKind: 'texture' }, path: ['material', 'roughnessMap'], label: 'Roughness map' },
-    { params: { view: 'asset', assetKind: 'texture' }, path: ['material', 'metalnessMap'], label: 'Metalness map' },
-    { params: { view: 'asset', assetKind: 'texture' }, path: ['material', 'emissiveMap'], label: 'Emissive map' },
-    { params: { view: 'asset', assetKind: 'texture' }, path: ['material', 'aoMap'], label: 'Occlusion map' },
+    { params: { view: 'asset', assetKind: 'texture' }, path: ['material', 'roughnessMapId'], label: 'Roughness map' },
+    { params: { view: 'asset', assetKind: 'texture' }, path: ['material', 'metalnessMapId'], label: 'Metalness map' },
+    { params: { view: 'asset', assetKind: 'texture' }, path: ['material', 'emissiveMapId'], label: 'Emissive map' },
+    { params: { view: 'asset', assetKind: 'texture' }, path: ['material', 'aoMapId'], label: 'Occlusion map' },
     { path: ['material', 'aoIntensity'], label: 'Occlusion strength', type: 'number', min: 0, max: 1, step: 0.01 },
-    { params: { view: 'asset', assetKind: 'texture' }, path: ['material', 'alphaMap'], label: 'Alpha map' },
-    { params: { view: 'asset', assetKind: 'texture' }, path: ['material', 'displacementMap'], label: 'Displacement map' },
+    { params: { view: 'asset', assetKind: 'texture' }, path: ['material', 'alphaMapId'], label: 'Alpha map' },
+    { params: { view: 'asset', assetKind: 'texture' }, path: ['material', 'displacementMapId'], label: 'Displacement map' },
     { path: ['material', 'displacementScale'], label: 'Displacement', type: 'number', min: -2, max: 2, step: 0.01 },
     { path: ['material', 'displacementBias'], label: 'Displacement bias', type: 'number', min: -1, max: 1, step: 0.01 },
     { path: ['material', 'tiling'], label: 'Tiling', type: 'vec2', step: 0.1 },
@@ -238,7 +238,7 @@ describe('the mesh\'s pane', () => {
   it('shows a map\'s strength once the map is set, and Save or Make Unique by whether the material is shared', () => {
     const map = fixedId('asset', 'map');
     const box = createMeshComponent('box');
-    const mapped = { ...box, material: { ...box.material, normalMap: map, bumpMap: map, aoMap: map, displacementMap: map } };
+    const mapped = { ...box, material: { ...box.material, normalMapId: map, bumpMapId: map, aoMapId: map, displacementMapId: map } };
     const MAPS = ['Base colour map', 'Normal map', 'Bump map', 'Roughness map', 'Metalness map', 'Emissive map', 'Occlusion map', 'Alpha map', 'Displacement map'];
 
     expect(shown(box)).toEqual([...BOX, 'Save as Asset…', ...LOOK, ...MAPS, ...UV]);

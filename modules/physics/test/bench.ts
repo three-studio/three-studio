@@ -1,5 +1,5 @@
 import { createEntity, type EntityTemplate } from '@three-studio/core';
-import { colliderType, createColliderShape, rigidbodyType } from '@three-studio/physics/core';
+import { colliderType, createColliderShape, rigidBodyType } from '@three-studio/physics/core';
 import { createMeshEntity } from '@three-studio/render3d/core';
 import type { World } from '@three-studio/runtime';
 import { onGrid, type ModuleBench } from '../../../test/bench/moduleBench';
@@ -22,7 +22,7 @@ export function rapierHolds(world: World): number {
 
 /** Boxes dropped onto a floor, read once they sleep, as a level's props are most of the time. */
 export const bench: ModuleBench = {
-  unit: (index) => onGrid(createEntity('Crate', [rigidbodyType.create(), colliderType.create()]), index, 1.5, 2),
+  unit: (index) => onGrid(createEntity('Crate', [rigidBodyType.create(), colliderType.create()]), index, 1.5, 2),
   count: { node: 1000, app: 1000 },
   settleFrames: 300,
   bytesPerFrame: 1024,

@@ -68,7 +68,7 @@ export function physicsSetupProblems({ scene, layers, materials, binder, listeni
     // Triangles on a dynamic body are built as their hull, which fills in
     // the very holes the author may have chosen triangles to keep. The body
     // may be a parent's, which is then the one to name.
-    const bodyType = findComponent(scene, bodyId, 'rigidbody')?.bodyType;
+    const bodyType = findComponent(scene, bodyId, 'rigidBody')?.bodyType;
     const hulled = meshes.some(({ shape }) => {
       const built = colliderGeometry(shape, [1, 1, 1], bodyType).shape;
       return shape.kind === 'mesh' && built.kind === 'mesh' && built.build !== shape.build;
@@ -147,7 +147,7 @@ export function physicsSetupProblems({ scene, layers, materials, binder, listeni
   // said above.
   for (const entityId of listening) {
     const entity = scene.entities.get(entityId);
-    if (!entity || hasComponent(scene, entityId, 'collider') || hasComponent(scene, entityId, 'rigidbody')) {
+    if (!entity || hasComponent(scene, entityId, 'collider') || hasComponent(scene, entityId, 'rigidBody')) {
       continue;
     }
     warn(
@@ -161,7 +161,7 @@ export function physicsSetupProblems({ scene, layers, materials, binder, listeni
 /** What keeps a joint from doing its work, said as `physicsSetupProblems` says it, or `null`. */
 function jointProblem(scene: SceneDoc, entityId: EntityId, joint: JointComponent): string | null {
   const name = scene.entities.get(entityId)?.name;
-  const other = joint.connectedEntity === null ? undefined : scene.entities.get(joint.connectedEntity)?.name;
+  const other = joint.connectedEntityId === null ? undefined : scene.entities.get(joint.connectedEntityId)?.name;
   const ends = jointEnds(scene, entityId, joint);
   if (!ends.holds) {
     switch (ends.why) {
@@ -177,7 +177,7 @@ function jointProblem(scene: SceneDoc, entityId: EntityId, joint: JointComponent
   }
   // The world is not Dynamic, and two Fixed bodies joined are harmless to build.
   const dynamic = (bodyId: EntityId | null) =>
-    bodyId !== null && findComponent(scene, bodyId, 'rigidbody')?.bodyType === 'dynamic';
+    bodyId !== null && findComponent(scene, bodyId, 'rigidBody')?.bodyType === 'dynamic';
   if (dynamic(ends.own) || dynamic(ends.other)) return null;
   return `"${name}"'s Joint holds no Dynamic body, so it moves nothing. Make the Rigid Body of "${scene.entities.get(ends.own)?.name}" or of what it is connected to Dynamic.`;
 }

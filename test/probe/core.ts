@@ -54,13 +54,13 @@ export type ProbeCueSettings = { readonly kind: 'probe.cue' };
 /** What a note's document holds: its text, and the tape a sign that shows it says. */
 const noteValues = {
   text: { type: 'string', label: 'Text', default: '' },
-  tape: { type: 'asset', label: 'Tape', kind: 'probe.tape' },
+  tapeId: { type: 'asset', label: 'Tape', kind: 'probe.tape' },
 } as const satisfies Schema;
 
 const signSchema = {
-  tape: { type: 'asset', label: 'Tape', kind: 'probe.tape' },
-  note: { type: 'asset', label: 'Note', kind: 'probe.note' },
-  cue: { type: 'asset', label: 'Cue', kind: 'probe.cue' },
+  tapeId: { type: 'asset', label: 'Tape', kind: 'probe.tape' },
+  noteId: { type: 'asset', label: 'Note', kind: 'probe.note' },
+  cueId: { type: 'asset', label: 'Cue', kind: 'probe.cue' },
 } as const satisfies Schema;
 
 export type ProbeSign = Component<'probeSign', Infer<typeof signSchema>>;

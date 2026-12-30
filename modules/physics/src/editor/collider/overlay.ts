@@ -64,7 +64,7 @@ class ColliderLines extends OutlineLines {
 
     worldPose(this.source, _position, _quaternion, _scale);
     const body = this.entityId === undefined ? null : bodyOf(scene, this.entityId);
-    const bodyType = body === null ? undefined : findComponent(scene, body, 'rigidbody')?.bodyType;
+    const bodyType = body === null ? undefined : findComponent(scene, body, 'rigidBody')?.bodyType;
     const { shape, position, rotation } = colliderGeometry(
       component.shape,
       [_scale.x, _scale.y, _scale.z],

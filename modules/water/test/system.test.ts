@@ -103,7 +103,7 @@ describe('the water system', () => {
     const patched = system.patch(
       mounted,
       component,
-      { ...component, alpha: 0.5, size: 4, distortionScale: 7, waterColor: '#204060' },
+      { ...component, opacity: 0.5, size: 4, distortionScale: 7, color: '#204060' },
       ctx,
     );
 
@@ -172,7 +172,7 @@ describe('the water system', () => {
     expect(own.water.sunDirection.value.x).toBeCloseTo(1);
 
     // A light the scene no longer holds lights it as the sky does.
-    const gone = system.mount(POND, { ...waterType.create(), sun: { kind: 'light', entity: fixedId('entity', 'gone') } }, ctx);
+    const gone = system.mount(POND, { ...waterType.create(), sun: { kind: 'light', entityId: fixedId('entity', 'gone') } }, ctx);
     expect(gone.water.sunColor.value.getHexString()).toBe('ff0000');
     expect(gone.water.sunDirection.value.y).toBeCloseTo(1);
   });
@@ -216,7 +216,7 @@ describe('the sun of a water', () => {
     const skyLit = createWaterEntity();
     for (const component of [...lamp.components, ...lit.components]) {
       if (component.type === 'light') component.color = '#ff8800';
-      if (component.type === 'water') component.sun = { kind: 'light', entity: lamp.entity.id };
+      if (component.type === 'water') component.sun = { kind: 'light', entityId: lamp.entity.id };
     }
     const document = sceneWith([lamp, lit, skyLit]);
     const binder = new SceneBinder(binderOptions(registries));

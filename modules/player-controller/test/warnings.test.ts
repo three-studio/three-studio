@@ -52,7 +52,7 @@ describe('the player’s set-up', () => {
     const walker = without('collider', player([0, 1, 0]));
 
     const both = await physicsRig([ground(), walker]);
-    const alone = await physicsRig([ground(), without('rigidbody', walker)]);
+    const alone = await physicsRig([ground(), without('rigidBody', walker)]);
 
     // Physics' line first: it is asked before the player is.
     expect(said(both.world)).toEqual([

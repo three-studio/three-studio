@@ -13,7 +13,7 @@ const dynamicOnly = { field: 'bodyType', equals: 'dynamic' } as const;
  * builds the body again from them, as it built it, and the document waits for
  * the values to be kept.
  */
-export const rigidbodySchema = {
+export const rigidBodySchema = {
   bodyType: {
     type: 'enum',
     label: 'Type',
@@ -22,7 +22,7 @@ export const rigidbodySchema = {
     options: [
       { value: 'dynamic', label: 'Dynamic' },
       { value: 'fixed', label: 'Fixed' },
-      { value: 'kinematicPosition', label: 'Kinematic' },
+      { value: 'kinematic', label: 'Kinematic' },
     ],
   },
   /* The whole body's, shared among its colliders by volume. */
@@ -53,5 +53,5 @@ export const rigidbodySchema = {
   },
 } as const satisfies Schema;
 
-export type RigidBodyComponent = Component<'rigidbody', Infer<typeof rigidbodySchema>>;
+export type RigidBodyComponent = Component<'rigidBody', Infer<typeof rigidBodySchema>>;
 export type BodyType = RigidBodyComponent['bodyType'];

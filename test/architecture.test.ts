@@ -3,7 +3,15 @@ import { dirname, join, matchesGlob, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from '@babel/parser';
 import { getBindingIdentifiers, traverseFast } from '@babel/types';
-import { activateCore, assertDefined, createCoreRegistries, isRecord } from '@three-studio/core';
+import {
+  activateCore,
+  assertDefined,
+  createCoreRegistries,
+  isRecord,
+  type CoreRegistries,
+  type Schema,
+  type SchemaField,
+} from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import { inOrder, manifestOf, manifestsIn, type Manifest } from '../tools/packages/manifests.ts';
 import {
@@ -831,6 +839,13 @@ function modulesOnDisk(): Module[] {
   return MODULES.map(({ id, parts }) => ({ ...assertDefined(manifests.get(`modules/${id}`), `the manifest of ${id}`), id, parts }));
 }
 
+/** Registers what a module's core part gives, asked of the module itself. */
+async function activateCoreOf(id: string, registries: CoreRegistries): Promise<void> {
+  const part: unknown = await import(join(repoRoot, 'modules', id, 'src/core/index.ts'));
+  const activate = isRecord(part) ? part['activate'] : undefined;
+  if (typeof activate === 'function') activate(registries);
+}
+
 /**
  * Every name that belongs to a module, with the module: its id, and the ids of
  * the component types and the asset kinds its core part registers. Asked of the
@@ -840,9 +855,7 @@ async function namesOf(modules: readonly Module[]): Promise<ReadonlyMap<string, 
   const owners = new Map(modules.map(({ id }) => [id, id]));
   for (const { id } of modules.filter(({ parts }) => parts.includes('core'))) {
     const registries = createCoreRegistries();
-    const part: unknown = await import(join(repoRoot, 'modules', id, 'src/core/index.ts'));
-    const activate = isRecord(part) ? part['activate'] : undefined;
-    if (typeof activate === 'function') activate(registries);
+    await activateCoreOf(id, registries);
     for (const defined of [...registries.components.values(), ...registries.assetKinds.values()]) owners.set(defined.id, id);
   }
   return owners;
@@ -1241,6 +1254,73 @@ describe('the project and the runtime, which know no asset kind', () => {
 
     expect(kernelKinds.size).toBe(2);
     expect(kindNameProblems(kernelKinds, sources)).toEqual([]);
+  });
+});
+
+// ------------------------------------------------- the names in a project's files
+
+/*
+ * A field that takes an asset or an entity holds its id, and its name says so.
+ * A light said `mapId` where the nine slots of a material did not, nor a joint
+ * for the body it is held to: whoever wrote a script read an id under a name
+ * that promised the image. From 1.0.0 a name in a file no longer changes, so a
+ * new one is right the first time or wrong for good.
+ */
+
+/** Each field of a schema, however deep, that takes an asset or an entity and is not named for the id it holds. */
+function referenceNameProblems(owner: string, schema: Schema): string[] {
+  const problems: string[] = [];
+  const visit = (at: string, name: string, field: SchemaField): void => {
+    const [held, suffix] = field.type === 'list' ? [field.item, 'Ids'] : [field, 'Id'];
+    if ((held.type === 'asset' || held.type === 'entity') && !name.endsWith(suffix)) {
+      problems.push(`${owner}: ${at} holds ${held.type === 'asset' ? 'an asset' : 'an entity'}, and its name does not end in ${suffix}`);
+    }
+    if (held.type === 'object') visitAll(at, held.fields);
+    if (held.type === 'union') {
+      for (const [kind, { fields }] of Object.entries(held.variants)) visitAll(`${at}.${kind}`, fields);
+    }
+  };
+  const visitAll = (at: string, fields: Schema): void => {
+    for (const [name, field] of Object.entries(fields)) visit(at === '' ? name : `${at}.${name}`, name, field);
+  };
+  visitAll('', schema);
+  return problems;
+}
+
+describe("the names in a project's files", () => {
+  it('reports a field that takes an asset or an entity and is not named for its id, wherever it sits', () => {
+    const map = { type: 'asset', label: 'Map', kind: 'texture' } as const;
+    const target = { type: 'entity', label: 'Target' } as const;
+
+    expect(
+      referenceNameProblems('sparks', {
+        spriteId: map,
+        targetId: target,
+        stepIds: { type: 'list', label: 'Steps', item: target, default: [] },
+        sprite: map,
+        look: { type: 'object', label: 'Look', fields: { bump: map, size: { type: 'number', label: 'Size', default: 1 } } },
+        aim: { type: 'union', label: 'Aim', default: 'at', variants: { at: { label: 'At', fields: { target } } } },
+        steps: { type: 'list', label: 'Steps', item: target, default: [] },
+      }),
+    ).toEqual([
+      'sparks: sprite holds an asset, and its name does not end in Id',
+      'sparks: look.bump holds an asset, and its name does not end in Id',
+      'sparks: aim.at.target holds an entity, and its name does not end in Id',
+      'sparks: steps holds an entity, and its name does not end in Ids',
+    ]);
+  });
+
+  it('finds none in what the kernel and the modules register', async () => {
+    const registries = createCoreRegistries();
+    activateCore(registries);
+    for (const { id } of inOrder(modulesOnDisk().filter(({ parts }) => parts.includes('core')))) await activateCoreOf(id, registries);
+
+    expect(registries.components.values().length).toBeGreaterThan(5);
+    expect([
+      ...registries.components.values().flatMap(({ id, schema }) => referenceNameProblems(id, schema)),
+      ...registries.assetKinds.values().flatMap(({ id, settings }) => referenceNameProblems(id, settings)),
+      ...registries.settings.values().flatMap(({ id, field }) => referenceNameProblems('settings', { [id]: field })),
+    ]).toEqual([]);
   });
 });
 

@@ -38,7 +38,7 @@ describe("a script's queries", () => {
       }
     }
     // A kinematic box at z = −2 carrying a ball 1 m ahead, the gun at its centre.
-    const cart = withBody('box', [0, 1, -2], { bodyType: 'kinematicPosition' });
+    const cart = withBody('box', [0, 1, -2], { bodyType: 'kinematic' });
     const wheel = withCollider('sphere', [0, 0, -1]);
     const gun = withScript(createEntity('Gun'), Aim);
     nest(cart, wheel, gun);

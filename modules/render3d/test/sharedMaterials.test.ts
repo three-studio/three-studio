@@ -178,14 +178,14 @@ describe('a material of the project that is edited', () => {
     const assets = new AssetCache(registries, { resolver: filesOf(registries, (id) => urls.get(id) ?? null), idleBudgetBytes: 0 });
     const boxes = [box('#ff0000'), box('#00ff00'), box('#0000ff')];
     const binder = binderOn(assets);
-    binder.setLibraries(project([STONE, { ...ROUGH, colorMap: BRICKS }]));
+    binder.setLibraries(project([STONE, { ...ROUGH, colorMapId: BRICKS }]));
     binder.sync(sceneWith(boxes));
     const worn = () => new Set(boxes.map(({ entity }) => wornBy(binder, entity.id)));
     const [before] = worn();
     let freed = 0;
     assertDefined(before, 'the material worn').addEventListener('dispose', () => (freed += 1));
 
-    binder.setLibraries(project([STONE, { ...ROUGH, colorMap: TILES }]));
+    binder.setLibraries(project([STONE, { ...ROUGH, colorMapId: TILES }]));
     const [after, ...others] = worn();
     expect(others).toEqual([]);
     expect(after).not.toBe(before);
@@ -224,7 +224,7 @@ describe('a material asset shared by several meshes', () => {
     // Assigning a texture is what no patch can absorb: a node material with a
     // new texture slot is a new shader pipeline, so it is built again — once,
     // not once per mesh.
-    binder.setLibraries(project([STONE, { ...createMaterial(), colorMap: BRICKS }]));
+    binder.setLibraries(project([STONE, { ...createMaterial(), colorMapId: BRICKS }]));
 
     const rendered = meshes.map(({ entity }) => wornBy(binder, entity.id));
     expect(materialsOf(binder.context).size).toBe(1);

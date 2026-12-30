@@ -345,7 +345,7 @@ export class Solver extends RapierWorld {
       if (!a || !b) continue;
       const sides = { a: a.owner, b: b.owner };
       const pair = first < second ? `${first} ${second}` : `${second} ${first}`;
-      if (started ? a.isSensor || b.isSensor : this.#triggers.has(pair)) {
+      if (started ? a.sensor || b.sensor : this.#triggers.has(pair)) {
         if (started) this.#triggers.add(pair);
         else this.#triggers.delete(pair);
         heard.push({ ...sides, kind: started ? 'triggerEnter' : 'triggerExit' });

@@ -1,5 +1,5 @@
 import type { Vec3 } from '@three-studio/core';
-import type { BodyType } from '../rigidbody/schema';
+import type { BodyType } from '../rigidBody/schema';
 import type { ColliderShape, MeshBuild } from './schema';
 
 /*

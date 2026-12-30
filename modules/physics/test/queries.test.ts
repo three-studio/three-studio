@@ -42,7 +42,7 @@ const far = () => block([0, 1, -10], [2, 2, 1]);
 
 /** A kinematic box at z = −2, its faces at −1.5 and −2.5, carrying a ball of its own 1 m ahead, at z = −3. */
 function cart(): { cart: EntityTemplate; wheel: EntityTemplate } {
-  const cart = withBody('box', [0, 1, -2], { bodyType: 'kinematicPosition' });
+  const cart = withBody('box', [0, 1, -2], { bodyType: 'kinematic' });
   const wheel = withCollider('sphere', [0, 0, -1]);
   nest(cart, wheel);
   return { cart, wheel };

@@ -39,19 +39,19 @@ export const WRAPPING = {
  * anything saturated: a linear base colour renders washed out, and an sRGB
  * normal map bends the light in the wrong direction.
  */
-const SRGB_SLOTS: ReadonlySet<keyof MaterialDef> = new Set(['colorMap', 'emissiveMap']);
+const SRGB_SLOTS: ReadonlySet<keyof MaterialDef> = new Set(['colorMapId', 'emissiveMapId']);
 
 /** Every texture slot on a material, in one place so a new one cannot be missed. */
 const TEXTURE_SLOTS = [
-  'colorMap',
-  'normalMap',
-  'bumpMap',
-  'roughnessMap',
-  'metalnessMap',
-  'emissiveMap',
-  'aoMap',
-  'alphaMap',
-  'displacementMap',
+  'colorMapId',
+  'normalMapId',
+  'bumpMapId',
+  'roughnessMapId',
+  'metalnessMapId',
+  'emissiveMapId',
+  'aoMapId',
+  'alphaMapId',
+  'displacementMapId',
 ] as const satisfies readonly (keyof MaterialDef)[];
 
 /**
@@ -150,18 +150,18 @@ export function buildMaterial(def: MaterialDef, assets: AssetCache): BuiltMateri
     return texture;
   };
 
-  material.map = slot(def.colorMap, 'colorMap');
-  material.normalMap = slot(def.normalMap, 'normalMap');
+  material.map = slot(def.colorMapId, 'colorMapId');
+  material.normalMap = slot(def.normalMapId, 'normalMapId');
   material.normalScale = new Vector2(def.normalScale, def.normalScale);
-  material.bumpMap = slot(def.bumpMap, 'bumpMap');
+  material.bumpMap = slot(def.bumpMapId, 'bumpMapId');
   material.bumpScale = def.bumpScale;
-  material.roughnessMap = slot(def.roughnessMap, 'roughnessMap');
-  material.metalnessMap = slot(def.metalnessMap, 'metalnessMap');
-  material.emissiveMap = slot(def.emissiveMap, 'emissiveMap');
-  material.aoMap = slot(def.aoMap, 'aoMap');
+  material.roughnessMap = slot(def.roughnessMapId, 'roughnessMapId');
+  material.metalnessMap = slot(def.metalnessMapId, 'metalnessMapId');
+  material.emissiveMap = slot(def.emissiveMapId, 'emissiveMapId');
+  material.aoMap = slot(def.aoMapId, 'aoMapId');
   material.aoMapIntensity = def.aoIntensity;
-  material.alphaMap = slot(def.alphaMap, 'alphaMap');
-  material.displacementMap = slot(def.displacementMap, 'displacementMap');
+  material.alphaMap = slot(def.alphaMapId, 'alphaMapId');
+  material.displacementMap = slot(def.displacementMapId, 'displacementMapId');
   material.displacementScale = def.displacementScale;
   material.displacementBias = def.displacementBias;
 

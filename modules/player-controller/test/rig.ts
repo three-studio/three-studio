@@ -1,5 +1,5 @@
 import { createEntity, type EntityTemplate, type Vec3 } from '@three-studio/core';
-import { colliderType, createColliderShape, rigidbodyType, type BodyType } from '@three-studio/physics/core';
+import { colliderType, createColliderShape, rigidBodyType, type BodyType } from '@three-studio/physics/core';
 import { playerControllerType, type PlayerControllerComponent } from '@three-studio/player-controller/core';
 import { physicsRigOn } from '../../physics/test/rig';
 import { gameRegistries } from './registries';
@@ -15,7 +15,7 @@ export function player(
   position: Vec3,
   {
     controller,
-    bodyType = 'kinematicPosition',
+    bodyType = 'kinematic',
   }: { controller?: Partial<PlayerControllerComponent>; bodyType?: BodyType } = {},
 ): EntityTemplate {
   const template = createEntity('Player', [
@@ -24,7 +24,7 @@ export function player(
       ...colliderType.create(),
       shape: { ...createColliderShape('capsule'), radius: 0.3, height: 1.7 },
     },
-    { ...rigidbodyType.create(), bodyType },
+    { ...rigidBodyType.create(), bodyType },
   ]);
   template.entity.transform.position = position;
   return template;

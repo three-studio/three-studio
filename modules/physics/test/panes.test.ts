@@ -17,7 +17,7 @@ import {
   createPhysicsMaterial,
   jointType,
   physicsMaterialKind,
-  rigidbodyType,
+  rigidBodyType,
   type ColliderComponent,
   type ColliderShapeKind,
   type JointKind,
@@ -59,8 +59,8 @@ describe('the rigid body\'s pane', () => {
   const LOCKS = ['Lock position X', 'Lock position Y', 'Lock position Z', 'Lock rotation X', 'Lock rotation Y', 'Lock rotation Z'];
 
   it('is what was written by hand, its locks read by axis', () => {
-    expect(rows(rigidbodyType.create())).toEqual([
-      { path: ['bodyType'], label: 'Type', type: 'enum', options: [{ value: 'dynamic', label: 'Dynamic' }, { value: 'fixed', label: 'Fixed' }, { value: 'kinematicPosition', label: 'Kinematic' }] },
+    expect(rows(rigidBodyType.create())).toEqual([
+      { path: ['bodyType'], label: 'Type', type: 'enum', options: [{ value: 'dynamic', label: 'Dynamic' }, { value: 'fixed', label: 'Fixed' }, { value: 'kinematic', label: 'Kinematic' }] },
       { path: ['mass'], label: 'Mass', type: 'number', min: 0.001, step: 0.1 },
       { path: ['linearDamping'], label: 'Linear damping', type: 'number', min: 0, max: 10, step: 0.01 },
       { path: ['angularDamping'], label: 'Angular damping', type: 'number', min: 0, max: 10, step: 0.01 },
@@ -79,9 +79,9 @@ describe('the rigid body\'s pane', () => {
   it.each([
     ['dynamic', ['Interpolate', ...LOCKS]],
     ['fixed', []],
-    ['kinematicPosition', []],
+    ['kinematic', []],
   ] as const)('shows for a %s body the rows only the solver reads: %j', (bodyType, solver) => {
-    expect(shown({ ...rigidbodyType.create(), bodyType })).toEqual([
+    expect(shown({ ...rigidBodyType.create(), bodyType })).toEqual([
       'Type',
       'Mass',
       'Linear damping',
@@ -93,7 +93,7 @@ describe('the rigid body\'s pane', () => {
   });
 
   it('tunes the running game during Play, every row of it, as it did', () => {
-    const { rows, tunable: tuning } = tunable(rigidbodyType.create());
+    const { rows, tunable: tuning } = tunable(rigidBodyType.create());
     expect(rows).toBeGreaterThan(0);
     expect(tuning).toBe(rows);
     expect(tunable(createCamera())).toMatchObject({ tunable: 0 });
@@ -164,7 +164,7 @@ describe('the collider\'s pane', () => {
       },
       ...shape,
       { kind: 'action', title: 'Fit to Mesh' },
-      { path: ['isSensor'], label: 'Is sensor' },
+      { path: ['sensor'], label: 'Is sensor' },
       { path: ['layer'], label: 'Layer' },
       { kind: 'separator' },
       { params: { view: 'asset', assetKind: 'physicsMaterial', emptyLabel: 'Embedded' }, path: ['materialId'], label: 'Material' },
@@ -318,7 +318,7 @@ describe('the collider’s two actions', () => {
 describe('the joint\'s pane', () => {
   /** The rows every joint shows after its kind's: D44 put a kind's rows right under Type. */
   const AROUND = [
-    { path: ['connectedEntity'], label: 'Connected body', type: 'entity' },
+    { path: ['connectedEntityId'], label: 'Connected body', type: 'entity' },
     { path: ['anchor'], label: 'Anchor', type: 'vec3', step: 0.01 },
     { path: ['enableCollision'], label: 'Enable collision' },
   ];
@@ -385,7 +385,7 @@ describe('the joint\'s pane', () => {
     expect(row(joint('hinge'), 'motion.limits.min').toModel?.(-Math.PI / 2)).toBeCloseTo(-90);
     expect(row(joint('hinge'), 'motion.motor.speed').fromModel?.(90)).toBeCloseTo(Math.PI / 2);
     expect(row(joint('slider'), 'motion.limits.min').toModel).toBeUndefined();
-    expect(row(joint('hinge'), 'connectedEntity').optionsProvider?.(createEmptyScene())).toMatchObject({ World: '' });
+    expect(row(joint('hinge'), 'connectedEntityId').optionsProvider?.(createEmptyScene())).toMatchObject({ World: '' });
     const { rows, tunable: tuning } = tunable(joint('hinge'));
     expect(tuning).toBe(rows);
   });
@@ -398,7 +398,7 @@ describe('the rows that tune', () => {
       return { type: definition.id, rows: rows.length, tunable: rows.filter((row) => row.tunable === true).length };
     });
 
-    expect(byType.filter(({ tunable }) => tunable > 0).map(({ type }) => type).sort()).toEqual(['collider', 'joint', 'rigidbody']);
+    expect(byType.filter(({ tunable }) => tunable > 0).map(({ type }) => type).sort()).toEqual(['collider', 'joint', 'rigidBody']);
     for (const { type, rows, tunable } of byType) {
       if (tunable > 0) expect({ type, tunable }).toEqual({ type, tunable: rows });
     }

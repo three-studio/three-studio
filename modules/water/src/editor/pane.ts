@@ -34,12 +34,12 @@ export const pane = extendPane('water', {
                 };
               },
               // A light by its id, the two others by their kind.
-              toModel: (sun) => (isRecord(sun) ? (sun['kind'] === 'light' ? (sun['entity'] ?? '') : sun['kind']) : sun),
+              toModel: (sun) => (isRecord(sun) ? (sun['kind'] === 'light' ? (sun['entityId'] ?? '') : sun['kind']) : sun),
               // A sun of its own starts from its defaults each time it is chosen.
               fromModel: (choice) =>
                 choice === SKY || choice === CUSTOM
                   ? variantDefaults(waterSchema.sun, choice)
-                  : { kind: 'light', entity: choice },
+                  : { kind: 'light', entityId: choice },
             },
           ],
   },

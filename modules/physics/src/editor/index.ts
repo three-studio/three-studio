@@ -5,7 +5,7 @@ import { pane as colliderPane } from './collider/pane';
 import { newMaterial, toggleDebug } from './commands';
 import { overlay as jointOverlay } from './joint/overlay';
 import { physicsDebugOverlay } from './PhysicsDebug';
-import { overlay as rigidbodyOverlay } from './rigidbody/overlay';
+import { overlay as rigidBodyOverlay } from './rigidBody/overlay';
 import { category } from './settings';
 import { toolbarItems } from './toolbar';
 import { view } from './view';
@@ -21,7 +21,7 @@ import { view } from './view';
 export function activate(registries: EditorRegistries): Disposable {
   return combineDisposables([
     registries.panes.register(colliderPane),
-    registries.overlays.register(rigidbodyOverlay),
+    registries.overlays.register(rigidBodyOverlay),
     registries.overlays.register(colliderOverlay),
     registries.overlays.register(jointOverlay),
     registries.worldOverlays.register(physicsDebugOverlay),

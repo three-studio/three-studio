@@ -49,7 +49,7 @@ describe('a character', () => {
   });
 
   it('takes a body its entity was moving where that entity stands, and is drawn from there', async () => {
-    const lift = withBody('capsule', [0, 5, 0], { bodyType: 'kinematicPosition' });
+    const lift = withBody('capsule', [0, 5, 0], { bodyType: 'kinematic' });
     const rig = await physicsRig([lift]);
     const id = lift.entity.id;
     const object = assertDefined(rig.world.binder.getObject(id), 'the lift’s object');

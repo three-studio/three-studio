@@ -76,6 +76,20 @@ describe('a material', () => {
     expect(readDocument(registries, materialKind, text, fixedId('asset', 'stone'))).toEqual({ ok: true, value: material });
   });
 
+  it('is refused at version 1, whose image slots were not named for their ids, and for such a name under its own', () => {
+    const registries = gameRegistries();
+    const { colorMapId, ...older } = createMaterial();
+    const read = (file: unknown) => faults(readDocument(registries, materialKind, JSON.stringify(file), fixedId('asset', 'stone')));
+
+    expect(read({ version: 1, material: { ...older, colorMap: colorMapId } })).toEqual([
+      'version: written in format 1; this build reads format 2 and does not convert it',
+    ]);
+    expect(read({ version: MATERIAL_ASSET_VERSION, material: { ...older, colorMap: colorMapId } })).toEqual([
+      'material.colorMapId: is missing',
+      'material.colorMap: is no field this build reads',
+    ]);
+  });
+
   it('is code in the module forms alone', () => {
     const registries = gameRegistries();
     const authoring = (fileName: string) => {

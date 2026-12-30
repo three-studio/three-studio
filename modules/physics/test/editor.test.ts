@@ -41,12 +41,12 @@ afterAll(takeTheBrowserBack);
 describe('physics in the editor', () => {
   it('stands where it did: its types after the camera, its kind after Materials, its page after Rendering, its buttons in their rows', () => {
     const types = registries.components.values().map(({ id, label }) => [id, label]);
-    const at = types.findIndex(([id]) => id === 'rigidbody');
+    const at = types.findIndex(([id]) => id === 'rigidBody');
     const items = (place: ToolbarPlace) => toolbarItems(registries, place).map(({ id }) => id);
 
     expect(types.slice(at - 1, at + 4)).toEqual([
       ['camera', 'Camera'],
-      ['rigidbody', 'Rigid Body'],
+      ['rigidBody', 'Rigid Body'],
       ['collider', 'Collider'],
       ['joint', 'Joint'],
       ['prefabInstance', 'Prefab'],
@@ -72,7 +72,7 @@ describe('physics in the editor', () => {
   });
 
   it('marks nothing in the view, and outlines a collider and a joint, each made anew for whoever mounts it', () => {
-    const drawn = (['rigidbody', 'collider', 'joint'] as const).map((type) => registries.overlays.get(type));
+    const drawn = (['rigidBody', 'collider', 'joint'] as const).map((type) => registries.overlays.get(type));
 
     expect(drawn.map((overlay) => [overlay?.drawsGeometry, overlay?.marker, overlay?.helper?.().constructor.name])).toEqual([
       [false, null, undefined],

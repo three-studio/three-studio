@@ -28,7 +28,7 @@ describe("a project's first scene", () => {
       },
       { name: 'Directional Light', components: [{ type: 'light', kind: 'directional' }] },
       { name: 'Hemisphere Light', components: [{ type: 'light', kind: 'hemisphere' }] },
-      { name: 'Camera', components: [{ type: 'camera', isMain: true }] },
+      { name: 'Camera', components: [{ type: 'camera', main: true }] },
     ]);
     expect(scene.entities.size).toBe(4);
   });

@@ -106,7 +106,7 @@ describe('the mesh system', () => {
 
     const next: MeshComponent = {
       ...component,
-      material: { ...component.material, normalMap: fixedId('asset', 'tex-1') },
+      material: { ...component.material, normalMapId: fixedId('asset', 'tex-1') },
     };
     system.patch(handle, component, next, ctx);
 

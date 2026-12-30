@@ -14,7 +14,7 @@ export interface ColliderBuild {
   readonly material: PhysicsMaterialDef;
   /** Its collision layer's id. */
   readonly layer: string;
-  readonly isSensor: boolean;
+  readonly sensor: boolean;
   /**
    * A mesh shape's vertices, at the shape's scale; `null` when its entity draws
    * none. Asked for only when a mesh is built: they are gathered from three's
@@ -27,7 +27,7 @@ export interface ColliderBuild {
 export class SolverCollider {
   readonly #collider: RAPIER.Collider;
   readonly #groupsOf: (layerId: string) => number;
-  #isSensor: boolean;
+  #sensor: boolean;
 
   constructor(
     world: RAPIER.World,
@@ -38,7 +38,7 @@ export class SolverCollider {
     groupsOf: (layerId: string) => number,
   ) {
     this.#groupsOf = groupsOf;
-    this.#isSensor = build.isSensor;
+    this.#sensor = build.sensor;
     this.#collider = world.createCollider(describeCollider(build, groupsOf(build.layer)), body);
   }
 
@@ -48,8 +48,8 @@ export class SolverCollider {
   }
 
   /** Whether it is a zone and not matter, as it was last built or tuned. */
-  get isSensor(): boolean {
-    return this.#isSensor;
+  get sensor(): boolean {
+    return this.#sensor;
   }
 
   /**
@@ -77,7 +77,7 @@ export class SolverCollider {
     collider.setFrictionCombineRule(desc.frictionCombineRule);
     collider.setRestitutionCombineRule(desc.restitutionCombineRule);
     collider.setSensor(desc.isSensor);
-    this.#isSensor = desc.isSensor;
+    this.#sensor = desc.isSensor;
     collider.setCollisionGroups(desc.collisionGroups);
     collider.setActiveEvents(desc.activeEvents);
     collider.setActiveCollisionTypes(desc.activeCollisionTypes);
@@ -117,7 +117,7 @@ const SENSOR_PAIRS =
  * tune keeps where it would only build the same one again.
  */
 function describeCollider(build: ColliderBuild, groups: number, shape?: RAPIER.Shape): RAPIER.ColliderDesc {
-  const { position, rotation, material, isSensor } = build;
+  const { position, rotation, material, sensor } = build;
   return (
     (shape ? new RAPIER.ColliderDesc(shape) : describeShape(build.shape, build.vertices))
       .setTranslation(position.x, position.y, position.z)
@@ -126,7 +126,7 @@ function describeCollider(build: ColliderBuild, groups: number, shape?: RAPIER.S
       .setRestitution(material.restitution)
       .setFrictionCombineRule(COMBINE_RULES[material.frictionCombine])
       .setRestitutionCombineRule(COMBINE_RULES[material.restitutionCombine])
-      .setSensor(isSensor)
+      .setSensor(sensor)
       // Every collider, not the sensors alone: one matrix decides what
       // touches, what a sensor sees and what a character sweeps, its
       // collider's groups being its sweep's filter. Rapier tests the groups
@@ -137,6 +137,6 @@ function describeCollider(build: ColliderBuild, groups: number, shape?: RAPIER.S
       // what a pair reports never depends on which side asked; and only when
       // it changes, so a scene at rest reports nothing.
       .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS)
-      .setActiveCollisionTypes(isSensor ? SENSOR_PAIRS : RAPIER.ActiveCollisionTypes.DEFAULT)
+      .setActiveCollisionTypes(sensor ? SENSOR_PAIRS : RAPIER.ActiveCollisionTypes.DEFAULT)
   );
 }

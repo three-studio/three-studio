@@ -33,7 +33,7 @@ export const cameraSchema = {
   near: { type: 'number', label: 'Near', default: 0.1, min: 0.001, step: 0.01 },
   far: { type: 'number', label: 'Far', default: 2000, min: 1, step: 10 },
   /* The camera Play renders through when no player controller is active. */
-  isMain: { type: 'boolean', label: 'Main camera', default: false },
+  main: { type: 'boolean', label: 'Main camera', default: false },
 } as const satisfies Schema;
 
 export type CameraComponent = Component<'camera', Infer<typeof cameraSchema>>;

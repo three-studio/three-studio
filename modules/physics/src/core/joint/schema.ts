@@ -96,7 +96,7 @@ export const jointSchema = {
    * entity moves with — its own Rigid Body, the nearest one up the tree, or its
    * own fixed body if it is level geometry. None holds it to the world.
    */
-  connectedEntity: { type: 'entity', label: 'Connected body', tunable: true, emptyLabel: 'World' },
+  connectedEntityId: { type: 'entity', label: 'Connected body', tunable: true, emptyLabel: 'World' },
   /* Where it holds, in this entity's frame and units: a door's hinge on its edge. */
   anchor: { type: 'vec3', label: 'Anchor', tunable: true, default: [0, 0, 0], step: 0.01 },
   /* Whether its two bodies collide with each other. Off, a door can sit against its frame and two links overlap. */

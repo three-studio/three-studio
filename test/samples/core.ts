@@ -150,7 +150,7 @@ export type RunnerComponent = Component<'sample.runner', Infer<typeof runnerSche
 
 /** An eye's field, no asset among it: whether the view is its own before another's. */
 const eyeSchema = {
-  isMain: { type: 'boolean', label: 'Main', default: false },
+  main: { type: 'boolean', label: 'Main', default: false },
 } as const satisfies Schema;
 
 export type EyeComponent = Component<'sample.eye', Infer<typeof eyeSchema>>;
@@ -308,7 +308,7 @@ export const boxEntity = (name = 'Box'): EntityTemplate => createEntity(name, [b
 export const beaconEntity = (name = 'Beacon'): EntityTemplate => createEntity(name, [beaconType.create()]);
 
 /** An entity that holds an eye alone, the scene's main one or not, at the origin. */
-export const eyeEntity = (isMain = false): EntityTemplate => createEntity('Eye', [{ ...eyeType.create(), isMain }]);
+export const eyeEntity = (main = false): EntityTemplate => createEntity('Eye', [{ ...eyeType.create(), main }]);
 
 /** An entity that holds a relay alone, placed here. */
 export function relayAt(position: Vec3): EntityTemplate {

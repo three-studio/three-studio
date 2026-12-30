@@ -121,8 +121,8 @@ describe('the companions a player controller brings', () => {
 
     addComponentWithDependencies(documents, registries, empty.entity.id, 'playerController');
 
-    expect(findComponent(scene(), empty.entity.id, 'rigidbody')).toMatchObject({
-      bodyType: 'kinematicPosition',
+    expect(findComponent(scene(), empty.entity.id, 'rigidBody')).toMatchObject({
+      bodyType: 'kinematic',
     });
   });
 });

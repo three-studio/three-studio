@@ -191,7 +191,7 @@ export class PhysicsWorld implements PhysicsApi {
    */
   mount(entityId: EntityId, component: ComponentDoc): void {
     if (component.type === 'joint') this.arrivedJoints.push({ entityId, component });
-    else if (component.type === 'rigidbody' || component.type === 'collider') this.touched.add(entityId);
+    else if (component.type === 'rigidBody' || component.type === 'collider') this.touched.add(entityId);
   }
 
   /**
@@ -207,7 +207,7 @@ export class PhysicsWorld implements PhysicsApi {
    */
   patch(entityId: EntityId, previous: ComponentDoc, next: ComponentDoc): void {
     switch (next.type) {
-      case 'rigidbody':
+      case 'rigidBody':
         this.tuneBody(entityId, next);
         break;
       case 'collider': {
@@ -234,7 +234,7 @@ export class PhysicsWorld implements PhysicsApi {
 
   /** One left: what it made goes when the pass settles; a Joint at once, holding nothing. */
   unmount(entityId: EntityId, component: ComponentDoc): void {
-    if (component.type === 'rigidbody' || component.type === 'collider') {
+    if (component.type === 'rigidBody' || component.type === 'collider') {
       this.touched.add(entityId);
       return;
     }
@@ -279,12 +279,12 @@ export class PhysicsWorld implements PhysicsApi {
     for (const entityId of this.touched) {
       carriers.add(entityId);
       const body = this.bodies.get(entityId);
-      const rigidbody = this.scene.entities.has(entityId)
-        ? findComponent(this.scene, entityId, 'rigidbody')
+      const rigidBody = this.scene.entities.has(entityId)
+        ? findComponent(this.scene, entityId, 'rigidBody')
         : undefined;
       // The same Rigid Body, or none still: a patch took its values. Another
       // one makes a body of its own.
-      if (rigidbody?.id === body?.rigidbody?.id) continue;
+      if (rigidBody?.id === body?.rigidBody?.id) continue;
       // Down to the next body, and past it: a carrier riding another is built
       // again where it was, and the walk stays within the subtree.
       for (const below of collectDescendants(this.scene, entityId)) {
@@ -306,7 +306,7 @@ export class PhysicsWorld implements PhysicsApi {
     // A Rigid Body with no collider anywhere still makes its body, weighed by
     // its mass alone.
     for (const entityId of this.touched) {
-      if (!this.scene.entities.has(entityId) || !hasComponent(this.scene, entityId, 'rigidbody')) continue;
+      if (!this.scene.entities.has(entityId) || !hasComponent(this.scene, entityId, 'rigidBody')) continue;
       const body = this.bodyFor(entityId);
       if (body) reweigh.add(body);
     }
@@ -537,11 +537,11 @@ export class PhysicsWorld implements PhysicsApi {
   }
 
   /** A Rigid Body patched on the body made from it. Level geometry has none, and takes none. */
-  private tuneBody(entityId: EntityId, rigidbody: RigidBodyComponent): void {
+  private tuneBody(entityId: EntityId, rigidBody: RigidBodyComponent): void {
     const body = this.bodies.get(entityId);
-    if (!body?.rigidbody || body.rigidbody.id !== rigidbody.id) return;
-    const moved = rigidbody.bodyType !== body.rigidbody.bodyType;
-    body.tune(rigidbody);
+    if (!body?.rigidBody || body.rigidBody.id !== rigidBody.id) return;
+    const moved = rigidBody.bodyType !== body.rigidBody.bodyType;
+    body.tune(rigidBody);
     // Each collider is built for its body's type: Triangles on a Dynamic body
     // are their hull.
     if (moved) for (const built of body.colliders) this.tuneCollider(built, built.component, body);
@@ -577,7 +577,7 @@ export class PhysicsWorld implements PhysicsApi {
 
   /** A body weighed again — a sensor weighs nothing, and a shape changes each collider's share — and woken. */
   private weighAgain(body: Body): void {
-    if (body.rigidbody) body.weigh(body.colliders.map(({ collider }) => collider), body.rigidbody.mass);
+    if (body.rigidBody) body.weigh(body.colliders.map(({ collider }) => collider), body.rigidBody.mass);
     body.wake();
   }
 
@@ -615,11 +615,11 @@ export class PhysicsWorld implements PhysicsApi {
     const object = this.objects.getObject(entityId);
     if (!object) return null;
 
-    const rigidbody = findComponent(this.scene, entityId, 'rigidbody') ?? null;
+    const rigidBody = findComponent(this.scene, entityId, 'rigidBody') ?? null;
     worldPose(object, _worldPosition, _worldQuaternion, _worldScale);
     const at = { position: _worldPosition, quaternion: _worldQuaternion };
     const depth = entityWorldMatrixPath(this.scene, entityId).length;
-    const body = new Body(this.started, rigidbody, at, entityId, object, depth);
+    const body = new Body(this.started, rigidBody, at, entityId, object, depth);
     this.bodies.set(entityId, body);
     if ((this.order.at(-1)?.depth ?? 0) > body.depth) this.unordered = true;
     this.order.push(body);
@@ -716,7 +716,7 @@ export class PhysicsWorld implements PhysicsApi {
     frame: Frame,
     body: Body,
   ): ColliderBuild {
-    const bodyType: BodyType = body.rigidbody?.bodyType ?? 'fixed';
+    const bodyType: BodyType = body.rigidBody?.bodyType ?? 'fixed';
     const { shape, position, rotation } = colliderGeometry(collider.shape, [scale.x, scale.y, scale.z], bodyType);
     return {
       shape,
@@ -725,7 +725,7 @@ export class PhysicsWorld implements PhysicsApi {
       rotation: new Quaternion().setFromEuler(new Euler(...rotation)).premultiply(frame.quaternion),
       material: this.materialOf(collider),
       layer: collider.layer,
-      isSensor: collider.isSensor,
+      sensor: collider.sensor,
       vertices: () => (shape.kind === 'mesh' ? collectVertices(object, shape.scale) : null),
     };
   }
@@ -734,7 +734,7 @@ export class PhysicsWorld implements PhysicsApi {
   private needed(body: Body): boolean {
     return (
       this.scene.entities.has(body.entityId) &&
-      (body.colliders.length > 0 || hasComponent(this.scene, body.entityId, 'rigidbody'))
+      (body.colliders.length > 0 || hasComponent(this.scene, body.entityId, 'rigidBody'))
     );
   }
 

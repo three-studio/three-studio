@@ -22,7 +22,7 @@ describe('an image a material wears', () => {
       resolver: { url: () => 'studio-asset://project/bricks.png', settings: () => settings },
       idleBudgetBytes: 0,
     });
-    const { material } = buildMaterial({ ...createMaterial(), colorMap: BRICKS, wrap: 'repeat' }, cache);
+    const { material } = buildMaterial({ ...createMaterial(), colorMapId: BRICKS, wrap: 'repeat' }, cache);
     const map = assertDefined(material.map, 'the base colour map');
 
     assertDefined(loads[0], 'the load').land();

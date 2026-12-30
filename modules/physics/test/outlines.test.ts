@@ -17,7 +17,7 @@ import {
   createJointMotion,
   jointFrame,
   jointType,
-  rigidbodyType,
+  rigidBodyType,
   type BuiltShape,
   type ColliderShape,
   type JointMotion,
@@ -195,7 +195,7 @@ describe('what a collider is built as', () => {
   });
 
   it('draws a child’s collider at its own entity’s pose', () => {
-    const parent = createEntity('Parent', [rigidbodyType.create()]);
+    const parent = createEntity('Parent', [rigidBodyType.create()]);
     parent.entity.transform.position = [0, 3, 0];
     parent.entity.transform.rotation = [0, 0, Math.PI / 2];
     parent.entity.transform.scale = [2, 2, 2];
@@ -298,10 +298,10 @@ describe('what a mesh collider is built as', () => {
   });
 
   it('draws Triangles as the hull a dynamic body makes of them, its own or an ancestor’s', () => {
-    const own = torus('triangles', rigidbodyType.create());
+    const own = torus('triangles', rigidBodyType.create());
     expect(Math.min(...fromAxis(drawn([own], own)))).toBeGreaterThan(R - 1e-3);
 
-    const cart = createEntity('Cart', [rigidbodyType.create()]);
+    const cart = createEntity('Cart', [rigidBodyType.create()]);
     const ridden = torus('triangles');
     nest(cart, ridden);
     expect(Math.min(...fromAxis(drawn([cart, ridden], ridden)))).toBeGreaterThan(R - 1e-3);
@@ -491,7 +491,7 @@ describe('where a joint holds', () => {
   });
 
   it('draws a joint on a child where the child is', () => {
-    const parent = createEntity('Door', [rigidbodyType.create()]);
+    const parent = createEntity('Door', [rigidBodyType.create()]);
     parent.entity.transform.position = [0, 3, 0];
     parent.entity.transform.rotation = [0, 0, Math.PI / 2];
     parent.entity.transform.scale = [2, 2, 2];

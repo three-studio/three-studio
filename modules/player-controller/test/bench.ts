@@ -1,5 +1,5 @@
 import { createEntity } from '@three-studio/core';
-import { colliderType, createColliderShape, rigidbodyType } from '@three-studio/physics/core';
+import { colliderType, createColliderShape, rigidBodyType } from '@three-studio/physics/core';
 import { playerControllerType } from '@three-studio/player-controller/core';
 import { onGrid, type ModuleBench } from '../../../test/bench/moduleBench';
 import { floor, rapierHolds } from '../../physics/test/bench';
@@ -11,7 +11,7 @@ export const bench: ModuleBench = {
       createEntity('Player', [
         playerControllerType.create(),
         { ...colliderType.create(), shape: { ...createColliderShape('capsule'), radius: 0.3, height: 1.7 } },
-        { ...rigidbodyType.create(), bodyType: 'kinematicPosition' },
+        { ...rigidBodyType.create(), bodyType: 'kinematic' },
       ]),
       index,
       3,

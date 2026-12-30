@@ -1,5 +1,5 @@
 import { defineComponent, type ComponentDoc } from '@three-studio/core';
-import { colliderType, createColliderShape, rigidbodyType, shapeDrawnBy, type ColliderComponent } from '@three-studio/physics/core';
+import { colliderType, createColliderShape, rigidBodyType, shapeDrawnBy, type ColliderComponent } from '@three-studio/physics/core';
 import { playerControllerSchema } from './schema';
 
 /** A character the player drives: see `playerControllerSchema`. */
@@ -19,7 +19,7 @@ export const playerControllerType = defineComponent({
     { type: 'collider', create: playerCollider },
     // A character is moved by the controller, not by forces, so its body has
     // to be kinematic or physics would fight the input.
-    { type: 'rigidbody', create: () => ({ ...rigidbodyType.create(), bodyType: 'kinematicPosition' }) },
+    { type: 'rigidBody', create: () => ({ ...rigidBodyType.create(), bodyType: 'kinematic' }) },
   ],
 });
 

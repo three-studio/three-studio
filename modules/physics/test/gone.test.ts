@@ -96,7 +96,7 @@ describe('a body’s handle, once its body is gone', () => {
     const body = rig.body(crate.entity.id);
     const drawn = rig.drawn(crate.entity.id).position;
 
-    rig.world.deleteComponent(crate.entity.id, componentOf(crate, 'rigidbody').id);
+    rig.world.deleteComponent(crate.entity.id, componentOf(crate, 'rigidBody').id);
     rig.run(0.1);
 
     // Its Collider is level geometry now, on a body of its own.

@@ -31,8 +31,8 @@ describe('a water surface', () => {
       type: 'water',
       geometry: { kind: 'plane', width: 50, height: 50, widthSegments: 1, heightSegments: 1 },
       normalMapId: null,
-      waterColor: '#7f7f7f',
-      alpha: 1,
+      color: '#7f7f7f',
+      opacity: 1,
       size: 1,
       speed: 1,
       direction: 0,
@@ -53,7 +53,7 @@ describe('a water surface', () => {
     const lamp = createLightEntity('directional');
     const suns: WaterSun[] = [
       { kind: 'sky' },
-      { kind: 'light', entity: lamp.entity.id },
+      { kind: 'light', entityId: lamp.entity.id },
       { kind: 'custom', direction: [0, 1, 0], color: '#ffeedd' },
     ];
     for (const sun of suns) {
@@ -66,7 +66,7 @@ describe('a water surface', () => {
 
   it('names the light it is lit by, as a reference to an entity', () => {
     const lamp = createLightEntity('directional');
-    const lit = { ...waterType.create(), sun: { kind: 'light', entity: lamp.entity.id } } as const;
+    const lit = { ...waterType.create(), sun: { kind: 'light', entityId: lamp.entity.id } } as const;
 
     expect(componentEntities(registries, lit)).toEqual([lamp.entity.id]);
     expect(componentEntities(registries, waterType.create())).toEqual([]);
@@ -78,19 +78,19 @@ describe('a water surface', () => {
   it('has that light renamed in a copy, and is left as it is where it names none', () => {
     const [lamp, copyOfLamp] = [fixedId('entity', 'lamp'), fixedId('entity', 'lamp-copy')];
     const components: ComponentDoc[] = [
-      { ...waterType.create(), sun: { kind: 'light', entity: lamp } },
+      { ...waterType.create(), sun: { kind: 'light', entityId: lamp } },
       waterType.create(),
     ];
 
     const renamed = renameEntityReferences(registries, components, (id) => (id === lamp ? copyOfLamp : undefined));
 
-    expect(renamed[0]).toEqual({ ...components[0], sun: { kind: 'light', entity: copyOfLamp } });
+    expect(renamed[0]).toEqual({ ...components[0], sun: { kind: 'light', entityId: copyOfLamp } });
     expect(renamed[1]).toBe(components[1]);
   });
 
   it('is marked when the light it is lit by is gone', () => {
     const lamp = createLightEntity('directional');
-    const pond = createEntity('Pond', [{ ...waterType.create(), sun: { kind: 'light', entity: lamp.entity.id } }]);
+    const pond = createEntity('Pond', [{ ...waterType.create(), sun: { kind: 'light', entityId: lamp.entity.id } }]);
 
     const holds = () => true;
     expect(brokenReferencesOf(registries, sceneWith([lamp, pond]), pond.entity.id, holds).entitiesNamedBy).toEqual([]);
@@ -99,7 +99,7 @@ describe('a water surface', () => {
 
   it('names, in a prefab\'s instance, the copy of the light it is lit by', () => {
     const lamp = createLightEntity('directional');
-    const pond = createEntity('Pond', [{ ...waterType.create(), sun: { kind: 'light', entity: lamp.entity.id } }]);
+    const pond = createEntity('Pond', [{ ...waterType.create(), sun: { kind: 'light', entityId: lamp.entity.id } }]);
     lamp.entity.children = [pond.entity.id];
     pond.entity.parent = lamp.entity.id;
     const prefab = prefabWith('Lit pond', [lamp, pond], lamp.entity.id);
@@ -110,7 +110,7 @@ describe('a water surface', () => {
 
     expect(findComponent(scene, instancedId(host.entity.id, pond.entity.id), 'water')?.sun).toEqual({
       kind: 'light',
-      entity: instancedId(host.entity.id, lamp.entity.id),
+      entityId: instancedId(host.entity.id, lamp.entity.id),
     });
   });
 
@@ -122,8 +122,8 @@ describe('a water surface', () => {
 
     file.components.water[pond.entity.id][id ?? ''].sun = { kind: 'moon' };
     expect(() => unwrap(decodeScene(registries, JSON.stringify(file)), 'Scene file')).toThrow(`${where}.kind: expected one of "sky", "light", "custom"`);
-    file.components.water[pond.entity.id][id ?? ''].sun = { kind: 'light', entity: '' };
-    expect(() => unwrap(decodeScene(registries, JSON.stringify(file)), 'Scene file')).toThrow(`${where}.entity: expected an entity id or null`);
+    file.components.water[pond.entity.id][id ?? ''].sun = { kind: 'light', entityId: '' };
+    expect(() => unwrap(decodeScene(registries, JSON.stringify(file)), 'Scene file')).toThrow(`${where}.entityId: expected an entity id or null`);
   });
 });
 

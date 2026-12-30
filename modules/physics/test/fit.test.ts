@@ -46,7 +46,7 @@ describe('fitting a collider to its mesh', () => {
     const collider: ColliderComponent = {
       ...colliderType.create(),
       shape: createColliderShape('sphere'),
-      isSensor: true,
+      sensor: true,
     };
     collider.material.friction = 0.2;
     template.components.push(collider);
@@ -69,7 +69,7 @@ describe('fitting a collider to its mesh', () => {
     if (fitted.shape.kind !== 'sphere') throw new Error('not a sphere');
     expect(Math.abs(fitted.shape.radius - 1)).toBeLessThan(1e-6);
     fitted.shape.center.forEach((value) => expect(Math.abs(value)).toBeLessThan(1e-6));
-    expect(fitted.isSensor).toBe(true);
+    expect(fitted.sensor).toBe(true);
     expect(fitted.material.friction).toBe(0.2);
 
     documents.undo();

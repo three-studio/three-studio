@@ -21,7 +21,7 @@ import type { JointComponent } from './joint/schema';
 
 /** Every body the scene builds, by the entity it sits on, with the entities whose colliders it carries. */
 export function physicsBodies(scene: SceneDoc): ReadonlyMap<EntityId, readonly EntityId[]> {
-  const withBody = new Set(entitiesWith(scene, 'rigidbody'));
+  const withBody = new Set(entitiesWith(scene, 'rigidBody'));
   const bodies = new Map<EntityId, EntityId[]>([...withBody].map((entityId) => [entityId, []]));
   for (const entityId of entitiesWith(scene, 'collider')) {
     const body = riddenBy(scene, entityId, withBody) ?? entityId;
@@ -34,7 +34,7 @@ export function physicsBodies(scene: SceneDoc): ReadonlyMap<EntityId, readonly E
 
 /** The entities whose colliders a body on `entityId` would carry, whether it holds its Rigid Body yet or not. */
 export function collidersOfBody(scene: SceneDoc, entityId: EntityId): readonly EntityId[] {
-  const withBody = new Set(entitiesWith(scene, 'rigidbody')).add(entityId);
+  const withBody = new Set(entitiesWith(scene, 'rigidBody')).add(entityId);
   return entitiesWith(scene, 'collider').filter(
     (collider) => riddenBy(scene, collider, withBody) === entityId,
   );
@@ -51,7 +51,7 @@ export function collidersOfBody(scene: SceneDoc, entityId: EntityId): readonly E
  * holds.
  */
 export function bodyOf(scene: SceneDoc, entityId: EntityId): EntityId | null {
-  return riddenBy(scene, entityId, componentsOfType(scene, 'rigidbody'));
+  return riddenBy(scene, entityId, componentsOfType(scene, 'rigidBody'));
 }
 
 /** The bodies a joint holds together, by the entity each sits on, or why it holds none. `other: null` is the world. */
@@ -69,9 +69,9 @@ export type JointEnds =
 export function jointEnds(scene: SceneDoc, entityId: EntityId, joint: JointComponent): JointEnds {
   const own = movesWith(scene, entityId);
   if (own === null) return { holds: false, why: 'noBody' };
-  if (joint.connectedEntity === null) return { holds: true, own, other: null };
-  if (!scene.entities.has(joint.connectedEntity)) return { holds: false, why: 'gone' };
-  const other = movesWith(scene, joint.connectedEntity);
+  if (joint.connectedEntityId === null) return { holds: true, own, other: null };
+  if (!scene.entities.has(joint.connectedEntityId)) return { holds: false, why: 'gone' };
+  const other = movesWith(scene, joint.connectedEntityId);
   if (other === null) return { holds: false, why: 'otherNoBody' };
   // A joint on a child naming its parent: one body, nothing to hold.
   if (other === own) return { holds: false, why: 'same' };

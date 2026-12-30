@@ -1,14 +1,14 @@
 import { defineComponent } from '@three-studio/core';
 import { collidersOfBody } from '../bodies';
-import { rigidbodySchema } from './schema';
+import { rigidBodySchema } from './schema';
 
-/** A body physics moves: see `rigidbodySchema`. */
-export const rigidbodyType = defineComponent({
-  id: 'rigidbody',
+/** A body physics moves: see `rigidBodySchema`. */
+export const rigidBodyType = defineComponent({
+  id: 'rigidBody',
   label: 'Rigid Body',
   order: 50,
   version: 1,
-  schema: rigidbodySchema,
+  schema: rigidBodySchema,
   runtime: true,
   addable: true,
   requires: [

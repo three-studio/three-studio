@@ -1,5 +1,5 @@
 import { createEntity } from '@three-studio/core';
-import { colliderType, createColliderShape, rigidbodyType, type ColliderComponent } from '@three-studio/physics/core';
+import { colliderType, createColliderShape, rigidBodyType, type ColliderComponent } from '@three-studio/physics/core';
 import { physicsOf } from '@three-studio/physics/runtime';
 import { createMeshEntity } from '@three-studio/render3d/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -23,8 +23,8 @@ beforeAll(standInForTheBrowser);
 afterAll(takeTheBrowserBack);
 
 /** A collider of this shape, solid unless it is a sensor. */
-function collider(shape: ColliderComponent['shape'], isSensor = false): ColliderComponent {
-  return { ...colliderType.create(), shape, isSensor };
+function collider(shape: ColliderComponent['shape'], sensor = false): ColliderComponent {
+  return { ...colliderType.create(), shape, sensor };
 }
 
 describe('a compound body', () => {
@@ -62,7 +62,7 @@ describe('a compound body', () => {
 
   it('builds a child’s collider where it is drawn, under its parent’s turn and scale', async () => {
     const parent = createEntity('Parent', [
-      { ...rigidbodyType.create(), lockRotation: { x: true, y: true, z: true } },
+      { ...rigidBodyType.create(), lockRotation: { x: true, y: true, z: true } },
     ]);
     parent.entity.transform.position = [0, 3, 0];
     parent.entity.transform.rotation = [0, 0, Math.PI / 2];
@@ -116,9 +116,9 @@ describe('a compound body', () => {
   });
 
   it('weighs its Rigid Body’s mass however many colliders share it', async () => {
-    const body = createEntity('Body', [{ ...rigidbodyType.create(), mass: 12 }]);
+    const body = createEntity('Body', [{ ...rigidBodyType.create(), mass: 12 }]);
     const sensor = withCollider('sphere', [0, 2, 0]);
-    colliderOf(sensor).isSensor = true;
+    colliderOf(sensor).sensor = true;
     const parts = [
       withCollider('box', [-2, 0, 0]),
       withCollider('sphere', [0, 0, 0]),
@@ -132,7 +132,7 @@ describe('a compound body', () => {
   });
 
   it('builds a Triangles mesh on a child of a dynamic body as its hull, and names the body', async () => {
-    const cart = createEntity('Cart', [rigidbodyType.create()]);
+    const cart = createEntity('Cart', [rigidBodyType.create()]);
     cart.entity.transform.position = [0, 0.15, 0];
     const torus = withCollider('torus', [0, 0, 0]);
     torus.entity.transform.rotation = [-Math.PI / 2, 0, 0];

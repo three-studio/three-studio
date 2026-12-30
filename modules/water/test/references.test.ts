@@ -51,7 +51,7 @@ function lampAndPond(): { lamp: EntityTemplate; pond: EntityTemplate; document: 
   pond.components.push(createMeshComponent('box'));
   for (const component of [...lamp.components, ...pond.components]) {
     if (component.type === 'light') component.color = '#ff8800';
-    if (component.type === 'water') component.sun = { kind: 'light', entity: LAMP };
+    if (component.type === 'water') component.sun = { kind: 'light', entityId: LAMP };
   }
   return { lamp, pond, document: sceneWith([pond, lamp]) };
 }

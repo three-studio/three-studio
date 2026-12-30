@@ -40,7 +40,7 @@ export const physicsSubsystem: SubsystemDefinition = {
   // the bodies drawn before their late hooks, which place a camera on a body
   // where it ended the frame.
   phases: { fixed: 100, lateUpdate: -100 },
-  mounts: ['rigidbody', 'collider', 'joint'],
+  mounts: ['rigidBody', 'collider', 'joint'],
   create(world) {
     const { settings } = world.options;
     const layers = settings.get(physicsLayers);
