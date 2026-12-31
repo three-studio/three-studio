@@ -122,27 +122,6 @@ export const samples: { readonly [G in keyof HostCalls]: SamplesOf<HostCalls[G]>
     saveDocument: { args: ['sample.tuning', 'assets/tunings/Slow.tuning.json', '{}'], reply: 10 },
     revealInFileManager: { args: ['assets/a.png'], reply: nothing },
   },
-  build: {
-    export: {
-      args: [],
-      reply: {
-        outputDir: '/out',
-        sceneCount: 1,
-        assetCount: 1,
-        size: {
-          total: 10,
-          player: 4,
-          scenes: 2,
-          assets: { texture: 4, prefab: 0, 'sample.signal': 0 },
-        },
-        modules: [{ id: 'sparks', because: 'a scene or a prefab holds a spark' }],
-        warnings: [],
-      },
-    },
-    chooseOutputDir: { args: ['web'], reply: '/out' },
-    outputDirs: { args: [], reply: { web: '/out' } },
-    revealOutput: { args: ['/out'], reply: nothing },
-  },
   preferences: {
     loadLayouts: { args: [], reply: { working: { grid: {} }, templates: [] } },
     saveLayouts: { args: [{ working: null, templates: [] }], reply: nothing },

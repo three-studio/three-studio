@@ -51,10 +51,6 @@ describe('a reply missing a field', () => {
 
     const { scene: _scene, ...contents } = samples.project.createScene.reply;
     expect(faults(CHANNELS.project.createScene.reply(contents, []))).toEqual(['scene: is missing']);
-
-    const result = samples.build.export.reply;
-    const { assets: _assets, ...size } = result.size;
-    expect(faults(CHANNELS.build.export.reply({ ...result, size }, []))).toEqual(['size.assets: is missing']);
   });
 });
 
@@ -92,7 +88,6 @@ describe('the events', () => {
     const delta = { number: 2, entries: manifest.assets, removed: [], folders: null, refused: manifest.refused, documents, reloaded: [] };
     expect(EVENTS.assetsChanged.decode(structuredClone(delta), [])).toEqual({ ok: true, value: delta });
     expect(faults(EVENTS.assetsChanged.decode({ ...delta, removed: 'all' }, []))).toEqual([expect.stringContaining('removed: expected a list')]);
-    expect(EVENTS.buildProgress.decode({ fraction: 0.5, step: 'Scenes' }, []).ok).toBe(true);
     expect(EVENTS.settingsChanged.decode({ 'editor.snap.move': 0.25 }, []).ok).toBe(true);
     expect(faults(EVENTS.settingsChanged.decode({ 'editor.snap.move': Number.NaN }, []))).toEqual([
       'editor.snap.move: expected a JSON value, found NaN',

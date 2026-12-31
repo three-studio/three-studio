@@ -11,6 +11,7 @@ import {
   type SceneId,
   type Setting,
 } from '@three-studio/core';
+import { BUILD_CHANNELS, callHost } from '@three-studio/host-api';
 import { Copy, FolderOpen, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { currentContext } from '../commands/command';
@@ -83,7 +84,7 @@ function PackageDialog({ onClose }: { onClose: () => void }) {
   const [outputDirs, setOutputDirs] = useState<Readonly<Record<string, string>>>({});
 
   useEffect(() => {
-    void services.host.build.outputDirs().then(setOutputDirs);
+    void callHost(services.host, BUILD_CHANNELS.folders).then(setOutputDirs);
   }, [services]);
 
   if (!project) return null;
@@ -317,8 +318,7 @@ function PackageDialog({ onClose }: { onClose: () => void }) {
                 onClick={() => {
                   // Remembered by the main process as it is chosen, not saved
                   // with the profile: Save writes the project, and this is not in it.
-                  void services.host.build
-                    .chooseOutputDir(activeId)
+                  void callHost(services.host, BUILD_CHANNELS.chooseFolder, activeId)
                     // `null` is a dismissed picker: leave what was there.
                     .then((chosen) => chosen && setOutputDirs((dirs) => ({ ...dirs, [activeId]: chosen })));
                 }}

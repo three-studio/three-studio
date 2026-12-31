@@ -19,15 +19,12 @@ import {
   listOf,
   nullable,
   RecordReader,
-  recordDecoder,
   type Decoded,
   type Decoder,
   type Diagnostic,
 } from '@three-studio/core';
 import {
   decodeAppDataNotice,
-  decodeExportProgress,
-  decodeExportResult,
   decodeSceneChange,
   type Calls,
   type HostCalls,
@@ -232,12 +229,6 @@ export const CHANNELS: Channels = {
     saveDocument: { name: 'assets:saveDocument', args: threeArguments(text, text, text), reply: changeNumber },
     revealInFileManager: { name: 'assets:reveal', args: oneArgument(text), reply: nothing },
   },
-  build: {
-    export: { name: 'build:export', args: noArguments(), reply: decodeExportResult },
-    chooseOutputDir: { name: 'build:chooseOutputDir', args: oneArgument(text), reply: textOrNull },
-    outputDirs: { name: 'build:outputDirs', args: noArguments(), reply: recordDecoder(checks.string, text) },
-    revealOutput: { name: 'build:revealOutput', args: oneArgument(text), reply: nothing },
-  },
   preferences: {
     loadLayouts: { name: 'prefs:loadLayouts', args: noArguments(), reply: decodeLayoutPreferences },
     saveLayouts: { name: 'prefs:saveLayouts', args: oneArgument(decodeLayoutPreferences), reply: nothing },
@@ -251,13 +242,11 @@ export const CHANNELS: Channels = {
 /**
  * The messages that are no call and reply. All but one are the host speaking
  * first — a project that changed under another window, its assets changed under
- * any, an export's progress, Three Studio's settings changed, a file of its own
- * data not read —, and one is the window telling and not asking.
+ * any, Three Studio's settings changed, a file of its own data not read —, and one is the window telling and not asking.
  */
 export const EVENTS = {
   projectChanged: { name: 'project:changed', decode: decodeProjectContents },
   assetsChanged: { name: 'assets:changed', decode: decodeAssetDelta },
-  buildProgress: { name: 'build:progress', decode: decodeExportProgress },
   settingsChanged: { name: 'settings:changed', decode: decodeSettingsJson },
   appDataRefused: { name: 'appData:refused', decode: decodeAppDataNotice },
   setDirty: { name: 'project:setDirty', decode: flag },

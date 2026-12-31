@@ -1,5 +1,5 @@
-import { decodeOutputFolders, type OutputFolders } from '@three-studio/core';
-import type { AppData, AppDataFile } from '@three-studio/project';
+import { checked, checks, RecordReader, recordDecoder, type DecodePath, type Decoded } from '@three-studio/core';
+import type { AppData, AppDataFile } from '../backend/appData';
 
 /*
  * `output-folders.json`, in the app's data directory: the folder each build
@@ -15,7 +15,22 @@ import type { AppData, AppDataFile } from '@three-studio/project';
  * picker opens.
  */
 
-export const OUTPUT_FOLDERS_FILE: AppDataFile<OutputFolders> = {
+/**
+ * The folder each build profile of each project last exported to, on this
+ * computer: by project path, since a project has no id, then by profile id.
+ */
+interface OutputFolders {
+  projects: Record<string, Record<string, string>>;
+}
+
+const decodeProjectFolders = recordDecoder(checks.string, recordDecoder(checks.string, checked(checks.string)));
+
+function decodeOutputFolders(value: unknown, path: DecodePath = []): Decoded<OutputFolders> {
+  const folders = new RecordReader(value, path);
+  return folders.done({ projects: folders.decode('projects', decodeProjectFolders) ?? {} });
+}
+
+const OUTPUT_FOLDERS_FILE: AppDataFile<OutputFolders> = {
   name: 'output-folders.json',
   version: 1,
   decode: decodeOutputFolders,

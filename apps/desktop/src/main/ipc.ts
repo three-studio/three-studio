@@ -23,13 +23,11 @@ import {
   EVENTS,
   sendEvent,
   type BridgeHandlers,
-  type ExportResult,
   type SceneChange,
 } from '@three-studio/host-api';
 import { MissingFileError, isNotFound, resolveInside, type AppData } from '@three-studio/project';
 import type { AppSettings } from './appSettings';
 import { LAYOUTS_FILE, saveLayoutPreferences } from './preferences';
-import { readOutputFolders, rememberOutputFolder } from './build/outputFoldersFile';
 import { forget, listRecent, remember } from './recentProjects';
 import type { Session } from './session';
 import type { Sender, Windows } from './windows';
@@ -69,9 +67,8 @@ export interface IpcDeps {
     | 'editorContents'
     | 'pickPaths'
     | 'showItemInFolder'
-    | 'openPath'
   >;
-  /** Three Studio's own files: the layouts, the recents, the output folders. */
+  /** Three Studio's own files: the layouts, the recents. */
   appData: AppData;
   appSettings: AppSettings;
   /** What the windows were told, said in development. */
@@ -353,52 +350,6 @@ export function createHandlers(deps: IpcDeps): BridgeHandlers<CallEvent> {
         throw isNotFound(cause) ? new MissingFileError(assetPath) : cause;
       }
       windows.showItemInFolder(target);
-    },
-  },
-  build: {
-    export: async (event): Promise<ExportResult> => {
-      const project = session.requireProject();
-      const profile = await project.buildProfile(null);
-      // This computer's, by profile. None is the ordinary state of a new
-      // profile, and of a project just opened on another computer, so the
-      // message names the panel where one is chosen.
-      const outputDir = (await readOutputFolders(appData, project.path))[profile.id];
-      if (!outputDir) throw new Error(`"${profile.name}" has no output folder. Choose one in Package.`);
-      const result = await project.exportBuild(profile, outputDir, (progress) => {
-        // `isDestroyed` because an export outlives a window that is closed
-        // mid-run, and sending to a dead frame throws.
-        if (!event.sender.isDestroyed()) sendEvent(event.sender, EVENTS.buildProgress, progress);
-      });
-      session.noteExport(result.outputDir);
-      return result;
-    },
-
-    chooseOutputDir: async (event, profileId: string): Promise<string | null> => {
-      // The id is the one thing the renderer says here, and it only names an
-      // entry: the folder is the picker's answer, never a path the renderer sent.
-      const projectPath = session.requireProject().path;
-      const remembered = (await readOutputFolders(appData, projectPath))[profileId];
-      const [chosen] = await windows.pickPaths(event.sender.id, {
-        title: 'Build output folder',
-        properties: ['openDirectory', 'createDirectory'],
-        // Left out, not `undefined`, with nowhere to start in: Electron's type
-        // takes no `undefined` there, and reads a missing key as it always has.
-        ...(remembered === undefined ? {} : { defaultPath: remembered }),
-        buttonLabel: 'Choose',
-      });
-      if (chosen === undefined) return null;
-      if (chosen !== remembered) await rememberOutputFolder(appData, projectPath, profileId, chosen);
-      return chosen;
-    },
-
-    outputDirs: (): Promise<Record<string, string>> =>
-      readOutputFolders(appData, session.requireProject().path),
-
-    revealOutput: (_event, outputDir: string): void => {
-      if (!session.wasExported(outputDir)) {
-        throw new Error('That folder was not produced by this session.');
-      }
-      windows.openPath(outputDir);
     },
   },
   preferences: {

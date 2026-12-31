@@ -1,5 +1,5 @@
 import { assertDefined } from '@three-studio/core';
-import type { ExportResult } from '@three-studio/host-api';
+import { BUILD_CHANNELS, contributedName, type ExportResult } from '@three-studio/host-api';
 import { describe, expect, it, vi } from 'vitest';
 import * as samples from '../../../test/samples/core';
 import { exportProject } from '../src/commands/exportCommands';
@@ -18,6 +18,7 @@ const registries = sampledRegistries();
 
 function result(): ExportResult {
   return {
+    profile: { id: 'web', name: 'Web' },
     outputDir: '/tmp/build',
     sceneCount: 1,
     assetCount: 2,
@@ -40,7 +41,9 @@ const toastOf = (services: EditorServices) =>
  * Only what packaging reaches. No `project:save`: a call to it would be
  * refused, which is the test that the export never saves on its own.
  */
-const editorWindow = () => testServices({ registries, host: testHost({ 'build:export': result() }).bridge });
+const RUN = contributedName(BUILD_CHANNELS.run.name);
+
+const editorWindow = () => testServices({ registries, host: testHost({ [RUN]: result() }).bridge });
 
 describe('packaging a window with unsaved edits', () => {
   it('says the build was made from the saved files', async () => {
@@ -85,9 +88,9 @@ describe('packaging a window with unsaved edits', () => {
   it('says why a build was refused, not which call was: the first line, and the rest behind the disclosure', async () => {
     const refusal = 'Scripts did not compile:\nassets/scripts/Spin.ts:3:15 — Unexpected ";"';
     const { bridge } = testHost({
-      'build:export': () => {
+      [RUN]: () => {
         // As Electron rethrows a handler's error in the window.
-        throw new Error(`Error invoking remote method 'build:export': AssetError: ${refusal}`);
+        throw new Error(`Error invoking remote method '${RUN}': AssetError: ${refusal}`);
       },
     });
     const services = testServices({ registries, host: bridge });

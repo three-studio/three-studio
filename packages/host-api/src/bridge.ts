@@ -19,16 +19,13 @@ import type {
   Decoded,
 } from '@three-studio/core';
 import {
-  checked,
   checks,
   decodeProjectFile,
   decodeRefusedFile,
   decodeSceneEntry,
   listDecoder,
-  listOf,
   oneOf,
   RecordReader,
-  recordDecoder,
 } from '@three-studio/core';
 
 /** What a member takes and answers: a pair of types, never a value. */
@@ -204,104 +201,6 @@ export type ProjectApi = Invocations<ProjectCalls> & {
   onProjectChanged: (listener: (contents: ProjectContents) => void) => () => void;
 };
 
-export type BuildCalls = {
-  /**
-   * Produces a build from the active profile, into the folder that profile
-   * names.
-   *
-   * **Which** profile is not a parameter, and that is the same decision as the
-   * destination: a build should be reproducible from what is on disk. The
-   * Package dialog writes `active` before it asks for this, so the choice is
-   * already saved by the time the export runs — passing it again would let the
-   * two disagree, with the dialog's copy winning over the file's.
-   */
-  export: Call<[], ExportResult>;
-  /**
-   * Native folder picker for a profile's output folder, opened where the last
-   * one was. `null` when dismissed.
-   *
-   * The main process remembers the folder chosen, for the open project and this
-   * profile, in the editor's data and never in the project: it is a path on
-   * this computer. See `BuildProfile`.
-   */
-  chooseOutputDir: Call<[profileId: string], string | null>;
-  /** The open project's output folders on this computer, by profile id. */
-  outputDirs: Call<[], Record<string, string>>;
-  /**
-   * Opens a finished build in the OS file browser.
-   *
-   * Only a folder this session has exported to: the renderer must not be able
-   * to name an arbitrary path and have the main process open it.
-   */
-  revealOutput: Call<[outputDir: string], void>;
-};
-
-export type BuildApi = Invocations<BuildCalls> & {
-  /** Phase updates while an export runs. Returns an unsubscribe. */
-  onProgress: (listener: (progress: ExportProgress) => void) => () => void;
-};
-
-export interface ExportProgress {
-  /** `0..1`. */
-  fraction: number;
-  step: string;
-}
-
-/**
- * What a build weighs, in bytes, and where the weight is.
- *
- * The first thing an author looks at after an export, and the one thing the
- * result could not answer: it counted scenes and assets, and never counted
- * bytes.
- *
- * Every file the export wrote falls in exactly one row, so the parts sum to
- * `total`. That is what makes a breakdown worth reading — a set of numbers that
- * nearly add up sends the reader looking for the rest.
- */
-export interface BuildSize {
-  /**
-   * Every byte the export wrote, minus the list of what it wrote: that one is
-   * written last and cannot appear in its own list. See `files.json`.
-   */
-  total: number;
-  /**
-   * The page, the engine bundle and the build's own manifest, the materials
-   * and the prefabs in it — what a build carries whatever is in it.
-   *
-   * Also where anything the rows below do not claim lands, so the parts always
-   * sum to the total rather than nearly summing to it.
-   */
-  player: number;
-  scenes: number;
-  /**
-   * What shipped out of `assets/` as files, by the kind's id — every registered
-   * kind, a module's included, so a kind added arrives here with nothing to
-   * edit. The compiled scripts are their kind's; a document is in the manifest,
-   * which is the player's row. A record, the JSON form: the report reads it by
-   * each registered kind.
-   */
-  assets: Readonly<Record<string, number>>;
-}
-
-export interface ExportResult {
-  outputDir: string;
-  sceneCount: number;
-  /** Every asset in the build, whichever way it ships: a file, a document of the manifest, part of its kind's bundle. */
-  assetCount: number;
-  size: BuildSize;
-  /** The modules of the player it carries, in the order a game activates them. */
-  modules: ShippedModule[];
-  /** Non-fatal: assets a scene references that are no longer in the project. */
-  warnings: string[];
-}
-
-/** A module of the player that a build carries. */
-export interface ShippedModule {
-  id: string;
-  /** What asked for it, in words: `a scene or a prefab holds a collider`. */
-  because: string;
-}
-
 /*
  * A window asks for the project's assets whole once, as it opens. After that
  * every change comes to it as a delta (`onAssetsChanged`), its own among them,
@@ -470,7 +369,6 @@ export interface WindowIdentity {
 export interface StudioBridge extends WindowIdentity {
   readonly project: ProjectApi;
   readonly assets: AssetApi;
-  readonly build: BuildApi;
   readonly preferences: PreferencesApi;
   readonly settings: SettingsApi;
   /**
@@ -488,7 +386,6 @@ export interface StudioBridge extends WindowIdentity {
 export type HostCalls = {
   project: ProjectCalls;
   assets: AssetCalls;
-  build: BuildCalls;
   preferences: PreferenceCalls;
   settings: SettingsCalls;
 };
@@ -519,40 +416,4 @@ export function decodeSceneChange(value: unknown, path: DecodePath = []): Decode
 export function decodeAppDataNotice(value: unknown, path: DecodePath = []): Decoded<AppDataNotice> {
   const notice = new RecordReader(value, path);
   return notice.done({ file: notice.read('file', checks.string), message: notice.read('message', checks.string) });
-}
-
-/** A phase of an export, as the window's progress bar reads it. */
-export function decodeExportProgress(value: unknown, path: DecodePath = []): Decoded<ExportProgress> {
-  const progress = new RecordReader(value, path);
-  return progress.done({
-    fraction: progress.read('fraction', checks.number),
-    step: progress.read('step', checks.string),
-  });
-}
-
-function readBuildSize(size: RecordReader): BuildSize {
-  return {
-    total: size.read('total', checks.number),
-    player: size.read('player', checks.number),
-    scenes: size.read('scenes', checks.number),
-    assets: size.decode('assets', recordDecoder(checks.string, checked(checks.number))) ?? {},
-  };
-}
-
-const decodeShippedModules = listDecoder((value, path): Decoded<ShippedModule> => {
-  const module = new RecordReader(value, path);
-  return module.done({ id: module.read('id', checks.string), because: module.read('because', checks.string) });
-});
-
-/** What an export wrote, and what it weighs. */
-export function decodeExportResult(value: unknown, path: DecodePath = []): Decoded<ExportResult> {
-  const result = new RecordReader(value, path);
-  return result.done({
-    outputDir: result.read('outputDir', checks.string),
-    sceneCount: result.read('sceneCount', checks.number),
-    assetCount: result.read('assetCount', checks.number),
-    size: readBuildSize(result.record('size')),
-    modules: result.decode('modules', decodeShippedModules) ?? [],
-    warnings: result.read('warnings', listOf(checks.string)),
-  });
 }

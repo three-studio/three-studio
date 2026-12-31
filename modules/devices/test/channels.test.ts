@@ -68,6 +68,7 @@ async function desk() {
   const dialogs = {
     ask: vi.fn<Windows['ask']>(() => Promise.resolve(0)),
     pickSavePath: vi.fn<Windows['pickSavePath']>(() => Promise.resolve(null)),
+    pickFolder: vi.fn<Windows['pickFolder']>(() => Promise.resolve(null)),
   };
   const served = new Map<string, HostHandle<CallEvent>>();
   serveContributed(registries, host, dialogs, (name, handle) => served.set(name, handle));

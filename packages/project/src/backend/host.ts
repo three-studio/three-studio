@@ -45,7 +45,7 @@ export interface BackendHost {
   trace(line: string): void;
 }
 
-/** The window a call came from, for what only a person at it can answer. */
+/** The window a call came from: what only a person at it can answer, and what it alone is told. */
 export interface AskingWindow {
   /** A native warning over it: whether the person chose `action`. Asked by the main process, so no script answers it. */
   confirm(question: { readonly message: string; readonly detail: string; readonly action: string }): Promise<boolean>;
@@ -55,4 +55,8 @@ export interface AskingWindow {
     readonly defaultPath: string;
     readonly filter: { readonly name: string; readonly extensions: string[] };
   }): Promise<string | null>;
+  /** Its folder picker, opened on that folder, `action` its button: the folder picked, or `null` when it was dismissed. */
+  pickFolder(options: { readonly title: string; readonly defaultPath: string | null; readonly action: string }): Promise<string | null>;
+  /** To that window alone; nothing once it is gone, which a call that takes long outlives. */
+  tell<T>(event: ContributedEvent<T>, value: T): void;
 }

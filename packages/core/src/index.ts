@@ -365,7 +365,6 @@ export type { ExpandedScene, PrefabDoc, PrefabLibrary } from './scene/prefab';
 export {
   decodeAppSettingsFile,
   decodeLayoutPreferences,
-  decodeOutputFolders,
   decodeRecentProjects,
   emptyLayoutPreferences,
 } from './preferences/schema';
@@ -373,7 +372,6 @@ export type {
   AppSettingsFile,
   LayoutPreferences,
   LayoutTemplateRecord,
-  OutputFolders,
   RecentProjects,
   SerializedLayout,
 } from './preferences/schema';

@@ -214,25 +214,3 @@ describe('unsaved work', () => {
     expect(session.isDirty(3)).toBe(false);
   });
 });
-
-describe('the folders this session produced', () => {
-  it('refuses one it never handed back, then accepts it once exported to', () => {
-    // The renderer naming a path and the main process opening it in the file
-    // manager is a hole. This is the token that closes it.
-    const session = createSession(host);
-    expect(session.wasExported('/builds/Races')).toBe(false);
-
-    session.noteExport('/builds/Races');
-    expect(session.wasExported('/builds/Races')).toBe(true);
-  });
-
-  it('compares the whole path, not a prefix of it', () => {
-    // `startsWith` here would hand back the parent of every export, and the
-    // parent of a build folder is usually somebody's home directory.
-    const session = createSession(host);
-    session.noteExport('/builds/Races');
-
-    expect(session.wasExported('/builds')).toBe(false);
-    expect(session.wasExported('/builds/Races/dist')).toBe(false);
-  });
-});

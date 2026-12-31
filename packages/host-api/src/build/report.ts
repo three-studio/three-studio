@@ -1,5 +1,5 @@
 import { formatBytes, type CoreRegistries } from '@three-studio/core';
-import type { BuildSize, ExportResult } from './bridge';
+import type { BuildSize, ExportResult } from './result';
 
 /**
  * The report of an export, in the editor's toast and on the command line: where

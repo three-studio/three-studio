@@ -1,4 +1,5 @@
 import { Registry, combineDisposables, createCoreRegistries, type ChannelId, type Disposable } from '@three-studio/core';
+import { buildChannels } from '../build/channels';
 import { KERNEL_KIND_BACKENDS } from '../kinds';
 import type { ProjectRegistries } from '../kinds/kindBackend';
 import type { ServedChannel } from './channel';
@@ -21,5 +22,8 @@ export function createBackendRegistries(): BackendRegistries {
 }
 
 export function activateBackend(registries: BackendRegistries): Disposable {
-  return combineDisposables(KERNEL_KIND_BACKENDS.map((part) => registries.assetKindBackends.register(part)));
+  return combineDisposables([
+    ...KERNEL_KIND_BACKENDS.map((part) => registries.assetKindBackends.register(part)),
+    ...buildChannels.map((channel) => registries.channels.register(channel)),
+  ]);
 }

@@ -1,5 +1,5 @@
 import { fixedId, formatBytes, type CoreRegistries } from '@three-studio/core';
-import { buildReport } from '@three-studio/host-api';
+import { BUILD_CHANNELS, BUILD_EVENTS, buildReport, callHost, listenHost } from '@three-studio/host-api';
 import { showInFileManagerLabel } from '../platform';
 import { selectWindowUnsaved } from '../services/documents';
 import type { ViewportServices } from '../viewport/viewportServices';
@@ -45,15 +45,14 @@ export function exportProject(registries: CoreRegistries, { host, notifications,
     progress: 0,
   });
 
-  const stopListening = host.build.onProgress((progress) => {
+  const stopListening = listenHost(host, BUILD_EVENTS.progress, (progress) => {
     notifications.update(id, {
       description: progress.step,
       progress: progress.fraction,
     });
   });
 
-  void host.build
-    .export()
+  void callHost(host, BUILD_CHANNELS.run)
     .then((result) => {
       const warnings = unsaved ? [UNSAVED_WARNING, ...result.warnings] : result.warnings;
       // Size first: it is the first thing anyone looks at, and the counts are
@@ -80,7 +79,7 @@ export function exportProject(registries: CoreRegistries, { host, notifications,
           {
             label: showInFileManagerLabel(host.platform),
             primary: true,
-            onClick: () => void host.build.revealOutput(result.outputDir),
+            onClick: () => void callHost(host, BUILD_CHANNELS.reveal, result.profile.id),
           },
         ],
       });

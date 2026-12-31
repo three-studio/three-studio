@@ -1,9 +1,7 @@
 import {
-  checked,
   checks,
   listDecoder,
   RecordReader,
-  recordDecoder,
   type Check,
   type DecodePath,
   type Decoded,
@@ -95,21 +93,6 @@ const decodeSummaries = listDecoder(decodeProjectSummary);
 export function decodeRecentProjects(value: unknown, path: DecodePath = []): Decoded<RecentProjects> {
   const recents = new RecordReader(value, path);
   return recents.done({ projects: recents.decode('projects', decodeSummaries) ?? [] });
-}
-
-/**
- * The folder each build profile of each project last exported to, on this
- * computer: by project path, since a project has no id, then by profile id.
- */
-export interface OutputFolders {
-  projects: Record<string, Record<string, string>>;
-}
-
-const decodeProjectFolders = recordDecoder(checks.string, recordDecoder(checks.string, checked(checks.string)));
-
-export function decodeOutputFolders(value: unknown, path: DecodePath = []): Decoded<OutputFolders> {
-  const folders = new RecordReader(value, path);
-  return folders.done({ projects: folders.decode('projects', decodeProjectFolders) ?? {} });
 }
 
 /**

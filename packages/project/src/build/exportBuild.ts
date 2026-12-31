@@ -155,6 +155,7 @@ export async function exportBuild(
 
     report(1, 'Done');
     return {
+      profile: { id: profile.id, name: profile.name },
       outputDir,
       ...planned,
       // Off the plan rather than counted along the way: the sizes are already
@@ -176,7 +177,7 @@ async function planExport(
   player: Player,
   base: string,
   report: (fraction: number, step: string) => void,
-): Promise<Omit<ExportResult, 'outputDir' | 'size'>> {
+): Promise<Omit<ExportResult, 'profile' | 'outputDir' | 'size'>> {
   const warnings: string[] = [];
 
   report(0.05, 'Reading the project');

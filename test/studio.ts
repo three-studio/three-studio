@@ -73,7 +73,6 @@ export async function openStudio(registries: BackendRegistries) {
         projectOf: () => path,
         pickPaths: () => Promise.resolve([]),
         showItemInFolder: () => undefined,
-        openPath: () => undefined,
       },
       appData,
       appSettings,
@@ -93,7 +92,7 @@ export async function openStudio(registries: BackendRegistries) {
     showInFileManager: () => undefined,
     trace: () => undefined,
   });
-  serveContributed(registries, host, { ask: () => Promise.resolve(0), pickSavePath: () => Promise.resolve(null) }, register);
+  serveContributed(registries, host, { ask: () => Promise.resolve(0), pickSavePath: () => Promise.resolve(null), pickFolder: () => Promise.resolve(null) }, register);
 
   /** A window: the client its preload builds, and the calls it made, by their wire names. */
   const openBridge = (): { bridge: StudioBridge; calls: readonly string[] } => {

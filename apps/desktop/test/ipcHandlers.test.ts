@@ -100,7 +100,6 @@ function windowTable() {
       return Promise.resolve(answers.picked);
     },
     showItemInFolder: (path) => void shown.push(path),
-    openPath: (path) => void shown.push(path),
   };
   const openEditor = (id: number, destroyed = false): FakeEditor => {
     const told: FakeEditor['told'] = [];
@@ -153,7 +152,7 @@ async function desk() {
     showInFileManager: () => undefined,
     trace: () => undefined,
   });
-  const dialogs = { ask: () => Promise.resolve(0), pickSavePath: () => Promise.resolve(null) };
+  const dialogs = { ask: () => Promise.resolve(0), pickSavePath: () => Promise.resolve(null), pickFolder: () => Promise.resolve(null) };
   serveContributed(registries, host, dialogs, (name, handle) => served.set(name, handle));
 
   /**
@@ -624,42 +623,6 @@ describe('the refusals that exist only at the boundary', () => {
     // a file that was gone, and its next save would have written back a scene
     // the project no longer lists.
     await expect(stat(join(root, scene.path))).resolves.toBeDefined();
-  });
-
-  it('will not reveal a folder this session did not export to', async () => {
-    const { invoke } = await desk();
-
-    await expect(invoke(CHANNELS.build.revealOutput, 1, tmpdir())).rejects.toThrow(
-      'not produced by this session',
-    );
-  });
-
-  it('keeps an output folder on this computer, and out of the project', async () => {
-    // `project.json` is shared with the game, and the folder is a path on the
-    // author's disk: their home folder, so usually their name.
-    const { root, invoke, userData, answers } = await desk();
-    const folder = join(userData, 'Races for the web');
-    answers.picked = [folder];
-
-    expect(await invoke(CHANNELS.build.chooseOutputDir, 1, 'web')).toBe(folder);
-    expect(await invoke(CHANNELS.build.outputDirs, 1)).toEqual({ web: folder });
-    expect(await readFile(join(root, PROJECT_FILE_NAME), 'utf8')).not.toContain('Races for the web');
-  });
-});
-
-describe('the export of the open project', () => {
-  it('exports into the folder this computer keeps, and shows that folder afterwards', async () => {
-    const { invoke, answers, shown, userData } = await desk();
-    const folder = join(userData, 'web');
-    answers.picked = [folder];
-    await expect(invoke(CHANNELS.build.export, 1)).rejects.toThrow('"Web" has no output folder. Choose one in Package.');
-
-    await invoke(CHANNELS.build.chooseOutputDir, 1, 'web');
-    expect((await invoke(CHANNELS.build.export, 1)).outputDir).toBe(folder);
-    expect(await readdir(folder)).toContain('index.html');
-
-    await invoke(CHANNELS.build.revealOutput, 1, folder);
-    expect(shown).toEqual([folder]);
   });
 });
 

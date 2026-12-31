@@ -1,7 +1,7 @@
 import { contributedName, type HostHandle } from '@three-studio/host-api';
 import type { AskingWindow, BackendHost, BackendRegistries } from '@three-studio/project';
 import type { CallEvent } from './ipc';
-import type { Windows } from './windows';
+import type { Sender, Windows } from './windows';
 
 /*
  * The app's side of what features contribute: the host their handlers work
@@ -32,10 +32,11 @@ export function createBackendHost({ send, ...given }: BackendHostDeps): { host: 
   };
 }
 
-type Dialogs = Pick<Windows, 'ask' | 'pickSavePath'>;
+type Dialogs = Pick<Windows, 'ask' | 'pickSavePath' | 'pickFolder'>;
 
-/** The window a call came from, by its id: its dialogs are the window table's, the smoke harness's answers with them. */
-function askingWindow(windows: Dialogs, from: number): AskingWindow {
+/** The window a call came from: its dialogs are the window table's, the smoke harness's answers with them. */
+function askingWindow(windows: Dialogs, sender: Sender): AskingWindow {
+  const from = sender.id;
   return {
     // Cancel first, the default and what Escape answers: `action` is what
     // cannot be taken back.
@@ -48,6 +49,19 @@ function askingWindow(windows: Dialogs, from: number): AskingWindow {
         filters: [filter],
         properties: ['createDirectory', 'showOverwriteConfirmation'],
       }),
+    pickFolder: ({ title, defaultPath, action }) =>
+      windows.pickFolder(from, {
+        title,
+        properties: ['openDirectory', 'createDirectory'],
+        // Left out, not `undefined`, with nowhere to start in: Electron's type
+        // takes no `undefined` there, and reads a missing key as it always has.
+        ...(defaultPath === null ? {} : { defaultPath }),
+        buttonLabel: action,
+      }),
+    tell: (event, value) => {
+      // Sending to a window that is gone throws.
+      if (!sender.isDestroyed()) sender.send(contributedName(event.name), value);
+    },
   };
 }
 
@@ -63,6 +77,6 @@ export function serveContributed(
   register: (name: string, handle: HostHandle<CallEvent>) => void,
 ): void {
   for (const { id, handle } of registries.channels.values()) {
-    register(contributedName(id), (event, values) => handle({ host, window: askingWindow(windows, event.sender.id) }, values));
+    register(contributedName(id), (event, values) => handle({ host, window: askingWindow(windows, event.sender) }, values));
   }
 }

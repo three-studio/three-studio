@@ -52,12 +52,6 @@ function handlers(ran: [string, readonly unknown[]][]): BridgeHandlers<string> {
       saveDocument: answer('saveDocument', samples.assets.saveDocument.reply),
       revealInFileManager: answer('revealInFileManager', undefined),
     },
-    build: {
-      export: answer('export', samples.build.export.reply),
-      chooseOutputDir: answer('chooseOutputDir', samples.build.chooseOutputDir.reply),
-      outputDirs: answer('outputDirs', samples.build.outputDirs.reply),
-      revealOutput: answer('revealOutput', undefined),
-    },
     preferences: {
       loadLayouts: answer('loadLayouts', samples.preferences.loadLayouts.reply),
       saveLayouts: answer('saveLayouts', undefined),
@@ -101,8 +95,8 @@ describe('the host', () => {
 
   it('sends an event by its name, and hears the window\'s message through its decoder', () => {
     const sent: [string, unknown][] = [];
-    sendEvent({ send: (name, value) => void sent.push([name, value]) }, EVENTS.buildProgress, { fraction: 1, step: 'Done' });
-    expect(sent).toEqual([['build:progress', { fraction: 1, step: 'Done' }]]);
+    sendEvent({ send: (name, value) => void sent.push([name, value]) }, EVENTS.settingsChanged, { 'editor.snap.move': 0.25 });
+    expect(sent).toEqual([['settings:changed', { 'editor.snap.move': 0.25 }]]);
 
     const dirty = vi.fn();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);

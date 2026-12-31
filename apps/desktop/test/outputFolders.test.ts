@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { AppDataNotice } from '@three-studio/host-api';
 import { describe, expect, it } from 'vitest';
 import { createAppData } from '../src/main/appData';
-import { readOutputFolders, rememberOutputFolder } from '../src/main/build/outputFoldersFile';
+import { readOutputFolders, rememberOutputFolder } from '../../../packages/project/src/build/outputFolders';
 
 async function scratch() {
   const directory = await mkdtemp(join(tmpdir(), 'studio-output-folders-'));
